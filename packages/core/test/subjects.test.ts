@@ -394,3 +394,14 @@ test("an early open that fails before its brief shows the failure once the brief
   log.append({ stream: "task:f", origin: "system", kind: "task_open", body: { ...body, brief: "修一下下载按钮。" } });
   expect(subjects.cardOf("f")).toMatchObject({ state: "failed", line: "Claude Code isn't signed in" });
 });
+
+// #304: "not started" is the runner's mark for a dropped early open. A task that already had a card
+// and is then dropped that way says it in the task's language, never the raw mark.
+test("a carded task dropped as not started says so in its own language", () => {
+  for (const [title, line] of [["修下载按钮", "没开始"], ["Fix the download button", "Not started"]] as const) {
+    const { log, subjects } = setup();
+    openTask(log, "t", title);
+    log.append({ stream: "task:t", origin: "system", kind: "task_state", body: { taskId: "t", attention: "dropped", residency: "archived", reason: "not started" } });
+    expect(subjects.cardOf("t")).toMatchObject({ state: "failed", line });
+  }
+});

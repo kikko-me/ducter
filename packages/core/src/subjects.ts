@@ -24,6 +24,9 @@ const ARTIFACT = {
   en: { merged: (n: string) => `PR #${n} merged` },
 };
 
+/** A never-started task's line (#304): its reason "not started" is the runner's mark, never copy to show. */
+const NOT_STARTED = { zh: "没开始", en: "Not started" };
+
 /** A GitHub ref in a string ("owner/repo#12", a PR URL), lower case: owner/repo#n. */
 export function githubRef(s: string | undefined): string | undefined {
   const t = String(s ?? "");
@@ -211,6 +214,7 @@ export function createSubjects(d: SubjectsDeps): Subjects {
     let state: SubjectCard["state"] = "working";
     let line = "";
     let took: number | undefined;
+    const reasonOf = (c: TaskCard) => (neverStarted(c) ? words(NOT_STARTED, langOfText(c.title || s.title)) : c.reason);
     // D712: the person answered the task's question; the task is carrying that answer out. The
     // living card says 在做 and never carries the pre-Go status: the report that asked is answered,
     // not news, so its summary is not drawn (the task's own next report revises the one card).
@@ -240,10 +244,10 @@ export function createSubjects(d: SubjectsDeps): Subjects {
       const said = r && ["done", "failed", "needs_input", "blocked"].includes(r.state) ? r.summary : undefined;
       line = subjectLine(
         state === "waiting"
-          ? c.reason ?? said ?? ""
+          ? reasonOf(c) ?? said ?? ""
           : state === "working"
-            ? c.reason ?? (prevCard?.state === "working" ? prevCard.line : "")
-            : said ?? c.reason ?? "",
+            ? reasonOf(c) ?? (prevCard?.state === "working" ? prevCard.line : "")
+            : said ?? reasonOf(c) ?? "",
       );
     } else if (r) {
       state = subjectStateOf(r.state);
@@ -273,7 +277,7 @@ export function createSubjects(d: SubjectsDeps): Subjects {
         default:
           state = "working";
       }
-      line = subjectLine(c.reason ?? "");
+      line = subjectLine(reasonOf(c) ?? "");
     }
     // A subject that finished stays finished: a late progress from a helper on the same PR, or a second
     // done, never moves it back (its card is one place, and its result was said once); its fact line and
