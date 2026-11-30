@@ -13,6 +13,7 @@ import { channelOf, subjectKey, subjectLine, subjectStateOf, words } from "@duct
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { HandoffBody } from "@ducter/protocol/src/handoff.ts";
 import { langOfText } from "./lang.ts";
+import { neverStarted } from "./registry.ts";
 
 const GITHUB_REF = /(?:^|[\s(（「“"'])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)(?=$|[\s)）」”"',，。:：;；])/;
 const URL_REF = /https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/(?:pull|issues)\/(\d+)/i;
@@ -70,6 +71,15 @@ export function createSubjects(d: SubjectsDeps): Subjects {
   const starts = new Map<string, { key: string; msgSeq: number; title: string; taskId: string }>();
   const pendingWake = new Map<number, boolean>();
   const decisionTask = new Map<string, string>();
+  // D120: a task opened before its brief was written. Its card waits for the briefed task_open: an
+  // early open the partner's call replaced or took back never starts, and must leave no card under
+  // the person's message (live, 0.1.117: three "not started" cards beside the one at work). An
+  // imported thread's open has no brief either, but no briefed open ever follows it: it keeps its card.
+  const unbriefed = new Set<string>();
+  const hasCard = (taskId: string) => {
+    const s = starts.get(taskId);
+    return !!s && byKey.get(s.key)?.taskId === taskId;
+  };
 
   // Rebuilt from the Log so a restart keeps every card and the one already-done subject stays quiet.
   // A card whose key changed (a task joined its hand-off's PR) replaces the old one: one per subject.
@@ -337,7 +347,13 @@ export function createSubjects(d: SubjectsDeps): Subjects {
   const onEvent = (e: LogEvent): void => {
     switch (e.kind) {
       case "task_open": {
-        const id = (e.body as Bodies["task_open"]).taskId;
+        const o = e.body as Bodies["task_open"];
+        const id = o.taskId;
+        if (o.brief === "" && !o.imported && !hasCard(id)) {
+          unbriefed.add(id);
+          break;
+        }
+        unbriefed.delete(id);
         const s = startOf(id, e.ts);
         // A retitle says the work in new words; a hand-off's item title stays the subject's.
         if (!handoffOf(id)) s.title = tasks.get(id)?.title || s.title;
@@ -377,6 +393,8 @@ export function createSubjects(d: SubjectsDeps): Subjects {
         const b = e.body as Bodies["task_state"];
         const c = tasks.get(b.taskId);
         if (!c) break;
+        // Not briefed yet, or never started (an early open dropped, after a restart too): no card.
+        if (unbriefed.has(b.taskId) || (neverStarted(c) && !hasCard(b.taskId))) break;
         // The card follows the task's own state (paused, waiting, done) even without a new report.
         put(cardFor(b.taskId, e.ts, undefined, true));
         break;

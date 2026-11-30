@@ -34,7 +34,7 @@ function setup(script: Script) {
   };
   const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, onError: () => {}, fs: FS, memory: undefined });
   const user = (text: string) => partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } }));
-  return { fc, fr, partner, user, early, acts };
+  return { fc, fr, partner, user, early, acts, clock };
 }
 
 test("the task starts from the call's head, before its brief; the ack ends the waiting line", async () => {
@@ -94,6 +94,39 @@ test("the title opens it when the user named the place; a head that names anothe
   expect(early[1]!.brief).toContain("b");
   expect(fr.opened).toHaveLength(0);
   expect(fc.events.filter((e) => e.kind === "ack")).toHaveLength(1);
+});
+
+// #304 (live, 0.1.117): the title's open, replaced by the head's, got its card back after the
+// replacement's; its job line then moved to the dropped task, shown as 已取消.
+test("a replaced early open whose card comes back late never takes the job's line", async () => {
+  const { fc, fr, partner, user, early } = setup(async (_i, s) => {
+    s.say("我去看看。");
+    s.emit({ role: "tool", tool: { name: T }, raw: { kind: "tool_call_started", callId: "c1" } });
+    s.emit({ role: "tool", tool: { name: T, input: { title: "t" } }, raw: { kind: "tool_call_title", callId: "c1" } });
+    await Bun.sleep(5);
+    s.emit({ role: "tool", tool: { name: T, input: { title: "t", place: { kind: "folder", path: "/tmp/notes" } } }, raw: { kind: "tool_call_head", callId: "c1" } });
+    await Bun.sleep(5);
+    await fc.callTool("task_open", { title: "t", place: { kind: "folder", path: "/tmp/notes" }, brief: "b" });
+    s.end();
+  });
+  const open = fr.runner.openTaskEarly!;
+  fr.runner.openTaskEarly = async (input, brief, media) => {
+    const late = early.length === 0; // the title's open: its card comes back after the head's
+    const c = await open(input, brief, media);
+    if (late) await Bun.sleep(30);
+    return c;
+  };
+  user("看看 ~/dev/foo 和别的");
+  await partner.idle();
+  await Bun.sleep(60);
+  expect(early.map((e) => e.input.place?.kind)).toEqual(["repo", "folder"]);
+  expect(early[0]!.rejected).toBeDefined();
+  const ack = fc.events.find((e) => e.kind === "ack")!.body as any;
+  const jobs = fc.events.filter((e) => e.stream === "channel" && e.kind === "job_status").map((e) => e.body as any).filter((j) => j.jobId === ack.jobId);
+  expect(jobs.length).toBeGreaterThan(0);
+  expect(jobs.every((j) => j.taskId === "e2")).toBe(true);
+  expect(jobs.some((j) => j.taskId === "e1")).toBe(false);
+  expect(jobs.at(-1)).toMatchObject({ taskId: "e2" });
 });
 
 test("a call that names another place drops the early task and opens the right one", async () => {
@@ -183,4 +216,29 @@ test("a call with the head's own needs keeps the early task", async () => {
   expect(early[0]!.rejected).toBeUndefined();
   expect(early[0]!.brief).toContain("b");
   expect(fr.opened).toHaveLength(0);
+});
+
+// D373 asks a follow-up's first task_open back; opening it early only left a task that never
+// started, a "not started" card under the person's message (0.1.117).
+test("a follow-up to a finished task is not opened early before D373 asks the call back", async () => {
+  let first: unknown;
+  const { fc, partner, user, early, clock } = setup(async (_i, s) => {
+    s.say("我去看看。");
+    s.emit({ role: "tool", tool: { name: T }, raw: { kind: "tool_call_started", callId: "c1" } });
+    s.emit({ role: "tool", tool: { name: T, input: { title: "t", place: { kind: "folder", path: "/tmp/notes" } } }, raw: { kind: "tool_call_head", callId: "c1" } });
+    await Bun.sleep(5);
+    first = await fc.callTool("task_open", { title: "t", place: { kind: "folder", path: "/tmp/notes" }, brief: "b" });
+    s.end();
+  });
+  const at = new Date(clock.now()).toISOString();
+  fc.cards.set("t_done", { taskId: "t_done", title: "查酒店", project: "", place: { kind: "none" }, harness: "codex", attention: "done", residency: "parked", openedAt: at, updatedAt: at } as TaskCard);
+  const u = fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "查酒店" } });
+  fc.core.log.append({ stream: "channel", origin: "partner", kind: "ack", body: { jobId: "job_a", text: "我去查。", replyTo: u.seq } });
+  fc.core.log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId: "job_a", text: "查酒店", state: "running", taskId: "t_done" } });
+  fc.core.log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId: "job_a", text: "查酒店", state: "done", taskId: "t_done" } });
+  user("那旁边那家呢？");
+  await partner.idle();
+  await Bun.sleep(5);
+  expect(first).toMatchObject({ ok: false });
+  expect(early).toHaveLength(0);
 });

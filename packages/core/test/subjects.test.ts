@@ -357,3 +357,40 @@ test("startMsg resolves a secondary partner's latest user message past 200 chann
   log.append({ stream: "task:codex200", persona: "codex", origin: "partner", kind: "task_open", body: { taskId: "codex200", title: "Codex past 200", place: { kind: "none" }, harness: "codex", brief: "Go." } });
   expect(subjects.cardOf("codex200")?.msgSeq).toBe(latestCodex.seq);
 });
+
+// An early open (D120) starts before its brief; when the partner replaces it or is asked back
+// (D373), the runner drops it as "not started". It never ran, so it never gets a card.
+test("an early open dropped as not started leaves no card; the briefed one gets its card", () => {
+  const { log, subjects } = setup();
+  const early = (taskId: string) =>
+    log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title: "修下载按钮", project: "foo", place: { kind: "none" }, harness: "claude-code", brief: "" } });
+  const drop = (taskId: string) => log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_state", body: { taskId, attention: "dropped", residency: "archived", reason: "not started" } });
+  early("a");
+  early("b");
+  drop("a");
+  openTask(log, "b", "修下载按钮"); // the runner's briefed task_open once the brief arrives
+  const cards = log.read({ stream: "channel" }).filter((e) => e.kind === "subject_card");
+  expect(cards.some((e) => JSON.stringify(e.body).includes('"a"'))).toBe(false);
+  expect(subjects.cardOf("a")).toBeUndefined();
+  expect(subjects.cardOf("b")).toMatchObject({ state: "working" });
+});
+
+// An imported thread's open has no brief and no briefed open follows: it keeps the card it had.
+test("an imported task's open, without a brief, still gets its card", () => {
+  const { log, subjects, msg } = setup();
+  const at = "2026-11-20T08:00:00.000Z";
+  const imported = { app: "codex", threadId: "th1", runId: "r1", createdAt: at, at };
+  log.append({ stream: "task:imp", origin: "import", kind: "task_open", body: { taskId: "imp", title: "Fix the flaky test", project: "foo", place: { kind: "none" }, harness: "codex", brief: "", imported } });
+  expect(subjects.cardOf("imp")).toEqual({ key: "task:imp", msgSeq: msg.seq, title: "Fix the flaky test", state: "done", line: "", taskId: "imp", at: AT });
+});
+
+// An early open that fails to start before its brief: no card yet; the briefed open shows the failure.
+test("an early open that fails before its brief shows the failure once the brief arrives", () => {
+  const { log, subjects } = setup();
+  const body = { taskId: "f", title: "修下载按钮", project: "foo", place: { kind: "none" as const }, harness: "claude-code" };
+  log.append({ stream: "task:f", origin: "partner", kind: "task_open", body: { ...body, brief: "" } });
+  log.append({ stream: "task:f", origin: "system", kind: "task_state", body: { taskId: "f", attention: "failed", residency: "archived", reason: "Claude Code isn't signed in" } });
+  expect(subjects.cardOf("f")).toBeUndefined();
+  log.append({ stream: "task:f", origin: "system", kind: "task_open", body: { ...body, brief: "修一下下载按钮。" } });
+  expect(subjects.cardOf("f")).toMatchObject({ state: "failed", line: "Claude Code isn't signed in" });
+});

@@ -1807,8 +1807,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // At the title: only when the user's words already name the place (a repo or folder path).
   // At the head (title + place written): the call's own place; a speculative open that guessed
   // another place (or another AI) is dropped and this one opens instead.
+  /** D373: the finished task this turn's message follows, which its first task_open is asked back about. */
+  function followsFinished(t: TurnState) {
+    const u = [...t.triggers].reverse().find((e) => e.kind === "user_msg" && !(e.body as Bodies["user_msg"]).reply && !(e.body as Bodies["user_msg"]).forwarded);
+    const f = u ? ctx.follows?.(u.seq) : undefined;
+    return f && FINISHED.has(f.attention) && !f.merged ? f : undefined;
+  }
+
   function openEarly(t: TurnState, head: Record<string, unknown>, at: "title" | "head", callId: string | undefined) {
     if (!runner.openTaskEarly || bridgeOnly(t)) return;
+    // D373 asks this call back (the message follows a finished task): opening now would only leave a
+    // task that never starts, a "not started" card under the person's message (live, 0.1.117).
+    if (!t.openWeighed && !t.carried && t.userTexts.length && followsFinished(t)) return;
     const title = typeof head.title === "string" ? head.title.trim() : "";
     if (!title) return;
     const s = (k: string) => (typeof head[k] === "string" && (head[k] as string).trim() ? { [k]: (head[k] as string).trim() } : {});
@@ -1847,7 +1857,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const jobId = prev?.jobId ?? reclaimFailedOpen(t, title, !(typeof head.group === "string" && head.group.trim()) && !(Array.isArray(head.asks) && head.asks.length > 0))?.jobId ?? openLine(t, title).jobId;
     t.unboundAck = null; // this open's line, taken: the next open never shares its job
     let settle!: EarlyOpen["brief"];
-    const brief = new Promise<string>((resolve, reject) => (settle = { resolve, reject }));
+    let dropped = false;
+    const brief = new Promise<string>((resolve, reject) => (settle = { resolve, reject: (err) => ((dropped = true), reject(err)) }));
     brief.catch(() => {});
     let mediaSettle!: EarlyOpen["media"];
     const media = new Promise<MediaRef[]>((resolve) => (mediaSettle = resolve));
@@ -1855,6 +1866,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const replyTo = replyToFor(t);
     const card = runner.openTaskEarly({ persona: core.persona.id, title, place, ...who, language: taskLanguage(t) }, brief, media).then(
       (c) => {
+        // Dropped before its card came back (the head replaced a title's open): the job's line stays
+        // on the open that carries on, never on one that never starts (live, 0.1.117: 已取消 rows).
+        if (dropped) return c;
         t.failedOpens?.delete(jobId);
         t.lastOpenFailed = false;
         jobs.set(c.taskId, { jobId, title: c.title || title, replyTo, state: "running" });
@@ -2933,9 +2947,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // cut-off turn redone.
       if (t && !t.openWeighed && !grouped && !t.carried && t.userTexts.length) {
         t.openWeighed = true;
-        const u = [...t.triggers].reverse().find((e) => e.kind === "user_msg" && !(e.body as Bodies["user_msg"]).reply && !(e.body as Bodies["user_msg"]).forwarded);
-        const f = u ? ctx.follows?.(u.seq) : undefined;
-        if (f && FINISHED.has(f.attention) && !f.merged) {
+        const f = followsFinished(t);
+        if (f) {
           t.opensHandled++;
           const early = t.early.find((e) => !e.used);
           if (early) {
