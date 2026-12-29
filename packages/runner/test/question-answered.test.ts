@@ -765,3 +765,32 @@ test("A turn's end that waits behind a slow read is about that turn, not the nex
   expect(h.answers(a.seq)).toEqual(["task: Looking now.", "task: The second one, by three points."]);
   expect(h.answers(b.seq)).toEqual([]);
 });
+
+test("What it says between its first words and the answer: shown late when nobody is sure it is the same again, hidden when it surely is", async () => {
+  for (const [adds, want] of [[undefined, true], ["adds", true], ["no", false]] as const) {
+    for (const how of ["the time is up", "its turn ends"] as const) {
+      const clock = new FakeClock();
+      const turn = longTurn();
+      const h = await atWork(clock, turn, (q) => {
+        if (!q.id.startsWith("adds")) return meaning(q);
+        if (!adds) throw new Error("timed out");
+        return adds;
+      });
+      const m = await heard(h, turn, "Which one is ahead?", "Looking now.");
+      turn.say("The third set was broken, I left it out.");
+      await Bun.sleep(40);
+      turn.say("The second one, by three points.");
+      await Bun.sleep(40);
+      if (how === "the time is up") await pass(clock, ANSWER_MS + 1);
+      else turn.end();
+      await waitFor(() => h.line(m.seq)?.straight === "answered" && h.answers(m.seq).length === (want ? 3 : 2), `${adds}, ${how}`);
+      await Bun.sleep(60);
+      expect(h.answers(m.seq)).toEqual(["task: Looking now.", "task: The second one, by three points.", ...(want ? ["task: The third set was broken, I left it out."] : [])]);
+      expect(h.wokeFor(m.seq)).toBe(0);
+      turn.end();
+      await Promise.all(stops.splice(0).map((s) => s()));
+      rmSync(dir, { recursive: true, force: true });
+      dir = mkdtempSync(join(tmpdir(), "ducter-answered-"));
+    }
+  }
+}, 30_000);

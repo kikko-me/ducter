@@ -88,7 +88,8 @@ in seconds, or within about a minute, and one, not two. *How it starts:* by itse
    turn ends, one reading of everything it said since looks for the answer: found, that piece is shown; not, Ducter answers.
 5. **What a task says is never dropped on a doubt.** Once Ducter has answered, its later words are shown, unless a reading
    surely says that they tell the same again. A contradiction or a correction always counts as new. No reading, a time-out,
-   short words, the turn's end: shown. Said twice is a small nuisance; a lost result is what this is about.
+   short words, the turn's end: shown. What it said between its first words and its own answer is
+   shown after that answer by the same measure: late rather than never. Said twice is a small nuisance; a lost result is what this is about.
 6. **One thing after another.** What a task says, the time, Ducter's turn and the task's end go through one line per
    task. While Ducter is at its answer, the task's words wait for the end of that turn; before it has begun, they can still
    be the answer, and Ducter has no turn.

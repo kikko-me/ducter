@@ -157,6 +157,8 @@ export function createStraight(d: StraightDeps): Straight {
   const timers = new Map<string, unknown>();
   /** Ducter's turn on it is under way: what the task says meanwhile waits for its end. */
   const begun = new Set<number>();
+  /** Answered by the task, and what it said on the way is still being looked at: Ducter needs no turn on it. */
+  const ending = new Set<string>();
   /** Read, and it asks nothing. */
   const mere = new Set<string>();
   /** The reading couldn't be had: when to try again; and that it was tried again. */
@@ -267,6 +269,14 @@ export function createStraight(d: StraightDeps): Straight {
 
     /** Who gets Ducter's answer. */
     const owed: Hold[] = [];
+    /** Settled now, by the task's own words. */
+    const answered: Hold[] = [];
+    const settle = (h: Hold) => (ending.add(h.id), answered.push(h));
+    /** Whether they tell anything new; nothing where nobody can say. */
+    const anyNew = (to: Hold[], ps: Piece[]) => {
+      const had = said(to[0]!.stream, to[0]!.msgSeq).filter((m) => (m.by ? m.by.taskId === taskId : to.some((h) => h.msgSeq === m.replyTo)));
+      return all(ps).length > READS ? undefined : sure(addsQuestion({ text: to.map((h) => messageOf(h)?.text ?? "").join("\n\n"), told: had.map((m) => m.text).join("\n\n"), now: all(ps) }));
+    };
 
     // First words are shown at once: one message, for all who wait.
     const fresh = new Set<string>();
@@ -288,8 +298,7 @@ export function createStraight(d: StraightDeps): Straight {
     const after = heard().filter(helped);
     const more = over || (mayLook && after.some((h) => unlooked(h).length)) ? news(after) : [];
     if (more.length) {
-      const had = said(after[0]!.stream, after[0]!.msgSeq).filter((m) => (m.by ? m.by.taskId === taskId : after.some((h) => h.msgSeq === m.replyTo)));
-      const pick = done?.media?.length || all(more).length > READS ? "adds" : await sure(addsQuestion({ text: after.map((h) => messageOf(h)?.text ?? "").join("\n\n"), told: had.map((m) => m.text).join("\n\n"), now: all(more) }));
+      const pick = done?.media?.length ? "adds" : await anyNew(after, more);
       if (stopped) return;
       // Read ever less often the longer it goes on: a turn of hours isn't a reading a minute.
       nextLook.set(taskId, d.clock.now() + Math.max(ANSWER_MS, (d.clock.now() - after[0]!.at) / 4));
@@ -324,8 +333,8 @@ export function createStraight(d: StraightDeps): Straight {
       if (!now || begun.has(h.msgSeq)) continue; // elsewhere by now, or Ducter is at it
       if (!shown.length && !card && unseen(now).length) continue; // it spoke while this was read: the next step has it
       const piece = pick?.startsWith("p") ? unread[Number(pick.slice(1)) - 1] : undefined;
-      if (piece) say(now, [piece]), close(now);
-      else if (pick === "shown" || (pick === "no" && (shown.length || (over && readOf(now)?.read)))) close(now);
+      if (piece) say(now, [piece]), settle(now);
+      else if (pick === "shown" || (pick === "no" && (shown.length || (over && readOf(now)?.read)))) settle(now);
       else if (pick === "no") mere.add(h.id);
       else if (pick === undefined && !over && !now.helps && !later.has(h.id)) later.set(h.id, d.clock.now() + AGAIN_MS);
       else {
@@ -338,12 +347,21 @@ export function createStraight(d: StraightDeps): Straight {
     // The end of a turn their words opened: what came of it, unless that was said.
     if (result && !holds.get(end!.from.msgSeq)?.helps && (done?.media?.length ? !fresh.size : !shownBy(end!.from).some((m) => flat(m.text).includes(flat(result.text))))) say(newest, [result]);
     const left = opener && !owed.some((h) => h.id === opener.id) ? live(opener) : undefined;
-    if (left && !left.helps) close(left);
+    if (left && !left.helps && !ending.has(left.id)) settle(left);
 
     // One turn of Ducter's for all of them.
     const pass = owed.flatMap((h) => live(h) ?? []);
     for (const h of pass) mark(h, { ...(h.said ? { said: true } : {}), helps: true });
     for (const h of pass) d.pass(messageAt(h.msgSeq)!);
+
+    // What it said on the way to its answer and nobody has seen: late rather than never, unless it surely tells nothing new.
+    const rest = answered.length ? news(answered).filter((p) => p.seq !== result?.seq) : [];
+    const pick = rest.length ? await anyNew(answered, rest) : "no";
+    if (stopped) return;
+    const now = answered.flatMap((h) => live(h) ?? []);
+    if (pick !== "no" && now.length) post(now.at(-1)!, all(rest), rest.at(-1)!.seq);
+    now.forEach(close);
+    for (const h of answered) ending.delete(h.id);
   }
 
   /** Where the words are in the task's stream, whether its agent has read them, and what it says from where on answers them. */
@@ -602,7 +620,7 @@ export function createStraight(d: StraightDeps): Straight {
     still(msgSeq) {
       const h = holds.get(msgSeq);
       if (!h?.taskId) return true;
-      if (h.answered || !h.helps) return false; // the task has answered, or other work has it now
+      if (h.answered || !h.helps || ending.has(h.id)) return false; // the task has answered, or other work has it now
       begun.add(msgSeq);
       return true;
     },
