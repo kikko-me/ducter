@@ -207,6 +207,8 @@ export function createLoops(o: {
   asked?: (taskId: string) => void;
   /** D1214: the person stopped it and has said nothing since: a round that comes finds it so, which is no failure. */
   stoppedByThem?: (taskId: string) => boolean;
+  /** Work with a list and things left on it (piece-check.ts). */
+  listed?: (taskId: string) => boolean;
 }): Loops {
   const { log, tasks, waiters } = o;
   const clock = o.clock ?? realClock;
@@ -348,6 +350,8 @@ export function createLoops(o: {
   function end(taskId: string, by: NonNullable<TaskLoopBody["endedBy"]>): boolean {
     const s = loops.get(taskId);
     if (!s || s.b.state === "ended") return false;
+    // Work with a list ends when the list does, or when someone says so: never on a condition or a wait of its rounds.
+    if ((by === "condition" || by === "wait") && o.listed?.(taskId)) return false;
     if (s.settle !== undefined) clock.clearTimeout(s.settle);
     write(s, { state: "ended", endedBy: by });
     s.endedAt = clock.now();

@@ -233,6 +233,154 @@ test("nobody hears it, twice: the person is asked once, and their Go starts it a
   expect(h.sent.map((x) => x.text.split("\n")[0])).toEqual(["The user saw that this work had stopped and says: go on."]);
 });
 
+test("a session that is dead at night: asked once, tried again every hour, and the talk says it goes on only when it does", async () => {
+  const h = await boot();
+  await listed(h);
+  const said = () => h.core.log.read({ kinds: ["piece_check"], limit: 200 }).flatMap((e) => listSaid(e) ?? []);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(4 * 60 * MIN, 5 * MIN);
+  expect([h.cards().length, h.sent.length, said().length]).toEqual([1, 0, 0]);
+  h.refuse = false;
+  const until = h.sent.length;
+  for (let i = 0; i < 13 && h.sent.length === until; i++) await h.go(5 * MIN);
+  expect(h.sent.length).toBe(1);
+  expect(h.core.decisions.isPending(h.cards()[0]!.decisionId)).toBe(true); // sent is not begun
+  h.run("t1");
+  await h.go(MIN);
+  expect(h.core.decisions.isPending(h.cards()[0]!.decisionId)).toBe(false);
+  expect(h.check.state("t1").rest).toBe("working");
+  expect(h.pieces.of("t1").pieces.filter((p) => p.state === "doing").length).toBe(1);
+  expect(said()).toMatchObject([{ say: "again" }]);
+  expect((said()[0] as { ms: number }).ms).toBeGreaterThan(4 * 60 * MIN);
+  h.rest("t1"); // and its next stop is one like any other, not a question at once
+  await h.go(8 * MIN);
+  expect([h.cards().length, h.sent.length]).toEqual([1, 2]);
+});
+
+test("leave it stopped means nobody tries again", async () => {
+  const h = await boot();
+  await listed(h);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(40 * MIN);
+  h.core.decisions.decide(h.cards()[0]!.decisionId, "hold");
+  h.refuse = false;
+  await h.go(5 * 60 * MIN, 5 * MIN);
+  expect(h.sent.length).toBe(0);
+});
+
+test("a question while a helper goes on: the work isn't at rest for it; with nothing live it is", async () => {
+  const h = await boot();
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d_x", taskId: "t1", question: "Blue or green?", reversible: true, defaultOption: "hold" } } as never);
+  h.core.tasks.setState("t1", "needs_you", "warm");
+  expect(h.check.state("t1").rest).toBe("working");
+  h.core.tasks.setState("r1", "done", "warm");
+  expect(h.check.state("t1").rest).toBe("asked");
+});
+
+test("the person wants something there changed: the talk says on what it is noted", async () => {
+  const h = await boot();
+  await listed(h);
+  h.read = (f) => (f.lines.some((l) => l.who === "person") ? [{ n: 2, state: "open", note: "one list, no columns", see: [f.lines.findIndex((l) => l.who === "person") + 1] }] : []);
+  h.say("task_event", "t1", { role: "user", from: "user", text: "Put search in one list, no columns" }, "user");
+  h.report("t1", "on it");
+  await h.go(READ_EVERY_MS);
+  const lines = h.core.log.read({ kinds: ["pieces"], limit: 50 }).flatMap((e) => listSaid(e) ?? []);
+  expect(lines.at(-1)).toEqual({ say: "theirs", names: ["Search"] });
+});
+
+test("work with a list ends when its list does: no report, loop, goal or failure ends it before, and its goal is what all of it is for", async () => {
+  const h = await boot();
+  await listed(h);
+  h.core.work.untils.start({ taskId: "t1", condition: "it is as fast as the old one" });
+  const at = () => h.core.tasks.get("t1")!.attention;
+  for (let i = 0; i < 5; i++) {
+    h.run("t1");
+    h.report("t1", "the same as before", "done");
+    await flush();
+    h.rest("t1");
+    await flush();
+  }
+  h.core.tasks.setState("t1", "done", "warm");
+  h.core.tasks.setState("t1", "failed", "parked", "its session ended");
+  expect(at()).toBe("blocked");
+  expect(h.core.work.untils.goal("t1")).toBe("it is as fast as the old one");
+  await h.go(MIN);
+  expect(h.sent.map((s) => [s.text.includes("Sidebar"), s.text.includes("as fast as the old one")])).toEqual([[true, true]]);
+  h.run("t1");
+  for (const p of h.pieces.of("t1").pieces) h.pieces.say("t1", p.id, true);
+  h.report("t1", "all of it is there", "done");
+  h.rest("t1");
+  await h.go(2 * EVERY_MS);
+  expect([at(), h.core.work.untils.active("t1"), h.sent.length]).toEqual(["done", false, 1]);
+});
+
+test("rounds of its own on a timer: their condition ends them only once the list is done, the person whenever they say", async () => {
+  const h = await boot();
+  await listed(h);
+  h.core.work.loops.startFile("t1", { everyMs: 30 * MIN });
+  expect([h.core.work.loops.end("t1", "condition"), h.core.work.loops.get("t1")?.state]).toEqual([false, "on"]);
+  for (const p of h.pieces.of("t1").pieces) h.pieces.say("t1", p.id, true);
+  expect(h.core.work.loops.end("t1", "condition")).toBe(true);
+  await listed(h, "t2");
+  h.core.work.loops.startFile("t2", { everyMs: 30 * MIN });
+  expect(h.core.work.loops.end("t2", "user")).toBe(true);
+});
+
+test("everything is done and it never said so: told once to finish up", async () => {
+  const h = await boot();
+  await listed(h);
+  for (const p of h.pieces.of("t1").pieces) h.pieces.say("t1", p.id, true);
+  h.rest("t1");
+  await h.go(60 * MIN, 5 * MIN);
+  expect(h.sent.map((s) => s.text.includes("Everything on the list is done"))).toEqual([true]);
+  expect(h.cards().length).toBe(0);
+});
+
+test("the person ends it with things left: it is put down, not done", async () => {
+  const h = await boot();
+  await listed(h);
+  h.report("t1", "done for now", "done");
+  await flush();
+  h.rest("t1");
+  await h.core.endTask("t1");
+  expect(h.core.tasks.get("t1")!.attention).toBe("dropped");
+});
+
+test("somebody's look finds two things broken while it still looks at others: the one who made them hears it at the next look", async () => {
+  const h = await boot();
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.read = (f) => f.lines.flatMap((l, i): PieceRead[] => (l.text.includes("two fail") ? [{ n: 2, state: "doing", note: "two searches still fail", see: [i + 1] }] : l.text.includes("I made") ? [{ n: 2, state: "made", see: [i + 1] }] : []));
+  h.report("t1", "I made Search", "done");
+  h.rest("t1");
+  await h.go(12 * MIN);
+  expect(h.sent.length).toBe(0); // it is being looked at: no reason to call anybody
+  h.report("r1", "Search: two fail, still testing the rest");
+  await h.go(EVERY_MS);
+  expect(h.sent.map((s) => [s.taskId, s.text.includes("“Search”"), s.text.includes("two searches still fail")])).toEqual([["t1", true, true]]);
+  h.run("t1");
+  await h.go(20 * MIN);
+  expect(h.sent.length).toBe(1);
+});
+
+test("what moved is counted from the look before this one", async () => {
+  const h = await boot();
+  await listed(h);
+  h.pieces.visit("t1");
+  expect(h.pieces.seen("t1")).toBeUndefined();
+  await h.go(10 * MIN);
+  h.pieces.visit("t1"); // the same look
+  await h.go(60 * MIN, 5 * MIN);
+  h.pieces.visit("t1");
+  expect(h.pieces.seen("t1")).toBe("2026-12-29T08:00:00.000Z");
+});
+
 test("starts have a budget: four an hour, twelve while nothing gets done, then the person", async () => {
   const h: H = await boot({ send: (id) => (h.run(id), h.report(id, "looked at it again"), h.rest(id)) });
   await listed(h);
@@ -381,7 +529,8 @@ test("what a client gets: how far on the card, the helper under the work, the wh
   const ws = new WebSocket(`ws://127.0.0.1:${h.core.port}/ws`, { headers: { Authorization: `Bearer ${h.core.token}` } } as never);
   stops.push(() => ws.close());
   const got: { list?: { done: number } }[] = [];
-  ws.onmessage = (m) => ((f) => f.t === "task_list" && got.push(f))(JSON.parse(String(m.data)));
+  const answers: unknown[] = [];
+  ws.onmessage = (m) => ((f) => (f.t === "task_list" && got.push(f), f.t === "task_list_done" && answers.push([f.op, f.id, f.ok])))(JSON.parse(String(m.data)));
   await new Promise((r) => (ws.onopen = r));
   ws.send(JSON.stringify({ t: "hello", client: "web", cursors: {} }));
   ws.send(JSON.stringify({ t: "task_list", taskId: "t1" }));
@@ -391,6 +540,9 @@ test("what a client gets: how far on the card, the helper under the work, the wh
   await until(2);
   ws.send(JSON.stringify({ t: "task_list_act", taskId: "t1", op: "off" }));
   await until(3);
+  ws.send(JSON.stringify({ t: "task_list_act", taskId: "t1", op: "good", id: "p99" }));
+  while (answers.length < 3) await tick();
+  expect(answers).toEqual([["good", "p1", true], ["off", undefined, true], ["good", "p99", false]]);
   expect(got.map((f) => f.list?.done)).toEqual([0, 1, undefined]);
 });
 

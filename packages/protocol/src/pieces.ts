@@ -48,6 +48,10 @@ export interface PiecesEvent {
   grew?: string[];
   /** The names of what was ticked and is found broken, or wanted otherwise: back among what is left. */
   back?: string[];
+  /** The person opened it. Only when: it changes nothing. */
+  seen?: true;
+  /** The names of what was there and now has a change the person asked for. */
+  theirs?: string[];
 }
 
 export interface Piece {
@@ -64,6 +68,8 @@ export interface Piece {
   at: string;
   heard?: string;
   closedAt?: string;
+  /** First worked on. */
+  begunAt?: string;
   tries: number;
 }
 
@@ -111,6 +117,7 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
     if (c.unsure !== undefined) c.unsure ? (p.unsure = true) : delete p.unsure;
     if (c.state && c.state !== p.state) {
       if (c.state === "failed") p.tries++;
+      if (c.state !== "open" && c.state !== "gone") p.begunAt ??= at;
       if (c.state === "closed") {
         p.closedAt = movedAt = at;
         delete p.unsure;
@@ -162,6 +169,10 @@ export interface TaskListView {
   done: number;
   left: number;
   items: TaskListItem[];
+  /** Of what is left, how many are begun. */
+  begun?: number;
+  /** What moved since the person last had it open; absent: nothing, or never opened before. */
+  since?: { at: string; done: number; begun: number };
   /** The last time things came to it. */
   added?: { at: string; names: string[] };
   /** What the person said and it is held to, newest first. */
@@ -172,6 +183,8 @@ export interface TaskListView {
 export interface TaskListLine {
   done: number;
   left: number;
+  /** Of what is left, how many are begun: said while nothing is done yet. */
+  begun?: number;
   now: string[];
   rest: ListRest;
 }
@@ -179,7 +192,7 @@ export interface TaskListLine {
 /** Begun, and nothing said of it for this long before the newest word on any of them: it isn't what is worked on now. */
 export const LATELY_MS = 2 * 3_600_000;
 /** The list as it is shown: under way first, then what can start, then what waits, then done, the newest first. */
-export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; decided?: { at: string; text: string }[]; who?: (taskId: string) => string | undefined; /** The tasks that look at something right now. */ looking?: (p: Piece) => boolean }): TaskListView {
+export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; who?: (taskId: string) => string | undefined; /** The tasks that look at something right now. */ looking?: (p: Piece) => boolean }): TaskListView {
   const all = r.pieces.filter((p) => p.state !== "gone");
   const name = new Map(all.map((p) => [p.id, p]));
   const last = Math.max(0, ...all.map((p) => Date.parse(p.heard ?? "") || 0));
@@ -196,20 +209,22 @@ export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRes
   const items = all.map(item).map((x, i) => ({ x, i })).sort((a, b) => order[a.x.at] - order[b.x.at] || (a.x.at === "done" ? (b.x.closedAt ?? "").localeCompare(a.x.closedAt ?? "") : a.x.at === "now" ? heard(b.x).localeCompare(heard(a.x)) : Number(b.x.state === "doing") - Number(a.x.state === "doing") || (a.x.after?.length ?? 0) - (b.x.after?.length ?? 0)) || a.i - b.i).map(({ x }) => x);
   const done = all.filter((p) => p.state === "closed").length;
   const added = r.grew.at(-1);
-  return { taskId, rest: o.rest, done, left: all.length - done, items, ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}) };
+  const begun = all.filter((p) => isOpen(p) && p.state !== "open").length;
+  const moved = o.seen ? { at: o.seen, done: all.filter((p) => (p.closedAt ?? "") > o.seen!).length, begun: all.filter((p) => isOpen(p) && p.state !== "open" && (p.begunAt ?? "") > o.seen!).length } : undefined;
+  return { taskId, rest: o.rest, done, left: all.length - done, ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}) };
 }
 /** At most three names: the line has no room for more. */
-export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "items" | "rest">): TaskListLine => ({ done: v.done, left: v.left, now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest });
+export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "begun" | "items" | "rest">): TaskListLine => ({ done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest });
 
 /** A stop shorter than this is nothing to tell. */
 export const STILL_SAID_MS = 5 * 60_000;
 /** What one of the list's Log lines says in the talk; most say nothing. */
-export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[] } | { say: "again"; ms: number; name?: string };
+export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[] } | { say: "theirs"; names: string[] } | { say: "again"; ms: number; name?: string };
 export function listSaid(e: { kind: string; body: unknown }): ListSaid | undefined {
   if (e.kind === "pieces") {
     const b = e.body as PiecesEvent;
-    return b.list === "shown" ? { say: "list", n: b.n ?? 0 } : b.list === "off" ? { say: "off" } : b.grew?.length ? { say: "grew", names: b.grew, ...(b.back?.length ? { back: b.back } : {}) } : b.back?.length ? { say: "back", names: b.back } : undefined;
+    return b.list === "shown" ? { say: "list", n: b.n ?? 0 } : b.list === "off" ? { say: "off" } : b.grew?.length ? { say: "grew", names: b.grew, ...(b.back?.length ? { back: b.back } : {}) } : b.back?.length ? { say: "back", names: b.back } : b.theirs?.length ? { say: "theirs", names: b.theirs } : undefined;
   }
   const c = e.body as { act?: string; why?: string; still?: number; name?: string };
-  return e.kind === "piece_check" && c.act === "told" && c.why === "stopped" && (c.still ?? 0) >= STILL_SAID_MS ? { say: "again", ms: c.still!, ...(c.name ? { name: c.name } : {}) } : undefined;
+  return e.kind === "piece_check" && c.act === "again" && (c.still ?? 0) >= STILL_SAID_MS ? { say: "again", ms: c.still!, ...(c.name ? { name: c.name } : {}) } : undefined;
 }

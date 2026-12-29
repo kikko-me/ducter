@@ -16,7 +16,7 @@ const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
 const named = (names: string[]) => names.join(t("list.sep"));
 
 /** 做完 10，还剩 18. */
-export const listLead = (l: Pick<TaskListLine, "done" | "left">): string => (l.left ? t("pieces.line", l.done, l.left) : l.done === 1 ? t("pieces.over.one") : t("pieces.over", l.done));
+export const listLead = (l: Pick<TaskListLine, "done" | "left" | "begun">): string => (l.left && !l.done && l.begun ? t("pieces.begun", l.begun, l.left) : l.left ? t("pieces.line", l.done, l.left) : l.done === 1 ? t("pieces.over.one") : t("pieces.over", l.done));
 /** What it is on, or why nothing moves. */
 export function listNow(l: TaskListLine): string {
   if (A.status === "offline") return t("pieces.offline");
@@ -34,9 +34,10 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
   if (!l) return null;
   // The list has the same numbers a moment sooner or later than the row: the newer whole list wins.
   const v = A.S.lists.get(task.id);
-  const at = v ? { done: v.done, left: v.left, now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest } : l;
+  const at = v ? { done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest } : l;
   const now = v ? v.items.filter((i) => i.at === "now").length : l.now.length;
-  const [lead, sub] = [listLead(at), listNow(at)];
+  // Beside its open list the line is short while the work goes on: the list says what is worked on.
+  const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && A.status !== "offline" ? "" : listNow(at)];
   return <ListLineRow mark={<RowMark k={signOf(at)} />} lead={lead} sub={sub} done={at.done} now={now} total={at.done + at.left} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
 }
 
@@ -76,6 +77,8 @@ function Thing({ taskId, i, still, quiet }: { taskId: string; i: TaskListItem; s
   );
 }
 
+/** What moved since they last had it open. */
+export const sinceWords = (s: { done: number; begun: number }): string => (s.done && s.begun ? t("pieces.since.both", s.done, s.begun) : s.done ? t("pieces.since.done", s.done) : t("pieces.since.begun", s.begun));
 /** How many of the next and of the done things stand open; the rest is one fold. */
 const NEXT = 4;
 const DONE = 2;
@@ -90,6 +93,7 @@ export function ListPage({ task }: { task: Task }) {
   const [now, [next, later], [done, before]] = [of("now"), cut(of("next"), NEXT), cut(of("done"), DONE)];
   return (
     <div class="work-list">
+      {v.since && <p class="bench-note quiet">{sinceWords(v.since)}</p>}
       {now.length > 0 && <Part label={t(still ? "pieces.sec.half" : "pieces.sec.now")}>{rows(now)}</Part>}
       {next.length > 0 && (
         <Part label={t("pieces.sec.next")}>
@@ -132,6 +136,7 @@ export function listSaidWords(s: ListSaid): string {
   const back = (names: string[]) => t("pieces.said.back", named(names));
   if (s.say === "grew") return [t("pieces.said.grew", s.names.length, named(s.names)), ...(s.back ? [back(s.back)] : [])].join(A.L.lang === "en" ? ". " : "。");
   if (s.say === "back") return back(s.names);
+  if (s.say === "theirs") return t("pieces.said.theirs", named(s.names));
   return s.name ? t("pieces.said.again", dur(s.ms), s.name) : t("pieces.said.again.bare", dur(s.ms));
 }
 export function ListSays({ task, s, at }: { task: Task; s: ListSaid; at: string }) {

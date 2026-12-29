@@ -871,7 +871,8 @@ export function quietRuns(events: LogEvent[]): QuietRun[] {
       wake = { seq: ev.seq, ts: ev.ts };
       continue;
     }
-    if (p) loud = true;
+    // What the talk says of the list (it grew, a tick was taken back, it goes on again) is news.
+    if (p || listSaid(ev)) loud = true;
     if (ev.kind === "task_event") {
       const tool = (ev.body as Bodies["task_event"]).tool;
       if (tool && /(^|__)review_report$/.test(tool.name)) {
