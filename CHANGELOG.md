@@ -3,13 +3,14 @@
 ## 0.1.348 - 2026-12-30
 
 <!-- whats-new
-zh: 任务说做完了，可你交代的事还差一步：那一步会有人接着做
-en: When a task says it's done but a step you asked for is left, that step gets done
+zh: 任务说做完了却还差一步时，Ducter 会留意，让那一步接着做下去
+en: When a task says it's done but a step is left, Ducter looks out for it
 -->
 
 **Done means all of it**
 - A task sometimes says it's done and names what comes next, such as running it on your other computer. If you asked for that
-  step, it no longer lies there until you ask: the task goes on with it, or your partner sees that another task does it.
+  step, Ducter now looks out for it: the task goes on with it, or your partner sees that another task does it. It won't notice
+  every one, so still say so when something is missing.
 - If only you can do that step, you're asked once.
 - Ideas, known limits and what you said to leave stay as they are.
 
