@@ -195,7 +195,7 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
       canCompact: typeof s.compact === "function",
       ...(typeof s.stopBackground === "function" ? { canStop: true } : {}),
       ...(typeof s.tune === "function" ? { canTune: true } : {}),
-      ...("onPermission" in s ? { asks: true } : {}),
+      ...("onPermission" in s ? { asks: true, ...((p) => (p ? { perm: p } : {}))((s as AcpSession).pendingPermission()) } : {}),
       ...(own ? { own } : {}),
     };
   };

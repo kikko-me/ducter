@@ -123,6 +123,7 @@ interface Turn {
   waited: Set<string>; // tasks that tried a tool during it
   visited: Set<string>; // hosts the user's tab went to
   cookies?: Map<string, number>; // per site, at the start (a sign-in shows as more of them)
+  at: number; // their last tap or key in it
 }
 
 export interface LiveStats {
@@ -149,6 +150,8 @@ export interface Live {
   /** The socket went away: close its views (not done). */
   drop(sink: LiveSink): Promise<void>;
   /** Open views (tests). */
+  /** When the person last touched a page in their own turn; 0 with none. A window left open isn't hands. */
+  handAt(): number;
   views(): { id: string; profile: string; decisionId: string; kind: string; turn: LiveTurn }[];
   /** D190: how a view's stream is doing (tests and the measurements). */
   stats(id: string): LiveStats | undefined;
@@ -367,7 +370,8 @@ export function createLive(d: LiveDeps): Live {
       }
     }
     const prev = turns.get(v.profile);
-    const t: Turn = prev ? Object.assign(prev, { by: v.id }) : { by: v.id, taskId: v.taskId, waited: new Set(), visited: new Set() };
+    const t: Turn = prev ? Object.assign(prev, { by: v.id }) : { by: v.id, taskId: v.taskId, waited: new Set(), visited: new Set(), at: 0 };
+    t.at = Date.now();
     turns.set(v.profile, t);
     d.host.setLive(v.profile, v.id);
     if (!prev) {
@@ -586,6 +590,7 @@ export function createLive(d: LiveDeps): Live {
       if (input.kind === "resize") return void (await resize(v, input));
       if (!holds(v) || !v.sessionId) return;
       d.host.touch(v.profile);
+      turns.get(v.profile)!.at = Date.now();
       const send = cdp(v);
       switch (input.kind) {
         case "mouse": {
@@ -734,6 +739,7 @@ export function createLive(d: LiveDeps): Live {
       }
     },
 
+    handAt: () => Math.max(0, ...[...turns.values()].map((t) => t.at)),
     views: () => [...views.values()].map((v) => ({ id: v.id, profile: v.profile, decisionId: v.decisionId, kind: v.kind, turn: turnOf(v) })),
 
     stats(id) {

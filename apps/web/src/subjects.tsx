@@ -10,7 +10,8 @@ import { AskMark } from "./asks.tsx";
 import { duration } from "./format.ts";
 import { HoverReply, replyKey, replyOfCard } from "./reply.tsx";
 import { RowMark } from "./row.tsx";
-import { replacesReason } from "./where.ts";
+import { mendBrowser } from "./set-land.ts";
+import { browserHeldOn, deviceWait, replacesReason } from "./where.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
@@ -36,6 +37,7 @@ export function SubjectCards({ cards, msgSeq }: { cards: SubjectCard[]; msgSeq?:
     <section class="subjects" aria-label={t("subject.label")}>
       {cards.map((c) => {
         const s = stateOf(c);
+        const held = s.mark === "needs_you" ? browserHeldOn(c.line) : undefined;
         const rk = replyKey(replyOfCard(msgSeq ?? c.msgSeq, c));
         return (
           <div class={`subject-card s-${s.mark}`} key={c.key} data-subject={c.key} data-reply={rk}>
@@ -44,7 +46,7 @@ export function SubjectCards({ cards, msgSeq }: { cards: SubjectCard[]; msgSeq?:
               class="subject-row"
               disabled={!c.taskId}
               aria-label={`${c.title}: ${s.word}`}
-              onClick={() => c.taskId && A.openTaskPage(c.taskId)}
+              onClick={() => (held ? mendBrowser(held) : c.taskId && A.openTaskPage(c.taskId))}
             >
               {s.mark === "left" ? <RowMark k="stopped" /> : <AskMark state={s.mark} />}
               <span class="subject-text">
@@ -56,7 +58,7 @@ export function SubjectCards({ cards, msgSeq }: { cards: SubjectCard[]; msgSeq?:
                 </span>
                 {c.line && (
                   <span class="subject-line" dir="auto">
-                    {replacesReason(c.line) ?? c.line}
+                    {deviceWait(c.line) ?? replacesReason(c.line) ?? c.line}
                   </span>
                 )}
                 {c.info && (

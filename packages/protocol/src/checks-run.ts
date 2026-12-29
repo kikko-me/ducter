@@ -86,7 +86,8 @@ export const realExec: Exec = async (argv, { cwd, env, timeoutMs }) => {
     // D483: the whole answer is read and evaluated (up to CHECK_READ_MAX); only what is passed on is cut.
     const [out, err] = await Promise.all([readUpTo(p.stdout, CHECK_READ_MAX), readUpTo(p.stderr, CHECK_MAX_OUTPUT)]);
     const exitCode = await p.exited;
-    if (timedOut || p.signalCode) throw new Error(`timed out after ${Math.round(timeoutMs / 1000)} s`);
+    if (timedOut) throw new Error(`timed out after ${Math.round(timeoutMs / 1000)} s`);
+    if (p.signalCode) throw new Error(`${argv[0]} was ended by ${p.signalCode}`); // it crashed or was killed: no slow check
     // A failing command's reason is on stderr; the predicate reads stdout.
     if (out.text) return { exitCode, stdout: out.text, ...(out.truncated ? { truncated: true } : {}) };
     return { exitCode, stdout: exitCode !== 0 ? err.text : "" };

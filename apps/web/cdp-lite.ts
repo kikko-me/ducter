@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hasEnded } from "@ducter/protocol/src/which.ts";
 
 const CHROME = [process.env.CHROME_PATH, process.env.DUCTER_CHROME, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"].find(
   (p): p is string => !!p && existsSync(p),
@@ -107,8 +108,8 @@ export async function openPage(o: PageOpts): Promise<Page> {
         ws.close();
       } catch {}
       chrome.kill();
-      for (let i = 0; i < 100 && chrome.exitCode === null; i++) await sleep(20);
-      if (chrome.exitCode === null) chrome.kill("SIGKILL");
+      for (let i = 0; i < 100 && !hasEnded(chrome); i++) await sleep(20);
+      if (!hasEnded(chrome)) chrome.kill("SIGKILL");
       try {
         rmSync(profile, { recursive: true, force: true });
       } catch {}

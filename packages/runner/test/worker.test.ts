@@ -10,6 +10,7 @@ import { scriptedRuntime, type ScriptedTurn } from "@botiverse/oar/testing";
 import type { Bodies } from "@ducter/protocol";
 import type { WorkerLink, WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
 import { DEVICE_BACK, createOarHarnessPort, createRunner, createWorkerHost, registerTaskTools, rewriteMcp, unreachableReason } from "../src/index.ts";
+import { remoteHarness } from "../src/remote.ts";
 import { asleepReason } from "../src/runner.ts";
 import { remoteStartMs, slowOpen, startDeadlineMs } from "../src/open-wait.ts";
 import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
@@ -640,6 +641,23 @@ test("D772: an ACP agent's permission request on a worker is held on the home an
   expect(answered[0]).toStartWith("Allow"); // the person's words, as on the home
   expect(prompts.length).toBe(before); // the answer is not a new prompt
   await runner.dispose();
+});
+
+test("D1232: a home that starts again takes the open question up with the session, and its answer goes there", async () => {
+  const calls: { op: string; args: { text?: string } }[] = [];
+  const perm = { title: "Run npm test?", options: [] };
+  const link = {
+    id: "vps-2", name: "vps-2", numbered: () => true, onSession: () => () => {}, ack: () => {},
+    call: async (op: string, args: object) => (calls.push({ op, args }), op === "attach" ? { canSteer: false, asks: true, busy: true, last: 3, perm } : { busy: true, taken: true }),
+  } as unknown as WorkerLink;
+  const got = await remoteHarness(link).attach("k1", 3);
+  const s = got!.session as unknown as import("../src/acp.ts").AcpSession;
+  const asked: unknown[] = [];
+  s.onPermission((p) => asked.push(p));
+  expect(asked).toEqual([perm]);
+  expect(await s.answerPermission("Allow")).toBe(true);
+  expect(calls.at(-1)).toMatchObject({ op: "send", args: { text: "Allow" } });
+  expect(s.pendingPermission()).toBeUndefined();
 });
 
 // D772 (found walking D763's flow): a task opened on the home's own ACP agent starts on it;

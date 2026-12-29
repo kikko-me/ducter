@@ -261,7 +261,7 @@ export function UpdateAllCard() {
           <Btn kind="primary" grow label={t(n === 1 ? "upall.button.one" : "upall.button")} onClick={() => A.startUpdateAll()} />
         </div>
         {/* A Mac the block below names isn't said twice: its line to run says it (said once). */}
-        {notNowNotes(v.notNow.filter((x) => x.why === "offline" || !installers.some((g) => g.names.includes(x.deviceName) && (x.why === "app_old" || !!g.why)))).map((line) => (
+        {notNowNotes(v.notNow.filter((x) => !A.devices?.some((d) => (d.home ? "local" : d.id) === x.device && d.update?.nightly)).filter((x) => x.why === "offline" || !installers.some((g) => g.names.includes(x.deviceName) && (x.why === "app_old" || !!g.why)))).map((line) => (
           <div class="ua-note quiet" key={line}>
             {line}
           </div>

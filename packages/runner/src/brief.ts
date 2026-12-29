@@ -499,6 +499,11 @@ export function resumeAfterRestart(noReportTool = false): string {
     : RESUME_AFTER_RESTART;
 }
 
+/** Its permission question was open when its process ended: the request is gone, and no answer is not a yes. */
+export function askLost(question: string): string {
+  return `Your process ended while you waited for permission, and the request went with it. Nobody answered it, so it is not granted:\n${question}\nIf the work still needs that step, ask for the permission again before you take it.`;
+}
+
 /** First turn of a task resumed after the main process restarted mid-turn. */
 export const RESUME_AFTER_RESTART =
   "Your previous turn was cut off (the host restarted). Check where the work stands, then continue the task. Report via report_to_main when done, blocked, or needing a decision.";
