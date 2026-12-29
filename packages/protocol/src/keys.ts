@@ -152,3 +152,13 @@ export function writeKey(dataDir: string, name: string, value: string): void {
   kept.push(`${name}=${value}`);
   writePrivate(path, kept.join("\n") + "\n");
 }
+
+/** Takes one key out of the file again. */
+export function dropKey(dataDir: string, name: string): void {
+  const path = join(dataDir, KEYS_FILE);
+  const prior = readText(path);
+  if (prior === undefined) return;
+  const lines = prior.split("\n");
+  const kept = lines.filter((l) => l.trim().startsWith("#") || ASSIGN.exec(l)?.[1] !== name);
+  if (kept.length !== lines.length) writePrivate(path, kept.join("\n"));
+}

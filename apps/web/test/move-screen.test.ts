@@ -10,7 +10,9 @@ const OLD = (leaving: object, why?: MoveBroke) => ({ leaving, ...(why ? { broke:
 const wait = { at: "waiting", address: "http://192.168.1.20:7777", code: "K", until: "" };
 const got = { at: "received", from: "Old", asOf: "", entries: 1 };
 const gone = { at: "gone", taken: true, since: "", address: "http://192.168.1.20:7777" };
-const ALL: MoveBroke[] = ["wrong_code", "unreachable", "broke_off", "damaged", "no_space", "older", "expired", "passphrase", "not_home_network", "other_runs", "tasks_lent", "failed"];
+const place = { kind: "drive", app: "google_drive", name: "Google Drive", account: "ada@example.com", at: "/Users/ada/Google Drive" } as const;
+const places = [{ id: "a", kind: "drive", app: "google_drive", name: "Google Drive", account: "ada@example.com" }] as const;
+const ALL: MoveBroke[] = ["not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place", "wrong_code", "unreachable", "broke_off", "damaged", "no_space", "older", "expired", "passphrase", "not_home_network", "other_runs", "tasks_lent", "failed"];
 
 describe("D1211 which screen a view is", () => {
   test("the new computer, state by state", () => {
@@ -63,6 +65,24 @@ describe("D1211 which screen a view is", () => {
     for (const l of ["zh", "en"] as const)
       for (const k of ["wrong_code", "expired", "unreachable", "older", "no_space", "not_home_network", "tasks_lent", "failed", "broke_off", "damaged"]) expect(arriveWords[l][`mv.err.${k}`]).toBeTruthy();
     expect((screenOf(NEW(wait, "expired")) as { said?: string }).said).toBeUndefined();
+  });
+
+  test("D1212: from a backup: the places, the look, what was found, and why not", () => {
+    const at = { at: "choose", copies: [], places };
+    expect(screenOf(NEW(at))).toEqual({ id: "choose" });
+    expect(screenOf(NEW({ at: "choose", copies: [] }), { from: true })).toEqual({ id: "from", places: [], copies: [] }); // a server with no drive still starts from its bucket
+    expect(screenOf(NEW(at), { from: true })).toEqual({ id: "from", places, copies: [] } as never);
+    expect(screenOf(NEW({ at: "looking", place, asks: true }))).toEqual({ id: "going", step: "looking", place: "Google Drive", asks: true });
+    const found = { at: "found", from: "Old", backups: [{ id: "1", at: "2026-12-28T03:12:00Z", bytes: 1 }] };
+    expect(screenOf(NEW(found))).toMatchObject({ id: "found", from: "Old" });
+    expect(screenOf(NEW(found, "damaged"))).toMatchObject({ id: "found", err: "damaged" });
+    // A page opened after the try ended still knows which place it was about.
+    for (const why of ["passphrase", "nothing", "not_there", "damaged", "failed"] as const)
+      expect(screenOf({ ...NEW({ ...at, copies }), broke: { why, place } } as MoveView)).toMatchObject({ id: "from", err: why, picked: places[0] });
+    // A place that isn't offered any more: chosen again from the list.
+    expect(screenOf({ ...NEW({ at: "choose", copies: [], places: [] }), broke: { why: "not_there", place } } as MoveView)).toEqual({ id: "from", places: [], copies: [], err: "not_there" });
+    // A file in Ducter's own folder keeps its own page.
+    expect(screenOf(NEW({ ...at, copies }, "passphrase"))!.id).toBe("file");
   });
 
   test("both languages say the same things, with the same number of blanks, joined by no dots", () => {

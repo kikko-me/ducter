@@ -96,7 +96,7 @@ func TestSetFindEntriesAreTheirPanesWords(t *testing.T) {
 		"menubar": "with a local Mac", "uilang": "with a local Mac", "details2": "with a local Mac", "sound": "with a local Mac",
 		"look": "with a local Mac", "folder": "with a local Mac", "ghsign": "with a local Mac", "logs": "with a local Mac", "remove": "with a local Mac",
 		"devices": "with a local Mac", "lend": "with a local Mac", "autoupdate": "with updates", "versions": "with updates",
-		"tasks": "with agents", "newtasks": "with agents", "thinks": "with a brain", "about": "with Mem's glance", "trust": "", "move": "on a home that can move (D1211)", "bring": "on one nothing was said to yet",
+		"tasks": "with agents", "newtasks": "with agents", "thinks": "with a brain", "about": "with Mem's glance", "trust": "", "move": "on a home that can move (D1211)", "bring": "on one nothing was said to yet", "backup": "on a home that keeps backups (D1212, TestFindBackup)",
 	}
 	app, tt := homeApp(t, i18n.ZH, false)
 	app.Receive(protocol.ServerFrame{T: "proactive_day", Day: &protocol.ProactiveDay{}})

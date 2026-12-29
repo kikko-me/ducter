@@ -5497,3 +5497,261 @@ type FormField struct {
 	Options []string `json:"options,omitempty"`
 	Value   any      `json:"value,omitempty"`
 }
+
+// ---------- D1212: backups (packages/protocol/src/backup.ts), over HTTP on the home's own port ----------
+
+// BackupPath is the door: GET says where backups stand, POST is one verb and answers with the same view.
+const BackupPath = "/backup"
+
+// PlaceOffer is a place a computer already has, by its name: Kind is drive, disk or share.
+type PlaceOffer struct {
+	ID      string  `json:"id"`
+	Kind    string  `json:"kind"`
+	Name    string  `json:"name"`
+	App     string  `json:"app,omitempty"`     // google_drive, dropbox, onedrive, icloud, box, nutstore, synology
+	Account string  `json:"account,omitempty"` // only when the same app has two there
+	Free    float64 `json:"free,omitempty"`    // bytes, when the system knows
+}
+
+// BackupPlace is a place that was chosen: Kind is an offer's, folder or bucket. At is where exactly, never a
+// key; Here, on that computer's own disk.
+type BackupPlace struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	App     string `json:"app,omitempty"`
+	Account string `json:"account,omitempty"`
+	At      string `json:"at"`
+	Here    bool   `json:"here,omitempty"`
+	// Unsure: nobody can tell whether it is on another disk than the home's own (a container).
+	Unsure bool `json:"unsure,omitempty"`
+}
+
+// PlacePick is which place, as a verb says it: exactly one of the three.
+type PlacePick struct {
+	Offer  string      `json:"offer,omitempty"`
+	Folder string      `json:"folder,omitempty"`
+	Bucket *BucketPick `json:"bucket,omitempty"`
+}
+
+// BucketPick is the person's own bucket. Secret goes to that computer's key file and is never in a view again.
+type BucketPick struct {
+	Address string `json:"address"`
+	Bucket  string `json:"bucket"`
+	ID      string `json:"id"`
+	Secret  string `json:"secret"`
+	// Region: only when a store wants one it doesn't say itself.
+	Region string `json:"region,omitempty"`
+}
+
+// Some is how many, and the first few by name (a folder ends in "/").
+type Some struct {
+	N    int      `json:"n"`
+	Some []string `json:"some"`
+}
+
+// BackupFlaws is what isn't as it should be although backups go on: Skipped can't be read here; Lost went bad in
+// the place for good; Gone are earlier backups that went bad for good (ISO); Kept, since when
+// something that was to be forgotten can't be deleted there. Again didn't come back right at the last look and is
+// looked at again every night: it may only be on its way still.
+type BackupFlaws struct {
+	Skipped *Some        `json:"skipped,omitempty"`
+	Lost    *Some        `json:"lost,omitempty"`
+	Gone    []string     `json:"gone,omitempty"`
+	Kept    string       `json:"kept,omitempty"`
+	Again   *BackupAgain `json:"again,omitempty"`
+	Unread  string       `json:"unread,omitempty"` // ISO: no night has read its share back to the end since
+	Left    *Left        `json:"left,omitempty"`
+	Newer   *BackupNewer `json:"newer,omitempty"`
+	Note    string       `json:"note,omitempty"` // ISO: a note of something forgotten can't be read there for good
+	Here    *BackupHere  `json:"here,omitempty"`
+	Opens   string       `json:"opens,omitempty"` // ISO: a replaced passphrase still opens it since, as its key file can't be deleted there
+}
+
+// BackupHere is what was forgotten once and is in this home again, as its folder was put back as it was before: how many,
+// and the days (2026-11-02) it was said on.
+type BackupHere struct {
+	N    int      `json:"n"`
+	Days []string `json:"days"`
+}
+
+// Left is what a home came back, or moved, without, by its own record of it. Whole: the record says that everything
+// came along; without it no page says so.
+type Left struct {
+	Whole   bool      `json:"whole,omitempty"`
+	Damaged bool      `json:"damaged,omitempty"`
+	Without *Some     `json:"without,omitempty"`
+	Missing []Missing `json:"missing,omitempty"`
+	// Older: here as they were at another time (packages/protocol/src/backup.ts). In: the places it is in, when backups go
+	// elsewhere now. Came: what Try again found and its own place was taken. Again: Try again can look for some of it. Ready:
+	// found, and it goes in at the next start.
+	// Damaged: the record itself is, so nobody can say what came along.
+	Older *Older   `json:"older,omitempty"`
+	In    []string `json:"in,omitempty"`
+	Came  *Came    `json:"came,omitempty"`
+	Again bool     `json:"again,omitempty"`
+	Ready *Ready   `json:"ready,omitempty"`
+}
+
+// Older is files as they were At another time (ISO), or Torn, parts of several.
+type Older struct {
+	N    int       `json:"n"`
+	Some []OldFile `json:"some"`
+}
+type OldFile struct {
+	Path string `json:"path"`
+	At   string `json:"at,omitempty"`
+	Torn bool   `json:"torn,omitempty"`
+}
+
+// Ready is how many of each Try again found.
+type Ready struct {
+	Files   int `json:"files"`
+	Entries int `json:"entries"`
+}
+
+// Came is what lies in "From the backup" in Ducter's folder, Path with that folder; At (ISO), how it was then. What it is:
+// "keys", "saved" (sign-ins this computer locked), "own" (a file of Ducter's), or "", somebody's.
+type Came struct {
+	N    int        `json:"n"`
+	Some []CameFile `json:"some"`
+}
+type CameFile struct {
+	Path string `json:"path"`
+	At   string `json:"at,omitempty"`
+	Torn bool   `json:"torn,omitempty"`
+	What string `json:"what,omitempty"`
+}
+
+// BackupNewer is a backup that turned up only after this Ducter had come back from the older one Of (ISO).
+type BackupNewer struct {
+	At string `json:"at"`
+	Of string `json:"of"`
+}
+
+// BackupAgain is files, and backups by when they were made (ISO).
+type BackupAgain struct {
+	Files   *Some    `json:"files,omitempty"`
+	Backups []string `json:"backups,omitempty"`
+}
+
+// Backed is the last backup; BackupGoing the one being made, in bytes (Size 0: not counted yet); BackupTrouble the tries that failed
+// since the last (Long: seven days of them).
+type Backed struct {
+	At   string  `json:"at"`
+	Sent float64 `json:"sent"`
+}
+type BackupGoing struct {
+	Done float64 `json:"done"`
+	Size float64 `json:"size"`
+}
+type BackupTrouble struct {
+	Why   string `json:"why"`
+	Since string `json:"since"`
+	Long  bool   `json:"long,omitempty"`
+}
+
+// BackupLeft is what backups that were turned off left where they were.
+type BackupLeft struct {
+	Place BackupPlace `json:"place"`
+	Last  string      `json:"last,omitempty"`
+}
+
+// Backing is where backups stand: At is off, shut (its settings are there and say nothing), checking, passphrase, first or on.
+type Backing struct {
+	At     string       `json:"at"`
+	Offers []PlaceOffer `json:"offers,omitempty"`
+	Left   *BackupLeft  `json:"left,omitempty"`
+	Place  *BackupPlace `json:"place,omitempty"`
+	// Asks: that Mac may be showing its own question about the folder. Was: backups go on there meanwhile.
+	Asks bool         `json:"asks,omitempty"`
+	Was  *BackupPlace `json:"was,omitempty"`
+	// Passphrase is only in the answer to the device that asked for it.
+	Passphrase string `json:"passphrase,omitempty"`
+	Anew       bool   `json:"anew,omitempty"`
+	// Fresh: Place is a new one with a passphrase of its own, and until it is written down backups go on to Was
+	// (nil: they were off).
+	Fresh   bool           `json:"fresh,omitempty"`
+	Last    *Backed        `json:"last,omitempty"`
+	Going   *BackupGoing   `json:"going,omitempty"`
+	Trouble *BackupTrouble `json:"trouble,omitempty"`
+	Flaws   *BackupFlaws   `json:"flaws,omitempty"`
+}
+
+// BackupBroke is what ended the last thing asked for; Last, with another Ducter's, the newest there.
+type BackupBroke struct {
+	Why   string       `json:"why"`
+	Place *BackupPlace `json:"place,omitempty"`
+	Last  string       `json:"last,omitempty"`
+}
+
+// BackupLook is looking into one of the backups as a folder: At is listing, days (Backups), opening (Of, Done, Size) or
+// opened (Folder on the computer Ducter runs on, Of, and what isn't in it).
+type BackupLook struct {
+	At      string      `json:"at"`
+	Backups []BackupDay `json:"backups,omitempty"`
+	Of      string      `json:"of,omitempty"`
+	Done    float64     `json:"done,omitempty"`
+	Size    float64     `json:"size,omitempty"`
+	Folder  string      `json:"folder,omitempty"`
+	Without *Some       `json:"without,omitempty"`
+	Older   *Some       `json:"older,omitempty"`
+	Shut    *Some       `json:"shut,omitempty"` // Ducter's own files: they stay in the backup
+	Missing int         `json:"missing,omitempty"`
+}
+
+type BackupView struct {
+	Backup Backing      `json:"backup"`
+	Look   *BackupLook  `json:"look,omitempty"`
+	Broke  *BackupBroke `json:"broke,omitempty"`
+	Again  *BackupTried `json:"again,omitempty"`
+}
+
+// BackupTried is Try again: At asking, or asked with what it found.
+type BackupTried struct {
+	At      string `json:"at"`
+	Files   int    `json:"files,omitempty"`
+	Entries int    `json:"entries,omitempty"`
+}
+
+// BackupVerb is one thing asked of it: use, cancel, written, new_passphrase, now, again, forget, days, open, close or stop.
+type BackupVerb struct {
+	Do    string     `json:"do"`
+	Place *PlacePick `json:"place,omitempty"`
+	// Fresh, with use: a new passphrase of its own there.
+	Fresh bool `json:"fresh,omitempty"`
+	// ID and Lang, with open: which one, and the language of the text in it.
+	ID   string `json:"id,omitempty"`
+	Lang string `json:"lang,omitempty"`
+}
+
+// BackupDay is one backup as it can be brought back (packages/protocol/src/arrive.ts). Damaged: tried, and a
+// piece of it was missing or wrong.
+type BackupDay struct {
+	ID      string  `json:"id"`
+	At      string  `json:"at"`
+	Entries int64   `json:"entries"`
+	Bytes   float64 `json:"bytes"`
+	Damaged bool    `json:"damaged,omitempty"`
+	// Without: how many files it can't bring back.
+	Without int `json:"without,omitempty"`
+	// Older: how many it has only as they were at another time.
+	Older int `json:"older,omitempty"`
+	// Missing: how many entries of the conversation and the tasks it can't.
+	Missing int `json:"missing,omitempty"`
+}
+
+// Missing is a stretch of entries that couldn't be brought back, and between which moments it was. From empty:
+// from the beginning.
+type Missing struct {
+	Entries int    `json:"entries"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to"`
+}
+
+// FoundBackups is one folder of backups in a place, and whose they are.
+type FoundBackups struct {
+	Place   *BackupPlace `json:"place"`
+	From    string       `json:"from"`
+	Backups []BackupDay  `json:"backups"`
+	Unread  string       `json:"unread,omitempty"`
+}

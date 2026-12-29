@@ -15,6 +15,7 @@ import { startPhrases } from "./phrases.ts";
 import { listenForCodeCopy } from "./conv-copy.ts";
 import { Avatar, Conversation, OnHand, Places, Sheets, TaskView, Toasts } from "./views.tsx";
 import { LiveView } from "./live.tsx";
+import { startBackup } from "./backup-settings.tsx";
 import { makeMove, MovePage, moveSheets, moveShown, startMove } from "./move.tsx";
 import { TasksFull } from "./board.tsx";
 import { sidebarKey } from "./sidebar.tsx";
@@ -442,6 +443,7 @@ function run(me: Me, had: string | undefined, device: string, glance?: Glance) {
   if (glance) A.restore(glance);
   A.restoreOutbox(); // D543
   startMove(move, newHome);
+  startBackup(() => base, token);
   A.start(base, api, me, token);
   A.fromHash();
   // D685: the columns of the last window come back; the URL (a link, Back) still wins.

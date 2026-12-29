@@ -138,7 +138,7 @@ func TestMoveFromSettingsToGone(t *testing.T) {
 	}
 	home.st.QuietSince = *now
 	h.says("Moving to the new computer")
-	home.arrive(move.Arriving{At: "arrived", Entries: 48210, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "github", Name: "GitHub"}}}, nil)
+	home.arrive(move.Arriving{At: "arrived", Entries: 48210, Whole: true, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "github", Name: "GitHub"}}}, nil)
 	h.says("I've moved", "48,210 entries", "Sign in to Codex first", "Keep this Mac on for a few days")
 	h.click("Back to the conversation")
 	if home.verbs() != "close" {
@@ -254,7 +254,7 @@ func TestMoveArrivingPages(t *testing.T) {
 	h, d, now := moveApp(t, i18n.EN)
 	a := h.app
 	d.arrive(move.Arriving{At: "received", From: "studio-mini"}, nil)
-	h.says("Everything checks out")
+	h.says("It checks out")
 	*now = now.Add(moveLetGo + time.Second)
 	h.says("The old computer hasn't let go")
 	h.click("The old computer is gone")
@@ -353,16 +353,16 @@ var moveScenes = map[string]func(*App, *fakeDoor, *time.Time){
 	},
 	"checking": func(a *App, d *fakeDoor, _ *time.Time) { d.arrive(move.Arriving{At: "checking"}, nil) },
 	"received": func(a *App, d *fakeDoor, _ *time.Time) {
-		d.arrive(move.Arriving{At: "received", From: "studio-mini"}, nil)
+		d.arrive(move.Arriving{At: "received", From: "studio-mini", Whole: true}, nil)
 	},
 	"stuck": func(a *App, d *fakeDoor, now *time.Time) {
-		d.arrive(move.Arriving{At: "received", From: "studio-mini"}, &move.Broke{Why: "wrong_code"})
+		d.arrive(move.Arriving{At: "received", From: "studio-mini", Whole: true}, &move.Broke{Why: "wrong_code"})
 	},
 	"yes-copy": func(a *App, d *fakeDoor, now *time.Time) {
 		d.arrive(move.Arriving{At: "received", From: "studio-mini", Copy: true, AsOf: now.Add(-26 * time.Hour).Format(time.RFC3339)}, nil)
 	},
 	"choose-copy": func(a *App, d *fakeDoor, _ *time.Time) {
-		a.setup.phase, a.mv.copies = setupChoose, []move.Copy{{Name: "studio-mini-1227.ducter", Bytes: 812 << 20}}
+		a.setup.phase = setupChoose
 	},
 	"finishing-many": func(a *App, d *fakeDoor, _ *time.Time) {
 		d.leave(move.Leaving{At: "finishing", Running: []string{"Fix the login page", "Sort the photos from the Kyoto trip into days, and leave the blurry ones out", "Book the dentist", "Tidy the notes", "Water plan", "Read the lease"}}, nil)
@@ -378,7 +378,7 @@ var moveScenes = map[string]func(*App, *fakeDoor, *time.Time){
 	},
 	"starting": func(a *App, d *fakeDoor, _ *time.Time) { d.arrive(move.Arriving{At: "starting"}, nil) },
 	"arrived": func(a *App, d *fakeDoor, _ *time.Time) {
-		d.arrive(move.Arriving{At: "arrived", Entries: 48210, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "claude-code", Name: "Claude Code"}, {ID: "github", Name: "GitHub"}, {ID: "mem", Name: "Nowledge Mem"}}}, nil)
+		d.arrive(move.Arriving{At: "arrived", Entries: 48210, Whole: true, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "claude-code", Name: "Claude Code"}, {ID: "github", Name: "GitHub"}, {ID: "mem", Name: "Nowledge Mem"}}}, nil)
 	},
 	"file": func(a *App, d *fakeDoor, _ *time.Time) {
 		a.mv.file = true
@@ -546,7 +546,7 @@ func TestMoveArrivingStopsAndBackups(t *testing.T) {
 	if hasText(h.tt, "Stop, and choose again") {
 		t.Error("offers to stop what is all here")
 	}
-	d.arrive(move.Arriving{At: "arrived", From: "studio-mini", Entries: 4}, nil)
+	d.arrive(move.Arriving{At: "arrived", From: "studio-mini", Entries: 4, Copy: true, AsOf: now.Add(-26 * time.Hour).Format(time.RFC3339), Whole: true}, nil)
 	h.says("I'm back", "with every file checked")
 	d.arrive(move.Arriving{At: "choose"}, nil)
 	h.tt.Frame()
@@ -559,7 +559,7 @@ func TestMoveArrivingStopsAndBackups(t *testing.T) {
 // moveScene is the window on the moved Ducter, just arrived there.
 func moveScene(a *App, d *fakeDoor, now *time.Time) {
 	home := &fakeDoor{}
-	home.arrive(move.Arriving{At: "arrived", Entries: 48210, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "claude-code", Name: "Claude Code"}, {ID: "github", Name: "GitHub"}}}, nil)
+	home.arrive(move.Arriving{At: "arrived", Entries: 48210, Whole: true, Redo: []move.Redo{{ID: "codex", Name: "Codex"}, {ID: "claude-code", Name: "Claude Code"}, {ID: "github", Name: "GitHub"}}}, nil)
 	a.Backend, a.Move.Home, a.URL = nil, home, "ws://192.168.1.31:7777/ws"
 	d.leave(move.Leaving{At: "gone", Taken: true}, nil)
 }
@@ -568,7 +568,7 @@ func moveScene(a *App, d *fakeDoor, now *time.Time) {
 func TestMoveAboveTheFold(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		for scene, key := range map[string]string{"waiting": "mv.new.noapp", "file": "mv.new.copy.move", "arrived": "mv.new.arrived.later", "gone": "mv.gone.talk", "gone-withapp": "mv.gone.talk",
-			"yes-copy": "mv.new.yes.move", "choose-copy": "mv.new.file", "receiving": "mv.new.stop", "finishing-many": "mv.stop", "cut": "mv.new.waiting"} {
+			"yes-copy": "mv.new.yes.move", "choose-copy": "arr.have", "receiving": "mv.new.stop", "finishing-many": "mv.stop", "cut": "mv.new.waiting"} {
 			h, d, now := moveApp(t, lang)
 			moveScenes[scene](h.app, d, now)
 			h.tt.SetSize(1150, 760)
@@ -600,36 +600,6 @@ func TestMoveBackFromRuns(t *testing.T) {
 	if h.app.Backend != nil || h.app.Route != RouteSettings || h.app.mv.sub != "back" {
 		t.Errorf("backend %v, route %v, sub %q", h.app.Backend, h.app.Route, h.app.mv.sub)
 	}
-}
-
-// A backup in a new Mac's folder: chosen before there is a Ducter, told to the one that starts for it.
-func TestMoveBackupOnANewMac(t *testing.T) {
-	h, d, _ := moveApp(t, i18n.EN)
-	a := h.app
-	moveScenes["choose-copy"](a, d, nil)
-	d.st, a.S.Welcomed, a.Status = move.State{}, false, client.Disconnected
-	h.tt.Frame()
-	h.click("The old computer is gone, I have a backup file")
-	h.says("Start from a backup file", "studio-mini-1227.ducter", "Choose again")
-	a.mv.pass = "abcd"
-	h.tt.Frame()
-	h.click("Open the backup")
-	h.says("Opening the backup")
-	if len(d.said) != 0 {
-		t.Errorf("said %+v to nobody", d.said)
-	}
-	d.arrive(move.Arriving{At: "choose", Copies: a.mv.copies}, nil)
-	h.says("Opening the backup")
-	if d.verbs() != "copy" || d.said[0].Name != "studio-mini-1227.ducter" || d.said[0].Passphrase != "abcd" {
-		t.Fatalf("said %+v", d.said)
-	}
-	d.arrive(move.Arriving{At: "choose", Copies: a.mv.copies}, &move.Broke{Why: "passphrase"})
-	h.says("Start from a backup file")
-	h.lacks("Opening the backup")
-	h.click("Choose again")
-	d.arrive(move.Arriving{At: "choose"}, nil)
-	h.says("Start fresh")
-	h.lacks("I have a backup file") // none here: nobody is asked about one
 }
 
 // From the first word of the old computer to the start here, the figure, the words, the bar and the

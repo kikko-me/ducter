@@ -233,7 +233,6 @@ func main() {
 		h.NewHere = func() bool { return move.NewHere(hints.DataDir()) }
 		h.Away = func() bool { return move.Away(hints.DataDir()) }
 		h.StandIn = func() bool { return local.StandIn(local.Port(), 800*time.Millisecond) }
-		h.Copies = func() []move.Copy { return move.Copies(hints.DataDir()) }
 		app.Move = h
 	}
 	// Issue #303: the window may now talk to a home elsewhere while a Ducter an earlier first run

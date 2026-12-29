@@ -400,7 +400,7 @@ test("only a paired device or this computer may ask; the one that asked stays co
   await c.stop();
 
   c = core(dir);
-  expect(await (await far(c.port, phone)).json()).toEqual({ arriving: { at: "arrived", from: "Old Mac", entries: 1, asOf: expect.any(String), redo: [{ id: "github", name: "GitHub" }, { id: "claude-code", name: "Claude Code" }] } });
+  expect(await (await far(c.port, phone)).json()).toEqual({ arriving: { at: "arrived", from: "Old Mac", entries: 1, asOf: expect.any(String), redo: [{ id: "github", name: "GitHub" }, { id: "claude-code", name: "Claude Code" }], whole: true } });
   const fp = homeIdentity(dir).fp;
   expect(fp).not.toBe(wasFp);
   const ways = (all: Record<string, unknown>[]) => all.find((x) => x.t === "ways");

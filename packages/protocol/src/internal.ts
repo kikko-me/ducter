@@ -62,13 +62,13 @@ export interface LogStore {
   head(): number;
   subscribe(fn: (e: LogEvent) => void): () => void;
   /**
-   * D327: the one exception to append-only: replaces one event's body (and its search text) with
-   * what is left after the person said to forget something Ducter read from outside the
-   * conversation. Never used for the person's words or the partner's, except content brought in
+   * D327: the one exception to append-only: what Ducter read from outside the conversation and said is
+   * forgotten: all of it, or what was read in one folder. Written down for good, so it holds for whatever
+   * comes back later too (D1212). Never the person's words or the partner's, except content brought in
    * from another app (D651, private research, 2026-11-28): said elsewhere and read from outside, it is
    * forgotten when the person removes that source.
    */
-  forgetIn?(seq: number, body: LogEvent["body"]): void;
+  forget?(o: { folder?: string; home?: string } | { /** What was forgotten before, exactly as it was written down then (forget.ts). */ again: { id: string; until: string; folder?: string; home?: string }[] }): void;
   /** D1100: which session each task has on another computer, and how far the Log got in it. */
   sessionLinks?: SessionLinks;
 }

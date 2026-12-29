@@ -74,7 +74,7 @@ is written again.
 - **Store.** Frozen digests live in the Log's own SQLite file, table `spine`, append-only:
   triggers refuse `UPDATE` and `DELETE`. They are not channel events, so clients never receive
   them. Every write attempt (ok or not, with the audit's reasons) goes to `spine_attempts`;
-  automatic recall goes to `spine_recall`. Migration 1 (`PRAGMA user_version`) adds these and
+  automatic recall goes to `spine_recall`. One exception (D-PENDING, `backup.md` "Forgetting"): the writer gets every line without what the person can still have forgotten (`lasting`), and its digest is marked `clean`. A digest from before that, over a message that something is forgotten of, is deleted with it; its messages stay in the Log. Migration 1 (`PRAGMA user_version`) adds these and
   back-fills the new search index.
 - **Closing** (`segment.ts`). Over the unsummarized tail: past `T_hi` 24K the cut falls where
   the segment is 16–24K, at a turn boundary (after a partner-side event, before the user's next

@@ -82,7 +82,7 @@ export function createAutoChecks(o: {
     const keys = o.keys?.() ?? {};
     for (const n of runtimeOf(k).needs ?? []) {
       const name = n.startsWith("key:") ? n.slice(4) : undefined;
-      if (name && keys[name] !== undefined) env[name] = keys[name]!;
+      if (name && !name.startsWith("DUCTER_") && keys[name] !== undefined) env[name] = keys[name]!;
     }
     env.AUTO_CHECK_LAST = last;
     return env;

@@ -1150,6 +1150,14 @@ export function renderAside(events: LogEvent[], at: (seq: number) => LogEvent | 
   return `${back.length ? `${back.join("\n")}\n\n` : ""}[said straight to a task] While you weren't asked, the user spoke with the task that does the work and it answered them here, on their screen. For you to know: don't answer these, pass them on or say them again.\n${lines.join("\n")}`;
 }
 
+/** D1212: a line without what the person can still have forgotten (core's forget.ts): what was read of their agents' records. */
+export function lasting(e: LogEvent): LogEvent {
+  const b = e.body as Bodies["ai_msg"];
+  if (e.kind !== "ai_msg" || !b.first) return e;
+  const { looked, look } = b.first;
+  return { ...e, body: { ...b, text: looked || look ? "" : b.text, first: { starts: [], ...(look ? { look } : {}) } } } as LogEvent;
+}
+
 /** Compact one-line rendering of a channel event for the background block, or null to skip. */
 export function renderHistoryLine(e: LogEvent, ctx: RenderCtx): string | null {
   const t = hhmm(e.ts);

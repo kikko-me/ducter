@@ -91,7 +91,7 @@ import { AI_TOOLS, memSource } from "../../protocol/src/mem-source.ts";
 import { buildSystemPrompt } from "./persona.ts";
 import { realFs, resolvePlace, type PlaceFs } from "./place.ts";
 import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folder.ts";
-import { FILE_INLINE_CHARS, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
+import { FILE_INLINE_CHARS, lasting, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayLocal, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
 import { outwardChoice } from "../../protocol/src/outward-ask.ts";
@@ -1585,7 +1585,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           log: core.log,
           store: spineStore,
           writer: opts.spine?.writer ?? createHarnessWriter({ harness: () => runner.harness, pick: partnerRun, dataDir: core.dataDir }),
-          line: (e) => renderHistoryLine(e, ctx),
+          // D1212: nothing that can be forgotten gets into a digest, which nothing takes out of again.
+          line: (e) => renderHistoryLine(lasting(e), ctx),
           now,
           ...(opts.spine?.cut ? { cut: opts.spine.cut } : {}),
           ...(opts.spine?.epochAfter ? { epochAfter: opts.spine.epochAfter } : {}),

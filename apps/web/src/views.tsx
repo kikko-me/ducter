@@ -85,6 +85,7 @@ import { FileLinkSheet, FileViewer } from "./fileview.tsx";
 import { NewTaskSheet } from "./newtask.tsx";
 import { AddFolderSheet } from "./addfolder.tsx";
 import { MemoryPage, Notebook, PeersPage, peersPageShown } from "./memory.tsx";
+import { railShow } from "./set-land.ts";
 import { homeThinks, PaneSays, SetBrief, SetFoot, speakerThinks } from "./settings-home.tsx";
 import { memBadge, memUpdate, peerCalled, peerInConversation } from "./mem-view.ts";
 import { benchable, openBenchAt, syncPreviewPoint } from "./workbench.tsx";
@@ -4921,6 +4922,17 @@ function SettingsRail({ page, go, close }: { page: SettingsPage; go: (p: Setting
   // can use it) lights no tab either; the knob fell back on 概览.
   const finding = (!page && !!SF.q.trim()) || found < 0;
   const badge = (p: string) => (p === "memory" ? memWaiting() : p === "devices" ? updatesWaiting() : "");
+  // In a short window the chosen tab may be out of the list's sight: brought in as it is chosen, and as the list gets shorter.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = tabs.current;
+    if (!box || finding) return;
+    const show = () => railShow(box, at * 64, 56);
+    show();
+    const o = new ResizeObserver(show);
+    o.observe(box);
+    return () => o.disconnect();
+  }, [at, finding]);
   return (
     <aside class="settings-rail" aria-label={t("nav.settings")}>
       <div class="sr-head">
@@ -4933,7 +4945,7 @@ function SettingsRail({ page, go, close }: { page: SettingsPage; go: (p: Setting
         <h2 class="sr-title">{t("settings.title")}</h2>
         <SetFindBox />
       </div>
-      <div class="sr-tabs">
+      <div class="sr-tabs" ref={tabs}>
         {/* The chosen tab's knob slides to it on Across's spring, as the Mac's rail knob (D296). */}
         <span class={`sr-knob${finding ? " off" : ""}`} style={{ transform: `translateY(${at * 64}px)` }} aria-hidden="true" />
         {rows.map((x) => (

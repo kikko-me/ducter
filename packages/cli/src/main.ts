@@ -39,7 +39,10 @@ import { cmdUpdate } from "./update.ts";
 import { startOver } from "./start-over.ts";
 import { agentLabel, executeUninstall, formatPlan, planUninstall } from "./uninstall.ts";
 import { moveStand, settleMove } from "@ducter/core/src/move-state.ts";
-import { cmdMove, standText } from "./move.ts";
+import { cmdBackup } from "./backup-cmd.ts";
+import { bundleItem, cmdMove, planMove, standText } from "./move.ts";
+import { pidAlive } from "@ducter/core/src/move-state.ts";
+import { readAlive } from "@ducter/core/src/update.ts";
 import { cmdImport, isExportPath } from "./import.ts";
 import { cmdPlugin } from "./plugin-cmd.ts";
 import { cmdPartner } from "./partner-kit-cmd.ts";
@@ -106,6 +109,7 @@ export function helpText(t: T): string {
     cmd("domain", t("help.domain")),
     cmd("worker", t("help.worker")),
     cmd("move", t("help.move")),
+    cmd("backup", t("help.backup")),
     cmd("import", t("help.import")),
     cmd("plugin", t("help.plugin")),
     cmd("partner", t("help.partner")),
@@ -834,10 +838,13 @@ export async function run(argv: string[]): Promise<number | "running"> {
   // None creates the data folder: one takes it away, the others only read it.
   if (args.command === "uninstall") return cmdUninstall(ctx);
   if (args.command === "report") return cmdReport(ctx);
-  if (args.command === "move")
-    // D504: the plan reads only; D621 adds one local bundle and receiving it. The AI agents
-    // and GitHub's CLI are asked if they're signed in (for the plan and the bundle's list).
-    return cmdMove({
+  const probe = async () => {
+    const agents = await installedAgents(dataDir);
+    const gh = host.which("gh") ? (await host.run(["gh", "auth", "status"], 5000)).code === 0 : false;
+    return { ...(agents ? { agents } : {}), github: gh };
+  };
+  const moving = (more: { otherGone?: boolean; at?: string }) =>
+    cmdMove({
       t,
       dataDir,
       json: args.json,
@@ -851,19 +858,35 @@ export async function run(argv: string[]): Promise<number | "running"> {
       ...(args.to ? { to: args.to } : {}),
       port,
       ...(args.host ? { bindHost: args.host } : {}),
-      ...(args.otherIsGone ? { otherGone: true } : {}),
+      ...more,
       ...(args.yes ? { yes: true } : {}),
-      ...(args.at ? { at: args.at } : {}),
       stopSessions: () => stopHolders(dataDir),
       app: process.platform === "darwin" && desktopPlan(ctx).kind !== "none",
       up: () => cmdUp({ ...ctx, args: { ...ctx.args, headless: true, desktop: false } }),
       computer: thisComputer(),
       platform: process.platform,
       env: process.env,
-      probe: async () => {
-        const agents = await installedAgents(dataDir);
-        const gh = host.which("gh") ? (await host.run(["gh", "auth", "status"], 5000)).code === 0 : false;
-        return { ...(agents ? { agents } : {}), github: gh };
+      probe,
+    });
+  if (args.command === "move") return moving({ ...(args.otherIsGone ? { otherGone: true } : {}), ...(args.at ? { at: args.at } : {}) });
+  if (args.command === "backup")
+    return cmdBackup({
+      lang: detectLocale(),
+      t,
+      dataDir,
+      port,
+      json: args.json,
+      rest: args.rest ?? [],
+      self: selfCommand(host.compiled),
+      ...(args.at ? { at: args.at } : {}),
+      ...(args.discard ? { discard: true } : {}),
+      ...(args.fresh ? { fresh: true } : {}),
+      ...(args.otherIsGone ? { otherGone: true } : {}),
+      running: async () => (await host.port(port)) === "ducter" && pidAlive((readAlive(dataDir) as { pid?: number } | undefined)?.pid),
+      start: () => moving({ otherGone: true }),
+      redo: async () => {
+        const p = planMove({ dataDir, t, computer: thisComputer(), platform: process.platform, ...(await probe()) });
+        return p.ok ? p.redo.map(bundleItem) : [];
       },
     });
   // D651 (private research, 2026-11-28): `ducter import` hands a reader's stream to the home.

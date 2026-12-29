@@ -65,6 +65,8 @@ export interface SegmentDigest {
   closed: Closed[];
   windows: WindowSnap[];
   narrative: string;
+  /** D1212: written from lines without what can be forgotten (core's forget.ts). Absent: from before; it goes when that is forgotten. */
+  clean?: true;
 }
 
 /** Segments rolled up by concatenation (research/14 §5): nothing is re-summarized. */
@@ -84,6 +86,7 @@ export interface EpochDigest {
   opened: Obligation[]; // opened inside the epoch and still open at its end
   closed: Closed[]; // obligations from before the epoch that it closed
   windows: WindowSnap[]; // every task seen, at its last state in the epoch
+  clean?: true; // every segment in it is
 }
 
 export type AnyDigest = ({ kind: "segment" } & SegmentDigest) | ({ kind: "epoch" } & EpochDigest);
@@ -212,5 +215,6 @@ export function rollUp(id: string, segs: SegmentDigest[]): EpochDigest {
     opened: [...opened.values()],
     closed: closedOutside,
     windows: [...new Map(segs.flatMap((s) => s.windows).map((w) => [w.taskId, w])).values()],
+    ...(segs.every((s) => s.clean) ? { clean: true as const } : {}),
   };
 }

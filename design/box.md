@@ -51,9 +51,9 @@ One screen on the old Ducter: what goes, what to sign in to again, what stays; t
    lost, neither guesses: the old one stays held and offers both ways out in words.
 6. The way back for 30 days: the same move in reverse.
 
-**A backup is the same file.** Settings › Where it runs › Save a copy: encrypted, by hand or each week into a
-folder. Restoring is "Bring my Ducter here" with a file, and asks one thing: is the old one gone? A
-restored copy beside a living one would answer twice.
+**A backup** is by hand today: the same file (`ducter move --bundle`). Restoring it is "Bring my Ducter here" and
+asks one thing: is the old one gone? A restored copy beside a living one would answer twice. Regular ones, to a folder or
+the person's own bucket, are in `backup.md` (D1212), being built: only what is new is sent, and they come back through this page.
 
 ## Arriving, and leaving (D1211)
 
@@ -334,7 +334,7 @@ A container that only does tasks for another Ducter has no such answer and is ne
    never two running, nothing lost; then the author's own next move.
 2. **The image**, with an update, a killed update and a restored volume tested in CI on both CPUs.
 3. **The arrival page and the Move screen** (Mac, web and phone; D1211): the prototype is agreed.
-4. **Save a copy**, by hand and weekly, then the user docs and an answer on #959.
+4. **Backups** (`backup.md`, D1212, being built), then the user docs and an answer on #959.
 
 ## Settled with the author (2026-12-28)
 

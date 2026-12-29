@@ -1,8 +1,9 @@
 // D1210 (design/move.md §5a): the states of a move, each change made by at most one, and the stand-in
 // that answers on the port of a folder that may not run. The whole of it between real processes, killed at
 // every step: packages/cli/test/move-switch.test.ts.
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { openDeviceAuth } from "../src/auth.ts";
@@ -10,7 +11,7 @@ import { openLog } from "../src/log.ts";
 import { startCore } from "../src/core.ts";
 import { homeIdentity } from "../src/home-key.ts";
 import { standAway } from "../src/move-away.ts";
-import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, mintAfter, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
+import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, mintAfter, MOVE_ARRIVED, MOVE_RECEIVED, moveStand, newRelease, readArrived, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, theirsIn, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
 import { addWay, readWays } from "../src/reach-book.ts";
 
 let root: string;
@@ -110,12 +111,41 @@ test("what was let in takes this folder's place, and a kill at each of its steps
     kill();
     settleMove(dir);
     settleMove(dir);
-    expect(here()).toEqual(["home"]);
+    // What somebody had named here is kept beside, once, and said by the one that came.
+    const [, aside, ...more] = here();
+    expect([more, readFileSync(join(root, aside!, "persona.json"), "utf8")]).toEqual([[], '{"name":"blank"}']);
+    expect(readArrived(dir)?.aside).toEqual({ at: join(realpathSync(root), aside!), what: ["settings"] });
     expect(readFileSync(join(dir, "persona.json"), "utf8")).toContain("theirs");
     expect(readFileSync(join(dir, "tools/agent"), "utf8")).toBe("installed meanwhile");
     expect(existsSync(join(dir, "mine.ducter"))).toBe(true);
     expect(moveStand(dir)).toBe("home");
   }
+});
+
+// Which names count isn't a list of what is worth keeping: it is the short one of what Ducter writes by itself, and all else is somebody's.
+test("nothing somebody has here goes for what arrives: every name but what a Ducter writes by itself, a new one too", () => {
+  for (const [name, what] of [["saved/p.enc", "saved"], ["projects.json", "settings"], ["settings.json", "settings"], ["apps/x/data.json", "files"], ["media/a.jpg", "files"], ["keys.env", "settings"], ["made-up-next-year.json", "settings"], ["partner/CLAUDE.md", "settings"]] as const) {
+    rmSync(root, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    theirs();
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), "A_KEY=here");
+    expect(theirsIn(dir)).toEqual([name.split("/")[0]!]);
+    // As a start finds it, without what `arrive` does first (a key typed here goes along).
+    renameSync(join(incomingOf(dir), MOVE_RECEIVED), join(incomingOf(dir), MOVE_ARRIVED));
+    settleMove(dir);
+    const aside = here().find((n) => n.startsWith("home.before-"))!;
+    expect([name, readFileSync(join(root, aside, name), "utf8"), readArrived(dir)?.aside?.what]).toEqual([name, "A_KEY=here", [what]]);
+  }
+  // A key the home that came has as well is no reason, nor is a folder with nothing in it.
+  mkdirSync(join(root, "a/media"), { recursive: true });
+  mkdirSync(join(root, "b"));
+  for (const x of ["a", "b"]) writeFileSync(join(root, x, "keys.env"), "A_KEY=here\n");
+  // What a Ducter has written by its first start, with its partner, is nobody's.
+  mkdirSync(join(root, "a/partner/.claude"), { recursive: true });
+  mkdirSync(join(root, "a/oo-signed-out"));
+  for (const x of [".doctor-passed", "partner/state.json", "partner/.claude/settings.local.json"]) writeFileSync(join(root, "a", x), "{}");
+  expect([theirsIn(join(root, "a")), theirsIn(join(root, "a"), join(root, "b"))]).toEqual([["keys.env"], []]);
 });
 
 test("one that 0.1.324 received in this folder's own place waits beside it, and a new Ducter starts here", () => {
@@ -318,4 +348,19 @@ test("one that 0.1.324 let go, without a list of what went: every folder only he
   settleMove(dir);
   expect(all(dir)).toMatchObject({ "scratch/t/x": "0", "surprise/f": "1", "persona.json": "new" });
   expect(here()).toEqual(["home"]);
+});
+
+test("a disk that takes less than it was given, or other bytes: what was there before stays, nothing half written is left, and the job hears of it", () => {
+  const file = join(dir, "state.json");
+  writeDurable(file, { was: true });
+  const real = fs.writeFileSync;
+  for (const bad of [(b: Buffer) => b.subarray(0, b.length - 4), (b: Buffer) => Buffer.alloc(b.length)]) {
+    const spy = spyOn(fs, "writeFileSync").mockImplementation(((p: string, b: Buffer, o: object) => real(p, p.endsWith(".tmp") ? bad(b) : b, o)) as never);
+    try {
+      expect(() => writeDurable(file, { was: false, more: "much more than before" })).toThrow("didn't keep");
+    } finally {
+      spy.mockRestore();
+    }
+    expect([JSON.parse(readFileSync(file, "utf8")), readdirSync(dir)]).toEqual([{ was: true }, ["state.json"]]);
+  }
 });

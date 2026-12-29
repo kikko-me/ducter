@@ -37,6 +37,31 @@ What the partner can still only answer with "open it and press". Each needs a do
   forgets that its file changed after it was handed in. Trigger: the next change to these cards.
 - Meant to stay the person's own tap: a doorbell's URL (a secret), a Ready check's Go, a payment, a sign-in.
 
+## Backups (D1212, `backup.md`)
+
+- [x] **The screens** (Mac, web, phone), from the contract in `packages/protocol/src/backup.ts`.
+- [x] **`docs/backup.md` has its `order`** and its line in `docs/README.md`, for the release that has the screens.
+- [ ] **A wider forget.** Only `log.forget` leaves the backups, and only for messages marked when they are written (`canForget`); only turning off *Read what they keep* or leaving a folder out calls it. Another kind has to be marked before it is written, or the old stretches sent once more. Forget on a memory hides the line and tells Mem; the Log keeps the words, and so do the backups. The user page says so. Trigger: a person asks for the words themselves to go, here or in the backups.
+- [x] **Forgotten words in a frozen digest** (D-PENDING): a digest leaves them out from now on, and one from before goes with them. What such a digest already gave the person's own Mem stays there.
+- [ ] **A second copy of the Log's stretches in a backup.** Not built (`backup.md`, *"Backed up" means it could come back*): a bad stretch costs that stretch. Trigger: a real restore that says entries are missing.
+- [x] **The screens say missing entries**: a day before it is chosen, and the arrival after (web, phone, Mac, terminal).
+- [x] **The screens for a new key at a new place, a region that isn't named, and "looking at it again"**, on the web, the phone and the Mac.
+- [ ] **What a real home needs measured** (counts only, on the author's server, with their yes): events' compressed size, files, growth in a week.
+- [ ] **A real bucket, once:** R2 with a key for one bucket, a bucket lock and our deletes, a full restore. Then B2, Aliyun OSS (bucket-in-host
+  addresses), Tencent COS. Trigger: the screens are in, before anyone is told to rely on it.
+- [ ] **A real drive's folder and a real NAS, once:** Google Drive, Dropbox and iCloud Drive on a Mac, what the Mac asks and when, a restore after the drive took the content out of the computer; a disk that is really full; Windows.
+- [ ] **A third store, WebDAV** (坚果云, Nextcloud, Koofr, another address), our own client behind the same four verbs: a temporary name and `MOVE` for each piece, every page of a list (坚果云 gives 750 at a time),
+  Nextcloud's link to tap; live checks on a 坚果云 and a Nextcloud account the author makes (research/336 §4, §8). Trigger: phase 1 is out.
+- [ ] **Dropbox** by its own sign-in (one registration, `Apps/Ducter`, a code to paste). Trigger: the first person who asks.
+- [ ] **The partner's one offer to turn backups on** (`backup.md` phase 2).
+- [ ] **Two names that are one on a Mac**: the second one is left out and said. Trigger: somebody who needs it. Then: bring it under another name.
+- [ ] **A disk that keeps going bad**: pieces mended night after night say nothing today. Trigger: a real place where that happens. Then: one line, "this disk is wearing out".
+- [x] **What a move couldn't take** is in its file; the terminal says it, and so do the arrival's own pages.
+- [ ] **Changing the Log's small tables later.** Every backup has a copy of them as they were that night (`copyTables`, `backup-home.ts`), and a home can come back from one six months old, or have the small tables of an older backup beside a newer Log. So a migration has to be one that runs on opening, from any earlier shape, and finds a table missing or empty without failing; `forgets` in particular is made when it is first needed and is filled from the place. Whoever changes `events` changes the backup's rows too (`backup-pieces.ts`). Trigger: the next change to a table in `ducter.db`; add a restore from a backup of the shape before to its test.
+- [ ] **Try again in a place backups went to before**: today the page names it, and the person chooses it again or opens a backup there. Trigger: a person who has something outstanding in a place they don't want back.
+- [ ] **OpenDAL**: only when `backup.md` "The store" says so.
+- [ ] **Google's rule of 2027-02-01** for programs driven by AI: does it reach mail and calendar through a connector (research/336 §10)? Look in January.
+
 ## The next step, after D1214
 
 - [ ] **Count again two weeks after it is out** (the author's server, counts only): rests of half an hour or more with nobody's step (20 in four
@@ -2230,7 +2255,7 @@ pairing and Web Push (`apps/web`) · Ducter.app + DMG · the partner memory slic
   computer. Trigger: the first person with a worker (or a server home and a Mac) who asks.
 - D327 left: the look's answer and its forgetting are rewritten in the Log, but a window open at the
   time keeps the old words of the forgotten message until it reloads (no event replaces one in
-  place yet); a digest already made from the first words keeps what it said. Trigger: the first
+  place yet). Trigger: the first
   "I said stop but it still shows" report.
 - D327: the feelings test was LLM proxies (research/115 §3); a test with people of the three kinds,
   on a real first open, before the first tagged release.

@@ -1,6 +1,6 @@
 // Argument parsing for `ducter`. Pure: no env, no I/O, so it is easy to test.
 
-export type Command = "up" | "open" | "doctor" | "status" | "version" | "help" | "pair" | "devices" | "service" | "domain" | "tailscale" | "worker" | "uninstall" | "report" | "merge" | "undo" | "task" | "say" | "tail" | "answer" | "connect" | "disconnect" | "update" | "ability" | "browser" | "anywhere" | "git" | "reach" | "key" | "proactive" | "repairs" | "profile" | "usage" | "move" | "worktrees" | "import" | "plugin" | "partner" | "take" | "keep" | "auto" | "hold" | "updater";
+export type Command = "up" | "open" | "doctor" | "status" | "version" | "help" | "pair" | "devices" | "service" | "domain" | "tailscale" | "worker" | "uninstall" | "report" | "merge" | "undo" | "task" | "say" | "tail" | "answer" | "connect" | "disconnect" | "update" | "ability" | "browser" | "anywhere" | "git" | "reach" | "key" | "proactive" | "repairs" | "profile" | "usage" | "move" | "worktrees" | "import" | "plugin" | "partner" | "take" | "keep" | "auto" | "hold" | "updater" | "backup";
 
 export interface Args {
   command: Command;
@@ -56,7 +56,9 @@ export interface Args {
   listen?: boolean; // move --receive --listen: wait once for the old home (D627)
   unfreeze?: boolean; // move --unfreeze: lift a frozen home (D627)
   otherIsGone?: boolean; // move --other-is-gone: the other computer's Ducter is gone or will never run (D1210)
-  at?: string; // move --at <address>: where devices reach the new one (D1210)
+  fresh?: boolean; // backup to <place> --new-passphrase (D1212): with a key of its own
+  discard?: boolean; // backup restore --discard: the copy that waits here goes (D1212)
+  at?: string; // backup restore --at <day>; move --at <address>: where devices reach the new one (D1210)
   stream?: string | true; // plugin check <dir> --stream [<folder>]: run the reader against its fixture or a folder
   passphraseStdin?: boolean; // move --bundle/--receive: read the passphrase from stdin, never an argument
   note?: string; // take --note <file> (D809): the conversation's own hand-over
@@ -73,9 +75,9 @@ export interface Args {
 
 export type ParseResult = { ok: true; args: Args } | { ok: false; error: { key: "err.unknownCommand" | "err.unknownFlag" | "err.missingValue" | "err.badPort" | "err.badTimeout" | "err.badCount"; vars: Record<string, string> } };
 
-const COMMANDS = new Set<Command>(["up", "open", "doctor", "status", "version", "help", "pair", "devices", "service", "domain", "tailscale", "worker", "uninstall", "report", "merge", "undo", "task", "say", "tail", "answer", "connect", "disconnect", "update", "ability", "browser", "anywhere", "git", "reach", "key", "proactive", "repairs", "profile", "usage", "move", "worktrees", "import", "plugin", "partner", "take", "keep", "auto", "hold", "updater"]);
+const COMMANDS = new Set<Command>(["up", "open", "doctor", "status", "version", "help", "pair", "devices", "service", "domain", "tailscale", "worker", "uninstall", "report", "merge", "undo", "task", "say", "tail", "answer", "connect", "disconnect", "update", "ability", "browser", "anywhere", "git", "reach", "key", "proactive", "repairs", "profile", "usage", "move", "worktrees", "import", "plugin", "partner", "take", "keep", "auto", "hold", "updater", "backup"]);
 /** Commands that take words after them (`ducter devices revoke a1b2`, `ducter service install`). */
-const WITH_REST = new Set<Command>(["profile", "devices", "service", "domain", "merge", "undo", "open", "task", "say", "tail", "answer", "connect", "ability", "browser", "anywhere", "git", "reach", "key", "proactive", "worktrees", "import", "plugin", "partner", "keep", "auto", "hold", "updater"]);
+const WITH_REST = new Set<Command>(["profile", "devices", "service", "domain", "merge", "undo", "open", "task", "say", "tail", "answer", "connect", "ability", "browser", "anywhere", "git", "reach", "key", "proactive", "worktrees", "import", "plugin", "partner", "keep", "auto", "hold", "updater", "backup"]);
 const ALIASES: Record<string, Command> = {
   "-v": "version",
   "--version": "version",
@@ -301,6 +303,13 @@ export function parseArgs(argv: string[]): ParseResult {
       }
       case "--unfreeze":
         args.unfreeze = true;
+        continue;
+      case "--new-passphrase":
+        args.fresh = true;
+        break;
+      case "--discard":
+        args.discard = true;
+        break;
         continue;
       case "--other-is-gone":
         args.otherIsGone = true;
