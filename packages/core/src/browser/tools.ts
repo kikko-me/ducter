@@ -23,7 +23,7 @@ import { isKey, pressKey } from "./keys.ts";
 import { FOCUS_FUNCTION, narrow, PAY_FACTS, VALUE_FUNCTION } from "./reader.ts";
 import { frameSessions, openPage, stale, type Doc, type Page, type PageEl, type ReadResult, type SendTo } from "./page.ts";
 import type { BrowserNotes } from "./notes.ts";
-import { siteOf } from "./sites.ts";
+import { forgetRefusal, readSites, refusalAt, siteOf, siteRefused, siteSeen, stateOf } from "./sites.ts";
 import { siteOf as savedSite } from "@ducter/protocol/src/saved.ts";
 import { words, type LangTag } from "@ducter/protocol/src/lang.ts";
 
@@ -55,6 +55,7 @@ export const BROWSER_TOOL_NAMES = [
   "browser_tabs",
   "browser_screenshot",
   "browser_ask_sign_in",
+  "browser_sign_in_result",
   "browser_at_checkout",
 ] as const;
 
@@ -225,7 +226,7 @@ export interface BrowserToolsDeps {
   mcp: CoreMcpHub;
   host: BrowserHost;
   log: LogStore;
-  tasks: TaskRegistry & { get(id: string): { persona?: string; residency?: string } | undefined };
+  tasks: TaskRegistry & { get(id: string): { persona?: string; residency?: string } | undefined; pendingDecisions?(id: string): string[] };
   /** D190: each step, for whoever watches the task's tab. */
   notes?: BrowserNotes;
   /** D191: hides every saved value (Autofill) from what a browser tool answers. */
@@ -238,21 +239,62 @@ export interface BrowserToolsDeps {
   media?: () => { put(bytes: Uint8Array, o?: { name?: string }): MediaRef } | undefined;
   /** D505: a sign-in the person already has on another awake computer: the task goes there instead of the card. */
   signInElsewhere?: SignInElsewhere;
+  /** Tell a task something, as a message into it. */
+  tell?: (taskId: string, text: string) => unknown;
   /** D505 (rev.): the sites the person said go straight to their own Chrome (Settings' chromeSites); 换过去 adds one. */
   chromeSites?: { has(site: string): boolean; add(site: string): void };
 }
 
-/** D505 (rev.): the one card before a sign-in goes to the person's own Chrome on their Mac, the first time for a site. */
+/**
+ * D505 (rev.), D-PENDING-CHROME: the one card before something that is the person's goes to their own
+ * Chrome on their Mac. Its words say only what is known: which computer, and whether the site turned
+ * this browser away. Never that they are signed in there (nobody looked).
+ */
 const WHERE_SIGN_IN = {
-  zh: { question: "要登录 {site}。换到 {to} 上你已登录的 Chrome 接着做？", go: "换过去", hold: "我在这里登录" },
-  en: { question: "This needs you signed in to {site}. Continue on {to}, in your Chrome where you're signed in?", go: "Move it there", hold: "I'll sign in here" },
+  zh: {
+    needs: "{site} 这一步要用你的账号。",
+    refused: "{site} 不接受 {here} 上的浏览器。",
+    tried: "在 {here} 上试过两次，{site} 还没登录成。",
+    move: "换到 {to}，在你自己的 Chrome 里接着做？",
+    asleep: "{to} 现在没醒：把它打开，再点「换过去」，就在你自己的 Chrome 里接着做。",
+    missing: "{to} 上还没有哪个 AI agent 能用你的 Chrome：在那台 Mac 上连好 Claude in Chrome，或打开 Codex 的 Computer Use，再点「换过去」。",
+    alone: "请在你自己的浏览器里做完这一步，再点「我做完了」。",
+    addMac: "想让任务以后直接用你自己的 Chrome，在 设置 › 你的设备 里加一台 Mac。",
+    own: "如果只是要注册账号或拿一个密钥，在你手边的浏览器里做完也行。",
+    keep: "密码和密钥请存到 设置 › 密码和银行卡，不要发在对话里。",
+    go: "换过去",
+    did: "我做完了",
+    hold: "我在这里登录",
+    again: "还是在这里试",
+  },
+  en: {
+    needs: "This step at {site} needs your account. ",
+    refused: "{site} doesn't accept the browser on {here}. ",
+    tried: "Two tries on {here} haven't got you signed in to {site}. ",
+    move: "Continue on {to}, in your own Chrome?",
+    asleep: "{to} isn't awake: open it, then tap Move it there, and this goes on in your own Chrome. ",
+    missing: "No AI agent on {to} can use your Chrome yet: connect Claude in Chrome on that Mac, or turn on Codex's Computer Use, then tap Move it there. ",
+    alone: "Do this step in a browser of your own, then tap I did it. ",
+    addMac: "To let tasks use your own Chrome from now on, add a Mac in Settings › Your devices. ",
+    own: "If it only takes making an account or a key, any browser you have at hand will do. ",
+    keep: "Save passwords and keys in Settings › Passwords & cards, never in the conversation.",
+    go: "Move it there",
+    did: "I did it",
+    hold: "I'll sign in here",
+    again: "Try here anyway",
+  },
 };
 const fillIn = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? "");
 
 /** D505: where a sign-in the person already has is (loadout.signInElsewhere, the runner bound). */
-export type SignInElsewhere = (taskId: string, site: string) => Promise<{ to: string; uses: "chrome" | "ducter"; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> } | { asleep: string } | undefined>;
+export type SignInElsewhere = (taskId: string, site: string) => Promise<{ to: string; uses: "chrome" | "ducter"; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> } | { asleep: string } | { missing: string } | { noMac: true } | undefined>;
 
-export function registerBrowserTools(d: BrowserToolsDeps): void {
+export interface BrowserTools {
+  /** D-PENDING-CHROME: the person's turn ended on the site's own "not in this browser" page: the card is closed and where to go on is asked instead. */
+  turnedAway(taskId: string, decisionId: string, url: string): void;
+}
+
+export function registerBrowserTools(d: BrowserToolsDeps): BrowserTools {
   const { mcp, host } = d;
   const note = (taskId: string, doing: Parameters<BrowserNotes["note"]>[1]) => d.notes?.note(taskId, doing);
   const visible = (ctx: { taskId?: string }) => !!ctx.taskId && !!host.task(ctx.taskId);
@@ -313,7 +355,21 @@ export function registerBrowserTools(d: BrowserToolsDeps): void {
     if (host.downloading(taskId) > 0) lines.push("A download is still under way; your next step's answer says when it has landed.");
     const r = await now.read({ viewport: true, maxLines: SCREEN_LINES });
     if (now === p && r.url && before && r.url !== before) lines.push(`The page went to ${r.title || "(no title)"} (${r.url}).`);
+    lines.push(...(refusalAt(r.url) ? known(taskId, r.url) : []));
     return `${lines.join("\n")}\nOn screen now:\n${formatRead(r, undefined, SCREEN_LINES, SCREEN_CHARS)}`;
+  };
+  /** D-PENDING-CHROME: this browser and a site: kept with its Signed-in sites, one record (sites.ts). */
+  const profileOf = (taskId: string) => host.task(taskId)!.profile;
+  const siteState = (taskId: string, site: string) => stateOf(readSites(host.dataDir, profileOf(taskId)).find((r) => r.site === siteOf(site)), host.mark?.(profileOf(taskId)));
+  const wall = (taskId: string, url: string, by: "address" | "task") => siteRefused(host.dataDir, profileOf(taskId), hostOf(url)!, by, host.mark?.(profileOf(taskId)));
+  /** What is known of a page's site and this browser, when it matters: said with the page. */
+  const known = (taskId: string, url: string): string[] => {
+    const site = hostOf(url);
+    if (!site) return [];
+    const now = refusalAt(url);
+    if (now) wall(taskId, url, "address");
+    else if (siteState(taskId, site) !== "refused") return [];
+    return [`${siteOf(site)} turns this browser away when the user signs in${now ? " (this page says so)" : ""}. Don't try to sign in here or look for another way in: when the work needs their account, call browser_ask_sign_in, and Ducter asks them to go on in their own Chrome.${now ? "" : " Its public pages are fine."}`];
   };
   const reg = (name: string, description: string, schema: object, fn: (args: any, taskId: string) => Promise<string>) =>
     mcp.registerWhen("task", name, description, schema, async (args, ctx) => {
@@ -338,7 +394,7 @@ export function registerBrowserTools(d: BrowserToolsDeps): void {
       if (nav?.errorText) return [`Couldn't open ${url}: ${nav.errorText}`, ...what].join("\n");
       await settlePage(p);
       // D154: which browser this is, so the task (and the partner after it) can say so plainly.
-      return [`Browser: ${aboutLine(host.about(host.task(taskId)!.profile))}`, ...what, ...said(taskId), formatRead(await p.read(), undefined, OPEN_LINES)].join("\n");
+      return [`Browser: ${aboutLine(host.about(host.task(taskId)!.profile))}`, ...what, ...said(taskId), ...(await p.read().then((r) => [...known(taskId, r.url), formatRead(r, undefined, OPEN_LINES)]))].join("\n");
     },
   );
 
@@ -349,7 +405,8 @@ export function registerBrowserTools(d: BrowserToolsDeps): void {
     async (args, taskId) => {
       const p = await page(taskId);
       note(taskId, { kind: "read" });
-      return [...said(taskId), formatRead(await p.read(), typeof args.query === "string" ? args.query : undefined)].join("\n");
+      const r = await p.read();
+      return [...said(taskId), ...(refusalAt(r.url) ? known(taskId, r.url) : []), formatRead(r, typeof args.query === "string" ? args.query : undefined)].join("\n");
     },
   );
 
@@ -695,20 +752,42 @@ export function registerBrowserTools(d: BrowserToolsDeps): void {
     },
   );
 
+  type Ask = { url: string; why: string; step?: string; onlyHere?: string };
+  type There = Awaited<ReturnType<SignInElsewhere>>;
+  type Way = "move" | "asleep" | "missing" | "alone";
+  const wayOf = (t: There): Way => (t && "to" in t ? "move" : t && "asleep" in t ? "asleep" : t && "missing" in t ? "missing" : "alone");
+
   /** D151: the sign-in card (or the person's own step on the page) where the task is. */
-  const askHere = async (taskId: string, url: string, site: string, why: string, step = "") => {
+  const askHere = async (taskId: string, a: Ask) => {
+    const { url, why, step = "", onlyHere } = a;
+    const site = hostOf(url)!;
     // D1156: a sign-in that should have come from 1Password says why it didn't.
     const onePassword = step ? undefined : await d.signInWhy?.(taskId, savedSite(url)).catch(() => undefined);
     const card = d.tasks.get(taskId);
     const q: Question = step
-      ? { id: "step", text: `Your step on ${site}: ${step}`, blocking: true, default: "Done", reversible: false, signIn: { site, url, step } }
+      ? { id: "step", text: `Your step on ${site}: ${step}`, blocking: true, default: "Done", reversible: false, signIn: { site, url, step, ...(onlyHere ? { onlyHere } : {}) } }
       : { id: "sign_in", text: `Sign in to ${site} in Ducter's browser`, blocking: true, default: "Signed in", reversible: false, signIn: { site, url, ...(onePassword ? { onePassword } : {}) } };
     const body: Bodies["report"] = { taskId, state: "needs_input", summary: why || (step ? `Needs you on ${site}: ${step}` : `Needs you to sign in to ${site}.`), questions: [q], evidence: [] };
     d.log.append({ persona: card?.persona, stream: `task:${taskId}`, origin: "task", kind: "report", body });
     d.tasks.setState(taskId, "needs_you", (card?.residency as any) ?? "hot");
   };
-  /** The task's tab on the sign-in page (kept when it is already there). */
-  const openSignIn = async (taskId: string, url: string) => {
+  /**
+   * The task's tab on the page the person is asked to. again: they were at this site before in this
+   * task: the page they left is theirs, with what they typed, so it is shown as it is (a tab behind
+   * comes to the front), unless it is the site's own refusal.
+   */
+  const openSignIn = async (taskId: string, url: string, again = false) => {
+    const t = host.task(taskId);
+    if (again && t?.tabs.length) {
+      const b = await host.ensure(t.profile);
+      for (const id of [t.current, ...[...t.tabs].reverse()].filter((x): x is string => !!x)) {
+        const at = String((await b.cdp.send("Target.getTargetInfo", { targetId: id }).catch(() => undefined))?.targetInfo?.url ?? "");
+        const h = hostOf(at);
+        if (!h || siteOf(h) !== siteOf(hostOf(url)!) || refusalAt(at)) continue;
+        t.current = id;
+        return void (await page(taskId));
+      }
+    }
     const p = await page(taskId, true);
     const here = await p.eval("location.href").catch(() => "");
     if (String(here).split("#")[0] !== url.split("#")[0]) {
@@ -716,107 +795,212 @@ export function registerBrowserTools(d: BrowserToolsDeps): void {
       await settlePage(p);
     }
   };
-  /** D505: move the task to where the sign-in is; a move that fails puts the card up here after all. */
-  const moveFor = (taskId: string, there: { to: string; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> }, url: string, why: string, always?: string) =>
+  const putHere = async (taskId: string, a: Ask) => {
+    await openSignIn(taskId, a.url, asksOf(taskId, hostOf(a.url)!).some((x) => x.kind === "here"));
+    await askHere(taskId, a);
+  };
+  /** What this task asked the person at a site since their account was last seen there, oldest first (from the Log, so a restart keeps it). */
+  /** An offer they took (Go), or that something else closed, isn't a no: it may be made again. "I did it" is an answer. */
+  const answered = (taskId: string, seq: number, way: Way): boolean => {
+    let id: string | undefined;
+    for (const e of d.log.read({ stream: "channel", kinds: ["decision", "decision_resolved"], fromSeq: seq, limit: 5000 })) {
+      const b = e.body as Bodies["decision"] & Bodies["decision_resolved"];
+      if (!id && e.kind === "decision" && b.taskId === taskId && b.signInWhere) id = b.decisionId;
+      else if (id && e.kind === "decision_resolved" && b.decisionId === id) return b.by !== "ended" && (b.option !== "go" || way === "alone");
+    }
+    return true;
+  };
+  type Asked = { kind: "here"; onlyHere: boolean; ask: Ask } | { kind: "where"; way: Way; refused: boolean; seq: number };
+  const asksOf = (taskId: string, site: string): Asked[] => {
+    const s = siteOf(site);
+    const seen = readSites(host.dataDir, profileOf(taskId)).find((r) => r.site === s)?.seenAt ?? "";
+    return d.log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 5000 }).flatMap((e) => {
+      if (e.ts <= seen) return [];
+      return (e.body as Bodies["report"]).questions.flatMap((q): Asked[] => {
+        if (q.signInWhere && siteOf(q.signInWhere.site) === s) return [{ kind: "where" as const, way: q.signInWhere.way ?? ("move" as const), refused: !!q.signInWhere.refused, seq: e.seq }];
+        if (q.signIn && siteOf(q.signIn.site) === s) return [{ kind: "here" as const, onlyHere: !!q.signIn.onlyHere, ask: { url: q.signIn.url ?? `https://${q.signIn.site}`, why: "", ...(q.signIn.step ? { step: q.signIn.step } : {}) } }];
+        return [];
+      });
+    });
+  };
+  /** D505: move the task to where the sign-in is; a move that fails puts the card up after all. */
+  const moveFor = (taskId: string, there: { to: string; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> }, a: Ask, always?: string) =>
     void there
       .move(always ? { always } : undefined)
       .catch((e: Error) => ({ ok: false, message: e.message }))
       .then(async (r) => {
         if (r.ok) return;
         console.warn(`[browser] couldn't move ${taskId} to ${there.to} for its sign-in:`, r.message);
-        await openSignIn(taskId, url).catch(() => {});
-        await askHere(taskId, url, hostOf(url)!, why);
+        // Where the site turns this browser away, the way there is asked again, never this browser.
+        if (shut(taskId, a)) return askWhere(taskId, a, { to: there.to, uses: "chrome", move: async () => ({ ok: false }) });
+        await putHere(taskId, a).catch(() => {});
       });
-  /** D505 (rev.): 换到 {to} 上你已登录的 Chrome 接着做？ in the task's language: Go moves it and remembers the site; Hold signs in here. */
-  const askWhere = (taskId: string, w: { site: string; url: string; to: string }, why: string) => {
+  /** The site turns this browser away, or two turns of theirs here ended with no account seen. */
+  const shut = (taskId: string, a: Ask, asks = asksOf(taskId, hostOf(a.url)!)) => siteState(taskId, hostOf(a.url)!) === "refused" || asks.filter((x) => x.kind === "here" && !x.onlyHere).length >= 2;
+  /** D505 (rev.): where to go on, in the task's language: Go moves it (and remembers the site); Hold is here. */
+  const askWhere = (taskId: string, a: Ask, there: There) => {
     const card = d.tasks.get(taskId);
     const open = d.log.read({ stream: `task:${taskId}`, fromSeq: 0, limit: 1, kinds: ["task_open"] })[0]?.body as { language?: LangTag } | undefined;
     const t = words(WHERE_SIGN_IN, open?.language);
-    const text = fillIn(t.question, { site: w.site, to: w.to });
-    const q: Question = { id: "sign_in_where", text, blocking: true, default: t.go, reversible: false, signInWhere: { ...w, hold: t.hold } };
-    const body: Bodies["report"] = { taskId, state: "needs_input", summary: why || text, questions: [q], evidence: [] };
+    const site = siteOf(hostOf(a.url)!);
+    const way = wayOf(there);
+    const no = shut(taskId, a);
+    const to = !there ? "" : "to" in there ? there.to : "asleep" in there ? there.asleep : "missing" in there ? there.missing : "";
+    const parts = [siteState(taskId, site) === "refused" ? t.refused : no ? t.tried : t.needs, t[way], ...(way === "alone" && there && "noMac" in there ? [t.addMac] : []), ...(way === "asleep" || way === "missing" ? [t.own] : []), ...(way === "move" ? [] : [t.keep])];
+    const text = fillIn(parts.join(""), { site, to, here: host.about(profileOf(taskId)).device }).trim();
+    const q: Question = { id: "sign_in_where", text, blocking: true, default: way === "alone" ? t.did : t.go, reversible: false, signInWhere: { site, url: a.url, to, ...(way === "move" ? {} : { way }), ...(no ? { refused: true as const } : {}), hold: no ? t.again : t.hold } };
+    const body: Bodies["report"] = { taskId, state: "needs_input", summary: a.why || text, questions: [q], evidence: [] };
     d.log.append({ persona: card?.persona, stream: `task:${taskId}`, origin: "task", kind: "report", body });
     d.tasks.setState(taskId, "needs_you", (card?.residency as any) ?? "hot");
   };
-  // D505 (rev.): the answer, whenever it comes (after a restart too: the card's facts are on it).
-  const asked = new Map<string, NonNullable<Bodies["decision"]["signInWhere"]> & { taskId: string }>();
+  // The open cards that hand the person a page, and (D505 rev.) the answer, whenever it comes (after a restart too: the card's facts are on it).
+  const asked = new Map<string, Bodies["decision"]>();
+  const theirs = (b: Bodies["decision"] | undefined) => !!b?.taskId && !!(b.signInWhere || b.signIn);
+  const cardOf = (id: string, beforeSeq?: number) =>
+    asked.get(id) ??
+    d.log
+      .read({ stream: "channel", kinds: ["decision"], ...(beforeSeq ? { beforeSeq } : { fromSeq: 0 }), limit: 1000 })
+      .map((x) => x.body as Bodies["decision"])
+      .find((x) => x.decisionId === id);
   d.log.subscribe((e) => {
     if (e.kind === "decision") {
       const b = e.body as Bodies["decision"];
-      if (b.signInWhere && b.taskId) asked.set(b.decisionId, { ...b.signInWhere, taskId: b.taskId });
+      if (theirs(b)) asked.set(b.decisionId, b);
       return;
     }
     if (e.kind !== "decision_resolved") return;
     const r = e.body as Bodies["decision_resolved"];
-    let a = asked.get(r.decisionId);
-    if (!a) {
-      const b = d.log.read({ stream: "channel", kinds: ["decision"], beforeSeq: e.seq, limit: 1000 }).map((x) => x.body as Bodies["decision"]).find((x) => x.decisionId === r.decisionId);
-      if (!b?.signInWhere || !b.taskId) return;
-      a = { ...b.signInWhere, taskId: b.taskId };
-    }
+    const b = cardOf(r.decisionId, e.seq);
     asked.delete(r.decisionId);
-    const { taskId, site, url } = a;
-    const why = "";
+    if (!b?.signInWhere || !b.taskId) return;
+    const taskId = b.taskId;
+    const { site, url, way } = b.signInWhere;
+    const a: Ask = { url, why: "" };
     // A reply is words to the task (it asks again if it still needs to); closed by what happened: nothing.
     if (r.option === "reply" || r.by === "ended") return;
-    if (r.option === "hold") return void openSignIn(taskId, url).catch(() => {}).then(() => askHere(taskId, url, hostOf(url)!, why));
+    if (r.option === "hold") {
+      // Their word to try here (again): what was known against it no longer holds.
+      if (host.task(taskId)) forgetRefusal(host.dataDir, profileOf(taskId), site);
+      return void putHere(taskId, a).catch(() => askHere(taskId, a));
+    }
+    if (way === "alone")
+      return void d.tell?.(
+        taskId,
+        `The user says they did the step at ${site} in a browser of their own (their word; nothing changed in this browser, and they aren't signed in here). Don't open its sign-in here again. Go on with what needs no sign-in here. If what is left needs their account in the browser, or a key, say in your report exactly what is missing: a key goes in Settings › Passwords & cards (设置 › 密码和银行卡), never in the conversation.`,
+      );
     d.chromeSites?.add(site);
     void (async () => {
       const there = await d.signInElsewhere?.(taskId, hostOf(url)!).catch(() => undefined);
-      if (there && "to" in there) return moveFor(taskId, there, url, why, there.uses === "chrome" ? site : undefined);
-      // The Mac went to sleep or away since: the sign-in card here, so the task never waits on nothing.
-      await openSignIn(taskId, url).catch(() => {});
-      await askHere(taskId, url, hostOf(url)!, why);
+      if (there && "to" in there) return moveFor(taskId, there, a, there.uses === "chrome" ? site : undefined);
+      // The Mac is asleep (still, or since) or away: never a task that waits on nothing.
+      if (way || shut(taskId, a)) return askWhere(taskId, a, there);
+      await putHere(taskId, a).catch(() => askHere(taskId, a));
     })();
   });
 
+  const endCard = (decisionId: string) => void d.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "hold", by: "ended", settled: true } } as never);
+  /**
+   * D505, D-PENDING-CHROME: where something that is the person's is done: signing in, signing up, an
+   * "are you human" check, a step on a page. On a computer the person doesn't sit at, their own
+   * Chrome is offered first; `onlyHere` (the task's words for what would be lost) keeps it here,
+   * unless the site turned this browser away. The same offer is made once for a site in a task, and
+   * after a refusal this browser isn't put to them again: they are never walked round a wall.
+   */
+  const place = async (taskId: string, a: Ask): Promise<string> => {
+    const site = siteOf(hostOf(a.url)!);
+    for (const id of d.tasks.pendingDecisions?.(taskId) ?? []) {
+      const b = cardOf(id);
+      if (!theirs(b)) continue;
+      if (siteOf(b!.signInWhere?.site ?? b!.signIn!.site) === site)
+        return `The user still has your earlier card for ${site}, and it is their turn. Nothing new was asked. End your turn now; a message arrives when they answer.`;
+      endCard(id); // one page is theirs at a time: the newer ask takes its place
+    }
+    const asks = asksOf(taskId, site);
+    const no = shut(taskId, a, asks);
+    if (!a.onlyHere || no) {
+      const there = await d.signInElsewhere?.(taskId, hostOf(a.url)!).catch(() => undefined);
+      const way = wayOf(there);
+      const offered = asks.some((x) => x.kind === "where" && x.way === way && (!no || x.refused) && answered(taskId, x.seq, x.way));
+      if (there && "to" in there && (there.uses === "ducter" || d.chromeSites?.has(site))) {
+        // After this answer reaches the task (the move ends its session).
+        setTimeout(() => moveFor(taskId, there, a, there.uses === "chrome" ? site : undefined), 0);
+        return `Don't sign in here. ${there.uses === "chrome" ? `The user said ${site} goes straight to their own Chrome on ${there.to}` : `Ducter's browser on ${there.to} is signed in to ${site} already`}, so Ducter is moving this task there now; you carry on there from your saved progress. End your turn now.`;
+      }
+      if (!offered && (way === "move" || way === "asleep" || no)) {
+        askWhere(taskId, a, there);
+        return way === "move"
+          ? `Asked the user whether to carry on on ${(there as { to: string }).to}, in their own Chrome, or here. End your turn now. Either Ducter moves this task there (you carry on there from your saved progress) or a message arrives once they've done it here (then browser_read to check).`
+          : `Told the user where this can be done and asked them once. End your turn now; a message arrives, or Ducter moves this task. Don't look for another way in.`;
+      }
+      if (no)
+        return `${site} can't be done in this browser, and the user was already told so and asked where to go on: they aren't asked again. Go by what they answered. Do what is left that needs no sign-in here, then report what couldn't be done and why; don't look for another way in.`;
+    }
+    await putHere(taskId, a);
+    return a.step
+      ? `Asked the user to do this step on ${hostOf(a.url)} themselves. End your turn now. When they're done you'll get a message; then browser_read to check, and carry on.`
+      : `Asked the user to sign in to ${hostOf(a.url)}. End your turn now. When they're done you'll get a message; then browser_read to check you're signed in.`;
+  };
+
   reg(
     "browser_ask_sign_in",
-    "When the work needs the user signed in to a site: opens its sign-in page in your tab and asks the user to sign in themselves, in a live view of this browser (you can't see it while they do). Then end your turn; a message arrives when they're done. Never type passwords or codes yourself.",
+    "When the work needs the user: signed in to a site, signed up there, past an \"are you human\" check, or another step only they can do on a page. Ducter shows them where to do it: a live view of this browser (you can't see it while they do), or, on a server, their own Chrome on their own computer, where sites know them. Then end your turn; a message arrives when it is done, or Ducter moves this task there. Never type passwords or codes yourself.",
     {
       type: "object",
       properties: {
-        url: { type: "string", description: "The site's sign-in page (or the page that asked to sign in)." },
-        why: { type: "string", description: "One short sentence for the user: what you'll do once they're signed in." },
-        step: {
+        url: { type: "string", description: "The page it is on (the sign-in, sign-up or check page, or the page that asked)." },
+        why: { type: "string", description: "One short sentence for the user: what you'll do once it is done." },
+        step: { type: "string", description: "What they do there when it isn't plainly signing in, in a few words in the user's language (\"输入发到你手机的验证码\", \"Create the account\")." },
+        only_here: {
           type: "string",
           description:
-            "Instead of a sign-in: another step only the user can do on this page (a CAPTCHA or slider, a code sent to their phone, \"confirm it's you\"), in a few words in the user's language (\"输入发到你手机的验证码\"). Pass the page it is on as url. The same live view opens on your tab; carry on when they hand it back.",
+            "Leave out unless something already under way on this very page would be lost if they did it in another browser: then name it in a few words (\"the code just texted to them is for this page's form\", \"the half-filled booking\"). Signing in, signing up, choosing an account and human checks start fresh anywhere, so never for those.",
         },
       },
       required: ["url"],
     },
     async (args, taskId) => {
-      const url = pageUrl(args.url);
-      const site = hostOf(url)!;
       const step = String(args.step ?? "").trim().slice(0, 120);
-      // D505: on a computer the person doesn't sit at (a server home), a sign-in they already have
-      // on another awake computer is used there: the task moves, nothing is typed here, and their
-      // sign-ins never leave that computer. A step that is theirs on this page (step) stays here.
-      // D505 (rev.): the person's own Chrome is asked once per site (换过去 remembers it); Ducter's own
-      // browser elsewhere, already signed in, takes it without a card (no wider access).
-      const why = String(args.why ?? "").trim().slice(0, 300);
-      if (!step && d.signInElsewhere) {
-        const there = await d.signInElsewhere(taskId, site).catch(() => undefined);
-        if (there && "to" in there) {
-          const remembered = siteOf(site);
-          if (there.uses === "chrome" && !d.chromeSites?.has(remembered)) {
-            askWhere(taskId, { site: remembered, url, to: there.to }, why);
-            return `Asked the user whether to carry on on ${there.to}, in their own Chrome where they are signed in to ${site}, or to sign in here. End your turn now. Either Ducter moves this task there (you carry on there from your saved progress) or a message arrives once they've signed in here (then browser_read to check).`;
-          }
-          // After this answer reaches the task (the move ends its session). A move that fails puts
-          // the sign-in card up here after all, so the task never waits on nothing.
-          setTimeout(() => moveFor(taskId, there, url, why, there.uses === "chrome" ? remembered : undefined), 0);
-          return `Don't sign in here. The user is already signed in to ${site} on ${there.to} (${there.uses === "chrome" ? "in their own Chrome" : "in Ducter's browser there"}), so Ducter is moving this task there now; you carry on there from your saved progress. End your turn now.`;
-        }
-      }
-      await openSignIn(taskId, url);
-      await askHere(taskId, url, site, why, step);
-      return step
-        ? `Asked the user to do this step on ${site} themselves. End your turn now. When they're done you'll get a message; then browser_read to check, and carry on.`
-        : `Asked the user to sign in to ${site}. End your turn now. When they're done you'll get a message; then browser_read to check you're signed in.`;
+      const onlyHere = String(args.only_here ?? "").trim().slice(0, 200);
+      return place(taskId, { url: pageUrl(args.url), why: String(args.why ?? "").trim().slice(0, 300), ...(step ? { step } : {}), ...(onlyHere ? { onlyHere } : {}) });
     },
   );
+
+  reg(
+    "browser_sign_in_result",
+    "After the user had their turn (a sign-in, a sign-up, a check) and you read the page again: what it shows. account_shown: the words on this page that show their account (their name, an avatar's label, \"Sign out\"); Ducter then knows this browser is signed in there. turned_away: the site refused this browser, or its check still stands after they did it: what it says, in a few words; Ducter asks them to go on in their own browser. Give one of the two. When the page says neither, don't call it.",
+    { type: "object", properties: { account_shown: { type: "string" }, turned_away: { type: "string" } } },
+    async (args, taskId) => {
+      const shown = String(args.account_shown ?? "").trim();
+      const away = String(args.turned_away ?? "").trim();
+      if (!shown === !away) throw new Error("give exactly one: account_shown, or turned_away");
+      const r = await (await page(taskId)).read();
+      const site = hostOf(r.url);
+      if (!site) throw new Error("no site is open in your tab");
+      if (shown) {
+        const flat = (x: string) => x.replace(/\s+/g, " ").toLowerCase();
+        if (refusalAt(r.url)) throw new Error("this page says the site turned the browser away: call it with turned_away");
+        if (flat(shown).length < 2 || !flat(r.lines.join(" ")).includes(flat(shown))) throw new Error("those words aren't on the page now: browser_read, and give the words as the page has them");
+        siteSeen(host.dataDir, profileOf(taskId), site);
+        return `Noted: signed in to ${siteOf(site)} in this browser. Carry on.`;
+      }
+      // Only after a turn of theirs, or on the site's own refusal: a wall nobody tried isn't one.
+      const last = lastHere(taskId, refusalAt(r.url) ? undefined : site);
+      if (!refusalAt(r.url) && !last) throw new Error("the user hasn't had a turn at a sign-in or a check on this page's site in this task yet: browser_ask_sign_in first");
+      const url = last?.url ?? r.url;
+      if (refusalAt(r.url)) wall(taskId, r.url, "address");
+      wall(taskId, url, "task");
+      return place(taskId, { ...(last ?? { why: "" }), url, onlyHere: undefined } as Ask);
+    },
+  );
+  /** The last thing this task asked the person to do in this browser (at that site). */
+  const lastHere = (taskId: string, site?: string): Ask | undefined => {
+    const q = d.log
+      .read({ stream: `task:${taskId}`, kinds: ["report"], limit: 5000 })
+      .flatMap((e) => (e.body as Bodies["report"]).questions)
+      .filter((x) => x.signIn && (!site || siteOf(x.signIn.site) === siteOf(site)))
+      .at(-1)?.signIn;
+    return q ? { url: q.url ?? `https://${q.site}`, why: "", ...(q.step ? { step: q.step } : {}) } : undefined;
+  };
 
   reg(
     "browser_at_checkout",
@@ -867,4 +1051,15 @@ export function registerBrowserTools(d: BrowserToolsDeps): void {
       return `The user has the card now (${amount || "no total read"} on ${site}). End your turn and press nothing. You'll get a message when they've paid (then browser_read and report the order) or said not now.`;
     },
   );
+
+  return {
+    turnedAway(taskId, decisionId, url) {
+      const c = cardOf(decisionId)?.signIn;
+      wall(taskId, url, "address");
+      // The service they were signing in to, by way of the one that refused, is as shut from here.
+      if (c) wall(taskId, c.url ?? `https://${c.site}`, "address");
+      endCard(decisionId);
+      void place(taskId, { url: c?.url ?? url, why: "" }).catch((e: Error) => console.warn("[browser] couldn't ask where to go on:", e.message));
+    },
+  };
 }

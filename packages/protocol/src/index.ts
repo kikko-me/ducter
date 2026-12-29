@@ -368,7 +368,11 @@ export interface Question {
 export interface SignInWhereAsk {
   site: string; // the site as remembered ("taobao.com")
   url: string; // the sign-in page the task asked for (its host is what the move carries)
-  to: string; // the computer, by name ("MacBook")
+  to: string; // the computer, by name ("MacBook"); "" when there is none
+  /** D-PENDING-CHROME: what stands in the way (absent: nothing, Go moves it there). alone: no computer of theirs can take it; Go is their word that they did the step in a browser of their own. */
+  way?: "asleep" | "missing" | "alone";
+  /** The site turned this computer's browser away. */
+  refused?: true;
 }
 
 /**
@@ -429,6 +433,8 @@ export interface SignInAsk {
   /** D436: not a sign-in but another step that is the person's on this page (a CAPTCHA, a code by
    *  text, "confirm it's you"), in the task's few words. The card reads 这一步要你来 / Your step. */
   step?: string;
+  /** D-PENDING-CHROME: what is under way on this very page that would be lost in another browser, in the task's words. */
+  onlyHere?: string;
   /** D1156: the saved sign-in is in 1Password and couldn't be used: why (set by Ducter's code only). */
   onePassword?: import("./saved.ts").OnePasswordWhy;
 }
@@ -2840,8 +2846,10 @@ export type LiveKey = "Enter" | "Tab" | "Backspace" | "Delete" | "Escape" | "Arr
 /** D151: one site the user signed in to in Ducter's browser. cookies 0 = the site signed it out. */
 export interface SiteView {
   site: string;
-  signedInAt: string; // ISO: when the user last signed in through a live view
+  signedInAt: string; // ISO: when the user was last there in a live view
   cookies: number;
+  /** D-PENDING-CHROME: seen: a task saw their account there; refused: the site turns this browser away; absent: not known (they said so, or were only there). */
+  state?: "seen" | "refused";
 }
 
 /** desktop: the Mac app; web: the web or phone client; cli: a `ducter` command. */
@@ -3701,6 +3709,8 @@ export interface DeviceAbility {
    * own browser (cua-driver).
    */
   where?: "chrome" | "ducter";
+  /** web only, with where chrome (D-PENDING-CHROME): the agents whose own Chrome tools are ready there. Absent on an older Ducter: only `detail`'s. */
+  agents?: string[];
   /** web only: Ducter's browser in its container, an experiment; the chip says so. */
   experimental?: true;
   /** web only (D151): Ducter is installing its own browser on this device right now. phone (D217) too. */

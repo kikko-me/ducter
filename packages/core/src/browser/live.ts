@@ -28,7 +28,7 @@ import { profileName } from "@ducter/protocol/src/browser-profile.ts";
 import type { CdpEvent } from "./cdp.ts";
 import type { BrowserHost, RunningBrowser } from "./host.ts";
 import { isKey, pressKey } from "./keys.ts";
-import { rememberSite, siteOf } from "./sites.ts";
+import { refusalAt, rememberSite, siteOf, siteRefused } from "./sites.ts";
 import type { BrowserNotes } from "./notes.ts";
 import { workerProfile } from "./remote.ts";
 
@@ -51,6 +51,8 @@ export interface LiveDeps {
   notes?: BrowserNotes;
   /** D190: tell a task something (the hand-back), as a message into it. */
   tell?: (taskId: string, text: string) => unknown;
+  /** D-PENDING-CHROME: their turn on a sign-in card ended on the site's own "not in this browser" page. */
+  turnedAway?: (taskId: string, decisionId: string, url: string) => void;
   maxFps?: number;
   /** Re-send after this long without an ack (a lost ack must not freeze the view). */
   ackTimeoutMs?: number;
@@ -148,6 +150,8 @@ export interface Live {
   close(sink: LiveSink, id: string, done?: boolean): Promise<void>;
   /** The socket went away: close its views (not done). */
   drop(sink: LiveSink): Promise<void>;
+  /** The person has this task's page in their hands now. */
+  has(taskId: string): boolean;
   /** Open views (tests). */
   views(): { id: string; profile: string; decisionId: string; kind: string; turn: LiveTurn }[];
   /** D190: how a view's stream is doing (tests and the measurements). */
@@ -404,11 +408,14 @@ export function createLive(d: LiveDeps): Live {
     }
     // Only now do the tasks see the browser again.
     if (![...turns.keys()].includes(v.profile)) d.host.setLive(v.profile, undefined);
-    // The sites the user signed in to while it was theirs (more cookies than before) join Signed-in sites.
+    if (refusalAt(v.url)) siteRefused(d.host.dataDir, v.profile, hostOf(v.url)!, "address", d.host.mark?.(v.profile));
+    // The sites the user was at while it was theirs (more cookies than before) join Signed-in sites,
+    // so they can sign out of them; signed in only once a task sees it (sites.ts).
     if (v.b && t.cookies && t.visited.size) {
       const now = await cookieCounts(v.b);
       for (const h of t.visited) {
         const s = siteOf(h);
+        if (refusalAt(v.url) && siteOf(hostOf(v.url)!) === s) continue;
         if ((now.get(s) ?? 0) > (t.cookies.get(s) ?? 0)) {
           try {
             rememberSite(d.host.dataDir, v.profile, h);
@@ -436,8 +443,11 @@ export function createLive(d: LiveDeps): Live {
     views.delete(v.id);
     if (v.timer) clearTimeout(v.timer);
     for (const off of v.life.splice(0)) off();
-    // A sign-in done is told through its card (the decision's forward), not here.
-    await giveBack(v, v.kind === "signin" && reason === "done" ? { quietFor: v.taskId } : {});
+    // A sign-in done is told through its card (the decision's forward), not here. Closed with its card
+    // still open, it is still their turn (a phone's screen went off, they look something up).
+    const open = v.kind === "signin" && d.decisions.isPending(v.decisionId);
+    await giveBack(v, open || (v.kind === "signin" && reason === "done") ? { quietFor: v.taskId } : {});
+    if (open && reason !== "replaced" && d.turnedAway && refusalAt(v.url)) d.turnedAway(v.taskId, v.decisionId, v.url!);
     const targetId = v.targetId;
     await detach(v);
     if (v.b && targetId && v.ownTarget && (reason !== "done" || !v.taskId)) await v.b.cdp.send("Target.closeTarget", { targetId }).catch(() => {});
@@ -676,6 +686,7 @@ export function createLive(d: LiveDeps): Live {
       if (!v || v.sink !== sink) return;
       await finish(v, done ? "done" : "closed");
       if (!done || v.kind !== "signin") return; // Try it (D154) and a watch answer no card
+      if (refusalAt(v.url) && !d.decisions.isPending(v.decisionId)) return; // asked where to go on instead
       const dec = d.decisions.get(v.decisionId);
       if (d.decisions.isPending(v.decisionId)) d.decisions.decide(v.decisionId, "go");
       // D436: a checkout's 付好了 and a step's 好了 say nothing about a sign-in kept on this site.
@@ -733,6 +744,8 @@ export function createLive(d: LiveDeps): Live {
         if (objectId) await send("Runtime.releaseObject", { objectId }).catch(() => {});
       }
     },
+
+    has: (taskId) => [...turns.values()].some((t) => t.taskId === taskId || t.waited.has(taskId)),
 
     views: () => [...views.values()].map((v) => ({ id: v.id, profile: v.profile, decisionId: v.decisionId, kind: v.kind, turn: turnOf(v) })),
 

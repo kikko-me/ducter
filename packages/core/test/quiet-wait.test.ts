@@ -104,6 +104,29 @@ test("hel's night: while the run waits on the person, its 5-minute timer wakes i
   expect(b.woke.length - before).toBe(6);
 }, 60_000);
 
+test("while the person has the task's page, its timer never wakes it, however long; then what came due is told once", () => {
+  let theirs = true;
+  const q = createQuietWait({ waitsOnPerson: () => true, theirTurn: () => theirs });
+  const w = { waiterId: "w_a", taskId: TASK, reason: "复查", at: new Date(START).toISOString(), wakes: "task", state: "armed" } as Bodies["waiter"];
+  for (let m = 0; m < 600; m++) expect(q.hold(w, m > 0)).toBe(MIN);
+  theirs = false;
+  expect(q.hold(w, true)).toBeUndefined();
+});
+
+test("a sign-in card is open for five hours: no wake; the answer comes, and the held timer fires once", async () => {
+  const b = boot();
+  report(b, "needs_input", "要你登录。", { questions: [{ id: "sign_in", text: "Sign in to service.example", signIn: { site: "service.example" } }] as never });
+  await flush();
+  for (let i = 0; i < 2; i++) await b.core.mcp.call({ role: "task", taskId: TASK } as never, "wait_for", { reason: "再看看页面", afterMinutes: 5 + i });
+  await flush();
+  for (let m = 0; m < 300; m++) (b.clock.advance(MIN), await tick());
+  expect(b.woke).toEqual([]);
+  b.core.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: b.core.tasks.pendingDecisions(TASK)[0]!, option: "hold", by: "ended", settled: true } });
+  await flush();
+  for (let m = 0; m < 10; m++) (b.clock.advance(MIN), await tick());
+  expect(b.woke).toHaveLength(1);
+}, 60_000);
+
 test("a task that waits on nobody keeps its rhythm: a timer is held only for a wait on a person", async () => {
   const b = boot();
   await turn(b, "等 #13193 的 CI 跑完。");

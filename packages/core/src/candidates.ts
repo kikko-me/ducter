@@ -59,8 +59,11 @@ export interface Computer {
   alwaysOn: boolean;
   mac: boolean;
   harnesses: DeviceHarness[];
-  web?: { on: boolean; where?: "chrome" | "ducter" };
+  web?: { on: boolean; /** Not there to be turned on (as against off by the person). */ cannot?: true; where?: "chrome" | "ducter"; /** The agents whose own Chrome tools are ready there; absent: not said. */ agents?: string[] };
+  /** Seen signed in there. */
   sites?: string[];
+  /** D-PENDING-CHROME: the person said so (or was there) and no task has seen it: good enough to start there as before, never to keep the offer back. */
+  saidSites?: string[];
   /** D217: Ducter's phone is on here (用手机). */
   phone?: boolean;
   /** D235: 用电脑 / Use the computer is on here (with macOS's two switches). */
@@ -77,8 +80,12 @@ export interface Computer {
 
 export { HEAVY_FREE, HEAVY_PER, heavySlots, roomFor } from "@ducter/protocol/src/resources.ts";
 
+/** Whose Chrome tools are ready there: as it says, or, from an older Ducter, the one its detail names. */
+const chromeAgents = (web: DeviceView["abilities"][number]): string[] | undefined =>
+  web.where !== "chrome" ? undefined : web.agents ?? (web.detail === "codex" ? ["codex"] : web.detail === "claude" ? ["claude-code"] : undefined);
+
 /** The computers that run tasks (the home and its workers), from the devices frame. */
-export function computersOf(devices: DeviceView[], sites?: (deviceId: string) => string[]): Computer[] {
+export function computersOf(devices: DeviceView[], sites?: (deviceId: string) => string[], said?: (deviceId: string) => string[]): Computer[] {
   return devices
     .filter((d) => d.kind !== "phone")
     .map((d) => {
@@ -95,8 +102,9 @@ export function computersOf(devices: DeviceView[], sites?: (deviceId: string) =>
         mac,
         // D820: each other account of an agent is its own row to rank (its own room).
         harnesses: d.accounts?.length ? [...d.harnesses, ...d.accounts] : d.harnesses,
-        ...(web ? { web: { on: web.state === "on", ...(web.where ? { where: web.where } : {}) } } : {}),
+        ...(web ? { web: { on: web.state === "on", ...(web.state === "unavailable" && web.reason !== "env_off" ? { cannot: true as const } : {}), ...(web.where ? { where: web.where } : {}), ...((a) => (a ? { agents: a } : {}))(chromeAgents(web)) } } : {}),
         ...(sites ? { sites: sites(d.id) } : {}),
+        ...(said ? { saidSites: said(d.id) } : {}),
         ...(phone?.state === "on" && !phone.setup ? { phone: true } : {}),
         ...(computer?.state === "on" ? { computer: true } : {}),
         ...(d.resources && d.state === "awake" ? { mem: { total: d.resources.memTotal, free: d.resources.memFree }, cpu: { cores: d.resources.cores, ...(d.resources.load !== undefined ? { load: d.resources.load } : {}), ...(d.resources.load5 !== undefined ? { load5: d.resources.load5 } : {}) }, ...(diskLow(d.resources) ? { diskLow: true as const } : {}) } : {}),
@@ -248,7 +256,7 @@ function fit(c: Computer, needs: TaskNeeds | undefined, place: Place | undefined
   if (c.web.where === "chrome" && !needs?.buy) return { uses: "chrome" };
   // Ducter's own browser: the user's sign-ins only where they signed in there (D151); else they would sign in first.
   const site = needs?.site?.replace(/^www\./, "").toLowerCase();
-  const signed = !!site && (c.sites ?? []).some((s) => s === site || site.endsWith("." + s));
+  const signed = !!site && [...(c.sites ?? []), ...(c.saidSites ?? [])].some((s) => s === site || site.endsWith("." + s));
   return { uses: "ducter", ...(needs?.signedIn && !signed ? { needsSignIn: true } : {}) };
 }
 
@@ -680,9 +688,11 @@ const signedInto = (c: Computer, site: string) => (c.sites ?? []).some((s) => s 
  * browser there already signed in to the site, then the person's own Chrome. Buying or booking
  * (D436) never goes to their Chrome: the stop and the pay gate are code only in Ducter's browser.
  * `asleep`: no awake computer can, and one that could is asleep (said, never waited on silently).
- * Undefined: nothing to carry it to; the sign-in card stays where the task is (D151).
+ * D-PENDING-CHROME: `missing`: a Mac is awake, but no agent there can use the person's Chrome;
+ * `noMac`: none of theirs does tasks. Undefined: nothing to carry it to; the sign-in card stays
+ * where the task is (D151).
  */
-export function signInRoute(o: { computers: Computer[]; here: string | undefined; site: string; buy?: boolean }): { to: Computer; uses: "chrome" | "ducter" } | { asleep: Computer } | undefined {
+export function signInRoute(o: { computers: Computer[]; here: string | undefined; site: string; buy?: boolean }): { to: Computer; uses: "chrome" | "ducter" } | { asleep: Computer } | { missing: Computer } | { noMac: true } | undefined {
   const here = o.computers.find((c) => isComputer(c, o.here));
   // A Mac is where the person sits: signing in there stays on that Mac (today's card).
   if (!here || here.mac) return undefined;
@@ -691,7 +701,7 @@ export function signInRoute(o: { computers: Computer[]; here: string | undefined
   const can = (c: Computer): "chrome" | "ducter" | undefined => {
     if (c.id === here.id || !c.web?.on) return undefined;
     if (signedInto(c, site)) return "ducter";
-    if (!o.buy && c.mac && c.web.where === "chrome") return "chrome";
+    if (!o.buy && c.mac && c.web.where === "chrome" && c.web.agents?.length !== 0) return "chrome";
     return undefined;
   };
   const rows = o.computers
@@ -701,7 +711,12 @@ export function signInRoute(o: { computers: Computer[]; here: string | undefined
   const awake = rows.find((r) => r.c.state === "awake");
   if (awake) return { to: awake.c, uses: awake.uses };
   const asleep = rows.find((r) => r.c.state === "asleep");
-  return asleep ? { asleep: asleep.c } : undefined;
+  if (asleep) return { asleep: asleep.c };
+  if (o.buy) return undefined;
+  const macs = o.computers.filter((c) => c.mac && c.id !== here.id);
+  // Web turned off there is the person's own choice, not something missing.
+  const up = macs.find((c) => c.state === "awake" && (c.web?.on || c.web?.cannot));
+  return up ? { missing: up } : macs.length ? undefined : { noMac: true };
 }
 
 /** A pick: who, on which computer, and why. */
