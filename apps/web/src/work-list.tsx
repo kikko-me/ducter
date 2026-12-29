@@ -24,8 +24,6 @@ export function listNow(l: TaskListLine): string {
   if (l.rest !== "working" && l.rest !== "waiting") return t(`pieces.${l.rest}`);
   return l.now.length ? t("pieces.now", named(l.now)) : l.rest === "waiting" ? t("pieces.waiting") : "";
 }
-/** Nothing on it is worked on this moment, whatever stands under way. */
-const rests = (r: TaskListLine["rest"]) => r === "held" || r === "away" || r === "stopped" || r === "asked";
 const signOf = (l: TaskListLine): RowSign => (l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "working" || l.rest === "stopped" ? "working" : "waiting");
 
 /** The line on top of the talk. `open`: the list isn't beside it, so a tap opens it. */
@@ -35,33 +33,32 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
   // The list has the same numbers a moment sooner or later than the row: the newer whole list wins.
   const v = A.S.lists.get(task.id);
   const at = v ? { done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest } : l;
-  const now = v ? v.items.filter((i) => i.at === "now").length : l.now.length;
   // Beside its open list the line is short while the work goes on: the list says what is worked on.
   const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && A.status !== "offline" ? "" : listNow(at)];
-  return <ListLineRow mark={<RowMark k={signOf(at)} />} lead={lead} sub={sub} done={at.done} now={now} total={at.done + at.left} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
+  return <ListLineRow mark={<RowMark k={signOf(at)} />} lead={lead} sub={sub} done={at.done} now={at.begun ?? 0} total={at.done + at.left} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
 }
 
 const proofWords = (i: TaskListItem) => (i.proof?.kind === "merged" ? t("pieces.proof.merged") : i.proof?.kind !== "check" ? t("pieces.proof.person") : i.proof.who ? t("pieces.proof.by", i.proof.who) : t("pieces.proof.check"));
 /** Its one line: who saw it, what is tried now, or what it waits for. Not begun, the heading over it has said it all. */
-export function itemLine(i: TaskListItem, still: boolean): string {
+export function itemLine(i: TaskListItem): string {
   if (i.at === "done") return proofWords(i);
   if (i.state === "failed") return i.note ? t("pieces.failed.why", i.note) : t("pieces.failed");
   if (i.note) return i.note;
   if (i.unsure) return t("pieces.unsure");
   if (i.state === "made") return t(i.checking ? "pieces.checking" : "pieces.made");
   if (i.state === "open") return i.after?.length ? t("pieces.after", i.after.join(t("list.sep"))) : "";
-  return t(still || i.at === "next" ? "pieces.half" : "pieces.doing");
+  return ""; // under way: its heading has said it
 }
-const markOf = (i: TaskListItem, still: boolean): RowSign | "held" => (i.at === "done" ? "done" : i.state === "failed" ? "failed" : i.at === "next" ? "held" : i.state === "made" && !i.checking ? "waiting" : still ? "going" : "working");
+const markOf = (i: TaskListItem): RowSign | "held" => (i.at === "done" ? "done" : i.state === "failed" ? "failed" : i.at === "next" ? "held" : i.at === "begun" && i.state === "made" ? "waiting" : "working");
 
-function Thing({ taskId, i, still, quiet }: { taskId: string; i: TaskListItem; still: boolean; quiet?: boolean }) {
+function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
   const act = (op: "good" | "again") => A.send({ t: "task_list_act", taskId, op, id: i.id });
   // Their word closes what is said to be finished; while another AI looks there is nothing for them to decide.
   const theirs = i.at !== "done" && !i.checking && (i.state === "made" || !!i.unsure);
   const by = i.proof?.by && A.S.tasks.has(i.proof.by) ? i.proof.by : undefined;
   return (
-    <MarkRow mark={<RowMark k={markOf(i, still)} />} title={i.name} line={itemLine(i, still)} quiet={quiet} open={open} onClick={() => setOpen(!open)}>
+    <MarkRow mark={<RowMark k={markOf(i)} still={i.at === "begun"} />} title={i.name} line={itemLine(i)} quiet={quiet} open={open} onClick={() => setOpen(!open)}>
       {i.done && (
         <p>
           <small>{t("pieces.need")}</small>
@@ -86,15 +83,15 @@ export function ListPage({ task }: { task: Task }) {
   const v = A.S.lists.get(task.id);
   if (!v) return <p class="bench-note quiet">{t("task.loading")}</p>;
   const of = (at: TaskListItem["at"]) => v.items.filter((i) => i.at === at);
-  const still = rests(v.rest);
-  const rows = (is: TaskListItem[], quiet?: boolean) => is.map((i) => <Thing key={i.id} taskId={task.id} i={i} still={still} quiet={quiet} />);
+  const rows = (is: TaskListItem[], quiet?: boolean) => is.map((i) => <Thing key={i.id} taskId={task.id} i={i} quiet={quiet} />);
   // One left over is shown, not folded.
   const cut = (is: TaskListItem[], n: number): [TaskListItem[], TaskListItem[]] => (is.length > n + 1 ? [is.slice(0, n), is.slice(n)] : [is, []]);
-  const [now, [next, later], [done, before]] = [of("now"), cut(of("next"), NEXT), cut(of("done"), DONE)];
+  const [now, begun, [next, later], [done, before]] = [of("now"), of("begun"), cut(of("next"), NEXT), cut(of("done"), DONE)];
   return (
     <div class="work-list">
       {v.since && <p class="bench-note quiet">{sinceWords(v.since)}</p>}
-      {now.length > 0 && <Part label={t(still ? "pieces.sec.half" : "pieces.sec.now")}>{rows(now)}</Part>}
+      {now.length > 0 && <Part label={t("pieces.sec.now")}>{rows(now)}</Part>}
+      {begun.length > 0 && <Part label={t("pieces.sec.begun")}>{rows(begun)}</Part>}
       {next.length > 0 && (
         <Part label={t("pieces.sec.next")}>
           {rows(next, true)}

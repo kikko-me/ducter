@@ -73,7 +73,7 @@ import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import { kindOf, type Waiters } from "./waiters.ts";
 import { nextAsk, type NextAsk } from "./next-ask.ts";
 import { createNextSteps, type NextSteps } from "./next-step.ts";
-import { createPieceCheck, type PieceCheck } from "./piece-check.ts";
+import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
 import { createPieces, type Pieces } from "./pieces.ts";
 import { piecesAsk } from "./pieces-ask.ts";
 import { createWork, type Work } from "./work.ts";
@@ -1264,12 +1264,13 @@ export function startCore(opts: CoreOptions = {}): Core {
   const listViewOf = (id: string): TaskListView | undefined => {
     if (!pieceListsRef?.isShown(id)) return undefined;
     const rest = pieceCheckRef?.state(id).rest ?? "working";
-    const looks = pieceListsRef.helpers(id).some((h) => tasks.get(h)?.attention === "working" && tasks.get(h)?.residency === "hot");
+    const at = (t: string) => ((c) => !!c && atWork(c))(tasks.get(t));
     const seen = pieceListsRef.seen(id);
     return taskListView(id, pieceListsRef.of(id), {
       ...(seen ? { seen } : {}),
       rest: rest === "round" ? "working" : rest === "limit" ? "waiting" : rest,
-      looking: () => looks,
+      on: rest !== "away" && at(id),
+      looking: pieceListsRef.helpers(id).filter(at),
       who: (t) => ((c) => c && (c.harnessName ?? harnessName(c.harness)))(tasks.get(t)),
       decided: whatHolds(keepsRef?.wordsOf(id) ?? []).filter((w) => w.own).slice(0, 12).map((w) => ({ at: w.at, text: w.text.slice(0, 400) })),
     });

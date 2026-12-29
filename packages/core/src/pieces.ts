@@ -192,6 +192,8 @@ export function createPieces(o: {
       if (looked.length) c.looked = looked;
       const heard = see.flatMap((l) => l.at ?? []).sort().at(-1);
       if (heard) c.heard = heard;
+      const worked = see.flatMap((l) => (l.who === "maker" && l.at) || []).sort().at(-1);
+      if (worked) c.worked = worked;
       const theirs = see.some((l) => l.who === "person");
       if (x.state === "checked" || x.state === "made") {
         const proof = proofOf(see);
@@ -340,7 +342,7 @@ export function createPieces(o: {
     },
     begun(taskId, id) {
       const p = of(taskId).pieces.find((x) => x.id === id);
-      if (p && isOpen(p)) write({ taskId, by: "ducter", changes: [{ id, heard: new Date(clock.now()).toISOString(), ...(p.state === "open" || p.state === "failed" ? { state: "doing" } : {}) }] });
+      if (p && isOpen(p)) write({ taskId, by: "ducter", changes: [{ id, heard: new Date(clock.now()).toISOString(), worked: new Date(clock.now()).toISOString(), ...(p.state === "open" || p.state === "failed" ? { state: "doing" } : {}) }] });
     },
     give(taskId, things) {
       const r = of(taskId);
