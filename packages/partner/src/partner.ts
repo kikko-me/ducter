@@ -659,32 +659,25 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
 export function turnLength(queue: readonly LogEvent[], markOf?: (e: LogEvent) => string): number {
   let key: string | undefined;
   let mark: string | undefined;
-  /** Whose words the turn holds so far: the person's, and those of a marked task. */
-  let own = false;
-  let others = false;
-  /** D-PENDING-MARK: beside a marked task's news, the person's Go and their agent's hand-off to a helper are their own as well. */
+  /** D-PENDING-MARK: whose words the turn holds so far: the person's (a message, a Go, their agent's hand-off to a helper), and a marked task's. */
   let theirs = false;
   let marked = false;
   for (let i = 0; i < queue.length; i++) {
     const e = queue[i]!;
     // D1217: the person's own work and work from someone else's words, handed to a helper at once, are two
     // turns: in one, the first would be held as the second is.
-    // So are news of a marked task's next step and the person's message: what they ask for is theirs.
     const news = aboutTasks(e).length > 0;
     if (markOf && (news || (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).helper && (e.body as Bodies["bridge_msg"]).direction === "in"))) {
       const m = markOf(e);
       if (mark === undefined) mark = m;
       else if (m !== mark) return i;
-      if (news && m && own) return i;
-      others ||= news && !!m;
     }
-    const told = !!markOf && newsOfTask(e) !== undefined && !!markOf(e);
+    // So are a marked task's news and what is the person's own: what they ask for is theirs.
+    const told = !!markOf && (news || newsOfTask(e) !== undefined) && !!markOf(e);
     const mine = e.kind === "user_msg" || (e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).by === "user") || (e.kind === "bridge_msg" && !!(e.body as Bodies["bridge_msg"]).helper);
     if ((told && theirs) || (mine && marked)) return i;
     marked ||= told;
     theirs ||= mine;
-    if (e.kind === "user_msg" && others) return i;
-    own ||= e.kind === "user_msg";
     if (e.kind !== "user_msg") continue;
     const r = (e.body as Bodies["user_msg"]).reply;
     const k = r ? `#${r.seq}${r.findId ? `/${r.findId}` : ""}` : "";
@@ -692,6 +685,13 @@ export function turnLength(queue: readonly LogEvent[], markOf?: (e: LogEvent) =>
     else if (k !== key) return i;
   }
   return queue.length;
+}
+
+/** D-PENDING-MARK: a marked task's news never keeps the person waiting: it goes behind their last message or answer in line. */
+export function personFirst(queue: readonly LogEvent[], markOf: (e: LogEvent) => string): LogEvent[] {
+  const last = queue.findLastIndex((e) => e.kind === "user_msg" || (e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).by === "user"));
+  const news = new Set(queue.slice(0, last + 1).filter((e) => (newsOfTask(e) !== undefined || aboutTasks(e).length > 0) && !!markOf(e)));
+  return news.size ? [...queue.slice(0, last + 1).filter((e) => !news.has(e)), ...news, ...queue.slice(last + 1)] : [...queue];
 }
 
 /** A turn woken only by Bridge messages (no user message, no answered card). */
@@ -3723,7 +3723,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // each other become one turn, so one message. Only when nothing from the user waits.
       if (settleMs > 0 && !queue.some((e) => e.kind === "user_msg" || e.seq < 0)) await Bun.sleep(settleMs);
       // D236: replies to different messages are separate turns, each answering its own.
-      const most = turnLength(queue, (e) => untrustedOfTurn({ triggers: [e] }, { opening: true, markOf: taskMark })?.from.join() ?? "");
+      const markOf = (e: LogEvent) => untrustedOfTurn({ triggers: [e] }, { opening: true, markOf: taskMark })?.from.join() ?? "";
+      queue.splice(0, queue.length, ...personFirst(queue, markOf));
+      const most = turnLength(queue, markOf);
       // D1224: what already ran out of time once runs on its own: a new message beside it keeps its own second try.
       // So does a correction round: another answer beside it would take the place of the line it holds back.
       const kind = (e: LogEvent) => (e.seq < 0 ? "own" : ranOnce.has(e.seq) ? "again" : "first");
