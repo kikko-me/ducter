@@ -6,6 +6,7 @@ package views
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -103,18 +104,36 @@ func (a *App) heldBlock(c *ui.Context, task *store.Task) {
 				uiText(c.Key(i), s).FontSize(t.SM).LineHeight(1.45).TextColor(t.InkMuted).FontFeatures("tnum").MinWidth(0)
 			}
 		})
-		f := a.heldFix(task.ID)
-		f.buttons = f.buttons[:1] // Put down stays on its row and in ⋯
-		// The one to press stands last (fixButtons draws them from the end), so Continue stays first here.
-		if task.Attention() == protocol.Failed && task.Cant() == nil {
-			f.buttons = append([]fixButton{{a.L.T("task.action.tell"), btnText, func() { a.focusComposer = true }, "", ""}}, f.buttons...)
+		if !offersResult(task) { // else they stand in its result's own row (nextActs)
+			a.fixButtons(c, "acts", a.heldActs(task), t.Bg, nil)
 		}
-		if r := task.HeldBy().Rounds(); r != nil {
-			key := "ongoing:routine:" + r.ID + ":pause"
-			f.buttons = append([]fixButton{{a.L.T("held.pause"), btnText, func() { a.actOngoing(key, "routine", r.ID, "pause", nil) }, key, a.L.T("held.pause")}}, f.buttons...)
-		}
-		a.fixButtons(c, "acts", f, t.Bg, nil)
 	})
+}
+
+// heldActs is what their Stop offers on the task's own page. The one to press stands last (fixButtons draws
+// them from the end), so Continue is first here. Put down stays on its row and in ⋯.
+func (a *App) heldActs(task *store.Task) stuckFix {
+	f := a.heldFix(task.ID)
+	f.buttons = f.buttons[:1]
+	if task.Attention() == protocol.Failed && task.Cant() == nil {
+		f.buttons = append([]fixButton{{a.L.T("task.action.tell"), btnText, func() { a.focusComposer = true }, "", ""}}, f.buttons...)
+	}
+	if r := task.HeldBy().Rounds(); r != nil {
+		key := "ongoing:routine:" + r.ID + ":pause"
+		f.buttons = append([]fixButton{{a.L.T("held.pause"), btnText, func() { a.actOngoing(key, "routine", r.ID, "pause", nil) }, key, a.L.T("held.pause")}}, f.buttons...)
+	}
+	return f
+}
+
+// heldAround puts them around a result's own steps, in its row: Continue now, the quiet rest when the steps are drawn.
+func (a *App) heldAround(c *ui.Context, task *store.Task) func() {
+	bs := a.heldActs(task).buttons
+	a.fixButton(c, bs[len(bs)-1], a.actsHeight(true), a.T.Bg)
+	return func() {
+		for _, b := range slices.Backward(bs[:len(bs)-1]) {
+			a.fixButton(c, b, a.actsHeight(true), a.T.Bg)
+		}
+	}
 }
 
 // waitSays is the wait's facts, each its own: when it looks again, how often, when it last looked and

@@ -581,8 +581,8 @@ func settledOf(task *store.Task) string {
 
 // outcome is the task's result, said once: its first sentence at 34/800,
 // the rest of its report in the partner's size, how it knows on one quiet
-// line, what went out, then what to do next (Open draft PR / Merge; for
-// one that didn't work, Try again / Tell it what to do).
+// line, what went out. What to do next stands under its status (nextActs),
+// and so does why one couldn't start (D549, taskpage.go).
 func (a *App) outcome(c *ui.Context, task *store.Task) {
 	t := a.T
 	rep := task.Report()
@@ -622,25 +622,26 @@ func (a *App) outcome(c *ui.Context, task *store.Task) {
 		a.sentLine(c, task)
 		a.lookLine(c, "outcome:"+task.ID, reportLookLeft(task)) // D437
 		a.docLine(c, "outcome:"+task.ID, reportDocLeft(task))   // D439
-		// D549: a task that couldn't start says why under its meta line (taskpage.go), not here.
-		if k := task.Cant(); task.Attention() == protocol.Failed && k != nil {
-			return
-		}
-		if task.Attention() == protocol.Failed {
-			// What to do next stands under its status, with the Stop's own (failedActs).
-			return
-		}
-		a.resultActions(c, task)
 	})
 }
 
-// failedActs is what to do about one that didn't work: tell it what to do instead (the primary opens
-// the task's composer, D76), or try again. Under its status, on the page's own left edge (the web's
-// .btns); one they stopped has them beside its Continue instead (heldBlock).
-func (a *App) failedActs(c *ui.Context, task *store.Task) {
+// nextActs is what to do about a finished task, the one place for it on an opened task: under its status,
+// on the page's own left edge (the web's .btns). Its result's steps (Merge, Open draft PR, See PR), or for one
+// that didn't work, tell it what to do instead (the primary opens the task's composer, D76) or try again.
+// One they stopped has its Continue first in the same row (D1229).
+func (a *App) nextActs(c *ui.Context, task *store.Task) {
 	t := a.T
-	if !finished(task) || task.Attention() != protocol.Failed || task.Cant() != nil || a.heldBeside(task) {
+	if !finished(task) || task.Cant() != nil && task.Attention() == protocol.Failed {
 		return
+	}
+	if task.Attention() != protocol.Failed {
+		if offersResult(task) || mergedElsewhere(task) != nil {
+			ui.Column(c.Key("next-acts")).Gap(t.S3).MinWidth(0).Padding(t.S2, 0, 0, 0).Children(func() { a.resultActions(c, task, a.heldBeside(task)) })
+		}
+		return
+	}
+	if a.heldBeside(task) {
+		return // beside its Continue (heldBlock)
 	}
 	ui.Row(c.Key("failed-acts")).Gap(t.S3).Wrap().AlignItems(ui.Center).Padding(t.S2, 0, 0, 0).Children(func() {
 		if a.buttonFor(c, a.L.T("task.action.tell"), task.Title(), btnPrimary, t.ControlMD, t.Bg) {

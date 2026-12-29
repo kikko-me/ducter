@@ -188,3 +188,25 @@ test("Continue as it stands goes as a tap; other words are said to the task", as
   A.continueTask("k2", "t1", "CI for PR 12 has finished; go on");
   expect(sent.map((f) => [f.t, f.tap, f.words])).toEqual([["past_continue", true, "Continue"], ["past_continue", undefined, "CI for PR 12 has finished; go on"]]);
 });
+
+describe("a finished task they stopped has one row of actions (D1229)", () => {
+  /** The labels a row draws, in order; go and rest are the strings given. */
+  const labels = (n: any): string[] => {
+    if (n == null || typeof n === "boolean") return [];
+    if (Array.isArray(n)) return n.flatMap(labels);
+    if (typeof n === "string") return [n];
+    if (typeof n.type === "function" && n.type.name === "MergePrBtn") return labels(n.type(n.props));
+    return n.props?.label ? [`${n.props.label}${n.props.size ? "/" + n.props.size : ""}`] : labels(n.props?.children);
+  };
+  test("Continue first, the result's steps, then the quiet rest, all one size", async () => {
+    const { ResultActions } = await import("../src/views.tsx");
+    const place = { kind: "repo", device: "local", repoPath: "/r", branch: "ducter/x", baseBranch: "main" };
+    const x = await setup(card({ attention: "done", place, lastReport: { taskId: "t1", state: "done", summary: "s", questions: [], evidence: [], branch: { commits: 2 } } } as never), "en");
+    const row = (over: object) => labels(ResultActions({ task: x.task(), ...over }));
+    expect(row({})).toEqual(["Open draft PR", "Merge into main"]);
+    expect(row({ go: "Continue", rest: "Pause" })).toEqual(["Continue", "Open draft PR/sm", "Merge into main/sm", "Pause"]);
+    const none = await setup(card({ attention: "done", place: { kind: "none" } } as never), "en");
+    expect(labels(ResultActions({ task: none.task(), go: "Continue", rest: "Pause" }))).toEqual(["Continue", "Pause"]);
+    expect(ResultActions({ task: none.task() })).toBeNull();
+  });
+});
