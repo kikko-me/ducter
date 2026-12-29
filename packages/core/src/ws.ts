@@ -357,7 +357,7 @@ export interface WorkFrames {
   zone(tz: string): void;
   /** handoff (D297): a limit wait's task goes to another agent now. */
   waiter(waiterId: string, action: "look" | "cancel" | "rearm" | "handoff"): Promise<boolean>;
-  routine(routineId: string, action: "pause" | "resume" | "end"): boolean;
+  routine(routineId: string, action: "pause" | "resume" | "end"): boolean | Promise<boolean>;
   until(taskId: string, action: "stop"): boolean;
   /** D931: the person opened an Auto's page (keepId) or a task (one of its rounds): what it reported is read. */
   seen?(of: { keepId?: string; taskId?: string }): void;
@@ -2805,7 +2805,7 @@ export function createWsHandler(deps: WsDeps) {
         const action = f.action;
         const ok =
           f.t === "waiter_action" ? await deps.work.waiter(String(id ?? ""), f.action)
-          : f.t === "routine_action" ? deps.work.routine(String(id ?? ""), f.action)
+          : f.t === "routine_action" ? await deps.work.routine(String(id ?? ""), f.action)
           : deps.work.until(String(id ?? ""), f.action);
         send(ws, { t: "action_result", taskId: String(id ?? ""), action, ok, ...(ok ? {} : { message: "not found or already finished" }) });
         // A look that changed nothing logs nothing: send the fresh view anyway.

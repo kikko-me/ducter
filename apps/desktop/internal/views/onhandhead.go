@@ -169,7 +169,7 @@ func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 	if a.S.OnHand != nil && a.S.OnHand.Truth != nil {
 		th := a.S.OnHand.Truth
 		for _, it := range th.NeedsYou {
-			if it.Needs == "stopped" && a.truthInLens(it, lens) {
+			if it.Needs == "stopped" && browserHeldOn(a.S.Task(it.TaskID)) == "" && a.truthInLens(it, lens) { // held for a browser, it waits: never called a stop
 				stopped++
 			}
 		}

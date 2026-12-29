@@ -53,3 +53,6 @@ export function killTree(
     p.kill(); // no taskkill: at least end the child
   }
 }
+
+/** Whether a process this one started is over. One ended by a signal has no exit code, only the signal: read alone, `exitCode` calls it still running. */
+export const hasEnded = (p: { exitCode: number | null; signalCode: unknown }): boolean => p.exitCode !== null || (p.signalCode !== null && p.signalCode !== undefined);

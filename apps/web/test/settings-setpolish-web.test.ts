@@ -203,7 +203,7 @@ describe("Updates are said once (Batch C)", () => {
     expect(installerLines([dv({ id: "m1", name: "MacBook Air", update: { ...at, how: "app" } })])[0]?.why).toBe("devup.how.app.one");
     const boxed = dv({ id: "n1", name: "NAS", update: { ...at, how: "image" } });
     expect(updatableFromHere(boxed)).toBe(false);
-    expect(installerLines([boxed])).toEqual([{ line: "docker compose pull && docker compose up -d", names: ["NAS"], why: "devup.how.image.one" }]);
+    expect(installerLines([boxed])).toEqual([{ line: "docker compose pull && docker compose up -d --force-recreate", names: ["NAS"], why: "devup.how.image.one" }]);
     // The offer card renders them once each, on the shared code-block control.
     const body = src("updateall.tsx");
     expect(body).toContain("installerLines(");

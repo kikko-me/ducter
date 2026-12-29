@@ -1,7 +1,8 @@
 // D1211 (design/box.md): the rules of a move's one door and of the wire behind it, in one process: who may ask,
 // what a stranger can't do, what each thing that goes wrong on the way leaves behind, and what goes along to the
 // device that asked. Whole moves between real processes: packages/cli/test/move-switch.test.ts.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { PERSON_MS } from "../src/updater.ts";
+import { afterEach, beforeEach, expect, test, setSystemTime } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -221,6 +222,20 @@ test("the code renews itself while nobody is on the way, and what is asked in th
   expect(await used.say({ do: "wait", address: used.address })).toEqual({ leaving: { at: "idle" } });
   expect(used.door.flag()).toBeUndefined();
   for (const bad of [{}, { do: "wat" }, { do: "wait" }, { do: "wait", address: "ftp://x" }, { do: "copy", name: "../x.ducter", passphrase: "x" }, { do: "let_in", code: 7 }]) expect((await fetch(`${used.address}/move`, { method: "POST", body: JSON.stringify(bad) })).status).toBe(400);
+});
+
+test("D1232: waiting for the old one is under way for the person who just asked, not for the days after", async () => {
+  const d = open(home("new", ""));
+  expect(d.door.busy()).toBe(false);
+  await d.say({ do: "wait", address: d.address, exact: true });
+  expect(d.door.busy()).toBe(true);
+  setSystemTime(Date.now() + PERSON_MS);
+  try {
+    expect(d.door.view().arriving?.at).toBe("waiting");
+    expect(d.door.busy()).toBe(false);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("a Ducter that listens only to itself waits on the home network too, for nothing but the move", async () => {

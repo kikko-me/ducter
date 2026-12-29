@@ -61,6 +61,8 @@ export const isActive = (a: Attention) => ACTIVE.includes(a);
 export interface CoreRegistry extends TaskRegistry {
   /** D1229: where in the Log they last stopped or ended it, and have not gone on since; 0: nowhere. */
   stoppedAt(taskId: string): number;
+  /** Where in the Log a Stop of theirs last ended; 0: never. */
+  wentOnAt(taskId: string): number;
   /** Hears each task whose Stop began, ended, or holds something more. */
   onStop(fn: (taskId: string) => void): () => void;
   /** Unresolved decisions per task, oldest first. */
@@ -684,6 +686,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     },
     stopOf: (id) => stands.of(id),
     stoppedAt: (id) => stands.place(id),
+    wentOnAt: (id) => stands.wentOn(id),
     onStop: (fn) => (stopHeard.add(fn), () => void stopHeard.delete(fn)),
     pendingDecisions: (id) => [...(pending.get(id) ?? [])],
     openQuestions: (id) => (pending.get(id) ?? []).flatMap((d) => decisionBody.get(d)?.question ?? []),

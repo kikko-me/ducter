@@ -49,7 +49,7 @@ import { GConfirm } from "./set-grid.tsx";
 import { prsCarried } from "@ducter/protocol/src/pr-state.ts";
 import { providerError, providerErrorKey } from "./task-words.ts";
 import { terminalText } from "@ducter/protocol/src/terminal.ts";
-import { AddedNote, AgainLine, againOpen, AgainReport, againReport, againTick, againTurn, PartnerRelay, RelayLine, ResultCard } from "./task-result.tsx";
+import { AddedNote, AgainLine, againOpen, AgainReport, againReport, againTick, againTurn, PartnerRelay, RelayLine, relayWaits, ResultCard, WaitsLine } from "./task-result.tsx";
 import { handOn, shiftUnder } from "./follow.ts";
 import type { TaskScrollBridge } from "./task-place.ts";
 
@@ -1339,7 +1339,8 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
     const { task, turn, live } = this.props;
     const p = turn.prompt;
     // D544: a round that changed nothing, opened by its own wake: folded into its run's one row.
-    const q = p?.k === "wake" && !live ? quietOf(task).get(p.seq) : undefined;
+    const waits = !!p && relayWaits(task, p.seq);
+    const q = p?.k === "wake" && !live && !waits ? quietOf(task).get(p.seq) : undefined;
     if (q && !quietOpen.has(q.id))
       return (
         <section class="turn quiet" data-seq={this.props.seq ?? turn.seq}>
@@ -1351,15 +1352,15 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
     if (ag && !againOpen.has(ag.id))
       return (
         <section class="turn quiet" data-seq={this.props.seq ?? turn.seq}>
-          {ag.first && <AgainLine id={ag.id} n={ag.n} at={clockOf(ag.at)} />}
+          {ag.first && (ag.waits ? <WaitsLine task={task} id={ag.id} n={ag.n} at={clockOf(ag.at)} /> : <AgainLine id={ag.id} n={ag.n} at={clockOf(ag.at)} />)}
         </section>
       );
     return (
       <section class="turn" data-seq={this.props.seq ?? turn.seq}>
         {q?.first && <QuietFold q={q} />}
-        {ag?.first && <AgainLine id={ag.id} n={ag.n} at={clockOf(ag.at)} />}
+        {ag?.first && (ag.waits ? <WaitsLine task={task} id={ag.id} n={ag.n} at={clockOf(ag.at)} /> : <AgainLine id={ag.id} n={ag.n} at={clockOf(ag.at)} />)}
         {/* D677: what Ducter told it, one line in the person's words; what it read opens under it. */}
-        {(p?.k === "wake" || p?.k === "told") && <RelayLine line={promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
+        {(p?.k === "wake" || p?.k === "told") && <RelayLine line={waits ? t("relay.waits", A.nameOf(task.card?.persona)) : promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
         {/* D1154: a brief that is only the title says nothing the head or the tab over it hasn't. */}
         {p?.k === "brief" && (!sameWords(p.text, title(task)) || !!p.note || !!p.media?.length) && <PromptCard task={task} b={p} label={p.by === "you" ? t("task.asked.you") : p.by === "agent" ? t("agent.asked", harnessName(harnessOf(task))) : t("task.asked", A.nameOf(task.card?.persona))} />}
         {p?.k === "brief" && <RecalledLine task={task} />}
@@ -1392,7 +1393,7 @@ export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[
   // already drew the brief before the runner logged it).
   const recalled = task.recalled?.map((n) => n.id ?? n.title).join("|") ?? "";
   const view = (tu: Turn, last: boolean, seq?: number) => (
-    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? (againTurn(task, tu.prompt.seq)?.n ?? 0) : 0}:${recalled}`} />
+    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
   );
   const items: JSX.Element[] = own ? [] : turns.map((tu, i, shown) => view(tu, i === shown.length - 1));
   // D207: a receipt only when it says something: sending, it waits its turn, or it failed.

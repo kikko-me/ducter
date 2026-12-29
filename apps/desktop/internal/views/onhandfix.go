@@ -85,6 +85,12 @@ func (a *App) stuckFix(task *store.Task) stuckFix {
 		}
 		return f
 	}
+	// D1230: held for a browser that can't start. The way on is that computer's card; to
+	// go on now would only meet it again.
+	if comp := browserHeldOn(task); comp != "" {
+		return stuckFix{kind: "browser", sentence: a.L.T("onhand.brief.browser", name, comp), line: a.L.T("wait.browser", comp), buttons: []fixButton{
+			{a.L.T("onhand.brief.browser.go"), btnSecondary, func() { a.mendBrowser(comp) }, "", ""}, drop}}
+	}
 	// 2. Its agent is signed out on its computer.
 	if dv := a.computerOf(place.Device); dv != nil {
 		for _, h := range dv.Harnesses {
@@ -243,17 +249,22 @@ func (a *App) fixButtons(c *ui.Context, key string, f stuckFix, bg ui.Color, act
 	ui.Row(c.Key(key)).Gap(t.S1).Wrap().AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() { // D471: a second fix wraps under the first
 		// The one to press stands last, its raised edge on the times' edge (D1152); the quiet ones before it.
 		for i := range f.buttons {
-			b := f.buttons[len(f.buttons)-1-i]
-			if b.key != "" && a.actBusy(b.key) {
-				a.actBusyControl(c, b.key, b.busy, b.label, t.ControlSM, bg)
-				continue
-			}
-			if a.button(c, b.label, b.kind, t.ControlSM, bg) {
-				if acted != nil {
-					*acted = true
-				}
-				b.do()
+			if a.fixButton(c, f.buttons[len(f.buttons)-1-i], t.ControlSM, bg) && acted != nil {
+				*acted = true
 			}
 		}
 	})
+}
+
+// fixButton draws one of them, busy until core answers, and does it on a tap.
+func (a *App) fixButton(c *ui.Context, b fixButton, height float32, bg ui.Color) bool {
+	if b.key != "" && a.actBusy(b.key) {
+		a.actBusyControl(c, b.key, b.busy, b.label, height, bg)
+		return false
+	}
+	if !a.button(c, b.label, b.kind, height, bg) {
+		return false
+	}
+	b.do()
+	return true
 }

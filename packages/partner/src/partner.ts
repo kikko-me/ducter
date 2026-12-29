@@ -3758,6 +3758,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   });
   function kick() {
     if (running || closed) return;
+    const rest = core.resting?.();
+    if (rest) return void rest.then(kick); // D1232: what is in line is on the Log; the next start finds it
     running = drain().finally(() => {
       running = null;
       if (queue.length && !closed) kick();
@@ -9190,6 +9192,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (handledSeq !== undefined && e.seq <= handledSeq) saveState(); // D1194: it came here after newer things were done
       if (!requeuing) kick();
     },
+    atWork: () => !!running || looks.size > 0,
     async idle() {
       // D380: a quick web look out is work still to say: its answer wakes a turn when it lands.
       // A turn that just ended may have queued the next one on a later tick: settle a tick and

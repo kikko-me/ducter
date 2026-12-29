@@ -56,8 +56,8 @@ test("nobody reads or writes it round that one place", () => {
   expect(using(/\bstands\??:\s*(unknown|boolean|true|false|stands)|raw\??\.stands|\{ stands\b/)).toEqual(["packages/core/src/ongoing.ts", "packages/core/src/still-true.ts", "packages/protocol/src/stands.ts", "packages/runner/src/owed.ts", "packages/runner/src/runner.ts"]);
   // Words that may be refused are offered (offer.ts), which makes every reason be answered; only it asks for less than `keep`.
   expect(using(/send\(.*keep: false/)).toEqual(["packages/protocol/src/offer.ts"]);
-  // Continue is go-on.ts; the two others put back what was at work: a drop taken back, and an agent signed in again (never one they stopped).
-  expect(using(/\.reopen\(/).filter((f) => !f.startsWith("packages/runner/"))).toEqual(["packages/core/src/bulk.ts", "packages/core/src/core.ts", "packages/core/src/go-on.ts"]);
+  // Continue is go-on.ts; the others put back what was at work: a drop taken back, an agent signed in again and a browser that starts again (never one they stopped).
+  expect(using(/\.reopen\(/).filter((f) => !f.startsWith("packages/runner/"))).toEqual(["packages/core/src/browser/mend.ts", "packages/core/src/bulk.ts", "packages/core/src/core.ts", "packages/core/src/go-on.ts"]);
   // The card's `left` is that reading, copied as the card is handed out: nobody else sets it.
   expect(using(/\b(c|card|out|now|was)\.left = |\bleft: (true|false|left)\b.*(task_state|attention)|(task_state|attention).*\bleft: (true|false|left)\b/)).toEqual(["packages/core/src/registry.ts"]);
 });

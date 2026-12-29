@@ -77,6 +77,9 @@ func (a *App) doorLineWords(items []needItem) string {
 		if t := items[0].task; t != nil && t.Attention() == protocol.Blocked {
 			say = "door.line.stopped"
 		}
+		if browserHeldOn(items[0].task) != "" {
+			say = "door.line.browser"
+		}
 		return a.L.T(say, clipQuote(name, 18))
 	}
 	return a.L.T("door.line", 1)

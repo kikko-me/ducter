@@ -46,7 +46,8 @@ export function createGoOn(d: GoOnDeps) {
     if (!r?.reopen) return { ok: false, message: "Continue isn't available here." };
     const st = d.tasks.stopOf(taskId);
     if (o.stop !== undefined && st?.seq !== o.stop) return { ok: true, did: "nothing" };
-    if (st?.why === "stop" && c.attention !== "dropped") {
+    // Under the Stop it may be paused for stopping again and again as well: that ends only as it hears them.
+    if (st?.why === "stop" && c.attention !== "dropped" && !d.paused(taskId)) {
       const over = c.attention === "done" || c.attention === "done_claimed";
       const held = !!st.rested && d.bringBack(taskId);
       // Nothing of its was cut off: it goes on as it stood, with what came in meanwhile, and a question asks again.

@@ -11,7 +11,7 @@ import { createRunner, createWorkerHost, registerTaskTools } from "../src/index.
 import { MAYBE_HAD, owedFrom } from "../src/owed.ts";
 import { DeviceOfflineError } from "../src/remote.ts";
 import { createSessionLink } from "../src/session-link.ts";
-import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
+import { createFakeCore, stopAfterRestart, waitFor, type FakeCore } from "./fake-core.ts";
 
 let dir: string;
 let core: FakeCore;
@@ -2683,12 +2683,13 @@ for (const [kind, taps, lends, pauses] of [["here"], ["there"], ["there, older"]
           wrong = {
             idle: c.attention === "working" && !a.last.turn && !a.last.waiting.length ? "its card says working and nothing runs" : "",
             unseen: left.filter((x) => !seen.includes(x)),
+            restart: Bun.deepEquals(stopAfterRestart(core.events as LogEvent[], ID), core.tasks.stopOf(ID)) ? "" : "a restart would read its Stop another way",
             stuck: paused || ["failed", "done", "dropped"].includes(c.attention) ? [] : left.filter((x) => !stopped.has(x) && !(byItself.has(x) && standing())),
           };
           ok = Object.values(wrong).every((v) => !v.length) ? ok + 1 : 0;
           if (a.last.state === "mute") return;
         }
-        expect({ why: `${kind} seed ${seed}: ${log.join(", ")}`, ...wrong }).toEqual({ why: `${kind} seed ${seed}: ${log.join(", ")}`, idle: "", unseen: [], stuck: [] });
+        expect({ why: `${kind} seed ${seed}: ${log.join(", ")}`, ...wrong }).toEqual({ why: `${kind} seed ${seed}: ${log.join(", ")}`, idle: "", unseen: [], restart: "", stuck: [] });
       };
       const fails = (err: unknown) => {
         console.log("OPS", kind, log.join(", "));

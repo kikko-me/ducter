@@ -62,7 +62,7 @@ func (a *App) taskFooter(c *ui.Context, task *store.Task, detail string) {
 		a.sentLine(c, task)
 		a.lookLine(c, "footer:"+task.ID, reportLookLeft(task)) // D437
 		a.docLine(c, "footer:"+task.ID, reportDocLeft(task))   // D439
-		a.resultActions(c, task)
+		a.resultActions(c, task, false)
 	})
 }
 
@@ -279,12 +279,32 @@ func prOffersMerge(task *store.Task) bool {
 	return store.SayPR(*p).Phase == store.PRReady
 }
 
-func (a *App) resultActions(c *ui.Context, task *store.Task) {
-	t := a.T
+// offersResult says whether a finished task has steps of its own to take: an open PR, or a branch to merge.
+func offersResult(task *store.Task) bool {
+	if !finished(task) || task.Attention() == protocol.Failed {
+		return false
+	}
+	if hasPR(task) {
+		return openPR(task) != nil
+	}
+	return task.CanIntegrate()
+}
+
+// actsHeight: beside their Continue the steps are the size a stopped task's row has, so all of them fit in one.
+func (a *App) actsHeight(held bool) float32 {
+	if held {
+		return a.T.ControlSM
+	}
+	return a.T.ControlMD
+}
+
+// held: the person's Stop stands on it, and its Continue goes first in this row (heldBlock says the rest).
+func (a *App) resultActions(c *ui.Context, task *store.Task, held bool) {
+	t, h := a.T, a.actsHeight(held)
 	p := task.Place()
 	if hasPR(task) { // D508: a PR holds the branch; D1159: its merge is here
 		if openPR(task) != nil {
-			a.prActions(c, task)
+			a.prActions(c, task, held)
 		} else if mergedElsewhere(task) != nil {
 			a.mergeLines(c, "result:"+task.ID, task)
 		}
@@ -300,6 +320,9 @@ func (a *App) resultActions(c *ui.Context, task *store.Task) {
 	row := ui.Row(c.Key("actions:" + task.ID))
 	a.saysWhy(task.ID, row)
 	row.Gap(t.S2).Wrap().AlignItems(ui.Center).Children(func() {
+		if held {
+			defer a.heldAround(c, task)()
+		}
 		act := func(action string) {
 			a.integrate(task.ID, action, "")
 		}
@@ -309,7 +332,7 @@ func (a *App) resultActions(c *ui.Context, task *store.Task) {
 			// The result was lost with the connection and the Log doesn't
 			// show it done: say so, offer to try again, never claim a failure.
 			uiText(c.Key("unsure"), a.L.T("result.unsure")).FontSize(t.SM).TextColor(t.InkMuted)
-			if a.buttonFor(c, a.L.T("task.action.retry"), task.Title(), btnSecondary, t.ControlMD, t.Surface) {
+			if a.buttonFor(c, a.L.T("task.action.retry"), task.Title(), btnSecondary, h, t.Surface) {
 				a.RetryAction(task)
 			}
 		} else if done := task.Acted; done != nil && done.OK && done.Action == "merge" {
@@ -317,10 +340,10 @@ func (a *App) resultActions(c *ui.Context, task *store.Task) {
 		} else {
 			// The primary last, as macOS orders a group (D76). No remote,
 			// no PR to open: only Merge.
-			if a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, t.ControlMD, t.Surface) {
+			if a.buttonFor(c, a.L.T("result.merge", base), task.Title(), btnPrimary, h, t.Surface) {
 				act("merge")
 			}
-			if !noRemote(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, t.ControlMD, t.Surface) {
+			if !noRemote(task) && a.buttonFor(c, a.L.T("result.pr"), task.Title(), btnSecondary, h, t.Surface) {
 				act("open_pr")
 			}
 		}
@@ -341,25 +364,28 @@ func outcomeProof(task *store.Task, evs []protocol.EvidenceRef) []protocol.Evide
 
 // prActions (D1159) are an open PR's next steps under its result: its merge,
 // now or once it can, and its page on GitHub.
-func (a *App) prActions(c *ui.Context, task *store.Task) {
-	t := a.T
+func (a *App) prActions(c *ui.Context, task *store.Task, held bool) {
+	t, h := a.T, a.actsHeight(held)
 	pr := openPR(task)
 	row := ui.Row(c.Key("actions:" + task.ID))
 	a.saysWhy(task.ID, row)
 	row.Gap(t.S2).Wrap().AlignItems(ui.Center).Children(func() {
+		if held {
+			defer a.heldAround(c, task)()
+		}
 		if task.Acting != "" {
 			uiText(c.Key("acting"), a.L.TFamily("result.acting."+task.Acting, "")).FontSize(t.SM).TextColor(t.InkMuted)
 			return
 		}
 		if task.Unsure != "" {
 			uiText(c.Key("unsure"), a.L.T("result.unsure")).FontSize(t.SM).TextColor(t.InkMuted)
-			if a.buttonFor(c, a.L.T("task.action.retry"), task.Title(), btnSecondary, t.ControlMD, t.Surface) {
+			if a.buttonFor(c, a.L.T("task.action.retry"), task.Title(), btnSecondary, h, t.Surface) {
 				a.RetryAction(task)
 			}
 			return
 		}
-		a.mergePRButton(c, task, t.ControlMD)
-		if a.buttonFor(c, a.L.T("info.pr.open"), task.Title(), btnSecondary, t.ControlMD, t.Surface) {
+		a.mergePRButton(c, task, h)
+		if a.buttonFor(c, a.L.T("info.pr.open"), task.Title(), btnSecondary, h, t.Surface) {
 			c.OpenURL(firstNonEmpty(pr.URL, prLink(pr.PR)))
 		}
 	})

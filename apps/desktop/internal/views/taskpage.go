@@ -1431,6 +1431,7 @@ func (a *App) taskHeadCompact(c *ui.Context, task *store.Task, m *taskMemo) {
 					a.taskHeadline(c, task)
 				}
 				a.waitBlock(c, task, m)
+				a.nextActs(c, task)
 			})
 			a.headMeta(c, task)
 			a.headRest(c, task, m)
@@ -1495,6 +1496,7 @@ func (a *App) headRest(c *ui.Context, task *store.Task, m *taskMemo) {
 	a.taskAsks(c, task.ID)
 	if !a.columnsOn { // a column has it right under what it waits for
 		a.waitBlock(c, task, m)
+		a.nextActs(c, task)
 	}
 	a.tryStrip(c, task)
 	if len(m.blocks) == 0 && len(task.Sends) == 0 {

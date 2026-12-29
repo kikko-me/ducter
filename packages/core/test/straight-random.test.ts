@@ -11,7 +11,7 @@ import type { DecideQuestion, DecideRead } from "../src/decide.ts";
 import { openLog } from "../src/log.ts";
 import { createStraight, type Straight } from "../src/straight.ts";
 
-const RUNS = Number(process.env.STRAIGHT_RUNS ?? 150);
+const RUNS = Number(process.env.STRAIGHT_RUNS ?? 300);
 const SEED = Number(process.env.STRAIGHT_SEED ?? 1);
 
 function random(seed: number) {
@@ -237,7 +237,7 @@ async function life(seed: number): Promise<string[]> {
       const m = pick(messages.filter((x) => current(x.seq)?.taskId));
       if (m) await s.move(m.seq).catch(() => {}), queue.includes(m) || undefined;
     }],
-    [0.2, "drop", drop],
+    [0.6, "drop", drop],
     [0.4, "restart", restart],
   ];
   const sum = ops.reduce((a, o) => a + o[0], 0);
