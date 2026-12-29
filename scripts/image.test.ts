@@ -14,7 +14,7 @@ const root = join(import.meta.dir, "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
 /** Runs docker/ducter.sh with /data in a scratch folder; `as` is who the container starts as, `owner` who /data is. */
-function start(o: { as?: string; owner?: string; files?: string[]; shut?: boolean; chownFails?: boolean; mounted?: boolean; locale?: string; args?: string[] }) {
+function start(o: { as?: string; owner?: string; files?: string[]; shut?: boolean; chownFails?: boolean; mounted?: boolean; locale?: string; args?: string[]; held?: boolean }) {
   const d = mkdtempSync(join(tmpdir(), "ducter-image-"));
   try {
     const [data, bin, calls, passwd] = [join(d, "data"), join(d, "bin"), join(d, "calls"), join(d, "passwd")];
@@ -34,9 +34,10 @@ function start(o: { as?: string; owner?: string; files?: string[]; shut?: boolea
     fake("mountpoint", `exit ${o.mounted === false ? 1 : 0}`);
     fake("setpriv", `shift 5\nexec "$@"`);
     fake("test", `exit ${o.shut ? 1 : 0}`);
+fake("awk", `cat >/dev/null\nexit ${o.held ? 0 : 1}`);
     fake("ducter-real", `${log}`);
     const script = join(d, "ducter.sh");
-    const text = read("docker/ducter.sh").replace("data=/data", `data=${data}`).replace("ducter=/usr/local/lib/ducter/ducter", `ducter=${join(bin, "ducter-real")}`).replaceAll("/etc/passwd", passwd);
+    const text = read("docker/ducter.sh").replace("data=/data", `data=${data}`).replace("ducter=/usr/local/lib/ducter/ducter", `ducter=${join(bin, "ducter-real")}`).replace("keep=/usr/local/lib/ducter/keep.py", "keep=env").replaceAll("/etc/passwd", passwd);
     // `test` is a shell builtin: only the start step's own check, as that user, goes through the fake.
     writeFileSync(script, text.replace("$as test -w", `$as ${join(bin, "test")} -w`).replaceAll("setpriv --reuid", "trace setpriv --reuid"));
     fake("trace", `echo "$*" >>"${calls}"\nexec "$@"`);
@@ -97,6 +98,92 @@ describe("what it says", () => {
   });
 });
 
+describe("when Ducter keeps dying", () => {
+  test("the container's own start is watched, as the folder's owner; a line run in it isn't", () => {
+    expect(drop(start({ owner: "1234:100", args: ["--container", "up", "--headless"] }))).toBe("setpriv --reuid 1234 --regid 100 --clear-groups env /bin/ducter-real up --headless");
+    expect(start({ as: "1026:100", owner: "1026:100", args: ["--container", "up"] })).toMatchObject({ code: 0, last: "ducter-real up" });
+    expect(drop(start({ owner: "1234:100", args: ["--container", "pair"] }))).toEndWith("--clear-groups /bin/ducter-real pair");
+  });
+
+  test("held up without it, the updater is told to go; every other line is Ducter's own", () => {
+    for (const ask of ["look", "ready"]) expect(start({ held: true, args: ["updater", ask] })).toMatchObject({ code: 0, did: [""] });
+    expect(start({ held: true, args: ["pair"] }).last).toBe("ducter-real pair");
+    expect(start({ owner: "7:7", args: ["updater", "ready"] }).last).toBe("ducter-real updater ready");
+  });
+
+  const free = () => {
+    const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+    const p = s.port!;
+    s.stop(true);
+    return p;
+  };
+  /** keep.py with a stand-in for Ducter: a line of sh, which finds how many starts there were in $n. A minute is 60 ms here, or as asked. */
+  async function keep(body: string, o: { pace?: number; env?: Record<string, string> } = {}) {
+    const d = mkdtempSync(join(tmpdir(), "ducter-keep-"));
+    const [n, port] = [join(d, "n"), free()];
+    writeFileSync(n, "");
+    writeFileSync(join(d, "ducter"), `#!/bin/sh\necho x >>"${n}"\nn=$(($(wc -l <"${n}")))\n${body}\n`, { mode: 0o755 });
+    const p = Bun.spawn(["python3", "-IS", join(root, "docker/keep.py"), `--pace=${o.pace ?? 0.001}`, join(d, "ducter"), "up"], { env: { PATH: process.env.PATH!, DUCTER_HOST: "127.0.0.1", DUCTER_PORT: String(port), ...o.env }, stderr: "pipe", stdout: "pipe" });
+    const get = (path: string, headers = {}) => fetch(`http://127.0.0.1:${port}${path}`, { headers }).catch(() => undefined);
+    const until = async <T>(what: string, f: () => T | Promise<T>) => {
+      for (let i = 0; i < 400; i++, await Bun.sleep(20)) {
+        const v = await f();
+        if (v) return v;
+      }
+      throw new Error(`never: ${what}`);
+    };
+    return { p, get, until, starts: () => readFileSync(n, "utf8").length / 2, end: async (sig: NodeJS.Signals = "SIGTERM") => (p.kill(sig), { code: await p.exited, said: await new Response(p.stderr).text() }), clean: () => (p.kill("SIGKILL"), rmSync(d, { recursive: true, force: true })) };
+  }
+
+  test("three deaths and it holds: unhealthy, one plain page with the line, the updater's answer; and it stops at once", async () => {
+    const k = await keep("exit 3", { pace: 0.02 }); // held for 6 s
+    try {
+      await k.until("held", async () => (await k.get("/health"))?.status === 503);
+      expect(k.starts()).toBe(3);
+      if (process.platform === "linux") expect(readFileSync(`/proc/${k.p.pid}/comm`, "utf8")).toBe("ducter-held\n"); // what ducter.sh looks for
+      const en = await (await k.get("/"))!.text();
+      expect(en.replace(/<\/?span>/g, "")).toContain(IMAGE_UPDATE.replaceAll("&", "&amp;"));
+      expect(en).toContain("Everything of yours is still in your folder");
+      expect(await (await k.get("/any/where", { "accept-language": "zh-CN,zh;q=0.9" }))!.text()).toContain("你的东西都还在文件夹里");
+      const from = Date.now();
+      const { code, said } = await k.end();
+      expect(code).toBe(0);
+      expect(Date.now() - from).toBeLessThan(2000);
+      expect(said).toContain(IMAGE_UPDATE);
+      expect(said).toContain("exit 3");
+    } finally {
+      k.clean();
+    }
+  });
+
+  test("it is tried again by itself, and once it runs the page is gone", async () => {
+    const k = await keep("[ $n -gt 4 ] || exit 1\nexec sleep 30", { env: { DUCTER_LOCALE: "zh" } });
+    try {
+      await k.until("it runs", () => k.starts() === 5);
+      await k.until("no page", async () => !(await k.get("/health")));
+      const { code, said } = await k.end();
+      expect(code).toBe(143);
+      expect(said).toContain("Ducter 又停了");
+    } finally {
+      k.clean();
+    }
+  });
+
+  test("its own stop is no death: the code is passed on, and a stop that comes from inside too", async () => {
+    const k = await keep("trap 'exit 7' TERM\nwhile :; do sleep 0.02; done");
+    const out = await keep("sleep 0.5; exit 0"); // a minute is 60 ms
+    try {
+      await k.until("started", () => k.starts() === 1);
+      await Bun.sleep(100);
+      expect(await k.end()).toEqual({ code: 7, said: "" });
+      expect(await out.p.exited).toBe(0);
+      expect(out.starts()).toBe(1);
+    } finally {
+      k.clean(), out.clean();
+    }
+  });
+});
+
 describe("the files agree", () => {
   const dockerfile = read("docker/Dockerfile");
   const compose = read("docker/compose.yaml");
@@ -123,7 +210,7 @@ describe("the files agree", () => {
   });
 
   test("the line that gets a newer image is the docs' and both apps'", () => {
-    for (const f of ["docs/install.md", "apps/web/src/update-lines.ts", "apps/desktop/internal/views/devupdate.go", "packages/cli/src/i18n.ts"]) expect(read(f)).toContain(IMAGE_UPDATE);
+    for (const f of ["docker/keep.py", "docs/install.md", "apps/web/src/update-lines.ts", "apps/desktop/internal/views/devupdate.go", "packages/cli/src/i18n.ts"]) expect(read(f)).toContain(IMAGE_UPDATE);
   });
 
   test("a release's image takes the released tarballs, after the release, and can't fail it", () => {
@@ -145,5 +232,19 @@ describe("the files agree", () => {
     expect(release.match(/packages: write/g)).toHaveLength(1);
     expect(release.indexOf("packages: write")).toBeGreaterThan(release.indexOf("\n  image:\n"));
     for (const f of ["scripts/ci/image.sh", "scripts/ci/image-check.sh"]) expect(existsSync(join(root, f))).toBe(true);
+  });
+});
+
+describe("the updater beside it (D1232)", () => {
+  const file = read("docker/Dockerfile");
+  const label = (k: string) => new RegExp(`com\\.centurylinklabs\\.watchtower\\.${k.replaceAll(".", "\\.")}="([^"]*)"`).exec(file)?.[1];
+  test("the image says who may replace it, and what to ask first", () => {
+    expect(["scope", "enable", "lifecycle.pre-check", "lifecycle.pre-update", "lifecycle.pre-update-timeout"].map(label)).toEqual(["ducter", "true", "ducter updater look", "ducter updater ready", "1"]);
+  });
+  test("the docs' lines are that updater's: its scope, labels only, asking first, a pinned version, never Ducter with the socket", () => {
+    const part = /```yaml\n( {2}updates:[\s\S]*?)```/.exec(read("docs/install.md"))![1]!;
+    for (const want of [/watchtower:\d+\.\d+\.\d+\n/, /watchtower\.scope: ducter/, /LABEL_ENABLE: "true"/, /LIFECYCLE_HOOKS: "true"/]) expect(part).toMatch(want);
+    expect(part.split("docker.sock").length).toBe(3);
+    expect(read("docker/compose.yaml")).not.toContain("docker.sock");
   });
 });

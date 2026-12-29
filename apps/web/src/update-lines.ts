@@ -7,7 +7,7 @@ import { behind } from "./format.ts";
 export const UPDATE_LINE_SH = "curl -fsSL https://ducter.ai/install.sh | sh";
 export const UPDATE_LINE_PS1 = `powershell -NoProfile -Command "irm https://ducter.ai/install.ps1 | iex"`;
 export const UPDATE_LINE_GIT = "git pull";
-export const UPDATE_LINE_IMAGE = "docker compose pull && docker compose up -d";
+export const UPDATE_LINE_IMAGE = "docker compose pull && docker compose up -d --force-recreate";
 export const isWin = (dv: DeviceView) => /^win/i.test(dv.platform ?? "");
 
 export function updateLine(dv: DeviceView): string {
@@ -28,6 +28,10 @@ export function updatableFromHere(dv: DeviceView): boolean {
   return u.how === "self" || (u.how === "app" && !!u.fromHere);
 }
 
+/** D1232: a Ducter in a container with an updater beside it: it updates itself at night, so
+ *  nothing is owed (its own card says when it last looked) until some nights went by without. */
+export const updatesAtNight = (dv: DeviceView): boolean => !!dv.update?.nightly && !dv.update.nightly.missed;
+
 /** Why a computer that is behind can't be updated from here, as a key ("" when it has none to share):
  *  app (an older Mac app), image (a container: a new image) or manual (too old; a Windows checkout reporting source counts as manual). */
 function cantHow(dv: DeviceView): "app" | "image" | "manual" | "" {
@@ -45,7 +49,7 @@ function cantHow(dv: DeviceView): "app" | "image" | "manual" | "" {
 export function installerLines(devices: DeviceView[]): { line: string; names: string[]; why: string }[] {
   const out: { line: string; names: string[]; hows: string[]; why: string }[] = [];
   for (const dv of devices) {
-    if (!behind(dv.update) || updatableFromHere(dv)) continue;
+    if (!behind(dv.update) || updatableFromHere(dv) || dv.update?.nightly) continue; // nightly: its own card says it
     const line = updateLine(dv);
     if (!line) continue;
     const g = out.find((x) => x.line === line);

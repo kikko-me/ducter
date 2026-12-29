@@ -156,8 +156,9 @@ services:
   compose's own `user:` it starts as that user and changes nothing. A folder it can't write is said in one line,
   with the line that fixes it.
 - **Updating is a new image**, never a program that replaces itself: `docker compose pull && docker compose up
-  -d`, or the NAS's own update button. In a container, Ducter's Update shows that line and says what is new; it
-  never downloads a binary there. Going back is the previous tag. Tags: `latest`, `0.1`, `0.1.330`.
+  -d --force-recreate`, or the NAS's own update button. In a container, Ducter's Update shows that line and says what is new; it
+  never downloads a binary there. Going back is the previous tag. Tags: `latest`, `0.1`, `0.1.330`. At night, by
+  itself: the next section.
 - **A replaced container loses no work.** Stop is SIGTERM: turns in flight are recorded, and the next start
   resumes every session by its id, told what was cut off (D1203). `ducter` is PID 1's only child under a tiny
   init; the image carries a `HEALTHCHECK` that asks `/health`; compose waits 30 s at a stop.
@@ -224,6 +225,107 @@ services:
 - **What it can't do, said on the page:** Mac apps, the person's own Chrome and iMessage need the Mac, which
   is why the Mac stays on as a computer that does tasks. No Docker socket is ever asked for: it would hand a
   task the whole NAS, only to save one line at an update.
+
+## Updating itself at night (D1232)
+
+*Who:* someone who put Ducter on a NAS and doesn't want to go back to a terminal for every version. *What they feel:*
+before, a line to run each time; after, nothing: it was new in the morning, and nothing of theirs was cut. *How it
+starts:* one more service in their compose file (`docs/install.md`), optional.
+
+**Another container does it, and asks first.** Ducter can't replace its own container without Docker's socket, and
+never gets it. Beside it runs [Watchtower](https://github.com/nicholas-fedor/watchtower) (the maintained one,
+Apache-2.0, pinned to 1.26.0), which has the socket. The image's own labels tell it all it needs, so `ducter:` in
+the compose file doesn't change:
+
+| Label | Does |
+|---|---|
+| `scope=ducter` | a Watchtower without this scope leaves Ducter alone, so it never goes without being asked; ours sees only this scope |
+| `enable=true` | ours looks only at labelled containers |
+| `lifecycle.pre-check` = `ducter updater look` | every look, new image or not: how Ducter knows the updater is there. Always lets the look go on |
+| `lifecycle.pre-update` = `ducter updater ready` | only with a new image: exit 0 go, 75 not now. Watchtower leaves the container alone after any other failure or a minute, too |
+
+`ducter` on the image's PATH is the start step, so both run as the folder's owner.
+
+**What Ducter answers** (`at-rest.ts`, the one definition; Ducter's own night restarts, a server's and a Mac's, use it
+too). **A turn going on anywhere is a no**: here, on any other computer, wherever its session is kept. A session that outlives the
+restart (D1100, D1103) still loses the call to Ducter's tools it is in, and nobody knows then whether it was done; and a
+night on several computers restarts each. What can stand for days without being cut isn't in it: it would hold every update.
+
+| Under way | |
+|---|---|
+| The partner in a turn; a task in a turn, or the moment before it (`Runner.cut`) | no |
+| A turn that only waits for the person's answer to a permission question (ACP agents) | no, until it has waited 12 hours. The request ends with the agent's process: opened again, the agent hears that nobody answered, and asks once more (`lostAsk`). A session that outlives the restart keeps its question |
+| A task waiting: for its start, an answer, a time, a limit, a computer that is away | goes on after |
+| A job a resting task's agent left running | no, until 12 hours without a word of it (D266) |
+| A task lent to the person's terminal | no for a new container while something in it has it open; lent and closed isn't, and Ducter's own restart doesn't touch it |
+| A page or phone in the person's own turn | no for 10 minutes from their last touch; a window left open isn't |
+| The person's last word or answer | no for 10 minutes |
+| A call | no while it rings or talks |
+| An update, an install, a sign-in, a merge | no |
+| A move | no while something is on its way, or for 10 minutes from asking for a code; what rests on disk stands the same after |
+
+Whatever can't be found out is a no.
+
+**After a yes nothing new starts** for two minutes, and then by itself again (`updater.ts`): turns wait at the door,
+timers and routines hold as in a move. What the person says meanwhile is kept and answered after; a task they stop
+or cancel meanwhile stays so. Ducter's own night restart has no such rest: it asks again before each computer, and once more
+right before it restarts. Something began meanwhile: two minutes for it to end, else it looks again ten minutes later, and every
+computer after it waits with it (none goes past its home); with the night over, the rest waits for the next one. That is no
+failure, and no card says one.
+
+**What the person sees** (`DeviceUpdate.nightly`): in the place of the line, that it updates itself at night and when
+it last looked; the line one tap away. After three nights with a newer version out it says so once, there, with
+why: something ran each night, or something else (a version named in the compose file, a new version that doesn't
+start). Nothing is ever cut by force. No look for three days and six hours: the updater is gone, and the line is back.
+
+**Trial** (2026-12-29, a real Docker and the real Watchtower on a shared server, held to our own containers by scope and
+label): other containers seen and passed over, monitor-only first; every change it asked
+Docker for was logged and was to ours. With this branch's program and pi on a stand-in AI: a reply that took eleven and a
+half minutes was asked about once a minute, never cut, and Ducter was replaced within a minute of its end; the next message went on in
+the same session, with all the words before it, and no file in the folder was root's. What was said right after a
+yes with no stop behind it was answered two minutes later. With a stand-in for the answer: a
+hook that hangs, fails or is killed leaves Ducter alone; an image that can't start brings the old container back; the
+updater killed before and after each of its six changes repairs it at its next look, but for the gap below; `compose up
+-d` afterwards changes nothing after a clean update, and comes up on the new image after any killed one; of two
+Ducters on one computer the busy one stays and the idle one goes; a container without the label, or of another
+scope, isn't touched.
+
+A second trial the same day, the same way, with the start step below: a version that dies a second after its start
+went in, was held after three deaths (one start of the container, unhealthy after about two and a half minutes, 503 on its port), and the next
+good version went in by itself at the next look, 44 seconds after it was pushed. The line repaired a held one, a stopped one, and a stopped
+one under another name. After an update the conversation says once what is new, on the person's first visit.
+
+**When it keeps dying** (`docker/keep.py`, what the container's own start runs Ducter in). A new version that dies right
+after its start would leave a container that Docker restarts for ever. The updater can't ask one like that anything
+and passes over it, so no later, good version would go in either. So the container stays up:
+
+- A death is started again at once, in the same container, and said in its log. Whatever it left running ends first,
+  as it would with the container.
+- Three in ten minutes, and it holds: Ducter's port answers every address with one plain page (what happened, that
+  everything is still in the folder, the line), the log says the same, and `ducter updater ready` is a yes, answered by the start
+  step, because Ducter itself can't be asked. It knows by the holding process itself (its name, `ducter-held`, and that it is the
+  container's first process's own child), so the port, whoever fills it, and a program that takes the name have no part in it. The next good version goes in at the next look.
+- It is tried again after 5, 10, 20 and then every 30 minutes; up for ten minutes, it counts as well again.
+- **Nothing is hidden.** `/health` answers 503, so Docker says unhealthy. What it does change: Docker's own count of
+  restarts stays at 0, because the container never ends. The log has every death with its code.
+- It runs as the folder's owner and writes nothing. A stop from outside goes to Ducter as before, and an ordinary
+  end after the first minute ends the container. A folder it can't write still ends it with one line: no version
+  would help there.
+
+**One line for everything**: `docker compose pull && docker compose up -d --force-recreate` (`IMAGE_UPDATE`), on the card,
+in the docs, on that page and in the log. Without the last word it left the name of a half-made container behind. It
+makes every container in that compose file anew, not only Ducter's.
+
+**What the person hands over** is said before the compose lines, not after: whoever controls the updater's container
+controls the computer. Its version is fixed, so nothing of another project's comes in unseen; a newer one is a
+number the person changes.
+
+**Known gaps.** The labels are there from 0.1.343: beside an older image the updater passes over Ducter without a word, until the
+person has run the line once (install.md says it first). Killed in the second between stopping the old container and renaming it, the updater leaves Ducter
+stopped, and its next look doesn't start it (it passes over stopped containers, and has to: a Ducter that moved away must
+stay stopped); the line does. A new version that runs and then misbehaves isn't undone. A look that comes in the few
+seconds in which a dying Ducter is being tried again is a no, and the next night's is a yes.
+A container that only does tasks for another Ducter has no such answer and is never updated this way.
 
 ## Order
 

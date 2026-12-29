@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { quitStale, sandboxBlocked } from "../src/browser/chrome.ts";
+import { quitStale } from "../src/browser/chrome.ts";
 import { downloadName, movedDownloads } from "../src/browser/downloads.ts";
 import { chromeRun, chromeWall, downloadsOf, FENCE, keepFromChrome, askHere, type RunSys } from "../src/browser/run.ts";
 import type { CdpConn, CdpEvent } from "../src/browser/cdp.ts";
@@ -91,10 +91,6 @@ describe("the container image", () => {
     const board = (name: string) => computerSeen((p) => (p.endsWith("product_name") ? name : ""));
     expect(board("DS920+")).toBe(board("DS920+"));
     expect(board("DS920+")).not.toBe(board("DS923+"));
-  });
-
-  test("never the line for Ubuntu's AppArmor: there is no sudo", () => {
-    expect(sandboxBlocked({ image: true, read: () => "1", exists: () => false })).toBe(false);
   });
 
   test("the lock of the container this one replaced goes; one of this container's stays Chrome's to judge", async () => {

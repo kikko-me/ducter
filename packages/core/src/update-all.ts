@@ -51,6 +51,8 @@ export const AGENT_STEP_MS = 45 * 60_000;
 export const PLAN_TICK_MS = 3000;
 /** The night window when no quiet hours are set: 03:00–05:00 on the home's clock. */
 export const NIGHT_DEFAULT = { start: "03:00", end: "05:00" } as const;
+/** Something was under way: a night's Ducter step looks again this much later. */
+export const NIGHT_AGAIN_MS = 10 * 60_000;
 /** A step that failed at night is not tried again at night for this long. */
 export const NIGHT_RETRY_MS = 24 * 60 * 60_000;
 
@@ -235,6 +237,11 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
   /** Steps that failed at night: not tried again at night for a day. */
   const nightFailed = new Map<string, number>();
 
+  /** Night: Ducter steps that wait for what is under way, and when each looks again. */
+  const later = new Map<string, number>();
+  /** Night: Ducter steps this process started. */
+  const begun = new Set<string>();
+
   const save = () => {
     try {
       writePlanFile(d.dataDir, plan);
@@ -269,6 +276,7 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
     return true;
   };
 
+  const nightMs = d.nightEveryMs ?? NIGHT_AGAIN_MS;
   const running = () => !!plan && !plan.finishedAt;
 
   function view(devices: DeviceView[]): UpdateAllView {
@@ -328,6 +336,8 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
     });
     if (!offer.length) return { ok: false, reason: "nothing" };
     plan = { id: `ua-${now.toString(36)}`, by, startedAt: iso(now), items: offer };
+    later.clear();
+    begun.clear();
     startedAt.clear();
     heard.clear();
     heardAt.clear();
@@ -440,6 +450,9 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
     const byId = new Map(devices.map((x) => [x.id, x]));
     const now = d.now();
     let dirty = false;
+    const night = p.by === "night";
+    /** Something was under way there: no failure. Whatever comes after this step waits with it. */
+    const wait = (i: UpdateAllItem) => (later.set(i.key, now + nightMs), mark(i, { state: "queued" }));
     const mark = (i: UpdateAllItem, patch: Partial<UpdateAllItem>) => {
       if (set(i, patch)) dirty = true;
     };
@@ -454,6 +467,12 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
       const home = dv?.home ?? i === homeItem;
       if (i.state === "running") {
         const j = judgeDucter(i, dv);
+        // Started here and nothing is said of it any more: it found something under way (updates.ts, notNow).
+        if (night && ((j?.state === "failed" && j.reason === "busy") || (!j && begun.has(i.key) && dv && !dv.update?.phase))) {
+          begun.delete(i.key);
+          wait(i);
+          continue;
+        }
         if (j) mark(i, j);
         if (!isFinal(i)) mark(i, { wait: !home && dv?.state !== "awake" ? "reconnect" : undefined });
         // D699: a slow download is alive while its frames keep moving; only silence counts
@@ -487,6 +506,13 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
         mark(i, { state: "failed", reason: "failed", detail: "updates are not available" });
         continue;
       }
+      // D1232: something is under way, wherever: this waits, and all that comes after it, until the night is over.
+      if (night && !atNight()) {
+        stopRemaining(p);
+        dirty = true;
+        break;
+      }
+      if (night && (now < (later.get(i.key) ?? 0) || (d.working?.() ?? 0) > 0)) continue;
       // Marked before the call: a home that restarts at once finds its step under way, not queued.
       mark(i, { state: "running" });
       startedAt.set(i.key, now);
@@ -494,9 +520,10 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
       const r = await updates.start(i.device, { to: i.to, by: p.by === "night" ? "night" : "user" }).catch((err) => ({ ok: false as const, reason: "failed" as const, detail: (err as Error).message }));
       if (!r.ok) {
         if (r.reason === "running") continue; // someone tapped 更新 there already: follow it
-        if (r.reason === "no_release" && /already on/.test(r.detail ?? "")) mark(i, { state: "done" });
+        if (night && r.reason === "busy") wait(i);
+        else if (r.reason === "no_release" && /already on/.test(r.detail ?? "")) mark(i, { state: "done" });
         else mark(i, { state: "failed", reason: r.reason, ...(r.detail ? { detail: r.detail } : {}), rolledBack: false });
-      }
+      } else begun.add(i.key);
     }
 
     // 3: each computer's agents, one at a time there, once its Ducter step is over.
@@ -615,12 +642,13 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
     logEvent({ id: batch.id, phase: batch.stopped ? "stopped" : "finished", by: batch.by, items: batch.items.length, done: batch.items.filter((item) => item.state === "done").length, failed: failed.length });
   }
 
+  function atNight(): boolean {
+    return inQuiet(d.now(), d.settings?.()?.quiet ?? { ...NIGHT_DEFAULT, tz: d.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone });
+  }
+
   // Night: inside quiet hours (else 03:00–05:00 on the home's clock), the same plan to verified versions.
   async function nightly() {
-    const s = d.settings?.();
-    if (!s?.autoUpdate || running()) return;
-    const q = s.quiet ?? { ...NIGHT_DEFAULT, tz: d.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone };
-    if (!inQuiet(d.now(), q)) return;
+    if (!d.settings?.()?.autoUpdate || running() || !atNight()) return;
     if ((d.working?.() ?? 0) > 0) return;
     await start("night");
   }
@@ -630,9 +658,8 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
   const tickMs = d.tickMs ?? PLAN_TICK_MS;
   const tick = tickMs > 0 ? setInterval(() => running() && void step().catch(() => {}), tickMs) : undefined;
   (tick as any)?.unref?.();
-  const nightMs = d.nightEveryMs ?? 10 * 60_000;
-  const night = nightMs > 0 ? setInterval(() => void nightly().catch(() => {}), nightMs) : undefined;
-  (night as any)?.unref?.();
+  const nights = nightMs > 0 ? setInterval(() => void nightly().catch(() => {}), nightMs) : undefined;
+  (nights as any)?.unref?.();
   // A plan the last process left unfinished: go on with it (its home step judged by what runs now).
   if (running()) queueMicrotask(() => void step().catch(() => {}));
 
@@ -651,7 +678,7 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
     },
     stop_() {
       clearInterval(tick);
-      clearInterval(night);
+      clearInterval(nights);
       offUpdates?.();
       offAgents?.();
     },

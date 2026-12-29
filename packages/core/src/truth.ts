@@ -37,6 +37,7 @@ const W = {
     away: "在等 {device} 连上：它回来就接着做。",
     awayFix: "打开 {device}，它就接着做。",
     asleep: "这台电脑睡着了，它醒来就接着做。",
+    browser: "{device} 上的浏览器打不开，修好它就接着做。",
     closing: "上一次的会话在 {device} 上还没关掉，关掉了就接着做。",
     closingLong: "上一次的会话在 {device} 上一直没关掉。去那台电脑上看一眼。",
     home: "Ducter 所在的电脑",
@@ -80,6 +81,7 @@ const W = {
     away: "Waiting for {device} to come back; it carries on then.",
     awayFix: "Turn {device} on and it carries on.",
     asleep: "That computer is asleep; it carries on when it wakes.",
+    browser: "The browser on {device} can't start. This carries on by itself once it's mended.",
     closing: "Its last session on {device} hasn't ended yet; it carries on once that has.",
     closingLong: "Its last session on {device} still hasn't ended. Take a look there.",
     home: "the computer Ducter runs on",
@@ -312,6 +314,8 @@ export function truthOf(i: TruthInput): TaskTruth {
     if (Number.isFinite(quiet) && quiet >= DEVICE_AFTER_MS) return { state: "needs_you", needs: "blind", waitsFor: fill(w.awayFix, { device }), since };
     return { state: "waiting", wait: { name: fill(w.away, { device }) }, since };
   }
+  // D1230: that computer's browser can't start, and only the person can mend it: theirs at once.
+  if (reason.startsWith("browser:mend:")) return { state: "needs_you", needs: "stopped", waitsFor: fill(w.browser, { device: reason.slice("browser:mend:".length) }), since };
   if (i.waiter) {
     const limit = i.waiter.limit as { harness?: string } | undefined;
     if (limit?.harness) return { state: "waiting", wait: { name: fill(w.limit, { agent: limit.harness }) }, since };

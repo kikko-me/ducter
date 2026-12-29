@@ -35,7 +35,8 @@ import { CallRow } from "./phone.tsx";
 import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, LANE, leftStopped, ownRun, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
 import { nameOf, nameWords, wholeTitle } from "./task-name.tsx";
 import { liveRow, liveWords, rowWords, shortTitle, StepMark } from "./transcript.tsx";
-import { computerName, deviceWait, manyComputers, replacesReason } from "./where.ts";
+import { mendBrowser } from "./set-land.ts";
+import { browserHeldOn, computerName, deviceWait, manyComputers, replacesReason } from "./where.ts";
 import { Avatar, DecideRow, stateLabel } from "./views.tsx";
 import { BrandMark } from "./brand.tsx";
 import { askFold, TF, TodoCard, todoCounts, TodoFold, todoGroupName, TS } from "./todos.tsx";
@@ -1002,6 +1003,8 @@ export function headSay(lens: string, n = stateCounts(lens), now = Date.now()): 
   return `${first}${A.L.style.spaced ? " " : ""}${A.L.style.cased ? rest[0]!.toUpperCase() + rest.slice(1) : rest}`;
 }
 
+const reasonOfId = (id: string | undefined) => ((x) => (x ? reasonOf(x) : ""))(id ? A.S.tasks.get(id) : undefined);
+
 /** The head's words when what needs the person is only stops and failures: each named by its own
  *  fact, never a failure called a stop (D661: one state per task). */
 function lookWords(stopped: number, failed: number): string {
@@ -1042,7 +1045,7 @@ export function headLine(lens: string, n = stateCounts(lens), now = Date.now()):
   if (truth) {
     // D661 turn 2: a needs-you stop counts in its stopped list; a real question leads. A failure
     // stands in the truth's failed list, so it is named from there, never called a stop.
-    stopped = truthInLens(truth.needsYou, lens).filter((x) => x.needs === "stopped").length;
+    stopped = truthInLens(truth.needsYou, lens).filter((x) => x.needs === "stopped" && !browserHeldOn(reasonOfId(x.taskId))).length; // held for a browser, it waits: never called a stop
     failed = truthInLens(truth.failed, lens).length;
     if (n[0] && n[0] > stopped) return needs(n[0]);
   } else {
@@ -1499,7 +1502,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowP
   const ref = useRef<HTMLDivElement>(null);
   useSwipeAway(ref, fin);
   // D467 round 4: what stopped or didn't work out offers what fixes it.
-  const stuck = (stopped || failed) && task.card?.truth?.needs !== "stopped" ? stuckOf(task) : undefined;
+  const stuck = (stopped || failed) && (task.card?.truth?.needs !== "stopped" || browserHeldOn(reasonOf(task))) ? stuckOf(task) : undefined;
   const full = room === "full";
   const drop = <Btn kind="text" size="sm" label={A.acting(`task:${task.id}:drop`) ? t("onhand.quiet.drop.busy") : t("onhand.quiet.drop")} busy={A.acting(`task:${task.id}:drop`)} about={s.title} onClick={() => A.drop(task.id)} />;
   const go =
@@ -2806,7 +2809,7 @@ export function doorLineWords(items: NeedItem[]): string {
   const name = (task ? nameWords(task) : k?.title ?? g?.name ?? "").trim();
   if (!name) return t("door.line", 1);
   // D1213: waiting is a question they owe. A task that stopped says that.
-  const say = task && attention(task) === "blocked" ? "door.line.stopped" : "door.line.one";
+  const say = task && browserHeldOn(reasonOf(task)) ? "door.line.browser" : task && attention(task) === "blocked" ? "door.line.stopped" : "door.line.one";
   const chars = [...name];
   if (chars.length <= 18) return t(say, name);
   let cut = chars.slice(0, 17).join("");
@@ -2833,6 +2836,9 @@ export function openDoor(partner = ""): boolean {
   const it = items[nextDoor(items, door.last)]!;
   door.last = it.key;
   if (K.open) closeKeepHere();
+  // D1230: the only thing that waits is a browser to mend: straight to its line.
+  const held = items.length === 1 && it.taskId ? browserHeldOn(reasonOfId(it.taskId)) : undefined;
+  if (held) return mendBrowser(held), true;
   if (it.decisionId && A.S.channel.some((e) => e.decision?.decisionId === it.decisionId)) {
     // Wide, the conversation stands beside On hand: it is found there without leaving the pane.
     const convShown = A.route.name === "conv" || (wideNow() && !A.route.full);

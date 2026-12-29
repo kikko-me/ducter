@@ -47,7 +47,7 @@ export interface WorkerSide {
   /** Online workers: id, name, version and how they update (from their hello). */
   online(): { id: string; name: string; version?: string; how?: UpdateHow; asksApp?: boolean }[];
   /** Sends the update op; resolves with the worker's first answer (accepted or why not). */
-  update(id: string, args: { to: string; explicit?: boolean }): Promise<{ ok: boolean; reason?: UpdateReason; detail?: string }>;
+  update(id: string, args: { to: string; explicit?: boolean; night?: boolean; asking?: number }): Promise<{ ok: boolean; reason?: UpdateReason; detail?: string }>;
 }
 
 export interface UpdatesDeps {
@@ -62,8 +62,10 @@ export interface UpdatesDeps {
   /** The runner's critical sections (merge, undo, keep, archive) and its hold (D148 (4)). */
   critical?: () => string[];
   holdCritical?: (why: string | undefined) => void;
-  /** Tasks in the middle of a turn right now. */
-  working?: () => number;
+  /** What a restart waits for right now; night: everything that holds one, not only work. */
+  working?: (night: boolean) => number;
+  /** Turns on that computer that only wait for a person's answer, too long to hold a night (Runner.cut). */
+  asking?: (device: string) => number;
   settings?: () => Pick<Settings, "autoUpdate" | "quiet">;
   /** Tests: a fake run (the default runs update.ts's runUpdate). */
   run?: (i: RunInput) => ReturnType<typeof runUpdate>;
@@ -100,6 +102,8 @@ export interface Updates {
    * now (once per version every 15 min).
    */
   sawVersion(v: string | undefined): void;
+  /** The step a device's update is at, if any. */
+  phase(id: string): UpdatePhase | undefined;
   onChange(fn: () => void): () => void;
   /** The night-time look, once (the timer runs it too). */
   nightly(): Promise<void>;
@@ -206,6 +210,15 @@ export function createUpdates(d: UpdatesDeps): Updates {
   (watch as any)?.unref?.();
   (watchEnd as any)?.unref?.();
 
+  /** D1232: started by a night. One that found something under way didn't fail: it was not its time, and nothing is said. */
+  const nights = new Set<string>();
+  const notNow = (id: string, reason: UpdateReason | undefined): boolean => {
+    if (reason !== "busy" || !nights.has(id)) return false;
+    states.delete(id);
+    changed();
+    return true;
+  };
+
   const asked = new Map<string, number>();
   function sawVersion(v: string | undefined) {
     if (!v || !isVersion(v)) return;
@@ -268,8 +281,8 @@ export function createUpdates(d: UpdatesDeps): Updates {
     return out;
   }
 
-  /** The safe point: no merge or undo mid-way (new ones are held), turns get a short grace. */
-  async function settle(): Promise<Fail | undefined> {
+  /** The safe point: no merge or undo mid-way (new ones are held), turns get a short grace. At night a turn is never cut: another night. */
+  const settle = (by?: "user" | "night") => async (): Promise<Fail | undefined> => {
     d.holdCritical?.(HOLD_MESSAGE);
     const end = now() + (d.criticalWaitMs ?? CRITICAL_WAIT_MS);
     while ((d.critical?.() ?? []).length) {
@@ -281,11 +294,15 @@ export function createUpdates(d: UpdatesDeps): Updates {
     }
     // A task mid-turn is resumed after the restart (the runner's recovery), so it only gets a grace.
     const grace = now() + (d.graceMs ?? TURN_GRACE_MS);
-    while ((d.working?.() ?? 0) > 0 && now() < grace) await d.sys.sleep(1000);
-  }
+    while ((d.working?.(by === "night") ?? 0) > 0 && now() < grace) await d.sys.sleep(1000);
+    if (by === "night" && (d.working?.(true) ?? 0) > 0) {
+      d.holdCritical?.(undefined);
+      return { ok: false, reason: "busy", detail: "a task was in the middle of its work" };
+    }
+  };
 
-  async function startHome(to: string, explicit: boolean): Promise<{ ok: true } | Fail> {
-    if (d.self.how === "app") return startViaApp(to);
+  async function startHome(to: string, explicit: boolean, by?: "user" | "night"): Promise<{ ok: true } | Fail> {
+    if (d.self.how === "app") return startViaApp(to, by);
     if (d.self.how !== "self") return { ok: false, reason: d.self.how };
     const name = d.name();
     const run = d.run ?? ((i: RunInput) => runUpdate(d.sys, i));
@@ -301,11 +318,12 @@ export function createUpdates(d: UpdatesDeps): Updates {
         role: "home",
         port: d.self.port,
         env: d.self.env,
-        settle,
+        settle: settle(by),
         onPhase: (phase, progress) => set("local", name, { phase, from: version, to, ...(progress !== undefined ? { progress } : {}) }, phase === "downloading" && states.get("local")?.phase === "downloading"),
       }).catch((err): Fail => ({ ok: false, reason: "failed", detail: (err as Error).message }));
       if (!out.ok) {
         d.holdCritical?.(undefined);
+        if (notNow("local", out.reason)) return;
         set("local", name, { phase: "failed", from: version, to, reason: out.reason, ...(out.detail ? { detail: out.detail } : {}), rolledBack: false });
       } else if (!out.restarting) {
         // Swapped, no service to restart it: the person restarts Ducter.
@@ -322,7 +340,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
    * once when the app isn't open; else the steps show as the app takes them, and the restart
    * waits for the safe point (settle) like the home's own.
    */
-  async function startViaApp(to: string): Promise<{ ok: true } | Fail> {
+  async function startViaApp(to: string, by?: "user" | "night"): Promise<{ ok: true } | Fail> {
     const name = d.name();
     const ask = d.askApp ?? askApp;
     const sys = { now, sleep: (ms: number) => d.sys.sleep(ms) };
@@ -333,13 +351,13 @@ export function createUpdates(d: UpdatesDeps): Updates {
       current: version,
       to,
       sys,
-      settle,
+      settle: settle(by),
       onPhase: (phase, progress) => {
         first?.({ ok: true });
         first = undefined;
         set("local", name, { phase, from: version, to, ...(progress !== undefined ? { progress } : {}) }, phase === "downloading" && states.get("local")?.phase === "downloading");
       },
-      onAfter: (f) => set("local", name, { phase: "failed", from: version, to, reason: f.reason, ...(f.detail ? { detail: f.detail } : {}), rolledBack: false }),
+      onAfter: (f) => notNow("local", f.reason) || set("local", name, { phase: "failed", from: version, to, reason: f.reason, ...(f.detail ? { detail: f.detail } : {}), rolledBack: false }),
     }).then((out) => {
       if (out.ok) return;
       d.holdCritical?.(undefined);
@@ -348,6 +366,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
         first = undefined;
         return;
       }
+      if (notNow("local", out.reason)) return;
       set("local", name, { phase: "failed", from: version, to, reason: out.reason, ...(out.detail ? { detail: out.detail } : {}), rolledBack: false });
     });
     return answered;
@@ -361,20 +380,25 @@ export function createUpdates(d: UpdatesDeps): Updates {
       if (!rel) return { ok: false, reason: d.release.checkedAt() ? "no_release" : "network" };
       to = rel.version;
     }
-    if (id === "local" || id === d.name()) return startHome(to, Boolean(o.to));
+    const here = id === "local" || id === d.name();
+    const mine = (x: string) => void (o.by === "night" ? nights.add(x) : nights.delete(x));
+    if (here) mine("local");
+    if (here) return startHome(to, Boolean(o.to), o.by);
     const ws = d.workers?.();
     const w = ws?.online().find((x) => x.id === id || x.name === id);
     if (!ws || !w) return { ok: false, reason: "offline" };
     if (w.how && w.how !== "self" && !(w.how === "app" && w.asksApp)) return { ok: false, reason: w.how };
     const from = w.version ?? "?";
     if (!o.to && w.version && compareVersions(to, w.version) <= 0) return { ok: false, reason: "no_release", detail: `already on ${w.version}` };
-    const res = await ws.update(w.id, { to, explicit: Boolean(o.to) }).catch((err) => ({ ok: false, reason: "offline" as UpdateReason, detail: (err as Error).message }));
+    mine(w.id);
+    const res = await ws.update(w.id, { to, explicit: Boolean(o.to), ...(o.by === "night" ? { night: true, asking: d.asking?.(w.id) ?? 0 } : {}) }).catch((err) => ({ ok: false, reason: "offline" as UpdateReason, detail: (err as Error).message }));
     if (!res.ok) return { ok: false, reason: res.reason ?? "failed", ...(res.detail ? { detail: res.detail } : {}) };
     set(w.id, w.name, { phase: "downloading", progress: 0, from, to });
     return { ok: true };
   }
 
   function fromWorker(id: string, name: string, f: WorkerUpdateFrame) {
+    if (f.phase === "failed" && notNow(id, f.reason)) return;
     const quiet = f.phase === "downloading" && states.get(id)?.phase === "downloading";
     set(id, name, { phase: f.phase, from: f.from, to: f.to, ...(f.progress !== undefined ? { progress: f.progress } : {}), ...(f.reason ? { reason: f.reason } : {}), ...(f.detail ? { detail: f.detail } : {}), ...(f.rolledBack !== undefined ? { rolledBack: f.rolledBack } : {}) }, quiet);
   }
@@ -392,7 +416,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
   async function nightly() {
     const s = d.settings?.();
     if (!s?.autoUpdate || !inQuiet(now(), s.quiet ?? null)) return;
-    if ((d.working?.() ?? 0) > 0 || (d.critical?.() ?? []).length) return;
+    if ((d.working?.(true) ?? 0) > 0 || (d.critical?.() ?? []).length) return;
     const rel = await d.release.check();
     if (!rel) return;
     for (const w of d.workers?.()?.online() ?? []) {
@@ -414,6 +438,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
     check: () => d.release.check(true),
     freshen,
     sawVersion,
+    phase: (id) => states.get(id)?.phase,
     onChange(fn) {
       fns.add(fn);
       return () => fns.delete(fn);

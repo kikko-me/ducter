@@ -18,6 +18,7 @@ import type { CdpConn, CdpEvent } from "./cdp.ts";
 import { connectCdp } from "./cdp.ts";
 import { findChrome, launchChrome, type Launched } from "./chrome.ts";
 import { createBrowserHost, type BrowserHost, type HostOptions } from "./host.ts";
+import { troubleOf, type BrowserTrouble } from "./trouble.ts";
 import { attachProxyAuth, type ProxyAuth } from "./proxy-auth.ts";
 import { exitProxyKey, type ExitProxy, type ExitSettings, type ExitView } from "@ducter/protocol/src/browser-exit.ts";
 import { readExitSettings } from "@ducter/protocol/src/browser-exit-file.ts";
@@ -56,6 +57,8 @@ export interface WorkerBrowserOptions {
   send(frame: object): void;
   env?: Record<string, string | undefined>;
   platform?: string;
+  /** What a start showed: it worked, or why this computer can't (before the home hears the error). */
+  heard?: (trouble: BrowserTrouble | undefined) => Promise<void> | void;
   /** Test seams. */
   find?: () => { path: string; version?: string } | undefined;
   launch?: (o: Parameters<typeof launchChrome>[0]) => Promise<Launched>;
@@ -114,7 +117,12 @@ export function workerBrowserOps(o: WorkerBrowserOptions): { ops: Record<string,
           ...(proxy ? { exit: proxy } : {}),
           // This computer's own test hook, never the home's.
           extra: (o.env?.DUCTER_CHROME_FLAGS ?? "").trim().split(/\s+(?=--)/).filter(Boolean),
+        }).catch(async (e) => {
+          const t = troubleOf(e);
+          if (t) await o.heard?.(t);
+          throw e;
         });
+        void o.heard?.(undefined);
         const direct = await connect(launched.wsUrl);
         if (!direct) {
           launched.proc.kill();
@@ -208,7 +216,7 @@ export function tunnelCdp(link: WorkerLink, key: string): CdpConn {
  */
 export function remoteBrowserHost(
   link: WorkerLink,
-  o: Pick<HostOptions, "dataDir" | "lang" | "idleMs" | "env"> & {
+  o: Pick<HostOptions, "dataDir" | "lang" | "idleMs" | "env" | "onStart"> & {
     version?: () => string | undefined;
     /** D840: the worker's own Exit as it last said it (its hello): its launch gets the password for that proxy. */
     exitOf?: () => ExitView | undefined;
@@ -221,6 +229,7 @@ export function remoteBrowserHost(
     dataDir: o.dataDir,
     ...(o.lang ? { lang: o.lang } : {}),
     ...(o.idleMs ? { idleMs: o.idleMs } : {}),
+    ...(o.onStart ? { onStart: o.onStart } : {}),
     remote: true,
     device: () => link.name,
     // The worker says whether its Chrome is there (its 上网); starting it answers for sure.

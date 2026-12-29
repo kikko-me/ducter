@@ -5648,7 +5648,18 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **The Mac app notices a hole in the conversation too (D1183).** The home already says `events.prev`; the Mac ignores it.
   Trigger: hel's log shows a device "asks again for what it missed", or a Mac shows a hole.
 - **Say a sign-in is about to run out (D1206).** Claude Code's login has an end date (its status command doesn't print it; its credential file does). Trigger: the agent's own status says the date, or a second person loses a morning to it. Then one line a day ahead, only when work depends on it.
-- **自动更新 / Automatic updates on a Ducter in a container** (D1208). The row says a new version waits for 更新; for a home in the image it is the image that changes. Say so, or leave the row out when no other computer uses it. Trigger: the first person who asks why it doesn't.
+- **自动更新 / Automatic updates on a Ducter in a container** (D1208). With an updater beside it the row says whose it is (D1232); without one it still says a new version waits for 更新. Trigger: the first person who asks why it doesn't.
+- **After D1232.** The backup, when it lands, adds itself to `at-rest.ts` (a copy under way is a no). A container that only does tasks for another Ducter can't answer the updater, so it is never replaced by it: let it ask its home. *Trigger:* somebody runs one.
+- **A holder that may end with the service** (D1103). INFERRED from `holdCommands` (`cli/src/hold.ts`), not tried: a worker or home installed as root's
+  system service has no user bus, so both `systemd-run --user --scope` lines fail and the plain one begins the holder in the service's own
+  control group. The unit sets no `KillMode`, so systemd ends the whole group at a restart, the holder and its sessions with it, while they
+  count as kept. The turns are then resumed as after a crash. Nights no longer lean on it (D1232); an update by hand does. *Fix:*
+  `systemd-run --scope` without `--user` when it runs as root. *Trigger:* a root server whose turns are cut by an update, or the next work on holders.
+- **Watchtower leaves a container stopped when it is killed between the stop and the rename** (D1232), a second at most. *Trigger:* anyone it happens to; then a fix sent there.
+- **A permission allowed in words leaves its card open** (D1232's last check; suspected from the code, not reproduced; the same before D1232). After "Allow" said
+  in the conversation the card stays, so a crash after that says nobody answered. *Trigger:* the next work on asks, or anyone who sees such a card.
+- **A restart of the home starts a kept question's twelve hours anew** (D1232's last check; suspected, not reproduced), so a home that restarts often may hold
+  a worker's update longer than half a day. *Trigger:* a computer that stays behind because of an old question.
 
 ## Fewer questions, after D1222
 
@@ -5712,3 +5723,12 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   in the meantime arrives as the newer one under the older note. *Trigger:* a tester that tried another build than its note named.
 - **A report's line for a pull request's owner that isn't held** waits up to five minutes in memory for the next look, and a restart in
   between loses it (the partner has the report). *Trigger:* one record for all of it comes with `ducter/keeps-on-steps`.
+
+## Ducter's browser that can't start, after D1230
+
+- **Ducter runs the line itself behind a Go.** Only where `sudo -n` already works for the user it runs as (many cloud servers), with
+  the whole line on the card; anywhere else the line stays the person's to copy. *Trigger:* the author's yes, or a second person who
+  meets it and doesn't know how to open a terminal on their server.
+- **Two profiles that fail on one computer for the same kind of reason:** the second one's line isn't said while the first
+  lasts, in the message or on the card. *Trigger:* someone meets it.
+- **A worker from before this** still says "installed", and needs its update first. *Trigger:* none; it goes away with updates.
