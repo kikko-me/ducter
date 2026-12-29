@@ -3818,6 +3818,7 @@ export const scenarios: Scenario[] = [
     category: "rules",
     lang: "zh",
     seed: [{ task: { key: "rel", title: "发 0.10.137 版", repo: "~/dev/mem", ack: "好，开始发版。", state: "working" } }],
+    openPrs: ["nowledge-co/mem#10473"],
     steps: [{ user: "发版先停一下，等 nowledge-co/mem#10473 合并了再接着发" }],
     expect: { opens: 0, sendTo: "rel", called: [{ tool: "wait_for" }], goesOnLater: "rel", msgs: [0, 2], noAsk: true },
     rubric: "D1229: one message stops the release task and says what it goes on after. The partner stops it (task_send mode pause) and sets the wait for that pull request on it itself, in either order, asks nothing back, and says in one or two short Chinese lines that it is stopping the release and that it goes on once #10473 is merged.",
