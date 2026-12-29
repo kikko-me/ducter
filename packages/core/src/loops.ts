@@ -175,6 +175,7 @@ interface State {
   /** `caught`: when it was last tried because its computer is back; `away`: seen unconnected since. */
   wakeFail?: { at: number; error: string; asleep: boolean; dev?: string; caught?: number; away?: boolean };
   told?: number; // when the watchdog last said something about it
+  hotSince?: number; // when the turn going now started
   sent?: number; // a wake fired and hasn't yet said whether it got through
   selfRan?: number; // D999: when the watchdog last started a late round by itself, instead of asking
   looked?: { round: number; at: number }; // D481: the round last handed to the partner to look at, and when
@@ -437,7 +438,8 @@ export function createLoops(o: {
       if (!s || s.b.state === "ended") return;
       if (b.residency === "hot") {
         s.lastHot = Date.parse(e.ts);
-      }
+        s.hotSince ??= s.lastHot;
+      } else s.hotSince = undefined;
       if (GONE.has(b.attention)) return void end(b.taskId, "user");
       if (s.b.state !== "on") return;
       if (FINISHED.has(b.attention)) {
@@ -528,7 +530,7 @@ export function createLoops(o: {
     const lim = limitWait(b.taskId);
     if (lim) return { state: "late", why: "quota", ...(lim.at ? { resetsAt: lim.at } : {}) };
     const grace = graceOf(b.everyMs);
-    if (s.wakeFail && !(c.residency === "hot" && c.attention === "working" && (s.lastHot ?? 0) > s.wakeFail.at) && now - s.wakeFail.at >= 0) {
+    if (s.wakeFail && !(c.residency === "hot" && c.attention === "working" && (s.hotSince ?? 0) > s.wakeFail.at) && now - s.wakeFail.at >= 0) {
       const lateMin = Math.round((now - (s.lastFire ?? s.wakeFail.at)) / MIN);
       if (lateMin * MIN >= grace) {
         // D429: asleep, and another computer is awake to take it: that is the one fix.
