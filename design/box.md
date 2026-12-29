@@ -264,7 +264,8 @@ start). Nothing is ever cut by force. No look for three days and six hours: the 
 label): other containers seen and passed over, monitor-only first; every change it asked
 Docker for was logged and was to ours. With this branch's program and pi on a stand-in AI: a reply that took eleven and a
 half minutes was asked about once a minute, never cut, and Ducter was replaced within a minute of its end; the next message went on in
-the same session, with all the words before it, and no file in the folder was root's. With a stand-in for the answer: a
+the same session, with all the words before it, and no file in the folder was root's. What was said right after a
+yes with no stop behind it was answered two minutes later. With a stand-in for the answer: a
 hook that hangs, fails or is killed leaves Ducter alone; an image that can't start brings the old container back; the
 updater killed before and after each of its six changes repairs it at its next look, but for the gap below; `compose up
 -d` afterwards changes nothing after a clean update, and comes up on the new image after any killed one; of two
