@@ -147,8 +147,11 @@ of the week before, labelled by hand and not used to word the question (1 clear,
 - After an independent check the reading changed: only the person's own words may ask for a step, longer quotes, and what they said in the
   conversation is in it. The table was measured before that and was not run again: the sample is deleted. 20 made-up cases (7 with a step left, 13
   without: a mail quoted or pasted, a note, "leave it" said in the conversation, an offer, a review; four in Chinese): Claude Sonnet, three
-  runs, and Haiku, one, all 20 right each time. They are plainer than real reports, so this shows the new rules work and no error rate. Real
-  briefs from before D1198, or with no words of the person's, are not read now: how many that leaves out is not counted.
+  runs, and Haiku, one, all 20 right each time. They are plainer than real reports, so this shows the new rules work and no error rate.
+- Counted on 14 days of the author's Log (counts only): 360 done reports that are no round, no task in rounds and no Ready check. Marked briefs
+  began on 2026-12-28, so 20 of 109 reports of work asked for in the conversation had one; the message it was opened on is found for 77 more,
+  which leaves 12 (6 have later words only, 6 nothing). Of 213 on work handed over by an agent, 69 have such a message, 36 later words only, 108 none: silent, as meant.
+  An open pull request or wait at that moment is not taken off these counts; told-once can't be replayed, and only takes away after something was told.
 
 ## Implications for Ducter
 

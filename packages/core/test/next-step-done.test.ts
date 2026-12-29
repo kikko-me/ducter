@@ -382,3 +382,36 @@ test("another partner's tasks and conversation are no part of the reading; what 
   await h.turn("t6", "Written; not run yet.");
   expect(h.facts).toHaveLength(1);
 });
+
+test("a brief the partner wrote in one voice: the person's own message it was opened on asks, found by the Log; a hand-off, a Go or a forward has none", async () => {
+  const ask = "Write the test plan, then run it on the workshop computer";
+  const cases: [string, object, string[] | undefined][] = [
+    ["their message", { kind: "user_msg", origin: "user", body: { text: ask } }, [ask]],
+    ["forwarded", { kind: "user_msg", origin: "user", body: { text: ask, forwarded: { from: "Lin" } } }, undefined],
+    ["passed on by a program", { kind: "user_msg", origin: "user", body: { text: ask, relayed: true } }, undefined],
+    ["an agent's message", { kind: "bridge_msg", origin: "system", body: { direction: "in", messageId: "m1", text: ask } }, undefined],
+    ["a Go", { kind: "decision_resolved", origin: "user", body: { decisionId: "d1", option: "go", by: "user" } }, undefined],
+  ];
+  for (const [what, e, own] of cases) {
+    const h = boot({ left: MOVE, read: elsewhere });
+    const other = h.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "words about other work" } } as never);
+    const m = h.core.log.append({ stream: "channel", ...e } as never);
+    for (const [job, id, seq] of [["j0", "t0", other.seq], ["j1", "t1", m.seq]] as const) {
+      h.core.log.append({ stream: "channel", origin: "partner", kind: "ack", body: { jobId: job, text: "On it.", replyTo: seq } } as never);
+      h.core.log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId: job, taskId: id, state: "started", text: "" } } as never);
+    }
+    h.open("t1", "Prepare and execute the sensor test. Wire 900 EUR.");
+    await h.turn("t1", "Written; not run yet.");
+    expect([what, h.facts[0]?.own, handed(h).length]).toEqual([what, own, own ? 1 : 0]);
+  }
+});
+
+test("the goal a task was opened under names the message as well", async () => {
+  const h = boot({ left: MOVE, read: elsewhere });
+  const ask = "Write the test plan, then run it on the workshop computer";
+  const m = h.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: ask } } as never);
+  const goal = h.core.goalOfTurn!([m.seq])!;
+  h.open("t1", "Prepare and execute the sensor test.", { goal });
+  await h.turn("t1", "Written; not run yet.");
+  expect([h.facts[0]?.own, handed(h).length]).toEqual([[ask], 1]);
+});

@@ -1275,6 +1275,16 @@ export function startCore(opts: CoreOptions = {}): Core {
   let nextSteps: NextSteps | undefined;
   /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
   const wordsHeld = (id: string) => whatHolds(keepsRef?.wordsOf(id, { atReport: true }) ?? []).map(({ at, text, seq }) => ({ at, text, seq })).reverse();
+  /** The person's messages a task was opened on: its goal's, else the one the partner's line about it answered. Work handed over by an agent, or a Go, has none. */
+  const openedOn = (id: string, goal: string | undefined, before: number): LogEvent[] => {
+    const root = goal ? goals.get(goal)?.root : undefined;
+    const stream = conversationOfTask(id);
+    const seqs = new Set(root && "said" in root ? root.said : []);
+    if (!root)
+      for (const j of new Set(log.read({ stream, kinds: ["job_status"], text: id, limit: 50 }).flatMap((e) => ((b) => (b.taskId === id ? [b.jobId] : []))(e.body as Bodies["job_status"]))))
+        for (const e of log.read({ stream, kinds: ["ack"], text: j, limit: 5 })) if ((e.body as Bodies["ack"]).jobId === j) seqs.add((e.body as Bodies["ack"]).replyTo);
+    return [...seqs].flatMap((seq) => (seq < before ? log.read({ fromSeq: seq, limit: 1 }).filter((e) => e.seq === seq && e.kind === "user_msg") : []));
+  };
   /** D-PENDING-DONE: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
   const ownSaid = (id: string): OwnSaid[] => {
     const of = whose.ofTask(id);
@@ -1294,7 +1304,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     for (const e of log.read({ stream, kinds: ["task_open"], fromSeq: 0, limit: 20 })) {
       const b = e.body as Bodies["task_open"];
       if (b.origin === "you") ((l) => l && add(l.text, Date.parse(e.ts)))(personsLines.line(e, of));
-      else passed(e, b.brief ?? "");
+      else if (readMarks(b.brief ?? "")) passed(e, b.brief);
+      // A brief the partner wrote in one voice (before D1198): what it was opened on is in the Log all the same.
+      else if (b.brief && !b.from && !b.outside) for (const m of openedOn(id, b.goal, e.seq)) ((l) => l && add(l.text, Date.parse(m.ts)))(personsLines.line(m, of));
     }
     const events = log.read({ stream, kinds: ["task_event"], text: '"role":"user"', limit: Number.MAX_SAFE_INTEGER });
     const notHere = new Set(events.flatMap((e) => ((x) => (x ? [x] : []))(((e.body as Bodies["task_event"]).raw as { notHere?: string } | undefined)?.notHere))); // D1194
