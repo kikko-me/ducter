@@ -2087,6 +2087,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!runner) throw new Error("no runner yet");
       await runner.send(taskId, text, undefined, "ducter");
     },
+    // Only in the person's terminal: anywhere else what waits in line goes by itself, or with their next words.
+    queued: (taskId) => !!api.lent?.(taskId) && (runner?.waiting?.(taskId) ?? 0) > 0,
     start: async (profile) => {
       if (!browser) throw new Error("Ducter's browser is off here");
       await browser.host.ensure(profile);

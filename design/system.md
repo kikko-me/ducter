@@ -1697,7 +1697,8 @@ so the main process holds one.
   - *The task* hears the cause, not the line, and that Ducter holds it: `blocked` with `browser:mend:<computer>`, set again
     when its turn ends (no nudge), `needs_you` in truth. It waits for its own launch: that computer, that profile, with its flags and Exit. That launch
     is what is tried again (when the computer's own trouble is over, when the person taps Try again, else at the growing gap), and
-    the task is told to go on, or a refused start (an errand's too) is started again, once for each time it has really started.
+    the task is told to go on, or a refused start (an errand's too) is started again, once for each time it has really started,
+    and never while words for it still wait (the person has it in their terminal).
     A launch that fails where a bare one works is on the card as `own.only`. Not told: a task the person stopped, one whose
     question is open (told after the answer), one whose browser answered it. A computer that is removed: `device:unreachable`. Its
     ways on are `mendBrowser` (web `set-land.ts`, Mac `sites.go`), that computer's card at the line, and Put down; never Continue.

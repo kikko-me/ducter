@@ -44,6 +44,8 @@ export interface BrowserMendOptions {
   /** Said in that partner's conversation. */
   say: (text: string, owner?: string) => void;
   tell: (taskId: string, text: string) => Promise<unknown>;
+  /** Words wait to reach it already (the person has it in their terminal): none are put behind them. */
+  queued?: (taskId: string) => boolean;
   /** Starts that profile's browser, for real; the host says how it went (`started`). */
   start: (profile: string) => Promise<unknown>;
   /** The profile a task's place names, for one that isn't attached (after a restart, a start refused). */
@@ -149,7 +151,10 @@ export function createBrowserMend(o: BrowserMendOptions) {
       .then(() => o.start(l.profile))
       .then(
         () => {
-          if (l.worked === was) good(l); // it was running already
+          if (l.worked !== was) return;
+          // It was running already: news only when its start wasn't seen (before a restart, or after the trouble).
+          if (l.trouble || !l.worked) good(l);
+          else l.next = now() + againAfter(l.tries);
         },
         (e) => {
           if (l.next <= now()) l.next = now() + againAfter(++l.tries); // it never got as far as a start
@@ -166,9 +171,18 @@ export function createBrowserMend(o: BrowserMendOptions) {
   let again = false;
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let failed = 0;
+  const lookIn = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => void look(), Math.max(1_000, ms));
+    (timer as { unref?: () => void }).unref?.();
+  };
+  /** A reading that said nothing: again a second later, then twice as long each time, a minute at most. */
+  const lookLater = () => lookIn(Math.min(1_000 * 2 ** Math.min(failed++, 6), 60_000));
   const read = async () => {
     const all = await o.devices();
-    if (stopped || !all.some((d) => d.home)) return;
+    if (stopped) return;
+    if (!all.some((d) => d.home)) return lookLater();
     const byKey = new Map(all.map((d) => [key(d.home ? "local" : d.id), d]));
     for (const [id, d] of byKey) names.set(id, d.name);
     for (const { card, w } of waiting()) {
@@ -224,6 +238,13 @@ export function createBrowserMend(o: BrowserMendOptions) {
         const card = o.tasks.get(taskId);
         if (!card || (!onHold(card) && !refused(card))) continue; // dropped, or taken up, while the others were told
         const l = w.launch;
+        if (onHold(card)) {
+          if (w.woken) continue; // told, and those words are on their way: whatever starts meanwhile, no second copy
+          if (o.queued?.(taskId)) {
+            next = Math.min(next, now() + againAfter(1));
+            continue;
+          }
+        }
         if (l.worked > w.worked) {
           const was = w.worked;
           w.woken = true;
@@ -240,17 +261,20 @@ export function createBrowserMend(o: BrowserMendOptions) {
       }
     }
     if (kept) keep();
+    failed = 0;
     clearTimeout(timer);
-    if (next === Number.POSITIVE_INFINITY) return;
-    timer = setTimeout(() => void look(), Math.max(1_000, next - now()));
-    (timer as { unref?: () => void }).unref?.();
+    if (next !== Number.POSITIVE_INFINITY) lookIn(next - now());
   };
   /** One reading at a time; one asked for meanwhile runs after it. */
   const look = (): Promise<void> => {
     if (stopped) return Promise.resolve();
     if (reading) return (again = true), reading;
     reading = read()
-      .catch((e) => void (stopped || console.warn("[browser] couldn't read which computers can browse:", (e as Error).message)))
+      .catch((e) => {
+        if (stopped) return;
+        lookLater();
+        console.warn("[browser] couldn't read which computers can browse:", (e as Error).message);
+      })
       .finally(() => {
         reading = undefined;
         if (again) (again = false), void look();

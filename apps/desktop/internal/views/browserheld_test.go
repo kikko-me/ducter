@@ -61,6 +61,19 @@ func TestHeldForABrowser(t *testing.T) {
 	}
 }
 
+// A line run with administrator rights is read whole before it is copied: all of it on the card, wrapped inside its box.
+func TestSandboxLineShownWhole(t *testing.T) {
+	line := `sudo sh -c 'printf "abi <abi/4.0>,\ninclude <tunables/global>\nprofile ducter-chrome /home/ada/.ducter/browser/*/chrome-linux*/chrome flags=(unconfined) {\n  userns,\n}\n" > /etc/apparmor.d/ducter-chrome && apparmor_parser -r /etc/apparmor.d/ducter-chrome'`
+	app, _, _ := devicesApp(t, i18n.EN, protocol.DeviceAbility{ID: "web", State: "unavailable", Where: "ducter", Reason: "browser_sandbox", Detail: line})
+	app.Route = RouteDevices
+	tt := ui.NewTesterWith(app.View, 1000, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Frame()
+	tt.Frame()
+	if !hasText(tt, line) {
+		t.Errorf("the line isn't there whole: %q", tt.Texts())
+	}
+}
+
 // Browse is on, and only the browser a task needs can't start: the card says why, with the line when there is one.
 func TestOwnBrowserTroubleOnTheCard(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
