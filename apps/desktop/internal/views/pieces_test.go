@@ -793,7 +793,7 @@ func TestPiecesMotionShots(t *testing.T) {
 }
 
 // A tick taken back is said in the talk, with what grew when one line did both; a begun thing that
-// rests among what comes next says it is half done.
+// rests stands under its own heading, which it doesn't repeat.
 func TestPiecesBack(t *testing.T) {
 	app, tt, _, s := pieceUp(t, i18n.ZH, "day4", 1400, 900, true, func(app *App, _ *ui.Tester, s *pieceScreen) {
 		for i, body := range []map[string]any{{"taskId": mossID, "back": []string{"侧栏"}}, {"taskId": mossID, "grew": []string{"字数统计"}, "back": []string{"设置"}}} {
@@ -801,13 +801,13 @@ func TestPiecesBack(t *testing.T) {
 		}
 		for i := range s.List.Items {
 			if s.List.Items[i].At == "next" {
-				s.List.Items[i].State, s.List.Items[i].Note = "doing", ""
+				s.List.Items[i].At, s.List.Items[i].State, s.List.Items[i].Note = "begun", "doing", ""
 				break
 			}
 		}
 	})
 	_, _ = app, s
-	for _, want := range []string{"还有问题，放回去接着做：侧栏", "清单加了 1 样：字数统计", "还有问题，放回去接着做：设置", "做到一半"} {
+	for _, want := range []string{"还有问题，放回去接着做：侧栏", "清单加了 1 样：字数统计", "还有问题，放回去接着做：设置", "开了头的"} {
 		if !hasText(tt, want) {
 			t.Errorf("nothing says %q", want)
 		}
