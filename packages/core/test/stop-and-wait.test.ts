@@ -39,7 +39,7 @@ for (const restart of [false, true])
         await h.minutes(60); await real();
         expect(a.read.length).toBe(n);
         stopped();
-        if (back === "Resume") expect(await ongoing(h).act("task", ID, { action: "resume" })).toEqual({ ok: true });
+        if (back === "Resume") expect(await ongoing(h).act("task", ID, { action: "resume" }, "tap")).toEqual({ ok: true });
         else await h.runner.send(ID, "and make the title red", undefined, "user", undefined, undefined, { cause: "person" });
         await real();
         expect(h.card().left).toBeUndefined();
@@ -156,7 +156,7 @@ test("Stop holds a wait for a time too: it doesn't come while it is stopped, and
   const n = a.read.length;
   await h.minutes(90); await real();
   expect(a.read.length).toBe(n);
-  await ongoing(h).act("task", ID, { action: "resume" });
+  await ongoing(h).act("task", ID, { action: "resume" }, "tap");
   await h.minutes(1); await real();
   expect(a.read.length).toBe(n + 1);
   expect(a.read.at(-1)).toContain("the hour is over");
@@ -205,7 +205,7 @@ for (const stop of [false, true])
 test("paused until a time, then stopped: the time doesn't start it, and their words bring it back", async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   await rests(h, a);
-  expect(await ongoing(h).act("task", ID, { action: "pause", until: new Date(h.clock.now() + 60 * MIN).toISOString() } as never)).toEqual({ ok: true });
+  expect(await ongoing(h).act("task", ID, { action: "pause", until: new Date(h.clock.now() + 60 * MIN).toISOString() } as never, "tap")).toEqual({ ok: true });
   await h.runner.send(ID, "the title meanwhile", undefined, "user", undefined, undefined, { cause: "person" }); await real();
   await h.runner.interrupt(ID); await real();
   const n = a.read.length;
@@ -220,7 +220,7 @@ test("paused until a time, then stopped: the time doesn't start it, and their wo
 test("paused until a time with no Stop: it looks again then", async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   await rests(h, a);
-  await ongoing(h).act("task", ID, { action: "pause", until: new Date(h.clock.now() + 60 * MIN).toISOString() } as never);
+  await ongoing(h).act("task", ID, { action: "pause", until: new Date(h.clock.now() + 60 * MIN).toISOString() } as never, "tap");
   const n = a.read.length;
   s.world.out = true;
   await h.minutes(61); ongoing(h).sweep(); await real(); await h.minutes(6); await real();

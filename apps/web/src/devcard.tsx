@@ -784,6 +784,9 @@ function Browsing({ dv }: { dv: DeviceView }) {
   );
 }
 
+/** A site's button: Sign out only where there is a sign-in to end; one the site ended itself, or that refused this browser, is only removed. */
+export const siteAct = (s: { state?: string; cookies: number }) => (s.state === "refused" || !s.cookies ? "sites.chrome.remove" : "sites.signout");
+
 /** D151/D154: Ducter's own browser: Try it, then the sites signed in to (in 上网's ⓘ). */
 function Sites({ dv }: { dv: DeviceView }) {
   const [clearing, setClearing] = useState(false);
@@ -803,9 +806,9 @@ function Sites({ dv }: { dv: DeviceView }) {
         <div class="dev-site" key={s.site}>
           <div class="dev-site-what">
             <div class="dev-site-name">{s.site}</div>
-            <div class="small">{s.cookies ? t("sites.when", ago(A.L, s.signedInAt)) : t("sites.gone")}</div>
+            <div class="small">{s.state === "refused" ? t("sites.refused") : !s.cookies ? t("sites.gone") : t(s.state === "seen" ? "sites.when" : "sites.unsure", ago(A.L, s.signedInAt))}</div>
           </div>
-          <Btn kind="text" size="sm" label={t("sites.signout")} about={s.site} onClick={() => A.send({ t: "browser_site_signout", site: s.site })} />
+          <Btn kind="text" size="sm" label={t(siteAct(s))} about={s.site} onClick={() => A.send({ t: "browser_site_signout", site: s.site })} />
         </div>
       ))}
       {!!sites.length &&

@@ -12,6 +12,7 @@
 //     the person did (pause, resume, stop). Whether a goal holds or a round is news is the model's
 //     to judge (principle 21); nothing here reads meaning from words.
 import { oneLineOf } from "./one-line.ts";
+import type { Asked } from "@ducter/protocol/src/stands.ts";
 import type { UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
 import { runtimeOf } from "../../protocol/src/keeps.ts";
 import type { AutoPending, KeepEditLine, KeepSpec, KeepSpecAt, KeepSpecBinding, KeepSpecField } from "@ducter/protocol";
@@ -2316,7 +2317,7 @@ export function createKeeps(o: {
 
   // ---------- the person's gestures, and the partner's verbs ----------
 
-  async function act(id: string, a: KeepAction, said?: number | false): Promise<{ ok: boolean; message?: string; held?: true }> {
+  async function act(id: string, a: KeepAction, by?: Asked): Promise<{ ok: boolean; message?: string; held?: true }> {
     if (held && (a.action === "look_now" || a.action === "resume")) return { ok: false, message: lang().startsWith("zh") ? "Ducter 正在搬到另一台电脑，等搬完再看。" : "Ducter is moving to another computer; it will look again when it is back." };
     const k = byId.get(id);
     if (!k) return { ok: false, message: "I can't find that." };
@@ -2330,7 +2331,7 @@ export function createKeeps(o: {
       // resume and a stop hold, re-arm and end both wakes.
       const ck = k.clock?.routineId;
       if (a.action === "look_now") {
-        if (ck && o.routines.get(ck)) return (await o.ongoing()?.act("routine", ck, { action: "run_now" }, said)) ?? { ok: false, message: "Its timed round didn't start." };
+        if (ck && o.routines.get(ck)) return (await o.ongoing()?.act("routine", ck, { action: "run_now" }, by)) ?? { ok: false, message: "Its timed round didn't start." };
         return { ok: false, message: "It takes work as it comes; there is nothing to look at." };
       }
       if (a.action === "pause") {
@@ -2342,7 +2343,7 @@ export function createKeeps(o: {
       } else if (a.action === "resume") {
         put({ ...k, life: "on", pausedUntil: undefined });
         r = hs.resume(f.helperId) ? { ok: true } : { ok: false, message: "It didn't start again." };
-        if (ck) await (o.ongoing()?.act("routine", ck, { action: "resume" }, said) ?? o.routines.resume(ck));
+        if (ck) await (o.ongoing()?.act("routine", ck, { action: "resume" }, by) ?? o.routines.resume(ck));
       } else {
         put({ ...k, life: "stopped", endedAt: iso(clock.now()), pausedUntil: undefined });
         r = (await hs.stop(f.helperId)) ? { ok: true } : { ok: false, message: "It didn't stop." };
@@ -2354,7 +2355,7 @@ export function createKeeps(o: {
       const kind = f.kind === "routine" ? "routine" : "task";
       const ref = f.kind === "routine" ? f.routineId : f.taskId;
       const oa = a.action === "pause" ? { action: "pause" as const, ...(a.until ? { until: a.until } : {}) } : a.action === "resume" ? { action: "resume" as const } : a.action === "look_now" ? { action: "run_now" as const } : { action: "end" as const };
-      r = await og.act(kind, ref, oa, said);
+      r = await og.act(kind, ref, oa, by);
       if (r.ok && a.action === "pause") put({ ...k, life: "paused", ...(a.until && Date.parse(a.until) > clock.now() ? { pausedUntil: iso(Date.parse(a.until)) } : { pausedUntil: undefined }) });
       if (r.ok && a.action === "stop") {
         // D620: a person's stop takes the doorbell with it.
@@ -2722,7 +2723,7 @@ export function createKeeps(o: {
     if (!k) return { ok: false, error: "No Keep with that id; see keep_list." };
     const f = k.from;
     // D1229: their own tap is now; the partner's change stands where their word is; a file's is nobody's word.
-    const word = opt.by === undefined || opt.by === "you" ? undefined : (opt.said ?? false);
+    const word: Asked = opt.by === "you" ? "tap" : (opt.said ?? false);
     // D831 (design/auto.md §4.1, amending D829): a rule of an Auto bound to a file may
     // change in Ducter when the keeper's own person makes it (the page, or a turn answering their own
     // message). Any other hand still gets D829's answer: the rule lives in the file. A gesture (pause,

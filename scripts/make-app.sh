@@ -338,7 +338,8 @@ detach() { hdiutil detach -quiet "$MNT" 2>/dev/null || hdiutil detach -quiet -fo
 if ! again "the window layout" bun "$ROOT/scripts/macos/dmg-layout.ts" "$MNT" "$NAME" "$NAME.app"; then detach; exit 1; fi
 # The volume shows the app icon: the root folder's Finder info has kHasCustomIcon (0x0400).
 xattr -wx com.apple.FinderInfo 0000000000000000040000000000000000000000000000000000000000000000 "$MNT"
-detach
+# Something on the runner can still hold the volume (0.1.345 stopped here without a word).
+again "hdiutil detach" detach || exit 1
 again "hdiutil convert" hdiutil convert -quiet "$RW" -format UDZO -imagekey zlib-level=9 -o "$DMG" -ov || exit 1
 if [ "$IDENTITY" != - ]; then
   codesign --force --timestamp --sign "$IDENTITY" --identifier "$ID.dmg" "$DMG"

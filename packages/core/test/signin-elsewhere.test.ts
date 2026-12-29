@@ -60,7 +60,7 @@ test("a sign-in asked on hel: the task moves to the MacBook's Chrome, said in it
   const s = home();
   const lo = createLoadout({ log: s.log, tasks: s.tasks, settings: { get: () => ({ brain: { harness: "codex" } }) } as never, rules: { list: () => [] } as never, devices: () => ({ frame: async () => s.frame }) as never });
   const mcp = createMcpHub({ secret: "s" });
-  const host = { task: (id: string) => (id === "t1" ? { taskId: id, profile: "default" } : undefined), blind: () => false, touch() {} } as never;
+  const host = { dataDir: s.t.dir, about: () => ({ device: "hel" }), task: (id: string) => (id === "t1" ? { taskId: id, profile: "default" } : undefined), blind: () => false, touch() {} } as never;
   // D505 (rev.): taobao.com already said to go straight to their Chrome (this test is the silent move).
   registerBrowserTools({ mcp, host, log: s.log, tasks: s.tasks as never, signInElsewhere: (id, site) => lo.signInElsewhere(id, site, s.runner), chromeSites: { has: (x) => x === "taobao.com", add() {} } });
   try {
@@ -134,7 +134,7 @@ test("the worker keeps sign-ins: cookie reads come up without values; traffic, f
 test("the first turn on the MacBook: why it moved, don't sign in again, and the sign-ins stay there", () => {
   const s = movedOver("hel", "MacBook", ["opened taobao.com"], false, undefined, { site: "taobao.com", uses: "chrome" });
   expect(s).toContain("Ducter moved this task from hel to MacBook");
-  expect(s).toContain("the user's own Chrome, where they are signed in already");
+  expect(s).toContain("the user's own Chrome, where they may be signed in already");
   expect(s).toContain("never read, copy or report cookies");
   expect(movedOver("hel", "MacBook", [], false)).toContain("The user moved this task");
 });
@@ -149,7 +149,7 @@ test("ask once per site: first time a card; Go moves and remembers; next time si
   const decisions = createDecisions({ log: s.log, tasks: s.tasks, clock: new FakeClock(Date.parse("2026-11-24T06:00:00Z")) });
   const lo = createLoadout({ log: s.log, tasks: s.tasks, settings: { get: () => ({ brain: { harness: "codex" } }) } as never, rules: { list: () => [] } as never, devices: () => ({ frame: async () => s.frame }) as never });
   const mcp = createMcpHub({ secret: "s" });
-  const host = { task: (id: string) => (id === "t1" ? { taskId: id, profile: "default" } : undefined), blind: () => false, touch() {} } as never;
+  const host = { dataDir: s.t.dir, about: () => ({ device: "hel" }), task: (id: string) => (id === "t1" ? { taskId: id, profile: "default" } : undefined), blind: () => false, touch() {} } as never;
   registerBrowserTools({ mcp, host, log: s.log, tasks: s.tasks as never, signInElsewhere: (id, site) => lo.signInElsewhere(id, site, s.runner), chromeSites: { has: (x) => !!settings.get().chromeSites?.includes(x), add: (x) => settings.rememberChrome(x) } });
   const signIn = () => mcp.call({ role: "task", taskId: "t1" } as never, "browser_ask_sign_in", { url: "https://login.taobao.com/" }).then(String);
   const cards = () => s.log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).map((e) => e.body as Bodies["decision"]);
@@ -160,7 +160,7 @@ test("ask once per site: first time a card; Go moves and remembers; next time si
     await Bun.sleep(5);
     expect(s.moves).toEqual([]);
     const [c1] = cards();
-    expect(c1).toMatchObject({ taskId: "t1", question: "要登录 taobao.com。换到 MacBook 上你已登录的 Chrome 接着做？", goLabel: "换过去", holdLabel: "我在这里登录", defaultOption: "hold", reversible: true, signInWhere: { site: "taobao.com", to: "MacBook", url: "https://login.taobao.com/" } });
+    expect(c1).toMatchObject({ taskId: "t1", question: "taobao.com 这一步要用你的账号。换到 MacBook，在你自己的 Chrome 里接着做？", goLabel: "换过去", holdLabel: "我在这里登录", defaultOption: "hold", reversible: true, signInWhere: { site: "taobao.com", to: "MacBook", url: "https://login.taobao.com/" } });
     expect(c1!.defaultAt).toBeUndefined();
     expect(s.tasks.get("t1")?.attention).toBe("needs_you");
     expect(settings.get().chromeSites).toBeUndefined();
@@ -206,7 +206,7 @@ test("the card is its own kind: never answered on someone's word, never by a cha
   const { plainAsk, forwardText } = await import("../src/decisions.ts");
   const { plainDecision } = await import("../src/reply.ts");
   const { cardPolicy } = await import("../src/channels/hub.ts");
-  const d = { decisionId: "d1", taskId: "t1", question: "要登录 taobao.com。换到 MacBook 上你已登录的 Chrome 接着做？", goLabel: "换过去", holdLabel: "我在这里登录", defaultOption: "hold", reversible: true, signInWhere: { site: "taobao.com", url: "https://login.taobao.com/", to: "MacBook" } } as Bodies["decision"];
+  const d = { decisionId: "d1", taskId: "t1", question: "taobao.com 这一步要用你的账号。换到 MacBook，在你自己的 Chrome 里接着做？", goLabel: "换过去", holdLabel: "我在这里登录", defaultOption: "hold", reversible: true, signInWhere: { site: "taobao.com", url: "https://login.taobao.com/", to: "MacBook" } } as Bodies["decision"];
   expect(plainAsk(d)).toBe(false);
   expect(plainDecision(d)).toBe(false);
   expect(cardPolicy(d)).toBe("open");

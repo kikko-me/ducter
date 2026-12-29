@@ -18,6 +18,10 @@
 //
 // D1214: the same while everything left is another's to do on a pull request Ducter already watches
 // (next-step.ts): the commit, the review or the merge wakes the task; its timer only looked again.
+// D1235: while the person has the task's page (a sign-in, a step or a checkout that is
+// theirs), there is no safety wake either, however long they take: a turn opened beside them moved
+// the page they were typing in. What came due fires once their turn is over. Work in rounds (an Auto)
+// is held so only while the page is in their hands: a card nobody saw slows its rounds, no more (work.ts).
 import type { Bodies } from "@ducter/protocol";
 import { kindOf } from "./waiters.ts";
 
@@ -33,6 +37,8 @@ export interface QuietWait {
 export function createQuietWait(o: {
   /** Whether the task waits on a person now (state: an open card, an unanswered ask in its thread). */
   waitsOnPerson: (taskId: string) => boolean;
+  /** The person has the task's page, or a card that hands it to them is open. */
+  theirTurn?: (taskId: string) => boolean;
   /** D1214: what is left is another's, and Ducter's own watch says when it came. */
   elsewhere?: (taskId: string) => boolean;
   /** D1164: paused after stopping again and again without a report: not even the safety wakes, unless the person asked for this one since. */
@@ -48,6 +54,7 @@ export function createQuietWait(o: {
     hold(w, again) {
       if (!w.taskId || kindOf(w) !== "timer" || w.wakes !== "task" || w.limit || o.forced?.(w.waiterId)) return undefined;
       if (o.paused?.(w)) return MIN; // looked at again a minute on, for as long as it is
+      if (o.theirTurn?.(w.taskId)) return MIN;
       if (o.driven?.(w.taskId)) return 5 * MIN; // the same, for as long as the goal opens its turns
       if (again) return undefined;
       if (!o.waitsOnPerson(w.taskId) && !o.elsewhere?.(w.taskId)) {

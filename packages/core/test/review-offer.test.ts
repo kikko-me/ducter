@@ -127,7 +127,7 @@ test("a paused or ended review Keep covers nothing: the request is offered, in i
   await ts.add("github");
   await ts.look();
   const keep = await reviewKeep(h);
-  await h.core.keeps.act(keep.keepId, { action: "pause" });
+  await h.core.keeps.act(keep.keepId, { action: "pause" }, "tap");
   h.clock.advance(10 * 60_000 + 1_000);
   h.pr("nowledge-co/mem", 12223, "improve(hawdb): fold the small reads", "hawkingrei");
   await ts.look();

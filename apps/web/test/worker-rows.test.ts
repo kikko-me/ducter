@@ -148,3 +148,8 @@ describe("a Ducter in a container that updates itself at night (D1232)", () => {
       for (const l of ["zh", "en"] as const) expect(macDevup).toContain(JSON.stringify(strings(l).t(k).replace(/undefined/g, "")).slice(1, 12));
   });
 });
+
+test("D1235: a signed-in site offers Sign out only while there is a sign-in to end; else Remove", async () => {
+  const { siteAct } = await import("../src/devcard.tsx");
+  expect([{ state: "seen", cookies: 6 }, { cookies: 9 }, { cookies: 0 }, { state: "seen", cookies: 0 }, { state: "refused", cookies: 4 }].map((s) => strings("en").t(siteAct(s) as never))).toEqual(["Sign out", "Sign out", "Remove", "Remove", "Remove"]);
+});

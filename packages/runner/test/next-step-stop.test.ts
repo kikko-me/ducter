@@ -124,7 +124,7 @@ test("Run now on a task in rounds that the person stopped is their word: the rou
   await over(60 * 60_000 + 1000);
   for (let i = 0; i < 5; i++) await over(10 * 60_000);
   expect([rounds(), timers(), stands()]).toEqual([0, 0, [true]]);
-  expect(await core.ongoing.act("task", "t1", { action: "run_now" })).toEqual({ ok: true });
+  expect(await core.ongoing.act("task", "t1", { action: "run_now" }, "tap")).toEqual({ ok: true });
   await over(2000);
   await waitFor(() => rounds() === 1, "the round they asked for");
   expect(stands()).toEqual([true, false]);

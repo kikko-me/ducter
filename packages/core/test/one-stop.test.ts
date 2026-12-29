@@ -85,7 +85,7 @@ const doors: [string, (h: Home) => Promise<void>][] = [
   ["an app from before, with the button's words", async (h) => (await screen(h)).go({ t: "past_continue", taskId: ID, words: "接着做", clientId: "c1" })],
   ["Past tasks' Continue, without words", async (h) => (await screen(h)).go({ t: "past_continue", taskId: ID, clientId: "c1" })],
   ["several at once", async (h) => (await screen(h)).go({ t: "task_bulk", op: "continue", taskIds: [ID], clientId: "b1" })],
-  ["Resume", async (h) => void (await ongoing(h).act("task", ID, { action: "resume" }), await real())],
+  ["Resume", async (h) => void (await ongoing(h).act("task", ID, { action: "resume" }, "tap"), await real())],
   ["two devices", async (h) => { const x = await screen(h), y = await screen(h); await Promise.all([x.go(tap("c1")), y.go(tap("c2"))]); }],
   ["one device, then the other", async (h) => { const x = await screen(h), y = await screen(h); await x.go(tap("c1")); await y.go(tap("c2")); }],
   ["one device, then several at once on the other", async (h) => { const x = await screen(h), y = await screen(h); await x.go(tap("c1")); await y.go({ t: "task_bulk", op: "continue", taskIds: [ID], clientId: "b1" }); }],
@@ -153,9 +153,9 @@ for (const door of ["Resume", "Continue"])
   test(`a wait they paused, the task stopped, then ${door}: it waits again, and goes on when it comes`, async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   await rests(h, a); const n = a.read.length;
-  expect(await ongoing(h).act("task", ID, { action: "pause" })).toEqual({ ok: true });
+  expect(await ongoing(h).act("task", ID, { action: "pause" }, "tap")).toEqual({ ok: true });
   await stop(h);
-  if (door === "Resume") expect(await ongoing(h).act("task", ID, { action: "resume" })).toEqual({ ok: true });
+  if (door === "Resume") expect(await ongoing(h).act("task", ID, { action: "resume" }, "tap")).toEqual({ ok: true });
   else await (await screen(h)).go(tap());
   await real();
   expect([a.read.length, waits(h)]).toEqual([n, ["CI is green"]]);

@@ -296,7 +296,7 @@ describe("D621: the partner and the page", () => {
     const k = await openLoop(b);
     const on = await b.core.keeps!.change(k.keepId, { bell: "on" }, { by: "you" });
     if (!on.ok || !on.bell) return;
-    await b.core.keeps!.act(k.keepId, { action: "pause" });
+    await b.core.keeps!.act(k.keepId, { action: "pause" }, "tap");
     await flush();
     expect((await push(b, on.bell.url)).status).toBe(204);
     b.clock.advance(2000);

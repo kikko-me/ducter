@@ -7,6 +7,7 @@ package views
 // (packages/protocol/fixtures/in-progress.json).
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -31,6 +32,99 @@ func (a *App) onTheWay(x *store.Task) bool {
 	}
 	_, _, mending := mendingOf(x)
 	return mending || prStandsAt(x) != "" || stillGoing(x) || x.Lent()
+}
+
+// atWork: at work right now, by the row's own mark, which reads the home's truth: the one reading the
+// rows, the counts and the head's sentence share (D1234). The web's isAtWork.
+func (a *App) atWork(x *store.Task) bool { return a.signOf(x) == signWorking }
+
+// staysInSight is whether 进行中's fold leaves a task in sight (D1234): only what waits goes under it. seen
+// holds what was at work since the page was opened: a row that stops working stays, saying what it waits
+// for, until the page is left.
+func (a *App) staysInSight(x *store.Task, seen map[string]bool) bool {
+	if a.atWork(x) {
+		seen[x.ID] = true
+	}
+	return seen[x.ID] || stillGoing(x) || a.prTrouble(x) != ""
+}
+
+// wayFold is 进行中 past eight: a row kept in sight keeps its place, and the rest fold. One left over is a
+// row, never a fold of one.
+func wayFold[T any](rows []T, kept func(T) bool) []T {
+	var out []T
+	for i, r := range rows {
+		if k := kept(r); i < sbWayMax || k {
+			out = append(out, r)
+		}
+	}
+	if len(rows)-len(out) < 2 {
+		return rows
+	}
+	return out
+}
+
+// leaveWorkSeen forgets what stopped working under the person's eyes once they left the page: the board's
+// when another place than a task opened from it took its place, both when the window is hidden.
+func (a *App) leaveWorkSeen(hidden bool) {
+	if hidden || a.oh.wayKept == nil || (a.Route != RouteOnHand && a.Route != RouteTask) {
+		a.oh.wayKept = map[string]bool{}
+	}
+	if hidden || a.oh.sb.wayKept == nil {
+		a.oh.sb.wayKept = map[string]bool{}
+	}
+}
+
+// autoNow is an Auto at work on a round now, and that round.
+type autoNow struct {
+	keep *protocol.KeepSheet
+	task *store.Task
+}
+
+// autosAtWork are the Autos at work on a round now on a board (already narrowed), each with its newest
+// (D1234). A round that waits for the person is a row of its own, in 待你处理.
+func (a *App) autosAtWork(b store.Board) []autoNow {
+	if a.S.OnHand == nil {
+		return nil
+	}
+	rounds := a.roundIDs()
+	var now []*store.Task
+	for _, l := range b.Lanes {
+		for _, x := range l {
+			if rounds[x.ID] && a.atWork(x) && !a.waitsForYou(x) {
+				now = append(now, x)
+			}
+		}
+	}
+	var out []autoNow
+	for i := range a.S.OnHand.Keeps {
+		k := &a.S.OnHand.Keeps[i]
+		var mine *store.Task
+		for _, x := range now {
+			if slices.Contains(k.TaskIDs, x.ID) && (mine == nil || openedAt(x).After(openedAt(mine))) {
+				mine = x
+			}
+		}
+		if mine != nil {
+			out = append(out, autoNow{k, mine})
+		}
+	}
+	return out
+}
+
+// openWork opens what a row of On hand stands for: its task, or the Auto it is a round of (D1234).
+func (a *App) openWork(id string) {
+	if k := a.oh.autoOf[id]; k != "" {
+		a.openKeep(k)
+		return
+	}
+	a.OpenTask(id)
+}
+
+func openedAt(x *store.Task) time.Time {
+	if x.Card == nil {
+		return time.Time{}
+	}
+	return store.ParseTime(x.Card.OpenedAt)
 }
 
 // prTrouble is what is wrong with a task's open PR, in the person's words: failing CI, a conflict,
@@ -113,12 +207,6 @@ func (a *App) carrierOf(id string) (at int, name string) {
 // first and a round that is done last. When work was opened never changes, so a step moves no row.
 func (a *App) wayOrder(ts []*store.Task) []*store.Task {
 	out := append([]*store.Task(nil), ts...)
-	opened := func(x *store.Task) time.Time {
-		if x.Card == nil {
-			return time.Time{}
-		}
-		return store.ParseTime(x.Card.OpenedAt)
-	}
 	sort.SliceStable(out, func(i, j int) bool {
 		x, y := out[i], out[j]
 		cx, _ := a.carrierOf(x.ID)
@@ -129,7 +217,7 @@ func (a *App) wayOrder(ts []*store.Task) []*store.Task {
 		if gx, gy := stillGoing(x), stillGoing(y); gx != gy {
 			return gy
 		}
-		if ox, oy := opened(x), opened(y); !ox.Equal(oy) {
+		if ox, oy := openedAt(x), openedAt(y); !ox.Equal(oy) {
 			return ox.After(oy)
 		}
 		return x.ID < y.ID
@@ -203,19 +291,34 @@ func (a *App) onTheWayIn(b store.Board) []*store.Task {
 func (a *App) waySplit(b store.Board, lens string) (working, waiting, going int) {
 	for _, x := range a.onTheWayIn(b) {
 		switch {
-		case a.signOf(x) == signWorking:
+		case a.atWork(x):
 			working++
 		case stillGoing(x) && prStandsAt(x) == "" && !x.Lent():
 			going++
 		}
 	}
+	working += len(a.autosAtWork(b)) + a.liveCalls(lens)
 	return working, a.wayCount(b, lens) - working - going, going
 }
 
-// wayCount is how many are on their way, as 进行中 counts them: its tasks, and the waits of no task
-// that stand with them.
+// liveCalls is how many calls are under way: at work, as the home's truth says (D1234).
+func (a *App) liveCalls(lens string) (n int) {
+	if !loose(lens) {
+		return 0
+	}
+	for _, cl := range a.S.Calls() {
+		switch cl.State {
+		case protocol.CallWaiting, protocol.CallCalling, protocol.CallTalking:
+			n++
+		}
+	}
+	return n
+}
+
+// wayCount is how many are on their way, as 进行中 counts them: its tasks, the Autos at work now (D1234),
+// and the calls and waits of no task.
 func (a *App) wayCount(b store.Board, lens string) int {
-	n := len(a.onTheWayIn(b))
+	n := len(a.onTheWayIn(b)) + len(a.autosAtWork(b)) + a.liveCalls(lens)
 	if lens == "" || lens == lensOther {
 		n += len(a.looseWaiters())
 	}
@@ -238,23 +341,36 @@ func (a *App) sidebarSub(c *ui.Context, key, name string, first bool) {
 func (a *App) sidebarWay(c *ui.Context, p *sbPart) {
 	t := a.T
 	rows := p.rows
-	open := a.oh.sb.more[p.key] || len(rows) <= sbWayMax+1 // one left over is a row, never a fold of one
-	carriers := map[int]bool{}
-	for _, r := range rows {
-		at, _ := a.carrierOf(r.task.ID)
-		carriers[at] = true
+	// D1234: only what waits folds; never the opened row, nor an Auto at work.
+	if !a.oh.sb.more[p.key] {
+		rows = wayFold(rows, func(r sbItem) bool {
+			return r.task == nil || a.staysInSight(r.task, a.oh.sb.wayKept) || a.Route == RouteTask && a.TaskID == r.task.ID
+		})
 	}
-	last, shown := -1, 0
-	for i, r := range rows {
-		// The opened task and a PR in trouble are never folded away.
-		if !open && i >= sbWayMax && !(a.Route == RouteTask && a.TaskID == r.task.ID) && a.prTrouble(r.task) == "" {
-			continue
+	const autos = -2 // the Autos at work, after every task
+	by := func(r sbItem) (int, string) {
+		if r.task == nil {
+			return autos, a.L.T("keep.section")
 		}
-		at, name := a.carrierOf(r.task.ID)
-		if len(carriers) > 1 && at != last {
+		return a.carrierOf(r.task.ID)
+	}
+	carriers := map[int]bool{}
+	for _, r := range p.rows {
+		if at, _ := by(r); at != autos {
+			carriers[at] = true
+		}
+	}
+	heads := len(carriers) > 1 || len(p.rows) > 0 && p.rows[len(p.rows)-1].task == nil && len(carriers) == 1 && !carriers[0]
+	last, shown := -1, 0
+	for _, r := range rows {
+		at, name := by(r)
+		if heads && at != last {
 			key := name
-			if at == 0 {
+			switch at {
+			case 0:
 				name, key = a.L.T("sidebar.way.you"), "you"
+			case autos:
+				key = "autos"
 			}
 			a.sidebarSub(c, key, name, last < 0)
 		}
@@ -262,9 +378,9 @@ func (a *App) sidebarWay(c *ui.Context, p *sbPart) {
 		shown++
 		a.sidebarRow(c, r)
 	}
-	if shown < len(rows) {
+	if shown < len(p.rows) {
 		ui.Row(c.Key("more")).Padding(t.S1, t.S3, t.S1, 2*(t.S2+2)+20).Children(func() {
-			if a.quietButton(c, "sb-more:"+p.key, a.L.T("sidebar.way.more", len(rows)-shown), "", false, 2) {
+			if a.quietButton(c, "sb-more:"+p.key, a.L.T("sidebar.way.more", len(p.rows)-shown), "", false, 2) {
 				if a.oh.sb.more == nil {
 					a.oh.sb.more = map[string]bool{}
 				}

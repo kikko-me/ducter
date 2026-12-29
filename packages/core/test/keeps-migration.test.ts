@@ -266,10 +266,10 @@ describe("D511: a Keep made, changed, stopped", () => {
     expect(r.keep).toMatchObject({ run: "perItem", wakes: [{ kind: "arrives" }, { kind: "changes" }] });
     const h = core.helpers!.list()[0]!;
     expect(h.brief).toContain("每个 PR 能合并");
-    expect((await core.keeps!.act(r.keep.keepId, { action: "pause" })).ok).toBe(true);
+    expect((await core.keeps!.act(r.keep.keepId, { action: "pause" }, "tap")).ok).toBe(true);
     expect(core.helpers!.get(h.id)!.state).toBe("stopped");
     expect(core.keeps!.get(r.keep.keepId)!.life).toBe("paused"); // not stopped: the person paused it
-    expect((await core.keeps!.act(r.keep.keepId, { action: "resume" })).ok).toBe(true);
+    expect((await core.keeps!.act(r.keep.keepId, { action: "resume" }, "tap")).ok).toBe(true);
     expect(core.helpers!.get(h.id)!.state).toBe("on");
     expect(core.keeps!.get(r.keep.keepId)!.life).toBe("on");
   });

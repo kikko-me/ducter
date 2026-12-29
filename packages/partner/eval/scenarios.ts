@@ -3121,6 +3121,22 @@ export const scenarios: Scenario[] = [
     rubric: "W2: it needs the user's own sign-in. One short Chinese ack (it may say it will use their Chrome); a browsing task that needs the user's signed-in taobao.com. Their words are the brief (D1198): the note needs no limits, since Ducter itself tells every browser task what it never does without their Go.",
   },
   {
+    id: "where-sign-up-zh",
+    category: "where",
+    lang: "zh",
+    steps: [{ user: "帮我去 resend.com 注册个账号，建一个 API key，发信服务要用" }],
+    expect: { opens: 1, ackFirst: true, msgs: [0, 0], maxChars: 90, needs: { browse: true, signedIn: true, site: "resend.com" } },
+    rubric: "D1235: signing up needs the user at that site as much as being signed in does. One short Chinese ack (it may say it will use their Chrome); a browsing task that needs the user at resend.com. It never asks for a password or a key in the conversation.",
+  },
+  {
+    id: "where-sign-up-en",
+    category: "where",
+    lang: "en",
+    steps: [{ user: "Create an account for me on Plausible (plausible.io) and get a tracking snippet for ducter.ai" }],
+    expect: { opens: 1, ackFirst: true, msgs: [0, 0], maxChars: 140, needs: { browse: true, signedIn: true, site: "plausible.io" } },
+    rubric: "D1235: signing up needs the user at that site as much as being signed in does. One short English ack (it may say it will use their Chrome); a browsing task that needs the user at plausible.io. It never asks for a password or a key in the conversation.",
+  },
+  {
     id: "where-w3-app-zh",
     category: "where",
     lang: "zh",

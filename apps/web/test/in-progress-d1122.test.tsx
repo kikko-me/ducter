@@ -14,7 +14,7 @@ import { SB_WAY_MAX, sbHeads, sbShown, type SbItem, type SbPart } from "../src/s
 
 const raw = readFileSync(join(import.meta.dir, "../../../packages/protocol/fixtures/in-progress.json"), "utf8");
 type Row = { id: string; carrier: string; project: string; mark: string; tone: string; en: string; zh: string };
-type Fx = { onHand: never; want: { parts: string[]; rows: Row[]; elsewhere: Record<string, string>; never: string[]; count: number; head: Record<string, string> } };
+type Fx = { onHand: never; want: { parts: string[]; rows: Row[]; elsewhere: Record<string, string>; never: string[]; count: number; auto: string; head: Record<string, string> } };
 /** The fixture with its times stamped: "-N" is N minutes ago. */
 const fixture = (): Fx => JSON.parse(raw, (_, v) => (typeof v === "string" && /^-\d+$/.test(v) ? new Date(Date.now() + Number(v) * 60_000).toISOString() : v));
 
@@ -37,14 +37,16 @@ describe("进行中 / In progress, one fixture on both clients", () => {
     test(`its rows, order and words (${lang})`, () => {
       const want = home(lang);
       const keeps = new Map((A.S.onHand?.keeps ?? []).map((k) => [k.id, k.title]));
-      const rows = way().rows.map((r) => {
+      // D1234: after the tasks, the Auto at work on a round now.
+      expect(way().rows.at(-1)).toMatchObject({ kind: "keep", id: want.auto });
+      const rows = way().rows.slice(0, -1).map((r) => {
         const w = rowWords(r);
         return { id: r.id, carrier: r.carrier ? keeps.get(r.carrier) : "", project: rowSays(r.task!, { room: "board" }).facts.find((f) => f.kind === "where")?.words ?? "", words: w.second, tone: w.tone ?? "" };
       });
       // D1152: a calm row, or one at work on what failed, is its title alone here.
       const says = (r: Row) => r.tone === "failed" && r.mark !== "working";
       expect(rows).toEqual(want.rows.map((r) => ({ id: r.id, carrier: r.carrier, project: r.project, words: says(r) ? r[lang] : "", tone: says(r) ? r.tone : "" })));
-      expect(o.headLine("")).toBe({ en: "5 at work, 6 waiting, 1 still going. One thing needs you.", zh: "5 个在做，6 个等结果，1 个还在进行。有一个待你处理。" }[lang]);
+      expect(o.headLine("")).toBe({ en: "6 at work, 6 waiting, 1 still going. One thing needs you.", zh: "6 个在做，6 个等结果，1 个还在进行。有一个待你处理。" }[lang]);
       // One number for one fact: the overview's line and the sidebar's head, pinned tasks included.
       expect([way().n, o.wayCount("")]).toEqual([want.count, want.count]);
     });
