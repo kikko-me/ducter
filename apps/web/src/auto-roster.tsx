@@ -17,7 +17,7 @@ import { healthLine, rhythm } from "./past.tsx";
 import { RowMark } from "./row.tsx";
 import { finished, type Task } from "./store.ts";
 import { Avatar } from "./views.tsx";
-import { backAt } from "./work.tsx";
+import { backAt, heldStands } from "./work.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
@@ -229,12 +229,15 @@ export function FollowStrip({ task }: { task: Task }) {
   const fact = autoRow(k).fact;
   const bad = fact && (fact.kind === "failing" || fact.kind === "failed" || fact.kind === "late") ? factWords(fact, k.health) : "";
   const move = moveOf(k);
+  const rounds = k.roundsRun > 0 && <Btn kind="text" size="sm" chev label={t(k.roundsRun === 1 ? "auto.follow.round" : "auto.follow.rounds", k.roundsRun)} onClick={() => openKeep(k.id)} />;
+  // D1229: stopped by them: the block under the head says so and has Continue; here only its rounds so far.
+  if (heldStands(task)) return rounds ? <div class="ar-follow">{rounds}</div> : null;
   return (
     <div class="ar-follow">
       <span class="says">{says}</span>
       {bad && <span class="bad">{bad}</span>}
       {move && <Btn kind="text" size="sm" label={t("og.move")} onClick={move} />}
-      {k.roundsRun > 0 && <Btn kind="text" size="sm" chev label={t(k.roundsRun === 1 ? "auto.follow.round" : "auto.follow.rounds", k.roundsRun)} onClick={() => openKeep(k.id)} />}
+      {rounds}
       <span class="acts">
         {paused ? (
           <Btn kind="secondary" size="sm" label={t("og.resume")} busy={A.acting(keepKey(k.id, "resume"))} onClick={() => act({ action: "resume" })} />

@@ -318,7 +318,7 @@ test("what is left reaches the Go card the report makes", async () => {
   const { createDecisions } = await import("../src/decisions.ts");
   const { FakeClock } = await import("../src/clock.ts");
   const cards = new Map<string, TaskCard>([["t1", { taskId: "t1", attention: "working" } as TaskCard]]);
-  const dec = createDecisions({ log, clock: new FakeClock(Date.parse("2026-11-21T10:00:00Z")), tasks: { get: (id: string) => cards.get(id), setState: () => {}, pendingDecisions: () => [] } as never } as never);
+  const dec = createDecisions({ log, clock: new FakeClock(Date.parse("2026-11-21T10:00:00Z")), tasks: { get: (id: string) => cards.get(id), setState: () => {}, pendingDecisions: () => [], stopOf: () => undefined, onStop: () => () => {} } as never } as never);
   stops.push(() => dec.stop?.());
   log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "needs_input", summary: "回复写好了。", evidence: [], questions: [{ id: "q", text: "把这条回复发到 #212？", default: "发出去", blocking: true, reversible: false }], look: { by: "claude-code", found: ["名字写错了"], left: ["名字写错了"] } } });
   const d = log.read({ stream: "channel", kinds: ["decision"] })[0]?.body as Bodies["decision"] | undefined;

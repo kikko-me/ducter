@@ -196,7 +196,7 @@ test("its own five-minute rounds: three, not a hundred", async () => {
     await Bun.sleep(5);
   }
   expect([b.port.heard.length, b.cards(id).length, b.core.stalls!.paused(id)]).toEqual([heard, 1, true]);
-  await b.core.keeps!.act(k, { action: "resume" });
+  await b.core.keeps!.act(k, { action: "resume" }, "tap");
   expect(b.core.stalls!.paused(id)).toBe(false);
   for (let i = 0; i < 12 && b.port.heard.length === heard; i++) {
     b.clock.advance(MIN);
@@ -241,7 +241,7 @@ test("a word of the person's or a report between two stops starts the row over; 
       if (i === 6) break;
       const go = (text: string, from: string | undefined, o: object) => b.runner.send(id, text, undefined, from as never, undefined, undefined, o);
       if (i % 2) await go("go on", undefined, { conversation: true });
-      else if (between === "answer") await go("go on", "ducter", { answer: true });
+      else if (between === "answer") await go("go on", "ducter", { cause: "answer" });
       else {
         // A turn the person opened there owes no report (research/108): the next one does.
         if (between === "report") b.core.log.append({ stream: `task:${id}`, origin: "task", kind: "report", body: { taskId: id, state: "progress", summary: "Two checks are left.", questions: [], evidence: [] } });
@@ -400,7 +400,7 @@ test("Run now on its rounds is the person's word: the pause ends, its card goes"
   }
   expect(b.open(id).length).toBe(1);
   const heard = b.port.heard.length;
-  await b.core.keeps!.act(b.core.keeps!.ofTask(id)!.id, { action: "look_now" });
+  await b.core.keeps!.act(b.core.keeps!.ofTask(id)!.id, { action: "look_now" }, "tap");
   b.clock.advance(2_000);
   await until("a round", () => b.port.heard.length > heard);
   expect(b.cards(id).length).toBe(1);

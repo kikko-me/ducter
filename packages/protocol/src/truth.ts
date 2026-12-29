@@ -12,7 +12,7 @@
 // person put down (`dropped`) or one a successor replaced (`superseded`) has ended; it is never a
 // rest, never asks, waits or counts, and `onHandTruth` leaves it out of all six lists (issue #293).
 
-import type { Attention } from "./index.ts";
+import type { Attention, Residency } from "./index.ts";
 
 export type TruthState = "working" | "needs_you" | "waiting" | "stopped" | "done" | "failed" | "ended";
 
@@ -38,6 +38,29 @@ export interface TruthWait {
 }
 
 /** One task's derived state (on its card, and inside an OnHandTruth item). */
+/**
+ * D1229: the person's Stop stands on it and it rests: what the Stop holds, so every screen shows the same and
+ * offers 接着做 / Continue. None of these: nothing waits, it just rests until they go on.
+ */
+export interface TruthHeld {
+  /** Which Stop it is (TaskStop.seq): Continue says it back, so a second press, or another device's, finds it over. */
+  stop?: number;
+  /** What it waited for, in the waiter's own words; of rounds, what each one does. */
+  name?: string;
+  /** look: something is looked at again and again; time: only an hour; rounds: its own rounds. */
+  kind?: "look" | "time" | "rounds";
+  /** time: when it would have come. */
+  at?: string;
+  /** look: it was to wait until then at most. */
+  until?: string;
+  /** D1229: how many things came in meanwhile and wait with it: news, results, rounds, hand-overs. Never their own words. */
+  came?: number;
+  /** It works an Auto's round. goal: no round starts until they go on. Else the next one runs all the same, at `next`: Pause is the Auto's own. */
+  round?: { id: string; name: string; goal?: true; next?: string };
+  /** Its computer is away and it may still be running there: that computer's name. It is stopped once it is back. */
+  away?: string;
+}
+
 export interface TaskTruth {
   state: TruthState;
   /** needs_you: why, so the row's words and its choices match the fact. */
@@ -49,13 +72,24 @@ export interface TaskTruth {
   /** stopped: the person left it stopped (D1164). A rest they chose: every surface says so in the quiet
    *  ink, and it is counted neither as waiting nor as needing them. */
   left?: true;
+  /** D1229: the person's Stop stands on it, and what that holds. */
+  held?: TruthHeld;
   /** When this state began: the turn's start, or the card's last change. */
   since?: string;
 }
 
-/** D1164: the person left it stopped, and nothing has moved it since. The one rule: core's truth and the
- *  card under the person's message both read it, and the clients read those. */
-export const leftStopped = (c: { left?: true; attention: Attention; rounds?: { paused?: unknown } } | undefined): boolean => !!c?.left && c.attention === "blocked" && !c.rounds?.paused;
+const OVER = new Set<Attention>(["done", "done_claimed", "failed", "dropped", "superseded"]);
+/**
+ * D1164, D1229: the person stopped it, and it rests: never "at work" unless a turn really runs (`away`: on a
+ * computer that is away, where nobody can tell). Finished work stays finished. The one rule: core's truth and the
+ * card under the person's message both read it, and the clients read those.
+ */
+export const leftStopped = (c: { left?: true; attention: Attention; residency?: Residency; pendingDecisionId?: string; rounds?: { paused?: unknown } } | undefined, away = false): boolean => {
+  if (!c?.left || c.rounds?.paused || OVER.has(c.attention)) return false;
+  if (c.attention === "needs_you") return !c.pendingDecisionId;
+  const runs = (c.attention === "working" || c.attention === "queued") && (c.residency === "hot" || c.residency === "provisioning");
+  return away || !runs;
+};
 
 /** Another holder of the same outside thing, shown as an attribute on the holder's row (D661 §5). */
 export interface TruthAttr {

@@ -12,6 +12,7 @@ import { prOf, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
 import { A } from "./app.ts";
 import { Btn } from "./controls.tsx";
 import { ago, clock } from "./format.ts";
+import { GoOn } from "./work.tsx";
 import { attention, cantOf, harnessOf, placeOf, reasonOf, reportOf, title, type Task } from "./store.ts";
 import { harnessName } from "./format.ts";
 import { mendBrowser } from "./set-land.ts";
@@ -305,7 +306,7 @@ export function StuckActs({ n, onRetry }: { n: BriefNeed; onRetry?: () => void }
     default:
       return (
         <>
-          <Btn kind="secondary" size="sm" label={A.acting(`past:${x.id}:continue`) ? t("onhand.quiet.go.busy") : t("onhand.quiet.go")} busy={A.acting(`past:${x.id}:continue`)} about={title(x)} onClick={() => go(n.pr && n.ci ? t("onhand.stuck.pr_ci.words", n.pr) : t("onhand.quiet.go"))} />
+          <GoOn id={x.id} about={title(x)} {...(n.pr && n.ci ? { words: t("onhand.stuck.pr_ci.words", n.pr) } : {})} />
           {drop}
         </>
       );

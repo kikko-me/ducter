@@ -69,15 +69,8 @@ func (a *App) stuckFix(task *store.Task) stuckFix {
 	place := task.Place()
 	retry := fixButton{a.L.T("away.retry"), btnSecondary, func() { a.Retry([]string{id}) }, "", ""}
 	why := fixButton{a.L.T("away.why"), btnText, func() { a.OpenTask(id) }, "", ""}
-	goOn := func(label, words string) fixButton {
-		key := "task:" + id + ":continue"
-		return fixButton{label, btnSecondary, func() {
-			if cid, ok := a.actStart(key); ok { // D1038: busy until core's action_result echoes it
-				a.send(protocol.PastContinue{T: "past_continue", TaskID: id, Words: words, ClientID: cid})
-			}
-		}, key, a.L.T("onhand.quiet.go.busy")}
-	}
-	drop := fixButton{a.L.T("onhand.quiet.drop"), btnText, func() { a.DropTask(id) }, "task:" + id + ":drop", a.L.T("onhand.quiet.drop.busy")}
+	goOn := func(label, words string) fixButton { return a.goOnFix(id, label, words) }
+	drop := a.dropFix(id)
 	// 1. It couldn't start where it was to work: the task page's own fixes.
 	if k := task.Cant(); failed && k != nil {
 		// D472: the page's own fixes, the real one first (cant.go);
@@ -225,23 +218,53 @@ func (f stuckFix) clause() string {
 	return s
 }
 
+// goOnFix is 接着做 / Continue, or other words that set the task going again.
+func (a *App) goOnFix(id, label, words string) fixButton {
+	key := "task:" + id + ":continue"
+	return fixButton{label, btnSecondary, func() {
+		if cid, ok := a.actStart(key); ok { // D1038: busy until core's action_result echoes it
+			// D1229: Continue as it stands is a tap; other words are said to the task.
+			f := protocol.PastContinue{T: "past_continue", TaskID: id, Words: words, Tap: words == a.L.T("onhand.quiet.go"), ClientID: cid}
+			if h := a.S.Task(id).HeldBy(); f.Tap && h != nil {
+				f.Stop = h.Stop
+			}
+			a.send(f)
+		}
+	}, key, a.L.T("onhand.quiet.go.busy")}
+}
+
+func (a *App) dropFix(id string) fixButton {
+	return fixButton{a.L.T("onhand.quiet.drop"), btnText, func() { a.DropTask(id) }, "task:" + id + ":drop", a.L.T("onhand.quiet.drop.busy")}
+}
+
+// heldFix is what a task the person stopped offers, on its row and on its own page (D1229).
+func (a *App) heldFix(id string) stuckFix {
+	words := a.L.T("onhand.quiet.go")
+	return stuckFix{kind: "stopped", buttons: []fixButton{a.goOnFix(id, words, words), a.dropFix(id)}}
+}
+
 // fixButtons draws a fix's buttons, at most one primary look.
 func (a *App) fixButtons(c *ui.Context, key string, f stuckFix, bg ui.Color, acted *bool) {
 	t := a.T
 	ui.Row(c.Key(key)).Gap(t.S1).Wrap().AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() { // D471: a second fix wraps under the first
 		// The one to press stands last, its raised edge on the times' edge (D1152); the quiet ones before it.
 		for i := range f.buttons {
-			b := f.buttons[len(f.buttons)-1-i]
-			if b.key != "" && a.actBusy(b.key) {
-				a.actBusyControl(c, b.key, b.busy, b.label, t.ControlSM, bg)
-				continue
-			}
-			if a.button(c, b.label, b.kind, t.ControlSM, bg) {
-				if acted != nil {
-					*acted = true
-				}
-				b.do()
+			if a.fixButton(c, f.buttons[len(f.buttons)-1-i], t.ControlSM, bg) && acted != nil {
+				*acted = true
 			}
 		}
 	})
+}
+
+// fixButton draws one of them, busy until core answers, and does it on a tap.
+func (a *App) fixButton(c *ui.Context, b fixButton, height float32, bg ui.Color) bool {
+	if b.key != "" && a.actBusy(b.key) {
+		a.actBusyControl(c, b.key, b.busy, b.label, height, bg)
+		return false
+	}
+	if !a.button(c, b.label, b.kind, height, bg) {
+		return false
+	}
+	b.do()
+	return true
 }

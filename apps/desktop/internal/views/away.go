@@ -146,7 +146,7 @@ func (a *App) PutAway(c *ui.Context, f finishedCard) {
 func (a *App) Retry(ids []string) {
 	for _, id := range ids {
 		delete(a.S.AwayNow, id)
-		a.send(protocol.PastContinue{T: "past_continue", TaskID: id, Words: a.L.T("group.retry")})
+		a.send(protocol.PastContinue{T: "past_continue", TaskID: id, Tap: true, Words: a.L.T("group.retry")})
 	}
 }
 

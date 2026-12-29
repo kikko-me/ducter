@@ -12,12 +12,12 @@ import { A } from "./app.ts";
 import { figArt, PartnerMark } from "./partners.tsx";
 import { cjkPad, clock, day, harnessName, md, splitFacts, when } from "./format.ts";
 import { Btn, Chev, Toggle } from "./controls.tsx";
-import { storyOf } from "./onhand.tsx";
+import { stoppedWait, storyOf } from "./onhand.tsx";
 
 const pad = (s: string) => cjkPad(A.L, s);
 /** t with a time padded from the Chinese around it, without stray spaces at the ends or before punctuation. */
 const tp = (key: string, v: string) => t(key, pad(v)).trim().replace(/ ([，。；：])/g, "$1");
-import { attention, ownRun, type Task } from "./store.ts";
+import { attention, finished, heldBy, leftStopped, ownRun, title, type Task } from "./store.ts";
 import { Facts } from "./controls.tsx";
 import { UsageWhy } from "./usage-week.tsx";
 
@@ -55,6 +55,10 @@ export function waitLine(reason: string): string {
   if (A.L.style.cased && /^[A-Z][a-z]/.test(r)) r = r[0]!.toLowerCase() + r.slice(1);
   return t("wait.line", !A.L.style.spaced && /^[A-Za-z0-9#]/.test(r) ? ` ${r}` : r);
 }
+
+/** What a task's own wait is for; the time of its next round says what the round does, which nothing waits for (D1229). */
+export const waitSaid = (w: { reason: string; round?: boolean }): string => (w.round ? roundLine(w.reason) : waitLine(w.reason));
+const roundLine = (does: string): string => ((r) => r && r[0]!.toUpperCase() + r.slice(1))(does.trim());
 
 /** What a wait's card says under it, in words: its deadline, or when a timer is due. */
 export function waitCaption(w: WaiterView): string {
@@ -238,12 +242,74 @@ export const waitStands = (task: Task): boolean => (attention(task) === "blocked
 
 const DAY_MS = 86_400_000;
 
+/** 接着做 / Continue: the one button that sets a stopped task going again, on its row and on its own page. */
+export function GoOn({ id, about, words }: { id: string; about: string; words?: string }) {
+  const key = `past:${id}:continue`;
+  return <Btn kind="secondary" size="sm" label={A.acting(key) ? t("onhand.quiet.go.busy") : t("onhand.quiet.go")} busy={A.acting(key)} about={about} onClick={() => A.continueTask(key, id, words ?? t("onhand.quiet.go"))} />;
+}
+
+/** What a task the person stopped was waiting for (or what its rounds do), in the words it had while it waited (D1229); "" when nothing. */
+export const heldFor = (task: Task): string => finished(task) || attention(task) === "needs_you" ? "" : ((h) => (h?.name ? waitSaid({ reason: h.name, round: h.kind === "rounds" }) : ""))(heldBy(task));
+
+/** D1229: whether its page says it is stopped, with Continue. One that stopped by itself has its bar over the composer (D1171). */
+export const heldStands = (task: Task): boolean => attention(task) === "blocked" && (leftStopped(task) || (!!heldBy(task) && !stoppedWait(task)));
+
+/** D1229: finished, or asking, and their Stop stands on it all the same: its state stays, and one block says the rest. */
+export const heldBeside = (task: Task): boolean => !!heldBy(task) && !stoppedWait(task) && (finished(task) || attention(task) === "needs_you");
+
+/** Why nothing comes by itself now, or that the time it had has passed. */
+export function heldWhy(task: Task, now = Date.now()): string {
+  const h = heldBy(task) ?? {};
+  if (h.away) return tp("held.away", h.away);
+  if (h.round?.goal) return t("held.goal", h.round.name);
+  if (h.round) return h.round.next ? t(day(A.L, h.round.next, now) === day(A.L, new Date(now).toISOString(), now) ? "held.round.at" : "held.round.day", h.round.name, pad(soonish(h.round.next, now))) : t("held.round", h.round.name);
+  if (finished(task)) return t("held.over");
+  if (attention(task) === "needs_you") return t("held.asks");
+  const past = (iso?: string) => !!iso && Date.parse(iso) <= now;
+  if (past(h.at)) return tp("held.passed", soonish(h.at!));
+  if (past(h.until)) return tp("held.passed.until", soonish(h.until!));
+  return t(h.kind === "look" ? "held.look" : h.kind === "time" ? "held.time" : h.kind === "rounds" ? "held.rounds" : "held.rest");
+}
+
+/** heldWhy and, a fact of its own, how much came in while it was stopped. */
+export function heldSays(task: Task): string[] {
+  const n = heldBy(task)?.came ?? 0;
+  return [heldWhy(task), ...(n ? [n === 1 ? t("held.came.one") : t("held.came", n)] : [])];
+}
+
+/** The Auto whose next round runs all the same: only this round is stopped, so the way to pause it stands beside Continue. */
+export const heldRound = (task: Task) => ((r) => (r && !r.goal ? r : undefined))(heldBy(task)?.round);
+
+/** A stopped task's one row: its Continue, the steps it offers besides, then the quiet rest. */
+export type HeldActs = (go: ComponentChildren, rest: ComponentChildren) => ComponentChildren;
+
+/** D1229: a task the person stopped, where its wait stood: what it waited for still, why it isn't looking now, and Continue.
+ *  acts puts a finished task's own next steps in the one row, after Continue. */
+function HeldCard({ task, titled, acts }: { task: Task; titled?: boolean; acts?: HeldActs }) {
+  const what = titled ? "" : heldFor(task);
+  const auto = heldRound(task);
+  const pause = auto ? `ongoing:routine:${auto.id}:pause` : "";
+  const go = <GoOn id={task.id} about={title(task)} />;
+  const rest = auto && <Btn kind="text" size="sm" label={t("held.pause")} busy={A.acting(pause)} about={auto.name} onClick={() => A.ongoingAction(pause, "routine", auto.id, { action: "pause" })} />;
+  return (
+    <section class="watch wait-held">
+      {what && <p class="watch-for">{what}</p>}
+      <div class="watch-facts">
+        {heldSays(task).map((s) => (
+          <span key={s}>{s}</span>
+        ))}
+      </div>
+      {acts ? acts(go, rest) : <div class="btns">{go}{rest}</div>}
+    </section>
+  );
+}
+
 /** An opened task resting on its wait, said once (D1154): what it waits for; then, muted,
  *  each fact its own: when it looks again, how often, when it last looked and what it found, and the day
  *  it gives up once that is within a day, with how it checks behind the chevron after the last; then 现在就去看一次 and 不用再去看了. A wait
  *  on a time alone is its first line, and the state above says when. When it comes true, one line says
  *  so, then the task carries on. titled: the page's title is what it waits for already. */
-export function WatchCard({ task, wakes, wokeAt, titled }: { task: Task; wakes: number; wokeAt: number; titled?: boolean }) {
+export function WatchCard({ task, wakes, wokeAt, titled, acts }: { task: Task; wakes: number; wokeAt: number; titled?: boolean; acts?: HeldActs }) {
   const w = A.S.waiterFor(task.id);
   const [how, setHow] = useState(false);
   const [, tick] = useState(0);
@@ -251,7 +317,8 @@ export function WatchCard({ task, wakes, wokeAt, titled }: { task: Task; wakes: 
     const h = setInterval(() => tick((n) => n + 1), 30_000);
     return () => clearInterval(h);
   }, []);
-  const met = !w && A.S.justArrived(task.id, Date.now(), 2600);
+  const held = !w && (heldStands(task) || heldBeside(task));
+  const met = !w && !held && A.S.justArrived(task.id, Date.now(), 2600);
   useEffect(() => {
     if (!met) return;
     const h = setTimeout(() => tick((n) => n + 1), 2700);
@@ -263,6 +330,7 @@ export function WatchCard({ task, wakes, wokeAt, titled }: { task: Task; wakes: 
         <p class="watch-for">{t("watch.met")}</p>
       </section>
     );
+  if (held) return <HeldCard task={task} {...(titled ? { titled } : {})} {...(acts ? { acts } : {})} />;
   if (!w || !waitStands(task)) return null;
   const said = titled ? null : <p class="watch-for">{storyOf(task).words}</p>;
   if (w.limit) return <LimitCard w={w} said={said} />;

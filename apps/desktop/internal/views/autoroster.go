@@ -414,6 +414,13 @@ func (a *App) followStrip(c *ui.Context, task *store.Task) {
 		return
 	}
 	t := a.T
+	if a.heldStands(task) {
+		// D1229: the block under the head says it is stopped and has Continue; here only its rounds so far.
+		if k.RoundsRun > 0 {
+			ui.Row(c.Key("follow")).MinHeight(t.ControlSM).Children(func() { a.followRounds(c, k) })
+		}
+		return
+	}
 	paused := k.Life == "paused"
 	says := a.L.T("auto.follow.back")
 	switch {
@@ -434,13 +441,7 @@ func (a *App) followStrip(c *ui.Context, task *store.Task) {
 			move()
 		}
 		if k.RoundsRun > 0 {
-			w := "auto.follow.rounds"
-			if k.RoundsRun == 1 {
-				w = "auto.follow.round"
-			}
-			if a.quietButton(c, "follow-rounds", a.L.T(w, k.RoundsRun), "", false, 1) {
-				a.openKeep(k.ID)
-			}
+			a.followRounds(c, k)
 		}
 		if paused {
 			a.actKeepButton(c, key+"resume", a.L.T("keep.resume"), a.L.T("keep.act.resuming"), k.Title, btnSecondary, t.ControlSM, t.Bg, k.ID, "resume", "")
@@ -457,6 +458,17 @@ func (a *App) followStrip(c *ui.Context, task *store.Task) {
 			a.menuOpener(c, "follow-pause", a.L.T("keep.pause"), k.Title, btnText, t.ControlSM, t.Bg, func(m *ui.Menu) { a.keepPauseItems(m, k.ID) })
 		})
 	})
+}
+
+// followRounds opens the rounds it has run.
+func (a *App) followRounds(c *ui.Context, k *protocol.KeepSheet) {
+	w := "auto.follow.rounds"
+	if k.RoundsRun == 1 {
+		w = "auto.follow.round"
+	}
+	if a.quietButton(c, "follow-rounds", a.L.T(w, k.RoundsRun), "", false, 1) {
+		a.openKeep(k.ID)
+	}
 }
 
 // keepPauseItems are Pause's choices, for an Auto and for a task in rounds.

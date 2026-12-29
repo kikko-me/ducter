@@ -336,12 +336,13 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       return e;
     },
 
-    read({ stream, fromSeq, beforeSeq, limit = 1000, kinds, has, text } = {}) {
+    read({ stream, fromSeq, beforeSeq, limit = 1000, kinds, origin, has, text } = {}) {
       const where: string[] = [];
       const args: (string | number)[] = [];
       if (stream) (where.push("stream = ?"), args.push(stream));
       if (fromSeq != null) (where.push("seq >= ?"), args.push(fromSeq));
       if (beforeSeq != null) (where.push("seq < ?"), args.push(beforeSeq));
+      if (origin) (where.push("origin = ?"), args.push(origin));
       // D1079 (after D1060): a stream with kinds seeks events_stream_kind, so neither every event of
       // the kind (hel: 132k task events walked per task) nor every event of a huge stream (hel: 71k in
       // "channel" for its 587 questions, 64-88 ms a read) is walked.

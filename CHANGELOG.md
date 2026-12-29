@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.1.348 - 2026-12-30
+
+<!-- whats-new
+zh: 任务说做完了却还差一步时，Ducter 会留意，让那一步接着做下去
+en: When a task says it's done but a step is left, Ducter looks out for it
+-->
+
+**Done means all of it**
+- A task sometimes says it's done and names what comes next, such as running it on your other computer. If you asked for that
+  step, Ducter now looks out for it: the task goes on with it, or your partner sees that another task does it. It won't notice
+  every one, so still say so when something is missing.
+- If only you can do that step, you're asked once.
+- Ideas, known limits and what you said to leave stay as they are.
+
+**Work that began with someone else's words**
+- A task that started from a stranger's message, a web page or an email asks before anything goes out. Now a task your partner
+  starts from what that one reported asks too, and so does one started from what a teammate wrote in a chat.
+- What you ask for yourself is not held by it, and your message is answered before such news.
+- When a task reported more than once while your partner was busy, you hear only the latest.
+
+## 0.1.347 - 2026-12-30
+
+<!-- whats-new
+zh: 任务正忙时问它一句，也很快有回答：它顾不上，Ducter 先答
+en: Ask while a task is busy and hear back soon: if it can't answer, Ducter does
+-->
+
+**A question gets an answer soon**
+- Ask something while a task is deep in a long step, and you no longer wait in silence until the step is over. The task has
+  45 seconds; then Ducter answers from what is known so far, and says plainly what isn't known yet. The line under your
+  message says so: "It's busy, I'll answer".
+- The task still has your words and does what you asked for. Its own answer comes too: at once when it says little, later when
+  it talks a lot, usually by the time it stops working. So now and then you read the same thing twice.
+- Ask about something Ducter itself told you, and Ducter explains it, not the task.
+- Ask about a task you stopped, and Ducter answers while the task stays stopped.
+- What a task says about its work on the way stays in the opened task, so your conversation isn't filled with it.
+
+## 0.1.346 - 2026-12-30
+
+<!-- whats-new
+zh: 你让停的任务就一直停着；说「等构建好了再继续」，它真的会接着做
+en: A task you stop stays stopped, and "go on when the build is out" really goes on
+-->
+
+**Stopped stays stopped**
+- A task you stopped no longer starts again by itself after an update, when a computer comes back, or because Ducter had
+  something to tell it. It rests until you say so.
+- "Stop it, and go on when the build is out" now does both: the task rests, and carries on by itself once the build is out.
+- You can pause a task that is only waiting for something, too: with the stop button in its message box on the web, phone and Mac,
+  by pausing several at once, or by telling your partner. Its page still shows what it was waiting for, says you left it
+  stopped, and has Continue in the same place. Continue, or your next words, bring the wait back, and if it came true meanwhile the
+  task hears it right away.
+- Stop holds whatever the task is doing, even while its computer is away: it stops there once that computer is back. A reminder
+  you asked for still comes.
+- A question the task asked waits with it: nothing is taken as your answer while it is stopped, and its time starts again
+  when you press Continue.
+- Stop one round of an Auto and the task tells you when the next round runs, with a way to pause the Auto. An Auto that works
+  toward a goal waits until you press Continue on the task or Resume on the Auto.
+- What came in meanwhile is counted on the task, finished or not, and reaches it when it goes on. Continue works once, however
+  many times or on however many devices you press it.
+- Telling your partner to stop a task really stops it. Before, it only passed the word on.
+
+**Nothing you gave is lost**
+- Stopping a task while it is still starting no longer loses its pictures and files.
+- When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
+
 ## 0.1.345 - 2026-12-30
 
 <!-- whats-new

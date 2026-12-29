@@ -106,6 +106,15 @@ func (a *App) waitCaption(w *protocol.Waiter) string {
 	return ""
 }
 
+// waitSaid is what a task's own wait is for; the time of its next round says what the round does,
+// which nothing waits for (D1229).
+func (a *App) waitSaid(reason string, round bool) string {
+	if round {
+		return capital(strings.TrimSpace(reason))
+	}
+	return a.waitLine(reason)
+}
+
 // waitLine names what it waits for as awaited: "等 PR #1592 通过".
 func (a *App) waitLine(reason string) string {
 	r := strings.TrimSpace(reason)

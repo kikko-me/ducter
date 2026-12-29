@@ -1053,7 +1053,7 @@ func (a *App) pastContinue(it *protocol.PastItem, harness string) {
 		return
 	}
 	if !pastActive(it.Attention) || harness != "" {
-		a.send(protocol.PastContinue{T: "past_continue", TaskID: it.TaskID, Harness: harness})
+		a.send(protocol.PastContinue{T: "past_continue", TaskID: it.TaskID, Harness: harness, Tap: true})
 	}
 	a.pastOpen(it)
 }

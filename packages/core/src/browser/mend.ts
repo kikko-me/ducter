@@ -44,6 +44,8 @@ export interface BrowserMendOptions {
   /** Said in that partner's conversation. */
   say: (text: string, owner?: string) => void;
   tell: (taskId: string, text: string) => Promise<unknown>;
+  /** The person's Stop stands on it (D1229): its browser being back wakes nothing there. Looked at again when they go on. */
+  stopped: (taskId: string) => boolean;
   /** Words wait to reach it already (the person has it in their terminal): none are put behind them. */
   queued?: (taskId: string) => boolean;
   /** Starts that profile's browser, for real; the host says how it went (`started`). */
@@ -134,7 +136,7 @@ export function createBrowserMend(o: BrowserMendOptions) {
         const launch = launchOf(o.profileOf(card));
         held.set(card.taskId, (w = { launch, worked: launch.worked }));
       }
-      return [{ card, w }];
+      return o.stopped(card.taskId) ? [] : [{ card, w }]; // what it waits for is kept for when they go on
     });
 
   const good = (l: Launch) => {
@@ -236,7 +238,7 @@ export function createBrowserMend(o: BrowserMendOptions) {
       }
       for (const { card: { taskId }, w } of waits) {
         const card = o.tasks.get(taskId);
-        if (!card || (!onHold(card) && !refused(card))) continue; // dropped, or taken up, while the others were told
+        if (!card || (!onHold(card) && !refused(card)) || o.stopped(taskId)) continue; // dropped, stopped, or taken up, while the others were told
         const l = w.launch;
         if (onHold(card)) {
           if (w.woken) continue; // told, and those words are on their way: whatever starts meanwhile, no second copy
@@ -335,12 +337,10 @@ export function createBrowserMend(o: BrowserMendOptions) {
       setTimeout(() => void look(), 0); // back meanwhile: told as soon as its card says it waits
       return reason(w.launch.device);
     },
-    /** It waits no more: its browser answered it, or the person stopped it (`stop`), and then nothing wakes it but their words. */
-    release(taskId: string, stop = false) {
-      if (!held.delete(taskId) && !stop) return;
-      const c = o.tasks.get(taskId);
-      if (stop && c && onHold(c)) o.tasks.setState(taskId, "blocked", c.residency);
-    },
+    /** Its card rests on this: told once its browser has started, by nobody else. */
+    waits: (taskId: string) => onHold(o.tasks.get(taskId)),
+    /** It waits no more: its browser answered it. A Stop lets nothing go (`stopped`): what it waits for is there when they go on. */
+    release: (taskId: string) => void held.delete(taskId),
   };
 }
 export type BrowserMend = ReturnType<typeof createBrowserMend>;

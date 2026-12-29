@@ -237,6 +237,7 @@ message is its own. Under the message is one line with the task's name and wheth
 moves the message; of several answered ones in a row only the last keeps it. A message that comes back because it never
 reached the task is no word to that task any more. Where its agent may have got it all the same (its computer went as it was
 sent), it stays the task's too, and the partner hears that beside it and looks there before anything is done twice. Walked end to end in `one-work.md` §12.
+A question the task hasn't answered within 45 seconds is the partner's to answer, once, from the record (D1236, `one-work.md` §3a).
 
 ## Several things in one message (D426)
 

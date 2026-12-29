@@ -19,6 +19,7 @@ import { Btn, ChipButton, Field, Seg, SelectionBar, TableRow } from "./controls.
 import { Menu, MenuHead, MenuItem, MenuSep } from "./menu.tsx";
 import { harnessName } from "./format.ts";
 import { attention, harnessOf, leftStopped, placeOf, type Task } from "./store.ts";
+import { waitStands } from "./work.tsx";
 import { computerName, computers } from "./where.ts";
 import { ensureSteps, Outcome } from "./onhand-brief.tsx";
 import { RoleWord } from "./task-name.tsx";
@@ -493,16 +494,17 @@ export type BulkAsk = { op: import("@ducter/protocol").BulkOp; device?: string; 
 export function bulkCounts(rows: Task[]): { end: number; pause: number; cont: number; move: number; reassign: number; drop: number; working: number; skippedEnd: number; skippedPause: number; skippedCont: number; skippedDrop: number; skippedFin: number } {
   const atWork = (x: Task) => truthState(x) === "working";
   const fin = (x: Task) => truthState(x) === "done";
+  const pausable = (x: Task) => atWork(x) || waitStands(x); // D1229: one resting on its own wait too
   return {
     end: rows.length,
-    pause: rows.filter(atWork).length,
+    pause: rows.filter(pausable).length,
     cont: rows.filter((x) => !atWork(x)).length,
     move: rows.filter((x) => !fin(x)).length,
     reassign: rows.filter((x) => !fin(x)).length,
     drop: rows.filter((x) => !fin(x)).length,
     working: rows.filter(atWork).length,
     skippedEnd: rows.filter(atWork).length,
-    skippedPause: rows.filter((x) => !atWork(x)).length,
+    skippedPause: rows.filter((x) => !pausable(x)).length,
     skippedCont: rows.filter(atWork).length,
     skippedDrop: rows.filter(fin).length,
     skippedFin: rows.filter(fin).length,

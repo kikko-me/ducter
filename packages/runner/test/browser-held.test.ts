@@ -137,7 +137,7 @@ test.each([
     if (act === "stop-after") await waitFor(() => real.tasks.get(ID)?.residency === "warm" && real.tasks.get(ID)?.reason?.startsWith("browser:mend:") === true, "its turn over");
     if (act.startsWith("stop")) {
       await runner.interrupt!(ID);
-      await waitFor(() => !real.tasks.get(ID)?.reason?.startsWith("browser:mend:"), "no word of a browser it waits for");
+      await waitFor(() => real.tasks.stopOf(ID), "their Stop stands");
     }
     await Bun.sleep(100);
     ok = true;
@@ -145,6 +145,12 @@ test.each([
     if (act !== "none") await real.ducterBrowser!.host.ensure("default");
     await Bun.sleep(500);
     expect(heard).toHaveLength(turns);
+    if (!act.startsWith("stop")) return;
+    // Continue: it goes on, told once (D1229).
+    expect(await real.goOn!(ID)).toMatchObject({ ok: true });
+    await waitFor(() => heard.length > turns, "it goes on");
+    await Bun.sleep(300);
+    expect(heard).toHaveLength(turns + 1);
   } finally {
     await runner.dispose();
     await real.stop();

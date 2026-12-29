@@ -11,7 +11,7 @@ import { createRunner, createWorkerHost, registerTaskTools } from "../src/index.
 import { MAYBE_HAD, owedFrom } from "../src/owed.ts";
 import { DeviceOfflineError } from "../src/remote.ts";
 import { createSessionLink } from "../src/session-link.ts";
-import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
+import { createFakeCore, stopAfterRestart, waitFor, type FakeCore } from "./fake-core.ts";
 
 let dir: string;
 let core: FakeCore;
@@ -748,6 +748,41 @@ const said = (k: string) => steps().flatMap((e) => ((e.body.raw as Record<string
 const seqOf = (w: string) => steps().find((e) => e.body.role === "user" && e.body.text?.includes(w))!.seq;
 const KILLED = "harness exited: signal SIGKILL";
 
+describe("the door is asked at home, whatever the worker's version (D1229)", () => {
+  for (const old of [false, true])
+    test(`${old ? "an older" : "a"} worker: a Stop, its computer away and back, the home restarted: nothing starts; held news goes with their next word, once`, async () => {
+      const a = new Agent();
+      const w = await there(a);
+      if (old) older();
+      await w.runner().send(ID, "W0", undefined, "user");
+      await core.call("report_to_main", { state: "done", summary: "Done.", evidence: [] }, ID);
+      await rest(a);
+      expect(await w.runner().send(ID, "MERGED", undefined, "partner", undefined, undefined, { cause: "news", asksNothing: true })).toEqual({ delivered: "queued" });
+      a.last.own();
+      core.tasks.setState(ID, "working", "hot");
+      await Bun.sleep(10);
+      await w.runner().interrupt(ID);
+      await Bun.sleep(10);
+      const turns = a.read.length;
+      w.drop();
+      a.last.exit(KILLED); // gone while its computer was away
+      core.tasks.setState(ID, "working", "hot");
+      await Bun.sleep(30);
+      w.rise();
+      await Bun.sleep(40);
+      await w.restart();
+      if (old) older();
+      await Bun.sleep(60);
+      expect([a.read.length - turns, heard(a, "MERGED").length]).toEqual([0, 0]);
+      await w.runner().send(ID, "W1", undefined, "user");
+      await waitFor(() => heard(a, "W1").length > 0, "their word");
+      await Bun.sleep(30);
+      expect(heard(a, "MERGED").length).toBe(1);
+      expect(heard(a, "MERGED")[0]).toContain("W1");
+      await w.close();
+    });
+});
+
 describe("a turn's own words are unread until the agent shows it has them", () => {
   for (const echo of [true, "words", false] as const)
     test(`an idle process killed as it takes them: said to the next one, with the note (its echo: ${echo})`, async () => {
@@ -1040,16 +1075,63 @@ describe("a task that is over, stopped, or moving", () => {
     }
   });
 
-  test("a Stop its computer's away for is undone: the words go when it is back", async () => {
+  // D1229: a Stop writes nothing on the card that their next words would have to take back.
+  for (const grace of [20, 60_000])
+    test(`stopped and told to go on while its computer is away (grace ${grace} ms): back, its card says it works, as it does`, async () => {
+      const a = new Agent();
+      a.slow = true;
+      const w = await there(a, { offlineGraceMs: grace });
+      await waitFor(() => a.last.turn, "at work");
+      w.drop();
+      await Bun.sleep(60);
+      await w.runner().interrupt(ID);
+      await w.runner().send(ID, "W1", undefined, "user", undefined, undefined, { cause: "person" });
+      w.rise();
+      await Bun.sleep(300);
+      expect(core.tasks.stopOf(ID)).toBeUndefined();
+      expect(a.last.turn).toBe(true);
+      expect(core.tasks.get(ID)).toMatchObject({ attention: "working", residency: "hot" });
+      await waitFor(() => (a.last.end(), heard(a, "W1").length === 1), "said there");
+      await w.close();
+    });
+
+  // D1229: their will stands at home; what runs there is stopped once its computer is back.
+  for (const how of ["back within its grace", "back after it", "the home restarted meanwhile"] as const)
+    test(`a Stop while its computer is away stands, and is made there when it is back (${how})`, async () => {
+      const a = new Agent();
+      a.slow = true;
+      const w = await there(a);
+      await waitFor(() => a.last.turn, "at work");
+      w.drop();
+      if (how === "back after it") await Bun.sleep(40);
+      expect(await w.runner().send(ID, "W1", undefined, "user")).toEqual({ delivered: "queued" });
+      await w.runner().interrupt(ID);
+      expect(core.tasks.stopOf(ID)).toMatchObject({ why: "stop" });
+      expect(w.runner().runsThere!(ID)).toBeTruthy();
+      expect(a.last.turn).toBe(true); // it runs on, and nobody is told otherwise
+      if (how === "the home restarted meanwhile") await w.restart();
+      else w.rise();
+      await waitFor(() => !a.last.turn, "stopped there");
+      await Bun.sleep(40);
+      expect([a.live.length, heard(a, "W1").length, w.runner().runsThere!(ID), core.tasks.get(ID)?.attention]).toEqual([1, 0, undefined, "blocked"]);
+      await w.runner().send(ID, "W2", undefined, "user");
+      await waitFor(() => (a.last.end(), heard(a, "W2").length === 1 && heard(a, "W1").length === 1), "both said with their next word");
+      await w.close();
+    });
+
+  test("they go on before its computer is back: nothing is stopped there", async () => {
     const a = new Agent();
-    a.slow = true;
     const w = await there(a);
     await waitFor(() => a.last.turn, "at work");
+    let stops = 0;
+    const interrupt = a.last.interrupt.bind(a.last);
+    a.last.interrupt = async () => (stops++, interrupt());
     w.drop();
-    expect(await w.runner().send(ID, "W1", undefined, "user")).toEqual({ delivered: "queued" });
-    await expect(w.runner().interrupt(ID)).rejects.toThrow("not connected");
+    await w.runner().interrupt(ID);
+    await w.runner().send(ID, "W1", undefined, "user");
     w.rise();
     await waitFor(() => (a.last.end(), heard(a, "W1").length === 1), "said");
+    expect([a.live.length, stops]).toEqual([1, 0]);
     await w.close();
   });
 
@@ -1155,7 +1237,7 @@ describe("a task that is over, stopped, or moving", () => {
     expect(await w1).toEqual({ delivered: "queued" });
     await Bun.sleep(40);
     expect([a.last.turn, heard(a, "W1").length, core.tasks.get(ID)?.attention]).toEqual([false, 0, "blocked"]);
-    expect(owedFrom(core.events as LogEvent[]).owed.map((o) => [o.text, o.waits])).toEqual([["W1", true]]);
+    expect(owedFrom(core.events as LogEvent[]).owed.map((o) => [o.opening ? "its brief" : o.text, o.waits])).toEqual([["its brief", true], ["W1", true]]);
     await r.send(ID, "W2", undefined, "user");
     expect(a.read.join("\n").match(/W[12]/g)).toEqual(["W1", "W2"]);
     await r.dispose();
@@ -1201,7 +1283,7 @@ describe("a task that is over, stopped, or moving", () => {
     await r.dispose();
   });
 
-  test("a Stop is over with its turn: a later turn of the agent's own that is cut off is taken up again, once", async () => {
+  test("a turn the agent began by itself after a Stop is cut off: nothing takes it up again while the Stop stands, and their next word opens it, once", async () => {
     const a = new Agent();
     const r = await open(a);
     await r.send(ID, "NEWS", undefined, "ducter");
@@ -1212,11 +1294,17 @@ describe("a task that is over, stopped, or moving", () => {
     core.tasks.setState(ID, "working", "hot");
     await Bun.sleep(10);
     a.last.exit();
-    await waitFor(() => a.live.length === 2 && a.last.turn, "resumed");
-    expect(heard(a, "NEWS")).toEqual([]); // still held: nobody has said anything since
+    await waitFor(() => core.tasks.get(ID)?.attention === "blocked", "at rest");
+    await Bun.sleep(50);
+    expect([a.live.length, heard(a, "NEWS")]).toEqual([1, []]); // nobody has said anything since (D1229)
+    await r.send(ID, "W1", undefined, "user");
+    await waitFor(() => heard(a, "W1").length === 1, "their word");
+    expect([a.live.length, heard(a, "NEWS").length]).toEqual([2, 1]);
+    a.last.exit();
+    await waitFor(() => a.live.length === 3 && a.last.turn, "resumed"); // that Stop is over: cut off now, it is taken up again
     a.last.exit();
     await waitFor(() => core.tasks.get(ID)?.attention === "failed", "said so");
-    expect(a.live).toHaveLength(2);
+    expect(a.live).toHaveLength(3);
     await r.dispose();
   });
 
@@ -1268,14 +1356,17 @@ describe("a task that is over, stopped, or moving", () => {
     await r.dispose();
   });
 
-  test("a Stop pressed while words wait at the door, that doesn't get there: they go on their way", async () => {
+  test("a Stop pressed while it starts, that its session can't take: nothing ran yet, so it stands, and the words go with the next", async () => {
     const a = new Agent();
     const r = await opening(a);
     a.unreachable = true;
     const w = r.send(ID, "W1", undefined, "user");
-    await expect(r.interrupt(ID)).rejects.toThrow("not connected");
+    await r.interrupt(ID);
     await w;
-    await waitFor(() => (a.last.end(), heard(a, "W1").length === 1), "said");
+    await Bun.sleep(30);
+    expect([r.atDoor!(ID, "result"), heard(a, "W1").length, a.last.turn]).toEqual(["stop", 0, false]);
+    await r.send(ID, "W2", undefined, "user");
+    await waitFor(() => (a.last.end(), heard(a, "W1").length === 1 && heard(a, "W2").length === 1), "said");
     await r.dispose();
   });
 
@@ -1403,7 +1494,7 @@ describe("a task that is over, stopped, or moving", () => {
     await rest(a);
     a.last.vanish();
     a.missing = true;
-    await r.send(ID, "W1", undefined, "user", undefined, undefined, { answer: true });
+    await r.send(ID, "W1", undefined, "user", undefined, undefined, { cause: "answer" });
     await r.send(ID, "W2", undefined, "user");
     const raw = steps().map((e) => e.body.raw as { undelivered?: number; notArrived?: number[] }).filter((x) => x?.undelivered).at(-1)!;
     expect(raw).toMatchObject({ undelivered: seqOf("W2"), notArrived: [seqOf("W1"), seqOf("W2")] });
@@ -1871,7 +1962,9 @@ describe("what a Stop holds, and what ends the hold", () => {
         return real();
       };
       const got = await Promise.allSettled([r.interrupt(ID), r.interrupt(ID)]);
-      expect(got.map((x) => x.status)).toEqual([fails === "second" ? "fulfilled" : "rejected", fails === "first" ? "fulfilled" : "rejected"]);
+      // One that fails after the other has stopped it says so too: it is stopped (D1229).
+      const no = (i: 1 | 2) => fails === "both" || ((fails === "first") === (i === 1) && quick === i);
+      expect(got.map((x) => x.status)).toEqual([no(1) ? "rejected" : "fulfilled", no(2) ? "rejected" : "fulfilled"]);
       s.interrupt = real;
       await rest(a), await rest(a);
       expect(heard(a, "W1")).toHaveLength(fails === "both" ? 1 : 0);
@@ -2590,12 +2683,13 @@ for (const [kind, taps, lends, pauses] of [["here"], ["there"], ["there, older"]
           wrong = {
             idle: c.attention === "working" && !a.last.turn && !a.last.waiting.length ? "its card says working and nothing runs" : "",
             unseen: left.filter((x) => !seen.includes(x)),
+            restart: Bun.deepEquals(stopAfterRestart(core.events as LogEvent[], ID), core.tasks.stopOf(ID)) ? "" : "a restart would read its Stop another way",
             stuck: paused || ["failed", "done", "dropped"].includes(c.attention) ? [] : left.filter((x) => !stopped.has(x) && !(byItself.has(x) && standing())),
           };
           ok = Object.values(wrong).every((v) => !v.length) ? ok + 1 : 0;
           if (a.last.state === "mute") return;
         }
-        expect({ why: `${kind} seed ${seed}: ${log.join(", ")}`, ...wrong }).toEqual({ why: `${kind} seed ${seed}: ${log.join(", ")}`, idle: "", unseen: [], stuck: [] });
+        expect({ why: `${kind} seed ${seed}: ${log.join(", ")}`, ...wrong }).toEqual({ why: `${kind} seed ${seed}: ${log.join(", ")}`, idle: "", unseen: [], restart: "", stuck: [] });
       };
       const fails = (err: unknown) => {
         console.log("OPS", kind, log.join(", "));

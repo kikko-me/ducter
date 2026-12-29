@@ -134,8 +134,8 @@ export interface ChannelDoorDeps {
   computer?: (taskId: string) => string | undefined;
   /** D993: whether the run's computer is connected now (undefined: not known, e.g. the home itself). */
   reachable?: (taskId: string) => boolean | undefined;
-  /** D1164: it kept stopping without a report and is paused, or was left stopped: words wait until the owner says. */
-  paused?: (taskId: string) => boolean;
+  /** D1164, D1229: it kept stopping and is paused, or the owner stopped it (which Stop, by its seq): words wait until they go on. */
+  paused?: (taskId: string) => boolean | number;
   /** D974: the person's time zone, for the time of the last report said in the thread. */
   zone?: () => string | undefined;
   /** D974: timers (the fake clock in tests). */
@@ -559,11 +559,12 @@ export function createChannelDoor(d: ChannelDoorDeps): ChannelDoor {
     if (cantStart || away) void downInThread(b.taskId, { ...(computer ? { computer } : {}), ...(b.cant?.tools ? { tools: true } : {}) }).catch((err) => console.warn(`[channel-door] the run's state didn't go into the thread: ${(err as Error).message}`));
   };
   /** D1164: a word to a run that is paused: once per pause, what it waits for. The owner's own word ends the pause. */
-  const pausedSaid = new Set<string>();
+  const pausedSaid = new Map<string, boolean | number>();
   const pausedInThread = async (taskId: string) => {
     const t = tasks.get(taskId);
-    if (!t || pausedSaid.has(taskId)) return;
-    pausedSaid.add(taskId);
+    const which = d.paused?.(taskId) ?? false;
+    if (!t || pausedSaid.get(taskId) === which) return;
+    pausedSaid.set(taskId, which);
     const W = wordsFor(langOf(t.messageId));
     const line = W.paused.replace("{owner}", d.owner?.(t.helper) ?? W.ownerless);
     logOut({ ...t, taskId, inReplyTo: t.messageId, text: line }, await d.post(t.messageId, line).catch(() => false));

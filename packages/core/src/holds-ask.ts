@@ -42,6 +42,9 @@ export function sentencesOf(text: string): Span[] {
 const quoted = (text: string, at: number) => /^[ \t]*>/.test(text.slice(text.lastIndexOf("\n", at - 1) + 1, at + 1));
 export const ownSentences = (text: string): Span[] => sentencesOf(text).filter(([a]) => !quoted(text, a));
 
+/** A message without what it quotes or fences off (a mail, a log): only its writer's own lines. */
+export const unquoted = (text: string) => text.replace(/^[ \t]*(```|~~~)[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|$(?![\s\S]))/gm, "").replace(/^[ \t]*>.*$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+
 export const endsOf = (text: string) => sentencesOf(text).map(([, b]) => b);
 /** The first of it, up to a sentence's end where there is one: a cut never falls inside "never …" when it can be helped. */
 export function cutAt(text: string, max: number, ends?: number[]): string {

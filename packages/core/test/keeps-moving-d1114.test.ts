@@ -57,7 +57,7 @@ async function boot(work: string | null, answer: () => Promise<KeepMovingAnswer>
   await flush();
   const keep = () => core.keeps.all().find((k) => k.from.kind === "routine" && k.from.routineId === "rt_digest")!;
   // Six results nobody opened paused the seeded one; the person lets it go on.
-  await core.keeps.act(keep().keepId, { action: "resume" });
+  await core.keeps.act(keep().keepId, { action: "resume" }, "tap");
   // One question of an Auto at a time: whether to keep it at all is answered first.
   for (const id of core.tasks.onHand().openAsks!.ids) core.decisions.decide(id, "go");
   await flush();

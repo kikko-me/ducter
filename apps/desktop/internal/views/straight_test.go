@@ -57,6 +57,12 @@ func straightApp(t *testing.T, lang i18n.Lang) (*App, *[]any) {
 	return app, sent
 }
 
+// helped: that task is deep in a step, so Ducter answers the question (D1236).
+func helped(app *App, lang i18n.Lang) {
+	page := appWords(lang, "民宿预订页", "Guesthouse booking page")
+	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{mev(120, 0, "channel", protocol.OriginSystem, protocol.KindAsks, protocol.Asks{MsgSeq: 12, Lines: []protocol.AskLine{{Words: page, TaskID: "t_page", State: protocol.AskWorking, Straight: "read", Helps: true}}})}})
+}
+
 func TestStraightLine(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		app, sent := straightApp(t, lang)
@@ -67,6 +73,11 @@ func TestStraightLine(t *testing.T) {
 			}
 		}
 		page := appWords(lang, "民宿预订页", "Guesthouse booking page")
+		helped(app, lang)
+		tt.Frame()
+		if !hasText(tt, app.L.T("straight.helps")) || hasText(tt, app.L.T("straight.read")) {
+			t.Errorf("%s: Ducter answers for it: %q", lang, tt.Texts())
+		}
 		// The answered one gives its line to the next message to the same task.
 		if _, ok := tt.Find(spoken(app.L, page, app.L.T("straight.about"))); ok {
 			t.Errorf("%s: an answered message keeps its line", lang)
@@ -103,8 +114,11 @@ func TestStraightShots(t *testing.T) {
 		dark bool
 		w    int
 		menu bool
-	}{{i18n.ZH, false, 1000, false}, {i18n.ZH, true, 1000, true}, {i18n.EN, false, 1400, true}} {
+	}{{i18n.ZH, false, 1000, false}, {i18n.ZH, true, 1000, true}, {i18n.EN, false, 1400, true}, {i18n.EN, true, 1000, false}} {
 		app, _ := straightApp(t, s.lang)
+		if !s.menu {
+			helped(app, s.lang)
+		}
 		tt := passedTester(app, s.w, 860, s.dark)
 		if s.menu {
 			page := appWords(s.lang, "民宿预订页", "Guesthouse booking page")

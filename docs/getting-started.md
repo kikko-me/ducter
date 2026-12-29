@@ -120,7 +120,9 @@ printed and an edit the lines it changed. A step that went wrong says so in word
 ("GitHub couldn't find this file (404)"). Once a turn is done, its work folds under **Worked for
 3m 12s**, keeping what it said last. While it works, the last line says what it's doing now,
 such as **Running a command, 41s**; the square **Pause** button by **Send** stops it there (on a
-keyboard, press Esc twice). Write in the box to tell it something while it works: it reads your
+keyboard, press Esc twice). The button is there too while a task waits for something, such as a build:
+Pause, and the wait rests with it until you press **Continue**, right there or on its row in **Tasks**, or write to it. Or tell your partner
+"stop it, and go on when the build is out". Write in the box to tell it something while it works: it reads your
 words at its next step, and under them you see **It'll see this at its next step**, then **Seen**
 once it has. To have it read them only once this turn is done, press Option-Return, or
 right-click **Send** (press and hold it on a phone) and choose **After this turn**: they wait in
@@ -158,7 +160,8 @@ or Warp, whichever you have. **Open** shows when the copy is on this Mac.
 **Changing something along the way.** Just say it in the conversation ("make the button dark green").
 When it's clearly about a task that's under way, the task gets your words exactly as you wrote them
 and answers you there. Under your message you see the task's name, with **Not seen yet** until it
-reads it and then **Seen**. If you meant something else, click that line and give the message to
+reads it and then **Seen**. If you asked something and the task is in the middle of a long step, Ducter answers you
+within about a minute, from what is known so far. If you meant something else, click that line and give the message to
 another task, or to Ducter. Words like these never count as a yes to sending, paying or signing in:
 you're still asked for those.
 

@@ -1290,6 +1290,16 @@ func bulkCounts(rows []*store.Task) (working, done int) {
 	return
 }
 
+// bulkPausable counts what Pause stops: a task at work, or one resting on its own wait (D1229).
+func (a *App) bulkPausable(rows []*store.Task) (n int) {
+	for _, x := range rows {
+		if truthState(x) == "working" || a.waitStands(x) {
+			n++
+		}
+	}
+	return
+}
+
 // bulkAsk is the one ask's words: the count, and what is skipped.
 func (a *App) bulkAsk(op string, rows []*store.Task, to string) string {
 	n := len(rows)
@@ -1301,8 +1311,8 @@ func (a *App) bulkAsk(op string, rows []*store.Task, to string) string {
 		}
 		return a.L.T("onhand.bulk.ask.end.all", n)
 	case "pause":
-		if n-working > 0 {
-			return a.L.T("onhand.bulk.ask.pause", n, n-working)
+		if skips := n - a.bulkPausable(rows); skips > 0 {
+			return a.L.T("onhand.bulk.ask.pause", n, skips)
 		}
 		return a.L.T("onhand.bulk.ask.pause.all", n)
 	case "continue":
@@ -1400,7 +1410,7 @@ func (a *App) bulkBar(c *ui.Context, all []*store.Task) {
 			}
 		}
 		act("end", len(rows))
-		act("pause", working)
+		act("pause", a.bulkPausable(rows))
 		act("continue", len(rows)-working)
 		if len(rows)-done > 0 {
 			a.menuOpener(c, "b:move", a.L.T("onhand.bulk.move"), "", btnText, t.ControlSM, t.Surface, func(m *ui.Menu) {

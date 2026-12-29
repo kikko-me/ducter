@@ -20,6 +20,10 @@ export interface BulkTask {
   /** The computer it runs on ("local" is the home). */
   device: string;
   imported?: boolean;
+  /** It rests on a wait of its own: Pause holds that (D1229). */
+  waits?: boolean;
+  /** D1229: their Stop stands on it already. */
+  stopped?: boolean;
 }
 
 /** What a batch may do to one task; core wires each to the existing path. */
@@ -28,7 +32,9 @@ export interface BulkPort {
   /** The person's end (work.end): done, dropped, or already ended. */
   end(id: string): Promise<"done" | "dropped" | "ended">;
   interrupt(id: string): Promise<void>;
-  /** 接着做: the runner's reopen (the same path Past tasks' Continue takes). */
+  /** 接着做 / Continue, the one there is (go-on.ts). False: it goes on already, and nothing was done. */
+  goOn(id: string): Promise<boolean>;
+  /** A task they ended is taken up again (Undo). */
   reopen(id: string): Promise<void>;
   drop(id: string): Promise<void>;
   undrop(id: string): Promise<{ ok: boolean; message?: string }>;
@@ -69,6 +75,7 @@ export const BULK_UNDO_MS = 10_000;
 
 type Reverse =
   | { kind: "reopen"; id: string }
+  | { kind: "go_on"; id: string }
   | { kind: "interrupt"; id: string }
   | { kind: "switch"; id: string; to: { device?: string; harness?: string; model?: string } }
   | { kind: "undrop"; id: string };
@@ -105,11 +112,11 @@ export function createBulk(port: BulkPort) {
           else act.push(x);
           break;
         case "pause":
-          if (atWork(x.attention)) act.push(x);
+          if (!x.stopped && (atWork(x.attention) || (x.waits && !finished(x.attention)))) act.push(x);
           else skip.push({ t: x, why: "idle" });
           break;
         case "continue":
-          if (atWork(x.attention)) skip.push({ t: x, why: "busy" });
+          if (atWork(x.attention) && !x.stopped) skip.push({ t: x, why: "busy" });
           else act.push(x);
           break;
         case "move":
@@ -171,10 +178,13 @@ export function createBulk(port: BulkPort) {
             case "pause":
               await port.interrupt(x.id);
               done++;
-              b.reverse.push({ kind: "reopen", id: x.id });
+              b.reverse.push({ kind: "go_on", id: x.id });
               break;
             case "continue":
-              await port.reopen(x.id);
+              if (!(await port.goOn(x.id))) {
+                skip.push({ t: x, why: "busy" });
+                break;
+              }
               done++;
               b.reverse.push({ kind: "interrupt", id: x.id });
               break;
@@ -256,6 +266,7 @@ export function createBulk(port: BulkPort) {
       for (const x of [...b.reverse].reverse()) {
         try {
           if (x.kind === "reopen") await port.reopen(x.id);
+          else if (x.kind === "go_on") await port.goOn(x.id);
           else if (x.kind === "interrupt") await port.interrupt(x.id);
           else if (x.kind === "undrop") await port.undrop(x.id);
           else await port.switch(x.id, x.to);

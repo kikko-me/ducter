@@ -50,8 +50,9 @@
 //   state.json keeps the session id, last activity, and the highest trigger seq a finished
 //   turn covered. On start, triggers after that seq (a turn cut off by the restart, or events
 //   that arrived while down) are queued again; user messages that already got a reply are not.
+import { offer } from "@ducter/protocol/src/offer.ts";
 import { carriedWords } from "./carried-words.ts";
-import { namedEarlier, turnWords } from "./own-words.ts";
+import { namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
 import { type MarkedWords, markWords, noMarks } from "../../protocol/src/marked-note.ts";
 import { APP_GUIDE } from "./app-guide.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -91,7 +92,7 @@ import { AI_TOOLS, memSource } from "../../protocol/src/mem-source.ts";
 import { buildSystemPrompt } from "./persona.ts";
 import { realFs, resolvePlace, type PlaceFs } from "./place.ts";
 import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folder.ts";
-import { FILE_INLINE_CHARS, lasting, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
+import { FILE_INLINE_CHARS, helpLine, lasting, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayLocal, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
 import { outwardChoice } from "../../protocol/src/outward-ask.ts";
@@ -655,18 +656,10 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
  * own: two replies to two things are two turns, each with its own subject and its own answer
  * (no cross-talk), and each answer replies to its own message. Plain messages still batch.
  */
-export function turnLength(queue: readonly LogEvent[], markOf?: (m: Bodies["bridge_msg"]) => string): number {
+export function turnLength(queue: readonly LogEvent[]): number {
   let key: string | undefined;
-  let mark: string | undefined;
   for (let i = 0; i < queue.length; i++) {
     const e = queue[i]!;
-    // D1217: the person's own work and work from someone else's words, handed to a helper at once, are two
-    // turns: in one, the first would be held as the second is.
-    if (markOf && e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).helper && (e.body as Bodies["bridge_msg"]).direction === "in") {
-      const m = markOf(e.body as Bodies["bridge_msg"]);
-      if (mark === undefined) mark = m;
-      else if (m !== mark) return i;
-    }
     if (e.kind !== "user_msg") continue;
     const r = (e.body as Bodies["user_msg"]).reply;
     const k = r ? `#${r.seq}${r.findId ? `/${r.findId}` : ""}` : "";
@@ -674,6 +667,23 @@ export function turnLength(queue: readonly LogEvent[], markOf?: (m: Bodies["brid
     else if (k !== key) return i;
   }
   return queue.length;
+}
+
+/** The person waits for this one's words: their message, their answer to a card, a web look they asked for. */
+const isTheirs = (e: LogEvent) => e.kind === "user_msg" || e.kind === "decision_resolved" || e.kind === "web_look";
+
+/**
+ * D1217, D1238: what waits is two groups, whatever its order: what carries no mark, the person's own with it, and
+ * what brings words from outside (a marked task's news, a helper's work handed over with them, a stranger in a chat).
+ * In one turn, what the person asks for would be held as the second is. The first goes first; `behind` (the second was
+ * left waiting already) lets it go before newer news, never before the person. Other letters stay where they are.
+ */
+export function inGroups(queue: readonly LogEvent[], markOf: (e: LogEvent) => string, behind = false): { first: LogEvent[]; then: LogEvent[]; marked: boolean } {
+  const outside = (e: LogEvent) => e.kind !== "user_msg" && (e.kind !== "bridge_msg" || (!!(e.body as Bodies["bridge_msg"]).helper && (e.body as Bodies["bridge_msg"]).direction === "in")) && !!markOf(e);
+  const out = queue.filter(outside);
+  const own = queue.filter((e) => !out.includes(e));
+  const marked = !own.length || (behind && out.length > 0 && !own.some((e) => e.seq < 0 || isTheirs(e)));
+  return marked ? { first: out, then: own, marked } : { first: own, then: out, marked };
 }
 
 /** A turn woken only by Bridge messages (no user message, no answered card). */
@@ -760,6 +770,28 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
   return said;
 }
 
+/** D1237: what a task's record says comes next, or two tasks' talk, wakes the partner to act on their words: those tasks. */
+const aboutTasks = (e: LogEvent): string[] =>
+  e.kind === "next_step" ? [(e.body as Bodies["next_step"]).taskId] : e.kind === "task_talk" ? ((b) => [b.taskId, b.with])(e.body as Bodies["task_talk"]) : [];
+/**
+ * D1238: its report, a failure Ducter couldn't mend, a goal that ended, a wait set on it, an Auto's rounds that got
+ * nowhere (their reports), a call it asked for: the partner may open a task on what it says. Not `source_seen`: a to-do
+ * starts only on the person's own yes, a tap or their standing go for that source.
+ */
+const newsOfTasks = (e: LogEvent): string[] => {
+  if (!["report", "mend", "until", "waiter", "keep_stuck", "phone_call"].includes(e.kind)) return [];
+  const b = e.body as { taskId?: string; reports?: { taskId?: string }[] };
+  return [...new Set([b.taskId, ...(e.kind === "keep_stuck" ? (b.reports ?? []).map((r) => r.taskId) : [])].filter((id) => id !== undefined))];
+};
+/** D1238: words in it that are no task's: a stranger's in a chat, what the voice on a call reported (never what the person said of their own call). */
+const saidOutside = (e: LogEvent): UntrustedFrom[] => {
+  if (e.kind === "chat_other") return ["chat"];
+  const c = e.kind === "phone_call" ? (e.body as Bodies["phone_call"]) : undefined;
+  return c && c.plan?.from !== "self" && (c.outcome || c.agreed?.length) ? ["agent"] : [];
+};
+/** The mark a task's words carry wherever they go; one Ducter doesn't know is not vouched for. */
+const markedFrom = (taskId: string, markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted }): readonly UntrustedFrom[] => ((c) => (c.known ? (c.mark?.from ?? []) : ["agent"]))(markOf?.(taskId) ?? { known: false });
+
 /**
  * D780: where the content a task opened in this turn may carry came from, when it isn't the
  * person's own words: their message forwarded, shared in or written under a chat thread (others'
@@ -768,11 +800,12 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
  * hold, never words. `trustedAgent`: the request came from one of the person's own agents they let
  * start work without asking (D170 X2, a helper): that agent's words are not counted. `originals`:
  * the agent message the call names. What the person's answer in this turn was about always counts
- * (`goneFor`): the model naming another never drops it.
+ * (`goneFor`): the model naming another never drops it. `opening`: for a task opened in the turn, which carries
+ * the mark of each task whose news woke it too (D1238).
  */
 export function untrustedOfTurn(
   t: Pick<TurnState, "triggers" | "outside" | "goneFor"> | null,
-  o: { trustedAgent?: boolean; originals?: Bodies["bridge_msg"][]; markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted } } = {},
+  o: { trustedAgent?: boolean; opening?: boolean; originals?: Bodies["bridge_msg"][]; markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted } } = {},
 ): TaskUntrusted | undefined {
   if (!t) return undefined;
   const from = new Set<UntrustedFrom>(t.outside ?? []);
@@ -782,8 +815,7 @@ export function untrustedOfTurn(
     // to the partner itself, still counts. D1217: the same when the call names it, and it brings what
     // the task that handed it carries, so passing work on never washes a mark off.
     if (b.mine && b.helper && b.direction === "in") {
-      const giver = b.fromTask ? (o.markOf?.(b.fromTask) ?? { known: false }) : { known: true };
-      for (const k of giver.known ? (giver.mark?.from ?? []) : (["agent"] as const)) from.add(k);
+      if (b.fromTask) for (const k of markedFrom(b.fromTask, o.markOf)) from.add(k);
       for (const k of b.outside ?? []) from.add(k); // handed through this home, but not the person's words
     } else if (!o.trustedAgent) from.add("agent");
   };
@@ -794,6 +826,10 @@ export function untrustedOfTurn(
       if (b.shared) from.add("shared");
       if (b.thread) from.add("chat");
     } else if (e.kind === "bridge_msg") letter(e.body as Bodies["bridge_msg"]);
+    else {
+      for (const id of [...aboutTasks(e), ...(o.opening ? newsOfTasks(e) : [])]) for (const k of markedFrom(id, o.markOf)) from.add(k);
+      if (o.opening) for (const k of saidOutside(e)) from.add(k);
+    }
   }
   for (const b of [...(o.originals ?? []), ...(t.goneFor ?? [])]) letter(b);
   return untrustedOf({ from: [...from] });
@@ -1274,6 +1310,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   let carried: Carried | undefined; // what a cut-off turn already did, for the turn that redoes it
   let requeuing = false; // queueing the triggers a restart left over
   let turn: TurnState | null = null;
+  /** The person's newest word in this turn (their message, their tap on a card), for this task when one is given. */
+  const turnWord = (taskId?: string, strict = false) => wordFor(turn?.triggers ?? [], ctx.decision, taskId, strict);
+  core.turnWords?.set(core.persona.id, (taskId) => turnWord(taskId));
   // D746: the files each task has shown in the conversation, by content hash: the same file is
   // shown once. A file counts only once a message carrying it is appended (a retried turn keeps it).
   // D1219 (#969): the same for a result shown as a block.
@@ -2503,7 +2542,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   function openEarly(t: TurnState, head: Record<string, unknown>, callId: string | undefined) {
     if (!runner.openTaskEarly || bridgeOnly(t)) return;
     // D780: a turn that took in untrusted content opens at its call, where the mark is set with all its facts.
-    if (untrustedOfTurn(t, { markOf: taskMark })) return;
+    if (untrustedOfTurn(t, { opening: true, markOf: taskMark })) return;
     const title = typeof head.title === "string" ? head.title.trim() : "";
     if (!title) return;
     // #304: D373 will ask this turn's first open back; starting it now would leave a dropped task.
@@ -2718,6 +2757,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   if (persist && handledSeq !== undefined) core.log.read({ stream: "channel", fromSeq: handledSeq + 1, limit: 500, kinds: ["straight", "ai_msg"] }).forEach(goesAside);
   core.log.subscribe((e) => e.stream === "channel" && goesAside(e));
+  // D1236: a message whose question was answered here comes a second time when the task let go of it unheard.
+  core.log.subscribe((e) => {
+    if (e.stream !== "channel" || e.kind !== "straight") return;
+    const b = e.body as Bodies["straight"];
+    if (!b.taskId && !b.reading && !queue.some((q) => q.seq === b.msgSeq)) seen.delete(b.msgSeq);
+  });
 
   /**
    * D733: every user message of this conversation before `beforeSeq`, redacted and in order.
@@ -2748,7 +2793,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D539 (D528): the person's zone, so every time this turn reads (and says) is theirs, never UTC.
     setRenderZone(core.zone?.());
     const heard = renderAside(aside.splice(0), (seq) => core.log.read({ fromSeq: seq, limit: 1 })[0], ctx, new Set(batch.map((e) => e.seq)), fresh);
-    const deltas = [...noted.map((e) => renderTrigger(e, ctx)), ...(heard ? [heard] : []), ...batch.map((e) => renderTrigger(e, ctx))];
+    const deltas = [...noted.map((e) => renderTrigger(e, ctx)), ...(heard ? [heard] : []), ...batch.map((e) => `${renderTrigger(e, ctx)}${helpLine(e.kind === "user_msg" ? core.straightHelps?.(e.seq) : undefined, (id) => core.tasks.get(id)?.attention)}`)];
     // Spike (J-Q7): a task opened for another agent's request owes that agent its outcome.
     for (const e of batch) {
       if (e.kind !== "report") continue;
@@ -3131,9 +3176,17 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     });
   }
 
-  async function runTurn(batch: LogEvent[]): Promise<Unanswered | undefined> {
+  /** D1238: news left for the next turn, by its tasks' titles alone, so "how is X?" is never answered as if nothing had come. */
+  const waitingNote = (behind: LogEvent[]) => {
+    const ids = [...new Set(behind.flatMap((e) => [...aboutTasks(e), ...newsOfTasks(e)]))];
+    const titles = [...new Set(ids.flatMap((id) => core.tasks.get(id)?.title ?? jobs.get(id)?.title ?? []))].map((t) => `"${clipLine(t, 60)}"`);
+    return titles.length ? `[news waiting] Something new has come from ${titles.slice(0, 8).join(", ")}${titles.length > 8 ? ` and ${titles.length - 8} more tasks` : ""}; you read it in the next turn, which comes by itself. If the user asks about one of these now, say its news has just come in and you'll have it in a moment (no [[later]], nothing to start). Otherwise don't mention it.` : "";
+  };
+
+  async function runTurn(batch: LogEvent[], behind: LogEvent[] = []): Promise<Unanswered | undefined> {
     // research/244 rule 10: never say a report older than the subject's last result.
-    const live = freshReports(batch);
+    // Nor answer a question its own task has answered by now, or that went to other work (D1236).
+    const live = freshReports(batch).filter((e) => e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false);
     if (!live.length) {
       handledSeq = Math.max(handledSeq ?? 0, ...batch.map((e) => e.seq));
       saveState();
@@ -3202,7 +3255,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D669 (#4): 别记这个's undo is Mem's to answer. Hold this turn's input until it has, so the
     // fact under the person's words is the truth and never a guess; every other message resolves at once.
     for (const e of userEvents) await core.takenBackSettled?.(e.seq).catch(() => {});
-    const input = buildInput(batch, fresh, [redo?.note, dueNote(batch)].filter(Boolean).join("\n"));
+    const input = buildInput(batch, fresh, [redo?.note, dueNote(batch), waitingNote(behind)].filter(Boolean).join("\n"));
     contextTokens += estTokens(input);
     // A turn woken only by task questions: its words become each question's words (D129), and
     // anything more is dropped (eval: a second line restated it in 4 of 4 runs).
@@ -3508,7 +3561,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const OWN_WAKES = new Set<EventKind>(["bridge_msg", "chat_other", "next_step", "task_talk", "keep_stuck"]);
   /** Meant for the person, who hears at once why it waits. Its own wakes leave the reason owed. */
   const meant = (batch: LogEvent[]) => batch.some((e) => e.seq > 0 && !OWN_WAKES.has(e.kind));
-  const theirs = (e: LogEvent) => e.seq > 0 && (e.kind === "user_msg" || e.kind === "decision_resolved" || e.kind === "web_look");
+  const theirs = (e: LogEvent) => e.seq > 0 && isTheirs(e);
   /** Someone waits for this turn's words: the person's message, their answer to a card, a web look they asked for. Never a round of Ducter's own (seq below 0). */
   const awaited = (batch: LogEvent[]) => batch.some(theirs);
   /** D435, D1224: a turn without its answer: hold its agent and say why once; run the batch again, keep it, or give it up by name. */
@@ -3665,6 +3718,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   async function drain() {
     const tries = new Map<number, number>();
+    let behind = false; // a turn just ran before what came from outside (D1238)
     // D435: what waited goes first once someone can answer (once per pass: what this pass sets aside stays).
     if (deferred.length && !(holdable() && core.brainHold!.now()?.waits) && !blindNow()) queue.unshift(...deferred.splice(0));
     while (queue.length && !closed) {
@@ -3693,23 +3747,35 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // Settlement batch (I-results rule 3, research/16): tasks that finish within a moment of
       // each other become one turn, so one message. Only when nothing from the user waits.
       if (settleMs > 0 && !queue.some((e) => e.kind === "user_msg" || e.seq < 0)) await Bun.sleep(settleMs);
+      // research/244 rule 10, over all that waits: a report a newer one replaced is said in no turn.
+      const fresh = freshReports(queue);
+      if (fresh.length < queue.length) {
+        for (const e of queue) if (!fresh.includes(e)) ranOnce.delete(e.seq);
+        queue.splice(0, queue.length, ...fresh);
+      }
+      const { first, then, marked } = inGroups(queue, (e) => untrustedOfTurn({ triggers: [e] }, { opening: true, markOf: taskMark })?.from.join() ?? "", behind);
       // D236: replies to different messages are separate turns, each answering its own.
-      const most = turnLength(queue, (m) => untrustedOfTurn({ triggers: [] }, { originals: [m], markOf: taskMark })?.from.join() ?? "");
+      const most = turnLength(first);
       // D1224: what already ran out of time once runs on its own: a new message beside it keeps its own second try.
       // So does a correction round: another answer beside it would take the place of the line it holds back.
       const kind = (e: LogEvent) => (e.seq < 0 ? "own" : ranOnce.has(e.seq) ? "again" : "first");
-      const other = queue.findIndex((e) => kind(e) !== kind(queue[0]!));
-      const batch = queue.splice(0, other > 0 ? Math.min(most, other) : most);
+      const other = first.findIndex((e) => kind(e) !== kind(first[0]!));
+      const batch = first.splice(0, other > 0 ? Math.min(most, other) : most);
+      queue.splice(0, queue.length, ...first, ...then);
+      behind = !marked && then.length > 0;
       try {
-        const end = await runTurn(batch).catch(async (err) => {
+        const end = await runTurn(batch, behind && batch[0]!.seq > 0 ? then : []).catch(async (err) => {
           if (!holdable()) throw err;
           onError(err); // its agent went away under the turn: nobody knows how far it came
           await dropSession();
           return { partway: true, again: false } satisfies Unanswered;
         });
+        // D1236: what a task said meanwhile waited for this turn, however it ended.
+        for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, !end);
         if (end) await heldTurn(batch, end, tries);
         else if (!closed && batch.some((e) => e.seq > 0)) tellGroup(), (groupTold = []); // an answer got through
       } catch (err) {
+        for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, false);
         onError(err);
         await dropSession();
       }
@@ -4274,6 +4340,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D780: by code, from what this turn took in and whose request the call names (D1217).
       const mark = untrustedOfTurn(t, {
         trustedAgent: !!trustedFor,
+        opening: true,
         ...(forOriginal ? { originals: [forOriginal] } : {}),
         markOf: taskMark,
       });
@@ -4438,21 +4505,21 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   tools.register(
     "partner",
     "task_send",
-    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when you know something that helps. Running or finished (a finished one goes back to work in its own session and place: branch and worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, or a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). Separate work (another bug, another errand), anything after the user merged its work, or a new one the user asks for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
+    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when that helps. Running or finished (finished: back to work in its own session, worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). mode 'pause' is their stop: it rests until they say go on. Separate work (another bug or errand), anything after they merged its work, or a new one they ask for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
     {
       type: "object",
       properties: {
         taskId: { type: "string" },
         text: { type: "string", description: "Your note, as in task_open (which part of the message is this task's, a fact); leave out when nothing to add" },
         earlier: { ...EARLIER_FIELD, description: "As task_open's" },
-        mode: { type: "string", enum: ["steer", "queue", "end"] },
+        mode: { type: "string", enum: ["steer", "queue", "pause", "end"] },
         media: { type: "array", items: { type: "string" }, description: "Pictures to pass on with the text, by id (see task_open)." },
         once: { type: "boolean", description: "true: a one-time step (\"再跑一次测试\"); else their words last" },
         asks: { type: "array", items: { type: "string" }, description: "As task_open's: the things of a many-things message this task takes on." },
       },
       required: ["taskId"],
     },
-    async (args: { taskId: string; text?: string; mode?: "steer" | "queue" | "end"; media?: unknown; asks?: unknown; once?: unknown; earlier?: unknown }) => {
+    async (args: { taskId: string; text?: string; mode?: "steer" | "queue" | "pause" | "end"; media?: unknown; asks?: unknown; once?: unknown; earlier?: unknown }) => {
       await Bun.sleep(5); // let the streamed text land first
       // D391: one of two alike that task_find found this turn, and the user named neither: ask first.
       const alike = ambiguousFor(args.taskId);
@@ -4470,6 +4537,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // #371: the user put it down: D633's one end, its agent never woken (it may be gone from its
       // computer), the Log saying it was the user, through you.
       if (args.mode === "end") return endByUser(args.taskId, args.text ?? "");
+      if (args.mode === "pause") return pauseByUser(args.taskId);
+      // D1236: it has these very words and does what they ask: said twice, it would do them twice.
+      const words = (turn?.triggers ?? []).filter((e) => e.origin === "user").map((e) => core.straightHelps?.(e.seq));
+      if (words.length && !stuck?.cant && words.every((h) => h?.taskId === args.taskId && !h.stopped) && !["failed", "dropped", "superseded"].includes(stuck?.attention ?? "dropped")) return { ok: false, error: `Not sent: task ${args.taskId} has the user's words already and does what they ask. Answer their question yourself now, from what you know and its record (task_read); say plainly what only the task can tell.` };
       if (stuck?.cant && core.places && placeStuck(args.taskId)) {
         const pf = await core.places.preflight({ place: stuck.place, texts: [stuck.title], userTexts: turn?.userTexts ?? [], replaces: args.taskId });
         if (!pf.ok || !samePlace(pf.place, stuck.place)) {
@@ -4485,8 +4556,28 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       // D1164: paused after stopping three times without a report: only what the user says goes to it.
       const theirs = !!turn?.triggers.some((e) => e.kind === "user_msg" && e.origin === "user");
-      if (core.stalls?.paused(args.taskId) && !theirs)
-        return { ok: false, error: `Not sent: task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card. Send it nothing by yourself; it goes on with the user's answer. Say nothing about it unless they ask.` };
+      // D1229: what lets it past their Stop is what they said after it: the word in this turn, or an earlier
+      // message you name as what this rests on ("go on when the other one is done"), whatever opened the turn. Or the
+      // wait they asked for on this task came true now. Anything else is your own idea. Only the first is their word
+      // to the task now; the others came by themselves (`wanted`), and answer nothing it asks.
+      const since = (at: number | undefined) => at !== undefined && (core.saidSinceStop?.(args.taskId, at) ?? true);
+      const came = (turn?.triggers ?? []).flatMap((e) => (e.kind === "waiter" ? [e.body as Bodies["waiter"]] : [])).filter((w) => w.taskId === args.taskId);
+      const now = since(turnWord(args.taskId, true));
+      const wanted = !now && (since(namedEarlier(core.log, "channel", args.earlier, new Set()).at) || came.some((w) => since(w.said)));
+      const cause = now ? "person" : wanted ? "result" : "partner";
+      const waits = now || wanted ? undefined : runner.atDoor?.(args.taskId, cause);
+      const heldBack = (waits: "stop" | "left") => {
+        // What they said since, so the way it names is one that works; with nothing said, there is none.
+        const said = core.log.read({ stream: "channel", beforeSeq: core.log.head() + 1, kinds: ["user_msg"], limit: 50 }).filter((e) => e.origin === "user" && since(e.seq)).slice(-4).map((e) => clipLine(redactSecrets(wordsOfMessage(e.body as Bodies["user_msg"]).text, []), 120)).filter(Boolean);
+        const why = waits === "stop" ? `the user stopped task ${args.taskId}` : `task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card`;
+        return {
+          ok: false,
+          error: said.length
+            ? `Not sent yet: ${why}. Since then the user said: ${said.map((x) => JSON.stringify(x)).join(", ")}. If one of these asks for it to go on, now or once what just came has come, call task_send again now with the first words of that message in earlier: it goes then, and you don't ask them again. If none does, it rests: send it nothing, and never say it goes on.`
+            : `Not sent: ${why}, and they have said nothing since. It goes on with their next words to it, never by your own idea. Never say it goes on; if they should know something about it, tell them.`,
+        };
+      };
+      if (waits === "stop" || waits === "left") return heldBack(waits);
       // D1217: work handed over with words from outside doesn't go into a helper's task that has no mark (the gate
       // is set where a task starts): it gets a task of its own.
       const handed = [...(turn?.triggers ?? []).flatMap((e) => (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "in" ? [e.body as Bodies["bridge_msg"]] : [])), ...(turn?.goneFor ?? [])].filter((m) => m.helper);
@@ -4498,6 +4589,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (from.some((k) => !stuck.untrusted?.from.includes(k)))
             return { ok: false, error: `Not sent: the work in message ${m.messageId} holds words that aren't the user's own (${from.join(", ")}), and task ${args.taskId} started without any. Open it as its own task: task_open with forMessage "${m.messageId}". If what you were sending is the user's own words, open that first, then send it again.` };
         }
+      // D1237: nor does a step a marked task left, in a turn that is about nothing else.
+      const from = turn?.triggers.some((e) => e.kind === "user_msg") ? undefined : turn?.triggers.find((e) => e.kind === "next_step" && (e.body as Bodies["next_step"]).left && taskMark((e.body as Bodies["next_step"]).taskId).mark?.from.some((k) => !stuck?.untrusted?.from.includes(k)));
+      if (from && (from.body as Bodies["next_step"]).taskId !== args.taskId)
+        return { ok: false, error: `Not sent: that step comes from task ${(from.body as Bodies["next_step"]).taskId}, which started from words that aren't the user's own, and task ${args.taskId} started without any. Open it as its own task: task_open.` };
       if (turn) takeSendLine(turn, args.taskId); // the line before it, if the stream didn't take it yet
       flushPending(); // a line written before this call is a message, not an ack
       // A turn woken only by a task's question: the user answers it on its card (eval: the
@@ -4519,7 +4614,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const t = turn;
         const was = core.tasks.get(args.taskId)?.attention;
         const sendWords = askList(args.asks);
-        if (theirs) core.stalls?.asked(args.taskId); // D1164: the user's word, carried by you
+        if (now || wanted) core.stalls?.asked(args.taskId); // D1164: the user's word, carried by you
         // The partner's own words in the conversation: the one partner-origin input that answers
         // the task's open decision. Every automated wake or watcher news leaves this unset.
         const text = redactSecrets(args.text ?? "", t?.userTexts ?? []).trim();
@@ -4527,7 +4622,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (!text && !told.words.length && !told.came.length && !named.media.length) return { ok: false, error: "Nothing to send: this task has the user's words of this turn already, or none go with it. Say what you add in text." };
         // A command for its agent goes as typed (D534).
         const marked = /^\/\S+$/.test(text) ? text : markWords({ words: told.words, came: told.came, note: text, who: partnerName() });
-        const r = await runner.send(args.taskId, marked + noMarks(asksBrief(sendWords)), args.mode, undefined, undefined, named.media.length ? named.media : undefined, { conversation: args.once === true ? "once" : true });
+        const unsaid = (err: Error): never => { throw err; }; // said below, with the way on
+        const r = await offer(
+          runner,
+          { taskId: args.taskId, text: marked + noMarks(asksBrief(sendWords)), ...(args.mode ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
+          { stopped: () => heldBack(core.tasks.stopOf(args.taskId)?.why ?? "left"), gone: unsaid, away: unsaid, failed: unsaid },
+        );
+        if (!("delivered" in r)) return r;
         if (t) (t.wordsTo ??= new Set()).add(args.taskId), (t.sentBack ??= new Set()).add(args.taskId);
         linesUnder(t, args.taskId, sendWords);
         // D1028: the person's own message started this turn, so this is their work in that task now.
@@ -4576,6 +4677,27 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   );
 
   /** #371: the user put a task down through the partner: ended by code, never by waking its agent. */
+  /** D1229: their Stop, made by the partner on their word: the same one as the button's. It stands where that word is, so what else it asked for ("and go on when …") comes after it. */
+  async function pauseByUser(taskId: string) {
+    const c = core.tasks.get(taskId);
+    if (!c) return { ok: false, error: `There is no task ${taskId}.` };
+    const said = turnWord(taskId);
+    if (!said) return { ok: false, error: "Not paused: only the user stops a task, and nothing they said opened this turn." };
+    if (c.attention === "dropped" || c.attention === "superseded") return { ok: false, error: `Nothing to pause: the task is ${c.attention}.` };
+    if (turn) takeSendLine(turn, taskId);
+    flushPending();
+    try {
+      await runner.interrupt(taskId, { said });
+    } catch (err) {
+      return { ok: false, error: `It couldn't be stopped: ${(err as Error).message}` };
+    }
+    // What was recorded, never what was asked: the Stop stands, or it doesn't.
+    if (runner.atDoor?.(taskId, "result") !== "stop") return { ok: false, error: "The Stop didn't hold: the task goes on. Say so, and never that it is stopped." };
+    const there = runner.runsThere?.(taskId);
+    if (there) return { ok: true, paused: true, stillRunsOn: there, note: `The Stop stands, but ${there} is away now: what runs there may go on until it is back, and is stopped then. Tell them that in one short line. Nothing Ducter says by itself starts the task; it goes on with their words, or once a wait you set for it from this same message holds.` };
+    return { ok: true, paused: true, ...(["done", "done_claimed", "failed"].includes(c.attention) ? { was: c.attention } : {}), note: "Stopped: nothing Ducter says by itself starts it, and what it waited for before is held. It goes on with their words, or once a wait you set for it from this same message holds: if they said what to go on after and you haven't set it, call wait_for with its taskId now. A line that you are stopping it, written before this call, is enough: add no second one." };
+  }
+
   async function endByUser(taskId: string, text: string) {
     const c = core.tasks.get(taskId);
     if (!c) return { ok: false, error: `There is no task ${taskId}.` };
@@ -5603,6 +5725,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (turn?.carried?.waits.delete(args.reason)) return { ok: true, note: "That timer is already set." };
       const body: Bodies["waiter"] = { waiterId: newId("wait"), at: new Date(at).toISOString(), reason: args.reason, state: "armed" };
       if (args.taskId) body.taskId = args.taskId;
+      const said = turnWord(args.taskId);
+      if (said) body.said = said;
       // A wait armed in the same turn as an ask is about that ask (review 2 #4), even unlinked.
       const decisionId = (typeof args.decisionId === "string" && args.decisionId.trim()) || turn?.askedId;
       if (decisionId) body.decisionId = decisionId;
@@ -7487,7 +7611,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const c = core.tasks.get(taskId);
     if (!c || c.attention === "dropped") return false;
     try {
-      await runner.send(taskId, text, undefined, "ducter");
+      await runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "result" });
       return true;
     } catch (err) {
       onError(err);
@@ -9228,12 +9352,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const flights = [inflight, cutBefore].filter((x) => !!x);
     const waited = new Set([...lateSeqs, ...flights.flatMap((x) => x.seqs)]);
     const older = new Set(waited);
-    const cutReads = new Set<number>();
+    const cutReads = new Map<number, Bodies["straight"]>();
     for (const e of core.log.read({ stream: "channel", beforeSeq: core.log.head() + 1, limit: 500, kinds: ["straight"] })) {
       const b = e.body as Bodies["straight"];
       if (core.straightHeld?.(b.msgSeq)) continue;
-      b.reading ? cutReads.add(b.msgSeq) : cutReads.delete(b.msgSeq);
-      if (b.reading) older.add(b.msgSeq);
+      b.reading ? cutReads.set(b.msgSeq, b) : cutReads.delete(b.msgSeq);
+      if (b.reading || (b.helps && b.taskId && !b.answered)) older.add(b.msgSeq);
       else if (b.taskId || !waited.has(b.msgSeq)) older.delete(b.msgSeq);
     }
     for (const n of older) if (n < from) missed.push(...core.log.read({ fromSeq: n, limit: 1 }).filter((e) => e.seq === n && wanted(e)));
@@ -9248,7 +9372,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D1194: a message that went straight to a task is that task's to answer, unless it came back here.
     for (const e of core.log.read({ stream: "channel", fromSeq: from, limit: 5000, kinds: ["straight"] })) {
       const b = e.body as Bodies["straight"];
-      b.taskId ? replied.add(b.msgSeq) : replied.delete(b.msgSeq);
+      b.taskId && !(b.helps && !b.answered) ? replied.add(b.msgSeq) : replied.delete(b.msgSeq);
     }
     // The cut-off turn's own triggers run again, whatever it managed to say first.
     const cut = new Set(flights.flatMap((x) => x.seqs));
@@ -9264,7 +9388,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         requeuing = false;
         saveState();
         // Kept by name from here: the Log says they are Ducter's, so the next start doesn't find them being read again.
-        for (const msgSeq of cutReads) core.log.append({ stream: "channel", origin: "system", kind: "straight", body: { msgSeq, by: "read" } });
+        for (const { reading: _, ...b } of cutReads.values()) core.log.append({ stream: "channel", origin: "system", kind: "straight", body: { ...b, by: "read" } });
         kick();
       });
   } else if (persist) {

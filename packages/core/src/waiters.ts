@@ -61,6 +61,8 @@ export interface ArmInput {
   at?: string;
   /** D267: a task's own timer wakes the task (taskId), not the partner. */
   wakes?: "task";
+  /** Where in the Log the person asked for it (D1229). */
+  said?: number;
   /** D297: the timer is a wait on the agent's usage limit (core/src/limits.ts). */
   limit?: Bodies["waiter"]["limit"];
   check?: CheckSpec;
@@ -84,7 +86,7 @@ export interface Waiters {
   /** Looks now (Look now), instead of at the next scheduled time. */
   look(waiterId: string): Promise<boolean>;
   /** unmet: it can't come true, and why in the user's words (D145); by: who cancelled it. */
-  cancel(waiterId: string, why?: { unmet?: string; by?: Origin; replacedBy?: string }): boolean;
+  cancel(waiterId: string, why?: { unmet?: string; by?: Origin; replacedBy?: string; stop?: number }): boolean;
   /** D145: 接着等 / Keep waiting: arms a wait that ended unmet again, as it was. */
   rearm(waiterId: string): boolean;
   /** One look of a check or event, outside any waiter: the dry run on a proposal card. */
@@ -149,6 +151,20 @@ interface Entry {
   baseline?: WatchBaseline; // D245: a change watch's last look
 }
 
+/**
+ * Whom a wait wakes (D1229), the one place it is answered: the task (its own wait, its rounds, its agent's limit), or
+ * else the person or the partner. A time set about a task is a reminder unless it says `wakes: "task"`; a routine's
+ * watch starts its routine. What a Stop holds, and whether a task rests on something, is asked of this.
+ */
+export const wakesTask = (w: Pick<Bodies["waiter"], "taskId" | "wakes" | "routineId" | "check" | "event" | "watch" | "judge" | "kind">, taskId?: string): boolean =>
+  !!w.taskId && (!taskId || w.taskId === taskId) && !w.routineId && (kindOf(w) !== "timer" || w.wakes === "task");
+
+/** What a task's card says it waits for: its own wait, or else a reminder about it, unless they left it stopped (nothing of its own comes then). */
+export const waitShown = <W extends Parameters<typeof wakesTask>[0] & { state: string }>(ws: readonly W[], taskId: string, left: () => boolean): W | undefined => {
+  const armed = ws.filter((w) => w.state === "armed" && w.taskId === taskId);
+  return armed.find((w) => wakesTask(w)) ?? (armed.length && !left() ? armed[0] : undefined);
+};
+
 export function kindOf(w: Pick<Bodies["waiter"], "kind" | "check" | "event" | "judge" | "watch">): NonNullable<Bodies["waiter"]["kind"]> {
   if (w.kind) return w.kind;
   if (w.watch) return "change";
@@ -174,7 +190,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     a.timer = a.deadline = undefined;
   };
 
-  const close = (waiterId: string, state: "fired" | "cancelled" | "expired", observed?: string, why: { unmet?: string; by?: Origin; detail?: string; unsure?: boolean; replacedBy?: string; cantTell?: string } = {}) => {
+  const close = (waiterId: string, state: "fired" | "cancelled" | "expired", observed?: string, why: { unmet?: string; by?: Origin; detail?: string; unsure?: boolean; replacedBy?: string; cantTell?: string; stop?: number } = {}) => {
     const a = armed.get(waiterId);
     if (!a) return;
     armed.delete(waiterId);
@@ -187,6 +203,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     if (why.detail) body.detail = clip(why.detail, 2000);
     if (why.unsure) body.unsure = true;
     if (why.replacedBy) body.replacedBy = why.replacedBy;
+    if (why.stop) body.stop = why.stop;
     if (why.cantTell) body.cantTell = clip(why.cantTell, 300);
     log.append({ stream: "channel", origin: why.by ?? "waiter", kind: "waiter", body });
   };
@@ -437,13 +454,21 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     scheduleLook(a, firstLookMs);
   };
 
+  /** What a wait that is brought back saw last. */
+  const sawLast = (w: Bodies["waiter"]): Partial<Entry> => {
+    if (kindOf(w) === "timer") return {};
+    const seen = log.read({ stream: w.taskId ? `task:${w.taskId}` : `waiter:${w.waiterId}`, kinds: ["waiter_look"], has: ["checkpoint"], text: w.waiterId, limit: 1 }).at(-1)?.body as Bodies["waiter_look"] | undefined;
+    if (seen?.checkpoint === undefined) return {};
+    return kindOf(w) === "change" ? { baseline: seen.checkpoint as WatchBaseline } : { checkpoint: seen.checkpoint };
+  };
+
   const onEvent = (e: LogEvent) => {
     if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
       if (w.state === "armed") {
         // Its first look is one period out: whoever armed it has just looked (wait_for's first
         // look, a routine's dry run or the run that just fired).
-        if (!armed.has(w.waiterId)) schedule(w, every(w), { armedAt: e.ts });
+        if (!armed.has(w.waiterId)) schedule(w, w.again ? (opts.restartLookMs ?? 2000) : every(w), { ...(w.again ? sawLast(w) : {}), armedAt: e.ts });
       } else {
         const a = armed.get(w.waiterId);
         if (a) clear(a);
@@ -480,7 +505,8 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       const w = e.body as Bodies["waiter"];
       if (w.state === "armed") (w.taskId && FINISHED.includes(finished.get(w.taskId)!) ? late.add(w.waiterId) : late.delete(w.waiterId)), open.set(w.waiterId, w), armedTs.set(w.waiterId, e.ts), ended.delete(w.waiterId);
       else {
-        open.delete(w.waiterId), lastLook.delete(w.waiterId);
+        open.delete(w.waiterId);
+        if (w.state !== "cancelled") lastLook.delete(w.waiterId); // one that is brought back goes on from there
         if (endedUnmet(w)) ended.set(w.waiterId, { w, at: e.ts });
       }
     } else if (e.kind === "waiter_look") {
@@ -568,6 +594,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       if (input.wakes === "task" && input.taskId && body.at) body.wakes = "task";
       if (input.limit && body.wakes === "task") body.limit = input.limit;
       if (input.held) body.held = true;
+      if (input.said) body.said = input.said;
       if (input.unmetSays?.trim()) body.unmetSays = clip(input.unmetSays.trim(), 160);
       log.append({ stream: "channel", origin: "waiter", kind: "waiter", body });
       return body;
@@ -588,7 +615,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       const w = ended.get(waiterId)?.w;
       if (!w || armed.has(waiterId)) return false;
       const { unmet: _u, observed: _o, ...rest } = w;
-      const body: Bodies["waiter"] = { ...rest, state: "armed" };
+      const body: Bodies["waiter"] = { ...rest, state: "armed", ...(w.taskId ? { said: log.head() + 1 } : {}) }; // their tap, now
       // A deadline already past would end it at once: keep waiting means without it.
       if (body.until && Date.parse(body.until) <= clock.now()) delete body.until;
       log.append({ stream: "channel", origin: "user", kind: "waiter", body });

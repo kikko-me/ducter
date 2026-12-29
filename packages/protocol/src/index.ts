@@ -565,8 +565,8 @@ export interface Bodies {
    * does that work, and that task answers it. Latest per msgSeq wins. `taskId` absent: Ducter took it
    * back to answer itself. `by`: read (which work it is about), or you (the person changed it).
    */
-  straight: { msgSeq: number; taskId?: string; title?: string; by: "read" | "you"; answered?: true; /** Held while it is read whose it is: a home that starts gives it to the partner. */ reading?: true; /** Taken back from this task, whose agent may have got the words all the same (its computer went as they were sent). */ mayHave?: { taskId: string; title: string } };
-  ai_msg: { text: string; replyTo?: number; /** D1194: the task whose own words these are: it answered the person itself. */ by?: { taskId: string }; /** D1021 (4): the one task whose report alone woke this turn: the line about it carries its action row, as a reply carries its tasks'. Code sets it, never the model. */ aboutTask?: string; decisionId?: string; media?: MediaRef[]; cal?: CalGlance; /** D830: a task's picks under the words about its report; `text` ends with their plain form. */ picks?: import("./picks.ts").PicksView; first?: FirstWords; ui?: RichUi[]; uiDropped?: number; app?: AppCard; appAnswer?: AppAnswer; shelf?: true; pings?: string[]; /** D511: the Keep this turn made: its receipt card under these words. */ keep?: import("./keeps.ts").KeepCard; /** D598: the hand-off (its message id) no task of the helper took in time: said once. */ stalled?: string; /** D623: the day after the first run: the true facts, each a link, under these words. */ dayAfter?: DayAfter; /** D628: a wait that re-armed with nothing new: this line is said once per task and reason. */ waitSlow?: { taskId: string; reason: string }; /** D824 (research/264 finding 5): the partner's line the first time the home can think: said once, ever. */ canThink?: true; /** D825 (the hello in the viewer's language): words the home's code wrote, rendered in every language with a table; a client shows its interface's (`shownIn`), else `text`. */ inLang?: Record<string, import("./said-in.ts").SaidIn>; /** D967 (the shadow reveal): the week's silent verdicts, with an offer per kind that earned one. */ standinReveal?: import("./stand-in.ts").StandInReveal; /** D1224 (#980): the AI this line says couldn't answer, with the provider's own short reason (shown behind See why). */ trouble?: import("./ai-trouble.ts").AiTrouble; /** D633: the one quiet summary of outside things that just ended (counts, for tests and clients that want the facts). */ settled?: { prs: number; issues: number; refs: string[]; /** research/244 rule 4: each one named in words, by its title when Ducter holds one. */ names?: { ref: string; title?: string }[] } };
+  straight: { msgSeq: number; taskId?: string; title?: string; by: "read" | "you"; answered?: true; /** D1236: the task had free hands for it, so it is what the task does now. */ opens?: true; /** D1236: the task's first words after it read them are shown; whether they answer is looked at once, a little later. */ said?: true; /** Held while it is read whose it is: a home that starts gives it to the partner. */ reading?: true; /** Taken back from this task, whose agent may have got the words all the same (its computer went as they were sent). */ mayHave?: { taskId: string; title: string }; /** D1236: it asks something, and the task couldn't answer in time: Ducter answers the question, once, and the task keeps the words. With `answered`: Ducter has. Without `taskId`: the task never heard them, so what they asked to have done is left. */ helps?: true; /** It only asks something of a task the person has stopped: Ducter answers, and the task isn't woken. */ stopped?: { taskId: string; title: string } };
+  ai_msg: { text: string; replyTo?: number; /** D1194: the task whose own words these are: it answered the person itself. `at`: how far in its own stream they go, so words shown late are never taken for an answer to a later message. */ by?: { taskId: string; at?: number }; /** D1021 (4): the one task whose report alone woke this turn: the line about it carries its action row, as a reply carries its tasks'. Code sets it, never the model. */ aboutTask?: string; decisionId?: string; media?: MediaRef[]; cal?: CalGlance; /** D830: a task's picks under the words about its report; `text` ends with their plain form. */ picks?: import("./picks.ts").PicksView; first?: FirstWords; ui?: RichUi[]; uiDropped?: number; app?: AppCard; appAnswer?: AppAnswer; shelf?: true; pings?: string[]; /** D511: the Keep this turn made: its receipt card under these words. */ keep?: import("./keeps.ts").KeepCard; /** D598: the hand-off (its message id) no task of the helper took in time: said once. */ stalled?: string; /** D623: the day after the first run: the true facts, each a link, under these words. */ dayAfter?: DayAfter; /** D628: a wait that re-armed with nothing new: this line is said once per task and reason. */ waitSlow?: { taskId: string; reason: string }; /** D824 (research/264 finding 5): the partner's line the first time the home can think: said once, ever. */ canThink?: true; /** D825 (the hello in the viewer's language): words the home's code wrote, rendered in every language with a table; a client shows its interface's (`shownIn`), else `text`. */ inLang?: Record<string, import("./said-in.ts").SaidIn>; /** D967 (the shadow reveal): the week's silent verdicts, with an offer per kind that earned one. */ standinReveal?: import("./stand-in.ts").StandInReveal; /** D1224 (#980): the AI this line says couldn't answer, with the provider's own short reason (shown behind See why). */ trouble?: import("./ai-trouble.ts").AiTrouble; /** D633: the one quiet summary of outside things that just ended (counts, for tests and clients that want the facts). */ settled?: { prs: number; issues: number; refs: string[]; /** research/244 rule 4: each one named in words, by its title when Ducter holds one. */ names?: { ref: string; title?: string }[] } };
   // D623: the day after the first run. Code logs the true facts it found; the partner is
   // woken by it and says one short recap in its own words, carrying the same items as links. A
   // separate `finds` note then asks the one offer (two chips, no card). Logged once in a home's life.
@@ -809,7 +809,8 @@ export interface Bodies {
   // D382: back at its time and first seen (the first read past its return, on any client): its
   // countdown runs from now, the length it was first given. D1222: "" takes its countdown off for good
   // (they said "ask me first"): it waits until answered.
-  decision_seen: { decisionId: string; defaultAt: string };
+  // D1229: stopped: "" only while the person's Stop stands on its task; it runs again, whole, when they go on.
+  decision_seen: { decisionId: string; defaultAt: string; stopped?: true };
   read_receipt: { upToSeq: number };
   task_open: {
     taskId: string;
@@ -876,7 +877,7 @@ export interface Bodies {
     /** D939 (A): opened for this Auto (its helper id) by the channel door. */
     forAuto?: string;
   };
-  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** D1164: what the person left stopped goes on: they spoke, though its card still rests (its computer is away). */ left?: false };
+  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** Written by a Ducter before D1229, read by nobody: whether a Stop stands is read from the Stop itself (stands.ts). */ left?: boolean };
   // D662 (private research, 2026-11-27 §3.5): one bulk action on a selection, logged once as a batch, with what
   // it did and what it skipped. Each task still went through its own path (end, stop, move, reassign),
   // so the batch is a record of the person's one gesture, never a second way to act.
@@ -890,7 +891,7 @@ export interface Bodies {
   body_selected: { taskId: string; harness: string; /** issue #343: an ACP agent plugin's own name, never its id. */ name?: string; model?: string; effort?: string; why: BodyWhy };
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line for one report, in the person's
   // language, appended after the report; the card's `gist` is the newest one.
-  task_gist: { taskId: string; reportSeq: number; text: string };
+  task_gist: { taskId: string; reportSeq: number; text: string; /** D1237: a step still to do that a done report names; next-step.ts reads it with the whole record. */ left?: string };
   // D1226: what lists call it, written by a model and guarded by code (task-name.ts). The newest is
   // its name; the person's own (their mark) always wins over it. No work of the task's: it moves no time.
   // From core's own call it may carry what the row is to other work (`as`, `of`: read from the titles, only for
@@ -1053,8 +1054,14 @@ export interface Bodies {
     decisionId?: string;
     routineId?: string; // a condition routine's watch (D114): firing starts a run, then it re-arms
     wakes?: "task"; // D267: a task's own timer: when due it wakes that task, not the partner
+    /** The person asked for this wait: where in the Log they said so (their message, or their tap). A Stop from before that doesn't hold what it brings; one from after does (D1229). */
+    said?: number;
     /** D297: the task's agent hit its usage limit: the task rests until `at` (the reset, or the next try when it is unknown) and carries on in the same session. */
     limit?: LimitWait;
+    /** Cancelled for the person's Stop (D1229): where in the Log they asked for it. */
+    stop?: number;
+    /** Brought back after a Stop or a pause (D1229): it looks at once, from what it saw last, so what came meanwhile is said. */
+    again?: true;
     at?: string;
     reason: string;
     state: "armed" | "fired" | "cancelled" | "expired";
@@ -1138,7 +1145,7 @@ export interface Bodies {
   keep_ring: { keepId: string; at: string; label?: string };
   // D1182: an Auto's rounds stay at one place and no rule would free it. To the partner, which looks into it: `held`,
   // `end` (why its wait can never come) and `told` (their words its rounds already heard) are a small model's reading.
-  keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string }[]; told?: string[]; /** D1225: nothing is stuck: a day their words named has come, and the work goes on. */ due?: { at: string; sentence: string; /** The person's own words, newest first. */ said?: string } };
+  keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string; /** The task that said it. */ taskId?: string }[]; told?: string[]; /** D1225: nothing is stuck: a day their words named has come, and the work goes on. */ due?: { at: string; sentence: string; /** The person's own words, newest first. */ said?: string } };
   // D1221: a change to what an Auto is told that the person said Go to and that couldn't be made: the partner says so.
   keep_words_failed: { keepId: string; title: string; why: "moved" | "failed"; error?: string; taskId?: string };
   /** D1225: two tasks were held back from only answering each other (core/src/talk.ts): the count as it stands, absent: free again. stuck: the partner looks, once. */
@@ -1156,7 +1163,9 @@ export interface Bodies {
     standing?: true;
     said?: "own" | "person" | "wait";
     stuck?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
+    /** With stuck (D1237): it said done, and its report names a step nobody has; it was told nothing. */
+    left?: true;
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number>; /** D1237: a step its done report names was told: seq, that report's; at, the person's last own words then (ms). */ done?: { at: number; seq: number } };
   };
   /**
    * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
@@ -1438,7 +1447,7 @@ export interface Bodies {
   // whether it fell back to today's behaviour (and why). Never the words read. On the "looks"
   // stream, never shown; the replay and `ducter usage` read it.
   decide_read: {
-    door: "door" | "mention" | "answer" | "route" | "work" | "folder";
+    door: "door" | "mention" | "answer" | "route" | "work" | "folder" | "reply";
     backend: "model" | "jev" | "gemini" | "none";
     model?: string;
     /** The question's id (its wording's version), so a change of wording splits the measurements. */
@@ -1748,7 +1757,7 @@ export interface TaskCard {
   going?: true;
   /** D1161: the person has its session open in their own terminal (or is about to, or is giving it back). */
   terminal?: import("./in-terminal.ts").TaskTerminal;
-  /** D1164: it kept stopping without a report and the person left it stopped: it asks nothing until they speak. */
+  /** D1164, D1229: the person stopped it, or left it stopped on its card, and nothing they asked for since comes by itself: it asks nothing until they go on. Read from the Log as the card is handed out (stands.ts). */
   left?: true;
   /** D1099: sent only because it (or its group) is pinned: its row and desk need it; the board doesn't list it. */
   aside?: true;
@@ -2010,7 +2019,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
+export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account
@@ -2167,6 +2176,8 @@ export interface TaskLoopBody {
    *  outside thing (a PR to merge) was read as a task in rounds; it is the task's wait again, and
    *  no Auto. */
   endedBy?: "user" | "partner" | "condition" | "wait";
+  /** Paused for their word (D1229): where in the Log it is, when that isn't this event itself. */
+  stop?: number;
   /** Ducter brought it back: a round's done read as the loop's end, a failed round, a lost wait, a restart. */
   back?: { at: string; from: "done" | "failed" | "lost" | "restart"; stoppedAt?: string };
 }
@@ -2192,6 +2203,8 @@ export interface RoutineBody {
   createdAt: string;
   reviewAt: string; // 30 days after it starts; then it asks "Keep this?"
   pausedBy?: "user" | "partner" | "system";
+  /** Paused for their word (D1229): where in the Log it is. */
+  stop?: number;
   pauseReason?: "asked" | "failures" | "unread" | "review" | "budget" | "rest";
   /** D185: made by the user on the New task card (no proposal card; active at once). Its runs
    *  take the brief as the user's own words, and the agent they picked. */
@@ -5062,6 +5075,7 @@ export interface LendFrame {
 }
 export * from "./names.ts";
 export * from "./pr-state.ts";
+export * from "./turn-door.ts";
 export * from "./refusals.ts";
 export * from "./truth.ts";
 export * from "./backstory.ts";

@@ -188,8 +188,8 @@ func (a *App) eventStory(task *store.Task, ev *protocol.LogEvent) (rowStory, boo
 
 func (a *App) storyOf(task *store.Task) rowStory {
 	att := task.Attention()
-	if task.LeftStopped() {
-		return rowStory{words: a.L.T("subject.left")} // D1164
+	if task.LeftStopped() || att == protocol.Blocked && task.HeldBy() != nil && task.TruthNow().Needs != "stopped" {
+		return rowStory{words: a.L.T("subject.left")} // D1164, D1229
 	}
 	if task.Lent() && att == protocol.Blocked {
 		return rowStory{words: a.L.T("term.state")} // D1161
@@ -244,7 +244,7 @@ func (a *App) storyOf(task *store.Task) rowStory {
 			return rowStory{words: a.L.T("limit.line", harnessName(w.Limit.Harness))}
 		}
 		if w := a.S.WaiterFor(task.ID); w != nil && strings.TrimSpace(w.Reason) != "" {
-			return rowStory{words: a.waitLine(w.Reason)}
+			return rowStory{words: a.waitSaid(w.Reason, w.Round)}
 		}
 		if r := a.waitReason(task); r != "" {
 			return rowStory{words: r}
