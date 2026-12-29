@@ -102,7 +102,7 @@ describe("D892: one Auto, an inbox and its own times", () => {
     const r = await made(core);
     const id = r.keep.keepId;
     const rid = keeps.get(id)!.clock!.routineId;
-    expect(await keeps.act(id, { action: "look_now" })).toMatchObject({ ok: true });
+    expect(await keeps.act(id, { action: "look_now" }, "tap")).toMatchObject({ ok: true });
     for (let i = 0; i < 50 && !core.work.routines.get(rid)?.running; i++) await Bun.sleep(10);
     const task = core.work.routines.get(rid)!.running!;
     expect(task).toBeTruthy();
@@ -133,9 +133,9 @@ describe("D892: one Auto, an inbox and its own times", () => {
     expect(at.words).toBe(core.work.routines.get(rid)!.triggerWords);
     expect(at.does).toBe("把上个月的记录导出成 CSV");
 
-    expect((await keeps.act(id, { action: "pause" })).ok).toBe(true);
+    expect((await keeps.act(id, { action: "pause" }, "tap")).ok).toBe(true);
     expect(core.work.routines.get(rid)!.state).toBe("paused");
-    expect((await keeps.act(id, { action: "resume" })).ok).toBe(true);
+    expect((await keeps.act(id, { action: "resume" }, "tap")).ok).toBe(true);
     expect(core.work.routines.get(rid)!.state).toBe("active");
     await keeps.act(id, { action: "stop" });
     expect(core.work.routines.get(rid)!.state).toBe("ended");

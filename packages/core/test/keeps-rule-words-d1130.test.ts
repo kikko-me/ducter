@@ -59,7 +59,7 @@ async function boot(answer: (w: In, n: number) => KeepMovingAnswer | Promise<Kee
   stops.push(() => core.stop());
   await flush();
   const keep = () => core.keeps.all().find((k) => k.from.kind === "routine" && k.from.routineId === "rt_digest")!;
-  await core.keeps.act(keep().keepId, { action: "resume" });
+  await core.keeps.act(keep().keepId, { action: "resume" }, "tap");
   for (const id of core.tasks.onHand().openAsks!.ids) if (!cards().some((d) => d.decisionId === id)) core.decisions.decide(id, "go");
   await flush();
   const look = async () => {

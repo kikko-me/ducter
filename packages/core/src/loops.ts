@@ -144,7 +144,7 @@ export interface Loops {
   /** A round now, outside the rhythm (the next one follows from it). */
   runNow(taskId: string, said?: number | false): boolean;
   /** D429: 换到醒着的电脑上跑: the task moves to that computer (task_switch's move), then a round now. */
-  move(taskId: string, device: string): Promise<{ ok: boolean; message?: string }>;
+  move(taskId: string, device: string, said?: number | false): Promise<{ ok: boolean; message?: string }>;
   /** work.ts: a round's wake reached the task: a round that couldn't start has started (its rhythm counts from now). */
   woke(taskId: string): void;
   /** work.ts: a round's wake couldn't be delivered (its computer asleep, the runner not up). */
@@ -492,7 +492,8 @@ export function createLoops(o: {
       told.delete(b.decisionId);
       const to = moveOf.get(b.decisionId);
       moveOf.delete(b.decisionId);
-      if (b.option === "go") to ? void move(taskId, to) : runNow(taskId, false, b.by === "user" ? log.head() + 1 : false);
+      const theirs = b.by === "user" && log.head() + 1; // a default, or Ducter's own answer, is no word of theirs
+      if (b.option === "go") to ? void move(taskId, to, theirs) : runNow(taskId, false, theirs);
     }
   };
 
@@ -646,7 +647,7 @@ export function createLoops(o: {
   }
 
   /** own: Ducter's own try (D999), not the person's tap. */
-  function runNow(taskId: string, own = false, said: number | false = own ? false : log.head() + 1): boolean {
+  function runNow(taskId: string, own = false, said: number | false = false): boolean {
     const s = loops.get(taskId);
     if (!s || s.b.state === "ended") return false;
     const c = tasks.get(taskId);
@@ -665,10 +666,9 @@ export function createLoops(o: {
   }
 
   /** D429: the person tapped 换到醒着的电脑上跑: the task moves (task_switch's move, its saved progress), then its round runs there now. */
-  async function move(taskId: string, device: string): Promise<{ ok: boolean; message?: string }> {
+  async function move(taskId: string, device: string, said: number | false = false): Promise<{ ok: boolean; message?: string }> {
     const s = loops.get(taskId);
     if (!s || s.b.state === "ended") return { ok: false, message: "It doesn't run in rounds." };
-    const said = log.head() + 1; // they tapped now, however long the move takes
     if (!o.where) return { ok: false, message: "Moving a task to another computer isn't available here." };
     const r = await o.where.move(taskId, device).catch((err: Error) => ({ ok: false, message: err.message }));
     if (!r.ok) return r;
@@ -806,7 +806,7 @@ export function createLoops(o: {
       const s = loops.get(taskId);
       return s?.b.state === "on" && s.b.rhythmBy === "user" ? s.b.everyMs : undefined;
     },
-    every(taskId, minutes, _by, said = log.head() + 1) {
+    every(taskId, minutes, _by, said = false) {
       const s = loops.get(taskId);
       if (!s || s.b.state === "ended") return { ok: false, message: "It doesn't run in rounds." };
       const m = Math.round(Number(minutes));
@@ -883,7 +883,7 @@ export function createLoops(o: {
       write(s, { state: "paused", ...(stop ? { stop } : {}) });
       return true;
     },
-    resume(taskId, said = log.head() + 1) {
+    resume(taskId, said = false) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "paused") return false;
       if (said) o.asked?.(taskId);
