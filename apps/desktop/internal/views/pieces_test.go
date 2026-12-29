@@ -38,7 +38,7 @@ var piecesEN = map[string]string{
 	"侧边栏别分栏了，都放在一个列表里。": "No columns in the sidebar. One list.", "做好了，另一个 AI 正在检查": "Built, another AI is checking it", "先停着": "Leave it for now",
 	"先导文字，图片单独补": "Two ways failed; now the text first, pictures after", "分页不切断图片": "Page breaks never cut a picture", "到点会响": "It rings on time",
 	"十万字的一篇打字不卡": "Typing stays smooth in a note of 100,000 words", "十万条笔记半秒内出结果": "Results within half a second over 100,000 notes",
-	"在做拖动排序": "On sorting by dragging", "在新编辑器里用拼音打一整篇试": "Typing a whole page in the new editor", "在让十万条笔记也不卡": "Making it smooth with 100,000 notes",
+	"在做拖动排序": "On sorting by dragging", "在新编辑器里用拼音打一整篇试": "Typing a whole page in the new editor", "在让十万条笔记也不卡": "Making it smooth with 100,000 notes", "十万条笔记时还有点卡": "Still a little slow with 100,000 notes", "拖动排序还没有": "No sorting by dragging yet",
 	"就照这个做": "Yes, like this", "把苔藓笔记的桌面版整个用原生界面重写一遍，不要网页壳子了。": "Rewrite the Moss Notes desktop app with a native interface, no more web shell.",
 	"接着做": "Go on", "改成一个列表，要重做": "Becomes one list, so it’s done again", "放手就进到笔记里": "Let go and it’s in the note", "文件夹在上，标签在下，都在一个列表里": "Folders above, tags below, all in one list",
 	"断网和恢复都看得见": "It shows when the network drops and comes back", "旧版工具栏上的都有": "Everything the old toolbar had", "旧版本能自己升上来": "Old versions update themselves",
@@ -814,5 +814,45 @@ func TestPiecesBack(t *testing.T) {
 	}
 	if dir := os.Getenv("DUCTER_PIECES_SHOTS"); dir != "" {
 		goingShot(t, tt, filepath.Join(dir, "edge-zh-light-back.png"), nil)
+	}
+}
+
+// Nothing done yet: what is begun leads. What moved since they last looked is one quiet line, only
+// when something did. Their own change is said in the talk. A tap is waited on until it is answered.
+func TestPiecesSays(t *testing.T) {
+	_, tt, _, _ := pieceUp(t, i18n.ZH, "begun", 1400, 900, true)
+	for _, want := range []string{"开工了 6 样，一共 12 样", "你上次看过以后，开工了 2 样", "剩 12"} {
+		if !hasText(tt, want) {
+			t.Errorf("begun: nothing says %q in %q", want, tt.Texts())
+		}
+	}
+	_, tt, _, _ = pieceUp(t, i18n.EN, "day4", 1400, 900, true)
+	if !hasText(tt, "2 finished and 3 begun since you last looked") {
+		t.Errorf("day4: %q", tt.Texts())
+	}
+	app, tt, sent, s := pieceUp(t, i18n.ZH, "fail", 1400, 900, true, func(app *App, _ *ui.Tester, _ *pieceScreen) {
+		app.S.ApplyEvent(protocol.NewEvent(300, piecesNow.UTC().Format(time.RFC3339), "default", protocol.TaskStream(mossID), protocol.OriginTask, protocol.KindPieces, map[string]any{"taskId": mossID, "theirs": []string{"侧边栏"}}))
+	})
+	for _, x := range tt.Texts() {
+		if strings.HasPrefix(x, "你上次看过") {
+			t.Errorf("nothing moved, and it says %q", x)
+		}
+	}
+	if !hasText(tt, "你说的改动记到了：侧边栏") {
+		t.Error("their change isn't said")
+	}
+	task := app.S.Task(mossID)
+	id := s.List.Items[0].ID
+	app.listAct(task, "good", id)
+	if n := len(listActs(*sent)); n != 1 || !app.listBusy(task, "good", id) {
+		t.Fatalf("sent %d, busy %v", n, app.listBusy(task, "good", id))
+	}
+	f, err := protocol.DecodeServerFrame([]byte(`{"t":"task_list_done","taskId":"` + mossID + `","op":"good","id":"` + id + `","ok":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Receive(f)
+	if tt.Frame(); app.listBusy(task, "good", id) {
+		t.Error("answered, and still waited on")
 	}
 }
