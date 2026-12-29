@@ -311,10 +311,10 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     if (text) (where.push("instr(body, ?) > 0"), args.push(text));
     // D-PENDING-START: only what was said to a task or noted about it, never its agent's own steps.
     const ofLines = !!own && kinds?.length === 1 && kinds[0] === "task_event";
-    const together = ofLines && !!lines?.whole();
+    // D1178: every task's events at once, for marks the index holds (fewer still than the lines). One task's own go by its stream.
+    const marked = hasMarked && !stream && kinds?.length === 1 && kinds[0] === "task_event" && (has?.length ? has.every((k) => markedKeys.has(k)) : text === MARKED_TEXT);
+    const together = ofLines && !marked && !!lines?.whole();
     if (ofLines && !together) where.push(LINES);
-    // D1178: every task's events at once, for marks the index holds. One task's own go by its stream.
-    const marked = !together && hasMarked && !stream && kinds?.length === 1 && kinds[0] === "task_event" && (has?.length ? has.every((k) => markedKeys.has(k)) : text === MARKED_TEXT);
     if (marked) where.push(MARKED);
     // D1205: the channel's whole history of a kind too (a start's reads): nearly all of such a kind is the channel's,
     // and by the stream's own index each row is its own trip to the disk.
