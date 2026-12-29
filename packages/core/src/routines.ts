@@ -572,7 +572,7 @@ export function createRoutines(opts: {
     const id = opts.goal?.(s.r.routineId) ? (s.running?.taskId ?? s.lastRun?.taskId) : undefined;
     const c = id ? tasks.get(id) : undefined;
     const st = c && c.attention !== "dropped" && c.attention !== "superseded" ? tasks.stopOf(c.taskId) : undefined;
-    return st?.why === "stop" ? st : undefined; // left stopped on its own card (D1164): that card said the next round runs
+    return st?.why === "stop" && !st.ended ? st : undefined; // left stopped on its own card (D1164): that card said the next round runs
   };
   /** Said once a Stop, however many rounds it holds. */
   const restsStopped = (s: State, scheduledFor: number): boolean => {
@@ -1719,7 +1719,7 @@ export function createRoutines(opts: {
     ofTask: (taskId) => byTask.get(taskId),
     roundOf(taskId) {
       const s = states.get(byTask.get(taskId) ?? "");
-      if (!s || s.r.state !== "active" || (s.running?.taskId ?? s.lastRun?.taskId) !== taskId) return undefined;
+      if (!s || s.r.state !== "active" || (s.running?.taskId ?? s.lastRun?.taskId) !== taskId || tasks.stopOf(taskId)?.ended) return undefined; // ended by them: the next round is a task of its own
       const next = view(s).nextAt;
       return { id: s.r.routineId, name: s.r.name, ...(opts.goal?.(s.r.routineId) ? { goal: true as const } : {}), ...(next ? { next } : {}) };
     },

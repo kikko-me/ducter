@@ -1,6 +1,6 @@
 // Minimal in-memory CoreApi for runner tests (core itself is W1).
 import type { Attention, Bodies, EventKind, LogEvent, OnHand, Residency, TaskCard } from "@ducter/protocol";
-import { createStands } from "@ducter/protocol/src/stands.ts";
+import { createStands, readStands } from "@ducter/protocol/src/stands.ts";
 import type { AppendInput, CoreApi, ToolHandler } from "@ducter/protocol/src/internal.ts";
 
 export interface FakeCore extends CoreApi {
@@ -132,4 +132,11 @@ export async function waitFor<T>(fn: () => T | undefined | false, label: string,
     if (Date.now() - start > timeoutMs) throw new Error(`timeout waiting for ${label}`);
     await new Promise((r) => setTimeout(r, 10));
   }
+}
+
+/** What a home that starts on these events believes of a Stop there (stands.ts): the same as the one that heard them. */
+export function stopAfterRestart(events: LogEvent[], taskId: string) {
+  const s = createStands();
+  readStands(s, (o) => events.filter((e) => (!o.stream || e.stream === o.stream) && (o.kinds as string[]).includes(e.kind) && e.seq >= o.fromSeq && (!o.has || o.has.some((k) => JSON.stringify(e.body).includes(JSON.stringify(k))))));
+  return s.of(taskId);
 }

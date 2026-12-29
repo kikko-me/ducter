@@ -2779,6 +2779,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   const workFrames: typeof work.frames = {
     ...work.frames,
+    // Resume ends their Stop on the task its rounds are worked in, on every door (D1229).
+    routine: async (id, action) => (action === "resume" && ongoingRef ? (await ongoingRef.act("routine", id, { action })).ok : work.frames.routine(id, action)),
     waiter: (id, action) => handoversRef?.act(id, action) ?? limitWaits.act(id, action) ?? (action === "handoff" ? Promise.resolve(false) : work.frames.waiter(id, action)),
     // D931: the person opened an Auto's page or one of its rounds: its reports are read.
     seen: (of) => {

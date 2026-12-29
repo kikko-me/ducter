@@ -56,7 +56,7 @@ export interface LogStore {
   append<K extends EventKind>(e: AppendInput<K>): LogEvent<K>;
   /** has: only events whose body names at least one of these JSON keys (`"key"`), checked by the store before any is parsed (D1055).
    *  text: only events whose body holds this plain text somewhere (D1058; a tool name with its server's prefix). The caller still checks what it reads. */
-  read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; has?: string[]; text?: string }): LogEvent[];
+  read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string }): LogEvent[];
   // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
   search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
   head(): number;

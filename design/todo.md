@@ -5736,3 +5736,9 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **Two profiles that fail on one computer for the same kind of reason:** the second one's line isn't said while the first
   lasts, in the message or on the card. *Trigger:* someone meets it.
 - **A worker from before this** still says "installed", and needs its update first. *Trigger:* none; it goes away with updates.
+
+## A Stop, after D1229
+
+- **Moving a stopped task ends the Stop and starts nothing.** Asked for by the person, the move is a word of theirs, so what comes in
+  next is heard there; the task itself rests until then, on a card that doesn't say why. *Trigger:* someone moves a stopped task and
+  waits for it; then the move either keeps the Stop or says Continue there.

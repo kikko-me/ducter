@@ -12,8 +12,11 @@ export class Agent implements HarnessPort {
   live: Sess[] = [];
   steer = true;
   opening = 0;
+  /** Why no session opens now. */
+  fails?: string;
   async start(spec: SessionSpec) {
     if (this.opening) await Bun.sleep(this.opening);
+    if (this.fails) throw new Error(this.fails);
     const s = new Sess(this, spec.resumeSessionId ?? "native-1");
     this.live.push(s);
     return s;
@@ -109,7 +112,7 @@ export async function start() {
   await h.runner.whenStarted(ID); await Bun.sleep(20);
   await flush();
   const again = async (from: Home) => (await from.stop(), boot(t.dir, from.clock.now(), world));
-  return { h, world, again };
+  return { h, world, again, dir: t.dir };
 }
 
 export const real = () => Bun.sleep(40);

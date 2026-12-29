@@ -17,9 +17,11 @@ export interface TaskStop {
   came: number;
   /** Nothing of its was cut off: no turn ran and no word waited. */
   rested?: true;
+  /** They ended the task since: nothing starts in it, and it holds nothing beside it any more (its Auto's next round is a task of its own). */
+  ended?: true;
 }
 
-type Standing = Omit<TaskStop, "came"> & { came: Set<number> };
+type Standing = Omit<TaskStop, "came" | "ended"> & { came: Set<number> };
 interface Raw { stands?: unknown; stop?: unknown; rested?: unknown; stalls?: unknown; owed?: unknown; cause?: unknown; answer?: boolean; opening?: unknown; letGo?: unknown; carried?: unknown; endedByPerson?: unknown }
 
 export interface Stands {
@@ -28,14 +30,19 @@ export interface Stands {
   of(taskId: string): TaskStop | undefined;
   /** Where they last stopped or ended it, and have not gone on since; 0: nowhere. */
   place(taskId: string): number;
+  /** Where a Stop of theirs last ended: their words, Continue, or a move they asked for. 0: never. */
+  wentOn(taskId: string): number;
   /** The tasks a Stop stands on. */
   tasks(): string[];
+  /** The first event that anything standing on it rests on: a Stop, or an older card they left it stopped on. */
+  since(taskId: string): number;
 }
 
 export function createStands(): Stands {
   const stops = new Map<string, Standing>();
   const lefts = new Map<string, Standing>();
   const ended = new Map<string, number>();
+  const wentOn = new Map<string, number>();
   /** Cards that ask about a task that kept stopping: which task each is about. */
   const asks = new Map<string, string>();
   const standing = (taskId: string) => stops.get(taskId) ?? lefts.get(taskId);
@@ -62,7 +69,7 @@ export function createStands(): Stands {
       const { taskId } = b;
       if (raw.endedByPerson === true) ended.set(taskId, e.seq);
       if (typeof raw.stands === "boolean") {
-        if (!raw.stands) return ended.delete(taskId), stops.delete(taskId) ? taskId : undefined;
+        if (!raw.stands) return wentOn.set(taskId, e.seq), ended.delete(taskId), stops.delete(taskId) ? taskId : undefined;
         const place = typeof raw.stop === "number" ? raw.stop - 0.5 : e.seq;
         const had = stops.get(taskId);
         // One asked for before another that stands moves nothing back.
@@ -84,23 +91,34 @@ export function createStands(): Stands {
     },
     of(taskId) {
       const s = standing(taskId);
-      return s && { ...s, came: s.came.size };
+      return s && { ...s, came: s.came.size, ...((ended.get(taskId) ?? 0) > s.seq ? { ended: true as const } : {}) };
     },
     place: (taskId) => Math.max(stops.get(taskId)?.place ?? 0, ended.get(taskId) ?? 0),
+    wentOn: (taskId) => wentOn.get(taskId) ?? 0,
     tasks: () => [...new Set([...stops.keys(), ...lefts.keys()])],
+    since: (taskId) => Math.min(...[stops, lefts].flatMap((m) => m.get(taskId)?.seq ?? [])),
   };
 }
 
-/** What a home that starts reads to know it again: few events, by the Log's own index, then only the streams a Stop stands on. */
+/**
+ * What a home that starts reads to know it again: the same events the home heard, through the same `fold`, in the
+ * Log's order, so a restart believes what was true before it. Only which streams to open is worked out first: a
+ * task whose marks alone leave nothing standing has nothing standing (what the rest adds only ends or counts).
+ */
 export function readStands(s: Stands, read: (o: { stream?: string; kinds: ("decision" | "decision_resolved" | "report" | "task_event")[]; has?: string[]; fromSeq: number; limit: number }) => LogEvent[]): void {
   const all = { fromSeq: 0, limit: Number.MAX_SAFE_INTEGER };
   const cards = read({ ...all, kinds: ["decision"], has: ["stalled"] });
   const about = new Set(cards.map((e) => (e.body as Bodies["decision"]).decisionId));
   const answers = about.size ? read({ ...all, kinds: ["decision_resolved"] }).filter((e) => about.has((e.body as Bodies["decision_resolved"]).decisionId)) : [];
-  for (const e of [...cards, ...answers, ...read({ ...all, kinds: ["task_event"], has: ["stands"] }), ...read({ ...all, kinds: ["task_event"], has: ["endedByPerson"] })].sort((a, b) => a.seq - b.seq)) s.fold(e);
-  for (const taskId of s.tasks()) {
-    const { seq } = s.of(taskId)!;
-    const o = { stream: `task:${taskId}`, fromSeq: seq + 1, limit: Number.MAX_SAFE_INTEGER };
-    for (const e of [...read({ ...o, kinds: ["report"] }), ...["owed", "letGo", "carried", "stalls"].flatMap((k) => read({ ...o, kinds: ["task_event"], has: [k] }))].sort((a, b) => a.seq - b.seq)) s.fold(e);
+  const events = new Map<number, LogEvent>();
+  const add = (es: LogEvent[]) => es.forEach((e) => events.set(e.seq, e));
+  const inOrder = () => [...events.values()].sort((a, b) => a.seq - b.seq);
+  add([...cards, ...answers, ...read({ ...all, kinds: ["task_event"], has: ["stands", "endedByPerson"] })]);
+  const marks = createStands();
+  for (const e of inOrder()) marks.fold(e);
+  for (const taskId of marks.tasks()) {
+    const o = { stream: `task:${taskId}`, fromSeq: marks.since(taskId), limit: Number.MAX_SAFE_INTEGER };
+    add([...read({ ...o, kinds: ["report"] }), ...read({ ...o, kinds: ["task_event"], has: ["owed", "letGo", "carried", "stalls"] })]);
   }
+  for (const e of inOrder()) s.fold(e);
 }

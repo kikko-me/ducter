@@ -61,7 +61,7 @@ const APART_MS = 20_000;
 
 export interface NextStepDeps {
   log: LogStore;
-  tasks: Pick<CoreRegistry, "get" | "pendingDecisions" | "openQuestions" | "asideOnly" | "stoppedAt">;
+  tasks: Pick<CoreRegistry, "get" | "pendingDecisions" | "openQuestions" | "asideOnly" | "stoppedAt" | "wentOnAt">;
   runner: () => Pick<Runner, "send"> | undefined;
   clock?: Clock;
   /** The open pull requests it looks after, as last seen. */
@@ -189,6 +189,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const ofRoutine = new Map<string, number>();
   /** When it was last paused for stopping again and again, or left so on that card (D1164). */
   const pausedAt = new Map<string, number>();
+  /** What they had asked for and came: at `seq`, asked for at `said`. Whether that was after their Stop is read, never kept. */
+  const brought = new Map<string, { seq: number; said: number }[]>();
   /** The person's last answer to a question of it: `answered` keeps only the last three, whoever gave them. */
   const theirs = new Map<string, number>();
   /** D1222: cards the person hasn't answered, and each task's questions that were kept from them (step: how the work stood then). */
@@ -246,22 +248,27 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (b.state === "cancelled" && b.replacedBy) return;
       if (!b.taskId || b.limit || b.wakes === undefined && b.routineId) return;
       // What they asked for after it came: from there it goes on, as with a word of theirs.
-      if (b.state === "fired" && b.said && saidSinceStop(b.taskId, b.said)) theirs.set(b.taskId, e.seq);
+      if (b.state === "fired" && b.said) {
+        const { said } = b;
+        brought.set(b.taskId, [...(brought.get(b.taskId) ?? []).filter((x) => x.said > said), { seq: e.seq, said }]); // an older one asked for no later adds nothing
+      }
       if (e.origin === "user") stop(b.taskId, "wait", b.state === "cancelled" ? placeOf(e, b.stop) : undefined);
     }
   };
-  for (const e of [
-    ...log.read({ fromSeq: 0, limit: ALL, kinds: [...FOLDED] }),
-    ...log.read({ fromSeq: 0, limit: ALL, kinds: ["waiter"], has: ["cancelled"] }).filter((e) => e.origin === "user"),
-    ...log.read({ fromSeq: 0, limit: ALL, kinds: ["waiter"], has: ["said"] }).filter((e) => !((e.body as Bodies["waiter"]).state === "cancelled" && e.origin === "user")),
-  ].sort((a, b) => a.seq - b.seq)) fold(e);
+  // The same events the home heard, through the same `fold`, in the Log's order. Of the waits (the most of them by far)
+  // only those it acts on: the person's own, and what they had asked for.
+  const past = new Map<number, LogEvent>();
+  for (const q of [{ kinds: [...FOLDED] }, { kinds: ["waiter" as const], origin: "user" as const }, { kinds: ["waiter" as const], has: ["said"] }])
+    for (const e of log.read({ fromSeq: 0, limit: ALL, ...q })) past.set(e.seq, e);
+  for (const e of [...past.values()].sort((a, b) => a.seq - b.seq)) fold(e);
 
   /** Their last words to it, or their last answer to a question of its. */
-  const lastWord = (taskId: string) => Math.max(o.said(taskId).reduce((n, x) => Math.max(n, x.seq), 0), theirs.get(taskId) ?? 0);
+  const lastWord = (taskId: string) => Math.max(o.said(taskId).reduce((n, x) => Math.max(n, x.seq), 0), theirs.get(taskId) ?? 0, ...(brought.get(taskId) ?? []).flatMap((x) => (saidSinceStop(taskId, x.said) ? x.seq : [])));
   /** The person stopped, paused or ended it and has said nothing to it since. */
   const stoppedByThem = (taskId: string): boolean => {
     const at = lastStop(taskId);
-    return at > 0 && at > lastWord(taskId);
+    // What a Stop held of it (its wait, its rounds) was stopped with it, and went on with it, brought back or not.
+    return at > 0 && at > Math.max(lastWord(taskId), tasks.wentOnAt(taskId));
   };
 
   /** D1222: those questions stay kept until they say something. */
