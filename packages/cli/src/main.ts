@@ -907,6 +907,16 @@ export async function run(argv: string[]): Promise<number | "running"> {
     }
   };
 
+  if (process.platform === "linux")
+    host.browser = async () => {
+      const [{ findChrome }, { createCanStart }, { askHere }] = await Promise.all([import("@ducter/core/src/browser/chrome.ts"), import("@ducter/core/src/browser/can-start.ts"), import("@ducter/core/src/browser/run.ts")]);
+      if (!findChrome(dataDir) || askHere(dataDir)) return undefined;
+      const s = createCanStart({ dataDir, find: () => findChrome(dataDir) });
+      await s.look();
+      const trouble = s.trouble();
+      return trouble ? { trouble } : {};
+    };
+
   switch (args.command) {
     case "doctor":
       return cmdDoctor(ctx);

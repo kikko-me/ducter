@@ -5656,6 +5656,10 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   count as kept. The turns are then resumed as after a crash. Nights no longer lean on it (D1232); an update by hand does. *Fix:*
   `systemd-run --scope` without `--user` when it runs as root. *Trigger:* a root server whose turns are cut by an update, or the next work on holders.
 - **Watchtower leaves a container stopped when it is killed between the stop and the rename** (D1232), a second at most. *Trigger:* anyone it happens to; then a fix sent there.
+- **A permission allowed in words leaves its card open** (D1232's last check; suspected from the code, not reproduced; the same before D1232). After "Allow" said
+  in the conversation the card stays, so a crash after that says nobody answered. *Trigger:* the next work on asks, or anyone who sees such a card.
+- **A restart of the home starts a kept question's twelve hours anew** (D1232's last check; suspected, not reproduced), so a home that restarts often may hold
+  a worker's update longer than half a day. *Trigger:* a computer that stays behind because of an old question.
 
 ## Fewer questions, after D1222
 
@@ -5719,3 +5723,10 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   in the meantime arrives as the newer one under the older note. *Trigger:* a tester that tried another build than its note named.
 - **A report's line for a pull request's owner that isn't held** waits up to five minutes in memory for the next look, and a restart in
   between loses it (the partner has the report). *Trigger:* one record for all of it comes with `ducter/keeps-on-steps`.
+
+## Ducter's browser that can't start, after D1230
+
+- **Ducter runs the line itself behind a Go.** Only where `sudo -n` already works for the user it runs as (many cloud servers), with
+  the whole line on the card; anywhere else the line stays the person's to copy. *Trigger:* the author's yes, or a second person who
+  meets it and doesn't know how to open a terminal on their server.
+- **A worker from before this** still says "installed", and needs its update first. *Trigger:* none; it goes away with updates.

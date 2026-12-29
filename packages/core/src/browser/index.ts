@@ -3,7 +3,10 @@
 import { askHere, type BrowserAsk } from "./run.ts";
 import type { DucterBrowserPort, LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { CoreMcpHub } from "../mcp.ts";
-import { installChrome, setupTrouble, type InstallResult, type InstallStep } from "./chrome.ts";
+import { installChrome, installTrouble, launchChrome, type InstallResult, type InstallStep, type LaunchOptions } from "./chrome.ts";
+import { createCanStart, type CanStartOptions } from "./can-start.ts";
+import { troubleLine, troubleOf, type BrowserTrouble } from "./trouble.ts";
+import { readAbilitySettings } from "@ducter/protocol/src/abilities.ts";
 import { createBrowserHost, type BrowserHost, type HostOptions } from "./host.ts";
 import { createLive, type Live, type LiveDeps } from "./live.ts";
 import { createSites, type Sites } from "./sites.ts";
@@ -25,7 +28,8 @@ export type BrowserSetup =
   | { state: "installing"; step?: InstallStep }
   /** The image, on a system that can't fence Chrome in: it waits for the person's second tap (run.ts). */
   | { state: BrowserAsk }
-  | { state: "deps"; command: string; why?: "sandbox" | "image" }
+  /** It is here and can't start, judged by starting it (can-start.ts). */
+  | { state: "trouble"; trouble: BrowserTrouble }
   | { state: "failed"; message: string };
 
 export interface DucterBrowser {
@@ -34,6 +38,8 @@ export interface DucterBrowser {
   sites: Sites;
   port: DucterBrowserPort;
   setup(): BrowserSetup;
+  /** After a judging start under way (can-start.ts). */
+  settled(): Promise<void>;
   /** D154: start it on the persona's profile, load a page (example.com), quit; which browser and how long. */
   check(url?: string): Promise<BrowserCheck>;
   /** D154: which browser the persona's profile runs on. */
@@ -55,6 +61,12 @@ export interface DucterBrowserOptions extends HostOptions {
   /** Test seam: the installer. It is given the install's AbortSignal, so a fake can stop too. */
   ask?: () => BrowserAsk | undefined;
   installer?: (signal?: AbortSignal) => Promise<InstallResult>;
+  /** Test seam: one real start of Chrome, and what a proof stands on (tests start none without it). */
+  proof?: Pick<CanStartOptions, "prove" | "on" | "facts" | "now" | "everyMs">;
+  /** A task met a Chrome that can't start on this profile ("@<worker>:…" for a worker's): what the task hears. */
+  cantStart?: BrowserToolsDeps["cantStart"];
+  /** One of its browser tools answered. */
+  works?: BrowserToolsDeps["works"];
   /** D157: the paired workers, whose own Ducter browser the main drives over their socket. */
   workers?: () => WorkerLinks | undefined;
   /** D157: the version of Ducter's browser a worker reported (its 上网 detail). */
@@ -82,7 +94,19 @@ export interface DucterBrowserOptions extends HostOptions {
 }
 
 export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
-  const home = createBrowserHost({ ...o, exit: () => readExitSettings(o.dataDir), ...(o.proxyAuth ? { proxyAuth: o.proxyAuth } : {}) });
+  const starts = o.launch ?? ((x: LaunchOptions) => launchChrome(x));
+  const launch = async (x: LaunchOptions) => {
+    try {
+      const l = await starts(x);
+      void proof.heard(true);
+      return l;
+    } catch (e) {
+      // Whose trouble it is, the computer's or this launch's, is known before the task hears of it.
+      if (troubleOf(e)) await proof.heard(false);
+      throw e;
+    }
+  };
+  const home = createBrowserHost({ ...o, launch, exit: () => readExitSettings(o.dataDir), ...(o.proxyAuth ? { proxyAuth: o.proxyAuth } : {}) });
   // D157: each worker's own browser, driven over its socket; made the first time it's needed.
   const remotes = new Map<string, BrowserHost>();
   const host = routedHost(home, (deviceId) => {
@@ -94,6 +118,7 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
       dataDir: o.dataDir,
       ...(o.lang ? { lang: o.lang } : {}),
       ...(o.idleMs ? { idleMs: o.idleMs } : {}),
+      ...(o.onStart ? { onStart: o.onStart } : {}),
       version: () => o.workerBrowserVersion?.(deviceId),
       // D840: the worker's own Exit (never the home's), and the password the home keeps for it.
       exitOf: () => o.workerExit?.(deviceId),
@@ -105,7 +130,7 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
   const notes = createBrowserNotes();
   const live = createLive({ host, decisions: o.decisions, tasks: o.tasks as LiveDeps["tasks"], persona: o.persona, notes, ...(o.tell ? { tell: o.tell } : {}) });
   const sites = createSites(host);
-  registerBrowserTools({ mcp: o.mcp, host, log: o.log, tasks: o.tasks as any, notes, ...(o.scrub ? { scrub: o.scrub } : {}), ...(o.signInWhy ? { signInWhy: o.signInWhy } : {}), ...(o.mayPay ? { mayPay: o.mayPay } : {}), ...(o.media ? { media: o.media } : {}), ...(o.signInElsewhere ? { signInElsewhere: o.signInElsewhere } : {}), ...(o.chromeSites ? { chromeSites: o.chromeSites } : {}) });
+  registerBrowserTools({ ...(o.cantStart ? { cantStart: o.cantStart } : {}), ...(o.works ? { works: o.works } : {}), mcp: o.mcp, host, log: o.log, tasks: o.tasks as any, notes, ...(o.scrub ? { scrub: o.scrub } : {}), ...(o.signInWhy ? { signInWhy: o.signInWhy } : {}), ...(o.mayPay ? { mayPay: o.mayPay } : {}), ...(o.media ? { media: o.media } : {}), ...(o.signInElsewhere ? { signInElsewhere: o.signInElsewhere } : {}), ...(o.chromeSites ? { chromeSites: o.chromeSites } : {}) });
   const fns = new Set<() => void>();
   const changed = () => fns.forEach((f) => f());
   let installing: Promise<InstallResult> | undefined;
@@ -118,13 +143,31 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
   const testInstaller = async (): Promise<InstallResult> => ({ ok: false, reason: "failed", message: "not in tests" });
   const root = o.root ?? process.getuid?.() === 0;
 
+  const env = o.env ?? process.env;
+  // D154: asked whether browsing works, the partner looks itself (no task): on a server, or
+  // wherever Ducter's own browser is the one tasks use.
+  const ducterMode = () => (o.platform ?? process.platform) === "linux" || /^ducter$/i.test((env.DUCTER_BROWSER_DRIVER ?? "").trim());
+  const asks = () => (o.ask ? o.ask() : askHere(o.dataDir));
+  const proof = createCanStart({
+    dataDir: o.dataDir,
+    find: () => home.find(),
+    may: () => !installing && !/^(0|off|false|no)$/i.test((env.DUCTER_BROWSER ?? "").trim()) && readAbilitySettings(o.dataDir).web !== false && !asks(),
+    ahead: ducterMode,
+    changed,
+    ...(o.proof ?? {}),
+  });
+  if (!testing || o.proof) proof.start();
+
   const setup = (): BrowserSetup => {
     if (installing) return { state: "installing", ...(step ? { step } : {}) };
-    const ask = o.ask ? o.ask() : askHere(o.dataDir);
+    const ask = asks();
     if (ask) return { state: ask };
     const found = host.find();
+    // One Ducter's installer just named the trouble of, on a Chrome that isn't recorded, is as good as proven.
+    const trouble = found ? proof.trouble() : last && installTrouble(last);
+    if (trouble) return { state: "trouble", trouble };
     if (found) return { state: "ready", version: found.version ?? "system" };
-    if (last && !last.ok) return setupTrouble(last);
+    if (last && !last.ok && last.reason === "failed") return { state: "failed", message: last.message };
     return { state: "missing" };
   };
 
@@ -142,11 +185,13 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
     })().then((r) => {
       last = r;
       installing = undefined;
+      const trouble = installTrouble(r);
+      if (r.ok || trouble) proof.proven(trouble);
       controller = undefined;
       step = undefined;
       changed();
       if (r.ok) console.log(`[ducter] browser: Chrome ${r.version} installed at ${r.path}`);
-      else console.warn(`[ducter] browser: install ${r.reason === "failed" ? `failed: ${r.message}` : `needs: ${r.command}`}`);
+      else console.warn(`[ducter] browser: install ${r.reason === "failed" ? `failed: ${r.message}` : troubleLine(installTrouble(r)!)}`);
       return r;
     });
     return installing;
@@ -154,6 +199,7 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
 
   const port: DucterBrowserPort = {
     async status() {
+      await proof.settled();
       const s = setup();
       if (s.state === "ready") return { ok: true, version: s.version };
       const why =
@@ -163,12 +209,8 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
             ? "browsing in Ducter's container is an experiment nobody independent has checked, so it stays off until the person reads that on this computer's card in Devices (Browse the web, 上网) and turns it on themselves"
           : s.state === "unfenced"
             ? "this system can't hold Ducter's browser apart from what Ducter keeps in this container, so it stays off until the person reads that on its card in Devices (Browse the web, 上网) and turns it on themselves"
-          : s.state === "deps"
-            ? s.why === "sandbox"
-              ? `This system doesn't let Ducter's browser start its sandbox; run once: ${s.command}`
-              : s.why === "image"
-                ? `This container's image is too old for Ducter's browser. A newer image has what it needs; run in the folder with compose.yaml: ${s.command}`
-                : `Ducter's browser needs system libraries here; run: ${s.command}`
+          : s.state === "trouble"
+            ? `${troubleLine(s.trouble)}. Trying again won't help until that is mended; browsing here comes back by itself then`
             : s.state === "failed"
               ? `Ducter's browser couldn't be set up here: ${s.message}`
               : "Ducter's browser isn't installed on this device: add Browse the web (上网) in Devices, or run `ducter ability add browser`";
@@ -180,12 +222,11 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
   };
 
   const profile = () => profileName(o.persona);
-  const check = (url?: string) => checkBrowser(host, setup(), profile(), url);
+  const check = async (url?: string) => {
+    await proof.settled();
+    return checkBrowser(host, setup(), profile(), url);
+  };
 
-  // D154: asked whether browsing works, the partner looks itself (no task): on a server, or
-  // wherever Ducter's own browser is the one tasks use.
-  const env = o.env ?? process.env;
-  const ducterMode = () => (o.platform ?? process.platform) === "linux" || /^ducter$/i.test((env.DUCTER_BROWSER_DRIVER ?? "").trim());
   if (ducterMode())
     o.mcp.register(
       "partner",
@@ -201,6 +242,7 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
     sites,
     port,
     setup,
+    settled: () => proof.settled(),
     check,
     about: () => host.about(profile()),
     install,
@@ -218,6 +260,7 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
     stop: async () => {
       // A download/unpack in flight is part of this home: stop it before the home goes, so it
       // cannot recreate <dataDir>/browser after the caller removed the folder (issue #308).
+      proof.stop();
       controller?.abort();
       await installing?.catch(() => {});
       await host.stop();

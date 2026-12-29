@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.343 - 2026-12-30
+
+<!-- whats-new
+zh: 浏览器打不开会说清原因和修法；容器里的 Ducter 可以自己更新
+en: A browser that can't start says why; a Ducter in a container can update itself
+-->
+
+**A server's browser that can't start**
+- When a task needs the browser on a computer and it can't start, Ducter tells you once why, with the one line to copy when
+  there is one. Before, tasks only said the browser took too long, and kept trying.
+- Once it's mended, the tasks that were waiting carry on by themselves. No restart, and nothing to tap. (A computer with an
+  older Ducter needs one tap on **Try again** on its card.)
+- If yours is already in this state, Ducter finds it after this update and says so on that computer's card in **Your devices**. That includes a
+  Ducter that was moved to another computer or user, restored, or whose system was upgraded.
+- **See how to mend it** on a waiting task opens that computer's card at the line. `ducter doctor` says it too.
+- Ducter never runs the line for you, and never starts the browser without its security sandbox.
+
+**A Ducter in a container**
+- It can update itself at night, if you add a second container beside it. That one gets control of Docker, so it's your choice, and
+  [the install page](https://ducter.ai/docs/install#on-a-nas-or-any-computer-with-docker) says what you hand over. Run the usual update line once
+  first: versions before this one can't be updated this way.
+- It asks Ducter before it changes anything. While a task or a reply is under way, or you were just talking, it waits for the next night.
+- **Your devices** says when it last looked, and gives you the line to run if nothing new has come in for three nights.
+- A new version that keeps stopping no longer restarts for ever without a word. Ducter's page says what happened and what to run.
+
+**Automatic updates at night**
+- They wait for work under way on any of your computers, for a call, and for a talk you were just having. A task that only waits doesn't hold
+  them up.
+- Your other computers no longer update to a newer version than the Ducter they belong to.
+- A permission question that was open when Ducter restarted is asked again, instead of being lost.
+
 ## 0.1.342 - 2026-12-29
 
 <!-- whats-new

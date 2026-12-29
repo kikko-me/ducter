@@ -14,7 +14,7 @@ ducter doctor
 
 It looks at everything Ducter depends on: git, Claude Code and Codex (installed, and signed
 in), Nowledge Mem, the browser helper (cua-driver), the port Ducter uses, and its data folder. On a
-Linux server it also checks the [clock](install.md#keep-the-clock-right).
+Linux server it also checks the [clock](install.md#keep-the-clock-right) and whether Ducter's own browser can start there.
 Anything missing comes with the one command that fixes it. Items marked optional can wait.
 
 The Mac app runs the same check-up by itself when it starts, and shows only what blocks.
@@ -243,6 +243,23 @@ switches are for CuaDriver, not for Ducter. If a step won't turn green:
 - macOS may ask to reopen CuaDriver after the screen switch; that's fine.
 - Google Chrome (or Microsoft Edge) needs to be in Applications.
 - From Terminal, `cua-driver update --apply` updates an old driver.
+
+### The browser on a server can't start
+
+That computer's card in **Your devices** says what is wrong and what to do, and `ducter doctor` on that computer
+says it too. When a task needs that browser, Ducter also tells you once, in the conversation, and the task has
+**See how to mend it**, which opens the card.
+
+- **The system doesn't let it start its security sandbox** (Ubuntu 23.10 and later, 24.04 included). Copy the
+  line and run it once in a terminal on that computer. It allows only Ducter's copy of Chrome, and the sandbox stays on.
+  It is made for the folder Ducter's browser is in now, so after you move Ducter's data, run the new line.
+- **A few system libraries are missing.** Run the line (`sudo apt-get install …`) once.
+- **The disk is full**, or **there isn't enough memory**. Free some up.
+- **Anything else**: the card says what the browser itself said as it closed.
+
+You don't need to restart Ducter. Once you ran the line or freed some of the disk, it notices within a minute, and
+the tasks that were waiting carry on by themselves. After anything else it tries again now and then; **Try again** on the
+card does it at once. If that computer has an older Ducter, tap **Try again** there after you ran the line.
 
 ### A website sign-in got lost
 

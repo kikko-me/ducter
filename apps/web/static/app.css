@@ -7326,6 +7326,7 @@ button.dev-name {
 @media (hover: none) { .chip-i { opacity: 1; } }
 .dc-note { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--bg); font-size: var(--sm); line-height: 1.55; color: var(--ink-soft); animation: dc-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 :lang(zh) .dc-note { line-height: 1.75; }
+.dc-note .lend-copy { margin-top: 10px; }
 .dc-note .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 
 .dc-via { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 16px; font-size: var(--sm); color: var(--ink-muted); }

@@ -320,7 +320,7 @@ makes every container in that compose file anew, not only Ducter's.
 controls the computer. Its version is fixed, so nothing of another project's comes in unseen; a newer one is a
 number the person changes.
 
-**Known gaps.** The labels came after 0.1.342: beside an older image the updater passes over Ducter without a word, until the
+**Known gaps.** The labels are there from 0.1.343: beside an older image the updater passes over Ducter without a word, until the
 person has run the line once (install.md says it first). Killed in the second between stopping the old container and renaming it, the updater leaves Ducter
 stopped, and its next look doesn't start it (it passes over stopped containers, and has to: a Ducter that moved away must
 stay stopped); the line does. A new version that runs and then misbehaves isn't undone. A look that comes in the few

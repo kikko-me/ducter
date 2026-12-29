@@ -1,6 +1,7 @@
 // D1149 (research/323): a computer that falls asleep under a working task stops it without a word. While
 // a turn runs here, macOS is asked not to sleep for idleness (`caffeinate -i`); the screen still turns
 // off, closing the lid still sleeps, and on a low battery the computer is let go.
+import { hasEnded } from "@ducter/protocol/src/which.ts";
 const LOOK_MS = 15_000;
 /** Between two turns of the same work: not let go and taken again. */
 const LINGER_MS = 60_000;
@@ -23,7 +24,7 @@ const mac: AwakeSys = {
   hold() {
     const p = Bun.spawn(["/usr/bin/caffeinate", "-i", "-w", String(process.pid)], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
     p.unref();
-    return { stop: () => p.kill(), ended: () => p.exitCode !== null };
+    return { stop: () => p.kill(), ended: () => hasEnded(p) };
   },
   async low() {
     const p = Bun.spawn(["/usr/bin/pmset", "-g", "batt"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });

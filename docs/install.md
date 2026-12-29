@@ -419,7 +419,7 @@ over: **this container gets control of Docker, and whoever controls it controls 
 [Watchtower](https://github.com/nicholas-fedor/watchtower), another project's open-source program, held to one
 version here. If you'd rather not, leave it out: the line above always does the same.
 
-1. **First, run the update line above once.** Only versions after 0.1.342 can be updated this way: beside an
+1. **First, run the update line above once.** Only versions from 0.1.343 can be updated this way: beside an
    older one, the second container does nothing, and doesn't say so.
 2. **Then put this under `ducter:`** in the same `compose.yaml`, with your own time zone, and run
    `docker compose up -d`:
