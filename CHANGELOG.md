@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.344 - 2026-12-30
+
+<!-- whats-new
+zh: 在本机用过 Nowledge Mem，再登录云端也能连上了
+en: Nowledge Mem connects in the cloud after you used it on this computer
+-->
+
+**Connecting Nowledge Mem**
+- If you had used Nowledge Mem on your own computer and then signed in to the cloud, connecting could stop with "This Context name
+  already has a manual selection", and **Try again** never helped. Ducter now takes another name by itself, and leaves the earlier
+  connection as it is.
+- If you are stuck there, update Ducter and tap **Try again** once.
+
 ## 0.1.343 - 2026-12-30
 
 <!-- whats-new
