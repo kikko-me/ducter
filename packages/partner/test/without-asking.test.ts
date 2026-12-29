@@ -102,7 +102,34 @@ test("words relayed through the CLI never count as theirs: not a message, not a 
   expect(core.decisions.resolution(d.decisionId)!.said).not.toContain("转达");
 });
 
-// D1222: ask_first holds over whatever was let go.
+// D1227: finishing their own reviewed pull requests: their words only bring up the card, for owners said by
+// their whole names; their own tap on it keeps it (core/test/finish-card.test.ts). ask_first holds over all.
+test("pr_finish: words put up the card and keep nothing; a wider or a guessed owner puts up none", async () => {
+  for (const s of core.standing.list()) core.standing.revoke(s.id);
+  const cards = () => core.log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).map((e) => e.body as { decisionId: string; question: string; finish?: { orgs: string[] } }).filter((d) => d.finish);
+  const said = "acme-labs 里我自己的 PR，另一个任务独立复查过当前提交、检查全绿、没人拦着、也不是草稿，就直接 /lgtm 或合并，不用再问我";
+  const only = "看一下 umbra/board#12 怎么样了";
+  for (const text of [said, only]) core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
+  const no = [
+    { said }, { owners: ["acme"], said }, { owners: ["acme-labs", "other"], said }, { owners: ["acme-labs"], said: "acme-labs PRs may merge" }, { owners: ["acme-labs"], task: "bs1", said }, { owners: ["umbra"], said: only },
+    { owners: ["acme-labs"], ask: "d_fin1" },
+  ];
+  // A yes to some other card of the partner's keeps nothing, whatever it said.
+  core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d_fin1", question: "acme-labs 里你自己的 PR，复查通过就由我合并？", goLabel: "以后直接合并", defaultOption: "hold", reversible: false } });
+  core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d_fin1", option: "go", by: "user" } });
+  for (const x of no) expect([x, (await call({ do: "keep", action: "pr_finish", ...x })).ok]).toEqual([x, false]);
+  expect((await call({ do: "answer", action: "pr_finish", ask: "d_1" })).ok).toBe(false); // never a task's ask
+  expect(cards()).toEqual([]);
+  const r = await call({ do: "keep", action: "pr_finish", owners: ["acme-labs"], said });
+  expect(r).toMatchObject({ ok: true, kept: false, card: true });
+  expect([core.standing.list(), cards().length]).toEqual([[], 1]);
+  core.decisions.decide(cards()[0]!.decisionId, "go");
+  expect(core.standing.list()).toEqual([expect.objectContaining({ action: "pr_finish", orgs: ["acme-labs"], text: said })]);
+  core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "PR 还是先问我" } });
+  expect((await call({ do: "take_back", action: "pr_finish", said: "PR 还是先问我" })).ok).toBe(true);
+  expect(core.standing.list()).toEqual([]);
+});
+
 test("ask_first stops every kept go at once, for everything or one task, until it is taken back", async () => {
   for (const s of core.standing.list()) core.standing.revoke(s.id);
   core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "review 直接发。从现在起什么都先问我。这个任务先问我。不用先问了" } });

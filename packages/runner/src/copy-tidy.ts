@@ -17,6 +17,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { ducterFolder, worktreesRoots } from "@ducter/protocol/src/ducter-folder.ts";
+import { remoteKey } from "@ducter/protocol/src/clones.ts";
 import { diskKeep } from "@ducter/protocol/src/room.ts";
 
 const HOUR = 3600_000;
@@ -112,6 +113,36 @@ async function findCopies(dir: string, depth = 0, out: string[] = []): Promise<s
   if (depth < DEPTH) for (const e of es) if (e.isDirectory() && !SKIP.has(e.name)) await findCopies(join(dir, e.name), depth + 1, out);
   return out;
 }
+/** How git's own record of a copy (its reflog) begins the line of a commit made there; one that was fetched, pulled or checked out begins otherwise. */
+const MADE_HERE = /^commit\b|^(revert|am): |^cherry-pick: (?!fast-forward$)|^(rebase|pull)\b.*?\((pick|reword|edit|squash|fixup|continue|merge)\): |^(merge|pull)\b.*: Merge made by /;
+/**
+ * D1227: the commits made in a task's own copies: where it works, the worktrees inside that, and what it cloned into
+ * its scratch, by the repository each is a copy of. `since` (seconds): in a folder it shares with others, only from then on.
+ * Undefined: the folder it works in is gone, or one of its copies doesn't answer.
+ */
+export interface Made { repo?: string; commits: string[] }
+export async function madeHere(dataDir: string, a: { taskId: string; cwd: string; since?: number }): Promise<Made[] | undefined> {
+  const at = await realpath(a.cwd).catch(() => undefined);
+  if (!at) return undefined;
+  const own = (await git(at, ["worktree", "list", "--porcelain"], 10_000)).out.split("\n").flatMap((l) => (l.startsWith("worktree ") ? [l.slice(9)] : [])).filter((p) => within(p, at));
+  const mine = /^[\w-]+$/.test(a.taskId) ? await findCopies(join(dataDir, "scratch", a.taskId)) : [];
+  const out = new Map<string | undefined, Set<string>>();
+  for (const dir of new Set([at, ...own, ...mine])) {
+    if (!(await git(dir, ["rev-parse", "-q", "--verify", "HEAD"], 10_000)).ok) continue; // no repository, or one with no commit yet
+    const log = await git(dir, ["log", "-g", "--date=unix", "--format=%H %gd %gs", "HEAD"], 20_000);
+    if (!log.ok) return undefined;
+    const key = remoteKey((await git(dir, ["remote", "get-url", "origin"], 10_000)).out);
+    const repo = /^[\w-]+(\.[\w-]+)+\/[^/]+\/./.test(key) ? key.replace(/^github\.com\//, "") : undefined; // a folder, or a name of ssh's own, names none
+    const had = out.get(repo) ?? new Set();
+    out.set(repo, had);
+    for (const l of log.out.split("\n").reverse()) {
+      const m = /^([0-9a-f]{40,64}) \S*?@\{(\d+)\} (.*)$/.exec(l);
+      if (m && MADE_HERE.test(m[3]!) && !(a.since && Number(m[2]) < a.since)) had.add(m[1]!);
+    }
+  }
+  return [...out].map(([repo, commits]) => ({ ...(repo ? { repo } : {}), commits: [...commits] }));
+}
+
 /** The repositories inside a copy, the outermost of each first: its submodules, and any other. */
 async function innerRepos(copy: string, dir = copy, depth = 0, out: string[] = []): Promise<string[]> {
   const es = await readdir(dir, { withFileTypes: true }).catch(() => []);

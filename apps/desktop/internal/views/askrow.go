@@ -22,7 +22,7 @@ func plainAsk(d *store.DecisionState) bool {
 		d.Keep == nil && d.Budget == nil && d.Handset == nil && d.Computer == nil && d.DeviceSignIn == nil && d.Where == nil &&
 		d.Closing == nil && d.MemPlugin == nil && d.PartnerDraft == nil && d.MoveIn == nil && d.Draft == nil && d.Asker == nil &&
 		d.Trust == nil && d.Saying == nil && d.Sender == nil && d.Write == nil && d.Always == nil && d.Call == nil && d.Cal == nil &&
-		d.Src == nil && d.Loop == nil && d.Handover == nil && d.Setting == nil && d.Look == nil && d.Untrusted == nil && d.HandFrom == nil && d.Stalled == nil &&
+		d.Src == nil && d.Loop == nil && d.Handover == nil && d.Setting == nil && d.Finish == nil && d.Deploys == nil && d.Look == nil && d.Untrusted == nil && d.HandFrom == nil && d.Stalled == nil &&
 		len(d.ForApp)+len(d.Bring)+len(d.SignInWhere)+len(d.Anywhere)+len(d.Auto)+len(d.Stop)+len(d.RulePR) == 0
 }
 

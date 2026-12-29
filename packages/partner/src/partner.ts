@@ -6131,12 +6131,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     tools.register(
       "partner",
       "without_asking",
-      "The user says an outward step may go without asking them (\"review 直接发，别问我\"; about one task: \"这个 PR 你自己推进到能合并，别问我\": pass task), or takes that one back (\"review 还是先问我\"). \"往外发之前都先问我\": keep ask_first. answer: a task asks about a step they already allowed (a kept go, or their words): Ducter says Go for them, no card. connection_write: one write on one connection (\"往 Todoist 加待办不用问我\"); never: that write never runs. Not for this once. Paying, sign-ins, deleting, merging never.",
+      "The user says an outward step may go without asking them (\"review 直接发，别问我\"; about one task: \"这个 PR 你自己推进到能合并，别问我\": pass task), or takes that one back (\"review 还是先问我\"). \"往外发之前都先问我\": keep ask_first. answer: a task asks about a step they already allowed (a kept go, or their words): Ducter says Go for them, no card. connection_write: one write on one connection (\"往 Todoist 加待办不用问我\"); never: that write never runs. Not for this once. Paying, sign-ins, deleting never; merging only as pr_finish.",
       {
         type: "object",
         properties: {
           do: { type: "string", enum: ["keep", "take_back", "answer", "never"] },
-          action: { type: "string", enum: [...STANDING_ACTIONS, "pr_ready"], description: "pr_ready: one Auto's reviewed PRs leave draft (pass keep and owner/repo); pr_review: post PR reviews; issue_comment: comment on issues handed over; ci_rerun: rerun a task's PR checks (/test); pr_comment: comment on its PR; branch_push: push its own branch; pr_open: verified dev work pushed, its PR opened and handed on; bring_files: files a task needs from another computer; connection_write: one connection action; ask_first: ask before everything (or this task's everything)" },
+          action: { type: "string", enum: [...STANDING_ACTIONS, "pr_ready"], description: "pr_ready: one Auto's reviewed PRs leave draft (pass keep and owner/repo); pr_review: post PR reviews; issue_comment: comment on issues handed over; ci_rerun: rerun a task's PR checks (/test); pr_comment: comment on its PR; branch_push: push its own branch; pr_open: verified dev work pushed, its PR opened and handed on; bring_files: files a task needs from another computer; connection_write: one connection action; pr_finish: Ducter merges (or /lgtm) the user's own PRs another task reviewed, in the owners they named (keep puts up the card their tap keeps it on); ask_first: ask before everything (or this task's everything)" },
           owners: { type: "array", items: { type: "string" }, description: "GitHub owners or owner/repo (bring_files: computer), if named" },
           task: { type: "string", description: "Only this task's id, when said about one task" },
           keep: { type: "string", description: "pr_ready: the Auto's id" },
@@ -6178,6 +6178,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           const kept = standingStore.keepReady?.({ keepId: k.keepId, keepTitle: k.title, repos, quote, at, ...(seq !== undefined ? { seq } : {}) });
           if (!kept) return { ok: false, error: "Name the repositories as owner/repo in owners: it never covers all of an owner. Nothing was kept." };
           return { ok: true, kept: { action, keep: k.keepId, owners: kept.orgs }, note: `Kept for the Auto "${k.title}" on ${kept.orgs!.join(", ")} (Settings › Partner, Without asking): once another task than the writer has reviewed a PR's present commit and nothing is left to fix, Ducter marks it ready with no card; anything short of that still asks. Merging stays with the repository. Say it back in one short line, no card.` };
+        }
+        // D1227: finishing their own reviewed pull requests is kept by their Go on a card made for it, whose scope
+        // code writes: their words only bring that card up, for the owners or repositories they named whole.
+        if (action === "pr_finish" && args?.do !== "take_back") {
+          if (args?.do !== "keep") return { ok: false, error: "Finishing a pull request is Ducter's own step, never an answer to a task's ask. Nothing was answered." };
+          if (!theirs()) return notTheirs;
+          if (args?.task) return { ok: false, error: "This holds for whole owners or repositories, never one task. Nothing was kept." };
+          const up = core.finishCard?.({ orgs: Array.isArray(args?.owners) ? args.owners.map(String) : [], said, persona: core.persona.id, ...(seq !== undefined ? { seq } : {}) });
+          if (!up) return { ok: false, error: "Which GitHub owner or repositories? Each has to stand in the user's own words by its whole name (owner, or owner/repo): ask them that in one line. Nothing was kept." };
+          return { ok: true, kept: false, card: true, owners: up.orgs, note: `Not kept yet: a card is on screen that says exactly what it covers in ${up.orgs.join(", ")}, and only their own tap on it keeps it. Say that in one short line, as not on until they tap; no list of the conditions, the card has them.` };
         }
         // D499: a task's ask about a step the person already allowed: Go for them (code checks the rest).
         if (args?.do === "answer") {

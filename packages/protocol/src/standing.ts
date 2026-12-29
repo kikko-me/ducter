@@ -36,12 +36,16 @@
  * D1175: bring_files: copies of files from one of the person's computers to a task on another
  *   (bring_files, pass_on). `orgs` holds the computers they may come from, by name, lower case. Keys,
  *   sign-ins and the agents' own folders still never go, whatever was said.
+ * D1227: pr_finish: the person's own pull requests, in the GitHub owners or repositories they named
+ *   (never everywhere), once another task independently reviewed the present commit and nothing holds them:
+ *   Ducter posts the approving command where the repository's bot merges, else merges at that commit. Kept
+ *   only by the person's Go on a card made for it (`card`), whose scope code writes: never by words alone.
  * D1222: ask_first: the other way round, "ask me first" kept: for one task, or for everything. While it
  *   stands nothing goes on a goal, an earlier answer or a kept go; the person's own card comes first.
- * Never here: merging, paying, passwords and sign-ins, deleting, anything an untrusted source asked.
+ * Never here: merging anything else, paying, passwords and sign-ins, deleting, anything an untrusted source asked.
  */
-export type StandingAction = "pr_review" | "issue_comment" | "ci_rerun" | "pr_comment" | "branch_push" | "pr_open" | "connection_write" | "auto_write" | "bring_files" | "pr_ready" | "ask_first";
-export const STANDING_ACTIONS: readonly StandingAction[] = ["pr_review", "issue_comment", "ci_rerun", "pr_comment", "branch_push", "pr_open", "connection_write", "auto_write", "bring_files", "ask_first"];
+export type StandingAction = "pr_review" | "issue_comment" | "ci_rerun" | "pr_comment" | "branch_push" | "pr_open" | "connection_write" | "auto_write" | "bring_files" | "pr_ready" | "pr_finish" | "ask_first";
+export const STANDING_ACTIONS: readonly StandingAction[] = ["pr_review", "issue_comment", "ci_rerun", "pr_comment", "branch_push", "pr_open", "connection_write", "auto_write", "bring_files", "pr_finish", "ask_first"];
 /** D499: the steps a task's own ask can be answered under (pr_review goes through review_report). */
 export const TASK_STEP_ACTIONS: readonly StandingAction[] = ["ci_rerun", "pr_comment", "branch_push", "issue_comment", "pr_open", "pr_ready"];
 /** D596: a kept go for one action that also covers another (opening the PR needs its branch pushed). */
@@ -57,6 +61,7 @@ export const STEP_WORDS: Record<StandingAction, string> = {
   pr_open: "once its work is verified, pushing its branch, opening its PR and handing the PR to the helper or person named (never a merge, never the base branch, never a force-push)",
   // D1065: a task's own ask, never a plain standing go (not in STANDING_ACTIONS): marking ready asks reviewers. D1120: kept for one Auto only.
   pr_ready: "marking its PR ready for review (never a merge)",
+  pr_finish: "finishing the user's own independently reviewed pull requests (Ducter does it, never a task)",
   ask_first: "asking first",
   connection_write: "one write on one of the user's connections, in their own data only",
   bring_files: "bringing copies of files from one of the person's computers to a task on another",
@@ -136,6 +141,8 @@ export interface StandingView {
   by?: "tap";
   /** D774 (#353): a connection_write go: which connection, action and account, and its Undo. */
   conn?: ConnGo;
+  /** D1227: pr_finish only, and always with it: the card whose Go kept it. `text` is the words that brought the card up. */
+  card?: string;
 }
 
 /**

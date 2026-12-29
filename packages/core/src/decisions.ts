@@ -153,7 +153,7 @@ export function plainShape(d: Bodies["decision"]): boolean {
   if (d.untrusted) return false;
   if (d.look?.left.length) return false;
   // D1221: what an Auto is told or may do is the person's own Go, always: nothing answers it, withholds it or lets it go for them.
-  if (d.keep?.ask === "words" || d.keep?.ask === "set") return false;
+  if (d.keep?.ask === "words" || d.keep?.ask === "set" || d.finish || d.deploys) return false;
   return !destructiveChoice(d.question, d.goLabel);
 }
 
@@ -945,6 +945,8 @@ export function createDecisions(opts: {
       if (option === "reply" && !text?.trim()) throw new Error("reply needs text");
       // D1221: what an Auto may do by itself is said by the person, never by a program that answers for them.
       if (option === "go" && extra?.relayed && ["words", "set"].includes(all.get(decisionId)!.keep?.ask ?? "")) throw new Error("This changes what an Auto may do, so only the user's own tap on the card counts. Nothing changed; the card is still open in Ducter.");
+      // D1227: so is what Ducter may merge without asking.
+      if (option === "go" && extra?.relayed && (all.get(decisionId)!.finish || all.get(decisionId)!.deploys)) throw new Error("This lets Ducter merge the user's pull requests without asking, so only the user's own tap on the card counts. Nothing changed; the card is still open in Ducter.");
       if (dropped(all.get(decisionId)!.taskId)) throw new Error("That task was dropped. Undo the drop first, then answer.");
       // D539: a copy card's Go is the person's tap on that card, after the copy ran (key-copy.ts): never another path.
       if (option === "go" && all.get(decisionId)!.copyKey && !extra?.copied) throw new Error("a copy card is answered on the card itself");

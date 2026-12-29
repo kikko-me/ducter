@@ -429,6 +429,13 @@ const CASES: Record<string, Case> = {
     expect(r).toBeUndefined();
     return [r, await s.ops.copiesBack("../x")];
   },
+  async made(s) {
+    const { worktree } = await work(s);
+    sh(worktree, "commit", "-q", "--allow-empty", "-m", "a step");
+    const r = await s.ops.made({ taskId: "t1", cwd: worktree });
+    expect(r!.flatMap((x) => x.commits)).toContain(sh(worktree, "rev-parse", "HEAD"));
+    return [r!.length, await s.ops.made({ taskId: "gone", cwd: join(s.dir, "gone") })];
+  },
   async scratchSizes(s) {
     put(join(s.data, "scratch", "t1"), "a.bin", "x".repeat(300_000));
     const r = await s.ops.scratchSizes(100_000);

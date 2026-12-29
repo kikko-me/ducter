@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -306,10 +307,14 @@ func (a *App) handedSwitch(c *ui.Context) {
 	if st == nil || st.HandedGo == nil {
 		return
 	}
+	fin := "" // D1227: their own reviewed pull requests are merged whatever this says
+	if slices.ContainsFunc(a.S.Standing, func(x protocol.StandingView) bool { return x.Action == "pr_finish" }) {
+		fin = ".finish"
+	}
 	ui.Column(c.Key("handed-switch")).Padding(0, a.T.S5, a.T.S4, a.T.S5).Children(func() {
-		if v, ch := a.switchRow(c, "handed", a.L.T("handed.row"), a.L.T("handed.row.line"), *st.HandedGo); ch {
+		if v, ch := a.switchRow(c, "handed", a.L.T("handed.row"), a.L.T("handed.row.line"+fin), *st.HandedGo); ch {
 			a.send(protocol.SettingsSet{T: "settings_set", Patch: protocol.SettingsPatch{HandedGo: &v}})
-			key := "said.handed.off"
+			key := "said.handed.off" + fin
 			if v {
 				key = "said.handed.on"
 			}

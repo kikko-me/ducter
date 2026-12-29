@@ -8,7 +8,7 @@ import { branchRules } from "./branch-name.ts";
 import { browserSidecar, type BrowserOptions } from "./browser.ts";
 import { carryHost, type CarryHostOptions } from "./carry-host.ts";
 import { pushFromClone } from "./clone-push.ts";
-import { copiesBack, tidyHere } from "./copy-tidy.ts";
+import { copiesBack, madeHere, tidyHere } from "./copy-tidy.ts";
 import { checkEvidence } from "./evidence.ts";
 import type { FolderStore } from "./folder.ts";
 import { archiveWorktree, branchChanges, copyFacts, mergeTaskBranch, openDraftPr, pushForMove, remoteBranchAt } from "./integrate.ts";
@@ -68,6 +68,7 @@ export function createPlaceHost(o: PlaceHostOptions): PlaceHost {
     copyFacts: (place, brief) => copyFacts(place, dataDir, brief),
     copiesTidy: (a) => tidyHere(dataDir, a),
     copiesBack: (taskId) => copiesBack(dataDir, taskId),
+    made: (a) => madeHere(dataDir, a),
     scratchSizes: (min) => scratchSizes(dataDir, min),
     scratchTidy: async (taskId, since, idleMs) => tidyScratch(dataDir, taskId, since, undefined, idleMs),
     branchRules: async (place) => (place.kind === "repo" ? branchRules(expandHome(place.repoPath)) : undefined),

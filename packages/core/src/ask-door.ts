@@ -18,6 +18,8 @@ import { askPacket, clip, COVERED_ACTS, readAsk, stepsAre, type AskVerdict, type
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
 import { HOLD, reviewOf } from "./pr-reviewed.ts";
+import { isLater, whyWith, type PrFinish } from "./pr-finish.ts";
+import type { FinishWhy } from "@ducter/protocol/src/pr-finish.ts";
 import type { PrNow, ReadyJudge } from "./ready-go.ts";
 import { createStill, type Still } from "./still-true.ts";
 
@@ -51,6 +53,8 @@ interface Settled {
   /** What Ducter did itself: what the task hears of it, which acts, and what came back. */
   did?: { said: string; acts: string[]; v: AskVerdict };
   ms?: number;
+  /** Why this one is asked although they let Ducter finish such pull requests: said on the card. */
+  because?: { why: FinishWhy; who?: string[] };
 }
 
 export interface AskDoor {
@@ -84,6 +88,8 @@ export interface AskDoorDeps extends AskWordsDeps {
   pr: (pr: string) => Promise<PrNow | undefined>;
   ready: (taskId: string, pr: string, head: string) => Promise<{ ok: boolean; message: string; ref?: string }>;
   readyJudge: () => ReadyJudge | undefined;
+  /** D1227: finishing the person's own reviewed pull requests, on the permission they kept. */
+  finish?: () => PrFinish | undefined;
   lang: () => LangTag | undefined;
   now?: () => number;
   waitMs?: number;
@@ -94,6 +100,25 @@ const SINCE = {
   en: { new: "What is new since you were last asked: " },
 };
 export const sinceLine = (changed: string, lang: LangTag | undefined) => `${words(SINCE, lang).new}${changed}`;
+
+/** A yes to these is a yes to finishing the pull request and to nothing else. */
+const FINISH_ACTS = ["approve_or_merge_by_hand", "own_work", "hand_to_own_agent"];
+export const onlyFinishes = (acts: readonly string[]) => acts.includes("approve_or_merge_by_hand") && acts.every((x) => FINISH_ACTS.includes(x));
+/** Said on the card when they let Ducter finish such pull requests and this one isn't one: why it asks all the same. */
+const BECAUSE: Record<"zh" | "en", { line: string; who: Parameters<typeof whyWith>[2]; why: Record<FinishWhy, string> }> = {
+  zh: { line: "你让我收尾自己的 PR，这个还是问你：{why}。", who: { one: "「{x}」", join: "、", none: "另一个任务" }, why: {
+    unread: "GitHub 试了几次都没读全", unanswered: "复查和评论我试了几次都没读成", renamed: "它的仓库改名了", paths: "它改了工作流、版本号或发版文件", objects: "{who}说它还有问题没解决", question: "关于它还有一个问题在等你回答", over: "它已经不在开着了", draft: "它是草稿", author: "它不是你开的", fork: "它来自别的仓库", access: "你在那个仓库没有写权限", base: "它不是合进默认分支",
+    hold: "有标签要求先别合", changes: "有人要求修改", awaiting: "还有人没评审", threads: "还有没解决的讨论", review: "仓库要求先有人评审", cut: "关于它要读的（讨论、任务的汇报、仓库的规矩和合并会触发的工作流）太多，一次读不完", auto: "它已经设了自动合并", way: "看不准这个仓库是怎么合并的",
+    conflict: "它和目标分支有冲突", failing: "有检查没过", unchecked: "有检查没跑", blocked: "GitHub 不让合", not_reviewed: "当前提交还没有另一个任务独立复查通过", held: "你或别人跟我说过的话里，有一句可能是要先等等", not_now: "关于它的问题你点过「先不用」", asks_first: "你说过这类先问你", unproven: "从任务的工作副本里看不出提交是谁写的，没法确认复查是独立的", asks: "有人要求等等或修改", named: "仓库规定要由人来批准",
+    ships: "合并后可能会发版或部署", refused: "仓库的机器人没收下 /lgtm", failed: "我在 GitHub 上没做成", taken_back: "我收回了刚发的 /lgtm", reviewing: "接了它的{who}还没说结果", unsaid: "接了它的{who}没说结果就结束了", checks: "检查一直没跑完", pushed: "刚有新的提交", moved: "我看的时候它变了", bot: "机器人一直没合",
+  } },
+  en: { line: "You let me finish your own pull requests. I still ask about this one because {why}.", who: { one: '"{x}"', join: ", ", none: "another task" }, why: {
+    unread: "I tried several times and couldn't read all of it on GitHub", unanswered: "I tried several times and couldn't get its review and comments read", renamed: "its repository was renamed", paths: "it changes a workflow, a version or a release file", objects: "{who} says something on it is still open", question: "you still have a question about it to answer", over: "it isn't open any more", draft: "it's a draft", author: "you didn't open it", fork: "it comes from another repository", access: "you can't write to that repository", base: "it doesn't go into the default branch",
+    hold: "a label says to hold it", changes: "someone asked for changes", awaiting: "someone hasn't reviewed it yet", threads: "a discussion on it is still open", review: "the repository wants a review first", cut: "there is more to read for it (the discussion, the tasks' reports, the repository's rules, the workflows a merge starts) than fits one reading", auto: "it's already set to merge by itself", way: "I can't tell how this repository merges",
+    conflict: "it conflicts with its base branch", failing: "a check failed", unchecked: "a check didn't run", blocked: "GitHub blocks the merge", not_reviewed: "no other task has independently reviewed and passed this commit", held: "something you or someone else told me may mean it should wait", not_now: "you tapped Not now on a question about it", asks_first: "you asked to be asked first", unproven: "the copies the tasks worked in don't show who wrote its commits, so I can't tell that the review is independent", asks: "someone asks to wait or for a change", named: "the repository wants a person to approve it",
+    ships: "merging it may release or deploy something", refused: "the repository's bot didn't take /lgtm", failed: "what I tried on GitHub didn't go through", taken_back: "I took back the /lgtm I had just posted", reviewing: "{who} was given it and hasn't said how it went", unsaid: "{who} was given it and ended without saying how it went", checks: "its checks still haven't finished", pushed: "it was just pushed to", moved: "it changed while I was looking", bot: "the bot hasn't merged it",
+  } },
+};
 
 const OWED = {
   zh: { one: "没停下来问你就定了：{a}。不合适就回一句，照你说的改。", quote: "{a}（你说过「{q}」）", undo: "{a}（要改回：{q}）", asked: "{a}，问的是「{k}」", more: "还有 {n} 个，在「替你做过的」里", join: "；" },
@@ -238,6 +263,34 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     };
 
     const acts = v.acts ?? [];
+    // Finishing a reviewed pull request is always the person's, but for the permission they kept: then Ducter does it
+    // itself, by its own look at everything (pr-finish.ts); this reading only says the question is that and no more.
+    const finish = o.finish?.();
+    if (finish && v.why === "never" && onlyFinishes(acts) && !still()) {
+      const prs = prsOf(text, taskId ?? "", r.facts.repos);
+      const pr = prs?.length === 1 ? prs[0]! : undefined;
+      if (pr && taskId) taking(acts);
+      // Out of time here is no end of it: it goes on by itself, and whoever asked hears if it is the person's after all.
+      const f = pr ? await inTime(finish.take(pr, a.report), end).catch(() => "going on" as const) : undefined;
+      if (f && f !== "going on" && "done" in f) {
+        v = { ...v, would: "go", why: "handed", words: `rule:${f.done.standing}`, quote: clip(f.done.words, 90) };
+        did.v = v;
+        went1(acts, `Not sent to the user: they let Ducter finish their own reviewed pull requests ("${clip(f.done.words, 200)}"). Ducter ${f.done.how === "merge" ? `merged ${pr} at its reviewed commit` : `approved ${pr}, and its repository's bot merges it`}: ${f.done.ref ?? f.done.url}. Don't merge or approve it again. `, f.done.ref ?? f.done.url);
+        return out();
+      }
+      if (f && f !== "going on" && f.why === "over") {
+        const { same: _s, ...w } = tired({ ...v, would: "elsewhere", why: "nobody", same: pr! }, a);
+        v = w;
+        if (!asks()) return { ...out(), said: `Not sent to the user: ${pr} isn't open any more: it was merged or closed already. Read how it ended, and go on with what is left.` };
+      } else if (f && (f === "going on" || isLater(f))) {
+        const { same: _s, ...w } = tired({ ...v, would: "waiting", why: "open", same: pr! }, a);
+        v = w;
+        if (!asks()) {
+          if (taskId) finish.tell(pr!, taskId);
+          return { ...out(), said: `Not sent to the user: they let Ducter finish their own reviewed pull requests, and ${pr} is one. It can't go in this minute (its checks are running, it was just pushed to, its bot has it, another task that was given it hasn't said how it went, the user has a question about it open, or it couldn't be read just now), so Ducter looks again by itself every few minutes${taskId ? " and tells you if it turns out to be the user's to decide" : ""}. Don't merge or approve it yourself. Go on with the rest; if nothing is left, end your turn.` };
+        }
+      } else if (f) return { ...out(), because: { why: f.why, ...(f.who ? { who: f.who } : {}) } };
+    }
     if ((v.would !== "go" && v.would !== "answer") || v.no) return out();
     const leaves = acts.filter((x) => x !== "own_work");
     const names = githubNames(text).repos;
@@ -294,7 +347,9 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     }
     put(v);
     if (v.would !== "ask") return { said: s.said ?? notAsked(v, a.does || q.text) };
-    return { left: v.same && v.changed ? { ...q, text: `${q.text}\n\n${sinceLine(v.changed, o.lang())}` } : q };
+    const b = words(BECAUSE, o.lang());
+    const more = [...(v.same && v.changed ? [sinceLine(v.changed, o.lang())] : []), ...(s.because ? [b.line.replace("{why}", () => whyWith(b.why[s.because!.why], s.because!.who, b.who))] : [])];
+    return { left: more.length ? { ...q, text: [q.text, ...more].join("\n\n") } : q };
   }
 
   /** Marked ready by Ducter, each at the commit another task reviewed; a string: which one has no such review. */

@@ -504,6 +504,8 @@ func (a *App) didLine(it *protocol.DidItem) string {
 		return l.T("did.never.message", it.To)
 	}
 	switch {
+	case it.Finish != nil: // D1227: a pull request Ducter finished
+		return l.T("did.l.finish."+it.Finish.State, it.To)
 	case k == "changed" && s == "calendar":
 		return l.T("did.l.changed.calendar." + firstNonEmpty(it.Cal, "create"))
 	case k == "deleted" && s == "calendar", k == "sent" && s == "post", k == "changed" && s == "pr", k == "changed" && s == "memory":
@@ -551,7 +553,11 @@ func (a *App) didLine(it *protocol.DidItem) string {
 func (a *App) didFacts(it *protocol.DidItem) []string {
 	l := a.L
 	var out []string
-	switch it.Who.By {
+	by := it.Who.By
+	if it.Finish != nil && it.Finish.Review != "" { // D1227: the review it rests on
+		out, by = append(out, l.T("did.finish.review", shortTitle(it.Finish.Review))), ""
+	}
+	switch by {
 	case "task":
 		if it.Who.Title != "" {
 			out = append(out, l.T("did.who.task", shortTitle(it.Who.Title)))
@@ -649,6 +655,10 @@ func (a *App) didFacts(it *protocol.DidItem) []string {
 		out = append(out, l.T("did.undone"))
 	} else if it.NoUndo {
 		out = append(out, l.T("did.noUndo"))
+	}
+	// D1227: finished on the permission they kept: how it is turned off.
+	if it.Finish != nil {
+		out = append(out, l.T("did.finish.stop"))
 	}
 	// D1222: settled without asking: how it is taken back.
 	if it.UndoHow != nil && *it.UndoHow != "" {

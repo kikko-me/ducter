@@ -48,7 +48,7 @@ describe("the conversation feed never pans sideways (#327)", () => {
     expect(lbl).toMatch(/overflow-wrap:\s*anywhere/);
     expect(lbl).toMatch(/min-width:\s*0/);
     expect(src("rich.tsx")).toMatch(/sm two rich-chip/);
-    expect(src("views.tsx")).toMatch(/<Btn kind="primary" size=\{size\} two label=/);
+    expect(src("views.tsx")).toMatch(/<Btn kind=\{d\.deploys \? "secondary" : "primary"\} size=\{size\} two label=/);
   });
 
   test("the ask's tray is one column on one line, and a reference chip's name shrinks", () => {

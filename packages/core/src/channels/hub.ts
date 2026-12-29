@@ -258,7 +258,7 @@ export function cardPolicy(d: Bodies["decision"], o: { turn?: boolean } = {}): P
   // D1033: a step that can't be undone, asked in a turn the person started in this chat, is
   // answered there: their tap is checked as theirs, as the app's is. Raised on its own: in Ducter.
   // What only Ducter's card shows (a draft, a file, a rule's change, a setting, a hand-over) is read there.
-  const more = d.record || d.media || d.partnerDraft || d.write || d.rulePr || d.handover || d.keep || d.setting || d.moveIn || d.bring;
+  const more = d.record || d.media || d.partnerDraft || d.write || d.rulePr || d.handover || d.keep || d.setting || d.finish || d.deploys || d.moveIn || d.bring;
   if (!d.reversible) return o.turn && !more ? "buttons" : "open";
   return "buttons";
 }

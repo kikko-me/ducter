@@ -174,6 +174,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     // D1140: the copies tasks made for themselves here, each by its own age; what was saved out of one, put back.
     copiesTidy: (a) => here.copiesTidy({ busy: Array.isArray(a.busy) ? a.busy.map(String) : [], plan: a.plan !== false }),
     copiesBack: (a) => here.copiesBack(String(a.taskId ?? "")),
+    made: (a) => here.made({ taskId: String(a.taskId ?? ""), cwd: String(a.cwd ?? ""), ...(a.since ? { since: Number(a.since) } : {}) }),
     // D1174: how big each task's scratch is here, and its big files (reads only).
     scratchSizes: (a) => here.scratchSizes(Number(a.min) || 0),
     // D522: what a repository here says about naming branches, for the home's slug writer (read only).

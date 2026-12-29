@@ -381,6 +381,8 @@ export interface CoreApi {
     readyGoes?(keepId: string): import("./standing.ts").StandingView[];
     revoke?(id: string): boolean;
   };
+  /** D1227: puts up the card that keeps `pr_finish`, for owners or repositories said by their whole names; undefined: one wasn't. */
+  finishCard?(a: { orgs: string[]; said: string; persona?: string; seq?: number }): { orgs: string[]; already?: true } | undefined;
   /**
    * D499: a task's open ask answered Go for the person under a kept permission (code checks the ask
    * is a task's plain question, not the floor, and that a kept permission covers the step there).
@@ -1210,7 +1212,7 @@ export interface SessionSpec {
 export interface HarnessEvent {
   role: "assistant" | "user" | "tool" | "system";
   text?: string;
-  tool?: { name: string; input?: unknown; output?: string; ok?: boolean };
+  tool?: { name: string; input?: unknown; output?: string; ok?: boolean; };
   thinking?: string[]; // the headings of a stretch of thinking (D127)
   // Totals are the session's running bill. contextTokens is what the context held at the turn's
   // last model call, as the harness reported it (input + cache read + cache write), when it did.
@@ -1472,6 +1474,8 @@ export interface AdoptSession {
 
 export interface Runner {
   harness: HarnessPort;
+  /** D1227: notes the commits made in this task's own copies until now (`commits_made`), none too; also done as each of its turns ends. */
+  noteMade?(taskId: string): Promise<void>;
   // language: the language the user reads the task's report in (from the conversation or their setting).
   // origin "you" (D128): the user opened it themselves; logged on task_open, and a harness given is their pick.
   // needs (D157): what the task needs of its computer; Ducter picks the computer (a place.device

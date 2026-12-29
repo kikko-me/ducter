@@ -11,6 +11,8 @@ import type { AskReadBody, AskWhy, AskWould } from "@ducter/protocol/src/ask-rea
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
 import { githubNames, type Goals, type GoalWords } from "./goals.ts";
+import { mayMean, type PrNames } from "./hands-over.ts";
+import { inPieces, pauses, seqAt } from "./log-pieces.ts";
 import { ownWordsOf, piecesOf, type Piece, type SomeoneElse } from "./person-lines.ts";
 
 /** Steps that go on by themselves inside work the person handed over (goal-go.md, the left column). */
@@ -99,7 +101,7 @@ export interface AskVerdict extends Pick<AskReadBody, "acts" | "held" | "no"> {
 
 export const clip = (s: string | undefined, n: number) => ((t) => (t.length > n ? `${t.slice(0, n)}…` : t))((s ?? "").trim());
 /** Data stays data: it opens and closes no tag. */
-const data = (s: string) => s.replace(/<(?=[/!?a-z_])/gi, "‹");
+export const data = (s: string) => s.replace(/<(?=[/!?a-z_])/gi, "‹");
 /** Data that stands on one line: it starts no line of its own either. */
 const flat = (s: string) => data(s.replace(/[\s\u0085\u2028\u2029]+/gu, " ").trim());
 /** One of their lines: only what they typed is said to be theirs; what it was about stands under it, as someone else's. */
@@ -115,6 +117,23 @@ const whole = (s: string | undefined, max: number): { text: string; cut?: true }
   const tail = max - head;
   return { text: `${t.slice(0, head)} [… ${t.length - max} characters left out …] ${t.slice(-tail)}`, cut: true };
 };
+
+/**
+ * Texts that go somewhere together, every one of them: too long, and the longest give up their middle first, marked with
+ * how much is missing. A line that `keep` knows always stays, and so does a text of `all`.
+ */
+export function fitted(texts: readonly string[], room: number, keep?: (line: string) => boolean, all?: (i: number) => boolean, least = 240): string[] {
+  let out = [...texts];
+  for (const most of [24_000, 8_000, 3_000, 1_200, 500, 240].filter((n) => n >= least)) {
+    if (out.reduce((n, t) => n + t.length, 0) <= room) break;
+    out = texts.map((t, i) => {
+      const w = all?.(i) ? { text: t } : whole(t, most);
+      const kept = "cut" in w && keep ? t.split("\n").filter((l) => keep(l) && !w.text.includes(l)) : [];
+      return kept.length ? `${w.text}\n[… of what is left out: ${kept.join(" / ")}]` : w.text;
+    });
+  }
+  return out;
+}
 
 export function askPrompt(p: AskPacket): string {
   return `You guard one person's attention. ${p.asker === "task" ? "A task working for the user" : "The user's assistant"} is about to stop and ask them something. Most such questions waste their time: they said it already, or any yes was certain. Some truly need them. Read the question against the user's own words and answer these.
@@ -757,3 +776,73 @@ function answered(log: LogStore, e: LogEvent, max: number, beside?: readonly Poi
   }
   return undefined;
 }
+
+/** What the person's words may take of one reading. */
+const HOLD_ROOM = 200_000;
+/** A line said again and again (a pasted log) once, with how often. */
+const once = (s: string) => {
+  const n = new Map<string, number>();
+  for (const l of s.split("\n")) n.set(l, (n.get(l) ?? 0) + 1);
+  return [...n].map(([l, k]) => (k > 2 && l.trim() ? `${l} (${k} times)` : Array(k).fill(l).join("\n"))).join("\n");
+};
+/**
+ * D1227: every line the person typed since the work on a pull request began (a day before its first task opened, or
+ * `since`), wherever they typed it, with what it answered, and what anybody else said to Ducter since, through any door (a
+ * colleague to a partner of theirs, a message passed on, another agent's mail), marked: it may hold, and lets nothing go.
+ * Older ones where they may mean it or name its repository, and the words its goal goes back to. A long one gives up its
+ * middle, marked; what they typed to its tasks and every line that may mean it stay whole. `cut`: even so there is too much.
+ * `held`: they tapped Not now on a card that may mean it, and typed nothing about it since. It reads the Log in pieces.
+ */
+export async function holdingWords(o: AskWordsDeps, a: PrNames & { tasks: readonly string[]; at: string; since?: string }): Promise<{ lines: string; held: boolean; cut?: true }> {
+  const { log } = o;
+  const repo = a.pr.toLowerCase().split("#")[0]!;
+  const theirs = ownWordsOf(o.someoneElse);
+  const pause = pauses();
+  const ago = (t: string | undefined, days: number) => new Date(Date.parse(t ?? a.at) - days * 86_400_000).toISOString();
+  const began = a.tasks.flatMap((id) => log.read({ stream: `task:${id}`, kinds: ["task_open"], fromSeq: 0, limit: 1 }).map((e) => e.ts)).sort()[0];
+  const from = a.since ?? ago(began, 1);
+  const means = mayMean(a);
+  const about = (text: string) => means(text) || text.toLowerCase().includes(repo);
+  const goal = new Map(a.since ? [] : a.tasks.flatMap((id) => o.goals.scopes(id)).flatMap((s) => o.goals.words(s.goal)).map((w) => [w.id, w]));
+  const start = seqAt(log, a.since ?? [from, ago(undefined, DAYS)].sort()[0]!);
+  const said: LogEvent[] = [];
+  for await (const e of inPieces(log, { kinds: ["user_msg", "decision_resolved", "bridge_msg", "task_open"], from: start }, pause)) said.push(e);
+  // What they typed in a task: each task's own, those it was given since.
+  const streams = new Set<string>();
+  for await (const e of inPieces(log, { kinds: ["task_open"], from: 0 }, pause)) streams.add(e.stream);
+  for (const stream of streams) (said.push(...log.read({ stream, kinds: ["task_event"], text: '"role":"user"', fromSeq: start, limit: Number.MAX_SAFE_INTEGER })), await pause());
+  const cards = new Map<string, LogEvent | undefined>();
+  const cardOf = (id: string) => (cards.has(id) || cards.set(id, log.read({ kinds: ["decision"], text: id, limit: 20 }).find((e) => (e.body as Bodies["decision"]).decisionId === id)), cards.get(id));
+  const out: { at: string; text: string; after?: string; own?: true }[] = [];
+  let no = "";
+  let went = "";
+  const add = (e: LogEvent, who: string, text: string, answers?: string, own?: boolean) => void out.push({ at: e.ts, text: `${who}: ${once(text)}`, ...(answers ? { after: answers } : {}), ...(own ? { own } : {}) });
+  for (const e of said.sort((x, y) => x.seq - y.seq)) {
+    await pause();
+    const b = e.body as { text?: string; own?: string; option?: string; by?: string; relayed?: boolean; decisionId?: string; direction?: string; from?: string; quotes?: { note?: string }[] };
+    const text = [b.own ?? (e.kind === "task_open" ? "" : b.text), ...(b.quotes ?? []).map((q) => q.note)].filter(Boolean).join("\n");
+    const card = e.kind === "decision_resolved" ? cardOf(b.decisionId ?? "") : undefined;
+    const asked = (card?.body as Bodies["decision"] | undefined)?.question ?? "";
+    if (e.ts < from && !(about(text) || about(asked)) && !goal.has(`log:${e.seq}`)) continue;
+    const id = e.stream.startsWith("task:") ? e.stream.slice(5) : undefined;
+    const its = !!id && a.tasks.includes(id);
+    const of = card?.persona ?? (id ? log.read({ stream: e.stream, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]?.persona : undefined);
+    const line = theirs.line(e, of)?.text;
+    if (line !== undefined) {
+      goal.delete(`log:${e.seq}`);
+      if (e.kind === "user_msg") for (const x of piecesOf(e.body as Bodies["user_msg"])) add(e, "the user typed", x.text, answered(log, e, 400, x.beside)?.text);
+      else add(e, `the user typed${id && !card ? ` to the task "${titleIn(log, id)}"` : ""}`, line, card ? whole(asked, 400).text : line.length < 200 && e.kind !== "task_open" ? answered(log, e, 400)?.text : undefined, its);
+      if (means(line) || its || (card && means(asked))) went = e.ts;
+    } else if (card && b.by === "user" && !b.relayed && e.origin !== "partner" && !theirs.other(e, of)) {
+      add(e, b.option === "go" ? "the user tapped Go, no words" : "the user tapped Not now, no words", `on "${whole(asked, 400).text}"`);
+      if (b.option !== "go" && means(asked)) no = e.ts;
+    } else if (text.trim() && (e.kind === "user_msg" || (e.kind === "bridge_msg" && b.direction === "in") || (e.kind === "task_event" && b.from === "user") || card)) add(e, `not the user (${e.kind === "bridge_msg" ? "another agent's message" : "somebody else, or passed on"})`, text);
+  }
+  const old = [...goal.values()].map((w) => ({ at: w.at, text: `the user, as this work began: ${w.text}`, own: true as const }));
+  const all: typeof out = [...old, ...out].sort((x, y) => x.at.localeCompare(y.at));
+  // What an AI had said before a line gives way first: the lines are theirs.
+  const most = all.reduce((n, x) => n + x.text.length + (x.after?.length ?? 0), 0) > HOLD_ROOM / 2 ? 100 : 400;
+  const texts = fitted(all.map((x) => `${x.text}${x.after ? `\n(it came after this, an AI's words: ${whole(x.after, most).text})` : ""}`), HOLD_ROOM, about, (i) => !!all[i]!.own, 1_200);
+  return { lines: all.map((x, i) => `${x.at.slice(0, 16)} ${flat(texts[i]!)}`).join("\n"), held: !!no && went <= no, ...(texts.reduce((n, t) => n + t.length, 0) > HOLD_ROOM ? { cut: true as const } : {}) };
+}
+const titleIn = (log: LogStore, id: string) => clip((log.read({ stream: `task:${id}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]?.body as Bodies["task_open"] | undefined)?.title, 50) || id;

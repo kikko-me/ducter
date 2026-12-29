@@ -37,7 +37,7 @@ export interface Did {
 }
 
 const WEEK = 7 * 24 * 3600_000;
-const KINDS: EventKind[] = ["decision", "decision_resolved", "connection_call", "bridge_msg", "phone_call", "job_status", "report", "source_write", "tool_install", "mem_settled", "ask_read"];
+const KINDS: EventKind[] = ["decision", "decision_resolved", "connection_call", "bridge_msg", "phone_call", "job_status", "report", "source_write", "tool_install", "mem_settled", "ask_read", "pr_finish"];
 
 const clip = (s: string | undefined, n = DID_LINE): string | undefined => {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
@@ -195,6 +195,7 @@ export function createDid(d: DidDeps): Did {
       const calls = new Map<string, LogEvent<"phone_call">>();
       const bridge = new Map<string, { e: LogEvent<"bridge_msg">; sent: boolean; unsure?: DidItem["unsure"] }>();
       const folders = new Map<string, LogEvent<"report">>();
+      const finishes = new Map<string, { at: string; b: Bodies["pr_finish"]; went: boolean }>();
 
       for (const e of events) {
         switch (e.kind) {
@@ -312,6 +313,7 @@ export function createDid(d: DidDeps): Did {
           case "ask_read": {
             const b = e.body as Bodies["ask_read"];
             if (!["go", "answer", "own", "asked"].includes(b.would) || !inRange(e.ts)) break;
+            if (b.done && b.acts?.includes("approve_or_merge_by_hand")) break; // a pull request Ducter finished: its pr_finish, below
             // Said as done only when Ducter took the step itself: what a task was told to do, nobody saw it do.
             const out = wentOut(b);
             const acts = b.done && out ? b.acts ?? [] : [];
@@ -325,6 +327,13 @@ export function createDid(d: DidDeps): Did {
             // What was decided, and the question it was decided on; a step only let go, or refused, says itself.
             const answer = b.would === "go" ? undefined : clip(b.answer);
             items.push({ ...base, id: `e${e.seq}`, kind: "changed", line: answer ?? clip(b.does || b.question)!, decided: true, ...(out ? { letGo: true as const } : {}), ...(answer ? { asked: clip(b.question)! } : { says: b.no ? ("refused" as const) : ("allowed" as const) }) });
+            break;
+          }
+          // D1227: one act of finishing a pull request, by its latest step; shown from the moment it was asked of GitHub.
+          case "pr_finish": {
+            const b = e.body as Bodies["pr_finish"];
+            const had = finishes.get(b.id);
+            finishes.set(b.id, { at: had?.at ?? e.ts, b, went: had?.went || b.stage === "posted" });
             break;
           }
           case "report": {
@@ -394,6 +403,13 @@ export function createDid(d: DidDeps): Did {
             break;
           }
         }
+      }
+
+      for (const [id, { at, b, went }] of finishes) {
+        if (!inRange(at) || (b.stage === "none" && !went)) continue; // it never went out
+        const state = b.stage === "taken_back" ? "taken_back" : b.stage === "refused" ? "not_taken" : b.late === "commit" ? "newer" : b.stage === "none" ? (b.why === "closed" ? "closed" : b.why === "other" ? "other" : "not_taken") : b.stage === "going" || b.stage === "posted" || b.stage === "merged" ? b.stage : "approved";
+        const title = d.tasks.get(b.review)?.title;
+        items.push({ id: `f${id}`, kind: "changed", sub: b.how, at, to: b.pr, who: who(b.review), go: { by: "said", at, words: b.words }, finish: { state, ...(title ? { review: title } : {}) }, taskId: b.review, link: b.ref && /^https:/.test(b.ref) ? b.ref : b.url });
       }
 
       for (const [, x] of bridge) {

@@ -632,6 +632,11 @@ export interface Bodies {
     // messaging on): Go is the person's own tap, and core applies the patch through Settings' own
     // write. No default, never on its own.
     setting?: { id: string; patch: SettingsPatch };
+    // D1227: the card that keeps `pr_finish`, its scope written by code: whose pull requests, where. Go is the
+    // person's own tap and keeps exactly this; `said`: their words that brought it up. No default, never on its own.
+    finish?: { orgs: string[]; said: string; seq?: number };
+    /** D1227: whether merging in this repository (owner/name) releases or deploys anything: Go says it doesn't. */
+    deploys?: { repo: string };
     /** D1073 (#782): a never-rule the person said to drop (it loosens a limit they set): Go removes these rule ids. */
     rulesRemove?: string[];
     // D809: the person's own session is still open where they run it: Go (等你在那边退出就接上 /
@@ -893,7 +898,7 @@ export interface Bodies {
     text?: string;
     clientId?: string; // a user's task_send carries the client's id (resends are deduped by it)
     media?: MediaRef[]; // D206: pictures sent into the task with the text
-    tool?: { name: string; input?: unknown; output?: string; ok?: boolean };
+    tool?: { name: string; input?: unknown; output?: string; ok?: boolean; };
     thinking?: string[]; // a stretch of the model's thinking: its headings only, never its text (D127)
     usage?: Usage; // present on turn ends
     raw?: unknown;
@@ -1402,6 +1407,12 @@ export interface Bodies {
   // D1222: the one read before a question reaches the person, on the "asks" stream: what came of it and why.
   ask_read: import("./ask-read.ts").AskReadBody;
   ask_reading: import("./ask-read.ts").AskReadingBody;
+  // D1227: a pull request Ducter finishes on the person's kept permission, one step of it at a time.
+  pr_finish: import("./ask-read.ts").PrFinishBody;
+  // The commits git says were made in this task's own copies of `repo` (owner/name; committed, amended, rebased, merged; not
+  // fetched), each once. Written as each turn of it ends, an empty one too: that says its copies were looked at then.
+  // from: the Log's head as that look began.
+  commits_made: { taskId: string; commits: string[]; repo?: string; from?: number };
   partner_talks: import("./partners.ts").PartnerTalksBody;
   look_used: {
     harness: string;
@@ -4953,6 +4964,10 @@ export interface OwnedStanding {
   head?: string;
   /** The branch it goes into. */
   base?: string;
+  /** The branch it is on. */
+  branch?: string;
+  /** Its labels that say not to merge it yet. */
+  holds?: string[];
   draft?: boolean;
   /** Each reviewer whose latest decisive review asks for changes: who, when, on which commit, the gist. */
   changes?: { id: string; by: string; at: string; on?: string; text: string }[];

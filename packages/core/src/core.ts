@@ -34,7 +34,7 @@ import { reportMayWake } from "@ducter/protocol/src/report-wake.ts";
 import { outwardOf } from "@ducter/protocol/src/outward.ts";
 import { migrateKeys, readKeys, scrubKeysFromEnv } from "@ducter/protocol/src/keys.ts";
 import { HeldClock, realClock, type Clock } from "./clock.ts";
-import { createDecisions, forwardFrom, plainAsk, readyOnGo, type Decisions } from "./decisions.ts";
+import { createDecisions, forwardFrom, plainAsk, prNumbersIn, readyOnGo, type Decisions } from "./decisions.ts";
 import { createStandIn } from "./stand-in.ts";
 import { createStandInAgent } from "./stand-in-agent.ts";
 import { standInSame, standInSamePrompt } from "@ducter/protocol";
@@ -169,9 +169,15 @@ import { identityIdFor, readMemIdentity } from "./mem-identity.ts";
 import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.ts";
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
-import { ASK_READ_MS, createAskDoor, type AskDoor } from "./ask-door.ts";
+import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
 import { ownWordsOf, personTurn, type SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
+import { createFinishCard, type FinishCard } from "./finish-card.ts";
+import { createPrFinish, FINISH_WHY, finishJudge, whyWith, type FinishJudge, type PrFinish } from "./pr-finish.ts";
+import { independentReview } from "./pr-reviewed.ts";
+import { handsOver, mayNamePr } from "./hands-over.ts";
+import { holdingWords } from "./ask-gate.ts";
+import { approvePr, earlierCommits, finishFacts, glance, mergeWay, unapprovePr } from "@ducter/protocol/src/pr-finish.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { createGoals } from "./goals.ts";
@@ -538,6 +544,8 @@ export interface CoreOptions {
   askCallMs?: number;
   /** D1189: reads whether the person's own words lend their phone (tests: a fake; else a model turn, never in a test). */
   loanAsk?: (prompt: string) => Promise<{ text: string }>;
+  /** D1227: finishing a reviewed pull request: what it reads and does on GitHub, and its model turn (fakes in tests). */
+  prFinish?: { gh?: GhRun; judge?: FinishJudge };
   /** D1120: reads whether a PR's review passed (a fake in tests). */
   readyJudge?: ReadyJudge;
   /** D1214: what comes next for work that stopped (a fake in tests). */
@@ -1180,6 +1188,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     lifted: (routineId, action) => liftedToRoutine(routineId, action),
   }));
   standing.onChange(() => decisions.holdDefaults()); // D1222: "ask me first", or its end
+  // D1227: the card that keeps `pr_finish`, and its Go; after a restart too.
+  const finishCard = createFinishCard({ log, standing, open: () => decisions.openIds().map((id) => decisions.get(id)!), lang: langNow, now: () => clock.now() });
   // D444: 别记这个, said right after the partner noted something, takes it back the moment it lands.
   const takeBack = takeBackAtOnce({ log, undo: (seq) => settings.undo(seq) });
   try {
@@ -2323,6 +2333,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1222: the one door a question goes through before it reaches the person, and finishing reviewed pull requests.
   let askReadRef = opts.askRead;
   let askDoorRef: AskDoor | undefined;
+  let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
+  let finishRef: PrFinish | undefined;
   const handoffs: ReturnType<typeof createHandoffs> = createHandoffs({
     log,
     goalOf: (a) => goals.forHandoff(a),
@@ -3190,6 +3202,54 @@ export function startCore(opts: CoreOptions = {}): Core {
   const canWrite = hourly(async (repo) => ((x) => (x === undefined ? undefined : x.trim() === "true"))(await ghText(["api", `repos/${repo}`, "--jq", ".permissions.push // false"])));
   const askWords = { log, goals, handoffs: () => handoffs.all(), owned: (id: string) => work.owned.of(id), repoOf: goalRepoOf, standing: () => standing.list().filter((x) => x.action !== "ask_first"), someoneElse: elsesPartner, autoOf: (id: string) => keepsRef?.ofTask(id)?.id ?? autoOf(id) };
   const branchOfTask = (id: string) => ((p) => (p?.kind === "repo" ? p.branch : undefined))(tasks.get(id)?.place);
+  // D1227: the person's kept permission to finish their own reviewed pull requests: Ducter does it, never a task.
+  const finishGh = opts.prFinish?.gh ?? askGh;
+  /** Every task that has to do with it, ended ones too: "ask me first" said to any of them holds it. */
+  const tasksOnPr = (pr: string): string[] => {
+    const [repo, n] = pr.split("#") as [string, string];
+    return [...new Set([
+      ...tasks.list().filter((c) => c.prs?.some((x) => x.pr.toLowerCase() === pr.toLowerCase())).map((c) => c.taskId),
+      ...work.owned.on(pr),
+      ...handoffs.all().filter((h) => handsOver(h, repo, n)).flatMap((h) => [h.taskId, h.from.task]).filter((x): x is string => !!x),
+    ])];
+  };
+  /** Everything the person is being asked right now: which of it is about this one is for the reading to say, unless it names it. */
+  const openAbout = (pr: string) => {
+    const [repo, n] = pr.split("#") as [string, string];
+    return decisions.openIds().map((id) => decisions.get(id)).flatMap((d) => (d ? [{ d, named: mayNamePr(d.question, repo, n) }] : []));
+  };
+  /** A card that asks only whether to merge it, as it was read when it was made. */
+  const asksToFinish = (d: { askRead?: string }) => !!d.askRead && log.read({ stream: "asks", kinds: ["ask_read"], text: d.askRead, limit: 20 }).some((e) => ((b) => b.id === d.askRead && onlyFinishes(b.acts ?? []))(e.body as Bodies["ask_read"]));
+  const finishLines = new Map();
+  /** Every repository a task works in or has a pull request in: a number behind another one's name isn't this one's. */
+  const knownRepos = (): ReadonlySet<string> => new Set(tasks.list().flatMap((c) => [/^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(c.projectKey ?? "")?.[1], ...(c.prs ?? []).map((p) => p.pr.split("#")[0])]).flatMap((x) => (x ? [x.toLowerCase()] : [])));
+  finishRef = createPrFinish({
+    log,
+    clock: workClock,
+    goFor: (pr) => ((s) => (s && !tasksOnPr(pr).some((id) => standing.asksFirst(id)) ? s : undefined))(standing.allows("pr_finish", pr)),
+    still: () => ((s) => (id) => s({ would: "go", words: `rule:${id}` }) === undefined)(createStill(stillDeps)()),
+    used: (id) => void standing.firstUse(id),
+    facts: (pr) => finishFacts(pr, finishGh, finishLines),
+    glance: (pr) => glance(pr, finishGh),
+    earlier: (pr, base, head) => earlierCommits(pr, base, head, finishGh),
+    repos: knownRepos,
+    way: (repo) => mergeWay(repo, finishGh),
+    prove: async (ids) => void (await Promise.race([Promise.all(ids.map((id) => runner?.noteMade?.(id))), new Promise((r) => (setTimeout(r, 30_000) as { unref?: () => void }).unref?.())])),
+    review: (a, now) => independentReview({ log, handoffs: () => handoffs.all(), branchOf: branchOfTask, repoOf: goalRepoOf, titleOf: (id) => tasks.get(id)?.title, repos: knownRepos, going: () => tasks.list().filter((c) => !["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention)).map((c) => c.taskId) }, { created: tasksOnPr(a.pr).flatMap((id) => log.read({ stream: `task:${id}`, kinds: ["task_open"], fromSeq: 0, limit: 1 }).map((e) => e.ts)).sort()[0], ...a }, now),
+    deploys: (repo, ask) => finishCard.deploys(repo, ask),
+    onStanding: (fn) => standing.onChange(fn),
+    questions: (pr) => openAbout(pr).filter(({ d }) => !d.finish && !d.deploys && !asksToFinish(d)).map(({ d, named }) => ({ id: d.decisionId, named, at: log.read({ kinds: ["decision"], text: d.decisionId, limit: 1 })[0]?.ts ?? "~", by: d.taskId ? `the task "${tasks.get(d.taskId)?.title ?? d.taskId}"` : "the partner", text: d.question })),
+    finished: (pr, aside) => openAbout(pr).filter(({ d, named }) => (named && asksToFinish(d)) || aside.includes(d.decisionId)).forEach(({ d }) => decisions.close(d.decisionId)),
+    from: (id) => tasks.get(id)?.untrusted?.from ?? [],
+    own: (a, its, since) => holdingWords(askWords, { ...a, others: knownRepos(), tasks: [...new Set([...tasksOnPr(a.pr), ...its])], at: new Date(clock.now()).toISOString(), ...(since ? { since } : {}) }),
+    judge: () => finishJudgeRef,
+    approve: (pr) => approvePr(pr, finishGh),
+    unapprove: (pr, again) => unapprovePr(pr, finishGh, again),
+    merge: (a, still) => mergePr({ ...a, exact: true }, { run: finishGh }, still),
+    open: () => [...new Map(tasks.list().flatMap((c) => c.prs ?? []).filter((p) => p.state === "open" && !p.letGo).map((p) => [p.pr, { pr: p.pr, ...(p.standing?.title ? { title: p.standing.title } : {}), ...(p.standing?.head ? { head: p.standing.head } : {}), ...(p.standing?.branch ? { branch: p.standing.branch } : {}), ...(p.standing?.draft ? { draft: true } : {}) }])).values()],
+    notOurs: (pr) => work.owned.on(pr).forEach((id) => nextSteps?.again(id)),
+    say: (id, pr, why, who) => void (tasks.get(id) && stillDeps.live(id) && runner?.send(id, `Ducter won't finish ${pr} by itself after all: ${whyWith(FINISH_WHY[why], who)}. If that is something you can put right, do it. If it needs the user, ask them now with report_to_main (needs_input), naming the pull request. Don't merge or approve it yourself.`, "queue", "ducter").catch((err: Error) => console.warn(`[finish] ${id}: ${err.message}`))),
+  });
   askDoorRef = createAskDoor({
     ...askWords,
     on: () => settings.get().handedGo === true,
@@ -3204,6 +3264,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     pr: async (pr) => runner?.readPr?.(pr),
     ready: async (id, pr, head) => (await runner?.markReady?.(id, pr, head)) ?? { ok: false, message: "no runner" },
     readyJudge: () => readyJudgeAsk,
+    finish: () => finishRef,
     lang: () => langNow(),
     now: () => clock.now(),
   });
@@ -3473,6 +3534,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
+    finishes: (pr, head) => !!finishRef?.handles(pr, head), // D1227
   }));
   // D1220: each thing the person says to a task is read once for what of it still holds after its step.
   const holds = createHolds({
@@ -5618,6 +5680,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     appReads,
     said,
     standing,
+    finishCard: (a) => finishCard.ask(a),
     loadout,
     connections,
     sources,
@@ -5707,6 +5770,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         if (process.env.NODE_ENV !== "test")
           loanAskRef ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "phone-loan", timeoutMs: 20_000, system: "You answer with one line of JSON and nothing else. You never use tools." });
         // D1120: whether another task's review of a PR passed, before Ducter marks it ready on the person's standing words.
+        finishJudgeRef ??= process.env.NODE_ENV === "test" ? undefined : finishJudge(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "pr-finish", timeoutMs: 120_000, system: "You answer with one line of JSON and nothing else. You never use tools." }));
         readyJudgeAsk ??= readyJudge(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "ready-go", timeoutMs: ASK_READ_MS, system: "You answer with one JSON object and nothing else. You never use tools." }));
         // D890: whether a failed round failed on its computer (then a Ready check).
         readyJudgeRef = createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-ready", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." });
@@ -5812,6 +5876,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       await connectors.stop().catch(() => {}); // D991: plugin servers that stay
       wmSection.stop(); // D905: its morning look and debounce
       moveIn.stop(); // D869 phase 2: the card's Go listener
+      finishRef?.stop(); // D1227
+      finishCard.stop();
       api.standIn?.stop(); // D965: nothing answered after the home stops
       holds.stop(); // D1220
       keepsRef?.stop(); // D519: its rounds' reading stops with the home

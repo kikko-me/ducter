@@ -27130,6 +27130,13 @@ button.fd-link,
 @media (max-width: 599px) {
   .dk-acts > .btn.primary + .btn.secondary { flex: 1 1 100%; margin-inline: 0; margin-top: var(--s2); min-height: 44px; }
 }
+/* D1227: a question of fact: two equal answers side by side, then the quiet ways. */
+.dk-acts:has(> .btn.secondary:first-child) { row-gap: var(--s2); }
+.dk-acts > .btn.secondary:first-child { margin-inline-end: var(--s2); max-width: 100%; }
+.dk-acts > .btn.secondary:first-child + .btn.secondary { margin-inline-end: var(--s5); max-width: 100%; }
+@media (max-width: 599px) {
+  .dk-acts > .btn.secondary:first-child, .dk-acts > .btn.secondary:first-child + .btn.secondary { min-height: 44px; }
+}
 .dk > .dk-often { font-size: var(--sm); line-height: 1.45; font-weight: 700; color: var(--ink); text-wrap: pretty; }
 .decision .dk > .dk-often { color: var(--needs-ink); }
 .trust.without small.tapped { display: block; }

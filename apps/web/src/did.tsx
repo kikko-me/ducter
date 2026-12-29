@@ -100,6 +100,7 @@ export function lineOf(it: DidItem): string {
   const app = it.via || t("did.app");
   // D832 (research/271 §4.1): a send in their words taken back in its window: it never went.
   if (it.undone && it.text !== undefined) return t(it.sub === "mail" ? "did.never.mail" : "did.never.message", it.to ?? "");
+  if (it.finish) return t(`did.l.finish.${it.finish.state}`, it.to ?? ""); // D1227
   switch (`${it.kind}.${it.sub}`) {
     case "sent.answer":
       return t("did.l.sent.answer", it.to ?? "");
@@ -137,6 +138,7 @@ export function lineOf(it: DidItem): string {
 }
 
 function whoOf(it: DidItem): string {
+  if (it.finish?.review) return t("did.finish.review", it.finish.review);
   if (it.who.by === "routine") return t("did.who.routine", it.who.routine ?? it.who.title ?? "");
   if (it.who.by === "auto") return t("did.who.auto", it.who.auto ?? "");
   if (it.who.by === "partner") return t("did.who.partner");
@@ -239,6 +241,7 @@ function Card({ it }: { it: DidItem }) {
               it.noUndo && t("did.noUndo"),
               // D1222: settled without asking: how it is taken back.
               it.undoHow !== undefined && (it.undoHow ? t("did.undoHow", it.undoHow) : t("did.undoTell")),
+              it.finish && t("did.finish.stop"),
               whereOf(it),
               it.kind !== "read" && it.via && it.where?.kind === "home" && it.sub !== "agent" && it.sub !== "auto" && t("did.where.home", it.via),
             ]}

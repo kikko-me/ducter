@@ -70,6 +70,11 @@ export interface StandingStore {
   tapWrite(conn: ConnGo, at: string, label: string): StandingView | undefined;
   /** D1120: this Auto's reviewed PRs in these repositories (owner/repo) may leave draft without asking. */
   keepReady(a: { keepId: string; keepTitle: string; repos: string[]; quote: string; at: string; seq?: number }): StandingView | undefined;
+  /** D1227: the person's Go on the card made for it: exactly the owners and repositories that card said. Once a card. */
+  keepFinish(a: { card: string; orgs: string[]; quote: string; at: string; seq?: number }): StandingView | undefined;
+  /** D1227: whether a merge in this repository (owner/name) releases or deploys anything, as they answered on a card; forgotten with the permission. */
+  deploys(repo: string): "yes" | "no" | undefined;
+  keepDeploys(repo: string, answer: "yes" | "no"): void;
   /** D1222: "ask me first" stands for this task, or for everything. */
   asksFirst(taskId?: string): StandingView | undefined;
   /** D1120: the kept words for this Auto, and for one repository of it. */
@@ -98,8 +103,12 @@ interface File {
   heard: Record<string, Heard>;
   /** D596: one-time notes already given (key → ISO time). */
   told?: Record<string, string>;
+  /** D1227: repository → whether a merge there deploys anything. */
+  deploys?: Record<string, "yes" | "no">;
 }
 
+/** D1227: finishing pull requests names where, whole owners or repositories, and the card whose Go kept it; anything else is not one. */
+const goodFinish = (x: Pick<StandingView, "action" | "orgs" | "taskId" | "card">) => x.action !== "pr_finish" || (!!x.card && !x.taskId && !!x.orgs?.length && x.orgs.every((r) => /^[\w.-]+(\/[\w.-]+)?$/.test(r)));
 
 /** D1120: a kept pr_ready names one Auto and whole repositories; anything wider is not one. */
 const goodReady = (x: StandingView) => x.action === "pr_ready" && typeof x.keepId === "string" && !!x.keepId && !x.taskId && Array.isArray(x.orgs) && x.orgs.length > 0 && x.orgs.every((r) => /^[\w.-]+\/[\w.-]+$/.test(r));
@@ -130,10 +139,11 @@ export function openStanding(o: {
       const raw = JSON.parse(readFileSync(path, "utf8"));
       st = {
         items: Array.isArray(raw?.items)
-          ? raw.items.filter((x: StandingView) => x && typeof x.id === "string" && (STANDING_ACTIONS.includes(x.action) || goodReady(x)) && typeof x.text === "string" && (x.action !== "connection_write" || (typeof x.conn?.connectionId === "string" && typeof x.conn?.action === "string")))
+          ? raw.items.filter((x: StandingView) => x && typeof x.id === "string" && (STANDING_ACTIONS.includes(x.action) || goodReady(x)) && goodFinish(x) && typeof x.text === "string" && (x.action !== "connection_write" || (typeof x.conn?.connectionId === "string" && typeof x.conn?.action === "string")))
           : [],
         heard: raw?.heard && typeof raw.heard === "object" ? raw.heard : {},
         ...(raw?.told && typeof raw.told === "object" ? { told: raw.told } : {}),
+        ...(raw?.deploys && typeof raw.deploys === "object" ? { deploys: raw.deploys } : {}),
       };
     } catch (err) {
       console.warn(`[standing] ${path} is unreadable; starting with none:`, (err as Error).message);
@@ -147,7 +157,9 @@ export function openStanding(o: {
     chmodSync(tmp, 0o600);
     renameSync(tmp, path);
   };
+  const finishes = (repo: string) => st.items.some((s) => s.action === "pr_finish" && (s.orgs!.includes(repo) || s.orgs!.includes(ownerOf(repo))));
   const changed = () => {
+    if (st.deploys) st.deploys = Object.fromEntries(Object.entries(st.deploys).filter(([repo]) => finishes(repo)));
     try {
       save();
     } catch (err) {
@@ -198,7 +210,7 @@ export function openStanding(o: {
       return kept;
     },
     tap(action, where, at, label, opts) {
-      if (!STANDING_ACTIONS.includes(action) || action === "connection_write" || action === "ask_first") return undefined;
+      if (!STANDING_ACTIONS.includes(action) || action === "connection_write" || action === "pr_finish" || action === "ask_first") return undefined;
       const orgs = [...new Set(where.map((x) => x.toLowerCase()).filter(Boolean))];
       if (!orgs.length) return undefined; // a tap holds where the card acted, never everywhere
       const had = st.items.find((x) => x.action === action && !x.taskId);
@@ -214,6 +226,7 @@ export function openStanding(o: {
     hear(key, s0, at, seq) {
       if (st.heard[key]) return undefined;
       if (!STANDING_ACTIONS.includes(s0.action)) return undefined;
+      if (s0.kind === "grant" && s0.action === "pr_finish") return undefined; // only its own card's Go (keepFinish)
       // D931: said on one of a routine's rounds: about the routine's work, never
       // that one round (a round ends within the hour; what they said is for every round).
       const round = s0.taskId && s0.action !== "connection_write" && s0.action !== "ask_first" ? o.roundOf?.(s0.taskId) : undefined;
@@ -319,6 +332,24 @@ export function openStanding(o: {
       st.items = [...st.items.filter((x) => x.id !== kept.id), kept];
       changed();
       return kept;
+    },
+    keepFinish(a) {
+      const key = `card:${a.card}`;
+      if (st.heard[key]) return undefined; // kept already, and perhaps taken back since
+      const kept: StandingView = { id: `st_${randomBytes(5).toString("hex")}`, action: "pr_finish", orgs: [...new Set(a.orgs.map((x) => x.toLowerCase()))], text: a.quote, createdAt: a.at, card: a.card, ...(a.seq !== undefined ? { seq: a.seq } : {}) };
+      if (!goodFinish(kept)) return undefined;
+      // Each keeps its own words; one that reaches no further than this card is replaced by it.
+      const within = (x: StandingView) => x.action === "pr_finish" && x.orgs!.every((o) => kept.orgs!.includes(o));
+      st.items = [...st.items.filter((x) => !within(x)), kept];
+      st.heard[key] = { kind: "kept", standing: kept };
+      changed();
+      for (const fn of grants) fn(kept);
+      return kept;
+    },
+    deploys: (repo) => st.deploys?.[repo.toLowerCase()],
+    keepDeploys(repo, answer) {
+      st.deploys = { ...st.deploys, [repo.toLowerCase()]: answer };
+      changed();
     },
     readyGoes: (keepId) => (asksFirst() ? [] : st.items).filter((x) => goodReady(x) && x.keepId === keepId),
     revoke(id) {

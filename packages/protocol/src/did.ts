@@ -34,7 +34,7 @@ export type DidSub =
   | "card" | "buy" | "checkout"
   | "call"
   | "signin" | "detail" | "key" | "account"
-  | "calendar" | "merge" | "pr" | "files" | "setting" | "install" | "write" | "auto" | "memory"
+  | "calendar" | "merge" | "approve" | "pr" | "files" | "setting" | "install" | "write" | "auto" | "memory"
   | "item";
 
 /** Who asked for it. you: the person, in the conversation (or their own tap); task; routine. */
@@ -141,6 +141,13 @@ export interface DidItem {
   letGo?: true;
   /** D1222, sub auto: a step Ducter took itself, and it went: said as done, on `to` (owner/repo#n) when that is known. */
   step?: DidStep;
+  /**
+   * D1227, sub merge and approve: a pull request (`to`) Ducter finished on the permission the person kept (`go`,
+   * their words). merged; posted: approved, and its repository's bot hasn't answered; approved: the bot took it and hasn't merged it yet; closed: closed without a merge after that; other: merged after that, not by the bot; going: asked of GitHub, its answer not read yet;
+   * taken_back: the approval was withdrawn at once; not_taken: the bot didn't take it; newer: merged with a commit
+   * nobody reviewed. review: the title of the task whose review it rests on. How to turn it off is said with each.
+   */
+  finish?: { state: DidFinish; review?: string };
   /** D1222, sub auto: `line` is a step: let go (nobody saw it done), or refused by what they had said. Neither: `line` is the answer itself. */
   says?: "allowed" | "refused";
   /** D774 (#353): its Undo ran (撤回了 / Undone). */
@@ -154,6 +161,8 @@ export interface DidItem {
 /** D1222: the steps Ducter takes by itself, the furthest first. */
 export const DID_STEPS = ["open_pr", "mark_ready", "push_own_branch"] as const;
 export type DidStep = (typeof DID_STEPS)[number];
+
+export type DidFinish = "merged" | "posted" | "approved" | "closed" | "other" | "going" | "taken_back" | "not_taken" | "newer";
 
 export const DID_LINE = 140;
 

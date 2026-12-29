@@ -26,6 +26,7 @@ import { langOfText } from "./lang.ts";
 import type { Talk } from "./talk.ts";
 import { words } from "@ducter/protocol";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
+import { isHold } from "@ducter/protocol/src/pr-finish.ts";
 import { prSaid } from "@ducter/protocol/src/pr-state.ts";
 import { questionFor } from "@ducter/protocol/src/turn-end.ts";
 
@@ -301,7 +302,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     // D677: each line told is also a fact, so the opened task says it in the person's words.
     const facts: OwnedFact[] = [];
     const next: OwnedSeen = { ...seen, ids: [...(seen.ids ?? [])] };
-    const head = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}`, "--jq", "{head: .head.sha, ref: .head.ref, base: .base.ref, title: .title, state: .state, merged: .merged, draft: .draft, merge: .mergeable_state, awaiting: [.requested_reviewers[]?.login]}"])) as { head?: string; ref?: string; base?: string; title?: string; state?: string; merged?: boolean; draft?: boolean; merge?: string; awaiting?: string[] };
+    const head = (await call(taskId, ["gh", "api", `repos/${repo}/pulls/${n}`, "--jq", "{head: .head.sha, ref: .head.ref, base: .base.ref, title: .title, state: .state, merged: .merged, draft: .draft, merge: .mergeable_state, awaiting: [.requested_reviewers[]?.login], labels: [.labels[]?.name]}"])) as { labels?: string[]; head?: string; ref?: string; base?: string; title?: string; state?: string; merged?: boolean; draft?: boolean; merge?: string; awaiting?: string[] };
     // D508: a PR its report named is its own only when it was made from the task's branch.
     const place = tasks.get(taskId)?.place;
     const branch = place?.kind === "repo" ? place.branch : undefined;
@@ -378,7 +379,9 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       ...(head?.title ? { title: one(head.title, 200) } : seen.standing?.title ? { title: seen.standing.title } : {}),
       ...(sha ? { head: sha } : {}),
       ...(head?.base ? { base: head.base } : {}),
+      ...(head?.ref ? { branch: head.ref } : {}),
       ...(head?.draft ? { draft: true } : {}),
+      ...((x) => (x.length ? { holds: x.map((l) => one(l, 40)).slice(0, 8) } : {}))((head?.labels ?? []).filter(isHold)),
       ...(changes.length ? { changes: changes.map((x) => ({ id: String(x.id), by: one(x.by, 40), at: one(x.at, 25), ...(x.on ? { on: String(x.on) } : {}), text: one(x.text) })) } : {}),
       ...(approvedBy.length ? { approvedBy } : {}),
       ...(head?.awaiting?.length ? { awaiting: head.awaiting.map((x) => one(x, 40)).slice(0, 8) } : {}),
@@ -436,7 +439,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     const x = prSaid({ state: "open", standing: a.standing });
     const y = prSaid({ state: "open", standing: b.standing });
     // D1159: Merge on the card covers the commit and base shown there, so either one moving is a change.
-    return JSON.stringify(x) !== JSON.stringify(y) || a.standing.head !== b.standing.head || a.standing.base !== b.standing.base;
+    return JSON.stringify(x) !== JSON.stringify(y) || a.standing.head !== b.standing.head || a.standing.base !== b.standing.base || a.standing.title !== b.standing.title || String(a.standing.holds) !== String(b.standing.holds);
   };
 
   /** D-PENDING-DOOR: news for this task would wait at the door (the person stopped it, a word of theirs is unread): it stays untold, and is gathered anew. */

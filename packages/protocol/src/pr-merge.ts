@@ -7,6 +7,7 @@
 // saw, and anything else there now is refused (`pr_moved`). Ducter does the waiting itself
 // (core/src/pr-merges.ts); a merge queue is asked once, when everything is ready, at that commit.
 import { ghRunEnv, loginWhy, realGhRun, type GhRun } from "./git-login.ts";
+import { isHold } from "./pr-finish.ts";
 import { MERGE_HOWS, refuse, type Refusal, type RefusalWay } from "./refusals.ts";
 
 export type MergeHow = (typeof MERGE_HOWS)[number];
@@ -34,6 +35,7 @@ export interface PrFacts {
   /** The merge commit, once merged. */
   commit?: string;
   permission?: string;
+  labels: string[];
   method: "merge" | "squash" | "rebase";
   checks: { total: number; done: number; failed: string[]; pending: boolean };
 }
@@ -73,9 +75,11 @@ export interface MergeAsk {
   updating?: boolean;
   /** GitHub took this merge before and it couldn't be read back. */
   asked?: boolean;
+  /** This commit or none: never brought up to date with its base, never put in a queue (D1227). */
+  exact?: boolean;
 }
 
-const QUERY = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod viewerPermission pullRequest(number:$n){id url state isDraft headRefOid baseRefName mergeable mergeStateStatus reviewDecision viewerCanUpdateBranch isInMergeQueue isMergeQueueEnabled mergeCommit{oid} reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{slug}}}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state createdAt}}}}}}}}}}`;
+const QUERY = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed viewerDefaultMergeMethod viewerPermission pullRequest(number:$n){labels(first:100){nodes{name}} id url state isDraft headRefOid baseRefName mergeable mergeStateStatus reviewDecision viewerCanUpdateBranch isInMergeQueue isMergeQueueEnabled mergeCommit{oid} reviewRequests(first:20){nodes{requestedReviewer{... on User{login} ... on Bot{login} ... on Mannequin{login} ... on Team{slug}}}} commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion startedAt checkSuite{workflowRun{workflow{name}}}} ... on StatusContext{context state createdAt}}}}}}}}}}`;
 const REF = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
 const FAILED = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 const MAY_MERGE = new Set(["WRITE", "MAINTAIN", "ADMIN"]);
@@ -150,6 +154,7 @@ export async function readPr(pr: string, gh: GhHere = {}): Promise<{ ok: true; f
         awaiting: ((p.reviewRequests?.nodes ?? []) as { requestedReviewer?: { login?: string; slug?: string } | null }[]).map((x) => x.requestedReviewer?.login ?? x.requestedReviewer?.slug ?? "?"),
         ...(p.mergeCommit?.oid ? { commit: p.mergeCommit.oid } : {}),
         ...(repo.viewerPermission ? { permission: repo.viewerPermission } : {}),
+        labels: ((p.labels?.nodes ?? []) as { name?: string }[]).map((l) => l.name ?? ""),
         method: allowed[usual] ? usual : ((["squash", "merge", "rebase"] as const).find((x) => allowed[x]) ?? "merge"),
         checks: checksOf(p.commits?.nodes?.[0]?.commit?.statusCheckRollup),
       },
@@ -305,6 +310,8 @@ export async function mergePr(a: MergeAsk, gh: GhHere = {}, still: () => boolean
   };
   let step = await settle();
 
+  if (a.exact && (f.queue || ("do" in step && step.do === "update"))) return refuse("pr_blocked", { pr: a.pr, repo: `${m[1]}/${m[2]}` }, [open]);
+
   if ("do" in step && step.do === "update") {
     // The base merged into the branch by GitHub at the commit the tap covers, never a rebase or a force.
     if (!still()) return off;
@@ -341,7 +348,7 @@ export async function mergePr(a: MergeAsk, gh: GhHere = {}, still: () => boolean
     if (step.do === "wait") return a.how === "when_ready" ? waits(f) : step.no;
     // GitHub hasn't worked it out, or it fell behind again meanwhile: the next look takes it from there.
     if (step.do !== "merge") return a.how === "when_ready" ? waits(f) : refuse("pr_unsure", { pr: a.pr }, [again, open]);
-    if (!still()) return off;
+    if (!still() || (a.exact && f.labels.some(isHold))) return off; // a hold put on since it was looked at
     const r = f.queue
       ? await go(["api", "graphql", "-f", "query=mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){clientMutationId}}", "-f", `id=${f.id}`, "-f", `head=${head}`])
       : await go(["pr", "merge", m[3]!, ...at, `--${f.method}`, "--match-head-commit", head]);
@@ -369,6 +376,7 @@ export async function mergePr(a: MergeAsk, gh: GhHere = {}, still: () => boolean
     if (no) return no;
     if (changed()) return other("pr_moved", f);
     step = await settle();
+    if (a.exact && f.queue) return refuse("pr_blocked", { pr: a.pr, repo: `${m[1]}/${m[2]}` }, [open]);
   }
 }
 

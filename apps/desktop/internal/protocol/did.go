@@ -87,6 +87,14 @@ type DidCorrect struct {
 	Kind string `json:"kind"` // send | edit
 }
 
+// DidFinish (D1227) is how a pull request Ducter finished ended:
+// merged | posted | approved | closed | other | going | taken_back | not_taken | newer; Review the
+// title of the task whose review it rests on.
+type DidFinish struct {
+	State  string `json:"state"`
+	Review string `json:"review,omitempty"`
+}
+
 // DidItem is one outward action.
 type DidItem struct {
 	ID   string `json:"id"`
@@ -134,6 +142,9 @@ type DidItem struct {
 	// Step (D1222): a step Ducter took itself, and it went, on To when known:
 	// open_pr | mark_ready | push_own_branch.
 	Step string `json:"step,omitempty"`
+	// Finish (D1227, sub merge and approve): a pull request (To) Ducter
+	// finished on the permission the person kept.
+	Finish *DidFinish `json:"finish,omitempty"`
 	// Says (D1222): Line is a step, "allowed" or "refused"; empty: the answer itself.
 	Says string `json:"says,omitempty"`
 }

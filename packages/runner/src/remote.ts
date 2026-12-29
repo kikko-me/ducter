@@ -4,7 +4,7 @@
 // integrate.ts directly; remote ops send the same calls down the worker's outbound socket
 // (WorkerLink), where worker-host.ts runs them. The runner keeps all task state on the main.
 import type { CarryCall } from "./carry-host.ts";
-import type { CopiesBack, CopiesTidied } from "./copy-tidy.ts";
+import type { CopiesBack, CopiesTidied, Made } from "./copy-tidy.ts";
 import type { ScratchSize } from "./scratch-size.ts";
 import { randomBytes } from "node:crypto";
 import type { AcpPermission } from "@ducter/protocol/src/acp.ts";
@@ -52,6 +52,8 @@ export interface PlaceOps {
   copiesTidy(o: { busy: string[]; plan: boolean }): Promise<CopiesTidied | undefined>;
   /** D1140: before a task goes on, what was saved out of its copies goes back. */
   copiesBack(taskId: string): Promise<CopiesBack | undefined>;
+  /** D1227: the commits made in a task's own copies there (copy-tidy.ts); undefined: they can't be looked at, or an older worker. */
+  made(a: { taskId: string; cwd: string; since?: number }): Promise<Made[] | undefined>;
   /** D1174: the tasks whose scratch on that computer holds at least `min` bytes, and their big files; undefined: an older worker. */
   scratchSizes(min: number): Promise<ScratchSize[] | undefined>;
   scratchTidy(taskId: string, since?: string, idleMs?: number): Promise<{ removed: string[]; bytes: number; live?: number } | undefined>;
@@ -405,6 +407,7 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
     copyFacts: (place, brief) => (brief ? look("copyBrief", { place }, 15_000) : look("copyFacts", { place }, 60_000)),
     copiesTidy: (o) => look("copiesTidy", o, 40 * 60_000),
     scratchSizes: (min) => look("scratchSizes", { min }, 20 * 60_000),
+    made: (a) => look("made", a, 30_000),
     copiesBack: (taskId) => ask<CopiesBack | undefined>("copiesBack", { taskId }, 20 * 60_000).catch((err) => (isOldOp(err) ? undefined : Promise.reject(err))),
     // D1112: a worker before 0.1.263 reads no idleMs and clears after an hour. A longer wait has its own name, which it refuses.
     scratchTidy: (taskId, since, idleMs) => look((idleMs ?? 0) > 3600_000 ? "scratchTidyAfter" : "scratchTidy", { taskId, ...(since ? { since } : {}), ...(idleMs ? { idleMs } : {}) }, 600_000),

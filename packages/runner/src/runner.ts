@@ -380,6 +380,8 @@ interface TaskRt {
   wordsThisTurn?: string;
   /** D1194: the piece of its own words it is saying now, since its last step or the person's words. */
   saying?: string;
+  /** When the turn that runs now, or the last one, began. */
+  turnFrom?: number;
   interruptRequested?: boolean; // the person stopped the turn that runs now (holdForStop)
   /**
    * D339: a turn being stopped (an interrupt sent while it worked, its end not yet in): words sent
@@ -1412,6 +1414,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // Every non-user resume/reopen seed uses the channel this session has, never a tool it lacks.
     if (t.noReportTool && from !== "user") text = text.replaceAll("Report via report_to_main when done, blocked, or needing a decision.", "End your turn with the result in your plain-text reply.");
     t.running = true;
+    t.turnFrom = Date.now();
     if (!t.stopping) t.interruptRequested = false; // that Stop was for a turn before this one
     // D1100: a home that restarts before the first word of this turn knows it was asked for.
     const row = t.session?.linkKey ? links?.get(t.id) : undefined;
@@ -3752,7 +3755,29 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
   }
 
+  /** D1227: who made a commit is git's to say, while the copy is there: noted once each. A shared folder counts from this turn on. */
+  const madeBy = new Map<string, Set<string>>();
+  async function noteMade(taskId: string) {
+    const t = tasks.get(taskId);
+    const place = core.tasks.get(taskId)?.place ?? t?.card.place;
+    if (!place) return;
+    const ops = t?.ops ?? opsFor(place);
+    if (ops.device && !ops.device.online()) return;
+    const shared = place.kind === "folder" || (place.kind === "repo" && !place.worktree);
+    if (shared && !t?.turnFrom) return;
+    const cwd = t?.spec.cwd ?? (ops.device ? remoteCwd(place, taskId) : cwdOf(place, taskId, core.dataDir));
+    const from = core.log.head();
+    const all = await ops.made({ taskId, cwd, ...(shared ? { since: Math.floor(t!.turnFrom! / 1000) } : {}) }).catch(() => undefined);
+    if (!all || disposed) return;
+    const had = madeBy.get(taskId) ?? new Set(core.log.read({ stream: stream(taskId), kinds: ["commits_made"], limit: Number.MAX_SAFE_INTEGER }).flatMap((e) => (e.body as Bodies["commits_made"]).commits));
+    madeBy.set(taskId, had);
+    const now = all.map((x) => ({ ...x, commits: x.commits.filter((c) => !had.has(c)) })).filter((x) => x.commits.length);
+    for (const x of now) for (const c of x.commits) had.add(c);
+    for (const x of now.length ? now : [{ commits: [] }]) core.log.append({ persona: core.tasks.get(taskId)?.persona, stream: stream(taskId), origin: "system", kind: "commits_made", body: { taskId, ...x, from } } as never);
+  }
+
   async function onTurnEnd(t: TaskRt, ev: HarnessEvent) {
+    if (!disposed) void noteMade(t.id).catch(() => {});
     const busy = isBusy(t);
     // D1155: the end of the turn the person stopped, whatever it says of how it ended (it may have been done just then).
     const stopped = !busy && !!t.interruptRequested;
@@ -6282,6 +6307,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (!t || !folderOf(t)) return undefined;
       return t.ops.folder.changes(taskId, o).catch(() => undefined);
     },
+
+    noteMade,
 
     // ---------- D214: the workbench ----------
     async workbench(taskId, req, o = {}) {

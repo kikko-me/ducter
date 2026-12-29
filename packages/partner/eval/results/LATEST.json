@@ -1,10 +1,10 @@
 {
-  "file": "2026-12-29-haiku-names.md",
+  "file": "2026-12-29-haiku-finish-prs.md",
   "date": "2026-12-29",
   "harness": "claude-code",
   "model": "haiku",
-  "pass": "367/439",
-  "against": "2026-12-29-haiku-merged.md",
+  "pass": "365/440",
+  "against": "2026-12-29-haiku-names.md",
   "persona": "77c10a67d11a4d0a",
-  "tools": "68a2e4e0025a7050"
+  "tools": "6283e974bc85aad2"
 }

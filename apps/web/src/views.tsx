@@ -351,6 +351,7 @@ export function defaultInfo(d: DecisionState, now: number): { line: string; frac
   // D967 phase 2: the stand-in's undoable default waits on it (its block above says when and how it's undone).
   const sd = A.standInReady.get(d.decisionId)?.default;
   if (sd) return { line: sd.goesAt ? t("standin.default.foot", String(Math.max(1, Math.ceil((Date.parse(sd.goesAt) - now) / 60_000)))) : t("standin.default.foot.here") };
+  if (d.deploys) return { line: t("decision.deploys.open") }; // D1227: a question of fact, with nothing to do or not do
   if (!d.reversible) return { line: t("decision.no_default") };
   const at = d.defaultAt ? Date.parse(d.defaultAt) : NaN;
   if (d.defaultOption !== "go" || Number.isNaN(at)) return { line: t("decision.default.hold") };
@@ -385,6 +386,7 @@ export function goLabel(d: DecisionState): string {
   if (d.loop?.move) return d.goLabel; // D429: 换到醒着的电脑上跑 / Run it on an awake computer, whole
   if (d.handover) return d.goLabel; // D809: 等你在那边退出就接上 / Pick it up when you close it there, whole
   if (d.setting) return d.goLabel; // D815: 打开 Agent 通信 / Turn on Agent messaging, whole
+  if (d.finish || d.deploys) return d.goLabel; // D1227: 以后不用问我 / Don't ask me again, whole
   if (d.handFrom) return d.goLabel; // D837: 接下 / Take it, whole
   if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
@@ -453,7 +455,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
   };
   // D967: an answer the stand-in has ready (or a default it would go with) is this card's own
   // choice: 好，就这样 is the primary, 改一下 opens the reply with its words, 晚点再问我 stays.
-  const ready = !lead && !d.asker ? A.standInReady.get(id) : undefined;
+  const ready = !lead && !d.asker && !d.deploys ? A.standInReady.get(id) : undefined;
   const sr = ready && !ready.only ? ready : undefined;
   const change = () => {
     A.replyDraft.set(id, sr!.answer);
@@ -469,13 +471,15 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
         <div class="dk-acts" role="group" aria-describedby={lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => A.decide(id, "reply", sr.answer)} /> : <Btn kind="primary" size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => A.decide(id, "go")} />)}
+          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => A.decide(id, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => A.decide(id, "go")} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
               letters at the card's edge (never one word alone on a line, indented by its padding). */}
+          {/* D1227: a question of fact: two equal answers, neither suggested. */}
+          {d.deploys && <Btn kind="secondary" size={size} two label={holdWords(d)} about={about} onClick={() => A.decide(id, "hold")} />}
           <span class="dk-quiet">
-            {sr ? (
+            {d.deploys ? null : sr ? (
               <Btn kind="text" size={size} label={t("standin.ready.edit")} about={about} onClick={change} />
             ) : d.asker?.other ? (
               // X1: its second option, answered in its own words (a reply), never Hold.

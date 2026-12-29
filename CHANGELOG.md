@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.340 - 2026-12-29
+
+<!-- whats-new
+zh: 你可以让我收尾你自己的 PR：别的任务复查通过、检查全绿，就不再问你
+en: Let me finish your own pull requests once another task has reviewed them
+-->
+
+**Your own reviewed pull requests, finished for you**
+- Tell your partner "my own pull requests in acme: once another task has reviewed them and the checks are green, merge them
+  without asking me". A card says exactly what that covers, and only your tap on it turns it on. It never turns on by itself.
+- It covers pull requests you and your tasks opened, once another task has reviewed the present commit and passed it, every
+  check is green and nobody asks to wait. Where a bot merges, Ducter approves with /lgtm; elsewhere it merges the reviewed commit.
+- Drafts, other people's pull requests, releases and deployments still ask you, and the card says why. So does anything
+  Ducter can't show for certain, such as who wrote a commit.
+- Before the first merge in each repository you are asked once whether anything besides its own workflows releases or deploys.
+- If someone pushes, asks to wait, or a check fails after the approval, Ducter takes the approval back and tells you.
+- Each one is in **Done for you**, with the review it stood on and your words. Take it back in Settings any time.
+
 ## 0.1.339 - 2026-12-29
 
 <!-- whats-new

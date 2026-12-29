@@ -11,7 +11,10 @@
 import type { Bodies, HandoffBody, StandingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
+import { handsOver } from "./hands-over.ts";
 import { HOLD, wordsOnPr } from "./pr-reviewed.ts";
+
+export { handsOver };
 
 export interface PrNow {
   open: boolean;
@@ -38,16 +41,6 @@ export function readyJudge(ask: (prompt: string) => Promise<{ text: string }>): 
     if (typeof j.passed !== "boolean") throw new Error("no answer");
     return j.passed;
   };
-}
-
-/** D1125: one hand-off often gives several PRs; its record's item is only the first. Named with the
- *  repository (`mem#12`, `o/mem#12`, its link): a bare number could be another repository's. */
-export function handsOver(h: HandoffBody, repo: string, n: string): boolean {
-  if (h.item.kind === "pr" && h.item.ref.toLowerCase() === `${repo}#${n}`.toLowerCase()) return true;
-  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const [owner, name] = repo.split("/").map(esc) as [string, string];
-  const named = new RegExp(`(?<![\\w./-])(?:${owner}/)?${name}#${n}(?!\\d)|github\\.com/${owner}/${name}/pull/${n}(?!\\d)`, "i");
-  return [h.said, ...(h.adds ?? []).map((a) => a.text)].some((x) => named.test(x));
 }
 
 export interface ReadyGo {
