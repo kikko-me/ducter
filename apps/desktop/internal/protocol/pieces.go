@@ -55,7 +55,7 @@ type TaskListItem struct {
 	ID       string         `json:"id"`
 	Name     string         `json:"name"`
 	Done     string         `json:"done,omitempty"` // what counts as done
-	At       string         `json:"at"`             // now, next, done
+	At       string         `json:"at"`             // now (worked on or looked at this moment), begun (started, and it rests), next, done
 	State    string         `json:"state"`          // open, doing, made, failed, closed
 	Note     string         `json:"note,omitempty"`
 	Unsure   bool           `json:"unsure,omitempty"`

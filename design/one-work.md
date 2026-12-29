@@ -290,7 +290,8 @@ so. Its maker going on with it changes nothing. A change the person asks for is 
 the list says on top what moved since the last look: 你上次看过以后，做完了 10 样，又开工了 3 样.
 
 **Which task gets the list.** Of two that hand things to each other, the elder. Work that goes on in rounds gets one; a standing job, with no
-end to count to, never does. "Now" is what was heard of lately: a begun thing not mentioned for two hours before the newest word stands under next.
+end to count to, never does. One session is on one thing: 正在做 / Now holds the last one its maker named or was
+told, while it is at work, and one for each task that looks at something. What else is begun stands under 开了头的 / Begun, with what is left of it.
 
 ### How it is sorted out of work already under way
 
@@ -366,7 +367,7 @@ D1215 said the right sentence. None of them held the whole.
 **The opened task stays the page it is.** The talk and its box stay where they are in every task. A list adds two things:
 
 - **On top of the talk**, one line and a bar: 做完 10，还剩 18, and what is being done now.
-- **Beside it**, where files and changes open today, the list: the thing as it is now with what changed since the last look; 正在做 / Now; 接下来 / Next, with what
+- **Beside it**, where files and changes open today, the list: the thing as it is now with what changed since the last look; 正在做 / Now; 开了头的 / Begun; 接下来 / Next, with what
   starts it; 已经做完的 / Done, with who saw it; 你定过的 / What you decided. Open by itself where there is room. Below 1280 and on the
   phone the line on top opens it, and the box stays under it.
 

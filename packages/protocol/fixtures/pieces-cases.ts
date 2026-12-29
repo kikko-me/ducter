@@ -26,7 +26,7 @@ const card = (title: string, attention: string, line?: object, ask?: Seen["ask"]
   ...(ask ? { pendingDecisionId: "d_1", pendingDecision: { decisionId: "d_1", taskId: "t_moss", question: ask.question, goLabel: ask.go, holdLabel: ask.hold, defaultOption: "hold", reversible: true, direct: true, pieces: { taskId: "t_moss" }, askedAt: at(28, "23:30") } } : {}),
 });
 const screen = (steps: [string, Omit<PiecesEvent, "taskId" | "by">][], o: Seen, events: { ts: string; kind: "pieces" | "piece_check"; body: object }[] = []) => {
-  const view = taskListView("t_moss", run(steps), { rest: o.rest, ...(o.seen ? { seen: o.seen } : {}), decided: DECIDED, who: () => "Codex", looking: () => !!o.looking });
+  const view = taskListView("t_moss", run(steps), { rest: o.rest, ...(o.seen ? { seen: o.seen } : {}), decided: DECIDED, who: () => "Codex", on: o.rest === "working", looking: o.looking ? ["t_check"] : [] });
   return { card: card(TITLE, o.ask ? "needs_you" : o.rest === "over" ? "done" : "working", taskListLine(view), o.ask), list: view, events: events.map((e, i) => ({ seq: 9001 + i, ts: e.ts, stream: "task:t_moss", origin: "system", kind: e.kind, body: { taskId: "t_moss", ...e.body } })) };
 };
 

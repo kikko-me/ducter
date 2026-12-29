@@ -320,9 +320,7 @@
      "left": 12,
      "begun": 6,
      "now": [
-      "笔记列表",
-      "编辑器",
-      "中文输入"
+      "快捷键"
      ],
      "rest": "working"
     }
@@ -335,34 +333,6 @@
     "begun": 6,
     "items": [
      {
-      "id": "p1",
-      "name": "笔记列表",
-      "done": "旧版的笔记都在",
-      "at": "now",
-      "state": "made"
-     },
-     {
-      "id": "p2",
-      "name": "编辑器",
-      "done": "十万字的一篇打字不卡",
-      "at": "now",
-      "state": "doing"
-     },
-     {
-      "id": "p3",
-      "name": "中文输入",
-      "done": "用拼音打一整篇不丢字",
-      "at": "now",
-      "state": "doing"
-     },
-     {
-      "id": "p4",
-      "name": "侧边栏",
-      "done": "文件夹在上，标签在下，都在一个列表里",
-      "at": "now",
-      "state": "doing"
-     },
-     {
       "id": "p5",
       "name": "快捷键",
       "done": "旧版的快捷键都能用",
@@ -370,10 +340,38 @@
       "state": "doing"
      },
      {
+      "id": "p1",
+      "name": "笔记列表",
+      "done": "旧版的笔记都在",
+      "at": "begun",
+      "state": "made"
+     },
+     {
+      "id": "p2",
+      "name": "编辑器",
+      "done": "十万字的一篇打字不卡",
+      "at": "begun",
+      "state": "doing"
+     },
+     {
+      "id": "p3",
+      "name": "中文输入",
+      "done": "用拼音打一整篇不丢字",
+      "at": "begun",
+      "state": "doing"
+     },
+     {
+      "id": "p4",
+      "name": "侧边栏",
+      "done": "文件夹在上，标签在下，都在一个列表里",
+      "at": "begun",
+      "state": "doing"
+     },
+     {
       "id": "p6",
       "name": "深色",
       "done": "每个窗口都跟着系统变",
-      "at": "now",
+      "at": "begun",
       "state": "doing"
      },
      {
@@ -461,8 +459,7 @@
      "begun": 3,
      "now": [
       "编辑器工具栏",
-      "搜索",
-      "标签页"
+      "搜索"
      ],
      "rest": "working"
     }
@@ -494,7 +491,7 @@
       "id": "p13",
       "name": "标签页",
       "done": "能拖动排序",
-      "at": "now",
+      "at": "begun",
       "state": "doing",
       "note": "拖动排序还没有"
      },
@@ -807,9 +804,7 @@
      "left": 19,
      "begun": 3,
      "now": [
-      "编辑器工具栏",
-      "搜索",
-      "标签页"
+      "编辑器工具栏"
      ],
      "rest": "working"
     }
@@ -833,7 +828,7 @@
       "id": "p12",
       "name": "搜索",
       "done": "十万条笔记半秒内出结果",
-      "at": "now",
+      "at": "begun",
       "state": "doing",
       "note": "十万条笔记时还有点卡"
      },
@@ -841,7 +836,7 @@
       "id": "p13",
       "name": "标签页",
       "done": "能拖动排序",
-      "at": "now",
+      "at": "begun",
       "state": "doing",
       "note": "拖动排序还没有"
      },
@@ -1128,9 +1123,7 @@
      "left": 16,
      "begun": 3,
      "now": [
-      "搜索",
-      "导入别的笔记",
-      "打印"
+      "导入别的笔记"
      ],
      "rest": "working"
     }
@@ -1143,14 +1136,6 @@
     "begun": 3,
     "items": [
      {
-      "id": "p12",
-      "name": "搜索",
-      "done": "十万条笔记半秒内出结果",
-      "at": "now",
-      "state": "doing",
-      "note": "十万条笔记时还有点卡"
-     },
-     {
       "id": "p16",
       "name": "导入别的笔记",
       "done": "三种格式都能带图片进来",
@@ -1159,10 +1144,18 @@
       "note": "先导文字，图片单独补"
      },
      {
+      "id": "p12",
+      "name": "搜索",
+      "done": "十万条笔记半秒内出结果",
+      "at": "begun",
+      "state": "doing",
+      "note": "十万条笔记时还有点卡"
+     },
+     {
       "id": "p17",
       "name": "打印",
       "done": "分页不切断图片",
-      "at": "now",
+      "at": "begun",
       "state": "made",
       "unsure": true
      },
@@ -1462,9 +1455,7 @@
      "left": 18,
      "begun": 3,
      "now": [
-      "编辑器工具栏",
-      "搜索",
-      "标签页"
+      "搜索"
      ],
      "rest": "working"
     }
@@ -1477,13 +1468,6 @@
     "begun": 3,
     "items": [
      {
-      "id": "p11",
-      "name": "编辑器工具栏",
-      "done": "旧版工具栏上的都有",
-      "at": "now",
-      "state": "made"
-     },
-     {
       "id": "p12",
       "name": "搜索",
       "done": "十万条笔记半秒内出结果",
@@ -1492,10 +1476,17 @@
       "note": "十万条笔记时还有点卡"
      },
      {
+      "id": "p11",
+      "name": "编辑器工具栏",
+      "done": "旧版工具栏上的都有",
+      "at": "begun",
+      "state": "made"
+     },
+     {
       "id": "p13",
       "name": "标签页",
       "done": "能拖动排序",
-      "at": "now",
+      "at": "begun",
       "state": "doing",
       "note": "拖动排序还没有"
      },
@@ -1802,11 +1793,7 @@
      "done": 10,
      "left": 18,
      "begun": 3,
-     "now": [
-      "编辑器工具栏",
-      "搜索",
-      "标签页"
-     ],
+     "now": [],
      "rest": "asked"
     },
     "pendingDecisionId": "d_1",
@@ -1836,14 +1823,14 @@
       "id": "p11",
       "name": "编辑器工具栏",
       "done": "旧版工具栏上的都有",
-      "at": "now",
+      "at": "begun",
       "state": "made"
      },
      {
       "id": "p12",
       "name": "搜索",
       "done": "十万条笔记半秒内出结果",
-      "at": "now",
+      "at": "begun",
       "state": "doing",
       "note": "十万条笔记时还有点卡"
      },
@@ -1851,7 +1838,7 @@
       "id": "p13",
       "name": "标签页",
       "done": "能拖动排序",
-      "at": "now",
+      "at": "begun",
       "state": "doing",
       "note": "拖动排序还没有"
      },

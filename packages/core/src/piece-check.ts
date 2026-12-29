@@ -121,7 +121,7 @@ export interface PieceCheck {
   stop(): void;
 }
 
-const atWork = (x: { attention: string; residency: Residency }) => x.attention === "queued" || (x.attention === "working" && x.residency !== "warm" && x.residency !== "parked");
+export const atWork = (x: { attention: string; residency: Residency }) => x.attention === "queued" || (x.attention === "working" && x.residency !== "warm" && x.residency !== "parked");
 const hours = (ms: number) => String(Math.max(1, Math.round(ms / (60 * MIN))));
 
 export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
