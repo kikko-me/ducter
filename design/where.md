@@ -889,7 +889,7 @@ Chrome, where he usually is signed in already; the cookies stay on the Mac,
 and one line says where. Ducter asks once per site before it uses his own Chrome (D505 rev.), then
 never again for that site.
 
-- **Who judges.** The model: the partner's `needs.signedIn` from the person's words at the start
+- **Who judges.** The model: the partner's `needs.signedIn` (signed in there, or signing up) from the person's words at the start
   (§4.1, W2), or, mid-task, the task's own `browser_ask_sign_in`. Code reads only facts: awake or
   not, which computers browse in the person's own Chrome (`web.where: chrome`) and with which
   agents (`web.agents`), what is known of the site in each Ducter browser (below), whether the
