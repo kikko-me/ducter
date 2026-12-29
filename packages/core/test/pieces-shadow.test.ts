@@ -1,7 +1,7 @@
 // What Ducter would do for big work, written beside it (pieces-shadow.ts, design/work-engine.md §8a). The first test is
 // the one that matters: two homes live the same day, one with the switch and one without, and are the same byte for byte.
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
-import { copyFileSync } from "node:fs";
+import { copyFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import type { Bodies, TaskCard } from "@ducter/protocol";
@@ -9,6 +9,7 @@ import { joined, readings, sample, stopsOf, sum, type Row } from "../../../scrip
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import type { PiecesAsk, PiecesFacts, PiecesRead } from "../src/pieces-ask.ts";
+import { writeBundle } from "../src/move-bundle.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 const MIN = 60_000;
@@ -158,6 +159,11 @@ test("beside what happened: each time it stood, who went on with it and how long
     await h.go(20 * MIN);
   }
   expect([lines(), sum(h.stops()).stops]).toEqual([before, 1]);
+  // What Ducter takes along to another computer, or into a backup, is without it.
+  const out = tempDir();
+  stops.push(out.cleanup);
+  const w = await writeBundle({ dataDir: h.dir, out: join(out.dir, "home.ducter"), passphrase: "aaaa-bbbb-cccc-dddd", from: { computer: "a", os: "darwin", partner: "Ducter" }, goes: [], redo: [], stays: [], notes: [], includeBrowser: false } as never);
+  expect([existsSync(join(h.dir, "shadow.db")), w.ok && w.manifest.files.map((f) => f.path).filter((f) => /ducter\.db|shadow/.test(f))]).toEqual([true, ["ducter.db"]]);
   // The partner passes the person's words on: the person started it.
   h.say("task_event", "t1", { role: "user", from: "partner", conversation: true, text: "Go on with the search first." }, "partner");
   h.run("t1");
