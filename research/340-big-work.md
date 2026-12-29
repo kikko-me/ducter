@@ -65,6 +65,18 @@ VERIFIED on made-up work (`pieces.ts` with Haiku; 60 to 660 reports, 16 things a
   was written by the one who wrote the prompt, so the figures are an upper bound.
 - **When unsure** it says so on the thing and counts it as left. A line that proves something is chosen by the model and checked by code: the maker's own word never closes a thing.
 
+**Over real work, once.** VERIFIED (counts only; the text was read in place, kept outside the repository and deleted): a history of about 670 reports, 228 of
+them the reviewer's, and 48 of the person's own lines. 11 readings, about $0.10 and ten minutes. 19 things: 13 begun, 2 made and not checked, 3 not started,
+1 let go, none done. No false tick; 2 things missing; 1 too broad. The run before it had 2 of 3 ticks wrong, which is why a tick can now be taken back.
+The final version ran once, over the history in one go: how it does day by day is not known.
+
+**With the prompt that keeps notes true when nobody is working** (made-up work again): 300, 300 (hard) and 160 reports: 16, 14 and 15 of 16 right, no false tick,
+one thing twice under two words. The misses: a finished thing still shown as going, and twice one that the person took back and that was never put on the list.
+
+**A night with a scripted agent through the real core** (ten hours of a fake clock; it stops after each thing without a word, its session dies for an
+hour and a half, the home starts again once). Before: 4 of 8 things done and standing still from 3:11. Now: 8 of 8, one question that went
+away by itself, the line on top never untrue for two minutes running, 20 minutes the longest standstill outside that question.
+
 ## 5. The three shapes
 
 The table is in `design/one-work.md` §16, walked over the same nine moments. INFERRED from the designs, not tried: a container with shared
