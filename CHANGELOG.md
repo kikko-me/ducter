@@ -20,7 +20,7 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
 - A question the task asked waits with it: nothing is taken as your answer while it is stopped, and its time starts again
   when you press Continue.
 - Stop one round of an Auto and the task tells you when the next round runs, with a way to pause the Auto. An Auto that works
-  toward a goal waits until you press Continue.
+  toward a goal waits until you press Continue on the task or Resume on the Auto.
 - What came in meanwhile is counted on the task, finished or not, and reaches it when it goes on. Continue works once, however
   many times or on however many devices you press it.
 - Telling your partner to stop a task really stops it. Before, it only passed the word on.
@@ -28,6 +28,19 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
 **Nothing you gave is lost**
 - Stopping a task while it is still starting no longer loses its pictures and files.
 - When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
+
+## 0.1.344 - 2026-12-30
+
+<!-- whats-new
+zh: 在本机用过 Nowledge Mem，再登录云端也能连上了
+en: Nowledge Mem connects in the cloud after you used it on this computer
+-->
+
+**Connecting Nowledge Mem**
+- If you had used Nowledge Mem on your own computer and then signed in to the cloud, connecting could stop with "This Context name
+  already has a manual selection", and **Try again** never helped. Ducter now takes another name by itself, and leaves the earlier
+  connection as it is.
+- If you are stuck there, update Ducter and tap **Try again** once.
 
 ## 0.1.343 - 2026-12-30
 

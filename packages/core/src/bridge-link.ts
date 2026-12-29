@@ -760,15 +760,31 @@ export function createBridgeLink(opts: {
 
   /** DUCTER_BRIDGE_CONTEXT names it; else the identity, as Mem's own default. */
   // D324: else the home's own label for the identity (a later generation past a revoked one).
-  const contextFor = (agent: string, conns?: MemConnection[]) => {
+  const contextFor = (agent: string, conns?: MemConnection[], taken?: Set<string>) => {
     const forced = env.DUCTER_BRIDGE_CONTEXT?.trim();
     if (forced) return forced;
     const fp = opts.homeFp?.();
     for (let gen = 1; gen < 9; gen++) {
       const l = homeLabel(agent, opts.home(), fp, gen);
-      if (!conns?.some((c) => c.label === l && !c.active)) return l;
+      if (!conns?.some((c) => c.label === l && !c.active) && !taken?.has(l)) return l;
     }
     return homeLabel(agent, opts.home(), fp, 9);
+  };
+  /**
+   * Context names on this computer this connection can't have. nmem keeps them across Mems: a Local
+   * connect saves its name as a "manual" selection, and a Cloud connect then refuses that name for
+   * good, whichever server it was for (as any connect does a name kept for another server, identity
+   * or place). They are left as they are; this home takes its next name. An nmem that can't list
+   * them: none, as before. A Local server that keeps each device's connections saves their names
+   * under its own address, so this home's own look like another server's: there, none either, or
+   * every retry would leave one more connection behind.
+   */
+  const namesTaken = async (agent: string, spaceId: string, local: boolean): Promise<Set<string>> => {
+    if (local && listManaged) return new Set();
+    const l = await run(["agents", "context", "list"]);
+    const all = l && l.code === 0 ? jsonIn(l.out)[0]?.contexts : undefined;
+    const mine = (c: any) => c?.agent_id === agent && c?.space_id === spaceId && c?.matches_destination !== false && (local || c?.source !== "manual");
+    return new Set((Array.isArray(all) ? all : []).filter((c: any) => typeof c?.name === "string" && !mine(c)).map((c: any) => c.name as string));
   };
   const stuck = new Set<string>(); // D324: other homes' connections Mem wouldn't revoke from here
   /** D324: a connection this home made (its record's, or its own label with its own key tag). */
@@ -1381,10 +1397,10 @@ export function createBridgeLink(opts: {
         if (p.localOld || p.localUnsupported) return;
         // D324: another home answers it: only 改由这台收 (here) connects beside it, and then ends that one.
         if (!how?.here && othersIn(p.conns, undefined, agent).length) return;
-        const ctx = contextFor(agent, p.conns);
         const space = p.space;
         // mem#11928: Mem's own word in the setup answer first; the status only until it has said.
         const local = (p.bridgeBackend ?? p.backend) === "local";
+        const ctx = contextFor(agent, p.conns, await namesTaken(agent, space.id, local));
         // The one write, on the user's tap: this identity, this exact place, this context. D400: with
         // the home's name as Mem's device label when this nmem takes one (0.10.121); never proof of
         // reach. D730 (issue 284): never on Local — Mem answers device_label_scope
@@ -1563,10 +1579,10 @@ export function createBridgeLink(opts: {
         await run(["agents", "set", agentId, "--name", name, "--description", card]);
       } else return { ok: false, why: "refused", detail: "that identity is someone else's" };
       const conns = await listConns(p.space.id, agentId, p.version);
-      const ctx = contextFor(agentId, conns);
-      const mine = conns?.find((c) => c.active && c.label === ctx);
       // mem#11928: the answer's backend first; the status only until it has said.
       const local = (p.bridgeBackend ?? p.backend) === "local";
+      const ctx = contextFor(agentId, conns, await namesTaken(agentId, p.space.id, local));
+      const mine = conns?.find((c) => c.active && c.label === ctx);
       const label = (!local || listManaged) && /--device-label\b/.test(await helpOf(["bridge", "connections", "connect"])) ? opts.home().trim().slice(0, 64) : "";
       let connectionId = mine?.connectionId;
       if (!connectionId) {

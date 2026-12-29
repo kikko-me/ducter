@@ -300,6 +300,10 @@ a computer nobody looks at, and Mem's list can't say which is which (both were l
   (memory, provenance) and gives a terminal agent two Ducters to choose between. Two homes that each want their
   own address are two partners (D312).
 
+**A name this computer already keeps (D1233).** nmem keeps Context names across servers, and a Local connect's name then blocks the same
+name on the cloud. The connect reads `agents context list` first and takes this home's next label past a held name; what is kept is left
+as it is.
+
 ### The mailbox health, read-only (D757; research/258 item 3)
 
 Every look already reads Mem's `connections list`, and the Log already says when a message last arrived.
