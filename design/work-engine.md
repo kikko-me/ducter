@@ -1,6 +1,6 @@
 # The work, not the session: what carries a big piece of work
 
-**Status: draft for the author's yes (2026-12-29, D-PENDING-ENG). Nothing here is built.** It keeps the page and the words of
+**Status: agreed 2026-12-29 (D-PENDING-ENG), built step by step and revised as it is. Nothing here is built yet; the door comes first.** It keeps the page and the words of
 `one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) has run and took away half of the first idea; trial B is running.
 
 ## 1. What the record shows
