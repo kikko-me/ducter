@@ -627,20 +627,28 @@ func (a *App) outcome(c *ui.Context, task *store.Task) {
 			return
 		}
 		if task.Attention() == protocol.Failed {
-			// Try again, or tell it what to do instead: the primary
-			// opens the task's composer (D76).
-			ui.Row(c).Gap(t.S3).Wrap().AlignItems(ui.Center).Padding(t.S2, 0, 0, 0).Children(func() {
-				if a.buttonFor(c, a.L.T("task.action.tell"), task.Title(), btnPrimary, t.ControlMD, t.Bg) {
-					a.focusComposer = true
-				}
-				// Stopped by them: its block has the one Continue.
-				if task.HeldBy() == nil && a.buttonFor(c, a.L.T("task.action.retry"), task.Title(), btnSecondary, t.ControlMD, t.Bg) {
-					a.TaskAction(task.ID, "reopen")
-				}
-			})
+			// What to do next stands under its status, with the Stop's own (failedActs).
 			return
 		}
 		a.resultActions(c, task)
+	})
+}
+
+// failedActs is what to do about one that didn't work: tell it what to do instead (the primary opens
+// the task's composer, D76), or try again. Under its status, on the page's own left edge (the web's
+// .btns); one they stopped has them beside its Continue instead (heldBlock).
+func (a *App) failedActs(c *ui.Context, task *store.Task) {
+	t := a.T
+	if !finished(task) || task.Attention() != protocol.Failed || task.Cant() != nil || a.heldBeside(task) {
+		return
+	}
+	ui.Row(c.Key("failed-acts")).Gap(t.S3).Wrap().AlignItems(ui.Center).Padding(t.S2, 0, 0, 0).Children(func() {
+		if a.buttonFor(c, a.L.T("task.action.tell"), task.Title(), btnPrimary, t.ControlMD, t.Bg) {
+			a.focusComposer = true
+		}
+		if a.buttonFor(c, a.L.T("task.action.retry"), task.Title(), btnSecondary, t.ControlMD, t.Bg) {
+			a.TaskAction(task.ID, "reopen")
+		}
 	})
 }
 

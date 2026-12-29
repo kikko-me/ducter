@@ -1,6 +1,7 @@
 package views
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -177,6 +178,75 @@ func heldAs(t *testing.T, lang i18n.Lang, att protocol.Attention, state protocol
 	}
 	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
 	return app, sent
+}
+
+// cameIn is what came in for that task, n of them from seq on.
+func cameIn(app *App, seq int64, n int) {
+	app.Receive(protocol.ServerFrame{T: "events", Events: func() (evs []protocol.LogEvent) {
+		for i := range int64(n) {
+			evs = append(evs, protocol.LogEvent{Seq: seq + i, TS: time.Now().UTC().Format(time.RFC3339), Stream: "task:t2", Origin: protocol.OriginSystem, Kind: protocol.KindTaskEvent,
+				Body: json.RawMessage(`{"taskId":"t2","role":"user","from":"partner","text":"The branch moved."}`)})
+		}
+		return
+	}()})
+}
+
+// D1229: what waits for a stopped task is one row with its count, and opens to each.
+func TestWhatWaitsIsOneRow(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		app, _ := heldAs(t, lang, protocol.Done, protocol.TruthDone, protocol.TruthHeld{Stop: 90000, Came: 3})
+		cameIn(app, 90001, 3)
+		clear(againOpen)
+		tt := focusTester(app, 1000)
+		who := app.taskName(app.S.Task("t2"))
+		one, many := app.L.T("relay.waits", who), app.L.T("relay.waits.many", who, 3)
+		if shownTimes(tt, many) != 1 || shownTimes(tt, one) != 0 {
+			t.Fatalf("%s: %q", lang, tt.Texts())
+		}
+		if err := tt.Click(many); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if shownTimes(tt, many) != 1 || shownTimes(tt, one) != 3 {
+			t.Errorf("%s, opened: %q", lang, tt.Texts())
+		}
+	}
+}
+
+// D1229: what to do about one that didn't work stands under its status on the page's left edge, stopped or not; stopped, beside Continue.
+func TestFailedActsUnderStatus(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		for _, w := range []int{1000, 1400} {
+			left := float32(0)
+			for _, stopped := range []bool{true, false} {
+				app, _ := heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{Stop: 41, Came: 1})
+				second := app.L.T("onhand.quiet.go")
+				if !stopped {
+					app.S.Task("t2").Card.Truth.Held = nil
+					second = app.L.T("task.action.retry")
+				}
+				tt := focusTester(app, w)
+				tell, ok1 := tt.Find(app.L.T("task.action.tell"))
+				other, ok2 := tt.Find(second)
+				status, ok3 := tt.Find("Claude Code")
+				if !ok1 || !ok2 || !ok3 {
+					t.Fatalf("%s %d stopped=%v: %v %v %v %q", lang, w, stopped, ok1, ok2, ok3, tt.Texts())
+				}
+				first, next := tell, other
+				if stopped {
+					first, next = other, tell
+				}
+				if stopped {
+					says, _ := tt.Find(app.L.T("held.over"))
+					left = says.X
+				}
+				if first.Y < status.Y+status.H || first.X-left > 24 || first.X < left || next.X <= first.X || max(first.Y-next.Y, next.Y-first.Y) > 6 {
+					t.Errorf("%s %d stopped=%v: status %v first %v next %v", lang, w, stopped, status, first, next)
+				}
+			}
+		}
+	}
 }
 
 // D1229: a Stop on finished work: it still reads as finished, says it is stopped and what came in, and has one Continue.
@@ -389,10 +459,15 @@ func TestWaitingShots(t *testing.T) {
 				shot(app, "held-round", w)
 				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Round: &protocol.HeldRound{ID: "r1", Name: auto, Goal: true}})
 				shot(app, "held-goal", w)
-				app, _ = heldAs(t, lang, protocol.Done, protocol.TruthDone, protocol.TruthHeld{Came: 3})
+				app, _ = heldAs(t, lang, protocol.Done, protocol.TruthDone, protocol.TruthHeld{Stop: 90000, Came: 3})
+				cameIn(app, 90001, 3)
 				shot(app, "held-done", w)
-				app, _ = heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{Came: 1})
+				app, _ = heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{Stop: 90000, Came: 1})
+				cameIn(app, 90001, 1)
 				shot(app, "held-failed", w)
+				app, _ = heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{})
+				app.S.Task("t2").Card.Truth.Held = nil
+				shot(app, "failed", w)
 				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Name: does, Kind: "rounds"})
 				shot(app, "stopped-rounds", w)
 				app, _ = waitingAlone(t, lang, roundOf(does))

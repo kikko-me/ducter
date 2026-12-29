@@ -105,9 +105,12 @@ func (a *App) heldBlock(c *ui.Context, task *store.Task) {
 		})
 		f := a.heldFix(task.ID)
 		f.buttons = f.buttons[:1] // Put down stays on its row and in ⋯
+		// The one to press stands last (fixButtons draws them from the end), so Continue stays first here.
+		if task.Attention() == protocol.Failed && task.Cant() == nil {
+			f.buttons = append([]fixButton{{a.L.T("task.action.tell"), btnText, func() { a.focusComposer = true }, "", ""}}, f.buttons...)
+		}
 		if r := task.HeldBy().Rounds(); r != nil {
 			key := "ongoing:routine:" + r.ID + ":pause"
-			// The one to press stands last (fixButtons draws them from the end), so Continue stays first here.
 			f.buttons = append([]fixButton{{a.L.T("held.pause"), btnText, func() { a.actOngoing(key, "routine", r.ID, "pause", nil) }, key, a.L.T("held.pause")}}, f.buttons...)
 		}
 		a.fixButtons(c, "acts", f, t.Bg, nil)

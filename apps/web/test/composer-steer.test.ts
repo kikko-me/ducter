@@ -165,7 +165,10 @@ test("a Stop on finished or asking work, and on an Auto's round, says what comes
       const e = (seq: number, kind: string, body: object) => ({ seq, ts: `2026-12-29T10:00:${seq}.000Z`, persona: "default", stream: "task:t1", origin: "system", kind, body: { taskId: "t1", ...body } });
       const told = (seq: number) => e(seq, "task_event", { role: "user", from: "partner", text: "news" });
       x.events = [e(10, "task_open", { brief: "b", title: "T", harness: "codex" }), e(11, "report", { state: "done", summary: "Done.", questions: [], evidence: [] }), told(12), told(13), told(42), told(43)] as never;
-      expect([12, 13, 42, 43].map((q) => againTurn(x, q)?.n)).toEqual([2, 2, undefined, undefined]);
+      expect([12, 13, 42, 43].map((q) => againTurn(x, q)?.n)).toEqual([2, 2, 2, 2]);
+      expect([13, 42, 43].map((q) => [againTurn(x, q)!.waits, againTurn(x, q)!.first])).toEqual([[undefined, false], [true, true], [true, false]]); // those that wait are one row, with their count
+      x.events = [...x.events.slice(0, -1), e(43, "task_event", { role: "assistant", text: "Mine." }), told(44)] as never;
+      expect([42, 44].map((q) => againTurn(x, q))).toEqual([undefined, undefined]); // not neighbours
       s.A.continueTask(`k-${lang}-${why}-${attention}`, "t1", t("onhand.quiet.go"));
       expect(s.sent.at(-1)).toMatchObject({ t: "past_continue", tap: true, stop: 41 });
     }
