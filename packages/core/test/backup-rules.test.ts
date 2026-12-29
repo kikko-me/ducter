@@ -12,6 +12,7 @@ import { BUILT, isClockRight, saneNow } from "../src/backup-clock.ts";
 import { confirmLock, type EngineOpts, flawsOf, forgetHere, handOver, leftHere, newLock, openWhere, readConfig, readMaster, readStatus, runBackup, setUpBackup, settlePlace, stopBackups } from "../src/backup-home.ts";
 import { idOf, keyFrom, keyName, makeLock, newMaster, packKey } from "../src/backup-keys.ts";
 import { readPiece, Shelf } from "../src/backup-pieces.ts";
+import { StoreError } from "../src/backup-store.ts";
 import { againOf, FROM, leftView, readyAgain, settleAgain } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
 import { arrive, sameFile, settleMove } from "../src/move-state.ts";
@@ -551,3 +552,100 @@ test("the conversation as text has what the person answered, by a button or in w
   expect(lines.slice(0, 1)).toEqual([expect.stringContaining("Which day for the train?")]);
   expect(lines.slice(1)).toEqual(["You\nThe Friday one", "You\nNot now", "You\n[Picture]\n[ticket.pdf]"]);
 });
+
+/** What a passphrase opens in a folder there: the days, or why nothing. */
+const opened = async (at: string, words: string) => ((l) => (l.ok ? l.backups.length : l.why))(await lookBack(join(dir, "nobody"), { folder: at }, words, fast));
+const anew = async (d: string, o: EngineOpts = {}) => ((r) => (r.ok ? (handOver(d), r.passphrase) : Promise.reject(new Error(r.why))))(await newLock(d, { ...fast, ...o }));
+
+test("after a change of place, a new passphrase leaves the former one as it is: that place is known, also to a home that came back, until its folder is gone", async () => {
+  const d = home();
+  const first = await setUp(d);
+  confirmLock(d);
+  await night(d, 0);
+  expect(readConfig(d)!.former).toBeUndefined();
+  const old = root(d);
+  mkdirSync(join(dir, "disk2"));
+  await setUpBackup(d, { folder: join(dir, "disk2") }, { ...fast, now: () => T0 + DAY / 2 });
+  await night(d, 1);
+  const second = await anew(d);
+  confirmLock(d), await settlePlace(d, fast);
+  await night(d, 2);
+  expect([await opened(join(dir, "disk"), first), await opened(join(dir, "disk"), second), await opened(join(dir, "disk2"), second)]).toEqual([1, "passphrase", 2]);
+  expect(readConfig(d)!.former?.map((x) => x.place.at)).toEqual([old]);
+  const l = await lookBack(join(dir, "nobody"), { folder: join(dir, "disk2") }, second, fast);
+  if (!l.ok) throw new Error(l.why);
+  const n = join(dir, "n");
+  expect((await bringBack({ ...fast, now: () => T0 + 3 * DAY, dataDir: n, at: l.at, passphrase: second, id: l.backups[0]!.id, machine: "another" })).ok).toBe(true);
+  arrive(n, T0 + 3 * DAY), settleMove(n);
+  await night(n, 3);
+  expect(readConfig(n)!.former?.map((x) => x.place.at)).toEqual([old]);
+  // The disk is in a drawer, and then its folder was deleted.
+  renameSync(join(dir, "disk"), join(dir, "drawer"));
+  await night(n, 4);
+  expect(readConfig(n)!.former).toHaveLength(1);
+  renameSync(join(dir, "drawer"), join(dir, "disk")), rmSync(old, { recursive: true });
+  await night(n, 5);
+  expect(readConfig(n)!.former).toBeUndefined();
+}, 30_000);
+
+test("the folder left behind by a damaged backup.json is known as one that only the earlier passphrase opens", async () => {
+  const d = home();
+  await setUp(d);
+  confirmLock(d);
+  await night(d, 0);
+  const old = root(d);
+  writeFileSync(join(d, "backup.json"), "{");
+  await setUp(d);
+  expect(root(d)).not.toBe(old);
+  expect(readConfig(d)!.former?.map((x) => x.place.at)).toEqual([old]);
+});
+
+test("a drive's own copy of a replaced passphrase's key file goes with it, and where it can't, that is said; another's stays", async () => {
+  const d = home();
+  const first = await setUp(d);
+  confirmLock(d);
+  await night(d, 0);
+  const key = readdirSync(root(d)).find((x) => x.startsWith("key-"))!;
+  const copies = [key.replace(".json", " (conflicted copy 2026-11-02).json"), "key.json"].map((x) => join(root(d), x));
+  for (const x of copies) cpSync(join(root(d), key), x);
+  const other = newMaster();
+  writeFileSync(join(root(d), "key-other.json"), packKey(idOf(other), makeLock(other, "ABCD-EFGH-JKMN-PQRS", 1)));
+  const second = await anew(d);
+  const stuck: EngineOpts = { over: (s) => ({ ...s, del: (n) => (n.includes("conflicted") ? Promise.reject(new StoreError("not_allowed", "made up")) : s.del(n)) }) };
+  confirmLock(d), await settlePlace(d, { ...fast, ...stuck });
+  for (const day of [1, 2, 3, 9, 10]) await night(d, day, stuck);
+  expect([await opened(join(dir, "disk"), first), flawsOf(readStatus(d), T0 + 10 * DAY)]).toMatchObject([1 + 5, { opens: expect.any(String) }]);
+  await night(d, 11);
+  expect(copies.filter((x) => existsSync(x))).toEqual([]);
+  expect(existsSync(join(root(d), "key-other.json"))).toBe(true);
+  expect([await opened(join(dir, "disk"), first), await opened(join(dir, "disk"), second), flawsOf(readStatus(d), T0 + 11 * DAY)?.opens]).toEqual(["passphrase", 7, undefined]);
+}, 30_000);
+
+test("in a drive's folder more than twenty new passphrases in a week: none of the replaced ones opens it for good", async () => {
+  const d = home();
+  const words = [await setUp(d)];
+  confirmLock(d);
+  await night(d, 0);
+  const c = readConfig(d)!;
+  writeFileSync(join(d, "backup.json"), JSON.stringify({ ...c, on: { ...c.on!, place: { ...c.on!.place, kind: "drive" } } }));
+  for (let i = 0; i < 24; i++) words.push(await anew(d)), confirmLock(d), await settlePlace(d, fast), i % 6 === 5 && (await night(d, 1 + Math.floor(i / 6)));
+  for (let day = 6; day < 18; day++) await night(d, day);
+  const open: number[] = [];
+  for (const [i, x] of words.entries()) if (typeof (await opened(join(dir, "disk"), x)) === "number") open.push(i);
+  expect(open).toEqual([24]);
+}, 60_000);
+
+test("Try again in the place itself, once its marker is lost: it is known by its key, and looked into", async () => {
+  const d = home();
+  put(d, "media/plan.txt", "a plan");
+  const words = await setUp(d);
+  await night(d, 0);
+  const piece = join(root(d), (await shelfOf(d)).lists[0]!.b.files.find((f) => f.path === "media/plan.txt")!.pieces[0]!);
+  renameSync(piece, join(dir, "aside"));
+  const { d: n } = await back("n", words, 1);
+  await night(n, 1);
+  renameSync(join(dir, "aside"), piece);
+  for (const x of readdirSync(root(n))) if (x.startsWith("place-")) rmSync(join(root(n), x));
+  await again(n, 2);
+  expect(existsSync(join(n, "media/plan.txt"))).toBe(true);
+}, 30_000);

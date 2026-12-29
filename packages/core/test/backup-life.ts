@@ -37,8 +37,8 @@ import { basename, dirname, extname, join, relative } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, type FoundAt, lookBack, openBackup, tryAgain } from "../src/backup-back.ts";
 import { BUILT } from "../src/backup-clock.ts";
-import { confirmLock, type EngineOpts, flawsOf, forgetHere, newLock, readConfig, readKey, readMaster, readStatus, runBackup, setUpBackup, stopBackups, type Where } from "../src/backup-home.ts";
-import { type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, openLock, packKey, readKeyFile, wordsOf } from "../src/backup-keys.ts";
+import { confirmLock, type EngineOpts, flawsOf, forgetHere, newLock, readConfig, readKey, readMaster, readStatus, runBackup, PlaceError, settlePlace, setUpBackup, stopBackups, type Where } from "../src/backup-home.ts";
+import { type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, openLock, packKey, readKeyFile, tagOf, wordsOf } from "../src/backup-keys.ts";
 import { type Backup, type Entry, entryOf, lineOf, type LogPart, LONG, MISSING, openList, type PieceStore, seal, TABLES, unseal } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
 import { FROM, leftView, readAgain, readLeft, settleAgain } from "../src/left-out.ts";
@@ -110,7 +110,9 @@ export type Step =
   | { do: "powercut"; n: number }
   | { do: "keep" | "rollback" }
   /** `keeps`: it is shown, and the person never says that they wrote it down. */
-  | { do: "relock"; keeps?: boolean; fault?: Fault }
+  | { do: "relock"; keeps?: boolean; ghost?: boolean; fault?: Fault }
+  /** That they did, by now. `ghost`, here and there: on the computer that was given up. */
+  | { do: "written"; ghost?: boolean; fault?: Fault }
   /** `fresh`: with a new key, which is taken only once its passphrase is written down (`keeps`: it never is). */
   | { do: "place"; r: number; fresh?: boolean; keeps?: boolean; fault?: Fault }
   | { do: "move"; stale: boolean }
@@ -126,6 +128,8 @@ export type Step =
   | { do: "neighbour" }
   /** The clock of the computer it runs on is so many hours off from here on. */
   | { do: "clock"; hours: number }
+  /** A drive's app keeps two of one name: a key file, once more under a name of its own. */
+  | { do: "conflict"; r: number }
   /** What people do with a folder of backups: give it another name, copy it, delete it, or delete some of the older ones in it. */
   | { do: "hand"; what: "rename" | "copy" | "delete" | "prune"; r: number }
   /** The old folder is deleted once there is a new one, as docs/backup.md says to. */
@@ -163,6 +167,7 @@ export function lifeOf(seed: number, nights = 60, plain = false): Step[] {
   const g = dice(seed ^ 0x2f6e2b1);
   const q = dice(seed ^ 0x71c9a3d);
   const w = dice(seed ^ 0x3c6ef372);
+  const k = dice(seed ^ 0x1b873593);
   const late = plain ? 0 : [0, 0.04, 0.1][Math.floor(g() * 3)]!; // what comes back late, and what goes wrong meanwhile
   const some = plain ? 0 : [0, 0.03, 0.08][Math.floor(e() * 3)]!;
   const n = (max: number) => Math.floor(d() * max);
@@ -241,6 +246,11 @@ export function lifeOf(seed: number, nights = 60, plain = false): Step[] {
     if (!plain && q() < 0.12) out.push({ do: "again", r: q(), ...(q() < 0.4 ? { forget: Math.floor(q() ** 2 * 30) } : {}), ...(q() < 0.2 ? { fault: { kind: (["kill", "cut", "fail"] as const)[Math.floor(q() * 3)]!, at: 1 + Math.floor(q() * 20) } } : {}) });
     if (!plain && !stays && q() < 0.02) out.push({ do: "restore", r: q(), ...(q() < 0.6 ? { holds: true } : {}), ...(q() < 0.6 ? { late: true } : {}) });
     if (!plain && w() < 0.03) out.push(...(w() < 0.4 ? [{ do: "relock" } as const] : []), { do: "unset", lost: w() < 0.5, ...(w() < 0.3 ? { r: w() } : {}), ...(w() < 0.2 ? { fault: { kind: (w() < 0.5 ? "kill" : "fail") as "kill", at: 1 + Math.floor(w() * 12) } } : {}) }, ...(w() < 0.3 ? [{ do: "night", hours: 24 } as const, { do: "relock" } as const] : []));
+    // Two passphrases about, and who has which: shown and not written down yet, written down on the computer that was given up, or copied by a drive.
+    if (!plain && k() < 0.03) out.push({ do: "relock", keeps: true, ...(k() < 0.2 ? { fault: { kind: (["kill", "yes", "short"] as const)[Math.floor(k() * 3)]!, at: 1 + Math.floor(k() * 8) } } : {}) }, ...(!stays && k() < 0.4 ? [{ do: "restore", r: k() / 2 } as const] : []));
+    if (!plain && k() < 0.05) out.push({ do: "written", ...(!stays && k() < 0.4 ? { ghost: true } : {}), ...(k() < 0.15 ? { fault: { kind: "fail", at: 1 + Math.floor(k() * 8) } as const } : {}) });
+    if (!plain && !stays && k() < 0.02) out.push({ do: "relock", ghost: true, ...(k() < 0.5 ? { keeps: true } : {}) });
+    if (!plain && k() < 0.03) out.push({ do: "conflict", r: k() }, ...(k() < 0.5 ? [{ do: "relock" } as const] : []));
     out.push({ do: "night", hours: 20 + n(8), ...(e() < some * 2 ? { busy: 1 + Math.floor(e() ** 2 * 40) } : {}), ...(d() < 0.1 ? { look: d() } : {}), ...fault() });
   }
   return out;
@@ -271,6 +281,8 @@ class Folder {
   out = false;
   /** Every passphrase that opened it before the last step. */
   open?: Set<string>;
+  /** By home: those it found there in a good night. It can make them again when somebody spoils their files; those that are deleted stay so. */
+  readonly known = new Map<number, Set<string>>();
   /** Two went on in it without seeing each other. */
   split = false;
   /** Who had good nights here, one after the other. */
@@ -394,12 +406,16 @@ interface Home {
   unseen: Set<string>;
   /** What the small tables held after each entry. */
   links: Map<number, string>;
+  /** So many entries it came back with. */
+  base?: number;
   /** Forgotten while a night was at it: the place hears it with the next one. */
   soon?: string[];
   /** When it last took a new name of its own accord. Whatever was in any place by then says nothing of another from there on: its own under the old name look the same. */
   renamed?: number;
   /** The passphrase the person has for it. */
   words?: string;
+  /** One that was shown, and not said to be written down yet. */
+  waits?: string | undefined;
   /** Those that were the person's until a new one took their place here, on their word: only these are taken out, and of this one only what it knows of. */
   replaced?: Set<string>;
   /** Others' lists that were in a place when this one began there. */
@@ -412,7 +428,7 @@ interface Home {
   /** How far off its computer's clock is. */
   off: number;
   stuck: number;
-  copy?: Pick<Home, "dir" | "rows" | "files" | "told" | "forgot" | "begun" | "words" | "replaced" | "links" | "owed" | "unseen">;
+  copy?: Pick<Home, "dir" | "rows" | "files" | "told" | "forgot" | "begun" | "words" | "waits" | "replaced" | "links" | "owed" | "unseen">;
 }
 /** One of the small tables, all of it. */
 const said = (db: Database) => JSON.stringify(db.query("SELECT task, n FROM session_links ORDER BY task").values());
@@ -459,6 +475,11 @@ export class Life {
   private readonly passwords = new Map<string, string>();
   /** Every passphrase that ever was written down: an old one still opens a place whose key file is an old one. */
   private readonly olds: string[] = [];
+  /** And every one that ever was on a screen: each is tried on each folder after each step. */
+  private readonly shown = new Set<string>();
+  /** Those that another was asked for instead of before anybody wrote them down. */
+  private readonly dropped = new Set<string>();
+  private readonly tags = new Map<string, string>();
   private readonly tried = new Map<string, boolean>();
   /**
    * What was forgotten, kept by who watches and never read from a home: each thing anybody ever forgot, and the digests there were
@@ -742,7 +763,8 @@ export class Life {
     // A new place that was thought better of goes again: what was put there under its own key, and nothing else.
     const next = ((p) => (existsSync(p) ? (JSON.parse(readFileSync(p, "utf8")) as { master: string; mark: string }) : undefined))(join(this.deleting!.home.dir, "backup-next.json"));
     if (next && ![...f.all.keys()].some((n) => LIST.test(n)) && (isKeyOf(idOf(Buffer.from(next.master, "base64")), name) || name === `place-${next.mark}` || name === "README.txt")) return;
-    must(OURS.test(name) || isKeyOf(idOf(readMaster(this.deleting!.home.dir)!), name), 3, `deleted ${name}, which isn't ours`);
+    const lock = name.startsWith("key") && f.all.has(name) ? readKeyFile(f.all.get(name)!.bytes)?.lock : undefined; // a drive's own name for one of ours
+    must(OURS.test(name) || isKeyOf(idOf(readMaster(this.deleting!.home.dir)!), name) || (lock && isLockOf(readMaster(this.deleting!.home.dir)!, lock)), 3, `deleted ${name}, which isn't ours`);
     if (!f.all.has(name)) return;
     if (name.startsWith("key")) return; // rule 6
     const { home, key } = this.deleting!;
@@ -814,7 +836,7 @@ export class Life {
       for (const o of all) {
         const by = there.filter((x) => this.right(o, this.onDisk(h, x)));
         if (still.includes(o)) continue;
-        for (const x of by) if (!h.files.has(x)) h.files.set(x, this.onDisk(h, x)!), this.count(x === path ? "back later" : "beside");
+        for (const x of by) if (!h.files.has(x)) h.files.set(x, this.onDisk(h, x)!), this.sameTimes(path, x, h.files.get(x)!), this.count(x === path ? "back later" : "beside");
         must(by.length, 2, `${path} didn't come back, is not here, and isn't said any more`);
       }
     }
@@ -862,7 +884,8 @@ export class Life {
         this.count("put back");
       } else must(is(r) === is(was) && r.text === was.text && Boolean(r.hole) === Boolean(was.hole), 1, `entry ${r.seq} is another now`);
       if (!r.starts) continue;
-      must(!r.starts.some((x) => h.forgot.has(x) || (f && this.knownAt(f).has(x) && !this.dim(f))), 4, `entry ${r.seq} has what was forgotten`);
+      // What another way of it forgot meanwhile, of what was here before, the next night says (`flaws.here`).
+      must(!r.starts.some((x) => h.forgot.has(x) || (was.hole && f && this.knownAt(f).has(x) && !this.dim(f))), 4, `entry ${r.seq} has what was forgotten`);
       const had = was.starts ?? this.first.get(is(r)) ?? [];
       must(isLess(r.starts, had), 4, `entry ${r.seq} says again what was forgotten here`);
       this.lost(r, had);
@@ -922,7 +945,7 @@ export class Life {
   private opens(f: Folder, words: string): boolean {
     return this.keyFiles(f).some((k) => {
       const as = `${words} ${JSON.stringify(k)}`;
-      if (!this.tried.has(as)) this.tried.set(as, Boolean(openLock(k, words)));
+      if (!this.tried.has(as)) this.tried.set(as, Boolean(openLock(k, words))), this.tried.get(as) && this.tags.set(words, tagOf(k.lock));
       return this.tried.get(as);
     });
   }
@@ -1259,10 +1282,14 @@ export class Life {
   }
   /** When each file was written to, by its name and what is in it. */
   private readonly times = new Map<string, Set<number>>();
+  private timesOf = (path: string, bytes: Buffer) => ((as) => this.times.get(as) ?? this.times.set(as, new Set()).get(as)!)(`${path} ${createHash("sha256").update(bytes).digest("hex")}`);
+  /** Put under another name, it is still from when it was written. */
+  private sameTimes(from: string, to: string, bytes: Buffer): void {
+    for (const t of this.timesOf(from, bytes)) this.timesOf(to, bytes).add(t);
+  }
   private marked(dir: string, path: string, bytes: Buffer): void {
     chmodSync(join(dir, path), runs(bytes) ? 0o700 : 0o600);
-    const as = `${path} ${createHash("sha256").update(bytes).digest("hex")}`;
-    this.times.set(as, (this.times.get(as) ?? new Set()).add(Math.round(statSync(join(dir, path)).mtimeMs)));
+    this.timesOf(path, bytes).add(Math.round(statSync(join(dir, path)).mtimeMs));
   }
   private filesIn = (dir: string) => new Map(DIRS.flatMap((d) => (existsSync(join(dir, d)) ? readdirSync(join(dir, d)) : []).map((x) => [`${d}/${x}`, readFileSync(join(dir, d, x))] as const)));
   private sameHome(f: Folder, { name, b }: { name: string; b: Backup }, dir: string, missing: { entries: number }[] | undefined, key: BackupKey, odd: string[] = []): { rows: Row[]; files: Map<string, Buffer>; links: Map<number, string>; told: Map<string, string>; no: Set<string>; old: Set<string> } {
@@ -1295,7 +1322,7 @@ export class Life {
     const files = this.filesIn(dir);
     this.sameFiles(f, name, files, new Set(t.unread));
     // As it was: when it was written to, whether it can be run, and the folder with nothing in it.
-    for (const [path, bytes] of files) for (const times of [this.times.get(`${path} ${createHash("sha256").update(bytes).digest("hex")}`)]) if (times && b.files.some((x) => x.path === path)) must(((s) => [...times].some((x) => Math.abs(x - s.mtimeMs) < 2) && Boolean(s.mode & 0o100) === runs(bytes))(statSync(join(dir, path))), 1, `${name}: ${path} came back with another time, or can't be run`);
+    for (const [path, bytes] of files) for (const times of [this.timesOf(path, bytes)]) if (times.size && b.files.some((x) => x.path === path)) must(((s) => [...times].some((x) => Math.abs(x - s.mtimeMs) < 2) && Boolean(s.mode & 0o100) === runs(bytes))(statSync(join(dir, path))), 1, `${name}: ${path} came back with another time, or can't be run`);
     must(!b.empty?.includes(NOTHING) || existsSync(join(dir, NOTHING)), 1, `${name}: a folder with nothing in it is missing`);
     return { rows, files, links: new Map([[rows.length, links]]), told, ...this.toldBack(name, t, dir, files, tables, odd) };
   }
@@ -1399,11 +1426,34 @@ export class Life {
   }
   /** The person writes the passphrase down. */
   private knows(h: Home, passphrase: string | undefined): void {
-    if (passphrase) confirmLock(h.dir), (h.words = passphrase), this.olds.push(passphrase);
+    if (passphrase) confirmLock(h.dir), (h.words = passphrase), this.olds.push(passphrase), this.shown.add(passphrase);
+    this.drops(h);
     const f = this.at(h)!;
     this.passwords.set(f.id, h.words!);
     f.turns = f.turns.filter((x) => x !== h.id);
     if (!h.begun.has(f.id)) h.begun.set(f.id, new Set([...f.all.keys()].filter((n) => LIST.test(n)))), h === this.home && this.anew();
+  }
+  /** "I've written it down", there. What it replaces is replaced for whoever has it. */
+  private async written(h: Home, fault?: Fault): Promise<void> {
+    const [f, now] = [this.at(h)!, h.waits!];
+    if (h.words) (h.replaced ??= new Set()).add(h.words);
+    h.waits = undefined;
+    if (h === this.home || this.at(this.home) !== f) this.knows(h, now);
+    else confirmLock(h.dir), (h.words = now), this.olds.push(now), this.passwords.set(f.id, now), (this.woke = true);
+    await this.settled(h, fault);
+  }
+  private drops(h: Home): void {
+    if (h.waits) this.dropped.add(h.waits), (h.waits = undefined);
+  }
+  /** Whoever says that it is written down has the place looked after at once, as the door does; the nights do what this can't. */
+  private deletes(h: Home): void {
+    const key = this.keyOf(h);
+    if (key) this.deleting = { home: h, key };
+  }
+  private async settled(h: Home, fault?: Fault): Promise<void> {
+    this.off = h.off;
+    this.deletes(h);
+    await this.done(h.dir, fault, (o) => settlePlace(h.dir, o).catch((e) => (e instanceof StoreError || e instanceof PlaceError ? undefined : Promise.reject(e))));
   }
   /** Is somebody else at it in this folder: a newer backup of another way since this one began there. */
   private taken(h: Home, f: Folder): boolean {
@@ -1447,7 +1497,8 @@ export class Life {
       if (r === "killed") return must(this.at(h) === was, 5, "a place that was only half set up is the one now");
       if (r.ok && r.next) {
         must(this.at(h) === was, 6, "the place changed before anybody had written its passphrase down");
-        if (keeps) return;
+        this.shown.add(r.passphrase!);
+        if (keeps) return void this.dropped.add(r.passphrase!);
         this.knows(h, r.passphrase);
         must(this.at(h) !== was, 5, "the new place isn't the one, and its passphrase is written down");
         if (h === this.home) this.anew();
@@ -1651,7 +1702,8 @@ export class Life {
     const h = this.home;
     this.now += 60_000;
     for (const f of this.folders.values()) if (f.hidden.names.size && this.now > f.hidden.until) f.hidden.names.clear(), (this.wasHurt = true);
-    for (const f of this.folders.values()) f.pass(this.now), (f.open = new Set(this.olds.filter((x) => this.opens(f, x) || (f.out && f.open?.has(x))))); // what was spoilt for a moment was in before
+    for (const f of this.folders.values()) f.pass(this.now), (f.open = new Set([...this.shown].filter((x) => this.opens(f, x) || (f.out && f.open?.has(x))))); // what was spoilt for a moment was in before
+    const before = new Set([...this.folders.values()].flatMap((f) => [...(f.known.get(h.id) ?? [])].map((x) => `${f.id} ${x}`)));
     let clean = false;
     const stood = this.at(this.home)?.root;
     this.off = h.off;
@@ -1731,6 +1783,7 @@ export class Life {
         else f.set(name, f.all.get(names[(at + 1) % names.length]!)!.bytes, x.at);
         if (s.days) f.heals.set(name, { bytes: x.bytes, until: this.now + s.days * DAY, since: this.now, v: f.all.get(name)?.v ?? 0, empty: s.what === "empty" });
         }
+        for (const [x, tag] of this.tags) if (![...f.all.keys()].some((n) => n.includes(tag))) for (const all of f.known.values()) all.delete(x);
         if (s.of === "key" && this.passwords.has(f.id) && !this.opens(f, this.passwords.get(f.id)!)) f.out = true;
         break;
       }
@@ -1787,9 +1840,9 @@ export class Life {
         break;
       }
       case "powercut": {
-        // A disk loses the end, in order: with nothing forgotten in it.
+        // A disk loses the end, in order: with nothing forgotten in it, and nothing of what it came back with (that is on the disk before it is let in).
         const last = Math.max(1, ...h.rows.flatMap((r, i) => (r.starts ? [i + 1] : [])));
-        let to = Math.max(last, h.rows.length - s.n);
+        let to = Math.max(last, h.base ?? 0, h.rows.length - s.n);
         const db = new Database(join(h.dir, "ducter.db"));
         while (to && h.rows[to - 1]!.hole) to--;
         for (const [t, n] of [["events", "seq"], ["events_fts", "rowid"], ["events_bg", "rowid"]]) db.query(`DELETE FROM ${t} WHERE ${n} > ?`).run(to);
@@ -1804,7 +1857,7 @@ export class Life {
       }
       case "keep":
         if (h.copy) rmSync(h.copy.dir, { recursive: true, force: true });
-        h.copy = { dir: `${h.dir}.copy${++this.n}`, rows: h.rows.map((r) => ({ ...r })), files: new Map(h.files), told: new Map(h.told), forgot: new Set([...h.forgot, ...(h.soon ?? [])]), links: new Map(h.links), owed: new Map(h.owed), unseen: new Set(h.unseen), begun: new Map(h.begun), ...(h.words ? { words: h.words } : {}), replaced: new Set(h.replaced) };
+        h.copy = { dir: `${h.dir}.copy${++this.n}`, rows: h.rows.map((r) => ({ ...r })), files: new Map(h.files), told: new Map(h.told), forgot: new Set([...h.forgot, ...(h.soon ?? [])]), links: new Map(h.links), owed: new Map(h.owed), unseen: new Set(h.unseen), begun: new Map(h.begun), ...(h.words ? { words: h.words } : {}), waits: h.waits, replaced: new Set(h.replaced) };
         cpSync(h.dir, h.copy.dir, COPY);
         break;
       case "rollback":
@@ -1815,22 +1868,50 @@ export class Life {
         // Without its key it is a new one to what it had there.
         if (!readConfig(h.dir)) h.id = ++this.n;
         h.unread.clear();
+        for (const f of this.folders.values()) f.known.delete(h.id);
         this.say(h, 2);
         this.anew();
         this.back = true;
         this.count("rolled back");
         break;
-      case "relock":
-        if (!this.at(h)) break;
-        {
-          // Whatever becomes of it, the person goes on with the one they have: nobody asks again.
-          const others = this.taken(h, this.at(h)!);
-          const r = await this.done(h.dir, s.fault, (o) => newLock(h.dir, o));
-          if (r === "killed") break;
-          if (r.ok && !s.keeps) h.words && (h.replaced ??= new Set()).add(h.words), this.knows(h, r.passphrase), this.count("new passphrases");
-          if (!r.ok) must(s.fault || (["key_gone", "key_shut"].includes(r.why) && !this.keyIsHere(h)) || (r.why === "not_there" && this.isOther(h, this.at(h)!)) || (r.why === "another" && (others || this.behind(h, this.at(h)!) || this.tie(h, this.at(h)!) || this.ahead(h, this.at(h)!))) || (r.why === "unreachable" && this.down(this.at(h)!)), 5, `a new passphrase ended with ${r.why}, and nothing was in its way`);
+      case "relock": {
+        const who = s.ghost ? this.ghost : h;
+        const f = who && this.at(who);
+        if (!who || !f) break;
+        this.off = who.off;
+        // Whatever becomes of it, the person goes on with the one they have: nobody asks again.
+        const others = this.taken(who, f);
+        this.deletes(who);
+        const r = await this.done(who.dir, s.fault, (o) => newLock(who.dir, o));
+        if (r === "killed") {
+          this.drops(who); // whichever waits now, nobody has seen it
+          break;
         }
+        if (!r.ok) {
+          must(s.ghost || s.fault || (["key_gone", "key_shut"].includes(r.why) && !this.keyIsHere(who)) || (r.why === "not_there" && this.isOther(who, f)) || (r.why === "another" && (others || this.behind(who, f) || this.tie(who, f) || this.ahead(who, f))) || (r.why === "unreachable" && this.down(f)), 5, `a new passphrase ended with ${r.why}, and nothing was in its way`);
+          break;
+        }
+        this.shown.add(r.passphrase);
+        must(this.opens(f, r.passphrase), 6, "a new passphrase is shown, and it opens nothing");
+        this.drops(who);
+        who.waits = r.passphrase;
+        if (!s.keeps) await this.written(who, s.fault), this.count("new passphrases");
         break;
+      }
+      case "written": {
+        const who = s.ghost ? this.ghost : h;
+        if (who?.waits && this.at(who)) await this.written(who, s.fault), this.count(s.ghost ? "written down on the old computer" : "written down later");
+        break;
+      }
+      case "conflict": {
+        const f = this.at(h);
+        const names = [...(f?.all.keys() ?? [])].filter((n) => n.startsWith("key-") && !this.forged.has(n));
+        const name = names[Math.floor(s.r * names.length)];
+        if (!f || f.bucket || !name) break;
+        f.set(name.replace(".json", " (conflicted copy 2026-01-05).json"), f.all.get(name)!.bytes, this.now);
+        this.count("conflicted copies");
+        break;
+      }
       case "place":
         await this.setUp(h, this.disk(s.r), s.fault, s.fresh, s.keeps);
         this.count("places");
@@ -1945,11 +2026,20 @@ export class Life {
         break;
     }
     // Nor does anything but the person's word for the next one take out what was on somebody's paper.
-    if (!["hurt", "shut", "hand", "forge", "otherdisk", "split", "oldgone", "neighbour"].includes(s.do))
-      for (const f of this.folders.values()) for (const x of f.out ? [] : (f.open ?? [])) must(this.opens(f, x) || [this.home, this.ghost, this.other].some((h) => h?.replaced?.has(x)), 6, `a passphrase that was never replaced opens nothing after "${s.do}": the ${this.olds.indexOf(x) + 1}. of ${this.olds.length}`);
+    const isGone = (x: string) => this.dropped.has(x) || [this.home, this.ghost, this.other].some((h) => h?.replaced?.has(x));
+    if (!["hand", "otherdisk", "split", "oldgone"].includes(s.do) && !(s.do === "hurt" && s.of === "key"))
+      for (const f of this.folders.values()) for (const x of f.out ? [] : (f.open ?? [])) must(this.opens(f, x) || isGone(x), 6, `a passphrase that was never replaced opens nothing after "${s.do}": the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
+    if (s.do === "night" && clean && this.at(h)) {
+      const [f, is] = [this.at(h)!, new Set<string>()];
+      for (const x of f.known.get(h.id) ?? []) must(this.opens(f, x) || isGone(x), 6, `a passphrase whose files were spoilt opens nothing after a good night: the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
+      this.eyes = "now";
+      for (const x of this.shown) if (this.opens(f, x)) is.add(x);
+      this.eyes = "all";
+      f.known.set(h.id, is);
+    }
     // Nobody's night lets a passphrase in that opened nothing before it.
     if ((s.do === "night" && !s.busy && this.at(this.home)?.root === stood) || (s.do === "ghost" && !s.picks))
-      for (const f of this.folders.values()) for (const x of this.olds) must(!f.open || f.open.has(x) || this.home.words === x || this.passwords.get(f.id) === x || !this.opens(f, x) || !f.open.size, 6, `a passphrase that was taken out opens it again: the ${this.olds.indexOf(x) + 1}. of ${this.olds.length}`);
+      for (const f of this.folders.values()) for (const x of this.shown) must(!f.open || f.open.has(x) || before.has(`${f.id} ${x}`) || this.home.words === x || this.passwords.get(f.id) === x || !this.opens(f, x) || !f.open.size, 6, `a passphrase that was taken out opens it again: the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
     this.check(clean);
     if (s.do === "night" && clean && s.look !== undefined) await this.offered(s.look);
   }
@@ -2145,7 +2235,7 @@ export class Life {
     const { no: _n, old: _o, ...came } = got;
     // What it couldn't see was forgotten it hears once it is shown, if it goes on there; another place may know nothing of it.
     const heard = ![...f.hidden.names, ...f.shut.keys(), ...f.touched].some((n) => n.startsWith(FORGETS));
-    this.home = { id: ++this.n, dir, ...came, owed, unseen, before: new Map(was.before), unread: new Set(), forgot: new Set([...forgot, ...(heard && !this.late ? this.knownAt(f) : [])]), linked: false, soon: [], words: pass, begun: new Map([...this.folders.values()].filter((x) => x === f || [...x.all.keys()].some((n) => n.startsWith("place-") && f.all.has(n))).map((x) => [x.id, new Set([...x.all.keys(), ...x.heals.keys()].filter((n) => LIST.test(n)))])), refused: 0, off: 0, stuck: 0 };
+    this.home = { id: ++this.n, dir, ...came, base: came.rows.length, owed, unseen, before: new Map(was.before), unread: new Set(), forgot: new Set([...forgot, ...(heard && !this.late ? this.knownAt(f) : [])]), linked: false, soon: [], words: pass, begun: new Map([...this.folders.values()].filter((x) => x === f || [...x.all.keys()].some((n) => n.startsWith("place-") && f.all.has(n))).map((x) => [x.id, new Set([...x.all.keys(), ...x.heals.keys()].filter((n) => LIST.test(n)))])), refused: 0, off: 0, stuck: 0 };
     for (const [p, x] of was.files) this.home.before.set(p, [...(was.before.get(p) ?? []), x]);
     for (const [p, x] of got.files) this.home.before.set(p, [...(this.home.before.get(p) ?? []), x]);
     this.passwords.set(f.id, pass);

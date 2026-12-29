@@ -72,13 +72,16 @@ let drawn: () => void = () => {};
 A.changed = () => drawn();
 const frames = () => new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => (document.getAnimations().forEach((a) => Number.isFinite(a.effect?.getComputedTiming().endTime) && a.finish()), requestAnimationFrame(() => ok())))));
 
-async function show(where: "settings" | "arrive", scene: string) {
+/** `scene+new`: asked before a new passphrase; `scene+places`: about to change the place. */
+async function show(where: "settings" | "arrive", what: string) {
+  const [scene, asked] = what.split("+") as [string, string?];
   render(null, app); // first: a page that goes forgets what was asked on it
   if (where === "settings") {
     const u = new URL(`/backup/demo?scene=${scene}&still=1`, base);
     await door(new Request(u), u);
     await theBackup()!.look();
-    BK.ask = scene.startsWith("look_") ? { open: "look" } : {};
+    BK.ask = scene.startsWith("look_") ? { open: "look" } : asked === "places" ? { open: "places" } : {};
+    BK.sure = asked === "new" ? "new" : "";
     drawn = () => render(<div class="set-page pushed" data-page="devices"><BackupSettings close={() => {}} /></div>, app);
   } else {
     moving = ARRIVE[scene]!;

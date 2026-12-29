@@ -318,7 +318,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     const now = (o.now ?? Date.now)();
     const missing = got.missing.map((m) => ({ ...m, parts: [...b.log.parts.map((p) => ({ ...p, in: mark })), ...(b.left?.missing ?? []).flatMap((x) => x.parts ?? [])].filter((p) => p.from <= m.at.to && p.to >= m.at.from), words: [...(b.words ?? []), ...(b.left?.missing ?? []).flatMap((x) => x.words ?? [])].filter(([seq]) => seq >= m.at.from && seq <= m.at.to) }));
     const came = { mark, n: numberOf(id), at: b.at, when: now, seen: shelf.lists.map((x) => x.name).filter((x) => numberOf(x) > numberOf(id)) };
-    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where, mark }, writer: newWriter(), began: { [mark]: { n, at: now } }, ways: { lock: lock!, ...(others.length ? { others } : {}) }, written: true, came } satisfies BackupConfig);
+    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where, mark }, writer: newWriter(), began: { [mark]: { n, at: now } }, ways: { lock: lock!, ...(others.length ? { others } : {}) }, written: true, ...(b.about.former ? { former: b.about.former.filter((x) => x.mark !== mark) } : {}), came } satisfies BackupConfig);
     writeDurable(join(staging, BACKUP_STATUS), { mark, last: { at: b.at, sent: 0, name: id } } satisfies BackupStatus);
     const wrong = (is: boolean) => Object.fromEntries([...badLog, ...bad].filter(([, how]) => (how === "shut") === is).map(([x]) => [x, firstSeen(now)]));
     if (badLog.size || bad.size) rememberPlace(staging, mark, { ...newSeen(), shut: wrong(true), bad: wrong(false) });
@@ -530,7 +530,8 @@ export async function tryAgain(dataDir: string, o: EngineOpts & Pick<BringInput,
     const [l, { at, master }] = [readLeft(dataDir), ownPlace(dataDir)];
     const { mark } = readConfig(dataDir)!.on!;
     const store = openWhere(at.where, at.key, o);
-    if (!(await marksIn(store)).includes(mark)) throw new PlaceError("not_there");
+    const marks = await marksIn(store);
+    if (marks.length && !marks.includes(mark)) throw new PlaceError("not_there"); // none at all: somebody took its mark, and the next night puts it back
     const shelf = await new Shelf(store, keyFrom(master), o.now).open();
     const files = (l?.files ?? []).filter((x) => x.part && x.in === mark && mayLie(x.part, o.platform)).sort((a, b) => (a.at! > b.at! ? -1 : 1)); // the latest of a name first
     const parts = [...new Map((l?.missing ?? []).flatMap((m) => m.parts ?? []).filter((p) => p.in === mark).map((p) => [p.piece, p])).values()];

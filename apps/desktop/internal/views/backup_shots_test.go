@@ -48,6 +48,8 @@ func TestBackupShots(t *testing.T) {
 					n.gone, n.lost, n.again, n.skipped, n.left, n.missing, n.older, n.came, n.here = true, true, true, true, true, true, true, true, true
 				case strings.HasSuffix(where, "fresh"):
 					hh.app.bk.fresh = true
+				case strings.HasSuffix(where, "former"):
+					hh.app.bk.former = true
 				case strings.HasSuffix(where, "what"):
 					hh.app.bk.what = true
 				}

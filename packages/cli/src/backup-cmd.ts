@@ -303,8 +303,10 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
     if (c.json) return gave(JSON.stringify({ ok: true, place: at, ...(passphrase ? { passphrase } : {}) }));
     print(t(next ? "backup.next" : "backup.set", { place: at.name, at: at.at }));
     if (at.here || at.unsure) print(t(at.here ? "backup.here" : "backup.here.unsure"));
-    return !passphrase || gave(`\n  ${passphrase}\n\n${t("backup.passphrase.keep")}`);
+    return !passphrase || gave([`\n  ${passphrase}\n\n${t("backup.passphrase.keep")}`, ...formerly()].join("\n"));
   };
+  /** Where backups went before opens only with what the person had then. */
+  const formerly = () => (readConfig(dataDir)?.former ?? []).map(({ place }) => t("backup.former", { place: place.name, at: place.at }));
   /** Not said to be written down: what holds now, and what to do. */
   const unwritten = () => {
     const next = readNext(dataDir);
@@ -326,7 +328,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       const open = Boolean(next || (on && !readConfig(dataDir)!.written));
       const g = going && (going.backup.at === "first" || going.backup.at === "on") ? going.backup.going : undefined;
       if (c.json) {
-        print(JSON.stringify({ ok: true, on: Boolean(on), ...(isShut(dataDir) ? { shut: true } : {}), ...(on ? { place: on.place } : {}), ...(open ? { unconfirmed: true } : {}), ...(next ? { next: next.place } : {}), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}), ...(lacks ? { left: lacks } : {}) }, null, 2));
+        print(JSON.stringify({ ok: true, on: Boolean(on), ...(isShut(dataDir) ? { shut: true } : {}), ...(on ? { place: on.place } : {}), ...(open ? { unconfirmed: true } : {}), ...(next ? { next: next.place } : {}), ...((x) => (x ? { former: x.map(({ place: { name, at } }) => ({ name, at })) } : {}))(readConfig(dataDir)?.former), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}), ...(lacks ? { left: lacks } : {}) }, null, 2));
         return s.trouble || open || isShut(dataDir) ? 1 : 0;
       }
       if (!on) {
@@ -355,6 +357,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       if (flaws?.note) print(t("backup.flaw.note", { place: on.place.name }));
       if (flaws?.kept) print(t("backup.flaw.kept", { place: on.place.name }));
       if (flaws?.opens) print(t("backup.flaw.opens", { place: on.place.name }));
+      for (const x of formerly()) print(x);
       if (!running) print(t("backup.notRunning"));
       return s.trouble || open ? 1 : 0;
     }
@@ -403,7 +406,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
         else why = r?.why ?? why;
       }
       if (!passphrase) return fail(why, whyWords(why, at.name, t));
-      const given = gave(c.json ? JSON.stringify({ ok: true, passphrase }) : `${t("backup.passphrase.new")}\n\n  ${passphrase}\n\n${t("backup.passphrase.keep")}${had && at.kind === "drive" ? `\n${t("backup.passphrase.drive", { place: at.name })}` : ""}`);
+      const given = gave(c.json ? JSON.stringify({ ok: true, passphrase }) : `${t("backup.passphrase.new", { place: at.name })}\n\n  ${passphrase}\n\n${t("backup.passphrase.keep")}${had && at.kind === "drive" ? `\n${t("backup.passphrase.drive", { place: at.name })}` : ""}${formerly().map((x) => `\n${x}`).join("")}`);
       if (!(await has(given))) return fail("unconfirmed", unwritten());
       if (running) return (await door({ do: "written" })) ? 0 : fail("unconfirmed", unwritten());
       if (confirmLock(dataDir)) await startJob(dataDir, { do: "settle" }, () => {}).end;

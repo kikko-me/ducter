@@ -38,12 +38,13 @@ type backupState struct {
 	// which ones: a flaw's names, opened.
 	names struct{ gone, lost, again, skipped, left, missing, older, came, here bool }
 	// fresh: the new place gets a passphrase of its own.
-	fresh bool
-	sure  string // "", "new", "stop": asked in place
-	what  bool
-	seed  string // the try the form was filled from
-	sent  string // the verb on its way
-	turn  float32
+	fresh  bool
+	sure   string // "", "new", "stop": asked in place
+	what   bool
+	former bool
+	seed   string // the try the form was filled from
+	sent   string // the verb on its way
+	turn   float32
 }
 
 // placeForm is what is typed for a folder or a bucket. The secret leaves its field as soon as it was heard;
@@ -539,17 +540,26 @@ func (a *App) flawsSaid(x *protocol.BackupFlaws, l *protocol.Left, place *protoc
 }
 
 // asideSaid is what a computer had before a Ducter came to it, in one list.
-func (a *App) asideSaid(what []string) (out string) {
-	for i, x := range what {
+func (a *App) asideSaid(what []string) string {
+	names := []string{}
+	for _, x := range what {
+		names = append(names, a.L.T("arr.aside."+x))
+	}
+	return a.listed(names)
+}
+
+// listed is several names as one says them.
+func (a *App) listed(names []string) (out string) {
+	for i, x := range names {
 		switch {
-		case i > 0 && i == len(what)-1:
+		case i > 0 && i == len(names)-1:
 			out += a.L.T("arr.aside.and")
 		case i > 0 && a.L.Han():
 			out += "、"
 		case i > 0:
 			out += ", "
 		}
-		out += a.L.T("arr.aside." + x)
+		out += x
 	}
 	return out
 }
@@ -569,11 +579,51 @@ func (a *App) backupForgot() string {
 
 // newAsk is what the new passphrase does to the old one, there: in a folder that syncs, its key file is kept until
 // the new one has surely gone up.
-func (a *App) newAsk(p *protocol.BackupPlace) string {
-	if p != nil && p.Kind == "drive" {
-		return a.sentences(a.L.T("bk.new.ask"), a.bkT("bk.new.drive", p.Name))
+func (a *App) newAsk(p *protocol.BackupPlace, former []protocol.OldPlace) string {
+	if p == nil {
+		return a.L.T("bk.new.ask")
 	}
-	return a.L.T("bk.new.ask")
+	ask, week := a.L.T("bk.new.ask"), ""
+	if len(former) > 0 {
+		ask = a.bkT("bk.new.ask.here", p.Name)
+	}
+	if p.Kind == "drive" {
+		week = a.bkT("bk.new.drive", p.Name)
+	}
+	return a.sentences(ask, week, a.formerKeep(p, former))
+}
+
+// formerName is a place backups went to before; one that has the name of the place there is now is called by its folder.
+func (a *App) formerName(x protocol.OldPlace, now *protocol.BackupPlace) string {
+	if now == nil || x.Name != now.Name {
+		return x.Name
+	}
+	parts := strings.FieldsFunc(x.At, func(r rune) bool { return r == '/' || r == '\\' })
+	if len(parts) == 0 {
+		return x.Name
+	}
+	if folder := parts[len(parts)-1]; a.L.Han() {
+		return a.bkT("bk.former.folder", x.Name, folder)
+	} else {
+		return a.bkT("bk.former.folder", folder, x.Name)
+	}
+}
+
+// formerKeep is what the passphrase from then is still good for; "" where backups never went anywhere else.
+func (a *App) formerKeep(now *protocol.BackupPlace, former []protocol.OldPlace) string {
+	names := []string{}
+	for _, x := range former {
+		if n := a.formerName(x, now); !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	if a.L.Han() {
+		return a.bkT("bk.former.keep", strings.Join(names, "、"))
+	}
+	return a.bkT("bk.former.keep", a.listed(names))
 }
 
 // sentences is several on one line, as each language sets them.
@@ -588,24 +638,25 @@ func (a *App) sentences(s ...string) string {
 	return out
 }
 
-// passSaid is the passphrase's page: old, what the one before still opens and what to do if somebody else has it.
-func (a *App) passSaid(b protocol.Backing) (title, lead, old string) {
-	place, until := a.L.T("bk.there"), ""
+// passSaid is the passphrase's page: old, what those before still open and what to do if somebody else has one, a paragraph each.
+func (a *App) passSaid(b protocol.Backing, former []protocol.OldPlace) (title, lead string, old []string) {
+	place, until, was := a.L.T("bk.there"), "", a.L.T("bk.fresh.old")
 	if b.Place != nil {
 		place = b.Place.Name
 	}
 	if b.Fresh && b.Was != nil {
 		until = a.bkT("bk.fresh.until", b.Was.Name)
+		was = a.bkT("bk.fresh.old.named", a.formerName(protocol.OldPlace{Name: b.Was.Name, At: b.Was.At}, b.Place))
 	}
 	switch {
 	case b.Passphrase == "":
-		return a.L.T("bk.pass.else"), a.sentences(a.L.T("bk.pass.else.how"), until), ""
+		return a.L.T("bk.pass.else"), a.sentences(a.L.T("bk.pass.else.how"), until), nil
 	case b.Fresh:
-		return a.L.T("bk.pass.anew"), a.sentences(a.bkT("bk.fresh", place), until), a.L.T("bk.fresh.old")
+		return a.L.T("bk.pass.anew"), a.sentences(a.bkT("bk.fresh", place), until), []string{was, a.formerKeep(b.Place, former)}
 	case b.Anew:
-		return a.L.T("bk.pass.anew"), a.newAsk(b.Place), ""
+		return a.L.T("bk.pass.anew"), a.newAsk(b.Place, former), nil
 	}
-	return a.L.T("bk.pass"), a.L.T("bk.pass.how"), ""
+	return a.L.T("bk.pass"), a.L.T("bk.pass.how"), []string{a.formerKeep(b.Place, former)}
 }
 
 // driveSaid: a drive's folder is on that computer, and its own app sends it up from there.

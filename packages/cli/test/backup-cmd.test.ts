@@ -328,6 +328,8 @@ test("where backups go can't be read: said, with a failure for a script, never t
   expect(JSON.parse((await ducter([], { json: true })).out)).toMatchObject({ on: false, shut: true });
   for (const x of [["now"], ["open"], ["passphrase"], ["stop"]]) expect(await ducter(x)).toEqual({ code: 1, out: expect.stringContaining("can't read where its backups go") });
   expect(passphraseIn((await ducter(["to", join(dir, "disk")])).out)).toBeTruthy();
+  // The folder from before stays: said here, at the passphrase and at each new one, as only the first one opens it.
+  for (const x of [[], ["passphrase"]]) expect((await ducter(x)).out).toMatch(/Older backups are still in disk \(.+Ducter Backup .+\)\. They open only with the passphrase you had then/);
   expect(await ducter(["now"])).toMatchObject({ code: 0 });
 });
 

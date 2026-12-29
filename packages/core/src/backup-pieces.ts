@@ -10,6 +10,7 @@
 // A piece's name is a keyed hash, and everything is sealed together with its own name. The place is the truth (`Shelf`):
 // nothing is deleted on the word of anything else, and only time takes a backup away, never damage (`clear`).
 import { createHmac, randomBytes } from "node:crypto";
+import type { BackupPlace } from "@ducter/protocol/src/backup.ts";
 import { type BackupKey, decrypt, encrypt } from "./backup-keys.ts";
 import { StoreError } from "./backup-store.ts";
 import { type Apart, type Forget, type Forgettable, leftOf, lineOf, MISSING, UNREAD } from "./forget.ts";
@@ -123,6 +124,8 @@ export interface About {
   partner: string;
   left: { dir: string; machine?: string };
   redo: BundleItem[];
+  /** Where its backups went before, for whoever comes back from this one: `BackupConfig.former`. */
+  former?: { place: BackupPlace; mark: string }[];
   /** The Ducter that made it, and its Log's schema: an older one opens nothing. */
   version: string;
   schema: number;

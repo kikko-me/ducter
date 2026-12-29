@@ -74,6 +74,7 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
   };
 
   const days = Array.from({ length: 12 }, (_, i) => ({ id: `${i}`, at: hour(3, 12, i < 8 ? i : (i - 6) * 7), bytes: SIZE - i * 9 * 1024 ** 2, ...(i === 3 ? { without: 2 } : {}) }));
+  const FORMER = [{ name: disk.name, at: disk.at }];
   const look = (l: Look): BackupView => ({ ...on(), look: l });
   const opened = (of: string): Look => ({ at: "opened", older: { n: 1, some: ["media/2026-12/thesis.md"] }, folder: `/Users/ada/Ducter backup ${new Date(of).toLocaleDateString("sv")} 03.12`, of, shut: { n: 41, some: ["channels.json", "devices.db", "home-key.pem", "keys.env", "partners.json"] }, without: { n: 2, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov"] }, missing: 1204 });
   const SCENES: Record<string, () => BackupView> = {
@@ -89,6 +90,12 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     passphrase_anew: () => ({ backup: { at: "passphrase", place: drive, passphrase: words[1]!, anew: true } }),
     passphrase_elsewhere: () => ({ backup: { at: "passphrase", place: drive } }),
     passphrase_fresh: () => ({ backup: { at: "passphrase", place: bucket, passphrase: words[1]!, fresh: true, was: drive } }),
+    // Backups went elsewhere before: that opens only with the passphrase from then.
+    on_former: () => ({ ...on(), former: FORMER }),
+    on_former_same: () => ({ ...on(), former: [{ name: drive.name, at: `${drive.at.slice(0, drive.at.lastIndexOf("/"))}/Ducter Backup quiet-heron-meadow` }] }),
+    passphrase_anew_former: () => ({ backup: { at: "passphrase", place: drive, passphrase: words[1]!, anew: true }, former: FORMER }),
+    passphrase_after_shut: () => ({ backup: { at: "passphrase", place: drive, passphrase: words[1]! }, former: [{ name: drive.name, at: `${drive.at.slice(0, drive.at.lastIndexOf("/"))}/Ducter Backup quiet-heron-meadow` }] }),
+    passphrase_fresh_former: () => ({ backup: { at: "passphrase", place: bucket, passphrase: words[1]!, fresh: true, was: drive }, former: FORMER }),
     passphrase_fresh_off: () => ({ backup: { at: "passphrase", place: bucket, passphrase: words[1]!, fresh: true } }),
     passphrase_fresh_elsewhere: () => ({ backup: { at: "passphrase", place: bucket, fresh: true, was: drive } }),
     passphrase_unseen: () => ({ backup: { at: "passphrase", place: drive }, broke: { why: "failed", place: drive } }),

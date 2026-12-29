@@ -50,7 +50,7 @@ func (a *App) backupHead() (title, up string) {
 		}
 		return a.L.T("bk.look"), a.L.T("bk.row")
 	case "pass":
-		title, _, _ = a.passSaid(v.Backup)
+		title, _, _ = a.passSaid(v.Backup, nil)
 		return title, up
 	}
 	return a.L.T("bk.row"), up
@@ -179,7 +179,12 @@ func (a *App) backupHereNote(c *ui.Context, p *protocol.BackupPlace) {
 func (a *App) backupWhere(c *ui.Context, st backup.State, s backupScreen) {
 	t := a.T
 	off := st.View.Backup
-	a.backupLead(c, "where", a.L.T("bk.where.how"))
+	// What is where backups go now opens with the passphrase of now, also after there is a newer one.
+	if s.change && off.Place != nil {
+		a.backupLead(c, "where", a.bkT("bk.change.keep", off.Place.Name))
+	} else {
+		a.backupLead(c, "where", a.L.T("bk.where.how"))
+	}
 	w := s.broke
 	if w == nil && off.At == "shut" {
 		w = &protocol.BackupBroke{Why: "settings_shut"}
@@ -334,7 +339,7 @@ func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupB
 	b := st.View.Backup
 	home, _ := a.backupHome()
 	written := func() { a.backupDo(protocol.BackupVerb{Do: "written"}) }
-	_, lead, old := a.passSaid(b)
+	_, lead, old := a.passSaid(b, st.View.Former)
 	// Nothing has changed yet: the way back to how it was.
 	no := func() {
 		if b.Fresh && a.backupBtn(c, st, "cancel", a.L.T("bk.cancel"), btnText, t.ControlMD, t.Bg, false) {
@@ -369,8 +374,10 @@ func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupB
 		if b.Place != nil && b.Place.Kind == "bucket" {
 			uiText(c, keepClauses(a.L.T("bk.pass.bucket"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 		}
-		if old != "" {
-			uiText(c, keepClauses(old)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+		for _, x := range old {
+			if x != "" {
+				uiText(c, keepClauses(x)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+			}
 		}
 	})
 	a.backupHereNote(c, b.Place)
@@ -473,7 +480,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 			}
 		}
 		if b.sure == "new" {
-			keep, yes := a.confirmRowTitled(c, "bk-new", a.L.T("bk.new"), a.newAsk(place), a.L.T("bk.new.leak"), a.L.T("bk.new.keep"), a.L.T("bk.new.go"))
+			keep, yes := a.confirmRowTitled(c, "bk-new", a.L.T("bk.new"), a.newAsk(place, st.View.Former), a.L.T("bk.new.leak"), a.L.T("bk.new.keep"), a.L.T("bk.new.go"))
 			if keep || yes {
 				b.sure = ""
 			}
@@ -500,6 +507,23 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 			b.sure = "stop"
 		}
 	})
+	if former := st.View.Former; len(former) > 0 {
+		ui.Column(c.Key("bk-former")).Children(func() {
+			ui.Row(c).Padding(0, t.S5).Children(func() { a.lendFold(c, "bk-former", a.L.T("bk.former"), &b.former) })
+			if b.former {
+				box := ui.Column(c.Key("in")).Gap(t.S3).Padding(t.S1, t.S5)
+				a.enter(c, box)
+				box.Children(func() {
+					for _, x := range former {
+						ui.Column(c.Key(x.At)).Children(func() {
+							uiText(c, keepClauses(a.bkT("bk.former.how", a.formerName(x, place)))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+							uiText(c, x.At).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).Selectable()
+						})
+					}
+				})
+			}
+		})
+	}
 	ui.Column(c.Key("bk-more")).Children(func() {
 		ui.Row(c).Padding(0, t.S5).Children(func() { a.lendFold(c, "bk-what", a.L.T("bk.what"), &b.what) })
 		if b.what {

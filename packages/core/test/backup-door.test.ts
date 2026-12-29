@@ -304,7 +304,8 @@ test("a new passphrase or another place is said once, when there is room; what s
 test("those sentences in Chinese", () => {
   expect(toldWords({ what: "passphrase" }, "zh")).toBe("备份换了新口令，之前的已经不用了。不是你换的话，告诉我。");
   expect(toldWords({ what: "passphrase" }, "zh", { kind: "drive", name: "Dropbox", at: "/d" })).toBe("备份换了新口令。在 Dropbox 里，之前的大约还能用一个星期，等新的传上去。不是你换的话，告诉我。");
-  expect(toldWords({ what: "place", place: "Dropbox", was: "bk" }, "zh")).toBe("备份改放到 Dropbox 了，bk 里的还留着。不是你改的话，告诉我。");
+  expect(toldWords({ what: "passphrase" }, "zh", { kind: "drive", name: "Dropbox", at: "/d" }, ["bk", "移动硬盘"])).toContain("bk、移动硬盘 里以前的");
+  expect(toldWords({ what: "place", place: "Dropbox", was: "bk" }, "zh")).toBe("备份改放到 Dropbox 了。bk 里的还留着，用那时的口令打开，别扔掉它。不是你改的话，告诉我。");
   expect(someWords("skipped", { n: 4, some: ["a", "b", "c", "d"] }, "zh")).toBe("备份里一直少 4 样东西，因为我在这台电脑上读不了：a、b、c…。");
   expect(someWords("away", { n: 12, some: ["media/a.jpg", "media/b.jpg"] }, "zh")).toBe("我备份的文件里，有 12 个已经不在这台电脑上了：media/a.jpg、media/b.jpg…。不是有意删的话，之前的备份里还有。");
   expect(waitsWords(undefined, "zh")).toBe("备份的口令换出来一周了，还没有人说已经抄好。没抄的话，到设置的“备份”里换一个新的：没有口令，谁也打不开备份。");
@@ -521,6 +522,7 @@ test("where backups go can't be read any more: never called off; said once; the 
     if (again.at !== "passphrase") throw new Error(again.at);
     await door({ do: "written" });
     await until(async () => (await door()).backup.at === "on" && readStatus(join(root, name)).last);
+    expect((await door()).former).toEqual([{ name: expect.any(String), at: expect.stringContaining(`disk ${name}`) }]); // that one stays, and takes room
     await c.stop();
     for (const words of [first.passphrase!, again.passphrase!]) expect(await lookBack(join(root, "nobody"), pick, words, { places })).toMatchObject({ ok: true });
   }

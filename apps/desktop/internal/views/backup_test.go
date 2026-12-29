@@ -3,6 +3,7 @@ package views
 import (
 	"errors"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 	"testing"
@@ -164,6 +165,17 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 			}[what]
 		}
 	}
+	// former: backups went to another place before; same: to another folder in the place of now.
+	former := func(over scene, same bool) scene {
+		return func(a *App, d *fakeBackup, now time.Time) {
+			over(a, d, now)
+			x := protocol.OldPlace{Name: bkPlace("disk").Name, At: bkPlace("disk").At}
+			if p := bkPlace(""); same {
+				x = protocol.OldPlace{Name: p.Name, At: path.Dir(p.At) + "/Ducter Backup quiet-heron-meadow"}
+			}
+			d.st.View.Former = []protocol.OldPlace{x}
+		}
+	}
 	at := func(b protocol.Backing) scene {
 		return func(a *App, d *fakeBackup, now time.Time) { d.put(b, nil) }
 	}
@@ -199,6 +211,12 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 		"passphrase_fresh":           at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Fresh: true, Was: bkPlace("")}),
 		"passphrase_fresh_off":       at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Fresh: true}),
 		"passphrase_fresh_elsewhere": at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Fresh: true, Was: bkPlace("")}),
+		"on_former":                  former(on(bkPlace(""), nil), false),
+		"on_former_same":             former(on(bkPlace(""), nil), true),
+		"places_former":              former(func(a *App, d *fakeBackup, now time.Time) { on(bkPlace(""), nil)(a, d, now); a.bk.open = "places" }, false),
+		"passphrase_anew_former":     former(at(protocol.Backing{At: "passphrase", Place: bkPlace(""), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Anew: true}), false),
+		"passphrase_after_shut":      former(at(protocol.Backing{At: "passphrase", Place: bkPlace(""), Passphrase: "W8CE-6JYA-Q2VX-T5GK"}), true),
+		"passphrase_fresh_former":    former(at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Fresh: true, Was: bkPlace("")}), false),
 		"passphrase_unseen": func(a *App, d *fakeBackup, _ time.Time) {
 			d.put(protocol.Backing{At: "passphrase", Place: bkPlace("")}, &protocol.BackupBroke{Why: "failed", Place: bkPlace("")})
 		},
@@ -752,7 +770,7 @@ func TestBackupFresh(t *testing.T) {
 		t.Fatalf("said %+v", v)
 	}
 	scene(h, d, now, "passphrase_fresh")
-	h.says("Write down the new passphrase", "ducter-backup works, and has a new passphrase of its own.", "Until then, backups stay in Google Drive.", "What's in the old place still opens with the old passphrase.")
+	h.says("Write down the new passphrase", "ducter-backup works, and has a new passphrase of its own.", "Until then, backups stay in Google Drive.", "What's in Google Drive still opens only with the old passphrase, so keep it.")
 	h.click("Not this place")
 	if d.last().Do != "cancel" {
 		t.Fatalf("said %+v", d.last())

@@ -8,7 +8,7 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
 import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, PlaceTile, WhichOnes } from "./backup-places.tsx";
-import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
+import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
 import { BackRow, Btn, CodeToCopy, Fold, Notice, Toggle } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
 import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
@@ -156,7 +156,7 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
   const left = b.at === "off" ? b.left : undefined;
   return (
     <>
-      <Lead s={t("bk.where.how")} />
+      <Lead s={s.change && "place" in b ? t("bk.change.keep", b.place.name) : t("bk.where.how")} />
       {why && (
         <Notice
           tone={said!.why === "another" ? "info" : "alert"}
@@ -229,7 +229,7 @@ function NotAnew({ w }: { w: Ended }) {
 function Pass({ b, broke }: { b: Extract<Backing, { at: "passphrase" }>; broke: Ended }) {
   const { computer } = homeFacts();
   const written = () => (put({ ask: {} }), void say({ do: "written" }));
-  const said = passSaid(A.L, b);
+  const said = passSaid(A.L, b, client?.view?.former);
   const here = hereSaid(A.L, b.place, computer);
   // Nothing has changed yet: the way back to how it was.
   const no = b.fresh && <Btn kind="text" label={t("bk.cancel")} busy={busy("cancel")} onClick={() => (put({ ask: {} }), void say({ do: "cancel" }))} />;
@@ -267,11 +267,11 @@ function Pass({ b, broke }: { b: Extract<Backing, { at: "passphrase" }>; broke: 
             <Kept s={t("bk.pass.bucket")} />
           </p>
         )}
-        {said.old && (
-          <p>
-            <Kept s={said.old} />
+        {said.old?.map((x) => (
+          <p key={x}>
+            <Kept s={x} />
           </p>
-        )}
+        ))}
       </div>
       {here && <Notice body={keepClauses(here)} />}
       <Foot hint={t("bk.pass.hint")}>
@@ -468,7 +468,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
       <Group label={t("bk.row")} class="bkp-acts">
         {!first && <GoRow tile={null} title={t("bk.look")} line={t("bk.look.line")} onClick={() => (put({ ask: { open: "look", shut: brokeKey(client?.view) }, sure: "" }), client?.view?.look || void say({ do: "days" }))} />}
         {BK.sure === "new" ? (
-          <GConfirm title={t("bk.new")} ask={newAsk(A.L, b.place)} more={t("bk.new.leak")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={anew} />
+          <GConfirm title={t("bk.new")} ask={newAsk(A.L, b.place, client?.view?.former)} more={t("bk.new.leak")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={anew} />
         ) : (
           <GoRow tile={null} title={t("bk.new")} line={t("bk.new.line")} onClick={() => put({ sure: "new" })} />
         )}
@@ -479,6 +479,19 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
           <GoRow tile={null} title={t("bk.stop")} line={t("bk.stop.line", b.place.name)} onClick={() => put({ sure: "stop" })} />
         )}
       </Group>
+      {client?.view?.former && (
+        <Fold title={t("bk.former")}>
+          <div class="bkp-what in">
+            {client.view.former.map((x) => (
+              <p key={x.at}>
+                <Kept s={t("bk.former.how", formerName(A.L, x, b.place))} />
+                <br />
+                <span class="bkp-path">{x.at}</span>
+              </p>
+            ))}
+          </div>
+        </Fold>
+      )}
       <Fold title={t("bk.what")}>
         <div class="bkp-what in">
           <What at={b.place.at} />

@@ -68,7 +68,8 @@ const WORDS = {
     },
     passphrase: "备份换了新口令，之前的已经不用了。不是你换的话，告诉我。",
     passphraseDrive: "备份换了新口令。在 {place} 里，之前的大约还能用一个星期，等新的传上去。不是你换的话，告诉我。",
-    place: "备份改放到 {place} 了，{was} 里的还留着。不是你改的话，告诉我。",
+    passphraseFormer: "备份换了新口令。{names} 里以前的备份，还是只能用那时的口令打开，别扔掉它。不是你换的话，告诉我。",
+    place: "备份改放到 {place} 了。{was} 里的还留着，用那时的口令打开，别扔掉它。不是你改的话，告诉我。",
     skipped: "备份里一直少 {n} 样东西，因为我在这台电脑上读不了：{names}。",
     saved: "存好的登录和卡",
     small: "我自己记的一些事",
@@ -106,7 +107,8 @@ const WORDS = {
     },
     passphrase: "Your backups have a new passphrase, and the one before is no longer in use. If that wasn't you, tell me.",
     passphraseDrive: "Your backups have a new passphrase. In {place} the one before goes on opening them for about a week, until the new one has surely gone up. If that wasn't you, tell me.",
-    place: "Your backups go to {place} now. What's in {was} stays there. If that wasn't you, tell me.",
+    passphraseFormer: "Your backups have a new passphrase. The older ones in {names} still open only with the passphrase you had then, so keep it. If that wasn't you, tell me.",
+    place: "Your backups go to {place} now. What's in {was} stays there, and opens with the passphrase you had then, so keep it. If that wasn't you, tell me.",
     skipped: "My backups keep missing {n} things, because I can't read them on this computer: {names}.",
     saved: "saved sign-ins and cards",
     small: "some notes of my own",
@@ -129,9 +131,10 @@ export function troubleWords(why: BackupWhy, place: BackupPlace, days: number, l
 }
 
 /** Somebody made a new passphrase or chose another place: said once, so nobody else can do it unseen. */
-export function toldWords(t: NonNullable<BackupSaid["tell"]>, lang: LangTag, at?: BackupPlace): string {
+export function toldWords(t: NonNullable<BackupSaid["tell"]>, lang: LangTag, at?: BackupPlace, former: string[] = []): string {
   const w = words(WORDS, lang);
-  return t.what === "passphrase" ? (at?.kind === "drive" ? fill(w.passphraseDrive, { place: at.name }) : w.passphrase) : fill(w.place, { place: t.place, was: t.was });
+  const names = [...new Set(former)].join(lang.startsWith("zh") ? "、" : ", ");
+  return t.what === "passphrase" ? fill(former.length ? w.passphraseFormer : at?.kind === "drive" ? w.passphraseDrive : w.passphrase, { place: at?.name ?? "", names }) : fill(w.place, { place: t.place, was: t.was });
 }
 /** What it left out, or what isn't here any more. */
 export const someWords = (line: "skipped" | "away", s: Some, lang: LangTag): string => fill(words(WORDS, lang)[line], { n: String(s.n), names: namesIn(s, lang) });
@@ -299,7 +302,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   async function view(who: string): Promise<BackupView> {
     const next = readNext(dataDir);
     const c = readConfig(dataDir);
-    const said = { ...((left) => (left ? { left } : {}))(leftHere(dataDir, clock.now())), ...(broke ? { broke } : {}), ...(look ? { look } : {}), ...(again ? { again } : {}) };
+    const said = { ...((left) => (left ? { left } : {}))(leftHere(dataDir, clock.now())), ...(c?.former?.length ? { former: c.former.map(({ place: { name, at } }) => ({ name, at })) } : {}), ...(broke ? { broke } : {}), ...(look ? { look } : {}), ...(again ? { again } : {}) };
     const words = shown?.who === who ? { passphrase: shown.passphrase } : {};
     if (checking) return { backup: { at: "checking", place: checking.place, ...(mayAsk(checking.pick, checking.since, o.platform) ? { asks: true } : {}), ...(c?.on ? { was: c.on.place } : {}) }, ...said };
     if (next) return { backup: { at: "passphrase", place: next.place, ...words, fresh: true, ...(c?.on ? { was: c.on.place } : {}) }, ...said };
@@ -518,7 +521,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
       ? once("trouble", t?.since, (lang) => words(WORDS, lang).settings)
       : // A small computer has no time at all until it has asked for it: never at the first tries.
         (wrong >= 3 && !said.clock && { said: { ...said, clock: true as const }, text: (lang: LangTag) => clockWords(Boolean(s.last), lang) }) ||
-        (tell && { said: { ...said, tell: undefined }, text: (lang: LangTag) => toldWords(tell, lang, place) }) ||
+        (tell && { said: { ...said, tell: undefined }, text: (lang: LangTag) => toldWords(tell, lang, place, c?.former?.map((x) => x.place.name)) }) ||
         once("newer", f?.newer?.at, (lang) => newerWords(f!.newer!, place, o.zone(), lang)) ||
         // It doesn't pass, and only the person can begin again. Anything else never at the first failure: a disk in a drawer is life.
         once("trouble", t?.why === "key_gone" && t.since, (lang) => placeWords("keyGone", place, lang)) ||

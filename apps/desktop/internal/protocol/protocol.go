@@ -5712,7 +5712,8 @@ type BackupLook struct {
 
 type BackupView struct {
 	Backup Backing      `json:"backup"`
-	Left   *Left        `json:"left,omitempty"` // whatever becomes of its backups
+	Left   *Left        `json:"left,omitempty"`   // whatever becomes of its backups
+	Former []OldPlace   `json:"former,omitempty"` // where they went before: only the passphrase from then opens those
 	Look   *BackupLook  `json:"look,omitempty"`
 	Broke  *BackupBroke `json:"broke,omitempty"`
 	Again  *BackupTried `json:"again,omitempty"`

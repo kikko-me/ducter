@@ -207,6 +207,8 @@ export interface BackupView {
   backup: Backing;
   /** What this home came back without and still is: said whatever becomes of its backups. */
   left?: Left;
+  /** Where backups went before, the latest last. What is there stays as it is: it opens only with the passphrase from then, and it isn't thinned out. */
+  former?: { name: string; at: string }[];
   look?: Look;
   /** What this Ducter came back without is being asked for (`again`), or how that ended, until the next verb. */
   again?: { at: "asking" } | { at: "asked"; files: number; entries: number };

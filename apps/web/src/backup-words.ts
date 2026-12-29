@@ -194,18 +194,26 @@ export function forgotSaid(L: Strings, v: BackupView | undefined): string {
   return b.place.kind === "drive" ? joined(L, L.t("bk.forgot.week"), L.t("bk.forgot.drive")) : L.t("bk.forgot");
 }
 /** What the new passphrase does to the old one, there: in a folder that syncs, its key file is kept until the new one has surely gone up. */
-export const newAsk = (L: Strings, place: BackupPlace) => joined(L, L.t("bk.new.ask"), place.kind === "drive" ? L.t("bk.new.drive", place.name) : "");
+export const newAsk = (L: Strings, place: BackupPlace, former?: BackupView["former"]) => joined(L, former ? L.t("bk.new.ask.here", place.name) : L.t("bk.new.ask"), place.kind === "drive" ? L.t("bk.new.drive", place.name) : "", formerKeep(L, place, former));
+/** One that has the name of the place there is now is called by its folder. */
+export function formerName(L: Strings, x: { name: string; at: string }, now: BackupPlace): string {
+  const folder = x.at.split(/[\\/]/).filter(Boolean).at(-1) ?? x.at;
+  return x.name !== now.name ? x.name : L.style.spaced ? L.t("bk.former.folder", folder, x.name) : L.t("bk.former.folder", x.name, folder);
+}
+/** Where backups went before: what the passphrase from then is still good for. */
+export const formerKeep = (L: Strings, now: BackupPlace, former?: BackupView["former"]): string =>
+  former ? L.t("bk.former.keep", ((names) => (names.length < 2 || !L.style.spaced ? names.join("、") : names.slice(0, -1).join(", ") + L.t("arr.aside.and") + names.at(-1)))([...new Set(former.map((x) => formerName(L, x, now)))])) : "";
 /** The folder is on the home's own disk, or nobody can tell: what that would cost. */
 export const hereSaid = (L: Strings, place: BackupPlace, computer: string) => (place.here ? L.t("bk.here", computer) : place.unsure ? L.t("bk.here.unsure") : "");
 /** Two sentences on one line, as each language sets them. */
 export const joined = (L: Strings, ...s: string[]) => s.filter(Boolean).join(L.style.spaced ? " " : "");
 
-/** The passphrase's page: `old`, what the one before still opens and what to do if somebody else has it. */
-export function passSaid(L: Strings, b: Extract<Backing, { at: "passphrase" }>): { title: string; lead: string; old?: string } {
+/** The passphrase's page: `old`, what those before still open and what to do if somebody else has one, a paragraph each. */
+export function passSaid(L: Strings, b: Extract<Backing, { at: "passphrase" }>, former?: BackupView["former"]): { title: string; lead: string; old?: string[] } {
   const until = b.fresh && b.was ? L.t("bk.fresh.until", b.was.name) : "";
   if (!b.passphrase) return { title: L.t("bk.pass.else"), lead: joined(L, L.t("bk.pass.else.how"), until) };
-  if (b.fresh) return { title: L.t("bk.pass.anew"), lead: joined(L, L.t("bk.fresh", b.place.name), until), old: L.t("bk.fresh.old") };
-  return b.anew ? { title: L.t("bk.pass.anew"), lead: newAsk(L, b.place) } : { title: L.t("bk.pass"), lead: L.t("bk.pass.how") };
+  if (b.fresh) return { title: L.t("bk.pass.anew"), lead: joined(L, L.t("bk.fresh", b.place.name), until), old: [b.was ? L.t("bk.fresh.old.named", formerName(L, b.was, b.place)) : L.t("bk.fresh.old"), formerKeep(L, b.place, former)].filter(Boolean) };
+  return b.anew ? { title: L.t("bk.pass.anew"), lead: newAsk(L, b.place, former) } : { title: L.t("bk.pass"), lead: L.t("bk.pass.how"), ...(former ? { old: [formerKeep(L, b.place, former)] } : {}) };
 }
 /** What ended the last try there. `anew`: a new one was asked for here; else "failed" is one that nobody was ever shown. */
 export function passWrong(L: Strings, broke: BackupView["broke"], anew: boolean, f: WhyFacts): { title: string; how: string } | undefined {

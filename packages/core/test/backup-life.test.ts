@@ -260,6 +260,19 @@ Object.assign(ONCE, {
   "an older copy of the home, a night, and then every key file is spoilt": [...quiet(1), { do: "keep" }, { do: "relock" }, ...quiet(2), { do: "rollback" }, ...quiet(1), { do: "hurt", what: "empty", of: "key", r: 0.4, every: true }, ...quiet(2)],
   "an older copy of the home, with a passphrase that was replaced since": [...quiet(1), { do: "keep" }, { do: "relock" }, ...quiet(2), { do: "rollback" }, ...quiet(2), { do: "relock" }, ...quiet(2), { do: "restore", r: 0.05 }, ...quiet(3, 0.2)],
 } satisfies Record<string, Step[]>);
+/** The thirteenth's: each passphrase that was on a screen, tried after every step. */
+Object.assign(ONCE, {
+  "a new passphrase nobody writes down for a week, and then somebody does": [...quiet(1), { do: "relock", keeps: true }, ...quiet(7), { do: "relock", keeps: true }, ...quiet(2), { do: "written" }, ...quiet(3)],
+  "one that nobody writes down, and every key file is spoilt meanwhile": [...quiet(1), { do: "relock", keeps: true }, ...quiet(2), { do: "hurt", what: "empty", of: "key", r: 0, every: true }, ...quiet(2), { do: "restore", r: 0 }, ...quiet(1)],
+  "one that nobody writes down, and then another place": [...quiet(1), { do: "relock", keeps: true }, ...quiet(1), { do: "place", r: 0.6 }, ...quiet(2), { do: "restore", r: 0 }, ...quiet(1)],
+  "a place that takes the new passphrase's files and keeps nothing": [...quiet(2), { do: "relock", fault: { kind: "yes", at: 1 } }, { do: "written" }, ...quiet(2)],
+  "written down on the old computer once the new one goes on, and one more is made there": [...quiet(1), { do: "relock", keeps: true }, { do: "restore", r: 0.1 }, { do: "relock", ghost: true, keeps: true }, { do: "written", ghost: true }, ...quiet(3), { do: "relock" }, ...quiet(2)],
+  "a drive keeps a key file twice, and the passphrase is replaced": [...quiet(1), { do: "conflict", r: 0.1 }, { do: "conflict", r: 0.9 }, { do: "relock" }, ...quiet(6)],
+  "the same in a drive's own folder, where each goes a week later": [{ do: "drive" }, ...quiet(1), { do: "conflict", r: 0.1 }, { do: "conflict", r: 0.9 }, { do: "relock" }, ...quiet(24)],
+  "Try again where the place has lost its mark": [...quiet(1), { do: "hurt", what: "lose", of: "key", r: 0.78 }, { do: "again", r: 0.6 }, ...quiet(1)],
+  "the old computer forgets something while the new one asks again": [{ do: "say", n: 24 }, ...quiet(1), { do: "restore", r: 0.26, holds: true, late: true }, { do: "again", r: 0.8, forget: 8 }, ...quiet(2)],
+  "the power goes right after it came back": [{ do: "say", n: 27 }, ...quiet(1), { do: "file", r: 0.58, size: 1503 }, ...quiet(1), { do: "file", r: 0.47, size: 300 }, { do: "shut", of: "p", r: 0.0943, days: 8 }, { do: "restore", r: 0.35 }, { do: "powercut", n: 10 }, ...quiet(2)],
+} satisfies Record<string, Step[]>);
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
 
 // Not to be had with fewer steps.
