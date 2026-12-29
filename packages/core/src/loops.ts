@@ -174,6 +174,8 @@ interface State {
   failWhy?: string;
   wakeFail?: { at: number; error: string; asleep: boolean; dev?: string };
   told?: number; // when the watchdog last said something about it
+  rested?: boolean; // its latest state was no turn going: a hot one after it is a turn that started
+  backTried?: number; // when a round was last started because its computer is back
   selfRan?: number; // D999: when the watchdog last started a late round by itself, instead of asking
   looked?: { round: number; at: number }; // D481: the round last handed to the partner to look at, and when
   endedAt?: number;
@@ -424,7 +426,11 @@ export function createLoops(o: {
       if (!s || s.b.state === "ended") return;
       if (b.residency === "hot") {
         s.lastHot = Date.parse(e.ts);
+        // It runs, whoever woke it (its own next step, news of its pull request): the round that couldn't
+        // start is made up for. hel, 2026-12-29: two such rounds ran, and it was still said to be late.
+        if (s.wakeFail && s.rested) (s.wakeFail = undefined), (s.lastFire = s.lastHot);
       }
+      s.rested = b.residency !== "hot";
       if (GONE.has(b.attention)) return void end(b.taskId, "user");
       if (s.b.state !== "on") return;
       if (FINISHED.has(b.attention)) {
@@ -477,6 +483,24 @@ export function createLoops(o: {
   }
 
   // ---------- the watchdog ----------
+  /** Its computer is another one, and connected right now: never said to be asleep from what was true earlier. */
+  function linked(taskId: string): boolean {
+    const on = tasks.get(taskId)?.place.device;
+    return !!on && on !== "local" && !!o.workers?.()?.link(on)?.online();
+  }
+
+  /**
+   * "It catches up as soon as it's back", kept: not at the next try, up to ten minutes later. A restart of
+   * Ducter itself is enough for a round to miss its computer by seconds.
+   */
+  function catchUp(s: State) {
+    if (!s.wakeFail?.asleep || !linked(s.b.taskId)) return;
+    const now = clock.now();
+    if (s.backTried && now - s.backTried < RETRY_WAKE_MS) return; // it is there and still wouldn't start: the ordinary tries
+    s.backTried = now;
+    runNow(s.b.taskId, true);
+  }
+
   function healthOf(s: State): OngoingHealth | undefined {
     const b = s.b;
     if (b.state !== "on") return undefined;
@@ -490,8 +514,9 @@ export function createLoops(o: {
       const lateMin = Math.round((now - (s.lastFire ?? s.wakeFail.at)) / MIN);
       if (lateMin * MIN >= grace) {
         // D429: asleep, and another computer is awake to take it: that is the one fix.
-        const to = s.wakeFail.asleep ? o.where?.awake(b.taskId) : undefined;
-        return { state: "late", why: s.wakeFail.asleep ? "asleep" : "lost", lateMin, ...(s.wakeFail.dev ? { detail: s.wakeFail.dev } : {}), ...(to ? { fix: "move" as const, moveTo: to } : { fix: "run_now" as const }) };
+        const asleep = s.wakeFail.asleep && !linked(b.taskId);
+        const to = asleep ? o.where?.awake(b.taskId) : undefined;
+        return { state: "late", why: asleep ? "asleep" : "lost", lateMin, ...(s.wakeFail.dev ? { detail: s.wakeFail.dev } : {}), ...(to ? { fix: "move" as const, moveTo: to } : { fix: "run_now" as const }) };
       }
     }
     // D481: a round that only runs long is no health of its own (the partner looks: lookLong).
@@ -574,6 +599,7 @@ export function createLoops(o: {
     for (const s of loops.values()) {
       if (s.b.state !== "on") continue;
       ensure(s);
+      catchUp(s);
       const h = healthOf(s);
       if (h && (h.state === "late" || h.state === "failing") && h.why !== "quota") tell(s, h);
       lookLong(s);
