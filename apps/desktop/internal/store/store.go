@@ -370,6 +370,14 @@ func (t *Task) LeftStopped() bool {
 	return tr != nil && tr.Left
 }
 
+// HeldBy (D1229): the person's Stop stands on it while it rests, and what that holds, as core says it.
+func (t *Task) HeldBy() *protocol.TruthHeld {
+	if tr := t.TruthNow(); tr != nil {
+		return tr.Held
+	}
+	return nil
+}
+
 // Truth is core's one derived state for the task: the only state every surface reads.
 // TruthNow is core's derived state on the card while it is still the answer (D661): a live
 // task_state that moved past the card is newer, and then the card's truth is old news.

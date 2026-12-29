@@ -12,12 +12,12 @@ import { A } from "./app.ts";
 import { figArt, PartnerMark } from "./partners.tsx";
 import { cjkPad, clock, day, harnessName, md, splitFacts, when } from "./format.ts";
 import { Btn, Chev, Toggle } from "./controls.tsx";
-import { storyOf } from "./onhand.tsx";
+import { stoppedWait, storyOf } from "./onhand.tsx";
 
 const pad = (s: string) => cjkPad(A.L, s);
 /** t with a time padded from the Chinese around it, without stray spaces at the ends or before punctuation. */
 const tp = (key: string, v: string) => t(key, pad(v)).trim().replace(/ ([，。；：])/g, "$1");
-import { attention, ownRun, type Task } from "./store.ts";
+import { attention, heldBy, leftStopped, ownRun, title, type Task } from "./store.ts";
 import { Facts } from "./controls.tsx";
 import { UsageWhy } from "./usage-week.tsx";
 
@@ -238,6 +238,43 @@ export const waitStands = (task: Task): boolean => (attention(task) === "blocked
 
 const DAY_MS = 86_400_000;
 
+/** 接着做 / Continue: the one button that sets a stopped task going again, on its row and on its own page. */
+export function GoOn({ id, about, words }: { id: string; about: string; words?: string }) {
+  const key = `past:${id}:continue`;
+  return <Btn kind="secondary" size="sm" label={A.acting(key) ? t("onhand.quiet.go.busy") : t("onhand.quiet.go")} busy={A.acting(key)} about={about} onClick={() => A.continueTask(key, id, words ?? t("onhand.quiet.go"))} />;
+}
+
+/** What a task the person stopped was waiting for, in the words it had while it waited (D1229); "" when nothing. */
+export const heldFor = (task: Task): string => ((h) => (h?.name ? waitLine(h.name) : ""))(heldBy(task));
+
+/** D1229: whether its page says it is stopped, with Continue. One that stopped by itself has its bar over the composer (D1171). */
+export const heldStands = (task: Task): boolean => attention(task) === "blocked" && (leftStopped(task) || (!!heldBy(task) && !stoppedWait(task)));
+
+/** Why nothing comes by itself now, or that the time it had has passed. */
+export function heldWhy(task: Task, now = Date.now()): string {
+  const h = heldBy(task) ?? {};
+  const past = (iso?: string) => !!iso && Date.parse(iso) <= now;
+  if (past(h.at)) return tp("held.passed", soonish(h.at!));
+  if (past(h.until)) return tp("held.passed.until", soonish(h.until!));
+  return t(h.kind === "look" ? "held.look" : h.kind === "time" ? "held.time" : h.kind === "rounds" ? "held.rounds" : "held.rest");
+}
+
+/** D1229: a task the person stopped, where its wait stood: what it waited for still, why it isn't looking now, and Continue. */
+function HeldCard({ task, titled }: { task: Task; titled?: boolean }) {
+  const what = titled ? "" : heldFor(task);
+  return (
+    <section class="watch wait-held">
+      {what && <p class="watch-for">{what}</p>}
+      <div class="watch-facts">
+        <span>{heldWhy(task)}</span>
+      </div>
+      <div class="btns">
+        <GoOn id={task.id} about={title(task)} />
+      </div>
+    </section>
+  );
+}
+
 /** An opened task resting on its wait, said once (D1154): what it waits for; then, muted,
  *  each fact its own: when it looks again, how often, when it last looked and what it found, and the day
  *  it gives up once that is within a day, with how it checks behind the chevron after the last; then 现在就去看一次 and 不用再去看了. A wait
@@ -251,7 +288,8 @@ export function WatchCard({ task, wakes, wokeAt, titled }: { task: Task; wakes: 
     const h = setInterval(() => tick((n) => n + 1), 30_000);
     return () => clearInterval(h);
   }, []);
-  const met = !w && A.S.justArrived(task.id, Date.now(), 2600);
+  const held = !w && heldStands(task);
+  const met = !w && !held && A.S.justArrived(task.id, Date.now(), 2600);
   useEffect(() => {
     if (!met) return;
     const h = setTimeout(() => tick((n) => n + 1), 2700);
@@ -263,6 +301,7 @@ export function WatchCard({ task, wakes, wokeAt, titled }: { task: Task; wakes: 
         <p class="watch-for">{t("watch.met")}</p>
       </section>
     );
+  if (held) return <HeldCard task={task} {...(titled ? { titled } : {})} />;
   if (!w || !waitStands(task)) return null;
   const said = titled ? null : <p class="watch-for">{storyOf(task).words}</p>;
   if (w.limit) return <LimitCard w={w} said={said} />;

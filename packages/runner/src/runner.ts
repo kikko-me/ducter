@@ -1719,7 +1719,9 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const stood = !!t.stands;
     const me: AskedStop = { words, door, stands: !own && !stood && (words.length > 0 || door.length > 0 || isBusy(t) || t.running || !!t.midTurn || t.goesOn !== undefined || currentAttention(t) === "working" || currentAttention(t) === "queued" || !!core.waitsItself?.(t.id)) };
     (t.stopsAsked ??= []).push(me);
-    if (me.stands) setStands(t, true, said);
+    // rested: no turn is cut off and no word is held, so Continue only has to let it wait again (D1229).
+    const rested = !words.length && !door.length && !atWork(t) && !t.running && !t.midTurn;
+    if (me.stands) setStands(t, true, said, rested);
     else if (stood && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true, ...(said ? { stop: said } : {}) } }); // for the words at the door
     t.stops = (t.stops ?? 0) + 1;
     t.limitStopped = undefined; // the person stopped it: a move no longer starts it by itself
@@ -1742,10 +1744,10 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (!t.stands) markWaits(t, words, false);
     };
   }
-  function setStands(t: TaskRt, stands: boolean, said?: number) {
+  function setStands(t: TaskRt, stands: boolean, said?: number, rested = false) {
     if (!!t.stands === stands) return;
     t.stands = stands || undefined;
-    logEvent(t, { role: "system", from: "runner", raw: { stands, ...(said ? { stop: said } : {}) } });
+    logEvent(t, { role: "system", from: "runner", raw: { stands, ...(said ? { stop: said } : {}), ...(rested ? { rested } : {}) } });
   }
   const compacts = (t: TaskRt, text: string) => t.base.harness === "claude-code" && text.trim() === "/compact";
   /** The person's next words after a Stop, the partner's, or a retry: what it held goes with them. */

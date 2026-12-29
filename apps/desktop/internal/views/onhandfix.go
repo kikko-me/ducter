@@ -69,15 +69,8 @@ func (a *App) stuckFix(task *store.Task) stuckFix {
 	place := task.Place()
 	retry := fixButton{a.L.T("away.retry"), btnSecondary, func() { a.Retry([]string{id}) }, "", ""}
 	why := fixButton{a.L.T("away.why"), btnText, func() { a.OpenTask(id) }, "", ""}
-	goOn := func(label, words string) fixButton {
-		key := "task:" + id + ":continue"
-		return fixButton{label, btnSecondary, func() {
-			if cid, ok := a.actStart(key); ok { // D1038: busy until core's action_result echoes it
-				a.send(protocol.PastContinue{T: "past_continue", TaskID: id, Words: words, ClientID: cid})
-			}
-		}, key, a.L.T("onhand.quiet.go.busy")}
-	}
-	drop := fixButton{a.L.T("onhand.quiet.drop"), btnText, func() { a.DropTask(id) }, "task:" + id + ":drop", a.L.T("onhand.quiet.drop.busy")}
+	goOn := func(label, words string) fixButton { return a.goOnFix(id, label, words) }
+	drop := a.dropFix(id)
 	// 1. It couldn't start where it was to work: the task page's own fixes.
 	if k := task.Cant(); failed && k != nil {
 		// D472: the page's own fixes, the real one first (cant.go);
@@ -217,6 +210,27 @@ func (f stuckFix) clause() string {
 		}
 	}
 	return s
+}
+
+// goOnFix is 接着做 / Continue, or other words that set the task going again.
+func (a *App) goOnFix(id, label, words string) fixButton {
+	key := "task:" + id + ":continue"
+	return fixButton{label, btnSecondary, func() {
+		if cid, ok := a.actStart(key); ok { // D1038: busy until core's action_result echoes it
+			// D1229: Continue as it stands is a tap; other words are said to the task.
+			a.send(protocol.PastContinue{T: "past_continue", TaskID: id, Words: words, Tap: words == a.L.T("onhand.quiet.go"), ClientID: cid})
+		}
+	}, key, a.L.T("onhand.quiet.go.busy")}
+}
+
+func (a *App) dropFix(id string) fixButton {
+	return fixButton{a.L.T("onhand.quiet.drop"), btnText, func() { a.DropTask(id) }, "task:" + id + ":drop", a.L.T("onhand.quiet.drop.busy")}
+}
+
+// heldFix is what a task the person stopped offers, on its row and on its own page (D1229).
+func (a *App) heldFix(id string) stuckFix {
+	words := a.L.T("onhand.quiet.go")
+	return stuckFix{kind: "stopped", buttons: []fixButton{a.goOnFix(id, words, words), a.dropFix(id)}}
 }
 
 // fixButtons draws a fix's buttons, at most one primary look.

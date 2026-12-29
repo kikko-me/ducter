@@ -185,6 +185,87 @@ test("Continue on its row brings the wait back too, and the agent goes on", asyn
   expect(h.card().left).toBeUndefined();
 });
 
+// What every screen reads: the card's truth. The tap is the frame the row and the page both send.
+const held = (h: Home) => truth(h)?.held;
+async function tapContinue(h: Home) {
+  const ws = new WebSocket((h.core as unknown as { url: string }).url);
+  const got: { t: string; ok?: boolean }[] = [];
+  ws.onmessage = (m) => void got.push(JSON.parse(String(m.data)));
+  await new Promise((r) => (ws.onopen = r));
+  ws.send(JSON.stringify({ t: "hello", client: "web", protocol: 1, sinceSeq: 0 })); await real();
+  ws.send(JSON.stringify({ t: "past_continue", taskId: ID, words: "Continue", tap: true, clientId: "c1" })); await real();
+  ws.close();
+  return got.find((g) => g.t === "action_result")?.ok;
+}
+const until = (h: Home, min: number) => new Date(h.clock.now() + min * MIN).toISOString();
+for (const [what, spec, says] of [
+  ["a look", () => ({ reason: "CI is green", check: OUT }), { name: "CI is green", kind: "look", until: expect.any(String) }],
+  ["a time", (h: Home) => ({ reason: "the hour is over", atISO: until(h, 60) }), { name: "the hour is over", kind: "time", at: expect.any(String) }],
+] as [string, (h: Home) => object, object][])
+  for (const restart of [false, true])
+    test(`its card says what the Stop holds (${what}), and a tap on Continue undoes the Stop without a turn${restart ? ", over a restart" : ""}`, async () => {
+      const s = await start(); let h = s.h; const a = s.world.agent;
+      await rests(h, a, spec(h));
+      const before = truth(h);
+      await h.runner.interrupt(ID); await real();
+      if (restart) { h = await s.again(h); await real(); }
+      expect(held(h)).toEqual(says as never);
+      const n = a.read.length;
+      expect(await tapContinue(h)).toBe(true); await real();
+      expect(a.read.length).toBe(n); // it only waited: it waits again, and hears nothing
+      expect(held(h)).toBeUndefined();
+      expect(truth(h)).toMatchObject({ state: "waiting", wait: { name: before!.wait!.name } });
+      s.world.out = true;
+      await h.minutes(61); await real();
+      expect(a.read.length).toBe(n + 1);
+    });
+
+test("a Stop that cut a turn off: Continue tells the agent to go on, and its wait is back", async () => {
+  const s = await start(); const h = s.h, a = s.world.agent;
+  await own(h); await h.runner.interrupt(ID); await real();
+  expect(held(h)).toMatchObject({ name: "CI is green", kind: "look" });
+  const n = a.read.length;
+  expect(await tapContinue(h)).toBe(true); await real();
+  expect(a.read.length).toBe(n + 1);
+  expect(a.read.at(-1)).toContain("Continue");
+  expect(waits(h)).toEqual(["CI is green"]);
+});
+
+test("a Stop with nothing to hold is on the card too, and goes with their Continue", async () => {
+  const s = await start(); const h = s.h, a = s.world.agent;
+  await h.runner.interrupt(ID); await real();
+  expect(held(h)).toEqual({});
+  const n = a.read.length;
+  await tapContinue(h); await real();
+  expect([held(h), a.read.length]).toEqual([undefined, n + 1]);
+});
+
+test("a task in rounds, stopped between two: left stopped, its rounds held, and Continue sets them again", async () => {
+  const s = await start(); const h = s.h, a = s.world.agent;
+  h.say("report", { taskId: ID, state: "progress", summary: "One round.", questions: [], evidence: [] });
+  expect(h.core.work.loops.startFile(ID, { everyMs: 60 * MIN })).toBeTruthy();
+  a.last.end(); await real();
+  expect(h.core.work.loops.get(ID)?.state).toBe("on");
+  await h.runner.interrupt(ID); await real();
+  expect(truth(h)).toMatchObject({ state: "stopped", left: true, held: { kind: "rounds" } });
+  const n = a.read.length;
+  await h.minutes(130); await real();
+  expect(a.read.length).toBe(n);
+  expect(await tapContinue(h)).toBe(true); await real();
+  expect([h.core.work.loops.get(ID)?.state, held(h)]).toEqual(["on", undefined]);
+  await h.minutes(70); await real();
+  expect(a.read.length).toBeGreaterThan(n);
+});
+
+test("nothing is held on a card once they asked for a new wait after the Stop", async () => {
+  const s = await start(); const h = s.h, a = s.world.agent;
+  await rests(h, a);
+  await h.runner.interrupt(ID); await real();
+  h.turn(h.word("go on when the build is out")); await h.wait(); await real();
+  expect(held(h)).toBeUndefined();
+  expect(truth(h)).toMatchObject({ state: "waiting" });
+});
+
 test("Stop holds a wait for a time too: it doesn't come while it is stopped, and says so once they go on", async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   await rests(h, a, { reason: "the hour is over", atISO: new Date(h.clock.now() + 60 * MIN).toISOString() });

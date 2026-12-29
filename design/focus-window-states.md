@@ -285,7 +285,7 @@ start somewhere else, or a move to another agent or computer. Then everything he
 given. Another model or effort (`/model`, `/effort`), a move of Ducter's own (another account, a stronger agent, a
 sign-in) and a move that is refused end nothing. A Stop with
 nothing running and nothing waiting holds nothing, unless the task rests on a wait of its own: then it holds
-that wait, and the card says it was left stopped (D1229). A sender with another way (`keep: false`, a routine's round)
+that wait, and the card says it was left stopped, what is held (`truth.held`) and offers Continue (D1229). A sender with another way (`keep: false`, a routine's round)
 hears that the task was stopped, and takes it. Ducter's own stop (`own`: a time limit, a routine's budget) holds
 the words given before it, not later ones.
 

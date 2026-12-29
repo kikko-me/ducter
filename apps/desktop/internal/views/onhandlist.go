@@ -183,8 +183,8 @@ func (a *App) eventStory(task *store.Task, ev *protocol.LogEvent) (rowStory, boo
 
 func (a *App) storyOf(task *store.Task) rowStory {
 	att := task.Attention()
-	if task.LeftStopped() {
-		return rowStory{words: a.L.T("subject.left")} // D1164
+	if task.LeftStopped() || task.HeldBy() != nil && task.TruthNow().Needs != "stopped" {
+		return rowStory{words: a.L.T("subject.left")} // D1164, D1229
 	}
 	if task.Lent() && att == protocol.Blocked {
 		return rowStory{words: a.L.T("term.state")} // D1161

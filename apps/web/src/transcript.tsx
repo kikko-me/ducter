@@ -19,7 +19,7 @@ import type { MediaRef, WaiterView } from "@ducter/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
 import { scaledRow } from "./text-scale.ts";
-import { limitAt, WaitHow, waitLine, waitStands } from "./work.tsx";
+import { heldStands, limitAt, WaitHow, waitLine, waitStands } from "./work.tsx";
 import { clock, day, shownDeviceName, span, spoken, stamp, when } from "./format.ts";
 import { Component, type JSX } from "preact";
 import { Btn, Chev, CodeChip, Facts, FileChip, Tag, TextBox, TextLink, WorkHead, type TagTone } from "./controls.tsx";
@@ -2361,7 +2361,7 @@ export function TaskMeta({ task, stateLabel, needs, placed }: { task: Task; stat
           screen, as before). */}
       <span class="st-line">
         {/* D542: the state in the shared Tag, on its state's tint. */}
-        <Tag text={stateLabel} tone={needs ? stateTone("needs_you") : isLent(task.card) ? "waiting" : leftStopped(task) ? "" : stateTone(a)} />
+        <Tag text={stateLabel} tone={needs ? stateTone("needs_you") : isLent(task.card) ? "waiting" : leftStopped(task) || heldStands(task) ? "" : stateTone(a)} />
         {when && <span class="when">{when}</span>}
       </span>
       <span class="st-facts">

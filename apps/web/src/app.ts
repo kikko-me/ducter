@@ -1032,7 +1032,9 @@ class AppState {
   continueTask(key: string, taskId: string, words?: string, harness?: string) {
     const aid = this.actBegin(key);
     if (!aid) return;
-    this.send({ t: "past_continue", taskId, clientId: aid, ...(words ? { words } : {}), ...(harness ? { harness } : {}) } as never);
+    // D1229: 接着做 / Continue as it stands is a tap; other words are said to the task.
+    const tap = !words || words === this.L.t("onhand.quiet.go");
+    this.send({ t: "past_continue", taskId, clientId: aid, ...(tap ? { tap } : {}), ...(words ? { words } : {}), ...(harness ? { harness } : {}) } as never);
     this.changed();
   }
 

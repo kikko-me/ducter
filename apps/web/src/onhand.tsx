@@ -32,7 +32,7 @@ import { seeDraft } from "./finds.tsx";
 import { openDid } from "./did.tsx";
 import { ago, clock, day, harnessName, spoken, when } from "./format.ts";
 import { CallRow } from "./phone.tsx";
-import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, LANE, leftStopped, ownRun, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
+import { attention, canIntegrate, cantOf, endable, ended, finished, harnessOf, headlineEvidence, heldBy, LANE, leftStopped, ownRun, placeOf, projectGroupOf, projectNameOf, projectOf, reasonOf, reportOf, title, truthNow, type DecisionState, type Task } from "./store.ts";
 import { nameOf, nameWords, wholeTitle } from "./task-name.tsx";
 import { liveRow, liveWords, rowWords, shortTitle, StepMark } from "./transcript.tsx";
 import { computerName, deviceWait, manyComputers, replacesReason } from "./where.ts";
@@ -43,7 +43,7 @@ import { openPile, PileBlock, pileTaken } from "./pile.tsx";
 import { openHand } from "./handover.tsx";
 import type { PileView } from "@ducter/protocol";
 import { HandBlock } from "./handover.tsx";
-import { Groove, limitAt, limitState, untilLine, WaitBubble, waitCaption, waitLine } from "./work.tsx";
+import { GoOn, Groove, heldStands, limitAt, limitState, untilLine, WaitBubble, waitCaption, waitLine } from "./work.tsx";
 import { isNewResult, lookedAt, statusOf, type Status } from "./seen.ts";
 import { PartnerMark } from "./partners.tsx";
 import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type BoardGroup, type MemberRow } from "./groups-view.ts";
@@ -114,7 +114,7 @@ export function settledLine(task: Task): string | undefined {
 export function storyOf(task: Task): { mark?: string; words: string; code?: string; tone?: "needs" | "failed" | "said" } {
   const a = attention(task);
   if (isLent(task.card) && a === "blocked") return { words: t("term.state") }; // D1161
-  if (leftStopped(task)) return { words: t("subject.left") }; // D1164
+  if (leftStopped(task) || (heldBy(task) && truthNow(task)?.needs !== "stopped")) return { words: t("subject.left") }; // D1164
   const r = reportOf(task);
   // D661 (private research, 2026-11-27 §3.3 rule 4): core's one person-language line for the latest report;
   // the raw report is shown only behind 它说 / It said when no gist exists yet.
@@ -1486,7 +1486,8 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowP
   const stopped = !mendingOf(task) && stoppedWait(task);
   const failed = s.mark === "failed" && a === "failed";
   const quiet = s.mark === "waiting" && quietWait(task);
-  const hov = quiet || leftStopped(task); // D1164: a rest offers its two ways out on hover only
+  const left = heldStands(task);
+  const hov = quiet || left; // D1164: a rest offers its two ways out on hover only
   const fresh = s.mark === "new" && !isGoing(task);
   const arrived = a !== "blocked" && A.S.justArrived(task.id);
   if (fresh && !cheered.has(task.id)) cheered.set(task.id, Date.now());
@@ -1506,7 +1507,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowP
     w && (w.check || w.event) ? (
       <Btn kind="secondary" size="sm" label={t("onhand.quiet.look")} about={s.title} onClick={() => A.waiterAction(w.waiterId, "look")} />
     ) : (
-      <Btn kind="secondary" size="sm" label={A.acting(`past:${task.id}:continue`) ? t("onhand.quiet.go.busy") : t("onhand.quiet.go")} busy={A.acting(`past:${task.id}:continue`)} about={s.title} onClick={() => A.continueTask(`past:${task.id}:continue`, task.id, t("onhand.quiet.go"))} />
+      <GoOn id={task.id} about={s.title} />
     );
   // D1154: a question is answered on its row, or opened from it.
   const d = a === "needs_you" && s.mark === "needs" ? A.S.pendingDecision(task.id) : undefined;
@@ -1514,7 +1515,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowP
     <AskActs d={d} about={s.title} onOpen={() => openRow(task.id, room)} />
   ) : stuck ? (
     <StuckActs n={stuck} onRetry={fin ? () => runFinished("retry", fin, full) : undefined} />
-  ) : stopped || quiet || leftStopped(task) ? (
+  ) : stopped || quiet || left ? (
     <>
       {go}
       {drop}

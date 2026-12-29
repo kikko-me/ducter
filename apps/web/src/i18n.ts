@@ -560,6 +560,13 @@ const zh: Record<string, string> = {
   "wait.looks": "看过的",
   "wait.cancel": "不用再去看了",
   "wait.look": "现在就去看一次",
+  // D1229: a task they stopped: why nothing comes by itself now, over 接着做 / Continue.
+  "held.look": "你让它先停着，现在没在看。",
+  "held.time": "你让它先停着，到时间也不会接着做。",
+  "held.rounds": "你让它先停着，不会再跑新的一轮。",
+  "held.rest": "点「接着做」，它才会继续。",
+  "held.passed": "它等到%s，这个时间已经过了。",
+  "held.passed.until": "它最多等到%s，已经过了。",
   // D279: a wait that comes back on its own says when; its ring, its looks, the moment it comes true.
   "watch.back": "%s 回来",
   "watch.back.day": "%s 回来",
@@ -1876,6 +1883,12 @@ const en: Record<string, string> = {
   "wait.looks": "Looks",
   "wait.cancel": "Stop checking",
   "wait.look": "Check now",
+  "held.look": "Not checking now: you left it stopped.",
+  "held.time": "You left it stopped, so it won't go on when the time comes.",
+  "held.rounds": "You left it stopped, so no new round starts.",
+  "held.rest": "It goes on once you press Continue.",
+  "held.passed": "The time it waited for, %s, has passed.",
+  "held.passed.until": "It was to wait until %s at most, and that has passed.",
   // D279: a wait that comes back on its own says when; its ring, its looks, the moment it comes true.
   "watch.back": "Back at %s",
   "watch.back.day": "Back %s",

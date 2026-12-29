@@ -103,3 +103,33 @@ test("Pause is there for a task that waits, and not for one left stopped", async
   const views = readFileSync(new URL("../src/views.tsx", import.meta.url), "utf8");
   expect(views).toContain("{(busy || waits) && (");
 });
+
+// D1229: after a Stop the page keeps what it waited for, from the card alone, and Continue there is its row's own button.
+test("a stopped task's page says what it waited for, and why nothing comes", async () => {
+  const { heldFor, heldStands, heldWhy } = await import("../src/work.tsx");
+  const soon = new Date(Date.now() + 3_600_000).toISOString(), gone = new Date(Date.now() - 3_600_000).toISOString();
+  for (const lang of ["zh", "en"] as const)
+    for (const [held, why] of [
+      [{ name: "PR #1592's CI passes", kind: "look", until: soon }, "held.look"],
+      [{ name: "PR #1592's CI passes", kind: "look", until: gone }, "held.passed.until"],
+      [{ name: "the event ends", kind: "time", at: soon }, "held.time"],
+      [{ name: "the event ends", kind: "time", at: gone }, "held.passed"],
+      [{ name: "new feedback", kind: "rounds" }, "held.rounds"],
+      [{}, "held.rest"],
+    ] as const) {
+      const s = await setup(card({ attention: "blocked", left: true, truth: { state: "stopped", left: true, held } } as never), lang);
+      const x = s.task();
+      expect(heldStands(x)).toBe(true);
+      expect(heldFor(x).includes("name" in held ? held.name : "")).toBe(true);
+      expect(heldWhy(x)).toContain(s.A.L.t(why, "|").split("|")[0]!);
+      const none = await setup(card({ attention: "blocked", truth: { state: "waiting", wait: { name: "CI" } } } as never), lang);
+      expect([heldStands(none.task()), heldFor(none.task())]).toEqual([false, ""]);
+    }
+});
+
+test("Continue as it stands goes as a tap; other words are said to the task", async () => {
+  const { A, sent } = await setup(card({ attention: "blocked" }), "en");
+  A.continueTask("k1", "t1", "Continue");
+  A.continueTask("k2", "t1", "CI for PR 12 has finished; go on");
+  expect(sent.map((f) => [f.t, f.tap, f.words])).toEqual([["past_continue", true, "Continue"], ["past_continue", undefined, "CI for PR 12 has finished; go on"]]);
+});

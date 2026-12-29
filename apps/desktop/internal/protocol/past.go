@@ -345,6 +345,8 @@ type PastContinue struct {
 	Harness string `json:"harness,omitempty"`
 	Model   string `json:"model,omitempty"`
 	Words   string `json:"words,omitempty"`
+	// Tap (D1229): a tap on 接着做 / Continue: one that only rested on its wait waits again, no turn starts.
+	Tap bool `json:"tap,omitempty"`
 	// ClientID (D1038): the tap's own id; core's action_result echoes it.
 	ClientID string `json:"clientId,omitempty"`
 }

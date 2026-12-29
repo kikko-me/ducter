@@ -99,8 +99,11 @@ asked where words wait, and again as the turn opens, for what came while a sessi
   task's report), the partner names their message (`earlier`), and code looks only at whether it was said after the stop: that it means this task is the partner's reading. Turned back, it is told what they said since, word for word, or that they said nothing. With haiku and
   a stop that ends when another task is done: 5 of 5 went on with that list in the refusal, 1 of 5 with the hint alone; 5 of 5 left it stopped on a message about something else.
 - **A stop on a task that only waits holds the wait.** Whoever presses it there means that. The wait is put away with the place of the stop, the card says it was left stopped, and
-  Continue or their next words bring it back if it isn't over. It looks at once then, so what came true meanwhile is said and not lost. A time that has passed by then isn't set again by the
-  tap; their words give it one last look. Rounds rest and come back with it.
+  Continue or their next words bring it back if it isn't over. It looks at once then, so what came true meanwhile is said and not lost. An hour that has passed by then comes at once. A
+  deadline that has passed ("wait until 6 at most") is dropped by the tap, and their words give it one last look. Rounds rest and come back with it.
+- **The page of a stopped task keeps the wait where it stood**, on every screen: what it waited for, one line on why nothing comes now (or that its time has passed), and
+  Continue, the same button as on its row. All of it is read from the card (`truth.held`), so two devices show the same. Continue on a task that only rested sets the wait again and starts no turn:
+  told to "continue", an agent could take that for leave to go ahead without what it waited for. Where the Stop cut a turn off or held a word, Continue tells the agent to go on.
 - **A stop stands where it was asked for.** "Stop it, and go on when the build is out" is one message: the stop made in a turn of the partner's keeps the place of that message, and a wait from
   the same message counts as after it, in either order of the two calls. A wait from an earlier message stays held. A later stop is never moved back by an earlier one.
 - **What they asked for isn't a word of theirs when it comes.** It keeps its cause (a result, a rhythm) and carries one more fact, `wanted`: they asked for it after the stop. That lets it

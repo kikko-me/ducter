@@ -318,7 +318,7 @@ export type PastClientFrame =
   | { t: "past_mark"; taskId: string; patch: PastMarkPatch }
   // 接着做 / Continue: the same task goes back to work; harness (and model) when the person picked
   // another agent; words, what they say to it first. Answered with action_result (action "continue").
-  | { t: "past_continue"; taskId: string; harness?: string; model?: string; words?: string; /** D715 (tapnow): the tap's own id, echoed in action_result. */ clientId?: string }
+  | { t: "past_continue"; taskId: string; harness?: string; model?: string; words?: string; /** D1229: a tap on 接着做 / Continue, not words of theirs: one that only rested on its wait goes back to waiting, and no turn starts. */ tap?: true; /** D715 (tapnow): the tap's own id, echoed in action_result. */ clientId?: string }
   // D391: a task's steps, for 从这一步重来 / Redo from here. Answered with past_steps_result.
   | { t: "past_steps"; id?: string; taskId: string }
   // D391: 从这一步重来 / Redo from here: a new task from that step. Answered with past_forked.

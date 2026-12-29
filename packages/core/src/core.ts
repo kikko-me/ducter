@@ -1664,6 +1664,12 @@ export function startCore(opts: CoreOptions = {}): Core {
       mendingOf: (id) => !!o.tasks.find((c) => c.taskId === id)?.mending,
       asOf: log.head(),
     });
+    // D1229: a resting task the person stopped says what the Stop holds; one that asks or is over doesn't.
+    const withHeld = (c: TaskCard, t: NonNullable<TaskCard["truth"]>): NonNullable<TaskCard["truth"]> => {
+      const rests = c.attention === "blocked" && (t.state === "stopped" || t.state === "waiting" || t.needs === "stopped");
+      const held = rests && !c.terminal ? ongoingRef?.held(c.taskId) : undefined;
+      return held ? { ...t, held } : t;
+    };
     const byTask = new Map(truth.needsYou.concat(truth.working, truth.waiting, truth.stopped, truth.done, truth.failed).filter((x) => x.taskId).map((x) => [x.taskId!, x]));
     const tasks = withHolders.map((c) => {
       const it = byTask.get(c.taskId);
@@ -1679,10 +1685,10 @@ export function startCore(opts: CoreOptions = {}): Core {
           ...(subjects.cardOf(c.taskId) ? { subject: subjects.cardOf(c.taskId) } : {}),
           ...(c.mending ? { mending: true } : {}),
         });
-        return { ...c, truth: t };
+        return { ...c, truth: withHeld(c, t) };
       }
       const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
-      return { ...c, truth: t };
+      return { ...c, truth: withHeld(c, t) };
     });
     return { ...o, tasks, truth, counts: countsOfTruth(truth) };
   };

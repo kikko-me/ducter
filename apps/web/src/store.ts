@@ -213,6 +213,8 @@ export const truthNow = (t: Task): TaskTruth | undefined => (t.card?.truth && (!
 export const ownRun = (t: Task): string | undefined => ((x) => (x?.state === "working" ? x.wait?.name : undefined))(truthNow(t));
 /** D1164: the person left it stopped: its one state on every surface, from core's truth. */
 export const leftStopped = (t: Task): boolean => !!truthNow(t)?.left;
+/** D1229: the person's Stop stands on it while it rests, and what that holds, as core says it. */
+export const heldBy = (t: Task) => truthNow(t)?.held;
 export const attention = (t: Task): Attention => {
   const truth = truthNow(t)?.state;
   if (truth) {

@@ -38,6 +38,21 @@ export interface TruthWait {
 }
 
 /** One task's derived state (on its card, and inside an OnHandTruth item). */
+/**
+ * D1229: the person's Stop stands on it and it rests: what the Stop holds, so every screen shows the same and
+ * offers 接着做 / Continue. None of these: nothing waits, it just rests until they go on.
+ */
+export interface TruthHeld {
+  /** What it waited for, in the waiter's own words. */
+  name?: string;
+  /** look: something is looked at again and again; time: only an hour; rounds: its own rounds. */
+  kind?: "look" | "time" | "rounds";
+  /** time: when it would have come. */
+  at?: string;
+  /** look: it was to wait until then at most. */
+  until?: string;
+}
+
 export interface TaskTruth {
   state: TruthState;
   /** needs_you: why, so the row's words and its choices match the fact. */
@@ -49,6 +64,8 @@ export interface TaskTruth {
   /** stopped: the person left it stopped (D1164). A rest they chose: every surface says so in the quiet
    *  ink, and it is counted neither as waiting nor as needing them. */
   left?: true;
+  /** D1229: the person's Stop stands on it, and what that holds. */
+  held?: TruthHeld;
   /** When this state began: the turn's start, or the card's last change. */
   since?: string;
 }

@@ -12,8 +12,9 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
   something to tell it. It rests until you say so.
 - "Stop it, and go on when the build is out" now does both: the task rests, and carries on by itself once the build is out.
 - You can pause a task that is only waiting for something, too: with the stop button in its message box on the web, phone and Mac,
-  by pausing several at once, or by telling your partner. Its card then says you left it stopped. Continue, or your next words,
-  bring the wait back, and if it came true meanwhile the task hears it right away.
+  by pausing several at once, or by telling your partner. Its page still shows what it was waiting for, says you left it
+  stopped, and has Continue in the same place. Continue, or your next words, bring the wait back, and if it came true meanwhile the
+  task hears it right away.
 - Telling your partner to stop a task really stops it. Before, it only passed the word on.
 
 **Nothing you gave is lost**

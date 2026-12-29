@@ -121,7 +121,7 @@ printed and an edit the lines it changed. A step that went wrong says so in word
 3m 12s**, keeping what it said last. While it works, the last line says what it's doing now,
 such as **Running a command, 41s**; the square **Pause** button by **Send** stops it there (on a
 keyboard, press Esc twice). The button is there too while a task waits for something, such as a build:
-Pause, and the wait rests with it until you press **Continue** on its row in **Tasks** or write to it. Or tell your partner
+Pause, and the wait rests with it until you press **Continue**, right there or on its row in **Tasks**, or write to it. Or tell your partner
 "stop it, and go on when the build is out". Write in the box to tell it something while it works: it reads your
 words at its next step, and under them you see **It'll see this at its next step**, then **Seen**
 once it has. To have it read them only once this turn is done, press Option-Return, or

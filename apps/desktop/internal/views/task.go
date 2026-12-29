@@ -337,7 +337,7 @@ func (a *App) taskStanding(c *ui.Context, task *store.Task) {
 	tone := stateTone(att)
 	if task.Lent() {
 		state, tone = a.L.T("term.state"), tagWaiting // D1161: not done
-	} else if task.LeftStopped() {
+	} else if a.heldStands(task) {
 		state, tone = a.L.T("subject.left"), tagPlain // D1164
 	} else if a.yourTurn(task) {
 		state = a.L.T("task.your.turn")
@@ -380,7 +380,9 @@ func (a *App) taskHeadline(c *ui.Context, task *store.Task) {
 	switch {
 	case task.Browsing() != "":
 		line = a.L.T(task.BrowsingKey(), task.Browsing())
-	case task.OwnRun() != "", task.Attention() == protocol.Blocked && !task.Lent() && !task.LeftStopped():
+	case a.heldFor(task) != "":
+		line = a.heldFor(task) // D1229: what it waited for keeps its place while it is stopped
+	case task.OwnRun() != "", task.Attention() == protocol.Blocked && !task.Lent() && !a.heldStands(task):
 		// D261: what it waits for, always: its waiter, its reason, what it
 		// last reported, or that it stopped without saying.
 		line = a.storyOf(task).words
@@ -409,7 +411,7 @@ func (a *App) taskHeadline(c *ui.Context, task *store.Task) {
 // nothing has changed. Deterministic: the waiter's own times, never a model.
 func (a *App) taskNext(task *store.Task) []string {
 	// D279: a wait of its own says when it comes back in the state and the watch card.
-	if task.Attention() != protocol.Blocked || a.S.WaiterFor(task.ID) != nil || task.Lent() || task.LeftStopped() {
+	if task.Attention() != protocol.Blocked || a.S.WaiterFor(task.ID) != nil || task.Lent() || a.heldStands(task) {
 		return nil
 	}
 	// D291: each its own fact, never joined by "·".

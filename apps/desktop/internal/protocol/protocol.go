@@ -1690,8 +1690,18 @@ type TaskTruth struct {
 	Wait     *TruthWait `json:"wait,omitempty"`
 	// Left (D1164), with stopped: the person left it stopped. A rest they chose, counted neither as
 	// waiting nor as needing them.
-	Left  bool   `json:"left,omitempty"`
-	Since string `json:"since,omitempty"`
+	Left bool `json:"left,omitempty"`
+	// Held (D1229): the person's Stop stands on it, and what that holds.
+	Held  *TruthHeld `json:"held,omitempty"`
+	Since string     `json:"since,omitempty"`
+}
+
+// TruthHeld (D1229) is what the person's Stop holds of a resting task; all empty: nothing waits.
+type TruthHeld struct {
+	Name  string `json:"name,omitempty"`
+	Kind  string `json:"kind,omitempty"` // look | time | rounds
+	At    string `json:"at,omitempty"`
+	Until string `json:"until,omitempty"`
 }
 
 // TruthAttr is another holder of the same outside thing, shown as an

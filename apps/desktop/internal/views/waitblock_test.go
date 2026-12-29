@@ -147,6 +147,71 @@ func TestWaitHasStop(t *testing.T) {
 	}
 }
 
+// stoppedAlone is the same task once the person stopped it: no waiter, and what the Stop holds on its card.
+func stoppedAlone(t *testing.T, lang i18n.Lang, held protocol.TruthHeld) (*App, *[]any) {
+	app, sent := waitingAlone(t, lang, nil)
+	oh := *app.S.OnHand
+	oh.Tasks = append([]protocol.TaskCard{}, oh.Tasks...)
+	for i := range oh.Tasks {
+		if oh.Tasks[i].TaskID == "t2" {
+			oh.Tasks[i].Truth = &protocol.TaskTruth{State: protocol.TruthStopped, Left: true, Held: &held}
+		}
+	}
+	oh.Waiters = []protocol.Waiter{}
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	return app, sent
+}
+
+// D1229: after a Stop the page still says what it waited for, why nothing comes, and offers its row's Continue.
+func TestStoppedWaitStays(t *testing.T) {
+	soon := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	gone := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		for _, k := range []struct {
+			held protocol.TruthHeld
+			why  string
+			past bool
+		}{
+			{protocol.TruthHeld{Name: "PR #1592's CI passes", Kind: "look", Until: soon}, "held.look", false},
+			{protocol.TruthHeld{Name: "PR #1592's CI passes", Kind: "look", Until: gone}, "held.passed.until", true},
+			{protocol.TruthHeld{Name: "the event ends", Kind: "time", At: soon}, "held.time", false},
+			{protocol.TruthHeld{Name: "the event ends", Kind: "time", At: gone}, "held.passed", true},
+			{protocol.TruthHeld{Name: "new feedback", Kind: "rounds"}, "held.rounds", false},
+			{protocol.TruthHeld{}, "held.rest", false},
+		} {
+			for _, w := range []int{1000, 1400} {
+				app, sent := stoppedAlone(t, lang, k.held)
+				tt := focusTester(app, w)
+				if k.held.Name != "" && timesSaid(tt, app.waitLine(k.held.Name)) != 1 {
+					t.Errorf("%s %d %+v: what it waited for isn't said once: %q", lang, w, k.held, tt.Texts())
+				}
+				why := app.L.T(k.why)
+				if k.past {
+					why = strings.SplitN(app.L.T(k.why, "|"), "|", 2)[0]
+				}
+				if timesSaid(tt, why) != 1 {
+					t.Errorf("%s %d %+v: %q isn't said once: %q", lang, w, k.held, why, tt.Texts())
+				}
+				for _, no := range []string{app.L.T("wait.look"), app.L.T("wait.cancel"), app.L.T("task.action.pause")} {
+					if hasText(tt, no) {
+						t.Errorf("%s %d %+v: a stopped task offers %q", lang, w, k.held, no)
+					}
+				}
+				if err := tt.Click(app.L.T("onhand.quiet.go")); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if a, ok := lastSent[protocol.PastContinue](*sent); !ok || a.TaskID != "t2" || !a.Tap || a.Words != app.L.T("onhand.quiet.go") {
+					t.Errorf("%s %d: Continue sent %+v", lang, w, a)
+				}
+				if !hasText(tt, app.L.T("onhand.quiet.go.busy")) {
+					t.Errorf("%s %d: Continue doesn't say it is on its way", lang, w)
+				}
+			}
+		}
+	}
+}
+
 func TestWaitDeadlineWithinADay(t *testing.T) {
 	app, _ := waitingAlone(t, i18n.EN, func(w *protocol.Waiter) { w.Until = time.Now().Add(5 * time.Hour).UTC().Format(time.RFC3339) })
 	if tt := focusTester(app, 1400); !hasText(tt, app.waitCaption(app.S.WaiterFor("t2"))) {
@@ -225,6 +290,11 @@ func TestWaitingShots(t *testing.T) {
 			for _, w := range []int{1000, 1400} {
 				app, _ := waitingAlone(t, lang, nil)
 				shot(app, "task", w)
+				reason := app.S.WaiterFor("t2").Reason
+				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Name: reason, Kind: "look"})
+				shot(app, "stopped", w)
+				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{})
+				shot(app, "stopped-rest", w)
 			}
 			app, _ := waitingApp(t, lang, nil)
 			app.OpenTask("t2")

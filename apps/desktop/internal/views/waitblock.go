@@ -20,6 +20,53 @@ func (a *App) waitStands(task *store.Task) bool {
 	return a.S.WaiterFor(task.ID) != nil && (task.Attention() == protocol.Blocked || task.OwnRun() != "") && task.Browsing() == ""
 }
 
+// heldStands (D1229): whether its page says the person stopped it, with Continue. One that stopped by
+// itself has its bar over the composer (D1171).
+func (a *App) heldStands(task *store.Task) bool {
+	return task.Attention() == protocol.Blocked && (task.LeftStopped() || task.HeldBy() != nil && !a.stoppedWait(task))
+}
+
+// heldFor is what a task the person stopped was waiting for, in the words it had while it waited; "" when nothing.
+func (a *App) heldFor(task *store.Task) string {
+	if h := task.HeldBy(); h != nil && h.Name != "" {
+		return a.waitLine(h.Name)
+	}
+	return ""
+}
+
+// heldWhy is why nothing comes by itself now, or that the time it had has passed.
+func (a *App) heldWhy(task *store.Task) string {
+	h := task.HeldBy()
+	if h == nil {
+		h = &protocol.TruthHeld{}
+	}
+	past := func(at time.Time) bool { return !at.IsZero() && !at.After(a.Now()) }
+	if at := store.ParseTime(h.At); past(at) {
+		return a.tp("held.passed", a.soon(at))
+	}
+	if at := store.ParseTime(h.Until); past(at) {
+		return a.tp("held.passed.until", a.soon(at))
+	}
+	switch h.Kind {
+	case "look", "time", "rounds":
+		return a.L.T("held." + h.Kind)
+	}
+	return a.L.T("held.rest")
+}
+
+// heldBlock stands where the wait stood while the person's Stop holds it (D1229): the title keeps what it
+// waited for, this says why nothing comes, and 接着做 / Continue is its row's own button.
+func (a *App) heldBlock(c *ui.Context, task *store.Task) {
+	t := a.T
+	c.After(30 * time.Second) // its time may pass meanwhile
+	ui.Column(c.Key("wait")).Gap(t.S3).MaxWidth(readMeasure).MinWidth(0).Children(func() {
+		uiText(c.Key("why"), a.heldWhy(task)).FontSize(t.SM).LineHeight(1.45).TextColor(t.InkMuted).FontFeatures("tnum").MinWidth(0)
+		f := a.heldFix(task.ID)
+		f.buttons = f.buttons[:1] // Put down stays on its row and in ⋯
+		a.fixButtons(c, "acts", f, t.Bg, nil)
+	})
+}
+
 // waitSays is the wait's facts, each its own: when it looks again, how often, when it last looked and
 // what it found, and the day it gives up once that is within a day. tip is the rest: that day while it
 // is further off, and how many times it has looked. A wait on a time alone has none.
@@ -74,6 +121,10 @@ func (a *App) waitSays(task *store.Task, w *protocol.Waiter, m *taskMemo) (says 
 func (a *App) waitBlock(c *ui.Context, task *store.Task, m *taskMemo) {
 	t := a.T
 	w := a.S.WaiterFor(task.ID)
+	if w == nil && a.heldStands(task) {
+		a.heldBlock(c, task)
+		return
+	}
 	if w == nil {
 		at, ok := a.S.Arrived[task.ID]
 		left := 2600*time.Millisecond - c.Now().Sub(at)

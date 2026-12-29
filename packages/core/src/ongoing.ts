@@ -8,6 +8,7 @@
 // end (by the user) and are kept in <dataDir>/paused.json, and come back as they were on resume.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { TruthHeld } from "@ducter/protocol/src/truth.ts";
 import type { Bodies, LangTag, OngoingAction, OngoingHealth, OngoingItem, OngoingRun, TaskRounds } from "@ducter/protocol";
 import { words } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
@@ -33,6 +34,8 @@ interface Paused {
   stop?: number;
   /** Its rounds were on and rest with it. */
   rounds?: true;
+  /** It only rested on this as they stopped it: no turn was cut off. */
+  rested?: true;
 }
 
 export interface Ongoing {
@@ -41,6 +44,10 @@ export interface Ongoing {
   rounds(taskId: string): TaskRounds | undefined;
   /** said (D1229): the person's message the partner does it for, by its place in the Log. */
   act(kind: "routine" | "task", id: string, a: OngoingAction, said?: number): Promise<{ ok: boolean; message?: string }>;
+  /** D1229: the person's Stop stands on this resting task, and what it holds (nothing named: just the rest). */
+  held(taskId: string): TruthHeld | undefined;
+  /** D1229: a tap on Continue where the Stop only held a wait: it waits again, and no turn starts. False: not such a task. */
+  waitAgain(taskId: string): boolean;
   /** Resumes what was paused until a time that has come (the timer runs it too). */
   sweep(): void;
   stop(): void;
@@ -284,7 +291,7 @@ export function createOngoing(o: {
       ...(it.last ? { last: it.last } : {}),
       ...(it.reviews ? { reviews: it.reviews } : {}),
       ...(it.health ? { health: it.health } : {}),
-      ...(it.state === "paused" ? { paused: true } : {}),
+      ...(it.state === "paused" && !paused[taskId]?.stop ? { paused: true } : {}), // stopped by them: left, not paused (D1229)
     };
   }
 
@@ -429,13 +436,13 @@ export function createOngoing(o: {
    * waits rest as with Pause, and its card says it is stopped. Resume brings them back, and so do their next
    * words: a wait that came true meanwhile says so at its first look.
    */
-  function holdForStop(id: string, stop: number) {
+  function holdForStop(id: string, stop: number, rested = false) {
     const mine = armedOf(id, stop).filter((w) => !w.routineId);
     const had = paused[id];
     if (had && !had.stop) return; // paused already, until they resume it
     const rounds = o.loops?.get(id)?.state === "on" && mine.length > 0;
     if (!mine.length) return;
-    paused[id] = { waiters: [...(had?.waiters ?? []), ...mine.map(bare)], at: iso(clock.now()), stop, ...(rounds || had?.rounds ? { rounds: true } : {}) };
+    paused[id] = { waiters: [...(had?.waiters ?? []), ...mine.map(bare)], at: iso(clock.now()), stop, ...(rounds || had?.rounds ? { rounds: true } : {}), ...((had ? had.rested : rested) ? { rested: true } : {}) };
     save();
     // Before the waits end, so the card stays stopped; one they asked for in the same message goes on, and it waits.
     if (armedOf(id).filter((w) => !w.routineId).length === mine.length) leftStopped(id, true);
@@ -446,8 +453,8 @@ export function createOngoing(o: {
   const unsubscribe = o.log.subscribe((e) => {
     if (e.kind === "task_event") {
       const { taskId, raw } = e.body as Bodies["task_event"];
-      const { stands, stop } = (raw ?? {}) as { stands?: unknown; stop?: number };
-      if (stands === true) holdForStop(taskId, stop ?? e.seq);
+      const { stands, stop, rested } = (raw ?? {}) as { stands?: unknown; stop?: number; rested?: boolean };
+      if (stands === true) holdForStop(taskId, stop ?? e.seq, rested);
       else if (stands === false && paused[taskId]?.stop && resumeTask(taskId, true)) o.onChange?.();
     } else if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
@@ -459,7 +466,22 @@ export function createOngoing(o: {
   const timer = setInterval(sweep, 30_000);
   (timer as { unref?: () => void }).unref?.();
 
-  return { list, rounds, act, sweep, stop: () => (clearInterval(timer), unsubscribe()) };
+  function held(id: string): TruthHeld | undefined {
+    if (taskWaits().has(id)) return undefined; // one they asked for since the Stop: it waits
+    const p = paused[id];
+    const w = p?.stop ? p.waiters[0] : undefined;
+    if (!w) return !p && o.stopped?.(id) ? {} : undefined;
+    const kind = p!.rounds ? "rounds" : w.check || w.event ? "look" : "time";
+    return { ...(w.reason ? { name: w.reason } : {}), kind, ...(kind === "time" && w.at ? { at: w.at } : {}), ...(kind === "look" && w.until ? { until: w.until } : {}) };
+  }
+  function waitAgain(id: string): boolean {
+    if (!paused[id]?.stop || !paused[id]!.rested || !resumeTask(id)) return false;
+    o.endStop?.(id);
+    o.onChange?.();
+    return true;
+  }
+
+  return { list, rounds, held, waitAgain, act, sweep, stop: () => (clearInterval(timer), unsubscribe()) };
 }
 
 /**

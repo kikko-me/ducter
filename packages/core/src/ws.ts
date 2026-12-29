@@ -3757,6 +3757,8 @@ export function createWsHandler(deps: WsDeps) {
         try {
           const harness = typeof f.harness === "string" && f.harness ? f.harness : "";
           const words = typeof f.words === "string" ? f.words.trim() : "";
+          // D1229: a tap on Continue where their Stop only held a wait undoes the Stop: it waits again.
+          if (f.tap && !harness && deps.past?.ongoing?.waitAgain(f.taskId)) return result(true);
           const active = ["queued", "working", "needs_you", "blocked", "done_claimed"].includes(card.attention);
           // A dropped task comes back first (a switch refuses a dropped one).
           const reopened = card.attention === "dropped";
