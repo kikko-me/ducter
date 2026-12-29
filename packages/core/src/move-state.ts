@@ -212,6 +212,7 @@ export const NOT_CARRIED = new Set([
   "phone",
   "scratch",
   "saved", // by its own way
+  "shadow.db", // what the check on big work would have done here (pieces-shadow.ts): notes beside this home, never part of it
   "task-keys",
   "tools",
   "updates",
@@ -222,7 +223,7 @@ export const NOT_CARRIED = new Set([
 /** Of those, what was only this folder's life as a home or a worker, or travelled by its own way. */
 const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json"].includes(n);
 /** This computer's own, whoever runs on it. */
-const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db");
+const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db" && n !== "shadow.db");
 /** Folders of people's work: what tasks made or were given. A computer that does tasks fills them after the move too. */
 export const WORK: ReadonlySet<string> = new Set([FOLDER_NAME, "evidence", "media", "media-in", "saved-work", "scratch", "snapshots", "worktrees"]);
 export const isTransient = (n: string) => n === ".DS_Store" || isCopy(n) || /\.(log|tmp|lock|pid|sock|db-journal|db-wal|db-shm)$/.test(n);

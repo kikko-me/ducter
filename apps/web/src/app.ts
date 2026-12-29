@@ -1297,6 +1297,8 @@ class AppState {
     if (f.t === "sources" || f.t === "source_items_result" || f.t === "source_result" || f.t === "pile_items_result" || f.t === "pile_result" || f.t === "pile_find_result" || f.t === "pile_how_result" || f.t === "group_review_result") return void this.onSourcesFrame?.(f);
     // D238: the person's own phone (handset.tsx relays the home's calls to this phone's app).
     if (f.t.startsWith("handset_")) return void this.onHandsetFrame?.(f as import("@ducter/protocol").HandsetServerFrame);
+    if (f.t === "task_agreed_done") return void (f.ok || this.toast(this.L.t("agreed.gone")));
+    if (f.t === "task_list_done") return void (f.ok || this.toast(this.L.t("pieces.gone")));
     if (f.t === "browser_sites") {
       if (f.ok === false && f.message) this.toast(f.message);
       return void ((this.sites = f), this.changed());
@@ -4572,7 +4574,7 @@ class AppState {
       this.outbox.put({ kind: "send", device, persona, clientId: frame.clientId, text: frame.text, ...(frame.media?.length ? { media: frame.media } : {}), ...(frame.reply ? { reply: frame.reply } : {}), ...(quote ? { quote: { from: quote.from, quote: quote.quote, seq: quote.seq } } : {}), ...(frame.refs?.length ? { refs: frame.refs } : {}), ...(frame.corrects ? { corrects: frame.corrects } : {}), ...(frame.quotes?.length ? { quotes: frame.quotes } : {}), at: Date.now() });
       this.send(frame);
       return;
-    } else if (f.clientId) this.outbox.put({ kind: "task_send", device, taskId: f.taskId, clientId: f.clientId, text: f.text, ...(f.media?.length ? { media: f.media } : {}), ...(f.mode ? { mode: f.mode } : {}), ...(f.refs?.length ? { refs: f.refs } : {}), ...(f.points?.length ? { points: f.points } : {}), ...(f.quotes?.length ? { quotes: f.quotes } : {}), at: Date.now() });
+    } else if (f.clientId) this.outbox.put({ kind: "task_send", device, taskId: f.taskId, clientId: f.clientId, text: f.text, ...(f.media?.length ? { media: f.media } : {}), ...(f.mode ? { mode: f.mode } : {}), ...(f.refs?.length ? { refs: f.refs } : {}), ...(f.points?.length ? { points: f.points } : {}), ...(f.quotes?.length ? { quotes: f.quotes } : {}), ...(f.piece ? { piece: f.piece } : {}), at: Date.now() });
     this.send(f);
   }
 
@@ -4977,6 +4979,8 @@ class AppState {
 
   /** D268: while the task works a message steers it (it reads it at its next step) unless `mode`
    *  `queue` (After this, ⌥↩: it waits until the task is done). */
+  /** Work with a list: the one thing what they say next is about; its maker answers. By task. */
+  about = new Map<string, { id: string; name: string }>();
   sendToTask(id: string, text: string, force = false, queue = false): boolean {
     text = text.trim();
     const pics = this.picks.get(id) ?? [];
@@ -5005,13 +5009,15 @@ class AppState {
     const busy = !!task && ["working", "queued"].includes(attention(task));
     const mode = queue ? "queue" : busy ? "steer" : undefined;
     if (mode) sd.mode = mode;
+    const piece = this.about.get(id)?.id;
+    if (piece) (sd.piece = piece), this.about.delete(id);
     const go = () =>
       this.afterUpload(
         pics,
         (media) => {
           sd.failed = undefined;
           if (media.length) sd.media = media;
-          this.sendKept({ t: "task_send", taskId: id, text, clientId, ...(media.length ? { media } : {}), ...(mode ? { mode } : {}), ...(refs.length ? { refs } : {}), ...(points.length ? { points } : {}), ...(quotes.length ? { quotes } : {}) });
+          this.sendKept({ t: "task_send", taskId: id, text, clientId, ...(media.length ? { media } : {}), ...(mode ? { mode } : {}), ...(refs.length ? { refs } : {}), ...(points.length ? { points } : {}), ...(quotes.length ? { quotes } : {}), ...(piece ? { piece } : {}) });
         },
         () => ((sd.failed = this.L.t("media.failed")), (sd.retry = () => (pics.forEach((p) => p.state === "failed" && void this.lift(p)), (sd.failed = undefined), go(), this.changed())), this.changed()),
       );

@@ -1,6 +1,9 @@
 package hints
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // SeenSince is when this Mac started keeping track of new results (D244),
 // set the first time it is asked: a finish before it is never new.
@@ -220,5 +223,27 @@ func (l *Local) SetFocusFront(desk, task string) {
 		kept = kept[len(kept)-focusRecentMax:]
 	}
 	l.st.FocusLast, l.st.FocusRecent = desk, kept
+	l.save()
+}
+
+// listShutMax bounds how many put-away lists this Mac remembers.
+const listShutMax = 200
+
+// ListShut says the person put this task's list away on this Mac.
+func (l *Local) ListShut(task string) bool { return l != nil && slices.Contains(l.st.ListShut, task) }
+
+// SetListShut keeps it.
+func (l *Local) SetListShut(task string, on bool) {
+	if l == nil || l.ListShut(task) == on {
+		return
+	}
+	if on {
+		l.st.ListShut = append(l.st.ListShut, task)
+		if n := len(l.st.ListShut); n > listShutMax {
+			l.st.ListShut = slices.Clone(l.st.ListShut[n-listShutMax:])
+		}
+	} else {
+		l.st.ListShut = slices.DeleteFunc(l.st.ListShut, func(id string) bool { return id == task })
+	}
 	l.save()
 }

@@ -22,7 +22,7 @@ export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_sta
 /** D216: a step or the agent's words, the kind On hand's latest line is made from. */
 export const isStepEvent = (b: Bodies["task_event"]) =>
   b.role === "tool" ||
-  (b.role === "assistant" && (!!b.text?.trim() || !!b.thinking?.length)) ||
+  (b.role === "assistant" && b.from !== "ducter" && (!!b.text?.trim() || !!b.thinking?.length)) ||
   // D633: the line that records an outside thing ending is the task's last word (its row and head say it).
   (b.role === "system" && !!(b.raw as { settled?: { text?: string } } | undefined)?.settled?.text);
 
@@ -92,6 +92,8 @@ export interface CoreRegistry extends TaskRegistry {
   titleOf(taskId: string): string | undefined;
   /** D1226: what lists call the tasks under way now, each once; `not`: leave that task's out. */
   namesNow(persona: string, not?: string): string[];
+  /** Work with a list and things left on it (piece-check.ts): nothing but the person, or the list's own end, ends it. */
+  setUnfinished(fn: (taskId: string) => boolean): void;
 }
 
 /** `zone` is the person's time zone for what "today" means (D310); the core's own when none. */
@@ -122,6 +124,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   let decorate: (o: OnHand) => OnHand = (o) => o;
   let goingOf: (taskId: string) => boolean = () => false;
   let terminalOf: (taskId: string) => TaskCard["terminal"] = () => undefined;
+  let unfinished: (taskId: string) => boolean = () => false;
   let pinnedOf: (taskId: string) => boolean = () => false;
   // D1226: who reviews or tests a task's work, in the order they were opened.
   const saidChecks = new Map<string, TaskChecks>(); // by whoever opened it
@@ -747,6 +750,9 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     setTerminal(fn) {
       terminalOf = fn;
     },
+    setUnfinished(fn) {
+      unfinished = fn;
+    },
     setPinned(fn) {
       pinnedOf = fn;
     },
@@ -758,6 +764,11 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       // had (hel 06:45: 78620's task_state working/parked right after a loop's end). A warm or hot card
       // still has its session, and progress/report/card transitions there are left as they were.
       if (attention === "working" && (residency === "parked" || residency === "archived") && c.attention !== "working" && c.attention !== "queued") attention = c.attention;
+      // A report's done, a Keep's end, a merged pull request, a session that failed: each is one thing's, never the whole work's.
+      if (["done", "done_claimed", "failed"].includes(attention) && unfinished(taskId)) {
+        attention = c.attention === "needs_you" ? "needs_you" : residency === "hot" ? "working" : "blocked";
+        if (attention === c.attention && residency === c.residency && (!reason || reason === c.reason)) return;
+      }
       const body: Bodies["task_state"] = { taskId, attention, residency };
       if (reason) body.reason = reason;
       if (cant) body.cant = cant;

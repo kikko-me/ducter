@@ -39,7 +39,7 @@ export function roundFacts(log: LogStore, waiters: Waiters, taskId: string, sinc
       if (Date.parse(e.ts) >= since) report = { at: e.ts, state: b.state, summary: b.summary.slice(0, 300) };
     } else {
       const b = e.body as Bodies["task_event"];
-      if (b.role === "assistant" && b.text?.trim()) steps.push({ at: e.ts, text: `said: ${b.text.trim().slice(0, 200)}` });
+      if (b.role === "assistant" && b.text?.trim() && b.from !== "ducter") steps.push({ at: e.ts, text: `said: ${b.text.trim().slice(0, 200)}` });
       else if (b.role === "tool" && b.tool?.name) steps.push({ at: e.ts, text: `used ${b.tool.name}${b.tool.ok === false ? " (it failed)" : ""}` });
     }
   }

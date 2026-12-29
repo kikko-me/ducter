@@ -247,6 +247,7 @@ func (a *App) taskBody(c *ui.Context, task *store.Task) {
 	// D271: the last turn is live only while a turn is under way; resting on a wait, it folds.
 	working := isWorking(task) && m.inTurn
 	land := a.jumpRow(c, task, m, ls)
+	a.listStrip(c, task)
 	ui.Column(c.Key("taskpane")).Grow(1).MinHeight(0).Children(func() {
 		ui.List(c, ls, n, func(i int) {
 			if i >= 1 && i <= len(turns) {
@@ -834,6 +835,8 @@ func (a *App) locatorLine(task *store.Task, tu *Turn) (line, tag string) {
 type jumpTo struct {
 	task string
 	seq  int64
+	// near: seq may be inside a turn or before the first; the turn it stands in is meant.
+	near bool
 	// from is the row the page showed first when the jump began; at, when.
 	from int
 	at   time.Time
@@ -871,6 +874,15 @@ func (a *App) jumpRow(c *ui.Context, task *store.Task, m *taskMemo, ls *ui.ListS
 	j := a.tpage.jump
 	if j == nil || j.task != task.ID {
 		return -1
+	}
+	if j.near && len(turns) > 0 {
+		at := turns[0].Seq
+		for i := range turns {
+			if turns[i].Seq <= j.seq {
+				at = turns[i].Seq
+			}
+		}
+		j.seq, j.near = at, false
 	}
 	row := -1
 	for i := range turns {

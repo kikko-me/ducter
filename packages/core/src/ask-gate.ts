@@ -771,7 +771,7 @@ function answered(log: LogStore, e: LogEvent, max: number, beside?: readonly Poi
       x.kind === "ai_msg" ? (x.body as Bodies["ai_msg"]).text
       : x.kind === "decision" ? (x.body as Bodies["decision"]).question
       : x.kind === "report" ? ((r) => [r.summary, ...r.questions.map((y) => y.text)].join(" "))(x.body as Bodies["report"])
-      : ((t) => (t.role === "assistant" ? t.text : undefined))(x.body as Bodies["task_event"]);
+      : ((t) => (t.role === "assistant" && t.from !== "ducter" ? t.text : undefined))(x.body as Bodies["task_event"]);
     if (said?.trim()) return { text: text(said) };
   }
   return undefined;

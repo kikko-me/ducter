@@ -175,6 +175,8 @@ export const checkpointSchema = {
   },
   required: ["text"],
 } as const;
+/** Work with a list (work-engine.md §5): between two reports, only the session knows which thing it went on to. */
+const checkpointOnList = { ...checkpointSchema, properties: { ...checkpointSchema.properties, thing: { type: "string", description: "Which thing on the list you are on from now, by its name there. Say it when you go on to another one, before you begin." } } } as const;
 
 /**
  * A report enters the partner's turn verbatim (partner/src/render.ts) and the Log, so every part of
@@ -623,7 +625,7 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
         : `Reported.${notShown}${notLetGo}${backNote}${ruleNote} End your turn now; any answer will arrive as a new message.`;
     },
   );
-  core.mcp.register("task", "checkpoint", "Record where the work stands after a meaningful step.", checkpointSchema, async (args, ctx) => {
+  core.mcp.register("task", "checkpoint", "Record where the work stands after a meaningful step.", core.onThing ? checkpointOnList : checkpointSchema, async (args, ctx) => {
     if (!ctx.taskId) throw new Error("checkpoint requires a task token");
     const persona = core.tasks.get(ctx.taskId)?.persona;
     // D483: what it owns, as identities (owner/repo#123); anything else isn't a PR and is left out.
@@ -635,6 +637,8 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
       kind: "checkpoint",
       body: { taskId: ctx.taskId, text: String(args?.text ?? "").slice(0, 4000), gitRef: args?.gitRef ? String(args.gitRef) : undefined, ...(owns.length ? { owns } : {}) },
     });
+    const thing = typeof args?.thing === "string" ? args.thing.trim() : "";
+    if (thing && core.onThing && !core.onThing(ctx.taskId, thing)) return `Checkpoint saved, but nothing open on the list is called “${thing.slice(0, 80)}”: give its name as the list has it.`;
     return owns.length ? `Checkpoint saved. Ducter watches ${owns.join(", ")} for you: new reviews and comments, CI finishing and pushes wake you with the news.` : "Checkpoint saved.";
   });
 }

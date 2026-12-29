@@ -116,6 +116,8 @@ type Send struct {
 	Points []protocol.AppPoint
 	// Quotes (D1160): the lines quoted with it, sent again with a resend.
 	Quotes []protocol.LineQuote
+	// Piece is the thing of the task's list it is about.
+	Piece string
 }
 
 // CheckpointAt is a checkpoint with its time.
@@ -162,9 +164,12 @@ type Task struct {
 	// IndexPending: a task_index request is on its way. Spans are the
 	// stretches of its stream held whole (To SpanEnd: through the newest,
 	// kept live); Events holds them (and live events of a task never opened).
-	Index         *protocol.SessionIndex
-	IndexStale    bool
-	IndexPending  bool
+	Index        *protocol.SessionIndex
+	IndexStale   bool
+	IndexPending bool
+	// List is the things in a big piece of work (a task_list frame, asked while it is open); nil when
+	// it has none, or it hasn't come yet: the card's own line says which.
+	List          *protocol.TaskListView
 	Spans         []protocol.Span
 	lastReportSeq int64
 	// Body is who does it now and why (the latest body_selected, D89).
@@ -1365,6 +1370,11 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 		t.Index = protocol.JoinIndex(t.Index, f.Index, f.FromSeq)
 		t.IndexStale, t.IndexPending = false, false
 		t.Version++
+	case "task_list":
+		// The list of the open task, whole each time; without one, the task has none.
+		if f.TaskID != "" {
+			s.task(f.TaskID).List = f.List
+		}
 	case "activity":
 		switch {
 		case f.Activity == nil:

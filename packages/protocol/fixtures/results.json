@@ -1344,5 +1344,274 @@
    ],
    "news": []
   }
+ },
+ {
+  "name": "work with a list: each turn is the next thing, never the same again",
+  "events": [
+   {
+    "seq": 100,
+    "ts": "2026-11-27T07:00:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "partner",
+    "kind": "task_open",
+    "body": {
+     "taskId": "t680",
+     "title": "Rewrite the notes app",
+     "harness": "codex",
+     "brief": "Everything the old one had."
+    }
+   },
+   {
+    "seq": 101,
+    "ts": "2026-11-27T07:01:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "task",
+    "kind": "report",
+    "body": {
+     "taskId": "t680",
+     "state": "progress",
+     "summary": "No new requests; all 9 unchanged.",
+     "questions": [],
+     "evidence": []
+    }
+   },
+   {
+    "seq": 102,
+    "ts": "2026-11-27T07:02:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "system",
+    "kind": "task_event",
+    "body": {
+     "taskId": "t680",
+     "role": "user",
+     "from": "ducter",
+     "text": "Carry on."
+    }
+   },
+   {
+    "seq": 103,
+    "ts": "2026-11-27T07:03:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "task",
+    "kind": "report",
+    "body": {
+     "taskId": "t680",
+     "state": "progress",
+     "summary": "No new requests; all 9 unchanged.",
+     "questions": [],
+     "evidence": []
+    }
+   },
+   {
+    "seq": 104,
+    "ts": "2026-11-27T07:04:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "system",
+    "kind": "pieces",
+    "body": {
+     "taskId": "t680",
+     "by": "ducter",
+     "changes": [],
+     "list": "shown",
+     "n": 6
+    }
+   },
+   {
+    "seq": 105,
+    "ts": "2026-11-27T07:05:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "system",
+    "kind": "task_event",
+    "body": {
+     "taskId": "t680",
+     "role": "user",
+     "from": "ducter",
+     "text": "Next is search."
+    }
+   },
+   {
+    "seq": 106,
+    "ts": "2026-11-27T07:09:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "task",
+    "kind": "report",
+    "body": {
+     "taskId": "t680",
+     "state": "progress",
+     "summary": "No new requests; all 9 unchanged.",
+     "questions": [],
+     "evidence": []
+    }
+   },
+   {
+    "seq": 107,
+    "ts": "2026-11-27T07:10:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "system",
+    "kind": "task_event",
+    "body": {
+     "taskId": "t680",
+     "role": "user",
+     "from": "ducter",
+     "text": "Next is printing."
+    }
+   },
+   {
+    "seq": 108,
+    "ts": "2026-11-27T07:15:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "task",
+    "kind": "report",
+    "body": {
+     "taskId": "t680",
+     "state": "progress",
+     "summary": "No new requests; all 9 unchanged.",
+     "questions": [],
+     "evidence": []
+    }
+   },
+   {
+    "seq": 109,
+    "ts": "2026-11-27T07:16:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "user",
+    "kind": "pieces",
+    "body": {
+     "taskId": "t680",
+     "by": "person",
+     "changes": [],
+     "list": "off"
+    }
+   },
+   {
+    "seq": 110,
+    "ts": "2026-11-27T07:17:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "system",
+    "kind": "task_event",
+    "body": {
+     "taskId": "t680",
+     "role": "user",
+     "from": "ducter",
+     "text": "Look once more."
+    }
+   },
+   {
+    "seq": 111,
+    "ts": "2026-11-27T07:18:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "task",
+    "kind": "report",
+    "body": {
+     "taskId": "t680",
+     "state": "progress",
+     "summary": "No new requests; all 9 unchanged.",
+     "questions": [],
+     "evidence": []
+    }
+   },
+   {
+    "seq": 112,
+    "ts": "2026-11-27T07:19:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "system",
+    "kind": "task_event",
+    "body": {
+     "taskId": "t680",
+     "role": "user",
+     "from": "ducter",
+     "text": "Look once more."
+    }
+   },
+   {
+    "seq": 113,
+    "ts": "2026-11-27T07:20:00.000Z",
+    "persona": "default",
+    "stream": "task:t680",
+    "origin": "task",
+    "kind": "report",
+    "body": {
+     "taskId": "t680",
+     "state": "progress",
+     "summary": "No new requests; all 9 unchanged.",
+     "questions": [],
+     "evidence": []
+    }
+   }
+  ],
+  "want": {
+   "facts": [
+    [
+     101,
+     {
+      "state": "progress",
+      "prs": []
+     }
+    ],
+    [
+     103,
+     {
+      "state": "progress",
+      "prs": []
+     }
+    ],
+    [
+     106,
+     {
+      "state": "progress",
+      "prs": []
+     }
+    ],
+    [
+     108,
+     {
+      "state": "progress",
+      "prs": []
+     }
+    ],
+    [
+     111,
+     {
+      "state": "progress",
+      "prs": []
+     }
+    ],
+    [
+     113,
+     {
+      "state": "progress",
+      "prs": []
+     }
+    ]
+   ],
+   "again": [
+    111,
+    113
+   ],
+   "runs": [
+    {
+     "keys": [
+      110
+     ],
+     "times": [
+      "2026-11-27T07:17:00.000Z"
+     ]
+    }
+   ],
+   "news": []
+  }
  }
 ]

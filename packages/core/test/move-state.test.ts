@@ -260,7 +260,7 @@ const fill = (d: string, files: Record<string, string>) => {
 test("back again: nothing that was only here is lost, at whatever step it is killed", () => {
   // What went along, what never does, and what this computer's tasks made while Ducter was elsewhere.
   const went = { "persona.json": "old", "settings.json": "old", "media/a/pic": "p", "evidence/t1/run.log": "e", "media-in/x": "i", "saved-work/w/f": "s", "snapshots/s1/HEAD": "h", "apps/one/index.html": "old", "apps/gone/index.html": "deleted there" };
-  const here_ = { "scratch/t1/report.md": "only here", "scratch/t1/.git/HEAD": "ref", "ducter/projects/app/src.ts": "code", "ducter/.worktrees.noindex/app/x/build.log": "b", "worktrees/w/bun.lock": "l", "link.db": "frames", "accounts/2/auth.json": "own", "tools/agent": "t", "task-keys/k": "k", "surprise/deep/file": "a new kind of folder", "surprise-file": "x" };
+  const here_ = { "scratch/t1/report.md": "only here", "scratch/t1/.git/HEAD": "ref", "ducter/projects/app/src.ts": "code", "ducter/.worktrees.noindex/app/x/build.log": "b", "worktrees/w/bun.lock": "l", "link.db": "frames", "shadow.db": "notes beside it", "accounts/2/auth.json": "own", "tools/agent": "t", "task-keys/k": "k", "surprise/deep/file": "a new kind of folder", "surprise-file": "x" };
   const since = { "scratch/t2/new.md": "made since", "media/b/pic": "since", "evidence/t1/more.log": "since", "saved-work/w/g": "since", "apps/one/kept.db": "since" };
   fill(dir, { ...went, ...here_ });
   const carried = [...new Set(Object.keys(went).map((f) => f.split("/")[0]!))];

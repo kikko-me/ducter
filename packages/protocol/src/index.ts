@@ -51,6 +51,8 @@ export * from "./themes.ts";
 export * from "./partners.ts";
 export * from "./helpers.ts";
 export * from "./handoff.ts";
+export * from "./agreed.ts";
+export * from "./pieces.ts";
 export * from "./keeps.ts";
 export * from "./auto-roster.ts";
 export * from "./sidebar.ts";
@@ -674,6 +676,8 @@ export interface Bodies {
     // happened, for a row that has the task's title; `ask`: the question with no title, for its own page and
     // under a notification's title; `leave`: what leaving it stopped does to the Auto whose round it is; `said`: its last words, the question's last paragraph.
     stalled?: { n: number; to?: { harness: string; model?: string }; what: string; ask: string; leave?: string; said?: string };
+    /** Work with a list that stopped, or closes nothing, though it was told to go on: Go starts it again. */
+    pieces?: { taskId: string; /** Unanswered, Ducter doesn't rest: it tries again every hour, or goes on once its computer is back. */ tries?: "hour" | "back" };
     rulePr?: import("./auto-stop.ts").AutoRuleChange & { pr: number; url: string; title: string };
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
@@ -1172,7 +1176,22 @@ export interface Bodies {
    * (from, to in its text) the work is held to from here on, and which earlier pieces it puts an end to.
    * word: the message, by its own words (the same words by two doors are one). holds []: over once done.
    */
-  said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[] };
+  said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[]; /** Earlier pieces it may put an end to: two readings didn't agree. They hold, and the page (agreed.ts) asks. */ maybe?: { word: string; part: number }[] };
+  /** The list a big piece of work is held to (pieces.ts): what a reading, the person or Ducter changed in it. */
+  pieces: import("./pieces.ts").PiecesEvent;
+  /** 说好的 / What we agreed: a line Ducter suggests for the page, or the person's no to it (agreed.ts). */
+  agreed: import("./agreed.ts").AgreedEvent;
+  /**
+   * The check on such work (core/src/piece-check.ts) did something about it. told: words to the task doing it,
+   * about `piece`; asked: the one card. moved: what stood closed then, so a restart counts on from here.
+   */
+  piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again" | /** Its session never moved: a new one of the same agent takes over. */ "renewed" | /** Nor did that one move on this thing. */ "stuck" | /** Somebody who made none of it was asked to look at a thing: `by`. */ "look" | /** A thing its maker can't begin now was opened as a task of its own: `by`. */ "opened"; by?: string; why: "stopped" | "round" | "away" | /** Their last words to it can't be read. */ "unread"; piece?: string; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
+  /**
+   * What the check on big work would do at this moment while nothing of it is switched on (core/src/pieces-shadow.ts):
+   * only ever in its own file, never in the Log. rest: it would leave it as it is, and why. read: one reading ran.
+   * ceiling: the day's readings are used up, `until`.
+   */
+  piece_shadow: { taskId: string; act: "told" | "asked" | "look" | "opened" | "over" | "rest" | "read" | "ceiling"; why?: "stopped" | "round" | "away" | "unread"; rest?: string; piece?: string; by?: string; until?: string; moved: string; /** Which stop it is said of: once each, also after a restart. */ once?: string };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).
@@ -1802,6 +1821,8 @@ export interface TaskCard {
   /** D661 (private research, 2026-11-27 §3.3 rule 5): its outside thing is shown under another holder's row;
    *  the board leaves this row out and the holder names it as an attribute. */
   heldUnder?: import("./truth.ts").HeldUnder;
+  /** It has a list: how far it is. Its things come in a task_list frame. */
+  list?: import("./pieces.ts").TaskListLine;
   /** D661: the other holders of the outside thing this row holds (作者… / 复审…), each its own element. */
   holders?: import("./truth.ts").TruthAttr[];
   /** D498 (D427): a task in rounds Ducter keeps: its rhythm and where the rounds stand, so On hand
@@ -2370,7 +2391,7 @@ export type ClientFrame =
   // clientId (optional): a resend with the same id is not delivered twice; it gets the same "sent".
   /** D1161: its own session into the person's terminal, and back (sure: they say it is closed there). */
   | { t: "task_terminal"; taskId: string; op: import("./in-terminal.ts").TerminalOp; sure?: boolean }
-  | { t: "task_send"; taskId: string; text: string; clientId?: string; media?: string[]; /** D268: steer (default while it works) or queue for after this turn. */ mode?: "steer" | "queue"; /** D534: what the words refer to with @ (mentions.ts). */ refs?: import("./mentions.ts").Ref[]; /** D706 (#294, Phase 2): the pins the person pointed at in the workbench's preview, sent in one turn (cleaned by the home). */ points?: import("./app-point.ts").AppPoint[]; /** D1160: 引用 / Quote, lines of its files quoted with a note each (cleaned and placed again by the home). */ quotes?: import("./line-quote.ts").LineQuote[] }
+  | { t: "task_send"; taskId: string; text: string; /** Said on the page of one thing of the task's list (TaskListItem.id): its maker answers, not Ducter. */ piece?: string; clientId?: string; media?: string[]; /** D268: steer (default while it works) or queue for after this turn. */ mode?: "steer" | "queue"; /** D534: what the words refer to with @ (mentions.ts). */ refs?: import("./mentions.ts").Ref[]; /** D706 (#294, Phase 2): the pins the person pointed at in the workbench's preview, sent in one turn (cleaned by the home). */ points?: import("./app-point.ts").AppPoint[]; /** D1160: 引用 / Quote, lines of its files quoted with a note each (cleaned and placed again by the home). */ quotes?: import("./line-quote.ts").LineQuote[] }
   // D534: the @ list for what is typed after @: tasks (on hand and earlier), Keeps, partners, PRs
   // and issues Ducter knows, and (taskId) files in that task's place. Answered by mention_list.
   | { t: "mention_find"; id: string; q: string; taskId?: string }
@@ -2436,6 +2457,13 @@ export type ClientFrame =
   // D320: the task's session index (one small row per turn): all of it, or its turns from fromSeq on
   // (the first seq of the last turn the client holds). Answered with a task_index frame.
   | { t: "task_index"; taskId: string; fromSeq?: number }
+  // The list of a task with many things in it (pieces.ts). Answered with a task_list frame, and with a fresh one whenever it
+  // changes while the socket stays; asking for another task's ends that.
+  | { t: "task_list"; taskId: string }
+  // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id).
+  | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string }
+  // 说好的 / What we agreed. edit: `id` the line it replaces (none: a new line), `text` its new words (none: it comes off). yes, no: to a line Ducter suggests.
+  | { t: "task_agreed"; taskId: string; op: "edit" | "yes" | "no" | /** of two lines that may be one (AgreedLine.unsure; `id` their `both`): both stay */ "both"; id?: string; text?: string; clientId?: string }
   // Devices and abilities (D43, D51): "devices" answers with a devices frame and keeps the
   // socket subscribed (a fresh frame whenever a device or an ability changes). "ability" adds
   // (on: true, 装上) or removes (on: false, 取下) an ability on a device; it is answered with
@@ -3062,6 +3090,12 @@ export type ServerFrame =
   | { t: "partner_peek"; persona: string; events: LogEvent[]; headSeq: number; more: boolean }
   // D320: the task's session index; fromSeq echoed: its turns from there on replace the client's.
   | { t: "task_index"; taskId: string; index: import("./session.ts").SessionIndex; fromSeq?: number }
+  // list absent: this task has none (any more).
+  | { t: "task_list"; taskId: string; list?: import("./pieces.ts").TaskListView }
+  // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more).
+  | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string; ok: boolean }
+  // The answer to a task_agreed, to the socket that sent it, after the fresh page. not ok: that line is not there, or it says nothing.
+  | { t: "task_agreed_done"; taskId: string; op: "edit" | "yes" | "no" | "both"; id?: string; clientId?: string; ok: boolean }
   | { t: "mention_list"; id: string; items: import("./mentions.ts").MentionItem[] } // D534
   | { t: "slash_list"; id: string; taskId?: string; entries: import("./mentions.ts").SlashEntry[]; /** the task's agent, for the section's name */ harness?: string; /** #295: the computer the entries were read on (a worker's id), for the client's cache key. */ device?: string; /** #295: the folder a New task's entries were read in (echoed, so a client's key is self-describing). */ cwd?: string; /** D782: what the home knew at once; the agent's own catalog is still being read and a second slash_list with the same id follows (without pending). */ pending?: true } // D534
   /** D1161: how a task_terminal went; where it stands is on its card. */

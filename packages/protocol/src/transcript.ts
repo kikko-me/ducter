@@ -9,6 +9,8 @@
 import type { Bodies, CantStart, LogEvent, OwnedFact } from "./index.ts";
 import type { MediaRef } from "./media.ts";
 import { redact } from "./redact.ts";
+import { listSaid, type ListSaid } from "./pieces.ts";
+import type { AgreedMark } from "./agreed.ts";
 import { splitLineQuotes, type SentLine } from "./line-quote.ts";
 import { briefShown } from "./brief-shown.ts";
 import { type Marked, readMarks } from "./marked-note.ts";
@@ -83,7 +85,7 @@ export type Block =
   // by "agent" (D813): in a subagent's own conversation, what the task's own agent asked it.
   | { k: "brief"; seq: number; text: string; full?: number; by: "you" | "partner" | "agent"; media?: MediaRef[]; /** D1198: what the partner added beside the person's words, in its own. */ note?: string }
   /** The agent's own words, said once; `saved` when its checkpoint said the same words. */
-  | { k: "voice"; seq: number; text: string; full?: number; saved?: boolean }
+  | { k: "voice"; seq: number; text: string; full?: number; saved?: boolean; /** Ducter's own answer, in the talk of work with a list (core/src/front.ts). */ front?: true }
   /**
    * D349: it saved its progress and the words were its own note (a checkpoint that isn't what it
    * just said): one quiet line, 保存了进度, never the note. A run of them in a row is one, the latest.
@@ -92,7 +94,7 @@ export type Block =
   /** A stretch of steps between two things said; `live` = the one under way. */
   | { k: "steps"; seq: number; lines: Line[]; live?: boolean }
   /** The person's own words to the task. */
-  | { k: "you"; seq: number; text: string; full?: number; media?: MediaRef[]; /** D1160: the lines quoted with it, read before the text is cut. */ quoted?: SentLine[] }
+  | { k: "you"; seq: number; text: string; full?: number; media?: MediaRef[]; /** D1160: the lines quoted with it, read before the text is cut. */ quoted?: SentLine[]; /** Said about one thing of the work's list, by its name. */ about?: string; /** Done on the page of what was agreed (agreed.ts): `text` is the new line ("": taken off). */ agreed?: AgreedMark }
   /** D284: the person's Go on a card, relayed to the task: `label` the Go's ("" its plain Go), `text` what was sent (on hover). A quiet chip, never their bubble; it opens a turn. */
   | { k: "go"; seq: number; label: string; text: string }
   /** D677: `news`: what Ducter's PR watch told it, as facts (the owned_news logged after it); the
@@ -106,6 +108,8 @@ export type Block =
    * is that line as logged, keys hidden, shown only on a tap for an error; `bad` = something failed.
    */
   | { k: "note"; seq: number; say: NoteSay; name?: string; text: string; bad?: boolean; effort?: string; from?: number; to?: number; at?: string; cant?: CantStart; tries?: number; reported?: string; refusal?: Refusal }
+  /** What the talk says of the task's list (pieces.ts): it came, it grew, the work went on after a stop. */
+  | { k: "list"; seq: number; said: ListSaid }
   /** The agent's plan (D268): one per task, where it first wrote it, holding its latest items. */
   | { k: "plan"; seq: number; items: PlanItem[] }
   /**
@@ -584,6 +588,11 @@ export function promptOf(ev: LogEvent, briefed: boolean): Block | undefined {
   const m = fromPartner ? readMarks(text) : undefined;
   if (m) return { k: "partner", seq: ev.seq, ...voices(m), ...(theirs(m) ? { yours: true as const } : {}), ...media };
   if (fromPartner) return { k: "partner", seq: ev.seq, ...words(text), ...media };
+  // What stands above the words for the agent (the thing they are about, the line they replace) is a fact beside them here: nobody typed that mark.
+  const raw = b.raw as { thing?: unknown; agreed?: AgreedMark } | undefined;
+  const under = (above: string) => ((q) => (text.startsWith(q) ? text.slice(q.length) : text))(`${above.split("\n").map((l) => `> ${l}`).join("\n")}\n\n`);
+  if (raw?.agreed) return { k: "you", seq: ev.seq, ...words(raw.agreed.off ? "" : raw.agreed.was && !raw.agreed.yes ? under(raw.agreed.was) : text), agreed: { ...raw.agreed, ...(raw.agreed.was ? { was: redact(raw.agreed.was) } : {}) } };
+  if (typeof raw?.thing === "string") return { k: "you", seq: ev.seq, ...words(under(raw.thing)), ...media, about: redact(raw.thing) };
   const quoted = splitLineQuotes(text).map((l) => (l.note ? { ...l, note: redact(l.note) } : l));
   return { k: "you", seq: ev.seq, ...words(text), ...media, ...(quoted.length ? { quoted } : {}) };
 }
@@ -686,6 +695,12 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
         else out.push({ k: "saved", seq: ev.seq });
         break;
       }
+      case "pieces":
+      case "piece_check": {
+        const said = listSaid(ev);
+        if (said) out.push({ k: "list", seq: ev.seq, said });
+        break;
+      }
       case "owned_news": {
         // D677: what the PR watch just told it, as facts, on the words it was told in (logged just
         // before this; the agent may have begun its turn in between).
@@ -780,7 +795,7 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
           if (p) out.push(p);
           break;
         }
-        if (b.role === "assistant") out.push({ k: "voice", seq: ev.seq, ...words(text) });
+        if (b.role === "assistant") out.push({ k: "voice", seq: ev.seq, ...words(text), ...((b.raw as { front?: unknown } | undefined)?.front ? { front: true as const } : {}) });
         break;
       }
     }
@@ -800,7 +815,7 @@ export function latestVoice(blocks: Block[]): string {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i]!;
     if (b.k === "report") return "";
-    if (b.k === "voice") return b.text.split("\n")[0]!;
+    if (b.k === "voice" && !b.front) return b.text.split("\n")[0]!;
   }
   return "";
 }
@@ -862,7 +877,8 @@ export function quietRuns(events: LogEvent[]): QuietRun[] {
       wake = { seq: ev.seq, ts: ev.ts };
       continue;
     }
-    if (p) loud = true;
+    // What the talk says of the list (it grew, a tick was taken back, it goes on again) is news.
+    if (p || listSaid(ev)) loud = true;
     if (ev.kind === "task_event") {
       const tool = (ev.body as Bodies["task_event"]).tool;
       if (tool && /(^|__)review_report$/.test(tool.name)) {
