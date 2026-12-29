@@ -12,7 +12,7 @@ import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/int
 import { realClock, type Clock } from "./clock.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
-import { type Forget, forgetAgain, forgetsIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
+import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
 export interface SqliteLog extends LogStore {
@@ -92,7 +92,7 @@ export function forgetIn(db: Database, some: Forget[], now = new Date().toISOStr
  * The one way words from outside come into a Log (a backup that comes back, Try again): `put`, and in the same step everything that
  * was ever forgotten, as it is in this Log and as the place has it (`told`), is done to all that isn't after it. What is after a forget
  * is never judged by a clock: what was here is after all this Log knew (`had`), and what comes says for itself what it is after
- * (`Apart.done`; `put` returns it by number). Only between two ways of one home, which have no order, does the time decide; by the
+ * (`Apart.done`; `put` returns it by number), and a forget what was missing when it was said (`Forget.also`). Only between two ways of one home, which have no order, does the time decide; by the
  * newest entry when the clock is behind it.
  */
 export function bringWords(db: Database, put: () => Map<number, string[]>, told: Forget[], had = forgetsIn(db).map((f) => f.id)): void {
@@ -454,7 +454,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
       if ("again" in o) return bringWords(db, () => new Map(), o.again), lies();
       const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
-      db.transaction(() => forgetIn(db, [newForget(until, o)], now))();
+      db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))();
       lies();
     },
 

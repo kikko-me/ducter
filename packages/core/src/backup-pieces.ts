@@ -149,7 +149,7 @@ export interface Backup {
   /** Folders with nothing in them. */
   empty?: string[];
   /** What has its words apart (f/), by the names there: entries of the Log with their numbers, and digests. */
-  words?: [number, string][];
+  words?: [seq: number, name: string, line: string][];
   told?: string[];
   /** What couldn't be read when it was made ("folder/": all of it): in `files` as it last was, or not at all. */
   skipped?: string[];
@@ -765,7 +765,7 @@ export async function writeBackup(o: Work & { writer: string; began?: Began; las
   const can = ownWords(shelf, source);
   // Before the list that names them, and what was forgotten before all else.
   for (const [name, bytes] of apartOf(key, can)) await keep(bytes, name);
-  const words = (can?.now ?? []).filter((w) => w.seq <= head).map((w): [number, string] => [w.seq, entryOf(key, w.entry)]);
+  const words = (can?.now ?? []).filter((w) => w.seq <= head).map((w): [number, string, string] => [w.seq, entryOf(key, w.entry), w.entry]);
   const told = (can?.told ?? []).map((t) => entryOf(key, t.entry));
   const holes = (source.log.holes?.() ?? []).filter((x) => x.from <= head);
   const parts: LogPart[] = [];

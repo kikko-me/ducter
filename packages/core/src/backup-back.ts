@@ -16,12 +16,12 @@ import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import { DEFAULT_PARTNER, partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import { type BackupConfig, BACKUP_FILE, BACKUP_LOCK, BACKUP_STATUS, type BackupStatus, type EngineOpts, inLog, marksIn, newMark, newWriter, openWhere, OWN, ownPlace, PlaceError, putTables, readConfig, rememberPlace, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
 import { saneNow } from "./backup-clock.ts";
-import { after, idOf, keyFrom, keysIn, makeLock, openAny } from "./backup-keys.ts";
+import { idOf, keyFrom, keysIn, openAny } from "./backup-keys.ts";
 import { apartThere, type Backup, DamagedError, entryOf, type FilePart, firstSeen, lacksOf, lineOf, type LogRow, logRows, MISSING, newSeen, numberOf, type PieceStore, readPiece, rowsIn, sharedTo, Shelf, type Stretch, TABLES, tablesFor, whole, within, withWords, type Wrong } from "./backup-pieces.ts";
 import { type BucketKey, StoreError } from "./backup-store.ts";
 import { foundOf } from "./conv-find.ts";
 import { againOf, fillDigests, type Forget, forgetAgain, forgetsIn } from "./forget.ts";
-import { holesIn, type LeftFile, type LeftHole, type LeftOut, leftView, readLeft, readyAgain, writePieces } from "./left-out.ts";
+import { holesIn, type LeftFile, type LeftHole, type LeftOut, leftView, readLeft, readyAgain, stillMissing, writePieces } from "./left-out.ts";
 import { bringWords, indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
 import { type BundleReadInput, encryptSaved, finishReceived, freeBytes, isSafeRel, logFacts, noSuchName, RECEIVE_HEADROOM, SAVED_LATE, someOf } from "./move-bundle.ts";
 import { comingLock, comingOf, incomingOf, incomingStand, isNewHome, NOT_CARRIED, moveStand, sendLock, sweepComing, writeDurable, pidAlive, putDurable, syncFile, whatIs } from "./move-state.ts";
@@ -153,8 +153,8 @@ const disk = <T>(f: () => T): T => {
 /** The key this passphrase opens there: first by the files whose words the folder has in its name. */
 async function openIn(where: Where, store: PieceStore, passphrase: string) {
   const keys = await keysIn(store, "root" in where ? basename(where.root) : where.bucket.prefix);
-  const { master, many } = openAny(keys.files, passphrase);
-  return { ...keys, master, many: keys.many || many };
+  const { master, lock, many } = openAny(keys.files, passphrase);
+  return { ...keys, master, lock, many: keys.many || many };
 }
 /** What the passphrase or this home's own key (`own`) opens there, and the one backup that is meant. */
 async function pick(o: EngineOpts & { at: FoundAt; id: string; /** What this home knows itself to be forgotten. */ had?: Forget[] }, by: { own: Buffer } | { passphrase: string }) {
@@ -174,7 +174,7 @@ async function pick(o: EngineOpts & { at: FoundAt; id: string; /** What this hom
   if (b.about.schema > SCHEMA_VERSION) return { why: "newer" as const };
   // Before anything is put back: what was forgotten since, by whatever way of this home.
   await shelf.learn(o.had ?? []);
-  return { store, keys, master, id, shelf, b, had: o.had ?? [] };
+  return { store, lock: "lock" in keys ? keys.lock : undefined, master, id, shelf, b, had: o.had ?? [] };
 }
 /** Cleared since it was offered: a night can be at it meanwhile, on a computer that still runs. */
 class GoneThere extends Error {}
@@ -300,7 +300,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
   try {
     const at = await pick(o, { passphrase: o.passphrase });
     if ("why" in at) return { ok: false, why: at.why! };
-    const { store, keys, master, id, shelf, b } = at;
+    const { store, lock, master, id, shelf, b } = at;
     cleared = async () => !(await store.get(id));
     const mark = (await marksIn(store))[0] ?? newMark();
     sweepComing(target);
@@ -314,11 +314,9 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     // Those there now are of the one that is gone, newer than this one or not: they are nobody at work.
     const n = Math.max(...shelf.lists.map((x) => numberOf(x.name)), numberOf(id));
     const now = (o.now ?? Date.now)();
-    // The latest there is, so the first good night takes out every other that opens this key.
-    const lock = makeLock(master, o.passphrase, after(...keys.files.map((f) => f.lock)));
     const missing = got.missing.map((m) => ({ ...m, parts: [...b.log.parts.map((p) => ({ ...p, in: mark })), ...(b.left?.missing ?? []).flatMap((x) => x.parts ?? [])].filter((p) => p.from <= m.at.to && p.to >= m.at.from), words: [...(b.words ?? []), ...(b.left?.missing ?? []).flatMap((x) => x.words ?? [])].filter(([seq]) => seq >= m.at.from && seq <= m.at.to) }));
     const came = { mark, n: numberOf(id), at: b.at, when: now, seen: shelf.lists.map((x) => x.name).filter((x) => numberOf(x) > numberOf(id)) };
-    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where, mark }, writer: newWriter(), began: { [mark]: { n, at: now } }, ways: { lock }, written: true, came } satisfies BackupConfig);
+    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where, mark }, writer: newWriter(), began: { [mark]: { n, at: now } }, ways: { lock: lock! }, written: true, came } satisfies BackupConfig);
     writeDurable(join(staging, BACKUP_STATUS), { mark, last: { at: b.at, sent: 0, name: id } } satisfies BackupStatus);
     const wrong = (is: boolean) => Object.fromEntries([...badLog, ...bad].filter(([, how]) => (how === "shut") === is).map(([x]) => [x, firstSeen(now)]));
     if (badLog.size || bad.size) rememberPlace(staging, mark, { ...newSeen(), shut: wrong(true), bad: wrong(false) });
@@ -483,6 +481,7 @@ async function makeLog(path: string, tables: { path: string; upto: number } | un
       have(size);
     }
     const near = (how: string, seq: number) => db.query(`SELECT ts, persona FROM events WHERE kind != '${MISSING}' AND seq ${how} LIMIT 1`).get(seq) as { ts: string; persona: string } | null;
+    const line = new Map([...(b.left?.missing ?? []).flatMap((m) => m.words ?? []), ...(b.words ?? [])].map(([seq, , x]) => [seq, x]));
     const lastIsHole = holes.at(-1)?.to === b.log.events;
     if (holes.length && !near("> ? ORDER BY seq", 0)) throw new DamagedError("nothing of the Log");
     for (const { from, to } of holes) {
@@ -490,7 +489,7 @@ async function makeLog(path: string, tables: { path: string; upto: number } | un
       const after = near("> ? ORDER BY seq", to);
       missing.push({ entries: to - from + 1, ...(before ? { from: before.ts } : {}), to: after?.ts ?? b.at, at: { from, to } });
       const { ts, persona } = (before ?? after)!;
-      disk(() => db.transaction(() => { for (let n = from; n <= to; n++) held.run(n, ts, persona, "backup", "system", MISSING, n === b.log.events ? JSON.stringify({ last: b.log.last }) : "{}", null); })());
+      disk(() => db.transaction(() => { for (let n = from; n <= to; n++) held.run(n, ts, persona, "backup", "system", MISSING, JSON.stringify({ ...(n === b.log.events ? { last: b.log.last } : {}), ...(line.has(n) ? { line: line.get(n) } : {}) }), null); })());
     }
     if (tables) {
       {
@@ -561,11 +560,14 @@ export async function tryAgain(dataDir: string, o: EngineOpts & Pick<BringInput,
     // Last, by all that is known to be forgotten by now, here and there.
     await shelf.hear(await inLog(dataDir, forgetsIn));
     const { rows, done } = await withWords(shelf, lines);
-    if (!came.length && !rows.length) return { ok: true, files: 0, entries: 0 };
-    disk(() => readyAgain(dataDir, { v: 1, files: came.map((x) => ({ ...x, f: files.indexOf(x) })), entries: rows.length, forgets: shelf.forgets }, rows, done));
+    // Those that are here already and the record doesn't know of: it is put right by the same way.
+    const known = (l?.missing ?? []).reduce((n, m) => n + m.entries, 0) - stillMissing(l, holes).reduce((n, m) => n + m.entries, 0);
+    const entries = rows.length + known;
+    if (!came.length && !entries) return { ok: true, files: 0, entries: 0 };
+    disk(() => readyAgain(dataDir, { v: 1, files: came.map((x) => ({ ...x, f: files.indexOf(x) })), entries, forgets: shelf.forgets }, rows, done));
     // Forgotten while this was written down, by somebody who looked before it lay there; until nothing is new.
     for (let n = shelf.forgets.length, all: Forget[]; (all = [...new Map([...shelf.forgets, ...(await inLog(dataDir, forgetsIn))].map((f) => [f.id, f])).values()]).length > n; n = all.length) disk(() => forgetAgain(dataDir, all, new Date((o.now ?? Date.now)()).toISOString()));
-    return { ok: true, files: came.length, entries: rows.length };
+    return { ok: true, files: came.length, entries };
   } catch (e) {
     return { ok: false, why: e instanceof PlaceError ? e.why : why(e) };
   } finally {

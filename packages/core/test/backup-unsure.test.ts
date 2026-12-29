@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { bringBack, lookBack, openBackup, tryAgain } from "../src/backup-back.ts";
 import { type EngineOpts, flawsOf, openWhere, readConfig, readMaster, readStatus, runBackup, setUpBackup } from "../src/backup-home.ts";
-import { keyFrom, makeLock, newMaster, settleWays } from "../src/backup-keys.ts";
+import { keyFrom } from "../src/backup-keys.ts";
 import { type Backup, clockOf, newSeen, openList, type PieceStore, readPiece, seal, Shelf } from "../src/backup-pieces.ts";
 import { leftView, readLeft, settleAgain } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
@@ -184,21 +184,12 @@ test("something among those notes that never was one: after some days it is said
   expect(flawsOf(readStatus(d), T0 + 45 * DAY)).toBeUndefined();
 }, 30_000);
 
-test("a key file that is named and can't be had isn't a damaged one, and a newer one like that isn't taken out", async () => {
+test("a key file that is named and can't be had isn't a damaged one", async () => {
   const d = home();
   const words = await setUp(d);
   await night(d, 2);
   const look = async (which: RegExp) => ((r) => (r.ok ? "opens" : r.why))(await lookBack(join(dir, "nobody"), { folder: join(dir, "disk") }, words, { ...fast, over: nothingOf((n) => which.test(n)) }));
   expect([await look(/^key-.*-1\.json$/), await look(/^key-/)]).toEqual(["opens", "unreachable"]);
-  const master = newMaster();
-  const [first, second] = [await makeLock(master, "made up words one", 1), await makeLock(master, "made up words two", 2)];
-  const at2 = join(dir, "keys");
-  mkdirSync(at2);
-  const keys = openWhere({ root: at2 } as never, undefined, fast);
-  await settleWays(keys, master, { lock: second });
-  const newer = (await keys.list("key-"))[0]!.name;
-  const r = await settleWays(nothingOf((n) => n.includes("-2-"))(keys), master, { lock: first });
-  expect([r.opens, (await keys.list("key-")).map((x) => x.name).includes(newer)]).toEqual([true, true]);
 }, 30_000);
 
 test("a clock that jumps for a night takes nothing: not what another name of this home wrote, not its own of the last weeks, not a spare piece", async () => {

@@ -11,7 +11,7 @@ import { forgetFirstWordsIn } from "./first-words.ts";
 import { writeDurable } from "./move-state.ts";
 import { SPINE_FROZEN } from "./spine.ts";
 
-/** The kind of an entry that couldn't be brought back: it holds its number, and nothing reads it. */
+/** The kind of an entry that couldn't be brought back: it holds its number, and nothing reads it. `line` in it: which one it was (`lineOf`), if its words can be forgotten. */
 export const MISSING = "missing";
 /** What the partner said with things read from the agents' records in it, or that could have them. Another kind joins here, with `without`. */
 export const canForget = (kind: string, body: string): boolean => kind === "ai_msg" && body.includes('"first":') && Boolean((JSON.parse(body) as Bodies["ai_msg"]).first);
@@ -27,6 +27,8 @@ export interface Forget {
   folder?: string;
   /** Where a "~" led then. */
   home?: string;
+  /** What was missing there when it was said, each by its `lineOf`: before it, whatever time it turns out to be of. */
+  also?: string[];
 }
 /** Words that can be forgotten, or a digest from before that may tell of them (`told`), as they lie by themselves in a backup. */
 export interface Apart {
@@ -55,21 +57,21 @@ export function forgetAgain(dir: string, all: Forget[], now: string): void {
     const is = JSON.parse(readFileSync(at, "utf8")) as AgainRows;
     const done = new Map(is.done);
     const known = all.filter((f) => f.until !== UNREAD);
-    const rows = is.rows.map((r) => ((d) => (d ? r.with(6, leftOf({ entry: "", ts: r[1] as string, done: d, body: r[6] as string }, known, now)!.body) : r))(done.get(r[0] as number)));
+    const rows = is.rows.map((r) => ((d) => (d ? r.with(6, leftOf({ entry: lineOf(r[0] as number, r[1] as string, r[4] as string, r[5] as string), ts: r[1] as string, done: d, body: r[6] as string }, known, now)!.body) : r))(done.get(r[0] as number)));
     writeDurable(at, { rows, done: is.done } satisfies AgainRows);
   } catch {
     rmSync(at, { force: true }); // rather nothing than those words; the next Try again finds the rest
   }
 }
 /** One dated after now can't be told: it counts as before. */
-export const covers = (f: Pick<Forget, "until">, ts: string, now: string) => f.until === UNREAD || ts <= f.until || ts > now;
+export const covers = (f: Pick<Forget, "until" | "also">, { entry, ts }: Pick<Apart, "entry" | "ts">, now: string) => f.until === UNREAD || Boolean(f.also?.includes(entry)) || ts <= f.until || ts > now;
 /** `until` of one that is in a place and that nobody could ever read, or that was never one: what it was about can't be told. Nothing at home goes for it, only what others left in the place and that isn't after it. */
 export const UNREAD = "unread";
 const folderMark = (id: string, path: string) => createHash("sha256").update(`${id} ${path}`).digest("hex").slice(0, 32);
 /** What the person says now. `folder` absent: all of it. */
-export function newForget(until: string, o: { folder?: string; home?: string }, id = randomBytes(16).toString("hex")): Forget {
+export function newForget(until: string, o: { folder?: string; home?: string; also?: string[] }, id = randomBytes(16).toString("hex")): Forget {
   const home = o.home ?? homedir();
-  return { id, until, ...(o.folder ? { folder: folderMark(id, resolve(o.folder.replace(/^~(?=\/|$)/, home))), home } : {}) };
+  return { id, until, ...(o.also?.length ? { also: o.also } : {}), ...(o.folder ? { folder: folderMark(id, resolve(o.folder.replace(/^~(?=\/|$)/, home))), home } : {}) };
 }
 const isIn = (f: Forget) => (path: string) => {
   for (let p = path; ; p = dirname(p)) {
@@ -88,7 +90,7 @@ function less(body: string, f: Forget): string {
 export function leftOf(a: Apart, all: Forget[], now: string): Apart | undefined {
   const more = all.filter((f) => !a.done.includes(f.id));
   if (!more.length) return a;
-  const its = more.filter((f) => covers(f, a.ts, now));
+  const its = more.filter((f) => covers(f, a, now));
   return a.told && its.length ? undefined : { ...a, done: [...a.done, ...more.map((f) => f.id)].sort(), body: its.reduce(less, a.body) };
 }
 /** An entry by what never changes in it. */
@@ -110,7 +112,9 @@ const digest = (r: { id: string; created: string }) => `digest ${r.id} ${r.creat
 const DIGESTS = "SELECT id, created, from_seq, to_seq, body, (SELECT min(ts) FROM events WHERE seq IN (SELECT seq FROM can) AND seq BETWEEN from_seq AND to_seq) AS first FROM spine WHERE id NOT LIKE '%/%' AND json_extract(body, '$.clean') IS NULL AND EXISTS (SELECT 1 FROM can WHERE seq BETWEEN from_seq AND to_seq)";
 const of = (seqs: number[]) => `WITH can(seq) AS (SELECT value FROM json_each('${JSON.stringify(seqs)}')) `;
 
-export const forgetsIn = (db: Database): Forget[] => (has(db, "forgets") ? (db.query("SELECT id, until, folder, home FROM forgets ORDER BY id").all() as { id: string; until: string; folder: string | null; home: string | null }[]).map(({ id, until, folder, home }) => ({ id, until, ...(folder ? { folder } : {}), ...(home ? { home } : {}) })) : []);
+export const forgetsIn = (db: Database): Forget[] => (has(db, "forgets") ? (db.query("SELECT id, until, folder, home, also FROM forgets ORDER BY id").all() as { id: string; until: string; folder: string | null; home: string | null; also: string | null }[]).map(({ id, until, folder, home, also }) => ({ id, until, ...(also ? { also: JSON.parse(also) as string[] } : {}), ...(folder ? { folder } : {}), ...(home ? { home } : {}) })) : []);
+/** The ones that are missing here and had words that can be forgotten. */
+export const goneIn = (db: Database): string[] => (db.query("SELECT json_extract(body, '$.line') FROM events WHERE kind = ? AND json_extract(body, '$.line') IS NOT NULL").values(MISSING) as [string][]).map(([x]) => x);
 export function wordsIn(db: Database): Forgettable {
   const forgets = forgetsIn(db);
   const done = forgets.map((f) => f.id);
@@ -140,8 +144,8 @@ export async function fillDigests(db: Database, upto: number, words: (entry: str
 }
 /** Written down, and the digests that may tell of it go. */
 export function noteForgets(db: Database, some: Forget[], now?: string, had: string[] = []): void {
-  db.exec("CREATE TABLE IF NOT EXISTS forgets (id TEXT PRIMARY KEY, until TEXT NOT NULL, folder TEXT, home TEXT)");
-  for (const f of some) db.query("INSERT OR IGNORE INTO forgets (id, until, folder, home) VALUES (?, ?, ?, ?)").run(f.id, f.until, f.folder ?? null, f.home ?? null);
+  db.exec("CREATE TABLE IF NOT EXISTS forgets (id TEXT PRIMARY KEY, until TEXT NOT NULL, folder TEXT, home TEXT, also TEXT)");
+  for (const f of some) db.query("INSERT OR IGNORE INTO forgets (id, until, folder, home, also) VALUES (?, ?, ?, ?, ?)").run(f.id, f.until, f.folder ?? null, f.home ?? null, f.also ? JSON.stringify(f.also) : null);
   if (!now || !has(db, "spine")) return;
   const { told, over } = wordsIn(db);
   db.exec("DROP TRIGGER IF EXISTS spine_frozen_delete");

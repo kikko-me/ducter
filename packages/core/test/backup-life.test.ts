@@ -253,6 +253,11 @@ Object.assign(ONCE, {
   "a clock at a time that can't be, ahead and behind, in a folder and in a bucket": [0.1, 0.9].flatMap((r): Step[] => [{ do: "place", r }, ...quiet(2), ...[24 * 400, 0, -24 * 900, 0, -24 * 40, 0, 24 * 60].flatMap((hours): Step[] => [{ do: "clock", hours }, { do: "forget", r: 0.2 }, ...quiet(3), { do: "restore", r: 0.05 }, ...quiet(1, 0.2)])]),
   "it comes back where files of the person's lie, and once more": [...files, ...quiet(1), { do: "restore", r: 0.05, holds: true }, ...quiet(1), { do: "restore", r: 0.05, holds: true }, ...quiet(1, 0.2)],
 } satisfies Record<string, Step[]>);
+/** The twelfth's: every passphrase that was ever on paper opens what it opened, until the person replaces it there. */
+Object.assign(ONCE, {
+  "where backups go is damaged or lost, before and after a new passphrase, on this computer and the next": [true, false].flatMap((lost): Step[] => [...quiet(2), { do: "unset", lost }, ...quiet(1), { do: "relock" }, ...quiet(1), { do: "unset", lost: !lost, r: 0.6 }, ...quiet(1), { do: "restore", r: 0.05 }, { do: "unset", lost }, ...quiet(1), { do: "unset", lost, fault: { kind: "kill", at: 3 } }, ...quiet(3, 0.2)]),
+  "an older copy of the home, with a passphrase that was replaced since": [...quiet(1), { do: "keep" }, { do: "relock" }, ...quiet(2), { do: "rollback" }, ...quiet(2), { do: "relock" }, ...quiet(2), { do: "restore", r: 0.05 }, ...quiet(3, 0.2)],
+} satisfies Record<string, Step[]>);
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
 
 // Not to be had with fewer steps.

@@ -10,6 +10,7 @@ import { cmdUpdater } from "../../cli/src/updater.ts";
 import { atRest, saidByPerson, type RestFacts } from "../src/at-rest.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
+import { sendLock } from "../src/move-state.ts";
 import { createUpdater, GONE_MS, MISSED_NIGHTS, PERSON_MS, REST_MS, UPDATER_FILE } from "../src/updater.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -181,8 +182,9 @@ describe("the hook's exit code", () => {
 describe("a Ducter in a container", () => {
   function boot(how: "image" | "self" = "image", backups: Parameters<typeof startCore>[0]["backups"] = {}) {
     const clock = new FakeClock(Date.parse("2026-12-29T02:00:00Z"));
+    const dir = scratch();
     const core = startCore({
-      dataDir: scratch(),
+      dataDir: dir,
       port: 0,
       clock,
       update: { how },
@@ -195,7 +197,7 @@ describe("a Ducter in a container", () => {
     core.setRunner({ harness: { start: async () => ({}) as never, available: async () => [] }, send: async () => ({ delivered: "prompted" as const }), interrupt: async () => {}, drop: async () => {} } as unknown as Runner);
     const ask = (what: string, headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${core.port}/updater`, { method: "POST", headers, body: JSON.stringify({ ask: what }) });
     const ready = async () => (await (await ask("ready")).json()) as UpdaterAnswer;
-    return { core, clock, p, ask, ready };
+    return { core, clock, p, ask, ready, dir };
   }
 
   test("idle is yes; the partner, a task and the person's words are each a no", async () => {
@@ -220,12 +222,15 @@ describe("a Ducter in a container", () => {
 
   test("a backup, a Try again or a look at a place that is being written is a no, and none begins after the yes (D1212)", async () => {
     const jobs: ((r: unknown) => void)[] = [];
-    const { core, clock, ready } = boot("image", { start: (() => ({ end: new Promise((r) => jobs.push(r)), kill() {} })) as never, places: { home: "/nonexistent", mounts: "" } });
+    const { core, clock, ready, dir } = boot("image", { start: (() => ({ end: new Promise((r) => jobs.push(r)), kill() {} })) as never, places: { home: "/nonexistent", mounts: "" } });
     const use = () => fetch(`http://127.0.0.1:${core.port}/backup`, { method: "POST", body: JSON.stringify({ do: "use", place: { folder: "/made/up" } }) }).then((r) => r.json());
     expect(await use()).toMatchObject({ backup: { at: "checking" } });
     expect(await ready()).toEqual({ ok: false, busy: ["backup"] });
     jobs[0]!({ ok: false, why: "not_there" });
     await Bun.sleep(0);
+    const done = sendLock(dir, "backup.lock")!; // a terminal's
+    expect(await ready()).toEqual({ ok: false, busy: ["backup"] });
+    done();
     expect(await ready()).toEqual({ ok: true });
     await use();
     expect(jobs).toHaveLength(1);

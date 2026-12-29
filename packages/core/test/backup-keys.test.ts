@@ -1,6 +1,6 @@
 // D1212 (design/backup.md "Keys"): one file for each passphrase, in more than one copy, added and never written over.
 import { expect, test } from "bun:test";
-import { after, idOf, keyName, keysIn, makeLock, newMaster, openAny, packKey, readKeyFile, settleWays, tagOf, wordsOf } from "../src/backup-keys.ts";
+import { idOf, keyName, keysIn, makeLock, newMaster, openAny, packKey, readKeyFile, settleWays, tagOf, wordsOf } from "../src/backup-keys.ts";
 import type { PieceStore } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
 
@@ -48,15 +48,15 @@ test("a new passphrase: both open it until the new one is there, and one nobody 
   m.store.put = async () => {
     throw new StoreError("full", "made up");
   };
-  await expect(settleWays(m.store, master, { lock: two, retired: [tagOf(one)] })).rejects.toThrow();
+  await expect(settleWays(m.store, master, { lock: two, retired: [tagOf(one)] }, () => true)).rejects.toThrow();
   expect(await m.opens(OLD)).toBe(true);
   // It says yes and keeps nothing: the same.
   m.store.put = async () => {};
-  await expect(settleWays(m.store, master, { lock: two, retired: [tagOf(one)] })).rejects.toThrow();
+  await expect(settleWays(m.store, master, { lock: two, retired: [tagOf(one)] }, () => true)).rejects.toThrow();
   expect(await m.opens(OLD)).toBe(true);
   m.store.put = put;
   m.did.length = 0;
-  await settleWays(m.store, master, { lock: two, retired: [tagOf(one)] });
+  await settleWays(m.store, master, { lock: two, retired: [tagOf(one)] }, () => true);
   expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([false, true]);
   expect(m.did.map((x) => x.slice(0, 3))).toEqual(["put", "put", "del", "del"]);
 });
@@ -81,23 +81,16 @@ test("empty, damaged, shut or another's: good ones go beside them, and nothing t
   }
 });
 
-test("an older copy of a home doesn't let a passphrase in again that was taken out; an invented lock tells it nothing", async () => {
+test("a lock this home doesn't know stays, whatever its number: only what the person replaced goes, also under another's name", async () => {
   const m = memory();
-  await settleWays(m.store, master, { lock: two });
-  const forged = { ...two, n: 99, salt: Buffer.alloc(16, 5).toString("base64") };
-  m.all.set(keyName(id, forged, 1), packKey(id, forged));
-  const { ways: now } = await settleWays(m.store, master, { lock: one });
-  expect([now.lock, now.retired]).toEqual([two, [tagOf(one)]]);
+  for (const l of [one, two]) await settleWays(m.store, master, { lock: l });
+  for (const lock of [one, two]) {
+    expect(await settleWays(m.store, master, { lock }, () => true)).toBe(false);
+    expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([true, true]);
+  }
+  m.all.set(keyName(id, two, 3), packKey(id, one)); // somebody gave it that name
+  expect(await settleWays(m.store, master, { lock: two, retired: [tagOf(one)] }, () => true)).toBe(false);
   expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([false, true]);
-  expect([after(), after(one, undefined, two)]).toEqual([1, 3]);
-});
-
-test("an older copy of a home finds its own and a newer one there: both open it until somebody says which", async () => {
-  const m = memory();
-  for (const l of [one, two]) await settleWays(m.store, master, { lock: l }, "add");
-  const { ways, opens } = await settleWays(m.store, master, { lock: one });
-  expect([ways, opens]).toEqual([{ lock: one, fresh: two }, false]);
-  expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([true, true]);
 });
 
 test("the key and its lock are one: a lock of another key locks nothing, and changes nothing there", async () => {
@@ -109,17 +102,18 @@ test("the key and its lock are one: a lock of another key locks nothing, and cha
   expect(m.did).toEqual([]);
 });
 
-test("once the person's is read back every other goes, whoever put it there; where that can't be, it says that one still opens", async () => {
+test("what was replaced goes once the person's is read back; where that can't be, it says that one still opens", async () => {
   const m = memory();
   const three = makeLock(master, "2345-6789-ABCD-EFGH", 3);
-  for (const l of [one, two]) await settleWays(m.store, master, { lock: l }, "add");
-  expect(await settleWays(m.store, master, { lock: three }, "find")).toMatchObject({ opens: true });
+  const ways = { lock: three, retired: [tagOf(one), tagOf(two)] };
+  for (const l of [one, two]) await settleWays(m.store, master, { lock: l });
+  expect(await settleWays(m.store, master, ways)).toBe(true);
   expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([true, true]);
-  expect(await settleWays(m.store, master, { lock: three }, undefined, () => false)).toMatchObject({ opens: true }); // not yet
+  expect(await settleWays(m.store, master, ways, () => false)).toBe(true); // not yet
   const { del } = m.store;
   m.store.del = async () => Promise.reject(new StoreError("locked", "made up"));
-  expect(await settleWays(m.store, master, { lock: three })).toMatchObject({ opens: true });
+  expect(await settleWays(m.store, master, ways, () => true)).toBe(true);
   m.store.del = del;
-  expect(await settleWays(m.store, master, { lock: three })).toMatchObject({ opens: false });
+  expect(await settleWays(m.store, master, ways, () => true)).toBe(false);
   expect([await m.opens(OLD), await m.opens(NEW), await m.opens("2345-6789-ABCD-EFGH")]).toEqual([false, false, true]);
 });

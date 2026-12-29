@@ -138,7 +138,7 @@ for (const how of ["gone", "empty", "another's", ...(ROOT ? [] : ["shut"])])
       expect((await back(`${n} back`, to, r.passphrase)).r).toMatchObject({ whole: true, events: 40 });
     });
 
-test("a passphrase that was replaced while the place was away opens nothing there from the first good night of whoever comes back", async () => {
+test("a passphrase that was replaced while the place was away: who comes back can't know that it was, so it stays; what they replace themselves goes", async () => {
   const [d, p] = [home("p"), disk("p-disk")];
   const one = await shown(d, p);
   await nights(d, 1);
@@ -151,12 +151,12 @@ test("a passphrase that was replaced while the place was away opens nothing ther
   expect([await opens(p, one), await opens(p, two.passphrase)]).toEqual([true, true]);
   const { d: n } = await back("p-new", p, two.passphrase);
   await nights(n, 1);
-  expect([await opens(p, one), await opens(p, two.passphrase)]).toEqual([false, true]);
+  expect([await opens(p, one), await opens(p, two.passphrase)]).toEqual([true, true]);
   const three = await newLock(n, fast);
   if (!three.ok) throw new Error(three.why);
   confirmLock(n);
   await settlePlace(n, fast);
-  expect([await opens(p, one), await opens(p, two.passphrase), await opens(p, three.passphrase)]).toEqual([false, false, true]);
+  expect([await opens(p, one), await opens(p, two.passphrase), await opens(p, three.passphrase)]).toEqual([true, false, true]);
 });
 
 test("one that can't be taken out is said after some days", async () => {

@@ -1,6 +1,6 @@
 // D1212 (design/backup.md "Keys"): a place's own key, and the passphrases that open it. One file for each passphrase, in
 // more than one copy: `key-<whose>-<n>-<which>-<copy>.json`. They are added and never written over: one that is empty or
-// damaged is no key file, and the next copy goes beside it. One goes only once the one after it has been read back.
+// damaged is no key file, and the next copy goes beside it. One goes only by the person's word for the one after it, once that was read back.
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scryptSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,7 +40,7 @@ export function decrypt(key: Buffer, name: string, bytes: Uint8Array): Buffer {
   return Buffer.concat([d.update(b.subarray(IV, -TAG)), d.final()]);
 }
 
-/** One passphrase's way to the key. `n`: the later it was made, the higher. */
+/** One passphrase's way to the key. `n`: counts up, for its name. Nothing is ever decided by it. */
 export interface Lock {
   n: number;
   N: number;
@@ -48,7 +48,7 @@ export interface Lock {
   p: number;
   salt: string;
   key: string;
-  /** All of the above, signed with the key itself: nobody without it can make one that counts as newer. */
+  /** All of the above, signed with the key itself: nobody without it can make one. */
   mac: string;
 }
 /** This lock holds this very key. The one proof of it without the passphrase: nothing is locked with one that has none. */
@@ -131,10 +131,10 @@ export async function keysIn(store: PieceStore, folder = ""): Promise<{ files: K
   return out;
 }
 /** The key behind this passphrase. `many`: there are more than were tried, so nobody can say that it is a wrong one. */
-export function openAny(files: KeyFile[], passphrase: string): { master?: Buffer; many: boolean } {
+export function openAny(files: KeyFile[], passphrase: string): { master?: Buffer; /** What opened it. */ lock?: Lock; many: boolean } {
   for (const f of files.slice(0, MOST.tried)) {
     const master = openLock(f, passphrase);
-    if (master && idOf(master) === f.id) return { master, many: false };
+    if (master && idOf(master) === f.id && isLockOf(master, f.lock)) return { master, lock: f.lock, many: false };
   }
   return { many: files.length > MOST.tried };
 }
@@ -144,7 +144,7 @@ export interface Ways {
   lock: Lock;
   /** A new one that isn't written down yet: both open it until then. */
   fresh?: Lock;
-  /** By their `tagOf`: replaced or never shown to anybody, so never taken for the person's. */
+  /** By their `tagOf`: replaced on the person's word, or never written down. Only these are ever taken out. */
   retired?: string[];
 }
 /** Two copies that read back the same, or one when the place takes no more. Throws why there is none. `saw`: what it read. */
@@ -174,49 +174,31 @@ async function putWay(store: PieceStore, id: string, lock: Lock, saw: Map<string
   if (!good) throw no;
 }
 /**
- * The place opens with what the person has: proven by reading it back, or this throws. `ways` as they are from here on: an
- * older copy of a home finds a newer one there. Where its own is gone, that one took its place. Where two lie there, its own or
- * not, nobody knows whether the newest was ever written down: both open it until somebody says so. After that no other opens it: each goes, once it `may` (a drive sends what is new in its own time). `opens`:
- * some still do. `how`: "add": it was made just now, so nothing is looked for or taken away; "find": nothing is taken away yet.
+ * The place opens with what the person has: proven by reading it back, or this throws. What is taken out is what the person's own word
+ * replaced (`retired`), by name, and nothing else: a lock nobody here knows stays, whatever it is, as it can be the one on
+ * somebody's paper. `may`: a drive sends what is new in its own time; absent, nothing is taken out yet. True: something replaced still opens it.
  */
-export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, how?: "add" | "find", may: (name: string) => boolean = () => true): Promise<{ ways: Ways; opens: boolean }> {
+export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, may?: (name: string) => boolean): Promise<boolean> {
   const id = idOf(master);
-  if (![ways.lock, ...(ways.fresh ? [ways.fresh] : [])].every((l) => isLockOf(master, l))) throw new Error("a lock of another key");
+  const keep = [ways.lock, ...(ways.fresh ? [ways.fresh] : [])];
+  if (!keep.every((l) => isLockOf(master, l))) throw new Error("a lock of another key");
   const names = (await store.list("key-")).map((x) => x.name).filter((n) => isKeyOf(id, n));
-  const tag = (n: string) => NAME.exec(n)![3]!;
-  const found = new Map<string, Lock>();
-  const unread = new Set<string>(); // newer than ours, and nobody knows what: it can be the one the person has
-  if (how !== "add" && !ways.fresh)
-    for (const n of names) {
-      if (ways.retired?.includes(tag(n)) || found.has(tag(n)) || Number(NAME.exec(n)![2]) <= ways.lock.n) continue;
-      const got = await only(store.get(n));
-      const f = got === "shut" ? undefined : readKeyFile(got);
-      if (got === "shut" || !got) unread.add(n);
-      if (f && f.id === id && isLockOf(master, f.lock) && f.lock.n > ways.lock.n) found.set(tag(n), f.lock);
-    }
-  const newer = [...found.values()].sort((a, b) => a.n - b.n);
-  let now = ways;
-  if (newer.length) {
-    const own = names.some((n) => tag(n) === tagOf(ways.lock));
-    const [lock, fresh] = [own ? ways.lock : newer[0]!, newer.at(-1)!];
-    now = { ...ways, lock, ...(fresh !== lock ? { fresh } : {}), ...(own ? {} : { retired: [...(ways.retired ?? []), tagOf(ways.lock)].slice(-20) }) };
-  }
-  const keep = [now.lock, ...(now.fresh ? [now.fresh] : [])];
   const saw = new Map<string, Uint8Array | "shut" | undefined>();
   for (const l of keep) await putWay(store, id, l, saw);
-  /** Named as one that stays, and another passphrase's inside: somebody gave it that name. */
-  const isAnother = async (n: string) => {
-    const got = saw.has(n) ? saw.get(n) : await only(store.get(n));
-    const f = got === "shut" ? undefined : readKeyFile(got);
-    return Boolean(f && isLockOf(master, f.lock) && tagOf(f.lock) !== tag(n) && !keep.some((l) => tagOf(l) === tagOf(f.lock)));
-  };
+  const stays = (tag: string) => !ways.retired?.includes(tag) || keep.some((l) => tagOf(l) === tag);
   let opens = false;
-  for (const n of how === "add" ? [] : names)
-    if ((!keep.some((l) => tagOf(l) === tag(n)) || (await isAnother(n))) && (how || unread.has(n) || !may(n) || (await store.del(n).then(() => false, (e) => (e instanceof StoreError ? true : Promise.reject(e)))))) opens = true; // the next night again
-  return { ways: now, opens };
+  for (const n of names) {
+    let tag = NAME.exec(n)![3]!;
+    if (keep.some((l) => tagOf(l) === tag)) {
+      // Named as one that stays, and another passphrase's inside: somebody gave it that name.
+      const got = saw.has(n) ? saw.get(n) : await only(store.get(n));
+      const f = got === "shut" ? undefined : readKeyFile(got);
+      if (f) tag = tagOf(f.lock);
+    }
+    if (!stays(tag) && (!may?.(n) || (await store.del(n).then(() => false, (e) => (e instanceof StoreError ? true : Promise.reject(e)))))) opens = true; // the next night again
+  }
+  return opens;
 }
-/** The number of a lock that is newer than all these. */
-export const after = (...locks: (Lock | undefined)[]) => Math.max(0, ...locks.map((l) => l?.n ?? 0)) + 1;
 
 // ---------- this home's own ----------
 

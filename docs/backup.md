@@ -71,9 +71,9 @@ with a new passphrase. The ones from before stay, and open with the passphrase y
 
 While Ducter still runs, choose **New passphrase**. It opens every backup there is, and nothing is sent again. Until you say that you've written it down, the old one still
 opens them too. After that it goes with the next night's backup. In a cloud drive's folder it goes on opening them for about a week, as the
-drive's app needs time to send the new one up. If Ducter can't take the old one out there, the Backup page says so. If both the computer and the passphrase are gone, the backup can't be opened.
+drive's app needs time to send the new one up. If Ducter can't take the old one out there, the Backup page says so. Ducter only takes out a passphrase you replaced on this computer. If you came back from a backup since, or put Ducter's folder back from an older copy, both can go on opening the backups. If both the computer and the passphrase are gone, the backup can't be opened.
 
-A new passphrase doesn't shut out somebody who has the old one **and** an older copy of the key files, whose names begin with `key-`: their own copy, or
+**If somebody else knows the old passphrase, a new one isn't enough.** The old one can still open the backups, as above. And it doesn't shut out somebody who has it **and** an older copy of the key files, whose names begin with `key-`: their own copy, or
 one from the drive's or bucket's version history. With both, and a way into the folder, they can open every backup in it, also later ones.
 If that may have happened, start in a new place with a passphrase of its own: choose **Change place**, turn on **With a new passphrase**, then
 choose the place. In a terminal:

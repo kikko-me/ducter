@@ -20,7 +20,7 @@ import type { BackupPlace, BackupWhy, Flaws, Left, PlacePick, Some } from "@duct
 import { dropKey, readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { describe, findPlaces, insides, isOurs, OUR_FOLDER, placeOf, type Found, type PlacesInput } from "./backup-places.ts";
-import { after as newer, BACKUP_KEY, type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, type Lock, makeLock, newMaster, readKey, readMaster, settleWays, tagOf, type Ways, wordsOf } from "./backup-keys.ts";
+import { BACKUP_KEY, type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, type Lock, makeLock, newMaster, readKey, readMaster, settleWays, tagOf, type Ways, wordsOf } from "./backup-keys.ts";
 import { type About, anotherAt, askAbsent, type Backup, BAD_DAYS, type Began, type BackupSource, check, clear, backAgain, clockOf, DamagedError, type Entry, forget, GoneError, isPast, lineOf, type ListCache, type Listed, type LogRow, lostFor, madeHere, NewerError, newSeen, numberOf, ours, type PieceStore, readBackup, type Seen, Shelf, type SourceFile, SPARE, UnreadError, waited, type Work, writeBackup, writerOf } from "./backup-pieces.ts";
 import { anewWriter, newWriter } from "./backup-writer.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, heard, StoreError, sweepFolder } from "./backup-store.ts";
@@ -153,7 +153,7 @@ export interface NextPlace {
   ready?: true;
   /** Thought better of, or cut off while it was made: whoever has the time next takes its folder away (sweepNext). */
   dropped?: true;
-  /** A bucket with the key this Ducter has already: its settings and its access key change together, or not at all. */
+  /** Settings that are known already (a bucket with the key this Ducter has, the first place of all): they and the keys change together, or not at all. */
   as?: { config: BackupConfig; status: BackupStatus; stays: boolean };
 }
 export function readNext(dataDir: string): NextPlace | undefined {
@@ -202,6 +202,11 @@ function takeNext(dataDir: string): boolean {
   } finally {
     unlock();
   }
+}
+
+/** Later, whoever looks first does it. */
+async function nowNext(dataDir: string): Promise<void> {
+  for (const until = performance.now() + 30_000; !takeNext(dataDir) && performance.now() < until; ) await Bun.sleep(50);
 }
 
 export interface EngineOpts {
@@ -334,15 +339,14 @@ async function overKeys<T>(dataDir: string, f: () => Promise<T>): Promise<T> {
     unlock();
   }
 }
-/** The place opens with what the person has, read back, by what is so now and not when the night began. True: something else still opens it. */
-async function settleKeys(dataDir: string, mark: string, store: PieceStore, how?: "find", may?: (name: string) => boolean): Promise<boolean> {
+/** The place opens with what the person has, read back, by what is so now and not when the night began. True: what the person replaced still opens it. `may`: settleWays; not before they have the new one. */
+async function settleKeys(dataDir: string, mark: string, store: PieceStore, may?: (name: string) => boolean): Promise<boolean> {
   return await overKeys(dataDir, async () => {
     const c = readConfig(dataDir);
     if (!c || !isAt(c, mark)) return false; // another place has another key
-    const { ways, opens } = await settleWays(store, keyOf(dataDir, c), c.ways, how, may);
-    if (ways !== c.ways) writeConfig(dataDir, { ...c, ways, ...(ways.fresh && !c.ways.fresh ? { written: false, handed: true } : {}) });
+    const opens = await settleWays(store, keyOf(dataDir, c), c.ways, c.written ? may : undefined);
     await leaveNote(store);
-    return opens;
+    return opens && c.written;
   });
 }
 /** A drive's app sends what is new, and takes away what is gone, in its own time and order. So long what was replaced stays there: in nights that made a backup. */
@@ -359,7 +363,7 @@ export async function settlePlace(dataDir: string, o: EngineOpts = {}): Promise<
   const c = readConfig(dataDir);
   if (!c?.on) return;
   const store = openWhere(c.on.where, bucketKey(dataDir), o);
-  if ((await markOf(c, store)) === c.on.mark) await settleKeys(dataDir, c.on.mark, store, slow(c) ? "find" : undefined);
+  if ((await markOf(c, store)) === c.on.mark) await settleKeys(dataDir, c.on.mark, store, slow(c) ? undefined : () => true);
 }
 const retire = (w: Ways, ...gone: (Lock | undefined)[]) => [...(w.retired ?? []), ...gone.flatMap((l) => (l ? [tagOf(l)] : []))].slice(-20);
 /** "I've written it down": from here on it is the one, and the one before is on its way out (settleKeys). True: there is one to take out. */
@@ -711,7 +715,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     // An older copy of this home, or the computer it left, changes nothing where another goes on: not who can open it either.
     if (other) throw new PlaceError("another", other.at);
     // Emptied since, damaged, or a new passphrase that was still on its way: what the person wrote down has to open it. No night is good without that.
-    const others = await settleKeys(dataDir, mark, place, "find");
+    const others = await settleKeys(dataDir, mark, place);
     // Said for sure, whatever becomes of this night: once it lies there as such nobody finds it again.
     if ((await shelf.learn(source.log.words!().forgets, (name) => lostFor(seen, name))).length && still()) writeStatus(dataDir, { ...readStatus(dataDir), flaws: (status.flaws = { ...status.flaws, note: new Date(now).toISOString() }) });
     const strange = shelf.lists.some((x) => writerOf(x.name) === c.writer && !isPast(x.b, source!.log));
@@ -751,7 +755,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
         "taking out of replaced passphrases",
         async () => {
           held = false;
-          if (!others || !(await settleKeys(dataDir, mark, place, undefined, may))) delete flaws.opens;
+          if (!others || !(await settleKeys(dataDir, mark, place, may ?? (() => true)))) delete flaws.opens;
           else if (!held) flaws.opens ??= at;
           for (const n of Object.keys(seen.going ?? {})) if (n.startsWith("key-") && seen.going![n]!.at !== now) delete seen.going![n];
         },
@@ -967,18 +971,18 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     const was = readConfig(dataDir);
     const key0 = readKey(dataDir);
     if (key0 === "shut") throw new PlaceError("key_shut");
-    let master = key0 === "gone" || (was && !isLockOf(key0, was.ways.lock)) ? undefined : key0;
+    const master = key0 === "gone" || (was && !isLockOf(key0, was.ways.lock)) ? undefined : key0;
     // Another key is another folder and another passphrase, which waits to be written down: so also when the one there was is gone.
-    if (was ? o.fresh || !master : o.fresh && master) return await newPlace(dataDir, at, o);
-    if (!master) writeMaster(dataDir, (master = newMaster()));
+    // Nor does anybody know what the key here was for once there is no record of it: it is begun anew, and what lies there is left alone.
+    if (!was || !master || o.fresh) return await newPlace(dataDir, at, o, !was);
     const id = idOf(master);
-    const me = was?.writer ?? newWriter();
+    const me = was.writer;
     // Of several (a folder that was copied) the one in use, or the one that was last.
     let spot: (Spot & { marks: string[] }) | undefined;
     let best = -1;
     let other: Backup | undefined;
     for (const x of await ownIn(at, id)) {
-      const began = x.marks.map((m) => was?.began?.[m]).find(Boolean);
+      const began = x.marks.map((m) => was.began?.[m]).find(Boolean);
       // Ours by its key, and yet somebody else's by now: a Ducter that was started from one of these goes on there.
       const taken = await goesOn(dataDir, x, keyFrom(master), { writer: me, now, ...(began ? { began } : {}) });
       if (taken) {
@@ -988,24 +992,23 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
       // The one it was in, and of two that are (somebody copied the folder, mark and all) the one with the newest backup.
       // Newest by its number: a copy's files have the time of the copying.
       const last = Math.max(0, ...(await x.store.list("m/")).filter((l) => ours(l.name)).map((l) => numberOf(l.name)));
-      const score = last && was?.on && x.marks.includes(was.on.mark) ? 1e15 + last : last;
+      const score = last && was.on && x.marks.includes(was.on.mark) ? 1e15 + last : last;
       if (score > best) (spot = x), (best = score);
     }
     const mine = Boolean(spot);
     // Nor is it begun again in an empty copy of what somebody else goes on in.
     if (best <= 0 && other) throw new PlaceError("another", other.at);
-    spot ??= { ...(await at.own(id, was?.ways.lock)), marks: [] };
+    spot ??= { ...(await at.own(id, was.ways.lock)), marks: [] };
     const { where, store, marks } = spot;
-    const mark = marks.find((m) => m === was?.on?.mark) ?? marks.find((m) => was?.began?.[m]) ?? marks[0] ?? newMark();
+    const mark = marks.find((m) => m === was.on?.mark) ?? marks.find((m) => was.began?.[m]) ?? marks[0] ?? newMark();
     const place: BackupPlace = { ...at.place, at: at.at(where) };
     // The passphrase the person has goes on opening all of it, wherever they go next.
-    const sure = was && (was.written || was.ways.fresh) ? was.ways.lock : undefined;
+    const sure = was.written || was.ways.fresh ? was.ways.lock : undefined;
     const passphrase = sure ? undefined : newPassphrase();
     const key = master;
     // It takes, keeps and gives back. What opens it now stays until the first backup there: this may yet fail.
-    const { ways } = await overKeys(dataDir, () =>
-      settleWays(store, key, { lock: sure ?? makeLock(key, passphrase!, newer(was?.ways.lock, was?.ways.fresh)), retired: was ? retire(was.ways, was.ways.fresh, sure ? undefined : was.ways.lock) : [] }, passphrase ? "add" : "find"),
-    );
+    const ways: Ways = { lock: sure ?? makeLock(key, passphrase!, was.ways.lock.n + 1), retired: retire(was.ways, was.ways.fresh, sure ? undefined : was.ways.lock) };
+    await overKeys(dataDir, () => settleWays(store, key, ways));
     if (!marks.includes(mark)) await putMark(store, mark);
     await leaveNote(store);
     // The newest that opens.
@@ -1013,12 +1016,12 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     if (mine)
       for (const x of (await store.list("m/")).filter((x) => ours(x.name)).sort((a, b) => (a.name < b.name ? 1 : -1)))
         if ((newest = await readBackup(store, keyFrom(key), x.name).then((b) => ({ name: x.name, b }), (e) => (e instanceof DamagedError ? undefined : Promise.reject(e))))) break;
-    const stays = was?.on?.mark === mark;
+    const stays = was.on?.mark === mark;
     // When it began there before still counts. Its number only as far as there is one: in a folder made anew they start again.
     const top = newest ? numberOf(newest.name) : 0;
-    const then = was?.began?.[mark];
+    const then = was.began?.[mark];
     const began: Began = { n: Math.min(top, then?.n ?? top), at: then?.at ?? now };
-    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer: me, began: { ...was?.began, [mark]: began }, ways, written: !passphrase, ...(was?.came ? { came: was.came } : {}) };
+    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer: me, began: { ...was.began, [mark]: began }, ways, written: !passphrase, ...(was.came ? { came: was.came } : {}) };
     const made = !mine && Boolean(spot.made);
     const had = readStatus(dataDir);
     const status: BackupStatus = { mark, ...(newest ? { last: { at: newest.b.at, sent: 0, name: newest.name } } : {}), ...(stays && had.flaws ? { flaws: had.flaws } : {}) };
@@ -1026,7 +1029,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     if (at.key) {
       // Killed between the two, a night would go to one bucket with the other's key.
       writeDurable(join(dataDir, BACKUP_NEXT), { place, where, mark, began, master: key.toString("base64"), lock: ways.lock, key: at.key, ready: true, ...(made ? { made } : {}), as: { config, status, stays } } satisfies NextPlace);
-      for (const until = performance.now() + 30_000; !takeNext(dataDir) && performance.now() < until; ) await Bun.sleep(50); // later, whoever looks first does it
+      await nowNext(dataDir);
     } else {
       if (!stays) forgetPlaces(dataDir);
       writeConfig(dataDir, config);
@@ -1034,7 +1037,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
       writeBucketKey(dataDir, undefined);
       noNext(dataDir);
       writeStatus(dataDir, status);
-      if (was?.on && !stays) writeSaid(dataDir, { ...readSaid(dataDir), tell: { what: "place", place: place.name, was: was.on.place.name } });
+      if (was.on && !stays) writeSaid(dataDir, { ...readSaid(dataDir), tell: { what: "place", place: place.name, was: was.on.place.name } });
     }
     return { ok: true, place, ...(passphrase ? { passphrase } : {}) };
   } catch (e) {
@@ -1043,8 +1046,8 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     return { ok: false, why, ...(e instanceof PlaceError && e.last ? { last: e.last } : {}) };
   }
 }
-/** The new place with its new key, and proof that its passphrase opens what is there. What is in use stays so (NextPlace). */
-async function newPlace(dataDir: string, at: Spots, o: EngineOpts): Promise<SetUp> {
+/** The new place with its new key, and proof that its passphrase opens what is there. What is in use stays so (NextPlace); `begins`: nothing is, so backups go there at once. */
+async function newPlace(dataDir: string, at: Spots, o: EngineOpts, begins: boolean): Promise<SetUp> {
   const [master, passphrase, mark] = [newMaster(), newPassphrase(), newMark()];
   const lock = makeLock(master, passphrase, 1);
   await sweepNext(dataDir, o);
@@ -1053,12 +1056,18 @@ async function newPlace(dataDir: string, at: Spots, o: EngineOpts): Promise<SetU
   const { place } = next;
   writeDurable(join(dataDir, BACKUP_NEXT), { ...next, dropped: true } satisfies NextPlace);
   try {
-    await settleWays(store, master, { lock }, "add");
+    await settleWays(store, master, { lock });
     await putMark(store, mark);
     await leaveNote(store);
   } catch (e) {
     await sweepNext(dataDir, o);
     throw e;
+  }
+  if (begins) {
+    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer: newWriter(), began: { [mark]: next.began }, ways: { lock }, written: false };
+    writeDurable(join(dataDir, BACKUP_NEXT), { ...next, ready: true, as: { config, status: { mark }, stays: false } } satisfies NextPlace);
+    await nowNext(dataDir);
+    return { ok: true, place, passphrase };
   }
   writeDurable(join(dataDir, BACKUP_NEXT), next);
   return { ok: true, place, passphrase, next: true };
@@ -1071,9 +1080,9 @@ export async function newLock(dataDir: string, o: EngineOpts = {}): Promise<{ ok
     if (next) {
       // Nobody has said they have the one it was made with, and nothing is there yet: only this one opens it.
       const key = Buffer.from(next.master, "base64");
-      const lock = makeLock(key, passphrase, newer(next.lock));
+      const lock = makeLock(key, passphrase, next.lock.n + 1);
       const retired = [...(next.retired ?? []), tagOf(next.lock)].slice(-20);
-      await settleWays(openWhere(next.where, next.key, o), key, { lock, retired }, "add");
+      await settleWays(openWhere(next.where, next.key, o), key, { lock, retired });
       if (!readNext(dataDir)) throw new Error("not any more");
       writeDurable(join(dataDir, BACKUP_NEXT), { ...next, handed: undefined, lock, retired } satisfies NextPlace);
       return { ok: true, passphrase };
@@ -1092,12 +1101,12 @@ export async function newLock(dataDir: string, o: EngineOpts = {}): Promise<{ ok
       const other = await goesOn(dataDir, { store }, keyFrom(master), { writer: c.writer, now: (o.now ?? Date.now)(), ...(began ? { began } : {}) });
       if (other) throw new PlaceError("another", other.at);
       const { lock: had, fresh, ...rest } = c.ways;
-      const lock = makeLock(master, passphrase, newer(had, fresh));
+      const lock = makeLock(master, passphrase, (fresh ?? had).n + 1);
       // The one that was never written down goes; the one the person has stays beside the new one.
       const ways: Ways = c.written || fresh ? { ...rest, lock: had, fresh: lock, retired: retire(c.ways, fresh) } : { ...rest, lock, retired: retire(c.ways, had) };
       writeConfig(dataDir, { ...c, ways, written: false, handed: undefined });
       try {
-        await settleWays(store, master, ways, "add");
+        await settleWays(store, master, ways);
       } catch (e) {
         // Whether it got there or not, the one before opens it.
         writeConfig(dataDir, { ...c, ways: { ...c.ways, retired: retire(c.ways, lock) } });

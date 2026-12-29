@@ -214,7 +214,8 @@ test("a new passphrase opens everything, the old one no more, and nothing is sen
   if (!r.ok) throw new Error(r.why);
   expect(readConfig(data)!.written).toBe(false);
   expect(looked(await lookBack(join(dir, "x"), folder(), r.passphrase, fast)).backups).toHaveLength(1);
-  expect((await run(data)).sent).toBeLessThan(3000); // and nobody ever wrote the old one down
+  confirmLock(data);
+  expect((await run(data)).sent).toBeLessThan(3000);
   expect(await lookBack(join(dir, "x"), folder(), old, fast)).toEqual({ ok: false, why: "passphrase" });
 });
 

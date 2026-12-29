@@ -9,12 +9,12 @@ import { dirname, join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, lookBack, openBackup, tryAgain } from "../src/backup-back.ts";
 import { BUILT, isClockRight, saneNow } from "../src/backup-clock.ts";
-import { confirmLock, type EngineOpts, flawsOf, forgetHere, handOver, leftHere, openWhere, readConfig, readMaster, readStatus, runBackup, setUpBackup, stopBackups } from "../src/backup-home.ts";
+import { confirmLock, type EngineOpts, flawsOf, forgetHere, handOver, leftHere, newLock, openWhere, readConfig, readMaster, readStatus, runBackup, setUpBackup, settlePlace, stopBackups } from "../src/backup-home.ts";
 import { idOf, keyFrom, keyName, makeLock, newMaster, packKey } from "../src/backup-keys.ts";
 import { readPiece, Shelf } from "../src/backup-pieces.ts";
-import { againOf, FROM, leftView, settleAgain } from "../src/left-out.ts";
+import { againOf, FROM, leftView, readyAgain, settleAgain } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
-import { arrive, settleMove } from "../src/move-state.ts";
+import { arrive, sameFile, settleMove } from "../src/move-state.ts";
 import { fakeS3, type FakeS3 } from "./fake-s3.ts";
 
 const DAY = 86_400_000;
@@ -310,6 +310,11 @@ test("a Try again always ends: killed while it cleans up, what has no place, a f
   for (const x of ["rows.json", "f0"]) rmSync(join(againOf(b), x));
   settleAgain(b);
   expect([existsSync(againOf(b)), leftView(b).without]).toEqual([false, { n: 1, some: ["media/a/b.txt"] }]);
+  // The next one finds nothing that can't be put in: that it couldn't once is no longer said.
+  expect(leftView(b).stuck).toBe(true);
+  mkdirSync(againOf(b, true)), readyAgain(b, { v: 1, files: [], entries: 0, forgets: [] }, [], new Map());
+  settleAgain(b);
+  expect(leftView(b)).toEqual({ without: { n: 1, some: ["media/a/b.txt"] } });
   // With room beside, it goes there under its name, and what is here stays.
   rmSync(join(b, FROM));
   expect(await again(b, 3)).toMatchObject({ files: 1 });
@@ -381,10 +386,129 @@ test("forgotten between Try again and the start: the words are gone from the dis
   const lies = () => (readdirSync(b, { recursive: true }) as string[]).filter((x) => statSync(join(b, x)).isFile() && readFileSync(join(b, x)).includes("go on with alpha"));
   expect(await tryAgain(b, { ...fast, now: () => T0 + 2 * DAY })).toEqual({ ok: true, files: 1, entries: 1 });
   expect(lies()).toEqual(["backup-work/again/rows.json"]);
+  // By a new word, or by one that was said elsewhere and is said again here.
+  const waits = readFileSync(join(againOf(b), "rows.json"));
+  log(b, (l) => l.forget!({ again: [{ id: "f".repeat(32), until: new Date(Date.now() + DAY).toISOString() }] }));
+  expect(lies()).toEqual([]);
+  writeFileSync(join(againOf(b), "rows.json"), waits);
   forget(b);
   expect(lies()).toEqual([]);
   settleAgain(b);
   expect([told(b), lies(), readFileSync(join(b, "media/plan.txt"), "utf8"), leftView(b)]).toEqual([[], [], "a plan", { whole: true }]);
+}, 30_000);
+
+// ---------- what opens it, and whose word decides (the twelfth outside check) ----------
+
+const opens = async (words: string) => ((r) => (r.ok ? r.backups.length : r.why))(await lookBack(join(dir, "nobody"), folder(), words, fast));
+
+test("a place chosen without a record of where backups go is a new backup: the old one is left alone, and each passphrase opens its own for good", async () => {
+  for (const lost of [true, false]) {
+    const n = lost ? "lost" : "damaged";
+    let d = home(n);
+    const first = await setUp(d);
+    await night(d, 0);
+    if (lost) ({ d } = await back(`${n}-back`, first, 1));
+    const changed = await newLock(d, { ...fast, now: () => T0 + DAY });
+    if (!changed.ok) throw new Error(changed.why);
+    handOver(d), confirmLock(d);
+    await night(d, 1);
+    expect(await opens(first)).toBe("passphrase");
+    const old = root(d);
+    const there = () => (readdirSync(old, { recursive: true }) as string[]).sort().map((x) => [x, statSync(join(old, x)).mtimeMs]);
+    const was = there();
+    lost ? rmSync(join(d, "backup.json")) : writeFileSync(join(d, "backup.json"), "{");
+    const anew = await setUp(d);
+    expect([root(d) === old, readConfig(d)!.written]).toEqual([false, false]); // backups go there at once, as the first time
+    await night(d, 2);
+    handOver(d), confirmLock(d);
+    for (const day of [3, 4, 40]) await night(d, day);
+    expect([await opens(changed.passphrase), await opens(anew)]).toEqual([2, 4]);
+    expect(there()).toEqual(was);
+    rmSync(join(dir, "disk"), { recursive: true }), mkdirSync(join(dir, "disk"));
+  }
+}, 60_000);
+
+test("a home put back as it was before a new passphrase: nobody knows which one is on paper, so both open it from then on", async () => {
+  const d = home();
+  const first = await setUp(d);
+  await night(d, 0);
+  confirmLock(d);
+  cpSync(d, join(dir, "copy"), { recursive: true });
+  const r = await newLock(d, { ...fast, now: () => T0 + DAY });
+  if (!r.ok) throw new Error(r.why);
+  handOver(d), confirmLock(d);
+  await settlePlace(d, fast);
+  expect([await opens(first), await opens(r.passphrase)]).toEqual(["passphrase", 1]);
+  rmSync(d, { recursive: true }), renameSync(join(dir, "copy"), d);
+  for (const day of [2, 3, 12]) await night(d, day);
+  expect([await opens(first), await opens(r.passphrase)]).toEqual([4, 4]);
+}, 30_000);
+
+test("forgotten while its words were missing here, and said by a clock that ran ahead: they don't come back, nor stay in the place", async () => {
+  // All of its words apart are away, or the stretch it is in as well.
+  for (const which of ["words", "stretch"]) {
+    const d = home(which);
+    const words = await setUp(d);
+    await night(d, 0);
+    const { b } = (await shelfOf(d)).lists[0]!;
+    const some = [join(root(d), "f"), ...(which === "stretch" ? b.log.parts.filter((p) => p.from <= 6 && p.to >= 6).map((p) => join(root(d), p.piece)) : [])];
+    some.forEach((x, i) => (cpSync(x, join(dir, `${which}${i}`), { recursive: true }), rmSync(x, { recursive: true })));
+    const { d: n } = await back(`${which}-back`, words, 1);
+    const l = openLog({ path: join(n, "ducter.db"), persona: "p", clock: { now: () => Date.now() - 3 * DAY } as never });
+    l.forget!({ home: "/h" });
+    l.close();
+    some.forEach((x, i) => cpSync(join(dir, `${which}${i}`), x, { recursive: true }));
+    expect(await again(n, 0, { now: Date.now })).toMatchObject({ ok: true });
+    expect([which, told(n), leftView(n)]).toEqual([which, [], { whole: true }]);
+    await run(n, Date.now() + DAY);
+    expect(await holds(n, "go on with alpha")).toBe(false);
+    rmSync(join(dir, "disk"), { recursive: true }), mkdirSync(join(dir, "disk"));
+  }
+}, 30_000);
+
+test("what was said here after a forget stays when Try again brings something of before it, whatever the clock said then: an entry, and a digest that tells of it", async () => {
+  const d = home();
+  const words = await setUp(d);
+  await night(d, 0);
+  const f = join(root(d), "f");
+  renameSync(f, join(dir, "f"));
+  const { d: b } = await back("b", words, 1);
+  const l = openLog({ path: join(b, "ducter.db"), persona: "p", clock: { now: () => Date.now() + 365 * DAY } as never });
+  l.forget!({ home: "/h" });
+  l.close();
+  const seq = tell(b, "delta");
+  log(b, (x) => x.spine.freeze({ id: "S0001", kind: "segment", fromSeq: seq, toSeq: seq, body: { v: 1, narrative: "offered delta" } } as never));
+  cpSync(join(dir, "f"), f, { recursive: true });
+  expect(await again(b, 0, { now: Date.now })).toMatchObject({ entries: 1 });
+  expect([told(b), log(b, (x) => x.spine.list().map((y) => y.id)), leftView(b)]).toEqual([["delta"], ["S0001"], { whole: true }]);
+}, 30_000);
+
+test("entries came in and the record of it couldn't be written: the next Try again looks at the Log, and it is whole", async () => {
+  const d = home();
+  const words = await setUp(d);
+  await night(d, 0);
+  const f = join(root(d), "f");
+  renameSync(f, join(dir, "f"));
+  const { d: b } = await back("b", words, 1);
+  cpSync(join(dir, "f"), f, { recursive: true });
+  const [record, had] = [join(b, "left-out.json"), readFileSync(join(b, "left-out.json"))];
+  await again(b, 2);
+  for (const x of [record, join(b, "backup-work/left-out.json")]) writeFileSync(x, had);
+  expect(leftView(b)).toMatchObject({ missing: [{ entries: 1 }] });
+  expect(await again(b, 3)).toEqual({ ok: true, files: 0, entries: 1 });
+  expect([told(b), leftView(b), await again(b, 4)]).toEqual([["alpha"], { whole: true }, { ok: true, files: 0, entries: 0 }]);
+}, 30_000);
+
+test("a picture's or a file's own name says nothing of what is in it: a good copy goes beside one that is damaged here, down to the last byte", async () => {
+  const [p, big] = ["media/named/0123456789ab/report.txt", "x".repeat(1_500_000)];
+  const { b, whole } = await without([p, "media/big.txt"]);
+  whole();
+  put(b, p, "half"), put(b, "media/big.txt", big);
+  expect(await again(b, 2)).toMatchObject({ files: 2 });
+  expect([readFileSync(join(b, p), "utf8"), readFileSync(join(b, FROM, p), "utf8"), leftView(b).came?.n]).toEqual(["half", `what ${p} says`, 2]);
+  // The same for its first megabyte, and not after it.
+  put(b, "one", `${big}a`), put(b, "two", `${big}b`);
+  expect([sameFile(join(b, "one"), join(b, "two"), statSync(join(b, "one")), statSync(join(b, "two"))), sameFile(join(b, "one"), join(b, "one"), statSync(join(b, "one")), statSync(join(b, "one")))]).toEqual([false, true]);
 }, 30_000);
 
 // ---------- getting in ----------

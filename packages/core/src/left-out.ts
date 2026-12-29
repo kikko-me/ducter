@@ -29,7 +29,7 @@ export interface LeftHole extends Missing {
   /** The pieces that hold it, each in its place. */
   parts?: (LogPart & { in: string })[];
   /** And its entries whose words lie apart, as `Backup.words` names them. */
-  words?: [seq: number, entry: string][];
+  words?: [seq: number, name: string, line: string][];
 }
 export interface LeftOut {
   v: 1;
@@ -163,8 +163,6 @@ function put(from: string, to: string): boolean {
   syncDir(dirname(to)); // before the record says that it is here
   return true;
 }
-/** Named by its own content, or beside it under the same name. */
-const BY_CONTENT = /^media\/([0-9a-f]{64}\.\w+|named\/[0-9a-f]{12}\/[^/]+)$/;
 
 // ---------- Try again: the second half ----------
 
@@ -226,8 +224,7 @@ export function settleAgain(dir: string): void {
       using db = new Database(join(dir, "ducter.db"));
       db.exec("PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL");
       bringWords(db, () => (putRows(db, rows as LogRow[], MISSING), new Map(done)), a.forgets);
-      const holes = holesIn(db);
-      l.missing = (l.missing ?? []).flatMap((m) => ((n) => (n ? [{ ...m, entries: n }] : []))(within(holes, m.at.from, m.at.to).reduce((n, x) => n + x.to - x.from + 1, 0)));
+      l.missing = stillMissing(l, holesIn(db));
       writeLeft(dir, l);
     });
     for (const e of a.files)
@@ -260,7 +257,6 @@ function putFile(dir: string, from: string, e: LeftFile, l: LeftOut): void {
     if (asOf || parts) l.older = [...(l.older ?? []).filter((x) => x.path !== e.path), { path: e.path, ...(asOf ? { at: asOf } : {}), ...torn, since: new Date().toISOString() }];
     return;
   }
-  if (BY_CONTENT.test(e.path) && lstatSync(join(dir, e.path), { throwIfNoEntry: false })) return;
   const path = e.path.startsWith(`${FROM}/`) ? e.path : `${FROM}/${e.path}`; // it lay there then
   const ext = extname(path);
   const plain = `${FROM}/${createHash("sha256").update(e.path).digest("hex").slice(0, 12)}${/^\.\w{1,10}$/.test(ext) ? ext : ""}`;
@@ -272,6 +268,8 @@ function putFile(dir: string, from: string, e: LeftFile, l: LeftOut): void {
   }
   throw new Error("no name left for it");
 }
+/** As the Log is, whatever the record says: it can have been written before those came, when the disk was full just then. */
+export const stillMissing = (l: LeftOut | undefined, holes: Stretch[]): LeftHole[] => (l?.missing ?? []).flatMap((m) => ((n) => (n ? [{ ...m, entries: n }] : []))(within(holes, m.at.from, m.at.to).reduce((n, x) => n + x.to - x.from + 1, 0)));
 /** What this Log lost before it came here. */
 export function holesIn(db: Database): Stretch[] {
   const out: Stretch[] = [];
