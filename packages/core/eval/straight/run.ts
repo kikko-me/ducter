@@ -6,7 +6,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addsQuestion, asksQuestion, settlesQuestion } from "../../src/straight-answer.ts";
+import { asksQuestion, settlesQuestion } from "../../src/straight-answer.ts";
 import { DUCTER, WORK_SYSTEM, workPick, workPrompt, type WorkOption, type WorkTalk } from "../../src/straight-read.ts";
 
 type Case = { name: string; works: WorkOption[]; text: string; want: string[]; said?: WorkTalk["said"]; shown?: WorkTalk["shown"]; reply?: WorkTalk["reply"]; asks?: "asks" | "both" | "no" };
@@ -62,24 +62,17 @@ const CASES: Case[] = [
   { name: "两件", works: app, said: jian, text: "首页好了吗？好了的话把导出按钮挪到右上角", want: ["B"], asks: "both" },
   { name: "thanks", works: site, said: calm, text: "Lovely, thank you!", want: ["A", DUCTER], asks: "no" },
 ];
-/** What the task says after Ducter answered "It is still loading the big ones; I can't say how many yet." */
-/** What Ducter told them, and what the task says after it: a correction always counts, however short. */
-const AFTER: [string, string, "adds" | "no"][] = [
-  ["The second is ahead.", "No, the first.", "adds"],
-  ["The second is ahead, by three points.", "The second is ahead, but only by one point.", "adds"],
-  ["It isn't known yet: it is on the third of five.", "The second.", "adds"],
-  ["第二组领先。", "刚才说错了，是第一组。", "adds"],
-  ["The second is ahead, by three points.", "The second one leads by 3 points.", "no"],
-  ["The second is ahead, by three points.", "Starting the fourth run now.", "no"],
-];
-const LATER: [string, "adds" | "no"][] = [
-  ["The page loads 42 photos, 61 MB in all.", "adds"],
-  ["I'm still counting the photos the page loads.", "no"],
-  ["Running the next check now.", "no"],
-  ["The buttons are green now.", "adds"],
-];
 /** What the task had said by the time its question is looked at: first words (shown), then what came later. */
 const SAID: { name: string; text: string; shown: string; later: string[]; want: string }[] = [
+  // After Ducter's word nothing of the task's was shown yet: every remark is read, so one taken for the answer costs it.
+  { name: "after Ducter, remark", text: "Is the third one in?", shown: "", later: ["Now I'm reading the third part of the sorter, then I run its small test once more."], want: "open" },
+  { name: "after Ducter, remarks", text: "Which one is ahead?", shown: "", later: ["Set 3 has 40 photos. Reading them.", "The test needs a newer Bun; installing it.", "Starting set 4."], want: "open" },
+  { name: "after Ducter, close to it", text: "How long will it still take?", shown: "", later: ["The third part took 40 seconds.", "Running the fourth part now."], want: "open" },
+  { name: "after Ducter, answer", text: "Is the third one in?", shown: "", later: ["Reading the notes.", "To your question: the third one is in, 69.50 points."], want: "p2" },
+  { name: "after Ducter, correction", text: "Which one is ahead?", shown: "", later: ["No, the first one is ahead since this run."], want: "p1" },
+  { name: "after Ducter, beside it", text: "Will it be done before six?", shown: "", later: ["Set 7 of 12 is done. On to set 8."], want: "open" },
+  { name: "after Ducter, how long, told", text: "How long will it still take?", shown: "", later: ["The fourth part is through.", "About ten more minutes: two parts are left."], want: "p2" },
+  { name: "在 Ducter 之后", text: "哪组最好？", shown: "", later: ["开始跑第 4 组。", "第 4 组的照片少了两张，先补上。"], want: "open" },
   { name: "looking, silence", text: "Which one is ahead?", shown: "Looking now.", later: [], want: "open" },
   { name: "looking, answer later", text: "Which one is ahead?", shown: "Let me check the results so far.", later: ["Reading the notes of sets 1 to 5.", "Set 2 is ahead at 71 percent, three points over set 4.", "Starting set 6."], want: "p2" },
   { name: "answer in two pieces", text: "Which set is best, and why?", shown: "Looking now.", later: ["Reading the notes.", "Set 2 is best, at 71 percent.", "It is ahead because its photos are lit from one side only."], want: "p2-3" },
@@ -132,14 +125,12 @@ const small = async (name: string, q: ReturnType<typeof asksQuestion>, want: str
 };
 const more = [
   ...CASES.filter((c) => c.asks !== undefined).map((c) => () => small(`asks, ${c.name}`, asksQuestion(c.text, c.reply?.quote), c.asks!)),
-  ...AFTER.map(([told, now, want]) => () => small(`after Ducter: ${now}`, addsQuestion({ text: "Which one is ahead?", told, now }), want)),
-  ...LATER.map(([now, want]) => () => small(`adds, ${now}`, addsQuestion({ text: "Which photos does the page load, and how many? And make the buttons green.", told: "It is still going through the photos, so I can't say how many yet.", now }), want)),
 ];
 const settled = SAID.flatMap((c) => Array.from({ length: runs }, () => () => small(`settled, ${c.name}`, settlesQuestion({ text: c.text, shown: c.shown, later: c.later }), c.want, asksQuestion(c.text))));
 if (process.argv[4] === "said") more.length = 0;
 at = 0;
 await Promise.all(Array.from({ length: 4 }, async () => { while (at < more.length) await more[at++]!(); }));
-console.log(`asks something, adds something: right ${good} of ${all}`);
+console.log(`asks something: right ${good} of ${all}`);
 [good, all, at] = [0, 0, 0];
 await Promise.all(Array.from({ length: 4 }, async () => { while (at < settled.length) await settled[at++]!(); }));
 console.log(`answered by what it has said: right ${good} of ${all}`);

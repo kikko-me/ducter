@@ -78,10 +78,10 @@ type Pick = (q: DecideQuestion) => string | Promise<string>;
 const settles = (q: DecideQuestion) => {
   const [asked, said] = [q.state.split("SHOWN:")[0]!, q.state.split("SHOWN:")[1]!.split(/\n\n(?=p\d)/)];
   if (!/\?|explain/.test(asked)) return "no";
-  const at = said.findIndex((t) => t.includes("point"));
+  const at = said.findIndex((t) => /point|NEW|69\.50/.test(t));
   return at < 0 ? "open" : at === 0 ? "shown" : `p${at}`;
 };
-const meaning = (q: DecideQuestion): string => (q.id.startsWith("settles") ? settles(q) : q.id.startsWith("asks") ? (/\?|？|explain/.test(q.state) ? "asks" : "no") : q.id.startsWith("adds") ? (q.state.includes("NEW") ? "adds" : "no") : q.options[0]!.id);
+const meaning = (q: DecideQuestion): string => (q.id.startsWith("settles") ? settles(q) : q.id.startsWith("asks") ? (/\?|？|explain/.test(q.state) ? "asks" : "no") : q.options[0]!.id);
 
 function open(clock: FakeClock, script: (t: ScriptedTurn, n: number) => Promise<void> | void, pick: Pick, again = false) {
   const woke: LogEvent[] = [];
@@ -107,7 +107,8 @@ function open(clock: FakeClock, script: (t: ScriptedTurn, n: number) => Promise<
         },
       }),
   });
-  const runner = createRunner(core, { harness: echoing(port), newId: () => "t1", archiveSweepMs: 0 });
+  const starts: HarnessPort = { ...port, start: async (o) => (hang ? new Promise<never>(() => {}) : port.start(o)) };
+  const runner = createRunner(core, { harness: echoing(starts), newId: () => "t1", archiveSweepMs: 0 });
   core.setRunner(runner);
   const stop = async () => {
     await runner.dispose();
@@ -161,13 +162,13 @@ test("the shape of 28 December: asked in the middle of a long turn, read at once
   expect(h.core.straightHelps!(m.seq)).toMatchObject({ taskId: "t1" });
   h.partnerSays(m.seq, "Two things: it reads every file twice, and it sorts before it filters.");
   expect(h.line(m.seq)).toEqual({ words: "Why the sorter is slow", taskId: "t1", state: "done", straight: "answered" });
-  // What the task says later on the same is not said again, and its own end is told as any other.
+  // The task's own answer is shown when it comes, also where it says the same; its end is told as any other.
   turn.say("As for the question: it reads every file twice and sorts before it filters.");
   await Bun.sleep(60);
   turn.end();
   await waitFor(() => h.core.tasks.get("t1")?.residency === "warm", "its turn is over");
   await pass(clock, 3_600_000);
-  expect(h.answers(m.seq)).toEqual(["ducter: Two things: it reads every file twice, and it sorts before it filters."]);
+  expect(h.answers(m.seq)).toEqual(["ducter: Two things: it reads every file twice, and it sorts before it filters.", "task: As for the question: it reads every file twice and sorts before it filters."]);
   expect(h.wokeFor(m.seq)).toBe(1);
 });
 
@@ -224,7 +225,7 @@ test("answered in time by the task: nothing else happens", async () => {
   await pass(clock, ANSWER_MS * 3);
   expect(h.answers(m.seq)).toEqual(["task: The second, by three points."]);
   expect(h.wokeFor(m.seq)).toBe(0);
-  expect(h.asked.filter((q) => q.door === "reply").map((q) => q.id)).toEqual(["settles.v3"]);
+  expect(h.asked.filter((q) => q.door === "reply").map((q) => q.id)).toEqual(["settles.v4"]);
   turn.end();
 });
 
@@ -371,7 +372,7 @@ test("a restart between the first words and the look: looked at by the new home"
   expect(again.core.straightHelps!(m.seq)).toMatchObject({ said: "Looking now." });
 });
 
-test("the task answers after Ducter was asked: before Ducter begins it is the answer, while Ducter is at it it waits", async () => {
+test("the task answers after Ducter was asked: before Ducter begins, while it writes, after it had nothing to say: shown at once", async () => {
   const clock = new FakeClock();
   const turn = longTurn();
   const h = await atWork(clock, turn);
@@ -392,27 +393,26 @@ test("the task answers after Ducter was asked: before Ducter begins it is the an
   const b = await ask("And which one is ahead now?");
   expect(h.core.straightStill!(b.seq)).toBe(true);
   turn.say("Still the second, by three points.");
-  await pass(clock, 600_000);
-  expect(h.answers(b.seq)).toEqual([]);
-  h.core.straightHelped!(b.seq, false); // that turn broke off: it waits for Ducter no longer
-  await Bun.sleep(30);
+  await Bun.sleep(60);
   expect(h.answers(b.seq)).toEqual(["task: Still the second, by three points."]);
+  h.core.straightHelped!(b.seq, false); // that turn broke off: nothing is left for another
   expect(h.core.straightStill!(b.seq)).toBe(false);
-  // Ducter finds nothing to say: what the task said meanwhile is told when its turn ends.
+  // Ducter finds nothing to say.
   const c = await ask("Which one is it by now?");
   expect(h.core.straightStill!(c.seq)).toBe(true);
+  h.core.straightHelped!(c.seq, true);
   turn.say("The first, by a point.");
   await Bun.sleep(60);
-  h.core.straightHelped!(c.seq, true);
-  await finish(h, turn);
   expect(h.answers(c.seq)).toEqual(["task: The first, by a point."]);
+  await finish(h, turn);
+  expect(h.answers(c.seq)).toHaveLength(1);
 });
 
 test("a correction of what Ducter said, short, and nobody can read it: shown", async () => {
   const clock = new FakeClock();
   const turn = longTurn();
   const h = await atWork(clock, turn, (q) => {
-    if (q.id.startsWith("adds")) throw new Error("timed out");
+    if (q.id.startsWith("settles")) throw new Error("timed out");
     return meaning(q);
   });
   const m = h.say("Which one is ahead?");
@@ -422,8 +422,6 @@ test("a correction of what Ducter said, short, and nobody can read it: shown", a
   await pass(clock, ANSWER_MS + 1);
   h.partnerSays(m.seq, "The second.");
   turn.say("No, the first.");
-  await Bun.sleep(40);
-  turn.end();
   await waitFor(() => h.answers(m.seq).length === 2, "the correction");
   expect(h.answers(m.seq)).toEqual(["ducter: The second.", "task: No, the first."]);
   turn.end();
@@ -533,7 +531,7 @@ async function owed(h: Home, clock: FakeClock, turn: ReturnType<typeof longTurn>
 
 test("A short answer after 'not known yet' is shown", async () => {
   const clock = new FakeClock(), turn = longTurn();
-  const h = await atWork(clock, turn, (q) => (q.id.startsWith("adds") ? "adds" : plain(q)));
+  const h = await atWork(clock, turn, plain);
   const m = await owed(h, clock, turn, "Is the third one in?");
   h.partnerSays(m.seq, "That isn't known yet; it is still measuring.");
   turn.say("Yes, it's in: 69.50.");
@@ -602,7 +600,7 @@ test("Two questions, the task answers while Ducter is busy elsewhere: said once"
 });
 test("The result, then the turn ends while it is still being read (2 s for a real model)", async () => {
   const clock = new FakeClock(), turn = longTurn();
-  const h = await atWork(clock, turn, async (q) => (q.id.startsWith("adds") ? (await Bun.sleep(150), plain(q)) : plain(q)));
+  const h = await atWork(clock, turn, async (q) => (q.id.startsWith("settles") ? (await Bun.sleep(150), plain(q)) : plain(q)));
   const m = await owed(h, clock, turn, "Is the third one in?");
   h.partnerSays(m.seq, "That isn't known yet.");
   turn.say("NEW: the third is in, 69.50, slower than the second.");
@@ -665,7 +663,7 @@ test("A stopped task, 'go on', and the second read times out: it goes on", async
 });
 test("Its own turn ends with the answer and the read times out", async () => {
   const clock = new FakeClock(), turn = longTurn();
-  const h = await atWork(clock, turn, (q) => { if (q.id.startsWith("adds")) throw new Error("timed out"); return plain(q); });
+  const h = await atWork(clock, turn, (q) => { if (q.id.startsWith("settles")) throw new Error("timed out"); return plain(q); });
   const m = await owed(h, clock, turn, "Is the third one in?");
   h.partnerSays(m.seq, "That isn't known yet.");
   turn.say("NEW: the third is in, 69.50, slower than the second."); turn.end();
@@ -691,18 +689,6 @@ test("An instruction with the reader out (limits): nobody woken", async () => {
   await pass(clock, ANSWER_MS + 1);
   const n = h.wokeFor(m.seq); turn.end();
   expect(n).toBe(0);
-});
-test("Ducter's own turn takes over 90 s after the task spoke: one answer", async () => {
-  const clock = new FakeClock(), turn = longTurn();
-  const h = await atWork(clock, turn);
-  const m = await owed(h, clock, turn, "Which one is ahead?");
-  expect(h.core.straightStill!(m.seq)).toBe(true); // it begins
-  turn.say("The second one, by three points.");
-  await Bun.sleep(50);
-  await pass(clock, 90_001);
-  h.partnerSays(m.seq, "The second, three points up.");
-  const a = h.answers(m.seq); turn.end();
-  expect(a).toHaveLength(1);
 });
 test("'both', and the task fails: Ducter isn't told the task still does it", async () => {
   expect(helpLine({ taskId: "t1", title: "x" }, () => "failed")).not.toContain("does what they ask to have done");
@@ -775,7 +761,7 @@ test("A turn's end that waits behind a slow read is about that turn, not the nex
 test("What it says between its first words and the answer stays on its card, whatever a reading would say", async () => {
   const clock = new FakeClock();
   const turn = longTurn();
-  const h = await atWork(clock, turn, (q) => (q.id.startsWith("adds") ? "adds" : meaning(q)));
+  const h = await atWork(clock, turn, meaning);
   const m = await heard(h, turn, "Which one is ahead?", "Looking now.");
   turn.say("Reading the third set.");
   await Bun.sleep(40);
@@ -807,16 +793,16 @@ class Running extends FakeClock {
 }
 test("An hour of remarks after Ducter's answer isn't poured into the conversation", async () => {
   const clock = new FakeClock(), turn = longTurn();
-  const h = await atWork(clock, turn); // "adds" is read right: "no" unless NEW
+  const h = await atWork(clock, turn);
   const m = await ask1(h, clock, turn, "Is the third one in?");
   h.partnerSays(m.seq, "Not known yet.");
   await Bun.sleep(30);
   clock.advance(1); 
   for (let i = 0; i < 45; i++) { turn.say(`Now I'm reading part ${i} of the sorter, then I run its small test once more to see.`); await Bun.sleep(12); }
   await pass(clock, 3_600_000);
-  await finish(h, turn);
-  const task = h.answers(m.seq).filter((a) => a.startsWith("task"));
-  expect(task).toEqual([]);
+  expect(h.answers(m.seq)).toEqual(["ducter: Not known yet."]);
+  turn.say("All parts are measured."); await finish(h, turn); // what came of it is said, that alone
+  expect(h.answers(m.seq)).toEqual(["ducter: Not known yet.", "task: All parts are measured."]);
 });
 test("One result among them: that is shown, not every remark with it", async () => {
   const clock = new FakeClock(), turn = longTurn();
@@ -839,19 +825,6 @@ test("The task speaks while Ducter's turn is under way: nothing spins", async ()
   const a = clock.set; const cpu = process.cpuUsage(); await Bun.sleep(1000); const n = clock.set - a; const c = process.cpuUsage(cpu);
   h.partnerSays(m.seq, "Not known yet."); await finish(h, turn);
   expect(n).toBeLessThan(20);
-});
-test("Two questions, Ducter answers both in one message, the task says the same: not said again", async () => {
-  const clock = new FakeClock(), turn = longTurn();
-  const h = await atWork(clock, turn);
-  const a = h.say("Is the third one in?"), b = h.say("And how long still?");
-  await sent(h, a.seq, "sent"); await sent(h, b.seq, "sent"); turn.step(); await sent(h, b.seq, "read");
-  await pass(clock, ANSWER_MS + 1);
-  h.core.straightStill!(a.seq); h.core.straightStill!(b.seq);
-  h.core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "The third is in, ten minutes more.", replyTo: b.seq } });
-  h.core.straightHelped!(a.seq, true); h.core.straightHelped!(b.seq, true);
-  turn.say("As asked: the third is in, and it takes ten minutes more."); await Bun.sleep(80);
-  await finish(h, turn);
-  expect([...h.answers(a.seq), ...h.answers(b.seq)]).toEqual(["ducter: The third is in, ten minutes more."]);
 });
 test("The same, and the task is let go of unheard: Ducter knows it answered both", async () => {
   const clock = new FakeClock(), turn = longTurn();
@@ -893,9 +866,10 @@ test("Two hours, a remark every 20 s, every reading right", async () => {
   const m = await ask1(h, clock, turn, "Is the third one in?");
   h.partnerSays(m.seq, "Not known yet."); await Bun.sleep(20);
   for (let i = 0; i < 360; i++) { turn.say(`Now I'm reading part ${i} of the sorter, then I run its small test once more to see.`); await Bun.sleep(9); clock.advance(20_000); }
-  await Bun.sleep(100); await finish(h, turn);
-  const t = h.answers(m.seq).filter((a) => a.startsWith("task"));
-  expect(t).toHaveLength(0);
+  await Bun.sleep(100);
+  expect(h.answers(m.seq)).toEqual(["ducter: Not known yet."]);
+  expect(h.asked.length).toBeLessThan(75); // a day has a limit on readings, for the whole home
+  await finish(h, turn);
 }, 40000);
 test("Nothing spins while Ducter answers, on a task with 4000 steps since the question", async () => {
   const clock = new Running(), turn = longTurn();
@@ -922,7 +896,7 @@ test("a minute with a question, remarks, Ducter's long turn and a late answer: f
     await Bun.sleep(12);
   }
   expect(clock.set - timers).toBeLessThan(40); // the home's own among them: one a second and a few
-  expect(h.asked.length - readings).toBeLessThan(4);
+  expect(h.asked.length - readings).toBeLessThan(6); // once Ducter was asked, no oftener than every 15 s
   h.partnerSays(m.seq, "Not known yet.");
   await finish(h, turn);
 }, 20_000);
@@ -945,3 +919,127 @@ test("the turn's end closes a question Ducter has answered: what the next turn s
   await finish(h, second);
   expect(h.answers(m.seq)).toEqual(["ducter: Not known yet."]);
 });
+
+// ---------- Ducter's word fills the silence, the task's answer still comes (the third independent check) ----------
+
+let hang = false; // an agent that never starts
+const all = (h: Home, from: number) => h.core.log.read({ stream: "channel", fromSeq: from + 1, limit: 200, kinds: ["ai_msg"] }).map((e) => e.body as Bodies["ai_msg"]).map((a) => `${a.by ? "task" : "ducter"}: ${a.text}`);
+test("Ducter: not known yet; the task's real answer, then an hour more, ending on other words", async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  const helps = h.wokeFor(m.seq) === 1 && !!h.core.straightHelped;
+  if (helps) { h.core.straightStill!(m.seq); h.partnerSays(m.seq, "Not known yet, it is measuring."); }
+  await pass(clock, 30_000);
+  turn.say("To your question: the third one is in, 69.50 points."); await Bun.sleep(60);
+  expect(all(h, m.seq).join("|")).toContain("69.50"); // at once
+  await pass(clock, 3_600_000);
+  turn.say("All five parts are measured and the table is written."); await finish(h, turn);
+  expect(all(h, m.seq).join("|")).toContain("69.50");
+});
+test("The task answers while Ducter is writing", async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  h.core.straightStill?.(m.seq);
+  turn.say("To your question: the third one is in, 69.50 points."); await Bun.sleep(60);
+  if (h.core.straightHelped) h.partnerSays(m.seq, "Not known yet, it is measuring.");
+  await pass(clock, 600_000);
+  turn.say("All five parts are measured and the table is written."); await finish(h, turn);
+  expect(all(h, m.seq).join("|")).toContain("69.50");
+});
+test("Ducter was wrong, the task corrects it and goes on", async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+  const m = await ask1(h, clock, turn, "Which one is ahead?");
+  if (h.core.straightStill) { h.core.straightStill(m.seq); h.partnerSays(m.seq, "The second."); }
+  await Bun.sleep(30);
+  turn.say("No, the first one is ahead since this run, by a point."); await Bun.sleep(60);
+  expect(all(h, m.seq).join("|")).toContain("first one is ahead");
+  await pass(clock, 600_000); turn.say("All five parts are measured and the table is written."); await finish(h, turn);
+  expect(all(h, m.seq).join("|")).toContain("first one is ahead");
+});
+test("Ducter had nothing to say, then the task answers and goes on", async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  h.core.straightStill?.(m.seq); h.core.straightHelped?.(m.seq, true); await Bun.sleep(30);
+  turn.say("To your question: the third one is in, 69.50 points."); await Bun.sleep(60);
+  await pass(clock, 600_000); turn.say("All five parts are measured and the table is written."); await finish(h, turn);
+  expect(all(h, m.seq).join("|")).toContain("69.50");
+});
+test("A finished task whose agent never starts: somebody answers, no loop", async () => {
+  const clock = new FakeClock(), turn = longTurn(); let h = open(clock, (t) => turn.run(t), meaning);
+  await h.runner.openTask({ persona: "default", title: "Why the sorter is slow", brief: "Find the slow part", harness: "claude-code" });
+  await h.runner.whenStarted("t1"); await waitFor(() => h.core.tasks.get("t1")?.residency === "warm" && !!h.core.tasks.get("t1")?.lastReport, "done");
+  await Bun.sleep(50); await h.stop(); stops.length = 0;
+  h = open(clock, (t) => turn.run(t), meaning, true); hang = true;
+  try {
+    const m = h.say("Why is the third one slower?"); await Bun.sleep(100);
+    for (let i = 0; i < 70; i++) { clock.advance(10_000); await Bun.sleep(3); }
+    let timers = 0; const st = clock.setTimeout.bind(clock); clock.setTimeout = (f, ms) => { if (ms <= 1000) timers++; return st(f, ms); };
+    for (let i = 0; i < 20; i++) { clock.advance(1_000); await Bun.sleep(3); }
+    expect(h.wokeFor(m.seq)).toBe(1);
+    expect(timers).toBe(0);
+  } finally { hang = false; }
+}, 20000);
+test("A second question answered while Ducter is at the first: shown at once", async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  h.core.straightStill?.(m.seq);
+  const b = h.say("Which file is it in?"); await sent(h, b.seq, "sent"); turn.step(); await sent(h, b.seq, "read");
+  turn.say("It is in sort.ts, at the top."); await Bun.sleep(60); await pass(clock, 120_000);
+  const before = all(h, m.seq).join("|").includes("sort.ts"); 
+  if (h.core.straightHelped) h.partnerSays(m.seq, "Not known yet.");
+  await finish(h, turn);
+  expect([before, all(h, m.seq).join("|").includes("sort.ts")]).toEqual([true, true]);
+});
+
+for (const at of ["Ducter asked", "Ducter answered"] as const)
+  test(`a restart after ${at}: the new home still knows, and doesn't ask it again by itself`, async () => {
+    const clock = new FakeClock(), turn = longTurn();
+    let h = await atWork(clock, turn);
+    const m = await ask1(h, clock, turn, "Is the third one in?");
+    if (at === "Ducter answered") h.partnerSays(m.seq, "Not known yet.");
+    await h.stop(); stops.length = 0;
+    h = open(clock, (t) => longTurn().run(t), meaning, true);
+    await Bun.sleep(80);
+    for (let i = 0; i < 30; i++) { clock.advance(10_000); await Bun.sleep(4); }
+    expect(h.wokeFor(m.seq)).toBe(0); // the partner finds what it owes in the Log (partner.ts)
+    expect(h.core.straightHelps!(m.seq)).toMatchObject({ taskId: "t1", ...(at === "Ducter answered" ? { answered: true } : {}) });
+    expect(h.core.straightHelps!(m.seq)?.answered).toBe(at === "Ducter answered" ? true : undefined);
+  }, 20000);
+test("one message of Ducter's answers two questions, and a restart before its turn is over: neither is owed any more", async () => {
+  const clock = new FakeClock(), turn = longTurn();
+  let h = await atWork(clock, turn);
+  const a = h.say("Is the third one in?"), b = h.say("And how long still?");
+  await sent(h, a.seq, "sent"); await sent(h, b.seq, "sent"); turn.step(); await sent(h, b.seq, "read");
+  await pass(clock, ANSWER_MS + 1);
+  h.core.straightStill!(a.seq); h.core.straightStill!(b.seq);
+  h.core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "Neither is known yet.", replyTo: b.seq } });
+  await h.stop(); stops.length = 0;
+  h = open(clock, (t) => longTurn().run(t), meaning, true);
+  await Bun.sleep(80);
+  for (const m of [a, b]) expect(h.core.straightHelps!(m.seq)).toMatchObject({ answered: true });
+});
+for (const over of [false, true]) test(`Ducter busy for 20 minutes with something else${over ? ", the task's turn over" : ""}: no timers, no readings`, async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn, (q) => (q.id.startsWith("settles") ? "open" : meaning(q)));
+  const m = h.say("Is the third one in?"); await sent(h, m.seq, "sent"); turn.step(); await sent(h, m.seq, "read");
+  turn.say("Looking now."); await Bun.sleep(40); turn.say("Reading the third part of it now."); await Bun.sleep(40);
+  await pass(clock, ANSWER_MS + 1);
+  if (over) await finish(h, turn);
+  await pass(clock, 20_000);
+  const a = h.asked.length; let timers = 0; const st = clock.setTimeout.bind(clock); clock.setTimeout = (f, ms) => { if (ms <= 1000) timers++; return st(f, ms); };
+  for (let i = 0; i < 400; i++) { clock.advance(3_000); await Bun.sleep(2); }
+  expect([h.wokeFor(m.seq), timers, h.asked.length - a]).toEqual([1, 0, 0]);
+  if (!over) turn.end();
+}, 20000);
+test("the answer waits to be read when Ducter's home restarts: the new home reads it", async () => {
+  const clock = new FakeClock(), turn = longTurn();
+  let h = await atWork(clock, turn);
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  h.partnerSays(m.seq, "Not known yet.");
+  turn.say("Reading the third part."); await Bun.sleep(40); // read at once, so the next waits its 15 s
+  turn.say("NEW: the third is in, 69.50."); await Bun.sleep(40);
+  expect(h.answers(m.seq)).toEqual(["ducter: Not known yet."]);
+  await h.stop(); stops.length = 0;
+  h = open(clock, (t) => longTurn().run(t), meaning, true);
+  await Bun.sleep(80); await pass(clock, 20_000);
+  expect(h.answers(m.seq).filter((a) => a.includes("69.50"))).toHaveLength(1);
+}, 20000);
