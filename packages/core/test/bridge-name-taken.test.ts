@@ -15,7 +15,7 @@ const saved = (o: Partial<Saved> = {}): Saved => ({ name: "ducter-on-hel", agent
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((fn) => fn()));
 
-function rig(backend: "cloud" | "local", kept: Saved[], opts: { noList?: boolean } = {}) {
+function rig(backend: "cloud" | "local", kept: Saved[], opts: { noList?: boolean; managed?: boolean; readFails?: number } = {}) {
   const t = tempDir();
   cleanups.push(t.cleanup);
   const dataDir = join(t.dir, "data");
@@ -32,18 +32,19 @@ function rig(backend: "cloud" | "local", kept: Saved[], opts: { noList?: boolean
     if (a === "bridge setup") return say({ state: "enable_needed", backend, candidates: [{ id: "me", label: "Only me", kind: "personal", write_default: true }] });
     if (a === "agents context list") return opts.noList ? { code: 2, out: "", err: "error: unrecognized subcommand 'list'" } : say({ count: kept.length, contexts: kept });
     if (a.startsWith("agents show")) return say({ agent: { id: args[2], source_app: "ducter" } });
-    if (a.startsWith("bridge connections list")) return say({ connections: made, next_connection_id: null });
+    if (a.startsWith("bridge connections list")) return say({ connections: made, next_connection_id: null, ...(opts.managed ? { coverage: "server_managed", revoke_scope: "server_connection" } : {}) });
     if (a.startsWith("bridge connections connect")) {
       const ctx = val("--context");
       names.push(ctx);
       const old = kept.find((k) => k.name === ctx);
       const same = old?.matches_destination && old.agent_id === val("--agent-id") && old.space_id === val("--space-id");
-      if (old && (backend === "cloud" ? old.source === "manual" || !same : !same)) return { code: 1, out: "", err: "error: This Context name already has a manual selection; choose another --context name" };
-      const connection = { connection_id: "c-1", agent_id: val("--agent-id"), state: "active", client_label: ctx };
+      if (old && !opts.managed && (backend === "cloud" ? old.source === "manual" || !same : !same)) return { code: 1, out: "", err: "error: This Context name already has a manual selection; choose another --context name" };
+      const connection = { connection_id: "c-1", agent_id: val("--agent-id"), state: "active", client_label: opts.managed ? "hel" : ctx, ...(opts.managed ? { device_label: "hel", home_id: "h1" } : {}) };
+      if (opts.managed && !old) kept.push(saved({ name: ctx, agent_id: val("--agent-id") }));
       made = [connection];
       return say({ state: "connected", backend, agent_context: ctx, connection, selection: { scope: { space_id: "me" } } });
     }
-    if (a.startsWith("--agent-context") && a.endsWith("bridge setup")) return say({ state: "enabled" });
+    if (a.startsWith("--agent-context") && a.endsWith("bridge setup")) return (opts.readFails ?? 0) > 0 ? (opts.readFails!--, { code: 1, out: "", err: "error: timed out" }) : say({ state: "enabled" });
     return say({});
   };
   const link = createBridgeLink({ dataDir, identity: () => "ducter", home: () => "hel", run, env: { PATH: "" } });
@@ -83,4 +84,17 @@ test("an nmem that can't list its names: the first name, as before", async () =>
   const r = rig("cloud", [], { noList: true });
   await r.link.connect();
   expect(r.names).toEqual(["ducter-on-hel"]);
+});
+
+// Such a server's names look like another server's in the list. Counting them as held gave every retry
+// a new name, and left the connection before it live.
+test("a Local server that keeps the connections itself: a retry keeps its name, for the partner and a helper", async () => {
+  const p = rig("local", [], { managed: true, readFails: 2 });
+  for (let i = 0; i < 3; i++) (await p.link.connect(), await p.link.view());
+  expect(p.names.length).toBeGreaterThan(1);
+  expect([...new Set(p.names)]).toEqual(["ducter-on-hel"]);
+  const h = rig("local", [], { managed: true, readFails: 2 });
+  for (let i = 0; i < 3; i++) await h.link.connectAs("ducter-helper", "Helper", "card");
+  expect(h.names.length).toBeGreaterThan(1);
+  expect([...new Set(h.names)]).toEqual(["ducter-helper-on-hel"]);
 });

@@ -775,9 +775,12 @@ export function createBridgeLink(opts: {
    * connect saves its name as a "manual" selection, and a Cloud connect then refuses that name for
    * good, whichever server it was for (as any connect does a name kept for another server, identity
    * or place). They are left as they are; this home takes its next name. An nmem that can't list
-   * them: none, as before.
+   * them: none, as before. A Local server that keeps each device's connections saves their names
+   * under its own address, so this home's own look like another server's: there, none either, or
+   * every retry would leave one more connection behind.
    */
   const namesTaken = async (agent: string, spaceId: string, local: boolean): Promise<Set<string>> => {
+    if (local && listManaged) return new Set();
     const l = await run(["agents", "context", "list"]);
     const all = l && l.code === 0 ? jsonIn(l.out)[0]?.contexts : undefined;
     const mine = (c: any) => c?.agent_id === agent && c?.space_id === spaceId && c?.matches_destination !== false && (local || c?.source !== "manual");
