@@ -142,9 +142,6 @@ export function createStalls(o: {
 
   const over = (taskId: string, wait = false) => {
     log.append({ stream: taskStream(taskId), origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", raw: { stalls: 0 } } });
-    // Left stopped no more, also where its card stays blocked (its computer is away). On its state: a restart reads that, not the steps.
-    const was = tasks.get(taskId);
-    if (was?.left) log.append({ stream: taskStream(taskId), origin: "system", kind: "task_state", body: { taskId, attention: was.attention, residency: was.residency, ...(was.reason ? { reason: was.reason } : {}), ...(was.waitsFor ? { waitsFor: was.waitsFor } : {}), left: false } });
     const id = cards.get(taskId);
     cards.delete(taskId);
     asking.delete(taskId);

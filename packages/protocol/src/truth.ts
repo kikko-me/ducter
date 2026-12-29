@@ -12,7 +12,7 @@
 // person put down (`dropped`) or one a successor replaced (`superseded`) has ended; it is never a
 // rest, never asks, waits or counts, and `onHandTruth` leaves it out of all six lists (issue #293).
 
-import type { Attention } from "./index.ts";
+import type { Attention, Residency } from "./index.ts";
 
 export type TruthState = "working" | "needs_you" | "waiting" | "stopped" | "done" | "failed" | "ended";
 
@@ -51,6 +51,8 @@ export interface TruthHeld {
   at?: string;
   /** look: it was to wait until then at most. */
   until?: string;
+  /** D1229: how many things came in meanwhile and wait with it: news, results, rounds, hand-overs. Never their own words. */
+  came?: number;
   /** Its computer is away and it may still be running there: that computer's name. It is stopped once it is back. */
   away?: string;
 }
@@ -72,9 +74,18 @@ export interface TaskTruth {
   since?: string;
 }
 
-/** D1164: the person left it stopped, and nothing has moved it since. The one rule: core's truth and the
- *  card under the person's message both read it, and the clients read those. */
-export const leftStopped = (c: { left?: true; attention: Attention; rounds?: { paused?: unknown } } | undefined): boolean => !!c?.left && c.attention === "blocked" && !c.rounds?.paused;
+const OVER = new Set<Attention>(["done", "done_claimed", "failed", "dropped", "superseded"]);
+/**
+ * D1164, D1229: the person stopped it, and it rests: never "at work" unless a turn really runs (`away`: on a
+ * computer that is away, where nobody can tell). Finished work stays finished. The one rule: core's truth and the
+ * card under the person's message both read it, and the clients read those.
+ */
+export const leftStopped = (c: { left?: true; attention: Attention; residency?: Residency; pendingDecisionId?: string; rounds?: { paused?: unknown } } | undefined, away = false): boolean => {
+  if (!c?.left || c.rounds?.paused || OVER.has(c.attention)) return false;
+  if (c.attention === "needs_you") return !c.pendingDecisionId;
+  const runs = (c.attention === "working" || c.attention === "queued") && (c.residency === "hot" || c.residency === "provisioning");
+  return away || !runs;
+};
 
 /** Another holder of the same outside thing, shown as an attribute on the holder's row (D661 §5). */
 export interface TruthAttr {

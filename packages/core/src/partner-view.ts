@@ -269,6 +269,7 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
   const tasks: TaskRegistry = {
     get: (t) => ownTask(core.tasks.get(t)),
     list: () => core.tasks.list().filter((c) => whose.ofTask(c.taskId) === id),
+    stopOf: (t) => (ownTask(core.tasks.get(t)) ? core.tasks.stopOf(t) : undefined),
     onHand: () => core.tasks.onHand(),
     namesNow: (_persona, not) => core.tasks.namesNow?.(id, not) ?? [], // D1226: its own rows only
     setState: (t, a, r, why) => core.tasks.setState(t, a, r, why),

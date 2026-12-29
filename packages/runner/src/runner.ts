@@ -509,8 +509,6 @@ interface TaskRt {
   opening?: { id: string; text: string };
   /** D1155: Stops asked for and not yet through, the first one first. */
   stopsAsked?: AskedStop[];
-  /** D1155: the person stopped it and nobody has asked anything since: what Ducter says by itself waits. */
-  stands?: boolean;
   /** D1155: its session said it is in a turn, and no end of that turn came. */
   midTurn?: boolean;
   /** D1155: a turn was running when its computer went: said with the first words when it is back. */
@@ -1671,7 +1669,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (at >= 0) it.at = (t.owed[at]!.at ?? t.owed[at]!.seq) - 0.5;
     t.owed.splice(at < 0 ? t.owed.length : at, 0, it);
     if (at >= 0) logEvent(t, { role: "system", from: "runner", raw: { line: t.owed.map((x) => x.seq) } });
-    if (t.stands || t.owed.every((o) => o === it || o.waits)) markWaits(t, [it], true);
+    if (stood(t) || t.owed.every((o) => o === it || o.waits)) markWaits(t, [it], true);
   }
 
   /** The session took them. */
@@ -1718,13 +1716,13 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   function holdForStop(t: TaskRt, own = false, said?: number): (made: boolean) => void {
     const words = [...new Set([...t.owed, ...t.steers])].filter((o) => !o.waits && !o.settled);
     const door = [...(t.atDoor ?? [])].filter((x) => !x.stopped);
-    const stood = !!t.stands;
-    const me: AskedStop = { words, door, stands: !own && !stood }; // their will, whatever it was doing (D1229)
+    const had = stood(t);
+    const me: AskedStop = { words, door, stands: !own && !had }; // their will, whatever it was doing (D1229)
     (t.stopsAsked ??= []).push(me);
     // rested: no turn is cut off and no word is held, so Continue only has to let it wait again (D1229).
     const rested = !words.length && !door.length && !atWork(t) && !t.running && !t.midTurn;
     if (me.stands) setStands(t, true, said, rested);
-    else if (stood && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true, ...(said ? { stop: said } : {}) } }); // for the words at the door
+    else if (had && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true, ...(said ? { stop: said } : {}) } }); // for the words at the door
     t.stops = (t.stops ?? 0) + 1;
     t.limitStopped = undefined; // the person stopped it: a move no longer starts it by itself
     for (const x of door) x.stopped = true;
@@ -1743,14 +1741,15 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       const words = [...me.words, ...me.door.flatMap((x) => x.it ?? [])];
       // The hold it began is over, with what Ducter said meanwhile; an earlier one is ended by what somebody asked.
       if (me.stands || words.some(theirs)) return endHold(t);
-      if (!t.stands) markWaits(t, words, false);
+      if (!stood(t)) markWaits(t, words, false);
     };
   }
   function setStands(t: TaskRt, stands: boolean, said?: number, rested = false) {
-    if (!!t.stands === stands) return;
-    t.stands = stands || undefined;
+    if (stood(t) === stands) return;
     logEvent(t, { role: "system", from: "runner", raw: { stands, ...(said ? { stop: said } : {}), ...(rested ? { rested } : {}) } });
   }
+  /** Their Stop stands on it: asked of the one reading of the Log (stands.ts), never kept here (D1229). */
+  const stood = (t: TaskRt): boolean => core.tasks.stopOf(t.id)?.why === "stop";
   const compacts = (t: TaskRt, text: string) => t.base.harness === "claude-code" && text.trim() === "/compact";
   /** The person's next words after a Stop, the partner's, or a retry: what it held goes with them. */
   function endHold(t: TaskRt) {
@@ -2612,7 +2611,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     for (const o of t.owed) (o.reasked = !o.had && !!o.maybe), (o.maybe = o.had);
     setState(t, currentAttention(t), t.running || got.more || bgLive(t) ? "hot" : "warm");
     logEvent(t, { role: "system", from: "runner", text: `Ducter restarted; carrying on in the same session${d ? ` on ${d.name}` : ""}`, raw: { attached: { key: row.key, n: row.n } } });
-    if (t.stands) stopThere(t); // it ran on while its computer, or this home, was away
+    if (stood(t)) stopThere(t); // it ran on while its computer, or this home, was away
     void (async () => {
       // The turn had ended and this home stopped before it acted on it.
       if (k.ended && !got.more && !t.running) await onTurnEnd(t, k.ended).catch((err) => logEvent(t, { role: "system", text: `turn end failed: ${preview(String(err), 300)}` }));
@@ -3213,7 +3212,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         } else {
           setState(t, att, "parked");
           // What the person held for after that turn: over with it, though it never ended (the task was done meanwhile).
-          if (wasRunning && t.held.length && att === "done" && !stopped && !t.stands) releaseHeld(t);
+          if (wasRunning && t.held.length && att === "done" && !stopped && !stood(t)) releaseHeld(t);
           if (t.owed.length) void drain(t);
         }
       }
@@ -3244,7 +3243,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   function atDoor(t: TaskRt, cause: TurnCause, asksNothing = false, wanted = false): HeldWhy | undefined {
     if (isTheirs(cause)) return undefined;
     return heldAtDoor(cause, {
-      stopped: t.stands ? "stop" : core.stalls?.paused(t.id) ? "left" : undefined,
+      stopped: stood(t) ? "stop" : core.stalls?.paused(t.id) ? "left" : undefined,
       part: (cause === "news" || cause === "next") && !!core.stoppedByThem?.(t.id),
       unread: t.owed.some((o) => !o.waits && theirs(o)),
       finished: asksNothing && !isBusy(t) && ["done", "done_claimed"].includes(currentAttention(t)) && restsDone(t),
@@ -3427,11 +3426,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   async function deviceBackNow(t: TaskRt, fromAlreadyOnline: boolean) {
     const d = t.ops.device!;
-    if (!t.resumeOnBack && !sayable(t) && !(t.stands && stillThere(t))) return setState(t, currentAttention(t), "parked");
+    if (!t.resumeOnBack && !sayable(t) && !(stood(t) && stillThere(t))) return setState(t, currentAttention(t), "parked");
     try {
       if (await attach(t)) {
         t.resumeOnBack = false;
-        if (currentAttention(t) === "blocked" && !t.stands) setState(t, "working", t.residency);
+        if (currentAttention(t) === "blocked" && !stood(t)) setState(t, "working", t.residency);
         return;
       }
     } catch (err) {
@@ -3596,7 +3595,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * goes back to work with the first thing the agent does. One that waits for something it named stays so.
    */
   function atWorkAgain(t: TaskRt) {
-    if (t.running || t.dropped || t.stands || t.interruptRequested || t.stopping || t.reportedThisTurn || !isBusy(t)) return;
+    if (t.running || t.dropped || stood(t) || t.interruptRequested || t.stopping || t.reportedThisTurn || !isBusy(t)) return;
     if (currentAttention(t) !== "blocked" || t.waits?.size) return;
     t.running = true;
     setState(t, "working", "hot");
@@ -3847,7 +3846,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     // D325: the turn is over and the person held words for after it: they are the next turn
     // (not after a Stop, a failure or a limit: held, the person says them now or changes them).
-    if (!busy && !t.dropped && t.held.length && outcome === "completed" && !stopped && !t.stands && !compactTurn && !compactsNow) {
+    if (!busy && !t.dropped && t.held.length && outcome === "completed" && !stopped && !stood(t) && !compactTurn && !compactsNow) {
       t.nudged = false;
       t.stallNoted = false;
       releaseHeld(t);
@@ -4732,7 +4731,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const at = new Map(evs.map((x) => [x.seq, x.ts]));
       for (const o of t.owed) o.after = t.held.filter((h) => h.at < at.get(o.seq)!).map((h) => h.id);
       t.steers = left.unread;
-      t.stands = left.stands || undefined;
+      // Words somebody asked for ended it as that home went down: the record says so too, and nobody reads it otherwise.
+      if (!left.stands && stood(t)) logEvent(t, { role: "system", from: "runner", raw: { stands: false } });
       // Its next words, or a retry, open it; only the person's own answer is tried once more by each start (#363).
       t.stuck = (t.attention === "failed" && !(t.residency !== "archived" && t.owed.some((o) => o.answer))) || undefined;
       if (t.held.some((h) => evs.some((x) => (x.body as Bodies["task_event"]).clientId === h.id))) setHeld(t, t.held.filter((h) => !evs.some((x) => (x.body as Bodies["task_event"]).clientId === h.id)));
@@ -5603,19 +5603,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   /** What may still run on a computer that is away, though they stopped the task: that computer's name. */
   const runsThere = (t: TaskRt): string | undefined => {
     const d = t.ops.device;
-    if (!d || !t.stands || t.dropped || d.online()) return undefined;
+    if (!d || !stood(t) || t.dropped || d.online()) return undefined;
     return atTurn(t) || t.resumeOnBack || (stillThere(t)?.state as TurnKept | undefined)?.running ? d.name : undefined;
   };
   function stopWhenBack(t: TaskRt) {
-    const att = currentAttention(t);
-    if (att === "working" || att === "queued") setState(t, "blocked", t.residency);
     if (!t.session) return; // taken up again when it is back (deviceBackNow), and stopped then
     const d = t.ops.device!;
     t.stopOff?.();
     t.stopOff = d.onOnline(() => {
       t.stopOff?.();
       t.stopOff = undefined;
-      if (t.stands && !t.dropped && !disposed && t.session && t.ops.device === d) stopThere(t);
+      if (stood(t) && !t.dropped && !disposed && t.session && t.ops.device === d) stopThere(t);
     });
   }
   /** Back, with a turn from before their Stop: that turn ends now. */
@@ -5924,7 +5922,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const waits = runner.waiting!(taskId) > 0;
       if (waits) mayOpen(t);
       // The stop that let it go holds its words no longer; one the person made before still does.
-      if (!t.stands) markWaits(t, [...t.owed, ...t.steers], false), releaseHeld(t);
+      if (!stood(t)) markWaits(t, [...t.owed, ...t.steers], false), releaseHeld(t);
       const merged = t.archiveWhenQuiet;
       if (merged && !waits && !t.session) return (t.archiveWhenQuiet = undefined), void archiveAfterMerge(t, merged);
       void drain(t);
@@ -6253,7 +6251,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     runsThere: (taskId) => ((t) => t && runsThere(t))(tasks.get(taskId)),
     endStop(taskId) {
       const t = tasks.get(taskId);
-      if (!t?.stands) return;
+      if (!t || !stood(t)) return;
       endHold(t);
       void drain(t);
     },

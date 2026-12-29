@@ -143,6 +143,8 @@ export interface TaskRegistry {
   places?(): { taskId: string; place?: TaskCard["place"] }[];
   /** D1226: what lists call this partner's tasks under way now (absent in stubs); `not` leaves that task's out. */
   namesNow?(persona: string, not?: string): string[];
+  /** D1229: the person's Stop that stands on it, and what came in under it (stands.ts); undefined: none. The one place it is asked. */
+  stopOf(taskId: string): import("./stands.ts").TaskStop | undefined;
   onHand(): OnHand;
   setState(taskId: string, attention: Attention, residency: Residency, reason?: string, cant?: import("./index.ts").CantStart, waitsFor?: string): void; // appends task_state
 }
