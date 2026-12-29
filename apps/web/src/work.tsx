@@ -56,6 +56,10 @@ export function waitLine(reason: string): string {
   return t("wait.line", !A.L.style.spaced && /^[A-Za-z0-9#]/.test(r) ? ` ${r}` : r);
 }
 
+/** What a task's own wait is for; the time of its next round says what the round does, which nothing waits for (D1229). */
+export const waitSaid = (w: { reason: string; round?: boolean }): string => (w.round ? roundLine(w.reason) : waitLine(w.reason));
+const roundLine = (does: string): string => ((r) => r && r[0]!.toUpperCase() + r.slice(1))(does.trim());
+
 /** What a wait's card says under it, in words: its deadline, or when a timer is due. */
 export function waitCaption(w: WaiterView): string {
   if (w.until) return tp("wait.until.cap", (when(A.L, w.until)));
@@ -244,8 +248,8 @@ export function GoOn({ id, about, words }: { id: string; about: string; words?: 
   return <Btn kind="secondary" size="sm" label={A.acting(key) ? t("onhand.quiet.go.busy") : t("onhand.quiet.go")} busy={A.acting(key)} about={about} onClick={() => A.continueTask(key, id, words ?? t("onhand.quiet.go"))} />;
 }
 
-/** What a task the person stopped was waiting for, in the words it had while it waited (D1229); "" when nothing. */
-export const heldFor = (task: Task): string => ((h) => (h?.name ? waitLine(h.name) : ""))(heldBy(task));
+/** What a task the person stopped was waiting for (or what its rounds do), in the words it had while it waited (D1229); "" when nothing. */
+export const heldFor = (task: Task): string => ((h) => (h?.name ? waitSaid({ reason: h.name, round: h.kind === "rounds" }) : ""))(heldBy(task));
 
 /** D1229: whether its page says it is stopped, with Continue. One that stopped by itself has its bar over the composer (D1171). */
 export const heldStands = (task: Task): boolean => attention(task) === "blocked" && (leftStopped(task) || (!!heldBy(task) && !stoppedWait(task)));

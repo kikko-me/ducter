@@ -494,7 +494,7 @@ export function createOngoing(o: {
     const p = paused[id];
     const w = p?.stop ? p.waiters[0] : undefined;
     if (!w) return !p && o.stopped?.(id) ? {} : undefined;
-    const kind = p!.rounds ? "rounds" : w.check || w.event ? "look" : "time";
+    const kind = w.check || w.event ? "look" : o.loops?.isRound(w) ? "rounds" : "time";
     return { ...(w.reason ? { name: w.reason } : {}), kind, ...(kind === "time" && w.at ? { at: w.at } : {}), ...(kind === "look" && w.until ? { until: w.until } : {}) };
   }
   function waitAgain(id: string): boolean {

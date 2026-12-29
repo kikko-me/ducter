@@ -239,7 +239,7 @@ func (a *App) storyOf(task *store.Task) rowStory {
 			return rowStory{words: a.L.T("limit.line", harnessName(w.Limit.Harness))}
 		}
 		if w := a.S.WaiterFor(task.ID); w != nil && strings.TrimSpace(w.Reason) != "" {
-			return rowStory{words: a.waitLine(w.Reason)}
+			return rowStory{words: a.waitSaid(w.Reason, w.Round)}
 		}
 		if r := a.waitReason(task); r != "" {
 			return rowStory{words: r}

@@ -127,11 +127,20 @@ test("a stopped task's page says what it waited for, and why nothing comes", asy
       const s = await setup(card({ attention: "blocked", left: true, truth: { state: "stopped", left: true, held } } as never), lang);
       const x = s.task();
       expect(heldStands(x)).toBe(true);
-      expect(heldFor(x).includes("name" in held ? held.name : "")).toBe(true);
+      expect(heldFor(x).toLowerCase().includes("name" in held ? held.name.toLowerCase() : "")).toBe(true);
+      if (why === "held.rounds") expect(heldFor(x)).toBe("New feedback"); // what a round does: nothing waits for it
       expect(heldWhy(x)).toContain(s.A.L.t(why, "|").split("|").find(Boolean)!);
       const none = await setup(card({ attention: "blocked", truth: { state: "waiting", wait: { name: "CI" } } } as never), lang);
       expect([heldStands(none.task()), heldFor(none.task())]).toEqual([false, ""]);
     }
+});
+
+test("a task between rounds says what a round does; a wait keeps its waiting words", async () => {
+  const { waitSaid } = await import("../src/work.tsx");
+  await setup(card({ attention: "blocked" }), "en");
+  expect([waitSaid({ reason: "look at new feedback", round: true }), waitSaid({ reason: "CI is green" })]).toEqual(["Look at new feedback", "Waiting until CI is green"]);
+  await setup(card({ attention: "blocked" }), "zh");
+  expect([waitSaid({ reason: "看一遍新的反馈", round: true }), waitSaid({ reason: "场地确认" })]).toEqual(["看一遍新的反馈", "等场地确认"]);
 });
 
 test("Continue as it stands goes as a tap; other words are said to the task", async () => {

@@ -43,7 +43,7 @@ import { openPile, PileBlock, pileTaken } from "./pile.tsx";
 import { openHand } from "./handover.tsx";
 import type { PileView } from "@ducter/protocol";
 import { HandBlock } from "./handover.tsx";
-import { GoOn, Groove, heldStands, limitAt, limitState, untilLine, WaitBubble, waitCaption, waitLine } from "./work.tsx";
+import { GoOn, Groove, heldStands, limitAt, limitState, untilLine, WaitBubble, waitCaption, waitLine, waitSaid } from "./work.tsx";
 import { isNewResult, lookedAt, statusOf, type Status } from "./seen.ts";
 import { PartnerMark } from "./partners.tsx";
 import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type BoardGroup, type MemberRow } from "./groups-view.ts";
@@ -144,7 +144,7 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
     const w = A.S.waiterFor(task.id);
     // D297: whose limit it waits for, in the viewer's own words.
     if (w?.limit) return { words: t("limit.line", harnessName(w.limit.harness)) };
-    if (w?.reason?.trim()) return { words: waitLine(w.reason) };
+    if (w?.reason?.trim()) return { words: waitSaid(w) };
     const why = reasonOf(task);
     if (why && !why.startsWith("report:") && !why.endsWith("by user")) return { words: deviceWait(why) ?? replacesReason(why) ?? why };
     // D656: a wait set while the task was still at work has no reason on its state yet; the

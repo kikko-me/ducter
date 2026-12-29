@@ -163,6 +163,28 @@ func stoppedAlone(t *testing.T, lang i18n.Lang, held protocol.TruthHeld) (*App, 
 	return app, sent
 }
 
+// D1229: between rounds, and stopped between two, it says what a round does: nothing waits for that.
+func TestRoundIsNoWait(t *testing.T) {
+	for lang, does := range map[i18n.Lang][2]string{i18n.EN: {"look at new feedback", "Look at new feedback"}, i18n.ZH: {"看一遍新的反馈", "看一遍新的反馈"}} {
+		on, _ := waitingAlone(t, lang, roundOf(does[0]))
+		off, _ := stoppedAlone(t, lang, protocol.TruthHeld{Name: does[0], Kind: "rounds"})
+		for _, app := range []*App{on, off} {
+			tt := focusTester(app, 1000)
+			if !hasText(tt, does[1]) || timesSaid(tt, app.waitLine(does[0])) != 0 {
+				t.Errorf("%s: a round is said as a wait: %q", lang, tt.Texts())
+			}
+		}
+	}
+}
+
+// roundOf makes the wait the time of the task's next round.
+func roundOf(does string) func(w *protocol.Waiter) {
+	return func(w *protocol.Waiter) {
+		w.Check, w.Kind, w.NextLookAt, w.LastLookAt, w.Until, w.Looks = nil, "timer", "", "", "", 0
+		w.At, w.Wakes, w.Round, w.Reason = time.Now().Add(40*time.Minute).UTC().Format(time.RFC3339), "task", true, does
+	}
+}
+
 // D1229: after a Stop the page still says what it waited for, why nothing comes, and offers its row's Continue.
 func TestStoppedWaitStays(t *testing.T) {
 	soon := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
@@ -184,7 +206,7 @@ func TestStoppedWaitStays(t *testing.T) {
 			for _, w := range []int{1000, 1400} {
 				app, sent := stoppedAlone(t, lang, k.held)
 				tt := focusTester(app, w)
-				if k.held.Name != "" && timesSaid(tt, app.waitLine(k.held.Name)) != 1 {
+				if k.held.Name != "" && timesSaid(tt, app.waitSaid(k.held.Name, k.held.Kind == "rounds")) != 1 {
 					t.Errorf("%s %d %+v: what it waited for isn't said once: %q", lang, w, k.held, tt.Texts())
 				}
 				why := app.L.T(k.why)
@@ -302,6 +324,11 @@ func TestWaitingShots(t *testing.T) {
 				shot(app, "stopped-rest", w)
 				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Away: "MacBook Pro"})
 				shot(app, "stopped-away", w)
+				does := map[i18n.Lang]string{i18n.EN: "look at new feedback", i18n.ZH: "看一遍新的反馈"}[lang]
+				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Name: does, Kind: "rounds"})
+				shot(app, "stopped-rounds", w)
+				app, _ = waitingAlone(t, lang, roundOf(does))
+				shot(app, "rounds", w)
 			}
 			app, _ := waitingApp(t, lang, nil)
 			app.OpenTask("t2")

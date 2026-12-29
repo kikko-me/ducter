@@ -899,6 +899,8 @@ type Waiter struct {
 	Judge   string     `json:"judge,omitempty"`
 	// Wakes is "task" when a timer wakes its task (D267), not the partner.
 	Wakes string `json:"wakes,omitempty"`
+	// Round (D1229, from the On hand snapshot): the time of its next round; Reason is what the round does.
+	Round bool `json:"round,omitempty"`
 	// Limit (D297): the task's agent hit its usage limit; the task rests
 	// until At (the reset, plus a minute's grace, or the next try).
 	Limit *LimitWait `json:"limit,omitempty"`

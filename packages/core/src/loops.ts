@@ -118,6 +118,8 @@ export interface Loops {
   keeps(taskId: string): boolean;
   /** D1141: what the task set itself to be woken for and hasn't come, never the round Ducter armed. */
   waitsOwn(taskId: string): string[];
+  /** Whether this is the time of a task's next round: its `reason` then says what the round does, not what is waited for (D1229). */
+  isRound(w: Bodies["waiter"]): boolean;
   get(taskId: string): TaskLoopBody | undefined;
   /** Loops on or paused. */
   all(): TaskLoopBody[];
@@ -733,6 +735,7 @@ export function createLoops(o: {
       return true;
     },
     waitsOwn: (taskId) => ownWaits(taskId).filter((v) => !mine.has(v.waiterId)).map((v) => v.reason),
+    isRound: (w) => ((b) => !!b && b.state !== "ended" && kindOf(w) === "timer" && own(w, b.taskId) && w.reason === b.reason)(w.taskId ? loops.get(w.taskId)?.b : undefined),
     get: (taskId) => loops.get(taskId)?.b,
     all: () => [...loops.values()].filter((s) => s.b.state !== "ended").map((s) => s.b),
     ever: () => [...loops.values()].map((s) => s.b),

@@ -43,7 +43,7 @@ export interface TruthWait {
  * offers 接着做 / Continue. None of these: nothing waits, it just rests until they go on.
  */
 export interface TruthHeld {
-  /** What it waited for, in the waiter's own words. */
+  /** What it waited for, in the waiter's own words; of rounds, what each one does. */
   name?: string;
   /** look: something is looked at again and again; time: only an hour; rounds: its own rounds. */
   kind?: "look" | "time" | "rounds";

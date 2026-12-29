@@ -247,13 +247,17 @@ test("a task in rounds, stopped between two: left stopped, its rounds held, and 
   expect(h.core.work.loops.startFile(ID, { everyMs: 60 * MIN })).toBeTruthy();
   a.last.end(); await real();
   expect(h.core.work.loops.get(ID)?.state).toBe("on");
+  // The time of its next round is told from a wait: its words are what the round does.
+  const round = () => h.core.tasks.onHand().waiters.filter((w) => w.taskId === ID).map((w) => w.round);
+  expect(round()).toEqual([true]);
   await h.runner.interrupt(ID); await real();
   expect(truth(h)).toMatchObject({ state: "stopped", left: true, held: { kind: "rounds" } });
   const n = a.read.length;
-  await h.minutes(130); await real();
+  await h.minutes(70); await real();
   expect(a.read.length).toBe(n);
   expect(await tapContinue(h)).toBe(true); await real();
   expect([h.core.work.loops.get(ID)?.state, held(h)]).toEqual(["on", undefined]);
+  expect(round()).toEqual([true]);
   await h.minutes(70); await real();
   expect(a.read.length).toBeGreaterThan(n);
 });
