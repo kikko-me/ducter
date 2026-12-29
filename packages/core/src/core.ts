@@ -1282,8 +1282,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D982: a task waits on a person while a card of it is open, or while an Auto's
     // run has asked someone in its thread and no word there answered: its own timer is held.
     waitsOnPerson: (taskId) => tasks.pendingDecisions(taskId).length > 0 || !!channelDoorRef?.asksPerson(taskId),
-    // D-PENDING-CHROME: their turn is theirs: a card that hands them the task's page, or the page in their hands now.
-    theirTurn: (taskId) => tasks.pendingDecisions(taskId).some((id) => ((x) => !!(x?.signIn || x?.signInWhere || x?.checkout))(decisions.get(id))) || !!browserRef?.live.has(taskId),
+    // D-PENDING-CHROME: their turn is theirs: the page in their hands now, or a card that hands it to them.
+    theirTurn: (taskId) => (browserRef?.live.has(taskId) ? "page" : tasks.pendingDecisions(taskId).some((id) => ((x) => !!(x?.signIn || x?.signInWhere || x?.checkout))(decisions.get(id))) ? "card" : undefined),
     // D1214: and while what is left is another's, on a pull request Ducter watches.
     waitsElsewhere: (taskId) => !!nextSteps?.waitsElsewhere(taskId),
     stoppedByThem: (taskId) => !!nextSteps?.stoppedByThem(taskId),
@@ -2078,6 +2078,13 @@ export function startCore(opts: CoreOptions = {}): Core {
   }
   // D436: the media store is made further down; the browser keeps the checkout picture through this.
   const mediaRef: { store?: ReturnType<typeof createMediaStore> } = {};
+  /** The browser profile a task works in, from its card alone: a restart forgets which tasks were in the browser. */
+  const browserProfileOf = (c: { taskId: string; place: Place; cant?: { device?: string } }): string => {
+    const p = c.place as { device?: string; profile?: string };
+    const own = profileName(whose.ofTask(c.taskId) ?? persona.id, p.profile);
+    const device = canonicalDevice(c.cant?.device ?? p.device ?? "");
+    return device === "local" ? own : workerProfile(device, own);
+  };
   // D1230: a computer whose browser can't start: said once, its tasks held, and gone on with once it can.
   const browserMend = createBrowserMend({
     tasks,
@@ -2099,12 +2106,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!browser) throw new Error("Ducter's browser is off here");
       await browser.host.ensure(profile);
     },
-    profileOf: (c) => {
-      const p = c.place as { device?: string; profile?: string };
-      const own = profileName(whose.ofTask(c.taskId) ?? persona.id, p.profile);
-      const device = canonicalDevice(c.cant?.device ?? p.device ?? "");
-      return device === "local" ? own : workerProfile(device, own);
-    },
+    profileOf: browserProfileOf,
     changed: () => devicesView?.changed(),
     reopen: async (taskId) => {
       if (!runner?.reopen) throw new Error("no runner yet");
@@ -2118,7 +2120,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const browser =
     opts.browser === false
       ? undefined
-      : createDucterBrowser({ dataDir, mcp, log, tasks, decisions, persona: persona.id, cantStart: (taskId, profile, trouble) => browserMend.hold(taskId, profile, trouble), works: (taskId) => browserMend.release(taskId), onStart: (profile, error) => browserMend.started(profile, error), device: () => thisComputer(opts.update?.homeName), ...(opts.platform ? { platform: opts.platform } : {}), lang: () => { const l = settings.get().language; return intlLocale(l === "auto" ? undefined : l); }, workers: () => workersRef, workerBrowserVersion: (id) => workersRef?.online().find((w) => w.deviceId === id)?.hello?.abilities?.find((a) => a.id === "web")?.detail, scrub: (t) => autofill.scrub(t), signInWhy: async (taskId, site) => autofill.fill?.signInWhy(taskId, site), wants: (taskId, brief, needs) => { const open = log.read({ stream: `task:${taskId}`, fromSeq: 0, limit: 1, kinds: ["task_open"] })[0]?.body as { brief?: string; needs?: TaskNeeds } | undefined; return !!(needs ?? open?.needs)?.buy || (!(needs ?? open?.needs)?.phone && autofill.wants(brief !== undefined ? { brief } : open)); }, mayPay: (taskId, site, frame) => autofill.fill?.mayPay(taskId, site, frame) ?? false, media: () => mediaRef.store, signInElsewhere: (taskId, site) => loadout.signInElsewhere(taskId, site, runner), chromeSites: { has: (site) => !!settings.get().chromeSites?.includes(site), add: (site) => settings.rememberChrome(site) }, tell: (taskId, text) => runner?.send(taskId, text, undefined, "ducter").catch((e) => console.warn(`[core] couldn't tell ${taskId} the browser is back:`, (e as Error).message)), proxyAuth: (p) => { const pw = autofill.store.proxyPassword(exitProxyKey(p)); return pw !== undefined && p.username ? { username: p.username, password: pw } : undefined; }, workerExit: (id) => workersRef?.online().find((w) => w.deviceId === id)?.hello?.exit, ...(opts.browser ?? {}) });
+      : createDucterBrowser({ dataDir, mcp, log, tasks, decisions, persona: persona.id, cantStart: (taskId, profile, trouble) => browserMend.hold(taskId, profile, trouble), works: (taskId) => browserMend.release(taskId), onStart: (profile, error) => browserMend.started(profile, error), device: () => thisComputer(opts.update?.homeName), ...(opts.platform ? { platform: opts.platform } : {}), lang: () => { const l = settings.get().language; return intlLocale(l === "auto" ? undefined : l); }, workers: () => workersRef, workerBrowserVersion: (id) => workersRef?.online().find((w) => w.deviceId === id)?.hello?.abilities?.find((a) => a.id === "web")?.detail, scrub: (t) => autofill.scrub(t), signInWhy: async (taskId, site) => autofill.fill?.signInWhy(taskId, site), wants: (taskId, brief, needs) => { const open = log.read({ stream: `task:${taskId}`, fromSeq: 0, limit: 1, kinds: ["task_open"] })[0]?.body as { brief?: string; needs?: TaskNeeds } | undefined; return !!(needs ?? open?.needs)?.buy || (!(needs ?? open?.needs)?.phone && autofill.wants(brief !== undefined ? { brief } : open)); }, mayPay: (taskId, site, frame) => autofill.fill?.mayPay(taskId, site, frame) ?? false, media: () => mediaRef.store, signInElsewhere: (taskId, site, how) => loadout.signInElsewhere(taskId, site, runner, how), profileOf: (taskId) => ((c) => (c ? browserProfileOf(c) : undefined))(tasks.get(taskId)), chromeSites: { has: (site) => !!settings.get().chromeSites?.includes(site), add: (site) => settings.rememberChrome(site) }, tell: (taskId, text) => runner?.send(taskId, text, undefined, "ducter").catch((e) => console.warn(`[core] couldn't tell ${taskId} the browser is back:`, (e as Error).message)), proxyAuth: (p) => { const pw = autofill.store.proxyPassword(exitProxyKey(p)); return pw !== undefined && p.username ? { username: p.username, password: pw } : undefined; }, workerExit: (id) => workersRef?.online().find((w) => w.deviceId === id)?.hello?.exit, ...(opts.browser ?? {}) });
   browserRef = browser;
   if (browser) autofill.attachBrowser(browser.host);
   if (browser) decorateBrowsing = (o) => browser.decorate(o);

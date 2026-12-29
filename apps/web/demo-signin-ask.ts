@@ -8,8 +8,10 @@
 //   its where line's reason 你说过 taobao.com 都直接用你的 Chrome.
 // The card is put up the way browser_ask_sign_in puts it (the same report); the move is written as
 // the runner writes it. Nothing leaves this machine.
-// DEMO_STAGE=refused | asleep | missing | alone (D-PENDING-CHROME): the same card once Taobao turned hel's
-//   browser away: the MacBook awake, asleep, without an agent that has the person's Chrome, or not there.
+// DEMO_STAGE=refused | asleep | missing | signedout | alone (D-PENDING-CHROME): the same card once Taobao
+//   turned hel's browser away: the MacBook awake, asleep, without an agent that has the person's Chrome,
+//   with that agent signed out, or not there. step: a slider, named as what it is; again: it came straight
+//   back; via: refused at Google on the way in; key: asleep, and all the work is after is a key.
 // DEMO_STAGE=sites: the ask, with Signed-in sites holding one of each state.
 //   DUCTER_CHROME=<Chrome for Testing> DUCTER_PORT=7506 DUCTER_DATA_DIR=<scratch> DEMO_LANG=zh [DEMO_STAGE=after] bun apps/web/demo-signin-ask.ts
 import { startCore, stubRunner } from "./demo-core.ts";
@@ -19,8 +21,13 @@ import { noOo } from "./demo-oo.ts";
 const zh = (process.env.DEMO_LANG ?? "zh") === "zh";
 const after = process.env.DEMO_STAGE === "after";
 const stage = process.env.DEMO_STAGE ?? "ask";
-const way = stage === "asleep" || stage === "missing" || stage === "alone" ? stage : "move";
-const why = stage === "ask" || stage === "sites" ? "needs" : "refused";
+const way = stage === "asleep" || stage === "missing" || stage === "alone" ? stage : stage === "signedout" ? "missing" : stage === "key" ? "asleep" : "move";
+const why = stage === "again" ? "again" : ["ask", "sites", "step", "key"].includes(stage) ? "needs" : "refused";
+const facts = {
+  ...(stage === "step" || stage === "again" ? { step: zh ? "拖动滑块完成验证" : "Drag the slider to show you're human" } : {}),
+  ...(stage === "via" ? { via: "Google" } : {}),
+  ...(stage === "key" ? { gets: "key" as const } : {}),
+};
 const MAC = "MacBook";
 process.env.DUCTER_BROWSER_DRIVER = "ducter";
 const core = startCore({
@@ -86,13 +93,13 @@ await Bun.sleep(30);
 
 if (!after) {
   // The very words the tool puts on the card.
-  const said = whereWords(zh ? "zh" : "en", { site: "taobao.com", to: way === "alone" ? "" : MAC, here: "hel", way, why, noMac: way === "alone" });
+  const said = whereWords(zh ? "zh" : "en", { site: "taobao.com", to: way === "alone" ? "" : MAC, here: "hel", way, why, ...facts, ...(stage === "signedout" ? { agent: "Codex" } : {}) });
   const W = { q: said.text, go: said.go, hold: said.hold };
   log.append({
     stream: "task:t506",
     origin: "task",
     kind: "report",
-    body: { taskId: "t506", state: "needs_input", summary: W.q, questions: [{ id: "sign_in_where", text: W.q, blocking: true, default: W.go, reversible: false, signInWhere: { site: "taobao.com", url: "https://login.taobao.com/", to: way === "alone" ? "" : MAC, ...(way === "move" ? {} : { way }), ...(why === "refused" ? { refused: true as const } : {}), hold: W.hold } }], evidence: [] },
+    body: { taskId: "t506", state: "needs_input", summary: W.q, questions: [{ id: "sign_in_where", text: W.q, blocking: true, default: W.go, reversible: false, signInWhere: { site: "taobao.com", url: "https://login.taobao.com/", to: way === "alone" ? "" : MAC, ...(way === "move" ? {} : { way }), ...(why === "refused" ? { refused: true as const } : {}), ...facts, hold: W.hold } }], evidence: [] },
   });
   core.tasks.setState("t506", "needs_you", "hot");
 } else {

@@ -689,15 +689,15 @@ const signedInto = (c: Computer, site: string) => (c.sites ?? []).some((s) => s 
  * (D436) never goes to their Chrome: the stop and the pay gate are code only in Ducter's browser.
  * `asleep`: no awake computer can, and one that could is asleep (said, never waited on silently).
  * D-PENDING-CHROME: `missing`: a Mac is awake, but no agent there can use the person's Chrome;
- * `noMac`: none of theirs does tasks. Undefined: nothing to carry it to; the sign-in card stays
- * where the task is (D151).
+ * `refused`: the site turned this computer's browser away, whatever is signed in there. Undefined:
+ * nothing to carry it to; the sign-in card stays where the task is (D151).
  */
-export function signInRoute(o: { computers: Computer[]; here: string | undefined; site: string; buy?: boolean }): { to: Computer; uses: "chrome" | "ducter" } | { asleep: Computer } | { missing: Computer } | { noMac: true } | undefined {
+export function signInRoute(o: { computers: Computer[]; here: string | undefined; site: string; buy?: boolean; refused?: boolean }): { to: Computer; uses: "chrome" | "ducter" } | { asleep: Computer } | { missing: Computer } | undefined {
   const here = o.computers.find((c) => isComputer(c, o.here));
   // A Mac is where the person sits: signing in there stays on that Mac (today's card).
   if (!here || here.mac) return undefined;
   const site = siteKey(o.site);
-  if (!site || signedInto(here, site)) return undefined;
+  if (!site || (!o.refused && signedInto(here, site))) return undefined;
   const can = (c: Computer): "chrome" | "ducter" | undefined => {
     if (c.id === here.id || !c.web?.on) return undefined;
     if (signedInto(c, site)) return "ducter";
@@ -713,10 +713,9 @@ export function signInRoute(o: { computers: Computer[]; here: string | undefined
   const asleep = rows.find((r) => r.c.state === "asleep");
   if (asleep) return { asleep: asleep.c };
   if (o.buy) return undefined;
-  const macs = o.computers.filter((c) => c.mac && c.id !== here.id);
   // Web turned off there is the person's own choice, not something missing.
-  const up = macs.find((c) => c.state === "awake" && (c.web?.on || c.web?.cannot));
-  return up ? { missing: up } : macs.length ? undefined : { noMac: true };
+  const up = o.computers.find((c) => c.mac && c.id !== here.id && c.state === "awake" && (c.web?.on || c.web?.cannot));
+  return up ? { missing: up } : undefined;
 }
 
 /** A pick: who, on which computer, and why. */

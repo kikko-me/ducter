@@ -28,7 +28,7 @@ import { profileName } from "@ducter/protocol/src/browser-profile.ts";
 import type { CdpEvent } from "./cdp.ts";
 import type { BrowserHost, RunningBrowser } from "./host.ts";
 import { isKey, pressKey } from "./keys.ts";
-import { refusalAt, rememberSite, siteOf, siteRefused } from "./sites.ts";
+import { refusalAt, rememberSite, siteOf } from "./sites.ts";
 import type { BrowserNotes } from "./notes.ts";
 import { workerProfile } from "./remote.ts";
 
@@ -53,6 +53,8 @@ export interface LiveDeps {
   tell?: (taskId: string, text: string) => unknown;
   /** D-PENDING-CHROME: their turn on a sign-in card ended on the site's own "not in this browser" page. */
   turnedAway?: (taskId: string, decisionId: string, url: string) => void;
+  /** The browser profile a task that isn't running works in (after a restart), its computer's included. */
+  profileOf?: (taskId: string) => string | undefined;
   maxFps?: number;
   /** Re-send after this long without an ack (a lost ack must not freeze the view). */
   ackTimeoutMs?: number;
@@ -412,7 +414,6 @@ export function createLive(d: LiveDeps): Live {
     }
     // Only now do the tasks see the browser again.
     if (![...turns.keys()].includes(v.profile)) d.host.setLive(v.profile, undefined);
-    if (refusalAt(v.url)) siteRefused(d.host.dataDir, v.profile, hostOf(v.url)!, "address", d.host.mark?.(v.profile));
     // The sites the user was at while it was theirs (more cookies than before) join Signed-in sites,
     // so they can sign out of them; signed in only once a task sees it (sites.ts).
     if (v.b && t.cookies && t.visited.size) {
@@ -557,7 +558,7 @@ export function createLive(d: LiveDeps): Live {
       const card = d.tasks.get(dec.taskId);
       if (card?.place?.kind !== "browser") return fail(sink, decisionId, "this task has no browser");
       // The profile the task's browser runs on: a worker's when it runs there (D157).
-      const profile = d.host.task(dec.taskId)?.profile ?? profileName(card.persona ?? d.persona, card.place.profile);
+      const profile = d.host.task(dec.taskId)?.profile ?? d.profileOf?.(dec.taskId) ?? profileName(card.persona ?? d.persona, card.place.profile);
       return show(sink, { kind: "signin", decisionId, taskId: dec.taskId, profile, site: at.site, url: at.url ?? `https://${at.site}` }, size);
     },
 

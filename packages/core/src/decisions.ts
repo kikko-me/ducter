@@ -485,7 +485,7 @@ export function createDecisions(opts: {
           // in here); unanswered it waits, no countdown (reversible, a Hold default with no time).
           // D599: a one-time-code sign-in: no default, never on its own; Go is only the new code once it ran out.
           ...(q.deviceSignIn ? { deviceSignIn: q.deviceSignIn, goLabel: "Get a new code", defaultOption: "hold" as const, reversible: false } : {}),
-          ...(q.signInWhere ? { signInWhere: { site: q.signInWhere.site, url: q.signInWhere.url, to: q.signInWhere.to, ...(q.signInWhere.way ? { way: q.signInWhere.way } : {}), ...(q.signInWhere.refused ? { refused: true as const } : {}) }, direct: true as const, goLabel: q.default?.trim() || "Move it there", defaultOption: "hold" as const, reversible: true, ...(q.signInWhere.hold ? { holdLabel: q.signInWhere.hold } : {}) } : {}),
+          ...(q.signInWhere ? { signInWhere: { site: q.signInWhere.site, url: q.signInWhere.url, to: q.signInWhere.to, ...(q.signInWhere.way ? { way: q.signInWhere.way } : {}), ...(q.signInWhere.refused ? { refused: true as const } : {}), ...(q.signInWhere.via ? { via: q.signInWhere.via } : {}), ...(q.signInWhere.step ? { step: q.signInWhere.step } : {}), ...(q.signInWhere.gets ? { gets: q.signInWhere.gets } : {}) }, direct: true as const, goLabel: q.default?.trim() || "Move it there", defaultOption: "hold" as const, reversible: true, ...(q.signInWhere.hold ? { holdLabel: q.signInWhere.hold } : {}) } : {}),
           // D238: may it use the person's own phone now: no default ever (silence never lends a phone).
           ...(q.handset ? { handset: q.handset, goLabel: "Go", defaultOption: "hold" as const } : {}),
           // D437: what another AI found in what this Go sends: still open, said on the card plainly;

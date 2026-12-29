@@ -900,8 +900,12 @@ never again for that site.
   away.
 - **What is known of a site, per browser** (`core/src/browser/sites.ts`, one record): **seen** (a task
   back on the page quoted words that show the account, `browser_sign_in_result`, checked against the
-  page), **refused** (by the refusal page's address, or by the task after the person's turn), or
-  not known (they said Done, or a visit left cookies). Read by the offer, by `browser_open` (one line,
+  page), **refused** (after a step of theirs at that site in the task, by its refusal page's address or
+  the task's word), or not known (they said Done, or a visit left cookies). An address alone records
+  nothing, since any page can lead there, and a refusal never takes the place of an account seen. One
+  site's refusal on the way into another (Google's, signing in to a service) is kept for neither: that
+  task's cards remember it, from the Log. A name many owners share is not a site: `me.github.io` is one
+  of its own. Read by the offer, by `browser_open` (one line,
   so the next task doesn't try the same wall) and by Signed-in sites. A refusal is forgotten when an
   account is seen, the browser's major version or Exit changes, after 30 days, or on the person's word.
 - **Where it goes** (`core/src/candidates.ts` `signInRoute`, `loadout.ts` `signInElsewhere`): a
@@ -919,15 +923,27 @@ never again for that site.
   A Ducter browser elsewhere already signed in to the site takes it with no card (nothing widens).
   Never answered on a standing word (D499), a reply or a chat app's button.
 - **Turned away**: the same card, opening with **{site} 不接受 {here} 上的浏览器。 / {site} doesn't accept the
-  browser on {here}.**, its Hold **还是在这里试 / Try here anyway**. Two turns here with no account seen
-  read **在 {here} 上试过两次，{site} 还没登录成。** and never claim a refusal.
+  browser on {here}.**, or **通过 Google 登录 {site} 被拒绝了：… / Signing in to {site} through Google was
+  refused: …**, its Hold **还是在这里试 / Try here anyway**.
+- **A step done is not a failed try.** A password, then a code, then a slider are three steps, each asked
+  for here, however many. Only the same step at the same place coming back within ten minutes of the
+  person doing it opens the offer again: **你刚在 {here} 上做过这一步，{site} 又要了一次。 / You just did this
+  step on {here}, and {site} asks for it again.**, never as a refusal. A step that isn't plainly signing
+  in is named in the task's words (**{site} 有一步要你来做：{step}。 / {site} has a step only you can do:
+  {step}.**), never as needing their account.
+- **A card outlives the task's session.** What its answer needs is on it and in the Log (the page, the
+  step, why), never in a running task: after a restart Go still moves it, and whatever goes wrong ends in
+  a card, not in a task that waits on nothing.
 - **No Mac to go on in now**, said once: asleep (**把它打开，再点「换过去」**, Go looks again and moves it),
-  no agent there with their Chrome (what to connect, by name), or no Mac at all (**请在你自己的浏览器里做完这一步，再点
-  「我做完了」**, their word to the task, and how to add one). A key goes in 密码和银行卡 / Passwords &
-  cards, never in the conversation. Asleep is offered before a first try here; the other two only
+  no agent there with their Chrome (what to connect, or which agent to sign in there), or no Mac at all (**请在你自己的浏览器里做完这一步，再点
+  「我做完了」**, their word to the task). One or two sentences; only when all the work is after an account or a
+  key (`gets`, the task's word) one more says any browser will do, and that a key goes in 密码和银行卡 /
+  Passwords & cards, never in the conversation. Asleep is offered before a first try here; the other two only
   after a refusal.
 - **Their turn** ends when they say so: the live view closed with the card open wakes nobody, a
-  second ask shows the page as they left it, and the task's timer waits (`quiet-wait.ts` `theirTurn`).
+  second ask shows the page as they left it, and the task's timer waits (`quiet-wait.ts` `theirTurn`). Work in rounds (an
+  Auto) is held only while the page is in their hands; a card left open slows its rounds as any card
+  does (30, 60, then every 120 minutes).
 - **The remembered sites** are listed in 上网 / Web under Signed-in sites as **直接用你的 Chrome /
   Straight to your Chrome**, one row per site with **移除 / Remove**; a site removed asks again.
 - **Still the sign-in card** (D151, as before): a task on a Mac; a step with `only_here` (a code sent for

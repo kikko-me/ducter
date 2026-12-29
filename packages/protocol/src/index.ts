@@ -373,6 +373,12 @@ export interface SignInWhereAsk {
   way?: "asleep" | "missing" | "alone";
   /** The site turned this computer's browser away. */
   refused?: true;
+  /** ...at another's sign-in on the way to it ("Google"). */
+  via?: string;
+  /** What they do there, when it isn't plainly signing in (SignInAsk.step). */
+  step?: string;
+  /** All the work is after there is a new account, or a key. */
+  gets?: "account" | "key";
 }
 
 /**
@@ -435,6 +441,8 @@ export interface SignInAsk {
   step?: string;
   /** D-PENDING-CHROME: what is under way on this very page that would be lost in another browser, in the task's words. */
   onlyHere?: string;
+  /** All the work is after there is a new account, or a key. */
+  gets?: "account" | "key";
   /** D1156: the saved sign-in is in 1Password and couldn't be used: why (set by Ducter's code only). */
   onePassword?: import("./saved.ts").OnePasswordWhy;
 }

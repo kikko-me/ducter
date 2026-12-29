@@ -30,6 +30,9 @@ import type { AccountUsage } from "@ducter/protocol";
 import type { AgentLimit } from "./agent-limits.ts";
 import { overReserve, sameModelRoutes } from "./routes.ts";
 
+/** The agents that can have Chrome tools of their own (devices.ts). */
+const CHROME_AGENTS = ["codex", "claude-code"];
+
 /** A hidden channel note of a switch (clients skip job_status ids with this prefix). */
 export const BODY_NOTE_PREFIX = "body_";
 /** The note that wakes the partner to offer a rule (core.ts triggersPartner). */
@@ -83,7 +86,7 @@ export interface Loadout {
    * `asleep`: one could, but it is asleep. Undefined: nowhere else; the sign-in card stays.
    */
   // D505 (rev.): move({ always }): the site (as remembered) is on the person's straight-to-Chrome list; the move line says so.
-  signInElsewhere(taskId: string, site: string, runner: Runner | undefined): Promise<{ to: string; uses: "chrome" | "ducter"; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> } | { asleep: string } | { missing: string } | { noMac: true } | undefined>;
+  signInElsewhere(taskId: string, site: string, runner: Runner | undefined, how?: { refused?: boolean }): Promise<{ to: string; uses: "chrome" | "ducter"; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> } | { asleep: string } | { missing: string; signIn?: string } | undefined>;
   /** D372: the built-in default per kind of work on the home (the Partner page's rules list). */
   defaults(): Promise<KindDefault[]>;
   /**
@@ -445,7 +448,7 @@ export function createLoadout(o: {
       });
     },
 
-    async signInElsewhere(taskId, site, runner) {
+    async signInElsewhere(taskId, site, runner, how) {
       const card = o.tasks.get(taskId);
       if (!card || !runner?.moveTask || card.place.kind === "folder" || card.place.kind === "repo") return undefined;
       const open = o.log.read({ stream: taskStream(taskId), kinds: ["task_open"], limit: 1000 }).at(-1)?.body as Bodies["task_open"] | undefined;
@@ -459,14 +462,21 @@ export function createLoadout(o: {
       const off = (id: string) => ((there) => there.some((x) => x.blocked === "off") && !there.some((x) => !x.blocked))(all.filter((x) => x.device === id));
       // The person's Chrome is reached only by an agent that has it there: one that can take this work.
       const can = (c: Computer, harness: string) => !c.web?.agents || c.web.agents.includes(harness);
+      const rowsOf = (c: Computer) => all.filter((x) => x.device === c.id && (c.web?.agents ?? []).includes(x.harness));
       const inChrome = comps
-        .filter((c) => !off(c.id))
+        // Agents with their Chrome there, none of which may take this work now (a rule, a limit) and not for want of a sign-in: nothing is missing there to mend.
+        .filter((c) => !off(c.id) && (c.home || !c.web?.agents?.length || rowsOf(c).some((x) => !x.blocked || x.blocked === "signed_out")))
         .map((c) => (c.web?.where === "chrome" && c.web.agents ? { ...c, web: { ...c.web, agents: c.web.agents.filter((h) => all.some((x) => x.device === c.id && x.harness === h && !x.blocked)) } } : c));
-      const r = signInRoute({ computers: inChrome, here: card.place.device || "local", site, ...(open?.needs?.buy ? { buy: true } : {}) });
+      const r = signInRoute({ computers: inChrome, here: card.place.device || "local", site, ...(open?.needs?.buy ? { buy: true } : {}), ...(how?.refused ? { refused: true } : {}) });
       if (!r) return undefined;
       if ("asleep" in r) return { asleep: r.asleep.name };
-      if ("missing" in r) return { missing: r.missing.name };
-      if ("noMac" in r) return every!.some((c) => c.mac) ? undefined : r;
+      if ("missing" in r) {
+        // What is missing there may be only a sign-in: of an agent that has their Chrome, or of all that could.
+        const could = all.filter((x) => x.device === r.missing.id && CHROME_AGENTS.includes(x.harness));
+        const out = could.find((x) => x.blocked === "signed_out");
+        const ready = could.some((x) => !x.blocked);
+        return { missing: r.missing.name, ...(out && !ready ? { signIn: harnessName(out.harness) } : {}) };
+      }
       const to = r.to;
       // The same agent and model there when it can; else the best one there (D157's ranking).
       const rows = all.filter((x) => x.device === to.id && !x.blocked && !x.waits && (r.uses !== "chrome" || can(to, x.harness)));

@@ -98,7 +98,7 @@ export interface WorkOptions {
   /** D982: whether a task waits on a person now (its own plain timers are held, quiet-wait.ts). */
   waitsOnPerson?: (taskId: string) => boolean;
   /** D-PENDING-CHROME: the person has the task's page now, or a card that hands it to them is open. */
-  theirTurn?: (taskId: string) => boolean;
+  theirTurn?: (taskId: string) => "page" | "card" | undefined;
   /** D1214: all that is left of a task is another's step, and Ducter's own watch says when it came. */
   waitsElsewhere?: (taskId: string) => boolean;
   /** D1214: the person stopped it, and has said nothing to it since. */
@@ -436,7 +436,9 @@ export function createWork(o: WorkOptions): Work {
   };
 
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.theirTurn ? { theirTurn: o.theirTurn } : {}), ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
+  // D-PENDING-CHROME: a card handing over the page holds a task's timer for as long as it is open; work in rounds
+  // (an Auto) is only slowed as by any other card, so a card nobody saw never ends its rounds.
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.theirTurn ? { theirTurn: (id: string) => ((t) => t === "page" || (t === "card" && loops.get(id)?.state !== "on"))(o.theirTurn!(id)) } : {}), ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
   const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   /**
    * D1225: what a task waits for that is real and hasn't answered: a look or an event it set, the checks on its

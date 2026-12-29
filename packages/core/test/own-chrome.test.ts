@@ -9,8 +9,8 @@ import type { Runner } from "@ducter/protocol/src/internal.ts";
 import type { CdpConn, CdpEvent } from "../src/browser/cdp.ts";
 import type { BrowserHost, RunningBrowser } from "../src/browser/host.ts";
 import { createLive } from "../src/browser/live.ts";
-import { readSites, refusalAt, REFUSED_FOR_MS, rememberSite, siteRefused, siteSeen, stateOf } from "../src/browser/sites.ts";
-import { registerBrowserTools } from "../src/browser/tools.ts";
+import { readSites, refusalAt, REFUSED_FOR_MS, rememberSite, siteOf, siteRefused, siteSeen, stateOf } from "../src/browser/sites.ts";
+import { registerBrowserTools, whereWords } from "../src/browser/tools.ts";
 import { FakeClock } from "../src/clock.ts";
 import { createDecisions } from "../src/decisions.ts";
 import { createLoadout } from "../src/loadout.ts";
@@ -18,6 +18,11 @@ import { openLog } from "../src/log.ts";
 import { createMcpHub } from "../src/mcp.ts";
 import { createRegistry } from "../src/registry.ts";
 import { tempDir } from "./helpers.ts";
+
+const waitFor = async (fn: () => boolean) => {
+  for (let i = 0; i < 300 && !fn(); i++) await Bun.sleep(10);
+  expect(fn()).toBe(true);
+};
 
 let stops: (() => void)[] = [];
 afterEach(() => {
@@ -28,19 +33,14 @@ afterEach(() => {
 const h = (harness: string): DeviceHarness => ({ harness, installed: true, loggedIn: true, canBePartner: true });
 
 /** hel (the home, a server) with a task in Ducter's browser there; a MacBook connected, its Web in the person's Chrome. */
-function rig(o: { harness?: string; mac?: DeviceHarness[]; macState?: string; macWeb?: object | null; bound?: Bodies["task_open"]["bound"] } = {}) {
+function rig(o: { harness?: string; mac?: DeviceHarness[]; macState?: string; macWeb?: object | null; homeMac?: boolean; buy?: boolean; bound?: Bodies["task_open"]["bound"] } = {}) {
   const td = tempDir();
-  const clock = new FakeClock(Date.parse("2026-12-29T06:00:00Z"));
-  const log = openLog({ path: join(td.dir, "ducter.db"), persona: "default", clock });
-  const tasks = createRegistry(log, clock);
-  const harness = o.harness ?? "codex";
-  log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "Sign up to the service", project: "", place: { kind: "browser", device: "local", profile: "default" }, harness, brief: "Sign up and make a key.", needs: { browse: true }, ...(o.bound ? { bound: o.bound } : {}) } as never });
-  tasks.setState("t1", "working", "hot");
-  const decisions = createDecisions({ log, tasks, clock });
+  const clock = new FakeClock(Date.now());
   const dv = (id: string, name: string, home: boolean, kind: string, platform: string, web: object, harnesses: DeviceHarness[]) => ({ id, name, kind, home, state: "awake", platform, harnesses, abilities: [{ id: "web", state: "on", ...web }] });
-  const frame = { t: "devices", devices: [dv("local", "hel", true, "server", "linux", { where: "ducter" }, [h("codex"), h("pi")]), ...(o.macWeb === null ? [] : [{ ...dv("dev_mac", "MacBook", false, "laptop", "darwin", o.macWeb ?? { where: "chrome", detail: "codex" }, o.mac ?? [h("codex")]), state: o.macState ?? "awake" }])], reach: { clients: [] } };
+  const frame = { t: "devices", devices: [dv("local", "hel", true, o.homeMac ? "laptop" : "server", o.homeMac ? "darwin" : "linux", { where: "ducter" }, [h("codex"), h("pi")]), ...(o.macWeb === null ? [] : [{ ...dv("dev_mac", "MacBook", false, "laptop", "darwin", o.macWeb ?? { where: "chrome", detail: "codex" }, o.mac ?? [h("codex")]), state: o.macState ?? "awake" }])], reach: { clients: [] } };
   const moves: unknown[][] = [];
-  const runner = { moveTask: async (...a: unknown[]) => (moves.push(a), { ok: true }) } as unknown as Runner;
+  const how = { move: { ok: true } as { ok: boolean; message?: string }, gone: false };
+  const runner = { moveTask: async (...a: unknown[]) => (moves.push(a), how.move) } as unknown as Runner;
 
   // One tab on a fake Chrome: where it is, what was navigated, and its cookies (names only).
   const page = { text: [] as string[], url: "about:blank", cookies: [] as { domain: string }[] };
@@ -50,6 +50,7 @@ function rig(o: { harness?: string; mac?: DeviceHarness[]; macState?: string; ma
   const cdp: CdpConn = {
     async send(method, params: any = {}) {
       if (method === "Page.navigate") went.push((page.url = params.url));
+      if (method === "Target.createTarget") return { targetId: "T-new" };
       if (method === "Target.attachToTarget") return { sessionId: `S${++n}` };
       if (method === "Target.getTargetInfo") return { targetInfo: { url: page.url, title: "" } };
       if (method === "Storage.getCookies") return { cookies: [...page.cookies] };
@@ -73,23 +74,48 @@ function rig(o: { harness?: string; mac?: DeviceHarness[]; macState?: string; ma
     blind: (p: string) => blind.has(p),
     ensure: async () => b,
     running: () => b,
-    task: (id: string) => (id === "t1" ? tab : undefined),
-    tab: async () => ({ b, targetId: "T-a", sessionId: "S-host" }),
+    // A restart forgets which tasks were in the browser until each one runs again.
+    task: (id: string) => (id === "t1" && !how.gone ? tab : undefined),
+    tab: async () => {
+      if (how.gone) throw new Error("this task has no browser");
+      return { b, targetId: "T-a", sessionId: "S-host" };
+    },
     events: () => [],
     downloading: () => 0,
     touch() {},
     about: (profile: string) => ({ device: "hel", name: "Chrome for Testing", profile }),
   } as unknown as BrowserHost;
-  const loadout = createLoadout({ log, tasks, settings: { get: () => ({ brain: { harness: "codex" } }) } as never, rules: { list: () => [] } as never, devices: () => ({ frame: async () => frame }) as never, sites: (id) => (id === "local" ? readSites(td.dir, "default").filter((x) => stateOf(x) === "seen").map((x) => x.site) : []) });
-  const mcp = createMcpHub({ secret: "s" });
   const told: string[] = [];
-  const tools = registerBrowserTools({ mcp, host, log, tasks: tasks as never, signInElsewhere: (id, site) => loadout.signInElsewhere(id, site, runner), chromeSites: { has: () => false, add() {} }, tell: (_id, text) => told.push(text) });
-  const live = createLive({ host, decisions: decisions as never, tasks: tasks as never, persona: "default", tell: (_id, text) => told.push(text), turnedAway: (...a) => tools.turnedAway(...a) });
+  const always: string[] = [];
+
+  /** Ducter's own side, as a start builds it from the Log. */
+  const boot = () => {
+    const log = openLog({ path: join(td.dir, "ducter.db"), persona: "default", clock });
+    const tasks = createRegistry(log, clock);
+    if (!tasks.get("t1")) {
+      log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "Sign up to the service", project: "", place: { kind: "browser", device: "local", profile: "default" }, harness: o.harness ?? "codex", brief: "Sign up and make a key.", needs: { browse: true, ...(o.buy ? { buy: true } : {}) }, ...(o.bound ? { bound: o.bound } : {}) } as never });
+      tasks.setState("t1", "working", "hot");
+    }
+    const decisions = createDecisions({ log, tasks, clock });
+    const loadout = createLoadout({ log, tasks, settings: { get: () => ({ brain: { harness: "codex" } }) } as never, rules: { list: () => [] } as never, devices: () => ({ frame: async () => frame }) as never, sites: (id) => (id === "local" ? readSites(td.dir, "default").filter((x) => stateOf(x) === "seen").map((x) => x.site) : []) });
+    const mcp = createMcpHub({ secret: "s" });
+    const tools = registerBrowserTools({ mcp, host, log, tasks: tasks as never, signInElsewhere: (id, site, x) => loadout.signInElsewhere(id, site, runner, x), chromeSites: { has: () => false, add: (s) => void always.push(s) }, tell: (_id, text) => told.push(text) });
+    const live = createLive({ host, decisions: decisions as never, tasks: tasks as never, persona: "default", tell: (_id, text) => told.push(text), turnedAway: (...a) => tools.turnedAway(...a) });
+    return { log, tasks, decisions, loadout, mcp, live, stop: () => (loadout.stop(), decisions.stop(), log.close()) };
+  };
+  let on = boot();
+  stops.push(td.cleanup, () => on.stop());
+  /** Ducter starts again: the task that waits is parked, in no browser. */
+  const restart = () => {
+    on.stop();
+    how.gone = true;
+    on = boot();
+  };
   const sink = { send: (_f: ServerFrame) => {} };
-  stops.push(td.cleanup, () => loadout.stop(), () => decisions.stop());
-  const cards = () => log.read({ stream: "channel", kinds: ["decision"], limit: 50 }).map((e) => e.body as Bodies["decision"]);
-  const ask = async (url: string, step?: string) => {
-    const said = String(await mcp.call({ role: "task", taskId: "t1" } as never, "browser_ask_sign_in", { url, why: "to make the key", ...(step ? { step } : {}) }));
+  const cards = () => on.log.read({ stream: "channel", kinds: ["decision"], text: '"t1"', limit: 50 }).map((e) => e.body as Bodies["decision"]);
+  const call = (name: string, args: object) => on.mcp.call({ role: "task", taskId: "t1" } as never, name, args).then(String);
+  const ask = async (url: string, step?: string, more: object = {}) => {
+    const said = await call("browser_ask_sign_in", { url, why: "to make the key", ...(step ? { step } : {}), ...more });
     await Bun.sleep(5);
     return said;
   };
@@ -98,16 +124,22 @@ function rig(o: { harness?: string; mac?: DeviceHarness[]; macState?: string; ma
     page.url = url;
     for (let i = 1; i <= n; i++) for (const f of fns) f({ method: "Page.frameNavigated", sessionId: `S${i}`, params: { frame: { url } } });
   };
-  const result = (args: object) => mcp.call({ role: "task", taskId: "t1" } as never, "browser_sign_in_result", args).then(String);
-  /** Answer a card, and let what follows happen. */
+  const result = (args: object) => call("browser_sign_in_result", args);
+  /** Answer a card, and let what follows happen: the next card, a move, or what the task is told. */
   const answer = async (c: Bodies["decision"], option: "go" | "hold") => {
-    const before = cards().length;
-    decisions.decide(c.decisionId, option);
+    const what = () => cards().length + moves.length + told.length;
+    const before = what();
+    on.decisions.decide(c.decisionId, option);
+    if (!c.signInWhere) return void (await Bun.sleep(5));
     // Asked here, the page is opened first: the next card comes after it settled.
-    for (let i = 0; i < (option === "hold" ? 200 : 1) && cards().length === before; i++) await Bun.sleep(20);
+    for (let i = 0; i < 200 && what() === before; i++) await Bun.sleep(20);
+    await Bun.sleep(5);
   };
-  return { result, answer, frame, mcp, goes, td, page, went, told, moves, cards, ask, live, sink, loadout, runner };
+  const open = () => on.tasks.pendingDecisions("t1").length;
+  return { how, always, restart, call, open, result, answer, frame, goes, td, page, went, told, moves, cards, ask, sink, runner, get live() { return on.live; }, get loadout() { return on.loadout; }, get mcp() { return on.mcp; }, get log() { return on.log; } };
 }
+
+const SIGN_UP = "https://service.example/sign-up";
 
 test("six asks, each with a step, a Mac connected: the first one offers the person's own Chrome there", async () => {
   const r = rig();
@@ -116,13 +148,18 @@ test("six asks, each with a step, a Mac connected: the first one offers the pers
   expect(r.cards()[0]).toMatchObject({ direct: true, signInWhere: { site: "service.example", to: "MacBook" } });
 });
 
-test("the same wall is never put to the person six times: one sign-in card here at most for a site", async () => {
+test("the same step coming straight back is never put to them six times here: their own Chrome each second time at most, then it is their choice", async () => {
   const r = rig();
-  for (const step of ["Press the check", "Press the check again", "Sign in with your account", "Choose your account", "Try the other way in", "Confirm it is you"]) await r.ask("https://service.example/sign-up", step);
-  expect(r.cards().filter((c) => c.signIn).length).toBeLessThanOrEqual(1);
+  await r.ask(SIGN_UP, "Press the check");
+  await r.answer(r.cards()[0]!, "hold");
+  await r.answer(r.cards()[1]!, "go");
+  await r.ask(SIGN_UP, "Press the check.");
+  const c = r.cards()[2]!;
+  expect(c.question).toBe("You just did this step on hel, and service.example asks for it again. Continue on MacBook, in your own Chrome?");
+  expect(c.signInWhere).not.toHaveProperty("refused");
 });
 
-test("a visit to a page that refused them isn't a sign-in: the site isn't kept as signed in, so the offer stays possible", async () => {
+test("a visit to a page that refused them isn't a sign-in, and an address alone is no refusal: nothing is kept, the offer stays possible", async () => {
   const r = rig();
   r.page.url = "https://accounts.google.com/signin";
   const id = (await r.live.watch(r.sink, "t1"))!;
@@ -132,8 +169,7 @@ test("a visit to a page that refused them isn't a sign-in: the site isn't kept a
   r.page.cookies.push({ domain: ".google.com" });
   r.goes("https://accounts.google.com/v3/signin/rejected");
   await r.live.close(r.sink, id);
-  expect(readSites(r.td.dir, "default")).toMatchObject([{ site: "google.com", refused: { by: "address" } }]);
-  expect(readSites(r.td.dir, "default")[0]!.signedInAt).toBeUndefined();
+  expect(readSites(r.td.dir, "default")).toEqual([]);
   expect(await r.loadout.signInElsewhere("t1", "accounts.google.com", r.runner)).toMatchObject({ to: "MacBook", uses: "chrome" });
 });
 
@@ -169,12 +205,12 @@ test("a computer the person ruled out for this work is never offered", async () 
   expect(await r.loadout.signInElsewhere("t1", "service.example", r.runner)).toBeUndefined();
 });
 
-const SIGN_UP = "https://service.example/sign-up";
 
 test("Go moves it to their Chrome; I'll sign in here keeps it here, and the page they left is shown again as they left it", async () => {
   const a = rig();
   await a.ask(SIGN_UP, "Create the account");
   await a.answer(a.cards()[0]!, "go");
+  expect(a.always).toEqual(["service.example"]);
   expect(a.moves).toEqual([["t1", { device: "dev_mac", name: "MacBook", homeName: "hel", signIn: { site: "service.example", uses: "chrome", always: true } }, "codex", undefined]]);
   expect(a.went).toEqual([]);
 
@@ -286,8 +322,7 @@ test("the Mac is asleep: said with what to do; Go before it wakes says so again,
   await r.ask(SIGN_UP, "Create the account");
   const c = r.cards()[0]!;
   expect(c.signInWhere).toMatchObject({ to: "MacBook", way: "asleep" });
-  expect(c.question).toContain("tap Move it there");
-  expect(c.question).toContain("never in the conversation");
+  expect(c.question).toBe("service.example has a step only you can do: Create the account. MacBook is asleep: open it, then tap Move it there to go on in your own Chrome.");
   await r.answer(c, "go");
   expect(r.moves).toEqual([]);
   expect(r.cards()[1]?.signInWhere).toMatchObject({ way: "asleep" });
@@ -307,28 +342,180 @@ test("the Mac has no agent that can use their Chrome: nothing offered first; aft
   expect(r.cards()[1]?.question).toContain("Claude in Chrome");
 });
 
-test("no Mac at all: one card that says so with a way that works; their word reaches the task, which isn't asked to try again", async () => {
+test("no Mac at all: one card that says so with a way that works; their word reaches the task, which can't ask the same again at once", async () => {
   const r = rig({ macWeb: null });
-  await r.ask(SIGN_UP, "Create the account");
+  await r.ask(SIGN_UP, "Create the account", { gets: "key" });
   await r.answer(r.cards()[0]!, "go");
+  r.page.url = SIGN_UP;
   r.page.text = ["Not in this browser"];
   await r.result({ turned_away: "Not in this browser" });
   const c = r.cards()[1]!;
-  expect(c).toMatchObject({ goLabel: "I did it", signInWhere: { way: "alone", to: "", refused: true } });
-  expect(c.question).toContain("Add a Mac in Settings");
+  expect(c).toMatchObject({ goLabel: "I did it", signInWhere: { way: "alone", to: "", refused: true, step: "Create the account", gets: "key" } });
+  expect(c.question).toBe("service.example doesn't accept the browser on hel. Do this step in a browser of your own, then tap I did it. Keys go in Settings › Passwords & cards, never in the conversation.");
   await r.answer(c, "go");
   expect(r.told.join()).toContain("in a browser of their own");
-  expect(await r.ask(SIGN_UP, "Again")).toContain("aren't asked again");
+  expect(await r.ask(SIGN_UP, "Again")).toContain("aren't asked again now");
   expect(r.cards()).toHaveLength(2);
 });
 
-test("two turns here with no account seen: the next card doesn't claim the site refused", async () => {
-  const r = rig({ macWeb: null });
-  for (const step of ["one", "two", "three"]) {
-    await r.ask(SIGN_UP, step);
-    const c = r.cards().at(-1)!;
-    if (c.signIn) await r.answer(c, "go");
+test("a password, a code, a slider, a last check: each a step done, each asked, on a Mac home and a server alike", async () => {
+  for (const o of [{ homeMac: true, macWeb: null, buy: true }, { macWeb: null }] as const) {
+    const r = rig(o);
+    for (const step of [undefined, "Enter the code", "Drag the slider", "Drag the slider", "Confirm it's you"]) {
+      await r.ask(SIGN_UP, step);
+      await r.answer(r.cards().at(-1)!, "go");
+    }
+    expect(r.cards().map((c) => !!c.signIn)).toEqual([true, true, true, true, true]);
+    expect(readSites(r.td.dir, "default")).toEqual([]);
   }
-  expect(r.cards().map((c) => (c.signIn ? "here" : "where"))).toEqual(["here", "here", "where"]);
-  expect(r.cards()[2]!.question).toContain("Two tries on hel haven't got you signed in");
+});
+
+test("a restart at each step: the card still works, and no answer leaves the task waiting on nothing", async () => {
+  // Awake then, asleep by the time they tap; then awake again.
+  const a = rig();
+  await a.ask(SIGN_UP, "Create the account");
+  a.restart();
+  (a.frame.devices[1] as { state: string }).state = "asleep";
+  await a.answer(a.cards()[0]!, "go");
+  expect(a.cards()[1]?.signInWhere).toMatchObject({ to: "MacBook", way: "asleep", step: "Create the account" });
+  a.restart();
+  (a.frame.devices[1] as { state: string }).state = "awake";
+  await a.answer(a.cards()[1]!, "go");
+  expect(a.moves).toHaveLength(1);
+
+  // The move fails: the step is put to them here.
+  const b = rig();
+  await b.ask(SIGN_UP, "Create the account");
+  b.restart();
+  b.how.move = { ok: false, message: "no" };
+  await b.answer(b.cards()[0]!, "go");
+  await waitFor(() => b.cards().length === 2);
+  expect(b.cards()[1]?.signIn).toMatchObject({ site: "service.example", step: "Create the account" });
+  expect(b.open()).toBe(1);
+
+  // They'd rather do it here.
+  const c = rig();
+  await c.ask(SIGN_UP, "Create the account");
+  c.restart();
+  await c.answer(c.cards()[0]!, "hold");
+  expect(c.cards()[1]?.signIn).toMatchObject({ step: "Create the account" });
+
+  // Turned away, the move fails: the way there again, with why.
+  const d = rig();
+  siteRefused(d.td.dir, "default", "service.example", "task");
+  await d.ask(SIGN_UP);
+  d.restart();
+  d.how.move = { ok: false, message: "no" };
+  await d.answer(d.cards()[0]!, "go");
+  await waitFor(() => d.cards().length === 2);
+  expect(d.cards()[1]?.signInWhere).toMatchObject({ refused: true, to: "MacBook" });
+  // Their word to try here clears it, after a restart as before one.
+  d.restart();
+  await d.answer(d.cards()[1]!, "hold");
+  expect(readSites(d.td.dir, "default")).toEqual([]);
+  expect(d.cards()[2]?.signIn).toBeDefined();
+});
+
+test("Done on the refusal page after a restart: the live view closes, and one card says where to go on", async () => {
+  const r = rig({ macWeb: null });
+  await r.ask("https://accounts.google.com/signin");
+  r.restart();
+  const id = (await r.live.open(r.sink, r.cards()[0]!.decisionId))!;
+  await Bun.sleep(5);
+  r.goes("https://accounts.google.com/v3/signin/rejected");
+  await r.live.close(r.sink, id, true);
+  await waitFor(() => r.cards().length === 2);
+  expect(r.cards()[1]?.signInWhere).toMatchObject({ site: "google.com", way: "alone", refused: true });
+  expect(r.open()).toBe(1);
+});
+
+test("Google turns them away on the way into another site: that site's card says so, and nothing is kept against either", async () => {
+  const r = rig();
+  await r.ask(SIGN_UP);
+  await r.answer(r.cards()[0]!, "hold");
+  const id = (await r.live.open(r.sink, r.cards()[1]!.decisionId))!;
+  await Bun.sleep(5);
+  r.goes("https://accounts.google.com/v3/signin/rejected");
+  await r.live.close(r.sink, id, true);
+  await waitFor(() => r.cards().length === 3);
+  expect(r.cards()[2]).toMatchObject({ signInWhere: { site: "service.example", refused: true, via: "Google" }, question: "Signing in to service.example through Google was refused: Google doesn't accept the browser on hel. Continue on MacBook, in your own Chrome?" });
+  expect(readSites(r.td.dir, "default")).toEqual([]);
+  // The task remembers it, over a restart too: this browser isn't put to them for it again.
+  r.how.move = { ok: false };
+  r.restart();
+  await r.answer(r.cards()[2]!, "go");
+  await waitFor(() => r.cards().length === 4);
+  expect(r.cards()[3]?.signInWhere).toMatchObject({ via: "Google" });
+});
+
+test("any page can lead to a refusal's address: with no step asked of them there, nothing is recorded; an account seen stands", async () => {
+  const r = rig();
+  r.page.url = "https://accounts.google.com/v3/signin/rejected?from=anywhere";
+  expect(await r.call("browser_read", {})).toContain("Don't look for another way in");
+  await expect(r.result({ turned_away: "This browser may not be secure" })).rejects.toThrow(/hasn't had a turn/);
+  expect(readSites(r.td.dir, "default")).toEqual([]);
+  siteSeen(r.td.dir, "default", "google.com", new Date(Date.now() - 60_000));
+  siteRefused(r.td.dir, "default", "google.com", "address");
+  expect(stateOf(readSites(r.td.dir, "default")[0])).toBe("seen");
+  // Seen there before, refused now, after their turn: this task still gets its way out.
+  await r.ask("https://accounts.google.com/signin");
+  await r.answer(r.cards()[0]!, "go");
+  await r.result({ turned_away: "This browser may not be secure" });
+  expect(r.cards()[1]?.signInWhere).toMatchObject({ to: "MacBook", refused: true });
+  expect(stateOf(readSites(r.td.dir, "default")[0])).toBe("seen");
+});
+
+test("one page is theirs at a time: an ask at another site closes the older card, whichever kind it was", async () => {
+  for (const macWeb of [null, undefined]) {
+    const r = rig(macWeb === null ? { macWeb } : {});
+    await r.ask(SIGN_UP);
+    const [old] = r.cards();
+    await r.ask("https://other.example/");
+    expect(r.open()).toBe(1);
+    expect(r.cards()[1]!.question).toContain("other.example");
+    expect(r.log.read({ stream: "channel", kinds: ["decision_resolved"] }).map((e) => e.body)).toMatchObject([{ decisionId: old!.decisionId, by: "ended" }]);
+    expect(r.told).toEqual([]);
+  }
+});
+
+test("a card is found however many came after it", async () => {
+  const r = rig();
+  for (let i = 0; i < 1100; i++) r.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: `old${i}`, question: "?", goLabel: "Go", defaultOption: "hold", reversible: true } });
+  await r.ask(SIGN_UP);
+  for (let i = 0; i < 1100; i++) r.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: `new${i}`, question: "?", goLabel: "Go", defaultOption: "hold", reversible: true } });
+  r.restart();
+  expect(await r.ask(SIGN_UP).catch((e: Error) => e.message)).toBeDefined();
+  await r.answer(r.cards()[0]!, "go");
+  expect(r.moves).toHaveLength(1);
+  expect(r.cards()).toHaveLength(1);
+});
+
+test("an agent that is only signed out there: the card says to sign it in, not to set up its Chrome tools", async () => {
+  const out = { ...h("codex"), loggedIn: false };
+  const r = rig({ mac: [out] });
+  siteRefused(r.td.dir, "default", "service.example", "task");
+  await r.ask(SIGN_UP);
+  expect(r.cards()[0]).toMatchObject({ signInWhere: { way: "missing" }, question: "service.example doesn't accept the browser on hel. Codex isn't signed in on MacBook: sign it in on that Mac, then tap Move it there." });
+  // With no Chrome tools to be seen while it is signed out, the same.
+  const s = rig({ mac: [out], macWeb: { state: "unavailable", reason: "cua_missing" } });
+  expect(await s.loadout.signInElsewhere("t1", "service.example", s.runner)).toEqual({ missing: "MacBook", signIn: "Codex" });
+});
+
+test("an older Ducter on the Mac names one agent: it goes to that one", async () => {
+  const r = rig({ mac: [h("codex"), h("claude-code")], macWeb: { where: "chrome", detail: "claude" } });
+  const there = await r.loadout.signInElsewhere("t1", "service.example", r.runner);
+  if (there && "move" in there) await there.move();
+  expect(r.moves[0]?.[2]).toBe("claude-code");
+});
+
+test("the card's words: one or two sentences, a check called what it is; where a key goes only when the work is after one", () => {
+  const o = { site: "s.example", to: "MacBook", here: "hel" };
+  expect(whereWords("en", { ...o, way: "move", why: "needs", step: "Press the check that you are human" })).toEqual({ text: "s.example has a step only you can do: Press the check that you are human. Continue on MacBook, in your own Chrome?", go: "Move it there", hold: "I'll do it here" });
+  expect(whereWords("en", { ...o, way: "asleep", why: "refused" }).text).not.toMatch(/key|account/i);
+  expect(whereWords("en", { ...o, way: "asleep", why: "refused", gets: "key" }).text).toContain("Settings › Passwords & cards");
+  expect(whereWords("zh", { ...o, way: "asleep", why: "needs", gets: "account" }).text).toBe("s.example 这一步要用你的账号。MacBook 现在没醒：把它打开，再点「换过去」，就在你自己的 Chrome 里接着做。只是注册的话，手边哪个浏览器都行。");
+});
+
+test("a site under a name many owners share is its own", () => {
+  expect(["me.github.io", "www.shop.vercel.app", "a.b.pages.dev", "accounts.google.com", "x.bbc.co.uk", "github.io", "127.0.0.1"].map(siteOf)).toEqual(["me.github.io", "shop.vercel.app", "b.pages.dev", "google.com", "bbc.co.uk", "github.io", "127.0.0.1"]);
 });
