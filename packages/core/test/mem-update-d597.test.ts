@@ -296,7 +296,7 @@ test("a reply to a task's ask carrying a connect token is kept hidden: the task 
   const { createDecisions } = await import("../src/decisions.ts");
   const { FakeClock } = await import("../src/clock.ts");
   const cards = new Map<string, TaskCard>([["t1", { taskId: "t1", attention: "working" } as TaskCard]]);
-  const dec = createDecisions({ log, clock: new FakeClock(Date.parse(at)), tasks: { get: (id: string) => cards.get(id), setState: () => {}, pendingDecisions: () => [] } as never } as never);
+  const dec = createDecisions({ log, clock: new FakeClock(Date.parse(at)), tasks: { get: (id: string) => cards.get(id), setState: () => {}, pendingDecisions: () => [], stopOf: () => undefined, onStop: () => () => {} } as never } as never);
   try {
     log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "needs_input", summary: "还缺连接链接。", evidence: [], questions: [{ id: "q", text: "请提供连接链接", blocking: true, reversible: true }] } });
     const d = log.read({ stream: "channel", kinds: ["decision"] })[0]!.body as Bodies["decision"];
