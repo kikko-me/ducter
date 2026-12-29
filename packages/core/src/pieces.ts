@@ -130,6 +130,10 @@ export function createPieces(o: {
   stopped?: (taskId: string) => number;
   /** An Auto's round, a routine: its work has no end to count to. */
   endless?: (taskId: string) => boolean;
+  /** How long no reading may run (pieces-shadow.ts); 0: now. */
+  rest?: () => number;
+  /** Given: only work that others help with, that has a list, or that this says is in parts is read. */
+  only?: (taskId: string) => boolean;
 }): Pieces {
   const { log, tasks } = o;
   const clock = o.clock ?? realClock;
@@ -371,7 +375,7 @@ export function createPieces(o: {
 
   const worth = (taskId: string) => {
     const r = of(taskId);
-    return (live(taskId) || (finished(taskId) && unread(taskId).length > 0)) && r.list !== "off" && !o.endless?.(taskId) && !under(taskId) && !waitsFor(taskId) && (r.list === "shown" || (reports.get(taskId) ?? 0) >= READ_FROM);
+    return (live(taskId) || (finished(taskId) && unread(taskId).length > 0)) && r.list !== "off" && !o.endless?.(taskId) && !under(taskId) && !waitsFor(taskId) && (r.list === "shown" || ((reports.get(taskId) ?? 0) >= READ_FROM && (!o.only || helpers(taskId).length > 0 || o.only(taskId))));
   };
 
   /** One reading after another until nothing is new. A failed one leaves the record, and how far it was read, as it was. */
@@ -380,6 +384,8 @@ export function createPieces(o: {
     /** Read once and there is enough for a list: the same lines once more, or work that has stopped would never get one. */
     let twice = false;
     while (left.length && ask && !stopped && worth(taskId)) {
+      const off = o.rest?.();
+      if (off) return void plan(taskId, off);
       const r = of(taskId);
       let lines = some(left);
       const read = (ls: Line[]) => ask!({ title: tasks.get(taskId)?.title ?? "", list: r.pieces.map((p) => ({ name: p.name, done: p.done, state: p.state, ...(p.unsure ? { unsure: true as const } : {}) })), lines: ls });

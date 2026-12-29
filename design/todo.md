@@ -65,7 +65,7 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **A replaced line that stays on the page** (D-PENDING-FRONT): mended in D1220's reading, but the made-up cases held back never showed the fault, so only real work can say that it is gone.
   Trigger: a line the author took back stands beside the new one with no question. Add it to `packages/core/eval/ends`.
 - [ ] **A thing that goes against one of the person's rules** (`work-engine.md` §5): short sessions ask first (16 of 16, made up); one compacted many times isn't measured. Trigger: a session does it its own way on real work.
-- [ ] **Read the shadow beside one real big task** (`work-engine.md` §8a): `DUCTER_PIECES=on DUCTER_PIECES_SHADOW=on`, then `bun scripts/pieces-shadow.ts`. Before `DUCTER_PIECES_CHECK` is on for anyone.
+- [ ] **Run the shadow beside the author's big work and decide by `one-work.md` §21**: `DUCTER_PIECES_SHADOW=on` alone, five days and 30 stops at least, then `bun scripts/pieces-shadow.ts <data folder>`. Before `DUCTER_PIECES_CHECK` is on for anyone.
 - [ ] **A late-round question for work with a list whose computer is away** comes beside the check's own (`work-engine.md` §8, C).
 - [ ] **Count again in January how often a done report is followed by another wake** (`work-engine.md` §6): the last stretch measured was two days.
 - [ ] **What was made on a computer that is away** (`work-engine.md` §8, C): a thing that builds on it can't be begun elsewhere unless the work was pushed or copied out before. No setting covers whether Ducter may do that by itself. A question for the author.

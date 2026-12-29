@@ -143,6 +143,8 @@ export interface PieceCheckDeps {
   acts?: boolean;
   /** With `acts` false: told what it would do at this moment, and nothing of it is done (work-engine.md §8a). It reads nothing for it either. */
   would?: (b: Bodies["piece_shadow"]) => void;
+  /** With `would`: nothing can be read for now, so what it would do can't be told. */
+  blind?: () => boolean;
   lang: () => LangTag;
   waits: (taskId: string) => { id: string; kind: string; limit?: boolean; at?: string; until?: string; since?: string }[];
   /** The computer it runs on is there. */
@@ -364,7 +366,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     if (stopped || looking.has(taskId)) return;
     looking.add(taskId);
     try {
-      if (o.acts !== false || would) await act(taskId);
+      if (o.acts !== false || (would && !o.blind?.())) await act(taskId);
     } finally {
       looking.delete(taskId);
       if (!stopped) tellRest(taskId);

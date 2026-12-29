@@ -368,14 +368,16 @@ two shapes with two AIs before this round, on the rules as they were: 1 and 0 of
 
 ### 8a. Beside real work, and only writing
 
-The check can run on a real task with a list without acting: `DUCTER_PIECES_SHADOW=on`, off by default, needs `DUCTER_PIECES=on`, and does nothing while `DUCTER_PIECES_CHECK` is on. It is the same code, not a copy: at each place where it would send words, ask, open a task, give something to be looked at or
-end the work, it writes one line (`piece_shadow`, in the stream `shadow:<task>`, which no screen, no agent and no other part of Ducter reads) and stops there. When it would leave the work alone it writes why, and until when. Each line comes once for a stop, however long that lasts.
-It reads nothing: words nobody has read yet are named as unread. The list's own readings are those of `DUCTER_PIECES`, with or without it.
+`DUCTER_PIECES_SHADOW=on`, alone, off by default. With `DUCTER_PIECES` on it does nothing. The same list and the same check (`pieces.ts`, `piece-check.ts`), not a copy, run over a view of the Log that can't be written through (`pieces-shadow.ts`). Where the check would send words, ask, open a task, have something
+looked at or end the work, it writes one line and stops there; where it would leave the work alone, it writes why and until when. Each line comes once for a stop, however long that lasts.
 
-`bun scripts/pieces-shadow.ts <ducter.db> [taskId]` puts each line beside what happened: who started the work next, how many minutes later, on the same thing or another, and whether the person's stop held at that moment. It prints numbers and ids, never words.
+- **A file of its own, `shadow.db`, not a stream of the Log.** Every line in the Log moves the number of each later one, which every client gets, and its words are found by a search. Nobody else is given this list or this check: no screen, brief, record or tool list can show it. VERIFIED with a day lived twice, with the switch
+  and without: Log, search index, frames to a client, each session's record, tool lists and everything sent are the same byte for byte. Deleting the file loses nothing else. A move to another computer leaves it behind.
+- **What is read:** work with at least six reports that other tasks help with, or whose goal is in more than one part, and work that has got its list so. A long task on its own costs nothing.
+- **At most 60 readings a day** by the cheap model, the whole home together. Used up, it writes that once and tells nothing more until the person's next day, since it would be guessing. ESTIMATED from a cent a reading (11 for $0.10, research/340 §4): a day with 30 done reports about $0.30, up to $0.60 with
+  the progress reports between them; the ceiling is about $0.60. What each reading used is in the file. It counts toward the person's plan like any other small reading, and isn't on the Usage page.
 
-**What it can't say:** what would have come after. The first step of each stop is compared; a second one would stand on a day that never was. Session renewals and choices of another agent aren't in it.
-**What would count for the switch:** no line while a stop held; stops that really lasted longer than the check would have let them; and the things it named read beside the author's own judgment (§8, one wrong in five).
+`bun scripts/pieces-shadow.ts <data folder> [taskId]` puts each line beside what happened. How to read it, and which numbers decide: `one-work.md` §21.
 
 ## 9. How we get there
 

@@ -80,6 +80,7 @@ import { createNextSteps, type NextSteps } from "./next-step.ts";
 import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
 import { createPieces, type Pieces } from "./pieces.ts";
 import { piecesAsk } from "./pieces-ask.ts";
+import { createPiecesShadow } from "./pieces-shadow.ts";
 import { createWork, type Work } from "./work.ts";
 import { WORK_SYSTEM } from "./straight-read.ts";
 import { folderQuestion, IN_FOLDER, theirWords } from "./folder-read.ts";
@@ -564,7 +565,7 @@ export interface CoreOptions {
   /** D1214: what comes next for work that stopped (a fake in tests). */
   nextAsk?: NextAsk;
   /** The list a big piece of work is held to (one-work.md §13): off unless `on` or DUCTER_PIECES=on; `ask` is a fake in tests. */
-  pieces?: { on?: boolean; /** its check acts too (piece-check.ts): off unless this or DUCTER_PIECES_CHECK=on */ check?: boolean; /** and while it doesn't act, writes what it would do (or DUCTER_PIECES_SHADOW=on) */ shadow?: boolean; ask?: import("./pieces-ask.ts").PiecesAsk; /** Ducter's answers in its talk (front.ts); none under test: the builder answers. */ front?: import("./front-ask.ts").FrontAsk };
+  pieces?: { on?: boolean; /** its check acts too (piece-check.ts): off unless this or DUCTER_PIECES_CHECK=on */ check?: boolean; /** with `on` off: only writes beside the work what it would do (pieces-shadow.ts; or DUCTER_PIECES_SHADOW=on) */ shadow?: boolean; shadowReads?: number; ask?: import("./pieces-ask.ts").PiecesAsk; /** Ducter's answers in its talk (front.ts); none under test: the builder answers. */ front?: import("./front-ask.ts").FrontAsk };
   /** D1220: reads what of a message holds (tests pass a fake; none: every message stays whole). */
   holdsAsk?: HoldsAsk;
   keeps?: { /** D1225: work only its own list, or the person, ends (a fake in tests). */ listed?: (taskId: string) => boolean; /** D1221 */ wordsAsk?: import("./auto-words.ts").KeepWordsAsk; endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
@@ -597,6 +598,8 @@ export interface CoreOptions {
 export interface Core extends CoreApi {
   /** The list a big piece of work is held to, and the check that it goes on; absent while the switch is off. */
   pieces?: import("./pieces.ts").Pieces;
+  /** What it would do for big work, written beside it (tests). */
+  piecesShadow?: import("./pieces-shadow.ts").PiecesShadow;
   pieceCheck?: PieceCheck;
   agreed?: Agreed;
   front?: Front;
@@ -3672,12 +3675,27 @@ export function startCore(opts: CoreOptions = {}): Core {
   const saidOf = (id: string) => keeps.wordsOf(id, pieceListsRef?.isShown(id) ? { opening: true } : undefined);
   /** Whether a session still had what was asked for in a thing at that place in the Log: it lost nothing since those words, or was given them again. */
   const hadText = (by: string, id: string, said: readonly { seq: number }[], seq: number) => ((h) => !h?.lost || h.things.has(id) || (said.length > 0 && said.every((x) => x.seq > h.lost)))(agreedRef?.heldAt(by, seq));
+  /** What such a list goes by, and its check. */
+  const listFacts = {
+    clock: workClock,
+    zone: () => zone(),
+    stopped: (id: string) => steps.stoppedAt(id),
+    said: (id: string) => keeps.wordsOf(id).flatMap(({ seq, at, text, own, note, changed }) => (note ? [] : [{ seq, at, text, own, ...(changed ? { changed: changed.map((c) => c.text) } : {}) }])).reverse(),
+    endless: (id: string) => !!work.routines.ofTask(id) || ((k) => !!k && (k.life === "on" || k.life === "paused") && dutyOf(k) === "standing")(((x) => x && keeps.get(x.id))(keeps.ofTask(id))),
+  };
+  const checkFacts = {
+    waits: (id: string) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}), ...(w.until ? { until: w.until } : {}), ...(w.armedAt ? { since: w.armedAt } : {}) })),
+    online: (id: string) => ((d) => !d || d === "local" || !!workersRef?.link(d)?.online())(tasks.get(id)?.place.device),
+    held: (id: string) => !!channelDoorRef?.asksPerson(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
+    stopped: (id: string) => !!tasks.stopOf(id) || inTerminal.lent(id),
+    goal: (id: string) => work.untils.goal(id),
+  };
   // One list for a big piece of work (one-work.md §13); its check acts only with a switch of its own (§14). Off: nothing of it exists.
   const pieces = (opts.pieces?.on ?? process.env.DUCTER_PIECES === "on")
-    ? createPieces({ log, tasks, clock: workClock, zone: () => zone(), stopped: (id) => steps.stoppedAt(id), said: (id) => keeps.wordsOf(id).flatMap(({ seq, at, text, own, note, changed }) => (note ? [] : [{ seq, at, text, own, ...(changed ? { changed: changed.map((c) => c.text) } : {}) }])).reverse(), held: {
+    ? createPieces({ log, tasks, ...listFacts, held: {
         thing: hadText,
         page: (by, whole, seq) => !agreedRef?.lines(whole).length || agreedRef.heldAt(by, seq).page,
-      }, endless: (id) => !!work.routines.ofTask(id) || ((k) => !!k && (k.life === "on" || k.life === "paused") && dutyOf(k) === "standing")(((x) => x && keeps.get(x.id))(keeps.ofTask(id))) })
+      } })
     : undefined;
   if (pieces) {
     pieceListsRef = pieces;
@@ -3685,15 +3703,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     const endOwnRounds = (id: string) => ((l) => l?.by === "rounds" && l.rhythmBy === "task" && !l.at && work.loops.end(id, "condition"))(work.loops.get(id));
     pieceCheckRef = createPieceCheck({
       log, tasks, pieces, decisions, clock: workClock, acts: opts.pieces?.check ?? process.env.DUCTER_PIECES_CHECK === "on",
-      // The same check, switched off, only writes down what it would do.
-      ...((opts.pieces?.shadow ?? process.env.DUCTER_PIECES_SHADOW === "on") ? { would: (b: Bodies["piece_shadow"]) => void log.append({ stream: `shadow:${b.taskId}`, origin: "system", kind: "piece_shadow", body: b }) } : {}),
+      ...checkFacts,
       runner: () => runner,
       lang: () => langNow(),
-      waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}), ...(w.until ? { until: w.until } : {}), ...(w.armedAt ? { since: w.armedAt } : {}) })),
-      online: (id) => ((d) => !d || d === "local" || !!workersRef?.link(d)?.online())(tasks.get(id)?.place.device),
-      held: (id) => !!channelDoorRef?.asksPerson(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
-      stopped: (id) => !!tasks.stopOf(id) || inTerminal.lent(id),
-      goal: (id) => work.untils.goal(id),
       finish: (id, say) => void (endOwnRounds(id), work.untils.stop(id, "met") || (say && log.append({ stream: `task:${id}`, origin: "system", kind: "report", body: { taskId: id, state: "done", summary: say, questions: [], evidence: [] }, ...((p) => (p ? { persona: p } : {}))(tasks.get(id)?.persona) } as never)), tasks.setState(id, "done", tasks.get(id)!.residency)),
       renew: async (id) => !!(await runner?.renew?.(id))?.ok,
       // One thing as a task of its own goes the way of every new task (loadout.choose, by Settings), and nowhere when that would wait too.
@@ -3768,6 +3780,20 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
     if (opts.pieces?.front) frontRef!.setAsk(opts.pieces.front);
     Object.assign(api, { pieces, onThing: (id: string, name: string) => pieces.says(id, name), pieceCheck: pieceCheckRef, taskListOf: listViewOf, agreed, ...(frontRef ? { front: frontRef } : {}), pageRead: (id: string) => agreed.readBy(id) });
+  }
+  // Nothing of it switched on, and this: the same list and check beside the work, in a file of their own, seen by nobody.
+  const shadow = !pieces && (opts.pieces?.shadow ?? process.env.DUCTER_PIECES_SHADOW === "on")
+    ? (() => {
+        try {
+          return createPiecesShadow({ path: join(dataDir, "shadow.db"), persona: persona.id, log, list: { ...listFacts, tasks }, check: { ...checkFacts, tasks, decisions, lang: () => langNow() }, ...(opts.pieces?.shadowReads !== undefined ? { readsDay: opts.pieces.shadowReads } : {}) });
+        } catch (err) {
+          return void console.warn(`[pieces] nothing is written beside the work: ${(err as Error).message}`); // its file can't be opened: never a reason for the home not to start
+        }
+      })()
+    : undefined;
+  if (shadow) {
+    if (opts.pieces?.ask) shadow.setAsk(opts.pieces.ask);
+    Object.assign(api, { piecesShadow: shadow });
   }
   const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;
@@ -4665,7 +4691,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
   });
   workersRef = workers;
-  workers.onChange(() => pieceCheckRef?.sweep()); // its computer went or came back: the list says so now
+  workers.onChange(() => (pieceCheckRef?.sweep(), shadow?.sweep())); // its computer went or came back: the list says so now
   api.workers = workers; // the runner places tasks on workers through this (runner/src/remote.ts)
   // D148: the newest release (no network in tests unless a feed is given) and updating in place.
   const u = opts.update ?? {};
@@ -6061,8 +6087,8 @@ export function startCore(opts: CoreOptions = {}): Core {
         if (!opts.nextAsk && process.env.NODE_ENV !== "test")
           setNextAsk(nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // The things a big piece of work consists of, and how each stands.
-        if (pieces && !opts.pieces?.ask && process.env.NODE_ENV !== "test")
-          pieces.setAsk(piecesAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "pieces", timeoutMs: 300_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+        if ((pieces || shadow) && !opts.pieces?.ask && process.env.NODE_ENV !== "test")
+          (pieces ?? shadow!).setAsk(piecesAsk(createHarnessAsk({ onUsed: shadow?.used ?? lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "pieces", timeoutMs: 300_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // Ducter in the talk of such work: the partner's own model, for this is the partner speaking.
         if (frontRef && !opts.pieces?.front && process.env.NODE_ENV !== "test") {
           frontReady ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "front", timeoutMs: FRONT_MS, system: FRONT_SYSTEM });
@@ -6237,6 +6263,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       steps.stop();
       pieceCheckRef?.stop();
       pieces?.stop();
+      shadow?.stop();
       agreedRef?.stop();
       frontRef?.stop();
       work.stop();

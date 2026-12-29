@@ -6,7 +6,6 @@ import { afterEach, expect, test } from "bun:test";
 import { listSaid, type Bodies, type TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
-import { compare, sum, type Row } from "../../../scripts/pieces-shadow.ts";
 import { createPieceCheck, type PieceCheckDeps, AWAY_MS, EVERY_MS, LOOK_STILL_MS, LOOKS_MOST, OTHER_OK_MS, ROUND_MS, SETTLE_MS, UNHEARD_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
 import { parsePieces, type PieceRead, type PiecesFacts, type PiecesRead } from "../src/pieces-ask.ts";
 import { READ_EVERY_MS, READ_FROM, ROOM } from "../src/pieces.ts";
@@ -24,14 +23,14 @@ const NAMES = ["Sidebar", "Search", "Settings", "Pictures", "Shortcuts", "Tabs"]
 const all = (state: PieceRead["state"] = "open"): PieceRead[] => NAMES.map((name) => ({ name, done: `${name} works as before`, state, see: [1] }));
 
 type Read = (f: PiecesFacts) => PieceRead[] | PiecesRead;
-async function boot(o: { read?: Read; on?: boolean; check?: boolean; shadow?: boolean; dir?: string; clock?: FakeClock; send?: (taskId: string, text: string) => void } = {}) {
+async function boot(o: { read?: Read; on?: boolean; dir?: string; clock?: FakeClock; send?: (taskId: string, text: string) => void } = {}) {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
   const clock = o.clock ?? new FakeClock(Date.parse("2026-12-29T08:00:00Z"));
   const facts: PiecesFacts[] = [];
   const h = { read: o.read ?? (() => []), refuse: false, online: true };
   const core = startCore({
     dataDir: t.dir, port: 0, batchMs: 5, clock,
-    pieces: { on: o.on ?? true, check: o.check ?? true, shadow: o.shadow ?? false, ask: async (f: PiecesFacts) => (facts.push(f), ((r) => (Array.isArray(r) ? { things: r } : r))(h.read(f))) },
+    pieces: { on: o.on ?? true, check: true, ask: async (f: PiecesFacts) => (facts.push(f), ((r) => (Array.isArray(r) ? { things: r } : r))(h.read(f))) },
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
   } as never);
   core.setPartner({ onTrigger: () => {} });
@@ -1387,52 +1386,4 @@ test("its list is done: the rounds it gave itself end with it, and no timer of i
     await h.go(3 * HOUR, 5 * MIN);
     expect([h.core.tasks.get("t1")!.attention, h.core.work.loops.get("t1")!.state, h.sent.length - n]).toEqual(["done", "ended", 0]);
   }
-});
-
-const shadowOf = (h: H) => h.core.log.read({ stream: "shadow:t1", limit: 1000 }).map((e) => e.body as Bodies["piece_shadow"]);
-/** A day of such work: it stops, says something, waits, is stopped by the person and told to go on. */
-async function aDay(shadow: boolean) {
-  const h = await boot({ check: false, shadow, read: wills });
-  await listed(h);
-  h.rest("t1");
-  await h.go(3 * HOUR, 5 * MIN);
-  h.run("t1");
-  h.pieces.begun("t1", "p1");
-  h.report("t1", "Still at it.");
-  await h.go(10 * MIN);
-  h.rest("t1");
-  await h.go(HOUR, 5 * MIN);
-  person(h, "Stop here for today, I will look at it tomorrow. Don't go on.");
-  await h.go(9 * HOUR, 10 * MIN);
-  const held = shadowOf(h).length;
-  partner(h, "Please go on with it now");
-  await h.go(HOUR, 5 * MIN);
-  for (const p of h.pieces.of("t1").pieces) h.pieces.say("t1", p.id, true);
-  await h.go(HOUR, 5 * MIN);
-  return { h, held };
-}
-
-test("the shadow: it writes what the check would do and when, and nothing else in the Log is another; nothing is sent, asked or read for it", async () => {
-  const { h } = await aDay(true);
-  const { h: without } = await aDay(false);
-  const plain = (x: H) => x.core.log.read({ limit: 10_000 }).filter((e) => e.kind !== "piece_shadow").map((e) => [e.ts, e.stream, e.origin, e.kind, (e.body as { state?: string }).state, (e.body as { attention?: string }).attention]);
-  expect(plain(h)).toEqual(plain(without));
-  expect([h.sent.length, h.cards().length, h.renewed.length, h.facts.length - without.facts.length, h.check.drives("t1"), h.core.tasks.get("t1")!.attention]).toEqual([0, 0, 0, 0, false, without.core.tasks.get("t1")!.attention]);
-  expect(shadowOf(without)).toEqual([]);
-  const lines = shadowOf(h);
-  expect(lines[0]).toMatchObject({ act: "told", why: "stopped", piece: "p1" });
-  expect(lines.filter((x) => x.act === "told").length).toBe(3); // once for each stop, however long it stood
-  expect(lines.at(-1)).toMatchObject({ act: "over" });
-});
-
-test("the shadow next to what happened: how long it really stood, who started it, and never a start while their stop held", async () => {
-  const { h } = await aDay(true);
-  const rows = h.core.log.read({ limit: 10_000 }) as unknown as Row[];
-  const list = compare(rows, "t1");
-  expect(list.filter((x) => x.tooSoon)).toEqual([]);
-  expect(list.some((x) => x.act === "rest" && x.why === "held")).toBe(true);
-  // A start written in the middle of their stop is found out.
-  const stop = rows.find((r) => r.kind === "pieces" && r.body.will && !r.body.will.go)!;
-  const wrong = { ...stop, seq: stop.seq + 0.5, stream: "shadow:t1", kind: "piece_shadow", body: { taskId: "t1", act: "told", why: "stopped", piece: "p1", moved: "" } };
-  expect(sum(compare([...rows, wrong].sort((a, b) => a.seq - b.seq), "t1")).tooSoon).toBe(1);
 });

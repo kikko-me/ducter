@@ -319,7 +319,7 @@ session that takes a thing gets the words that hold, that thing with what counts
 ## 14. It always goes on: the check (draft)
 
 *2026-12-29: these rules are the decider of `work-engine.md` §8, behind the one door of its §6. They act only behind a switch of their own
-(`DUCTER_PIECES_CHECK=on`), off, because none of it has run beside real work; it can now, and only write what it would do (`work-engine.md` §8a). How the work stands (`state`) is read without it, for the list's line and the row in the
+(`DUCTER_PIECES_CHECK=on`), off, because none of it has run beside real work; it can now, and only write what it would do (`work-engine.md` §8a; §21 says what decides). How the work stands (`state`) is read without it, for the list's line and the row in the
 column. While it is off, work with a list is started again by what starts every task today: D1214's reading, a goal, its own timers.*
 
 A list shows a stop; it doesn't end one. **The check** is code in the home's core, no session and no model. It must find
@@ -485,3 +485,37 @@ tried only with a scripted agent. While Ducter restarts in the moment between cl
 really finishes it is assumed, not shown. A goal with an exact check of its own (a build is green) isn't tested against it once more when the list
 ends. A Keep whose guessed end has come still tells such work that it is over, until keeps.ts asks whether it has a list. The first
 real use is one watched task.
+
+## 21. Reading the shadow, and what decides (written 2026-12-30, before any number was seen)
+
+The shadow (`work-engine.md` §8a) writes what the check would do for real work. `bun scripts/pieces-shadow.ts <data folder>` compares. For each work it gives:
+
+| | What it says |
+|---|---|
+| `stops` | How often the work stood with something left and nothing to wait for, and the check would have started it |
+| `soonerMin` | How long it really stood after that: the median, the longest, how many over 30 minutes, all together |
+| `startedBy` | Who really started it. `person`: they had to push. This is the number the whole thing is for |
+| `nobodyStarted` | Still standing when the file was read |
+| `sameThing` | How often the work then went on with the thing the check would have named. A hint only: another choice may be as good |
+| `acts.asked` | Cards the person would have got |
+| `tooSoon` | It would have started while their stop held |
+
+**When it says anything:** at least 30 stops, five days and two works. Fewer decide nothing, whichever way they point.
+
+**On, first for one watched work, when all of these hold:**
+1. `tooSoon` is 0.
+2. There is something to gain: the person had to push at least five times, or at least a third of the stops lasted over 30 minutes.
+3. Of 20 stops drawn at random and read with the record, at most 3 were wrong: work that was right to rest, or a thing it shouldn't have named.
+4. At most one card a day for each work.
+5. The author reads the list of one work and knows it as theirs: at most one thing in ten missing, twice there or made up.
+
+**Drop it, and take the check out, when one of these holds:**
+1. Little to gain: the median under 5 minutes and the person pushed at most once in the five days. What starts work today (D1214, goals, rounds, news) then does it already.
+2. More than 5 of the 20 wrong, and no fact missing that code could have.
+3. The list isn't the author's work, after one more try at the reading.
+4. It costs more than $1 a day, or the ceiling is used up before evening on most days and a better choice of what to read doesn't change that.
+
+**One `tooSoon`** decides nothing by itself: it is followed in the Log line by line. A real one is mended with a test, and the count of stops begins again. A second real one after that drops it.
+**In between:** one more week, once. Then it is dropped, since a mechanism nobody can show the use of is one too many.
+
+**What it can't show:** only the first step of each stop is compared, for a second would stand on a day that never was. The sessions don't know the list, so it knows less of what they are on than it would switched on. Whether a started session then does good work isn't in it at all; that is what the one watched work is for.
