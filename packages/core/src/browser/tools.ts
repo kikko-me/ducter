@@ -259,9 +259,9 @@ const WHERE_SIGN_IN = {
     asleep: "{to} 现在没醒：把它打开，再点「换过去」，就在你自己的 Chrome 里接着做。",
     missing: "{to} 上还没有哪个 AI agent 能用你的 Chrome：在那台 Mac 上连好 Claude in Chrome，或打开 Codex 的 Computer Use，再点「换过去」。",
     alone: "请在你自己的浏览器里做完这一步，再点「我做完了」。",
-    addMac: "想让任务以后直接用你自己的 Chrome，在 设置 › 你的设备 里加一台 Mac。",
-    own: "如果只是要注册账号或拿一个密钥，在你手边的浏览器里做完也行。",
-    keep: "密码和密钥请存到 设置 › 密码和银行卡，不要发在对话里。",
+    addMac: "在 设置 › 你的设备 加一台 Mac，以后任务就能用你自己的 Chrome。",
+    own: "只是注册或拿密钥的话，手边的浏览器也行。",
+    keep: "密钥存到 设置 › 密码和银行卡，别发在对话里。",
     go: "换过去",
     did: "我做完了",
     hold: "我在这里登录",
@@ -272,12 +272,12 @@ const WHERE_SIGN_IN = {
     refused: "{site} doesn't accept the browser on {here}. ",
     tried: "Two tries on {here} haven't got you signed in to {site}. ",
     move: "Continue on {to}, in your own Chrome?",
-    asleep: "{to} isn't awake: open it, then tap Move it there, and this goes on in your own Chrome. ",
+    asleep: "{to} is asleep: open it, then tap Move it there to go on in your own Chrome. ",
     missing: "No AI agent on {to} can use your Chrome yet: connect Claude in Chrome on that Mac, or turn on Codex's Computer Use, then tap Move it there. ",
     alone: "Do this step in a browser of your own, then tap I did it. ",
-    addMac: "To let tasks use your own Chrome from now on, add a Mac in Settings › Your devices. ",
-    own: "If it only takes making an account or a key, any browser you have at hand will do. ",
-    keep: "Save passwords and keys in Settings › Passwords & cards, never in the conversation.",
+    addMac: "Add a Mac in Settings › Your devices, and tasks can use your own Chrome. ",
+    own: "For just an account or a key, any browser will do. ",
+    keep: "Keys go in Settings › Passwords & cards, never in the conversation.",
     go: "Move it there",
     did: "I did it",
     hold: "I'll sign in here",
@@ -285,6 +285,13 @@ const WHERE_SIGN_IN = {
   },
 };
 const fillIn = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? "");
+
+/** The card's words for where things stand. */
+export function whereWords(lang: LangTag | undefined, o: { site: string; to: string; here: string; way: "move" | "asleep" | "missing" | "alone"; why: "needs" | "refused" | "tried"; noMac?: boolean }): { text: string; go: string; hold: string } {
+  const t = words(WHERE_SIGN_IN, lang);
+  const parts = [t[o.why], t[o.way], ...(o.way === "alone" && o.noMac ? [t.addMac] : []), ...(o.way === "asleep" || o.way === "missing" ? [t.own] : []), ...(o.way === "move" ? [] : [t.keep])];
+  return { text: fillIn(parts.join(""), { site: o.site, to: o.to, here: o.here }).trim(), go: o.way === "alone" ? t.did : t.go, hold: o.why === "needs" ? t.hold : t.again };
+}
 
 /** D505: where a sign-in the person already has is (loadout.signInElsewhere, the runner bound). */
 export type SignInElsewhere = (taskId: string, site: string) => Promise<{ to: string; uses: "chrome" | "ducter"; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> } | { asleep: string } | { missing: string } | { noMac: true } | undefined>;
@@ -841,14 +848,12 @@ export function registerBrowserTools(d: BrowserToolsDeps): BrowserTools {
   const askWhere = (taskId: string, a: Ask, there: There) => {
     const card = d.tasks.get(taskId);
     const open = d.log.read({ stream: `task:${taskId}`, fromSeq: 0, limit: 1, kinds: ["task_open"] })[0]?.body as { language?: LangTag } | undefined;
-    const t = words(WHERE_SIGN_IN, open?.language);
     const site = siteOf(hostOf(a.url)!);
     const way = wayOf(there);
     const no = shut(taskId, a);
     const to = !there ? "" : "to" in there ? there.to : "asleep" in there ? there.asleep : "missing" in there ? there.missing : "";
-    const parts = [siteState(taskId, site) === "refused" ? t.refused : no ? t.tried : t.needs, t[way], ...(way === "alone" && there && "noMac" in there ? [t.addMac] : []), ...(way === "asleep" || way === "missing" ? [t.own] : []), ...(way === "move" ? [] : [t.keep])];
-    const text = fillIn(parts.join(""), { site, to, here: host.about(profileOf(taskId)).device }).trim();
-    const q: Question = { id: "sign_in_where", text, blocking: true, default: way === "alone" ? t.did : t.go, reversible: false, signInWhere: { site, url: a.url, to, ...(way === "move" ? {} : { way }), ...(no ? { refused: true as const } : {}), hold: no ? t.again : t.hold } };
+    const { text, go, hold } = whereWords(open?.language, { site, to, here: host.about(profileOf(taskId)).device, way, why: siteState(taskId, site) === "refused" ? "refused" : no ? "tried" : "needs", noMac: !!there && "noMac" in there });
+    const q: Question = { id: "sign_in_where", text, blocking: true, default: go, reversible: false, signInWhere: { site, url: a.url, to, ...(way === "move" ? {} : { way }), ...(no ? { refused: true as const } : {}), hold } };
     const body: Bodies["report"] = { taskId, state: "needs_input", summary: a.why || text, questions: [q], evidence: [] };
     d.log.append({ persona: card?.persona, stream: `task:${taskId}`, origin: "task", kind: "report", body });
     d.tasks.setState(taskId, "needs_you", (card?.residency as any) ?? "hot");

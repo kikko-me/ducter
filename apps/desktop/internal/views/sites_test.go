@@ -103,11 +103,13 @@ func TestServerBrowseTheWeb(t *testing.T) {
 		t.Fatalf("the sites weren't asked for: %#v", *sent)
 	}
 	app.Receive(protocol.ServerFrame{T: "browser_sites", Ready: true, Sites: []protocol.SiteView{
-		{Site: "github.com", SignedInAt: "2026-11-10T01:00:00Z", Cookies: 6},
+		{Site: "github.com", SignedInAt: "2026-11-10T01:00:00Z", Cookies: 6, State: "seen"},
 		{Site: "appstoreconnect.apple.com", SignedInAt: "2026-11-09T08:00:00Z", Cookies: 0},
+		{Site: "xiaohongshu.com", SignedInAt: "2026-11-08T08:00:00Z", Cookies: 9},
+		{Site: "taobao.com", SignedInAt: "2026-11-10T08:00:00Z", Cookies: 4, State: "refused"},
 	}})
 	tt.Frame()
-	for _, want := range []string{"已登录的网站", "github.com", "网站那边已经退出了", "全部清除", "让这台电脑用 Ducter 自己的浏览器替你上网：查资料、看网页、整理找到的东西。它和你自己的 Chrome 分开。要登录的网站由你自己登录，提交和付款都留给你。"} {
+	for _, want := range []string{"已登录的网站", "github.com", "网站那边已经退出了", "登录还没确认", "不接受这台电脑上的浏览器，任务会问你要不要换到你自己的 Chrome", "移除", "全部清除", "让这台电脑用 Ducter 自己的浏览器替你上网：查资料、看网页、整理找到的东西。它和你自己的 Chrome 分开。要登录的网站由你自己登录，提交和付款都留给你。"} {
 		if !hasText(tt, want) {
 			t.Errorf("no %q in %q", want, tt.Texts())
 		}
@@ -165,8 +167,8 @@ func TestServerChromeSites(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		want := map[i18n.Lang][]string{
-			i18n.ZH: {"还没有。任务要登录哪个网站，会先问你：换到 MacBook 上你已登录的 Chrome 接着做，还是在这里登录。", "直接用你的 Chrome", "jd.com", "github.com", "移除"},
-			i18n.EN: {"None yet. When a task needs you signed in to a site, it asks first: carry on in your Chrome on MacBook, where you're signed in, or sign in here.", "Straight to your Chrome", "jd.com", "Remove"},
+			i18n.ZH: {"还没有。任务要登录哪个网站，会先问你：换到 MacBook，在你自己的 Chrome 里接着做，还是在这里登录。", "直接用你的 Chrome", "jd.com", "github.com", "移除"},
+			i18n.EN: {"None yet. When a task needs you signed in to a site, it asks first: carry on in your own Chrome on MacBook, or sign in here.", "Straight to your Chrome", "jd.com", "Remove"},
 		}[lang]
 		for _, w := range want {
 			if !hasText(tt, w) {

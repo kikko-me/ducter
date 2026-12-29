@@ -784,9 +784,9 @@ function Sites({ dv }: { dv: DeviceView }) {
         <div class="dev-site" key={s.site}>
           <div class="dev-site-what">
             <div class="dev-site-name">{s.site}</div>
-            <div class="small">{s.cookies ? t("sites.when", ago(A.L, s.signedInAt)) : t("sites.gone")}</div>
+            <div class="small">{s.state === "refused" ? t("sites.refused") : !s.cookies ? t("sites.gone") : t(s.state === "seen" ? "sites.when" : "sites.unsure", ago(A.L, s.signedInAt))}</div>
           </div>
-          <Btn kind="text" size="sm" label={t("sites.signout")} about={s.site} onClick={() => A.send({ t: "browser_site_signout", site: s.site })} />
+          <Btn kind="text" size="sm" label={t(s.state === "refused" ? "sites.chrome.remove" : "sites.signout")} about={s.site} onClick={() => A.send({ t: "browser_site_signout", site: s.site })} />
         </div>
       ))}
       {!!sites.length &&

@@ -1923,7 +1923,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     for (const e of evs) {
       if (e.kind !== "decision") continue;
       const d = e.body as Bodies["decision"];
-      if (d.taskId && tasks.has(d.taskId) && !closed.has(d.decisionId)) return d.decisionId;
+      // D-PENDING-CHROME: where to go on for a site is Ducter's own card, and its words are the way there (which Mac to wake, where a key goes): never replaced by a retelling.
+      if (d.taskId && tasks.has(d.taskId) && !d.signInWhere && !closed.has(d.decisionId)) return d.decisionId;
     }
     return undefined;
   };

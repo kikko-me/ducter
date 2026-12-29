@@ -112,7 +112,8 @@ function rig(o: { harness?: string; mac?: DeviceHarness[]; macState?: string; ma
 test("six asks, each with a step, a Mac connected: the first one offers the person's own Chrome there", async () => {
   const r = rig();
   await r.ask("https://service.example/sign-up", "Press the check that you are human");
-  expect(r.cards()[0]?.signInWhere).toMatchObject({ site: "service.example", to: "MacBook" });
+  // Its words are Ducter's: shown at once, never held for the partner's retelling (direct).
+  expect(r.cards()[0]).toMatchObject({ direct: true, signInWhere: { site: "service.example", to: "MacBook" } });
 });
 
 test("the same wall is never put to the person six times: one sign-in card here at most for a site", async () => {
@@ -314,7 +315,7 @@ test("no Mac at all: one card that says so with a way that works; their word rea
   await r.result({ turned_away: "Not in this browser" });
   const c = r.cards()[1]!;
   expect(c).toMatchObject({ goLabel: "I did it", signInWhere: { way: "alone", to: "", refused: true } });
-  expect(c.question).toContain("add a Mac in Settings");
+  expect(c.question).toContain("Add a Mac in Settings");
   await r.answer(c, "go");
   expect(r.told.join()).toContain("in a browser of their own");
   expect(await r.ask(SIGN_UP, "Again")).toContain("aren't asked again");

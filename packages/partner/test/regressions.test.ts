@@ -378,6 +378,20 @@ describe("partner eval regressions", () => {
     expect(said).toEqual([{ text: "Changing the default moves the recovery numbers too. Want me to redo that table?", decisionId: "d1" }]);
   });
 
+  test("where to go on for a site is Ducter's own card: never retold in the partner's words (D-PENDING-CHROME)", async () => {
+    const { fc, partner } = setup((_i, s) => {
+      s.say("The site wants you signed in. Shall I move it?");
+      s.end();
+    }, { settleMs: 0 });
+    const text = "service.example doesn't accept the browser on hel. MacBook is asleep: open it, then tap Move it there to go on in your own Chrome.";
+    const signInWhere = { site: "service.example", url: "https://service.example/", to: "MacBook", way: "asleep" as const };
+    const report = fc.core.log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "needs_input", summary: "s", questions: [{ id: "q", text, blocking: true, reversible: true, signInWhere }], evidence: [] } });
+    fc.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: text, goLabel: "Move it there", defaultOption: "hold", reversible: true, direct: true, signInWhere } });
+    partner.onTrigger(report);
+    await partner.idle();
+    expect(fc.events.filter((e) => e.kind === "ai_msg")).toEqual([]);
+  });
+
   test("a quiet turn says each question once; with no question to say, it stays quiet", async () => {
     const { fc, partner } = setup((_i, s) => {
       s.say("The task is waiting on one question: regenerate the table? Go or Hold on the card.");

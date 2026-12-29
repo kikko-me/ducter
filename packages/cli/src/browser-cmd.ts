@@ -194,7 +194,7 @@ export async function cmdBrowser(o: Opts): Promise<number> {
       return 0;
     }
     console.log(o.t("browser.header"));
-    for (const s of r.sites) console.log(`  ${s.cookies ? o.t("browser.row", { site: s.site, when: when(s.signedInAt) }) : o.t("browser.row.gone", { site: s.site })}`);
+    for (const s of r.sites) console.log(`  ${s.state === "refused" ? o.t("browser.row.refused", { site: s.site }) : s.cookies ? o.t(s.state === "seen" ? "browser.row" : "browser.row.unsure", { site: s.site, when: when(s.signedInAt) }) : o.t("browser.row.gone", { site: s.site })}`);
     return 0;
   } finally {
     if (!o.conn) c.close();
