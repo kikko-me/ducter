@@ -1145,7 +1145,7 @@ export interface Bodies {
   keep_ring: { keepId: string; at: string; label?: string };
   // D1182: an Auto's rounds stay at one place and no rule would free it. To the partner, which looks into it: `held`,
   // `end` (why its wait can never come) and `told` (their words its rounds already heard) are a small model's reading.
-  keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string }[]; told?: string[]; /** D1225: nothing is stuck: a day their words named has come, and the work goes on. */ due?: { at: string; sentence: string; /** The person's own words, newest first. */ said?: string } };
+  keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string; /** The task that said it. */ taskId?: string }[]; told?: string[]; /** D1225: nothing is stuck: a day their words named has come, and the work goes on. */ due?: { at: string; sentence: string; /** The person's own words, newest first. */ said?: string } };
   // D1221: a change to what an Auto is told that the person said Go to and that couldn't be made: the partner says so.
   keep_words_failed: { keepId: string; title: string; why: "moved" | "failed"; error?: string; taskId?: string };
   /** D1225: two tasks were held back from only answering each other (core/src/talk.ts): the count as it stands, absent: free again. stuck: the partner looks, once. */

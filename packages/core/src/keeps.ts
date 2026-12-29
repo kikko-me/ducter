@@ -1587,6 +1587,7 @@ export function createKeeps(o: {
     const card = k.from.kind === "loop" ? tasks.get(k.from.taskId) : undefined;
     if (card && AT_WORK.has(card.attention)) void o.tell?.(card.taskId, told.map((x) => fill(words(W, lang()).toldLine, { at: whenWords(x.at), said: x.text })).join("\n")).catch(() => false);
   }
+  const reportOf = (r: Round) => ({ at: r.at, text: r.report!.slice(0, 1500), ...(r.taskId ? { taskId: r.taskId } : {}) });
   /** D1182: its rounds stay at one place and no rule would free it. To the partner, never a card: it can look, and act. */
   function stuck(k: KeepBody, a: { held: string; end?: string }, rounds: Round[], told?: { at: string; text: string }[]) {
     if (!rounds.length) return;
@@ -1599,7 +1600,7 @@ export function createKeeps(o: {
       since: rounds.at(-1)!.at,
       ...(rounds[0]!.taskId ? { taskId: rounds[0]!.taskId } : {}),
       wakes: k.wakes.map((w) => (w.kind === "every" ? `every ${Math.round(w.everyMs / 60_000)} min` : "words" in w && w.words ? w.words : w.kind === "arrives" ? "as work comes" : "on its own clock")),
-      reports: rounds.slice(0, 3).map((r) => ({ at: r.at, text: r.report!.slice(0, 1500) })),
+      reports: rounds.slice(0, 3).map(reportOf),
       ...(told?.length ? { told: told.map((t) => t.text.slice(0, 300)) } : {}),
     };
     log.append({ stream: `keep:${k.keepId}`, origin: "system", kind: "keep_stuck", body, ...(k.persona ? { persona: k.persona } : {}) } as never);
@@ -1609,7 +1610,7 @@ export function createKeeps(o: {
     put({ ...k, end: { ...k.end!, due: { ...due, told: iso(clock.now()) } } });
     const rounds = roundsDone(k);
     const taskId = loopTask(k) ?? rounds[0]?.taskId;
-    const body: Bodies["keep_stuck"] = { keepId: k.keepId, title: k.title, held: "", due: { at: due.at, sentence: due.sentence, said: saidNow(k).slice(0, 2000) }, n: rounds.length, since: k.createdAt, ...(taskId ? { taskId } : {}), wakes: [], reports: rounds.slice(0, 3).map((r) => ({ at: r.at, text: r.report!.slice(0, 1500) })) };
+    const body: Bodies["keep_stuck"] = { keepId: k.keepId, title: k.title, held: "", due: { at: due.at, sentence: due.sentence, said: saidNow(k).slice(0, 2000) }, n: rounds.length, since: k.createdAt, ...(taskId ? { taskId } : {}), wakes: [], reports: rounds.slice(0, 3).map(reportOf) };
     log.append({ stream: `keep:${k.keepId}`, origin: "system", kind: "keep_stuck", body, ...(k.persona ? { persona: k.persona } : {}) } as never);
   }
   function makeRuleAsk(k: KeepBody, n: number, a: { held: string; rule: string; old?: string; end?: string }, round?: KeepAskRound) {
