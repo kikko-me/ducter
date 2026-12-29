@@ -23,6 +23,10 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
 - Stopping a task while it is still starting no longer loses its pictures and files.
 - When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
 
+**Fixed**
+- Tapping the microphone or End to finish a hands-free talk could close the Mac app. It no longer does.
+  (#992, thanks @vladyslav-prytula)
+
 ## 0.1.340 - 2026-12-29
 
 <!-- whats-new
