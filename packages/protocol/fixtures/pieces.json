@@ -1,0 +1,2476 @@
+{
+ "screens": {
+  "small": {
+   "card": {
+    "taskId": "t_bill",
+    "persona": "default",
+    "title": "核对 11 月的云账单",
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "hot",
+    "openedAt": "2026-12-25T01:12:00.000Z",
+    "updatedAt": "2026-12-28T10:05:00.000Z"
+   },
+   "events": []
+  },
+  "first": {
+   "card": {
+    "taskId": "t_moss",
+    "persona": "default",
+    "title": "苔藓笔记换成原生界面",
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "hot",
+    "openedAt": "2026-12-25T01:12:00.000Z",
+    "updatedAt": "2026-12-28T10:05:00.000Z",
+    "list": {
+     "done": 3,
+     "left": 25,
+     "now": [
+      "中文输入"
+     ],
+     "rest": "working"
+    }
+   },
+   "list": {
+    "taskId": "t_moss",
+    "rest": "working",
+    "done": 3,
+    "left": 25,
+    "items": [
+     {
+      "id": "p3",
+      "name": "中文输入",
+      "done": "用拼音打一整篇不丢字",
+      "at": "now",
+      "state": "doing",
+      "note": "在新编辑器里用拼音打一整篇试"
+     },
+     {
+      "id": "p4",
+      "name": "侧边栏",
+      "done": "文件夹在上，标签在下，都在一个列表里",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p5",
+      "name": "快捷键",
+      "done": "旧版的快捷键都能用",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p6",
+      "name": "深色",
+      "done": "每个窗口都跟着系统变",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p7",
+      "name": "图片显示",
+      "done": "贴进来的图片能看能放大",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p8",
+      "name": "代码块",
+      "done": "有颜色，能复制",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p9",
+      "name": "同步状态",
+      "done": "断网和恢复都看得见",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p11",
+      "name": "编辑器工具栏",
+      "done": "旧版工具栏上的都有",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p12",
+      "name": "搜索",
+      "done": "十万条笔记半秒内出结果",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p13",
+      "name": "标签页",
+      "done": "能拖动排序",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p16",
+      "name": "导入别的笔记",
+      "done": "三种格式都能带图片进来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p17",
+      "name": "打印",
+      "done": "分页不切断图片",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p18",
+      "name": "历史版本",
+      "done": "能看能恢复",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p19",
+      "name": "表格",
+      "done": "能加行加列",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p20",
+      "name": "回收站",
+      "done": "三十天内能找回来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p21",
+      "name": "菜单栏小窗",
+      "done": "不开主窗口也能记一条",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p22",
+      "name": "分享",
+      "done": "能导出成 PDF 和网页",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p23",
+      "name": "自动更新",
+      "done": "旧版本能自己升上来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p24",
+      "name": "加锁的笔记",
+      "done": "没有密码打不开",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p25",
+      "name": "提醒",
+      "done": "到点会响",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p26",
+      "name": "拖文件进来",
+      "done": "放手就进到笔记里",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p27",
+      "name": "朗读",
+      "done": "能读选中的一段",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p28",
+      "name": "迁移旧数据",
+      "done": "两千多条一条不少",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p14",
+      "name": "设置",
+      "done": "旧版的每一项都能改",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "搜索"
+      ]
+     },
+     {
+      "id": "p15",
+      "name": "附件预览",
+      "done": "PDF 不用离开就能看",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "编辑器工具栏"
+      ]
+     },
+     {
+      "id": "p1",
+      "name": "笔记列表",
+      "done": "旧版的笔记都在",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4000
+      },
+      "closedAt": "2026-12-25T03:01:00.000Z"
+     },
+     {
+      "id": "p2",
+      "name": "编辑器",
+      "done": "十万字的一篇打字不卡",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4001,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-25T03:01:00.000Z"
+     },
+     {
+      "id": "p10",
+      "name": "多窗口",
+      "done": "两篇笔记能并排开",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4009
+      },
+      "closedAt": "2026-12-25T03:01:00.000Z"
+     }
+    ],
+    "decided": [
+     {
+      "at": "2026-12-26T02:20:00.000Z",
+      "text": "侧边栏别分栏了，都放在一个列表里。"
+     },
+     {
+      "at": "2026-12-25T03:00:00.000Z",
+      "text": "就照这个做"
+     },
+     {
+      "at": "2026-12-25T01:12:00.000Z",
+      "text": "把苔藓笔记的桌面版整个用原生界面重写一遍，不要网页壳子了。"
+     }
+    ]
+   },
+   "events": [
+    {
+     "seq": 9001,
+     "ts": "2026-12-25T03:01:00.000Z",
+     "stream": "task:t_moss",
+     "origin": "system",
+     "kind": "pieces",
+     "body": {
+      "taskId": "t_moss",
+      "by": "ducter",
+      "changes": [],
+      "list": "shown",
+      "n": 28
+     }
+    }
+   ]
+  },
+  "day4": {
+   "card": {
+    "taskId": "t_moss",
+    "persona": "default",
+    "title": "苔藓笔记换成原生界面",
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "hot",
+    "openedAt": "2026-12-25T01:12:00.000Z",
+    "updatedAt": "2026-12-28T10:05:00.000Z",
+    "list": {
+     "done": 10,
+     "left": 18,
+     "now": [
+      "编辑器工具栏",
+      "搜索",
+      "标签页"
+     ],
+     "rest": "working"
+    }
+   },
+   "list": {
+    "taskId": "t_moss",
+    "rest": "working",
+    "done": 10,
+    "left": 18,
+    "items": [
+     {
+      "id": "p11",
+      "name": "编辑器工具栏",
+      "done": "旧版工具栏上的都有",
+      "at": "now",
+      "state": "made",
+      "note": "做好了，另一个 AI 正在检查",
+      "checking": true
+     },
+     {
+      "id": "p12",
+      "name": "搜索",
+      "done": "十万条笔记半秒内出结果",
+      "at": "now",
+      "state": "doing",
+      "note": "在让十万条笔记也不卡"
+     },
+     {
+      "id": "p13",
+      "name": "标签页",
+      "done": "能拖动排序",
+      "at": "now",
+      "state": "doing",
+      "note": "在做拖动排序"
+     },
+     {
+      "id": "p16",
+      "name": "导入别的笔记",
+      "done": "三种格式都能带图片进来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p17",
+      "name": "打印",
+      "done": "分页不切断图片",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p18",
+      "name": "历史版本",
+      "done": "能看能恢复",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p19",
+      "name": "表格",
+      "done": "能加行加列",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p20",
+      "name": "回收站",
+      "done": "三十天内能找回来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p21",
+      "name": "菜单栏小窗",
+      "done": "不开主窗口也能记一条",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p22",
+      "name": "分享",
+      "done": "能导出成 PDF 和网页",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p23",
+      "name": "自动更新",
+      "done": "旧版本能自己升上来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p24",
+      "name": "加锁的笔记",
+      "done": "没有密码打不开",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p25",
+      "name": "提醒",
+      "done": "到点会响",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p26",
+      "name": "拖文件进来",
+      "done": "放手就进到笔记里",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p27",
+      "name": "朗读",
+      "done": "能读选中的一段",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p28",
+      "name": "迁移旧数据",
+      "done": "两千多条一条不少",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p14",
+      "name": "设置",
+      "done": "旧版的每一项都能改",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "搜索"
+      ]
+     },
+     {
+      "id": "p15",
+      "name": "附件预览",
+      "done": "PDF 不用离开就能看",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "编辑器工具栏"
+      ]
+     },
+     {
+      "id": "p9",
+      "name": "同步状态",
+      "done": "断网和恢复都看得见",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4008,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p10",
+      "name": "多窗口",
+      "done": "两篇笔记能并排开",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4009
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p1",
+      "name": "笔记列表",
+      "done": "旧版的笔记都在",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4000
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p2",
+      "name": "编辑器",
+      "done": "十万字的一篇打字不卡",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4001,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p3",
+      "name": "中文输入",
+      "done": "用拼音打一整篇不丢字",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4002,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p4",
+      "name": "侧边栏",
+      "done": "文件夹在上，标签在下，都在一个列表里",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4003
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p5",
+      "name": "快捷键",
+      "done": "旧版的快捷键都能用",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4004,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p6",
+      "name": "深色",
+      "done": "每个窗口都跟着系统变",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4005,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p7",
+      "name": "图片显示",
+      "done": "贴进来的图片能看能放大",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4006
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p8",
+      "name": "代码块",
+      "done": "有颜色，能复制",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4007,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     }
+    ],
+    "added": {
+     "at": "2026-12-28T09:40:00.000Z",
+     "names": [
+      "朗读",
+      "迁移旧数据"
+     ]
+    },
+    "decided": [
+     {
+      "at": "2026-12-26T02:20:00.000Z",
+      "text": "侧边栏别分栏了，都放在一个列表里。"
+     },
+     {
+      "at": "2026-12-25T03:00:00.000Z",
+      "text": "就照这个做"
+     },
+     {
+      "at": "2026-12-25T01:12:00.000Z",
+      "text": "把苔藓笔记的桌面版整个用原生界面重写一遍，不要网页壳子了。"
+     }
+    ]
+   },
+   "events": [
+    {
+     "seq": 9001,
+     "ts": "2026-12-28T09:40:00.000Z",
+     "stream": "task:t_moss",
+     "origin": "system",
+     "kind": "pieces",
+     "body": {
+      "taskId": "t_moss",
+      "by": "read",
+      "changes": [],
+      "grew": [
+       "朗读",
+       "迁移旧数据"
+      ]
+     }
+    }
+   ]
+  },
+  "change": {
+   "card": {
+    "taskId": "t_moss",
+    "persona": "default",
+    "title": "苔藓笔记换成原生界面",
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "hot",
+    "openedAt": "2026-12-25T01:12:00.000Z",
+    "updatedAt": "2026-12-28T10:05:00.000Z",
+    "list": {
+     "done": 9,
+     "left": 19,
+     "now": [
+      "编辑器工具栏",
+      "搜索",
+      "标签页"
+     ],
+     "rest": "working"
+    }
+   },
+   "list": {
+    "taskId": "t_moss",
+    "rest": "working",
+    "done": 9,
+    "left": 19,
+    "items": [
+     {
+      "id": "p11",
+      "name": "编辑器工具栏",
+      "done": "旧版工具栏上的都有",
+      "at": "now",
+      "state": "made",
+      "note": "做好了，另一个 AI 正在检查",
+      "checking": true
+     },
+     {
+      "id": "p12",
+      "name": "搜索",
+      "done": "十万条笔记半秒内出结果",
+      "at": "now",
+      "state": "doing",
+      "note": "在让十万条笔记也不卡"
+     },
+     {
+      "id": "p13",
+      "name": "标签页",
+      "done": "能拖动排序",
+      "at": "now",
+      "state": "doing",
+      "note": "在做拖动排序"
+     },
+     {
+      "id": "p4",
+      "name": "侧边栏",
+      "done": "文件夹在上，标签在下，都在一个列表里",
+      "at": "next",
+      "state": "open",
+      "note": "改成一个列表，要重做"
+     },
+     {
+      "id": "p16",
+      "name": "导入别的笔记",
+      "done": "三种格式都能带图片进来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p17",
+      "name": "打印",
+      "done": "分页不切断图片",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p18",
+      "name": "历史版本",
+      "done": "能看能恢复",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p19",
+      "name": "表格",
+      "done": "能加行加列",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p20",
+      "name": "回收站",
+      "done": "三十天内能找回来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p21",
+      "name": "菜单栏小窗",
+      "done": "不开主窗口也能记一条",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p22",
+      "name": "分享",
+      "done": "能导出成 PDF 和网页",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p23",
+      "name": "自动更新",
+      "done": "旧版本能自己升上来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p24",
+      "name": "加锁的笔记",
+      "done": "没有密码打不开",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p25",
+      "name": "提醒",
+      "done": "到点会响",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p26",
+      "name": "拖文件进来",
+      "done": "放手就进到笔记里",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p27",
+      "name": "朗读",
+      "done": "能读选中的一段",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p28",
+      "name": "迁移旧数据",
+      "done": "两千多条一条不少",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p14",
+      "name": "设置",
+      "done": "旧版的每一项都能改",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "搜索"
+      ]
+     },
+     {
+      "id": "p15",
+      "name": "附件预览",
+      "done": "PDF 不用离开就能看",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "编辑器工具栏"
+      ]
+     },
+     {
+      "id": "p9",
+      "name": "同步状态",
+      "done": "断网和恢复都看得见",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4008,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p10",
+      "name": "多窗口",
+      "done": "两篇笔记能并排开",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4009
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p1",
+      "name": "笔记列表",
+      "done": "旧版的笔记都在",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4000
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p2",
+      "name": "编辑器",
+      "done": "十万字的一篇打字不卡",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4001,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p3",
+      "name": "中文输入",
+      "done": "用拼音打一整篇不丢字",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4002,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p5",
+      "name": "快捷键",
+      "done": "旧版的快捷键都能用",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4004,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p6",
+      "name": "深色",
+      "done": "每个窗口都跟着系统变",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4005,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p7",
+      "name": "图片显示",
+      "done": "贴进来的图片能看能放大",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4006
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p8",
+      "name": "代码块",
+      "done": "有颜色，能复制",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4007,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     }
+    ],
+    "added": {
+     "at": "2026-12-28T09:40:00.000Z",
+     "names": [
+      "朗读",
+      "迁移旧数据"
+     ]
+    },
+    "decided": [
+     {
+      "at": "2026-12-26T02:20:00.000Z",
+      "text": "侧边栏别分栏了，都放在一个列表里。"
+     },
+     {
+      "at": "2026-12-25T03:00:00.000Z",
+      "text": "就照这个做"
+     },
+     {
+      "at": "2026-12-25T01:12:00.000Z",
+      "text": "把苔藓笔记的桌面版整个用原生界面重写一遍，不要网页壳子了。"
+     }
+    ]
+   },
+   "events": []
+  },
+  "fail": {
+   "card": {
+    "taskId": "t_moss",
+    "persona": "default",
+    "title": "苔藓笔记换成原生界面",
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "hot",
+    "openedAt": "2026-12-25T01:12:00.000Z",
+    "updatedAt": "2026-12-28T10:05:00.000Z",
+    "list": {
+     "done": 12,
+     "left": 16,
+     "now": [
+      "搜索",
+      "导入别的笔记",
+      "打印"
+     ],
+     "rest": "working"
+    }
+   },
+   "list": {
+    "taskId": "t_moss",
+    "rest": "working",
+    "done": 12,
+    "left": 16,
+    "items": [
+     {
+      "id": "p12",
+      "name": "搜索",
+      "done": "十万条笔记半秒内出结果",
+      "at": "now",
+      "state": "doing",
+      "note": "在让十万条笔记也不卡"
+     },
+     {
+      "id": "p16",
+      "name": "导入别的笔记",
+      "done": "三种格式都能带图片进来",
+      "at": "now",
+      "state": "doing",
+      "note": "先导文字，图片单独补"
+     },
+     {
+      "id": "p17",
+      "name": "打印",
+      "done": "分页不切断图片",
+      "at": "now",
+      "state": "made",
+      "unsure": true
+     },
+     {
+      "id": "p15",
+      "name": "附件预览",
+      "done": "PDF 不用离开就能看",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p18",
+      "name": "历史版本",
+      "done": "能看能恢复",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p19",
+      "name": "表格",
+      "done": "能加行加列",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p20",
+      "name": "回收站",
+      "done": "三十天内能找回来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p21",
+      "name": "菜单栏小窗",
+      "done": "不开主窗口也能记一条",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p22",
+      "name": "分享",
+      "done": "能导出成 PDF 和网页",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p23",
+      "name": "自动更新",
+      "done": "旧版本能自己升上来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p24",
+      "name": "加锁的笔记",
+      "done": "没有密码打不开",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p25",
+      "name": "提醒",
+      "done": "到点会响",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p26",
+      "name": "拖文件进来",
+      "done": "放手就进到笔记里",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p27",
+      "name": "朗读",
+      "done": "能读选中的一段",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p28",
+      "name": "迁移旧数据",
+      "done": "两千多条一条不少",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p14",
+      "name": "设置",
+      "done": "旧版的每一项都能改",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "搜索"
+      ]
+     },
+     {
+      "id": "p11",
+      "name": "编辑器工具栏",
+      "done": "旧版工具栏上的都有",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4010,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-29T07:40:00.000Z"
+     },
+     {
+      "id": "p13",
+      "name": "标签页",
+      "done": "能拖动排序",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4012
+      },
+      "closedAt": "2026-12-29T07:40:00.000Z"
+     },
+     {
+      "id": "p9",
+      "name": "同步状态",
+      "done": "断网和恢复都看得见",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4008,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p10",
+      "name": "多窗口",
+      "done": "两篇笔记能并排开",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4009
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p1",
+      "name": "笔记列表",
+      "done": "旧版的笔记都在",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4000
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p2",
+      "name": "编辑器",
+      "done": "十万字的一篇打字不卡",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4001,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p3",
+      "name": "中文输入",
+      "done": "用拼音打一整篇不丢字",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4002,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p4",
+      "name": "侧边栏",
+      "done": "文件夹在上，标签在下，都在一个列表里",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4003
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p5",
+      "name": "快捷键",
+      "done": "旧版的快捷键都能用",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4004,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p6",
+      "name": "深色",
+      "done": "每个窗口都跟着系统变",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4005,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p7",
+      "name": "图片显示",
+      "done": "贴进来的图片能看能放大",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4006
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p8",
+      "name": "代码块",
+      "done": "有颜色，能复制",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4007,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     }
+    ],
+    "added": {
+     "at": "2026-12-28T09:40:00.000Z",
+     "names": [
+      "朗读",
+      "迁移旧数据"
+     ]
+    },
+    "decided": [
+     {
+      "at": "2026-12-26T02:20:00.000Z",
+      "text": "侧边栏别分栏了，都放在一个列表里。"
+     },
+     {
+      "at": "2026-12-25T03:00:00.000Z",
+      "text": "就照这个做"
+     },
+     {
+      "at": "2026-12-25T01:12:00.000Z",
+      "text": "把苔藓笔记的桌面版整个用原生界面重写一遍，不要网页壳子了。"
+     }
+    ]
+   },
+   "events": []
+  },
+  "stopped": {
+   "card": {
+    "taskId": "t_moss",
+    "persona": "default",
+    "title": "苔藓笔记换成原生界面",
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "hot",
+    "openedAt": "2026-12-25T01:12:00.000Z",
+    "updatedAt": "2026-12-28T10:05:00.000Z",
+    "list": {
+     "done": 10,
+     "left": 18,
+     "now": [
+      "编辑器工具栏",
+      "搜索",
+      "标签页"
+     ],
+     "rest": "stopped"
+    }
+   },
+   "list": {
+    "taskId": "t_moss",
+    "rest": "stopped",
+    "done": 10,
+    "left": 18,
+    "items": [
+     {
+      "id": "p11",
+      "name": "编辑器工具栏",
+      "done": "旧版工具栏上的都有",
+      "at": "now",
+      "state": "made",
+      "note": "做好了，另一个 AI 正在检查"
+     },
+     {
+      "id": "p12",
+      "name": "搜索",
+      "done": "十万条笔记半秒内出结果",
+      "at": "now",
+      "state": "doing",
+      "note": "在让十万条笔记也不卡"
+     },
+     {
+      "id": "p13",
+      "name": "标签页",
+      "done": "能拖动排序",
+      "at": "now",
+      "state": "doing",
+      "note": "在做拖动排序"
+     },
+     {
+      "id": "p16",
+      "name": "导入别的笔记",
+      "done": "三种格式都能带图片进来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p17",
+      "name": "打印",
+      "done": "分页不切断图片",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p18",
+      "name": "历史版本",
+      "done": "能看能恢复",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p19",
+      "name": "表格",
+      "done": "能加行加列",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p20",
+      "name": "回收站",
+      "done": "三十天内能找回来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p21",
+      "name": "菜单栏小窗",
+      "done": "不开主窗口也能记一条",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p22",
+      "name": "分享",
+      "done": "能导出成 PDF 和网页",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p23",
+      "name": "自动更新",
+      "done": "旧版本能自己升上来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p24",
+      "name": "加锁的笔记",
+      "done": "没有密码打不开",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p25",
+      "name": "提醒",
+      "done": "到点会响",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p26",
+      "name": "拖文件进来",
+      "done": "放手就进到笔记里",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p27",
+      "name": "朗读",
+      "done": "能读选中的一段",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p28",
+      "name": "迁移旧数据",
+      "done": "两千多条一条不少",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p14",
+      "name": "设置",
+      "done": "旧版的每一项都能改",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "搜索"
+      ]
+     },
+     {
+      "id": "p15",
+      "name": "附件预览",
+      "done": "PDF 不用离开就能看",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "编辑器工具栏"
+      ]
+     },
+     {
+      "id": "p9",
+      "name": "同步状态",
+      "done": "断网和恢复都看得见",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4008,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p10",
+      "name": "多窗口",
+      "done": "两篇笔记能并排开",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4009
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p1",
+      "name": "笔记列表",
+      "done": "旧版的笔记都在",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4000
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p2",
+      "name": "编辑器",
+      "done": "十万字的一篇打字不卡",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4001,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p3",
+      "name": "中文输入",
+      "done": "用拼音打一整篇不丢字",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4002,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p4",
+      "name": "侧边栏",
+      "done": "文件夹在上，标签在下，都在一个列表里",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4003
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p5",
+      "name": "快捷键",
+      "done": "旧版的快捷键都能用",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4004,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p6",
+      "name": "深色",
+      "done": "每个窗口都跟着系统变",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4005,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p7",
+      "name": "图片显示",
+      "done": "贴进来的图片能看能放大",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4006
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p8",
+      "name": "代码块",
+      "done": "有颜色，能复制",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4007,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     }
+    ],
+    "added": {
+     "at": "2026-12-28T09:40:00.000Z",
+     "names": [
+      "朗读",
+      "迁移旧数据"
+     ]
+    },
+    "decided": [
+     {
+      "at": "2026-12-26T02:20:00.000Z",
+      "text": "侧边栏别分栏了，都放在一个列表里。"
+     },
+     {
+      "at": "2026-12-25T03:00:00.000Z",
+      "text": "就照这个做"
+     },
+     {
+      "at": "2026-12-25T01:12:00.000Z",
+      "text": "把苔藓笔记的桌面版整个用原生界面重写一遍，不要网页壳子了。"
+     }
+    ]
+   },
+   "events": [
+    {
+     "seq": 9001,
+     "ts": "2026-12-28T19:21:00.000Z",
+     "stream": "task:t_moss",
+     "origin": "system",
+     "kind": "piece_check",
+     "body": {
+      "taskId": "t_moss",
+      "act": "told",
+      "why": "stopped",
+      "piece": "p12",
+      "name": "搜索",
+      "still": 540000,
+      "moved": "x"
+     }
+    }
+   ]
+  },
+  "ask": {
+   "card": {
+    "taskId": "t_moss",
+    "persona": "default",
+    "title": "苔藓笔记换成原生界面",
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "needs_you",
+    "residency": "hot",
+    "openedAt": "2026-12-25T01:12:00.000Z",
+    "updatedAt": "2026-12-28T10:05:00.000Z",
+    "list": {
+     "done": 10,
+     "left": 18,
+     "now": [
+      "编辑器工具栏",
+      "搜索",
+      "标签页"
+     ],
+     "rest": "asked"
+    },
+    "pendingDecisionId": "d_1",
+    "pendingDecision": {
+     "decisionId": "d_1",
+     "taskId": "t_moss",
+     "question": "「苔藓笔记换成原生界面」停住了，叫了它几次都没有动。让它重新开始接着做吗？\n\n卡在「搜索」。做完的 10 样都还在。",
+     "goLabel": "接着做",
+     "holdLabel": "先停着",
+     "defaultOption": "hold",
+     "reversible": true,
+     "askedAt": "2026-12-28T23:30:00.000Z"
+    }
+   },
+   "list": {
+    "taskId": "t_moss",
+    "rest": "asked",
+    "done": 10,
+    "left": 18,
+    "items": [
+     {
+      "id": "p11",
+      "name": "编辑器工具栏",
+      "done": "旧版工具栏上的都有",
+      "at": "now",
+      "state": "made",
+      "note": "做好了，另一个 AI 正在检查"
+     },
+     {
+      "id": "p12",
+      "name": "搜索",
+      "done": "十万条笔记半秒内出结果",
+      "at": "now",
+      "state": "doing",
+      "note": "在让十万条笔记也不卡"
+     },
+     {
+      "id": "p13",
+      "name": "标签页",
+      "done": "能拖动排序",
+      "at": "now",
+      "state": "doing",
+      "note": "在做拖动排序"
+     },
+     {
+      "id": "p16",
+      "name": "导入别的笔记",
+      "done": "三种格式都能带图片进来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p17",
+      "name": "打印",
+      "done": "分页不切断图片",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p18",
+      "name": "历史版本",
+      "done": "能看能恢复",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p19",
+      "name": "表格",
+      "done": "能加行加列",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p20",
+      "name": "回收站",
+      "done": "三十天内能找回来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p21",
+      "name": "菜单栏小窗",
+      "done": "不开主窗口也能记一条",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p22",
+      "name": "分享",
+      "done": "能导出成 PDF 和网页",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p23",
+      "name": "自动更新",
+      "done": "旧版本能自己升上来",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p24",
+      "name": "加锁的笔记",
+      "done": "没有密码打不开",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p25",
+      "name": "提醒",
+      "done": "到点会响",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p26",
+      "name": "拖文件进来",
+      "done": "放手就进到笔记里",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p27",
+      "name": "朗读",
+      "done": "能读选中的一段",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p28",
+      "name": "迁移旧数据",
+      "done": "两千多条一条不少",
+      "at": "next",
+      "state": "open"
+     },
+     {
+      "id": "p14",
+      "name": "设置",
+      "done": "旧版的每一项都能改",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "搜索"
+      ]
+     },
+     {
+      "id": "p15",
+      "name": "附件预览",
+      "done": "PDF 不用离开就能看",
+      "at": "next",
+      "state": "open",
+      "after": [
+       "编辑器工具栏"
+      ]
+     },
+     {
+      "id": "p9",
+      "name": "同步状态",
+      "done": "断网和恢复都看得见",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4008,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p10",
+      "name": "多窗口",
+      "done": "两篇笔记能并排开",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4009
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p1",
+      "name": "笔记列表",
+      "done": "旧版的笔记都在",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4000
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p2",
+      "name": "编辑器",
+      "done": "十万字的一篇打字不卡",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4001,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p3",
+      "name": "中文输入",
+      "done": "用拼音打一整篇不丢字",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4002,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p4",
+      "name": "侧边栏",
+      "done": "文件夹在上，标签在下，都在一个列表里",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4003
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p5",
+      "name": "快捷键",
+      "done": "旧版的快捷键都能用",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4004,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p6",
+      "name": "深色",
+      "done": "每个窗口都跟着系统变",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4005,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p7",
+      "name": "图片显示",
+      "done": "贴进来的图片能看能放大",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4006
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p8",
+      "name": "代码块",
+      "done": "有颜色，能复制",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4007,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     }
+    ],
+    "added": {
+     "at": "2026-12-28T09:40:00.000Z",
+     "names": [
+      "朗读",
+      "迁移旧数据"
+     ]
+    },
+    "decided": [
+     {
+      "at": "2026-12-26T02:20:00.000Z",
+      "text": "侧边栏别分栏了，都放在一个列表里。"
+     },
+     {
+      "at": "2026-12-25T03:00:00.000Z",
+      "text": "就照这个做"
+     },
+     {
+      "at": "2026-12-25T01:12:00.000Z",
+      "text": "把苔藓笔记的桌面版整个用原生界面重写一遍，不要网页壳子了。"
+     }
+    ]
+   },
+   "events": []
+  },
+  "end": {
+   "card": {
+    "taskId": "t_moss",
+    "persona": "default",
+    "title": "苔藓笔记换成原生界面",
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "done",
+    "residency": "hot",
+    "openedAt": "2026-12-25T01:12:00.000Z",
+    "updatedAt": "2026-12-28T10:05:00.000Z",
+    "list": {
+     "done": 28,
+     "left": 0,
+     "now": [],
+     "rest": "over"
+    }
+   },
+   "list": {
+    "taskId": "t_moss",
+    "rest": "over",
+    "done": 28,
+    "left": 0,
+    "items": [
+     {
+      "id": "p11",
+      "name": "编辑器工具栏",
+      "done": "旧版工具栏上的都有",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4010,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p12",
+      "name": "搜索",
+      "done": "十万条笔记半秒内出结果",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4011,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p13",
+      "name": "标签页",
+      "done": "能拖动排序",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4012
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p14",
+      "name": "设置",
+      "done": "旧版的每一项都能改",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4013,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p15",
+      "name": "附件预览",
+      "done": "PDF 不用离开就能看",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4014,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p16",
+      "name": "导入别的笔记",
+      "done": "三种格式都能带图片进来",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4015
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p17",
+      "name": "打印",
+      "done": "分页不切断图片",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4016,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p18",
+      "name": "历史版本",
+      "done": "能看能恢复",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4017,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p19",
+      "name": "表格",
+      "done": "能加行加列",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4018
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p20",
+      "name": "回收站",
+      "done": "三十天内能找回来",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4019,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p21",
+      "name": "菜单栏小窗",
+      "done": "不开主窗口也能记一条",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4020,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p22",
+      "name": "分享",
+      "done": "能导出成 PDF 和网页",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4021
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p23",
+      "name": "自动更新",
+      "done": "旧版本能自己升上来",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4022,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p24",
+      "name": "加锁的笔记",
+      "done": "没有密码打不开",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4023,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p25",
+      "name": "提醒",
+      "done": "到点会响",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4024
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p26",
+      "name": "拖文件进来",
+      "done": "放手就进到笔记里",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4025,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p27",
+      "name": "朗读",
+      "done": "能读选中的一段",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4026,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p28",
+      "name": "迁移旧数据",
+      "done": "两千多条一条不少",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4027
+      },
+      "closedAt": "2026-12-31T08:48:00.000Z"
+     },
+     {
+      "id": "p9",
+      "name": "同步状态",
+      "done": "断网和恢复都看得见",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4008,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p10",
+      "name": "多窗口",
+      "done": "两篇笔记能并排开",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4009
+      },
+      "closedAt": "2026-12-28T09:40:00.000Z"
+     },
+     {
+      "id": "p1",
+      "name": "笔记列表",
+      "done": "旧版的笔记都在",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4000
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p2",
+      "name": "编辑器",
+      "done": "十万字的一篇打字不卡",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4001,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p3",
+      "name": "中文输入",
+      "done": "用拼音打一整篇不丢字",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4002,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p4",
+      "name": "侧边栏",
+      "done": "文件夹在上，标签在下，都在一个列表里",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4003
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p5",
+      "name": "快捷键",
+      "done": "旧版的快捷键都能用",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4004,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p6",
+      "name": "深色",
+      "done": "每个窗口都跟着系统变",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4005,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p7",
+      "name": "图片显示",
+      "done": "贴进来的图片能看能放大",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "person",
+       "seq": 4006
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     },
+     {
+      "id": "p8",
+      "name": "代码块",
+      "done": "有颜色，能复制",
+      "at": "done",
+      "state": "closed",
+      "proof": {
+       "kind": "check",
+       "seq": 4007,
+       "by": "t_check",
+       "who": "Codex"
+      },
+      "closedAt": "2026-12-27T05:00:00.000Z"
+     }
+    ],
+    "added": {
+     "at": "2026-12-28T09:40:00.000Z",
+     "names": [
+      "朗读",
+      "迁移旧数据"
+     ]
+    },
+    "decided": [
+     {
+      "at": "2026-12-26T02:20:00.000Z",
+      "text": "侧边栏别分栏了，都放在一个列表里。"
+     },
+     {
+      "at": "2026-12-25T03:00:00.000Z",
+      "text": "就照这个做"
+     },
+     {
+      "at": "2026-12-25T01:12:00.000Z",
+      "text": "把苔藓笔记的桌面版整个用原生界面重写一遍，不要网页壳子了。"
+     }
+    ]
+   },
+   "events": []
+  }
+ },
+ "said": [
+  {
+   "kind": "pieces",
+   "body": {
+    "list": "shown",
+    "n": 28,
+    "changes": []
+   },
+   "want": {
+    "say": "list",
+    "n": 28
+   }
+  },
+  {
+   "kind": "pieces",
+   "body": {
+    "list": "off",
+    "changes": []
+   },
+   "want": {
+    "say": "off"
+   }
+  },
+  {
+   "kind": "pieces",
+   "body": {
+    "changes": [],
+    "grew": [
+     "表格",
+     "回收站"
+    ]
+   },
+   "want": {
+    "say": "grew",
+    "names": [
+     "表格",
+     "回收站"
+    ]
+   }
+  },
+  {
+   "kind": "pieces",
+   "body": {
+    "changes": [
+     {
+      "id": "p1",
+      "state": "closed"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "piece_check",
+   "body": {
+    "act": "told",
+    "why": "stopped",
+    "still": 540000,
+    "name": "搜索"
+   },
+   "want": {
+    "say": "again",
+    "ms": 540000,
+    "name": "搜索"
+   }
+  },
+  {
+   "kind": "piece_check",
+   "body": {
+    "act": "told",
+    "why": "stopped",
+    "still": 60000,
+    "name": "搜索"
+   }
+  },
+  {
+   "kind": "piece_check",
+   "body": {
+    "act": "asked",
+    "why": "stopped"
+   }
+  }
+ ]
+}

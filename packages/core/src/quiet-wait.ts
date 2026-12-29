@@ -39,6 +39,8 @@ export function createQuietWait(o: {
   paused?: (taskId: string) => boolean;
   /** D1175: a try of its goal is under way (until.ts). */
   driven?: (taskId: string) => boolean;
+  /** Work with a list has used up this hour's starts (piece-check.ts): held for this long. */
+  spent?: (taskId: string) => number | undefined;
   /** A wake someone asked for (Run now, a retry): never held. */
   forced?: (waiterId: string) => boolean;
 }): QuietWait {
@@ -49,6 +51,8 @@ export function createQuietWait(o: {
       if (!w.taskId || kindOf(w) !== "timer" || w.wakes !== "task" || w.limit || o.forced?.(w.waiterId)) return undefined;
       if (o.paused?.(w.taskId)) return MIN; // looked at again a minute on, for as long as it is
       if (o.driven?.(w.taskId)) return 5 * MIN; // the same, for as long as the goal opens its turns
+      const spent = o.spent?.(w.taskId);
+      if (spent) return spent;
       if (again) return undefined;
       if (!o.waitsOnPerson(w.taskId) && !o.elsewhere?.(w.taskId)) {
         steps.delete(w.taskId);

@@ -1,0 +1,119 @@
+package protocol
+
+import "encoding/json"
+
+// The list of a task with many things in it, mirroring packages/protocol/src/pieces.ts
+// (design/one-work.md, "Big work"). The home sorts it out, orders it and decides who may close a
+// thing; a client only draws it.
+
+// TaskListLine is what a task's row and the line on top of its talk need.
+type TaskListLine struct {
+	Done int      `json:"done"`
+	Left int      `json:"left"`
+	Now  []string `json:"now"`  // at most three names
+	Rest string   `json:"rest"` // as TaskListView.Rest
+}
+
+// TaskListView is the list whole. A fresh one comes whenever it changes.
+type TaskListView struct {
+	TaskID string `json:"taskId"`
+	// Rest: working, waiting, asked, away, stopped (the check is about to act), held or over.
+	Rest    string            `json:"rest"`
+	Done    int               `json:"done"`
+	Left    int               `json:"left"`
+	Items   []TaskListItem    `json:"items"` // in the order they are shown
+	Added   *TaskListAdded    `json:"added,omitempty"`
+	Decided []TaskListDecided `json:"decided,omitempty"` // newest first
+}
+
+// TaskListAdded is the last time things came to a list.
+type TaskListAdded struct {
+	At    string   `json:"at"`
+	Names []string `json:"names"`
+}
+
+// TaskListDecided is one thing the person said that the work is held to.
+type TaskListDecided struct {
+	At   string `json:"at"`
+	Text string `json:"text"`
+}
+
+// TaskListItem is one thing on the list.
+type TaskListItem struct {
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Done     string         `json:"done,omitempty"` // what counts as done
+	At       string         `json:"at"`             // now, next, done
+	State    string         `json:"state"`          // open, doing, made, failed, closed
+	Note     string         `json:"note,omitempty"`
+	Unsure   bool           `json:"unsure,omitempty"`
+	After    []string       `json:"after,omitempty"`
+	Proof    *TaskListProof `json:"proof,omitempty"`
+	ClosedAt string         `json:"closedAt,omitempty"`
+	Checking bool           `json:"checking,omitempty"` // another task looks at it now
+}
+
+// TaskListProof is who says it is done: check (another task looked), merged, person.
+type TaskListProof struct {
+	Kind string `json:"kind"`
+	Seq  int64  `json:"seq,omitempty"`
+	By   string `json:"by,omitempty"`
+	PR   string `json:"pr,omitempty"`
+	Who  string `json:"who,omitempty"` // the agent that looked, by name
+}
+
+// TaskListReq asks for a task's list and for a fresh one whenever it changes.
+type TaskListReq struct {
+	T      string `json:"t"` // "task_list"
+	TaskID string `json:"taskId"`
+}
+
+// TaskListActReq: off, on (no list for this, or one after all); good, again (the person looked at the thing ID).
+type TaskListActReq struct {
+	T      string `json:"t"` // "task_list_act"
+	TaskID string `json:"taskId"`
+	Op     string `json:"op"`
+	ID     string `json:"id,omitempty"`
+}
+
+// StillSaidMs: a stop shorter than this is nothing to tell.
+const StillSaidMs = 5 * 60_000
+
+// ListSaid is what one of the list's Log lines says in the talk.
+type ListSaid struct {
+	Say   string   `json:"say"` // list, off, grew, again
+	N     int      `json:"n,omitempty"`
+	Names []string `json:"names,omitempty"`
+	Ms    int64    `json:"ms,omitempty"`
+	Name  string   `json:"name,omitempty"`
+}
+
+// ListSaidOf reads a pieces or piece_check event; nil: it says nothing (most don't).
+func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
+	var b struct {
+		List  string   `json:"list"`
+		N     int      `json:"n"`
+		Grew  []string `json:"grew"`
+		Act   string   `json:"act"`
+		Why   string   `json:"why"`
+		Still int64    `json:"still"`
+		Name  string   `json:"name"`
+	}
+	if (kind != "pieces" && kind != "piece_check") || json.Unmarshal(body, &b) != nil {
+		return nil
+	}
+	switch {
+	case kind == "piece_check":
+		if b.Act == "told" && b.Why == "stopped" && b.Still >= StillSaidMs {
+			return &ListSaid{Say: "again", Ms: b.Still, Name: b.Name}
+		}
+		return nil
+	case b.List == "shown":
+		return &ListSaid{Say: "list", N: b.N}
+	case b.List == "off":
+		return &ListSaid{Say: "off"}
+	case len(b.Grew) > 0:
+		return &ListSaid{Say: "grew", Names: b.Grew}
+	}
+	return nil
+}

@@ -95,6 +95,9 @@ export interface WorkOptions {
   waitsOnPerson?: (taskId: string) => boolean;
   /** D1214: all that is left of a task is another's step, and Ducter's own watch says when it came. */
   waitsElsewhere?: (taskId: string) => boolean;
+  /** Work with a list: its check alone starts it again (piece-check.ts), and its own timers share that budget. */
+  listed?: (taskId: string) => boolean;
+  wakesSpent?: (taskId: string) => number | undefined;
   /** D1214: the person stopped it, and has said nothing to it since. */
   stoppedByThem?: (taskId: string) => boolean;
   /** D1214: a wait's look that ran and found it not over yet. */
@@ -430,9 +433,9 @@ export function createWork(o: WorkOptions): Work {
   };
 
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id) && !o.listed?.(id), ...(o.wakesSpent ? { spent: o.wakesSpent } : {}), forced: (id) => loops.isForced(id) }) : undefined;
   const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
-  const untils = createUntils({ log, tasks, runner: o.runner, check, ...(o.clock ? { clock: o.clock } : {}) });
+  const untils = createUntils({ log, tasks, runner: o.runner, check, ...(o.listed ? { listed: o.listed } : {}), ...(o.clock ? { clock: o.clock } : {}) });
   let keepRules: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing", lang?: LangTag) => string | undefined) | undefined;
   let keepGoal: ((routineId: string) => string | undefined) | undefined;
   let keepGoOn: ((routineId: string, reports: string[]) => Promise<boolean>) | undefined;

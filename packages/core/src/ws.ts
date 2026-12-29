@@ -68,6 +68,8 @@ export interface WsData {
   rules?: boolean;
   /** Asked for connections: gets a fresh connections frame whenever they change. */
   connections?: boolean;
+  /** The task whose list it shows, and the list it was last sent. */
+  list?: { taskId: string; sent: string };
   /** D276: asked for the chat apps: gets a fresh channels frame whenever they change. */
   channels?: boolean;
   /** D341: subscribed to 待办来源 / To-do sources. */
@@ -287,6 +289,8 @@ export interface WsDeps {
   library?: () => import("@ducter/protocol/src/library.ts").LibraryView | undefined;
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
+  /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
+  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
   /** D1137: after a group changed: a pin whose group holds one task or none is that task's again. */
@@ -827,6 +831,24 @@ export function createWsHandler(deps: WsDeps) {
     if (e.stream !== "standin" && !deps.standIn.prepared?.().length) return;
     const f = standInFrame();
     for (const ws of sockets) if (ws.data.live && !ws.data.partner) send(ws, f);
+  });
+  const sendList = (ws: ServerWebSocket<WsData>) => {
+    const l = ws.data.list;
+    if (!l) return;
+    const list = deps.taskList?.of(l.taskId);
+    const sent = JSON.stringify(list) ?? "none";
+    if (sent === l.sent) return;
+    l.sent = sent;
+    send(ws, { t: "task_list", taskId: l.taskId, ...(list ? { list } : {}) });
+  };
+  const listDue = new Set<string>();
+  const offLists = log.subscribe((e) => {
+    if (!deps.taskList || stopped || !["pieces", "piece_check", "task_state", "decision", "decision_resolved", "waiter", "said_read"].includes(e.kind)) return;
+    const taskId = (e.body as { taskId?: string }).taskId;
+    const shows = [...sockets].some((ws) => ws.data.list && (!taskId || ws.data.list.taskId === taskId || ws.data.list.taskId === deps.taskList!.whole(taskId)));
+    if (!shows || listDue.size) return;
+    listDue.add("due");
+    queueMicrotask(() => (listDue.clear(), stopped || [...sockets].forEach(sendList)));
   });
   const offNoted = log.subscribe((e) => {
     if (e.kind !== "memory_noted" || !deps.settings) return;
@@ -3860,6 +3882,17 @@ export function createWsHandler(deps: WsDeps) {
         send(ws, { t: "task_index", taskId: f.taskId, index: from ? indexFrom(ix, from) : ix, ...(from ? { fromSeq: from } : {}) });
         return;
       }
+      case "task_list": {
+        if (typeof f.taskId !== "string" || !f.taskId) return;
+        ws.data.list = { taskId: f.taskId, sent: "" };
+        sendList(ws);
+        return;
+      }
+      case "task_list_act": {
+        const op = (["off", "on", "good", "again"] as const).find((x) => x === f.op);
+        if (op && typeof f.taskId === "string") deps.taskList?.act(f.taskId, op, typeof f.id === "string" ? f.id : undefined);
+        return; // the change sends a fresh task_list
+      }
       case "wb": {
         // D214: one workbench op; a CLI never opens one.
         const id = typeof f.id === "string" ? f.id.slice(0, 64) : "";
@@ -4339,6 +4372,7 @@ export function createWsHandler(deps: WsDeps) {
       if (ownTimer) clearTimeout(ownTimer);
       offLook?.();
       if (lookTimer) clearTimeout(lookTimer);
+      offLists();
       offNoted();
       offStandIn();
       indexes.close();
