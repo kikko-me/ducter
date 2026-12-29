@@ -206,6 +206,9 @@ func (a *App) watchesBrowser(task *store.Task) bool {
 }
 
 func (a *App) benchShown(task *store.Task) bool {
+	if task != nil && a.bench.tab == "list" && !a.hasList(task) && len(a.benchTabs(task)) == 0 {
+		return false // the list was all there was beside it, and it is put away; with undo it is back
+	}
 	return task != nil && (a.bench.open && a.bench.owner == task.ID || a.listStands(task)) && a.benchOpenable(task)
 }
 

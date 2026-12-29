@@ -275,6 +275,8 @@ func (a *App) listStrip(c *ui.Context, task *store.Task) {
 	goes := ""
 	if !a.listShown(task) {
 		goes = a.L.T("pieces.show")
+	} else if a.listReachable() && !listRests(l.Rest) && len(l.Now) > 0 {
+		sub = "" // the list beside it says what is under way
 	}
 	padX := t.S5
 	if a.columnsOn {
@@ -315,6 +317,8 @@ func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine
 		ui.Box(c.Key("m")).Size(markSize, markSize).Shrink(0).AccessHidden(true).Draw(drawGroupMark("done", a.T.Done.Dot, a.T.Surface))
 	case !a.listReachable(), l.Rest == "stopped":
 		a.pieceMark(c, "half", time.Time{}) // it stands still this moment, or nothing says it moves
+	case l.Rest == "working":
+		a.pieceMark(c, "doing", time.Time{}) // one with the bar under it, however long since its last step
 	default:
 		a.rowMark(c, a.signOf(task), task)
 	}
@@ -355,21 +359,25 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 		rad := r.H / 2
 		w := (r.W - gap*float32(n-1)) / float32(n)
 		if w < listSegMin { // too many to tell apart: one unbroken bar, a run of each
-			run := func(to float32, col ui.Color) {
-				to = min(r.W, to*r.W/float32(n))
-				if to <= 0 {
+			// Each run in its own place, never one over another: a round end would show the one under it.
+			run := func(from, to float32, col ui.Color) {
+				if to <= from {
 					return
 				}
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: to, H: r.H}, col, min(rad, to/2))
-				if to < r.W && to > r.H { // it ends straight against the next run
-					p.Fill(ui.Rect{X: r.X + to - r.H, Y: r.Y, W: r.H, H: r.H}, col, 0)
+				var round [4]float32 // the bar's own ends only
+				if from <= 0 {
+					round[0], round[3] = rad, rad
 				}
+				if to >= float32(n) {
+					round[1], round[2] = rad, rad
+				}
+				x0, x1 := from*r.W/float32(n), to*r.W/float32(n)
+				p.FillRadii(ui.Rect{X: r.X + x0, Y: r.Y, W: x1 - x0, H: r.H}, round, col)
 			}
-			run(float32(n), rest)
-			if now > 0 || done < float32(floor) {
-				run(float32(floor+now), doing)
-			}
-			run(done, green)
+			mid := float32(min(n, floor+now))
+			run(0, done, green)
+			run(done, mid, doing)
+			run(max(done, mid), float32(n), rest)
 			return
 		}
 		for i := 0; i < n; i++ {
@@ -582,16 +590,16 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 		return it.Note, it.At == "next"
 	case it.Unsure:
 		return L("pieces.unsure"), false
-	case it.State == "made" && it.Checking:
+	case it.State == "made" && it.Checking && a.listReachable() && !listRests(v.Rest):
 		return L("pieces.checking"), false
 	case it.State == "made":
 		return L("pieces.made"), false
 	case it.At == "next" && it.State == "doing": // begun, and not what is worked on now
 		return L("pieces.half"), true
-	case it.At == "next" && len(it.After) > 0:
-		return L("pieces.after", a.listNames(it.After)), true
+	case it.At == "next" && len(it.After) == 1:
+		return L("pieces.after", it.After[0]), true
 	case it.At == "next":
-		return L("pieces.turn"), true
+		return "", true // the heading over it has said it all
 	case listRests(v.Rest):
 		return L("pieces.half"), false
 	}
@@ -655,7 +663,7 @@ func (a *App) pieceKind(v *protocol.TaskListView, it *protocol.TaskListItem) str
 		return "failed"
 	case it.At == "next":
 		return "next"
-	case it.State == "made" && !it.Checking:
+	case it.State == "made" && (!it.Checking || !a.listReachable() || listRests(v.Rest)):
 		return "wait"
 	case !a.listReachable() || listRests(v.Rest):
 		return "half"

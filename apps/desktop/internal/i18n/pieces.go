@@ -21,7 +21,7 @@ var zhPieces = Table{
 	"pieces.nolist":    "连不上家里，连上就能看到清单。",
 	"pieces.sec.now":   "正在做",
 	"pieces.sec.half":  "做到一半的",
-	"pieces.sec.next":  "接下来",
+	"pieces.sec.next":  "接下来，会自动开始",
 	"pieces.sec.done":  "已经做完的",
 	"pieces.sec.said":  "你定过的",
 	"pieces.next.more": "后面还有 %d 样",
@@ -30,7 +30,6 @@ var zhPieces = Table{
 	"pieces.added":     "%s加了 %d 样：%s",
 
 	"pieces.after":        "「%s」做完就自动开始",
-	"pieces.turn":         "前面的做完就自动开始",
 	"pieces.doing":        "正在做",
 	"pieces.half":         "做到一半",
 	"pieces.made":         "做好了，等另一个 AI 检查",
@@ -88,7 +87,7 @@ var enPieces = Table{
 	"pieces.nolist":    "Can’t reach home. The list shows once it’s back.",
 	"pieces.sec.now":   "Now",
 	"pieces.sec.half":  "Partly done",
-	"pieces.sec.next":  "Next",
+	"pieces.sec.next":  "Next, by itself",
 	"pieces.sec.done":  "Done",
 	"pieces.sec.said":  "What you decided",
 	"pieces.next.more": "%d more after these",
@@ -97,7 +96,6 @@ var enPieces = Table{
 	"pieces.added":     "%[2]d added %[1]s: %[3]s",
 
 	"pieces.after":        "Starts by itself when %s is done",
-	"pieces.turn":         "Starts by itself after these",
 	"pieces.doing":        "Under way",
 	"pieces.half":         "Partly done",
 	"pieces.made":         "Built, waiting for a check by another AI",
