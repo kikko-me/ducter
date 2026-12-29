@@ -142,6 +142,9 @@ import { createGeminiDecision, GEMINI_DECISION_TIMEOUT_MS } from "./gemini-decis
 import { createJev, JEV_TIMEOUT_MS } from "./jev.ts";
 import { createMentionRead } from "./mention-read.ts";
 import { createStraight } from "./straight.ts";
+import { createAgreed, onPage, pageNews, pageOf, pageRules, pageText, type Agreed } from "./agreed.ts";
+import { createFront, FRONT_MS, type Front } from "./front.ts";
+import { frontAsk, FRONT_SYSTEM } from "./front-ask.ts";
 import { createRouteRead } from "./route-read.ts";
 import { createHoldings, HOLDINGS_EVERY_MS, type Holdings } from "./holdings.ts";
 import { createCloseLoopRepair } from "./close-loop-repair.ts";
@@ -554,7 +557,7 @@ export interface CoreOptions {
   /** D1214: what comes next for work that stopped (a fake in tests). */
   nextAsk?: NextAsk;
   /** The list a big piece of work is held to (one-work.md §13): off unless `on` or DUCTER_PIECES=on; `ask` is a fake in tests. */
-  pieces?: { on?: boolean; /** its check acts too (piece-check.ts): off unless this or DUCTER_PIECES_CHECK=on */ check?: boolean; ask?: import("./pieces-ask.ts").PiecesAsk };
+  pieces?: { on?: boolean; /** its check acts too (piece-check.ts): off unless this or DUCTER_PIECES_CHECK=on */ check?: boolean; ask?: import("./pieces-ask.ts").PiecesAsk; /** Ducter's answers in its talk (front.ts); none under test: the builder answers. */ front?: import("./front-ask.ts").FrontAsk };
   /** D1220: reads what of a message holds (tests pass a fake; none: every message stays whole). */
   holdsAsk?: HoldsAsk;
   keeps?: { /** D1225: work only its own list, or the person, ends (a fake in tests). */ listed?: (taskId: string) => boolean; /** D1221 */ wordsAsk?: import("./auto-words.ts").KeepWordsAsk; endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
@@ -588,6 +591,8 @@ export interface Core extends CoreApi {
   /** The list a big piece of work is held to, and the check that it goes on; absent while the switch is off. */
   pieces?: import("./pieces.ts").Pieces;
   pieceCheck?: PieceCheck;
+  agreed?: Agreed;
+  front?: Front;
   /** The list as clients get it. */
   taskListOf?(taskId: string): TaskListView | undefined;
   /** D277: a chat app reaches the person now (a Mac app's iMessage bridge says on). */
@@ -1100,7 +1105,11 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1100: tool calls from other computers' agents, by their id (design/link.md).
   const callStore = openLinkStore(join(dataDir, "calls.db"), { keepMs: 10 * 60_000 });
   const mcp = createMcpHub({ secret: mcpSecret, calls: callStore.ledger });
-  registerCoreTools(mcp, log, tasks, partners.on() ? whose : undefined);
+  registerCoreTools(mcp, log, tasks, partners.on() ? whose : undefined, (id) => {
+    const v = listViewOf(id);
+    const of = (at: string) => v!.items.filter((i) => i.at === at).map((i) => ({ name: i.name, state: i.state, ...(i.note ? { note: i.note } : {}), ...(i.after?.length ? { after: i.after } : {}) }));
+    return v && { agreed: (v.agreed?.lines ?? []).map((l) => ({ text: l.text, at: l.at })), done: v.done, left: v.left, stands: v.rest, list: { now: of("now"), begun: of("begun"), next: of("next"), done: v.items.filter((i) => i.at === "done").map((i) => i.name) } };
+  });
   // D486: make, pass to and rename partners from the conversation; D649: switch in a chat app.
   // D808 (#374): a partner makes a partner: one task draws it, one card offers it, the person's Go adds it.
   const partnerDrafts = createPartnerDrafts({
@@ -1278,6 +1287,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   let nextSteps: NextSteps | undefined;
   let pieceCheckRef: PieceCheck | undefined; // set below, with what it needs
   let pieceListsRef: Pieces | undefined;
+  let agreedRef: Agreed | undefined;
+  let frontRef: Front | undefined;
   /** Its list as a person sees it; undefined: it has none. */
   const listViewOf = (id: string): TaskListView | undefined => {
     if (!pieceListsRef?.isShown(id)) return undefined;
@@ -1288,10 +1299,13 @@ export function startCore(opts: CoreOptions = {}): Core {
       rest: rest === "round" ? "working" : rest === "limit" ? "waiting" : rest,
       now: rest === "away" ? [] : pieceListsRef.now(id),
       who: (t) => ((c) => c && (c.harnessName ?? harnessName(c.harness)))(tasks.get(t)),
-      decided: whatHolds(keepsRef?.wordsOf(id) ?? []).filter((w) => w.own).slice(0, 12).map((w) => ({ at: w.at, text: w.text.slice(0, 400) })),
+      ...(agreedRef ? { agreed: agreedRef.view(id) } : {}),
+      front: !!frontRef?.has(id),
+      decided: (agreedRef?.lines(id) ?? []).sort((a, b) => b.seq - a.seq).slice(0, 12).map((w) => ({ at: w.at, text: w.text.slice(0, 400) })),
     });
   };
   const ranFor = new Map<string, number>();
+  let frontReady: HarnessAsk | undefined;
   let bringRef: BringFiles | undefined;
   const work = createWork({
     hand: (...a) => bringRef?.hand(...a),
@@ -1973,7 +1987,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     decide,
     send: async (taskId, text, clientId, media) => {
       if (!runner) throw new Error("runner is not available");
-      return runner.send(taskId, text, "steer", "user", clientId, media, { cause: "person", conversation: true, keep: false }); // refused: the partner has them
+      return runner.send(taskId, text, "steer", "user", clientId, media, { cause: "person", conversation: true, keep: false, ...(frontRef?.has(taskId) ? { front: true, asksNothing: true } : {}) }); // refused: the partner has them
     },
     note: async (taskId, text) => runner?.send(taskId, text, "steer", "ducter", undefined, undefined, { cause: "partner" }),
     conversationOf: conversationOfTask,
@@ -3581,8 +3595,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     log,
     title: (id) => tasks.get(id)?.title,
     live: () => tasks.list().filter((c) => !["done", "dropped", "failed"].includes(c.attention)).map((c) => c.taskId),
-    said: (id) => keeps.wordsOf(id),
+    said: (id) => saidOf(id),
   });
+  /** Of work with a list, the words it was opened with too: its page starts with them. */
+  const saidOf = (id: string) => keeps.wordsOf(id, pieceListsRef?.isShown(id) ? { opening: true } : undefined);
   // One list for a big piece of work (one-work.md §13); its check acts only with a switch of its own (§14). Off: nothing of it exists.
   const pieces = (opts.pieces?.on ?? process.env.DUCTER_PIECES === "on")
     ? createPieces({ log, tasks, clock: workClock, zone: () => zone(), stopped: (id) => steps.stoppedAt(id), said: (id) => keeps.wordsOf(id).flatMap(({ seq, at, text, own, note }) => (note ? [] : [{ seq, at, text, own }])).reverse(), endless: (id) => !!work.routines.ofTask(id) || ((k) => !!k && (k.life === "on" || k.life === "paused") && dutyOf(k) === "standing")(((x) => x && keeps.get(x.id))(keeps.ofTask(id))) })
@@ -3605,7 +3621,38 @@ export function startCore(opts: CoreOptions = {}): Core {
     tasks.setUnfinished((id) => !!pieceCheckRef?.unfinished(id));
     if (opts.pieces?.ask) pieces.setAsk(opts.pieces.ask);
     log.subscribe((e) => void (e.kind === "pieces" && onHandChanged()));
-    Object.assign(api, { pieces, pieceCheck: pieceCheckRef, taskListOf: listViewOf });
+    // The page all of it is held to, and Ducter's own voice in its talk (work-engine.md §5a).
+    const works = (id: string) => [id, ...pieces.helpers(id)].filter((t) => tasks.get(t)?.attention === "working");
+    const agreed = createAgreed({ log, said: saidOf, shown: (id) => pieces.isShown(id), atWork: works, persona: (id) => tasks.get(id)?.persona, lang: () => langNow() });
+    agreedRef = agreed;
+    const telling = new Set<string>();
+    /** The page is another one than they read: whoever is at work hears what changed, once all that was said is on it. Nobody is woken for it. */
+    const tellPage = (id: string) => {
+      if (telling.has(id)) return;
+      telling.add(id);
+      void holds.settled(id).then(() => {
+        telling.delete(id);
+        if (!pieces.isShown(id) || !agreed.lines(id).length) return;
+        for (const t of works(id)) if (!agreed.hasRead(t, id)) void runner?.send(t, "(What was agreed for this work has changed: see above. Go on with what you are doing, by the page as it stands now. Nothing to answer.)", "steer", "ducter", undefined, undefined, { cause: "news", asksNothing: true }).catch((err) => console.warn(`[agreed] ${t}: ${(err as Error).message}`));
+      });
+    };
+    log.subscribe((e) => {
+      const id = (e.body as { taskId?: string }).taskId;
+      // A task turns out to help with it: from here on it is held to the page as well.
+      if (e.kind === "bring" || e.kind === "handoff") for (const w of pieces.shown()) tellPage(w);
+      if (!id || !pieces.isShown(id)) return;
+      if (e.kind === "pieces" && (e.body as Bodies["pieces"]).list === "shown") holds.readAll(id), tellPage(id);
+      const r = e.kind === "said_read" ? (e.body as Bodies["said_read"]) : undefined;
+      if (r && (r.holds.length || r.over?.length)) tellPage(id);
+    });
+    frontRef = createFront({
+      log, tasks, agreed, clock: workClock, shown: () => pieces.shown(), list: listViewOf, helpers: (id) => pieces.helpers(id),
+      unread: (id) => saidOf(id).filter((w) => w.own && !w.note && !w.once && !w.pieces).map((w) => w.text),
+      note: async (id, text) => runner?.send(id, text, "steer", "ducter", undefined, undefined, { cause: "person" }),
+      conversation: (_id, clientId, text, open) => void (clientId && straight.answered(clientId, text, open)),
+    });
+    if (opts.pieces?.front) frontRef.setAsk(opts.pieces.front);
+    Object.assign(api, { pieces, pieceCheck: pieceCheckRef, taskListOf: listViewOf, agreed, front: frontRef, pageRead: (id: string) => agreed.readBy(id) });
   }
   const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;
@@ -4073,13 +4120,22 @@ export function startCore(opts: CoreOptions = {}): Core {
   api.inRounds = (taskId) => keeps.standingFor(taskId) !== undefined;
   // D1192, D1220: any task, in rounds or not, is held to what the person has said since its brief, and to the pictures they gave.
   api.record = (taskId, r) => {
-    const got = keeps.recordFor(taskId, { ...((also) => (also ? { also } : {}))(work.routines.standingOf(taskId)), ...(r?.without ? { without: r.without } : {}), ...(r?.since ? { since: r.since as RecordMark } : {}), ...(r?.saying ? { saying: r.saying } : {}) });
+    // Work with a list, and whoever helps with it: the one page, whole.
+    const whole = pieceListsRef?.isShown(taskId) ? taskId : ((u) => (u && pieceListsRef!.isShown(u) ? u : undefined))(pieceListsRef?.under(taskId)?.taskId);
+    const lines = whole ? (agreedRef?.lines(whole) ?? []) : [];
+    const page = whole && lines.length ? { text: pageText(lines, whole, langNow()), rules: pageRules(lines, langNow()), news: pageNews(langNow()), has: whole === taskId ? onPage(saidOf(whole)) : new Set<number>() } : undefined;
+    const got = keeps.recordFor(taskId, { ...((also) => (also ? { also } : {}))(work.routines.standingOf(taskId)), ...(r?.without ? { without: r.without } : {}), ...(r?.since ? { since: r.since as RecordMark } : {}), ...(r?.saying ? { saying: r.saying } : {}), ...(page ? { page } : {}) });
     const pics = picturesOf(log, taskId, got.said).flatMap(({ at, ref }) => ((path) => (path ? [{ at, bytes: ref.bytes, file: { path, name: ref.name ?? basename(path) } }] : []))(media.named(ref.id) ?? media.path(ref.id)));
     let room = PICTURES_BYTES;
     const shown = pics.slice(0, PICTURES_MAX).filter((x) => (room -= x.bytes) >= 0).sort((a, b) => a.at.localeCompare(b.at));
-    return { text: got.text, news: got.news, mark: got.mark, files: shown.map((x) => x.file), pictures: shown.length ? `${words(PICTURES, langNow()).head}\n${shown.map((x) => `- ${x.at.slice(0, 16).replace("T", " ")} UTC: ${x.file.path}`).join("\n")}` : "" };
+    return { text: got.text, news: got.news, mark: got.mark, ...(page ? { page: pageOf(lines) } : {}), files: shown.map((x) => x.file), pictures: shown.length ? `${words(PICTURES, langNow()).head}\n${shown.map((x) => `- ${x.at.slice(0, 16).replace("T", " ")} UTC: ${x.file.path}`).join("\n")}` : "" };
   };
-  api.taskSaid = (taskId, text, end) => straight.said(taskId, text, end);
+  api.taskSaid = (taskId, text, end) => {
+    // Ducter answers for such work; its builder only when it was asked to.
+    if (frontRef?.has(taskId) && !frontRef.asked(taskId)) return;
+    straight.said(taskId, text, end);
+    if (end) frontRef?.heardFrom(taskId);
+  };
   api.straightMove = (msgSeq, taskId) => straight.move(msgSeq, taskId);
   api.straightHeld = (msgSeq) => straight.held(msgSeq);
   api.taskShown = (taskId) => straight.shown(taskId);
@@ -4343,7 +4399,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     partners,
     customFigures,
     removePartner: (id: string) => removeOther(id),
-    core: api, settlePins, going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, taskList: { onRest: (fn: () => void) => pieceCheckRef?.onRest(fn) ?? (() => {}), visit: (id: string) => pieceListsRef?.visit(id), of: listViewOf, whole: (id: string) => pieceListsRef?.under(id)?.taskId ?? id, act: (id: string, op: "off" | "on" | "good" | "again", item?: string) => !pieceListsRef ? false : op === "good" || op === "again" ? pieceListsRef.of(id).pieces.some((p) => p.id === item) && (pieceListsRef.say(id, item!, op === "good"), true) : (pieceListsRef.setList(id, op === "on"), true) }, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });
+    core: api, settlePins, going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, taskList: { onRest: (fn: () => void) => pieceCheckRef?.onRest(fn) ?? (() => {}), visit: (id: string) => (pieceListsRef?.visit(id), pieceListsRef?.isShown(id) && frontReady?.ready()), front: (id: string) => !!frontRef?.has(id), agreed: (id: string, op: "edit" | "yes" | "no", o: { id?: string; text?: string; clientId?: string }) => (!agreedRef ? false : op === "edit" ? agreedRef.edit(id, o).ok : !!o.id && agreedRef.answer(id, o.id, op === "yes")), of: listViewOf, whole: (id: string) => pieceListsRef?.under(id)?.taskId ?? id, act: (id: string, op: "off" | "on" | "good" | "again", item?: string) => !pieceListsRef ? false : op === "good" || op === "again" ? pieceListsRef.of(id).pieces.some((p) => p.id === item) && (pieceListsRef.say(id, item!, op === "good"), true) : (pieceListsRef.setList(id, op === "on"), true) }, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });
   handsets.onChange(() => (devicesView?.changed(), ws.onHandChanged()));
   onHandChanged = ws.onHandChanged;
   wsUp = true;
@@ -5828,6 +5884,13 @@ export function startCore(opts: CoreOptions = {}): Core {
         // The things a big piece of work consists of, and how each stands.
         if (pieces && !opts.pieces?.ask && process.env.NODE_ENV !== "test")
           pieces.setAsk(piecesAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "pieces", timeoutMs: 300_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+        // Ducter in the talk of such work: the partner's own model, for this is the partner speaking.
+        if (frontRef && !opts.pieces?.front && process.env.NODE_ENV !== "test") {
+          frontReady ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "front", timeoutMs: FRONT_MS, system: FRONT_SYSTEM });
+          const it = frontReady;
+          frontRef.setAsk(frontAsk(async (p) => wholeAnswer(await it(p))));
+        }
+        frontRef?.resume();
         // D1220: what of a message a task is still held to after its step.
         if (!opts.holdsAsk && process.env.NODE_ENV !== "test")
           holds.setAsk(holdsAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "said-read", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
@@ -5994,6 +6057,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       steps.stop();
       pieceCheckRef?.stop();
       pieces?.stop();
+      agreedRef?.stop();
+      frontRef?.stop();
       work.stop();
       prMerges.stop();
       limitWaits.stop();

@@ -223,8 +223,12 @@ export interface TaskListView {
   since?: { at: string; done: number; begun: number };
   /** The last time things came to it. */
   added?: { at: string; names: string[] };
-  /** What the person said and it is held to, newest first. */
+  /** What the person said and it is held to, newest first: for a client that doesn't know the page. */
   decided?: { at: string; text: string }[];
+  /** 说好的 / What we agreed (agreed.ts). */
+  agreed?: import("./agreed.ts").AgreedPage;
+  /** Ducter answers in this work's talk (work-engine.md §5a). */
+  front?: true;
 }
 
 /** What a task's row and the line on top of its talk need. */
@@ -238,7 +242,7 @@ export interface TaskListLine {
 }
 
 /** The list as it is shown: what is worked on now, what is begun, what can start, what waits, then done, the newest first. */
-export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; who?: (taskId: string) => string | undefined; /** The things that are worked on or looked at this moment, as far as somebody said so. */ now?: readonly { id: string; checking?: boolean }[] }): TaskListView {
+export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; agreed?: import("./agreed.ts").AgreedPage; front?: boolean; who?: (taskId: string) => string | undefined; /** The things that are worked on or looked at this moment, as far as somebody said so. */ now?: readonly { id: string; checking?: boolean }[] }): TaskListView {
   const all = r.pieces.filter((p) => p.state !== "gone");
   const name = new Map(all.map((p) => [p.id, p]));
   const now = new Map((o.now ?? []).map((x) => [x.id, x]));
@@ -256,7 +260,7 @@ export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRes
   const added = r.grew.at(-1);
   const begun = all.filter((p) => isOpen(p) && p.state !== "open").length;
   const moved = o.seen ? { at: o.seen, done: all.filter((p) => (p.closedAt ?? "") > o.seen!).length, begun: all.filter((p) => isOpen(p) && p.state !== "open" && (p.begunAt ?? "") > o.seen!).length } : undefined;
-  return { taskId, rest: o.rest, done, left: all.length - done, ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}) };
+  return { taskId, rest: o.rest, done, left: all.length - done, ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}), ...(o.agreed ? { agreed: o.agreed } : {}), ...(o.front ? { front: true } : {}) };
 }
 /** At most three names: the line has no room for more. Only what is worked on or looked at now. */
 export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "begun" | "items" | "rest">): TaskListLine => ({ done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest });

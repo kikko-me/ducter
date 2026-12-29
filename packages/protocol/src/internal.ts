@@ -279,7 +279,9 @@ export interface CoreApi {
    * names its own paths), and what changed since `since` (the `mark` it came with). The runner alone
    * decides which of the two a session gets (runner/src/told.ts). Absent in tests and stubs.
    */
-  record?(taskId: string, o?: { without?: number[]; since?: unknown; /** The message this goes with: `news` leaves out a line it says whole. */ saying?: string }): { text: string; pictures: string; files: SendFile[]; news: string; mark: unknown };
+  record?(taskId: string, o?: { without?: number[]; since?: unknown; /** The message this goes with: `news` leaves out a line it says whole. */ saying?: string }): { text: string; pictures: string; files: SendFile[]; news: string; mark: unknown; /** The page of what was agreed it holds or brings up to date, by its version (core/src/agreed.ts): written down once the session has read it. */ page?: string };
+  /** The version of the agreed page a task's session was last seen to have read (core/src/agreed.ts). */
+  pageRead?(taskId: string): string | undefined;
   /** D1194: a task's own words as it says them, a whole piece at a time, for a message of the person's that went straight to it (core/src/straight.ts). */
   taskSaid?(taskId: string, text: string, end?: "theirs" | "own"): void;
   /** D1194: a message of theirs was meant for other work (or, with no task, for Ducter). */
@@ -1510,7 +1512,7 @@ export interface Runner {
   // cause (D1229, turn-door.ts): why the turn starts; asksNothing: news its bringer knows asks for nothing.
   // wanted: the person asked for this after their Stop, and it came by itself: it ends the hold, and stays none of their words.
   // Held words resolve as "queued": they go with the next turn.
-  send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "user" | "partner" | "ducter" | undefined, clientId: string | undefined, media: MediaRef[] | undefined, opts: { cause: import("./turn-door.ts").TurnCause; asksNothing?: boolean; wanted?: boolean; conversation?: boolean | "once"; logged?: number; keep?: boolean }): Promise<{ delivered: Delivery }>;
+  send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "user" | "partner" | "ducter" | undefined, clientId: string | undefined, media: MediaRef[] | undefined, opts: { cause: import("./turn-door.ts").TurnCause; asksNothing?: boolean; wanted?: boolean; conversation?: boolean | "once"; logged?: number; keep?: boolean; /** Ducter answers these words of the person's in the work's talk (core/src/front.ts); with asksNothing they start no turn, and go first with the next one. */ front?: true }): Promise<{ delivered: Delivery }>;
   // D325: the person's held words (TaskCard.held): change one, take it back, or say it now.
   // Throws when that id is no longer held (it already went).
   held?(taskId: string, id: string, op: "edit" | "drop" | "now", text?: string): Promise<{ delivered?: Delivery }>;

@@ -13,7 +13,7 @@
 // word, however old; the newest few messages are there whatever they are; a message nobody could read
 // counts as holding. The partner's notes have a small room of their own.
 import { createHash } from "node:crypto";
-import { fill, words, type Bodies, type KeepBody, type LangTag, type LogEvent, type MediaRef } from "@ducter/protocol";
+import { fill, words, type AgreedMark, type Bodies, type KeepBody, type LangTag, type LogEvent, type MediaRef } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import { cutAt, endsOf, ownSentences, sentencesOf } from "./holds-ask.ts";
@@ -43,6 +43,12 @@ export interface SaidWord {
   changed?: (Piece & { by: string })[];
   /** Said to their own agent outside Ducter, in their terminal or in a conversation brought in: on the record since the task took it over. */
   outside?: true;
+  /** The earlier pieces it put an end to, as it was read. */
+  over?: { word: string; part: number }[];
+  /** It came from 说好的 / What we agreed, the page (agreed.ts). */
+  agreed?: AgreedMark;
+  /** The words the work was opened with. */
+  opening?: true;
   /** Pictures that came with it. */
   pictures?: MediaRef[];
   /** A note whose step is done, and whose words don't hold either: nothing left to help with. */
@@ -80,6 +86,16 @@ export function openingOf(log: Pick<LogStore, "read">, taskId: string): { text: 
   const opens = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 20 });
   const e = opens.find((x) => (x.body as Bodies["task_open"]).brief?.trim());
   return e ? { text: (e.body as Bodies["task_open"]).brief.trim(), at: opens[0]!.ts } : undefined;
+}
+
+/** Of what a task was opened with, the person's own words: what the partner put in as theirs, what they typed themself, never a retelling. */
+export function openingWords(log: Pick<LogStore, "read">, taskId: string): SaidWord[] {
+  const e = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 20 }).find((x) => (x.body as Bodies["task_open"]).brief?.trim());
+  if (!e) return [];
+  const b = e.body as Bodies["task_open"];
+  const marked = readMarks(b.brief)?.words.filter((w) => !w.tap);
+  const own = marked ?? (b.own?.trim() ? [{ text: b.own.trim(), at: undefined }] : []);
+  return own.map((w) => ({ seq: e.seq, taskId, at: w.at ?? e.ts, text: w.text, own: true, opening: true as const }));
 }
 
 export interface KeepPart {
@@ -169,7 +185,7 @@ function endedAfter(events: LogEvent[], seq: number, before: number): boolean {
  * `keeps`: the Autos it runs or ran in. `atReport`: for a reader of the report that just came: what
  * was asked for that one turn still counts there.
  */
-export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: KeepBody[] = [], o: { atReport?: boolean } = {}): SaidWord[] {
+export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: KeepBody[] = [], o: { atReport?: boolean; /** The words it was opened with too: the page of a work with a list starts with them. */ opening?: boolean } = {}): SaidWord[] {
   const stream = `task:${taskId}`;
   const out: SaidWord[] = [];
   let turns: LogEvent[] | undefined;
@@ -193,7 +209,7 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
     }
     const at = b.at ?? e.ts;
     const pictures = b.media?.filter((m) => m.type.startsWith("image/"));
-    const once = { ...(b.once ? { once: true as const } : {}), ...(pictures?.length ? { pictures } : {}), ...((b.raw as { outside?: unknown } | undefined)?.outside || e.origin === "import" ? { outside: true as const } : {}) };
+    const once = { ...(b.once ? { once: true as const } : {}), ...(pictures?.length ? { pictures } : {}), ...((b.raw as { outside?: unknown } | undefined)?.outside || e.origin === "import" ? { outside: true as const } : {}), ...((a) => (a ? { agreed: a } : {}))((b.raw as { agreed?: AgreedMark } | undefined)?.agreed) };
     // D1198: a text of the partner's that keeps the two voices apart is read as the two.
     const m = own || !b.conversation ? undefined : readMarks(text);
     if (m) {
@@ -206,6 +222,7 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
   }
   // A file's words are the Auto's rules, said as they are; they were not said to this task.
   for (const k of keeps) if (!k.spec) for (const p of partsOfKeep(log, k)) if (!p.began) out.push({ seq: p.seq, taskId, at: p.at, text: p.text, own: p.own, keep: true });
+  if (o.opening) out.push(...openingWords(log, taskId));
   const all = newestFirst(out);
   const { of, over } = readingsOf(log, taskId);
   // D1194: words taken back (they were meant for another task) end nothing any more.
@@ -226,6 +243,7 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
           return false;
         });
       if (changed.length) w.changed = changed;
+      if (r.over?.length) w.over = r.over;
     }
   const shown = new Set([...whole(all)].map((w) => w.seq));
   for (const w of all) {

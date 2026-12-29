@@ -51,6 +51,7 @@ export * from "./themes.ts";
 export * from "./partners.ts";
 export * from "./helpers.ts";
 export * from "./handoff.ts";
+export * from "./agreed.ts";
 export * from "./pieces.ts";
 export * from "./keeps.ts";
 export * from "./auto-roster.ts";
@@ -1160,6 +1161,8 @@ export interface Bodies {
   said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[] };
   /** The list a big piece of work is held to (pieces.ts): what a reading, the person or Ducter changed in it. */
   pieces: import("./pieces.ts").PiecesEvent;
+  /** 说好的 / What we agreed: a line Ducter suggests for the page, or the person's no to it (agreed.ts). */
+  agreed: import("./agreed.ts").AgreedEvent;
   /**
    * The check on such work (core/src/piece-check.ts) did something about it. told: words to the task doing it,
    * about `piece`; asked: the one card. moved: what stood closed then, so a restart counts on from here.
@@ -2364,7 +2367,7 @@ export type ClientFrame =
   // clientId (optional): a resend with the same id is not delivered twice; it gets the same "sent".
   /** D1161: its own session into the person's terminal, and back (sure: they say it is closed there). */
   | { t: "task_terminal"; taskId: string; op: import("./in-terminal.ts").TerminalOp; sure?: boolean }
-  | { t: "task_send"; taskId: string; text: string; clientId?: string; media?: string[]; /** D268: steer (default while it works) or queue for after this turn. */ mode?: "steer" | "queue"; /** D534: what the words refer to with @ (mentions.ts). */ refs?: import("./mentions.ts").Ref[]; /** D706 (#294, Phase 2): the pins the person pointed at in the workbench's preview, sent in one turn (cleaned by the home). */ points?: import("./app-point.ts").AppPoint[]; /** D1160: 引用 / Quote, lines of its files quoted with a note each (cleaned and placed again by the home). */ quotes?: import("./line-quote.ts").LineQuote[] }
+  | { t: "task_send"; taskId: string; text: string; /** Said on the page of one thing of the task's list (TaskListItem.id): its maker answers, not Ducter. */ piece?: string; clientId?: string; media?: string[]; /** D268: steer (default while it works) or queue for after this turn. */ mode?: "steer" | "queue"; /** D534: what the words refer to with @ (mentions.ts). */ refs?: import("./mentions.ts").Ref[]; /** D706 (#294, Phase 2): the pins the person pointed at in the workbench's preview, sent in one turn (cleaned by the home). */ points?: import("./app-point.ts").AppPoint[]; /** D1160: 引用 / Quote, lines of its files quoted with a note each (cleaned and placed again by the home). */ quotes?: import("./line-quote.ts").LineQuote[] }
   // D534: the @ list for what is typed after @: tasks (on hand and earlier), Keeps, partners, PRs
   // and issues Ducter knows, and (taskId) files in that task's place. Answered by mention_list.
   | { t: "mention_find"; id: string; q: string; taskId?: string }
@@ -2435,6 +2438,8 @@ export type ClientFrame =
   | { t: "task_list"; taskId: string }
   // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id).
   | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string }
+  // 说好的 / What we agreed. edit: `id` the line it replaces (none: a new line), `text` its new words (none: it comes off). yes, no: to a line Ducter suggests.
+  | { t: "task_agreed"; taskId: string; op: "edit" | "yes" | "no"; id?: string; text?: string; clientId?: string }
   // Devices and abilities (D43, D51): "devices" answers with a devices frame and keeps the
   // socket subscribed (a fresh frame whenever a device or an ability changes). "ability" adds
   // (on: true, 装上) or removes (on: false, 取下) an ability on a device; it is answered with
@@ -3063,6 +3068,8 @@ export type ServerFrame =
   | { t: "task_list"; taskId: string; list?: import("./pieces.ts").TaskListView }
   // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more).
   | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string; ok: boolean }
+  // The answer to a task_agreed, to the socket that sent it, after the fresh page. not ok: that line is not there, or it says nothing.
+  | { t: "task_agreed_done"; taskId: string; op: "edit" | "yes" | "no"; id?: string; clientId?: string; ok: boolean }
   | { t: "mention_list"; id: string; items: import("./mentions.ts").MentionItem[] } // D534
   | { t: "slash_list"; id: string; taskId?: string; entries: import("./mentions.ts").SlashEntry[]; /** the task's agent, for the section's name */ harness?: string; /** #295: the computer the entries were read on (a worker's id), for the client's cache key. */ device?: string; /** #295: the folder a New task's entries were read in (echoed, so a client's key is self-describing). */ cwd?: string; /** D782: what the home knew at once; the agent's own catalog is still being read and a second slash_list with the same id follows (without pending). */ pending?: true } // D534
   /** D1161: how a task_terminal went; where it stands is on its card. */

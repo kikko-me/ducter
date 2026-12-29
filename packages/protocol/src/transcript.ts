@@ -84,7 +84,7 @@ export type Block =
   // by "agent" (D813): in a subagent's own conversation, what the task's own agent asked it.
   | { k: "brief"; seq: number; text: string; full?: number; by: "you" | "partner" | "agent"; media?: MediaRef[]; /** D1198: what the partner added beside the person's words, in its own. */ note?: string }
   /** The agent's own words, said once; `saved` when its checkpoint said the same words. */
-  | { k: "voice"; seq: number; text: string; full?: number; saved?: boolean }
+  | { k: "voice"; seq: number; text: string; full?: number; saved?: boolean; /** Ducter's own answer, in the talk of work with a list (core/src/front.ts). */ front?: true }
   /**
    * D349: it saved its progress and the words were its own note (a checkpoint that isn't what it
    * just said): one quiet line, 保存了进度, never the note. A run of them in a row is one, the latest.
@@ -789,7 +789,7 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
           if (p) out.push(p);
           break;
         }
-        if (b.role === "assistant") out.push({ k: "voice", seq: ev.seq, ...words(text) });
+        if (b.role === "assistant") out.push({ k: "voice", seq: ev.seq, ...words(text), ...((b.raw as { front?: unknown } | undefined)?.front ? { front: true as const } : {}) });
         break;
       }
     }
@@ -809,7 +809,7 @@ export function latestVoice(blocks: Block[]): string {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const b = blocks[i]!;
     if (b.k === "report") return "";
-    if (b.k === "voice") return b.text.split("\n")[0]!;
+    if (b.k === "voice" && !b.front) return b.text.split("\n")[0]!;
   }
   return "";
 }

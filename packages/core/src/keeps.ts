@@ -238,14 +238,14 @@ export type Keeps = KeepsApi & {
    */
   standingFor(taskId: string, lang?: LangTag): string | undefined;
   /** D1192: what the person has said about a task that still holds, newest first (said-so-far.ts): any task, in rounds or not. */
-  wordsOf(taskId: string, o?: { atReport?: boolean }): SaidWord[];
+  wordsOf(taskId: string, o?: { atReport?: boolean; /** The words it was opened with too. */ opening?: boolean }): SaidWord[];
   /**
    * D1220: the whole record as an agent gets it once for as long as it remembers it (the runner decides
    * when): what holds, and an Auto's own end, limits and when it speaks. "" when there is nothing beyond
    * the brief. without: words on their way in this very message. since: what it was given, and `news` is
    * then what changed after.
    */
-  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** The message it goes with: a line that is in it whole is not said twice. */ saying?: string; /** What its routine holds it to (routines.ts standingOf); absent: it has none, or none that is on. */ also?: Rule[] }): { text: string; news: string; mark: RecordMark; said: SaidWord[] };
+  recordFor(taskId: string, o?: { lang?: LangTag; without?: number[]; since?: RecordMark; /** The message it goes with: a line that is in it whole is not said twice. */ saying?: string; /** What its routine holds it to (routines.ts standingOf); absent: it has none, or none that is on. */ also?: Rule[]; /** Of work with a list (agreed.ts): its page, its lines by name, how news of it is headed, and the messages it holds already. */ page?: { text: string; rules: Rule[]; news: string; has: Set<number> } }): { text: string; news: string; mark: RecordMark; said: SaidWord[] };
   /** D829 (research/266): its rules and words as a keep/1 file, from the Keep and its mechanism's record. */
   specOf(id: string): { ok: true; spec: KeepSpec } | { ok: false; error: string };
   /** D829: bind it to a file (undefined: unbind). */
@@ -804,7 +804,7 @@ export function createKeeps(o: {
   };
   /** D1192: every Auto a task runs or ran in: what was added to one still holds after it ended. */
   const keepsOfTask = (taskId: string) => [...byId.values()].filter((k) => k.from.kind === "loop" && k.from.taskId === taskId && !k.unmade);
-  const wordsOf = (taskId: string, at?: { atReport?: boolean }): SaidWord[] => saidSoFar(log, taskId, keepsOfTask(taskId), at);
+  const wordsOf = (taskId: string, at?: { atReport?: boolean; opening?: boolean }): SaidWord[] => saidSoFar(log, taskId, keepsOfTask(taskId), at);
   /** What a cheap model reads as the person's words of a Keep: a task in rounds' whole record, never only what it began with. */
   const saidNow = (k: KeepBody): string => {
     if (k.spec) return k.said;
@@ -3523,15 +3523,25 @@ export function createKeeps(o: {
       const its = { lasts: of("lasts"), gone: of("gone").map((x, i) => ({ ...x, back: fill(words(W, l).beganBack, { said: gone[i]! }) })), runs: of("runs"), told: of("told") };
       const rules = [...its.lasts, ...its.gone, ...(on ? [...its.runs, ...its.told] : []), ...(r.also ?? [])];
       // Words added to an Auto reach its task in no message either.
-      const apart = [...all.filter((x) => x.keep || x.held).map(ruleOfWord), ...rules];
+      // Work with a list: its page is what holds, whole and word for word (agreed.ts), so of the messages only what
+      // isn't on it yet is said beside it. A session that has read it hears each line that came or went.
+      const page = r.page?.rules ?? [];
+      const apart = [...all.filter((x) => x.keep || x.held).map(ruleOfWord), ...rules, ...page];
       const keys = (xs: Rule[] | undefined) => (xs ?? []).map((x) => x.key);
       // What was said to the task holds too, whatever became of the same words in its Auto.
-      const still = [...keys(apart), ...keys(all.map(ruleOfWord)), ...keys(its.runs), ...(r.since?.told ?? []), ...(r.also ? [] : (r.since?.also ?? [])), ...(k ? [] : keys(r.since?.rules))];
+      const still = [...keys(apart), ...keys(all.map(ruleOfWord)), ...keys(its.runs), ...(r.since?.told ?? []), ...(r.also ? [] : (r.since?.also ?? [])), ...(k ? [] : keys(r.since?.rules).filter((x) => !r.page || !x.startsWith("page:"))), ...(r.page ? [] : keys(r.since?.rules).filter((x) => x.startsWith("page:")))];
+      const pageNewsOf = (p: NonNullable<typeof r.page>, since: RecordMark) => {
+        const had = since.rules.some((x) => x.key.startsWith("page:"));
+        const bare = said.map((x) => ({ ...x, changed: undefined }));
+        // The first time it is given whole; after that, what is new of it and what is gone, whole too.
+        const mine = recordNews(bare, had ? apart : apart.filter((x) => !x.key.startsWith("page:")), { ...since, changed: [] }, l, whenWords, had ? still : [...still, ...keys(since.rules)], r.saying);
+        return [had ? "" : p.text, mine && had ? mine.replace(/^[^\n]*/, () => p.news) : mine].filter(Boolean).join("\n\n");
+      };
       return {
         // The round's own ask is in its wake; a session that forgot the wake gets it back with the list.
-        text: [saidText(said, l, whenWords), ...rules.map((x) => x.text), on?.now ? fill(words(W, l).standingNow, { ask: on.now.text }) : ""].filter(Boolean).join("\n"),
+        text: [...(r.page ? [r.page.text, saidText(said.filter((x) => !r.page!.has.has(x.seq) || x.keep || x.held), l, whenWords)] : [saidText(said, l, whenWords)]), ...rules.map((x) => x.text), on?.now ? fill(words(W, l).standingNow, { ask: on.now.text }) : ""].filter(Boolean).join("\n"),
         // "No longer there" only for a rule the person took away: not for one that rests with its Auto.
-        news: r.since ? recordNews(said, apart, r.since, l, whenWords, still, r.saying) : "",
+        news: !r.since ? "" : r.page ? pageNewsOf(r.page, r.since) : recordNews(said, apart, r.since, l, whenWords, still, r.saying),
         // One that rests was said, and isn't new when its Auto goes on.
         mark: {
           rules: [...new Map([...(r.since?.rules ?? []).filter((x) => still.includes(x.key)), ...apart].map((x) => [x.key, x])).values()],

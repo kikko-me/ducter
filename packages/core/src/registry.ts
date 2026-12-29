@@ -19,7 +19,7 @@ export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_sta
 /** D216: a step or the agent's words, the kind On hand's latest line is made from. */
 export const isStepEvent = (b: Bodies["task_event"]) =>
   b.role === "tool" ||
-  (b.role === "assistant" && (!!b.text?.trim() || !!b.thinking?.length)) ||
+  (b.role === "assistant" && b.from !== "ducter" && (!!b.text?.trim() || !!b.thinking?.length)) ||
   // D633: the line that records an outside thing ending is the task's last word (its row and head say it).
   (b.role === "system" && !!(b.raw as { settled?: { text?: string } } | undefined)?.settled?.text);
 

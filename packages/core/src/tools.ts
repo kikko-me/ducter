@@ -32,7 +32,7 @@ const hit = (e: LogEvent) => {
   return { ...c, body: clipStrings(c.body) };
 };
 
-export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreRegistry, whose?: Whose) {
+export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreRegistry, whose?: Whose, /** What stands of a work with a list; undefined: it has none. */ work?: (taskId: string) => object | undefined) {
   // D312: with more than one partner, a partner reads only its own: "channel" is its own
   // conversation, another's conversation and another's tasks are out of reach, a wide search keeps
   // only its own (one partner: everything, as before).
@@ -153,10 +153,12 @@ export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreReg
     async (a, ctx) => {
       const card = tasks.get(String(a.taskId));
       if (!card || (whose && whose.ofTask(card.taskId) !== who(ctx))) throw new Error(`unknown task ${a.taskId}`);
-      if (a.level === "report") return { card, report: card.lastReport ?? null };
+      // Work with a list: the same record Ducter answers from in its own talk, so there are never two accounts of it.
+      const its = work?.(card.taskId);
+      if (a.level === "report") return { card, report: card.lastReport ?? null, ...(its ? { work: its } : {}) };
       if (a.level === "transcript")
         return { card, events: log.read({ stream: taskStream(card.taskId), limit: clampLimit(a.limit, 50) }).map(compact) };
-      return card;
+      return its ? { ...card, work: its } : card;
     },
   );
 }
