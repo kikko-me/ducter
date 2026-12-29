@@ -437,6 +437,11 @@ func updatesAtNight(dv *protocol.DeviceView) bool {
 	return dv.Update != nil && dv.Update.Nightly != nil && dv.Update.Nightly.Missed == nil
 }
 
+// nightLooked says that it updates itself, and when it last looked; a number and its unit stay on one line.
+func (a *App) nightLooked(n *protocol.NightUpdater) string {
+	return a.L.T("devup.night", strings.Replace(a.agoLong(n.LookedAt), " ", "\u00a0", 1))
+}
+
 // nightLine says it: when it last looked, and the line to run by hand behind a tap; open, with why, once
 // some nights went by without.
 func (a *App) nightLine(c *ui.Context, dv *protocol.DeviceView) {
@@ -446,7 +451,7 @@ func (a *App) nightLine(c *ui.Context, dv *protocol.DeviceView) {
 		a.lendCopy(c, "run:"+dv.ID, a.updateLine(dv), "line")
 		return
 	}
-	a.note(c, a.L.T("devup.night", a.agoLong(n.LookedAt)))
+	a.note(c, a.nightLooked(n))
 	if !behind(dv) {
 		return
 	}

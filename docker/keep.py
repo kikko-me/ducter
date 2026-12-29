@@ -5,8 +5,8 @@
 
 A container that ends again and again can't be asked anything, and the updater beside it passes over it for good.
 So when Ducter dies a few times in a few minutes, this holds the container up without it: it says so in the log and
-on Ducter's port, stays unhealthy, lets a newer version in (docker/ducter.sh asks HELD), and tries Ducter again now
-and then. What a dead one leaves running ends with it, as with a container's end. It runs as the folder's owner
+on Ducter's port, stays unhealthy, lets a newer version in (docker/ducter.sh looks for a program named HELD, so the
+port and whoever fills it have no part in that), and tries Ducter again now and then. What a dead one leaves running ends with it, as with a container's end. It runs as the folder's owner
 and writes nothing anywhere.
 """
 import ctypes, http.server, os, signal, sys, threading, time
@@ -16,7 +16,7 @@ WAITS = (300, 600, 1200, 1800)  # until it is tried again; the last one from the
 WELL = 600  # up for this long, it counts as well again
 SOON = 60  # an end nobody asked for, with nothing wrong, this early is a death too
 LINE = "docker compose pull && docker compose up -d --force-recreate"
-HELD = "/updater/held"
+HELD = b"ducter-held"
 
 pace = 1.0
 if len(sys.argv) > 1 and sys.argv[1].startswith("--pace="):  # tests: every time above, that much shorter
@@ -95,11 +95,11 @@ code{{font:14px/1.6 ui-monospace,monospace;overflow-wrap:break-word;user-select:
 WORDS = {
     "en": ("Ducter keeps stopping right after it starts",
            "Everything of yours is still in your folder. Ducter is tried again by itself now and then, and this page goes away once it runs.",
-           "To put in the newest version, run this in the folder with your compose.yaml:",
+           "To put in the newest version, run this in the folder with your compose.yaml. Everything in that file restarts:",
            "Why it stops is in its log:"),
     "zh-Hans": ("Ducter 一启动就停，已经连着好几次",
                 "你的东西都还在文件夹里。它会隔一阵自己再试，跑起来后这个页面就没了。",
-                "要换上最新的版本，在放 compose.yaml 的文件夹里运行：",
+                "要换上最新的版本，在放 compose.yaml 的文件夹里运行下面这行，那个文件里的都会重启：",
                 "为什么停，写在它的日志里："),
 }
 
@@ -109,13 +109,12 @@ class Page(http.server.BaseHTTPRequestHandler):
     server_version, sys_version = "Ducter", ""
 
     def do_GET(self):
-        held = self.path == HELD
         cn = zh() if os.environ.get("DUCTER_LOCALE") else self.headers.get("accept-language", "").lower().startswith("zh")
         lang = "zh-Hans" if cn else "en"
         h, a, b, c = WORDS[lang]
-        body = b"held\n" if held else PAGE.format(lang=lang, h=h, a=a, b=b, c=c, line=LINE.replace("&", "&amp;").replace("--force-recreate", "<span>--force-recreate</span>")).encode()
-        self.send_response(200 if held else 503)  # 503 on /health too: Docker says unhealthy
-        self.send_header("content-type", "text/plain" if held else "text/html; charset=utf-8")
+        body = PAGE.format(lang=lang, h=h, a=a, b=b, c=c, line=LINE.replace("&", "&amp;").replace("--force-recreate", "<span>--force-recreate</span>")).encode()
+        self.send_response(503)  # 503 on /health too: Docker says unhealthy
+        self.send_header("content-type", "text/html; charset=utf-8")
         self.send_header("content-length", str(len(body)))
         self.send_header("cache-control", "no-store")
         self.end_headers()
@@ -144,7 +143,13 @@ class Port(http.server.ThreadingHTTPServer):
         pass
 
 
+def named(name):
+    if sys.platform == "linux":
+        ctypes.CDLL(None).prctl(15, name, 0, 0, 0)  # PR_SET_NAME: /proc/<this>/comm
+
+
 def hold(seconds):
+    named(HELD)
     port = None
     try:
         port = Port((os.environ.get("DUCTER_HOST", "0.0.0.0"), int(os.environ.get("DUCTER_PORT", "7777"))), Page)
@@ -155,6 +160,7 @@ def hold(seconds):
     if port:
         port.shutdown()
         port.server_close()
+    named(b"keep.py")
 
 
 def main(program):

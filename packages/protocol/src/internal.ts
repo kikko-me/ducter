@@ -1581,10 +1581,10 @@ export interface Runner {
   // archive), as task ids; and, while an update restarts Ducter, a reason new ones are refused
   // with (undefined lets them through again).
   critical?(): string[];
-  // Optional (D-PENDING-UPDATER): the tasks a restart would cut in the middle: in a turn (or a moment before one), or
-  // resting on a job of their agent's. replaced: every process on this computer ends (a container's), not only
-  // Ducter's. A session kept in a process of its own (D1103) or on another computer (D1100) outlives it.
-  cut?(replaced: boolean): { turn: string[]; background: string[] };
+  // Optional (D-PENDING-UPDATER): the tasks no restart may come between: in a turn (or a moment before one), or
+  // resting on a job of their agent's; on any computer, wherever the session is kept. A turn whose session outlives
+  // the restart (D1100, D1103) still loses the call to Ducter's tools it is in.
+  cut?(): { turn: string[]; background: string[] };
   holdCritical?(why: string | undefined): void;
   // Optional (D156): while an AI agent's updater runs on this machine, a session on it waits to start.
   holdHarness?(harness: string, on: boolean): void;

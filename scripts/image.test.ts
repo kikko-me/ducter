@@ -34,7 +34,7 @@ function start(o: { as?: string; owner?: string; files?: string[]; shut?: boolea
     fake("mountpoint", `exit ${o.mounted === false ? 1 : 0}`);
     fake("setpriv", `shift 5\nexec "$@"`);
     fake("test", `exit ${o.shut ? 1 : 0}`);
-    fake("curl", o.held ? "echo held" : "exit 7");
+    fake("grep", `[ "$*" != "\${*#*ducter-held}" ] && exit ${o.held ? 0 : 1}\nexec /usr/bin/grep "$@"`);
     fake("ducter-real", `${log}`);
     const script = join(d, "ducter.sh");
     const text = read("docker/ducter.sh").replace("data=/data", `data=${data}`).replace("ducter=/usr/local/lib/ducter/ducter", `ducter=${join(bin, "ducter-real")}`).replace("keep=/usr/local/lib/ducter/keep.py", "keep=env").replaceAll("/etc/passwd", passwd);
@@ -138,9 +138,9 @@ describe("when Ducter keeps dying", () => {
   test("three deaths and it holds: unhealthy, one plain page with the line, the updater's answer; and it stops at once", async () => {
     const k = await keep("exit 3", { pace: 0.02 }); // held for 6 s
     try {
-      await k.until("held", async () => (await k.get("/updater/held"))?.status === 200);
+      await k.until("held", async () => (await k.get("/health"))?.status === 503);
       expect(k.starts()).toBe(3);
-      expect((await k.get("/health"))!.status).toBe(503);
+      if (process.platform === "linux") expect(readFileSync(`/proc/${k.p.pid}/comm`, "utf8")).toBe("ducter-held\n"); // what ducter.sh looks for
       const en = await (await k.get("/"))!.text();
       expect(en.replace(/<\/?span>/g, "")).toContain(IMAGE_UPDATE.replaceAll("&", "&amp;"));
       expect(en).toContain("Everything of yours is still in your folder");

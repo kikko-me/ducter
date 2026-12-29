@@ -1,15 +1,14 @@
 // D-PENDING-UPDATER: what a restart of this Ducter would cut or disturb right now. One definition, for the
-// night's own update (update-all.ts) and for the updater beside a container (updater.ts). Only what the
-// restart really ends is in it, and nothing that can stand for days without being cut: a task that waits
-// (for its start, an answer, a time, a limit) goes on after it as before, one whose session is kept in a
-// process of its own or on another computer goes on during it, and a window left open is nobody's hands.
+// night's own update (update-all.ts) and for the updater beside a container (updater.ts). A turn holds it wherever
+// it runs. Nothing that can stand for days without being cut is in it: a task that waits (for its start, an
+// answer, a time, a limit) goes on after it as before, and a window left open is nobody's hands.
 import { callLive, type LogEvent } from "@ducter/protocol";
 import type { RestWhy } from "@ducter/protocol/src/updater.ts";
 import { PERSON_MS } from "./updater.ts";
 
 export interface RestFacts {
   now: number;
-  /** Tasks in a turn the restart ends, and tasks resting on a job of their agent's that it ends (Runner.cut). */
+  /** Tasks in a turn, and tasks resting on a job of their agent's (Runner.cut). */
   turn: number;
   background: number;
   /** Any partner in a turn, or with something in line. */

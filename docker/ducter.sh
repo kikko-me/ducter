@@ -22,7 +22,7 @@ fi
 
 # Held up by keep.py because Ducter keeps dying: nothing is under way, and only a newer version helps. Ducter
 # itself can't be asked then, so the answer is here.
-if [ "${1:-}" = updater ] && [ "$(curl -s -m 5 "http://127.0.0.1:${DUCTER_PORT:-7777}/updater/held" 2>/dev/null | head -c 5)" = held ]; then
+if [ "${1:-}" = updater ] && grep -qsx ducter-held /proc/[0-9]*/comm; then
   echo "Ducter keeps stopping, so nothing is under way"
   exit 0
 fi

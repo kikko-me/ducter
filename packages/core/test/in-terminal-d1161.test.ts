@@ -90,7 +90,7 @@ const until = async (what: string, ok: () => unknown, ms = 4000) => {
   }
 };
 
-async function boot(o: { park?: number } = {}) {
+async function boot(o: { park?: number; image?: boolean } = {}) {
   const t = tempDir();
   stops.push(t.cleanup);
   const dir = realpathSync(t.dir);
@@ -102,7 +102,7 @@ async function boot(o: { park?: number } = {}) {
   /** What a look at that process finds: Claude Code, another program (not here), or nothing to go by (undefined). */
   const claude = new Map<number, boolean | undefined>();
   const reader = createLocalAgents({ home, env: {}, alive: (p) => live.has(p), isClaude: (p) => (claude.has(p) ? claude.get(p) : false) });
-  const core = startCore({ dataDir: join(dir, "data"), port: 0, batchMs: 5, localAgents: reader, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" as const } });
+  const core = startCore({ dataDir: join(dir, "data"), port: 0, batchMs: 5, localAgents: reader, ...(o.image ? { update: { how: "image" as const } } : {}), deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" as const } });
   stops.push(() => core.stop());
   core.setPartner({ onTrigger: () => {} });
   const port = new Port();
@@ -180,13 +180,15 @@ test("lent once Ducter's own side closed; nothing reaches it meanwhile; taken ba
 });
 
 test("D-PENDING-UPDATER: open here only while something there has it open: lent and left for days, it holds up no update", async () => {
-  const b = await boot();
+  const b = await boot({ image: true });
+  const ready = async () => (await (await fetch(`http://127.0.0.1:${b.core.port}/updater`, { method: "POST", body: JSON.stringify({ ask: "ready" }) })).json()) as { busy?: string[] };
   const open = () => b.core.inTerminal.openHere((a) => sessionLook(join(b.dir, "data"), a, { reader: b.reader }));
   await b.ask("take");
   await until("it is theirs", () => b.there()?.state === "yours");
   expect(open()).toEqual([]);
   b.inTheirs(4242);
   expect(open()).toEqual([b.id]);
+  expect((await ready()).busy).toContain("terminal"); // a new container ends the terminal in it too
   expect(b.core.inTerminal.openHere(() => { throw new Error("can't be read"); })).toEqual([b.id]);
   b.live.delete(4242);
   expect(open()).toEqual([]);

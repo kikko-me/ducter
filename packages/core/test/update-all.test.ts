@@ -462,6 +462,24 @@ test("the night: with the switch on, inside quiet hours (else 3–5 at night), n
   expect(ua.plan()!.id).not.toBe(before);
 });
 
+test("D-PENDING-UPDATER: a turn that began while the home restarted: the other computer waits for the next look", async () => {
+  const clock = { t: Date.parse("2026-11-12T03:30:00Z") };
+  const w = world([device("local", { home: true }), device("mini")], { now: clock });
+  let working = 0;
+  const ua = w.make({ settings: () => ({ autoUpdate: true, quiet: null as any }), working: () => working, tz: "UTC" });
+  await ua.nightly();
+  await ua.step();
+  expect(states(ua)).toEqual({ "ducter:local": "running", "ducter:mini": "queued" });
+  working = 1;
+  w.ducterOn("local", "0.0.31");
+  await ua.step();
+  expect(states(ua)).toEqual({ "ducter:local": "done", "ducter:mini": "skipped" });
+  working = 0;
+  await ua.nightly();
+  await ua.step();
+  expect(states(ua)).toEqual({ "ducter:mini": "running" });
+});
+
 // ---------- through the real home (startCore): the frame, the op, the restart ----------
 
 import { startCore, type Core } from "../src/core.ts";

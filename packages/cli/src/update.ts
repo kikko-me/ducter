@@ -82,7 +82,7 @@ export function selfReportAfterRestart(dataDir: string, version: string): void {
 
 export interface WorkerUpdater {
   /** The main's `update` op. Answers at once (accepted or why not); progress follows as frames. */
-  handle(req: { id?: number; args?: any }, send: (f: object) => void, host: { critical(): number; turning(): number }): Promise<void>;
+  handle(req: { id?: number; args?: any }, send: (f: object) => void, host: { critical(): number; turning(): number; /** In a process of its own (D1103). */ keptTurning?(): number }): Promise<void>;
   /** A new socket to the main: progress goes there from now on. */
   attach(send: (f: object) => void): void;
   /** D227: this Ducter's own update is under way (an agent's updater waits before it starts). */
@@ -128,6 +128,8 @@ export function createWorkerUpdater(o: {
         }
         const grace = sys.now() + TURN_GRACE_MS;
         while (host.turning() > 0 && sys.now() < grace) await sys.sleep(1000);
+        // D-PENDING-UPDATER: at night a turn is never cut; another night.
+        if (req.args?.night && host.turning() + (host.keptTurning?.() ?? 0) > 0) return { ok: false, reason: "busy", detail: "a task was in the middle of its work" };
       };
       if (o.how === "app") {
         // D187: this Mac's app does the update; this worker asks it, relays its steps, and holds

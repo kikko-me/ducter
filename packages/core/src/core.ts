@@ -3977,15 +3977,15 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   let personAt = Date.parse(log.read({ kinds: ["user_msg"], beforeSeq: log.head() + 1, limit: 1 }).at(-1)?.ts ?? "") || 0;
   log.subscribe((e) => void (saidByPerson(e) && (personAt = clock.now())));
-  const tasksCut = (replaced: boolean): { turn: number; background: number } => {
-    const c = runner?.cut?.(replaced);
+  const tasksCut = (): { turn: number; background: number } => {
+    const c = runner?.cut?.();
     return c ? { turn: c.turn.length, background: c.background.length } : { turn: tasks.list().filter((t) => t.attention === "working").length, background: 0 };
   };
-  /** What a restart would cut now. replaced: the whole container goes, not only this process. */
+  /** What holds a restart now. replaced: the whole container goes, with any terminal in it, not only this process. */
   const cutNow = (replaced: boolean): RestWhy[] =>
     atRest({
       now: clock.now(),
-      ...tasksCut(replaced),
+      ...tasksCut(),
       partner: [partner, ...sessions.values()].some((p) => p?.atWork?.()) || starting.size > 0,
       personAt,
       terminal: replaced ? inTerminal.openHere(lookHere).length : 0,

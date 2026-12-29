@@ -504,6 +504,8 @@ interface TaskRt {
   opening?: { id: string; text: string };
   /** D1155: what the open session was to hear first, when a Stop or a move came before any words. */
   unsaid?: { seed: string; after: boolean };
+  /** D-PENDING-UPDATER: its words wait until the update's rest is over. */
+  rests?: Promise<void>;
   /** D1155: Stops asked for and not yet through, the first one first. */
   stopsAsked?: AskedStop[];
   /** D1155: the person stopped it and nobody has asked anything since: what Ducter says by itself waits. */
@@ -1363,11 +1365,34 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (!t.dropped) setState(t, "needs_you", t.session ? "warm" : "parked");
   }
 
+  /**
+   * D-PENDING-UPDATER: a turn of Ducter's own that comes while an update may stop this process waits here (words in the
+   * list wait there: notYet's "rests"). False: cancelled or stopped meanwhile, so it isn't sent. What it was to
+   * say goes before the next words, as with any Stop that comes before a turn.
+   */
+  async function afterRest(t: TaskRt, text: string): Promise<boolean> {
+    const rest = core.resting?.();
+    if (!rest) return true;
+    const { stops } = t;
+    let over = false;
+    void rest.then(() => (over = true));
+    const off = () => disposed || t.dropped || t.stops !== stops;
+    // A cancel and a Stop wait for a start under way: this lets go of them at once.
+    while (!over && !off()) await Promise.race([rest, Bun.sleep(100)]);
+    if (!off()) return true;
+    if (disposed || t.dropped) return false;
+    if (t.compactTurn) t.compactTurn = false;
+    else t.unsaid = { seed: text, after: false };
+    const att = currentAttention(t);
+    setState(t, att === "working" || att === "queued" ? "blocked" : att, t.session ? "warm" : "parked");
+    armPark(t);
+    return false;
+  }
+
   const beginning = new Set<TaskRt>(); // past the door, its turn not begun yet
   /** Returns false when the turn was held for the folder question (askFirst). */
   async function sendTurn(...a: Parameters<typeof beginTurn>): Promise<boolean> {
-    const rest = core.resting?.(); // D-PENDING-UPDATER
-    if (rest) await rest;
+    if (!(await afterRest(a[0], a[1]))) return true;
     beginning.add(a[0]);
     try {
       return await beginTurn(...a);
@@ -1827,10 +1852,15 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
    * Why what waits for a task isn't said yet; undefined: it may go. The one place that decides it. Nothing
    * is accepted, marked or moved while one of these stands, and whoever ends it calls `drain`.
    */
-  function notYet(t: TaskRt): "lent" | "commits" | "starts" | "moves" | "stopped" | "stuck" | "stopping" | "asked" | "folder" | "paused" | undefined {
+  function notYet(t: TaskRt): "lent" | "commits" | "starts" | "moves" | "stopped" | "stuck" | "stopping" | "asked" | "folder" | "paused" | "rests" | undefined {
     const not = setAside(t);
     if (not) return not;
     if (core.stalls?.paused(t.id)) return "paused"; // D1164: until the person's word, which ends it as it is logged
+    const rest = core.resting?.(); // D-PENDING-UPDATER
+    if (rest) {
+      if (!t.rests) void (t.rests = rest).then(() => ((t.rests = undefined), drain(t)));
+      return "rests";
+    }
     if (t.waiting) return "starts"; // for its computer, or for room
     if (t.moving) return "moves";
     const next = t.owed.length ? t.owed : t.steers;
@@ -5555,9 +5585,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
   const runner: RunnerExt = {
     critical: () => [...inCritical.keys()],
-    cut(replaced) {
-      const ends = (t: TaskRt) => !t.dropped && !(t.session?.linkKey && (t.ops.device || !replaced));
-      const here = [...tasks.values()].filter(ends);
+    cut() {
+      // A computer that is away and said so on the card: nothing of it can be asked, for days maybe.
+      const away = (t: TaskRt) => !!t.ops.device && !t.ops.device.online() && currentAttention(t) !== "working";
+      const here = [...tasks.values()].filter((t) => !t.dropped && !away(t));
       return {
         turn: here.filter((t) => t.running || isBusy(t) || beginning.has(t)).map((t) => t.id),
         background: here.filter((t) => t.session && bgLive(t) > 0).map((t) => t.id),

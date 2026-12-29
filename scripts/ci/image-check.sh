@@ -158,13 +158,21 @@ mkdir "$work/dies"
 printf '#!/bin/sh\nsetsid sleep 9999 &\nsleep 0.2\nexit 9\n' >"$work/dying" && chmod 755 "$work/dying"
 docker run -d --name $name -p $port:7777 -v "$work/dies:/data" -v "$work/dying:/usr/local/lib/ducter/ducter:ro" --read-only --restart unless-stopped \
   --health-start-period 1s --health-interval 1s --health-retries 2 "$image" >/dev/null
-for _ in $(seq 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' $name)" = unhealthy ] && curl -s http://127.0.0.1:$port/updater/held | grep held >/dev/null && break; sleep 1; done
+for _ in $(seq 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' $name)" = unhealthy ] && docker exec $name pgrep -x ducter-held >/dev/null && break; sleep 1; done
 [ "$(docker inspect -f '{{.State.Health.Status}} {{.State.Running}} {{.RestartCount}}' $name)" = "unhealthy true 0" ] || fail "a dying Ducter: $(docker inspect -f '{{json .State}}' $name)"
 curl -s http://127.0.0.1:$port/ | grep -- '--force-recreate' >/dev/null || fail "no page with the line"
 [ "$(docker logs $name 2>&1 | grep -c 'exit 9')" = 3 ] || fail "not three deaths in the log"
+# Whoever fills its port has no say in the answer.
+python3 -c 'import socket, sys, time
+s = [socket.create_connection(("127.0.0.1", int(sys.argv[1]))) for _ in range(64)]
+time.sleep(60)' $port & slow=$!
+sleep 1
+from=$(date +%s)
 hook pre-check >/dev/null && hook pre-update >/dev/null || fail "the next version may not go in"
+[ $(($(date +%s) - from)) -lt 5 ] || fail "slow connections hold the answer up"
+kill $slow; wait $slow 2>/dev/null || true
 if docker exec $name pgrep -x sleep >/dev/null; then fail "what a dead Ducter left running still runs"; fi
-docker exec $name ps -o user= -C keep.py | grep ducter >/dev/null || fail "the page isn't served as the folder's owner"
+docker exec $name ps -o user= -C ducter-held | grep ducter >/dev/null || fail "the page isn't served as the folder's owner"
 [ -z "$(sudo find "$work/dies" -type f)" ] || fail "it wrote into the folder"
 from=$(date +%s)
 docker stop -t 30 $name >/dev/null

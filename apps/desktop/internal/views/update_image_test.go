@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,6 +91,11 @@ func TestImageUpdatesAtNight(t *testing.T) {
 					}, UpdateAll: &protocol.UpdateAllView{NotNow: []protocol.UpdateAllNotNow{{Device: "local", DeviceName: "NAS", Why: "image", Items: 1}}}})
 				app.Receive(protocol.ServerFrame{T: "settings", Settings: &protocol.Settings{AutoUpdate: true}})
 				words := app.L.T(tc.words[0].(string), append(tc.words[1:], app.agoLong(tc.n.LookedAt))[0])
+				if tc.n.Missed == nil {
+					if words = app.nightLooked(tc.n); !strings.Contains(words, "4\u00a0") {
+						t.Errorf("%s: the number and its unit may part: %q", lg, words)
+					}
+				}
 				for _, tab := range []string{"about", "devices"} {
 					if tab == "about" {
 						app.openTab(TabAbout)

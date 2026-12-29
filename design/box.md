@@ -246,26 +246,29 @@ the compose file doesn't change:
 
 `ducter` on the image's PATH is the start step, so both run as the folder's owner.
 
-**What Ducter answers** (`at-rest.ts`, the one definition; Ducter's own night restarts use it too): no only for what
-the restart really ends. Something that can stand for days without being cut would hold every update, so it isn't in it.
+**What Ducter answers** (`at-rest.ts`, the one definition; Ducter's own night restarts, a server's and a Mac's, use it
+too). **A turn going on anywhere is a no**: here, on any other computer, wherever its session is kept. A session that outlives the
+restart (D1100, D1103) still loses the call to Ducter's tools it is in, and nobody knows then whether it was done; and a
+night on several computers restarts each. What can stand for days without being cut isn't in it: it would hold every update.
 
-| | A new container | Ducter's own restart (a server, a Mac) |
-|---|---|---|
-| The partner in a turn | no | no |
-| A task in a turn, or the moment before it (`Runner.cut`) | no; on another computer it goes on (D1100) | no, unless its session is kept outside Ducter's process (D1103) or on another computer |
-| A task waiting: for its start, an answer, a time, a limit | goes on after | goes on after |
-| A job a resting task's agent left running | no, until 12 hours without a word of it (D266) | the same, unless its session is kept |
-| A task lent to the person's terminal | no while something here has it open; lent and closed isn't | goes on |
-| A page or phone in the person's own turn | no for 10 minutes from their last touch; a window left open isn't | the same |
-| The person's last word or answer | no for 10 minutes | the same |
-| A call | no while it rings or talks | the same |
-| An update, an install, a sign-in, a merge | no | no |
-| A move | no while something is on its way, or for 10 minutes from asking for a code; what rests on disk stands the same after | the same |
+| Under way | |
+|---|---|
+| The partner in a turn; a task in a turn, or the moment before it (`Runner.cut`) | no |
+| A task waiting: for its start, an answer, a time, a limit, a computer that is away | goes on after |
+| A job a resting task's agent left running | no, until 12 hours without a word of it (D266) |
+| A task lent to the person's terminal | no for a new container while something in it has it open; lent and closed isn't, and Ducter's own restart doesn't touch it |
+| A page or phone in the person's own turn | no for 10 minutes from their last touch; a window left open isn't |
+| The person's last word or answer | no for 10 minutes |
+| A call | no while it rings or talks |
+| An update, an install, a sign-in, a merge | no |
+| A move | no while something is on its way, or for 10 minutes from asking for a code; what rests on disk stands the same after |
 
 Whatever can't be found out is a no.
 
 **After a yes nothing new starts** for two minutes, and then by itself again (`updater.ts`): turns wait at the door,
-timers and routines hold as in a move. What the person says meanwhile is kept and answered after.
+timers and routines hold as in a move. What the person says meanwhile is kept and answered after; a task they stop
+or cancel meanwhile stays so. Ducter's own night restart has no such rest: it asks again before each computer, and once more
+right before it restarts. Something began meanwhile: two minutes for it to end, else another night.
 
 **What the person sees** (`DeviceUpdate.nightly`): in the place of the line, that it updates itself at night and when
 it last looked; the line one tap away. After three nights with a newer version out it says so once, there, with
@@ -297,7 +300,8 @@ and passes over it, so no later, good version would go in either. So the contain
   as it would with the container.
 - Three in ten minutes, and it holds: Ducter's port answers every address with one plain page (what happened, that
   everything is still in the folder, the line), the log says the same, and `ducter updater ready` is a yes, answered by the start
-  step, because Ducter itself can't be asked. The next good version goes in at the next look.
+  step, because Ducter itself can't be asked. It knows by the holding program's name (`ducter-held` in `/proc`), so the
+  port, and whoever fills it, has no part in it. The next good version goes in at the next look.
 - It is tried again after 5, 10, 20 and then every 30 minutes; up for ten minutes, it counts as well again.
 - **Nothing is hidden.** `/health` answers 503, so Docker says unhealthy. What it does change: Docker's own count of
   restarts stays at 0, because the container never ends. The log has every death with its code.
@@ -313,7 +317,8 @@ makes every container in that compose file anew, not only Ducter's.
 controls the computer. Its version is fixed, so nothing of another project's comes in unseen; a newer one is a
 number the person changes.
 
-**Known gaps.** Killed in the second between stopping the old container and renaming it, the updater leaves Ducter
+**Known gaps.** The labels came after 0.1.341: beside an older image the updater passes over Ducter without a word, until the
+person has run the line once (install.md says it first). Killed in the second between stopping the old container and renaming it, the updater leaves Ducter
 stopped, and its next look doesn't start it (it passes over stopped containers, and has to: a Ducter that moved away must
 stay stopped); the line does. A new version that runs and then misbehaves isn't undone. A look that comes in the few
 seconds in which a dying Ducter is being tried again is a no, and the next night's is a yes.

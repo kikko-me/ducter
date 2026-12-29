@@ -487,6 +487,11 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
         mark(i, { state: "failed", reason: "failed", detail: "updates are not available" });
         continue;
       }
+      // D-PENDING-UPDATER: something began since the night did (the home's restart is minutes long): the next look tries again.
+      if (p.by === "night" && (d.working?.() ?? 0) > 0) {
+        mark(i, { state: "skipped", reason: "stopped" });
+        continue;
+      }
       // Marked before the call: a home that restarts at once finds its step under way, not queued.
       mark(i, { state: "running" });
       startedAt.set(i.key, now);

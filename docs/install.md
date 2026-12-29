@@ -409,7 +409,8 @@ shows when a new version is out, and this same line:
 docker compose pull && docker compose up -d --force-recreate
 ```
 
-Work under way stops with the old container and picks up in the new one. The same line brings Ducter back when it
+It restarts everything in that file, not only Ducter. Work under way stops with the old container and picks up in
+the new one. The same line brings Ducter back when it
 isn't there, or doesn't start. To go back, name the version you
 want: `image: ghcr.io/wey-gu/ducter:<version>`, and run `docker compose up -d`.
 
@@ -418,7 +419,10 @@ over: **this container gets control of Docker, and whoever controls it controls 
 [Watchtower](https://github.com/nicholas-fedor/watchtower), another project's open-source program, held to one
 version here. If you'd rather not, leave it out: the line above always does the same.
 
-Put this under `ducter:` in the same `compose.yaml`, with your own time zone, and run `docker compose up -d`:
+1. **First, run the update line above once.** Only versions after 0.1.341 can be updated this way: beside an
+   older one, the second container does nothing, and doesn't say so.
+2. **Then put this under `ducter:`** in the same `compose.yaml`, with your own time zone, and run
+   `docker compose up -d`:
 
 ```yaml
   updates:

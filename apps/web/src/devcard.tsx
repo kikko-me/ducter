@@ -996,7 +996,7 @@ function NightLine({ dv }: { dv: DeviceView }) {
     );
   return (
     <>
-      <div class="small sub">{t("devup.night", ago(A.L, n.lookedAt))}</div>
+      <div class="small sub">{t("devup.night", ago(A.L, n.lookedAt).replace(/(\d) /, "$1\u00a0"))}</div>
       <How label={t("devup.night.now")} about={dv.name} detail={t("devup.night.line")}>
         <CopyLine text={updateLine(dv)} kind="line" />
       </How>
@@ -1009,7 +1009,7 @@ function DucterLine({ dv }: { dv: DeviceView }) {
   const [why, setWhy] = useState(false);
   const u = dv.update;
   const answer = A.deviceAnswer?.device === dv.id ? A.deviceAnswer.reason : undefined;
-  if (u?.nightly && !behind(u) && !u.phase && !answer) return <div class="dc-status dc-tidied">{t("devup.night", ago(A.L, u.nightly.lookedAt))}</div>;
+  if (u?.nightly && !behind(u) && !u.phase && !answer) return <div class="dc-status dc-tidied">{t("devup.night", ago(A.L, u.nightly.lookedAt).replace(/(\d) /, "$1\u00a0"))}</div>;
   if (!u || (!behind(u) && !u.phase && !answer)) return null;
   const line = phaseWords(A.L, u as DeviceUpdate);
   const offer = behind(u) || (u.phase === "failed" && u.available);

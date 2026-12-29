@@ -187,6 +187,31 @@ test("the safe point waits for a merge to finish and holds new ones meanwhile; a
   expect(await u.start("local")).toMatchObject({ ok: false, reason: "running" });
 });
 
+test("D-PENDING-UPDATER: at night a turn that began meanwhile isn't cut: nothing restarts, and merges may go on", async () => {
+  const dataDir = tempDir();
+  stops.push(dataDir.cleanup);
+  let clock = 0;
+  const holds: (string | undefined)[] = [];
+  const u = createUpdates({
+    dataDir: dataDir.dir,
+    log: { append: () => ({}) as any } as any,
+    release: { latest: () => undefined, checkedAt: () => undefined, check: async () => undefined, onChange: () => () => {} } as any,
+    sys: { ...realSys, now: () => clock, sleep: async (ms) => void (clock += ms) },
+    self: { execPath: "/x/ducter", how: "self", arch: "x64", port: 1 },
+    name: () => "vps-1",
+    version: "0.0.3",
+    holdCritical: (w) => holds.push(w),
+    working: () => 1,
+    autoEveryMs: 0,
+    run: async (i) => (await i.settle?.()) ?? { ok: true, restarting: true },
+  });
+  stops.push(() => u.stop());
+  await u.start("local", { to: "0.0.4", by: "night" });
+  for (let i = 0; i < 100 && u.phase("local") !== "failed"; i++) await Bun.sleep(5);
+  expect(u.view("local", "0.0.3", "self")).toMatchObject({ phase: "failed", reason: "busy" });
+  expect(holds.at(-1)).toBeUndefined();
+});
+
 test("a worker updates over its own socket: accepted, each step up the socket, back with its new version", async () => {
   const core = boot();
   await core.release.check(true);
