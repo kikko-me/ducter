@@ -37,7 +37,7 @@ import { basename, dirname, extname, join, relative } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, type FoundAt, lookBack, openBackup, tryAgain } from "../src/backup-back.ts";
 import { BUILT } from "../src/backup-clock.ts";
-import { confirmLock, type EngineOpts, flawsOf, forgetHere, newLock, readConfig, readKey, readMaster, readStatus, runBackup, PlaceError, settlePlace, setUpBackup, stopBackups, type Where } from "../src/backup-home.ts";
+import { confirmLock, type EngineOpts, flawsOf, forgetHere, newLock, readConfig, readNext, readKey, readMaster, readStatus, runBackup, PlaceError, settlePlace, setUpBackup, stopBackups, type Where } from "../src/backup-home.ts";
 import { type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, openLock, packKey, readKeyFile, tagOf, wordsOf } from "../src/backup-keys.ts";
 import { type Backup, type Entry, entryOf, lineOf, type LogPart, LONG, MISSING, openList, type PieceStore, seal, TABLES, unseal } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
@@ -1435,12 +1435,28 @@ export class Life {
   }
   /** "I've written it down", there. What it replaces is replaced for whoever has it. */
   private async written(h: Home, fault?: Fault): Promise<void> {
-    const [f, now] = [this.at(h)!, h.waits!];
+    const [f, now, next, c] = [this.at(h)!, h.waits!, readNext(h.dir), readConfig(h.dir)!];
+    // What it was for may be over: that place was thought better of, or another was chosen.
+    const lock = next?.lock ?? (c.written ? undefined : (c.ways.fresh ?? c.ways.lock));
+    if (!lock || !openLock({ id: "", lock }, now)) return this.drops(h);
+    if (next) {
+      h.waits = undefined;
+      if (h === this.home) this.knows(h, now);
+      else confirmLock(h.dir), (h.words = now), this.olds.push(now), this.passwords.set(this.at(h)!.id, now), (this.woke = true);
+      must(this.at(h) !== f, 5, "the new place isn't the one, and its passphrase is written down");
+      if (h === this.home) this.anew();
+      return this.count("new keys later");
+    }
     if (h.words) (h.replaced ??= new Set()).add(h.words);
     h.waits = undefined;
     if (h === this.home || this.at(this.home) !== f) this.knows(h, now);
     else confirmLock(h.dir), (h.words = now), this.olds.push(now), this.passwords.set(f.id, now), (this.woke = true);
     await this.settled(h, fault);
+  }
+  /** The place that is ready, and gets nothing until its passphrase is written down. */
+  private waiting(h: Home): Folder | undefined {
+    const where = readNext(h.dir)?.where;
+    return where && [...this.folders.values()].find((f) => ("root" in where ? f.root === where.root : f.bucket && [...f.all.keys()].includes(`place-${readNext(h.dir)!.mark}`)));
   }
   private drops(h: Home): void {
     if (h.waits) this.dropped.add(h.waits), (h.waits = undefined);
@@ -1498,7 +1514,8 @@ export class Life {
       if (r.ok && r.next) {
         must(this.at(h) === was, 6, "the place changed before anybody had written its passphrase down");
         this.shown.add(r.passphrase!);
-        if (keeps) return void this.dropped.add(r.passphrase!);
+        this.drops(h);
+        if (keeps) return void (h.waits = r.passphrase);
         this.knows(h, r.passphrase);
         must(this.at(h) !== was, 5, "the new place isn't the one, and its passphrase is written down");
         if (h === this.home) this.anew();
@@ -1892,7 +1909,8 @@ export class Life {
           break;
         }
         this.shown.add(r.passphrase);
-        must(this.opens(f, r.passphrase), 6, "a new passphrase is shown, and it opens nothing");
+        // One for a place that waits for it, or for the one there is.
+        must(this.opens(this.waiting(who) ?? f, r.passphrase), 6, "a new passphrase is shown, and it opens nothing");
         this.drops(who);
         who.waits = r.passphrase;
         if (!s.keeps) await this.written(who, s.fault), this.count("new passphrases");

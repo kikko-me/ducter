@@ -271,6 +271,7 @@ Object.assign(ONCE, {
   "the same in a drive's own folder, where each goes a week later": [{ do: "drive" }, ...quiet(1), { do: "conflict", r: 0.1 }, { do: "conflict", r: 0.9 }, { do: "relock" }, ...quiet(24)],
   "Try again where the place has lost its mark": [...quiet(1), { do: "hurt", what: "lose", of: "key", r: 0.78 }, { do: "again", r: 0.6 }, ...quiet(1)],
   "the old computer forgets something while the new one asks again": [{ do: "say", n: 24 }, ...quiet(1), { do: "restore", r: 0.26, holds: true, late: true }, { do: "again", r: 0.8, forget: 8 }, ...quiet(2)],
+  "a new place waits, gets another passphrase, and that one is written down a week later": [...quiet(1), { do: "place", r: 0.73, fresh: true, keeps: true }, ...quiet(1), { do: "relock", keeps: true }, ...quiet(7), { do: "written" }, ...quiet(2), { do: "relock", keeps: true }, { do: "place", r: 0.1, fresh: true, keeps: true }, { do: "written" }, ...quiet(2)],
   "the power goes right after it came back": [{ do: "say", n: 27 }, ...quiet(1), { do: "file", r: 0.58, size: 1503 }, ...quiet(1), { do: "file", r: 0.47, size: 300 }, { do: "shut", of: "p", r: 0.0943, days: 8 }, { do: "restore", r: 0.35 }, { do: "powercut", n: 10 }, ...quiet(2)],
 } satisfies Record<string, Step[]>);
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
