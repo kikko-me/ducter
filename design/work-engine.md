@@ -32,7 +32,12 @@ Principle 1 already says it: *the Log is the truth; harness sessions are caches.
 
 **The list of `one-work.md` §14 repeats the mistake in part.** It adds one more watcher and turns the others off by exception, one table row
 each. It learns the state by reading reports afterwards. A random simulation found what that costs: words lost in 7 of 10 runs, work started after a
-stop in 6, standing still with no reason in 4. Most were two mechanisms with two answers to one question.
+stop in 6, standing still with no reason in 4. Starts after a stop, the budget and "over" were two mechanisms answering one question. Lost words
+and long standstills were not: there one mechanism held a wrong fact, such as "read" when it had given up reading, or "told" when nobody had heard.
+**So two things are needed, and the second comes first: one place that decides, and facts that say how far they can be trusted.**
+
+Repaired, that check is safe and not good: over ten simulated lives (four days each) 6.8 starts and 0.9 questions for each finished thing, and one life
+of ten finished. The design below has to beat those numbers; doing nothing would pass a test of safety alone.
 
 ## 3. Four parts, each with one job
 
@@ -54,6 +59,14 @@ that is a matter of drawing. This is what lets the watchers go, where a mode for
 - **Done needs somebody else**: a checker, a merge, or the person's eyes. For taste, only the person.
 - **The person's words come first.** No thing is named, ticked or ended while a word of theirs is unread.
 
+- **Reading stays for side effects.** A session also repairs a neighbour, finds something new, or breaks what was finished.
+- **Planning is a step with an owner.** Nothing on the list yet, or a thing without what counts as done: the first session writes it, and the person may change it.
+- **Not everything has an end.** A talk, or work the person steers sentence by sentence, has no thing and no check: it rests when it has answered. A small job
+  gets a check only where today's rules give it one.
+
+**What a fact must say**, or it isn't one: how far it was read, and since when it couldn't be; whether what was sent was heard; whether the session at work moves,
+and by what sign; whether its computer can be reached. What was tried, heard, asked and refused is written down too.
+
 ## 5. One thing, one session
 
 A session begins from the record: the words that hold, its one thing with what counts as done, the work's branch, and the shared files that hold what
@@ -70,15 +83,16 @@ whole, because twenty-eight good things can make one bad app.
 
 ## 6. The decider
 
-One function: record and facts in, at most one action out. The first line that holds is the answer.
+One function: record and facts in; out comes at most one action for each session that is free, up to a limit, and never two on the same files. The first line that holds is the answer.
 
 | | If | Then |
 |---|---|---|
 | 1 | The person said stop, or not yet | Nothing starts |
-| 2 | A word of theirs isn't taken in | Take it in, before anything else |
+| 2 | A word of theirs isn't taken in | Take it in, before anything else. Not possible for an hour: ask |
+| 2b | We don't know: sent and not heard, its computer away, no sign of moving | Wait to a named time, then try the other way, then ask |
 | 3 | A session is at work and moving | Leave it alone |
 | 4 | A thing was found wanting | Its maker hears it, named |
-| 5 | A thing is made | Have it checked |
+| 5 | A thing is made, or changed since its check | Have it checked. After three rounds of that, say so and go on |
 | 6 | A thing is ready to start | Start it |
 | 7 | All is waiting for something that will come | Wait, with its name and until when |
 | 8 | All is done | Look at the whole, then show the person |
@@ -86,9 +100,10 @@ One function: record and facts in, at most one action out. The first line that h
 
 Rules that hold by construction, not by care:
 
-- **Every work is moving, waiting for something named, or asked.** There is no fourth answer to return.
+- **Every work is moving, waiting for something named, or asked.** "We don't know" is a wait with an end (2b), so it can't hide inside "moving".
 - **Only the decider sends, starts, ends and asks.** Others hand it facts. The one exception is the person: their words go to the session at once.
-- **An action is written down first, with what it was based on, and checked again when it is sent.** If the person spoke in between, it is dropped. A restart neither repeats nor loses it.
+- **An action is written down first, with what it was based on, and checked again when it is sent.** The check is made where the turn begins, on
+  that computer. If the person spoke in between, it is dropped. A restart neither repeats nor loses it.
 - **It looks at how things are, not at events.** A missed event is made good at the next look.
 - **One budget** of starts for all causes, reset only by something finished or by the person.
 - **It can be replayed.** The same Log gives the same decisions, so a real week can be run through a change before the change ships.
@@ -106,18 +121,22 @@ Meaning stays with models: what a sentence asks for, whether a result meets its 
 
 ## 8. Proof before it acts
 
-- **A. A real week, replayed.** The decider runs over a copy of a real Log and only writes what it would have done. Compared with what happened: hours
-  standing still, starts after a stop, messages per finished thing. It must be better on all three, with no word of the person's missed.
+- **A. A real week, replayed.** It can count starts after a stop and unread words. Hours and messages are only estimates, because after the first different action the real week no longer follows. The decider runs over a copy of a real Log and only writes what it would have done. Compared with what happened: hours
+  standing still, starts after a stop, messages per finished thing.
 - **B. One long session against one per thing.** The same made-up work of about twelve things that share code, a cheap model, three runs each: things that pass hidden
   checks, contradictions between things, tokens, and what was lost between sessions. **If the long session wins, §5 is wrong** and the rest stands without it.
 - **C. The random simulation** already written, on the new decider: at least 100 runs, and it must catch old faults put back.
 
 ## 9. How we get there
 
-1. **Beside.** The decider runs on real homes and only writes. Nothing a person sees changes.
-2. **New big work only**, behind the switch, one real piece watched. Work under way isn't converted.
-3. **One watcher at a time becomes a source of facts** and loses its right to send. Each step deletes code, ships alone and is replayed first.
-4. **Done when one place in the core writes to sessions by itself.**
+1. **One gate for every start, first.** Whoever wants to start a turn, the runner included, passes the same four questions: does the person want it now, is a word of
+   theirs unread, is there budget, was the last one heard. Small, good for every task, and useful even if nothing after it is built. The runner may finish or resume a turn
+   it was given and never opens a new one.
+2. **Beside.** The decider runs on real homes and only writes. Nothing a person sees changes.
+3. **New big work only**, behind the switch, one real piece watched. Work under way isn't converted.
+4. **One watcher at a time becomes a source of facts**: limits and own timers, then pull requests and next steps, then goals. Each step deletes code, ships alone and is
+   replayed first. A rhythm the person asked for ("every morning") is their will and stays; Keeps come last and may end as something that only opens work.
+5. **Done when one place starts turns by itself**, in the core and in the runner.
 
 Kept from `ducter/big-work`: the record, its page on the web and the Mac, the sorting of work under way, the simulation. Replaced: its check, and
 the exceptions that hold the others back.
