@@ -42,7 +42,7 @@ export const listWords: { zh: Record<string, string>; en: Record<string, string>
     "agreed.read.all": "正在做的 %d 个 AI 都看到了",
     "agreed.read.not": "正在做的 AI 里，还有 %d 个没看到最新的",
     "agreed.unread": "你刚说的还在记，一直算数的会写上来。",
-    "agreed.none": "还没有。你对这件事的要求，会一条一条记在这里。",
+    "agreed.none": "还没有。你提的要求，会一条一条记在这里。",
     "agreed.add": "加一条",
     "agreed.edit": "改这一条",
     "agreed.save": "保存",

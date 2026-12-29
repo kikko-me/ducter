@@ -309,7 +309,7 @@ may be left out, past ten readings or when no reading gets through them; what th
 
 | What | Where | Who writes it | How it is corrected |
 |---|---|---|---|
-| What the person said and still holds | The Log (D1220) | Their own words | By saying something newer. The page shows it as 你定过的 / What you decided |
+| What the person said and still holds | The Log (D1220) | Their own words | By saying something newer. The page shows it as 说好的 / What we agreed (`work-engine.md` §5a), where they can change it |
 | The things and how each stands | The Log | Readings, held to proof by code | By saying so, or in the thing's own row |
 | What several of them share: a style, an old-to-new map | Files on the work's branch | Whoever does the first of them | Like any code, in review |
 
@@ -392,8 +392,8 @@ D1215 said the right sentence. None of them held the whole.
 **The opened task stays the page it is.** The talk and its box stay where they are in every task. A list adds two things:
 
 - **On top of the talk**, one line and a bar: 做完 10，还剩 18, and what is being done now.
-- **Beside it**, where files and changes open today, the list: the thing as it is now with what changed since the last look; 正在做 / Now; 开了头的 / Begun; 接下来 / Next, with what
-  starts it (会自动开始 / by itself only while that is true); 已经做完的 / Done, with who saw it; 你定过的 / What you decided. Open by itself where there is room. Below 1280 and on the
+- **Beside it**, where files and changes open today, the list: the thing as it is now with what changed since the last look; 说好的 / What we agreed (`work-engine.md` §5a); 正在做 / Now; 开了头的 / Begun; 接下来 / Next, with what
+  starts it (会自动开始 / by itself only while that is true); 已经做完的 / Done, with who saw it. Open by itself where there is room. Below 1280 and on the
   phone the line on top opens it, and the box stays under it.
 
 **One place to speak.** What is said there reaches everything it holds for. Speaking inside a thing works too, and if it holds for
@@ -451,7 +451,7 @@ that says what happened, with a way back.
 | "Part" and "lead" (D1193, never built) | Never shown |
 | Layout, pin | Stay, and are only ways of looking |
 
-Words added: 清单 / the list, 做完, 还剩, 接下来, 你定过的. All are ordinary, none has to be learned. Words that go: group, in line, side by side,
+Words added: 清单 / the list, 做完, 还剩, 接下来, 说好的. All are ordinary, none has to be learned. Words that go: group, in line, side by side,
 one after another, move up, take out of the group, skip it, drop the rest, put in a group, the group's name.
 
 ## 19. Releases (draft)

@@ -539,6 +539,10 @@ a.task-link,
 .pl-n,
 .choice-mark,
 .table-row,
+.thing-row,
+.pline-row,
+.pline-note,
+.work-bar,
 .try-bar {
   -webkit-user-select: none;
   user-select: none;
@@ -31129,11 +31133,11 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 :where(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, .set-row, .set-hero) {
   --slab: transparent;
 }
-:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero) {
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar) {
   position: relative;
   isolation: isolate;
 }
-:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero)::after {
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar)::after {
   content: "";
   position: absolute;
   z-index: -1;
@@ -31145,7 +31149,7 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 }
 .otable > .lrow::after { inset: 2px 8px; border-radius: var(--r-sm); }
 @media (prefers-reduced-motion: reduce) {
-  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero)::after { transition: none; }
+  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar)::after { transition: none; }
 }
 
 /* D1167: a note just made and Details share one row; the way back is as quiet as Details. */
@@ -31436,7 +31440,7 @@ button.work-bar { cursor: pointer; }
 .things .dc-fold-body > .thing { border-top: 1px solid var(--line-soft); }
 .agreed { padding: var(--s2) 0 var(--s1); }
 .pline-row { display: block; width: 100%; min-height: 36px; box-sizing: border-box; padding: 6px var(--s4); text-align: start; font-size: var(--md); line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; cursor: pointer; }
-.pline-row:focus-visible { outline-offset: -2px; border-radius: var(--r-sm); }
+.pline-row:focus-visible { outline-offset: -2px; }
 .pline-top { display: flex; align-items: center; }
 .pline-top .pline-row { flex: 1; min-width: 0; }
 .pline-top .btn { flex: none; margin: var(--s1) var(--s4) var(--s1) 0; }
@@ -31458,7 +31462,7 @@ button.work-bar { cursor: pointer; }
 .list-says > span { min-width: 0; text-wrap: pretty; }
 .list-says time { font-size: var(--xs); font-variant-numeric: tabular-nums; }
 @media (hover: hover), (any-hover: hover) {
-  .thing-row:hover, .pline-row:hover, button.work-bar:hover { background: var(--row-hover); }
+  .thing-row:hover, .pline-row:hover, button.work-bar:hover { --slab: var(--row-hover); }
 }
 @media (prefers-reduced-motion: reduce) {
   .thing-in, .pline-in { animation: none; }

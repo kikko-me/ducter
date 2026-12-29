@@ -8,7 +8,7 @@ import {
   CoinButton, CountDoor, CountPebble, CrumbStep, DangerButton, EditRow, FactPill, Facts, Field, GoesOutBox, FileChip, FindField, Fold, ChangeBox, How, IconBtn, KeyCaps,
   DragGrip, KeyHint, KindMark, LinkBtn, ListRow, MenuRow, MoreButton, NavBtn, NeedsDoor, Notice, NumberField, OpenRow, OptionRow, RowAct, Pill, PlaceSeg, PlacesMenu,
   PluginCard, RailTab, RenameTitle, SectionHead, Seg, SelectionBar, SelectRow, SetupStep, SocketButton, StepNumber, StepRow, Switch, TableRow, Tag, TaskLink, TextBox,
-  TextLink, TimeCol, Toggle, TrayRow, TryBar, WorkHead, LookTiles, FindOpener, SidebarHead, SidebarPlace, SidebarRow,
+  TextLink, TimeCol, Toggle, TrayRow, TryBar, WorkHead, LookTiles, FindOpener, SidebarHead, SidebarPlace, SidebarRow, MarkRow, PageLine, ListLineRow,
 } from "../src/controls.tsx";
 
 const no = () => {};
@@ -20,6 +20,9 @@ const C = (name: string, el: preact.ComponentChildren) => (
 
 const controls = (
   <div id="controls">
+    {C("MarkRow", <MarkRow mark={null} title="搜索 Search" line="另一个 AI 正在检查" open={false} onClick={no} />)}
+    {C("PageLine", <PageLine id="pl" text="打开比旧版快" note="两台设备同时改了" about="改这一条" onClick={no} />)}
+    {C("ListLineRow", <ListLineRow mark={null} lead="做完 10，还剩 18" done={10} now={3} total={28} />)}
     {C("Btn", <Btn kind="primary" label="去做 Go" onClick={no} />)}
     {C("NavBtn", <NavBtn label="任务 Tasks" onClick={no} />)}
     {C("PlaceSeg", <PlaceSeg segs={[{ key: "a", label: "对话", about: "对话", glyph: null, on: true, go: no }, { key: "b", label: "任务", about: "任务", glyph: null, on: false, go: no }]} />)}

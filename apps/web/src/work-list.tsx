@@ -185,7 +185,7 @@ function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
         </div>
         {page.asks?.map((a) => (
           <div class="agreed-ask" key={a.id}>
-            <small>{t("agreed.ask", A.S.personaName)}</small>
+            <small>{t("agreed.ask", A.nameOf(A.S.tasks.get(taskId)?.card?.persona))}</small>
             <p>{a.text}</p>
             {a.over?.map((id) => page.lines.find((l) => l.id === id)).map((l) => l && <small key={l.id}>{t("agreed.ask.over", l.text)}</small>)}
             <div class="btns">

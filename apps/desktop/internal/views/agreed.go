@@ -223,7 +223,7 @@ func (a *App) agreedEditor(c *ui.Context, task *store.Task, e *agreedEdit, l *pr
 func (a *App) agreedAsk(c *ui.Context, task *store.Task, p *protocol.AgreedPage, x protocol.AgreedAsk) {
 	t := a.T
 	ui.Column(c.Key("ask:"+x.ID)).Gap(t.S1).Margin(t.S1, 0, 0, 0).Padding(t.S3, t.S4).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).MinWidth(0).Children(func() {
-		uiText(c.Key("who"), a.L.T("agreed.ask", a.S.PersonaName)).FontSize(t.SM).TextColor(t.InkMuted)
+		uiText(c.Key("who"), a.L.T("agreed.ask", a.taskName(task))).FontSize(t.SM).TextColor(t.InkMuted)
 		uiText(c.Key("text"), x.Text).FontSize(t.MD).TextColor(t.Ink).LineHeight(a.leading(1.55)).MinWidth(0)
 		for _, id := range x.Over {
 			for _, l := range p.Lines {

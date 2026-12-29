@@ -2796,7 +2796,7 @@ export function Composer({ taskId }: { taskId?: string }) {
   // Work with a list: Ducter answers here, or the one making the thing they opened (work-engine.md §5a).
   const about = taskId ? A.about.get(taskId) : undefined;
   const front = !!taskId && !!A.S.lists.get(taskId)?.front;
-  const place: string[] = about ? [t("piece.place", about.name), t("piece.place.short")] : front ? [t("front.place", name)] : !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
+  const place: string[] = about ? [t("piece.place", about.name), t("piece.place.short")] : front ? [t("front.place", A.nameOf(task?.card?.persona))] : !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
   return (
     <div class="composer-wrap" ref={wrap}>
       <LinkLost />

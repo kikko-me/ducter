@@ -775,7 +775,7 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 	case about.id != "":
 		place = a.L.T("piece.place", about.name)
 	case task.List != nil && task.List.Front:
-		place = a.L.T("front.place", a.S.PersonaName) // work with a list: Ducter answers here
+		place = a.L.T("front.place", a.taskName(task)) // work with a list: Ducter answers here
 	case a.composerNarrow() && agent != "":
 		// A narrow column keeps the short "Tell {agent}…": a text area's placeholder wraps
 		// but never sizes the box, so a long one would be cut in half.

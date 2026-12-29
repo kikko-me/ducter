@@ -60,6 +60,12 @@ What the partner can still only answer with "open it and press". Each needs a do
   moved and the task steps back after three that moved none; a large piece of work shows its understanding and one
   thing to look at before depth): `design/one-work.md` §4, D1193. Agreed (D1193); after D1194. The record over several
   tasks and the look are drafted anew in §13 to §19 (D-PENDING-BIG), with releases.
+- [ ] **Before Ducter answers in anyone's big work** (D-PENDING-FRONT): twenty real questions of one real piece of work, its answers read beside the
+  maker's by the author; how long the first answer takes from the press; how often it says that the record doesn't tell.
+- [ ] **A line that a newer one ends sometimes stays on the page** (4 of 12 changes with a small model). The later one holds and every reader is told so; the reading
+  of what ends what (`holds-ask.ts`, D1220) has its own eval and is changed there.
+- [ ] **What is said to a helper and holds for the whole work** doesn't reach the page: with the decider, which knows whose session it is.
+- [ ] **A person's wish about a thing can count as their word that it is good** when the reading says "checked" (`pieces.ts`, the person as proof): seen once in the eval of §5a.
 - [ ] **Before `DUCTER_PIECES` is on for anyone:** the list of one real long task read beside its author (research/340).
 - [ ] **Count again two weeks after 0.1.312** (about 2027-01-10): the compactions that carried the newest correction (3 of
   122 before, research/331), and how often the partner uses `once`.
