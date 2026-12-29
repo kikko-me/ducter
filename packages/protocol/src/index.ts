@@ -3907,6 +3907,8 @@ export interface DeviceUpdate {
    * the app downloads and checks it, then restarts at the safe point). Absent: open the app there.
    */
   fromHere?: boolean;
+  /** D-PENDING-UPDATER: how "image": an updater beside the container replaces it at night. Absent: none came by lately. */
+  nightly?: import("./updater.ts").NightUpdater;
   /** An update under way or just finished; absent when idle. */
   phase?: UpdatePhase;
   progress?: number; // downloading, 0..1

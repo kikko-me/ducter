@@ -147,3 +147,17 @@ describe("the files agree", () => {
     for (const f of ["scripts/ci/image.sh", "scripts/ci/image-check.sh"]) expect(existsSync(join(root, f))).toBe(true);
   });
 });
+
+describe("the updater beside it (D-PENDING-UPDATER)", () => {
+  const file = read("docker/Dockerfile");
+  const label = (k: string) => new RegExp(`com\\.centurylinklabs\\.watchtower\\.${k.replaceAll(".", "\\.")}="([^"]*)"`).exec(file)?.[1];
+  test("the image says who may replace it, and what to ask first", () => {
+    expect(["scope", "enable", "lifecycle.pre-check", "lifecycle.pre-update", "lifecycle.pre-update-timeout"].map(label)).toEqual(["ducter", "true", "ducter updater look", "ducter updater ready", "1"]);
+  });
+  test("the docs' lines are that updater's: its scope, labels only, asking first, a pinned version, never Ducter with the socket", () => {
+    const part = /```yaml\n( {2}updates:[\s\S]*?)```/.exec(read("docs/install.md"))![1]!;
+    for (const want of [/watchtower:\d+\.\d+\.\d+\n/, /watchtower\.scope: ducter/, /LABEL_ENABLE: "true"/, /LIFECYCLE_HOOKS: "true"/]) expect(part).toMatch(want);
+    expect(part.split("docker.sock").length).toBe(3);
+    expect(read("docker/compose.yaml")).not.toContain("docker.sock");
+  });
+});

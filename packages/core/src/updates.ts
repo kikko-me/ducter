@@ -100,6 +100,8 @@ export interface Updates {
    * now (once per version every 15 min).
    */
   sawVersion(v: string | undefined): void;
+  /** The step a device's update is at, if any. */
+  phase(id: string): UpdatePhase | undefined;
   onChange(fn: () => void): () => void;
   /** The night-time look, once (the timer runs it too). */
   nightly(): Promise<void>;
@@ -414,6 +416,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
     check: () => d.release.check(true),
     freshen,
     sawVersion,
+    phase: (id) => states.get(id)?.phase,
     onChange(fn) {
       fns.add(fn);
       return () => fns.delete(fn);

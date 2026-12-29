@@ -4097,6 +4097,18 @@ type DeviceUpdate struct {
 	RolledBack bool    `json:"rolledBack,omitempty"`
 	At         string  `json:"at,omitempty"`
 	CheckedAt  string  `json:"checkedAt,omitempty"`
+	// Nightly (how "image"): an updater beside the container replaces it at night; nil: none came by lately.
+	Nightly *NightUpdater `json:"nightly,omitempty"`
+}
+
+// NightUpdater is when the updater beside a Ducter in a container last looked, and the nights a newer
+// version was out and didn't come in (Why busy | other), only from the third.
+type NightUpdater struct {
+	LookedAt string `json:"lookedAt"`
+	Missed   *struct {
+		Nights int    `json:"nights"`
+		Why    string `json:"why"`
+	} `json:"missed,omitempty"`
 }
 
 // UpdateAllItem is one step of Update all (D224): a computer's Ducter

@@ -410,7 +410,39 @@ docker compose pull && docker compose up -d
 ```
 
 Work under way stops with the old container and picks up in the new one. To go back, name the version you
-want: `image: ghcr.io/wey-gu/ducter:<version>`.
+want: `image: ghcr.io/wey-gu/ducter:<version>`, and run `docker compose up -d`.
+
+**To have it update itself at night** (optional), add a second container beside it. Put this under `ducter:` in
+the same `compose.yaml`, with your own time zone, and run `docker compose up -d`:
+
+```yaml
+  updates:
+    image: nickfedor/watchtower:1.26.0
+    restart: unless-stopped
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    labels: { com.centurylinklabs.watchtower.scope: ducter }
+    environment:
+      TZ: Europe/Berlin
+      WATCHTOWER_SCHEDULE: "0 17 4 * * *" # every night at 4:17
+      WATCHTOWER_UPDATE_ON_START: "true" # and when it starts itself
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_LIFECYCLE_HOOKS: "true"
+      WATCHTOWER_CLEANUP: "true"
+```
+
+It looks for a new version every night, and asks Ducter before it changes anything. While a task or a reply is
+under way, or you were just talking, Ducter says no and it tries again the next night. **Your devices** then says
+that it updates itself, and when it last looked. If a new version hasn't come in for three nights, it says that
+too, with the line to run yourself. Know this before you add it:
+
+- **It controls Docker, and that means the whole computer.** It is
+  [Watchtower](https://github.com/nicholas-fedor/watchtower), an open-source program that isn't ours. With the
+  lines above it changes only Ducter. Ducter itself can't give it orders, and never gets that control.
+- **A new version that starts but doesn't work well isn't undone by itself.** Go back by naming the version you
+  had, as above. A named version stays as it is: take the version out again when you want updates back.
+- **If Ducter isn't there in the morning**, run `docker compose pull && docker compose up -d --force-recreate`. Your
+  folder is untouched. If it still doesn't start, go back to the version you had.
+- **If you already run a Watchtower of your own** for other containers, keep it, and still add the one above.
 
 For the log in Chinese and your own time zone, add
 `environment: { DUCTER_LOCALE: zh, TZ: Asia/Shanghai }` under `ducter:`. The commands on this page work with

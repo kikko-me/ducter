@@ -136,3 +136,18 @@ ok "a new container on the same folder is the same Ducter"
 # 4. It knows how it updates.
 docker exec $name ducter update --check --json | jq -e '.devices[0].how == "image"' >/dev/null || fail "ducter update doesn't know it is an image"
 ok "updates by a new image"
+
+# 5. What an updater beside it runs (design/box.md "Updating itself at night"), as it runs it: the image's own labels, through sh.
+label() { docker inspect -f "{{index .Config.Labels \"com.centurylinklabs.watchtower.$1\"}}" $name; }
+[ "$(label scope) $(label enable) $(label lifecycle.pre-update-timeout)" = "ducter true 1" ] || fail "the container doesn't carry the updater's labels"
+hook() { docker exec $name sh -c "$(label "lifecycle.$1")" 2>&1; }
+hook pre-check >/dev/null || fail "the updater's look: $(hook pre-check)"
+hook pre-update >"$work/hook" || fail "an idle Ducter says no: $(cat "$work/hook")"
+docker exec -d $name ducter say hello # somebody talks: not now, exactly 75
+sleep 3
+code=0; hook pre-update >"$work/hook" || code=$?
+[ "$code" = 75 ] || fail "somebody just talked, and the answer is $code: $(cat "$work/hook")"
+code=0; docker exec -e DUCTER_PORT=1 $name sh -c "$(label lifecycle.pre-update)" >/dev/null 2>&1 || code=$?
+[ "$code" = 75 ] || fail "a Ducter that doesn't answer is $code, not 75"
+owned "$work/root" 1000:1000
+ok "an updater is told go when idle, not now when not, and leaves no files of root's"

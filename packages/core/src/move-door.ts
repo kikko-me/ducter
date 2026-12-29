@@ -120,6 +120,8 @@ export interface MoveDoor {
   view(): MoveView;
   /** For a client as it connects: what its first screen is, if not the conversation. */
   flag(): "new" | "arrived" | "leaving" | undefined;
+  /** Something is under way, either way. */
+  busy(): boolean;
   /** D1211: to the device that asked for the move: the key it knew this address by before. */
   was(device: string | undefined): string | undefined;
   stop(): void;
@@ -551,6 +553,10 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       if (path === HELLO_PATH || path === SEND_PATH || path === RELEASE_PATH) return Promise.resolve(wire(req, peer));
     },
     view,
+    busy() {
+      const v = view();
+      return v.leaving ? !["idle", "gone"].includes(v.leaving.at) : !["choose", "arrived"].includes(v.arriving!.at);
+    },
     flag() {
       const v = view();
       if (v.leaving) return v.leaving.at === "idle" ? undefined : "leaving";

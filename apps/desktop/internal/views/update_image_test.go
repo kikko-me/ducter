@@ -1,12 +1,19 @@
 package views
 
 import (
+	"encoding/json"
+	"fmt"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
 
 // A Ducter in its container image (design/box.md) updates with a new image: About says so once, with
@@ -37,5 +44,101 @@ func TestImageUpdateSaysTheLine(t *testing.T) {
 		if err := tt.Click(app.L.T("devup.button")); err == nil && len(*sent) > n {
 			t.Errorf("%s: an Update button that can't work sent %#v", lg, (*sent)[len(*sent)-1])
 		}
+	}
+}
+
+// D-PENDING-UPDATER: with an updater beside the container, it says it updates itself at night and when it last
+// looked, with nothing owed; the line is behind a tap, and open with why after some nights without.
+func TestImageUpdatesAtNight(t *testing.T) {
+	now := time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)
+	missed := func(why string) *protocol.NightUpdater {
+		n := &protocol.NightUpdater{}
+		if err := json.Unmarshal([]byte(`{"lookedAt":"2026-12-30T04:00:00Z","missed":{"nights":4,"why":"`+why+`"}}`), n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, lg := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		for _, tc := range []struct {
+			name   string
+			behind bool
+			n      *protocol.NightUpdater
+			tap    bool // the line needs a tap
+			words  []any
+		}{
+			{"current", false, &protocol.NightUpdater{LookedAt: "2026-12-30T04:00:00Z"}, false, []any{"devup.night"}},
+			{"behind", true, &protocol.NightUpdater{LookedAt: "2026-12-30T04:00:00Z"}, true, []any{"devup.night"}},
+			{"busy", true, missed("busy"), false, []any{"devup.night.busy", 4}},
+			{"other", true, missed("other"), false, []any{"devup.night.other", 4}},
+		} {
+			for _, dark := range []bool{false, true} {
+				theme.UseDarkArt(false)
+				app, _ := iaApp(t, lg)
+				app.Now = func() time.Time { return now }
+				if dark {
+					app.T = theme.PebbleDark()
+					theme.UseDarkArt(true)
+				}
+				u := &protocol.DeviceUpdate{Current: "0.1.340", Latest: "0.1.340", How: "image", CheckedAt: "2026-12-30T07:00:00Z", Nightly: tc.n}
+				if tc.behind {
+					u.Latest, u.Available = "0.1.341", true
+				}
+				app.Receive(protocol.ServerFrame{T: "devices",
+					Devices: []protocol.DeviceView{
+						{ID: "local", Name: "NAS", Kind: "server", Home: true, State: protocol.DeviceAwake, Version: "0.1.340", Update: u},
+						{ID: "w1", Name: "MacBook Pro", Kind: "laptop", State: protocol.DeviceAwake, Version: "0.1.340", Update: &protocol.DeviceUpdate{Current: "0.1.340", Latest: "0.1.340", How: "self"}},
+					}, UpdateAll: &protocol.UpdateAllView{NotNow: []protocol.UpdateAllNotNow{{Device: "local", DeviceName: "NAS", Why: "image", Items: 1}}}})
+				app.Receive(protocol.ServerFrame{T: "settings", Settings: &protocol.Settings{AutoUpdate: true}})
+				words := app.L.T(tc.words[0].(string), append(tc.words[1:], app.agoLong(tc.n.LookedAt))[0])
+				for _, tab := range []string{"about", "devices"} {
+					if tab == "about" {
+						app.openTab(TabAbout)
+					} else {
+						app.OpenDevices()
+						app.devState().sel = "local"
+					}
+					app.open = map[string]bool{}
+					tt := ui.NewTesterWith(app.View, 1280, 900, ui.TesterOptions{Now: now, Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+					tt.Frame()
+					tt.Frame()
+					at := fmt.Sprintf("%s %s tab %v", lg, tc.name, tab)
+					if !hasText(tt, words) {
+						t.Errorf("%s: no %q in %q", at, words, tt.Texts())
+					}
+					if hasText(tt, keepClauses(app.L.T("devup.how.image.one", "NAS"))) || hasText(tt, app.L.T("upall.notnow.other", "NAS")) {
+						t.Errorf("%s: also says it can't", at)
+					}
+					if got := hasText(tt, updateLineImage); got != (tc.behind && !tc.tap) {
+						t.Errorf("%s: the line shown before a tap: %v", at, got)
+					}
+					nightShot(t, tt, fmt.Sprintf("mac-%s-%v-%s-dark=%v", tc.name, tab, lg, dark))
+					if tc.tap {
+						if err := tt.Click(app.L.T("devup.night.now")); err != nil {
+							t.Fatalf("%s: %v in %q", at, err, tt.Texts())
+						}
+						tt.Frame()
+						if !hasText(tt, updateLineImage) {
+							t.Errorf("%s: no line after the tap", at)
+						}
+						nightShot(t, tt, fmt.Sprintf("mac-%s-open-%v-%s-dark=%v", tc.name, tab, lg, dark))
+					}
+				}
+			}
+		}
+	}
+}
+
+func nightShot(t *testing.T, tt *ui.Tester, name string) {
+	dir := os.Getenv("DUCTER_NIGHT_SHOTS")
+	if dir == "" {
+		return
+	}
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, tt.Image()); err != nil {
+		t.Fatal(err)
 	}
 }

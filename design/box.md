@@ -157,7 +157,8 @@ services:
   with the line that fixes it.
 - **Updating is a new image**, never a program that replaces itself: `docker compose pull && docker compose up
   -d`, or the NAS's own update button. In a container, Ducter's Update shows that line and says what is new; it
-  never downloads a binary there. Going back is the previous tag. Tags: `latest`, `0.1`, `0.1.330`.
+  never downloads a binary there. Going back is the previous tag. Tags: `latest`, `0.1`, `0.1.330`. At night, by
+  itself: the next section.
 - **A replaced container loses no work.** Stop is SIGTERM: turns in flight are recorded, and the next start
   resumes every session by its id, told what was cut off (D1203). `ducter` is PID 1's only child under a tiny
   init; the image carries a `HEALTHCHECK` that asks `/health`; compose waits 30 s at a stop.
@@ -224,6 +225,58 @@ services:
 - **What it can't do, said on the page:** Mac apps, the person's own Chrome and iMessage need the Mac, which
   is why the Mac stays on as a computer that does tasks. No Docker socket is ever asked for: it would hand a
   task the whole NAS, only to save one line at an update.
+
+## Updating itself at night (D-PENDING-UPDATER)
+
+*Who:* someone who put Ducter on a NAS and doesn't want to go back to a terminal for every version. *What they feel:*
+before, a line to run each time; after, nothing: it was new in the morning, and nothing of theirs was cut. *How it
+starts:* one more service in their compose file (`docs/install.md`), optional.
+
+**Another container does it, and asks first.** Ducter can't replace its own container without Docker's socket, and
+never gets it. Beside it runs [Watchtower](https://github.com/nicholas-fedor/watchtower) (the maintained one,
+Apache-2.0, pinned to 1.26.0), which has the socket. The image's own labels tell it all it needs, so `ducter:` in
+the compose file doesn't change:
+
+| Label | Does |
+|---|---|
+| `scope=ducter` | a Watchtower without this scope leaves Ducter alone, so it never goes without being asked; ours sees only this scope |
+| `enable=true` | ours looks only at labelled containers |
+| `lifecycle.pre-check` = `ducter updater look` | every look, new image or not: how Ducter knows the updater is there. Always lets the look go on |
+| `lifecycle.pre-update` = `ducter updater ready` | only with a new image: exit 0 go, 75 not now. Watchtower leaves the container alone after any other failure or a minute, too |
+
+`ducter` on the image's PATH is the start step, so both run as the folder's owner.
+
+**What Ducter answers** (`at-rest.ts`, the one definition; Ducter's own night restarts use it too): no while the
+partner or a task is in a turn or about to start one, the person said or did something in the last 10 minutes, they
+have a page in their hands, a call is on, or an update, a move or a merge is under way. A new container ends every
+process, so here a command left running by a waiting task and a task open in the person's terminal count as well. A task
+that only waits doesn't. Whatever can't be found out is a no.
+
+**After a yes nothing new starts** for two minutes, and then by itself again (`updater.ts`): turns wait at the door,
+timers and routines hold as in a move. What the person says meanwhile is kept and answered after.
+
+**What the person sees** (`DeviceUpdate.nightly`): in the place of the line, that it updates itself at night and when
+it last looked; the line one tap away. After three nights with a newer version out it says so once, there, with
+why: something ran each night, or something else (a version named in the compose file, a new version that doesn't
+start). Nothing is ever cut by force. No look for three days and six hours: the updater is gone, and the line is back.
+
+**Trial** (2026-12-29, a real Docker and the real Watchtower on a shared server, held to our own containers by scope and
+label): other containers seen and passed over, monitor-only first; every change it asked
+Docker for was logged and was to ours. With this branch's program and pi on a stand-in AI: a reply that took eleven and a
+half minutes was asked about once a minute, never cut, and Ducter was replaced within a minute of its end; the next message went on in
+the same session, with all the words before it, and no file in the folder was root's. With a stand-in for the answer: a
+hook that hangs, fails or is killed leaves Ducter alone; an image that can't start brings the old container back; the
+updater killed before and after each of its six changes repairs it at its next look, but for the gap below; `compose up
+-d` afterwards changes nothing after a clean update, and comes up on the new image after any killed one; of two
+Ducters on one computer the busy one stays and the idle one goes; a container without the label, or of another
+scope, isn't touched.
+
+**Known gaps.** Killed in the second between stopping the old container and renaming it, the updater leaves Ducter
+stopped, and its next look doesn't start it (it passes over stopped containers, and has to: a Ducter that moved away must
+stay stopped); `docker compose up -d --force-recreate` does. A new version that starts and then misbehaves isn't undone,
+and one that ends again and again right after its start isn't replaced by a later good one either (Watchtower passes over a
+restarting container): a person's `pull` and `up` is.
+A container that only does tasks for another Ducter has no such answer and is never updated this way.
 
 ## Order
 

@@ -18,7 +18,7 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
-import { AddRow, BackRow, Btn, Chip, LinkBtn, CoinButton, DangerButton, Facts, Field, Fold, ListRow, MoreButton, RenameTitle, Seg, SocketButton, TextBox, Toggle, TextLink } from "./controls.tsx";
+import { AddRow, BackRow, Btn, Chip, LinkBtn, CoinButton, DangerButton, Facts, Field, Fold, How, ListRow, MoreButton, RenameTitle, Seg, SocketButton, TextBox, Toggle, TextLink } from "./controls.tsx";
 import { Coin } from "./coin.tsx";
 import { noBrain, webOptIn } from "./partner-story.tsx";
 import { AboutComputer } from "./about-computer.tsx";
@@ -30,7 +30,7 @@ import { disablePush } from "./push-client.ts";
 import { turnOnPush } from "./views.tsx";
 import { liveSize } from "./live.tsx";
 import { Mark, UpdateAllCard } from "./updateall.tsx";
-import { isWin, updateLine, updatableFromHere } from "./update-lines.ts";
+import { isWin, updateLine, updatableFromHere, updatesAtNight } from "./update-lines.ts";
 import { Qr } from "./phone.tsx";
 import { AnywhereInfo } from "./anywhere-info.tsx";
 import { AddDeviceRow, CopyLine, LendSheet } from "./lend.tsx";
@@ -176,7 +176,7 @@ export function DevicesSection({ open, setOpen }: { open: string | null; setOpen
         {list.map((dv) => {
           const w = listWord(A.L, dv, { persona: A.S.personaName, running: runningOn(dv), blind: !!A.settings && noBrain() });
           // Batch C: only a computer the one 更新 can't reach speaks in its row; the others are in the hero.
-          return <ListRow key={dv.id} art={deviceArt(dv)} name={dv.name} word={w.text} tone={w.tone} update={dv.update && behind(dv.update) && !updatableFromHere(dv) ? t("devices.update_word") : undefined} onClick={() => setOpen(`dev:${dv.id}`)} />;
+          return <ListRow key={dv.id} art={deviceArt(dv)} name={dv.name} word={w.text} tone={w.tone} update={dv.update && behind(dv.update) && !updatableFromHere(dv) && !updatesAtNight(dv) ? t("devices.update_word") : undefined} onClick={() => setOpen(`dev:${dv.id}`)} />;
         })}
         {A.reach?.clients
           .filter((cl) => !f.hidden.has(cl.id))
@@ -232,14 +232,17 @@ function upToDate(u: DeviceUpdate): string {
  * said nothing when every computer was current).
  */
 export function nightHelp(devices: DeviceView[], s: NonNullable<typeof A.settings>): string {
-  if (!s.autoUpdate) return t("settings.versions.night.off");
   const said = (xs: string[]) => xs.join(t("acct.sep"));
+  // D-PENDING-UPDATER: a container's own updater isn't this switch's.
+  const own = devices.filter((d) => d.update?.nightly).map((d) => d.name);
+  const apart = own.length ? t("settings.versions.night.apart", said(own)) : "";
+  if (!s.autoUpdate) return t("settings.versions.night.off") + apart;
   const covered = devices.filter((d) => d.update?.how === "self").map((d) => d.name);
-  if (!covered.length) return t("settings.versions.night.none");
-  const others = devices.filter((d) => d.update && d.update.how !== "self").map((d) => d.name);
+  if (!covered.length) return apart.trim() || t("settings.versions.night.none");
+  const others = devices.filter((d) => d.update && d.update.how !== "self" && !d.update.nightly).map((d) => d.name);
   // D719's words, taken by the web (D870): one computer agrees in number.
   const tail = others.length ? t(others.length === 1 ? "settings.versions.night.other1" : "settings.versions.night.others", said(others)) : "";
-  return (s.quiet?.start ? t("settings.versions.night.quiet", s.quiet.start, s.quiet.end, said(covered)) : t("settings.versions.night.note", said(covered))) + tail;
+  return (s.quiet?.start ? t("settings.versions.night.quiet", s.quiet.start, s.quiet.end, said(covered)) : t("settings.versions.night.note", said(covered))) + tail + apart;
 }
 
 /**
@@ -980,11 +983,33 @@ function Via({ card, list, computer, only }: { card: string; list: Client[]; com
 
 // ---------- the foot ----------
 
+/** D-PENDING-UPDATER: a Ducter in a container that updates itself at night: when it last looked, and the line to
+ *  run by hand behind a tap; open, with why, once some nights went by without. */
+function NightLine({ dv }: { dv: DeviceView }) {
+  const n = dv.update!.nightly!;
+  if (n.missed)
+    return (
+      <>
+        <div class="small sub">{t(`devup.night.${n.missed.why}`, n.missed.nights)}</div>
+        <CopyLine text={updateLine(dv)} kind="line" />
+      </>
+    );
+  return (
+    <>
+      <div class="small sub">{t("devup.night", ago(A.L, n.lookedAt))}</div>
+      <How label={t("devup.night.now")} about={dv.name} detail={t("devup.night.line")}>
+        <CopyLine text={updateLine(dv)} kind="line" />
+      </How>
+    </>
+  );
+}
+
 /** Ducter's own version, only when it says something: an update, its steps, how it ended. */
 function DucterLine({ dv }: { dv: DeviceView }) {
   const [why, setWhy] = useState(false);
   const u = dv.update;
   const answer = A.deviceAnswer?.device === dv.id ? A.deviceAnswer.reason : undefined;
+  if (u?.nightly && !behind(u) && !u.phase && !answer) return <div class="dc-status dc-tidied">{t("devup.night", ago(A.L, u.nightly.lookedAt))}</div>;
   if (!u || (!behind(u) && !u.phase && !answer)) return null;
   const line = phaseWords(A.L, u as DeviceUpdate);
   const offer = behind(u) || (u.phase === "failed" && u.available);
@@ -1013,7 +1038,8 @@ function DucterLine({ dv }: { dv: DeviceView }) {
       {behind(u) && (u.how === "self" || u.how === "image") && u.notesBy?.[A.L.lang]?.map((n) => <div class="small sub">{n}</div>)}
       {behind(u) && u.latest && <NotesLink version={u.latest} />}
       {offer && !failed && here && u.how === "app" && dv.state === "awake" && <div class="small sub">{t("devup.how.app.here", dv.name)}</div>}
-      {offer && !here && (
+      {offer && !here && u.nightly && <NightLine dv={dv} />}
+      {offer && !here && !u.nightly && (
         <>
           <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t("devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
           {/* D690 (#280): never a dead end: the one line to run on that computer, with Copy. */}

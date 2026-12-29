@@ -1756,6 +1756,10 @@ func (a *App) ducterLine(c *ui.Context, dv *protocol.DeviceView) {
 	u := dv.Update
 	ans := d.card.answer
 	mine := ans != nil && ans.Device == dv.ID
+	if u != nil && u.Nightly != nil && !behind(dv) && u.Phase == "" && !mine {
+		a.statusLine(c, a.L.T("devup.night", a.agoLong(u.Nightly.LookedAt)), t.InkMuted, false)
+		return
+	}
 	if u == nil || (!behind(dv) && u.Phase == "" && !mine) {
 		return
 	}

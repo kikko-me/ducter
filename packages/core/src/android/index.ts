@@ -45,6 +45,8 @@ export interface DucterPhone {
   liveFor(where: string): PhoneLive | undefined;
   /** The live view a view id belongs to (input, acks and turns go to it). */
   liveOf(viewId: string): PhoneLive | undefined;
+  /** The person has one of these phones in their hands now. */
+  steered?(): boolean;
   /** Drops a window's views on every computer's phone. */
   drop(sink: PhoneSink): Promise<void>;
   /** The computer a task runs on ("local" or a worker's device id). */
@@ -358,6 +360,7 @@ export function createDucterPhone(o: DucterPhoneOptions): DucterPhone {
       return remoteFor(where)?.live;
     },
     liveOf: (id) => lives().find((l) => l.views().some((v) => v.id === id)),
+    steered: () => lives().some((l) => l.views().some((v) => v.turn === "you")),
     async drop(sink) {
       for (const l of lives()) await l.drop(sink);
     },

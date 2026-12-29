@@ -1365,6 +1365,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
 
   /** Returns false when the turn was held for the folder question (askFirst). */
   async function sendTurn(t: TaskRt, text: string, from: From, logged = false, media?: MediaRef[], conversation: boolean | "once" = false, owed: Owed[] = []): Promise<boolean> {
+    const rest = core.resting?.(); // D-PENDING-UPDATER
+    if (rest) await rest;
     clearTimeout(t.parkTimer);
     t.limitStopped = undefined;
     if (folderOf(t) && !t.gated) {

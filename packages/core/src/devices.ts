@@ -93,6 +93,8 @@ export interface DevicesOptions {
   now?: () => number;
   /** D148: version and update state per device. */
   updates?: () => import("./updates.ts").Updates | undefined;
+  /** D-PENDING-UPDATER: the updater beside the home's container, when it came by in the last days. */
+  nightUpdater?: () => import("@ducter/protocol/src/updater.ts").NightUpdater | undefined;
   /** The home's own Ducter version and how it updates. */
   self?: { version: string; how: import("@ducter/protocol").UpdateHow; platform: string };
   /** D151: Ducter's own browser (a server's 上网): whether it is installed, and installing it. */
@@ -493,6 +495,8 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
     };
     const up = o.updates?.();
     const homeUpdate = o.self ? up?.view("local", o.self.version, o.self.how) : undefined;
+    const byNight = homeUpdate && o.nightUpdater?.();
+    if (byNight) homeUpdate.nightly = byNight;
     if (homeUpdate) home.update = homeUpdate;
     const online = new Map(o.workers.online().map((w) => [w.deviceId, w]));
     const away = o.workers.away();

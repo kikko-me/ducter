@@ -209,6 +209,8 @@ export interface CoreApi {
   dataDir: string; // ~/.ducter
   /** D627: true while this home is frozen for a move (the partner holds its Bridge turns). */
   frozen?(): boolean;
+  /** D-PENDING-UPDATER: this container is about to be replaced: no turn starts until it is over (undefined: it isn't). */
+  resting?(): Promise<void> | undefined;
   /** Paired worker machines (system.md "Workers"); absent in tests and stubs. */
   workers?: WorkerLinks;
   /**
@@ -1627,6 +1629,8 @@ export interface Partner {
   // Called by core for: user_msg, report (done/failed/needs_input), decision_resolved, waiter fired.
   /** D1224: the home is stopping: nothing new starts, and a turn cut off from here on is left for the next start. */
   stop?(): void;
+  /** D-PENDING-UPDATER: in a turn, or about to be. */
+  atWork?(): boolean;
   onTrigger(e: LogEvent): void; // must not block; queues and coalesces (principle 6)
   // Optional (D156): close an idle session running on this harness (or mark a busy one to drop
   // before its next turn) when the agent is updated in place on this computer.

@@ -245,13 +245,16 @@ import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
 import { createReleaseWatch, type Fetch as ReleaseFetch, type ReleaseWatch } from "./release.ts";
 import { createUpdates, type Updates, type UpdatesDeps } from "./updates.ts";
+import { atRest, saidByPerson } from "./at-rest.ts";
+import { UPDATER_PATH, type RestWhy, type UpdaterAsk } from "@ducter/protocol/src/updater.ts";
+import { createUpdater, type Updater } from "./updater.ts";
 import { createAgentLatest, createAgentUpdates, inVerified, type AgentUpdates, type AgentUpdatesDeps } from "./agents.ts";
 import { createUpdateAll, type UpdateAll } from "./update-all.ts";
 import { bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
 import { createMemPlugins, type MemPlugins } from "./mem-plugins.ts";
 import { checkMemPluginUpdates, inspectMemPlugins, nmemInspectExec } from "@ducter/protocol/src/mem-plugins.ts";
 import { realSys, saidHow, updateHow, writeAlive, type UpdateSys } from "./update.ts";
-import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
+import { compareVersions, DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { createAutofill, type Autofill } from "./saved/index.ts";
 import { createKeys } from "./saved/keys.ts";
 import { createDeviceSignIn } from "./device-signin.ts";
@@ -3900,6 +3903,24 @@ export function startCore(opts: CoreOptions = {}): Core {
   // holds its sweeps and doorbells, the chat apps stop polling (their cursors are written), and a
   // new task is refused. Running turns are reported, never killed; the CLI waits for them or asks.
   const runningTasks = () => tasks.list().filter((c) => c.attention === "working" || c.attention === "queued").map((c) => ({ taskId: c.taskId, title: c.title }));
+  // Held for a move, or (D-PENDING-UPDATER) for the moment between "nothing would be cut" and the stop: once, whoever asks.
+  const heldFor = new Set<"move" | "update">();
+  const holdWork = (why: "move" | "update") => {
+    if (heldFor.size === 0) {
+      work.routines.hold();
+      workClock.hold();
+      keeps.hold();
+      channels.pause();
+    }
+    heldFor.add(why);
+  };
+  const releaseWork = (why: "move" | "update") => {
+    if (!heldFor.delete(why) || heldFor.size > 0) return;
+    work.routines.release();
+    workClock.release();
+    keeps.release();
+    void channels.resume().catch((e) => console.warn("[ducter] chat apps didn't start again:", (e as Error).message));
+  };
   let moveDoor: MoveDoor | undefined; // D1211
   /** Nobody has said or started anything here. Once somebody has, that never changes back. */
   let begun = false;
@@ -3911,10 +3932,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!frozen && lent.length) return { frozen, running: runningTasks(), lent };
       if (!frozen) {
         frozen = true;
-        work.routines.hold();
-        workClock.hold();
-        keeps.hold();
-        channels.pause();
+        holdWork("move");
         try {
           writeFileSync(join(dataDir, MOVE_FROZEN), JSON.stringify({ v: 1, at: new Date(clock.now()).toISOString() }, null, 2) + "\n", { mode: 0o600 });
         } catch {
@@ -3926,10 +3944,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     unfreeze() {
       if (frozen) {
         frozen = false;
-        work.routines.release();
-        workClock.release();
-        keeps.release();
-        void channels.resume().catch((e) => console.warn("[move] chat apps didn't start again:", (e as Error).message));
+        releaseWork("move");
         try {
           rmSync(join(dataDir, MOVE_FROZEN), { force: true });
         } catch {
@@ -3948,6 +3963,38 @@ export function startCore(opts: CoreOptions = {}): Core {
       return { frozen, running: runningTasks() };
     },
   };
+  // D-PENDING-UPDATER: nothing new starts between the updater's yes and the stop. The words are on the Log all the while.
+  let resting = false;
+  let rested: (() => void)[] = [];
+  api.resting = () => (resting ? new Promise<void>((r) => rested.push(r)) : undefined);
+  const setResting = (on: boolean) => {
+    if (on === resting) return;
+    resting = on;
+    if (on) return holdWork("update");
+    releaseWork("update");
+    for (const go of rested.splice(0)) go();
+  };
+  let personAt = Date.parse(log.read({ kinds: ["user_msg"], beforeSeq: log.head() + 1, limit: 1 }).at(-1)?.ts ?? "") || 0;
+  log.subscribe((e) => void (saidByPerson(e) && (personAt = clock.now())));
+  /** What a restart would cut now. replaced: the whole container goes, not only this process. */
+  const cutNow = (replaced: boolean): RestWhy[] =>
+    atRest({
+      now: clock.now(),
+      replaced,
+      tasks: tasks.list().map((c) => {
+        const at = c.place && "device" in c.place ? c.place.device : undefined;
+        const background = replaced && !(at && at !== "local" && devices.list().some((x) => x.kind === "worker" && (x.id === at || x.name === at))) ? backgroundIndex.of(c.taskId, c.residency) : undefined;
+        return { attention: c.attention, ...(background ? { background } : {}) };
+      }),
+      partner: [partner, ...sessions.values()].some((p) => p?.atWork?.()) || starting.size > 0,
+      personAt,
+      terminal: inTerminal.all().length,
+      hands: !!browser?.live.views().some((v) => v.turn === "you") || !!ownPhone?.steered?.(),
+      calls: phone.calls(),
+      updating: ["downloading", "verifying", "waiting", "restarting"].includes(updatesRef?.phase("local") ?? "") || !!agentsRef?.updating("local").length || !!homeSetup?.busy() || browser?.setup().state === "installing",
+      moving: frozen || !!moveDoor?.busy(),
+      critical: !!runner?.critical?.().length,
+    });
   // D514: what holds a task's working copy beyond its own state, for the runner's tidy.
   api.talkLang = langNow;
   api.deviceLook = (id) => (id === "local" ? homeLook : workers.online().find((w) => w.deviceId === id)?.hello?.resources);
@@ -4408,6 +4455,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     ...(u.criticalWaitMs !== undefined ? { criticalWaitMs: u.criticalWaitMs } : {}),
   });
   updatesRef = updates;
+  // D-PENDING-UPDATER: only in the image is there anything beside it that asks.
+  const updater: Updater | undefined =
+    selfHow === "image" ? createUpdater({ dataDir, version, clock, busy: () => cutNow(true), rest: setResting, newer: () => compareVersions(release.latest()?.version ?? version, version) > 0 }) : undefined;
   // research/244 rule 6: a held update note is said at the next quiet gap, not only at a hello.
   const updateTimer = setInterval(flushUpdate, 30_000);
   (updateTimer as { unref?: () => void }).unref?.();
@@ -4628,7 +4678,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     agents: () => agents,
     devices: async () => (await devicesView?.frame())?.devices ?? [],
     busy: (device, h) => agentBusy(device, h),
-    working: () => tasks.list().filter((c) => c.attention === "working").length + (runner?.critical?.() ?? []).length,
+    working: () => cutNow(false).length,
     settings: () => settings.get(),
     // D329: the home's Nowledge Mem is part of the plan when it is behind and Ducter can update it.
     mem: bridgeLink.memUpdate,
@@ -4740,10 +4790,11 @@ export function startCore(opts: CoreOptions = {}): Core {
   void lookHome();
   const homeLookTimer = homeProbe ? setInterval(lookHome, 15_000) : undefined;
   (homeLookTimer as { unref?: () => void } | undefined)?.unref?.();
-  devicesView = createDevicesView({ allowance: (key) => allowanceOf(accountUsage.peek(key)?.usage), resources: () => homeLook, tidied: (id) => tidiedCount.of(id), notReady: (id) => autoReadyRef?.notReadyOn(id) ?? [], anywhere, dataDir, auth: devices, workers, connected: () => ws.connected(), viaOf: (id) => ws.vias().get(id), ways: () => reachRef?.ways() ?? [], homeKey: identity, probes: opts.deviceProbes, ...(u.homeName ? { hostname: u.homeName } : {}), updates: () => updates, agents: () => agents, agentSetup: () => homeSetup, memOn: () => memOnRef?.() ?? false, memCarried: () => !!memRelayRef && (memOnRef?.() ?? false) && !!memCarriedRef?.(), recordsOn: () => settings.localAgents(), updateAll: () => updateAll, cuaSetup, mem: () => memPluginsRef, ...(agentTesting ? {} : { piBundled: bundledPiVersion }), self: { version, how: selfHow, platform: `${opts.platform ?? process.platform}-${process.arch}` }, ...(browser ? { browser } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), handsets, ...(opts.platform ? { platform: opts.platform } : {}), folderOf: (id) => { if (id === "local") { const f = homeFolderNow(); return { path: f.path, why: f.why }; } const p = settings.get().folderPaths?.[id]; return p ? { path: p, why: "chosen" as const } : undefined; }, call: () => callAbility(phone.available(), connections.view()), exitOf: (id) => exitApi?.view(id).exit, onDisconnect: (id) => {
+  devicesView = createDevicesView({ allowance: (key) => allowanceOf(accountUsage.peek(key)?.usage), resources: () => homeLook, tidied: (id) => tidiedCount.of(id), notReady: (id) => autoReadyRef?.notReadyOn(id) ?? [], anywhere, dataDir, auth: devices, workers, connected: () => ws.connected(), viaOf: (id) => ws.vias().get(id), ways: () => reachRef?.ways() ?? [], homeKey: identity, probes: opts.deviceProbes, ...(u.homeName ? { hostname: u.homeName } : {}), updates: () => updates, ...(updater ? { nightUpdater: () => updater.view() } : {}), agents: () => agents, agentSetup: () => homeSetup, memOn: () => memOnRef?.() ?? false, memCarried: () => !!memRelayRef && (memOnRef?.() ?? false) && !!memCarriedRef?.(), recordsOn: () => settings.localAgents(), updateAll: () => updateAll, cuaSetup, mem: () => memPluginsRef, ...(agentTesting ? {} : { piBundled: bundledPiVersion }), self: { version, how: selfHow, platform: `${opts.platform ?? process.platform}-${process.arch}` }, ...(browser ? { browser } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), handsets, ...(opts.platform ? { platform: opts.platform } : {}), folderOf: (id) => { if (id === "local") { const f = homeFolderNow(); return { path: f.path, why: f.why }; } const p = settings.get().folderPaths?.[id]; return p ? { path: p, why: "chosen" as const } : undefined; }, call: () => callAbility(phone.available(), connections.view()), exitOf: (id) => exitApi?.view(id).exit, onDisconnect: (id) => {
     for (const s of push.forget(id)) void apns.revoke?.(s);
   } });
   updates.onChange(() => devicesView?.changed());
+  updater?.onChange(() => devicesView?.changed());
   updateAll.onChange(() => devicesView?.changed());
   connections.onChange(() => devicesView?.changed()); // D199: 打电话 signed in, signed out, removed
   agents.onChange(() => devicesView?.changed());
@@ -5602,6 +5653,10 @@ export function startCore(opts: CoreOptions = {}): Core {
         return srv.upgrade(req, { data }) ? undefined : new Response("upgrade failed", { status: 400 });
       }
       if (url.pathname === "/mcp") return mcp.handle(req);
+      if (url.pathname === UPDATER_PATH && updater && g.via === "local" && req.method === "POST" && sameOriginWs(req)) {
+        const what = ((await req.json().catch(() => undefined)) as { ask?: UpdaterAsk } | undefined)?.ask;
+        return what === "look" || what === "ready" ? Response.json(updater.ask(what)) : new Response("bad request", { status: 400 });
+      }
       if (url.pathname === "/health") return Response.json({ ok: true, headSeq: log.head(), build: BUILD, version, ...((m) => (m ? { moving: m } : {}))(moveDoor?.flag()) });
       return new Response("not found", { status: 404 });
     },
@@ -5932,6 +5987,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       pusher.stop();
       channels.stop();
       updates.stop();
+      updater?.stop();
       agents.stop();
       updateAll.stop_();
       memPlugins.stop();

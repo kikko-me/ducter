@@ -49,6 +49,14 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s \
 ENTRYPOINT ["tini", "--", "/usr/local/bin/ducter"]
 CMD ["up", "--headless"]
 
+# For the updater a person may put beside it (docs/install.md "Updates by itself"; design/box.md): only in this scope,
+# only with this label, and only after asking. Exit 75 is "not now". Docker puts an image's labels on its containers.
+LABEL com.centurylinklabs.watchtower.scope="ducter" \
+      com.centurylinklabs.watchtower.enable="true" \
+      com.centurylinklabs.watchtower.lifecycle.pre-check="ducter updater look" \
+      com.centurylinklabs.watchtower.lifecycle.pre-update="ducter updater ready" \
+      com.centurylinklabs.watchtower.lifecycle.pre-update-timeout="1"
+
 LABEL org.opencontainers.image.title="Ducter" \
       org.opencontainers.image.description="An open-source personal AI on your own computers" \
       org.opencontainers.image.url="https://ducter.ai" \

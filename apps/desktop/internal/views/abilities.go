@@ -313,7 +313,7 @@ func (a *App) deviceCards(c *ui.Context, width float32) {
 		dv := &a.S.Devices[i]
 		sel := shown != nil && shown.ID == dv.ID && d.selClient == ""
 		word, ink := a.listWord(dv)
-		if a.listRow(c, "dev:"+dv.ID, a.deviceName(dv), word, ink, behind(dv), sel, width, func() {
+		if a.listRow(c, "dev:"+dv.ID, a.deviceName(dv), word, ink, behind(dv) && !updatesAtNight(dv), sel, width, func() {
 			a.deviceClay(c, "list:"+dv.ID, dv).Size(36, 32).Shrink(0)
 		}) {
 			d.sel, d.selClient = dv.ID, ""

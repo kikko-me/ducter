@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, openSync, writeFileSync, writeSy
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { cmdHold, homeHolders, stopHolders } from "./hold.ts";
+import { cmdUpdater } from "./updater.ts";
 import pkg from "../package.json" with { type: "json" };
 import { parseArgs, type Args } from "./args.ts";
 import { launchDesktop, planDesktop, sourceRepoRoot, type Launched } from "./desktop.ts";
@@ -1044,6 +1045,8 @@ export async function run(argv: string[]): Promise<number | "running"> {
       });
     case "hold":
       return args.rest?.[0] ? cmdHold(args.rest[0], dataDir) : 2;
+    case "updater":
+      return cmdUpdater(args.rest?.[0], port);
     case "worker":
       {
         // D1211: started by the stand-in of a Ducter that moved away: it ends with it.
