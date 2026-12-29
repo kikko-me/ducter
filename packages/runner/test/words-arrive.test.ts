@@ -748,7 +748,7 @@ const said = (k: string) => steps().flatMap((e) => ((e.body.raw as Record<string
 const seqOf = (w: string) => steps().find((e) => e.body.role === "user" && e.body.text?.includes(w))!.seq;
 const KILLED = "harness exited: signal SIGKILL";
 
-describe("the door is asked at home, whatever the worker's version (D-PENDING-DOOR)", () => {
+describe("the door is asked at home, whatever the worker's version (D1229)", () => {
   for (const old of [false, true])
     test(`${old ? "an older" : "a"} worker: a Stop, its computer away and back, the home restarted: nothing starts; held news goes with their next word, once`, async () => {
       const a = new Agent();
@@ -1249,7 +1249,7 @@ describe("a task that is over, stopped, or moving", () => {
     a.last.exit();
     await waitFor(() => core.tasks.get(ID)?.attention === "blocked", "at rest");
     await Bun.sleep(50);
-    expect([a.live.length, heard(a, "NEWS")]).toEqual([1, []]); // nobody has said anything since (D-PENDING-DOOR)
+    expect([a.live.length, heard(a, "NEWS")]).toEqual([1, []]); // nobody has said anything since (D1229)
     await r.send(ID, "W1", undefined, "user");
     await waitFor(() => heard(a, "W1").length === 1, "their word");
     expect([a.live.length, heard(a, "NEWS").length]).toEqual([2, 1]);

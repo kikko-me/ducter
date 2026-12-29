@@ -801,7 +801,7 @@ describe("interrupt (live regression)", () => {
     s.emit({ role: "system", text: "turn aborted", turnEnd: true, raw: { kind: "turn_ended", outcome: "aborted" } });
     await waitFor(() => s.sent.length === 2, "both delivered after the stop");
     await Bun.sleep(30);
-    expect(s.sent).toHaveLength(2); // one turn, opened by their words, with Ducter's note ahead of them (D-PENDING-DOOR)
+    expect(s.sent).toHaveLength(2); // one turn, opened by their words, with Ducter's note ahead of them (D1229)
     expect(s.sent[1]!.text).toMatch(/^Your loan of Pixel Fold ended/);
     expect(s.sent[1]!.text.endsWith(`你还在么？\n\n${DIRECT_NOTE}`)).toBe(true);
     const said = taskEvents(card.taskId).filter((e) => e.role === "user" && e.from === "user");

@@ -2316,7 +2316,7 @@ export function createKeeps(o: {
 
   // ---------- the person's gestures, and the partner's verbs ----------
 
-  async function act(id: string, a: KeepAction): Promise<{ ok: boolean; message?: string }> {
+  async function act(id: string, a: KeepAction, said?: number): Promise<{ ok: boolean; message?: string }> {
     if (held && (a.action === "look_now" || a.action === "resume")) return { ok: false, message: lang().startsWith("zh") ? "Ducter 正在搬到另一台电脑，等搬完再看。" : "Ducter is moving to another computer; it will look again when it is back." };
     const k = byId.get(id);
     if (!k) return { ok: false, message: "I can't find that." };
@@ -2354,7 +2354,7 @@ export function createKeeps(o: {
       const kind = f.kind === "routine" ? "routine" : "task";
       const ref = f.kind === "routine" ? f.routineId : f.taskId;
       const oa = a.action === "pause" ? { action: "pause" as const, ...(a.until ? { until: a.until } : {}) } : a.action === "resume" ? { action: "resume" as const } : a.action === "look_now" ? { action: "run_now" as const } : { action: "end" as const };
-      r = await og.act(kind, ref, oa);
+      r = await og.act(kind, ref, oa, said);
       if (r.ok && a.action === "pause") put({ ...k, life: "paused", ...(a.until && Date.parse(a.until) > clock.now() ? { pausedUntil: iso(Date.parse(a.until)) } : { pausedUntil: undefined }) });
       if (r.ok && a.action === "stop") {
         // D620: a person's stop takes the doorbell with it.
@@ -2717,7 +2717,7 @@ export function createKeeps(o: {
     return u;
   }
 
-  async function change(id: string, c0: KeepChange, opt: { by?: "you" | "partner" | "file"; undo?: boolean; commit?: string; personSaid?: boolean; /** D1217: what the turn that hands work took in from outside. */ outside?: readonly UntrustedFrom[]; keepAnyway?: boolean; /** D837: the work came from a teammate in a chat-app thread (keep_change hand from). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string }; /** D989 (#579): a file's words as its routine's new brief (the full text, never clipped). */ brief?: string; /** D1221: an Undo of what its file said: its pull request carries that. */ ofFile?: boolean; /** D1221 */ was?: { said: string } & Pick<Partial<KeepBody>, "title" | "until" | "speaks" | "limits">; task?: string } = {}): Promise<KeepChanged> {
+  async function change(id: string, c0: KeepChange, opt: { by?: "you" | "partner" | "file"; undo?: boolean; commit?: string; personSaid?: boolean; /** D1229: their word it is done for, by its place in the Log. */ said?: number; /** D1217: what the turn that hands work took in from outside. */ outside?: readonly UntrustedFrom[]; keepAnyway?: boolean; /** D837: the work came from a teammate in a chat-app thread (keep_change hand from). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string }; /** D989 (#579): a file's words as its routine's new brief (the full text, never clipped). */ brief?: string; /** D1221: an Undo of what its file said: its pull request carries that. */ ofFile?: boolean; /** D1221 */ was?: { said: string } & Pick<Partial<KeepBody>, "title" | "until" | "speaks" | "limits">; task?: string } = {}): Promise<KeepChanged> {
     const k = byId.get(id);
     if (!k) return { ok: false, error: "No Keep with that id; see keep_list." };
     const f = k.from;
@@ -2984,7 +2984,7 @@ export function createKeeps(o: {
     if (added && f.kind === "helper" && o.tell)
       for (const it of itemsOf(byId.get(id)!)) await o.tell(it.taskId, fill(words(W, lang()).alsoItem, { title: k.title, also: added })).catch(() => false);
     if (c.act) {
-      const r = await act(id, c.act);
+      const r = await act(id, c.act, opt.said);
       if (!r.ok) return { ok: false, error: r.message ?? "That didn't take." };
     }
     // D1130: a card drafted under the older rules is taken back at once.
@@ -3615,6 +3615,8 @@ export function registerKeepTools(
     proposeRule?: import("./keep-specs.ts").KeepSpecs["proposeRule"];
     /** D946: the person's own latest messages (never relayed): a rule change's quote must be in one. */
     ownWords?: () => string[];
+    /** D1229: where in the Log their word this turn is: a pause asked for there doesn't hold what else it asked for. */
+    turnWord?: (taskId?: string) => number | undefined;
   } = {},
 ) {
   const owns = o.isOf ?? ((p, want) => p === want);
@@ -3830,7 +3832,7 @@ export function registerKeepTools(
         ...(bell ? { bell } : {}),
         ...(typeof a.writes === "boolean" ? { writes: a.writes } : {}),
         ...(w ? w.change : {}),
-      }, { by: "partner", personSaid: theySaid(ctx) || !!w, ...(w ? { was: w.was, ...(w.task ? { task: w.task } : {}), ...(w.undo ? { undo: true } : {}), ...(w.byFile ? { ofFile: true } : {}) } : g ? { was: g.was } : {}), keepAnyway: a.keep_anyway === true && theySaid(ctx) });
+      }, { by: "partner", personSaid: theySaid(ctx) || !!w, ...((at) => (at ? { said: at } : {}))(o.turnWord?.(k.from.kind === "loop" ? k.from.taskId : undefined)), ...(w ? { was: w.was, ...(w.task ? { task: w.task } : {}), ...(w.undo ? { undo: true } : {}), ...(w.byFile ? { ofFile: true } : {}) } : g ? { was: g.was } : {}), keepAnyway: a.keep_anyway === true && theySaid(ctx) });
       // D1221: changed by someone between the reading and the write: the task merges again.
       if (!r.ok && r.moved) return w?.task && autoWords ? autoWords.again(keeps.get(k.keepId)!, w.task) : { ok: false, changed: false, error: "Its words changed just now; nothing was put in.", wordsNow: keeps.get(k.keepId)?.said };
       // Experiment (research/277): it would break what they asked for before: said in one line, nothing applied.

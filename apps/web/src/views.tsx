@@ -2773,6 +2773,7 @@ export function Composer({ taskId }: { taskId?: string }) {
   // family of clay buttons. Held words are chips over the composer.
   const task = taskId ? A.S.tasks.get(taskId) : undefined;
   const busy = !!task && attention(task) === "working" && !ownRun(task);
+  const waits = !!task && waitStands(task); // D1229: what it waits for would start it again: Stop holds that too
   const gone = !!task && attention(task) === "dropped";
   const lent = !!task && !gone && terminalShown(task); // D1161: the person has it in their terminal
   // D706 (#294, Phase 2): the pins pointed at in the task's preview are chips in its composer and
@@ -2842,8 +2843,8 @@ export function Composer({ taskId }: { taskId?: string }) {
             {task && <ContextButton task={task} />}
             {/* D677: the caps give way to the warm ring's offer. */}
             {task && !warmOf(task, meterOf(task)) && <ComposerHints value={value} />}
-            {busy && (
-              <button type="button" class="btn secondary icon stop" aria-label={t("task.action.pause")} title={`${t("task.action.pause")} (Esc Esc)`} onClick={() => A.taskAction(taskId!, "interrupt")}>
+            {(busy || waits) && (
+              <button type="button" class="btn secondary icon stop" aria-label={t("task.action.pause")} title={busy ? `${t("task.action.pause")} (Esc Esc)` : t("task.action.pause")} onClick={() => A.taskAction(taskId!, "interrupt")}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                   <rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="currentColor" />
                 </svg>

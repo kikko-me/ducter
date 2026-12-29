@@ -12,6 +12,7 @@ import (
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
 
 // waitingApp is the talk's group with its demo waiting on a booking: looked four times, nothing new.
@@ -122,6 +123,27 @@ func TestWaitSaidOnce(t *testing.T) {
 				t.Errorf("%s: how it checks does not unfold: %q", lang, tt.Texts())
 			}
 		}
+	}
+}
+
+// D1229: a task that rests on its own wait can be stopped like one at work: the same button, in its composer.
+func TestWaitHasStop(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		for _, w := range []int{1000, 1150, 1400} {
+			app, sent := waitingAlone(t, lang, nil)
+			tt := focusTester(app, w)
+			if err := tt.Click(app.L.T("task.action.pause")); err != nil {
+				t.Fatalf("%s %d: %v", lang, w, err)
+			}
+			tt.Frame()
+			if a, ok := lastSent[protocol.TaskAction](*sent); !ok || a.Action != "interrupt" || a.TaskID != "t2" {
+				t.Errorf("%s %d: Pause sent %+v", lang, w, a)
+			}
+		}
+	}
+	app, _ := waitingAlone(t, i18n.EN, nil)
+	if n := app.bulkPausable([]*store.Task{app.S.Task("t2")}); n != 1 {
+		t.Errorf("Pause on a selection counts %d of one waiting task", n)
 	}
 }
 

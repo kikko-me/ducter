@@ -1,4 +1,4 @@
-// D-PENDING-DOOR: what a week of the door says, read from the Log's own lines: counts, nothing else.
+// D1229: what a week of the door says, read from the Log's own lines: counts, nothing else.
 import { expect, test } from "bun:test";
 import { readDoor, type DoorLine } from "../../../scripts/turn-door.ts";
 

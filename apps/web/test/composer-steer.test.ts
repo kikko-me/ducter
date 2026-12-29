@@ -89,3 +89,17 @@ describe("the composer shows how it is steered (D677)", () => {
     expect(ids).toEqual([...COMPACTS].sort());
   });
 });
+
+// D1229: a task that rests on its own wait can be stopped like one at work: the composer's square, and Pause on several.
+test("Pause is there for a task that waits, and not for one left stopped", async () => {
+  const { waitStands } = await import("../src/work.tsx");
+  const { bulkCounts } = await import("../src/onhand-list.tsx");
+  const rest = (c: TaskCard, waiters: object[]) => setup(c).then((s) => (s.A.S.apply({ t: "on_hand", onHand: { tasks: [c], counts: { needs_you: 0, working: 0, waiting: 1, done_today: 0 }, waiters } } as never), s.task()));
+  const w = { waiterId: "w1", taskId: "t1", reason: "CI is green", state: "armed", kind: "check", at: "2026-12-29T10:00:00.000Z" };
+  const waiting = await rest(card({ attention: "blocked" }), [w]);
+  expect([waitStands(waiting), bulkCounts([waiting]).pause, bulkCounts([waiting]).skippedPause]).toEqual([true, 1, 0]);
+  const stopped = await rest(card({ attention: "blocked", left: true }), []);
+  expect([waitStands(stopped), bulkCounts([stopped]).pause]).toEqual([false, 0]);
+  const views = readFileSync(new URL("../src/views.tsx", import.meta.url), "utf8");
+  expect(views).toContain("{(busy || waits) && (");
+});

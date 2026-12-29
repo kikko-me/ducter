@@ -1,4 +1,4 @@
-// D-PENDING-DOOR: "stop, and go on when the build is out" is one word of the person's: when that comes, the task
+// D1229: "stop, and go on when the build is out" is one word of the person's: when that comes, the task
 // starts. A wait from before their Stop, or one the partner set by its own idea, is held. Each both ways, over a restart too.
 import { afterEach, expect, test } from "bun:test";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
@@ -31,7 +31,7 @@ function boot(dir: string, at: number, world: { out: boolean; code?: number; asl
   // The runner's own rule, with what stands as the Log says it.
   const stands = () => (core.log.read({ stream: `task:${ID}`, kinds: ["task_event"], has: ["stands"], limit: 50 }).at(-1)?.body as { raw?: { stands?: boolean } } | undefined)?.raw?.stands === true;
   const atDoor = (id: string, cause: TurnCause) => heldAtDoor(cause, { stopped: stands() ? "stop" : api.stalls.paused(id) ? "left" : undefined, part: core.stoppedByThem(id) });
-  core.setRunner({
+  const runner = {
     atDoor,
     async send(id: string, _t: string, _m: unknown, _f: unknown, _c: unknown, _me: unknown, o: { cause: TurnCause; wanted?: boolean; keep?: boolean }) {
       const why = o.wanted ? undefined : atDoor(id, o.cause);
@@ -45,7 +45,8 @@ function boot(dir: string, at: number, world: { out: boolean; code?: number; asl
     },
     async openTask() { return {} as TaskCard; },
     async interrupt() {},
-  } as unknown as Runner);
+  } as unknown as Runner;
+  core.setRunner(runner);
   let over = false;
   const stop = async () => void (!over && ((over = true), await core.stop()));
   stops.push(stop);
@@ -60,6 +61,9 @@ function boot(dir: string, at: number, world: { out: boolean; code?: number; asl
       for (let i = 0; i < n; i++) clock.advance(MIN), await flush(15);
     },
     card: () => core.tasks.get(ID)!,
+    waits: () => core.work.waiters.views().filter((w) => w.taskId === ID).length,
+    /** Their next words, straight to it. */
+    theySay: async () => (await runner.send(ID, "go on", undefined, "user", undefined, undefined, { cause: "person" }), await flush()),
   };
 }
 type Home = ReturnType<typeof boot>;
@@ -107,9 +111,14 @@ for (const restart of [false, true]) {
       if (restart) h = await s.again(h);
       s.world.out = true;
       await h.minutes(12);
-      expect(h.went).toEqual([]);
-      expect(h.kept).toEqual(["result"]);
-      expect(h.card().attention).toBe("blocked"); // never "working" with nothing running
+      expect([h.went, h.kept]).toEqual([[], []]);
+      // Stopped, never "working" and never "waiting": nothing runs, and nothing it waits for starts it.
+      expect(h.card()).toMatchObject({ attention: "blocked", left: true });
+      expect(h.waits()).toBe(0);
+      await h.theySay();
+      expect(h.card().left).toBeUndefined();
+      await h.minutes(2);
+      expect(h.went).toEqual(["person", "result"]); // it came true meanwhile, and says so
     });
 }
 
@@ -135,7 +144,7 @@ for (const how of ["can't come true any more", "ran out"])
       if (!after) await h.theyStop();
       if (how === "ran out") for (let i = 0; i < 26; i++) h.clock.advance(60 * MIN), await flush(15);
       else (world.code = 3), await h.minutes(12);
-      expect([h.went, h.kept]).toEqual([[], ["result"]]); // the agent hears it with their next words
+      expect([h.went, h.kept]).toEqual([[], after ? ["result"] : []]); // the agent hears it with their next words; one from before isn't even looked at till then
       expect(h.card().attention).toBe(after ? "needs_you" : "blocked");
       if (after) expect(h.card().reason).toContain("the build is out");
     });

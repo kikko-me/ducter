@@ -1,4 +1,4 @@
-// D-PENDING-DOOR (design/work-engine.md §6): the one door for a task's turns. Every turn says why it starts
+// D1229 (design/work-engine.md §6): the one door for a task's turns. Every turn says why it starts
 // (its cause, given by whoever opens it, never read out of its words), and one pure function says whether it
 // may start now. The runner asks it where words wait and again where the turn opens; it runs at home whichever
 // computer the session is on, so a worker's version doesn't matter. What it can't see is a turn the agent

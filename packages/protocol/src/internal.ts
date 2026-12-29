@@ -511,10 +511,12 @@ export interface CoreApi {
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
   /** D1214: the person stopped, paused or ended it, or a part of it, and has said nothing to it since. */
   stoppedByThem?(taskId: string): boolean;
-  /** D-PENDING-DOOR: whether what the person said at this point of the Log came after their Stop of it, or after it was paused (nothing holds it: true). */
+  /** D1229: whether what the person said at this point of the Log came after their Stop of it, or after it was paused (nothing holds it: true). */
   saidSinceStop?(taskId: string, seq: number): boolean;
-  /** D-PENDING-DOOR: the person's word in the turn each partner is in, by persona: where it is in the Log. With a task: only what may be about it. */
+  /** D1229: the person's word in the turn each partner is in, by persona: where it is in the Log. With a task: only what may be about it. */
   turnWords?: Map<string, (taskId?: string) => number | undefined>;
+  /** D1229: the task has a wait of its own armed: a Stop holds it, though nothing runs. */
+  waitsItself?: (taskId: string) => boolean;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
   memFiles?: {
     save(mediaId: string, by?: "tap" | "partner" | "auto", pick?: "personal" | "shared"): Promise<({ ok: true; saved: import("./index.ts").MemFileSaved }) | { ok: false; why: import("./index.ts").MemFileWhy; message?: string; shared?: import("./index.ts").MemFileShared }>;
@@ -1503,9 +1505,9 @@ export interface Runner {
   // answer (#363): the person's answer to the task's own question, carried by Ducter (a Go, a
   // reply on the card): never given up, whatever refuses it. logged: the seq of an answer logged
   // before D1155 and not delivered (a restart's re-send).
-  /** D-PENDING-DOOR: whether a turn of this cause would wait now, and why (turn-door.ts). Asked before a sender gathers what it would say. */
+  /** D1229: whether a turn of this cause would wait now, and why (turn-door.ts). Asked before a sender gathers what it would say. */
   atDoor?(taskId: string, cause: import("./turn-door.ts").TurnCause): import("./turn-door.ts").HeldWhy | undefined;
-  // cause (D-PENDING-DOOR, turn-door.ts): why the turn starts; asksNothing: news its bringer knows asks for nothing.
+  // cause (D1229, turn-door.ts): why the turn starts; asksNothing: news its bringer knows asks for nothing.
   // wanted: the person asked for this after their Stop, and it came by itself: it ends the hold, and stays none of their words.
   // Held words resolve as "queued": they go with the next turn.
   send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "user" | "partner" | "ducter" | undefined, clientId: string | undefined, media: MediaRef[] | undefined, opts: { cause: import("./turn-door.ts").TurnCause; asksNothing?: boolean; wanted?: boolean; conversation?: boolean | "once"; logged?: number; keep?: boolean }): Promise<{ delivered: Delivery }>;
@@ -1513,7 +1515,10 @@ export interface Runner {
   // Throws when that id is no longer held (it already went).
   held?(taskId: string, id: string, op: "edit" | "drop" | "now", text?: string): Promise<{ delivered?: Delivery }>;
   // own (D1155): Ducter's own stop (a budget, a time limit), not the person's: the next words of anyone end it.
-  interrupt(taskId: string, opts?: { own?: true }): Promise<void>;
+  // said (D1229): where in the Log the person's message is that the partner stops it for: what else they asked for there comes after the Stop.
+  interrupt(taskId: string, opts?: { own?: true; said?: number }): Promise<void>;
+  /** D1229: their Resume: the hold of a Stop is over, and what it held goes. */
+  endStop?(taskId: string): void;
   // Optional (D521): stop one of the task's background jobs (TaskCard.background) through its agent's own stop.
   stopBackground?(taskId: string, jobId: string): Promise<{ ok: boolean; message?: string }>;
   // Optional: resume (or start) a finished/dropped task's session and tell it to carry on.

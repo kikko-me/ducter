@@ -49,6 +49,8 @@ export interface MentionSources {
   /** D782: the commands a task's live session announced itself when it started (Claude
    *  Code's system/init slash_commands): names, at once, with no process spawned. Undefined when no
    *  session is open or it announced nothing yet. */
+  /** D1229: it rests on a wait of its own: Pause holds that. */
+  waits?: (taskId: string) => boolean;
   announced?: (taskId: string) => { harness: string; commands?: NativeEntry[] } | undefined;
   /** D782: where the last catalogs read are kept across restarts (stale-while-revalidate). */
   store?: { load(): unknown; save(data: unknown): void };
@@ -443,7 +445,7 @@ export function createMentions(src: MentionSources): Mentions {
       const device = keyDevice(card?.place);
       const key = `${taskId}\u0000${harness}\u0000${device}`;
       const busy = card && ACTIVE.has(card.attention) && card.attention !== "done_claimed";
-      const acts = TASK_ACTIONS.filter((a) => a.run !== "pause" || busy);
+      const acts = TASK_ACTIONS.filter((a) => a.run !== "pause" || busy || src.waits?.(taskId));
       // What is known now: this task's last catalog (however old), else another task's of the same
       // agent on the same computer, else the agent's own skills from the home's list; with what the
       // live session announced itself laid over it.

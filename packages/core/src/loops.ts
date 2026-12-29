@@ -134,7 +134,8 @@ export interface Loops {
   schedule(taskId: string, at: Extract<RoutineTrigger, { kind: "time" }>, atWords?: string): boolean;
   /** D831 brief f: start a task in rounds from its file (`when`'s rhythm, or its full `when`). */
   startFile(taskId: string, o: { at?: Extract<RoutineTrigger, { kind: "time" }>; atWords?: string; everyMs?: number }): boolean;
-  pause(taskId: string): boolean;
+  /** stop (D1229): where in the Log the person said so, when a message of theirs did. */
+  pause(taskId: string, stop?: number): boolean;
   resume(taskId: string): boolean;
   end(taskId: string, by: "user" | "partner" | "condition"): boolean;
   /** A round now, outside the rhythm (the next one follows from it). */
@@ -399,7 +400,8 @@ export function createLoops(o: {
         if (was?.b.state === "ended" && !(was.endedAt !== undefined && askedSince(taskId, was.endedAt))) return;
         // A task that rests on its own timer again after one woke it, or whose brief says it repeats.
         // D970: a re-armed wait for something outside is the task's wait, never rounds.
-        const rounds = firedSeen.has(taskId) && kindOf(w) === "timer";
+        // D1229: one brought back after a Stop is the wait it was: nobody set it again.
+        const rounds = firedSeen.has(taskId) && kindOf(w) === "timer" && !w.again;
         if (!was && !rounds && !repeatsIn(briefOf(taskId)) && !keepsGoing(taskId)) return;
         s = start(taskId, w, at, was ? was.b.by : rounds ? "rounds" : "brief");
       } else if (was.b.state === "on") {
@@ -811,17 +813,17 @@ export function createLoops(o: {
       write(s, { until: until.trim() || undefined });
       return true;
     },
-    pause(taskId) {
+    pause(taskId, stop) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "on") return false;
-      write(s, { state: "paused" });
+      write(s, { state: "paused", ...(stop ? { stop } : {}) });
       return true;
     },
     resume(taskId) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "paused") return false;
       o.asked?.(taskId);
-      write(s, { state: "on" });
+      write(s, { state: "on", stop: undefined });
       s.said = log.head(); // their Resume: the round it arms is asked for
       clock.setTimeout(() => ensure(s), SETTLE_MS);
       return true;

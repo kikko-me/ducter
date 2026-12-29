@@ -12,7 +12,7 @@
 //   goOn     it holds them no longer: the person's or the partner's next words came, or the Stop couldn't be made
 //   stands   whether such a Stop stands: then what Ducter says by itself waits with them
 //   line     their order, where it isn't the Log's
-//   held     on the words' own line: finished work isn't woken for them; they go with its next turn (D-PENDING-DOOR)
+//   held     on the words' own line: finished work isn't woken for them; they go with its next turn (D1229)
 //   wanted, opening  on the words' own line too (see Owed)
 //   letGo    they won't be sent: their sender heard the error, or the task is over
 // So the queue is never kept anywhere else: it is what the Log says after a restart.
@@ -24,7 +24,7 @@ export interface Owed {
   seq: number;
   text: string;
   from: NonNullable<Bodies["task_event"]["from"]>;
-  /** Why it is said (D-PENDING-DOOR); absent on words from a Ducter before that. */
+  /** Why it is said (D1229); absent on words from a Ducter before that. */
   cause?: TurnCause;
   media?: MediaRef[];
   /** "once" (D1192): for one time only. */

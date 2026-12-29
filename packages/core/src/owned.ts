@@ -442,7 +442,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     return JSON.stringify(x) !== JSON.stringify(y) || a.standing.head !== b.standing.head || a.standing.base !== b.standing.base || a.standing.title !== b.standing.title || String(a.standing.holds) !== String(b.standing.holds);
   };
 
-  /** D-PENDING-DOOR: news for this task would wait at the door (the person stopped it, a word of theirs is unread): it stays untold, and is gathered anew. */
+  /** D1229: news for this task would wait at the door (the person stopped it, a word of theirs is unread): it stays untold, and is gathered anew. */
   const waits = (taskId: string) => o.runner()?.atDoor?.(taskId, "news");
   const inTurn = (taskId: string) => {
     const c = tasks.get(taskId);

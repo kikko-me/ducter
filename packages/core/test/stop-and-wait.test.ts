@@ -1,4 +1,4 @@
-// D-PENDING-DOOR, with the real core and the real runner together: a wait and the person's Stop (word-after-stop.test.ts
+// D1229, with the real core and the real runner together: a wait and the person's Stop (word-after-stop.test.ts
 // has the rest, with a runner that only asks the door).
 import { afterEach, expect, test } from "bun:test";
 import type { Exec } from "@ducter/protocol/src/checks-run.ts";
@@ -128,3 +128,120 @@ for (const restart of [false, true])
       expect(a.read.length - n).toBe(how === "comes true" ? 1 : 0);
       expect(h.card().attention).toBe(how === "comes true" ? "working" : early ? "blocked" : "needs_you");
     });
+
+// D1229: a task that only rests on a wait it set itself is stopped like any other.
+const own = (h: Home, spec: object = { reason: "CI is green", check: OUT }) => h.core.mcp.call({ role: "task", taskId: ID } as never, "wait_for", spec) as Promise<{ ok: boolean }>;
+const waits = (h: Home) => h.core.work.waiters.views().filter((w) => w.taskId === ID).map((w) => w.reason);
+const truth = (h: Home) => h.core.tasks.onHand().tasks.find((c) => c.taskId === ID)?.truth;
+const ongoing = (h: Home) => (h.core as unknown as { ongoing: import("../src/ongoing.ts").Ongoing }).ongoing;
+/** It set its wait, said so, and its turn ended. */
+async function rests(h: Home, a: Agent, spec?: object) {
+  expect(await own(h, spec)).toMatchObject({ ok: true });
+  a.last.end(); await real();
+  expect(h.card().attention).toBe("blocked");
+  expect(truth(h)).toMatchObject({ state: "waiting" });
+}
+for (const restart of [false, true])
+  for (const back of ["their next words", "Resume"])
+    for (const meanwhile of [false, true])
+      test(`Stop on a task that rests on its own wait; ${back} bring it back${meanwhile ? ", and it came true meanwhile" : ""}${restart ? ", over a restart" : ""}`, async () => {
+        const s = await start(); let h = s.h; const a = s.world.agent;
+        await rests(h, a);
+        await h.runner.interrupt(ID); await real();
+        const stopped = () => {
+          expect(waits(h)).toEqual([]);
+          expect(truth(h)).toMatchObject({ state: "stopped", left: true });
+          expect(ongoing(h).list(h.core.persona.id)).toMatchObject([{ id: ID, state: "paused", reason: "CI is green" }]);
+        };
+        stopped();
+        if (restart) { h = await s.again(h); await real(); stopped(); }
+        const n = a.read.length;
+        if (meanwhile) s.world.out = true;
+        await h.minutes(60); await real();
+        expect(a.read.length).toBe(n);
+        stopped();
+        if (back === "Resume") expect(await ongoing(h).act("task", ID, { action: "resume" })).toEqual({ ok: true });
+        else await h.runner.send(ID, "and make the title red", undefined, "user", undefined, undefined, { cause: "person" });
+        await real();
+        expect(h.card().left).toBeUndefined();
+        expect(waits(h)).toEqual(["CI is green"]);
+        expect(a.read.length).toBe(back === "Resume" ? n : n + 1); // Resume wakes nobody: it waits again
+        if (back !== "Resume") { expect(h.card().attention).toBe("working"); a.last.end(); await real(); }
+        s.world.out = true;
+        await h.minutes(meanwhile ? 1 : 12); await real(); // true already: said at once, not a look later
+        expect(a.read.length).toBe(back === "Resume" ? n + 1 : n + 2);
+        expect(a.read.at(-1)).toContain("CI is green");
+      });
+
+test("Continue on its row brings the wait back too, and the agent goes on", async () => {
+  const s = await start(); const h = s.h, a = s.world.agent;
+  await rests(h, a);
+  await h.runner.interrupt(ID); await real();
+  const n = a.read.length;
+  await h.runner.reopen!(ID); await real();
+  expect(a.read.length).toBe(n + 1);
+  expect(waits(h)).toEqual(["CI is green"]);
+  expect(h.card()).toMatchObject({ attention: "working" });
+  expect(h.card().left).toBeUndefined();
+});
+
+test("Stop holds a wait for a time too: it doesn't come while it is stopped, and says so once they go on", async () => {
+  const s = await start(); const h = s.h, a = s.world.agent;
+  await rests(h, a, { reason: "the hour is over", atISO: new Date(h.clock.now() + 60 * MIN).toISOString() });
+  await h.runner.interrupt(ID); await real();
+  const n = a.read.length;
+  await h.minutes(90); await real();
+  expect(a.read.length).toBe(n);
+  await ongoing(h).act("task", ID, { action: "resume" });
+  await h.minutes(1); await real();
+  expect(a.read.length).toBe(n + 1);
+  expect(a.read.at(-1)).toContain("the hour is over");
+});
+
+test("Stop with nothing running and nothing waited for still holds nothing", async () => {
+  const s = await start(); const h = s.h;
+  h.say("report", { taskId: ID, state: "blocked", summary: "It needs a key.", questions: [], evidence: [] });
+  s.world.agent.last.end(); await real();
+  h.core.tasks.setState(ID, "blocked", "warm");
+  await h.runner.interrupt(ID); await real();
+  expect(h.runner.atDoor!(ID, "result")).toBeUndefined();
+  expect(h.card().left).toBeUndefined();
+});
+
+// "Stop it, and go on when the build is out": one message, two things.
+for (const restart of [false, true])
+  for (const first of ["the Stop", "the wait"])
+    for (const state of ["at work", "resting on its own wait"])
+      test(`one message stops it and says what to go on for, ${first} first, ${state}${restart ? ", over a restart" : ""}`, async () => {
+        const s = await start(); let h = s.h; const a = s.world.agent;
+        if (state !== "at work") await rests(h, a, { reason: "the hour is over", atISO: new Date(h.clock.now() + 5 * MIN).toISOString() });
+        const said = h.word("stop it, and go on when the build is out");
+        h.turn(said);
+        const stop = async () => { await h.runner.interrupt(ID, { said }); await real(); };
+        if (first === "the Stop") await stop();
+        expect(await h.wait()).toMatchObject({ ok: true });
+        if (first !== "the Stop") await stop();
+        if (restart) { h = await s.again(h); await real(); }
+        expect(waits(h)).toEqual(["the build is out"]);
+        expect(truth(h)).toMatchObject({ state: "waiting" });
+        const n = a.read.length;
+        await h.minutes(12); await real();
+        expect(a.read.length).toBe(n); // the one from before stays held
+        s.world.out = true;
+        await h.minutes(12); await real();
+        expect(a.read[n]).toContain("the build is out");
+        expect(h.card().attention).toBe("working");
+      });
+
+test("a newer Stop holds what that message asked for too", async () => {
+  const s = await start(); const h = s.h;
+  const said = h.word("stop it, and go on when the build is out");
+  h.turn(said);
+  await h.runner.interrupt(ID, { said }); await h.wait(); await real();
+  await h.runner.interrupt(ID); await real();
+  const n = s.world.agent.read.length;
+  s.world.out = true;
+  await h.minutes(12); await real();
+  expect(s.world.agent.read.length).toBe(n);
+  expect(truth(h)).toMatchObject({ state: "stopped", left: true });
+});

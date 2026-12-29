@@ -114,7 +114,7 @@ test("what the user says in the conversation goes to it, and the count hears tha
   expect(order.some((x) => x.startsWith("sent ") && x.includes("just check the tag"))).toBe(true);
 });
 
-test("D-PENDING-DOOR: under the person's Stop the partner's own idea is turned back; what the person says goes, and lifts it", async () => {
+test("D1229: under the person's Stop the partner's own idea is turned back; what the person says goes, and lifts it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ducter-door-"));
   stops.push(() => rmSync(dir, { recursive: true, force: true }));
   const clock = new FakeClock();
@@ -143,7 +143,7 @@ test("D-PENDING-DOOR: under the person's Stop the partner's own idea is turned b
   expect(said).toEqual(["person"]);
 });
 
-test("D-PENDING-DOOR: what they asked for after their Stop goes when it comes, in a turn of the partner's own; what they said before it, or a wait of its own idea, doesn't", async () => {
+test("D1229: what they asked for after their Stop goes when it comes, in a turn of the partner's own; what they said before it, or a wait of its own idea, doesn't", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ducter-door-"));
   stops.push(() => rmSync(dir, { recursive: true, force: true }));
   const clock = new FakeClock();
@@ -199,7 +199,7 @@ test("D-PENDING-DOOR: what they asked for after their Stop goes when it comes, i
   expect(await comes(reply(), { earlier: ["good, and the release too"] })).toBe(true);
 });
 
-test("D-PENDING-DOOR: a time set in a turn their words opened says where those are; one of the partner's own doesn't", async () => {
+test("D1229: a time set in a turn their words opened says where those are; one of the partner's own doesn't", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ducter-door-"));
   stops.push(() => rmSync(dir, { recursive: true, force: true }));
   const clock = new FakeClock();
@@ -221,7 +221,7 @@ test("D-PENDING-DOOR: a time set in a turn their words opened says where those a
   expect(fc.events.filter((e) => e.kind === "waiter").map((e) => (e.body as { said?: number }).said)).toEqual([word.seq, undefined]);
 });
 
-test("D-PENDING-DOOR: which of a turn's events are the person's word for a task", () => {
+test("D1229: which of a turn's events are the person's word for a task", () => {
   const cards: Record<string, object> = { mine: { taskId: "t_rel" }, other: { taskId: "t_x" }, partners: {} };
   const word = (kind: string, body: object, origin = "user", strict = false) => wordFor([{ seq: 7, kind, body, origin } as never], (id) => cards[id] as never, "t_rel", strict) === 7;
   const tap = (decisionId: string, option: string, by = "user") => word("decision_resolved", { decisionId, option, by });
@@ -229,4 +229,38 @@ test("D-PENDING-DOOR: which of a turn's events are the person's word for a task"
   expect([word("user_msg", { text: "go on" }), word("user_msg", { text: "news", forwarded: {} }), word("user_msg", { text: "go on" }, "system")]).toEqual([true, false, false]);
   const on = (taskIds: string[]) => ({ text: "ok", reply: { taskIds } });
   expect([word("user_msg", on(["t_x"])), word("user_msg", on(["t_x"]), "user", true), word("user_msg", on(["t_rel"]), "user", true)]).toEqual([true, false, true]);
+});
+
+test("D1229: the partner stops a task on the person's word, and the Stop says where that word is", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-door-"));
+  stops.push(() => rmSync(dir, { recursive: true, force: true }));
+  const clock = new FakeClock();
+  const fc = fakeCore(clock, dir);
+  const asked: unknown[] = [];
+  let answer: { ok: boolean; error?: string } | undefined;
+  const fr = fakeRunner(async (_i, s) => {
+    answer = (await fc.callTool("task_send", { taskId: "t_rel", mode: "pause" })) as never;
+    s.end();
+  });
+  fr.bindCards(fc.cards);
+  const card = { taskId: "t_rel", title: "The release", project: "", place: { kind: "none" }, harness: "codex", attention: "blocked", residency: "warm", openedAt: "", updatedAt: "" };
+  fc.cards.set("t_rel", card as never);
+  fr.runner.interrupt = async (id, o) => void asked.push([id, o]);
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
+  stops.push(() => partner.close());
+  const word = fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "stop the release, and go on when the build is out" } });
+  partner.onTrigger(word);
+  await partner.idle();
+  expect(answer).toMatchObject({ ok: true, paused: true });
+  expect(asked).toEqual([["t_rel", { said: word.seq }]]);
+  expect(fr.sent).toEqual([]); // no words to its agent: those would end the Stop
+  // Never by its own idea, and never one that is over.
+  partner.onTrigger(fc.core.log.append({ stream: "task:t_x", origin: "task", kind: "report", body: { taskId: "t_x", state: "done", summary: "Done.", questions: [], evidence: [] } } as never));
+  await partner.idle();
+  expect(answer).toMatchObject({ ok: false });
+  fc.cards.set("t_rel", { ...card, attention: "done" } as never);
+  partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "stop it" } }));
+  await partner.idle();
+  expect(answer!.error).toContain("Nothing to pause");
+  expect(asked.length).toBe(1);
 });

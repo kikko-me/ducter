@@ -4437,21 +4437,21 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   tools.register(
     "partner",
     "task_send",
-    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when you know something that helps. Running or finished (a finished one goes back to work in its own session and place: branch and worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, or a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). Separate work (another bug, another errand), anything after the user merged its work, or a new one the user asks for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
+    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when you know something that helps. Running or finished (a finished one goes back to work in its own session and place: branch and worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, or a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). mode 'pause' is their stop: it rests until they say go on. Separate work (another bug, another errand), anything after the user merged its work, or a new one the user asks for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
     {
       type: "object",
       properties: {
         taskId: { type: "string" },
         text: { type: "string", description: "Your note, as in task_open (which part of the message is this task's, a fact); leave out when nothing to add" },
         earlier: { ...EARLIER_FIELD, description: "As task_open's" },
-        mode: { type: "string", enum: ["steer", "queue", "end"] },
+        mode: { type: "string", enum: ["steer", "queue", "pause", "end"] },
         media: { type: "array", items: { type: "string" }, description: "Pictures to pass on with the text, by id (see task_open)." },
         once: { type: "boolean", description: "true: a one-time step (\"再跑一次测试\"); else their words last" },
         asks: { type: "array", items: { type: "string" }, description: "As task_open's: the things of a many-things message this task takes on." },
       },
       required: ["taskId"],
     },
-    async (args: { taskId: string; text?: string; mode?: "steer" | "queue" | "end"; media?: unknown; asks?: unknown; once?: unknown; earlier?: unknown }) => {
+    async (args: { taskId: string; text?: string; mode?: "steer" | "queue" | "pause" | "end"; media?: unknown; asks?: unknown; once?: unknown; earlier?: unknown }) => {
       await Bun.sleep(5); // let the streamed text land first
       // D391: one of two alike that task_find found this turn, and the user named neither: ask first.
       const alike = ambiguousFor(args.taskId);
@@ -4469,6 +4469,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // #371: the user put it down: D633's one end, its agent never woken (it may be gone from its
       // computer), the Log saying it was the user, through you.
       if (args.mode === "end") return endByUser(args.taskId, args.text ?? "");
+      if (args.mode === "pause") return pauseByUser(args.taskId);
       if (stuck?.cant && core.places && placeStuck(args.taskId)) {
         const pf = await core.places.preflight({ place: stuck.place, texts: [stuck.title], userTexts: turn?.userTexts ?? [], replaces: args.taskId });
         if (!pf.ok || !samePlace(pf.place, stuck.place)) {
@@ -4484,7 +4485,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       // D1164: paused after stopping three times without a report: only what the user says goes to it.
       const theirs = !!turn?.triggers.some((e) => e.kind === "user_msg" && e.origin === "user");
-      // D-PENDING-DOOR: what lets it past their Stop is what they said after it: the word in this turn, or an earlier
+      // D1229: what lets it past their Stop is what they said after it: the word in this turn, or an earlier
       // message you name as what this rests on ("go on when the other one is done"), whatever opened the turn. Or the
       // wait they asked for on this task came true now. Anything else is your own idea. Only the first is their word
       // to the task now; the others came by themselves (`wanted`), and answer nothing it asks.
@@ -4594,6 +4595,23 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   );
 
   /** #371: the user put a task down through the partner: ended by code, never by waking its agent. */
+  /** D1229: their Stop, made by the partner on their word: the same one as the button's. It stands where that word is, so what else it asked for ("and go on when …") comes after it. */
+  async function pauseByUser(taskId: string) {
+    const c = core.tasks.get(taskId);
+    if (!c) return { ok: false, error: `There is no task ${taskId}.` };
+    const said = turnWord(taskId);
+    if (!said) return { ok: false, error: "Not paused: only the user stops a task, and nothing they said opened this turn." };
+    if (["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention)) return { ok: false, error: `Nothing to pause: the task is ${c.attention}.` };
+    if (turn) takeSendLine(turn, taskId);
+    flushPending();
+    try {
+      await runner.interrupt(taskId, { said });
+    } catch (err) {
+      return { ok: false, error: `It couldn't be stopped: ${(err as Error).message}` };
+    }
+    return { ok: true, paused: true, note: "Stopped: nothing Ducter says by itself starts it, and what it waited for before is held. It goes on with their words, or once a wait you set for it from this same message holds: if they said what to go on after and you haven't set it, call wait_for with its taskId now. A line that you are stopping it, written before this call, is enough: add no second one." };
+  }
+
   async function endByUser(taskId: string, text: string) {
     const c = core.tasks.get(taskId);
     if (!c) return { ok: false, error: `There is no task ${taskId}.` };

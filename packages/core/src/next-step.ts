@@ -93,7 +93,7 @@ export interface NextSteps {
   read(taskId: string, more?: Partial<NextFacts>): Promise<NextRead | undefined>;
   /** The person stopped, paused or ended it, and has said nothing to it since: nobody pushes it on. */
   stoppedByThem(taskId: string): boolean;
-  /** Whether what they said there came after the Stop that stands, or after it was paused (D-PENDING-DOOR). */
+  /** Whether what they said there came after the Stop that stands, or after it was paused (D1229). */
   saidSinceStop(taskId: string, seq: number): boolean;
   /** Something outside its record changed whose step it is: looked at again, when it rests. */
   again(taskId: string): void;
@@ -197,9 +197,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const kept = new Map<string, Kept[]>();
   let live = false;
   const FOLDED = ["decision", "decision_resolved", "task_loop", "until", "routine", "ask_read"] as const;
+  /** Where a Stop stands: where it is, or just before the message that asked for it, so what else that message asked for comes after it (D1229). */
+  const placeOf = (e: LogEvent, said: unknown): number => (typeof said === "number" ? said - 0.5 : e.seq);
   const stop = (taskId: string, by: string, seq: number | undefined) => {
     const m = stops.get(taskId) ?? new Map<string, number>();
-    seq === undefined ? m.delete(by) : m.set(by, seq);
+    seq === undefined ? m.delete(by) : m.set(by, Math.max(seq, m.get(by) ?? 0)); // one asked for before another that stands moves nothing back
     stops.set(taskId, m);
   };
   const lastStop = (taskId: string): number => {
@@ -229,14 +231,14 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (b.taskId) kept.set(b.taskId, [...(kept.get(b.taskId) ?? []).filter((k) => k.b.question !== b.question), ...(b.would === "ask" ? [] : [{ seq: e.seq, b, ...(live ? { step: askOf(b.taskId) } : {}) }])].slice(-6));
     } else if (e.kind === "task_loop") {
       const b = e.body as Bodies["task_loop"];
-      stop(b.taskId, "rounds", b.state === "paused" || (b.state === "ended" && (b.endedBy === "user" || b.endedBy === "partner")) ? e.seq : undefined);
+      stop(b.taskId, "rounds", b.state === "paused" || (b.state === "ended" && (b.endedBy === "user" || b.endedBy === "partner")) ? placeOf(e, b.stop) : undefined);
     } else if (e.kind === "until") {
       const b = e.body as Bodies["until"];
       stop(b.taskId, "goal", b.state === "stopped" && b.stop === "user" ? e.seq : undefined);
     } else if (e.kind === "routine") {
       const b = e.body as Bodies["routine"];
       const off = (b.state === "paused" && b.pausedBy !== "system") || (b.state === "ended" && !(b.trigger.kind === "time" && b.trigger.every === "once"));
-      off ? ofRoutine.has(b.routineId) || ofRoutine.set(b.routineId, e.seq) : ofRoutine.delete(b.routineId);
+      off ? ofRoutine.has(b.routineId) || ofRoutine.set(b.routineId, placeOf(e, b.state === "paused" ? b.stop : undefined)) : ofRoutine.delete(b.routineId);
     } else if (e.kind === "waiter") {
       // The person paused what it waits for (ongoing.ts), or told it not to wait. A limit's wait has its own two ways on.
       // One that another took the place of (Run now, How often) goes on: that is no stop.
@@ -245,11 +247,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (!b.taskId || b.limit || b.wakes === undefined && b.routineId) return;
       // What they asked for after it came: from there it goes on, as with a word of theirs.
       if (b.state === "fired" && b.said && saidSinceStop(b.taskId, b.said)) theirs.set(b.taskId, e.seq);
-      if (e.origin === "user") stop(b.taskId, "wait", b.state === "cancelled" ? e.seq : undefined);
+      if (e.origin === "user") stop(b.taskId, "wait", b.state === "cancelled" ? placeOf(e, b.stop) : undefined);
     } else if (e.kind === "task_event") {
       const b = e.body as Bodies["task_event"];
-      const stands = (b.raw as { stands?: unknown } | undefined)?.stands;
-      if (typeof stands === "boolean") stop(b.taskId, "stop", stands ? e.seq : undefined);
+      const { stands, stop: said } = (b.raw ?? {}) as { stands?: unknown; stop?: unknown };
+      if (typeof stands === "boolean") stop(b.taskId, "stop", stands ? placeOf(e, said) : undefined);
       if (stands === false) stop(b.taskId, "end", undefined);
       if ((b.raw as { endedByPerson?: unknown } | undefined)?.endedByPerson === true) stop(b.taskId, "end", e.seq);
     }

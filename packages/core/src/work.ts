@@ -100,7 +100,7 @@ export interface WorkOptions {
   waitsOnPerson?: (taskId: string) => boolean;
   /** D1214: all that is left of a task is another's step, and Ducter's own watch says when it came. */
   waitsElsewhere?: (taskId: string) => boolean;
-  /** D-PENDING-DOOR: what the person said there came after their Stop of it, or its pause. */
+  /** D1229: what the person said there came after their Stop of it, or its pause. */
   saidSinceStop?: (taskId: string, seq: number) => boolean;
   /** Where the person's word is that opened this partner's turn. */
   turnWord?: (persona?: string, taskId?: string) => number | undefined;
@@ -436,7 +436,7 @@ export function createWork(o: WorkOptions): Work {
     return r.ok ? { ok: true, data: r.result } : { ok: false, error: r.error };
   };
 
-  /** The person asked for this wait after they stopped the task, or after it was paused: what it brings starts the task (`wanted`, D-PENDING-DOOR). */
+  /** The person asked for this wait after they stopped the task, or after it was paused: what it brings starts the task (`wanted`, D1229). */
   const goesOn = (w: Bodies["waiter"]): boolean => !!w.taskId && !!w.said && (o.saidSinceStop?.(w.taskId, w.said) ?? true);
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
   const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (w) => !goesOn(w) && !!o.stalls?.paused(w.taskId!), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
@@ -524,6 +524,7 @@ export function createWork(o: WorkOptions): Work {
   const restAfterWait = (taskId: string) => {
     const now = tasks.get(taskId);
     if (!now || now.attention !== "blocked") return;
+    if (now.left) return; // their Stop holds what it waited for: it stays stopped (D1229)
     if (waiters.views().some((v) => v.taskId === taskId && v.state === "armed")) return; // another wait holds it
     const loop = loops.get(taskId);
     if (loop?.state === "on" || loop?.state === "paused") return; // its keeper arms the next round (or the person paused it)
@@ -574,7 +575,7 @@ export function createWork(o: WorkOptions): Work {
     const text = w.limit ? said : withPRs(w.taskId, `${said}${found}${app ? `\n\n${app}` : ""}`);
     const r = o.runner();
     // D427: a round that can't start (its computer asleep, the runner not up yet) is tried again by the keeper.
-    // Anything else it waited for has nobody to try it again: it is kept, and said when it can be (D-PENDING-DOOR).
+    // Anything else it waited for has nobody to try it again: it is kept, and said when it can be (D1229).
     if (!r) loops.wakeFailed(w.taskId, "the runner isn't up yet", w.said);
     else
       void r.send(w.taskId, text, undefined, "partner", undefined, undefined, { cause, ...(theirs ? { wanted: true } : {}), ...(paused || !round ? { keep: true } : {}) }).then(() => loops.woke(w.taskId!)).catch((err) => {
@@ -592,7 +593,8 @@ export function createWork(o: WorkOptions): Work {
     const card = tasks.get(w.taskId);
     if (!card || !isActive(card.attention)) return;
     if (w.state === "armed") {
-      if (card.attention !== "blocked") tasks.setState(w.taskId, "blocked", card.residency, w.reason);
+      // Brought back by the words that started it again: it is at work, and rests on it after (D1229).
+      if (card.attention !== "blocked" && !(w.again && card.attention === "working")) tasks.setState(w.taskId, "blocked", card.residency, w.reason);
     } else if (w.state === "fired") {
       // D854: a timed round of an Auto with a check starts only when its check says so;
       // otherwise it rests on its next wake and nothing is spent. A round someone asked for skips it.

@@ -375,7 +375,8 @@ closed it, or that computer can't be reached any more, press **It's closed** and
 - **⌘O** opens any task by a few words of its title. If nothing matches, Enter starts a new task
   with those words.
 - A finished task with a branch and no pull request has **Merge into main** and **Open draft PR**
-  in its **⋯**. **Pause** shows when you hover over a task at work. What shows on hover never
+  in its **⋯**. **Pause** shows when you hover over a task at work; for one that waits, open it, and Pause is
+  by the message box. What shows on hover never
   covers the row's time. Pointing at a title shows the whole title only when the row had to
   shorten it.
 - On Tasks at full screen, **⇧-click** selects several tasks (or press **x** on a selected

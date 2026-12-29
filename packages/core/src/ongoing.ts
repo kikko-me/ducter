@@ -29,13 +29,18 @@ interface Paused {
   waiters: Bodies["waiter"][];
   until?: string;
   at: string;
+  /** D1229: held by the person's Stop, not by Pause: where in the Log they asked for it. Their next words bring it back too. */
+  stop?: number;
+  /** Its rounds were on and rest with it. */
+  rounds?: true;
 }
 
 export interface Ongoing {
   list(persona: string): OngoingItem[];
   /** D498: a task in rounds, for its On hand card (undefined when it isn't one). */
   rounds(taskId: string): TaskRounds | undefined;
-  act(kind: "routine" | "task", id: string, a: OngoingAction): Promise<{ ok: boolean; message?: string }>;
+  /** said (D1229): the person's message the partner does it for, by its place in the Log. */
+  act(kind: "routine" | "task", id: string, a: OngoingAction, said?: number): Promise<{ ok: boolean; message?: string }>;
   /** Resumes what was paused until a time that has come (the timer runs it too). */
   sweep(): void;
   stop(): void;
@@ -59,6 +64,12 @@ export function createOngoing(o: {
   deviceName?: (device: string) => string | undefined;
   /** D633: put the task's agent down when the person ends a task still at work (the runner's drop). */
   drop?: (taskId: string) => Promise<void>;
+  /** D1229: a Stop of the person's stands on it (the runner's door). */
+  stopped?: (taskId: string) => boolean;
+  /** What they asked for there came after that Stop (next-step.ts). */
+  saidSinceStop?: (taskId: string, seq: number) => boolean;
+  /** Their Resume ends the Stop too. */
+  endStop?: (taskId: string) => void;
 }): Ongoing {
   const clock = o.clock ?? realClock;
   const file = join(o.dataDir, "paused.json");
@@ -88,7 +99,7 @@ export function createOngoing(o: {
     let dropped = false;
     for (const id of Object.keys(paused)) {
       const c = o.tasks.get(id);
-      if (!c || FINISHED.has(c.attention) || o.loops?.get(id)?.state === "ended") delete paused[id], (dropped = true);
+      if (!c || FINISHED.has(c.attention) || (o.loops?.get(id)?.state === "ended" && !(paused[id]!.stop && !paused[id]!.rounds))) delete paused[id], (dropped = true);
     }
     for (const id of Object.keys(routineUntil)) {
       const r = o.routines.get(id);
@@ -223,7 +234,7 @@ export function createOngoing(o: {
     {
       const c = o.tasks.get(id);
       if (!c || c.attention === "dropped" || c.attention === "superseded") return undefined;
-      const p = paused[id];
+      const p = w && paused[id]?.stop ? undefined : paused[id]; // stopped, and they asked for this one since: it waits
       const pw = p?.waiters[0];
       const loop = o.loops?.get(id);
       const inLoop = loop && loop.state !== "ended";
@@ -277,7 +288,8 @@ export function createOngoing(o: {
     };
   }
 
-  function resumeTask(id: string): boolean {
+  /** words: brought back by what they said to it, which ended the Stop itself: only a tap on Resume asks for the wait anew. */
+  function resumeTask(id: string, words = false): boolean {
     const p = paused[id];
     if (!p) return false;
     // D947: never re-arm a wait for a finished (or missing) task; its entry goes.
@@ -289,17 +301,19 @@ export function createOngoing(o: {
     }
     delete paused[id];
     save();
-    o.loops?.resume(id);
+    if (!p.stop || p.rounds) o.loops?.resume(id);
+    if (c.left) leftStopped(id, false);
     for (const w of p.waiters) {
-      const { unmet: _u, observed: _o, ...rest } = w;
-      const body: Bodies["waiter"] = { ...rest, state: "armed", said: o.log.head() + 1 }; // their Resume, now or at the time they gave
-      if (body.until && Date.parse(body.until) <= clock.now()) delete body.until;
+      const { unmet: _u, observed: _o, stop: _s, ...rest } = w;
+      const body: Bodies["waiter"] = { ...rest, state: "armed", again: true, ...(words ? {} : { said: o.log.head() + 1 }) }; // their Resume, now or at the time they gave
+      // Its time ran out meanwhile. Resume asks for it anew; with their words it looks once more, and then says it ran out.
+      if (body.until && Date.parse(body.until) <= clock.now()) words ? (body.until = iso(clock.now() + 60_000)) : delete body.until;
       o.log.append({ stream: "channel", origin: "user", kind: "waiter", body });
     }
     return true;
   }
 
-  async function act(kind: "routine" | "task", id: string, a: OngoingAction): Promise<{ ok: boolean; message?: string }> {
+  async function act(kind: "routine" | "task", id: string, a: OngoingAction, said?: number): Promise<{ ok: boolean; message?: string }> {
     const until = a.action === "pause" && a.until && Date.parse(a.until) > clock.now() ? iso(Date.parse(a.until)) : undefined;
     // Paused until a time: resumed then (the sweep catches it too, after a restart).
     if (until) {
@@ -311,7 +325,7 @@ export function createOngoing(o: {
       if (!r) return { ok: false, message: "I can't find that routine." };
       switch (a.action) {
         case "pause": {
-          const ok = r.state === "paused" || o.routines.pause(id, "user", "asked");
+          const ok = r.state === "paused" || o.routines.pause(id, "user", "asked", said);
           if (ok) until ? (routineUntil[id] = until) : delete routineUntil[id], save();
           return ok ? { ok } : { ok, message: "It isn't running, so there is nothing to pause." };
         }
@@ -336,26 +350,28 @@ export function createOngoing(o: {
     switch (a.action) {
       case "pause": {
         // D427: the keeper rests first, so it doesn't bring back the waits this pause ends.
-        if (loop) o.loops!.pause(id);
+        if (loop) o.loops!.pause(id, said);
         if (paused[id]) {
+          delete paused[id]!.stop;
           paused[id]!.until = until;
           if (!until) delete paused[id]!.until;
           save();
           return { ok: true };
         }
-        const mine = o.waiters.views().filter((w) => w.taskId === id && w.state === "armed");
+        const mine = armedOf(id, said);
         if (!mine.length) return loop ? { ok: true } : { ok: false, message: "It isn't waiting on anything, so there is nothing to pause." };
-        paused[id] = { waiters: mine.map(({ armedAt: _a, lastLookAt: _l, lastSummary: _s, looks: _n, nextLookAt: _x, changes: _c, ...w }) => w as Bodies["waiter"]), at: iso(clock.now()), ...(until ? { until } : {}) };
+        paused[id] = { waiters: mine.map(bare), at: iso(clock.now()), ...(until ? { until } : {}) };
         save();
-        for (const w of mine) o.waiters.cancel(w.waiterId, { by: "user" });
+        for (const w of mine) o.waiters.cancel(w.waiterId, { by: "user", ...(said ? { stop: said } : {}) });
         return { ok: true };
       }
       case "resume": {
         const back = resumeTask(id);
+        if (back) o.endStop?.(id);
         return back || (loop && o.loops!.resume(id)) ? { ok: true } : { ok: false, message: "It isn't paused." };
       }
       case "run_now": {
-        if (paused[id]) resumeTask(id);
+        if (paused[id]) resumeTask(id), o.endStop?.(id);
         // D427: a round now, for a task in rounds (its timer, due at once).
         if (loop && loop.state !== "ended") return o.loops!.runNow(id) ? { ok: true } : { ok: false, message: "It can't run a round now." };
         const w = o.waiters.views().find((x) => x.taskId === id && x.state === "armed");
@@ -401,10 +417,49 @@ export function createOngoing(o: {
     if (dropped) save();
     if (any) o.onChange?.();
   }
+  /** Its waits a Stop holds: all but those asked for in the same message, or after it. */
+  const armedOf = (id: string, stop?: number) => o.waiters.views().filter((w) => w.taskId === id && w.state === "armed" && !(stop && w.said && w.said >= stop));
+  const bare = ({ armedAt: _a, lastLookAt: _l, lastSummary: _s, looks: _n, nextLookAt: _x, changes: _c, ...w }: ReturnType<Waiters["views"]>[number]) => w as Bodies["waiter"];
+  const leftStopped = (taskId: string, left: boolean) => {
+    const c = o.tasks.get(taskId);
+    if (c) o.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_state", body: { taskId, attention: c.attention, residency: c.residency, ...(c.waitsFor ? { waitsFor: c.waitsFor } : {}), left } });
+  };
+  /**
+   * D1229: a Stop holds what the task waits for itself, whether it was working or only rested on it: the
+   * waits rest as with Pause, and its card says it is stopped. Resume brings them back, and so do their next
+   * words: a wait that came true meanwhile says so at its first look.
+   */
+  function holdForStop(id: string, stop: number) {
+    const mine = armedOf(id, stop).filter((w) => !w.routineId);
+    const had = paused[id];
+    if (had && !had.stop) return; // paused already, until they resume it
+    const rounds = o.loops?.get(id)?.state === "on" && mine.length > 0;
+    if (!mine.length) return;
+    paused[id] = { waiters: [...(had?.waiters ?? []), ...mine.map(bare)], at: iso(clock.now()), stop, ...(rounds || had?.rounds ? { rounds: true } : {}) };
+    save();
+    // Before the waits end, so the card stays stopped; one they asked for in the same message goes on, and it waits.
+    if (armedOf(id).filter((w) => !w.routineId).length === mine.length) leftStopped(id, true);
+    if (rounds) o.loops!.pause(id, stop);
+    for (const w of mine) o.waiters.cancel(w.waiterId, { by: "user", stop });
+    o.onChange?.();
+  }
+  const unsubscribe = o.log.subscribe((e) => {
+    if (e.kind === "task_event") {
+      const { taskId, raw } = e.body as Bodies["task_event"];
+      const { stands, stop } = (raw ?? {}) as { stands?: unknown; stop?: number };
+      if (stands === true) holdForStop(taskId, stop ?? e.seq);
+      else if (stands === false && paused[taskId]?.stop && resumeTask(taskId, true)) o.onChange?.();
+    } else if (e.kind === "waiter") {
+      const w = e.body as Bodies["waiter"];
+      if (w.state !== "armed" || !w.taskId || w.routineId || !o.stopped?.(w.taskId)) return;
+      if (!w.said || !o.saidSinceStop?.(w.taskId, w.said)) holdForStop(w.taskId, e.seq + 1); // set by a turn from before it
+      else if (o.tasks.get(w.taskId)?.left) leftStopped(w.taskId, false);
+    }
+  });
   const timer = setInterval(sweep, 30_000);
   (timer as { unref?: () => void }).unref?.();
 
-  return { list, rounds, act, sweep, stop: () => clearInterval(timer) };
+  return { list, rounds, act, sweep, stop: () => (clearInterval(timer), unsubscribe()) };
 }
 
 /**

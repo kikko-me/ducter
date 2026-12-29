@@ -1,6 +1,6 @@
 # The work, not the session: what carries a big piece of work
 
-**Status: agreed 2026-12-29 (D-PENDING-ENG), built step by step and revised as it is. The door (§6) is built (D-PENDING-DOOR) and not yet tried on a real home; nothing else is.** It keeps the page and the words of
+**Status: agreed 2026-12-29 (D-PENDING-ENG), built step by step and revised as it is. The door (§6) is built (D1229) and not yet tried on a real home; nothing else is.** It keeps the page and the words of
 `one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) has run and took away half of the first idea; trial B is running.
 
 ## 1. What the record shows
@@ -98,6 +98,11 @@ asked where words wait, and again as the turn opens, for what came while a sessi
   restart too. Set before the stop, or by the partner's own idea, it is held and heard with their next words. When what came has no wait of its own (another
   task's report), the partner names their message (`earlier`), and code looks only at whether it was said after the stop: that it means this task is the partner's reading. Turned back, it is told what they said since, word for word, or that they said nothing. With haiku and
   a stop that ends when another task is done: 5 of 5 went on with that list in the refusal, 1 of 5 with the hint alone; 5 of 5 left it stopped on a message about something else.
+- **A stop on a task that only waits holds the wait.** Whoever presses it there means that. The wait is put away with the place of the stop, the card says it was left stopped, and
+  Continue or their next words bring it back if it isn't over. It looks at once then, so what came true meanwhile is said and not lost. A time that has passed by then isn't set again by the
+  tap; their words give it one last look. Rounds rest and come back with it.
+- **A stop stands where it was asked for.** "Stop it, and go on when the build is out" is one message: the stop made in a turn of the partner's keeps the place of that message, and a wait from
+  the same message counts as after it, in either order of the two calls. A wait from an earlier message stays held. A later stop is never moved back by an earlier one.
 - **What they asked for isn't a word of theirs when it comes.** It keeps its cause (a result, a rhythm) and carries one more fact, `wanted`: they asked for it after the stop. That lets it
   start the task; it never answers a question the agent has open. When it can't come true any more, or ran out, under a stop: nothing starts, the agent hears it with their next
   words, and the card asks them. One from before the stop stays quiet. With the task's computer away it is kept, and said when that is back.
@@ -163,7 +168,7 @@ would fall from 23 to about 15 to 19, not by half (ESTIMATED). Clear waste, what
 
 ## 9. How we get there
 
-1. **The door, with causes. Built** (D-PENDING-DOOR). All tasks. Holds only the kinds above.
+1. **The door, with causes. Built** (D1229). All tasks. Holds only the kinds above.
 2. **The decider beside**: runs on real homes for works with things and only writes.
 3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to

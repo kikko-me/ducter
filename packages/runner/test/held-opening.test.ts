@@ -1,4 +1,4 @@
-// D-PENDING-DOOR (design/work-engine.md §6): what a session was to hear first, held by a Stop as it opened: on the
+// D1229 (design/work-engine.md §6): what a session was to hear first, held by a Stop as it opened: on the
 // Log as a line that waits, with its files, and said once with their next words, over a park or a restart too.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";

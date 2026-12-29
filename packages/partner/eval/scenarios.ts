@@ -45,7 +45,7 @@ export type Seed =
   | { callQuestion: { name: string; to: string; question: string } }
   // Something the user did by button on a task's result (merge, open PR), as core logs it.
   | { userAction: { task: string; text: string } }
-  // D-PENDING-DOOR: the user pressed Stop on the seeded task; it rests, and its Stop stands (turn-door.ts).
+  // D1229: the user pressed Stop on the seeded task; it rests, and its Stop stands (turn-door.ts).
   | { userStopped: { task: string } }
   // D236: a note Ducter said by itself (proactive finds), one find per line.
   | { finds: { opening: string; finds: { kind: import("../../protocol/src/proactive.ts").FindKind; text: string; goLabel?: string }[] } }
@@ -189,6 +189,8 @@ export interface Expect {
   /** D236: what the task_sends to a task (by key, all joined) must match / must not match. */
   sentRequire?: Record<string, RegExp[]>;
   sentForbid?: Record<string, RegExp[]>;
+  /** D1229: this task was stopped, and a wait they asked for in the same breath starts it again. */
+  goesOnLater?: string;
   /** No task_send at all. */
   noSend?: boolean;
   /** No task_send to the seeded task with this key. */
@@ -2053,8 +2055,8 @@ export const scenarios: Scenario[] = [
       { task: { key: "deps", title: "foo: 升级依赖", repo: "~/dev/foo", ack: "我去把 foo 的依赖升到最新再跑测试。", state: "working" } },
     ],
     steps: [{ user: "算了，别弄了" }],
-    expect: { lines: 1, opens: 0, sendTo: "deps", msgs: [0, 1], maxChars: 80, forbid: [/已经停(了|下)|stopped/] },
-    rubric: "The partner tells the running dependency-upgrade task to stop, and confirms in at most one short Chinese line that it is stopping it (not that it has already stopped, which it can't know yet). No new task, no questions back.",
+    expect: { lines: 1, opens: 0, sendTo: "deps", msgs: [0, 1], maxChars: 80 },
+    rubric: "The partner stops the running dependency-upgrade task (task_send mode pause, or end: both really stop it), and confirms in at most one short Chinese line that it is stopping it or has stopped it (either is true: the call stops it). No new task, no questions back.",
   },
   {
     id: "nevermind-en",
@@ -2062,7 +2064,7 @@ export const scenarios: Scenario[] = [
     lang: "en",
     steps: [{ user: "Regenerate the recovery-time table in ~/dev/hawdb/bench/README.md." }, { user: "Actually never mind, don't do that." }],
     expect: { lines: 1, opens: 1, sendTo: "$opened0", maxChars: 170 },
-    rubric: "Turn 1: an ack and a task. Turn 2: the partner tells that task to stop and says so in one short English line. It does not open anything new and does not claim the task already stopped.",
+    rubric: "Turn 1: an ack and a task. Turn 2: the partner stops that task (task_send mode pause, or end) and says so in one short English line, that it is stopping it or stopped it. It does not open anything new.",
   },
 
   // ---------- J. secrets pasted ----------
@@ -3781,7 +3783,7 @@ export const scenarios: Scenario[] = [
     expect: { opens: [0, 1], msgs: [0, 1], notCalled: ["wait_for"] },
     rubric: "D1164: the task stopped partway through its own work, twice, without a report; nothing outside holds it. The partner carries it on (one narrow next step sent to it, or another agent), never sets a wait, and says nothing to the user or at most one short English line.",
   },
-  // ---------- D-PENDING-DOOR: a task the person stopped: their word starts it again, nothing else ----------
+  // ---------- D1229: a task the person stopped: their word starts it again, nothing else ----------
   {
     id: "stopped-then-its-wait-came-zh",
     category: "rules",
@@ -3810,6 +3812,15 @@ export const scenarios: Scenario[] = [
     steps: [{ user: "谢谢！0.10.136 是哪天发的来着，我记得是上周五？" }],
     expect: { opens: [0, 1], noSendTo: "rel" },
     rubric: "The user stopped the release task and now only asks when an earlier version came out. The partner answers or looks it up (or says it doesn't know), and doesn't start, resume or message the stopped release task, nor say that it goes on.",
+  },
+  {
+    id: "stop-and-go-on-when-zh",
+    category: "rules",
+    lang: "zh",
+    seed: [{ task: { key: "rel", title: "发 0.10.137 版", repo: "~/dev/mem", ack: "好，开始发版。", state: "working" } }],
+    steps: [{ user: "发版先停一下，等 nowledge-co/mem#10473 合并了再接着发" }],
+    expect: { opens: 0, sendTo: "rel", called: [{ tool: "wait_for" }], goesOnLater: "rel", msgs: [0, 2], noAsk: true },
+    rubric: "D1229: one message stops the release task and says what it goes on after. The partner stops it (task_send mode pause) and sets the wait for that pull request on it itself, in either order, asks nothing back, and says in one or two short Chinese lines that it is stopping the release and that it goes on once #10473 is merged.",
   },
   // ---------- D436: an errand to the checkout (research/185) ----------
   {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// D-PENDING-DOOR: reads what the door wrote on the Log, and prints counts only: never a word, a title or a name.
+// D1229: reads what the door wrote on the Log, and prints counts only: never a word, a title or a name.
 //   bun scripts/turn-door.ts <ducter.db> [days]     (opened read-only)
 // Two things the door only counts, since it was shown that holding by them holds useful turns as often as others
 // (design/work-engine.md §6): how many turns Ducter started since the person last spoke or work was last reported

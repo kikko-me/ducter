@@ -861,7 +861,7 @@ export interface Bodies {
     /** D939 (A): opened for this Auto (its helper id) by the channel door. */
     forAuto?: string;
   };
-  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** D1164: what the person left stopped goes on: they spoke, though its card still rests (its computer is away). */ left?: false };
+  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** D1164: what the person left stopped goes on: they spoke, though its card still rests (its computer is away). true (D1229): their Stop holds what it waited for. */ left?: boolean };
   // D662 (private research, 2026-11-27 §3.5): one bulk action on a selection, logged once as a batch, with what
   // it did and what it skipped. Each task still went through its own path (end, stop, move, reassign),
   // so the batch is a record of the person's one gesture, never a second way to act.
@@ -1038,10 +1038,14 @@ export interface Bodies {
     decisionId?: string;
     routineId?: string; // a condition routine's watch (D114): firing starts a run, then it re-arms
     wakes?: "task"; // D267: a task's own timer: when due it wakes that task, not the partner
-    /** The person asked for this wait: where in the Log they said so (their message, or their tap). A Stop from before that doesn't hold what it brings; one from after does (D-PENDING-DOOR). */
+    /** The person asked for this wait: where in the Log they said so (their message, or their tap). A Stop from before that doesn't hold what it brings; one from after does (D1229). */
     said?: number;
     /** D297: the task's agent hit its usage limit: the task rests until `at` (the reset, or the next try when it is unknown) and carries on in the same session. */
     limit?: LimitWait;
+    /** Cancelled for the person's Stop (D1229): where in the Log they asked for it. */
+    stop?: number;
+    /** Brought back after a Stop or a pause (D1229): it looks at once, from what it saw last, so what came meanwhile is said. */
+    again?: true;
     at?: string;
     reason: string;
     state: "armed" | "fired" | "cancelled" | "expired";
@@ -2154,6 +2158,8 @@ export interface TaskLoopBody {
    *  outside thing (a PR to merge) was read as a task in rounds; it is the task's wait again, and
    *  no Auto. */
   endedBy?: "user" | "partner" | "condition" | "wait";
+  /** Paused for their word (D1229): where in the Log it is, when that isn't this event itself. */
+  stop?: number;
   /** Ducter brought it back: a round's done read as the loop's end, a failed round, a lost wait, a restart. */
   back?: { at: string; from: "done" | "failed" | "lost" | "restart"; stoppedAt?: string };
 }
@@ -2179,6 +2185,8 @@ export interface RoutineBody {
   createdAt: string;
   reviewAt: string; // 30 days after it starts; then it asks "Keep this?"
   pausedBy?: "user" | "partner" | "system";
+  /** Paused for their word (D1229): where in the Log it is. */
+  stop?: number;
   pauseReason?: "asked" | "failures" | "unread" | "review" | "budget" | "rest";
   /** D185: made by the user on the New task card (no proposal card; active at once). Its runs
    *  take the brief as the user's own words, and the agent they picked. */

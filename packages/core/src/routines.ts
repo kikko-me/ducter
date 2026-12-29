@@ -219,7 +219,8 @@ export interface Routines {
   leaves(taskId: string): "next" | "pauses" | undefined;
   /** D1206: a sign-in is back: what was spaced out by one looks again now, not at its next try. */
   signedBack(): void;
-  pause(routineId: string, by: "user" | "partner" | "system", reason?: RoutineBody["pauseReason"]): boolean;
+  /** stop (D1229): where in the Log the message is that asked for it. */
+  pause(routineId: string, by: "user" | "partner" | "system", reason?: RoutineBody["pauseReason"], stop?: number): boolean;
   /** A paused one runs again; an active one has its clock armed again (a missed firing runs late). */
   resume(routineId: string): boolean;
   /**
@@ -1125,12 +1126,12 @@ export function createRoutines(opts: {
     }
   }
 
-  function pause(routineId: string, by: "user" | "partner" | "system", reason: RoutineBody["pauseReason"] = "asked"): boolean {
+  function pause(routineId: string, by: "user" | "partner" | "system", reason: RoutineBody["pauseReason"] = "asked", stop?: number): boolean {
     const s = states.get(routineId);
     if (!s || s.r.state !== "active") return false;
     disarm(s);
     s.pending = undefined;
-    setState(s, { state: "paused", pausedBy: by, pauseReason: reason });
+    setState(s, { state: "paused", pausedBy: by, pauseReason: reason, stop });
     // D650 (B11): Ducter's own pause (the month's budget) asks in words, with its number, once.
     if (by === "system" && reason === "budget") askBudget(s);
     return true;
@@ -1666,7 +1667,7 @@ export function createRoutines(opts: {
         arm(s);
       }
     },
-    pause: (id, by, reason) => pause(id, by, reason ?? "asked"),
+    pause: (id, by, reason, stop) => pause(id, by, reason ?? "asked", stop),
     seen(of) {
       const id = of.routineId ?? (of.taskId ? byTask.get(of.taskId) : undefined);
       const s = id ? states.get(id) : undefined;

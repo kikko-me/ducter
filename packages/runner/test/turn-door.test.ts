@@ -1,4 +1,4 @@
-// D-PENDING-DOOR (design/work-engine.md §6): the one door for a task's turns: each thing it holds, and right
+// D1229 (design/work-engine.md §6): the one door for a task's turns: each thing it holds, and right
 // beside it what looks like it and has to start. Held wrongly is worse than one wake too many.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";

@@ -2839,6 +2839,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   api.stoppedByThem = (id) => !!nextSteps?.stoppedByThem(id);
   api.saidSinceStop = (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true;
   api.turnWords = new Map();
+  api.waitsItself = (id) => work.waiters.views().some((w) => w.taskId === id && w.state === "armed" && !w.routineId);
   api.endTask = (id, reason) => work.endTask(id, reason);
   api.projectChange = (change) => {
     const r = projects.change(change);
@@ -3248,7 +3249,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     merge: (a, still) => mergePr({ ...a, exact: true }, { run: finishGh }, still),
     open: () => [...new Map(tasks.list().flatMap((c) => c.prs ?? []).filter((p) => p.state === "open" && !p.letGo).map((p) => [p.pr, { pr: p.pr, ...(p.standing?.title ? { title: p.standing.title } : {}), ...(p.standing?.head ? { head: p.standing.head } : {}), ...(p.standing?.branch ? { branch: p.standing.branch } : {}), ...(p.standing?.draft ? { draft: true } : {}) }])).values()],
     notOurs: (pr) => work.owned.on(pr).forEach((id) => nextSteps?.again(id)),
-    say: (id, pr, why, who) => void (tasks.get(id) && stillDeps.live(id) && runner?.send(id, `Ducter won't finish ${pr} by itself after all: ${whyWith(FINISH_WHY[why], who)}. If that is something you can put right, do it. If it needs the user, ask them now with report_to_main (needs_input), naming the pull request. Don't merge or approve it yourself.`, "queue", "ducter").catch((err: Error) => console.warn(`[finish] ${id}: ${err.message}`))),
+    say: (id, pr, why, who) => void (tasks.get(id) && stillDeps.live(id) && runner?.send(id, `Ducter won't finish ${pr} by itself after all: ${whyWith(FINISH_WHY[why], who)}. If that is something you can put right, do it. If it needs the user, ask them now with report_to_main (needs_input), naming the pull request. Don't merge or approve it yourself.`, "queue", "ducter", undefined, undefined, { cause: "news", keep: true }).catch((err: Error) => console.warn(`[finish] ${id}: ${err.message}`))),
   });
   askDoorRef = createAskDoor({
     ...askWords,
@@ -3430,7 +3431,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D591: "这周谁用掉了我的额度" from the conversation: D588's count, with each agent's limit as last read.
   registerUsageTool(mcp, { report: (days, tz) => usageDays(log, { now: clock.now(), days, tzOffsetMin: tz, top: 5 }), limits: (h) => accountUsage.peek(h)?.usage, zone: callZone, now: () => clock.now() });
   // D285: 一直在跑的 / Ongoing: routines and tasks that look again on their own, paused and resumed.
-  const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); } }));
+  const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); }, stopped: (id) => runner?.atDoor?.(id, "result") === "stop", saidSinceStop: (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true, endStop: (id) => runner?.endStop?.(id) }));
   // D511: 照看 / Looking after. Every routine, task in rounds and helper becomes a Keep on start (the
   // migration: their own records stay as they are), and whatever becomes one later is kept at once.
   /** D1221: Ducter's own word to a task: the words of an Auto it was merging, as they are now. */
@@ -3859,7 +3860,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       const c = tasks.get(id);
       if (!c) return undefined;
       const place = (c as { place?: import("@ducter/protocol").Place }).place;
-      return { id: c.taskId, title: c.title, attention: c.attention, harness: c.harness, ...(c.model ? { model: c.model } : {}), device: place && "device" in place && place.device ? place.device : "local", ...(c.imported ? { imported: true } : {}) };
+      return { id: c.taskId, title: c.title, attention: c.attention, harness: c.harness, ...(c.model ? { model: c.model } : {}), device: place && "device" in place && place.device ? place.device : "local", ...(c.imported ? { imported: true } : {}), ...(api.waitsItself?.(c.taskId) ? { waits: true } : {}) };
     },
     end: (id) => work.endTask(id),
     interrupt: async (id) => {
@@ -4029,6 +4030,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     isOf,
     nameOf: keepOwnerName,
     theirTurn: () => personTurn(log, actingPersona() ?? persona.id, elsesPartner),
+    turnWord: (taskId) => api.turnWords?.get(actingPersona() ?? persona.id)?.(taskId),
     // D846 §7: examples and the replay before a change, behind Settings' autos.examples (off by default).
     examples: settings.get().autos?.examples === true,
     // D890: 准备好了吗 / Is it ready, by their words.
@@ -4210,6 +4212,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return (await Promise.all(ask)).filter((g): g is { harness: string; entries: NativeEntry[] } => !!g.entries?.length);
     },
     // D782: the commands a task's live session announced when it started, at once.
+    waits: (taskId) => tasks.get(taskId)?.attention === "blocked" && !!api.waitsItself?.(taskId),
     announced: (taskId) => runner?.announced?.(taskId),
     // D782: the last catalogs read, kept across restarts (a cache: rebuilt by the next read).
     store: {

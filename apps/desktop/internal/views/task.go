@@ -838,7 +838,8 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 						if hints && !a.composerNarrow() {
 							a.composerHints(c)
 						}
-						if working && a.roundButton(c, a.L.T("task.action.pause"), btnSecondary, drawStop) {
+						// D1229: one resting on its own wait too: what it waits for would start it again.
+						if (working || a.waitStands(task)) && a.roundButton(c, a.L.T("task.action.pause"), btnSecondary, drawStop) {
 							a.TaskAction(task.ID, "interrupt")
 						}
 					},

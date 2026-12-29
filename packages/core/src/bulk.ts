@@ -20,6 +20,8 @@ export interface BulkTask {
   /** The computer it runs on ("local" is the home). */
   device: string;
   imported?: boolean;
+  /** It rests on a wait of its own: Pause holds that (D1229). */
+  waits?: boolean;
 }
 
 /** What a batch may do to one task; core wires each to the existing path. */
@@ -105,7 +107,7 @@ export function createBulk(port: BulkPort) {
           else act.push(x);
           break;
         case "pause":
-          if (atWork(x.attention)) act.push(x);
+          if (atWork(x.attention) || (x.waits && !finished(x.attention))) act.push(x);
           else skip.push({ t: x, why: "idle" });
           break;
         case "continue":

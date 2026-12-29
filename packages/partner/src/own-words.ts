@@ -90,7 +90,7 @@ export function namedEarlier(log: Pick<LogStore, "read" | "head">, stream: strin
 }
 
 /**
- * D-PENDING-DOOR: the person's newest word in a turn that may be about this task: where it is in the Log.
+ * D1229: the person's newest word in a turn that may be about this task: where it is in the Log.
  * Their tap says which card it was: another task's card is about that one, and Hold or Leave it stopped asks for
  * nothing. What a message means is the model's to judge: any of theirs counts, except (`strict`) a reply on
  * another task's words, which has to be named.

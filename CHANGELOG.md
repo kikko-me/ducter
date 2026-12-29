@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.341 - 2026-12-29
+
+<!-- whats-new
+zh: 你让停的任务就一直停着；说「等构建好了再继续」，它真的会接着做
+en: A task you stop stays stopped, and "go on when the build is out" really goes on
+-->
+
+**Stopped stays stopped**
+- A task you stopped no longer starts again by itself after an update, when a computer comes back, or because Ducter had
+  something to tell it. It rests until you say so.
+- "Stop it, and go on when the build is out" now does both: the task rests, and carries on by itself once the build is out.
+- You can pause a task that is only waiting for something, too: with the stop button in its message box on the web, phone and Mac,
+  by pausing several at once, or by telling your partner. Its card then says you left it stopped. Continue, or your next words,
+  bring the wait back, and if it came true meanwhile the task hears it right away.
+- Telling your partner to stop a task really stops it. Before, it only passed the word on.
+
+**Nothing you gave is lost**
+- Stopping a task while it is still starting no longer loses its pictures and files.
+- When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
+
 ## 0.1.340 - 2026-12-29
 
 <!-- whats-new

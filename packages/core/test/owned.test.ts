@@ -509,7 +509,7 @@ test("a line kept back between two tasks outlives a message that couldn't be sen
   for (const what of ["A real comment", "four"]) expect(sent.filter((x) => x.taskId === "checker" && x.text.includes(what))).toHaveLength(1);
 });
 
-test("D-PENDING-DOOR: news stays untold while the door holds it, and comes once, as things stand then", async () => {
+test("D1229: news stays untold while the door holds it, and comes once, as things stand then", async () => {
   const { gh, exec } = fakeGitHub();
   const a = setup(exec);
   openTask(a.log, "b7", "fix the PR");
@@ -527,7 +527,7 @@ test("D-PENDING-DOOR: news stays untold while the door holds it, and comes once,
   expect(a.sent.map((x) => [x.text.includes("wrong button"), x.text.includes("And the title"), !!x.asksNothing])).toEqual([[true, true, false]]);
 });
 
-test("D-PENDING-DOOR: only a merge alone asks nothing of its task; with a comment beside it, it does", async () => {
+test("D1229: only a merge alone asks nothing of its task; with a comment beside it, it does", async () => {
   for (const comment of [false, true]) {
     const { gh, exec } = fakeGitHub();
     const a = setup(exec);

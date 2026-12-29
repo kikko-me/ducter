@@ -474,7 +474,7 @@ interface TaskRt {
    * everyone who sends (the Log is where it lives, owed.ts), and one line delivers it (drain).
    */
   owed: Owed[];
-  /** D-PENDING-DOOR: what finished work wasn't woken for: said with its next turn, whoever opens it. */
+  /** D1229: what finished work wasn't woken for: said with its next turn, whoever opens it. */
   kept: Owed[];
   /** D1155: what is being delivered now; the next delivery waits for it (never two session starts at once). */
   line?: Promise<void>;
@@ -1367,7 +1367,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   }
 
   /**
-   * The one place a turn opens. `cause`: why (D-PENDING-DOOR). False: it waits, held at the door or for the folder
+   * The one place a turn opens. `cause`: why (D1229). False: it waits, held at the door or for the folder
    * question (askFirst). `open`: what opens it, where words of others (`owed`) or their files are in `text` too;
    * `whole`: it tells everything so far, so nothing kept from before is said beside it.
    */
@@ -1504,7 +1504,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // D585: the person's own words, exactly as typed, then one line saying who wrote them and where
     // they read the reply (the agent's input only: the Log keeps their words alone).
     const said = from === "user" ? withDirectNote(text, conversation ? { shown: core.taskShown?.(t.id) } : undefined) : text;
-    // `lead`: what Ducter said before these words, on the Log already as its own lines (D-PENDING-DOOR).
+    // `lead`: what Ducter said before these words, on the Log already as its own lines (D1229).
     let sent = lead ? slashKeepsFirst(said, lead, "\n\n---\n\n") : said;
     // D1220: what the person has said that still holds comes first of all, where the session lacks it.
     // Only their own words into a running turn go alone: it hears it with the next.
@@ -1658,7 +1658,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
 
   /**
    * What a session was to hear first (its brief with its files, the record a new one starts from), held at the
-   * door: on the Log as a line that waits, before every word of others (D-PENDING-DOOR). It opens no turn alone.
+   * door: on the Log as a line that waits, before every word of others (D1229). It opens no turn alone.
    */
   function keepOpening(t: TaskRt, w: Pick<Owed, "text" | "from" | "cause" | "media">, whole = false) {
     if (!w.text.trim() && !w.media?.length) return;
@@ -1713,14 +1713,14 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
    * itself waits with them (`stands`): nothing nobody asked for restarts what the person stopped. Not
    * with Ducter's own stop (`own`: a budget, a time limit). Returned: how it ended, made or not.
    */
-  function holdForStop(t: TaskRt, own = false): (made: boolean) => void {
+  function holdForStop(t: TaskRt, own = false, said?: number): (made: boolean) => void {
     const words = [...new Set([...t.owed, ...t.steers])].filter((o) => !o.waits && !o.settled);
     const door = [...(t.atDoor ?? [])].filter((x) => !x.stopped);
     const stood = !!t.stands;
-    const me: AskedStop = { words, door, stands: !own && !stood && (words.length > 0 || door.length > 0 || isBusy(t) || t.running || !!t.midTurn || t.goesOn !== undefined || currentAttention(t) === "working" || currentAttention(t) === "queued") };
+    const me: AskedStop = { words, door, stands: !own && !stood && (words.length > 0 || door.length > 0 || isBusy(t) || t.running || !!t.midTurn || t.goesOn !== undefined || currentAttention(t) === "working" || currentAttention(t) === "queued" || !!core.waitsItself?.(t.id)) };
     (t.stopsAsked ??= []).push(me);
-    if (me.stands) setStands(t, true);
-    else if (stood && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true } }); // for the words at the door
+    if (me.stands) setStands(t, true, said);
+    else if (stood && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true, ...(said ? { stop: said } : {}) } }); // for the words at the door
     t.stops = (t.stops ?? 0) + 1;
     t.limitStopped = undefined; // the person stopped it: a move no longer starts it by itself
     for (const x of door) x.stopped = true;
@@ -1742,10 +1742,10 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (!t.stands) markWaits(t, words, false);
     };
   }
-  function setStands(t: TaskRt, stands: boolean) {
+  function setStands(t: TaskRt, stands: boolean, said?: number) {
     if (!!t.stands === stands) return;
     t.stands = stands || undefined;
-    logEvent(t, { role: "system", from: "runner", raw: { stands } });
+    logEvent(t, { role: "system", from: "runner", raw: { stands, ...(said ? { stop: said } : {}) } });
   }
   const compacts = (t: TaskRt, text: string) => t.base.harness === "claude-code" && text.trim() === "/compact";
   /** The person's next words after a Stop, the partner's, or a retry: what it held goes with them. */
@@ -1973,7 +1973,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       // One turn is one speaker's words (the person's carry their own authority, D585); a folder's
       // question is answered by everything said since.
       const waiting = t.owed.filter((o) => !o.waits);
-      // D-PENDING-DOOR: a word of the person's that waits opens the turn, and what Ducter had to say before it comes
+      // D1229: a word of the person's that waits opens the turn, and what Ducter had to say before it comes
       // along ahead of it: never a turn of Ducter's own with theirs unread behind it.
       // What the session was to hear first goes ahead of anybody's.
       const at = ((n) => (n < 0 && waiting[0]?.opening ? waiting.findIndex((o) => !o.opening) : n))(waiting.findIndex(theirs));
@@ -3235,7 +3235,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     return `${harnessName(h)} exited as it started: ${preview(said ?? exit.replace(/^harness exited\s*/, "").trim(), 300) || "no reason given"}`;
   }
 
-  /** D-PENDING-DOOR: whether a turn of this cause waits, and why: the one place it is asked (turn-door.ts), of what is true now. */
+  /** D1229: whether a turn of this cause waits, and why: the one place it is asked (turn-door.ts), of what is true now. */
   function atDoor(t: TaskRt, cause: TurnCause, asksNothing = false, wanted = false): HeldWhy | undefined {
     if (isTheirs(cause)) return undefined;
     return heldAtDoor(cause, {
@@ -5579,8 +5579,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /** The person's Stop (design/focus-window-states.md, "What a Stop holds"). */
-  async function interrupt(t: TaskRt, own = false): Promise<void> {
-    const ended = holdForStop(t, own);
+  async function interrupt(t: TaskRt, own = false, said?: number): Promise<void> {
+    const ended = holdForStop(t, own, said);
     try {
       await stopTurn(t);
       ended(true);
@@ -6216,7 +6216,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return { ok: true };
     },
 
-    interrupt: async (taskId, o) => interrupt(get(taskId), o?.own),
+    interrupt: async (taskId, o) => interrupt(get(taskId), o?.own, o?.said),
+    endStop(taskId) {
+      const t = tasks.get(taskId);
+      if (!t?.stands) return;
+      endHold(t);
+      void drain(t);
+    },
 
     async drop(taskId) {
       const t = get(taskId);
