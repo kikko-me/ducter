@@ -628,6 +628,8 @@ A new control is added to the set (and to this table) before it is used.
 | A name renamed in place | `cardName` (`devupdate.go`) | `RenameTitle` |
 | An agent's coin in a tray, and the socket | `coinTile`, `socketTile` (`devicecard.go`); `trayToken` (`loadout.go`) | `CoinButton`, `SocketButton` |
 | An ability chip with its ⓘ | `abilityChip` (`devicecard.go`) | `Chip` |
+| One thing on a task's list (one-work.md §13): its state's mark, its name, its one line; open, what counts as done and the person's own word on it (算做完 / 再做一遍) | `markRow` (`shared.go`) | `MarkRow` |
+| How far a task with a list is, on top of its talk: the count, what is worked on, one bead a thing (one bar in three lengths past 40); a button only where the list isn't beside the talk | `listLineRow` (`shared.go`) | `ListLineRow` |
 | A card's foot that folds what can wait: how it's connected, its addresses (D398); 移除 stands under it, in sight (D1139) | `sheetFold` (`devguard.go`) | `Fold` |
 | A fold read before it opens (D1010, a task's sections): its title with a short tag in the done tint, its muted line under it, wrapping, the chevron at the top right; each on the card's hairline | `stackFold` (`shared.go`) | `Fold` with `stack` and `tag` |
 | A live step of a setup checklist (Nowledge Mem's setup, D664): its mark on the step number's sunken disc says how it stands (the number while next or later, the next one ringed in the accent; a drawn check on the done tint; the shared spinner while it runs or is looked at again; a drawn cross on the failed tint), its title, one line, then the next step's one action under the words; a later step muted with nothing to tap; its state also said in words for a screen reader | `setupStep` (`components.go`) | `SetupStep` |

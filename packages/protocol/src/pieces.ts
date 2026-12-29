@@ -30,6 +30,8 @@ export interface PieceChange {
   note?: string;
   /** Other tasks whose word on it was read: reviews stand under the piece they looked at. */
   looked?: string[];
+  /** When the newest line that speaks of it was written, not when it was read. */
+  heard?: string;
 }
 
 export interface PiecesEvent {
@@ -44,6 +46,8 @@ export interface PiecesEvent {
   n?: number;
   /** The names of what came to a list that was there already. */
   grew?: string[];
+  /** The names of what was ticked and is found broken, or wanted otherwise: back among what is left. */
+  back?: string[];
 }
 
 export interface Piece {
@@ -58,6 +62,7 @@ export interface Piece {
   looked: string[];
   /** Its times in the Log. */
   at: string;
+  heard?: string;
   closedAt?: string;
   tries: number;
 }
@@ -100,6 +105,7 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
     }
     if (c.name) p.name = c.name;
     if (c.done) p.done = c.done;
+    if (c.heard && c.heard > (p.heard ?? "")) p.heard = c.heard;
     if (c.after) p.after = c.after.filter((id) => id !== c.id);
     if (c.looked) p.looked = [...new Set([...p.looked, ...c.looked])];
     if (c.unsure !== undefined) c.unsure ? (p.unsure = true) : delete p.unsure;
@@ -136,7 +142,7 @@ export interface TaskListItem {
   name: string;
   /** What counts as done. */
   done?: string;
-  /** now: under way, or made and not looked at yet, or being tried another way. next: starts by itself. */
+  /** now: worked on lately, or made and not looked at yet, or being tried another way. next: comes by itself, begun or not. */
   at: "now" | "next" | "done";
   state: Exclude<PieceState, "gone">;
   note?: string;
@@ -170,19 +176,24 @@ export interface TaskListLine {
   rest: ListRest;
 }
 
+/** Begun, and nothing said of it for this long before the newest word on any of them: it isn't what is worked on now. */
+export const LATELY_MS = 2 * 3_600_000;
 /** The list as it is shown: under way first, then what can start, then what waits, then done, the newest first. */
 export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; decided?: { at: string; text: string }[]; who?: (taskId: string) => string | undefined; /** The tasks that look at something right now. */ looking?: (p: Piece) => boolean }): TaskListView {
   const all = r.pieces.filter((p) => p.state !== "gone");
   const name = new Map(all.map((p) => [p.id, p]));
-  const at = (p: Piece): TaskListItem["at"] => (p.state === "closed" ? "done" : p.state === "open" ? "next" : "now");
+  const last = Math.max(0, ...all.map((p) => Date.parse(p.heard ?? "") || 0));
+  const lately = (p: Piece) => !p.heard || last - Date.parse(p.heard) <= LATELY_MS;
+  const at = (p: Piece): TaskListItem["at"] => (p.state === "closed" ? "done" : p.state === "open" || ((p.state === "doing" || p.unsure) && !lately(p)) ? "next" : "now");
   const waits = (p: Piece) => p.after.flatMap((id) => ((x) => (x && isOpen(x) ? [x.name] : []))(name.get(id)));
   const item = (p: Piece): TaskListItem => {
     const after = p.state === "open" ? waits(p) : [];
     const who = p.proof?.by ? o.who?.(p.proof.by) : undefined;
     return { id: p.id, name: p.name, ...(p.done ? { done: p.done } : {}), at: at(p), state: p.state as TaskListItem["state"], ...(p.note ? { note: p.note } : {}), ...(p.unsure ? { unsure: true } : {}), ...(after.length ? { after } : {}), ...(p.proof ? { proof: { ...p.proof, ...(who ? { who } : {}) } } : {}), ...(p.closedAt ? { closedAt: p.closedAt } : {}), ...(p.state === "made" && o.looking?.(p) ? { checking: true } : {}) };
   };
+  const heard = (x: TaskListItem) => name.get(x.id)!.heard ?? "";
   const order = { now: 0, next: 1, done: 2 };
-  const items = all.map(item).map((x, i) => ({ x, i })).sort((a, b) => order[a.x.at] - order[b.x.at] || (a.x.at === "done" ? (b.x.closedAt ?? "").localeCompare(a.x.closedAt ?? "") : (a.x.after?.length ?? 0) - (b.x.after?.length ?? 0)) || a.i - b.i).map(({ x }) => x);
+  const items = all.map(item).map((x, i) => ({ x, i })).sort((a, b) => order[a.x.at] - order[b.x.at] || (a.x.at === "done" ? (b.x.closedAt ?? "").localeCompare(a.x.closedAt ?? "") : a.x.at === "now" ? heard(b.x).localeCompare(heard(a.x)) : Number(b.x.state === "doing") - Number(a.x.state === "doing") || (a.x.after?.length ?? 0) - (b.x.after?.length ?? 0)) || a.i - b.i).map(({ x }) => x);
   const done = all.filter((p) => p.state === "closed").length;
   const added = r.grew.at(-1);
   return { taskId, rest: o.rest, done, left: all.length - done, items, ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}) };
@@ -193,11 +204,11 @@ export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "items" | "
 /** A stop shorter than this is nothing to tell. */
 export const STILL_SAID_MS = 5 * 60_000;
 /** What one of the list's Log lines says in the talk; most say nothing. */
-export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[] } | { say: "again"; ms: number; name?: string };
+export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[] } | { say: "again"; ms: number; name?: string };
 export function listSaid(e: { kind: string; body: unknown }): ListSaid | undefined {
   if (e.kind === "pieces") {
     const b = e.body as PiecesEvent;
-    return b.list === "shown" ? { say: "list", n: b.n ?? 0 } : b.list === "off" ? { say: "off" } : b.grew?.length ? { say: "grew", names: b.grew } : undefined;
+    return b.list === "shown" ? { say: "list", n: b.n ?? 0 } : b.list === "off" ? { say: "off" } : b.grew?.length ? { say: "grew", names: b.grew, ...(b.back?.length ? { back: b.back } : {}) } : b.back?.length ? { say: "back", names: b.back } : undefined;
   }
   const c = e.body as { act?: string; why?: string; still?: number; name?: string };
   return e.kind === "piece_check" && c.act === "told" && c.why === "stopped" && (c.still ?? 0) >= STILL_SAID_MS ? { say: "again", ms: c.still!, ...(c.name ? { name: c.name } : {}) } : undefined;
