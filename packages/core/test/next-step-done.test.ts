@@ -5,7 +5,7 @@ import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { taskGistAsk, type TaskGistAsk } from "../src/gists.ts";
-import { nextPrompt, parseNext, type NextFacts, type NextRead } from "../src/next-ask.ts";
+import { CHAT_MAX, chatFor, nextPrompt, parseNext, type NextFacts, type NextRead } from "../src/next-ask.ts";
 import { SETTLE_MS } from "../src/next-step.ts";
 import { markWords } from "@ducter/protocol/src/marked-note.ts";
 import { tempDir, tick } from "./helpers.ts";
@@ -414,4 +414,32 @@ test("the goal a task was opened under names the message as well", async () => {
   h.open("t1", "Prepare and execute the sensor test.", { goal });
   await h.turn("t1", "Written; not run yet.");
   expect([h.facts[0]?.own, handed(h).length]).toEqual([[ask], 1]);
+});
+
+test("\"leave it\" is still in the reading after twenty messages about other things", async () => {
+  const h = boot({ left: "run the plan", read: { steps: [] } });
+  h.open("t1");
+  const said = (text: string) => h.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } } as never);
+  said("leave it, do not run it");
+  for (let i = 0; i < 20; i++) said(`what about the garden, part ${i}?`);
+  await h.turn("t1", "Written; not run yet.");
+  expect(h.facts[0]!.chat).toHaveLength(21);
+  expect(nextPrompt(h.facts[0]!)).toContain("leave it, do not run it</they_said_in_the_conversation>");
+});
+
+test("more than fits: what names or quotes this task goes first, then the newest; a long one is cut in its middle", async () => {
+  const h = boot({ left: "run the plan", read: { steps: [] } });
+  h.open("t1");
+  const said = (text: string, more: object = {}) => h.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text, ...more } } as never);
+  said(`an old one ${"about something else ".repeat(60)}`);
+  said("leave it", { reply: { seq: 1, by: "partner", text: "The plan", taskIds: ["t1"] } });
+  said("and task t1 stays on paper");
+  for (let i = 0; i < 40; i++) said(`${i} ${"long words about the garden ".repeat(60)}end ${i}`);
+  await h.turn("t1", "Written; not run yet.");
+  const chat = h.facts[0]!.chat!.map((x) => x.text);
+  expect(chat.slice(0, 2)).toEqual(["leave it", "and task t1 stays on paper"]);
+  expect(chat.some((x) => x.startsWith("an old one"))).toBe(false);
+  expect(chat.at(-1)).toMatch(/^39 [\s\S]*\n…\n[\s\S]*end 39$/);
+  expect(chat.join("").length).toBeLessThanOrEqual(CHAT_MAX);
+  expect(chatFor([])).toEqual([]);
 });

@@ -68,7 +68,7 @@ export interface NextFacts {
   opened?: string[];
   /** when "done": the person's own words to this task, whole, oldest first, without what they quote: only these ask for a step. */
   own?: string[];
-  /** when "done": the last things they said in the conversation, whatever about: these can only hold a step back. */
+  /** when "done": what they said in the conversation since it opened, whatever about (chatFor): these can only hold a step back. */
   chat?: { at: string; text: string }[];
   /** The step a first look at that report took to be left (gists.ts). */
   maybe?: string;
@@ -153,7 +153,7 @@ export function nextPrompt(w: NextFacts): string {
     ...w.waits.slice(0, 6).map((x) => `<will_be_woken_for>${data(x.slice(0, 200))}</will_be_woken_for>`),
     ...(w.when === "done" ? [`<maybe_left>${data((w.maybe ?? "the report was not looked at yet: see for yourself").slice(0, 240))}</maybe_left>`] : []),
     ...(w.own ?? []).slice(-6).map((x) => `<their_own_words>${data(ends(x, 1500))}</their_own_words>`),
-    ...(w.chat ?? []).slice(-6).map((x) => `<they_said_in_the_conversation at="${x.at}">${data(ends(x.text, 500))}</they_said_in_the_conversation>`),
+    ...(w.chat ?? []).map((x) => `<they_said_in_the_conversation at="${x.at}">${data(x.text)}</they_said_in_the_conversation>`),
     ...(w.opened ?? []).slice(-6).map((x) => `<opened_since>${data(x.slice(0, 160))}</opened_since>`),
     ...(w.told ?? []).slice(-2).map((x) => `<ducter_told_the_person>${data(ends(x, 700))}</ducter_told_the_person>`),
     ...w.reports.slice(-3).map((r) => `<report at="${r.at}" state="${r.state}">${data(ends(r.text, 1800))}</report>`),
@@ -177,6 +177,22 @@ function stillOwed(j: { asked?: unknown; undone?: unknown; has?: unknown }, w: P
   const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   const there = (quote: unknown, texts: string[]) => typeof quote === "string" && says(quote) && texts.some((t) => bare(t).includes(bare(quote)));
   return there(j.asked, w.own ?? []) && there(j.undone, [w.reports?.at(-1)?.text ?? ""]);
+}
+
+/** What they said in the conversation goes in up to this many characters in all, one message up to that many. */
+export const CHAT_MAX = 6000;
+const CHAT_ONE = 500;
+/**
+ * What they said there that a reading can hold (D-PENDING-DONE), oldest first: by size, never by count, so a "leave it"
+ * isn't pushed out by a few messages about other things. The newest go first; when not all fit, those about this task do, and a short older one still takes the room a long one couldn't.
+ */
+export function chatFor(said: { at: string; text: string; about?: boolean }[]): { at: string; text: string }[] {
+  const all = said.map((x, i) => ({ ...x, i, text: ends(x.text, CHAT_ONE) })).reverse();
+  let room = CHAT_MAX;
+  return [...all.filter((x) => x.about), ...all.filter((x) => !x.about)]
+    .filter((x) => x.text.length <= room && ((room -= x.text.length), true))
+    .sort((a, b) => a.i - b.i)
+    .map(({ at, text }) => ({ at, text }));
 }
 
 /** The answer's shape. Ids and refs the facts don't hold are left out, never guessed. */

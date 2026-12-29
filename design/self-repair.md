@@ -279,7 +279,7 @@ The task's own step and the person's go as in the table.
 Whoever is told, it is once for one piece of work since the person's last own words (`act.done`): not again for a new report, a new file, another wording, their earlier
 words passed on again, or a task opened after it for the same words. Own words are the marked ones of a brief or a message (D1198), what they typed to the task and typed
 answers, without what they quote. For a brief in one voice they are the message it was opened on (its goal's, or the one the partner's line about it answered);
-work an agent handed over, or a Go, has none. With none on record nothing is read. What they said in the conversation goes into the reading and only holds a step back; said while it reads, it is read again.
+work an agent handed over, or a Go, has none. With none on record nothing is read. What they said in the conversation since it opened goes into the reading, up to 6,000 characters (what names or quotes the task first, then the newest), and only holds a step back; said while it reads, it is read again.
 The turn a marked task's step wakes is a marked turn (D780). A routine's round and a Ready check are not read, and get no longer question in
 their line. A report under an hour old whose line a restart lost is read once without it.
 

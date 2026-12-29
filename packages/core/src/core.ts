@@ -75,7 +75,7 @@ import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
-import { nextAsk, type NextAsk } from "./next-ask.ts";
+import { chatFor, nextAsk, type NextAsk } from "./next-ask.ts";
 import { createNextSteps, type NextSteps, type OwnSaid } from "./next-step.ts";
 import { createWork, type Work } from "./work.ts";
 import { WORK_SYSTEM } from "./straight-read.ts";
@@ -1326,7 +1326,14 @@ export function startCore(opts: CoreOptions = {}): Core {
     // Another partner's work is that partner's: neither its name nor the fact of it goes into this one's reading.
     const opened = after.flatMap((e) => (e.kind === "task_open" && conversationOfTask((e.body as Bodies["task_open"]).taskId) === conversationOfTask(id) ? [(e.body as Bodies["task_open"]).title] : []));
     const began = log.read({ stream: `task:${id}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]?.seq ?? seq;
-    const chat = log.read({ stream: conversationOfTask(id), kinds: ["user_msg"], limit: 6 }).flatMap((e) => (e.seq > began ? [{ at: e.ts.slice(0, 16), text: piecesOf(e.body as Bodies["user_msg"]).map((x) => x.text).join("\n") }] : [])).filter((x) => x.text);
+    const title = tasks.get(id)?.title?.trim() ?? "";
+    const chat = chatFor(
+      log.read({ stream: conversationOfTask(id), kinds: ["user_msg"], fromSeq: began + 1, limit: Number.MAX_SAFE_INTEGER }).flatMap((e) => {
+        const text = piecesOf(e.body as Bodies["user_msg"]).map((x) => x.text).join("\n");
+        // A reply, a quote or a mention carries the task's id; else its name in their words.
+        return text ? [{ at: e.ts.slice(0, 16), text, about: JSON.stringify(e.body).includes(`"${id}"`) || (title.length > 3 && text.includes(title)) }] : [];
+      }),
+    );
     return { ...(told.length ? { told } : {}), ...(opened.length ? { opened } : {}), ...(chat.length ? { chat } : {}) };
   };
   const ranFor = new Map<string, number>();
