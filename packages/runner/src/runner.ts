@@ -48,7 +48,6 @@ import { MEM_PLUGIN_IDS } from "@ducter/protocol/src/mem-plugins.ts";
 import { fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { directTurn, withDirectNote } from "./direct.ts";
 import { slashKeepsFirst } from "./slash-first.ts";
-import { isDucterTool } from "@ducter/protocol/src/steps.ts";
 import { questionFor, turnEndAttention } from "@ducter/protocol/src/turn-end.ts";
 import { causeOf, heldAtDoor, isOnlyDucter, isTheirs, isTurnCause, type HeldWhy, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
 
@@ -3210,36 +3209,24 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   /** D-PENDING-DOOR: whether a turn of this cause waits, and why: the one place it is asked (turn-door.ts), of what is true now. */
   function atDoor(t: TaskRt, cause: TurnCause, asksNothing = false): HeldWhy | undefined {
     if (isTheirs(cause)) return undefined;
-    const finished = () => !isBusy(t) && (cause === "nudge" || (asksNothing && ["done", "done_claimed"].includes(currentAttention(t)))) && restsDone(t);
     return heldAtDoor(cause, {
       stopped: t.stands ? "stop" : core.stalls?.paused(t.id) ? "left" : undefined,
       part: (cause === "news" || cause === "next") && !!core.stoppedByThem?.(t.id),
       unread: t.owed.some((o) => !o.waits && theirs(o)),
-      finished: finished(),
+      finished: asksNothing && !isBusy(t) && ["done", "done_claimed"].includes(currentAttention(t)) && restsDone(t),
       asksNothing,
     });
   }
 
-  /**
-   * Its last report said done, and since then only Ducter spoke and it did nothing but answer: it has nothing
-   * to report. A tool of its own, a checkpoint, words from before there were causes: then it may have.
-   */
+  /** Its last report said done, and since then only Ducter spoke (words from before there were causes: somebody may have asked). */
   function restsDone(t: TaskRt): boolean {
     const last = core.log.read({ stream: stream(t.id), kinds: ["report"], limit: 1 })[0];
     if (!last || (last.body as Bodies["report"]).state !== "done") return false;
-    const since = core.log.read({ stream: stream(t.id), fromSeq: last.seq + 1, kinds: ["task_event", "checkpoint"], limit: 5000 });
-    return since.length < 5000 && since.every((e) => {
-      if (e.kind === "checkpoint") return false;
+    return core.log.read({ stream: stream(t.id), fromSeq: last.seq + 1, kinds: ["task_event"], text: '"role":"user"', limit: 5000 }).every((e) => {
       const b = e.body as Bodies["task_event"];
       const { cause, delivered } = (b.raw ?? {}) as { cause?: unknown; delivered?: unknown };
-      if (b.role === "tool") return isDucterTool(b.tool?.name ?? "");
       return b.role !== "user" || delivered === "prefix" || (isTurnCause(cause) && isOnlyDucter(cause));
     });
-  }
-  /** Where its card stood after that report. */
-  function restedAt(t: TaskRt): Attention {
-    const states = core.log.read({ stream: stream(t.id), kinds: ["task_state"], limit: 5000 }).map((e) => (e.body as Bodies["task_state"]).attention);
-    return states.findLast((a) => a === "done" || a === "done_claimed") ?? "done_claimed";
   }
 
   /** It was to go on by itself, and waits: its next words open it, and tell it that it was cut off. */
@@ -3825,14 +3812,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // D645 (private research, 2026-11-27 §3.7, B4): every turn end, not once at start. A task told to wait for
     // the person is needs-you (with the question) until the answer reaches it; a turn that ended with
     // nothing running is stopped, never 在做. A live waiter or background job keeps it at work.
-    // Where the card goes back to when this turn owes no report: the person's own words opened it (D585), or it had
-    // said it was done and only Ducter spoke since (D-PENDING-DOOR).
-    const back = asked
-      ? (BACK_AFTER_ASKED.has(asked.before) ? asked.before : undefined)
-      : !busy && !t.dropped && !compactTurn && bg === 0 && outcome === "completed" && !stopped && !reported && !rests && currentAttention(t) === "working" && atDoor(t, "nudge") === "said_done"
-        ? restedAt(t)
-        : undefined;
-    if (!busy && !t.dropped && !compactTurn && bg === 0 && !back) {
+    if (!busy && !t.dropped && !compactTurn && bg === 0 && !(asked && BACK_AFTER_ASKED.has(asked.before))) {
       const card = core.tasks.get(t.id);
       const end = card ? turnEndAttention(card) : undefined;
       if (end && (currentAttention(t) !== end.attention || (card?.waitsFor ?? "") !== (end.waitsFor ?? "")))
@@ -3891,11 +3871,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // "I reported it to Ducter" folded the answer away, and woke the partner to say it again, hel
     // 2026-11-22), and the card goes back to where it stood when they wrote. A task still in the middle
     // of its own work (it stood at Working) owes its report as before.
-    if (back) {
+    if (asked && BACK_AFTER_ASKED.has(asked.before)) {
       t.nudged = false;
       t.stallNoted = false;
-      if (!asked) logEvent(t, { role: "system", from: "runner", raw: { held: "said_done" } }); // in the reminder's place
-      if (currentAttention(t) === "working") setState(t, back, t.residency);
+      if (currentAttention(t) === "working") setState(t, asked.before, t.residency);
       return;
     }
     await missedReport(t);
@@ -5685,14 +5664,14 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (typeof text !== "string" || (!text.trim() && !media?.length)) throw new Error("send needs non-empty text");
       if (t.dropped) throw new Error(`task ${taskId} was dropped`);
       if (from !== "user" && !conversation) text = noMarks(text); // D1198: only the partner's own passing on is marked
+      const cause = causeOf({ cause: opts?.cause, from, conversation });
       // Accepted in the order they were asked, whichever of them had to wait here.
-      const keep = opts?.keep ?? (opts?.answer === true || from !== "partner");
+      const keep = opts?.keep ?? (cause === "answer" || from !== "partner");
       // A start may take a while, and this home may be gone before it is over: the words are on the Log
       // first. The person's own too, while one is under way: an app told "Ducter is stopping" doesn't send
       // them again. A command of theirs isn't words, and is refused then.
-      const words = (from !== "user" || opts?.answer === true || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
-      const cause = causeOf({ cause: opts?.cause, from, answer: opts?.answer, conversation });
-      const w = { from, cause, keep, ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(opts?.answer ? { answer: true } : {}) };
+      const words = (from !== "user" || cause === "answer" || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
+      const w = { from, cause, keep, ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
       const logged = opts?.logged ?? (keep && words && !opts?.asksNothing ? logAccepted(t, { ...w, text }, clientId) : undefined);
       const on = { ...(clientId ? { clientId } : {}), ...(logged !== undefined ? { logged } : {}) };
       const asked: AtDoor = {};

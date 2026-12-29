@@ -102,9 +102,6 @@ partner sees it marked and sends the task back. A worker's refs are not checked 
 
 **Missing report:** if a turn ends without `report_to_main`, C sends one cheap nudge ("report
 status"). If there is still no report, the stall rule applies.
-**After a done (D-PENDING-DOOR):** when its last report said `done` and since then only Ducter spoke (news, a job's end, a
-restart) and it did nothing but answer, there is nothing to report: no nudge, no miss, and the card goes
-back where it stood. A round, a result, a hand-over, a tool of its own or a checkpoint since: it owes one.
 **The person's own turn (D585):** a turn U opened with their own words in the task's box is a
 conversation with U, answered under their words; ending with no report it is neither nudged nor a
 miss, and C puts the card back where it stood when they wrote (`done`, `done?`, `failed`,
@@ -283,7 +280,7 @@ A Stop is one act with three parts, each kept where it belongs.
 
 It is over for the turn when the turn is. The hold ends only when somebody asks the task to run again: the
 person's own words (in a chat thread too), what came of their tap on a card, the partner passing their words on (its
-own idea is turned back, D-PENDING-DOOR), a retry, a
+own idea is turned back, D-PENDING-DOOR), what they asked it to wait for after the Stop coming true, a retry, a
 start somewhere else, or a move to another agent or computer. Then everything held is said in the order it was
 given. Another model or effort (`/model`, `/effort`), a move of Ducter's own (another account, a stronger agent, a
 sign-in) and a move that is refused end nothing. A Stop with

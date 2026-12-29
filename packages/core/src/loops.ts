@@ -144,12 +144,10 @@ export interface Loops {
   /** work.ts: a round's wake reached the task: a round that couldn't start has started (its rhythm counts from now). */
   woke(taskId: string): void;
   /** work.ts: a round's wake couldn't be delivered (its computer asleep, the runner not up). */
-  wakeFailed(taskId: string, error: string): void;
+  wakeFailed(taskId: string, error: string, said?: number): void;
   /** D854: its Auto's check said no round at this wake: rest on the next one, quietly. */
   skipped(taskId: string): void;
   /** D854: a wake someone asked for (a round now, a retry of one that couldn't start): no check before it. */
-  /** The person pressed Run now for it (asked once). */
-  pressed(waiterId: string): boolean;
   forced(waiterId: string): boolean;
   /** D982: the same, without using it up (a wake someone asked for is never held). */
   isForced(waiterId: string): boolean;
@@ -172,6 +170,7 @@ interface State {
   lastHot?: number; // the latest time a turn was going
   fails: number; // failed rounds in a row
   failWhy?: string;
+  said?: number; // the person's Resume, for the round it arms (the wait's `said`)
   wakeFail?: { at: number; error: string; asleep: boolean; dev?: string };
   told?: number; // when the watchdog last said something about it
   selfRan?: number; // D999: when the watchdog last started a late round by itself, instead of asking
@@ -216,7 +215,6 @@ export function createLoops(o: {
   const moveOf = new Map<string, string>(); // D429: decisionId -> the awake computer its Go moves the task to
   const toldAs = new Map<string, OngoingHealth["state"]>(); // D481: what each open card said (late or failing)
   const firedSeen = new Set<string>(); // tasks whose own wait fired at least once (rounds)
-  const pressed = new Set<string>(); // D1214: waits armed by the person's own Run now: it ends a Stop's hold
   const forcedWakes = new Set<string>(); // D854: waits armed for a round someone asked for
   let stopped = false;
   // The keeper's own arms (a lost round, a retry, Run now, a new rhythm): not the task's pace.
@@ -301,11 +299,13 @@ export function createLoops(o: {
   function armNext(s: State, from?: NonNullable<TaskLoopBody["back"]>["from"], stoppedAt?: string): string | undefined {
     const b = s.b;
     const now = clock.now();
+    const said = s.said ? { said: s.said } : {};
+    s.said = undefined;
     rest(b.taskId, b.reason);
     let at: string | undefined;
     try {
       if (b.look && !s.spent) {
-        armOwn({ reason: b.reason, taskId: b.taskId, ...b.look });
+        armOwn({ reason: b.reason, taskId: b.taskId, ...b.look, ...said });
       } else if (b.at) {
         // D831 brief f: a file-driven `when` (days, window, clock, zone): the next firing after the
         // last wake (or now), on the person's wall clock. No firing in the year: the sweep looks again.
@@ -314,13 +314,13 @@ export function createLoops(o: {
         const next = nextFirings(b.at, Math.max(now, s.lastFire ?? now), 1, tz)[0];
         if (next === undefined) return;
         at = iso(Math.max(now + 1000, next));
-        armOwn({ reason: b.reason, taskId: b.taskId, at, wakes: "task" });
+        armOwn({ reason: b.reason, taskId: b.taskId, at, wakes: "task", ...said });
       } else {
         // D483: a look that ran out or couldn't be read is the task's to re-arm (it was told what its
         // looks saw); the promise of rounds is kept by a round at its rhythm, which wakes the task.
         const due = Math.max(now + MIN, (s.lastFire ?? now) + (b.everyMs ?? 45 * MIN));
         at = iso(due);
-        armOwn({ reason: b.reason, taskId: b.taskId, at, wakes: "task" });
+        armOwn({ reason: b.reason, taskId: b.taskId, at, wakes: "task", ...said });
       }
     } catch (err) {
       console.warn(`[loops] ${b.taskId}: could not arm its next round: ${(err as Error).message}`);
@@ -594,9 +594,8 @@ export function createLoops(o: {
     rest(taskId, s.b.reason);
     s.wakeFail = undefined;
     // The round now is its own timer, due at once; the next one follows from it.
-    const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + 1000), wakes: "task" });
+    const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + 1000), wakes: "task", ...(own ? {} : { said: log.head() + 1 }) });
     forcedWakes.add(w.waiterId);
-    if (!own) pressed.add(w.waiterId);
     for (const v of before) waiters.cancel(v.waiterId, { by: own ? "system" : "user", replacedBy: w.waiterId });
     return true;
   }
@@ -756,7 +755,7 @@ export function createLoops(o: {
       const from = s.lastFire ?? clock.now();
       const due = Math.max(clock.now() + MIN, from + m * MIN);
       if (cur || !tasks.get(taskId) || tasks.get(taskId)!.residency !== "hot") {
-        const w = armOwn({ reason: s.b.reason, taskId, at: iso(due), wakes: "task" });
+        const w = armOwn({ reason: s.b.reason, taskId, at: iso(due), wakes: "task", said: log.head() + 1 });
         if (cur) waiters.cancel(cur.waiterId, { by: "user", replacedBy: w.waiterId });
       }
       return { ok: true, nextAt: iso(due) };
@@ -823,6 +822,7 @@ export function createLoops(o: {
       if (!s || s.b.state !== "paused") return false;
       o.asked?.(taskId);
       write(s, { state: "on" });
+      s.said = log.head(); // their Resume: the round it arms is asked for
       clock.setTimeout(() => ensure(s), SETTLE_MS);
       return true;
     },
@@ -833,7 +833,7 @@ export function createLoops(o: {
       const s = loops.get(taskId);
       if (s?.wakeFail) (s.wakeFail = undefined), (s.lastFire = clock.now());
     },
-    wakeFailed(taskId, error) {
+    wakeFailed(taskId, error, said) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "on") return;
       if (o.stoppedByThem?.(taskId)) {
@@ -852,7 +852,7 @@ export function createLoops(o: {
       const before = ownWaits(taskId);
       rest(taskId, s.b.reason);
       try {
-        const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + RETRY_WAKE_MS), wakes: "task" });
+        const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + RETRY_WAKE_MS), wakes: "task", ...(said ? { said } : {}) });
         forcedWakes.add(w.waiterId);
         for (const v of before) waiters.cancel(v.waiterId, { by: "system", replacedBy: w.waiterId });
       } catch {
@@ -865,7 +865,6 @@ export function createLoops(o: {
       if (!ownWaits(taskId).length) armNext(s);
     },
     forced: (waiterId) => forcedWakes.delete(waiterId),
-    pressed: (waiterId) => pressed.delete(waiterId),
     isForced: (waiterId) => forcedWakes.has(waiterId),
     sweep,
     stop() {

@@ -26,7 +26,7 @@ export const isTurnCause = (x: unknown): x is TurnCause => (TURN_CAUSES as reado
 
 /** The person asks for it: nothing of theirs is held, and it ends what their Stop holds. */
 export const isTheirs = (c: TurnCause): boolean => c === "person" || c === "answer" || c === "compact";
-/** Only Ducter speaks, and asks for no new work: after a report that said done, such turns owe no other. A round, a result and a hand-over do. */
+/** Only Ducter speaks, and asks for no new work: finished work stays finished. A round, a result and a hand-over open it again. */
 export const isOnlyDucter = (c: TurnCause): boolean => c === "news" || c === "nudge" || c === "background" || c === "goes_on" || c === "failed" || c === "compact";
 
 /**
@@ -34,10 +34,9 @@ export const isOnlyDucter = (c: TurnCause): boolean => c === "news" || c === "nu
  *   stop          the person stopped the task; or a part of it (its rounds, its goal, a wait): then news and next steps wait
  *   left          it is paused after stopping again and again, or they left it stopped on that card
  *   unread        a word of theirs waits: that goes first
- *   said_done     its last report said done, and since then only Ducter spoke: there is nothing to report
  *   asks_nothing  news for finished work that asks nothing of it
  */
-export type HeldWhy = "stop" | "left" | "unread" | "said_done" | "asks_nothing";
+export type HeldWhy = "stop" | "left" | "unread" | "asks_nothing";
 
 export interface DoorFacts {
   /** The person's Stop stands, or the task is paused. */
@@ -58,7 +57,6 @@ export function heldAtDoor(cause: TurnCause, f: DoorFacts): HeldWhy | undefined 
   if (f.stopped) return f.stopped;
   if (f.part && (cause === "news" || cause === "next")) return "stop";
   if (f.unread && cause !== "brief") return "unread"; // the brief goes first in any task, with their words after it
-  if (cause === "nudge" && f.finished) return "said_done";
   if (cause === "news" && f.finished && f.asksNothing) return "asks_nothing";
   return undefined;
 }

@@ -101,7 +101,7 @@ describe("a task's own write", () => {
     expect(Buffer.from(sent.attachments[0].contentBase64, "base64").toString()).toBe(LETTER);
     expect(sends).toHaveLength(1);
     expect(sends[0].text).toContain("it went out");
-    expect(sends[0].opts).toEqual({ cause: "answer", answer: true }); // D1155: their tap's answer: a task they had stopped goes on with it
+    expect(sends[0].opts).toEqual({ cause: "answer" }); // D1155: their tap's answer: a task they had stopped goes on with it
     // The Log keeps the reference, never the bytes.
     expect(JSON.stringify(calls())).not.toContain(Buffer.from(LETTER).toString("base64").slice(0, 20));
   });

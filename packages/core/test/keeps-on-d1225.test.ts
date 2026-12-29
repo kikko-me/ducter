@@ -64,9 +64,9 @@ function boot(o: O = {}) {
   const copy = { look: async (): Promise<{ unpushed: number; dirty: number; head?: string } | undefined> => undefined };
   // As the real runner does: what is sent is a line in the task, and starts its turn.
   core.setRunner({
-    async send(taskId: string, text: string, _mode?: string, from = "partner", _id?: string, _media?: unknown, opts?: { answer?: boolean }) {
+    async send(taskId: string, text: string, _mode?: string, from = "partner", _id?: string, _media?: unknown, opts?: { cause?: TurnCause }) {
       sent.push({ at: clock.now(), taskId, text });
-      say("task_event", taskId, { role: "user", from, text, ...(opts?.answer ? { raw: { answer: true } } : {}) }, from === "user" ? "user" : "system");
+      say("task_event", taskId, { role: "user", from, text, ...(opts?.cause === "answer" ? { raw: { answer: true } } : {}) }, from === "user" ? "user" : "system");
       core.tasks.setState(taskId, "working", "hot");
       return { delivered: "prompted" as const };
     },

@@ -1274,6 +1274,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   let carried: Carried | undefined; // what a cut-off turn already did, for the turn that redoes it
   let requeuing = false; // queueing the triggers a restart left over
   let turn: TurnState | null = null;
+  /** The person's newest word in this turn (their message, their answer to a card): where it is in the Log. */
+  const turnWord = (): number | undefined => turn?.triggers.findLast((e) => e.seq > 0 && e.origin === "user" && (e.kind === "user_msg" || e.kind === "decision_resolved"))?.seq;
+  core.turnWords?.set(core.persona.id, turnWord);
   // D746: the files each task has shown in the conversation, by content hash: the same file is
   // shown once. A file counts only once a message carrying it is appended (a retried turn keeps it).
   // D1219 (#969): the same for a result shown as a block.
@@ -4481,11 +4484,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       // D1164: paused after stopping three times without a report: only what the user says goes to it.
       const theirs = !!turn?.triggers.some((e) => e.kind === "user_msg" && e.origin === "user");
-      // D-PENDING-DOOR: words of the turn the person's message or answer opened are theirs; anything else is your own idea.
-      const cause = theirs || turn?.triggers.some((e) => e.kind === "decision_resolved" && e.origin === "user") ? "person" : "partner";
+      // D-PENDING-DOOR: theirs is what the person said after their Stop: the word that opened this turn; the wait they
+      // asked for on this task that came true now; or, when anything they waited for came, the message of theirs you
+      // name as what this rests on ("go on when the other one is done"). Anything else is your own idea.
+      const came = turn?.triggers.flatMap((e) => (e.kind === "waiter" ? [e.body as Bodies["waiter"]] : [])) ?? [];
+      const named = came.length || turn?.triggers.some((e) => e.kind === "report") ? namedEarlier(core.log, "channel", args.earlier, new Set()).at : undefined;
+      const words = [turnWord(), ...came.filter((w) => w.taskId === args.taskId).map((w) => w.said), named];
+      const cause = words.some((at) => at !== undefined && (core.saidSinceStop?.(args.taskId, at) ?? true)) ? "person" : "partner";
       const waits = runner.atDoor?.(args.taskId, cause);
       if (waits === "stop")
-        return { ok: false, error: `Not sent: the user stopped task ${args.taskId} and has said nothing to it since. It goes on with their next words to it, never by your own idea. If they should know something about it, tell them.` };
+        return { ok: false, error: `Not sent: the user stopped task ${args.taskId}, and nothing they said after that asks for this. It goes on with their next words to it, never by your own idea. If they did say, after stopping it, that it goes on when what came now has come, call task_send again with that message in earlier. Else, if they should know something about it, tell them.` };
       if (waits === "left")
         return { ok: false, error: `Not sent: task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card. Send it nothing by yourself; it goes on with the user's answer. Say nothing about it unless they ask.` };
       // D1217: work handed over with words from outside doesn't go into a helper's task that has no mark (the gate
@@ -5604,6 +5612,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (turn?.carried?.waits.delete(args.reason)) return { ok: true, note: "That timer is already set." };
       const body: Bodies["waiter"] = { waiterId: newId("wait"), at: new Date(at).toISOString(), reason: args.reason, state: "armed" };
       if (args.taskId) body.taskId = args.taskId;
+      const said = turnWord();
+      if (said) body.said = said;
       // A wait armed in the same turn as an ask is about that ask (review 2 #4), even unlinked.
       const decisionId = (typeof args.decisionId === "string" && args.decisionId.trim()) || turn?.askedId;
       if (decisionId) body.decisionId = decisionId;

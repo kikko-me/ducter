@@ -1033,6 +1033,8 @@ export interface Bodies {
     decisionId?: string;
     routineId?: string; // a condition routine's watch (D114): firing starts a run, then it re-arms
     wakes?: "task"; // D267: a task's own timer: when due it wakes that task, not the partner
+    /** The person asked for this wait: where in the Log they said so (their message, or their tap). A Stop from before that doesn't hold what it brings; one from after does (D-PENDING-DOOR). */
+    said?: number;
     /** D297: the task's agent hit its usage limit: the task rests until `at` (the reset, or the next try when it is unknown) and carries on in the same session. */
     limit?: LimitWait;
     at?: string;

@@ -116,7 +116,7 @@ describe("the rules, alone", () => {
     expect(one({ stopped: "left" }, "left")).toEqual(own);
     expect(one({ part: true }, "stop")).toEqual(["news", "next"]);
     expect(one({ unread: true }, "unread")).toEqual(own.filter((c) => c !== "brief"));
-    expect(one({ finished: true }, "said_done")).toEqual(["nudge"]);
+    expect(TURN_CAUSES.filter((c) => heldAtDoor(c, { finished: true }))).toEqual([]);
     expect(TURN_CAUSES.filter((c) => held(c, { finished: true, asksNothing: true }) === "asks_nothing")).toEqual(["news"]);
     for (const c of TURN_CAUSES) expect(held(c, { asksNothing: true })).toBeUndefined(); // unfinished work hears it
   });
@@ -249,76 +249,20 @@ describe("a word of theirs that waits", () => {
 });
 
 describe("the reminder to report", () => {
-  test("after a report that said done, news alone: no reminder, and the card stands where it stood", async () => {
-    const a = new Agent();
-    const r = await open(a);
-    await ends(a, "done");
-    const stood = att();
-    expect(["done", "done_claimed"]).toContain(stood);
-    await say(r, "PR approved", "news");
-    expect(att()).toBe("working");
-    const from = core.states(ID).length;
-    await ends(a);
-    expect([reminders(a), att()]).toEqual([0, stood]);
-    expect(core.states(ID).slice(from).some((s) => s.startsWith("blocked"))).toBe(false); // never "stopped" on the way
-    await r.dispose();
-  });
-
-  test("the same over a restart in the middle of that turn", async () => {
+  // One in eight of those after a report that said done brought something new, and no fact told them apart: it goes.
+  test("news after done owes one, over a restart too; under a Stop it doesn't", async () => {
     const a = new Agent();
     let r = await open(a);
     await ends(a, "done");
     await say(r, "PR approved", "news");
+    await ends(a);
+    expect(reminders(a)).toBe(1);
+    await ends(a, "done");
+    await say(r, "PR changed", "news");
     await settle();
     await r.dispose();
     r = home(a);
-    await waitFor(() => a.read.length === 3, "goes on");
-    await ends(a);
-    expect([reminders(a), ["done", "done_claimed"].includes(att())]).toEqual([0, true]);
-    await r.dispose();
-  });
-
-  const asks: [string, (r: Runner) => Promise<unknown>][] = [
-    ["a round of its loop", (r) => say(r, "It's time", "rhythm")],
-    ["another task's hand-over", (r) => say(r, "They found this", "handover")],
-    ["what it waited for", (r) => say(r, "CI is green", "result")],
-    ["its next step", (r) => say(r, "Go on with it", "next")],
-    ["the partner's own idea", (r) => say(r, "Also do this", "partner")],
-    ["words from a Ducter before there were causes", (r) => (r.send as (...x: unknown[]) => Promise<unknown>)(ID, "OLD", undefined, "partner")],
-  ];
-  for (const [what, send] of asks)
-    test(`${what} after done owes a report`, async () => {
-      const a = new Agent();
-      const r = await open(a);
-      await ends(a, "done");
-      await send(r);
-      await ends(a);
-      expect(reminders(a)).toBe(1);
-      await r.dispose();
-    });
-
-  for (const [tool, owes] of [["Bash", 1], ["mcp__ducter__task_read", 0]] as const)
-    test(`news after done that it used ${tool} for ${owes ? "owes one" : "doesn't"}`, async () => {
-      const a = new Agent();
-      const r = await open(a);
-      await ends(a, "done");
-      await say(r, "They ask for a change", "news");
-      a.last.emit({ role: "tool", tool: { name: tool, input: "{}", ok: true } } as HarnessEvent);
-      await ends(a);
-      expect(reminders(a)).toBe(owes);
-      await r.dispose();
-    });
-
-  test("news after done that it did work for (it saved where it is) owes one too; so does news with no done before it", async () => {
-    const a = new Agent();
-    const r = await open(a);
-    await ends(a, "done");
-    await say(r, "They ask for a change", "news");
-    await core.call("checkpoint", { text: "Fixed what they asked." }, ID);
-    await ends(a);
-    expect(reminders(a)).toBe(1);
-    await ends(a, "progress");
-    await say(r, "PR approved", "news");
+    await waitFor(() => a.read.at(-1) !== "PR changed", "goes on");
     await ends(a);
     expect(reminders(a)).toBe(2);
     await r.dispose();

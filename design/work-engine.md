@@ -93,15 +93,18 @@ asked where words wait, and again as the turn opens, for what came while a sessi
 
 - **It holds what goes against the person:** a stop of theirs (of a part, such as its rounds or goal: news and next steps only), and a word of theirs still
   unread: the turn is that word's, with what Ducter had to say ahead of it in the same turn, so nothing is read out of order.
-- **It holds what asks for nothing:** a reminder to report after a report that said done; news of a pull request to a finished task that needs nothing from it. Held news
-  is kept for the next turn, never dropped. The reminder is held only when nothing but Ducter spoke since that report and the task did nothing but answer: a tool
-  of its own, a checkpoint, a round, a result, a hand-over, and it goes. Of the news only a merge with nothing beside it asks nothing: passed checks and
-  other tasks' findings were useful too often.
+- **What they said after a stop ends it, also when it comes due later.** "Stop, and go on when X is done" is one word of theirs. A wait or a time set in a turn their words opened,
+  or by their own tap, keeps where in the Log they said so (`waiter.said`); when it comes true it starts the task if that is later than the stop (or the pause) that stands, over a
+  restart too. Set before the stop, or by the partner's own idea, it is held and heard with their next words. When what came has no wait of its own (another
+  task's report), the partner names their message (`earlier`), and code looks only at whether it was said after the stop: that it means this task is the partner's reading.
+- **It holds what asks for nothing:** a merge with nothing beside it, to finished work, kept for its next turn, never dropped. Passed checks and other tasks' findings were useful
+  too often. **Not the reminder after a report that said done.** Holding it was built and taken out: of 84 in the real week, 11 brought new evidence or
+  a report that no longer said done (1 in 8), and no fact at hand tells those apart: not the news before it, the evidence in the done report, what the task had written or how
+  long it had answered. No evidence in the done report was the one clean group (0 of 12), but 11 of the 12 were one task.
 - **It counts, and doesn't judge by count.** In the real week, what a budget would have held was useful nearly as often as the rest (30 to 44% against 46%). So a budget only
   is read out of the causes afterwards (`scripts/turn-door.ts`, counts only), with the turns begun while the last one wasn't heard; it never silently holds.
-- **On the real week** (4,401 turns the person didn't start, the rule run over ids, kinds and counts): 98 wait or join another turn. 84 reminders and 2 merges
-  start nothing; 11 go in with the person's unread word; 1 waits for a stop. After 14 of the 84 the task had listed something new in its second report; in none
-  of the 98 had it changed a file, committed or asked anything. So the door saves about one turn in fifty. Its worth is the word of the person's that holds everywhere, and
+- **On the real week** (4,401 turns the person didn't start, the rule run over ids, kinds and counts): 14 wait or join another turn: 2 merges start nothing, 11 go in with
+  the person's unread word, 1 waits for a stop. So the door saves next to nothing by itself. Its worth is the word of the person's that holds everywhere, and
   knowing why each turn started; the many turns of rounds and news are the decider's.
 - **The runner opens turns by itself for a closed list only:** going on after a restart, a background job that ended, a failed turn once, the first brief.
 - The partner passing on the person's words, or their answer to a card, counts as them. Its own ideas go through the door like anyone's: under a stop it hears that, and why.

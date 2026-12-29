@@ -91,6 +91,8 @@ export interface NextSteps {
   read(taskId: string, more?: Partial<NextFacts>): Promise<NextRead | undefined>;
   /** The person stopped, paused or ended it, and has said nothing to it since: nobody pushes it on. */
   stoppedByThem(taskId: string): boolean;
+  /** Whether what they said there came after the Stop that stands, or after it was paused (D-PENDING-DOOR). */
+  saidSinceStop(taskId: string, seq: number): boolean;
   /** Something outside its record changed whose step it is: looked at again, when it rests. */
   again(taskId: string): void;
   /** Every step left is another's, and news Ducter watches for will say it came: its own timer adds nothing. */
@@ -183,10 +185,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   /** The person's last Stop, pause or end of it: by the task's session, its wait, its rounds, its goal. */
   const stops = new Map<string, Map<string, number>>();
   const ofRoutine = new Map<string, number>();
+  /** When it was last paused for stopping again and again, or left so on that card (D1164). */
+  const pausedAt = new Map<string, number>();
   /** The person's last answer to a question of it: `answered` keeps only the last three, whoever gave them. */
   const theirs = new Map<string, number>();
   /** D1222: cards the person hasn't answered, and each task's questions that were kept from them (step: how the work stood then). */
-  const cards = new Map<string, { taskId?: string; text: string; /** D1221: the task whose text this Auto card puts in. */ wrote?: string }>();
+  const cards = new Map<string, { taskId?: string; text: string; /** D1221: the task whose text this Auto card puts in. */ wrote?: string; stalled?: true }>();
   type Kept = { seq: number; b: Bodies["ask_read"]; step?: string };
   const kept = new Map<string, Kept[]>();
   let live = false;
@@ -196,15 +200,22 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     seq === undefined ? m.delete(by) : m.set(by, seq);
     stops.set(taskId, m);
   };
+  const lastStop = (taskId: string): number => {
+    const routine = o.round?.(taskId);
+    return Math.max(0, ...(stops.get(taskId)?.values() ?? []), (routine && ofRoutine.get(routine)) || 0);
+  };
+  const saidSinceStop = (taskId: string, seq: number): boolean => seq > Math.max(lastStop(taskId), pausedAt.get(taskId) ?? 0);
   const fold = (e: LogEvent) => {
     if (e.kind === "decision") {
       const b = e.body as Bodies["decision"];
-      cards.set(b.decisionId, { ...(b.taskId ? { taskId: b.taskId } : {}), text: `${b.question}\n${b.goLabel}`, ...(b.keep?.words?.task ? { wrote: b.keep.words.task } : {}) });
+      cards.set(b.decisionId, { ...(b.taskId ? { taskId: b.taskId } : {}), text: `${b.question}\n${b.goLabel}`, ...(b.keep?.words?.task ? { wrote: b.keep.words.task } : {}), ...(b.stalled ? { stalled: true as const } : {}) });
+      if (b.stalled && b.taskId) pausedAt.set(b.taskId, e.seq);
       if (b.taskId) questions.set(b.decisionId, { taskId: b.taskId, question: b.question.slice(0, 400) });
     } else if (e.kind === "decision_resolved") {
       const b = e.body as Bodies["decision_resolved"];
       const q = questions.get(b.decisionId);
       const card = cards.get(b.decisionId);
+      if (card?.stalled && card.taskId) pausedAt.set(card.taskId, e.seq);
       cards.delete(b.decisionId);
       // Closed without their answer: whoever else rests on that pull request may have to ask now.
       if (live && card?.taskId && b.by !== "user") for (const { ref } of o.prs(card.taskId)) for (const id of o.onPr(ref)) if (id !== card.taskId) again(id);
@@ -230,6 +241,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       const b = e.body as Bodies["waiter"];
       if (b.state === "cancelled" && b.replacedBy) return;
       if (!b.taskId || b.limit || b.wakes === undefined && b.routineId) return;
+      // What they asked for after it came: from there it goes on, as with a word of theirs.
+      if (b.state === "fired" && b.said && saidSinceStop(b.taskId, b.said)) theirs.set(b.taskId, e.seq);
       if (e.origin === "user") stop(b.taskId, "wait", b.state === "cancelled" ? e.seq : undefined);
     } else if (e.kind === "task_event") {
       const b = e.body as Bodies["task_event"];
@@ -242,6 +255,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   for (const e of [
     ...log.read({ fromSeq: 0, limit: ALL, kinds: [...FOLDED] }),
     ...log.read({ fromSeq: 0, limit: ALL, kinds: ["waiter"], has: ["cancelled"] }).filter((e) => e.origin === "user"),
+    ...log.read({ fromSeq: 0, limit: ALL, kinds: ["waiter"], has: ["said"] }).filter((e) => !((e.body as Bodies["waiter"]).state === "cancelled" && e.origin === "user")),
     ...log.read({ fromSeq: 0, limit: ALL, kinds: ["task_event"], has: ["stands"] }),
     ...log.read({ fromSeq: 0, limit: ALL, kinds: ["task_event"], has: ["endedByPerson"] }),
   ].sort((a, b) => a.seq - b.seq)) fold(e);
@@ -250,8 +264,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const lastWord = (taskId: string) => Math.max(o.said(taskId).reduce((n, x) => Math.max(n, x.seq), 0), theirs.get(taskId) ?? 0);
   /** The person stopped, paused or ended it and has said nothing to it since. */
   const stoppedByThem = (taskId: string): boolean => {
-    const routine = o.round?.(taskId);
-    const at = Math.max(0, ...(stops.get(taskId)?.values() ?? []), (routine && ofRoutine.get(routine)) || 0);
+    const at = lastStop(taskId);
     return at > 0 && at > lastWord(taskId);
   };
 
@@ -546,6 +559,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     facts,
     read: async (taskId, more) => (more ? ((f) => f && read(taskId, { ...f, ...more }))(await facts(taskId)) : read(taskId)),
     stoppedByThem,
+    saidSinceStop,
     again,
     waitsElsewhere(taskId) {
       const l = reads.get(taskId);

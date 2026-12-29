@@ -292,7 +292,7 @@ export function createOngoing(o: {
     o.loops?.resume(id);
     for (const w of p.waiters) {
       const { unmet: _u, observed: _o, ...rest } = w;
-      const body: Bodies["waiter"] = { ...rest, state: "armed" };
+      const body: Bodies["waiter"] = { ...rest, state: "armed", said: o.log.head() + 1 }; // their Resume, now or at the time they gave
       if (body.until && Date.parse(body.until) <= clock.now()) delete body.until;
       o.log.append({ stream: "channel", origin: "user", kind: "waiter", body });
     }

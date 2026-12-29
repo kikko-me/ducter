@@ -1069,7 +1069,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
       // throw here, so the runner never loses it (held for the next words, or for its computer) and
       // makes the card true when it can't carry on; the throw that still comes is only logged.
-      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, { cause: "answer", answer: true });
+      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, { cause: "answer" });
     },
   });
   // D815: 说一声就改: what the partner can set by talk, and the floor card's Go, through settings.set.
@@ -1266,6 +1266,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D1214: and while what is left is another's, on a pull request Ducter watches.
     waitsElsewhere: (taskId) => !!nextSteps?.waitsElsewhere(taskId),
     stoppedByThem: (taskId) => !!nextSteps?.stoppedByThem(taskId),
+    saidSinceStop: (taskId, seq) => nextSteps?.saidSinceStop(taskId, seq) ?? true,
+    turnWord: (p) => api.turnWords!.get(p ?? persona.id)?.(),
     // D1214: a program that runs on for hours is said with how long: the list hears each hour, though the look saw nothing new.
     looked: (w, since) => {
       const n = w.taskId && watchesOwnProgram(w.check, tasks.get(w.taskId)?.place ?? { kind: "none" }) ? longRun(since, clock.now()) : 0;
@@ -2021,7 +2023,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     talk: work.talk,
     commit: async (taskId) => commitOf(await runner?.onlyHere?.(taskId)),
     stopped: (taskId) => !!nextSteps?.stoppedByThem(taskId),
-    send: (taskId, text, media, go) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, media.length ? media : undefined, go ? { cause: "answer", answer: true } : { cause: "handover" }) : Promise.reject(new Error("runner is not available"))),
+    send: (taskId, text, media, go) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, media.length ? media : undefined, go ? { cause: "answer" } : { cause: "handover" }) : Promise.reject(new Error("runner is not available"))),
     ...(opts.bringCall ? { call: opts.bringCall } : {}),
     now: () => clock.now(),
   }));
@@ -2037,7 +2039,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     call: opts.bringCall ?? computerCall(() => workersRef),
     lang: () => langNow(),
     // D1155: what came of the person's own tap: their answer, so it ends a Stop's hold.
-    send: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "answer", answer: true }) : Promise.reject(new Error("runner is not available"))),
+    send: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "answer" }) : Promise.reject(new Error("runner is not available"))),
   });
   const keys = createKeys({ dataDir, mcp, log, decisions, store: autofill.store, tasks, copy: keyCopy, ...(opts.keyWaitMs !== undefined ? { waitMs: () => opts.keyWaitMs! } : {}) });
   autofill.keys = keys;
@@ -2208,7 +2210,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     clock,
     other: async (id) => limitWaits.handTo(id, tasks.get(id)?.harness ?? ""),
     hand: async (id, to) => (await loadout.switchTask(id, to.harness, to.model, runner)).ok,
-    tell: async (id, text) => runner?.send(id, text, undefined, "ducter", undefined, undefined, { cause: "answer", answer: true }),
+    tell: async (id, text) => runner?.send(id, text, undefined, "ducter", undefined, undefined, { cause: "answer" }),
     goOn: (id) => runner?.goOn?.(id),
     leaves: (id) => workRef?.routines.leaves(id),
     // Its own rounds rest; an Auto whose one round this was goes on (its next round is another task).
@@ -2486,7 +2488,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!runner) return false;
       // D974: a word in the thread is never lost: when the run's session can't start
       // it is held and goes first with the next session (hel 2026-12-10, 「在 GA 流程了么？」).
-      await runner.send(taskId, text, undefined, "partner", undefined, media?.length ? media : undefined, { keep: true, ...(owner ? { cause: "answer", answer: true } : { cause: "handover" }) });
+      await runner.send(taskId, text, undefined, "partner", undefined, media?.length ? media : undefined, { keep: true, ...(owner ? { cause: "answer" } : { cause: "handover" }) });
       return true;
     },
     // D1018: the owner's own word in the run's thread answers its open card, as their tap would.
@@ -2819,6 +2821,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   // #371: the partner's task_send mode end goes through the one end every door uses (D633).
   api.stalls = stalls;
   api.stoppedByThem = (id) => !!nextSteps?.stoppedByThem(id);
+  api.saidSinceStop = (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true;
+  api.turnWords = new Map();
   api.endTask = (id, reason) => work.endTask(id, reason);
   api.projectChange = (change) => {
     const r = projects.change(change);
@@ -5749,7 +5753,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       for (const u of decisions.takeUnforwarded()) {
         console.warn(`[core] re-sending the answer to ${u.decisionId} that ${u.taskId} never got (restart)`);
         void Promise.resolve()
-          .then(() => r.send(u.taskId, u.text, undefined, u.from, undefined, undefined, { cause: "answer", answer: true, ...(u.logged !== undefined ? { logged: u.logged } : {}) }))
+          .then(() => r.send(u.taskId, u.text, undefined, u.from, undefined, undefined, { cause: "answer", ...(u.logged !== undefined ? { logged: u.logged } : {}) }))
           .catch((err) => console.error(`[core] re-sending ${u.decisionId} to ${u.taskId} failed:`, (err as Error).message));
       }
     },

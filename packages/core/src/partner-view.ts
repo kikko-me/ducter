@@ -360,6 +360,8 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
       : {}),
     ...(core.goesFor ? { goesFor: (taskId: string) => (whose.ofTask(taskId) === id ? core.goesFor!(taskId) : []) } : {}),
     ...(o.activity ? { activity: o.activity } : {}),
+    ...(core.saidSinceStop ? { saidSinceStop: core.saidSinceStop } : {}),
+    ...(core.turnWords ? { turnWords: core.turnWords } : {}),
     ...(rawSpine ? { spine: scopedSpine(rawSpine, id) } : {}),
     ...(core.browser ? { browser: core.browser } : {}),
     ...(core.phone ? { phone: core.phone } : {}),

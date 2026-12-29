@@ -10,6 +10,7 @@ import { directOnly, directOnlyWhy, fill, harnessName, words } from "@ducter/pro
 import { langOfText } from "./lang.ts";
 import { urlArgv, WATCH_MAX_ITEMS } from "@ducter/protocol/src/watch.ts";
 import type { LogStore, Runner, WorkerLink, WorkerLinks } from "@ducter/protocol/src/internal.ts";
+import type { TurnCause } from "@ducter/protocol/src/turn-door.ts";
 import { CHECK_MAX_OUTPUT, describeCheck, describePredicate, validateCheck } from "@ducter/protocol/src/checks.ts";
 import { jsonArg, jsonText } from "@ducter/protocol/src/tool-schema.ts";
 import { runCheck, type CheckResult, type Exec } from "@ducter/protocol/src/checks-run.ts";
@@ -101,6 +102,10 @@ export interface WorkOptions {
   waitsElsewhere?: (taskId: string) => boolean;
   /** D1214: the person stopped it, and has said nothing to it since. */
   stoppedByThem?: (taskId: string) => boolean;
+  /** D-PENDING-DOOR: what the person said there came after their Stop of it, or its pause. */
+  saidSinceStop?: (taskId: string, seq: number) => boolean;
+  /** Where the person's word is that opened this partner's turn. */
+  turnWord?: (persona?: string) => number | undefined;
   /** D1214: a wait's look that ran and found it not over yet. */
   looked?: (w: Bodies["waiter"], since?: string) => void;
   /** D1164: a task paused after stopping again and again without a report, and the person's tap that ends it (stalls.ts). */
@@ -433,8 +438,10 @@ export function createWork(o: WorkOptions): Work {
     return r.ok ? { ok: true, data: r.result } : { ok: false, error: r.error };
   };
 
+  /** The person asked for this wait after they stopped the task, or after it was paused: what it brings is their word (D-PENDING-DOOR). */
+  const goesOn = (w: Bodies["waiter"]): boolean => !!w.taskId && !!w.said && (o.saidSinceStop?.(w.taskId, w.said) ?? true);
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), goesOn: (w) => goesOn(w), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
   const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   /**
    * D1225: what a task waits for that is real and hasn't answered: a look or an event it set, the checks on its
@@ -526,9 +533,18 @@ export function createWork(o: WorkOptions): Work {
     if (to !== now.attention || now.residency !== "parked") tasks.setState(taskId, to, "parked");
   };
 
+  /** It stays as it is and hears this later: paused (D1164), or stopped by the person. A round is let go instead: its next one comes. */
+  const holds = (taskId: string, cause: TurnCause, round = false): boolean => {
+    const why = o.runner()?.atDoor?.(taskId, cause);
+    return why === "left" || (why === "stop" && !round);
+  };
   /** A task's own wait fired: the wake it hears (a round of a task in rounds: its Keep, its rules, its note). */
   function wakeRound(w: Bodies["waiter"] & { taskId: string }, card: NonNullable<ReturnType<typeof tasks.get>>, checked?: string) {
-    const paused = !!o.stalls?.paused(w.taskId); // D1164: what it waited for came: it hears it when it goes on
+    const loop = !w.limit ? loops.get(w.taskId) : undefined;
+    const theirs = goesOn(w);
+    if (theirs && o.stalls?.paused(w.taskId)) o.stalls.asked(w.taskId);
+    const cause: TurnCause = theirs ? "person" : w.limit ? "goes_on" : loop?.state === "on" ? "rhythm" : "result";
+    const paused = holds(w.taskId, cause, loop?.state === "on"); // what it waited for came: it hears it when it goes on
     if (card.attention === "blocked" && !paused) tasks.setState(w.taskId, "working", card.residency);
     const c = wordsOf(w.reason);
     const timer = kindOf(w) === "timer";
@@ -538,7 +554,6 @@ export function createWork(o: WorkOptions): Work {
     // D297: the agent's usage limit reset (or it is time to try again): the same session carries on.
     const wake = w.limit ? limitWake(w.limit.harness, w.reason) : fill(timer ? c.time : seen ? c.overSeen : c.over, { reason: w.reason, seen });
     // D429: a round of a task in rounds says how a round ends (progress; done only for the person's until).
-    const loop = !w.limit ? loops.get(w.taskId) : undefined;
     // D540: the person's one-off ask for this round and what they allowed without asking come with it.
     const note = loop?.state === "on" ? o.roundNote?.(w.taskId, langOfText(w.reason)) : undefined;
     // D593: a Keep's round hears the Keep first, verbatim, every round (taken after the note: the
@@ -560,9 +575,9 @@ export function createWork(o: WorkOptions): Work {
     const text = w.limit ? said : withPRs(w.taskId, `${said}${found}${app ? `\n\n${app}` : ""}`);
     const r = o.runner();
     // D427: a round that can't start (its computer asleep, the runner not up yet) is tried again by the keeper.
-    if (!r) loops.wakeFailed(w.taskId, "the runner isn't up yet");
+    if (!r) loops.wakeFailed(w.taskId, "the runner isn't up yet", w.said);
     else
-      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, loops.pressed(w.waiterId) ? { cause: "person" } : { cause: w.limit ? "goes_on" : loop?.state === "on" ? "rhythm" : "result", ...(paused ? { keep: true } : {}) }).then(() => loops.woke(w.taskId!)).catch((err) => {
+      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, { cause, ...(paused ? { keep: true } : {}) }).then(() => loops.woke(w.taskId!)).catch((err) => {
         console.warn(`[work] could not wake ${w.taskId}: ${(err as Error).message}`);
         loops.wakeFailed(w.taskId!, (err as Error).message);
       });
@@ -603,7 +618,7 @@ export function createWork(o: WorkOptions): Work {
       const n = ranOutStreak(w.taskId);
       const text = withPRs(w.taskId, n >= RAN_OUT_ASK ? fill(c.ranOutAsk, { reason: w.reason, until: w.until ?? "", facts, n: String(n) }) : w.cantTell ? fill(c.cantTell, { reason: w.reason, why: w.cantTell, facts }) : fill(c.ranOut, { reason: w.reason, until: w.until ?? "", facts }));
       const deadline = () => tasks.setState(w.taskId!, "needs_you", card.residency, fill(c.deadline, { reason: w.reason }));
-      const paused = !!o.stalls?.paused(w.taskId);
+      const paused = !goesOn(w) && holds(w.taskId, "result"); // one they asked for themselves ran out: their card says so
       if (card.attention === "blocked" && !paused) tasks.setState(w.taskId, "working", card.residency);
       const r = o.runner();
       if (!r) deadline();
@@ -806,7 +821,8 @@ export function createWork(o: WorkOptions): Work {
     }
   };
 
-  const waitFor = async (a: { reason?: string; taskId?: string; check?: CheckSpec; event?: EventSpec; judge?: string; everyMinutes?: number; untilISO?: string; unmetSays?: string; afterMinutes?: number; atISO?: string }, ctx: { role: string; taskId?: string }) => {
+  const waitFor = async (a: { reason?: string; taskId?: string; check?: CheckSpec; event?: EventSpec; judge?: string; everyMinutes?: number; untilISO?: string; unmetSays?: string; afterMinutes?: number; atISO?: string }, ctx: { role: string; taskId?: string; persona?: string }) => {
+    const said = ctx.role === "partner" ? o.turnWord?.(ctx.persona) : undefined;
     const taskId = ctx.role === "task" ? ctx.taskId : a.taskId;
     const reason = String(a.reason ?? "").trim();
     // D594: a task on an agent that works only when the person asks never rests on a wait that
@@ -859,6 +875,7 @@ export function createWork(o: WorkOptions): Work {
         ...(a.everyMinutes ? { everyMs: a.everyMinutes * 60_000 } : {}),
         ...(a.untilISO ? { until: a.untilISO } : {}),
         ...(a.unmetSays && a.check?.failWhen ? { unmetSays: String(a.unmetSays) } : {}),
+        ...(said ? { said } : {}),
       });
       return {
         ok: true,

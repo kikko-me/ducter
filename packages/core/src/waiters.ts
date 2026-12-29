@@ -61,6 +61,8 @@ export interface ArmInput {
   at?: string;
   /** D267: a task's own timer wakes the task (taskId), not the partner. */
   wakes?: "task";
+  /** Where in the Log the person asked for it (D-PENDING-DOOR). */
+  said?: number;
   /** D297: the timer is a wait on the agent's usage limit (core/src/limits.ts). */
   limit?: Bodies["waiter"]["limit"];
   check?: CheckSpec;
@@ -568,6 +570,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       if (input.wakes === "task" && input.taskId && body.at) body.wakes = "task";
       if (input.limit && body.wakes === "task") body.limit = input.limit;
       if (input.held) body.held = true;
+      if (input.said) body.said = input.said;
       if (input.unmetSays?.trim()) body.unmetSays = clip(input.unmetSays.trim(), 160);
       log.append({ stream: "channel", origin: "waiter", kind: "waiter", body });
       return body;

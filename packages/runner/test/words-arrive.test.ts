@@ -1444,7 +1444,7 @@ describe("a task that is over, stopped, or moving", () => {
     await rest(a);
     a.last.vanish();
     a.missing = true;
-    await r.send(ID, "W1", undefined, "user", undefined, undefined, { answer: true });
+    await r.send(ID, "W1", undefined, "user", undefined, undefined, { cause: "answer" });
     await r.send(ID, "W2", undefined, "user");
     const raw = steps().map((e) => e.body.raw as { undelivered?: number; notArrived?: number[] }).filter((x) => x?.undelivered).at(-1)!;
     expect(raw).toMatchObject({ undelivered: seqOf("W2"), notArrived: [seqOf("W1"), seqOf("W2")] });

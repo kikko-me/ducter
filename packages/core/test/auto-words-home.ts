@@ -44,9 +44,9 @@ export function boot(dir: string, wordsAsk: KeepWordsAsk | undefined = fine, slo
   const files = new Map<string, Uint8Array>();
   core.setRunner({
     harness: { start: async () => ({}) as never, available: async () => [] },
-    async send(taskId: string, text: string, _m?: string, from?: string, _c?: string, _media?: unknown, opts?: { answer?: boolean }) {
+    async send(taskId: string, text: string, _m?: string, from?: string, _c?: string, _media?: unknown, opts?: { cause?: string }) {
       sent.push({ taskId, text, ...(from ? { from } : {}) });
-      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "user", from: from as "ducter", text, ...(opts?.answer ? { raw: { answer: true } } : {}) } });
+      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "user", from: from as "ducter", text, ...(opts?.cause === "answer" ? { raw: { answer: true } } : {}) } });
       return { delivered: "prompted" as const };
     },
     async fileOpen(path: string, taskId?: string, only?: boolean) {

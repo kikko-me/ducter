@@ -241,7 +241,7 @@ test("a word of the person's or a report between two stops starts the row over; 
       if (i === 6) break;
       const go = (text: string, from: string | undefined, o: object) => b.runner.send(id, text, undefined, from as never, undefined, undefined, o);
       if (i % 2) await go("go on", undefined, { conversation: true });
-      else if (between === "answer") await go("go on", "ducter", { answer: true });
+      else if (between === "answer") await go("go on", "ducter", { cause: "answer" });
       else {
         // A turn the person opened there owes no report (research/108): the next one does.
         if (between === "report") b.core.log.append({ stream: `task:${id}`, origin: "task", kind: "report", body: { taskId: id, state: "progress", summary: "Two checks are left.", questions: [], evidence: [] } });

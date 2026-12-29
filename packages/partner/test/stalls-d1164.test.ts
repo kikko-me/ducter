@@ -141,3 +141,68 @@ test("D-PENDING-DOOR: under the person's Stop the partner's own idea is turned b
   expect(answers[0]!.error).toContain("the user stopped task t_rel");
   expect(said).toEqual(["person"]);
 });
+
+test("D-PENDING-DOOR: what they asked for after their Stop goes when it comes, in a turn of the partner's own; what they said before it, or a wait of its own idea, doesn't", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-door-"));
+  stops.push(() => rmSync(dir, { recursive: true, force: true }));
+  const clock = new FakeClock();
+  const fc = fakeCore(clock, dir);
+  const said: string[] = [];
+  let args: object = {};
+  let answer: { ok: boolean; error?: string } | undefined;
+  const fr = fakeRunner(async (_i, s) => {
+    answer = (await fc.callTool("task_send", { taskId: "t_rel", text: "go on", ...args })) as never;
+    s.say("OK.");
+    s.end();
+  });
+  fr.bindCards(fc.cards);
+  const at = new Date(clock.now()).toISOString();
+  fc.cards.set("t_rel", { taskId: "t_rel", title: "Release", project: "", place: { kind: "none" }, harness: "codex", attention: "blocked", residency: "parked", openedAt: at, updatedAt: at } as never);
+  const log = (kind: string, body: object, origin: string, stream = "channel") => fc.core.log.append({ stream, origin, kind, body } as never);
+  const before = log("user_msg", { text: "go on once the icons are in" }, "user").seq;
+  const stop = fc.core.log.head();
+  const after = log("user_msg", { text: "carry on with the release when the site is done" }, "user").seq;
+  fr.runner.atDoor = (_id, cause) => (cause === "person" ? undefined : "stop");
+  (fc.core as { saidSinceStop?: unknown }).saidSinceStop = (_id: string, seq: number) => seq > stop;
+  const send = fr.runner.send.bind(fr.runner);
+  fr.runner.send = (async (...a: Parameters<typeof send>) => (said.push(a[6].cause), send(...a))) as never;
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
+  stops.push(() => partner.close());
+  const comes = async (e: ReturnType<typeof log>, more: object = {}) => ((args = more), (answer = undefined), partner.onTrigger(e), await partner.idle(), answer?.ok);
+  const timer = (more: object) => log("waiter", { waiterId: `w_${fc.core.log.head()}`, reason: "the site is done", state: "fired", at, ...more }, "waiter");
+  const report = () => log("report", { taskId: "t_x", state: "done", summary: "Done.", questions: [], evidence: [] }, "task", "task:t_x");
+  // A time they asked for, on this task.
+  expect(await comes(timer({ taskId: "t_rel", said: after }))).toBe(true);
+  expect(await comes(timer({ taskId: "t_rel", said: before }))).toBe(false);
+  expect(await comes(timer({ taskId: "t_rel" }))).toBe(false);
+  expect(await comes(timer({ taskId: "t_x", said: after }))).toBe(false); // about something else
+  // Another task is done, which they said this one waits for: their message, named.
+  expect(await comes(report())).toBe(false);
+  expect(answer!.error).toContain("in earlier");
+  expect(await comes(report(), { earlier: ["carry on with the release"] })).toBe(true);
+  expect(await comes(report(), { earlier: ["go on once the icons"] })).toBe(false);
+  expect(await comes(report(), { earlier: ["never said"] })).toBe(false);
+  expect(said).toEqual(["person", "person"]);
+});
+
+test("D-PENDING-DOOR: a time set in a turn their words opened says where those are; one of the partner's own doesn't", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-door-"));
+  stops.push(() => rmSync(dir, { recursive: true, force: true }));
+  const clock = new FakeClock();
+  const fc = fakeCore(clock, dir);
+  let n = 0;
+  const fr = fakeRunner(async (_i, s) => {
+    await fc.callTool("wait_until", { at: new Date(clock.now() + 3_600_000).toISOString(), reason: `the release goes on ${++n}` });
+    s.say("OK.");
+    s.end();
+  });
+  fr.bindCards(fc.cards);
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
+  stops.push(() => partner.close());
+  const word = fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "go on with it in an hour" } });
+  partner.onTrigger(word);
+  await partner.idle();
+  partner.onTrigger(fc.core.log.append({ stream: "task:t_x", origin: "task", kind: "report", body: { taskId: "t_x", state: "done", summary: "Done.", questions: [], evidence: [] } } as never));
+  await partner.idle();
+  expect(fc.events.filter((e) => e.kind === "waiter").map((e) => (e.body as { said?: number }).said)).toEqual([word.seq, undefined]);
+});
