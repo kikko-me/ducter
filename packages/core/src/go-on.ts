@@ -11,7 +11,7 @@ export interface GoOnDeps {
   runner: () => Runner | undefined;
   /** It rests on a wait of its own that comes by itself (never its agent's limit). */
   waits: (taskId: string) => boolean;
-  /** The waits a Stop held are back. False: it held none. */
+  /** The waits a Stop held are back, and those they had paused before it. False: there were none. */
   bringBack: (taskId: string) => boolean;
   /** It is paused after stopping again and again: its card asks, or they left it so (D1164). */
   paused: (taskId: string) => boolean;
@@ -52,7 +52,8 @@ export function createGoOn(d: GoOnDeps) {
       // Nothing of its was cut off: it goes on as it stood, with what came in meanwhile, and a question asks again.
       if (held || over || (st.rested && (st.came > 0 || c.attention === "needs_you"))) return r.endStop?.(taskId), { ok: true, did: "back" };
     } else if (!st && !d.paused(taskId) && (c.attention === "working" || c.attention === "queued" || (c.attention === "needs_you" && !!c.pendingDecisionId) || c.residency === "offline" || (!FINISHED.has(c.attention) && d.waits(taskId)))) return { ok: true, did: "nothing" };
-    if (o.words && c.attention !== "dropped") return { ok: true, did: "told", ...(await r.send(taskId, o.words, undefined, "user", `past_${Date.now().toString(36)}`, undefined, { cause: "person" })) };
-    return { ok: true, did: "told", ...(await r.reopen(taskId)) };
+    const told = o.words && c.attention !== "dropped" ? await r.send(taskId, o.words, undefined, "user", `past_${Date.now().toString(36)}`, undefined, { cause: "person" }) : await r.reopen(taskId);
+    if (st?.why === "stop") d.bringBack(taskId); // only once it was told: their Stop ended with it, a wait they had paused before it didn't
+    return { ok: true, did: "told", ...told };
   }
 }

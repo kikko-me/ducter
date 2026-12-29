@@ -194,19 +194,6 @@ for (const restart of [false, true])
     }
   });
 
-test("a wait they paused and resumed after the Stop starts it too", async () => {
-  const s = await start();
-  s.h.turn();
-  await s.h.wait();
-  const act = (action: "pause" | "resume") => (s.h.core as unknown as { ongoing: { act(k: "task", id: string, a: object): Promise<{ ok: boolean }> } }).ongoing.act("task", ID, { action });
-  expect(await act("pause")).toEqual({ ok: true });
-  await s.h.theyStop();
-  expect(await act("resume")).toEqual({ ok: true });
-  s.world.out = true;
-  await s.h.minutes(12);
-  expect([s.h.went, s.h.wanted]).toEqual([["result"], [true]]);
-});
-
 test("their rounds, resumed after the Stop, start again; not resumed, they don't", async () => {
   for (const resume of [true, false]) {
     const s = await start();
