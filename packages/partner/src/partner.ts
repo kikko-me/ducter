@@ -9293,11 +9293,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const flights = [inflight, cutBefore].filter((x) => !!x);
     const waited = new Set([...lateSeqs, ...flights.flatMap((x) => x.seqs)]);
     const older = new Set(waited);
-    const cutReads = new Set<number>();
+    const cutReads = new Map<number, Bodies["straight"]>();
     for (const e of core.log.read({ stream: "channel", beforeSeq: core.log.head() + 1, limit: 500, kinds: ["straight"] })) {
       const b = e.body as Bodies["straight"];
       if (core.straightHeld?.(b.msgSeq)) continue;
-      b.reading ? cutReads.add(b.msgSeq) : cutReads.delete(b.msgSeq);
+      b.reading ? cutReads.set(b.msgSeq, b) : cutReads.delete(b.msgSeq);
       if (b.reading || (b.helps && b.taskId && !b.answered)) older.add(b.msgSeq);
       else if (b.taskId || !waited.has(b.msgSeq)) older.delete(b.msgSeq);
     }
@@ -9329,7 +9329,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         requeuing = false;
         saveState();
         // Kept by name from here: the Log says they are Ducter's, so the next start doesn't find them being read again.
-        for (const msgSeq of cutReads) core.log.append({ stream: "channel", origin: "system", kind: "straight", body: { msgSeq, by: "read" } });
+        for (const { reading: _, ...b } of cutReads.values()) core.log.append({ stream: "channel", origin: "system", kind: "straight", body: { ...b, by: "read" } });
         kick();
       });
   } else if (persist) {

@@ -90,8 +90,10 @@ in seconds, or within about a minute, and one, not two. *How it starts:* by itse
 5. **An answer is told from a remark by a reading.** "Looking now." is shown at once and settles nothing. When the time is
    up, one reading of what it said since looks for the answer, and all of it is shown. After Ducter was asked, what the
    task says next is read at once, then after 15 seconds and twice as long each time, ten
-   times in all: about two hours, and a twentieth of the home's readings for a day. With none left it is as it was before
-   there were any: the next words are shown, the result comes at the turn's end, and nobody is woken in between.
+   times in all: about two hours, and a twentieth of the home's readings for a day. A reading takes all that is unread, so
+   nothing is dropped before it is read, and the turn's end reads what is left. So the answer is there at once when the
+   task says little, later when it talks a lot, and at the latest when its turn ends. With the day's readings used up it is
+   as it was before there were any: the next words are shown, then the result, and nobody is woken in between.
    Remarks stay in the opened task. What came of a turn is said at its end, however long the turn.
 6. **One thing after another.** What a task says, the time and the task's end go through one line per task. An answer that
    comes before Ducter has begun leaves it no turn.
@@ -99,7 +101,7 @@ in seconds, or within about a minute, and one, not two. *How it starts:* by itse
    task has the words, never heard them, or is gone. Words that nobody is left to act on are Ducter's to take up.
 8. **A task they stopped stays stopped.** A question about it is Ducter's from the start. With something to do beside
    it, or in any doubt, it is their next word to the task, which goes on.
-9. **It lives in the Log**, on the message's own `straight` record, and in what the task's stream says. A restart arms the
+9. **Who has the words is in the Log alone**, on the message's own `straight` record, and in what the task's stream says. A restart arms the
    wait again (half a day back at most) and at worst reads once more; a compaction touches none of it.
 
 **The limit.** Ducter has one turn at a time, and nothing puts a new question into a turn under way. Behind a long one
@@ -118,7 +120,7 @@ no promise of an answer: an agent may have been handed the words and still have 
 
 **Who is asked, measured** (`packages/core/eval/straight/run.ts`, 27 made-up messages, gpt-6-luna): with the reading as it was, 40 of
 54 went right, none of the 10 questions about Ducter's own words did, and 11 went to a wrong task. Now 73 to 76 of 81 in
-two runs, 15 of 15, and 1 or 2. Whether what the task has said answers them (17 cases, 4 runs each, the same ones its wording was tried on): 66 of 68; what it gets wrong is a message with a thing to do and a question, where the thing done is taken for the answer; whether a message
+two runs, 15 of 15, and 1 or 2. Whether what the task has said answers them (19 cases, 3 runs each, the same ones its wording was tried on, one answer among sixty remarks included): 54 of 57; what it gets wrong is a message with a thing to do and a question, where the thing done is taken for the answer; whether a message
 asks: right every time.
 
 **Work with a list** (`work-engine.md` §5a) follows the same rule: the maker answers, with the agreed page in hand, and Ducter answers what is about its own words or what

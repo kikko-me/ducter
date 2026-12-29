@@ -132,6 +132,8 @@ async function life(seed: number): Promise<string[]> {
   };
 
   // Readings: open until the run finishes or fails them.
+  const lost = new Set<string>();
+  let [full, tries] = [false, 0]; // the Log can't be written by straight.ts
   const unread: number[] = []; // nobody could read what the task had said by then
   let readings: { q: DecideQuestion; done: (r: DecideRead) => void }[] = [];
   const settle = (fails: boolean) => {
@@ -142,11 +144,12 @@ async function life(seed: number): Promise<string[]> {
 
   const make = (): Straight =>
     createStraight({
-      log,
+      log: { ...log, append: ((e) => { if (full) tries++; if (full) throw new Error("disk full"); return log.append(e); }) as typeof log.append },
       tasks: { get: (id) => (id === "t1" ? card : undefined), list: () => [card] },
       asks: { straight: () => {} },
       decide: (q) => new Promise((done) => readings.push({ q, done })),
       send: async (_t, text, clientId) => {
+        if (rnd() < 0.05) return void lost.add(clientId), new Promise(() => {}); // on its way for ever: the task's record never has it
         if (gone) throw new Error("gone");
         stopped = false;
         const e = event({ role: "user", from: "user", text, clientId, conversation: true });
@@ -186,10 +189,13 @@ async function life(seed: number): Promise<string[]> {
       const b = last.get(m.seq);
       if ((!b || b.reading) && !queue.includes(m)) queue.push(m);
       if (b?.helps && b.taskId && !b.answered && !queue.includes(m)) queue.push(m);
+      if (b && !b.taskId && !b.stopped && s.helps(m.seq)?.taskId) spins.push(`${m.seq}: the Log says it is Ducter's, and Ducter hears it is the task's`);
+      if (b?.reading) log.append({ stream: "channel", origin: "system", kind: "straight", body: { ...b, by: "read", reading: undefined } }); // as partner.ts does
     }
     if (inbox.length && !gone) start(), (turnTheirs = true);
   };
 
+  const spins: string[] = [];
   let n = 0;
   const messages: LogEvent[] = [];
   const answered = new Set<string>();
@@ -208,21 +214,22 @@ async function life(seed: number): Promise<string[]> {
       // The last words of the turn a question opened are its answer: no agent comes back to it in the next one by itself.
       return b?.taskId && !(b.answered && !b.helps) && id && !past.has(id) ? asksOf((m.body as Bodies["user_msg"]).text).filter((q) => !answered.has(q)) : [];
     });
+  const result = () => {
+    if (card.residency !== "hot") return;
+    const q = pick(open());
+    if (!q) return;
+    const text = pick([`RESULT#${q}: yes.`, `RESULT#${q}: it is the second one, by three points, and slower than before.`]);
+    answered.add(q);
+    owed.push({ n: q, text, seq: log.head() });
+    tool(), speak(text), tool(); // a piece of its own
+  };
   const ops: [number, string, () => void | Promise<void>][] = [
     [3, "ask", () => say(`ask#${++n}?`)],
     [2, "do", () => say(`do#${++n}.`)],
     [1, "both", () => say(`ask#${++n}? and do#${n}.`)],
     [6, "tool", tool],
     [4, "remark", () => void (card.residency === "hot" && speak(pick(["Looking now.", `Reading file ${++n}.`, "On it."])))],
-    [5, "result", () => {
-      if (card.residency !== "hot") return;
-      const q = pick(open());
-      if (!q) return;
-      const text = pick([`RESULT#${q}: yes.`, `RESULT#${q}: it is the second one, by three points, and slower than before.`]);
-      answered.add(q);
-      owed.push({ n: q, text, seq: log.head() });
-      tool(), speak(text), tool(); // a piece of its own
-    }],
+    [5, "result", () => result()],
     [2, "end", end],
     [8, "read", () => settle(false)],
     [2, "fail", () => settle(true)],
@@ -239,10 +246,28 @@ async function life(seed: number): Promise<string[]> {
     }],
     [0.6, "drop", drop],
     [0.4, "restart", restart],
+    [1, "chatty", async () => {
+      const at = Math.floor(rnd() * 20); // an answer somewhere in it
+      for (let i = 0; i < 40 && card.residency === "hot"; i++) {
+        i === at ? result() : (speak(`Reading file ${++n}.`), tool());
+        clock.advance(20_000), await rest();
+        while (readings.length) settle(false), await rest();
+      }
+    }],
+    [0.3, "log full", async () => {
+      while (readings.length || queue.length || turn) settle(false), beginTurn(), endTurn("says"), await rest();
+      [full, tries] = [true, 0];
+      clock.advance(46_000), await rest();
+      for (let i = 0; i < 12; i++) {
+        while (readings.length) settle(false), await rest();
+        clock.advance(0), await rest();
+      }
+      full = false;
+      if (tries > 6) spins.push(`the log is full: tried ${tries} times at once`);
+    }],
   ];
   const sum = ops.reduce((a, o) => a + o[0], 0);
   /** A step that has done what there was to do leaves no time that is already past: that would be a loop. */
-  const spins: string[] = [];
   const go = async (name: string, f: () => void | Promise<void>) => {
     trail.push(name), await f(), await rest();
     for (let i = 0; i < 6 && !readings.length && !spins.length; i++) {
@@ -260,6 +285,7 @@ async function life(seed: number): Promise<string[]> {
   }
   // Everything comes to its end.
   for (let i = 0; i < 40; i++) {
+    if (i === 20 && lost.size) await go("restart", restart);
     while (readings.length) settle(false), await rest();
     tool(), await rest();
     if (i > 2) end(), await rest();

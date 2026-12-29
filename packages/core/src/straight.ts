@@ -24,7 +24,7 @@ import type { CoreApi, LogStore } from "@ducter/protocol/src/internal.ts";
 import type { Asks } from "./asks.ts";
 import type { Clock } from "./clock.ts";
 import type { Decide, DecideQuestion } from "./decide.ts";
-import { ANSWER_MS, OPENER_MS, asksQuestion, settlesQuestion } from "./straight-answer.ts";
+import { ANSWER_MS, LATER_CHARS, OPENER_MS, asksQuestion, settlesQuestion } from "./straight-answer.ts";
 import { DUCTER, workQuestion, type WorkTalk } from "./straight-read.ts";
 
 export interface StraightDeps {
@@ -86,8 +86,6 @@ const OWED_MS = 12 * 3_600_000;
  *  Ten times is two hours of one question, and a twentieth of the home's readings for the day. */
 const LOOK_MS = 15_000;
 const LOOKS = 10;
-/** What it said after its first words, the newest of it, looked through for the answer. */
-const LATER = 16;
 const LIVE = new Set<Attention>(["working", "needs_you", "blocked", "done_claimed", "done"]);
 /** `given`: the `straight` event of a move, so words that come back to a task they were taken from are said, and read, anew. */
 export const straightId = (msgSeq: number, given?: number) => `straight:${msgSeq}${given ? `:${given}` : ""}`;
@@ -120,7 +118,7 @@ export function createStraight(d: StraightDeps): Straight {
   };
   for (const e of d.log.read({ kinds: ["straight"], fromSeq: 0, limit: Number.MAX_SAFE_INTEGER })) learn(e);
 
-  const write = (stream: string, body: Bodies["straight"]) => void d.log.append({ stream, origin: "system", kind: "straight", body });
+  const write = (stream: string, body: Bodies["straight"]) => void learn(d.log.append({ stream, origin: "system", kind: "straight", body }));
   /** Ducter's partner has it after all: on the Log first, so a restart gives it to the partner again. */
   const toPartner = (e: LogEvent, by: "read" | "you" = "read", mayHave?: Hold, had?: Hold) => {
     write(e.stream, { msgSeq: e.seq, by, ...(had?.helps ? { helps: true, ...(had.answered ? { answered: true } : {}) } : {}), ...(mayHave ? { mayHave: { taskId: mayHave.taskId!, title: mayHave.title ?? "" } } : {}) });
@@ -161,17 +159,19 @@ export function createStraight(d: StraightDeps): Straight {
   type Piece = { text: string; seq: number };
   /** A turn that ended, as it was then: by the time its step comes the next one may be on. */
   type Ended = { opened: boolean; since: number; turn: Piece[]; had: Set<string>; newest: Hold; from: Hold };
-  /** The newest pieces a task said in the turn it is in; a home that starts has them from the task's record. */
+  /** All a task said in the turn it is in; a home that starts has it from the task's record. */
   const saying = new Map<string, Piece[]>();
   const timers = new Map<string, unknown>();
   /** The messages Ducter's turn is on: what it says is for all of them. */
   const writing = new Set<number>();
   /** Up to where what the task said was read for a question, and when it may be again. */
-  const looked = new Map<string, { seq: number; next: number; times: number }>();
-  /** Ends whose step is still to come: what they are about is left to them. */
+  const looked = new Map<string, { seq: number; at: number; next: number; times: number }>();
+  /** Ends whose step is still to come. */
   const ending = new Map<Ended, string>();
+  const ends = (taskId: string) => [...ending.values()].includes(taskId);
   /** Read, and it asks nothing. */
   const mere = new Set<string>();
+  const unread = (h: Hold, turn = saying.get(h.taskId!) ?? []) => ((at) => (at?.read ? turn.filter((p) => p.seq > Math.max(at.heard, looked.get(h.id)?.seq ?? 0)) : []))(readOf(h));
   const [started, born] = [d.clock.now(), d.log.head()];
 
   const settled = (h: Hold) => !!h.answered && !h.helps;
@@ -203,12 +203,18 @@ export function createStraight(d: StraightDeps): Straight {
   function dueAt(h: Hold): number {
     if (mere.has(h.id) || d.clock.now() - h.at > OWED_MS) return Infinity;
     if (h.helps) {
-      const [at, seen] = [readOf(h), looked.get(h.id)];
-      return at?.read && (seen?.times ?? 0) <= LOOKS && (saying.get(h.taskId!)?.at(-1)?.seq ?? 0) > Math.max(at.heard, seen?.seq ?? 0) ? (seen?.next ?? 0) : Infinity;
+      const [seen, left] = [looked.get(h.id), unread(h)];
+      if (!left.length || (seen?.times ?? 0) > LOOKS) return Infinity;
+      // More than one reading takes: sooner, so none of it is left out.
+      return left.reduce((n, p) => n + p.text.length, 0) > LATER_CHARS ? Math.min(seen?.next ?? 0, (seen?.at ?? -LOOK_MS) + LOOK_MS) : (seen?.next ?? 0);
     }
     // One it had free hands for is what it is doing now: that is no silence yet.
     return Math.max(looked.get(h.id)?.next ?? 0, h.at + (h.opens ? OPENER_MS : ANSWER_MS), h.at < started ? started + START_MS : 0);
   }
+  const putOff = (h: Hold) => {
+    const [{ seq, times }, at] = [looked.get(h.id) ?? { seq: 0, times: 0 }, d.clock.now()];
+    looked.set(h.id, { seq, at, next: at + LOOK_MS * 2 ** times, times: times + 1 });
+  };
   function rearm(taskId: string) {
     d.clock.clearTimeout(timers.get(taskId));
     timers.delete(taskId);
@@ -219,6 +225,7 @@ export function createStraight(d: StraightDeps): Straight {
 
   /** One step: the task said something, its turn ended (`end`), it failed or was let go of, the time is up, or Ducter had its say. */
   async function step(taskId: string, end?: Ended) {
+    if (!end && ends(taskId)) return; // that turn first, whole
     const open = () => openOf(taskId).filter((h) => !end || end.had.has(h.id)).sort((a, b) => a.msgSeq - b.msgSeq);
     const over = !!end || idle(taskId);
     end && ending.delete(end);
@@ -233,31 +240,37 @@ export function createStraight(d: StraightDeps): Straight {
       if (done) turn = [...turn.slice(0, -1), { text: done.summary, seq: turn.at(-1)?.seq ?? d.log.head() }];
       else if (told.some((r) => r.state === "done")) turn = turn.slice(0, -1); // the partner tells that
     }
-    const unseen = (h: Hold) => ((at) => (at?.read ? turn.filter((p) => p.seq > at.heard && !shownOf(h, at.heard).some((t) => flat(t).includes(flat(p.text)))) : []))(readOf(h));
+    const unseen = (h: Hold, of = turn) => {
+      const at = readOf(h);
+      const seen = at?.read ? shownOf(h, at.heard).map(flat) : [];
+      return at?.read ? of.filter((p) => p.seq > at.heard && !seen.some((t) => t.includes(flat(p.text)))) : [];
+    };
     const say = (to: Hold, ps: Piece[], media?: MediaRef[]) =>
       void d.log.append({ stream: to.stream, origin: "partner", kind: "ai_msg", body: { text: ps.map((p) => p.text).join("\n\n"), replyTo: to.msgSeq, by: { taskId, at: ps.at(-1)!.seq }, ...(media?.length ? { media } : {}) } });
+
+    // Whose time is up, or all of them read, where it says no more by itself. The next time is set before anything is tried.
+    const due = new Set(open().filter((h) => d.clock.now() >= dueAt(h) || (over && readOf(h)?.read && (!h.helps || unread(h, turn).length > 0))).map((h) => (putOff(h), h.id)));
 
     // Its first words are shown at once: one message, for all who wait. At its turn's end they are the answer.
     const first = open().filter((h) => !h.said && !helped(h) && unseen(h).length);
     if (first.length && !(end?.opened && done?.media?.length)) say(first.at(-1)!, unseen(first[0]!));
     for (const h of first) (end && !h.helps) || mere.has(h.id) ? close(h) : mark(h, { ...(h.helps ? helping(h) : {}), said: true });
 
-    // Who still waits: when the time is up, or now, where it says no more by itself; one turn of Ducter's answers all of
-    // them, so none is left for a turn of its own a moment later.
+    // One turn of Ducter's answers all who still wait, so none is left for a turn of its own a moment later.
     const opener = end?.opened ? end.from.id : undefined;
-    const wait = open().filter((h) => (h.id !== opener || h.helps || (h.said && unseen(h).some((p) => p !== turn.at(-1)))));
-    const due = wait.filter((h) => d.clock.now() >= dueAt(h) || (over && readOf(h)?.read && (!h.helps || unseen(h).length > 0)));
+    const wait = open().filter((h) => h.id !== opener || h.helps || (h.said && unseen(h).some((p) => p !== turn.at(-1))));
+    const some = wait.some((h) => due.has(h.id));
     const owed: Hold[] = [];
-    for (const h of wait.filter((h) => due.includes(h) || (due.length && !h.helps && !h.opens && !mere.has(h.id)))) {
+    for (const h of wait.filter((h) => due.has(h.id) || (some && !h.helps && !h.opens && !mere.has(h.id)))) {
+      due.has(h.id) || putOff(h);
       const text = messageOf(h)?.text ?? "";
       const quote = messageOf(h)?.reply?.quote;
       const had = h.said || helped(h);
-      const rest = had ? unseen(h) : [];
+      const rest = had ? unseen(h, unread(h, turn)) : []; // all of it, oldest first
       const asks = () => sure(asksQuestion(text, quote));
       const ask = () => (had ? sure(settlesQuestion({ text, ...(quote ? { reply: quote } : {}), shown: shownOf(h, readOf(h)!.heard).join("\n"), later: rest.map((p) => p.text) })) : asks());
-      const times = looked.get(h.id)?.times ?? 0;
-      looked.set(h.id, { seq: turn.at(-1)?.seq ?? 0, next: d.clock.now() + LOOK_MS * 2 ** times, times: times + 1 });
-      let pick = mere.has(h.id) ? "no" : end && !had ? "open" : h.helps && !over && times >= LOOKS ? "out" : ((await ask()) ?? (over || h.helps ? await ask() : undefined));
+      const { times } = looked.get(h.id)!;
+      let pick = mere.has(h.id) ? "no" : end && !had ? "open" : h.helps && !over && times > LOOKS ? "out" : ((await ask()) ?? (over || h.helps ? await ask() : undefined));
       // "Could you make it bigger?" has the shape of a question: asked by itself, that is read right.
       if (pick === "open" && h.said && !h.helps && (await asks()) === "no") pick = "no";
       const now = live(h);
@@ -265,13 +278,14 @@ export function createStraight(d: StraightDeps): Straight {
       const from = picked(pick, rest);
       if (!had && !end && (saying.get(taskId) ?? []).some((p) => p.seq > (readOf(now)?.heard ?? Infinity))) continue; // it spoke meanwhile: the next step has it
       else if (from.length) say(now, from), close(now);
-      else if (pick === "shown" || (pick === "no" && (had || over))) close(now);
+      else if (pick === "shown" || (pick === "no" && (had || (over && readOf(now)?.read)))) close(now);
       else if (pick === "no") mere.add(h.id);
       // Nobody can read it: the newest is shown, as first words are.
       else if ((!pick || pick === "out") && now.helps && !now.said && rest.length) say(now, rest.slice(-1)), mark(now, { ...helping(now), said: true });
       // No readings left: as it was before there were any. Its first words were the answer, and its turn's end tells the rest.
-      else if (pick === "out" && !now.helps && (!over || had)) over ? close(now) : looked.set(h.id, { seq: 0, next: Infinity, times });
-      else if (!now.helps && (pick || over || times)) owed.push(now), looked.set(h.id, { seq: turn.at(-1)?.seq ?? 0, next: 0, times: 0 });
+      else if (pick === "out" && !now.helps && (!over || had)) over ? close(now) : looked.set(h.id, { ...looked.get(h.id)!, next: Infinity });
+      else if (!now.helps && (pick || over || times > 1)) owed.push(now);
+      if (pick && pick !== "out") looked.set(h.id, { ...looked.get(h.id)!, seq: turn.at(-1)?.seq ?? 0 }); // read, and what came of it is on the Log
     }
 
     if (end) {
@@ -283,12 +297,12 @@ export function createStraight(d: StraightDeps): Straight {
       const has = !!result && shownOf(end.newest, heard).some((t) => flat(t).includes(flat(result.text)));
       if (result && (mine || after.length || owed.some((h) => h.said)) && (!has || (done?.media?.length && (mine || after.length)))) say(mine ? end.newest : (after.at(-1) ?? end.newest), [result], done?.media);
       for (const h of open()) if (helped(h) || (h.id === opener && !h.helps && !owed.some((o) => o.id === h.id))) card || helped(h) || h.said || turn.some((p) => p.seq > (readOf(h)?.heard ?? 0)) ? close(h) : owed.push(h);
-    } else for (const h of open()) if (![...ending.values()].includes(taskId) && helped(h) && readOf(h)?.read && (over || (ended.get(taskId) ?? 0) > (readOf(h)?.heard ?? Infinity))) close(h);
+    } else for (const h of open()) if (!ends(taskId) && helped(h) && readOf(h)?.read && (over || (ended.get(taskId) ?? 0) > (readOf(h)?.heard ?? Infinity))) close(h);
     if (stopped) return;
 
     // One turn of Ducter's for all of them.
     const pass = owed.flatMap((h) => live(h) ?? []);
-    for (const h of pass) mark(h, helping(h));
+    for (const h of pass) mark(h, helping(h)), looked.set(h.id, { seq: looked.get(h.id)?.seq ?? 0, at: 0, next: 0, times: 0 }); // what it says next is read at once
     for (const h of pass) d.pass(messageAt(h.msgSeq)!);
   }
   /** The pieces a reading says the answer is in (settlesQuestion). */
@@ -437,14 +451,13 @@ export function createStraight(d: StraightDeps): Straight {
     void give(e, now, "read"); // the next message waits for the read, never for the task to be reached
   }
 
-  for (const h of [...holds.values()]) {
+  for (const h of [...holds.values()].sort((a, b) => a.msgSeq - b.msgSeq)) {
     if (!h.taskId || settled(h)) continue; // what the partner owes it looks for by itself (partner.ts)
     // A home that stopped between giving a message and the task having it: the partner's, when it starts (partner.ts).
-    if (!readOf(h)) write(h.stream, { msgSeq: h.msgSeq, by: "read", reading: true });
+    const at = readOf(h);
+    if (!at) write(h.stream, { msgSeq: h.msgSeq, by: "read", reading: true, ...(h.helps ? { helps: true } : {}), ...(h.answered ? { answered: true } : {}) });
     else {
-      // What it said that nobody has looked at yet.
-      const at = readOf(h);
-      if (at?.read && !saying.has(h.taskId)) saying.set(h.taskId, d.log.read({ stream: `task:${h.taskId}`, beforeSeq: d.log.head() + 1, kinds: ["task_event"], text: '"role":"assistant"', limit: LATER }).flatMap((e) => ((t) => (t && e.seq > at.heard ? [{ text: t.trim().slice(0, ANSWER_MAX), seq: e.seq }] : []))((e.body as Bodies["task_event"]).text)));
+      if (at.read && !saying.has(h.taskId)) saying.set(h.taskId, d.log.read({ stream: `task:${h.taskId}`, fromSeq: at.heard, kinds: ["task_event"], text: '"role":"assistant"', limit: 9_999 }).flatMap((e) => ((t) => (t && e.seq > at.heard ? [{ text: t.trim().slice(0, ANSWER_MAX), seq: e.seq }] : []))((e.body as Bodies["task_event"]).text)));
       rearm(h.taskId);
     }
   }
@@ -522,7 +535,7 @@ export function createStraight(d: StraightDeps): Straight {
       const mine = [...holds.values()].filter((h) => h.taskId === taskId).sort((a, b) => a.msgSeq - b.msgSeq);
       if (!mine.length) return;
       const words = text.trim().slice(0, ANSWER_MAX);
-      const turn = [...(saying.get(taskId) ?? []), ...(words ? [{ text: words, seq: head }] : [])].slice(-LATER);
+      const turn = [...(saying.get(taskId) ?? []), ...(words ? [{ text: words, seq: head }] : [])];
       end ? saying.delete(taskId) : saying.set(taskId, turn);
       // Words of the conversation opened this turn, and they weren't followed by others in the task's own box.
       const opened = end === "theirs" && isStraight(lastTo(taskId)?.clientId);

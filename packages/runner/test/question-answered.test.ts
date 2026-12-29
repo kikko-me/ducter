@@ -1095,6 +1095,44 @@ test("words Ducter helped with that never got to the task's record: after a rest
   h = open(clock, (t) => longTurn().run(t), meaning, true);
   await Bun.sleep(80);
   const now = (seq: number) => h.core.log.read({ stream: "channel", kinds: ["straight"], fromSeq: 0, limit: 500 }).map((e) => e.body as Bodies["straight"]).findLast((b) => b.msgSeq === seq);
-  expect(now(lost.seq)).toEqual({ msgSeq: lost.seq, by: "read", reading: true }); // the partner takes these up as it starts
+  expect(now(lost.seq)).toEqual({ msgSeq: lost.seq, by: "read", reading: true, helps: true });
+  expect(h.core.straightHelps!(lost.seq)).toMatchObject({ unheard: true }); // and it is told so // the partner takes these up as it starts
   expect(now(m.seq)).toMatchObject({ taskId: "t1", helps: true }); // the task has these
 }, 20_000);
+
+// ---------- Nothing said is dropped before it is read (the fifth independent check) ----------
+
+const chat = async (h: Home, clock: FakeClock, turn: ReturnType<typeof longTurn>, n: number, every: number) => { for (let i = 0; i < n; i++) { turn.say(`Now I'm reading part ${h.core.log.head()} of the sorter.`); await Bun.sleep(9); clock.advance(every); } };
+for (const [min, every] of [[5, 20], [10, 20], [20, 30], [20, 60]] as const)
+  for (const ends of [false, true]) test(`the answer ${min} minutes on, a remark every ${every} s${ends ? ", and the turn ends soon after" : ""}: shown`, async () => {
+    const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+    const m = await ask1(h, clock, turn, "Is the third one in?");
+    h.core.straightStill!(m.seq); h.partnerSays(m.seq, "Not known yet.");
+    await chat(h, clock, turn, (min * 60) / every, every * 1000);
+    turn.say("To your question: the third is in, 69.50 points."); await Bun.sleep(30);
+    await chat(h, clock, turn, ends ? 3 : 5400 / every, every * 1000);
+    if (ends) await finish(h, turn);
+    expect(all(h, m.seq).filter((x) => x.includes("69.50"))).toHaveLength(1);
+    turn.end();
+  }, 30_000);
+test("the readings of a question are used up: its turn's end reads what is left, and shows the answer in it", async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  h.partnerSays(m.seq, "Not known yet.");
+  await chat(h, clock, turn, 30, 1_200_000);
+  turn.say("To your question: the third is in, 69.50 points."); await Bun.sleep(30);
+  await chat(h, clock, turn, 40, 20_000);
+  turn.say("All parts are measured."); await finish(h, turn);
+  expect(all(h, m.seq).filter((x) => x.includes("69.50"))).toHaveLength(1);
+}, 30_000);
+test("the Log can't be written when the time is up: tried again later, not all the time", async () => {
+  const clock = new Running(), turn = longTurn(), h = await atWork(clock, turn);
+  const m = h.say("Is the third one in?"); await sent(h, m.seq, "sent"); turn.step(); await sent(h, m.seq, "read");
+  const was = h.core.log.append;
+  h.core.log.append = ((e: { kind: string }) => { if (e.kind === "straight") throw new Error("disk full"); return was.call(h.core.log, e as never); }) as never;
+  clock.advance(ANSWER_MS + 1); await Bun.sleep(500);
+  expect(h.asked.filter((q) => q.door === "reply").length).toBeLessThan(3);
+  h.core.log.append = was;
+  clock.advance(60_000); await waitFor(() => h.wokeFor(m.seq) === 1, "Ducter's after all");
+  turn.end();
+}, 15_000);

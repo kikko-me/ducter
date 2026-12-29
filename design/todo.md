@@ -60,6 +60,7 @@ What the partner can still only answer with "open it and press". Each needs a do
   left unanswered for minutes there.
 - [ ] **A question behind a long turn of Ducter's** (D-PENDING-ANSWER) waits for its end: nothing puts words into a partner turn under way.
   Trigger: a wait of minutes there in the Log. First candidate: a short turn of its own beside the long one, read-only.
+- [ ] **The computer's clock set back** (D-PENDING-ANSWER): Ducter's word to a waiting question comes that much later. Trigger: seen once in a real Log.
 - [ ] **An answer read as a remark** (D-PENDING-ANSWER) is no message, only the turn's last words are; it stays in the opened task.
   Trigger: the count after a week shows people missing one.
 

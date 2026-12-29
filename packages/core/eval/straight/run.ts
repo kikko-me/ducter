@@ -72,6 +72,8 @@ const SAID: { name: string; text: string; shown: string; later: string[]; want: 
   { name: "after Ducter, correction", text: "Which one is ahead?", shown: "", later: ["No, the first one is ahead since this run."], want: "p1" },
   { name: "after Ducter, beside it", text: "Will it be done before six?", shown: "", later: ["Set 7 of 12 is done. On to set 8."], want: "open" },
   { name: "after Ducter, how long, told", text: "How long will it still take?", shown: "", later: ["The fourth part is through.", "About ten more minutes: two parts are left."], want: "p2" },
+  { name: "after Ducter, one in sixty", text: "Is the third one in?", shown: "", later: Array.from({ length: 60 }, (_, i) => (i === 37 ? "To your question: the third one is in, 69.50 points." : `Now I'm reading part ${i} of the sorter, then its small test once more.`)), want: "p38" },
+  { name: "after Ducter, none in sixty", text: "Is the third one in?", shown: "", later: Array.from({ length: 60 }, (_, i) => `Now I'm reading part ${i} of the sorter, then its small test once more.`), want: "open" },
   { name: "在 Ducter 之后", text: "哪组最好？", shown: "", later: ["开始跑第 4 组。", "第 4 组的照片少了两张，先补上。"], want: "open" },
   { name: "looking, silence", text: "Which one is ahead?", shown: "Looking now.", later: [], want: "open" },
   { name: "looking, answer later", text: "Which one is ahead?", shown: "Let me check the results so far.", later: ["Reading the notes of sets 1 to 5.", "Set 2 is ahead at 71 percent, three points over set 4.", "Starting set 6."], want: "p2" },

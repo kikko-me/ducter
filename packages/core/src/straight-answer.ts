@@ -1,7 +1,6 @@
 // D-PENDING-ANSWER (design/one-work.md §3a): a question put to a task that is deep in a step. Small
 // readings, of meaning only: whether the message asks something at all, so that an instruction never wakes
-// anyone; whether what the task has said by then answers it ("Looking now." doesn't); and whether what it
-// says after Ducter has answered adds anything, so that nobody is told the same thing twice.
+// anyone; and whether what the task has said by then answers it ("Looking now." doesn't).
 import type { DecideQuestion } from "./decide.ts";
 
 /**
@@ -17,6 +16,8 @@ export const ANSWER_MS = 45_000;
 export const OPENER_MS = 180_000;
 /** Someone waits behind them. */
 const READ_MS = 9_000;
+/** What one reading takes of a task's later words. */
+export const LATER_CHARS = 16_000;
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -64,13 +65,13 @@ export function settlesQuestion(o: { text: string; reply?: string; shown: string
       o.reply ? `They pressed Reply on: "${cut(o.reply, 300)}"` : "",
       `Their message:\n"""${cut(o.text, 1500)}"""`,
       `SHOWN:\n"""${cut(o.shown, 2000)}"""`,
-      ...o.later.map((t, i) => `p${i + 1}, not seen by them:\n"""${cut(t, 900)}"""`),
+      ...o.later.map((t, i) => `p${i + 1}, not seen by them:\n"""${cut(t, Math.max(80, Math.min(900, Math.floor(LATER_CHARS / o.later.length))))}"""`),
     ].filter(Boolean).join("\n\n"),
     options: [
       { id: "open", says: "They asked something, and nothing said so far tells it." },
       { id: "no", says: "The message asks nothing: it says what to do, corrects, agrees or thanks." },
       { id: "shown", says: "What was shown tells them what they asked." },
-      ...o.later.flatMap((_, i) => o.later.slice(i).map((_, n) => (n ? { id: `p${i + 1}-${i + n + 1}`, says: `Later pieces ${i + 1} to ${i + n + 1} tell it.` } : { id: `p${i + 1}`, says: `Later piece ${i + 1} tells it.` }))),
+      ...o.later.flatMap((_, i) => o.later.slice(i, i + 6).map((_, n) => (n ? { id: `p${i + 1}-${i + n + 1}`, says: `Later pieces ${i + 1} to ${i + n + 1} tell it.` } : { id: `p${i + 1}`, says: `Later piece ${i + 1} tells it.` }))),
     ],
     // Nobody could read it: first words alone are no answer until someone has looked, so Ducter does.
     fallback: "open",
