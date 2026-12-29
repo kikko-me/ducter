@@ -144,6 +144,8 @@ export interface Ways {
   lock: Lock;
   /** A new one that isn't written down yet: both open it until then. */
   fresh?: Lock;
+  /** What else opens it, of another home's or another time's: this one can't make them, so it has them by heart for when their files are spoilt. */
+  others?: Lock[];
   /** By their `tagOf`: replaced on the person's word, or never written down. Only these are ever taken out. */
   retired?: string[];
 }
@@ -176,28 +178,36 @@ async function putWay(store: PieceStore, id: string, lock: Lock, saw: Map<string
 /**
  * The place opens with what the person has: proven by reading it back, or this throws. What is taken out is what the person's own word
  * replaced (`retired`), by name, and nothing else: a lock nobody here knows stays, whatever it is, as it can be the one on
- * somebody's paper. `may`: a drive sends what is new in its own time; absent, nothing is taken out yet. True: something replaced still opens it.
+ * somebody's paper. `may`: a drive sends what is new in its own time; absent, nothing is taken out yet. `opens`: something replaced still opens it.
  */
-export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, may?: (name: string) => boolean): Promise<boolean> {
+export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, may?: (name: string) => boolean): Promise<{ opens: boolean; others: Lock[] }> {
   const id = idOf(master);
   const keep = [ways.lock, ...(ways.fresh ? [ways.fresh] : [])];
   if (!keep.every((l) => isLockOf(master, l))) throw new Error("a lock of another key");
   const names = (await store.list("key-")).map((x) => x.name).filter((n) => isKeyOf(id, n));
   const saw = new Map<string, Uint8Array | "shut" | undefined>();
   for (const l of keep) await putWay(store, id, l, saw);
-  const stays = (tag: string) => !ways.retired?.includes(tag) || keep.some((l) => tagOf(l) === tag);
+  const kept = new Set(keep.map(tagOf));
+  const goes = (tag: string) => !kept.has(tag) && Boolean(ways.retired?.includes(tag));
+  const others = new Map((ways.others ?? []).map((l) => [tagOf(l), l]));
+  const hurt = new Set<string>();
   let opens = false;
   for (const n of names) {
     let tag = NAME.exec(n)![3]!;
-    if (keep.some((l) => tagOf(l) === tag)) {
-      // Named as one that stays, and another passphrase's inside: somebody gave it that name.
+    if (!goes(tag)) {
       const got = saw.has(n) ? saw.get(n) : await only(store.get(n));
       const f = got === "shut" ? undefined : readKeyFile(got);
-      if (f) tag = tagOf(f.lock);
+      if (!f) hurt.add(tag);
+      else if (isLockOf(master, f.lock)) others.set(tagOf(f.lock), f.lock);
+      // Another passphrase's inside than its name says: somebody gave it that name.
+      if (f && tagOf(f.lock) !== tag) hurt.add(tag), (tag = tagOf(f.lock));
     }
-    if (!stays(tag) && (!may?.(n) || (await store.del(n).then(() => false, (e) => (e instanceof StoreError ? true : Promise.reject(e)))))) opens = true; // the next night again
+    if (goes(tag) && (!may?.(n) || (await store.del(n).then(() => false, (e) => (e instanceof StoreError ? true : Promise.reject(e)))))) opens = true; // the next night again
   }
-  return opens;
+  const rest = [...others].filter(([tag]) => !kept.has(tag) && !goes(tag));
+  // Only what is spoilt is made again: one that is gone was taken out by somebody's word. It holds up no backup.
+  for (const [tag, l] of rest) if (hurt.has(tag)) await putWay(store, id, l, saw).catch((e) => (e instanceof StoreError ? undefined : Promise.reject(e)));
+  return { opens, others: rest.map(([, l]) => l) };
 }
 
 // ---------- this home's own ----------

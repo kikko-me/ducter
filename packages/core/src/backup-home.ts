@@ -344,7 +344,8 @@ async function settleKeys(dataDir: string, mark: string, store: PieceStore, may?
   return await overKeys(dataDir, async () => {
     const c = readConfig(dataDir);
     if (!c || !isAt(c, mark)) return false; // another place has another key
-    const opens = await settleWays(store, keyOf(dataDir, c), c.ways, c.written ? may : undefined);
+    const { opens, others } = await settleWays(store, keyOf(dataDir, c), c.ways, c.written ? may : undefined);
+    if (others.map(tagOf).join() !== (c.ways.others ?? []).map(tagOf).join()) writeConfig(dataDir, { ...c, ways: { ...c.ways, others } });
     await leaveNote(store);
     return opens && c.written;
   });
@@ -1007,7 +1008,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     const passphrase = sure ? undefined : newPassphrase();
     const key = master;
     // It takes, keeps and gives back. What opens it now stays until the first backup there: this may yet fail.
-    const ways: Ways = { lock: sure ?? makeLock(key, passphrase!, was.ways.lock.n + 1), retired: retire(was.ways, was.ways.fresh, sure ? undefined : was.ways.lock) };
+    const ways: Ways = { lock: sure ?? makeLock(key, passphrase!, was.ways.lock.n + 1), retired: retire(was.ways, was.ways.fresh, sure ? undefined : was.ways.lock), ...(was.ways.others ? { others: was.ways.others } : {}) };
     await overKeys(dataDir, () => settleWays(store, key, ways));
     if (!marks.includes(mark)) await putMark(store, mark);
     await leaveNote(store);

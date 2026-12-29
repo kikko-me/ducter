@@ -16,7 +16,7 @@ import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import { DEFAULT_PARTNER, partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import { type BackupConfig, BACKUP_FILE, BACKUP_LOCK, BACKUP_STATUS, type BackupStatus, type EngineOpts, inLog, marksIn, newMark, newWriter, openWhere, OWN, ownPlace, PlaceError, putTables, readConfig, rememberPlace, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
 import { saneNow } from "./backup-clock.ts";
-import { idOf, keyFrom, keysIn, openAny } from "./backup-keys.ts";
+import { idOf, isLockOf, keyFrom, keysIn, openAny } from "./backup-keys.ts";
 import { apartThere, type Backup, DamagedError, entryOf, type FilePart, firstSeen, lacksOf, lineOf, type LogRow, logRows, MISSING, newSeen, numberOf, type PieceStore, readPiece, rowsIn, sharedTo, Shelf, type Stretch, TABLES, tablesFor, whole, within, withWords, type Wrong } from "./backup-pieces.ts";
 import { type BucketKey, StoreError } from "./backup-store.ts";
 import { foundOf } from "./conv-find.ts";
@@ -172,9 +172,11 @@ async function pick(o: EngineOpts & { at: FoundAt; id: string; /** What this hom
     throw new GoneThere(id);
   }
   if (b.about.schema > SCHEMA_VERSION) return { why: "newer" as const };
+  const lock = "lock" in keys ? keys.lock : undefined;
   // Before anything is put back: what was forgotten since, by whatever way of this home.
   await shelf.learn(o.had ?? []);
-  return { store, lock: "lock" in keys ? keys.lock : undefined, master, id, shelf, b, had: o.had ?? [] };
+  const others = keys.files.flatMap((f) => (isLockOf(master, f.lock) && f.lock.salt !== lock?.salt ? [f.lock] : []));
+  return { store, lock, others, master, id, shelf, b, had: o.had ?? [] };
 }
 /** Cleared since it was offered: a night can be at it meanwhile, on a computer that still runs. */
 class GoneThere extends Error {}
@@ -300,7 +302,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
   try {
     const at = await pick(o, { passphrase: o.passphrase });
     if ("why" in at) return { ok: false, why: at.why! };
-    const { store, lock, master, id, shelf, b } = at;
+    const { store, lock, others, master, id, shelf, b } = at;
     cleared = async () => !(await store.get(id));
     const mark = (await marksIn(store))[0] ?? newMark();
     sweepComing(target);
@@ -316,7 +318,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     const now = (o.now ?? Date.now)();
     const missing = got.missing.map((m) => ({ ...m, parts: [...b.log.parts.map((p) => ({ ...p, in: mark })), ...(b.left?.missing ?? []).flatMap((x) => x.parts ?? [])].filter((p) => p.from <= m.at.to && p.to >= m.at.from), words: [...(b.words ?? []), ...(b.left?.missing ?? []).flatMap((x) => x.words ?? [])].filter(([seq]) => seq >= m.at.from && seq <= m.at.to) }));
     const came = { mark, n: numberOf(id), at: b.at, when: now, seen: shelf.lists.map((x) => x.name).filter((x) => numberOf(x) > numberOf(id)) };
-    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where, mark }, writer: newWriter(), began: { [mark]: { n, at: now } }, ways: { lock: lock! }, written: true, came } satisfies BackupConfig);
+    writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where, mark }, writer: newWriter(), began: { [mark]: { n, at: now } }, ways: { lock: lock!, ...(others.length ? { others } : {}) }, written: true, came } satisfies BackupConfig);
     writeDurable(join(staging, BACKUP_STATUS), { mark, last: { at: b.at, sent: 0, name: id } } satisfies BackupStatus);
     const wrong = (is: boolean) => Object.fromEntries([...badLog, ...bad].filter(([, how]) => (how === "shut") === is).map(([x]) => [x, firstSeen(now)]));
     if (badLog.size || bad.size) rememberPlace(staging, mark, { ...newSeen(), shut: wrong(true), bad: wrong(false) });

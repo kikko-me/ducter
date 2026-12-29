@@ -85,11 +85,11 @@ test("a lock this home doesn't know stays, whatever its number: only what the pe
   const m = memory();
   for (const l of [one, two]) await settleWays(m.store, master, { lock: l });
   for (const lock of [one, two]) {
-    expect(await settleWays(m.store, master, { lock }, () => true)).toBe(false);
+    expect((await settleWays(m.store, master, { lock }, () => true)).opens).toBe(false);
     expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([true, true]);
   }
   m.all.set(keyName(id, two, 3), packKey(id, one)); // somebody gave it that name
-  expect(await settleWays(m.store, master, { lock: two, retired: [tagOf(one)] }, () => true)).toBe(false);
+  expect((await settleWays(m.store, master, { lock: two, retired: [tagOf(one)] }, () => true)).opens).toBe(false);
   expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([false, true]);
 });
 
@@ -107,13 +107,25 @@ test("what was replaced goes once the person's is read back; where that can't be
   const three = makeLock(master, "2345-6789-ABCD-EFGH", 3);
   const ways = { lock: three, retired: [tagOf(one), tagOf(two)] };
   for (const l of [one, two]) await settleWays(m.store, master, { lock: l });
-  expect(await settleWays(m.store, master, ways)).toBe(true);
+  expect((await settleWays(m.store, master, ways)).opens).toBe(true);
   expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([true, true]);
-  expect(await settleWays(m.store, master, ways, () => false)).toBe(true); // not yet
+  expect((await settleWays(m.store, master, ways, () => false)).opens).toBe(true); // not yet
   const { del } = m.store;
   m.store.del = async () => Promise.reject(new StoreError("locked", "made up"));
-  expect(await settleWays(m.store, master, ways, () => true)).toBe(true);
+  expect((await settleWays(m.store, master, ways, () => true)).opens).toBe(true);
   m.store.del = del;
-  expect(await settleWays(m.store, master, ways, () => true)).toBe(false);
+  expect((await settleWays(m.store, master, ways, () => true)).opens).toBe(false);
   expect([await m.opens(OLD), await m.opens(NEW), await m.opens("2345-6789-ABCD-EFGH")]).toEqual([false, false, true]);
+});
+
+test("another's way whose files are spoilt is made again from what this home saw of it; one that was taken out never", async () => {
+  const m = memory();
+  for (const l of [one, two]) await settleWays(m.store, master, { lock: l });
+  const { others } = await settleWays(m.store, master, { lock: one });
+  for (const n of m.all.keys()) m.all.set(n, new Uint8Array());
+  expect((await settleWays(m.store, master, { lock: one, others })).others).toEqual([two]);
+  expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([true, true]);
+  for (const n of [...m.all.keys()].filter((x) => x.includes(tagOf(two)))) m.all.delete(n);
+  await settleWays(m.store, master, { lock: one, others });
+  expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([true, false]);
 });

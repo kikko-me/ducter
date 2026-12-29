@@ -256,6 +256,8 @@ Object.assign(ONCE, {
 /** The twelfth's: every passphrase that was ever on paper opens what it opened, until the person replaces it there. */
 Object.assign(ONCE, {
   "where backups go is damaged or lost, before and after a new passphrase, on this computer and the next": [true, false].flatMap((lost): Step[] => [...quiet(2), { do: "unset", lost }, ...quiet(1), { do: "relock" }, ...quiet(1), { do: "unset", lost: !lost, r: 0.6 }, ...quiet(1), { do: "restore", r: 0.05 }, { do: "unset", lost }, ...quiet(1), { do: "unset", lost, fault: { kind: "kill", at: 3 } }, ...quiet(3, 0.2)]),
+  "back with the older passphrase, and then every key file is spoilt": [...quiet(1), { do: "relock" }, { do: "restore", r: 0.2873590993694961 }, { do: "hurt", what: "empty", of: "key", r: 0.4, every: true }, ...quiet(2)],
+  "an older copy of the home, a night, and then every key file is spoilt": [...quiet(1), { do: "keep" }, { do: "relock" }, ...quiet(2), { do: "rollback" }, ...quiet(1), { do: "hurt", what: "empty", of: "key", r: 0.4, every: true }, ...quiet(2)],
   "an older copy of the home, with a passphrase that was replaced since": [...quiet(1), { do: "keep" }, { do: "relock" }, ...quiet(2), { do: "rollback" }, ...quiet(2), { do: "relock" }, ...quiet(2), { do: "restore", r: 0.05 }, ...quiet(3, 0.2)],
 } satisfies Record<string, Step[]>);
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
