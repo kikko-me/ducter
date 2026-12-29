@@ -1,6 +1,6 @@
 # The work, not the session: what carries a big piece of work
 
-**Status: agreed 2026-12-29 (D-PENDING-ENG; §5a D-PENDING-FRONT), built step by step and revised as it is. The door (§6) is built (D1229). Behind `DUCTER_PIECES`, off: the agreed page (§5a), and of §5 the
+**Status: agreed 2026-12-29 (the door, §6: D1229; the page, §5a: D1239), built step by step and revised as it is. The door (§6) is built (D1229). Behind `DUCTER_PIECES`, off: the agreed page (§5a), and of §5 the
 three rules on a thing's text, the person's rules and the check. Ducter answering in the work's talk is built, didn't earn its place, and has a switch of its own, off. None of it has been tried on a real home. The decider is plain rules (§8), with a switch of its own, off: **in the simulation it finishes more than half of what is possible, but only once the door ends a task's own rounds with the task (§6, §8 C), so it isn't ready to be switched on.** It keeps the page and the words of
 `one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) took away half of the first idea; trial B took away "one session for each thing".
 
@@ -101,7 +101,7 @@ looks at the whole, because twenty-eight good things can make one bad app.
 
 ## 5a. Who talks, and the one page that is agreed
 
-**Agreed by the author 2026-12-29 (D-PENDING-FRONT). Built 2026-12-29 behind `DUCTER_PIECES`, off; not tried on real work. Ducter answering is off by itself (below).** Only for work with a list. A small task stays as it is: the one who does it answers.
+**Agreed by the author 2026-12-29 (D1239). Built 2026-12-29 behind `DUCTER_PIECES`, off; not tried on real work. Ducter answering is off by itself (below).** Only for work with a list. A small task stays as it is: the one who does it answers.
 
 **What was missing.** Several sessions may do one work, and nothing said who the person is then talking to. The one that builds seemed a poor choice: the
 largest task was compacted 231 times in a week, so what it answered from was its own summary of its own summary. And what the person had decided stood in
@@ -113,7 +113,7 @@ everybody at work has read it. **How it starts:** by itself, when the list appea
 
 ### Who answers
 
-**The maker, by the same rule as in every task** (`one-work.md` §3a, D-PENDING-ANSWER), with the page in its hand. Work with a list has no way of answering of its own.
+**The maker, by the same rule as in every task** (`one-work.md` §3a, D1236), with the page in its hand. Work with a list has no way of answering of its own.
 
 The first idea was that Ducter answers, from a session of its own that reads the record and builds nothing. It is built and off (`DUCTER_PIECES_FRONT`, `front.ts`), and it is measured:
 
@@ -253,7 +253,7 @@ asked where words wait, and again as the turn opens, for what came while a sessi
   too often. **Not the reminder after a report that said done.** Holding it was built and taken out: of 84 in the real week, 11 brought new evidence or
   a report that no longer said done (1 in 8), and no fact at hand tells those apart: not the news before it, the evidence in the done report, what the task had written or how
   long it had answered. No evidence in the done report was the one clean group (0 of 12), but 11 of the 12 were one task.
-- **An end that a timer takes back: for ordinary tasks the reading of D1141 already ends it; for work with a list the list does** (D-PENDING-ROUNDS). Measured read-only on the author's Log, 2026-12-15 to 29, 2,729 done reports, 513 tasks. In rounds a task gave itself,
+- **An end that a timer takes back: for ordinary tasks the reading of D1141 already ends it; for work with a list the list does** (D1241). Measured read-only on the author's Log, 2026-12-15 to 29, 2,729 done reports, 513 tasks. In rounds a task gave itself,
   "done" was followed by another wake and another "done" 432 times in the first two days, 122 in the next eight, 9 in the three after D1141 and once in the last two, since D1059, D1141 and D1214 (VERIFIED as counts; the last stretch is 8 reports, so few). Of the 45 wakes that brought
   other words than the time before, all read by hand, one brought news the finished work had waited for. So nothing would be gained by a second rule, and a blunt one ("done ends its rounds") would also stop the three tasks in 19 whose person had asked them to keep going.
   A single timer or watch still set at "done" (117) is no round and stands: a merge, a review, a test's end. *Corrected:* an earlier version of this note said a one-off task is woken for ever after "done". That was a core without the reading model; a home has it.
@@ -373,12 +373,16 @@ looked at or end the work, it writes one line and stops there; where it would le
 
 - **A file of its own, `shadow.db`, not a stream of the Log.** Every line in the Log moves the number of each later one, which every client gets, and its words are found by a search. Nobody else is given this list or this check: no screen, brief, record or tool list can show it. VERIFIED with a day lived twice, with the switch
   and without: Log, search index, frames to a client, each session's record, tool lists and everything sent are the same byte for byte. Deleting the file loses nothing else. A move leaves it behind, and so does a backup (`NOT_CARRIED`).
+- **The home never waits for it.** What it has to know of all tasks at once (who hands things to whom, how often each reported) is read in pages of 200 lines, giving way after 10 ms, and kept in `shadow.db` with the line it got to: the next start reads only what is new. Work that comes due in the same moment takes turns too. VERIFIED on a
+  made-up Log of 850,000 lines, on a Mac: before, it held the home for 1.9 s at the start and 1.1 s once more; now 54 ms at most alone, 80 ms with 84 lists and 18,700 lines of its own, and the longest hold of a whole home is the same with and without it (about 100 ms, the home's own). NOT KNOWN: a slower disk.
 - **What is read:** work with at least six reports that other tasks help with, or whose goal is in more than one part, and work that has got its list so. A long task on its own costs nothing.
 - **At most 60 readings a day** by the cheap model, the whole home together. Used up, it writes that once and tells nothing more until the person's next day, since it would be guessing. ESTIMATED from a cent a reading (11 for $0.10, research/340 §4): a day with 30 done reports about $0.30, up to $0.60 with
   the progress reports between them; the ceiling is about $0.60. What each reading used is in the file. It counts toward the person's plan like any other small reading, and isn't on the Usage page.
 
 - **With every switch off, nothing is different for anybody.** Two homes of the same code can't show that, so one scripted life is held to a record made by code that had none of it: Log, what each session is given and told, records, tools, frames, each question to a small model
   (`off-is-base.test.ts`); and a workbench with one page keeps its tab, on the web and the Mac. Whoever changes something for everybody writes the record anew, and the difference is there to read.
+
+On a server: a line `DUCTER_PIECES_SHADOW=on` in `~/.ducter/env` (the unit's settings file) and `systemctl --user restart ducter`; off again without it. The script runs there with the release alone (`BUN_BE_BUN=1 ducter shadow.js`, its first lines say how).
 
 `bun scripts/pieces-shadow.ts <data folder> [taskId]` puts each line beside what happened. How to read it, and which numbers decide: `one-work.md` §21.
 

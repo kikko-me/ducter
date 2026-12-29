@@ -116,6 +116,50 @@ export interface Pieces {
   stop(): void;
 }
 
+/** What it goes by of all tasks at once: counted from the Log, one line after another. */
+export interface Known {
+  reports: Map<string, number>;
+  /** Hand-overs between two tasks, both ways, and who looked at whose pull request: facts, never a title. */
+  with: Map<string, Set<string>>;
+  makes: Set<string>;
+  /** Where each task was first opened: of two that hand things to each other, the elder is the work. */
+  opened: Map<string, number>;
+}
+export const KNOWN_KINDS = ["report", "bring", "handoff", "pr_merge", "task_open"] as const;
+export const knowNothing = (): Known => ({ reports: new Map(), with: new Map(), makes: new Set(), opened: new Map() });
+const pair = (k: Known, a?: string, b?: string) => {
+  if (!a || !b || a === b) return;
+  for (const [x, y] of [[a, b], [b, a]] as const) k.with.set(x, (k.with.get(x) ?? new Set()).add(y));
+};
+export function learn(k: Known, e: LogEvent): void {
+  if (e.kind === "report") {
+    const { taskId } = e.body as Bodies["report"];
+    k.reports.set(taskId, (k.reports.get(taskId) ?? 0) + 1);
+  } else if (e.kind === "bring") {
+    const b = e.body as Bodies["bring"];
+    if (b.by) pair(k, b.by.taskId, b.taskId);
+  } else if (e.kind === "handoff") {
+    const b = e.body as Bodies["handoff"];
+    pair(k, b.from.task, b.taskId);
+  } else if (e.kind === "task_open") {
+    const { taskId } = e.body as Bodies["task_open"];
+    k.opened.set(taskId, Math.min(k.opened.get(taskId) ?? Infinity, e.seq));
+  } else if (e.kind === "pr_merge") k.makes.add((e.body as Bodies["pr_merge"]).taskId);
+}
+/** Asked after each piece of a long work: something to wait for when everything else goes first (pieces-shadow.ts). */
+export type GiveWay = () => Promise<void> | undefined;
+/** One thing done for each of them, and then the rest: at once, or giving way in between. */
+export function eachOf(ids: string[], each: (id: string) => void, giveWay?: GiveWay, then?: () => void): void {
+  if (!giveWay) return ids.forEach(each), then?.();
+  void (async () => {
+    for (const id of ids) {
+      each(id);
+      await giveWay();
+    }
+    then?.();
+  })().catch((err) => console.warn(`[pieces] ${(err as Error).message}`));
+}
+
 export function createPieces(o: {
   log: LogStore;
   tasks: Pick<CoreRegistry, "get" | "list">;
@@ -134,18 +178,17 @@ export function createPieces(o: {
   rest?: () => number;
   /** Given: only work that others help with, that has a list, or that this says is in parts is read. */
   only?: (taskId: string) => boolean;
+  /** Read before, up to now: then it isn't read here. It is kept up to date. */
+  known?: Known;
+  giveWay?: GiveWay;
 }): Pieces {
   const { log, tasks } = o;
   const clock = o.clock ?? realClock;
   let ask: PiecesAsk | undefined;
   let stopped = false;
   const records = new Map<string, PiecesRecord>();
-  const reports = new Map<string, number>();
-  /** Hand-overs between two tasks, both ways, and who looked at whose pull request: facts, never a title. */
-  const with_ = new Map<string, Set<string>>();
-  const makes = new Set<string>();
-  /** Where each task was first opened: of two that hand things to each other, the elder is the work. */
-  const opened = new Map<string, number>();
+  const known = o.known ?? knowNothing();
+  const { reports, with: with_, makes, opened } = known;
   const timers = new Map<string, { t: unknown; due: number }>();
   const readAt = new Map<string, number>();
   /** Readings that didn't work, in a row, and when to try again. */
@@ -160,10 +203,6 @@ export function createPieces(o: {
   const live = (taskId: string) => ((c) => !!c && c.residency !== "archived" && (!OVER.has(c.attention) || (c.attention === "done" && of(taskId).list === "shown" && of(taskId).pieces.some(isOpen))))(tasks.get(taskId));
   const finished = (taskId: string) => of(taskId).list === "shown" && ((c) => c?.attention === "done" && c.residency !== "archived")(tasks.get(taskId));
   const isShown = (taskId: string) => of(taskId).list === "shown" && live(taskId);
-  const pair = (a?: string, b?: string) => {
-    if (!a || !b || a === b) return;
-    for (const [x, y] of [[a, b], [b, a]] as const) with_.set(x, (with_.get(x) ?? new Set()).add(y));
-  };
 
   /** When the person had it open: this time, and the time before. */
   const visits = new Map<string, { at: string; before?: string }>();
@@ -172,21 +211,11 @@ export function createPieces(o: {
       const b = e.body as PiecesEvent;
       if (b.seen) return void visits.set(b.taskId, { at: e.ts, ...((v) => (v ? { before: v.at } : {}))(visits.get(b.taskId)) });
       records.set(b.taskId, foldPieces(of(b.taskId), b, e.ts));
-      for (const x of b.on ?? []) pair(b.taskId, x.by); // one it was handed to helps with it, whoever opened it
+      for (const x of b.on ?? []) pair(known, b.taskId, x.by); // one it was handed to helps with it, whoever opened it
       for (const c of b.changes) if (c.state === "closed") ticked.set(b.taskId, Math.max(ticked.get(b.taskId) ?? 0, c.proof?.seq ?? e.seq));
-    } else if (e.kind === "report") {
-      const { taskId } = e.body as Bodies["report"];
-      reports.set(taskId, (reports.get(taskId) ?? 0) + 1);
-    } else if (e.kind === "bring") {
-      const b = e.body as Bodies["bring"];
-      if (b.by) pair(b.by.taskId, b.taskId);
-    } else if (e.kind === "handoff") {
-      const b = e.body as Bodies["handoff"];
-      pair(b.from.task, b.taskId);
-    } else if (e.kind === "task_open") opened.set((e.body as Bodies["task_open"]).taskId, opened.get((e.body as Bodies["task_open"]).taskId) ?? e.seq);
-    else if (e.kind === "pr_merge") makes.add((e.body as Bodies["pr_merge"]).taskId);
+    } else learn(known, e);
   };
-  for (const e of log.read({ fromSeq: 0, limit: ALL, kinds: ["pieces", "report", "bring", "handoff", "pr_merge", "task_open"] })) take(e);
+  for (const e of log.read({ fromSeq: 0, limit: ALL, kinds: ["pieces", ...(o.known ? [] : KNOWN_KINDS)] })) take(e);
 
   /**
    * A task helps another when they hand things to each other, and the other is the one with the list. With a
@@ -380,6 +409,8 @@ export function createPieces(o: {
 
   /** One reading after another until nothing is new. A failed one leaves the record, and how far it was read, as it was. */
   async function readAll(taskId: string): Promise<void> {
+    const none = o.rest?.();
+    if (none) return void plan(taskId, none);
     let left = fit(linesOf(taskId, of(taskId).upTo));
     /** Read once and there is enough for a list: the same lines once more, or work that has stopped would never get one. */
     let twice = false;
@@ -430,18 +461,24 @@ export function createPieces(o: {
       clock.clearTimeout(timers.get(taskId)?.t);
       timers.delete(taskId);
       readAt.set(taskId, clock.now());
-      line = line.then(() => readAll(taskId)).catch((err) => console.warn(`[pieces] ${taskId}: ${(err as Error).message}`)).finally(() => running.delete(taskId));
+      line = line.then(o.giveWay).then(() => readAll(taskId)).catch((err) => console.warn(`[pieces] ${taskId}: ${(err as Error).message}`)).finally(() => running.delete(taskId));
       running.set(taskId, line);
     }
     await running.get(taskId);
     return stopped ? [] : leftOf(taskId);
   }
+  /** With giveWay: one after another, for all of them come due in the same moment. */
+  let turn: Promise<unknown> = Promise.resolve();
   function plan(taskId: string, ms: number) {
     const due = Math.max(clock.now() + ms, failed.get(taskId)?.off ?? 0);
     const had = timers.get(taskId);
     if (stopped || !ask || (had && had.due <= due)) return;
     clock.clearTimeout(had?.t);
-    const t = clock.setTimeout(() => (timers.delete(taskId), void fresh(taskId)), due - clock.now());
+    const t = clock.setTimeout(() => {
+      timers.delete(taskId);
+      if (o.giveWay) turn = turn.then(o.giveWay).then(() => void fresh(taskId));
+      else void fresh(taskId);
+    }, due - clock.now());
     (t as { unref?: () => void } | undefined)?.unref?.();
     timers.set(taskId, { t, due });
   }
@@ -468,7 +505,7 @@ export function createPieces(o: {
       const first = !ask && !!a;
       ask = a;
       // What came while this home was down, or before it could read.
-      if (first) for (const c of tasks.list()) if (worth(c.taskId)) plan(c.taskId, SETTLE_MS);
+      if (first) eachOf(tasks.list().map((c) => c.taskId), (id) => void (worth(id) && plan(id, SETTLE_MS)), o.giveWay);
     },
     of,
     shown: () => [...records.keys()].filter(isShown),

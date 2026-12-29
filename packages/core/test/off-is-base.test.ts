@@ -12,6 +12,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
+import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { createRunner } from "../../runner/src/index.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
@@ -20,7 +21,8 @@ import { tempDir, tick } from "./helpers.ts";
 
 const FILE = join(import.meta.dir, "fixtures/off-base.json");
 const MIN = 60_000;
-const SWITCHES = ["DUCTER_PIECES", "DUCTER_PIECES_CHECK", "DUCTER_PIECES_FRONT", "DUCTER_PIECES_SHADOW"];
+/** What of the environment stays: where it writes. Every switch of Ducter's is out of the way, these four and any other. */
+const STAYS = new Set(["DUCTER_DATA_DIR", "DUCTER_SAVED_KEY"]);
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
   for (const s of stops.splice(0).reverse()) await s();
@@ -94,7 +96,9 @@ async function life(): Promise<Record<string, string[]>> {
   const own: string[] = [];
   const boot = async () => {
     const core: Core = startCore({
-      dataDir: t.dir, port: 0, batchMs: 5, push: false, browser: false, clock, holdsAsk: holdsAsk(model),
+      dataDir: t.dir, port: 0, batchMs: 5, push: false, browser: false, clock,
+      // The model alone, so that Ducter itself picks which questions it is asked. Code from before that could be given only the questions.
+      ...(process.env.UPDATE_OFF_BASE ? { holdsAsk: holdsAsk(model) } : {}), holdsModel: model,
       deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
     } as never);
     core.settings.set({ language: "en" });
@@ -122,7 +126,9 @@ async function life(): Promise<Record<string, string[]>> {
       was = now;
     }
     const list = frames.findLast((f) => f.startsWith('{"t":"on_hand"'));
-    if (list) cards.push(...(JSON.parse(list).onHand?.tasks ?? []).map((c: object) => `card ${JSON.stringify(c)}`));
+    if (!list) return;
+    const { onHand, ...f } = JSON.parse(list) as { onHand?: { tasks?: object[] } };
+    cards.push(...(onHand?.tasks ?? []).map((c) => `card ${JSON.stringify(c)}`), JSON.stringify({ ...f, onHand: { ...onHand, tasks: onHand?.tasks?.length } }));
   };
   const go = async (min: number) => {
     for (; min > 0; min -= 10) clock.advance(Math.min(min, 10) * MIN), setSystemTime(new Date(clock.now())), await still();
@@ -190,13 +196,14 @@ async function life(): Promise<Record<string, string[]>> {
   const ids = new Map<string, string>();
   const plain = (s: string) => {
     for (const x of own) s = s.replaceAll(x, "<own>");
-    s = s.replaceAll(t.dir, "<dir>").replaceAll("/private<dir>", "<dir>").replaceAll(homedir(), "<home>").replaceAll(hostname(), "<host>").replace(/"ms\\*":\d+/g, (x) => x.replace(/\d+/, "0"));
+    s = s.replaceAll(t.dir, "<dir>").replaceAll("/private<dir>", "<dir>").replaceAll(homedir(), "<home>").replaceAll(hostname(), "<host>").replace(/"ms\\*":\d+/g, (x) => x.replace(/\d+/, "0")).replace(/"(fp|key)":"[\w-]{22,}"/g, '"$1":"<own>"').replaceAll(`"version":"${DUCTER_VERSION}"`, '"version":"<version>"');
     return s.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b[a-z]{1,3}_[0-9a-z]{8,}|dtk\.[\w.-]+|[0-9a-f]{32,}/g, (x) => ids.get(x) ?? (ids.set(x, `<id ${ids.size}>`), ids.get(x)!));
   };
-  // A client's frames: the lists' rows and those about the work whole; of the rest, which kinds came.
-  const work = new Set(["task_index", "decisions"]);
+  // A client's frames, each once and whole. How lines are put together into one frame is the clock's doing, so those
+  // go line by line; the lists' frames are taken where nothing moves (still).
   const parsed = frames.map((f) => JSON.parse(f) as Record<string, any>);
-  const whole = parsed.flatMap((f) => (f.t === "task_history" ? [...f.events.map((e: object) => `history ${JSON.stringify(e)}`), JSON.stringify({ ...f, events: f.events.length })] : work.has(f.t) ? [JSON.stringify(f)] : []));
+  const whole = parsed.flatMap((f) =>
+    f.t === "on_hand" ? [] : !Array.isArray(f.events) ? [JSON.stringify(f)] : [...f.events.map((e: object) => `${f.t} ${JSON.stringify(e)}`), ...(f.t === "events" ? [] : [JSON.stringify({ ...f, events: f.events.length })])]);
   return {
     log: log.map(plain),
     // By line, each once: what a session is given is long, and mostly the same for all.
@@ -204,16 +211,16 @@ async function life(): Promise<Record<string, string[]>> {
     told: live.flatMap((s, i) => s.read.map((x) => `${i + 1} ${plain(x)}`)),
     records: records.map(plain),
     tools: [...partner, ...task].sort(),
-    frames: [...new Set([...cards, ...whole].map(plain))],
+    frames: [...new Set([...cards, ...whole].map(plain))].sort(), // which of two kinds comes first is the clock's doing too
     frameKinds: [...new Set(parsed.map((f) => String(f.t)))].sort(),
     asked: [...asked],
   };
 }
 
 test("every switch off: a whole life is line for line what it was before any of it was there", async () => {
-  const env = Object.fromEntries([...SWITCHES, "TZ"].map((k) => [k, process.env[k]]));
-  stops.push(() => Object.entries(env).forEach(([k, v]) => (v === undefined ? delete process.env[k] : (process.env[k] = v))));
-  for (const k of SWITCHES) delete process.env[k];
+  const env = { ...process.env };
+  stops.push(() => (Object.keys(process.env).forEach((k) => k in env || delete process.env[k]), Object.assign(process.env, env)));
+  for (const k of Object.keys(env)) if (k.startsWith("DUCTER_") && !STAYS.has(k)) delete process.env[k];
   process.env.TZ = "UTC";
   const now = await life();
   if (process.env.UPDATE_OFF_BASE || !existsSync(FILE)) writeFileSync(process.env.OFF_BASE_OUT ?? FILE, `${JSON.stringify(now, null, 1)}\n`);

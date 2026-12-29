@@ -4,7 +4,7 @@
 (D1192); words that go straight to the one doing the work, and its answer (D1194, §3 and §12); what the partner opens a task
 with or passes on, in two marked voices (D1198, §3). Not built: parts, gathering,
 the record over parts, the partner's look, the page. **§13 to §20 are a draft for the author's yes (2026-12-29,
-D-PENDING-BIG)**: how a big piece of work lives here. Where they differ from §2, §4, §6 and §7, they are the newer. Evidence: research/331 (why the weekend drifted) and research/333
+D1240)**: how a big piece of work lives here. Where they differ from §2, §4, §6 and §7, they are the newer. Evidence: research/331 (why the weekend drifted) and research/333
 (why it feels in between).
 
 ## 1. What is wrong
@@ -302,7 +302,7 @@ a Chinese message on an English page; the note now names the language of their w
 to them, or a task let go of first, left the message with nobody: both go back to the partner now. (h) A question asked just as
 the task finished its own work was marked answered with no answer; it gets the task's last words, or the partner's.
 
-## 13. Big work: one task with a list (draft, D-PENDING-BIG)
+## 13. Big work: one task with a list (draft, D1240)
 
 **What it is for.** Work of about thirty things over a week or more. The author said two things about today: *I can't
 make it out*, and *it stops and I don't know how to push it*. Every choice below is held to those two.

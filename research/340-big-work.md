@@ -1,6 +1,6 @@
 # 340: how a big piece of work lives in Ducter
 
-**2026-12-29, for D-PENDING-BIG.** Counts from the author's own mobile work (given as counts; no words or titles were
+**2026-12-29, for D1240.** Counts from the author's own mobile work (given as counts; no words or titles were
 read), the code of 0.1.336, readers played by a small model on a made-up app, and made-up long work with a known truth. No
 person outside has seen the screens.
 

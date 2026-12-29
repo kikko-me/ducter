@@ -8,6 +8,9 @@ import type { Bodies, TaskCard } from "@ducter/protocol";
 import { joined, readings, sample, stopsOf, sum, type Row } from "../../../scripts/pieces-shadow.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
+import { openLog } from "../src/log.ts";
+import { createPiecesShadow } from "../src/pieces-shadow.ts";
+import { KNOWN_KINDS, knowNothing, learn } from "../src/pieces.ts";
 import type { PiecesAsk, PiecesFacts, PiecesRead } from "../src/pieces-ask.ts";
 import { writeBundle } from "../src/move-bundle.ts";
 import { tempDir, tick } from "./helpers.ts";
@@ -139,7 +142,7 @@ test("only the shadow on: the Log, what every client gets, what every session is
   const on = await live(true);
   const off = await live(false, on.h.dir);
   // It did live: its list and its lines are there, so there was something that could have shown.
-  expect(on.h.core.piecesShadow!.pieces.isShown("t1")).toBe(true);
+  expect(on.h.core.piecesShadow!.pieces!.isShown("t1")).toBe(true);
   expect(on.h.shadow().filter((x) => x.act === "told").length).toBeGreaterThan(1);
   expect([off.h.core.piecesShadow, off.h.asked(), off.same.log.length > 20, off.same.frames.some((x) => x.includes("All of it is there."))]).toEqual([undefined, 0, true, true]);
   for (const k of ["log", "words", "records", "tools", "sent", "frames"] as const) expect({ [k]: on.same[k] }).toEqual({ [k]: off.same[k] });
@@ -236,4 +239,42 @@ test("only work in parts is read: a long task on its own, with no goal in parts 
   h.report("t1", "one more");
   await h.go(12 * MIN);
   expect(h.asked()).toBeGreaterThan(0);
+});
+
+test("the home never waits for it: a long Log is read in pages with a pause between, a line said meanwhile counts once, and a start reads only what is new", async () => {
+  const t = tempDir();
+  const clock = new FakeClock(Date.parse("2026-12-29T08:00:00Z"));
+  const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default", clock });
+  stops.push(t.cleanup, () => log.close());
+  const report = (i: number) => log.append({ stream: `task:t${i % 7}`, origin: "task", kind: "report", body: { taskId: `t${i % 7}`, state: "progress", summary: `step ${i}`, questions: [], evidence: [] } } as never);
+  for (let i = 0; i < 900; i++) report(i);
+  const pages: number[] = [];
+  const counted = { ...log, read: (q: Parameters<typeof log.read>[0]) => ((r) => (q?.kinds?.some((k) => (KNOWN_KINDS as readonly string[]).includes(k)) && pages.push(r.length), r))(log.read(q)) };
+  const run = async () => {
+    const no = () => undefined;
+    const s = createPiecesShadow({ path: join(t.dir, "shadow.db"), persona: "default", log: counted, list: { tasks: { get: no, list: () => [] }, clock, said: () => [] }, check: { tasks: { get: no, pendingDecisions: () => [], asideOnly: () => false }, decisions: { isPending: () => false, resolution: no }, waits: () => [], online: () => true, held: () => false, lang: () => "en" } } as never);
+    report(1); // while it reads
+    for (let i = 0; i < 500 && !s.pieces; i++) await tick();
+    report(2); // and once it listens
+    s.stop();
+  };
+  const kept = () => {
+    const db = new Database(join(t.dir, "shadow.db"), { readonly: true });
+    const r = db.query("select up_to, body from known").get() as { up_to: number; body: string };
+    db.close();
+    return { upTo: r.up_to, reports: Object.fromEntries(JSON.parse(r.body).reports) };
+  };
+  const whole = () => {
+    const k = knowNothing();
+    for (const e of log.read({ limit: 100_000 })) learn(k, e);
+    return { upTo: log.head(), reports: Object.fromEntries(k.reports) };
+  };
+  await run();
+  expect([Math.max(...pages), pages.reduce((a, b) => a + b, 0)]).toEqual([200, 901]);
+  expect(kept()).toEqual(whole());
+  report(3); // while it was off
+  pages.length = 0;
+  await run();
+  expect(pages.reduce((a, b) => a + b, 0)).toBe(2);
+  expect(kept()).toEqual(whole());
 });

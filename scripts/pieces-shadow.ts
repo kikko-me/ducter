@@ -5,10 +5,14 @@
 //   bun scripts/pieces-shadow.ts <data folder> --sample 20       that many stops, drawn at random, to be read by hand
 //     --seed <n>  another draw      --words  with the words of each, for the person's own screen only
 //
-// Reads ducter.db and shadow.db there and writes nothing. What happened is taken from the home's own record alone: when
+// On a server that has the release and no bun: bun build scripts/pieces-shadow.ts --target=bun --outfile=shadow.js here,
+// and there BUN_BE_BUN=1 ducter shadow.js <data folder>, which makes Ducter's own program run it.
+//
+// Reads ducter.db and shadow.db there and changes nothing in them. What happened is taken from the home's own record alone: when
 // a turn began and ended, the button's stops, who sent what, where the pull requests stand. Never from the reading
 // whose worth is in question: a "stop here" it missed would count as no mistake. What only a person can judge is
 // put up for reading instead. Without --words it prints numbers, times and places in the Log, nobody's words.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import type { LogEvent } from "@ducter/protocol";
@@ -191,8 +195,11 @@ if (import.meta.main) {
   if (!dir) throw new Error("usage: bun scripts/pieces-shadow.ts <data folder> [taskId] [--sample 20 [--seed 1] [--words]]");
   type Raw = Omit<Row, "body"> & { body: string };
   const rows = (file: string, where: string, ...a: string[]): Row[] => {
-    const db = new Database(join(dir, file), { readonly: true });
+    const path = join(dir, file);
+    // Nobody has it open (the shadow was switched off): SQLite then has to make its own side files, which read-only it can't.
+    const db = existsSync(`${path}-shm`) ? new Database(path, { readonly: true }) : new Database(path, { readwrite: true, create: false });
     try {
+      db.exec("PRAGMA query_only = 1");
       return (db.query(`select seq, ts, stream, origin, kind, body from events where ${where} order by seq`).all(...a) as Raw[]).map((r) => ({ ...r, body: JSON.parse(r.body) as Row["body"] }));
     } finally {
       db.close();

@@ -22,7 +22,7 @@ import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { Decisions } from "./decisions.ts";
 import { langOfText } from "./lang.ts";
-import type { Pieces } from "./pieces.ts";
+import { eachOf, type GiveWay, type Pieces } from "./pieces.ts";
 import type { CoreRegistry } from "./registry.ts";
 
 const MIN = 60_000;
@@ -145,6 +145,8 @@ export interface PieceCheckDeps {
   would?: (b: Bodies["piece_shadow"]) => void;
   /** With `would`: nothing can be read for now, so what it would do can't be told. */
   blind?: () => boolean;
+  /** It goes through all lists piece by piece, and everything else in the home goes first. */
+  giveWay?: GiveWay;
   lang: () => LangTag;
   waits: (taskId: string) => { id: string; kind: string; limit?: boolean; at?: string; until?: string; since?: string }[];
   /** The computer it runs on is there. */
@@ -340,6 +342,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   }
   const state = (taskId: string) => ((s) => (s.rest === "asked" || open(taskId).length ? s : { rest: "over" as const }))(stand(taskId));
 
+  /** With giveWay: one work after another, for many come due in the same moment. */
+  let turn: Promise<unknown> = Promise.resolve();
   const plan = (taskId: string, ms: number) => {
     const due = clock.now() + ms;
     const had = timers.get(taskId);
@@ -347,7 +351,9 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     clock.clearTimeout(had?.t);
     const t = clock.setTimeout(() => {
       timers.delete(taskId);
-      void look(taskId).catch((err) => console.warn(`[pieces] ${taskId}: ${(err as Error).message}`));
+      const failed = (err: unknown) => console.warn(`[pieces] ${taskId}: ${(err as Error).message}`);
+      if (o.giveWay) turn = turn.then(o.giveWay).then(() => look(taskId)).catch(failed);
+      else void look(taskId).catch(failed);
     }, ms);
     (t as { unref?: () => void } | undefined)?.unref?.();
     timers.set(taskId, { t, due });
@@ -655,9 +661,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     }
   }
 
-  const sweep = () => {
-    for (const id of pieces.shown()) tellRest(id), plan(id, SETTLE_MS);
-  };
+  const sweep = () => eachOf(pieces.shown(), (id) => (tellRest(id), plan(id, SETTLE_MS)), o.giveWay);
   const tick = () => {
     if (stopped) return;
     sweep();
@@ -685,8 +689,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     // Whatever ends a turn, a wait, a card or a thing on the list may have been the last one moving.
     if (["task_state", "waiter", "pieces", "report"].includes(e.kind)) plan(whole, SETTLE_MS);
   });
-  for (const id of pieces.shown()) load(id);
-  tick();
+  eachOf(pieces.shown(), load, o.giveWay, tick);
 
   const drives = (taskId: string) => o.acts !== false && pieces.isShown(taskId);
   return {
