@@ -3,8 +3,8 @@
 ## 0.1.345 - 2026-12-30
 
 <!-- whats-new
-zh: 网站不让服务器登录时，任务可以换到你 Mac 的 Chrome 接着做
-en: When a site won't let your server sign in, go on in your Mac's own Chrome
+zh: 要登录的网站能换到你自己的 Chrome 做；在做的任务一定看得到
+en: Sign in on your Mac's own Chrome, and always see the tasks at work
 -->
 
 **Sites that need you**
@@ -15,6 +15,10 @@ en: When a site won't let your server sign in, go on in your Mac's own Chrome
 - A password, then a code, then a check are each asked for in turn, and your answer still works after Ducter restarts.
 - A task no longer wakes to look again while the page is in your hands.
 - **Signed-in sites** says which sign-ins were really seen, which aren't confirmed, and which sites don't accept that computer's browser.
+
+**Tasks at work are always in sight**
+- **In progress** no longer folds a task that is at work behind ones that wait, on the phone, the web and the Mac.
+- An Auto at work on a round has its own row there, and it counts, so the number at the top matches what you see.
 
 ## 0.1.344 - 2026-12-30
 

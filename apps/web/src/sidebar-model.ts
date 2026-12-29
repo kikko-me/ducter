@@ -22,6 +22,8 @@ export interface SbItem {
   id: string;
   task?: Task;
   keep?: KeepSheet;
+  /** D1234: in 进行中, the round that Auto is at work on: its row says how that stands, as a task's does. */
+  round?: Task;
   todo?: SidebarTodo;
   group?: TaskGroupView;
   proj?: SbProject;
@@ -69,6 +71,8 @@ export interface SbInput {
   sv: SidebarView;
   /** An Auto's own rounds, never rows (D966 (1)); the opened one and one that waits stay. */
   hidden: Set<string>;
+  /** D1234: the Autos at work on a round now: one row each in 进行中, after the tasks. */
+  autos?: { keep: KeepSheet; task: Task }[];
   finished: (t: Task) => boolean;
   /** D1122: on its way: at work, waiting on a named thing, or its round done with the person still in
    *  it; never one that waits for the person. */
@@ -260,7 +264,11 @@ export function sidebarParts(i: SbInput): SbPart[] {
   const out: SbPart[] = [];
   for (const k of order) {
     const p = parts.get(k)!;
-    if (k === "inprogress") p.rows = wayOrder(p.rows, i);
+    if (k === "inprogress") {
+      p.rows = wayOrder(p.rows, i);
+      // D1234: after the tasks, unless the Auto is pinned or the round opened now has its own row.
+      for (const { keep, task } of i.autos ?? []) if (!used.has(`keep:${keep.id}`) && !used.has(`task:${task.id}`) && !p.rows.some((r) => r.id === task.id)) p.rows.push({ kind: "keep", id: keep.id, keep, round: task, part: k, done: false, at: 0 });
+    }
     else if (k !== "pinned") p.rows = standUnder(sbOrder(p.rows, sv.order[k] ?? []), i.began);
     // A group the person made stays with nothing in it, unless its row in 置顶 stands for it.
     const mine = p.group?.by === "you" && !used.has(`group:${p.group.id}`);
@@ -288,16 +296,17 @@ export function sbOrder(rows: SbItem[], kept: string[]): SbItem[] {
 /** No heads at all while there is one kind of thing (D966), or one task on its way and nothing else (D1028). */
 export const sbHeads = (parts: SbPart[]) => !(parts.length === 1 && (parts[0]!.key === "recent" || (parts[0]!.key === "inprogress" && parts[0]!.rows.length === 1)));
 
+/** D1234: what is left of 进行中 past eight: a row that must be seen (at work, opened, a PR in trouble) keeps
+ *  its place, and the fold takes only what waits. One left over is a row, never a fold of one. */
+export function wayFold<T>(rows: T[], more: boolean, kept: (r: T) => boolean): { rows: T[]; folded: number } {
+  const shown = more ? rows : rows.filter((r, n) => n < SB_WAY_MAX || kept(r));
+  return rows.length - shown.length < 2 ? { rows, folded: 0 } : { rows: shown, folded: rows.length - shown.length };
+}
+
 /** A part's rows as drawn: the open ones, then today's finished up to five unless opened. */
 export function sbShown(p: SbPart, more: boolean, kept: (r: SbItem) => boolean = () => false): { rows: SbItem[]; folded: number } {
   if (p.key === "pinned") return { rows: p.rows, folded: 0 };
-  if (p.key === "inprogress") {
-    // One left over is a row, never a fold of one; what must be seen (the opened task, a PR in trouble)
-    // is never folded away.
-    if (more || p.rows.length <= SB_WAY_MAX + 1) return { rows: p.rows, folded: 0 };
-    const rows = p.rows.filter((r, n) => n < SB_WAY_MAX || kept(r));
-    return { rows, folded: p.rows.length - rows.length };
-  }
+  if (p.key === "inprogress") return wayFold(p.rows, more, kept);
   const open = p.rows.filter((r) => !r.done);
   const done = p.rows.filter((r) => r.done);
   const shown = more || done.length <= SB_DONE_MAX ? done : done.filter((r, n) => n < SB_DONE_MAX || kept(r));
