@@ -8,6 +8,11 @@
 // command, an answer to a question, what was typed about an Auto or an app, and any task with a question
 // open, in an Auto's round, on a computer that is away or never started. Those are the partner's turn, as before.
 //
+// D-PENDING-ANSWER: a question is owed an answer now, and a task deep in a step can't give it. Past ANSWER_MS
+// Ducter's partner answers the question from the record, once, and the task keeps the words and does what they
+// ask. What the task says after that is shown only when it adds something (straight-answer.ts). `straight.helps`
+// on the Log is the whole of it, so there is no watcher beside the one record of who has a message.
+//
 // The Log holds all of it: `straight` says who has the message, the task's own stream says whether it has
 // read it, and `ai_msg.by` is its answer. A restart in the middle reads them again; a message with no
 // `straight` yet is simply the partner's.
@@ -15,7 +20,9 @@ import { plainWords } from "@ducter/protocol/src/marked-note.ts";
 import type { Attention, Bodies, LogEvent, MediaRef, TaskCard } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { Asks } from "./asks.ts";
+import type { Clock } from "./clock.ts";
 import type { Decide } from "./decide.ts";
+import { ANSWER_MS, addsQuestion, asksQuestion } from "./straight-answer.ts";
 import { DUCTER, workQuestion, type WorkTalk } from "./straight-read.ts";
 
 export interface StraightDeps {
@@ -31,11 +38,13 @@ export interface StraightDeps {
   conversationOf: (taskId: string) => string;
   /** False: this task's words are never the person's to give this way now (an Auto's round, a computer that is away). */
   reachable: (task: TaskCard) => boolean;
+  /** The person stopped it, and has said nothing to it since. */
+  stopped: (taskId: string) => boolean;
   /** The partner takes the message, as it always did. */
   pass: (e: LogEvent) => void;
   /** It is being read whose the message is (a person sees Ducter think); the answer ends it. `passed`: the partner's turn comes next. */
   reading?: (stream: string) => (passed: boolean) => void;
-  now: () => number;
+  clock: Clock;
 }
 
 export interface Straight {
@@ -54,12 +63,27 @@ export interface Straight {
   expects(): boolean;
   /** Held here now: read whose it is, or waiting for that. The partner gets it from `pass`, never also from the Log. */
   held(msgSeq: number): boolean;
+  /** D-PENDING-ANSWER: this message's question is the partner's to answer now, and the task that has the words (`unheard`: it ended before it heard them). */
+  helps(msgSeq: number): StraightHelp | undefined;
+  /** The partner is about to take it up: false when it needs no answer of its any more. */
+  still(msgSeq: number): boolean;
+  /** The partner's turn on it is over. */
+  helped(msgSeq: number, said: boolean): void;
+  stop(): void;
 }
+export type StraightHelp = { taskId: string; title: string; stopped?: boolean; unheard?: undefined } | { unheard: true; taskId?: undefined };
 
 const RECENT_MS = 3 * 86_400_000;
 const WORKS = 12;
 const LOOKBACK = 300;
 const ANSWER_MAX = 6_000;
+/** A home that starts leaves a task this long to answer by itself, and lets go of what is older than half a day. */
+const START_MS = 15_000;
+const OWED_MS = 12 * 3_600_000;
+/** What a task says while the partner is answering waits for that answer, this long at most. */
+const KEEP_MS = 90_000;
+/** Pieces of one task read for one question after it was answered. */
+const PIECES = 4;
 const LIVE = new Set<Attention>(["working", "needs_you", "blocked", "done_claimed", "done"]);
 /** `given`: the `straight` event of a move, so words that come back to a task they were taken from are said, and read, anew. */
 export const straightId = (msgSeq: number, given?: number) => `straight:${msgSeq}${given ? `:${given}` : ""}`;
@@ -80,19 +104,22 @@ export function mayGoStraight(b: Bodies["user_msg"]): boolean {
 
 export function createStraight(d: StraightDeps): Straight {
   // Who has each message now; the newest word on it wins.
-  type Hold = Bodies["straight"] & { stream: string; id: string };
+  type Hold = Bodies["straight"] & { stream: string; id: string; at: number };
   const holds = new Map<number, Hold>();
   const learn = (e: LogEvent) => {
     const b = e.body as Bodies["straight"];
     const had = holds.get(b.msgSeq);
-    holds.set(b.msgSeq, { ...b, stream: e.stream, id: b.answered && had ? had.id : straightId(b.msgSeq, b.by === "you" ? e.seq : undefined) });
+    // A newer word on the same giving (answered, Ducter helps) is about the same words in the task's line.
+    const same = had?.taskId && had.taskId === b.taskId ? had : undefined;
+    holds.set(b.msgSeq, { ...b, stream: e.stream, id: same?.id ?? straightId(b.msgSeq, b.by === "you" ? e.seq : undefined), at: same?.at ?? Date.parse(e.ts) });
+    return !same;
   };
   for (const e of d.log.read({ kinds: ["straight"], fromSeq: 0, limit: Number.MAX_SAFE_INTEGER })) learn(e);
 
   const write = (stream: string, body: Bodies["straight"]) => void d.log.append({ stream, origin: "system", kind: "straight", body });
   /** Ducter's partner has it after all: on the Log first, so a restart gives it to the partner again. */
-  const toPartner = (e: LogEvent, by: "read" | "you" = "read", mayHave?: Hold) => {
-    write(e.stream, { msgSeq: e.seq, by, ...(mayHave ? { mayHave: { taskId: mayHave.taskId!, title: mayHave.title ?? "" } } : {}) });
+  const toPartner = (e: LogEvent, by: "read" | "you" = "read", mayHave?: Hold, helps?: true) => {
+    write(e.stream, { msgSeq: e.seq, by, ...(helps ? { helps } : {}), ...(mayHave ? { mayHave: { taskId: mayHave.taskId!, title: mayHave.title ?? "" } } : {}) });
     d.pass(e);
   };
   const notHere = (taskId: string, id: string) => void d.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", raw: { notHere: id } } });
@@ -104,10 +131,70 @@ export function createStraight(d: StraightDeps): Straight {
     // Its agent never had them, so they are no word to this task any more: one of two would do them twice.
     // Where it may have them, they stay its own, and the partner hears that.
     if (h.taskId && !mayHave && readOf(h)?.read === false) notHere(h.taskId, h.id);
-    toPartner(e, "read", mayHave ? h : undefined);
+    toPartner(e, "read", mayHave ? h : undefined, h.helps);
   };
   const close = (h: Hold) => write(h.stream, { msgSeq: h.msgSeq, taskId: h.taskId!, ...(h.title ? { title: h.title } : {}), by: h.by, answered: true });
-  const openOf = (taskId: string) => [...holds.values()].filter((h) => h.taskId === taskId && !h.answered);
+  /** Not over yet: no answer, or answered by the partner while the task still has them. */
+  const openOf = (taskId: string) => [...holds.values()].filter((h) => h.taskId === taskId && (!h.answered || h.helps));
+
+  // ---------- D-PENDING-ANSWER: a question the task can't get to ----------
+
+  const timers = new Map<number, unknown>();
+  let stopped = false;
+  const wait = (msgSeq: number, ms: number, then: () => void) => {
+    d.clock.clearTimeout(timers.get(msgSeq));
+    timers.set(msgSeq, d.clock.setTimeout(() => (timers.delete(msgSeq), stopped || then()), ms));
+  };
+  const read = async (q: Parameters<Decide>[0]) => {
+    try {
+      return (await d.decide(q)).pick;
+    } catch (err) {
+      console.warn("[straight] reading:", (err as Error).message);
+      return q.fallback;
+    }
+  };
+  const messageOf = (h: Hold) => messageAt(h.msgSeq)?.body as Bodies["user_msg"] | undefined;
+  /** No answer from the task: Ducter answers what they asked. `over`: the task won't say more by itself; nothing asked is nothing owed. */
+  async function overdue(msgSeq: number, over = false) {
+    const h = holds.get(msgSeq);
+    const m = h && messageOf(h);
+    if (!m || !h.taskId || h.answered || h.helps) return;
+    const asks = (await read(asksQuestion(m.text, m.reply?.quote))) !== "no";
+    if (stopped || holds.get(msgSeq) !== h) return; // answered, or given to somebody else meanwhile
+    if (!asks) return over ? close(h) : undefined;
+    write(h.stream, { msgSeq, taskId: h.taskId, ...(h.title ? { title: h.title } : {}), by: h.by, helps: true });
+    d.pass(messageAt(msgSeq)!);
+  }
+  /** What the task said while the partner was at it: shown as the answer if the partner says nothing. */
+  const kept = new Map<number, { text: string; media?: MediaRef[]; end?: "theirs" | "own" }>();
+  const tries = new Map<number, number>();
+  const post = (h: Hold, text: string, media?: MediaRef[]) => {
+    d.log.append({ stream: h.stream, origin: "partner", kind: "ai_msg", body: { text, replyTo: h.msgSeq, by: { taskId: h.taskId! }, ...(media?.length ? { media } : {}) } });
+    close(h);
+  };
+  /** The task's own words are the answer after all. */
+  function postKept(msgSeq: number): boolean {
+    const h = holds.get(msgSeq);
+    const k = kept.get(msgSeq);
+    kept.delete(msgSeq);
+    if (!k || !h?.taskId || h.answered) return false;
+    post(h, k.text, k.media);
+    return true;
+  }
+  /** Ducter has answered: what the task says now is for them only if it adds something. Once. */
+  async function more(h: Hold, text: string, media?: MediaRef[], end?: "theirs" | "own") {
+    const n = (tries.get(h.msgSeq) ?? 0) + 1;
+    if (!end && n > PIECES) return;
+    tries.set(h.msgSeq, n);
+    const told = d.log
+      .read({ stream: h.stream, fromSeq: h.msgSeq + 1, limit: 500, kinds: ["ai_msg"] })
+      .map((e) => e.body as Bodies["ai_msg"])
+      .filter((m) => !m.by && m.replyTo !== undefined && m.replyTo >= h.msgSeq);
+    const adds = !!media?.length || (!short(text) && (await read(addsQuestion({ text: messageOf(h)?.text ?? "", told: told.map((m) => m.text).join("\n"), now: text, ...(end === "theirs" ? { last: true } : {}) }))) === "adds");
+    if (stopped || holds.get(h.msgSeq) !== h) return;
+    if (adds) post(h, text, media);
+    else if (end) close(h);
+  }
 
   /** Where the words are in the task's stream, and whether its agent has read them. */
   function readOf(h: Hold): { seq: number; read: boolean } | undefined {
@@ -134,7 +221,7 @@ export function createStraight(d: StraightDeps): Straight {
   const ended = new Map<string, number>();
 
   function works(stream: string): TaskCard[] {
-    const at = d.now();
+    const at = d.clock.now();
     return d.tasks
       .list()
       .filter((t) => LIVE.has(t.attention) && at - Date.parse(t.updatedAt) <= RECENT_MS && d.conversationOf(t.taskId) === stream)
@@ -144,7 +231,7 @@ export function createStraight(d: StraightDeps): Straight {
   const free = (t: TaskCard | undefined): t is TaskCard => !!t && LIVE.has(t.attention) && !t.pendingDecisionId && !t.imported && !t.untrusted && d.reachable(t);
 
   const expects = () => {
-    const at = d.now();
+    const at = d.clock.now();
     return d.tasks.list().some((t) => at - Date.parse(t.updatedAt) <= RECENT_MS && free(t));
   };
 
@@ -152,6 +239,11 @@ export function createStraight(d: StraightDeps): Straight {
   function talkOf(e: LogEvent, list: TaskCard[]): WorkTalk {
     const b = e.body as Bodies["user_msg"];
     const key = new Map(list.map((t, i) => [t.taskId, String.fromCharCode(65 + i)]));
+    // Whose words they answer is a fact of the Log: their own, Ducter's, or a task's.
+    const replyOf = (r: NonNullable<typeof b.reply>): NonNullable<WorkTalk["reply"]> => {
+      const by = r.from === "you" ? undefined : (d.log.read({ fromSeq: r.seq, limit: 1 }).find((x) => x.seq === r.seq && x.kind === "ai_msg")?.body as Bodies["ai_msg"] | undefined)?.by?.taskId;
+      return { quote: r.quote, from: r.from === "you" ? "you" : by ? (key.get(by) ?? d.tasks.get(by)?.title ?? DUCTER) : r.kind === "message" ? DUCTER : "" };
+    };
     const before = d.log.read({ stream: e.stream, beforeSeq: e.seq, limit: LOOKBACK, kinds: ["user_msg", "ai_msg", "decision", "job_status"] });
     const msgs = before.filter((x) => x.kind === "user_msg").slice(-4);
     // Who had each: what reached a task between it and the next message (the partner's own sends too).
@@ -181,8 +273,8 @@ export function createStraight(d: StraightDeps): Straight {
       shown: before
         .filter((x) => x.kind === "ai_msg" || x.kind === "decision")
         .slice(-5)
-        .map((x) => ({ text: x.kind === "decision" ? (x.body as Bodies["decision"]).question : (x.body as Bodies["ai_msg"]).text, ...(about(x) ? { about: about(x)! } : {}) })),
-      ...(b.reply ? { reply: b.reply.quote } : {}),
+        .map((x) => ({ text: x.kind === "decision" ? (x.body as Bodies["decision"]).question : (x.body as Bodies["ai_msg"]).text, ...(about(x) ? { about: about(x)! } : {}), ...((x.body as Bodies["ai_msg"]).by ? { own: true as const } : {}) })),
+      ...(b.reply ? { reply: replyOf(b.reply) } : {}),
       text: b.text,
       ...(b.media?.length ? { files: b.media.map((m) => m.name ?? m.type) } : {}),
     };
@@ -231,13 +323,36 @@ export function createStraight(d: StraightDeps): Straight {
     // As it is now, not as it was before the read: a question may have opened meanwhile.
     const now = task && d.tasks.get(task.taskId);
     const straight = free(now);
+    // Their Stop ends with their next words to it. A question alone isn't that: Ducter answers, and it stays stopped.
+    if (straight && d.stopped(now.taskId)) {
+      const b = e.body as Bodies["user_msg"];
+      const asks = await read(asksQuestion(b.text, b.reply?.quote));
+      if (asks === "asks") {
+        over?.(true);
+        write(e.stream, { msgSeq: e.seq, by: "read", stopped: { taskId: now.taskId, title: now.title } });
+        return d.pass(e);
+      }
+    }
     over?.(!straight);
     if (!straight) return toPartner(e);
     void give(e, now, "read"); // the next message waits for the read, never for the task to be reached
   }
 
-  // A home that stopped between giving a message and the task having it: the partner's, when it starts (partner.ts).
-  for (const h of [...holds.values()]) if (h.taskId && !h.answered && !readOf(h)) write(h.stream, { msgSeq: h.msgSeq, by: "read", reading: true });
+  for (const h of [...holds.values()]) {
+    if (!h.taskId || h.answered || h.helps) continue; // the partner looks for what it still owes by itself (partner.ts)
+    // A home that stopped between giving a message and the task having it: the partner's, when it starts (partner.ts).
+    if (!readOf(h)) write(h.stream, { msgSeq: h.msgSeq, by: "read", reading: true });
+    else if (d.clock.now() - h.at < OWED_MS) wait(h.msgSeq, Math.max(START_MS, h.at + ANSWER_MS - d.clock.now()), () => void overdue(h.msgSeq));
+  }
+  /** What stands under the message now. */
+  const show = (h: Hold) => {
+    const read = !!h.taskId && !!readOf(h)?.read;
+    // Answered by Ducter while the task hasn't seen the words: what they ask to have done isn't seen yet, and says so.
+    const phase = h.answered && (read || !h.helps) ? "answered" : read ? "read" : "sent";
+    // The line says it is busy, which one that failed or waits on them isn't.
+    const busy = h.helps && !h.answered && d.tasks.get(h.taskId ?? "")?.attention === "working";
+    d.asks.straight(h.msgSeq, h.taskId ? { taskId: h.taskId, title: h.title ?? "", phase, ...(busy ? { helps: true } : {}) } : undefined);
+  };
 
   return {
     expects,
@@ -252,17 +367,16 @@ export function createStraight(d: StraightDeps): Straight {
 
     onEvent(e) {
       if (e.kind === "straight") {
-        learn(e);
-        const b = e.body as Bodies["straight"];
-        const h = holds.get(b.msgSeq)!;
-        const phase = b.answered ? "answered" : h.taskId && readOf(h)?.read ? "read" : "sent";
-        d.asks.straight(b.msgSeq, b.taskId ? { taskId: b.taskId, title: b.title ?? "", phase } : undefined);
-        return;
+        const given = learn(e);
+        const h = holds.get((e.body as Bodies["straight"]).msgSeq)!;
+        if (!h.taskId || h.answered || h.helps) d.clock.clearTimeout(timers.get(h.msgSeq)), timers.delete(h.msgSeq);
+        else if (given) wait(h.msgSeq, ANSWER_MS, () => void overdue(h.msgSeq));
+        return show(h);
       }
       if (e.kind === "task_state") {
         const b = e.body as Bodies["task_state"];
-        // It failed or was let go of after it read them: the card, or its end, is what they hear of it.
-        if (b.attention === "failed" || b.attention === "dropped") for (const h of openOf(b.taskId)) if (readOf(h)?.read) close(h);
+        // It failed or was let go of after it read them: the card, or its end, is what they hear of it. What they asked is still owed.
+        if (b.attention === "failed" || b.attention === "dropped") for (const h of openOf(b.taskId)) if (readOf(h)?.read) h.helps ? h.answered && close(h) : void overdue(h.msgSeq, true);
         return;
       }
       if (e.kind !== "task_event") return;
@@ -279,7 +393,7 @@ export function createStraight(d: StraightDeps): Straight {
         if (has(raw.letGo, at.seq)) back(h, has(raw.mayHave, at.seq)); // it will never be said there
         else if (at.read || has(raw.settled, at.seq) || has(raw.read, at.seq)) {
           places.set(h.id, { seq: at.seq, read: true });
-          d.asks.straight(h.msgSeq, { taskId: b.taskId, title: h.title ?? "", phase: "read" });
+          show(h);
         }
       }
     },
@@ -291,17 +405,31 @@ export function createStraight(d: StraightDeps): Straight {
       const mine = [...holds.values()].filter((h) => h.taskId === taskId).sort((a, b) => a.msgSeq - b.msgSeq);
       const newest = mine.at(-1);
       if (!newest) return;
-      const open = mine.filter((h) => !h.answered && readOf(h)?.read);
+      const open = mine.filter((h) => !h.answered && !h.helps && readOf(h)?.read);
+      const helped = mine.filter((h) => h.helps && readOf(h)?.read);
       // Words of the conversation opened this turn, and they weren't followed by others in the task's own box.
-      const opened = end === "theirs" && isStraight(lastTo(taskId)?.clientId);
-      if (!open.length && !opened) return;
+      const opened = end === "theirs" && !newest.helps && isStraight(lastTo(taskId)?.clientId);
+      if (!open.length && !opened && !helped.length) return;
       const at = readOf(newest);
       if (!at) return;
       const stream = `task:${taskId}`;
       const told = d.log.read({ stream, fromSeq: Math.max(at.seq, since) + 1, limit: 200, kinds: ["report"] }).map((e) => e.body as Bodies["report"]);
+      for (const h of helped) {
+        const done = told.findLast((r) => r.state === "done" && r.direct);
+        // The end of its own work is the partner's to tell, and a card says the rest.
+        const tells = !!end && told.some((r) => (r.state === "done" && !r.direct) || (r.state !== "done" && r.state !== "progress"));
+        const piece = done && short(words) ? done.summary : words;
+        if (h.answered) tells ? close(h) : (piece || end) && void more(h, piece, done?.media, end);
+        else if (!tells && !short(piece) && (end || !kept.has(h.msgSeq))) {
+          const first = kept.get(h.msgSeq);
+          kept.set(h.msgSeq, { text: first && flat(first.text) !== flat(piece) ? `${first.text}\n\n${piece}` : piece, ...(done?.media?.length ? { media: done.media } : {}), ...(end ? { end } : {}) });
+          if (!first) wait(h.msgSeq, KEEP_MS, () => void postKept(h.msgSeq));
+        }
+      }
+      if (!open.length && !opened) return;
       const answered = () => open.forEach(close);
       // What it asks, or that it failed, is said by its own card and the partner.
-      if (end && told.some((r) => r.state !== "done" && r.state !== "progress")) return answered();
+      if (end && told.some((r) => r.state !== "done" && r.state !== "progress")) return open.forEach((h) => void overdue(h.msgSeq, true));
       // Its own work came to its end in the same breath: the partner tells that, once.
       const done = told.findLast((r) => r.state === "done" && r.direct);
       const say = (answer: string, media?: MediaRef[]) => {
@@ -346,11 +474,48 @@ export function createStraight(d: StraightDeps): Straight {
         notHere(had.taskId, had.id);
         void d.note(had.taskId, `The user says this message was meant for other work, not for you: "${words}". Leave it out. If you already changed something because of it, put that back; then go on as you were. Nothing to report.`).catch((err) => console.warn("[straight] taking back:", (err as Error).message));
       }
+      kept.delete(msgSeq);
       if (to) return give(e, to, "you");
+      // The partner is at it already: from here on all of it is its own.
+      if (had.helps && !had.answered) return write(e.stream, { msgSeq, by: "you" });
       toPartner(e, "you");
     },
 
     held: (msgSeq) => held.has(msgSeq),
+
+    helps(msgSeq) {
+      const h = holds.get(msgSeq);
+      if (h?.stopped) return { ...h.stopped, stopped: true };
+      if (!h?.helps) return undefined;
+      return h.taskId ? { taskId: h.taskId, title: h.title ?? "", ...(d.stopped(h.taskId) ? { stopped: true } : {}) } : { unheard: true };
+    },
+
+    still(msgSeq) {
+      const h = holds.get(msgSeq);
+      if (!h?.taskId) return true;
+      if (h.answered || !h.helps) return false; // the task has answered, or other work has it now
+      return !postKept(msgSeq); // it said it itself while the partner was busy with something else
+    },
+
+    helped(msgSeq, said) {
+      const h = holds.get(msgSeq);
+      if (!h?.helps || !h.taskId || h.answered) return;
+      const k = kept.get(msgSeq);
+      if (!said) {
+        // It found nothing to answer: the message is the task's alone again.
+        if (!postKept(msgSeq)) write(h.stream, { msgSeq, taskId: h.taskId, ...(h.title ? { title: h.title } : {}), by: h.by });
+        return;
+      }
+      kept.delete(msgSeq);
+      write(h.stream, { msgSeq, taskId: h.taskId, ...(h.title ? { title: h.title } : {}), by: h.by, answered: true, helps: true });
+      if (k) void more(holds.get(msgSeq)!, k.text, k.media, k.end);
+    },
+
+    stop() {
+      stopped = true;
+      for (const t of timers.values()) d.clock.clearTimeout(t);
+      timers.clear();
+    },
 
     async idle() {
       while (lines.size) await Promise.all(lines.values());

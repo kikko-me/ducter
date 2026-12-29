@@ -92,7 +92,7 @@ import { AI_TOOLS, memSource } from "../../protocol/src/mem-source.ts";
 import { buildSystemPrompt } from "./persona.ts";
 import { realFs, resolvePlace, type PlaceFs } from "./place.ts";
 import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folder.ts";
-import { FILE_INLINE_CHARS, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
+import { FILE_INLINE_CHARS, helpLine, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayLocal, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
 import { outwardChoice } from "../../protocol/src/outward-ask.ts";
@@ -2720,6 +2720,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   if (persist && handledSeq !== undefined) core.log.read({ stream: "channel", fromSeq: handledSeq + 1, limit: 500, kinds: ["straight", "ai_msg"] }).forEach(goesAside);
   core.log.subscribe((e) => e.stream === "channel" && goesAside(e));
+  // D-PENDING-ANSWER: a message whose question was answered here comes a second time when the task let go of it unheard.
+  core.log.subscribe((e) => {
+    if (e.stream !== "channel" || e.kind !== "straight") return;
+    const b = e.body as Bodies["straight"];
+    if (!b.taskId && !b.reading && !queue.some((q) => q.seq === b.msgSeq)) seen.delete(b.msgSeq);
+  });
 
   /**
    * D733: every user message of this conversation before `beforeSeq`, redacted and in order.
@@ -2750,7 +2756,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D539 (D528): the person's zone, so every time this turn reads (and says) is theirs, never UTC.
     setRenderZone(core.zone?.());
     const heard = renderAside(aside.splice(0), (seq) => core.log.read({ fromSeq: seq, limit: 1 })[0], ctx, new Set(batch.map((e) => e.seq)), fresh);
-    const deltas = [...noted.map((e) => renderTrigger(e, ctx)), ...(heard ? [heard] : []), ...batch.map((e) => renderTrigger(e, ctx))];
+    const deltas = [...noted.map((e) => renderTrigger(e, ctx)), ...(heard ? [heard] : []), ...batch.map((e) => `${renderTrigger(e, ctx)}${helpLine(e.kind === "user_msg" ? core.straightHelps?.(e.seq) : undefined, (id) => core.tasks.get(id)?.attention)}`)];
     // Spike (J-Q7): a task opened for another agent's request owes that agent its outcome.
     for (const e of batch) {
       if (e.kind !== "report") continue;
@@ -3135,7 +3141,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   async function runTurn(batch: LogEvent[]): Promise<Unanswered | undefined> {
     // research/244 rule 10: never say a report older than the subject's last result.
-    const live = freshReports(batch);
+    // Nor answer a question its own task has answered by now, or that went to other work (D-PENDING-ANSWER).
+    const live = freshReports(batch).filter((e) => e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false);
     if (!live.length) {
       handledSeq = Math.max(handledSeq ?? 0, ...batch.map((e) => e.seq));
       saveState();
@@ -3401,6 +3408,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       appendNoted(turn);
       await settleOwed(batch, turnFrom);
       confirmResults(batch);
+      // D-PENDING-ANSWER: the question a task couldn't get to is answered, or nothing was said and it stays the task's.
+      if (!turn.failed) {
+        const spoke = saidBefore || core.log.read({ stream: "channel", fromSeq: turnFrom + 1, limit: 50, kinds: ["ai_msg", "ack", "decision"] }).some((e) => e.origin === "partner" && !(e.body as Bodies["ai_msg"]).by);
+        for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, spoke);
+      }
       // A turn without its answer is marked done where it is given up, after its line is written: a kill in
       // between may say it twice, never lose it.
       if (!end) handledSeq = Math.max(handledSeq ?? 0, ...batch.map((e) => e.seq), ...droppedSeqs);
@@ -4471,6 +4483,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // computer), the Log saying it was the user, through you.
       if (args.mode === "end") return endByUser(args.taskId, args.text ?? "");
       if (args.mode === "pause") return pauseByUser(args.taskId);
+      // D-PENDING-ANSWER: it has these very words, and is deep in a step: said twice, it would do them twice.
+      const words = (turn?.triggers ?? []).filter((e) => e.origin === "user");
+      const helps = words.map((e) => core.straightHelps?.(e.seq));
+      if (words.length && helps.every((h) => h?.taskId === args.taskId)) return { ok: false, error: `Not sent: ${helps.some((h) => h?.stopped) ? `the user has task ${args.taskId} stopped, and only asked something about it` : `task ${args.taskId} has the user's words already and does what they ask`}. Answer their question yourself now, from what you know and its record (task_read); say plainly what only the task can tell.` };
       if (stuck?.cant && core.places && placeStuck(args.taskId)) {
         const pf = await core.places.preflight({ place: stuck.place, texts: [stuck.title], userTexts: turn?.userTexts ?? [], replaces: args.taskId });
         if (!pf.ok || !samePlace(pf.place, stuck.place)) {
@@ -9282,7 +9298,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const b = e.body as Bodies["straight"];
       if (core.straightHeld?.(b.msgSeq)) continue;
       b.reading ? cutReads.add(b.msgSeq) : cutReads.delete(b.msgSeq);
-      if (b.reading) older.add(b.msgSeq);
+      if (b.reading || (b.helps && b.taskId && !b.answered)) older.add(b.msgSeq);
       else if (b.taskId || !waited.has(b.msgSeq)) older.delete(b.msgSeq);
     }
     for (const n of older) if (n < from) missed.push(...core.log.read({ fromSeq: n, limit: 1 }).filter((e) => e.seq === n && wanted(e)));
@@ -9297,7 +9313,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D1194: a message that went straight to a task is that task's to answer, unless it came back here.
     for (const e of core.log.read({ stream: "channel", fromSeq: from, limit: 5000, kinds: ["straight"] })) {
       const b = e.body as Bodies["straight"];
-      b.taskId ? replied.add(b.msgSeq) : replied.delete(b.msgSeq);
+      b.taskId && !(b.helps && !b.answered) ? replied.add(b.msgSeq) : replied.delete(b.msgSeq);
     }
     // The cut-off turn's own triggers run again, whatever it managed to say first.
     const cut = new Set(flights.flatMap((x) => x.seqs));

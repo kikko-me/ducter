@@ -26,6 +26,8 @@ export interface AskLine {
    * the message. Alone under its message, always.
    */
   straight?: "sent" | "read" | "answered";
+  /** D-PENDING-ANSWER: with `straight`: the task is deep in a step, so Ducter is answering what they asked. */
+  helps?: true;
 }
 
 /** The lines under one message (latest per msgSeq wins; clients draw it under that message). */

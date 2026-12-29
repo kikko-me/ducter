@@ -1150,6 +1150,20 @@ export function renderAside(events: LogEvent[], at: (seq: number) => LogEvent | 
   return `${back.length ? `${back.join("\n")}\n\n` : ""}[said straight to a task] While you weren't asked, the user spoke with the task that does the work and it answered them here, on their screen. For you to know: don't answer these, pass them on or say them again.\n${lines.join("\n")}`;
 }
 
+/**
+ * D-PENDING-ANSWER: under the person's words in a turn that is there to answer a question their task can't get
+ * to. What the task knows and Ducter doesn't is said as that, never guessed.
+ */
+export function helpLine(h: { taskId?: string; title?: string; stopped?: boolean; unheard?: boolean } | undefined, state: (taskId: string) => string | undefined): string {
+  if (!h) return "";
+  if (h.unheard) return `\n[You have answered what they asked here. The task these words were for ended before it heard them, so what they asked to have done, if anything, is yours to take up now. Don't answer the question again; nothing to be done: end without a word.]`;
+  const answer = `Answer what they ASK, now and once, in a few plain sentences: from what you said yourself, this conversation, and that task's record (task_read when these don't hold it). A fact only the task has and its record doesn't hold: say plainly that it isn't known yet; never guess it, never give a time.`;
+  if (h.stopped) return `\n[This is a question about task ${h.taskId} "${clip(h.title ?? "", 80)}", which the user has stopped. It stays stopped: a question is no word to go on, so don't send it anything. ${answer}]`;
+  const s = state(h.taskId!);
+  const why = s === "failed" || s === "dropped" ? "has ended without answering" : s === "needs_you" ? "waits for the user and hasn't answered" : "is in the middle of a long step (or its computer is away) and can't answer now";
+  return `\n[These words went to task ${h.taskId} "${clip(h.title ?? "", 80)}", which ${why}. The user is waiting. The task keeps the words and does what they ask to have done: don't pass them on, and promise nothing for it. ${answer} If it is still finding that out, say so, and on what it is. If they ask nothing, end without a word.]`;
+}
+
 /** Compact one-line rendering of a channel event for the background block, or null to skip. */
 export function renderHistoryLine(e: LogEvent, ctx: RenderCtx): string | null {
   const t = hhmm(e.ts);

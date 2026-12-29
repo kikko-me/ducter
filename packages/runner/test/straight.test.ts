@@ -187,7 +187,7 @@ test("the reader knows who had the last ones, and what was said to each", async 
   const s = h.asked[1]!.state;
   const key = h.asked[1]!.options.find((o) => o.says.includes("Booking page"))!.id;
   expect(s).toContain(`- to ${key}: "Make the booking button green"`);
-  expect(s).toContain(`- about ${key}: Done.`);
+  expect(s).toContain(`- ${key} itself said: Done.`);
 });
 
 test("meant for the other one: that task has it, the first is told to leave it, and it no longer holds there", async () => {

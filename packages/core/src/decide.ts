@@ -18,7 +18,7 @@ import type { Bodies } from "@ducter/protocol";
 import { GeminiDecisionError, type GeminiDecisionClient } from "./gemini-decision.ts";
 import type { JevClient } from "./jev.ts";
 
-export type DecideDoor = "door" | "mention" | "answer" | "route" | "work" | "folder";
+export type DecideDoor = "door" | "mention" | "answer" | "route" | "work" | "folder" | "reply";
 export interface DecideOption {
   id: string;
   /** What picking it means, positively worded (a typed backend's criterion for it). */
@@ -74,7 +74,7 @@ export class Blocked extends Error {}
 export const DECIDE_TIMEOUT_MS = 30_000;
 export const DECIDE_MIN_P = 0.7;
 /** Reads a day per door, past which the fallback applies without a call (research/299 §4). */
-export const DECIDE_BUDGET: Record<DecideDoor, number> = { door: 200, mention: 50, answer: 100, route: 50, work: 400, folder: 200 };
+export const DECIDE_BUDGET: Record<DecideDoor, number> = { door: 200, mention: 50, answer: 100, route: 50, work: 400, folder: 200, reply: 200 };
 const DAY = 86_400_000;
 
 export function createDecide(o: { backend: () => DecideBackend | undefined; now: () => number; log?: (b: Bodies["decide_read"]) => void; timeoutMs?: number | ((b: DecideBackend["id"]) => number); budget?: Partial<Record<DecideDoor, number>> }): Decide {

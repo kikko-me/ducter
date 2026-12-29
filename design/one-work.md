@@ -70,7 +70,44 @@ what needs the person; the rest of a task's news is one line that updates in pla
 same talk with only that subject in it (the lens of D722), so nothing exists twice.
 
 **When the lead can't answer**, because its computer is asleep or it is deep in a step, the partner answers from the
-record and says so, or offers to go on elsewhere (D1146).
+record and says so, or offers to go on elsewhere (D1146). How soon, and how it is never said twice: §3a.
+
+## 3a. A question is answered soon (D-PENDING-ANSWER)
+
+*Who:* anyone who asks something while a task is at work. *Before:* "it says Seen. Did it forget me?" *After:* an answer
+in seconds, or within about a minute, and one, not two. *How it starts:* by itself.
+
+1. **Whose question it is follows from whose words it is about.** What Ducter said in its own name (a recommendation, a
+   summary) is Ducter's to explain. The task gets it when it changes the work, or asks what only the task can know. The
+   read of D1194 decides, and is told as a fact who said the words shown and the words replied to.
+2. **The task answers first when it can.** It is told to, and does.
+3. **After 45 seconds without an answer, Ducter answers**, if the message asks something (`straight-answer.ts`). It knows
+   that the task has the words and does what they ask to have done. It answers the question alone, from what it said
+   itself, the conversation and the task's record, and says plainly what isn't known yet. A task that fails, or stops to
+   ask something, before it answered hands the question over at once.
+4. **Never twice.** Once Ducter has answered, what the task says about it is read once more and shown only when it adds
+   something. What the task says while Ducter is answering waits for that answer, 90 seconds at most.
+5. **A task they stopped stays stopped.** A question about it is Ducter's from the start. With something to do beside
+   it, it is their next word to the task, which goes on.
+6. **It lives in the Log**, on the message's own `straight` record: given, helped, answered. A restart arms the wait again from
+   the time it was said (half a day back at most); a compaction touches none of it.
+
+**Why 45 seconds.** Made-up work, real agents, from sending to the first words (2026-12-29; few runs, read them as sizes):
+
+| The task is | Claude Code (Haiku) | Codex (gpt-6-luna) |
+|---|---|---|
+| between short steps | 4, 7, 7, 17 s | 2, 5, 6, 10 s |
+| in one long command | 39, 51, 65 s | 5, 92 s |
+| waiting for a helper of its own | nothing in 150 s; 63 s | not tried |
+
+A task that can answer has done so by 17 s; one that hasn't by 45 is in something long. "Seen" (D1194) is
+no promise of an answer: an agent may have been handed the words and still have to end its step first.
+
+**Who is asked, measured** (`packages/core/eval/straight/run.ts`, 27 made-up messages, gpt-6-luna): with the reading as it was, 40 of
+54 went right, none of the 10 questions about Ducter's own words did, and 11 went to a wrong task. Now 76 of 81, 15 of 15, and 2.
+
+**Work with a list** (`work-engine.md` §5a) follows the same rule: the maker answers, with the agreed page in hand, and Ducter answers what is about its own words or what
+gets no answer soon.
 
 ## 4. How tasks come together
 
@@ -218,6 +255,9 @@ from the one doing it. *How it starts:* by itself, with the first follow-up. No 
 | An agent that takes nothing mid-turn | The words wait in Ducter's line and open its next turn; the line says not seen until then |
 | Two messages in a row | One line per conversation: the second is never read before the first is placed. One answer can answer both |
 | Two tasks on one thing, one making it and one reviewing it | What it should be goes to the one making it; words about the review to the reviewer (D1199) |
+| A question about what Ducter itself said | Ducter, not the task (D-PENDING-ANSWER, §3a) |
+| A question, and the task is deep in a long step | 看到了 / Seen or 还没看到 / Not seen yet, after 45 seconds 它正忙，我先答 / It's busy, I'll answer, then Ducter's answer. The task still has the words |
+| A question about a task they stopped | Ducter, and the task stays stopped |
 | About two things, or partly for Ducter | The partner, which can tell each |
 | "How is everything?", something new, small talk | The partner |
 | A question of the task's is open | The partner, which can answer that card with their words |

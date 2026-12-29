@@ -289,6 +289,12 @@ export interface CoreApi {
   /** D1194: what the person was last shown about this task in the conversation, which its agent never saw. */
   /** D1194: this message is being read whose it is right now; it reaches the partner by itself if it is Ducter's. */
   straightHeld?(msgSeq: number): boolean;
+  /** D-PENDING-ANSWER: the task this message is about, while its question is Ducter's to answer: it couldn't in time, or the person has it stopped. */
+  straightHelps?(msgSeq: number): { taskId: string; title: string; stopped?: boolean; unheard?: undefined } | { unheard: true; taskId?: undefined; stopped?: undefined } | undefined;
+  /** The partner is about to answer such a message: false when it is answered already, or somebody else's now. */
+  straightStill?(msgSeq: number): boolean;
+  /** Its turn on such a message is over, and whether it said something. */
+  straightHelped?(msgSeq: number, said: boolean): void;
   taskShown?(taskId: string): string | undefined;
   /** D522: one short, tool-less question on the cheapest model of the agent the partner thinks with, for a new task's branch words (runner/src/branch-name.ts); absent in tests and stubs (then: the fallback name). */
   branchAsk?(prompt: string): Promise<string>;
