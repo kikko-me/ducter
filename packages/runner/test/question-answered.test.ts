@@ -1,4 +1,4 @@
-// D-PENDING-ANSWER: a question put to a task that is deep in its work. The real core and runner over a scripted
+// D1236: a question put to a task that is deep in its work. The real core and runner over a scripted
 // agent and a fake clock: who answers it, when, once; over a compaction, a restart and an answer that comes late.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";

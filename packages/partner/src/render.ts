@@ -1151,7 +1151,7 @@ export function renderAside(events: LogEvent[], at: (seq: number) => LogEvent | 
 }
 
 /**
- * D-PENDING-ANSWER: under the person's words in a turn that is there to answer a question their task can't get
+ * D1236: under the person's words in a turn that is there to answer a question their task can't get
  * to. What the task knows and Ducter doesn't is said as that, never guessed.
  */
 export function helpLine(h: { taskId?: string; title?: string; stopped?: boolean; said?: string; answered?: boolean; unheard?: boolean; moved?: boolean } | undefined, state: (taskId: string) => string | undefined): string {

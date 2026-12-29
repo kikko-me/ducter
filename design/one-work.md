@@ -72,7 +72,7 @@ same talk with only that subject in it (the lens of D722), so nothing exists twi
 **When the lead can't answer**, because its computer is asleep or it is deep in a step, the partner answers from the
 record and says so, or offers to go on elsewhere (D1146). How soon, and how it is never said twice: §3a.
 
-## 3a. A question is answered soon (D-PENDING-ANSWER)
+## 3a. A question is answered soon (D1236)
 
 *Who:* anyone who asks something while a task is at work. *Before:* "it says Seen. Did it forget me?" *After:* an answer
 in seconds, or within about a minute, and one, not two. *How it starts:* by itself.
@@ -273,7 +273,7 @@ from the one doing it. *How it starts:* by itself, with the first follow-up. No 
 | An agent that takes nothing mid-turn | The words wait in Ducter's line and open its next turn; the line says not seen until then |
 | Two messages in a row | One line per conversation: the second is never read before the first is placed. One answer can answer both |
 | Two tasks on one thing, one making it and one reviewing it | What it should be goes to the one making it; words about the review to the reviewer (D1199) |
-| A question about what Ducter itself said | Ducter, not the task (D-PENDING-ANSWER, §3a) |
+| A question about what Ducter itself said | Ducter, not the task (D1236, §3a) |
 | A question, and the task is deep in a long step | 看到了 / Seen or 还没看到 / Not seen yet, after 45 seconds 它正忙，我先答 / It's busy, I'll answer, then Ducter's answer. The task still has the words |
 | A question about a task they stopped | Ducter, and the task stays stopped |
 | About two things, or partly for Ducter | The partner, which can tell each |

@@ -71,9 +71,9 @@ export function boardGroups(groups: TaskGroupView[] | undefined, laneOf: (taskId
 }
 
 /** The rows a folded card shows: what needs you, what works, the next one in line; the rest under "n more". */
-export function foldedRows(b: BoardGroup): { shown: MemberRow[]; rest: number } {
+export function foldedRows(b: BoardGroup, atWork: (id: string) => boolean = () => false): { shown: MemberRow[]; rest: number } {
   if (b.rows.length <= 3) return { shown: b.rows, rest: 0 };
-  const live = (r: MemberRow) => r.kind === "task" && (r.attention === "needs_you" || r.attention === "working" || r.attention === "queued" || r.attention === "blocked");
+  const live = (r: MemberRow) => r.kind === "task" && (r.attention === "needs_you" || r.attention === "working" || r.attention === "queued" || r.attention === "blocked" || atWork(r.taskId)); // D1234: one Ducter is mending is at work too
   const firstHeld = b.rows.find((r) => r.kind === "held");
   const keep = new Set(b.rows.filter((r) => live(r) || r === firstHeld || (b.stopped && r.kind === "task" && r.taskId === b.stopped.taskId)));
   if (!keep.size) b.rows.slice(-2).forEach((r) => keep.add(r));

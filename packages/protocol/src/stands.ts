@@ -5,6 +5,13 @@
 import type { Bodies, LogEvent } from "./index.ts";
 import { causeOf, isTheirs, isTurnCause } from "./turn-door.ts";
 
+/**
+ * Who a gesture on their work is by: their own tap, just now; a word of theirs, by its place in the Log; nobody
+ * (false, or not said), which is every timer, start, file and door of Ducter's. Only a door their tap or words come
+ * through says it was them: a Stop of theirs ends by nobody else.
+ */
+export type Asked = "tap" | number | false;
+
 export interface TaskStop {
   /** stop: they stopped it; left: it kept stopping without a report, and they left it so on its card (D1164). */
   why: "stop" | "left";

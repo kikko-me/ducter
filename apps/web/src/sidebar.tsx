@@ -16,7 +16,7 @@ import { attention, finished, title, type Task } from "./store.ts";
 import { nameOf, nameWords } from "./task-name.tsx";
 import { shortTitle } from "./transcript.tsx";
 import { AutoPlaceMark, K, KeepMark, keepBeatWords, openKeep, prefetchKeep, runOf, runWords } from "./keep.tsx";
-import { atHandCount, COMPUTERS, doorItems, goAllTasks, L, lensGroups, lensName, lensOf, ongoingCount, onTheWay, OTHER, projectStart, prTrouble, readLens, setLens, waitsForYou, wayCount, soon } from "./onhand.tsx";
+import { atHandCount, autosAtWork, COMPUTERS, doorItems, goAllTasks, L, lensGroups, lensName, lensOf, ongoingCount, onTheWay, OTHER, projectStart, readLens, setLens, staysInSight, waitsForYou, wayCount, workSeen, soon } from "./onhand.tsx";
 import { openPast } from "./past.tsx";
 import { openDid } from "./did.tsx";
 import { PartnerMark } from "./partners.tsx";
@@ -114,9 +114,10 @@ export function currentParts(): SbPart[] {
     keeps,
     sv: sidebarView(),
     hidden,
+    autos: autosAtWork("", b.lanes),
     finished: (x) => finished(x) && !waitsForYou(x) && !onTheWay(x), // D1099
     onWay: onTheWay,
-    wayCount: wayCount(""),
+    wayCount: wayCount("", b.lanes),
     going: isGoing,
     began: (x) => Date.parse(x.card?.openedAt ?? "") || 0,
     at: atOf,
@@ -148,6 +149,10 @@ export function rowWords(it: SbItem): { title: string; full: string; right: stri
   }
   if (it.keep) {
     const k = it.keep;
+    if (it.round) {
+      const s = rowSays(it.round, { room: "sidebar" });
+      return { title: k.title, full: k.title, role: s.role, right: s.time, second: "" };
+    }
     // D988 (amends D966 (5) for an Auto, as the Mac's row): a round at work says where it stands on
     // the right (正在做, 在等, 这一轮没响应) and what it is doing now on its second line; an ask wins.
     const run = runOf(k)?.run;
@@ -205,6 +210,7 @@ function GroupRowMark({ it }: { it: SbItem }) {
 
 function ItemMark({ it }: { it: SbItem }) {
   if (it.group) return <GroupRowMark it={it} />;
+  if (it.round) return <TaskMark x={it.round} />;
   if (it.keep) return <KeepMark life={it.keep.life} size={20} />;
   if (it.todo) return <TodoRing done={it.done} />;
   if (it.proj) return <RepoMark />;
@@ -859,7 +865,7 @@ function Filed({ g }: { g: TaskGroupView }) {
 function Part({ p, heads, raised }: { p: SbPart; heads: boolean; raised: string }) {
   const folded = heads && foldedOf(p.key);
   const way = p.key === "inprogress";
-  const shown = sbShown(p, SB.more.has(p.key), (r) => sbRowKey(r) === raised || (!!r.task && !!prTrouble(r.task)));
+  const shown = sbShown(p, SB.more.has(p.key), (r) => sbRowKey(r) === raised || !!r.keep || (!!r.task && staysInSight(r.task, workSeen.sidebar))); // D1234: only what waits folds
   // D1137: folded, a part still shows what is open on the right.
   const one = folded ? p.rows.find((r) => sbRowKey(r) === raised) : undefined;
   const rows = shown.rows;
@@ -867,7 +873,7 @@ function Part({ p, heads, raised }: { p: SbPart; heads: boolean; raised: string 
   // D1028 (2), D1152: what the person asked for stands under 进行中 itself, never under a second head; an
   // Auto that carries work is named over its rows.
   const several = way && new Set(rows.map((it) => it.carrier ?? "")).size > 1;
-  const carrierName = (id?: string) => (id ? (A.S.onHand?.keeps?.find((k) => k.id === id)?.title ?? "") : several ? t("sidebar.way.you") : "");
+  const carrierName = (it: SbItem) => (it.carrier ? (A.S.onHand?.keeps?.find((k) => k.id === it.carrier)?.title ?? "") : !several ? "" : t(it.keep ? "keep.section" : "sidebar.way.you"));
   const naming = p.group && SB.rename === p.group.id;
   const d = SB.drag;
   const s = d?.on ? target(d) : undefined;
@@ -917,7 +923,7 @@ function Part({ p, heads, raised }: { p: SbPart; heads: boolean; raised: string 
           {p.group && <Filed g={p.group} />}
           {rows.map((it, n) => (
             <Fragment key={sbRowKey(it)}>
-              {way && (n === 0 || it.carrier !== rows[n - 1]?.carrier) && carrierName(it.carrier) && <SidebarSub name={carrierName(it.carrier)} />}
+              {way && (n === 0 || it.carrier !== rows[n - 1]?.carrier || !!it.keep !== !!rows[n - 1]?.keep) && carrierName(it) && <SidebarSub name={carrierName(it)} />}
               <Row it={it} nth={p.key === "pinned" && !it.sub && ++nth <= 9 ? nth : undefined} on={sbRowKey(it) === raised || (p.key === "pinned" && (!!it.group || !!it.proj) && lensOnFor(it))} />
               {it.group && <Filed g={it.group} />}
               {/* A pinned group's new to-do is written under its own. */}
@@ -978,7 +984,7 @@ export function Sidebar() {
   const autos = ongoingCount();
   const needs = doorItems().length;
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => () => void (SB.drag = null), []);
+  useEffect(() => () => void ((SB.drag = null), workSeen.sidebar.clear()), []);
   // The opened row stays in sight: a task opened from anywhere scrolls its row in (never past the fade).
   const onKey = A.route.name === "task" ? A.route.id : K.open;
   useEffect(() => {

@@ -54,16 +54,16 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **Count D1198 two weeks after 0.1.317** (about 2027-01-12, the author's server, counts only): how many tasks opened after a
   message hold it whole (0 of 24 before), how many have a note and its length, and how many notes hold a limit.
 
-- [ ] **Count D-PENDING-ANSWER a week after its release** (the author's server, counts only): how long until the first answer to a
+- [ ] **Count D1236 a week after its release** (the author's server, counts only): how long until the first answer to a
   question (before: 5 of 30 over 10 minutes, 2 never), how often Ducter answered for a task, and how often the task's later words were shown.
 - [ ] **A question typed in an opened task's own box** has no 45-second answer: it goes to that task, whose steps are on the screen. Trigger: one
   left unanswered for minutes there.
-- [ ] **A question behind a long turn of Ducter's** (D-PENDING-ANSWER) waits for its end: nothing puts words into a partner turn under way.
+- [ ] **A question behind a long turn of Ducter's** (D1236) waits for its end: nothing puts words into a partner turn under way.
   Trigger: a wait of minutes there in the Log. First candidate: a short turn of its own beside the long one, read-only.
-- [ ] **Stopped with a question's readings used up** (D-PENDING-ANSWER): what the task said last and nobody read stays in the opened task. The same where no
+- [ ] **Stopped with a question's readings used up** (D1236): what the task said last and nobody read stays in the opened task. The same where no
   reading can be had at a turn's end, for all but its last two pieces. Trigger: the count after a week shows one.
-- [ ] **The computer's clock set back** (D-PENDING-ANSWER): Ducter's word to a waiting question comes that much later. Trigger: seen once in a real Log.
-- [ ] **An answer read as a remark** (D-PENDING-ANSWER) is no message, only the turn's last words are; it stays in the opened task.
+- [ ] **The computer's clock set back** (D1236): Ducter's word to a waiting question comes that much later. Trigger: seen once in a real Log.
+- [ ] **An answer read as a remark** (D1236) is no message, only the turn's last words are; it stays in the opened task.
   Trigger: the count after a week shows people missing one.
 
 ## Held to what the person said, after D1192
@@ -1433,10 +1433,15 @@ What the partner can still only answer with "open it and press". Each needs a do
   the real orders; then a task that starts on hel with public pages and meets the sign-in page
   mid-way (the move itself); then the lid closed (it waits, never signs in on hel by itself).
   Check: `ducter check run worker-browser` (its `signin_*` steps). Trigger: due, D505 has shipped; the next live walk on hel.
-- [ ] **With the Mac asleep, wait for it by default** (W2b's ask for a running task): the sign-in
-  card gets **等 {device} 醒（默认） / Wait for {device}** beside signing in on hel, and the task
-  moves when it wakes. Today the card stays on hel as before. Trigger: the first time it happens to
-  the author, or a person asks why it wanted a password on the server.
+- [ ] **A mistyped code offers their own Chrome once** (D1235): the same step coming straight back reads
+  the same whether the site turned the browser away or the person mistyped, so they get one extra card. Left as it is.
+  Trigger: someone is bothered by it, or the task can tell the two apart from the page.
+- [ ] **D1235 live** on hel and the MacBook: a sign-up at a service that signs in through Google, asked
+  from the phone: the card names the MacBook at the first ask, Go carries it on there, and the person is asked once in
+  that window; then with the MacBook asleep (the card, the lid opened, Go); then "I'll sign in here" to a refusal, to see
+  that Google's refusal page has the address `refusalAt` knows (INFERRED). Trigger: the release that carries it.
+- [ ] **Move by itself once the Mac wakes**: today the card says to open it and tap Go. Trigger: a person who tapped Go
+  while it slept and expected it to follow.
 - [ ] **A sign-in in a worker's Ducter browser relays the person's keys through the home** (D151's
   live view, driven from the home): sign in at that Mac itself (its own window) instead. Trigger: a
   buy errand on a server home whose site is signed in nowhere.
@@ -1452,11 +1457,6 @@ What the partner can still only answer with "open it and press". Each needs a do
   card; 移除 in 上网 / Web and the card again. Check: `ducter check run worker-browser`. Trigger: due, D505 (rev.) has shipped; the next live walk on hel.
 - [ ] **D505 (rev.) in a chat app:** the card is answered only in Ducter (open); if people ask to answer it
   from Telegram, its Go there could be allowed (the Hold needs the live view). Trigger: a person asks.
-- [ ] **Which agent there has native Chrome tools**: the move keeps the same agent when it is on the
-  Mac; if that agent's own Chrome tools aren't ready there (Claude in Chrome not connected), it falls
-  back to cua-driver or Ducter's browser on that Mac (D130), which lacks the sign-in. Prefer an agent
-  whose native tools are ready there. Trigger: the live run, or one task that asked to sign in again
-  on the Mac.
 - [ ] **A real phone paying in the live view**: a wallet or a QR page, 3-D Secure, a bank's own app
   opening from the page (it may leave the view: say what then).
 - [ ] **The pay words on real checkouts**: the gate's list (zh, en, ja) read against five real

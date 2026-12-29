@@ -1,4 +1,4 @@
-// D-PENDING-ANSWER, the partner's side: woken for a question its task can't get to. It answers from what it knows,
+// D1236, the partner's side: woken for a question its task can't get to. It answers from what it knows,
 // never sends the words on, says nothing where nothing was asked, and a restart in the middle loses none of it.
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";

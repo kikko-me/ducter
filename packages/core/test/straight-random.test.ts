@@ -1,4 +1,4 @@
-// D-PENDING-ANSWER: random lives of one task and what is said to it, over the real straight.ts and Log. Whatever the
+// D1236: random lives of one task and what is said to it, over the real straight.ts and Log. Whatever the
 // order of what the task says, readings that finish, fail or take long, Ducter's turns, stops, moves, the task let
 // go of and restarts: every result reaches the person, nothing is said twice, no instruction is lost or done twice.
 import { expect, test } from "bun:test";

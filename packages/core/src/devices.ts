@@ -16,7 +16,7 @@ import type { AnywhereCtl } from "./anywhere.ts";
 import { accountKey, deviceHarness, sameComputer, type AbilityId, type ClientShape, type AgentHow, type AbilityReason, type DeviceAbility, type DeviceHarness, type DeviceKind, type DeviceView, type Reach, type ServerFrame } from "@ducter/protocol";
 import { readAbilitySettings, writeAbilitySettings } from "@ducter/protocol/src/abilities.ts";
 import type { ExitView } from "@ducter/protocol/src/browser-exit.ts";
-import { claudeInChromeConnected, codexNative } from "@ducter/protocol/src/native-browser.ts";
+import { claudeBridgeSockets, claudeInChromeConnected, claudeInChromeInstalled, codexNative } from "@ducter/protocol/src/native-browser.ts";
 import { deviceForm, type DeviceAuth } from "./auth.ts";
 import type { Workers } from "./workers.ts";
 import { pairFragment, type DeviceVia, type HomeKey, type ReachWay } from "@ducter/protocol/src/reach.ts";
@@ -38,7 +38,7 @@ export type Exec = (argv: string[], timeoutMs?: number) => Promise<{ code: numbe
 export type CuaProbe = () => Promise<{ version: string } | { missing: string }>;
 
 /** An AI agent's own browser tools ready on this machine (D130): Codex's, or Claude in Chrome connected. */
-export type NativeBrowserProbe = () => Promise<"codex" | "claude" | undefined>;
+export type NativeBrowserProbe = () => Promise<"codex" | "claude" | "both" | undefined>;
 
 export interface DeviceProbes {
   cua: CuaProbe;
@@ -261,10 +261,13 @@ export function defaultCuaProbe(env: Record<string, string | undefined>, exec: E
 /** An AI agent's own browser tools ready on this machine (D130): Codex's, or Claude in Chrome connected. */
 export function defaultNativeProbe(env: Record<string, string | undefined>, which: (c: string) => string | null = (c) => whichNow(c)): NativeBrowserProbe {
   return async () => {
-    if (codexNative(env)) return "codex";
+    // With Codex's ready, Claude's is only looked at, never asked (that starts a process each time).
+    if (codexNative(env)) return claudeInChromeInstalled(env) && claudeBridgeSockets().length ? "both" : "codex";
     return (await claudeInChromeConnected({ env, which })) ? "claude" : undefined;
   };
 }
+
+const NATIVE_AGENT = { codex: "codex", claude: "claude-code" } as const;
 
 /** DUCTER_BROWSER pins 上网 on or off on this machine. */
 export function webPinned(env: Record<string, string | undefined>): "on" | "off" | undefined {
@@ -300,7 +303,7 @@ export function webAbilityOf(p: {
   // cua-driver needed. detail names whose tools ("codex" | "claude").
   if (p.native && !cuaOnly) {
     const own = ducterMode ? p.browser!.setup() : undefined;
-    return { id: "web", state: pinned === "on" ? "on" : savedOff() ? "off" : "on", detail: p.native, where: "chrome", ...(own?.state === "trouble" ? { own: saidOn(own.trouble) } : {}) };
+    return { id: "web", state: pinned === "on" ? "on" : savedOff() ? "off" : "on", detail: p.native === "both" ? "codex" : p.native, where: "chrome", agents: p.native === "both" ? ["codex", "claude-code"] : [NATIVE_AGENT[p.native]], ...(own?.state === "trouble" ? { own: saidOn(own.trouble) } : {}) };
   }
   if (ducterMode && !cuaOnly) {
     // In Ducter's own container this is an experiment, and its chip says so (box.md).

@@ -29,7 +29,7 @@ const ways: Record<string, (h: Home) => Promise<unknown>> = {
   "Continue": async (h) => (await screen(h)).go({ t: "past_continue", taskId: ID, words: "Continue", tap: true, clientId: "c1" }),
   "Continue with no words": async (h) => (await screen(h)).go({ t: "past_continue", taskId: ID, clientId: "c1" }),
   "Continue on several at once": async (h) => (await screen(h)).go({ t: "task_bulk", op: "continue", taskIds: [ID], clientId: "b1" }),
-  "Resume": async (h) => (await ongoing(h).act("task", ID, { action: "resume" }), await real()),
+  "Resume": async (h) => (await ongoing(h).act("task", ID, { action: "resume" }, "tap"), await real()),
 };
 for (const [way, goOn] of Object.entries(ways))
   test(`stopped at work with a wait of its own, then ${way}, then a restart: news reaches it`, async () => {
@@ -93,10 +93,10 @@ for (const how of ["Pause", "Stop"])
     a.opening = 300; a.fails = "spawn failed";
     for (let i = 0; i < 12 && waits(h).length; i++) h.clock.advance(MIN), await flush(5);
     await Bun.sleep(100);
-    how === "Pause" ? await ongoing(h).act("task", ID, { action: "pause" }) : await h.runner.interrupt(ID).catch(() => {});
+    how === "Pause" ? await ongoing(h).act("task", ID, { action: "pause" }, "tap") : await h.runner.interrupt(ID).catch(() => {});
     await Bun.sleep(900); a.opening = 0; a.fails = undefined;
     await h.minutes(15); await real();
-    expect(await ongoing(h).act("task", ID, { action: "resume" })).toMatchObject({ ok: true }); await real();
+    expect(await ongoing(h).act("task", ID, { action: "resume" }, "tap")).toMatchObject({ ok: true }); await real();
     let rounds = 0;
     for (let i = 0; i < 12; i++) {
       const n = a.read.length;
@@ -137,7 +137,7 @@ for (const door of ["its page", "an app from before"])
   test(`an Auto with a goal: its task stopped, then Pause and Resume on ${door}: the rounds go on in that task`, async () => {
     const { h, id, world } = await auto(); const a = world.agent;
     const x = await screen(h);
-    const press = async (action: "pause" | "resume") => (door === "its page" ? expect(await ongoing(h).act("routine", id, { action })).toMatchObject({ ok: true }) : await x.go({ t: "routine_action", routineId: id, action }));
+    const press = async (action: "pause" | "resume") => (door === "its page" ? expect(await ongoing(h).act("routine", id, { action }, "tap")).toMatchObject({ ok: true }) : await x.go({ t: "routine_action", routineId: id, action }));
     await press("pause");
     expect(h.core.tasks.stopOf("r_1")?.why).toBe("stop");
     await press("resume"); await real();
@@ -149,7 +149,7 @@ for (const door of ["its page", "an app from before"])
   }, 60_000);
 test("an Auto brought back by a timer, not by them: their Stop on its task stands", async () => {
   const { h, id } = await auto();
-  await ongoing(h).act("routine", id, { action: "pause" });
+  await ongoing(h).act("routine", id, { action: "pause" }, "tap");
   expect(await ongoing(h).act("routine", id, { action: "resume" }, false)).toMatchObject({ ok: true });
   expect(h.core.tasks.stopOf("r_1")?.why).toBe("stop");
 }, 60_000);
@@ -186,8 +186,8 @@ for (let seed = SEEDS[0]!; seed <= (SEEDS[1] ?? SEEDS[0]!); seed++)
       continue: () => press({ t: "past_continue", words: "Continue", tap: true }),
       "no words": () => press({ t: "past_continue" }),
       several: () => press({ t: "task_bulk", op: "continue", taskIds: [ID] }),
-      resume: () => ongoing(h).act("task", ID, { action: "resume" }),
-      pause: () => ongoing(h).act("task", ID, { action: "pause" }),
+      resume: () => ongoing(h).act("task", ID, { action: "resume" }, "tap"),
+      pause: () => ongoing(h).act("task", ID, { action: "pause" }, "tap"),
       word: () => said(h, `W${k++}`),
       news: () => news(h, `N${k++}`),
       result: () => h.runner.send(ID, `R${k++}`, undefined, "partner", undefined, undefined, { cause: "result", keep: true }),

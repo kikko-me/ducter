@@ -292,7 +292,7 @@ export interface CoreApi {
   /** D1194: this message is being read whose it is right now; it reaches the partner by itself if it is Ducter's. */
   straightHeld?(msgSeq: number): boolean;
   /**
-   * D-PENDING-ANSWER: why the partner has this message, worked out now: its task couldn't answer in time, or the person
+   * D1236: why the partner has this message, worked out now: its task couldn't answer in time, or the person
    * has that task stopped; without a task, it is all the partner's (the task never heard it, or they moved it here).
    * `answered`: the partner has replied to this very message. `said`: what they have seen from the task.
    */

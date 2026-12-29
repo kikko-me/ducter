@@ -116,7 +116,7 @@ export function straightShows(a: AsksBody): boolean {
 
 /**
  * D1194: the one line under words that went straight to a task: its name, and until it answers whether it
- * has seen them (as a messaging app says it), or that Ducter answers because it is busy (D-PENDING-ANSWER). A press opens the task or gives the words to other work.
+ * has seen them (as a messaging app says it), or that Ducter answers because it is busy (D1236). A press opens the task or gives the words to other work.
  */
 export function StraightLine({ a }: { a: AsksBody }) {
   const [open, setOpen] = useState(false);

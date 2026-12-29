@@ -3673,7 +3673,7 @@ export function createWsHandler(deps: WsDeps) {
                 ? await ready.fix(kid, String((a as { computer?: unknown }).computer ?? "").slice(0, 80))
                 : { ok: false, message: "Ready check is not available" }
               : act
-                ? await k.act(kid, act).catch((err: Error) => ({ ok: false, message: err.message }))
+                ? await k.act(kid, act, "tap").catch((err: Error) => ({ ok: false, message: err.message }))
                 : { ok: false, message: "unknown action" };
         send(ws, { t: "action_result", taskId: kid, action: String(a.action ?? ""), ok: r.ok, ...(f.clientId ? { clientId: f.clientId } : {}), ...(r.message ? { message: r.message } : {}) });
         const page = k.page(kid);
@@ -3685,7 +3685,7 @@ export function createWsHandler(deps: WsDeps) {
         const o = deps.past?.ongoing;
         if (!o) throw new Error("ongoing work is not available");
         const { t: _t, kind, id, ...a } = f;
-        const r = await o.act(kind === "routine" ? "routine" : "task", String(id ?? ""), a as import("@ducter/protocol").OngoingAction).catch((err: Error) => ({ ok: false, message: err.message }));
+        const r = await o.act(kind === "routine" ? "routine" : "task", String(id ?? ""), a as import("@ducter/protocol").OngoingAction, "tap").catch((err: Error) => ({ ok: false, message: err.message }));
         send(ws, { t: "action_result", taskId: String(id ?? ""), action: a.action, ok: r.ok, ...(f.clientId ? { clientId: f.clientId } : {}), ...(r.message ? { message: r.message } : {}) });
         ongoingChanged();
         return;

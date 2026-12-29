@@ -1,6 +1,6 @@
 // D1199: which work a message goes to (src/straight-read.ts), asked of a real cheap model on made-up work.
 //   bun packages/core/eval/straight/run.ts [runs=3] [model=gpt-6-luna] [said: only whether what the task said answers]
-// D-PENDING-ANSWER: also whether a message asks something (straight-answer.ts), and questions about Ducter's own words.
+// D1236: also whether a message asks something (straight-answer.ts), and questions about Ducter's own words.
 // Uses the signed-in `codex`, with no config, no plugin, no session kept. About a minute for three runs.
 // A task that shouldn't have had the words is worse than Ducter having them: read "wrong" first.
 import { mkdtempSync } from "node:fs";

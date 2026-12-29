@@ -1,4 +1,4 @@
-// D-PENDING-ANSWER: what the person says while a real agent is deep in its work: how long until it says something
+// D1236: what the person says while a real agent is deep in its work: how long until it says something
 // they can read, and how many steps it takes first. The real core and runner, a made-up job of slow trials.
 //   nice -n 15 bun packages/core/eval/straight/midturn.ts <claude-code|codex> <model> [en|zh] [steps|long|helper] [out.json]
 // steps: many short steps. long: each step is one command of 100 s. helper: the trials are given to a helper of its own.

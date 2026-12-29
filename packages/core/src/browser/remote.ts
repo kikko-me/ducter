@@ -231,6 +231,7 @@ export function remoteBrowserHost(
     ...(o.idleMs ? { idleMs: o.idleMs } : {}),
     ...(o.onStart ? { onStart: o.onStart } : {}),
     remote: true,
+    exitMark: () => JSON.stringify(((e) => (e?.mode === "proxy" ? [e.proxy?.address, e.proxy?.scope, e.proxy?.sites] : []))(o.exitOf?.())),
     device: () => link.name,
     // The worker says whether its Chrome is there (its 上网); starting it answers for sure.
     find: () => ({ path: "worker", ...(o.version?.() ? { version: o.version()! } : {}), source: "ducter" }),
@@ -282,6 +283,7 @@ export function routedHost(local: BrowserHost, remote: (deviceId: string) => Bro
     dataDir: local.dataDir,
     find: () => local.find(),
     about: (p) => byProfile(p).about(p),
+    mark: (p) => safe(p)?.mark?.(p) ?? "",
     inUse: (p) => safe(p)?.inUse(p) ?? false,
     ensure: (p) => byProfile(p).ensure(p),
     running: (p) => safe(p)?.running(p),

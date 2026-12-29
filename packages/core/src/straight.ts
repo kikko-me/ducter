@@ -8,7 +8,7 @@
 // command, an answer to a question, what was typed about an Auto or an app, and any task with a question
 // open, in an Auto's round, on a computer that is away or never started. Those are the partner's turn, as before.
 //
-// D-PENDING-ANSWER: a question is owed an answer now, and a task deep in a step can't give it. Past ANSWER_MS
+// D1236: a question is owed an answer now, and a task deep in a step can't give it. Past ANSWER_MS
 // Ducter's partner answers it from the record, once, and the task keeps the words and does what they ask. This holds
 // from the question until it is settled, which only the task's own answer or its turn's end does: Ducter's word fills
 // the silence and stops the clock, and the answer is shown whenever it comes. The task's first words are shown at once,
@@ -65,7 +65,7 @@ export interface Straight {
   expects(): boolean;
   /** Held here now: read whose it is, or waiting for that. The partner gets it from `pass`, never also from the Log. */
   held(msgSeq: number): boolean;
-  /** D-PENDING-ANSWER: why the partner has this message, as it stands now; nothing: it is a message like any other. */
+  /** D1236: why the partner has this message, as it stands now; nothing: it is a message like any other. */
   helps(msgSeq: number): StraightHelp | undefined;
   /** The partner begins its turn on it: false when it needs no answer of its any more. */
   still(msgSeq: number): boolean;
@@ -142,7 +142,7 @@ export function createStraight(d: StraightDeps): Straight {
   /** Not settled: the task hasn't answered, though the partner may have. */
   const openOf = (taskId: string) => [...holds.values()].filter((h) => h.taskId === taskId && (!h.answered || h.helps));
 
-  // ---------- D-PENDING-ANSWER: from a question until it is settled ----------
+  // ---------- D1236: from a question until it is settled ----------
   // Settled: the task answered, or its turn ended. After that its words go the way they always did: what it does next
   // is on its card, and what came of its turn is said when that ends.
 

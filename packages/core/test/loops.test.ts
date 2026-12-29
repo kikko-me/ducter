@@ -463,7 +463,7 @@ test("D429: 换到醒着的电脑上跑 is an ongoing action too; a home task as
   expect(h).toMatchObject({ state: "late", why: "asleep", fix: "run_now" });
   expect(h?.detail).toBeTruthy(); // the home's own name
   expect(h?.moveTo).toBeUndefined();
-  expect(await b.core.ongoing.act("task", "swj3zc4w", { action: "move", device: "w1" })).toMatchObject({ ok: true });
+  expect(await b.core.ongoing.act("task", "swj3zc4w", { action: "move", device: "w1" }, "tap")).toMatchObject({ ok: true });
   expect(moved).toEqual(["w1"]);
 });
 

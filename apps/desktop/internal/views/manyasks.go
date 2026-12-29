@@ -107,7 +107,7 @@ func (a *App) straightLine(c *ui.Context, seq int64, l protocol.AskLine) {
 	if l.Straight != "answered" {
 		note = a.L.T("straight." + l.Straight)
 	}
-	if l.Helps { // D-PENDING-ANSWER: that one can't answer now, Ducter does
+	if l.Helps { // D1236: that one can't answer now, Ducter does
 		note = a.L.T("straight.helps")
 	}
 	ui.Row(c.Key(fmt.Sprint("straight:", seq))).Padding(t.S1, 0, 0, 0).Children(func() {

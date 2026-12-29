@@ -57,7 +57,7 @@ func straightApp(t *testing.T, lang i18n.Lang) (*App, *[]any) {
 	return app, sent
 }
 
-// helped: that task is deep in a step, so Ducter answers the question (D-PENDING-ANSWER).
+// helped: that task is deep in a step, so Ducter answers the question (D1236).
 func helped(app *App, lang i18n.Lang) {
 	page := appWords(lang, "民宿预订页", "Guesthouse booking page")
 	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{mev(120, 0, "channel", protocol.OriginSystem, protocol.KindAsks, protocol.Asks{MsgSeq: 12, Lines: []protocol.AskLine{{Words: page, TaskID: "t_page", State: protocol.AskWorking, Straight: "read", Helps: true}}})}})

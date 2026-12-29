@@ -1,4 +1,4 @@
-// D-PENDING-ANSWER (design/one-work.md §3a): a question put to a task that is deep in a step. Small
+// D1236 (design/one-work.md §3a): a question put to a task that is deep in a step. Small
 // readings, of meaning only: whether the message asks something at all, so that an instruction never wakes
 // anyone; and whether what the task has said by then answers it ("Looking now." doesn't).
 import type { DecideQuestion } from "./decide.ts";

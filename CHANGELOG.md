@@ -1,6 +1,23 @@
 # Changelog
 
-## 0.1.345 - 2026-12-30
+## 0.1.347 - 2026-12-30
+
+<!-- whats-new
+zh: 任务正忙时问它一句，也很快有回答：它顾不上，Ducter 先答
+en: Ask while a task is busy and hear back soon: if it can't answer, Ducter does
+-->
+
+**A question gets an answer soon**
+- Ask something while a task is deep in a long step, and you no longer wait in silence until the step is over. The task has
+  45 seconds; then Ducter answers from what is known so far, and says plainly what isn't known yet. The line under your
+  message says so: "It's busy, I'll answer".
+- The task still has your words and does what you asked for. Its own answer comes too: at once when it says little, later when
+  it talks a lot, usually by the time it stops working. So now and then you read the same thing twice.
+- Ask about something Ducter itself told you, and Ducter explains it, not the task.
+- Ask about a task you stopped, and Ducter answers while the task stays stopped.
+- What a task says about its work on the way stays in the opened task, so your conversation isn't filled with it.
+
+## 0.1.346 - 2026-12-30
 
 <!-- whats-new
 zh: 你让停的任务就一直停着；说「等构建好了再继续」，它真的会接着做
@@ -28,6 +45,26 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
 **Nothing you gave is lost**
 - Stopping a task while it is still starting no longer loses its pictures and files.
 - When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
+
+## 0.1.345 - 2026-12-30
+
+<!-- whats-new
+zh: 要登录的网站能换到你自己的 Chrome 做；在做的任务一定看得到
+en: Sign in on your Mac's own Chrome, and always see the tasks at work
+-->
+
+**Sites that need you**
+- When a task on a server needs you to sign in, sign up or show you're human, Ducter offers your own Chrome on your Mac from the first
+  ask. Tap **Move it there** and the task carries on there; Ducter remembers that site, so it isn't asked again.
+- If a site doesn't accept the server's browser, the card says so once and says what to do: open your Mac if it's asleep, sign in the AI
+  agent there, or do the step in a browser of your own.
+- A password, then a code, then a check are each asked for in turn, and your answer still works after Ducter restarts.
+- A task no longer wakes to look again while the page is in your hands.
+- **Signed-in sites** says which sign-ins were really seen, which aren't confirmed, and which sites don't accept that computer's browser.
+
+**Tasks at work are always in sight**
+- **In progress** no longer folds a task that is at work behind ones that wait, on the phone, the web and the Mac.
+- An Auto at work on a round has its own row there, and it counts, so the number at the top matches what you see.
 
 ## 0.1.344 - 2026-12-30
 

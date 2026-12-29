@@ -6,7 +6,7 @@
 // sure, and nearly everything went to the partner: 2 of 36 real messages went straight, 21 with work.v2. Asking it how
 // sure it is only added noise (the letter was right with the doubt beside it), so it isn't asked. eval/straight/run.ts checks a change.
 //
-// D-PENDING-ANSWER: work.v3 also knows who said what they were shown: a question about Ducter's own advice went to the
+// D1236: work.v3 also knows who said what they were shown: a question about Ducter's own advice went to the
 // task that advice was about, which was deep in its work, and Ducter never heard it.
 //
 // It decides meaning only, never a permission: a task with a question open, words from anyone else, a

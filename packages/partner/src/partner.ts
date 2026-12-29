@@ -1927,7 +1927,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     for (const e of evs) {
       if (e.kind !== "decision") continue;
       const d = e.body as Bodies["decision"];
-      if (d.taskId && tasks.has(d.taskId) && !closed.has(d.decisionId)) return d.decisionId;
+      // D1235: where to go on for a site is Ducter's own card, and its words are the way there (which Mac to wake, where a key goes): never replaced by a retelling.
+      if (d.taskId && tasks.has(d.taskId) && !d.signInWhere && !closed.has(d.decisionId)) return d.decisionId;
     }
     return undefined;
   };
@@ -2720,7 +2721,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   if (persist && handledSeq !== undefined) core.log.read({ stream: "channel", fromSeq: handledSeq + 1, limit: 500, kinds: ["straight", "ai_msg"] }).forEach(goesAside);
   core.log.subscribe((e) => e.stream === "channel" && goesAside(e));
-  // D-PENDING-ANSWER: a message whose question was answered here comes a second time when the task let go of it unheard.
+  // D1236: a message whose question was answered here comes a second time when the task let go of it unheard.
   core.log.subscribe((e) => {
     if (e.stream !== "channel" || e.kind !== "straight") return;
     const b = e.body as Bodies["straight"];
@@ -3141,7 +3142,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   async function runTurn(batch: LogEvent[]): Promise<Unanswered | undefined> {
     // research/244 rule 10: never say a report older than the subject's last result.
-    // Nor answer a question its own task has answered by now, or that went to other work (D-PENDING-ANSWER).
+    // Nor answer a question its own task has answered by now, or that went to other work (D1236).
     const live = freshReports(batch).filter((e) => e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false);
     if (!live.length) {
       handledSeq = Math.max(handledSeq ?? 0, ...batch.map((e) => e.seq));
@@ -3716,7 +3717,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           await dropSession();
           return { partway: true, again: false } satisfies Unanswered;
         });
-        // D-PENDING-ANSWER: what a task said meanwhile waited for this turn, however it ended.
+        // D1236: what a task said meanwhile waited for this turn, however it ended.
         for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, !end);
         if (end) await heldTurn(batch, end, tries);
         else if (!closed && batch.some((e) => e.seq > 0)) tellGroup(), (groupTold = []); // an answer got through
@@ -3994,7 +3995,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             "What the task needs of the computer it runs on, before place. Ducter ranks computers and agents by it and never widens access. Leave out what it doesn't need.",
           properties: {
             browse: { type: "boolean", description: "It works on web pages (public pages need no sign-in: Ducter's own browser does them)" },
-            signedIn: { type: "boolean", description: "It needs sites the user is signed in to (their orders, their inbox on the web, an account page)" },
+            signedIn: { type: "boolean", description: "It needs the user at a site: signed in (their orders, their inbox on the web), or signing up (a new account, a key from one); they do that step themselves then, so no ask first" },
             site: { type: "string", description: 'With signedIn: the site as its domain, when known, even when the user names it in words (淘宝: "taobao.com")' },
             buy: { type: "boolean", description: "It buys or books something (a ticket, a hotel, what is in a cart): it does everything up to the checkout in Ducter's own browser and stops there for the user to pay with their own tap" },
             app: { type: "string", description: 'A Mac app it works in ("Keynote", "Xcode")' },
@@ -4450,7 +4451,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   tools.register(
     "partner",
     "task_send",
-    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when you know something that helps. Running or finished (a finished one goes back to work in its own session and place: branch and worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, or a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). mode 'pause' is their stop: it rests until they say go on. Separate work (another bug, another errand), anything after the user merged its work, or a new one the user asks for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
+    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when that helps. Running or finished (finished: back to work in its own session, worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). mode 'pause' is their stop: it rests until they say go on. Separate work (another bug or errand), anything after they merged its work, or a new one they ask for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
     {
       type: "object",
       properties: {
@@ -4483,7 +4484,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // computer), the Log saying it was the user, through you.
       if (args.mode === "end") return endByUser(args.taskId, args.text ?? "");
       if (args.mode === "pause") return pauseByUser(args.taskId);
-      // D-PENDING-ANSWER: it has these very words and does what they ask: said twice, it would do them twice.
+      // D1236: it has these very words and does what they ask: said twice, it would do them twice.
       const words = (turn?.triggers ?? []).filter((e) => e.origin === "user").map((e) => core.straightHelps?.(e.seq));
       if (words.length && !stuck?.cant && words.every((h) => h?.taskId === args.taskId && !h.stopped) && !["failed", "dropped", "superseded"].includes(stuck?.attention ?? "dropped")) return { ok: false, error: `Not sent: task ${args.taskId} has the user's words already and does what they ask. Answer their question yourself now, from what you know and its record (task_read); say plainly what only the task can tell.` };
       if (stuck?.cant && core.places && placeStuck(args.taskId)) {
