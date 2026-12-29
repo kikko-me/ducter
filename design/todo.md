@@ -5683,3 +5683,7 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **Another account on a worker** (D820 keeps those on the home): its own switch per computer comes
   with it.
 - **A clock that drifts after the install (D1223).** Your devices could say when a computer's clock and the home's differ, from the times they already exchange. Trigger: a second case like hel's, or two computers whose times disagree in one task.
+
+## Programs a finished task left running (2026-12-29)
+
+A finished task on a worker left eight phone emulators and their helpers running for a day and a half: 42 GB of memory and four to five cores. Tidying looks at files, never at programs. When a task ends, Ducter should close what that task's sessions started (known by the task's own environment, never by name), tell the task first if it only rests, and leave anything another program is connected to. Trigger: next work on tidying or on worker load.
