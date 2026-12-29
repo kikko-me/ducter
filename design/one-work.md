@@ -81,16 +81,26 @@ in seconds, or within about a minute, and one, not two. *How it starts:* by itse
    summary) is Ducter's to explain. The task gets it when it changes the work, or asks what only the task can know. The
    read of D1194 decides, and is told as a fact who said the words shown and the words replied to.
 2. **The task answers first when it can.** It is told to, and does.
-3. **After 45 seconds without an answer, Ducter answers**, if the message asks something (`straight-answer.ts`). It knows
-   that the task has the words and does what they ask to have done. It answers the question alone, from what it said
-   itself, the conversation and the task's record, and says plainly what isn't known yet. A task that fails, or stops to
-   ask something, before it answered hands the question over at once.
-4. **Never twice.** Once Ducter has answered, what the task says about it is read once more and shown only when it adds
-   something. What the task says while Ducter is answering waits for that answer, 90 seconds at most.
-5. **A task they stopped stays stopped.** A question about it is Ducter's from the start. With something to do beside
-   it, it is their next word to the task, which goes on.
-6. **It lives in the Log**, on the message's own `straight` record: given, helped, answered. A restart arms the wait again from
-   the time it was said (half a day back at most); a compaction touches none of it.
+3. **After 45 seconds without an answer, Ducter answers**, if the message asks something (`straight-answer.ts`); three
+   minutes where the message opened the task's turn, since that turn is about it. A reading that can't be had is tried once
+   more; then Ducter answers. One turn of Ducter's covers everything of that task still waiting.
+4. **First words are shown at once and settle nothing.** "Looking now." stays on the screen. When the time is up, or the
+   turn ends, one reading of everything it said since looks for the answer: found, that piece is shown; not, Ducter answers.
+5. **What a task says is never dropped on a doubt.** Once Ducter has answered, its later words are shown, unless a reading
+   surely says that they tell the same again. A contradiction or a correction always counts as new. No reading, a time-out,
+   short words, the turn's end: shown. Said twice is a small nuisance; a lost result is what this is about.
+6. **One thing after another.** What a task says, the time, Ducter's turn and the task's end go through one line per
+   task. While Ducter is at its answer, the task's words wait for the end of that turn; before it has begun, they can still
+   be the answer, and Ducter has no turn.
+7. **What Ducter is told is worked out as its turn starts:** whether it has answered this message already, whether the
+   task has the words, never heard them, or is gone. Words that nobody is left to act on are Ducter's to take up.
+8. **A task they stopped stays stopped.** A question about it is Ducter's from the start. With something to do beside
+   it, or in any doubt, it is their next word to the task, which goes on.
+9. **It lives in the Log**, on the message's own `straight` record, and in what the task's stream says. A restart arms the
+   wait again (half a day back at most) and at worst reads once more; a compaction touches none of it.
+
+**The limit.** Ducter has one turn at a time, and nothing puts a new question into a turn under way. Behind a long one
+the question waits, on the screen as before, and the task's own answer still shows (`todo.md`).
 
 **Why 45 seconds.** Made-up work, real agents, from sending to the first words (2026-12-29; few runs, read them as sizes):
 
@@ -104,7 +114,9 @@ A task that can answer has done so by 17 s; one that hasn't by 45 is in somethin
 no promise of an answer: an agent may have been handed the words and still have to end its step first.
 
 **Who is asked, measured** (`packages/core/eval/straight/run.ts`, 27 made-up messages, gpt-6-luna): with the reading as it was, 40 of
-54 went right, none of the 10 questions about Ducter's own words did, and 11 went to a wrong task. Now 76 of 81, 15 of 15, and 2.
+54 went right, none of the 10 questions about Ducter's own words did, and 11 went to a wrong task. Now 73 to 76 of 81 in
+two runs, 15 of 15, and 1 or 2. Whether what the task has said answers them (8 cases, 3 runs each): 23 of 24; whether a message asks, and
+whether later words tell something new, corrections included: 25 of 25.
 
 **Work with a list** (`work-engine.md` §5a) follows the same rule: the maker answers, with the agreed page in hand, and Ducter answers what is about its own words or what
 gets no answer soon.

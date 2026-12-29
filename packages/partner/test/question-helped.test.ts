@@ -17,6 +17,7 @@ afterEach(async () => {
 function home(answer: string | undefined) {
   const fc = fakeCore(new FakeClock(), mkdtempSync(join(tmpdir(), "ducter-question-helped-")));
   const log = fc.core.log;
+  fc.cards.set("t1", { taskId: "t1", persona: fc.core.persona.id, title: "Booking page", project: "", place: { kind: "none" }, harness: "claude-code", attention: "working", residency: "hot", openedAt: "", updatedAt: "" });
   const heard: string[] = [];
   const state = { cut: false };
   let release = () => {};
@@ -44,7 +45,7 @@ function home(answer: string | undefined) {
 }
 const page = { taskId: "t1", title: "Booking page" };
 
-test("it hears why it is asked, answers under the message, and says that it has", async () => {
+test("it hears why it is asked, answers under the message, and says that its turn is over", async () => {
   const h = home("It is still measuring the third one.");
   const p = h.boot();
   const m = h.say("Is the third one in?");
@@ -65,14 +66,14 @@ test("it hears why it is asked, answers under the message, and says that it has"
   expect(h.heard[1]).toContain("ended before it heard them");
 });
 
-test("nothing was asked: no words, and that is said back", async () => {
+test("nothing was asked: no words, and its turn is over all the same", async () => {
   const h = home(undefined);
   const p = h.boot();
   const m = h.say("Two decimals, please.");
   h.who(m.seq, { ...page, helps: true });
   p.onTrigger(m);
   await p.idle();
-  expect(h.done).toEqual([[m.seq, false]]);
+  expect(h.done).toEqual([[m.seq, true]]);
 });
 
 test("the task said it itself before the partner came to it: no turn", async () => {
@@ -134,8 +135,30 @@ test("a restart while it is owed: found again by the Log, once, however old the 
 test("what it is told is true of the task: busy, ended, stopped by them", () => {
   const line = (state: string, stopped?: boolean) => helpLine({ ...page, ...(stopped ? { stopped } : {}) }, () => state);
   expect(line("working")).toContain("in the middle of a long step");
-  expect(line("failed")).toContain("has ended without answering");
-  expect(line("working", true)).toContain("which the user has stopped. It stays stopped");
+  expect(line("failed")).toContain("which failed without answering");
+  expect(line("dropped")).toContain("which is over without answering");
+  for (const l of [line("failed"), line("dropped")]) expect(l).toContain("What they ask to have done, if anything, is yours to take up now.");
+  expect(line("done_claimed")).toContain("ended its turn without answering");
+  // Its own words count only when they were to this message; and what it was told before no longer holds once the person moved it.
+  expect(helpLine({ unheard: true }, () => undefined)).not.toContain("You have answered");
+  expect(helpLine({ unheard: true, answered: true, moved: true }, () => undefined)).toMatch(/gave you this message themselves.*yours to take up now.*don't answer it again/);
+  expect(line("working", true)).toContain("which the user has stopped. A question is no word to go on: it stays stopped");
   for (const l of [line("working"), line("failed"), line("done", true)]) expect(l).toContain("say plainly that it isn't known yet; never guess it");
+  expect(helpLine({ ...page, said: "Looking now." }, () => "working")).toContain('All they have seen from it is "Looking now."');
   expect(helpLine(undefined, () => undefined)).toBe("");
+});
+
+test("'Go on' misread as a question about a stopped task: Ducter can still pass it on", async () => {
+  const h = home(undefined);
+  let got: unknown;
+  const fr = fakeRunner(async (_i, s) => {
+    got = await h.fc.callTool("task_send", { taskId: "t1", text: "go on" });
+    s.end();
+  });
+  h.fc.core.straightHelps = () => ({ ...page, stopped: true });
+  const p = createPartner(h.fc.core, fr.runner, { prewarm: false, settleMs: 0, onError: () => {}, memory: fakeMemory().memory, bridge: null });
+  stops.push(() => p.close());
+  p.onTrigger(h.say("Go on with the rest, please."));
+  await p.idle();
+  expect(JSON.stringify(got)).toContain('"ok":true');
 });

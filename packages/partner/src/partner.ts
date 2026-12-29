@@ -3408,11 +3408,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       appendNoted(turn);
       await settleOwed(batch, turnFrom);
       confirmResults(batch);
-      // D-PENDING-ANSWER: the question a task couldn't get to is answered, or nothing was said and it stays the task's.
-      if (!turn.failed) {
-        const spoke = saidBefore || core.log.read({ stream: "channel", fromSeq: turnFrom + 1, limit: 50, kinds: ["ai_msg", "ack", "decision"] }).some((e) => e.origin === "partner" && !(e.body as Bodies["ai_msg"]).by);
-        for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, spoke);
-      }
       // A turn without its answer is marked done where it is given up, after its line is written: a kill in
       // between may say it twice, never lose it.
       if (!end) handledSeq = Math.max(handledSeq ?? 0, ...batch.map((e) => e.seq), ...droppedSeqs);
@@ -3721,9 +3716,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           await dropSession();
           return { partway: true, again: false } satisfies Unanswered;
         });
+        // D-PENDING-ANSWER: what a task said meanwhile waited for this turn, however it ended.
+        for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, !end);
         if (end) await heldTurn(batch, end, tries);
         else if (!closed && batch.some((e) => e.seq > 0)) tellGroup(), (groupTold = []); // an answer got through
       } catch (err) {
+        for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, false);
         onError(err);
         await dropSession();
       }
@@ -4483,10 +4481,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // computer), the Log saying it was the user, through you.
       if (args.mode === "end") return endByUser(args.taskId, args.text ?? "");
       if (args.mode === "pause") return pauseByUser(args.taskId);
-      // D-PENDING-ANSWER: it has these very words, and is deep in a step: said twice, it would do them twice.
-      const words = (turn?.triggers ?? []).filter((e) => e.origin === "user");
-      const helps = words.map((e) => core.straightHelps?.(e.seq));
-      if (words.length && helps.every((h) => h?.taskId === args.taskId)) return { ok: false, error: `Not sent: ${helps.some((h) => h?.stopped) ? `the user has task ${args.taskId} stopped, and only asked something about it` : `task ${args.taskId} has the user's words already and does what they ask`}. Answer their question yourself now, from what you know and its record (task_read); say plainly what only the task can tell.` };
+      // D-PENDING-ANSWER: it has these very words and does what they ask: said twice, it would do them twice.
+      const words = (turn?.triggers ?? []).filter((e) => e.origin === "user").map((e) => core.straightHelps?.(e.seq));
+      if (words.length && !stuck?.cant && words.every((h) => h?.taskId === args.taskId && !h.stopped) && !["failed", "dropped", "superseded"].includes(stuck?.attention ?? "dropped")) return { ok: false, error: `Not sent: task ${args.taskId} has the user's words already and does what they ask. Answer their question yourself now, from what you know and its record (task_read); say plainly what only the task can tell.` };
       if (stuck?.cant && core.places && placeStuck(args.taskId)) {
         const pf = await core.places.preflight({ place: stuck.place, texts: [stuck.title], userTexts: turn?.userTexts ?? [], replaces: args.taskId });
         if (!pf.ok || !samePlace(pf.place, stuck.place)) {

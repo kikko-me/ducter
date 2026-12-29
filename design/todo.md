@@ -58,7 +58,8 @@ What the partner can still only answer with "open it and press". Each needs a do
   question (before: 5 of 30 over 10 minutes, 2 never), how often Ducter answered for a task, and how often the task's later words were shown.
 - [ ] **A question typed in an opened task's own box** has no 45-second answer: it goes to that task, whose steps are on the screen. Trigger: one
   left unanswered for minutes there.
-- [ ] **A task's first words that are no answer** ("Looking now.") still count as its answer; not seen in our runs with small models. Trigger: once in the Log.
+- [ ] **A question behind a long turn of Ducter's** (D-PENDING-ANSWER) waits for its end: nothing puts words into a partner turn under way.
+  Trigger: a wait of minutes there in the Log. First candidate: a short turn of its own beside the long one, read-only.
 
 ## Held to what the person said, after D1192
 

@@ -69,6 +69,7 @@ async function home(script: Script, pick: (q: DecideQuestion) => string = () => 
         id: "model",
         read: async (q) => {
           asked.push(q);
+          if (q.door === "reply") return { pick: q.id.startsWith("settles") ? "shown" : "no" }; // question-answered.test.ts
           const p = pick(q);
           const key = q.options.find((o) => o.says.includes(p === "page" ? "Booking page" : p === "app" ? "Phone app" : "assistant itself"))!.id;
           return { pick: key };
@@ -121,8 +122,8 @@ test("it arrives as said, the task answers under it, and the partner has no turn
   await waitFor(() => h.answers().filter((a) => a.by).length === 2, "both answers");
   expect(h.inputs[1]!.startsWith(`按钮换成深绿，标题别动\n\n${TALK_NOTE}`)).toBe(true);
   expect(h.answers().filter((a) => a.by)).toEqual([
-    { text: "好，按钮换成深绿，标题不动。", replyTo: m.seq, by: { taskId: "t1" } },
-    { text: "换好了，按钮现在是深绿。", replyTo: m.seq, by: { taskId: "t1" } },
+    { text: "好，按钮换成深绿，标题不动。", replyTo: m.seq, by: { taskId: "t1", at: expect.any(Number) } },
+    { text: "换好了，按钮现在是深绿。", replyTo: m.seq, by: { taskId: "t1", at: expect.any(Number) } },
   ]);
   expect(h.line(m.seq)).toEqual([{ words: "Booking page", taskId: "t1", state: "done", straight: "answered" }]);
   await Bun.sleep(30);
@@ -233,7 +234,9 @@ test("a turn that ends without a word to them: the partner has it, once", async 
   await waitFor(() => h.woke.some((e) => e.seq === m.seq), "the partner's");
   await Bun.sleep(30);
   expect(h.woke.filter((e) => e.seq === m.seq)).toHaveLength(1);
-  expect(h.line(m.seq)).toEqual([]);
+  // The task has had the words: Ducter hears that, so nothing is done twice.
+  expect(h.core.straightHelps!(m.seq)).toMatchObject({ taskId: "t1" });
+  expect(h.line(m.seq)).toMatchObject([{ taskId: "t1", straight: "read" }]);
 });
 
 test("the words the task will never hear come back: it was let go of while they waited", async () => {
