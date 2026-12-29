@@ -503,8 +503,6 @@ interface TaskRt {
   over?: string;
   /** D1155: how the running turn's words began, and its input id, until their echo. */
   opening?: { id: string; text: string };
-  /** D1155: what the open session was to hear first, when a Stop or a move came before any words. */
-  unsaid?: { seed: string; after: boolean };
   /** D1155: Stops asked for and not yet through, the first one first. */
   stopsAsked?: AskedStop[];
   /** D1155: the person stopped it and nobody has asked anything since: what Ducter says by itself waits. */
@@ -1133,6 +1131,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     return { ok: true };
   }
 
+  /** The pictures and files its brief came with. */
+  const briefMedia = (t: TaskRt) => (core.log.read({ stream: stream(t.id), kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined)?.media;
   /** D415: its agent never started (it failed first): no session id ever, not carried from another. */
   function neverStarted(t: TaskRt): boolean {
     return !t.sessionId && !t.handedFrom && !Object.keys(t.past ?? {}).length && !t.outsideOver;
@@ -1364,15 +1364,23 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (!t.dropped) setState(t, "needs_you", t.session ? "warm" : "parked");
   }
 
-  /** The one place a turn opens. `cause`: why (D-PENDING-DOOR). False: it waits, held at the door or for the folder question (askFirst). */
-  async function sendTurn(t: TaskRt, text: string, from: From, cause: TurnCause, logged = false, media?: MediaRef[], conversation: boolean | "once" = false, owed: Owed[] = [], lead = ""): Promise<boolean> {
+  /**
+   * The one place a turn opens. `cause`: why (D-PENDING-DOOR). False: it waits, held at the door or for the folder
+   * question (askFirst). `open`: what opens it, where words of others (`owed`) or their files are in `text` too;
+   * `whole`: it tells everything so far, so nothing kept from before is said beside it.
+   */
+  async function sendTurn(t: TaskRt, text: string, from: From, cause: TurnCause, logged = false, media?: MediaRef[], conversation: boolean | "once" = false, owed: Owed[] = [], lead = "", open?: { text?: string; media?: MediaRef[]; whole?: boolean }): Promise<boolean> {
     // Asked again where the turn opens: a Stop, or a word of theirs, may have come while its session did.
     const why = atDoor(t, cause);
     if (why === "stop" || why === "left" || (why === "unread" && !owed.length)) {
       if (why === "stop") markWaits(t, owed, true);
-      if (cause !== "nudge") restsHeld(t, owed.length ? undefined : { seed: text });
+      if (cause === "nudge") return false;
+      const kept = !!open || !owed.length;
+      if (kept) keepOpening(t, { text: open?.text ?? text, from, cause, media: open?.media ?? media }, open?.whole);
+      restsHeld(t, kept);
       return false;
     }
+    if (open?.whole) letGo(t, t.owed.filter((o) => o.opening && !o.media?.length && !owed.includes(o)));
     clearTimeout(t.parkTimer);
     t.limitStopped = undefined;
     if (folderOf(t) && !t.gated) {
@@ -1427,8 +1435,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   // that may answer the person's open decision; a wake, a watcher's news and Ducter's notes do not.
   /** answer (#363): the person's answer Ducter carries (a Go, a reply on the card): not the person at work in the task. */
   /** kept (D974): words nobody hears a throw for (a word in an Auto's thread): held, never lost. */
-  const logInput = (t: TaskRt, text: string, from: From, mode: string, cause?: TurnCause, clientId?: string, media?: MediaRef[], conversation: boolean | "once" = false, answer = false, kept = false, owed = false, held?: HeldWhy) =>
-    logEvent(t, { role: "user", from, text: preview(text, SAID_MAX), ...(clientId ? { clientId } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation: true as const } : {}), ...(conversation === "once" ? { once: true as const } : {}), raw: { delivered: mode, ...(cause ? { cause } : {}), ...(held ? { held } : {}), ...(answer ? { answer: true } : {}), ...(kept ? { kept: true } : {}), ...(owed ? { owed: true, ...(text.length > SAID_MAX ? { whole: text } : {}) } : {}) } });
+  const logInput = (t: TaskRt, text: string, from: From, mode: string, cause?: TurnCause, clientId?: string, media?: MediaRef[], conversation: boolean | "once" = false, answer = false, kept = false, owed = false, more: { held?: HeldWhy; wanted?: boolean; opening?: boolean } = {}) =>
+    logEvent(t, { role: "user", from, text: preview(text, SAID_MAX), ...(clientId ? { clientId } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation: true as const } : {}), ...(conversation === "once" ? { once: true as const } : {}), raw: { delivered: mode, ...(cause ? { cause } : {}), ...more, ...(answer ? { answer: true } : {}), ...(kept ? { kept: true } : {}), ...(owed ? { owed: true, ...(text.length > SAID_MAX ? { whole: text } : {}) } : {}) } });
 
   /**
    * D206: the pictures for the agent, as files on the home (a worker's session ships their bytes),
@@ -1627,7 +1635,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
 
   function logAccepted(t: TaskRt, w: Omit<Owed, "seq">, clientId?: string, held?: HeldWhy): number {
     const mode = !isBusy(t) || t.stopping ? "turn" : w.queue || !t.session?.canSteer ? "queue" : "steer";
-    return logInput(t, w.text, w.from as From, mode, causeOf(w), clientId, w.media, w.conversation, w.answer, w.keep && w.from === "partner", true, held).seq;
+    return logInput(t, w.text, w.from as From, mode, causeOf(w), clientId, w.media, w.conversation, w.answer, w.keep && w.from === "partner", true, { ...(held ? { held } : {}), ...(w.wanted ? { wanted: true } : {}), ...(w.opening ? { opening: true } : {}) }).seq;
   }
   /** On the Log before anything is tried with them. */
   function accept(t: TaskRt, w: Omit<Owed, "seq">, o: { clientId?: string; logged?: number } = {}): Owed {
@@ -1643,6 +1651,22 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       logEvent(t, { role: "system", from: "runner", raw: { line: t.owed.map((x) => x.seq) } });
     }
     return it;
+  }
+
+  /**
+   * What a session was to hear first (its brief with its files, the record a new one starts from), held at the
+   * door: on the Log as a line that waits, before every word of others (D-PENDING-DOOR). It opens no turn alone.
+   */
+  function keepOpening(t: TaskRt, w: Pick<Owed, "text" | "from" | "cause" | "media">, whole = false) {
+    if (!w.text.trim() && !w.media?.length) return;
+    if (whole) letGo(t, t.owed.filter((o) => o.opening && !o.media?.length));
+    const it = accept(t, { text: w.text, from: w.from, cause: w.cause, keep: true, opening: true, ...(w.media?.length ? { media: w.media } : {}) });
+    t.owed = t.owed.filter((o) => o !== it);
+    const at = t.owed.findIndex((o) => !o.opening);
+    if (at >= 0) it.at = (t.owed[at]!.at ?? t.owed[at]!.seq) - 0.5;
+    t.owed.splice(at < 0 ? t.owed.length : at, 0, it);
+    if (at >= 0) logEvent(t, { role: "system", from: "runner", raw: { line: t.owed.map((x) => x.seq) } });
+    if (t.stands || t.owed.every((o) => o === it || o.waits)) markWaits(t, [it], true);
   }
 
   /** The session took them. */
@@ -1901,8 +1925,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
         if (!t.session && t.owed.length) deviceLost(t, true, !fromBack);
         return;
       }
-      let woke = t.session ? t.unsaid : undefined;
-      t.unsaid = undefined;
+      let woke: { seed: string; after: boolean } | undefined;
       if (!t.session) {
         try {
           woke = await wake(t);
@@ -1920,7 +1943,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
         if (disposed) return;
         if (!sayable(t) || notYet(t)) {
           // Stopped, moved or over while it opened: no turn starts, and what the session was to hear waits with the words.
-          t.unsaid = woke;
+          keepOpening(t, { text: woke.seed, from: "runner", cause: "goes_on" }, true);
           const att = currentAttention(t);
           setState(t, t.owed.length && !sayable(t) && att === "working" ? "blocked" : att, "warm");
           return armPark(t);
@@ -1949,7 +1972,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       const waiting = t.owed.filter((o) => !o.waits);
       // D-PENDING-DOOR: a word of the person's that waits opens the turn, and what Ducter had to say before it comes
       // along ahead of it: never a turn of Ducter's own with theirs unread behind it.
-      const at = waiting.findIndex(theirs);
+      // What the session was to hear first goes ahead of anybody's.
+      const at = ((n) => (n < 0 && waiting[0]?.opening ? waiting.findIndex((o) => !o.opening) : n))(waiting.findIndex(theirs));
       const lead = !into && !t.gated && at > 0 && !empties(t.spec.harness, waiting[at]!.text) ? waiting.slice(0, at) : [];
       const now = waiting.slice(lead.length);
       // Into the running turn only what it can take now. The rest waits here for its end, never in the agent's own queue.
@@ -2092,12 +2116,12 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       if (t.stops !== stops) return setState(t, still, "parked");
       const seed = await resumeOrSeed(t);
       if (t.stops !== stops || atDoor(t, cause)) {
-        t.unsaid = { seed: seed || words, after: false };
+        keepOpening(t, { text: seed || words, from: "runner", cause }, !!seed);
         setState(t, still, "warm");
         return armPark(t);
       }
       setState(t, "working", "hot");
-      await sendTurn(t, seed || words, "runner", cause);
+      await sendTurn(t, seed || words, "runner", cause, false, undefined, false, [], "", seed ? { whole: true } : undefined);
     };
     t.moving = (t.moving ?? 0) + 1;
     // Asked twice at once, one after the other: two at once opened two agents.
@@ -2168,6 +2192,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // reads, sends the turn held for it; from here on it doesn't ask again.
     const g = t.gated;
     let text: string;
+    // A new session's own seed tells what an opening kept from before would (its files still go).
+    const spoken = (words: Owed[]) => (woke?.seed ? words.filter((o) => !o.opening) : words);
     if (g) {
       text = `${g.text}
 
@@ -2175,16 +2201,16 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.gated = undefined;
       t.direct = true;
       logEvent(t, { role: "system", from: "runner", raw: { folder: { direct: true } } });
-    } else text = takeEdits(t.id, wordsOf(batch)); // D214: what the user changed goes to the agent, never into their own words in the Log
+    } else text = takeEdits(t.id, wordsOf(spoken(batch))); // D214: what the user changed goes to the agent, never into their own words in the Log
     // Cut off in the middle of its work: it hears that with them (a new session's seed says it itself).
-    if (t.cutOff && woke && !woke.seed) t.prefix.push(resumeAfterExit(t.noReportTool));
+    if (t.cutOff && !woke?.seed) t.prefix.push(resumeAfterExit(t.noReportTool));
     t.cutOff = undefined;
     // #295: a fresh session's seed goes after a /command the person typed, never before it.
-    let before = wordsOf(lead);
+    let before = wordsOf(spoken(lead));
     if (woke?.seed) {
       const seed = before ? seedThen(woke.seed, before) : woke.seed; // the brief, then what came since, then their words
       before = "";
-      text = woke.after ? slashKeepsFirst(text, seed) : seedThen(seed, text);
+      text = !text.trim() ? seed : woke.after ? slashKeepsFirst(text, seed) : seedThen(seed, text);
     }
     const from = g ? "runner" : (batch.at(-1)!.from as From);
     if (from === "user") t.askedFrom ??= stoodAt(t); // D585: before it is set working
@@ -2614,7 +2640,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     };
     t.session = session;
     t.heard = 0;
-    t.unsaid = t.midTurn = undefined;
+    t.midTurn = undefined;
     // The launch grant decides before start; the negotiated transport confirms it now.
     const degraded = ("acp" in session ? (session as import("./acp.ts").AcpSession).acp.degraded : core.tasks.get(t.id)?.acp?.degraded) ?? [];
     t.noReportTool = !agentHasMcp(t.base.harness, t.id) || degraded.includes("mcp");
@@ -3207,7 +3233,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /** D-PENDING-DOOR: whether a turn of this cause waits, and why: the one place it is asked (turn-door.ts), of what is true now. */
-  function atDoor(t: TaskRt, cause: TurnCause, asksNothing = false): HeldWhy | undefined {
+  function atDoor(t: TaskRt, cause: TurnCause, asksNothing = false, wanted = false): HeldWhy | undefined {
     if (isTheirs(cause)) return undefined;
     return heldAtDoor(cause, {
       stopped: t.stands ? "stop" : core.stalls?.paused(t.id) ? "left" : undefined,
@@ -3215,6 +3241,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       unread: t.owed.some((o) => !o.waits && theirs(o)),
       finished: asksNothing && !isBusy(t) && ["done", "done_claimed"].includes(currentAttention(t)) && restsDone(t),
       asksNothing,
+      wanted,
     });
   }
 
@@ -3230,9 +3257,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /** It was to go on by itself, and waits: its next words open it, and tell it that it was cut off. */
-  function restsHeld(t: TaskRt, open?: { seed: string }) {
-    if (open) t.unsaid = { seed: [t.unsaid?.seed, open.seed].filter(Boolean).join("\n\n"), after: false };
-    else t.cutOff = true;
+  function restsHeld(t: TaskRt, kept = false) {
+    if (!kept) t.cutOff = true;
     t.resumedAfterExit = undefined; // it wasn't tried
     t.running = false; // no turn opened
     const att = currentAttention(t);
@@ -3247,7 +3273,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (held) return restsHeld(t);
     const seed = await resumeOrSeed(t);
     t.cutOff = undefined;
-    await sendTurn(t, seed || words, "runner", cause);
+    await sendTurn(t, seed || words, "runner", cause, false, undefined, false, [], "", seed ? { whole: true } : undefined);
   }
 
   /**
@@ -3420,7 +3446,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (held) return restsHeld(t);
         tellWarm(t, await t.ops.provision({ place: t.card.place, cwd: t.spec.cwd }));
         await openFresh(t);
-        await sendTurn(t, kickoff(t.card.title, t.noReportTool), "runner", "brief");
+        await sendTurn(t, kickoff(t.card.title, t.noReportTool), "runner", "brief", false, briefMedia(t));
       }
     } catch (err) {
       if (keptBack(t, err, { words: DEVICE_BACK })) return;
@@ -4753,7 +4779,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           if (atDoor(t, "brief")) return restsHeld(t);
           tellWarm(t, await t.ops.provision({ place: t.card.place, cwd: t.spec.cwd }));
           await openFresh(t);
-          await sendTurn(t, kickoff(t.card.title, t.noReportTool), "runner", "brief");
+          await sendTurn(t, kickoff(t.card.title, t.noReportTool), "runner", "brief", false, briefMedia(t));
         }
       } catch (err) {
         if (keptBack(t, err, {})) return;
@@ -5147,9 +5173,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (t.dropped) return;
       // D415: words said to it before it started go with its first turn, after the brief.
       const said = [...t.owed];
-      if (said.length) first = seedThen(first, takeEdits(id, wordsOf(said)));
-      const all = [...(media ?? []), ...said.flatMap((o) => o.media ?? [])];
-      await sendTurn(t, first, "runner", "brief", false, all.length ? all : undefined, false, said);
+      const open = { text: first, whole: true, ...(media?.length ? { media } : {}) };
+      const words = said.filter((o) => !o.opening); // an earlier start's own brief is this one's
+      if (words.length) first = seedThen(first, takeEdits(id, wordsOf(words)));
+      const all = [...(media ?? []), ...words.flatMap((o) => o.media ?? [])];
+      await sendTurn(t, first, "runner", "brief", false, all.length ? all : undefined, false, said, "", open);
     } catch (err) {
       if (isOffline(err)) return deviceLost(t, true);
       await startFailed(t, err);
@@ -5671,7 +5699,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // first. The person's own too, while one is under way: an app told "Ducter is stopping" doesn't send
       // them again. A command of theirs isn't words, and is refused then.
       const words = (from !== "user" || cause === "answer" || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
-      const w = { from, cause, keep, ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
+      const wanted = opts?.wanted === true;
+      const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
       const logged = opts?.logged ?? (keep && words && !opts?.asksNothing ? logAccepted(t, { ...w, text }, clientId) : undefined);
       const on = { ...(clientId ? { clientId } : {}), ...(logged !== undefined ? { logged } : {}) };
       const asked: AtDoor = {};
@@ -5697,7 +5726,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         throw it.err;
       }
       const slash = from === "user" && !media?.length ? slashOf(text, t.base.harness) : undefined;
-      const why = atDoor(t, cause, opts?.asksNothing);
+      const why = atDoor(t, cause, opts?.asksNothing, wanted);
       if (!asked.stopped) {
         // Another model or effort isn't something to do: what a Stop holds stays held.
         if (!slash && why !== "stop") askedToRun(t);
@@ -5814,7 +5843,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.started = (async () => {
         tellWarm(t, await t.ops.provision({ place: t.card.place, cwd: t.spec.cwd }));
         await openFresh(t);
-        await sendTurn(t, kickoff(t.card.title, t.noReportTool), "runner", "brief");
+        await sendTurn(t, kickoff(t.card.title, t.noReportTool), "runner", "brief", false, briefMedia(t));
       })();
       try {
         await t.started;

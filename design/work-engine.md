@@ -96,7 +96,16 @@ asked where words wait, and again as the turn opens, for what came while a sessi
 - **What they said after a stop ends it, also when it comes due later.** "Stop, and go on when X is done" is one word of theirs. A wait or a time set in a turn their words opened,
   or by their own tap, keeps where in the Log they said so (`waiter.said`); when it comes true it starts the task if that is later than the stop (or the pause) that stands, over a
   restart too. Set before the stop, or by the partner's own idea, it is held and heard with their next words. When what came has no wait of its own (another
-  task's report), the partner names their message (`earlier`), and code looks only at whether it was said after the stop: that it means this task is the partner's reading.
+  task's report), the partner names their message (`earlier`), and code looks only at whether it was said after the stop: that it means this task is the partner's reading. Turned back, it is told what they said since, word for word, or that they said nothing. With haiku and
+  a stop that ends when another task is done: 5 of 5 went on with that list in the refusal, 1 of 5 with the hint alone; 5 of 5 left it stopped on a message about something else.
+- **What they asked for isn't a word of theirs when it comes.** It keeps its cause (a result, a rhythm) and carries one more fact, `wanted`: they asked for it after the stop. That lets it
+  start the task; it never answers a question the agent has open. When it can't come true any more, or ran out, under a stop: nothing starts, the agent hears it with their next
+  words, and the card asks them. One from before the stop stays quiet. With the task's computer away it is kept, and said when that is back.
+- **Which message is their word for a stopped task.** In the partner's turn, any message of theirs from after the stop. Not a tap that says hold, another task's card, or a forwarded
+  message; a reply on another task's words has to be named in `earlier`. So "thanks, what's the weather?" would let the partner start it: code can't tell, and doesn't pretend to. The other way
+  round, every message named, a plain "go on" would need two calls, and a wait set without the name would stand still for good, which is worse.
+- **What was to be heard first isn't lost.** A stop that comes while a session opens holds the brief (with its pictures and files) or the record a new session starts from: on the Log as a
+  line that waits, ahead of everyone's words, and said once with the next ones, over a park or a restart too.
 - **It holds what asks for nothing:** a merge with nothing beside it, to finished work, kept for its next turn, never dropped. Passed checks and other tasks' findings were useful
   too often. **Not the reminder after a report that said done.** Holding it was built and taken out: of 84 in the real week, 11 brought new evidence or
   a report that no longer said done (1 in 8), and no fact at hand tells those apart: not the news before it, the evidence in the done report, what the task had written or how

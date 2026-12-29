@@ -88,3 +88,25 @@ export function namedEarlier(log: Pick<LogStore, "read" | "head">, stream: strin
   }
   return { words: [...found].sort((a, b) => a[0] - b[0]).map((x) => x[1]), missing, ...(found.size ? { at: Math.max(...found.keys()) } : {}) };
 }
+
+/**
+ * D-PENDING-DOOR: the person's newest word in a turn that may be about this task: where it is in the Log.
+ * Their tap says which card it was: another task's card is about that one, and Hold or Leave it stopped asks for
+ * nothing. What a message means is the model's to judge: any of theirs counts, except (`strict`) a reply on
+ * another task's words, which has to be named.
+ */
+export function wordFor(triggers: readonly LogEvent[], decision: (id: string) => Bodies["decision"] | undefined, task?: string, strict = false): number | undefined {
+  return triggers.findLast((e) => {
+    if (e.seq <= 0 || e.origin !== "user") return false;
+    if (e.kind === "user_msg") {
+      const b = e.body as Bodies["user_msg"];
+      if (b.forwarded || b.app?.ask) return false;
+      const on = b.reply?.taskIds ?? [];
+      return !strict || !task || !on.length || on.includes(task);
+    }
+    if (e.kind !== "decision_resolved") return false;
+    const r = e.body as Bodies["decision_resolved"];
+    const about = decision(r.decisionId)?.taskId;
+    return r.by === "user" && r.option !== "hold" && (!task || !about || about === task);
+  })?.seq;
+}

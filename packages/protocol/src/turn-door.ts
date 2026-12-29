@@ -6,7 +6,7 @@
 
 /** Why a turn starts. The first two are the person's; the last five are the runner's own, and the only turns it opens by itself. */
 export const TURN_CAUSES = [
-  "person", // their words, typed or passed on by the partner, or their tap for this very turn
+  "person", // their words, typed or passed on by the partner, or their tap for this very turn; never what only came because they asked for it (`wanted`)
   "answer", // their answer to a question
   "result", // something it asked for, waited for or handed in came back
   "rhythm", // a round, a time it set, a try of its goal
@@ -47,6 +47,8 @@ export interface DoorFacts {
   unread?: boolean;
   /** The work is finished as far as anybody said: its last report said done, and nobody asked for more. */
   finished?: boolean;
+  /** They asked for it after that Stop ("go on when the build is out", a round they resumed): neither the Stop nor the pause holds it. It keeps its own cause: it is none of their words. */
+  wanted?: boolean;
   /** Whoever brings the news knows that it asks for nothing. */
   asksNothing?: boolean;
 }
@@ -54,8 +56,8 @@ export interface DoorFacts {
 /** Whether this turn waits, and why; undefined: it starts. */
 export function heldAtDoor(cause: TurnCause, f: DoorFacts): HeldWhy | undefined {
   if (isTheirs(cause)) return undefined;
-  if (f.stopped) return f.stopped;
-  if (f.part && (cause === "news" || cause === "next")) return "stop";
+  if (f.stopped && !f.wanted) return f.stopped;
+  if (f.part && !f.wanted && (cause === "news" || cause === "next")) return "stop";
   if (f.unread && cause !== "brief") return "unread"; // the brief goes first in any task, with their words after it
   if (cause === "news" && f.finished && f.asksNothing) return "asks_nothing";
   return undefined;

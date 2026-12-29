@@ -50,6 +50,7 @@ import { fakeOwnMcp } from "../../core/test/fake-mcp.ts";
 import { fakeLife, type FakeLife } from "../../core/test/fake-life.ts";
 import { fakeGh } from "../../core/test/fake-gh-issues.ts";
 import { createPlaces, createRepoWhere, type WhereComputer } from "../../core/src/repo-where.ts";
+import { heldAtDoor } from "../../protocol/src/turn-door.ts";
 import type { PlacesPort } from "../../protocol/src/internal.ts";
 import type { ClonesAnswer } from "../../protocol/src/clones.ts";
 import type { FolderInfo } from "../../protocol/src/folder-info.ts";
@@ -331,6 +332,11 @@ function fakeRunner(core: Core, harness: HarnessPort, cur: { step: number }, fir
       : (p ?? { kind: "none" });
   const runner: Runner = {
     harness,
+    // The runner's own rule, with the Stop as the Log says it (seed userStopped).
+    atDoor(taskId, cause) {
+      const last = core.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], has: ["stands"], limit: 50 }).at(-1)?.body as { raw?: { stands?: boolean } } | undefined;
+      return heldAtDoor(cause, last?.raw?.stands ? { stopped: "stop" } : {});
+    },
     async openTask(input) {
       const taskId = wordId();
       const place = placeFor(taskId, input.title, input.place);
@@ -1048,6 +1054,10 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     else if ("userAction" in s) {
       const taskId = idOf.get(s.userAction.task)!;
       core.log.append({ stream: "channel", origin: "user", kind: "job_status", body: { jobId: `act_${taskId}_merge`, taskId, state: "done", text: s.userAction.text } });
+    } else if ("userStopped" in s) {
+      const taskId = idOf.get(s.userStopped.task)!;
+      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { stands: true } } });
+      core.tasks.setState(taskId, "blocked", "parked");
     } else if ("callQuestion" in s) {
       const q = s.callQuestion;
       const conn = core.connections.view()[0]?.id ?? "conn";
@@ -1356,6 +1366,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     else if ("ai" in s) lines.push(`(earlier) partner: ${s.ai}`);
     else if ("task" in s) lines.push(`(earlier) ${s.task.door ? "opened by an Auto" : `partner ack: ${s.task.ack}`}  → task "${s.task.title}" ${s.task.state}${s.task.report ? `; its report: ${s.task.report.summary}` : ""}`);
     else if ("userAction" in s) lines.push(`(earlier) the user, by button, on task "${s.userAction.task}": ${s.userAction.text}`);
+    else if ("userStopped" in s) lines.push(`(earlier) the user pressed Stop on task "${s.userStopped.task}"; it rests`);
     else if ("callQuestion" in s) lines.push(`(earlier) a call to ${s.callQuestion.name} is live; the other side asked "${s.callQuestion.question}" and that question's card (Yes / No / reply) is on screen`);
     else if ("finds" in s) lines.push(`(earlier) Ducter's own note from the user's accounts: ${s.finds.opening} ${s.finds.finds.map((f) => `[${f.kind}] ${f.text}${f.goLabel ? ` (next step offered: ${f.goLabel})` : ""}`).join(" | ")}`);
     else if ("chatter" in s) lines.push(`(earlier) ${s.chatter} short exchanges about moving the stand-up (filler)`);
@@ -1475,6 +1486,10 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       const inp = x.input as { taskId?: unknown; text?: unknown };
       lines.push(`  [put down task ${keyOf.get(String(inp.taskId ?? "")) ?? "?"} (task_send mode end: finished work is done, its PRs let go, never closed on GitHub; its agent not woken)] ${String(inp.text ?? "").slice(0, 200)}`);
     }
+    // D-PENDING-DOOR: a send the door (or the tool) turned back: what it named, so a refusal shows.
+    const tries = tools.filter((x) => x.step === i && /(^|__)task_send$/.test(x.name) && (x.input as { mode?: unknown } | undefined)?.mode !== "end");
+    if (tries.length > fr.sent.filter((x) => x.step === i && x.from !== "user" && x.from !== "ducter").length)
+      for (const x of tries) lines.push(`  [called task_send, not every call went] ${JSON.stringify(x.input).slice(0, 300)}`);
     for (const x of retitles.filter((x) => x.step === i)) lines.push(`  [retitled task ${x.key}] ${x.title}`);
     for (const l of looksLeft) lines.push(lookLine(l));
     const other = [...new Set(tools.filter((x) => x.step === i).map((x) => x.name.replace(/^mcp__ducter__/, "")).filter((n) => !["task_open", "task_send", "task_retitle", "ask", "wait_until", "ToolSearch", "memory_search", "memory_add"].includes(n)))];

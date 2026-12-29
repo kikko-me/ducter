@@ -1190,7 +1190,7 @@ describe("a task that is over, stopped, or moving", () => {
     expect(await w1).toEqual({ delivered: "queued" });
     await Bun.sleep(40);
     expect([a.last.turn, heard(a, "W1").length, core.tasks.get(ID)?.attention]).toEqual([false, 0, "blocked"]);
-    expect(owedFrom(core.events as LogEvent[]).owed.map((o) => [o.text, o.waits])).toEqual([["W1", true]]);
+    expect(owedFrom(core.events as LogEvent[]).owed.map((o) => [o.opening ? "its brief" : o.text, o.waits])).toEqual([["its brief", true], ["W1", true]]);
     await r.send(ID, "W2", undefined, "user");
     expect(a.read.join("\n").match(/W[12]/g)).toEqual(["W1", "W2"]);
     await r.dispose();

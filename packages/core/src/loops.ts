@@ -205,8 +205,8 @@ export function createLoops(o: {
   roundOf?: (taskId: string) => boolean;
   /** D1164: the person asked for a round, or for its rounds again. */
   asked?: (taskId: string) => void;
-  /** D1214: the person stopped it and has said nothing since: a round that comes finds it so, which is no failure. */
-  stoppedByThem?: (taskId: string) => boolean;
+  /** Stopped or paused: the door holds its rounds (turn-door.ts). One that comes finds it so, which is no failure (D1214). */
+  held?: (taskId: string) => boolean;
 }): Loops {
   const { log, tasks, waiters } = o;
   const clock = o.clock ?? realClock;
@@ -836,7 +836,7 @@ export function createLoops(o: {
     wakeFailed(taskId, error, said) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "on") return;
-      if (o.stoppedByThem?.(taskId)) {
+      if (o.held?.(taskId)) {
         rest(taskId, s.b.reason);
         if (!ownWaits(taskId).length) armNext(s);
         return;

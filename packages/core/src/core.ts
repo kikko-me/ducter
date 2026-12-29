@@ -1268,9 +1268,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     waitsOnPerson: (taskId) => tasks.pendingDecisions(taskId).length > 0 || !!channelDoorRef?.asksPerson(taskId),
     // D1214: and while what is left is another's, on a pull request Ducter watches.
     waitsElsewhere: (taskId) => !!nextSteps?.waitsElsewhere(taskId),
-    stoppedByThem: (taskId) => !!nextSteps?.stoppedByThem(taskId),
     saidSinceStop: (taskId, seq) => nextSteps?.saidSinceStop(taskId, seq) ?? true,
-    turnWord: (p) => api.turnWords!.get(p ?? persona.id)?.(),
+    turnWord: (p, taskId) => api.turnWords!.get(p ?? persona.id)?.(taskId),
     // D1214: a program that runs on for hours is said with how long: the list hears each hour, though the look saw nothing new.
     looked: (w, since) => {
       const n = w.taskId && watchesOwnProgram(w.check, tasks.get(w.taskId)?.place ?? { kind: "none" }) ? longRun(since, clock.now()) : 0;
@@ -2008,6 +2007,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     ...(opts.keyCopy?.shelf ? { shelf: opts.keyCopy.shelf } : {}),
     ...(opts.keyCopy?.call ? { call: opts.keyCopy.call } : {}),
   });
+  /** Whether the door holds a turn of this cause because the task is stopped or paused (turn-door.ts): the one answer for whoever asks before it sends. */
+  const stoppedFor = (taskId: string, cause: import("@ducter/protocol/src/turn-door.ts").TurnCause): boolean => ((why) => why === "stop" || why === "left")(runner?.atDoor?.(taskId, cause));
   // D1021: 拿文件 / Bring files a task needs from another of the person's computers, on their one Go.
   /** D1225: an older Ducter on its computer says only the newest commit that is nowhere else. */
   const commitOf = (x: { commits?: string[]; head?: string } | undefined) => x?.head ?? x?.commits?.[0];
@@ -2025,7 +2026,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     media: () => mediaRef.store,
     talk: work.talk,
     commit: async (taskId) => commitOf(await runner?.onlyHere?.(taskId)),
-    stopped: (taskId) => !!nextSteps?.stoppedByThem(taskId),
+    stopped: (taskId) => stoppedFor(taskId, "news"), // as news: a part of it stopped, or ended by them, holds what another task hands over too
     send: (taskId, text, media, go) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, media.length ? media : undefined, go ? { cause: "answer" } : { cause: "handover" }) : Promise.reject(new Error("runner is not available"))),
     ...(opts.bringCall ? { call: opts.bringCall } : {}),
     now: () => clock.now(),
@@ -2285,7 +2286,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     log,
     on: () => true,
     asksFirst: (id?: string) => !!standing.asksFirst(id),
-    live: (id: string) => !["done", "failed", "dropped", "superseded"].includes(tasks.get(id)?.attention ?? "") && !nextSteps?.stoppedByThem(id),
+    live: (id: string) => !["done", "failed", "dropped", "superseded"].includes(tasks.get(id)?.attention ?? "") && !stoppedFor(id, "next"),
     standing: () => standing.list(),
     someoneElse: elsesPartner,
   };

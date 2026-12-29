@@ -290,6 +290,7 @@ the words given before it, not later ones.
 
 | Meanwhile | What the Stop does to it |
 |---|---|
+| what the opening session was to hear first (the brief with its files, the record) | on the Log as a line that waits, before every word; said with the next ones, and never alone (D-PENDING-DOOR) |
 | words at the door (the task still starting) | asked before the Stop: accepted and held. Asked after it: they end it, and take the held ones along |
 | the held list | the end of a stopped turn never releases it, not even one that says it completed |
 | another Stop on its way | each is undone or made by itself. One that didn't get there releases nothing a later one covers |

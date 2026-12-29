@@ -17,14 +17,15 @@ const ID = "t_site";
 const flush = async (n = 40) => {
   for (let i = 0; i < n; i++) await tick();
 };
-const OUT = { argv: ["test", "-f", "/tmp/build.zip"], succeedWhen: { exitCode: 0 } };
+const OUT = { argv: ["test", "-f", "/tmp/build.zip"], succeedWhen: { exitCode: 0 }, failWhen: { exitCode: 3 } };
 
-function boot(dir: string, at: number, world: { out: boolean }) {
+function boot(dir: string, at: number, world: { out: boolean; code?: number; asleep?: boolean }) {
   const clock = new FakeClock(at);
-  const exec: Exec = async () => ({ exitCode: world.out ? 0 : 1, stdout: "" });
+  const exec: Exec = async () => ({ exitCode: world.out ? 0 : (world.code ?? 1), stdout: "" });
   const core = startCore({ dataDir: dir, port: 0, batchMs: 5, push: false, browser: false, clock, work: { exec }, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" } });
   core.setPartner({ onTrigger: () => {} });
   const api = core as unknown as { stalls: { paused(id: string): boolean } };
+  const wanted: boolean[] = [];
   const went: TurnCause[] = [], kept: TurnCause[] = [];
   const say = (kind: string, body: object, origin = "task", stream = `task:${ID}`) => core.log.append({ stream, origin, kind, body } as never);
   // The runner's own rule, with what stands as the Log says it.
@@ -32,12 +33,13 @@ function boot(dir: string, at: number, world: { out: boolean }) {
   const atDoor = (id: string, cause: TurnCause) => heldAtDoor(cause, { stopped: stands() ? "stop" : api.stalls.paused(id) ? "left" : undefined, part: core.stoppedByThem(id) });
   core.setRunner({
     atDoor,
-    async send(id: string, _t: string, _m: unknown, _f: unknown, _c: unknown, _me: unknown, o: { cause: TurnCause; keep?: boolean }) {
-      const why = atDoor(id, o.cause);
+    async send(id: string, _t: string, _m: unknown, _f: unknown, _c: unknown, _me: unknown, o: { cause: TurnCause; wanted?: boolean; keep?: boolean }) {
+      const why = o.wanted ? undefined : atDoor(id, o.cause);
+      if (world.asleep && !o.keep) throw new Error("its computer is away");
       if (why && !o.keep) throw new Error(`held: ${why}`);
       if (why) return kept.push(o.cause), { delivered: "queued" as const };
-      went.push(o.cause);
-      if (isTheirs(o.cause) && stands()) say("task_event", { taskId: ID, role: "system", raw: { stands: false } }, "system");
+      went.push(o.cause), wanted.push(!!o.wanted);
+      if ((o.wanted || isTheirs(o.cause)) && stands()) say("task_event", { taskId: ID, role: "system", raw: { stands: false } }, "system");
       core.tasks.setState(id, "working", "hot");
       return { delivered: "prompted" as const };
     },
@@ -50,7 +52,7 @@ function boot(dir: string, at: number, world: { out: boolean }) {
   /** The partner is in a turn this word of the person's opened (none: one of its own). */
   const turn = (word?: number) => (core as unknown as { turnWords: Map<string, () => number | undefined> }).turnWords.set(core.persona.id, () => word);
   return {
-    core, clock, went, kept, say, stop, turn, api,
+    core, clock, wanted, went, kept, say, stop, turn, api,
     word: (text = "...") => say("user_msg", { text }, "user", "channel").seq,
     theyStop: async () => (say("task_event", { taskId: ID, role: "system", raw: { stands: true } }, "system"), core.tasks.setState(ID, "blocked", "parked"), await flush()),
     wait: () => core.mcp.call({ role: "partner" } as never, "wait_for", { reason: "the build is out", taskId: ID, check: OUT }) as Promise<{ ok: boolean; met?: boolean }>,
@@ -64,7 +66,7 @@ type Home = ReturnType<typeof boot>;
 async function start() {
   const t = tempDir();
   stops.push(t.cleanup);
-  const world = { out: false };
+  const world: { out: boolean; code?: number; asleep?: boolean } = { out: false };
   const h = boot(t.dir, Date.parse("2026-12-28T20:00:00Z"), world);
   h.say("task_open", { taskId: ID, title: "The site", project: "", brief: "Build the site.", place: { kind: "none" }, harness: "codex" }, "partner");
   h.core.tasks.setState(ID, "working", "hot");
@@ -86,7 +88,8 @@ for (const restart of [false, true]) {
     expect(h.went).toEqual([]);
     s.world.out = true;
     await h.minutes(12);
-    expect(h.went).toEqual(["person"]);
+    expect(h.went).toEqual(["result"]); // none of their words: it answers nothing the agent asks
+    expect(h.wanted).toEqual([true]);
     expect(h.core.stoppedByThem(ID)).toBe(false);
   });
 
@@ -94,7 +97,7 @@ for (const restart of [false, true]) {
     ["from before their Stop", async (h: Home) => (h.turn(h.word("go on when the build is out")), await h.wait(), await h.theyStop())],
     // The turn began before the Stop: what they said last is the Stop.
     ["set after their Stop in a turn from before it", async (h: Home) => (h.turn(h.word("go on when the build is out")), await h.theyStop(), await h.wait())],
-    ["of the partner's own idea", async (h: Home) => (await h.theyStop(), h.word("thanks"), h.turn(), await h.wait())],
+    ["set in a turn none of their words opened", async (h: Home) => (await h.theyStop(), h.turn(), await h.wait())],
     ["they asked for, with a newer Stop", async (h: Home) => (await h.theyStop(), h.turn(h.word("go on when the build is out")), await h.wait(), await h.theyStop())],
   ] as [string, (h: Home) => Promise<unknown>][])
     test(`a wait ${what} is held, and heard with their next words${over}`, async () => {
@@ -109,6 +112,42 @@ for (const restart of [false, true]) {
       expect(h.card().attention).toBe("blocked"); // never "working" with nothing running
     });
 }
+
+// A limit, on purpose: code doesn't judge what their message means (design/work-engine.md §6). Refused, a plain
+// "go on when it's out" would need its message named, and one the partner forgot would stand still for good.
+test("any message of theirs after the Stop counts for a wait set in its turn", async () => {
+  const { h, world } = await start();
+  await h.theyStop();
+  h.turn(h.word("thanks, what's the weather tomorrow?"));
+  await h.wait();
+  world.out = true;
+  await h.minutes(12);
+  expect(h.went).toEqual(["result"]);
+});
+
+for (const how of ["can't come true any more", "ran out"])
+  for (const after of [true, false])
+    test(`a wait ${after ? "they asked for after" : "from before"} their Stop ${how}: nothing starts, ${after ? "and their card asks" : "and nobody is asked"}`, async () => {
+      const { h, world } = await start();
+      if (after) await h.theyStop();
+      h.turn(h.word("go on when the build is out"));
+      await h.wait();
+      if (!after) await h.theyStop();
+      if (how === "ran out") for (let i = 0; i < 26; i++) h.clock.advance(60 * MIN), await flush(15);
+      else (world.code = 3), await h.minutes(12);
+      expect([h.went, h.kept]).toEqual([[], ["result"]]); // the agent hears it with their next words
+      expect(h.card().attention).toBe(after ? "needs_you" : "blocked");
+      if (after) expect(h.card().reason).toContain("the build is out");
+    });
+
+test("it comes true while the task's computer is away: kept, and said when it is back", async () => {
+  const { h, world } = await start();
+  h.turn(h.word("go on when the build is out"));
+  await h.wait();
+  world.asleep = world.out = true;
+  await h.minutes(12);
+  expect(h.went).toEqual(["result"]); // taken by the runner, which says it once the computer is there
+});
 
 test("with no Stop, a wait of the partner's own goes on as ever", async () => {
   const s = await start();
@@ -141,7 +180,7 @@ for (const restart of [false, true])
       if (restart) h = await s.again(h);
       s.world.out = true;
       await h.minutes(12);
-      expect(h.went).toEqual(after ? ["person"] : []);
+      expect(h.went).toEqual(after ? ["result"] : []);
       expect(h.kept).toEqual(after ? [] : ["result"]);
     }
   });
@@ -156,7 +195,7 @@ test("a wait they paused and resumed after the Stop starts it too", async () => 
   expect(await act("resume")).toEqual({ ok: true });
   s.world.out = true;
   await s.h.minutes(12);
-  expect(s.h.went).toEqual(["person"]);
+  expect([s.h.went, s.h.wanted]).toEqual([["result"], [true]]);
 });
 
 test("their rounds, resumed after the Stop, start again; not resumed, they don't", async () => {
@@ -168,7 +207,7 @@ test("their rounds, resumed after the Stop, start again; not resumed, they don't
     await s.h.theyStop();
     if (resume) expect(loops.resume(ID)).toBe(true);
     await s.h.minutes(25);
-    expect(s.h.went[0]).toBe(resume ? "person" : undefined);
+    expect(s.h.went[0]).toBe(resume ? "rhythm" : undefined);
     expect(s.h.kept).toEqual([]); // a round let go isn't kept: the next one comes
   }
 });

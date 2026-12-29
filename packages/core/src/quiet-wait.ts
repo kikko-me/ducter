@@ -35,10 +35,8 @@ export function createQuietWait(o: {
   waitsOnPerson: (taskId: string) => boolean;
   /** D1214: what is left is another's, and Ducter's own watch says when it came. */
   elsewhere?: (taskId: string) => boolean;
-  /** D1164: paused after stopping again and again without a report: not even the safety wakes. */
-  paused?: (taskId: string) => boolean;
-  /** The person asked for it after that (D-PENDING-DOOR): not held by the pause. */
-  goesOn?: (w: Bodies["waiter"]) => boolean;
+  /** D1164: paused after stopping again and again without a report: not even the safety wakes, unless the person asked for this one since. */
+  paused?: (w: Bodies["waiter"]) => boolean;
   /** D1175: a try of its goal is under way (until.ts). */
   driven?: (taskId: string) => boolean;
   /** A wake someone asked for (Run now, a retry): never held. */
@@ -49,7 +47,7 @@ export function createQuietWait(o: {
   return {
     hold(w, again) {
       if (!w.taskId || kindOf(w) !== "timer" || w.wakes !== "task" || w.limit || o.forced?.(w.waiterId)) return undefined;
-      if (o.paused?.(w.taskId) && !o.goesOn?.(w)) return MIN; // looked at again a minute on, for as long as it is
+      if (o.paused?.(w)) return MIN; // looked at again a minute on, for as long as it is
       if (o.driven?.(w.taskId)) return 5 * MIN; // the same, for as long as the goal opens its turns
       if (again) return undefined;
       if (!o.waitsOnPerson(w.taskId) && !o.elsewhere?.(w.taskId)) {

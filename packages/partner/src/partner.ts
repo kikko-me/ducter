@@ -51,7 +51,7 @@
 //   turn covered. On start, triggers after that seq (a turn cut off by the restart, or events
 //   that arrived while down) are queued again; user messages that already got a reply are not.
 import { carriedWords } from "./carried-words.ts";
-import { namedEarlier, turnWords } from "./own-words.ts";
+import { namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
 import { type MarkedWords, markWords, noMarks } from "../../protocol/src/marked-note.ts";
 import { APP_GUIDE } from "./app-guide.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -1274,9 +1274,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   let carried: Carried | undefined; // what a cut-off turn already did, for the turn that redoes it
   let requeuing = false; // queueing the triggers a restart left over
   let turn: TurnState | null = null;
-  /** The person's newest word in this turn (their message, their answer to a card): where it is in the Log. */
-  const turnWord = (): number | undefined => turn?.triggers.findLast((e) => e.seq > 0 && e.origin === "user" && (e.kind === "user_msg" || e.kind === "decision_resolved"))?.seq;
-  core.turnWords?.set(core.persona.id, turnWord);
+  /** The person's newest word in this turn (their message, their tap on a card), for this task when one is given. */
+  const turnWord = (taskId?: string, strict = false) => wordFor(turn?.triggers ?? [], ctx.decision, taskId, strict);
+  core.turnWords?.set(core.persona.id, (taskId) => turnWord(taskId));
   // D746: the files each task has shown in the conversation, by content hash: the same file is
   // shown once. A file counts only once a message carrying it is appended (a retried turn keeps it).
   // D1219 (#969): the same for a result shown as a block.
@@ -4484,18 +4484,27 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       // D1164: paused after stopping three times without a report: only what the user says goes to it.
       const theirs = !!turn?.triggers.some((e) => e.kind === "user_msg" && e.origin === "user");
-      // D-PENDING-DOOR: theirs is what the person said after their Stop: the word that opened this turn; the wait they
-      // asked for on this task that came true now; or, when anything they waited for came, the message of theirs you
-      // name as what this rests on ("go on when the other one is done"). Anything else is your own idea.
-      const came = turn?.triggers.flatMap((e) => (e.kind === "waiter" ? [e.body as Bodies["waiter"]] : [])) ?? [];
-      const named = came.length || turn?.triggers.some((e) => e.kind === "report") ? namedEarlier(core.log, "channel", args.earlier, new Set()).at : undefined;
-      const words = [turnWord(), ...came.filter((w) => w.taskId === args.taskId).map((w) => w.said), named];
-      const cause = words.some((at) => at !== undefined && (core.saidSinceStop?.(args.taskId, at) ?? true)) ? "person" : "partner";
-      const waits = runner.atDoor?.(args.taskId, cause);
-      if (waits === "stop")
-        return { ok: false, error: `Not sent: the user stopped task ${args.taskId}, and nothing they said after that asks for this. It goes on with their next words to it, never by your own idea. If they did say, after stopping it, that it goes on when what came now has come, call task_send again with that message in earlier. Else, if they should know something about it, tell them.` };
-      if (waits === "left")
-        return { ok: false, error: `Not sent: task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card. Send it nothing by yourself; it goes on with the user's answer. Say nothing about it unless they ask.` };
+      // D-PENDING-DOOR: what lets it past their Stop is what they said after it: the word in this turn, or an earlier
+      // message you name as what this rests on ("go on when the other one is done"), whatever opened the turn. Or the
+      // wait they asked for on this task came true now. Anything else is your own idea. Only the first is their word
+      // to the task now; the others came by themselves (`wanted`), and answer nothing it asks.
+      const since = (at: number | undefined) => at !== undefined && (core.saidSinceStop?.(args.taskId, at) ?? true);
+      const came = (turn?.triggers ?? []).flatMap((e) => (e.kind === "waiter" ? [e.body as Bodies["waiter"]] : [])).filter((w) => w.taskId === args.taskId);
+      const now = since(turnWord(args.taskId, true));
+      const wanted = !now && (since(namedEarlier(core.log, "channel", args.earlier, new Set()).at) || came.some((w) => since(w.said)));
+      const cause = now ? "person" : wanted ? "result" : "partner";
+      const waits = now || wanted ? undefined : runner.atDoor?.(args.taskId, cause);
+      if (waits === "stop" || waits === "left") {
+        // What they said since, so the way it names is one that works; with nothing said, there is none.
+        const said = core.log.read({ stream: "channel", beforeSeq: core.log.head() + 1, kinds: ["user_msg"], limit: 50 }).filter((e) => e.origin === "user" && since(e.seq)).slice(-4).map((e) => clipLine(redactSecrets(wordsOfMessage(e.body as Bodies["user_msg"]).text, []), 120)).filter(Boolean);
+        const why = waits === "stop" ? `the user stopped task ${args.taskId}` : `task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card`;
+        return {
+          ok: false,
+          error: said.length
+            ? `Not sent yet: ${why}. Since then the user said: ${said.map((x) => JSON.stringify(x)).join(", ")}. If one of these asks for it to go on, now or once what just came has come, call task_send again now with the first words of that message in earlier: it goes then, and you don't ask them again. If none does, it rests: send it nothing, and never say it goes on.`
+            : `Not sent: ${why}, and they have said nothing since. It goes on with their next words to it, never by your own idea. Never say it goes on; if they should know something about it, tell them.`,
+        };
+      }
       // D1217: work handed over with words from outside doesn't go into a helper's task that has no mark (the gate
       // is set where a task starts): it gets a task of its own.
       const handed = [...(turn?.triggers ?? []).flatMap((e) => (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "in" ? [e.body as Bodies["bridge_msg"]] : [])), ...(turn?.goneFor ?? [])].filter((m) => m.helper);
@@ -4528,7 +4537,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const t = turn;
         const was = core.tasks.get(args.taskId)?.attention;
         const sendWords = askList(args.asks);
-        if (cause === "person") core.stalls?.asked(args.taskId); // D1164: the user's word, carried by you
+        if (now || wanted) core.stalls?.asked(args.taskId); // D1164: the user's word, carried by you
         // The partner's own words in the conversation: the one partner-origin input that answers
         // the task's open decision. Every automated wake or watcher news leaves this unset.
         const text = redactSecrets(args.text ?? "", t?.userTexts ?? []).trim();
@@ -4536,7 +4545,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (!text && !told.words.length && !told.came.length && !named.media.length) return { ok: false, error: "Nothing to send: this task has the user's words of this turn already, or none go with it. Say what you add in text." };
         // A command for its agent goes as typed (D534).
         const marked = /^\/\S+$/.test(text) ? text : markWords({ words: told.words, came: told.came, note: text, who: partnerName() });
-        const r = await runner.send(args.taskId, marked + noMarks(asksBrief(sendWords)), args.mode, undefined, undefined, named.media.length ? named.media : undefined, { cause, conversation: args.once === true ? "once" : true });
+        const r = await runner.send(args.taskId, marked + noMarks(asksBrief(sendWords)), args.mode, undefined, undefined, named.media.length ? named.media : undefined, { cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true });
         if (t) (t.wordsTo ??= new Set()).add(args.taskId), (t.sentBack ??= new Set()).add(args.taskId);
         linesUnder(t, args.taskId, sendWords);
         // D1028: the person's own message started this turn, so this is their work in that task now.
@@ -5612,7 +5621,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (turn?.carried?.waits.delete(args.reason)) return { ok: true, note: "That timer is already set." };
       const body: Bodies["waiter"] = { waiterId: newId("wait"), at: new Date(at).toISOString(), reason: args.reason, state: "armed" };
       if (args.taskId) body.taskId = args.taskId;
-      const said = turnWord();
+      const said = turnWord(args.taskId);
       if (said) body.said = said;
       // A wait armed in the same turn as an ask is about that ask (review 2 #4), even unlinked.
       const decisionId = (typeof args.decisionId === "string" && args.decisionId.trim()) || turn?.askedId;

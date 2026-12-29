@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { HarnessEvent, HarnessPort, HarnessSession } from "@ducter/protocol/src/internal.ts";
 import { startCore } from "../../core/src/core.ts";
 import { createRunner } from "../../runner/src/index.ts";
+import { wordFor } from "../src/own-words.ts";
 import { createPartner } from "../src/partner.ts";
 import { FakeClock, fakeCore, fakeRunner } from "./fakes.ts";
 
@@ -182,7 +183,20 @@ test("D-PENDING-DOOR: what they asked for after their Stop goes when it comes, i
   expect(await comes(report(), { earlier: ["carry on with the release"] })).toBe(true);
   expect(await comes(report(), { earlier: ["go on once the icons"] })).toBe(false);
   expect(await comes(report(), { earlier: ["never said"] })).toBe(false);
-  expect(said).toEqual(["person", "person"]);
+  expect(said).toEqual(["result", "result"]); // it came by itself: none of their words
+  // Whatever it comes as, their message named lets it go.
+  for (const [kind, body, stream] of [
+    ["bridge_msg", { messageId: "m1", direction: "in", text: "The API is deployed.", peer: { name: "Bob's agent" }, from: "bob", thread: "th1" }],
+    ["web_look", { lookId: "l1", state: "done", url: "https://x.test", question: "is it out", answer: "yes" }],
+    ["until", { taskId: "t_y", condition: "tests pass", maxTries: 5, state: "met", stop: "met" }, "task:t_y"],
+  ] as [string, object, string?][])
+    expect(await comes(log(kind, body, "system", stream), { earlier: ["carry on with the release"] })).toBe(true);
+  // Their word in this turn: any message of theirs, but not a reply on another task's words, until it is named.
+  expect(await comes(log("user_msg", { text: "go on with it" }, "user"))).toBe(true);
+  expect(said.at(-1)).toBe("person");
+  const reply = () => log("user_msg", { text: "good, and the release too", reply: { seq: 1, from: "partner", kind: "message", quote: "The site is done.", taskIds: ["t_x"] } }, "user");
+  expect(await comes(reply())).toBe(false);
+  expect(await comes(reply(), { earlier: ["good, and the release too"] })).toBe(true);
 });
 
 test("D-PENDING-DOOR: a time set in a turn their words opened says where those are; one of the partner's own doesn't", async () => {
@@ -205,4 +219,14 @@ test("D-PENDING-DOOR: a time set in a turn their words opened says where those a
   partner.onTrigger(fc.core.log.append({ stream: "task:t_x", origin: "task", kind: "report", body: { taskId: "t_x", state: "done", summary: "Done.", questions: [], evidence: [] } } as never));
   await partner.idle();
   expect(fc.events.filter((e) => e.kind === "waiter").map((e) => (e.body as { said?: number }).said)).toEqual([word.seq, undefined]);
+});
+
+test("D-PENDING-DOOR: which of a turn's events are the person's word for a task", () => {
+  const cards: Record<string, object> = { mine: { taskId: "t_rel" }, other: { taskId: "t_x" }, partners: {} };
+  const word = (kind: string, body: object, origin = "user", strict = false) => wordFor([{ seq: 7, kind, body, origin } as never], (id) => cards[id] as never, "t_rel", strict) === 7;
+  const tap = (decisionId: string, option: string, by = "user") => word("decision_resolved", { decisionId, option, by });
+  expect([tap("mine", "go"), tap("partners", "go"), tap("other", "go"), tap("mine", "hold"), tap("partners", "hold"), tap("mine", "go", "ended")]).toEqual([true, true, false, false, false, false]);
+  expect([word("user_msg", { text: "go on" }), word("user_msg", { text: "news", forwarded: {} }), word("user_msg", { text: "go on" }, "system")]).toEqual([true, false, false]);
+  const on = (taskIds: string[]) => ({ text: "ok", reply: { taskIds } });
+  expect([word("user_msg", on(["t_x"])), word("user_msg", on(["t_x"]), "user", true), word("user_msg", on(["t_rel"]), "user", true)]).toEqual([true, false, true]);
 });
