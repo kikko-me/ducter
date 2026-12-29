@@ -217,6 +217,7 @@ asked where words wait, and again as the turn opens, for what came while a sessi
 - **Words that may be refused are offered** (`offer`, `protocol/src/offer.ts`) with an answer for each reason: stopped, gone, away, failed. All other words say `keep` and wait. Nothing is recorded as told, taken or begun before the call has returned.
 - **Continue is one function** (`core/src/go-on.ts`), whichever button, list, Undo, device or older app presses it. A stop that only held a wait, a question or finished work is just over: what came in goes to the
   agent, and nobody says "continue". Work that was cut off hears it once. A press says which stop it saw; when that one is over, it does nothing.
+- **A wake on its way has one owner.** Until whoever sends it says how it went, no other is armed for that round, however long it takes (a session that never opened was sent the same round 331 times in six hours); the round is still said to be late.
 - **A question's countdown rests with its task**: no countdown is shown, no default is taken, and it starts again whole when they go on.
 - **A stopped round of an Auto.** With a goal, the task is the work: no round starts, there or beside it, until they go on, and the Auto says so once. Without one, each round has its own task: this one ends and the next
   runs, and the page says when, with a way to pause the Auto.
