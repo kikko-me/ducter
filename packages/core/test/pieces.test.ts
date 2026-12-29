@@ -1139,6 +1139,26 @@ test("its AI is out: a thing nobody has begun goes to the other one, as any new 
   expect(back?.text).toContain("“Search”");
 });
 
+test("they stop the work: what was opened for one of its things isn't woken either, until they go on", async () => {
+  const h = await boot({ read: wills });
+  await listed(h);
+  const x = await seats(h);
+  x.room.codex = 0;
+  await x.hit("t1", 20 * HOUR);
+  h.rest("t1");
+  await h.go(10 * MIN);
+  expect(x.opened.length).toBe(1);
+  x.room["claude-code"] = 0;
+  await x.hit("n1", HOUR);
+  h.rest("n1");
+  person(h, "Stop here for today");
+  await h.go(4 * HOUR, 5 * MIN);
+  expect([x.opened.length, h.sent.filter((s) => s.taskId === "n1").length]).toEqual([1, 0]);
+  person(h, "Please go on with it now");
+  await h.go(2 * HOUR, 5 * MIN);
+  expect(h.sent.filter((s) => s.taskId === "n1").length).toBeGreaterThan(0);
+});
+
 test("nobody else has room: nothing is opened and the work waits for its AI", async () => {
   const h = await boot();
   await listed(h);

@@ -1,7 +1,7 @@
 # The work, not the session: what carries a big piece of work
 
 **Status: agreed 2026-12-29 (D-PENDING-ENG; §5a D-PENDING-FRONT), built step by step and revised as it is. The door (§6) is built (D1229). Behind `DUCTER_PIECES`, off: the agreed page (§5a), and of §5 the
-three rules on a thing's text, the person's rules and the check. Ducter answering in the work's talk is built, didn't earn its place, and has a switch of its own, off. None of it has been tried on a real home. The decider is plain rules (§8), with a switch of its own, off: **in the simulation it doesn't get most work finished (§8, C), so nothing here is ready to be switched on.** It keeps the page and the words of
+three rules on a thing's text, the person's rules and the check. Ducter answering in the work's talk is built, didn't earn its place, and has a switch of its own, off. None of it has been tried on a real home. The decider is plain rules (§8), with a switch of its own, off: **in the simulation it finishes more than half of what is possible, but only once the door ends a task's own rounds with the task (§6, §8 C), so it isn't ready to be switched on.** It keeps the page and the words of
 `one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) took away half of the first idea; trial B took away "one session for each thing".
 
 ## 1. What the record shows
@@ -251,6 +251,10 @@ asked where words wait, and again as the turn opens, for what came while a sessi
   too often. **Not the reminder after a report that said done.** Holding it was built and taken out: of 84 in the real week, 11 brought new evidence or
   a report that no longer said done (1 in 8), and no fact at hand tells those apart: not the news before it, the evidence in the done report, what the task had written or how
   long it had answered. No evidence in the done report was the one clean group (0 of 12), but 11 of the 12 were one task.
+- **An end that a timer takes back: open, and the door's to mend.** VERIFIED on a real core with a fake clock, no list anywhere: a one-off task ("fix the login page, make sure the build passes") sets a timer of its own twice
+  to look at the build, then reports done. `loops.ts` has read rounds out of the second timer, takes "done" for the end of a round, and sets the next. It is woken every 20 minutes, six times in two hours, with no end. The same when Ducter sets it done by a fact,
+  as a goal that is met or a list with everything ticked does. D1059 mended this for a task that waits for something outside (`onlyAWait`), not for a plain timer. *The rule asked for:* rounds the task set itself (`by: "rounds"`, `rhythmBy: "task"`, a brief that asks for no
+  rhythm) end with "done"; rounds the person asked for go on as today. Not measured: how often it happens on a real home.
 - **It counts, and doesn't judge by count.** In the real week, what a budget would have held was useful nearly as often as the rest (30 to 44% against 46%). So a budget only
   is read out of the causes afterwards (`scripts/turn-door.ts`, counts only), with the turns begun while the last one wasn't heard; it never silently holds.
 - **On the real week** (4,401 turns the person didn't start, the rule run over ids, kinds and counts): 14 wait or join another turn: 2 merges start nothing, 11 go in with
@@ -334,31 +338,34 @@ And three outside that count:
 **Decided: the decider is plain rules, and no model** (2026-12-29). In 5 of the 14 a model might have helped, and with things on a list the rule sees those too; the rest lacked a fact, and a model without the fact is wrong as well.
 The rules are `piece-check.ts` (`one-work.md` §14), behind `DUCTER_PIECES_CHECK`. **What would change it:** on real work with a list, one wrong choice in five or more where every fact was at hand and somebody reading it would have chosen otherwise.
 
-**What C said: not enough** (VERIFIED as counts of a scripted world, no model; ten lives of four days, research/340 §6). *Hurts* adds to each life an end date that a nearer one replaces, a night with the
-computer away, a restart in a turn, a usage limit, a review that says no twice, and a change of mind.
+**What C said: past half of what is possible, and only with the door's rule on ends** (VERIFIED as counts of a scripted world, no model; ten lives of four days a row, research/340 §6). *Hurts* adds to each life an end date that a nearer one replaces, a night with the
+computer away, a restart in a turn, a usage limit, a review that says no twice, and a change of mind. *Two AIs* is the author's shape: two AIs signed in, three computers, the work on a laptop that goes away, half of the first things building on another.
+*A perfect driver* is a small model of the same chances, not the core (ESTIMATED, 1,000 lives).
 
-| | Finished | Ticked | Starts for each | Questions for each | Longest standstill |
-|---|---|---|---|---|---|
-| Plain, before | 1 of 10 | 101 of 173 | 6.2 | 0.63 | 75 min |
-| Plain, now | **0** of 10 | 132 of 174 | 7.2 | 0.77 | **425 min** |
-| Hurts, before | 0 of 10 | 91 of 164 | 6.7 | 0.96 | 380 min |
-| Hurts, now | **0** of 10 | 108 of 166 | 8.2 | 0.94 | 70 min |
+| | Finished | A perfect driver | Ticked | Starts for each | Questions for each | Longest standstill |
+|---|---|---|---|---|---|---|
+| Plain | **8** of 10 | 5.4 of 10 | 106 of 140 | 7.0 | 0.72 | 45 min |
+| Hurts | **3** of 10 | 3.5 of 10 | 120 of 174 | 7.4 | 0.84 | 55 min |
+| Two AIs, plain | **5** of 10 | 8.9 of 10 | 124 of 153 | 7.9 | 0.64 | 70 min |
+| Two AIs, hurts | **6** of 10 | 7.8 of 10 | 116 of 156 | 8.1 | 0.73 | 55 min |
 
-*Before* is the same rules as merged; *now* is after two rounds of mending. Starts now include the looks Ducter asks for itself (92 and 111), which the maker passed on before. `DUCTER_PIECES` alone, without the rules: 12 of 130 ticked, standstills of up to 39 hours
-(D1214's reading wasn't part of that run).
+**These rows play in the script a rule the core doesn't have yet**: an end that is a fact ends the rounds the task set itself (§6). Without it: plain 1 of 10 with standstills up to 605 minutes, two AIs with hurts 1 of 10. The same
+two shapes with two AIs before this round, on the rules as they were: 1 and 0 of 10. Ten lives are few: plain has lucky ones, and one life more or less moves "two AIs, plain" to either side of half.
 
-- **What the two rounds added:** a made thing goes to somebody else to look at, asked by Ducter; one look holds one thing, not the work; a look that hangs is let go; a wait holds what it is about; no timer or limit's reset goes ahead of words
-  nobody has read. More gets ticked, and starts after a stop went from four lives to none with the hurts. It costs more starts, and it finishes nothing.
-- **Why they don't finish.** *The end is undone:* with everything ticked, the check says done, and the task's own timer takes that back in the same second. Six of the twenty (five plain, one with hurts); the 425 minutes fall in such a life, with its list empty and its computer away.
-  One rule would mend it: when the list is done, rounds the task set itself end with it. Not built, because two rounds were the limit. *One seat:* in eight of the ten with hurts, the longest hold was a usage limit, a computer away or a session that wouldn't open.
-- **What the design lacks: the work sits in one session, of one AI, on one computer.** §5 lets the engine go elsewhere, and nothing does; the card only offers it. In a small model of the same world (ESTIMATED, 1,000 lives), a perfect driver with one
-  seat finishes 35 of 100, with a way round limits 62, round an away computer 54, with both 82. It needs the work's branch somewhere else can reach, and the person's word, once, on which other AI and computer may take over.
-- **So four days with one seat is also no fair bar:** no rule for when to start can pass it. The same model finishes 85 of 100 in eight days.
+- **The standstill of 425 minutes** in the round before (plain life 2, traced): at 86.3 h the last of 19 things was ticked and the check said the work was over. In the same second the task's own timer took that back, and again every five minutes, until its computer was back at 95.6 h.
+  No work stood and nobody had a next step, because there was none; it even asked the person about a late round of finished work.
+- **The last tick is the end.** A report or a last call is no longer needed for it (`one-work.md` §14).
+- **A second seat needs no new permission.** The person has already set who does new work and what happens at a limit; the big-work path went past both. Now a thing nobody has begun is opened as a task of its own through the same choosing as every new task, when the
+  work's own session can't go on. What is under way follows their limit setting. In the two rows with two AIs 144 things were opened so, and 103 of them made there.
+- **What no setting covers, and is left alone:** what was made on a computer that is now away. Nothing that builds on it can begin elsewhere unless it was pushed or copied out before.
+- **What still holds the work** with two AIs: the laptop away (226 of about 1,600 hours), and limits (163), because what is under way waits for its AI unless they chose otherwise.
+- **The late-round question** ("was due for a round at …") still comes for work with a list whose computer is away, beside the check's own. It is the same misreading of a timer as rounds, and goes with the rule in §6.
+- **Starts counted after a stop:** eight, in two lives. Two fall in the very step in which the date they named came; six follow their own words after the Stop button, which end a stop by §6 (INFERRED from the trace, not followed one by one).
 
 ## 9. How we get there
 
 1. **The door, with causes. Built** (D1229). All tasks. Holds only the kinds above.
-2. **The agreed page** (§5a) **and the three rules of §5: built**, behind the switch. The rules that decide are built and off; **next is the end that holds and a second seat (§8, C)**, then the simulation again, before they run beside real work and only write.
+2. **The agreed page** (§5a) **and the three rules of §5: built**, behind the switch. The rules that decide are built and off; the last tick is the end, and things not begun go the way of a new task (§8, C). **Next is the door's rule for an end that a timer takes back (§6)**; then they run beside real work and only write.
 3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to
    remove them all: a rhythm the person asked for is their will, and Keeps stay.

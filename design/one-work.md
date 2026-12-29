@@ -319,7 +319,7 @@ session that takes a thing gets the words that hold, that thing with what counts
 ## 14. It always goes on: the check (draft)
 
 *2026-12-29: these rules are the decider of `work-engine.md` §8, behind the one door of its §6. They act only behind a switch of their own
-(`DUCTER_PIECES_CHECK=on`), off, because in the simulation most work still doesn't finish. How the work stands (`state`) is read without it, for the list's line and the row in the
+(`DUCTER_PIECES_CHECK=on`), off, because an end is still taken back by the task's own timer (`work-engine.md` §6), and none of it has run beside real work. How the work stands (`state`) is read without it, for the list's line and the row in the
 column. While it is off, work with a list is started again by what starts every task today: D1214's reading, a goal, its own timers.*
 
 A list shows a stop; it doesn't end one. **The check** is code in the home's core, no session and no model. It must find
@@ -344,6 +344,10 @@ What it does:
    thing. The talk says so in one line. If that one doesn't move either, another thing is tried; while the rest goes on there is nothing to ask.
 4. **The person is asked once**, when nothing moves: what stands still, and what they can change (let another agent take it, by name; see to the sign-in or
    the usage; turn that computer on; leave that thing out). It is tried again every hour meanwhile, and the card says that. Once a turn begins the question goes away.
+5. **Its maker can't go on** (its AI is out, its computer is away, no session opens): one thing nobody has begun is opened as a task of its own, the way of every new task: who and where by
+   Settings and the person's rules, and nowhere when that would wait too. One at a time. What is under way stays and follows what they set for a limit; Ducter never moves it against "wait". A repository and a folder stay on their
+   computer; a repository's new copy starts from what the work has committed. With the computer away only a thing that builds on no other goes. The maker hears what was made meanwhile, and where, when it is back.
+6. **The last tick is the end.** With everything ticked and nothing said that isn't read, the work is over: no report and no last call is needed. Whoever is at work ends its turn first.
 
 | It looks | Because |
 |---|---|

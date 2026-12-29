@@ -666,6 +666,9 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     drives,
     unfinished: (taskId) => drives(taskId) && (open(taskId).length > 0 || pieces.unread(taskId)),
     spent(taskId) {
+      // One thing opened as a task of its own rests with the work: they stopped all of it, or let that thing go.
+      const [whole, one] = [...acts].flatMap(([id, l]) => l.flatMap((x) => (x.act === "opened" && x.by === taskId ? [[id, x.piece] as const] : []))).at(-1) ?? [];
+      if (whole && drives(whole) && (!pieces.wants(whole).go || pieces.unread(whole, true) || !pieces.of(whole).pieces.some((x) => x.id === one && isOpen(x)))) return WAIT_OK_MS;
       if (!drives(taskId)) return undefined;
       // They said something it isn't known yet whether that was "stop": neither its timer nor a limit's reset goes ahead of that.
       if (pieces.unread(taskId, true)) return OTHER_OK_MS;

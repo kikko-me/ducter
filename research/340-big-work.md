@@ -129,8 +129,24 @@ Of the plain lives, five of ten had everything ticked and the same end taken bac
 
 **The nearer date** was followed within two hours in seven of ten lives; in the other three (12 to 17 hours) other holds stood in the way; which ones wasn't looked into. The review that says no twice, the restart and the change of mind lost no words.
 
-**A perfect driver** (ESTIMATED: a small model of the same chances, not the core; 1,000 lives with hurts): 35 of 100 finish in four days; 62 with a way round limits, 54 round an away computer, 82 with both; 66 in six days, 85 in eight. The script's session
-also takes any thing left, not the one it was named: doing what it is told gives 45.
+**A perfect driver** (ESTIMATED: a small model of the same chances, not the core; 1,000 lives): one AI and one computer, plain 54 of 100, with hurts 35; two AIs and three computers, 89 and 78. With hurts and one of each, 66 in six days, 85 in eight.
+The script's session also takes any thing left, not the one it was named: doing what it is told gives 70 and 45, 95 and 84.
+
+**The last round** (VERIFIED as counts, the same ten lives, then the same with two AIs and three computers). Changed in the script: a limit is a real hit, so the person's setting decides; a question about a late round no longer counts as one about the work.
+
+| | Finished | Hours the computer was away | Hours at a limit | Hours made elsewhere |
+|---|---|---|---|---|
+| Plain | 8 | 84 | 106 | |
+| Hurts | 3 | 158 | 119 | |
+| Two AIs, plain | 5 | 88 | 76 | 34 |
+| Two AIs, hurts | 6 | 138 | 87 | 45 |
+| Two AIs, plain, before | 1 | 102 | 104 | |
+| Two AIs, hurts, before | 0 | 198 | 99 | |
+| Plain, without the door's rule | 1 | 124 | 111 | |
+| Two AIs, hurts, without it | 1 | 138 | 95 | 46 |
+
+The first four play a rule of the door that isn't built: a task's own rounds end with it. The need for it isn't special to big work: a one-off task with no list, on a real core, was woken six times in the two hours after it said done.
+In the script the reader of words is never out of usage when there are two AIs, which is kinder than life.
 
 **Limits.** The world is made up, its chances are guesses, and nothing here says how good the work is.
 
