@@ -134,10 +134,12 @@ async function life(seed: number): Promise<string[]> {
   // Readings: open until the run finishes or fails them.
   const lost = new Set<string>();
   let [full, tries] = [false, 0]; // the Log can't be written by straight.ts
+  const read: string[] = []; // what a reading saw, whole
   const unread: number[] = []; // nobody could read what the task had said by then
   let readings: { q: DecideQuestion; done: (r: DecideRead) => void }[] = [];
   const settle = (fails: boolean) => {
     const r = readings.splice(Math.floor(rnd() * readings.length), 1)[0];
+    if (r && !fails && r.q.id.startsWith("settles")) read.push(r.q.state);
     if (r && fails && r.q.id.startsWith("settles")) unread.push(log.head());
     if (r) r.done({ pick: fails ? r.q.fallback : truth(r.q), backend: "model", ms: 1, ...(fails ? { fell: (rnd() < 0.5 ? "timeout" : "budget") as never } : {}) });
   };
@@ -196,6 +198,8 @@ async function life(seed: number): Promise<string[]> {
   };
 
   const spins: string[] = [];
+  const longs: string[] = [];
+  const remarks: { text: string; seq: number; asked: string[] }[] = []; // said while someone waited for this task alone
   let n = 0;
   const messages: LogEvent[] = [];
   const answered = new Set<string>();
@@ -218,7 +222,7 @@ async function life(seed: number): Promise<string[]> {
     if (card.residency !== "hot") return;
     const q = pick(open());
     if (!q) return;
-    const text = pick([`RESULT#${q}: yes.`, `RESULT#${q}: it is the second one, by three points, and slower than before.`]);
+    const text = pick([`RESULT#${q}: yes.`, `RESULT#${q}: it is the second one, by three points, and slower than before.`, `${"So I looked at it. ".repeat(100)}RESULT#${q}: yes.`]);
     answered.add(q);
     owed.push({ n: q, text, seq: log.head() });
     tool(), speak(text), tool(); // a piece of its own
@@ -249,10 +253,27 @@ async function life(seed: number): Promise<string[]> {
     [1, "chatty", async () => {
       const at = Math.floor(rnd() * 20); // an answer somewhere in it
       for (let i = 0; i < 40 && card.residency === "hot"; i++) {
-        i === at ? result() : (speak(`Reading file ${++n}.`), tool());
+        if (i === at) result();
+        else {
+          tool(), await rest();
+          while (readings.length) settle(false), await rest();
+          const text = `Reading file ${++n}.`;
+          if (open().length) remarks.push({ text, seq: log.head(), asked: open() });
+          speak(text), tool();
+        }
         clock.advance(20_000), await rest();
         while (readings.length) settle(false), await rest();
       }
+    }],
+    [1, "long", async () => {
+      // Too long to be read whole as a remark: whoever waits for this task has it at once.
+      const free = card.residency === "hot" && !readings.length && !opening.length && !inbox.length && open().length > 0;
+      if (!free) return;
+      tool(), await rest();
+      if (readings.length || !open().length) return;
+      const text = `NOTE#${++n} ${"and so on ".repeat(120).trim()}`;
+      speak(text), tool(), await rest();
+      longs.push(text);
     }],
     [0.3, "log full", async () => {
       while (readings.length || queue.length || turn) settle(false), beginTurn(), endTurn("says"), await rest();
@@ -299,6 +320,8 @@ async function life(seed: number): Promise<string[]> {
   const count = (text: string) => shown.filter((m) => `\n\n${m.text}\n\n`.includes(`\n\n${text}\n\n`)).length;
   const moved = new Set(log.read({ stream: "channel", kinds: ["straight"], fromSeq: 0, limit: 5000 }).map((e) => e.body as Bodies["straight"]).filter((b) => !b.taskId && !b.reading).map((b) => b.msgSeq));
   const of = (q: string) => messages.find((m) => asksOf((m.body as Bodies["user_msg"]).text).includes(q))!;
+  for (const t of longs) if (!count(t)) wrong.push(`${t.slice(0, 10)} was never shown`);
+  for (const t of remarks) if (!count(t.text) && !read.some((r) => r.includes(`"""${t.text}"""`)) && !unread.some((at) => at >= t.seq) && t.seq > cut && !t.asked.some((q) => moved.has(of(q).seq))) wrong.push(`${t.text} was neither shown nor read`);
   for (const o of owed) {
     const c = count(o.text);
     if (c > 1) wrong.push(`${o.text} said ${c} times`);

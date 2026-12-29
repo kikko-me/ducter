@@ -1136,3 +1136,24 @@ test("the Log can't be written when the time is up: tried again later, not all t
   clock.advance(60_000); await waitFor(() => h.wokeFor(m.seq) === 1, "Ducter's after all");
   turn.end();
 }, 15_000);
+for (const said of [false, true]) test(`the answer inside a long piece${said ? ", after first words" : ""}: shown at once, nothing is read in part`, async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn, (q) => (q.id.startsWith("settles") ? "open" : meaning(q)));
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  h.partnerSays(m.seq, "Not known yet.");
+  if (said) await chat(h, clock, turn, 6, 20_000);
+  turn.say(`${"I looked at the notes. ".repeat(70)}The third is in, 69.50 points.${" More of it.".repeat(100)}`); await Bun.sleep(60);
+  expect(all(h, m.seq).filter((x) => x.includes("69.50"))).toHaveLength(1);
+  turn.say("All parts are measured."); await finish(h, turn);
+  expect(all(h, m.seq).filter((x) => x.includes("69.50"))).toHaveLength(1);
+}, 15_000);
+test("nobody can read at the turn's end: what it said just before its last words is shown with them", async () => {
+  let out = false;
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn, (q) => { if (out && q.door === "reply") throw new Error("limit"); return meaning(q); });
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  h.partnerSays(m.seq, "Not known yet.");
+  await chat(h, clock, turn, 6, 20_000);
+  out = true;
+  turn.say("The third is in, 69.50 points."); await Bun.sleep(30);
+  turn.say("All parts are measured."); await finish(h, turn);
+  expect(all(h, m.seq).join("|")).toContain("69.50");
+}, 15_000);

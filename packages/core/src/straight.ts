@@ -24,7 +24,7 @@ import type { CoreApi, LogStore } from "@ducter/protocol/src/internal.ts";
 import type { Asks } from "./asks.ts";
 import type { Clock } from "./clock.ts";
 import type { Decide, DecideQuestion } from "./decide.ts";
-import { ANSWER_MS, LATER_CHARS, OPENER_MS, asksQuestion, settlesQuestion } from "./straight-answer.ts";
+import { ANSWER_MS, LATER_CHARS, OPENER_MS, REMARK_CHARS, asksQuestion, settlesQuestion } from "./straight-answer.ts";
 import { DUCTER, workQuestion, type WorkTalk } from "./straight-read.ts";
 
 export interface StraightDeps {
@@ -256,6 +256,10 @@ export function createStraight(d: StraightDeps): Straight {
     if (first.length && !(end?.opened && done?.media?.length)) say(first.at(-1)!, unseen(first[0]!));
     for (const h of first) (end && !h.helps) || mere.has(h.id) ? close(h) : mark(h, { ...(h.helps ? helping(h) : {}), said: true });
 
+    // Too long for a remark: shown at once too, and whether it answers is still read.
+    const long = open().filter((h) => !mere.has(h.id)).flatMap((h) => unseen(h, unread(h, turn)).filter((p) => p.text.length > REMARK_CHARS).map((p) => ({ h, p })));
+    for (const p of new Set(long.map((x) => x.p))) say(long.findLast((x) => x.p === p)!.h, [p]);
+
     // One turn of Ducter's answers all who still wait, so none is left for a turn of its own a moment later.
     const opener = end?.opened ? end.from.id : undefined;
     const wait = open().filter((h) => h.id !== opener || h.helps || (h.said && unseen(h).some((p) => p !== turn.at(-1))));
@@ -280,8 +284,8 @@ export function createStraight(d: StraightDeps): Straight {
       else if (from.length) say(now, from), close(now);
       else if (pick === "shown" || (pick === "no" && (had || (over && readOf(now)?.read)))) close(now);
       else if (pick === "no") mere.add(h.id);
-      // Nobody can read it: the newest is shown, as first words are.
-      else if ((!pick || pick === "out") && now.helps && !now.said && rest.length) say(now, rest.slice(-1)), mark(now, { ...helping(now), said: true });
+      // Nobody can read it: the newest is shown, as first words are; at its turn's end also the one before its last words.
+      else if ((!pick || pick === "out") && now.helps && (over || !now.said) && rest.length) say(now, rest.slice(over ? -2 : -1)), mark(now, { ...helping(now), said: true });
       // No readings left: as it was before there were any. Its first words were the answer, and its turn's end tells the rest.
       else if (pick === "out" && !now.helps && (!over || had)) over ? close(now) : looked.set(h.id, { ...looked.get(h.id)!, next: Infinity });
       else if (!now.helps && (pick || over || times > 1)) owed.push(now);

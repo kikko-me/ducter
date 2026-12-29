@@ -90,8 +90,9 @@ in seconds, or within about a minute, and one, not two. *How it starts:* by itse
 5. **An answer is told from a remark by a reading.** "Looking now." is shown at once and settles nothing. When the time is
    up, one reading of what it said since looks for the answer, and all of it is shown. After Ducter was asked, what the
    task says next is read at once, then after 15 seconds and twice as long each time, ten
-   times in all: about two hours, and a twentieth of the home's readings for a day. A reading takes all that is unread, so
-   nothing is dropped before it is read, and the turn's end reads what is left. So the answer is there at once when the
+   times in all: about two hours, and a twentieth of the home's readings for a day. A piece too long for a
+   remark (900 characters) is shown at once and doesn't settle anything by itself. A reading takes all that is unread, whole,
+   so nothing is dropped before it is read, and the turn's end reads what is left. So the answer is there at once when the
    task says little, later when it talks a lot, and at the latest when its turn ends. With the day's readings used up it is
    as it was before there were any: the next words are shown, then the result, and nobody is woken in between.
    Remarks stay in the opened task. What came of a turn is said at its end, however long the turn.

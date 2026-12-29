@@ -18,6 +18,8 @@ export const OPENER_MS = 180_000;
 const READ_MS = 9_000;
 /** What one reading takes of a task's later words. */
 export const LATER_CHARS = 16_000;
+/** A longer piece is no remark: it is shown, never read. So nothing is read in part. */
+export const REMARK_CHARS = 900;
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -64,8 +66,8 @@ export function settlesQuestion(o: { text: string; reply?: string; shown: string
     state: [
       o.reply ? `They pressed Reply on: "${cut(o.reply, 300)}"` : "",
       `Their message:\n"""${cut(o.text, 1500)}"""`,
-      `SHOWN:\n"""${cut(o.shown, 2000)}"""`,
-      ...o.later.map((t, i) => `p${i + 1}, not seen by them:\n"""${cut(t, Math.max(80, Math.min(900, Math.floor(LATER_CHARS / o.later.length))))}"""`),
+      `SHOWN:\n"""${cut(o.shown, LATER_CHARS)}"""`,
+      ...o.later.map((t, i) => `p${i + 1}, not seen by them:\n"""${t}"""`),
     ].filter(Boolean).join("\n\n"),
     options: [
       { id: "open", says: "They asked something, and nothing said so far tells it." },
