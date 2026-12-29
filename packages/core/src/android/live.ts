@@ -42,6 +42,8 @@ export interface PhoneLive {
   drop(sink: PhoneSink): Promise<void>;
   /** The user holds the phone: every task is blind. */
   blind(): boolean;
+  /** When they last touched it in their own turn; 0 when it isn't theirs. */
+  handAt(): number;
   /** A task tried a tool in the user's turn (told when it's handed back). */
   tried(taskId: string): void;
   /** What a task just did, for its watchers. */
@@ -86,6 +88,7 @@ const KEYCODES = { back: "KEYCODE_BACK", home: "KEYCODE_HOME", recents: "KEYCODE
 export function createPhoneLive(d: PhoneLiveDeps): PhoneLive {
   const views = new Map<string, View>();
   let turn: { by: string; tried: Set<string> } | undefined;
+  let handAt = 0;
   const minGap = 1000 / (d.maxFps ?? 6);
   const ackTimeout = d.ackTimeoutMs ?? 3_000;
   // One picture serves every view taken within 120 ms of it.
@@ -145,9 +148,9 @@ export function createPhoneLive(d: PhoneLiveDeps): PhoneLive {
     if (v.closed) return;
     if (turn && turn.by !== v.id) {
       const holder = views.get(turn.by);
-      turn = { by: v.id, tried: turn.tried };
+      (turn = { by: v.id, tried: turn.tried }), (handAt = Date.now());
       if (holder) holder.sink.send(viewFrame(holder, "open"));
-    } else turn = { by: v.id, tried: turn?.tried ?? new Set() };
+    } else (turn = { by: v.id, tried: turn?.tried ?? new Set() }), (handAt = Date.now());
     tellTurns();
   };
   /** Wakes an asleep view: hold the phone, start it (start: false when a task already is), then frames. */
@@ -251,7 +254,7 @@ export function createPhoneLive(d: PhoneLiveDeps): PhoneLive {
         }, d.asleepPollMs ?? 2_000);
         return v.id;
       }
-      if (o.mode !== "watch") turn = { by: v.id, tried: new Set() };
+      if (o.mode !== "watch") (turn = { by: v.id, tried: new Set() }), (handAt = Date.now());
       sink.send(viewFrame(v, d.device.state() === "running" ? "open" : "starting"));
       try {
         await d.device.ensure();
@@ -270,6 +273,7 @@ export function createPhoneLive(d: PhoneLiveDeps): PhoneLive {
     async input(sink, id, input) {
       const v = mine(sink, id);
       if (!v || turn?.by !== v.id) return; // only the window holding the user's turn
+      handAt = Date.now();
       const { width, height } = await d.device.size();
       d.device.touch();
       switch (input.kind) {
@@ -354,6 +358,7 @@ export function createPhoneLive(d: PhoneLiveDeps): PhoneLive {
       for (const v of [...views.values()]) if (v.sink === sink) await closeView(v, "gone");
     },
     blind: () => !!turn,
+    handAt: () => (turn ? handAt : 0),
     tried(taskId) {
       turn?.tried.add(taskId);
     },

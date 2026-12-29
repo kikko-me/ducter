@@ -152,7 +152,7 @@ import { ContextButton, meterOf, warmOf } from "./context-meter.tsx";
 import { ComposerTune } from "./composer-tune.tsx";
 import { ListLine } from "./work-list.tsx";
 import { LoopLine } from "./loop-line.tsx";
-import { Goal, Groove, RoutineFacts, RoutineShelf, TryStrip, untilLine, backWords, heldFor, heldStands, waitStands, WatchCard } from "./work.tsx";
+import { Goal, Groove, RoutineFacts, RoutineShelf, TryStrip, untilLine, backWords, heldBeside, heldFor, heldStands, waitStands, WatchCard, type HeldActs } from "./work.tsx";
 import { CantStartView, cantClause } from "./cant.tsx";
 import { HOME_SECTION, SECTIONS } from "./set-sections.ts";
 import { SetFindBox, SetFindResults, SetLanding, setFindKey, SF } from "./setfind-view.tsx";
@@ -170,7 +170,6 @@ import {
   harnessOf,
   LANE,
   latestByLabel,
-  heldBy,
   leftStopped,
   modelOf,
   effortOf,
@@ -1229,16 +1228,31 @@ export function outcomeProof(task: Task, evs: EvidenceRef[]): EvidenceRef[] {
   return evs.filter((ev) => !(/^https?:/.test(ev.ref) && ev.ref === pr));
 }
 
-export function ResultActions({ task, inTask }: { task: Task; inTask?: boolean }) {
+/** What a finished task they stopped offers in its one row: a result's steps, or for one that didn't work, to tell it. */
+const heldActs = (task: Task): HeldActs => (go, rest) =>
+  attention(task) === "failed" ? (
+    <div class="btns">
+      {go}
+      <Btn kind="text" size="sm" label={t("task.action.tell")} onClick={() => document.getElementById("composer-task")?.focus()} />
+      {rest}
+    </div>
+  ) : (
+    <ResultActions task={task} go={go} rest={rest} />
+  );
+
+/** go and rest: the person's Stop stands on it, so its Continue is first in this row and the quiet rest last (HeldCard). */
+export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?: boolean; go?: preact.ComponentChildren; rest?: preact.ComponentChildren }) {
   const p = placeOf(task);
   const h = headPrs(task);
-  if (!h && (!canIntegrate(task) || p.kind !== "repo")) return null;
+  if (!h && (!canIntegrate(task) || p.kind !== "repo")) return go ? <div class="btns">{go}{rest}</div> : null;
   const base = (p.kind === "repo" ? p.baseBranch : "") || "main";
   const offer = outcomeActions(task);
+  const size = go ? ({ size: "sm" } as const) : {};
   return (
     <>
     {inTask && <LookLine left={reportOf(task)?.look?.left} at={`task:${task.id}`} />}
     <div class="btns" data-says={task.id}>
+      {go}
       {task.acting ? (
         <span class="small">{t(`result.acting.${task.acting}`, base)}</span>
       ) : task.unsure ? (
@@ -1246,7 +1260,7 @@ export function ResultActions({ task, inTask }: { task: Task; inTask?: boolean }
         // offer to try again, never claim a failure.
         <>
           <span class="small">{t("result.unsure")}</span>
-          <Btn kind="secondary" label={t("task.action.retry")} about={title(task)} onClick={() => A.retryAction(task.id)} />
+          <Btn kind="secondary" {...size} label={t("task.action.retry")} about={title(task)} onClick={() => A.retryAction(task.id)} />
         </>
       ) : task.acted?.ok && task.acted.action === "merge" && !h ? (
         <span class="small" style={{ color: "var(--done-ink)", fontWeight: 700 }}>
@@ -1254,11 +1268,12 @@ export function ResultActions({ task, inTask }: { task: Task; inTask?: boolean }
         </span>
       ) : (
         <>
-          {offer.pr && !(h && mergedElsewhere(h.pr)) && <Btn kind="secondary" label={t(h && prSaid(h.pr).draft ? "info.pr.draft" : "info.pr.open")} about={title(task)} onClick={() => window.open(offer.pr, "_blank", "noopener")} />}
-          {offer.draft && <Btn kind="secondary" label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
-          {h ? <MergePrBtn task={task} /> : offer.merge && <Btn kind="primary" label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
+          {offer.pr && !(h && mergedElsewhere(h.pr)) && <Btn kind="secondary" {...size} label={t(h && prSaid(h.pr).draft ? "info.pr.draft" : "info.pr.open")} about={title(task)} onClick={() => window.open(offer.pr, "_blank", "noopener")} />}
+          {offer.draft && <Btn kind="secondary" {...size} label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
+          {h ? <MergePrBtn task={task} {...size} /> : offer.merge && <Btn kind="primary" {...size} label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
         </>
       )}
+      {rest}
     </div>
     <MergeLines task={task} />
     </>
@@ -4003,12 +4018,13 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             <SentLine task={task} />
             {a === "failed" && cantOf(task) ? (
               <CantStartView taskId={task.id} about={safe(title(task))} c={cantOf(task)!} />
+            ) : heldBeside(task) ? ( // stopped by them: what to do is in the one row below, after its Continue
+              a !== "failed" && <LookLine left={r?.look?.left} at={`task:${id}`} />
             ) : a === "failed" ? (
               // Didn't work (D76): try the same again, or tell it how; that opens its composer.
               <div class="btns">
                 <Btn kind="primary" label={t("task.action.tell")} onClick={() => document.getElementById("composer-task")?.focus()} />
-                {/* Stopped by them: its block below has the one Continue. */}
-                {!heldBy(task) && <Btn kind="secondary" label={t("task.action.retry")} onClick={() => A.taskAction(id, "reopen")} />}
+                <Btn kind="secondary" label={t("task.action.retry")} onClick={() => A.taskAction(id, "reopen")} />
               </div>
             ) : (
               <ResultActions task={task} inTask />
@@ -4016,7 +4032,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
           </div>
         )}
         <PrNext task={task} />
-        <WatchCard task={task} {...wakeTally(task)} titled={waitTitle} />
+        <WatchCard task={task} {...wakeTally(task)} titled={waitTitle} {...(finished(task) && !(a === "failed" && cantOf(task)) ? { acts: heldActs(task) } : {})} />
         <TryStrip task={task} />
         <FolderChangesView task={task} />
         <WhatItDid task={task} blocks={blocks} scroll={scroll} />

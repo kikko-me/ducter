@@ -7,7 +7,7 @@
 // structure). The Mac draws the same (apps/desktop/internal/views/taskresult.go).
 import { prUrl } from "@ducter/protocol/src/pr-state.ts";
 import { resultsOf, type ResultFacts, type ResultPR, type TaskResults } from "@ducter/protocol/src/results.ts";
-import type { Block, RelayNews } from "@ducter/protocol/src/transcript.ts";
+import { promptOf, type Block, type RelayNews } from "@ducter/protocol/src/transcript.ts";
 import { useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { BrandMark } from "./brand.tsx";
@@ -18,7 +18,7 @@ import { mermaidRef } from "./mermaid-view.tsx";
 import { CopyButton } from "./copy-button.tsx";
 import { prPhaseWords } from "./onhand-pr.tsx";
 import { Stone } from "./partners.tsx";
-import type { PartnerLook } from "@ducter/protocol";
+import type { LogEvent, PartnerLook } from "@ducter/protocol";
 import { heldBy, type Task } from "./store.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -26,7 +26,7 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 // ---------- a task's results, once per change of its events ----------
 
 const cache = new WeakMap<Task, { n: number; stop: number; r: TaskResults; members: Map<number, AgainMember> }>();
-export type AgainMember = { id: string; first: boolean; n: number; at: string };
+export type AgainMember = { id: string; first: boolean; n: number; at: string; /** Several in a row that wait under their Stop: one row with the count (D1229). */ waits?: true };
 function memo(task: Task) {
   const c = cache.get(task);
   const stop = heldBy(task)?.stop ?? 0;
@@ -39,9 +39,21 @@ function memo(task: Task) {
     const id = `${task.id}:again:${keys[0]}`;
     keys.forEach((k, i) => members.set(k, { id, first: i === 0, n: keys.length, at: run.times[keys.length - 1] ?? "" }));
   }
+  for (const g of waitRuns(task)) g.forEach((e, i) => members.set(e.seq, { id: `${task.id}:waits:${g[0]!.seq}`, first: i === 0, n: g.length, at: g.at(-1)!.ts, waits: true }));
   const m = { n: task.events.length, stop, r, members };
   cache.set(task, m);
   return m;
+}
+/** What waits under their Stop, by neighbours: two or more with nothing of the task's between them. */
+function waitRuns(task: Task): LogEvent[][] {
+  const runs: LogEvent[][] = [[]];
+  for (const e of task.events) {
+    if (e.kind !== "task_event" || !relayWaits(task, e.seq)) continue;
+    const p = promptOf(e, true);
+    if (p ? (p.k === "partner" && !p.yours) || p.k === "told" || p.k === "wake" : false) runs.at(-1)!.push(e);
+    else if (p || (e.body as { role?: string }).role === "assistant") runs.push([]);
+  }
+  return runs.filter((g) => g.length > 1);
 }
 /** The turn (by its opening seq) that only said the result again, and its run. */
 export const againTurn = (task: Task, seq: number): AgainMember | undefined => memo(task).members.get(seq);
@@ -160,6 +172,21 @@ export function AgainLine({ id, n, at }: { id: string; n: number; at: string }) 
           <path d="M3.5 8.5l3 3 6-7" />
         </svg>
         <span class="rl-words">{words}</span>
+        {at && <time class="rl-at">{at}</time>}
+        <Chev open={open} />
+      </button>
+    </div>
+  );
+}
+
+/** What waits under their Stop, said once with its count (D1229): it opens the rows it folds. */
+export function WaitsLine({ task, id, n, at }: { task: Task; id: string; n: number; at: string }) {
+  const open = againOpen.has(id);
+  return (
+    <div class="relay-line">
+      <button type="button" class="rl-head" aria-expanded={open} onClick={() => toggle(id)}>
+        <MarginMark persona={task.card?.persona} />
+        <span class="rl-words">{t("relay.waits.many", A.nameOf(task.card?.persona), n)}</span>
         {at && <time class="rl-at">{at}</time>}
         <Chev open={open} />
       </button>

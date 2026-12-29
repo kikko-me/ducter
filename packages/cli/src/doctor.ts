@@ -6,6 +6,7 @@ import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, wri
 import { basename, join } from "node:path";
 import type { MsgKey, T } from "./i18n.ts";
 import { probeHarnesses } from "@ducter/core/src/harness-probe.ts";
+import type { BrowserTrouble } from "@ducter/core/src/browser/trouble.ts";
 import { POPPLER_TOOLS, popplerCmd, timeCmd } from "@ducter/core/src/pkg-line.ts";
 import { CLAUDE_TOKEN_ENV, HARNESS_KEYS, harnessName } from "@ducter/protocol";
 import { HARNESS_FACTS, versionStanding } from "@ducter/protocol/src/harness-facts.ts";
@@ -44,6 +45,8 @@ export interface Host {
   platform?: string;
   /** Devices paired with this Ducter (core/src/auth.ts). */
   pairedDevices?(): number;
+  /** Whether Ducter's own browser starts here, judged by starting it when nothing proven stands; undefined: it has none here. */
+  browser?(): Promise<{ trouble?: BrowserTrouble } | undefined>;
   /** Whether a file exists (CuaDriver.app in /Applications, off PATH). */
   exists?(path: string): boolean;
   /** D549: the user id Ducter runs as (0 is root); absent: not known (tests, Windows). */
@@ -58,7 +61,7 @@ export interface Host {
 const CUA_APP_BIN = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
 const CUA_TOOLS = ["browser_prepare", "get_browser_state", "browser_navigate"];
 
-export type CheckId = "bun" | "git" | "claude" | "codex" | "pi" | "dsh" | "nmem" | "cua" | "port" | "data" | "service" | "devices" | "facts" | "home" | "cli" | "pdf" | "memory" | "user" | "clock";
+export type CheckId = "bun" | "git" | "claude" | "codex" | "pi" | "dsh" | "nmem" | "cua" | "port" | "data" | "service" | "devices" | "facts" | "home" | "cli" | "pdf" | "memory" | "user" | "clock" | "browser";
 export type CheckStatus = "ok" | "missing" | "warn";
 
 export interface Check {
@@ -367,7 +370,16 @@ async function serverChecks(host: Host, c: Mk, opts: DoctorOptions): Promise<Che
   const who = process.env.USER || "";
   const runsAs = uid === undefined ? [] : [uid === 0 ? c("user", "check.user", "warn", false, "check.user.root", {}, ROOT_FIX) : c("user", "check.user", "ok", false, "check.user.ok", { user: who || String(uid) })];
   const clock = host.image ? undefined : await clockCheck(host, c); // a container has the clock of its computer
-  return [...runsAs, ...(service ? [service] : []), devices, pdf, ...(clock ? [clock] : []), await memoryCheck(host, c, opts)];
+  const b = await host.browser?.().catch(() => undefined);
+  const browser = b && browserCheckOf(b.trouble, c);
+  return [...runsAs, ...(service ? [service] : []), devices, ...(browser ? [browser] : []), pdf, ...(clock ? [clock] : []), await memoryCheck(host, c, opts)];
+}
+
+/** D1230: Ducter's own browser here, and the one line that mends it. */
+function browserCheckOf(t: BrowserTrouble | undefined, c: Mk): Check {
+  if (!t) return c("browser", "check.browser", "ok", false, "check.browser.ok");
+  const known = (t.why === "sandbox" && !!t.command) || t.why === "libraries" || t.why === "disk" || t.why === "memory";
+  return c("browser", "check.browser", "missing", false, known ? (`check.browser.${t.why}` as MsgKey) : "check.browser.other", known ? {} : { said: t.detail ?? t.why }, t.command);
 }
 
 /**

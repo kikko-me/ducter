@@ -10,6 +10,9 @@ var zhOnhand = Table{
 	// D915: one item names itself; an item with no card of its own says what is asked.
 	"door.line.one":           "「%s」在等你",
 	"door.line.stopped":       "「%s」停下了",
+	"door.line.browser":       "「%s」在等浏览器",
+	"onhand.brief.browser":    "「%s」在等 %s 上的浏览器：它打不开，修好就接着做。",
+	"onhand.brief.browser.go": "看怎么修",
 	"needs.keep.paused":       "我先暂停了它，要接着跑吗？",
 	"needs.keep.look":         "先看看",
 	"needs.keep.open":         "打开看看",
@@ -323,6 +326,9 @@ var enOnhand = Table{
 	// D915: one item names itself; an item with no card of its own says what is asked.
 	"door.line.one":                 "“%s” is waiting on you",
 	"door.line.stopped":             "“%s” has stopped",
+	"door.line.browser":             "“%s” is waiting for the browser",
+	"onhand.brief.browser":          "“%s” is waiting for the browser on %s: it can't start, and this carries on once it's mended.",
+	"onhand.brief.browser.go":       "See how to mend it",
 	"needs.keep.paused":             "I paused it. Resume it?",
 	"needs.keep.look":               "Look first",
 	"needs.keep.open":               "Open",

@@ -618,7 +618,7 @@ export function createWork(o: WorkOptions): Work {
           .catch(() => ({ go: false as const }))
           .then((g) => {
             const now = tasks.get(taskId);
-            if (!now || !isActive(now.attention)) return;
+            if (!now || !isActive(now.attention)) return loops.skipped(taskId);
             if (g.go) wakeRound({ ...w, taskId }, now, g.input);
             else loops.skipped(taskId);
           });

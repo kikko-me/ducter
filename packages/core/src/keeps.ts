@@ -2342,7 +2342,7 @@ export function createKeeps(o: {
       } else if (a.action === "resume") {
         put({ ...k, life: "on", pausedUntil: undefined });
         r = hs.resume(f.helperId) ? { ok: true } : { ok: false, message: "It didn't start again." };
-        if (ck) o.routines.resume(ck);
+        if (ck) await (o.ongoing()?.act("routine", ck, { action: "resume" }, said) ?? o.routines.resume(ck));
       } else {
         put({ ...k, life: "stopped", endedAt: iso(clock.now()), pausedUntil: undefined });
         r = (await hs.stop(f.helperId)) ? { ok: true } : { ok: false, message: "It didn't stop." };

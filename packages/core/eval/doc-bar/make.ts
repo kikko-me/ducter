@@ -5,6 +5,7 @@
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hasEnded } from "@ducter/protocol/src/which.ts";
 
 // ---------- a zip, stored ----------
 
@@ -163,7 +164,7 @@ export async function printPdf(chrome: string, html: string, out: string): Promi
       const size = existsSync(out) ? Bun.file(out).size : -1;
       if (size > 0 && size === last) break;
       last = size;
-      if (p.exitCode !== null && size <= 0) break;
+      if (hasEnded(p) && size <= 0) break;
     }
     p.kill();
     await p.exited;

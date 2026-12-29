@@ -316,15 +316,17 @@ export function createOngoing(o: {
       return false;
     }
     delete paused[id];
-    save();
     if (!p.stop || p.rounds) o.loops?.resume(id, said);
+    const armed = new Set(o.waiters.views().filter((w) => w.state === "armed").map((w) => w.waiterId));
     for (const w of p.waiters) {
+      if (armed.has(w.waiterId)) continue; // back already: the home went down before it was let go of here
       const { unmet: _u, observed: _o, stop: _s, ...rest } = w;
       const body: Bodies["waiter"] = { ...rest, state: "armed", again: true, ...(!words && said ? { said } : {}) };
       // Its time ran out meanwhile. Resume asks for it anew; with their words it looks once more, and then says it ran out.
       if (body.until && Date.parse(body.until) <= clock.now()) words ? (body.until = iso(clock.now() + 60_000)) : delete body.until;
       o.log.append({ stream: "channel", origin: "user", kind: "waiter", body });
     }
+    save(); // only now: a home that goes down in between brings them back as it starts
     return true;
   }
 
@@ -346,9 +348,14 @@ export function createOngoing(o: {
           if (ok) until ? (routineUntil[id] = until) : delete routineUntil[id], save();
           return ok ? { ok } : { ok, message: "It isn't running, so there is nothing to pause." };
         }
-        case "resume":
+        case "resume": {
           delete routineUntil[id], save();
-          return o.routines.resume(id) ? { ok: true } : { ok: false, message: "It isn't paused." };
+          const back = o.routines.resume(id);
+          // Its rounds would wait under their Stop on the task: Resume is Continue there too, as Run now is.
+          const at = o.routines.stoppedTask(id);
+          if (at && o.goOn && asked && (o.saidSinceStop?.(at, asked) ?? true)) return o.goOn(at);
+          return back ? { ok: true } : { ok: false, message: "It isn't paused." };
+        }
         case "run_now": {
           // D1229: its rounds wait under their Stop on the task: Run now is Continue there, and only their own word is that.
           const at = o.routines.stoppedTask(id);
@@ -479,6 +486,8 @@ export function createOngoing(o: {
       if (!w.said || !o.saidSinceStop?.(w.taskId, w.said)) holdForStop(w.taskId, e.seq + 1); // set by a turn from before it
     }
   });
+  // The Stop was over, and the home went down before what it held was back: it comes back now.
+  for (const id of Object.keys(paused)) if (paused[id]!.stop && !stopped(id)) resumeTask(id, false, true);
   const timer = setInterval(sweep, 30_000);
   (timer as { unref?: () => void }).unref?.();
 

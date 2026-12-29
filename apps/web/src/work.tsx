@@ -255,7 +255,7 @@ export const heldFor = (task: Task): string => finished(task) || attention(task)
 export const heldStands = (task: Task): boolean => attention(task) === "blocked" && (leftStopped(task) || (!!heldBy(task) && !stoppedWait(task)));
 
 /** D1229: finished, or asking, and their Stop stands on it all the same: its state stays, and one block says the rest. */
-const heldBeside = (task: Task): boolean => !!heldBy(task) && !stoppedWait(task) && (finished(task) || attention(task) === "needs_you");
+export const heldBeside = (task: Task): boolean => !!heldBy(task) && !stoppedWait(task) && (finished(task) || attention(task) === "needs_you");
 
 /** Why nothing comes by itself now, or that the time it had has passed. */
 export function heldWhy(task: Task, now = Date.now()): string {
@@ -280,11 +280,17 @@ export function heldSays(task: Task): string[] {
 /** The Auto whose next round runs all the same: only this round is stopped, so the way to pause it stands beside Continue. */
 export const heldRound = (task: Task) => ((r) => (r && !r.goal ? r : undefined))(heldBy(task)?.round);
 
-/** D1229: a task the person stopped, where its wait stood: what it waited for still, why it isn't looking now, and Continue. */
-function HeldCard({ task, titled }: { task: Task; titled?: boolean }) {
+/** A stopped task's one row: its Continue, the steps it offers besides, then the quiet rest. */
+export type HeldActs = (go: ComponentChildren, rest: ComponentChildren) => ComponentChildren;
+
+/** D1229: a task the person stopped, where its wait stood: what it waited for still, why it isn't looking now, and Continue.
+ *  acts puts a finished task's own next steps in the one row, after Continue. */
+function HeldCard({ task, titled, acts }: { task: Task; titled?: boolean; acts?: HeldActs }) {
   const what = titled ? "" : heldFor(task);
   const auto = heldRound(task);
   const pause = auto ? `ongoing:routine:${auto.id}:pause` : "";
+  const go = <GoOn id={task.id} about={title(task)} />;
+  const rest = auto && <Btn kind="text" size="sm" label={t("held.pause")} busy={A.acting(pause)} about={auto.name} onClick={() => A.ongoingAction(pause, "routine", auto.id, { action: "pause" })} />;
   return (
     <section class="watch wait-held">
       {what && <p class="watch-for">{what}</p>}
@@ -293,10 +299,7 @@ function HeldCard({ task, titled }: { task: Task; titled?: boolean }) {
           <span key={s}>{s}</span>
         ))}
       </div>
-      <div class="btns">
-        <GoOn id={task.id} about={title(task)} />
-        {auto && <Btn kind="text" size="sm" label={t("held.pause")} busy={A.acting(pause)} about={auto.name} onClick={() => A.ongoingAction(pause, "routine", auto.id, { action: "pause" })} />}
-      </div>
+      {acts ? acts(go, rest) : <div class="btns">{go}{rest}</div>}
     </section>
   );
 }
@@ -306,7 +309,7 @@ function HeldCard({ task, titled }: { task: Task; titled?: boolean }) {
  *  it gives up once that is within a day, with how it checks behind the chevron after the last; then 现在就去看一次 and 不用再去看了. A wait
  *  on a time alone is its first line, and the state above says when. When it comes true, one line says
  *  so, then the task carries on. titled: the page's title is what it waits for already. */
-export function WatchCard({ task, wakes, wokeAt, titled }: { task: Task; wakes: number; wokeAt: number; titled?: boolean }) {
+export function WatchCard({ task, wakes, wokeAt, titled, acts }: { task: Task; wakes: number; wokeAt: number; titled?: boolean; acts?: HeldActs }) {
   const w = A.S.waiterFor(task.id);
   const [how, setHow] = useState(false);
   const [, tick] = useState(0);
@@ -327,7 +330,7 @@ export function WatchCard({ task, wakes, wokeAt, titled }: { task: Task; wakes: 
         <p class="watch-for">{t("watch.met")}</p>
       </section>
     );
-  if (held) return <HeldCard task={task} {...(titled ? { titled } : {})} />;
+  if (held) return <HeldCard task={task} {...(titled ? { titled } : {})} {...(acts ? { acts } : {})} />;
   if (!w || !waitStands(task)) return null;
   const said = titled ? null : <p class="watch-for">{storyOf(task).words}</p>;
   if (w.limit) return <LimitCard w={w} said={said} />;

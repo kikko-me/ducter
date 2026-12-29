@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.344 - 2026-12-29
+## 0.1.345 - 2026-12-30
 
 <!-- whats-new
 zh: 你让停的任务就一直停着；说「等构建好了再继续」，它真的会接着做
@@ -20,7 +20,7 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
 - A question the task asked waits with it: nothing is taken as your answer while it is stopped, and its time starts again
   when you press Continue.
 - Stop one round of an Auto and the task tells you when the next round runs, with a way to pause the Auto. An Auto that works
-  toward a goal waits until you press Continue.
+  toward a goal waits until you press Continue on the task or Resume on the Auto.
 - What came in meanwhile is counted on the task, finished or not, and reaches it when it goes on. Continue works once, however
   many times or on however many devices you press it.
 - Telling your partner to stop a task really stops it. Before, it only passed the word on.
@@ -28,6 +28,50 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
 **Nothing you gave is lost**
 - Stopping a task while it is still starting no longer loses its pictures and files.
 - When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
+
+## 0.1.344 - 2026-12-30
+
+<!-- whats-new
+zh: 在本机用过 Nowledge Mem，再登录云端也能连上了
+en: Nowledge Mem connects in the cloud after you used it on this computer
+-->
+
+**Connecting Nowledge Mem**
+- If you had used Nowledge Mem on your own computer and then signed in to the cloud, connecting could stop with "This Context name
+  already has a manual selection", and **Try again** never helped. Ducter now takes another name by itself, and leaves the earlier
+  connection as it is.
+- If you are stuck there, update Ducter and tap **Try again** once.
+
+## 0.1.343 - 2026-12-30
+
+<!-- whats-new
+zh: 浏览器打不开会说清原因和修法；容器里的 Ducter 可以自己更新
+en: A browser that can't start says why; a Ducter in a container can update itself
+-->
+
+**A server's browser that can't start**
+- When a task needs the browser on a computer and it can't start, Ducter tells you once why, with the one line to copy when
+  there is one. Before, tasks only said the browser took too long, and kept trying.
+- Once it's mended, the tasks that were waiting carry on by themselves. No restart, and nothing to tap. (A computer with an
+  older Ducter needs one tap on **Try again** on its card.)
+- If yours is already in this state, Ducter finds it after this update and says so on that computer's card in **Your devices**. That includes a
+  Ducter that was moved to another computer or user, restored, or whose system was upgraded.
+- **See how to mend it** on a waiting task opens that computer's card at the line. `ducter doctor` says it too.
+- Ducter never runs the line for you, and never starts the browser without its security sandbox.
+
+**A Ducter in a container**
+- It can update itself at night, if you add a second container beside it. That one gets control of Docker, so it's your choice, and
+  [the install page](https://ducter.ai/docs/install#on-a-nas-or-any-computer-with-docker) says what you hand over. Run the usual update line once
+  first: versions before this one can't be updated this way.
+- It asks Ducter before it changes anything. While a task or a reply is under way, or you were just talking, it waits for the next night.
+- **Your devices** says when it last looked, and gives you the line to run if nothing new has come in for three nights.
+- A new version that keeps stopping no longer restarts for ever without a word. Ducter's page says what happened and what to run.
+
+**Automatic updates at night**
+- They wait for work under way on any of your computers, for a call, and for a talk you were just having. A task that only waits doesn't hold
+  them up.
+- Your other computers no longer update to a newer version than the Ducter they belong to.
+- A permission question that was open when Ducter restarted is asked again, instead of being lost.
 
 ## 0.1.342 - 2026-12-29
 

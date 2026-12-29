@@ -1,6 +1,7 @@
 package views
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -177,6 +178,151 @@ func heldAs(t *testing.T, lang i18n.Lang, att protocol.Attention, state protocol
 	}
 	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
 	return app, sent
+}
+
+// cameIn is what came in for that task, n of them from seq on.
+func cameIn(app *App, seq int64, n int) {
+	app.Receive(protocol.ServerFrame{T: "events", Events: func() (evs []protocol.LogEvent) {
+		for i := range int64(n) {
+			evs = append(evs, protocol.LogEvent{Seq: seq + i, TS: time.Now().UTC().Format(time.RFC3339), Stream: "task:t2", Origin: protocol.OriginSystem, Kind: protocol.KindTaskEvent,
+				Body: json.RawMessage(`{"taskId":"t2","role":"user","from":"partner","text":"The branch moved."}`)})
+		}
+		return
+	}()})
+}
+
+// D1229: what waits for a stopped task is one row with its count, and opens to each.
+func TestWhatWaitsIsOneRow(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		app, _ := heldAs(t, lang, protocol.Done, protocol.TruthDone, protocol.TruthHeld{Stop: 90000, Came: 3})
+		cameIn(app, 90001, 3)
+		clear(againOpen)
+		tt := focusTester(app, 1000)
+		who := app.taskName(app.S.Task("t2"))
+		one, many := app.L.T("relay.waits", who), app.L.T("relay.waits.many", who, 3)
+		if shownTimes(tt, many) != 1 || shownTimes(tt, one) != 0 {
+			t.Fatalf("%s: %q", lang, tt.Texts())
+		}
+		if err := tt.Click(many); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if shownTimes(tt, many) != 1 || shownTimes(tt, one) != 3 {
+			t.Errorf("%s, opened: %q", lang, tt.Texts())
+		}
+	}
+}
+
+// D1229: what to do about one that didn't work stands under its status on the page's left edge, stopped or not; stopped, beside Continue.
+func TestFailedActsUnderStatus(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		for _, w := range []int{1000, 1400} {
+			left := float32(0)
+			for _, stopped := range []bool{true, false} {
+				app, _ := heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{Stop: 41, Came: 1})
+				second := app.L.T("onhand.quiet.go")
+				if !stopped {
+					app.S.Task("t2").Card.Truth.Held = nil
+					second = app.L.T("task.action.retry")
+				}
+				tt := focusTester(app, w)
+				tell, ok1 := tt.Find(app.L.T("task.action.tell"))
+				other, ok2 := tt.Find(second)
+				status, ok3 := tt.Find("Claude Code")
+				if !ok1 || !ok2 || !ok3 {
+					t.Fatalf("%s %d stopped=%v: %v %v %v %q", lang, w, stopped, ok1, ok2, ok3, tt.Texts())
+				}
+				first, next := tell, other
+				if stopped {
+					first, next = other, tell
+				}
+				if stopped {
+					says, _ := tt.Find(app.L.T("held.over"))
+					left = says.X
+				}
+				if first.Y < status.Y+status.H || first.X-left > 24 || first.X < left || next.X <= first.X || max(first.Y-next.Y, next.Y-first.Y) > 6 {
+					t.Errorf("%s %d stopped=%v: status %v first %v next %v", lang, w, stopped, status, first, next)
+				}
+			}
+		}
+	}
+}
+
+// resultKinds are what a finished task may offer: a branch with a long name to merge, an open PR ready or still in checks.
+var resultKinds = []string{"branch", "ready", "later"}
+
+// resultAs is that task done with steps of its own to take, stopped or not (held nil).
+func resultAs(t *testing.T, lang i18n.Lang, kind string, held *protocol.TruthHeld) *App {
+	h := protocol.TruthHeld{}
+	if held != nil {
+		h = *held
+	}
+	app, _ := heldAs(t, lang, protocol.Done, protocol.TruthDone, h)
+	c := app.S.Task("t2").Card
+	c.Truth.Held = held
+	c.Place = protocol.Place{Kind: "repo", Device: "local", RepoPath: "/r/talk", Branch: "ducter/live-demo", BaseBranch: "release/2026-12-conference"}
+	if o := app.S.Task("t2").Open; o != nil {
+		o.Place = c.Place
+	}
+	c.LastReport = &protocol.Report{TaskID: "t2", State: "done", Summary: map[i18n.Lang]string{i18n.EN: "The demo runs end to end, with a recording for the main part.", i18n.ZH: "演示能从头跑到尾，主讲部分用录屏。"}[lang], Branch: &protocol.BranchChanges{Commits: 2}}
+	app.S.Task("t2").LastReport = c.LastReport
+	if kind != "branch" {
+		st := &protocol.OwnedStanding{At: c.UpdatedAt, ApprovedBy: []string{"hawkingrei"}, Checks: &protocol.OwnedChecks{Total: 12, Passed: 12}, Merge: "clean"}
+		if kind == "later" {
+			st = &protocol.OwnedStanding{At: c.UpdatedAt, Checks: &protocol.OwnedChecks{Total: 12, Passed: 7, Pending: []string{"build", "test", "lint", "types", "docs"}}}
+		}
+		c.PRs = []protocol.TaskPR{{PR: "nowledge-co/talk#41", URL: "https://github.com/nowledge-co/talk/pull/41", State: "open", At: c.UpdatedAt, Standing: st}}
+	}
+	return app
+}
+
+// lowest is the box of the lowest button named label (the head may hold the same verb).
+func lowest(tt *ui.Tester, label string) (ui.Rect, bool) {
+	var r ui.Rect
+	ok := false
+	for _, n := range tt.AccessAll() {
+		if n.Role == ui.RoleButton && strings.HasPrefix(n.Name, label) && (!ok || n.Bounds.Y > r.Y) {
+			r, ok = n.Bounds, true
+		}
+	}
+	return r, ok
+}
+
+// One place for actions on an opened task: a result's steps stand under its status, on the page's left edge; stopped, Continue is first in their row.
+func TestResultActsUnderStatus(t *testing.T) {
+	auto := &protocol.TruthHeld{Stop: 41, Came: 2, Round: &protocol.HeldRound{ID: "r1", Name: "Mem upkeep"}}
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		for _, w := range []int{1000, 1400} {
+			for _, kind := range resultKinds {
+				for _, held := range []*protocol.TruthHeld{nil, auto} {
+					app := resultAs(t, lang, kind, held)
+					L := app.L
+					want := map[string][]string{"branch": {L.T("result.merge", "release/2026-12-conference"), L.T("result.pr")}, "ready": {L.T("onhand.prs.merge"), L.T("info.pr.open")}, "later": {L.T("pr.merge.later"), L.T("info.pr.open")}}[kind]
+					if held != nil {
+						want = append(append([]string{L.T("onhand.quiet.go")}, want...), L.T("held.pause"))
+					}
+					tt := focusTester(app, w)
+					status, _ := tt.Find("Claude Code")
+					left, _ := tt.Find(L.T("task.tag.done"))
+					var x, y float32
+					for i, label := range want {
+						r, ok := lowest(tt, label)
+						if !ok || r.Y < status.Y+status.H {
+							t.Fatalf("%s %d %s held=%v: %q at %v, status %v: %q", lang, w, kind, held != nil, label, r, status, tt.Texts())
+						}
+						if i == 0 && (r.X < left.X-24 || r.X > left.X+24) {
+							t.Errorf("%s %d %s held=%v: %q at %v, status tag %v", lang, w, kind, held != nil, label, r, left)
+						}
+						if i > 0 && (r.Y != y || r.X <= x) {
+							t.Errorf("%s %d %s held=%v: %q is out of order, or on another line", lang, w, kind, held != nil, label)
+						}
+						x, y = r.X, r.Y
+					}
+				}
+			}
+		}
+	}
 }
 
 // D1229: a Stop on finished work: it still reads as finished, says it is stopped and what came in, and has one Continue.
@@ -389,10 +535,19 @@ func TestWaitingShots(t *testing.T) {
 				shot(app, "held-round", w)
 				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Round: &protocol.HeldRound{ID: "r1", Name: auto, Goal: true}})
 				shot(app, "held-goal", w)
-				app, _ = heldAs(t, lang, protocol.Done, protocol.TruthDone, protocol.TruthHeld{Came: 3})
+				app, _ = heldAs(t, lang, protocol.Done, protocol.TruthDone, protocol.TruthHeld{Stop: 90000, Came: 3})
+				cameIn(app, 90001, 3)
 				shot(app, "held-done", w)
-				app, _ = heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{Came: 1})
+				app, _ = heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{Stop: 90000, Came: 1})
+				cameIn(app, 90001, 1)
 				shot(app, "held-failed", w)
+				app, _ = heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{})
+				app.S.Task("t2").Card.Truth.Held = nil
+				shot(app, "failed", w)
+				for _, kind := range resultKinds {
+					shot(resultAs(t, lang, kind, nil), "result-"+kind, w)
+					shot(resultAs(t, lang, kind, &protocol.TruthHeld{Stop: 90000, Came: 2, Round: &protocol.HeldRound{ID: "r1", Name: auto, Next: time.Now().Add(26 * time.Hour).UTC().Format(time.RFC3339)}}), "held-result-"+kind, w)
+				}
 				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Name: does, Kind: "rounds"})
 				shot(app, "stopped-rounds", w)
 				app, _ = waitingAlone(t, lang, roundOf(does))

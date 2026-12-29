@@ -376,6 +376,16 @@ export function createLoops(o: {
     if (s.wakeFail && !s.b.at && at >= s.wakeFail.at) (s.wakeFail = undefined), (s.lastFire = at);
   }
 
+  /**
+   * How its wake went is known: nothing of it is on its way. The one place that says so, before anything else is
+   * asked (is the loop on, is it held): paused meanwhile, it was never heard, and no round came again (D1229).
+   */
+  function arrived(taskId: string): State | undefined {
+    const s = loops.get(taskId);
+    if (s) s.sent = undefined;
+    return s;
+  }
+
   /** Someone's words reached the task after this (not a wake of its own). */
   function askedSince(taskId: string, at: number): boolean {
     return log
@@ -890,14 +900,12 @@ export function createLoops(o: {
     runNow: (taskId, said) => runNow(taskId, false, said),
     move,
     woke(taskId) {
-      const s = loops.get(taskId);
-      if (s) s.sent = undefined;
+      const s = arrived(taskId);
       if (s?.wakeFail) (s.wakeFail = undefined), (s.lastFire = clock.now());
     },
     wakeFailed(taskId, error, said) {
-      const s = loops.get(taskId);
+      const s = arrived(taskId);
       if (!s || s.b.state !== "on") return;
-      s.sent = undefined;
       if (o.held?.(taskId)) {
         rest(taskId, s.b.reason);
         if (!ownWaits(taskId).length) armNext(s);
@@ -922,7 +930,7 @@ export function createLoops(o: {
       }
     },
     skipped(taskId) {
-      const s = loops.get(taskId);
+      const s = arrived(taskId);
       if (!s || s.b.state !== "on" || stopped) return;
       if (!ownWaits(taskId).length) armNext(s);
     },
