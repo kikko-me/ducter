@@ -9,6 +9,7 @@ package views
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -31,11 +32,15 @@ const (
 )
 
 type onHandState struct {
-	keep  keepState     // D511: the Keep whose page is open (keeps.go)
-	focus string        // the row the keys are on
-	find  string        // Find's words
-	past  findPastState // what Find asked about past tasks (D1099)
-	order []string      // the rows as drawn, for the keys
+	// D1234: what was at work in 进行中 since the page was opened, and the rounds drawn as their Auto's row
+	// this frame (the Auto each opens).
+	wayKept map[string]bool
+	autoOf  map[string]string
+	keep    keepState     // D511: the Keep whose page is open (keeps.go)
+	focus   string        // the row the keys are on
+	find    string        // Find's words
+	past    findPastState // what Find asked about past tasks (D1099)
+	order   []string      // the rows as drawn, for the keys
 	// The switcher (⌘O).
 	sw      bool
 	swQuery string
@@ -493,13 +498,30 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 		}
 		return out
 	}
+	// D1234: an Auto at work now is one row under its own name, after the tasks; its rounds at rest are no
+	// rows of what is on its way. While finding or filtered, the rows are the tasks as they are.
+	var autos []*store.Task
+	asAuto := func(ts []*store.Task) []*store.Task { return ts }
+	if q == "" && !filtered && a.oh.filter == 0 {
+		for _, x := range a.autosAtWork(b) {
+			if !inGroup[x.task.ID] {
+				autos = append(autos, x.task)
+			}
+		}
+		rounds := a.roundIDs()
+		asAuto = func(ts []*store.Task) []*store.Task {
+			return slices.DeleteFunc(slices.Clone(ts), func(x *store.Task) bool { return rounds[x.ID] && !a.waitsForYou(x) })
+		}
+	} else {
+		a.oh.autoOf = nil
+	}
 	sp := a.splitOf(b)
 	needs := withoutGroups(keep(sp.needs), hidden)
 	stopped := withoutGroups(keep(sp.stopped), hidden)
 	ready := withoutGroups(keep(sp.ready), hidden)
 	failed := withoutGroups(keep(sp.failed), hidden)
-	working := withoutGroups(keep(sp.working), hidden)
-	waiting := withoutGroups(keep(sp.waiting), hidden)
+	working := asAuto(withoutGroups(keep(sp.working), hidden))
+	waiting := asAuto(withoutGroups(keep(sp.waiting), hidden))
 	going := withoutGroups(keep(sp.going), hidden)
 	today := withoutGroups(keep(sp.today), hidden)
 	earlier := withoutGroups(keep(sp.earlier), hidden)
@@ -614,18 +636,19 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	}
 	way = a.wayUnder(a.wayOrder(way))
 	wayAll := a.wayGroups(way)
-	wayFolds := len(way) > sbWayMax+1 && f == 0 && q == "" && !filtered
-	wayShown := way
-	if wayFolds && !a.oh.wayOn {
-		// A PR in trouble is never folded away, as in the sidebar.
-		wayShown = nil
-		for i, x := range way {
-			if i < sbWayMax || a.prTrouble(x) != "" {
-				wayShown = append(wayShown, x)
-			}
-		}
+	wayShown, wayFolds := way, false
+	if f == 0 && q == "" && !filtered {
+		// D1234: the fold takes only what waits, as in the sidebar.
+		wayShown = wayFold(way, func(x *store.Task) bool { return a.staysInSight(x, a.oh.wayKept) })
+		wayFolds = len(wayShown) < len(way)
 	}
-	add(true, wayShown)
+	folded := len(way) - len(wayShown)
+	if a.oh.wayOn {
+		wayShown = way
+	}
+	// Whose rows they are is said when more than one carries them (D1122).
+	wayHeads := len(wayAll) > 1 || len(autos) > 0 && len(wayAll) == 1 && wayAll[0].at != 0
+	add(true, wayShown, autos)
 	add(show(3), inGroups)
 	add(show(3) && quietFolds && quietOpen, quiet)
 	add(show(2), helperIDs(hsRest), ongoing)
@@ -655,7 +678,7 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 			a.needsRows(c.Key("needs"), pds, others, looseNeeds, concat(needs, stopped, ready, failed))
 		})
 	}
-	nWay := len(way)
+	nWay := len(way) + len(autos)
 	if show(2) {
 		nWay += nGroups(1)
 	}
@@ -680,10 +703,18 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 			if show(3) {
 				groupsIn(2)
 			}
-			for _, g := range a.wayGroups(wayShown) {
+			runs := a.wayGroups(wayShown)
+			switch {
+			case len(autos) == 0:
+			case wayHeads || len(runs) == 0:
+				runs = append(runs, wayGroup{at: -1, name: a.L.T("keep.section"), tasks: autos})
+			default:
+				runs[0].tasks = concat(runs[0].tasks, autos) // one sheet
+			}
+			for _, g := range runs {
 				key := "way:" + fmt.Sprint(g.at)
 				ui.Column(c.Key(key)).Gap(t.S2).Children(func() {
-					if len(wayAll) > 1 {
+					if wayHeads {
 						a.subHead(c, key, g.name) // who carries it is said only when more than one does (D1122)
 						a.oh.heading = g.name
 						defer func() { a.oh.heading = "" }()
@@ -691,10 +722,10 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 					a.taskCards(c, g.tasks)
 				})
 			}
-			if wayFolds && (a.oh.wayOn || len(wayShown) < len(way)) {
+			if wayFolds {
 				words := a.L.T("onhand.fold.close")
 				if !a.oh.wayOn {
-					words = a.L.T("sidebar.way.more", len(way)-len(wayShown))
+					words = a.L.T("sidebar.way.more", folded)
 				}
 				if a.foldLine(c, "way", words, a.oh.wayOn) {
 					a.oh.wayOn = !a.oh.wayOn
@@ -893,7 +924,7 @@ func (a *App) onHandKeys(c *ui.Context, find ui.Element) {
 	case c.Shortcut(0, ui.KeyK), c.Shortcut(0, ui.KeyUp):
 		a.moveFocus(-1)
 	case a.oh.focus != "" && (c.Shortcut(0, ui.KeyEnter) || c.Shortcut(0, ui.KeyO)):
-		a.OpenTask(a.oh.focus)
+		a.openWork(a.oh.focus)
 	}
 }
 

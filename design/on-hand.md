@@ -151,9 +151,11 @@ when one carries it all); in each, the newest started first, and a step landing 
 - *The second line says where it stands:* a pull request in trouble first, in the failed ink with a cross
   for a mark (**CI 未通过**, **和 main 有冲突**, **{name} 要求修改**; a task at work keeps its pebble), then
   **这轮做完了**, the pull request's phase, or its own latest words and what it waits for.
-- *Past eight* it folds to **还有 n 个 / n more**; nine are shown whole, and the opened task and a pull
-  request in trouble are never folded. One task alone has no head. Nothing reorders this part.
-- *An Auto:* the items handed to it are rows under its name; its clock rounds are no rows.
+- *Past eight* what waits folds to **还有 n 个 / n more**, never a fold of one. What is at work, still
+  going, opened, or a pull request in trouble is never folded and keeps its place (D1234). A row that stops
+  working stays, saying what it waits for, until the page is left. One task alone has no head. Nothing reorders this part.
+- *An Auto:* the items handed to it are rows under its name; while it is at work on a clock round it is
+  one row itself, after the tasks, opening the Auto, and it counts; at rest it is no row (D1234).
 
 The overview leads the same way: its line counts what is on its way (**11 个在路上，3 个待你处理。**), then
 待你处理, then one 进行中 section in the same order, in place of 在做, 等结果 and 还没完的. On a phone the

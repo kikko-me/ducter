@@ -302,6 +302,11 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	in := a.rowCtxHere()
 	in.wide = a.oh.room != "rail"
 	s := a.rowSays(task, in)
+	auto := a.keepSheetByID(a.oh.autoOf[task.ID]) // D1234: an Auto at work now: this row under the Auto's name
+	spokenAs := a.spokenName(task)
+	if auto != nil {
+		s.title, s.whole, spokenAs = auto.Title, auto.Title, auto.Title
+	}
 	att := task.Attention()
 	working := s.mark == signWorking
 	if working {
@@ -314,7 +319,7 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	}
 	lineH := t.MD * 1.4
 	card := ui.Row(c).Width(w).Gap(rowGap).Padding(padY, rowPad, padY, rowPad).AlignItems(ui.Start).
-		Cursor(ui.CursorPointer).Role(ui.RoleLink).Label(a.spokenName(task)).Focusable().Tooltip(s.tip())
+		Cursor(ui.CursorPointer).Role(ui.RoleLink).Label(spokenAs).Focusable().Tooltip(s.tip())
 	if !a.oh.rowFirst {
 		card.BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft)
 	}
@@ -347,7 +352,7 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	}
 	acted := false
 	do, labels := a.rowDo(c, task, s.mark, &acted)
-	reveal := finishedOf(task) != nil || att == protocol.Working
+	reveal := finishedOf(task) != nil || att == protocol.Working && auto == nil
 	words := keepWords(autospace(s.sentence))
 	// The facts stand at the sentence's end where both fit on its line, else on one line under it.
 	room := w - 2*rowPad - markCol - rowGap
@@ -482,7 +487,9 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 		})
 	})
 	// D454: a right click on a finished card says the same as its ⋯.
-	if f := finishedOf(task); f != nil {
+	if f := finishedOf(task); auto != nil {
+		// Its Auto's page holds what can be done with it.
+	} else if f != nil {
 		a.contextMenu(c, card, func(m *ui.Menu) { a.finishedItems(c, m, *f, true) })
 	} else {
 		a.contextMenu(c, card, func(m *ui.Menu) { a.standItems(c, m, task, true) }) // D1099
@@ -493,10 +500,10 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	a.nav.rows++
 	if clicked {
 		a.oh.focus = task.ID
-		if m := card.ClickModifiers(); m&(ui.Cmd|ui.Ctrl) != 0 {
+		if m := card.ClickModifiers(); auto == nil && m&(ui.Cmd|ui.Ctrl) != 0 {
 			a.OpenBeside(task.ID)
 		} else {
-			a.OpenTask(task.ID)
+			a.openWork(task.ID)
 		}
 	}
 }
