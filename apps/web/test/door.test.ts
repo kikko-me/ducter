@@ -51,6 +51,26 @@ async function home() {
   return { A, o, k };
 }
 
+describe("a task held for a browser that can't start (D1230)", () => {
+  test("its door names the browser and opens that computer's card, never a stop or a Continue", async () => {
+    const { A, o } = await home();
+    const { SFState } = await import("../src/set-land.ts");
+    const { stuckOf } = await import("../src/onhand-brief.tsx");
+    const truth = { state: "needs_you", needs: "stopped", waitsFor: "studio 上的浏览器打不开，修好它就接着做。", since: now };
+    A.S.tasks.clear();
+    A.receive({ t: "on_hand", onHand: { tasks: [{ ...card("t_web", "查三家民宿", "blocked"), residency: "warm", reason: "browser:mend:studio", truth }], counts: { needs_you: 1, working: 0, waiting: 0, done_today: 0 }, waiters: [], keeps: [], truth: { needsYou: [{ ...truth, taskId: "t_web" }], working: [], waiting: [], stopped: [], done: [], failed: [], asOf: 1, at: now } } } as any);
+    expect(o.doorLineWords(o.doorItems(""))).toBe("「查三家民宿」在等浏览器");
+    expect(o.headLine("")).not.toContain("停下");
+    expect(stuckOf(A.S.tasks.get("t_web")!)).toMatchObject({ kind: "browser", device: "studio" });
+    expect(o.openDoor("")).toBe(true);
+    expect(SFState.land).toMatchObject({ page: "devices", dev: "studio", sel: ".dc-note.mend" });
+    expect((A.sheet as any)?.page).toBe("devices");
+    SFState.land = undefined;
+    A.sheet = null;
+    A.S.tasks.clear();
+  });
+});
+
 describe("a count is a door (D535)", () => {
   test("the door's items are the count's, and each tap steps on and wraps", async () => {
     const { A, o } = await home();

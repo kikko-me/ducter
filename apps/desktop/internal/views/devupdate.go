@@ -420,10 +420,54 @@ func (a *App) updateAction(c *ui.Context, dv *protocol.DeviceView) {
 	case "manual":
 		a.note(c, a.L.T("devup.how.manual", a.deviceNameIn(dv)))
 	case "image":
+		if u.Nightly != nil {
+			a.nightLine(c, dv)
+			return
+		}
 		a.note(c, a.L.T("devup.how.image", a.deviceNameIn(dv)))
 		a.lendCopy(c, "run:"+dv.ID, a.updateLine(dv), "line")
 	default:
 		a.note(c, a.L.T("devup.how.source"))
+	}
+}
+
+// updatesAtNight: a Ducter in a container with an updater beside it. It updates itself at night, so nothing is
+// owed (its own row says when it last looked) until some nights went by without.
+func updatesAtNight(dv *protocol.DeviceView) bool {
+	return dv.Update != nil && dv.Update.Nightly != nil && dv.Update.Nightly.Missed == nil
+}
+
+// nightLooked says that it updates itself, and when it last looked; a number and its unit stay on one line.
+func (a *App) nightLooked(n *protocol.NightUpdater) string {
+	return a.L.T("devup.night", strings.Replace(a.agoLong(n.LookedAt), " ", "\u00a0", 1))
+}
+
+// nightLine says it: when it last looked, and the line to run by hand behind a tap; open, with why, once
+// some nights went by without.
+func (a *App) nightLine(c *ui.Context, dv *protocol.DeviceView) {
+	n := dv.Update.Nightly
+	if m := n.Missed; m != nil {
+		a.note(c, a.L.T("devup.night."+m.Why, m.Nights))
+		a.lendCopy(c, "run:"+dv.ID, a.updateLine(dv), "line")
+		return
+	}
+	a.note(c, a.nightLooked(n))
+	if !behind(dv) {
+		return
+	}
+	key := "night:" + dv.ID
+	chev := 1
+	if a.open[key] {
+		chev = 2
+	}
+	ui.Row(c).Children(func() {
+		if a.quietButton(c, key, a.L.T("devup.night.now"), a.deviceName(dv), false, chev) {
+			a.open[key] = !a.open[key]
+		}
+	})
+	if a.open[key] {
+		a.note(c, a.L.T("devup.night.line"))
+		a.lendCopy(c, "run:"+dv.ID, a.updateLine(dv), "line")
 	}
 }
 
@@ -540,7 +584,7 @@ const (
 	updateLinePs1 = `powershell -NoProfile -Command "irm https://ducter.ai/install.ps1 | iex"`
 	updateLineGit = "git pull"
 	// updateLineImage is for a Ducter in its container image (design/box.md).
-	updateLineImage = "docker compose pull && docker compose up -d"
+	updateLineImage = "docker compose pull && docker compose up -d --force-recreate"
 )
 
 // winPlatform: a computer whose platform the home calls win32-… (D684).
@@ -616,7 +660,7 @@ type installerLine struct {
 func (a *App) installerLines(shown []*protocol.DeviceView) []installerLine {
 	var out []installerLine
 	for _, dv := range shown {
-		if !behind(dv) || a.updateFromHere(dv) {
+		if !behind(dv) || a.updateFromHere(dv) || dv.Update.Nightly != nil { // nightly: its own row says it
 			continue
 		}
 		line := a.updateLine(dv)
@@ -693,6 +737,11 @@ func (a *App) versionDevices() []*protocol.DeviceView {
 // sweep: the hero doesn't say them a second time, as the web's notNowNotes filter).
 func (a *App) installerNames() map[string]bool {
 	out := map[string]bool{}
+	for _, dv := range a.versionDevices() {
+		if dv.Update != nil && dv.Update.Nightly != nil {
+			out[dv.Name] = true // its own row says it
+		}
+	}
 	for _, g := range a.installerLines(a.versionDevices()) {
 		for _, n := range g.names {
 			out[n] = true
@@ -835,9 +884,14 @@ func (a *App) versionRow(c *ui.Context, dv *protocol.DeviceView, home, whySaid b
 	// A computer that is behind and can't be updated from here says why (D690, #280): never a dead
 	// end that reads as if nothing were owed. Its one line to run is the group's single block.
 	cant := behind(dv) && !act && !whySaid
+	night := u != nil && u.Nightly != nil && !u.Running() && !failed
 	var below func()
-	if (act && !covered) || (failed && open) || cant {
+	if (act && !covered) || (failed && open) || cant || night {
 		below = func() {
+			if night {
+				a.nightLine(c, dv)
+				return
+			}
 			if cant {
 				a.note(c, a.updateCannot(dv))
 				return
@@ -930,15 +984,22 @@ func (a *App) notesIf(ok bool, u *protocol.DeviceUpdate) []string {
 // plan to describe: it says what off means, a new version waits for 更新 (Settings P3).
 func (a *App) nightNote(shown []*protocol.DeviceView) string {
 	if st := a.S.Settings; st == nil || !st.AutoUpdate {
-		return a.L.T("settings.versions.night.off")
+		return a.L.T("settings.versions.night.off") + a.nightApart(shown)
 	}
 	var covered, others []string
 	for _, dv := range shown {
+		if dv.Update != nil && dv.Update.Nightly != nil {
+			continue
+		}
 		if dv.Update != nil && dv.Update.How == "self" {
 			covered = append(covered, dv.Name)
 		} else {
 			others = append(others, dv.Name)
 		}
+	}
+	apart := a.nightApart(shown)
+	if len(covered) == 0 && apart != "" {
+		return strings.TrimSpace(apart)
 	}
 	if len(covered) == 0 {
 		return a.L.T("settings.versions.night.none")
@@ -953,7 +1014,21 @@ func (a *App) nightNote(shown []*protocol.DeviceView) string {
 		tail = a.L.T(key, a.listWords(others))
 	}
 	if st := a.S.Settings; st != nil && st.Quiet != nil && st.Quiet.Start != "" {
-		return a.L.T("settings.versions.night.quiet", st.Quiet.Start, st.Quiet.End, named) + tail
+		return a.L.T("settings.versions.night.quiet", st.Quiet.Start, st.Quiet.End, named) + tail + apart
 	}
-	return a.L.T("settings.versions.night.note", named) + tail
+	return a.L.T("settings.versions.night.note", named) + tail + apart
+}
+
+// nightApart names the containers with an updater of their own: not this switch's.
+func (a *App) nightApart(shown []*protocol.DeviceView) string {
+	var own []string
+	for _, dv := range shown {
+		if dv.Update != nil && dv.Update.Nightly != nil {
+			own = append(own, dv.Name)
+		}
+	}
+	if len(own) == 0 {
+		return ""
+	}
+	return a.L.T("settings.versions.night.apart", a.listWords(own))
 }

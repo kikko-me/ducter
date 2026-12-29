@@ -143,8 +143,8 @@ async function cmdCheck(o: Opts): Promise<number> {
     }
     if (r.reason === "missing") console.log(o.t("browser.notReady"));
     else if (r.reason === "installing") console.log(o.t("browser.check.installing"));
-    else if (r.reason === "deps" || r.reason === "image") {
-      console.log(o.t(r.reason === "image" ? "ability.image" : "ability.deps"));
+    else if (r.reason === "deps" || r.reason === "image" || r.reason === "sandbox") {
+      console.log(o.t(`ability.${r.reason}`));
       console.log(`  ${r.message ?? ""}`);
     } else console.log(o.t("browser.check.failed", { device, reason: r.message ?? "?" }));
     return 1;

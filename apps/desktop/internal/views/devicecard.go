@@ -1538,6 +1538,10 @@ func (a *App) chipNotes(c *ui.Context, card string, dv *protocol.DeviceView, cl 
 			n.Background(t.Failed.Surface)
 		}
 		a.enter(c, n)
+		if key == "web-trouble" && d.mendLand { // D1230: opened from what waits for it
+			d.mendLand = false
+			n.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
+		}
 		n.Children(body)
 	}
 	if dv != nil && s.stopAsk == dv.ID {
@@ -1597,8 +1601,13 @@ func (a *App) chipNotes(c *ui.Context, card string, dv *protocol.DeviceView, cl 
 		case ab.Setup == "installing":
 			note("web-installing", false, func() { a.infoText(c, a.L.T("web.installing")) })
 		case ab.State == protocol.AbilityUnavailable && ab.Reason != "env_off":
-			note("web-trouble", false, func() { a.ducterBrowserTrouble(c, dv, ab) })
+			note("web-trouble", false, func() { a.ducterBrowserTrouble(c, dv, ab, "") })
 		}
+	}
+	if ab := dv.Ability(protocol.AbilityWeb); ab != nil && ab.Own != nil { // D1230
+		own := *ab
+		own.Reason, own.Detail = ab.Own.Reason, ab.Own.Detail
+		note("web-trouble", false, func() { a.ducterBrowserTrouble(c, dv, &own, ab.Own.Line) })
 	}
 	a.phoneNotes(c, card, dv, note) // D217
 	a.computerNotes(c, dv, note)    // D235
@@ -1756,6 +1765,10 @@ func (a *App) ducterLine(c *ui.Context, dv *protocol.DeviceView) {
 	u := dv.Update
 	ans := d.card.answer
 	mine := ans != nil && ans.Device == dv.ID
+	if u != nil && u.Nightly != nil && !behind(dv) && u.Phase == "" && !mine {
+		a.statusLine(c, a.nightLooked(u.Nightly), t.InkMuted, false)
+		return
+	}
 	if u == nil || (!behind(dv) && u.Phase == "" && !mine) {
 		return
 	}

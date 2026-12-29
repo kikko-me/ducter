@@ -7,12 +7,35 @@
 set -eu
 data=/data
 ducter=/usr/local/lib/ducter/ducter
+keep=/usr/local/lib/ducter/keep.py
 
 say() { # <en> <zh>
   case "${DUCTER_LOCALE:-}" in zh*) printf '%s\n' "$2" ;; *) printf '%s\n' "$1" ;; esac >&2
 }
 
+# The container's own start (ENTRYPOINT), not a line somebody runs in it.
+main=
+if [ "${1:-}" = --container ]; then
+  shift
+  [ "${1:-}" != up ] || main=1
+fi
+
+# Held up by keep.py because Ducter keeps dying: nothing is under way, and only a newer version helps. Ducter
+# itself can't be asked then, so the answer is here. keep.py itself, by whose child it is (the container's first
+# process, or this image's tini under one of Docker's): whatever else takes its name has another parent.
+held() {
+  cat /proc/[0-9]*/status 2>/dev/null | awk '
+    /^Name:/ { n = $2 } /^Pid:/ { p = $2; name[p] = n } /^PPid:/ { up[p] = $2 }
+    END { for (p in name) if (name[p] == "ducter-held") { u = up[p]; if (u == 1 || (name[u] == "tini" && up[u] == 1)) ok = 1 }; exit !ok }'
+}
+if [ "${1:-}" = updater ] && held; then
+  echo "Ducter keeps stopping, so nothing is under way"
+  exit 0
+fi
+
 uid=$(id -u) gid=$(id -g)
+[ -z "$main" ] || ducter="$keep $ducter"
+# shellcheck disable=SC2086 # $ducter is one path, or two
 if [ "$uid" = 0 ]; then
   uid=$(stat -c %u "$data") gid=$(stat -c %g "$data")
   if [ "$uid" = 0 ]; then
@@ -22,10 +45,10 @@ if [ "$uid" = 0 ]; then
   # Ids past the ones /etc/passwd has (a company's directory); a read-only system goes without.
   getent passwd "$uid" >/dev/null ||
     { echo "ducter:x:$uid:$gid:Ducter:$data:/bin/bash" >>/etc/passwd; } 2>/dev/null || true
-  set -- setpriv --reuid "$uid" --regid "$gid" --clear-groups "$ducter" "$@"
+  set -- setpriv --reuid "$uid" --regid "$gid" --clear-groups $ducter "$@"
   as="setpriv --reuid $uid --regid $gid --clear-groups"
 else
-  set -- "$ducter" "$@"
+  set -- $ducter "$@"
   as=
 fi
 

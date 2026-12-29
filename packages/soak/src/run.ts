@@ -9,6 +9,7 @@
 import { Database } from "bun:sqlite";
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { hasEnded } from "@ducter/protocol/src/which.ts";
 import type { LogEvent, OnHand, ServerFrame, TaskCard } from "@ducter/protocol";
 import { checkAll, type DriverRecord, type Finding } from "./invariants.ts";
 
@@ -117,7 +118,7 @@ async function startMain(): Promise<void> {
   main = { p, pid: p.pid, startedAt: Date.now() };
   const until = Date.now() + 60_000;
   for (;;) {
-    if (p.exitCode !== null) throw new Error(`main exited with ${p.exitCode} at start`);
+    if (hasEnded(p)) throw new Error(`main exited with ${p.exitCode ?? p.signalCode} at start`);
     try {
       const r = await fetch(`${BASE}/health`);
       if (r.ok) break;

@@ -677,7 +677,7 @@ async function stayConnected(
       };
       const serve = (f: any, up: (x: object) => void): void | Promise<void> => {
         // D148: the update op runs beside the host; it reports over whichever socket is up.
-        if (f.t === "req" && f.op === "update" && updater) return void updater.handle(f, up, host);
+        if (f.t === "req" && f.op === "update" && updater) return void updater.handle(f, up, { ...host, keptTurning: () => holders?.sessions().filter((x) => x.busy).length ?? 0 });
         // D156: updating one of this machine's AI agents, the same way.
         if (f.t === "req" && f.op === "agent_update" && agentUpdater) return void agentUpdater.handle(f, up, host);
         // D362: 停止 on one of them (a slow download).

@@ -43,6 +43,17 @@ function start(turn: (t: ScriptedTurn) => void | Promise<void>) {
 const reports = (taskId: string) => core.events.filter((e) => e.kind === "report" && (e.body as Bodies["report"]).taskId === taskId).map((e) => e.body as Bodies["report"]);
 
 describe("a folder Ducter can copy", () => {
+  test("D1232: while its copy is made, before the turn begins, a restart waits for it already", async () => {
+    const folder = join(dir, "Invoices");
+    invoices(folder, 2);
+    const cut: string[][] = [];
+    const r = start(() => {});
+    core.log.subscribe((e) => void ((e.body as { raw?: { folder?: { copy?: string } } })?.raw?.folder?.copy && cut.push(r.cut!().turn)));
+    const card = await r.openTask({ persona: "p1", title: "Sort", brief: "b", place: { kind: "folder", device: "mac", path: folder } });
+    await r.whenStarted(card.taskId);
+    expect(cut).toEqual([[card.taskId]]);
+  });
+
   test("the copy is there before the first turn; the report says what changed and until when; undo puts it back", async () => {
     const folder = join(dir, "Invoices");
     invoices(folder, 6);

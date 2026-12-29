@@ -101,6 +101,11 @@ func (a *App) openDoor(partner string) bool {
 	}
 	it := items[nextDoor(items, a.door.last)]
 	a.door.last = it.key()
+	// D1230: the only thing that waits is a browser to mend: straight to its line.
+	if comp := browserHeldOn(it.task); comp != "" && len(items) == 1 {
+		a.mendBrowser(comp)
+		return true
+	}
 	a.goToItem(it)
 	return true
 }

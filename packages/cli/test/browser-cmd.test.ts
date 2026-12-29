@@ -67,7 +67,7 @@ test("missing libraries as a normal user: the one command, in Chinese too", asyn
 });
 
 test("in the container: the line that gets a newer image, in both languages, and no sudo", async () => {
-  const line = "docker compose pull && docker compose up -d";
+  const line = "docker compose pull && docker compose up -d --force-recreate";
   for (const [lang, says] of [["en", "in the folder with compose.yaml"], ["zh", "在放 compose.yaml 的文件夹里"]] as const) {
     const c = start(async () => ({ ok: false, reason: "image", command: line, missing: ["libx.so"], version: "157", path: "/x" }));
     const out = capture();
