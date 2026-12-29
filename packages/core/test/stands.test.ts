@@ -54,6 +54,8 @@ test("nobody reads or writes it round that one place", () => {
   // The mark on the Log. Read by: the one reading; the words it holds (owed.ts); the waits it rests and brings back
   // (ongoing.ts); "they spoke meanwhile" (still-true.ts). Written by the runner alone, which reads it nowhere.
   expect(using(/\bstands\??:\s*(unknown|boolean|true|false|stands)|raw\??\.stands|\{ stands\b/)).toEqual(["packages/core/src/ongoing.ts", "packages/core/src/still-true.ts", "packages/protocol/src/stands.ts", "packages/runner/src/owed.ts", "packages/runner/src/runner.ts"]);
+  // Words that may be refused are offered (offer.ts), which makes every reason be answered; only it asks for less than `keep`.
+  expect(using(/send\(.*keep: false/)).toEqual(["packages/protocol/src/offer.ts"]);
   // The card's `left` is that reading, copied as the card is handed out: nobody else sets it.
   expect(using(/\b(c|card|out|now|was)\.left = |\bleft: (true|false|left)\b.*(task_state|attention)|(task_state|attention).*\bleft: (true|false|left)\b/)).toEqual(["packages/core/src/registry.ts"]);
 });

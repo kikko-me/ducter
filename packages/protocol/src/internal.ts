@@ -1476,6 +1476,16 @@ export interface AdoptSession {
   fresh?: "large";
 }
 
+/** How words are sent to a task (Runner.send). */
+export interface SendOpts {
+  cause: import("./turn-door.ts").TurnCause;
+  asksNothing?: boolean;
+  wanted?: boolean;
+  conversation?: boolean | "once";
+  logged?: number;
+  keep?: true;
+}
+
 export interface Runner {
   harness: HarnessPort;
   /** D1227: notes the commits made in this task's own copies until now (`commits_made`), none too; also done as each of its turns ends. */
@@ -1502,8 +1512,8 @@ export interface Runner {
   // D1155: resolving means the words are taken: on the Log, and said to the task once, in order,
   // whatever happens to its session, its computer's link or this home meanwhile ("queued" while they
   // wait; its card says why when it can't carry on). Rejecting means they never will be.
-  // keep: false for a sender with another way to go when they can't be said now (it hears the throw);
-  // true for a partner's words nobody hears a throw for (D974). By default only the partner's own words throw.
+  // D1229: a sender with another way to go when they can't be said now never sends with less than `keep`: it calls
+  // `offer` (offer.ts) and says what it does for each reason. The partner's words say keep: true themselves (D974).
   // answer (#363): the person's answer to the task's own question, carried by Ducter (a Go, a
   // reply on the card): never given up, whatever refuses it. logged: the seq of an answer logged
   // before D1155 and not delivered (a restart's re-send).
@@ -1512,7 +1522,8 @@ export interface Runner {
   // cause (D1229, turn-door.ts): why the turn starts; asksNothing: news its bringer knows asks for nothing.
   // wanted: the person asked for this after their Stop, and it came by itself: it ends the hold, and stays none of their words.
   // Held words resolve as "queued": they go with the next turn.
-  send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "user" | "partner" | "ducter" | undefined, clientId: string | undefined, media: MediaRef[] | undefined, opts: { cause: import("./turn-door.ts").TurnCause; asksNothing?: boolean; wanted?: boolean; conversation?: boolean | "once"; logged?: number; keep?: boolean }): Promise<{ delivered: Delivery }>;
+  send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "user" | "ducter", clientId: string | undefined, media: MediaRef[] | undefined, opts: SendOpts): Promise<{ delivered: Delivery }>;
+  send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "partner" | undefined, clientId: string | undefined, media: MediaRef[] | undefined, opts: SendOpts & { keep: true }): Promise<{ delivered: Delivery }>;
   // D325: the person's held words (TaskCard.held): change one, take it back, or say it now.
   // Throws when that id is no longer held (it already went).
   held?(taskId: string, id: string, op: "edit" | "drop" | "now", text?: string): Promise<{ delivered?: Delivery }>;

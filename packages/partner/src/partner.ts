@@ -50,6 +50,7 @@
 //   state.json keeps the session id, last activity, and the highest trigger seq a finished
 //   turn covered. On start, triggers after that seq (a turn cut off by the restart, or events
 //   that arrived while down) are queued again; user messages that already got a reply are not.
+import { offer } from "@ducter/protocol/src/offer.ts";
 import { carriedWords } from "./carried-words.ts";
 import { namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
 import { type MarkedWords, markWords, noMarks } from "../../protocol/src/marked-note.ts";
@@ -4495,7 +4496,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const wanted = !now && (since(namedEarlier(core.log, "channel", args.earlier, new Set()).at) || came.some((w) => since(w.said)));
       const cause = now ? "person" : wanted ? "result" : "partner";
       const waits = now || wanted ? undefined : runner.atDoor?.(args.taskId, cause);
-      if (waits === "stop" || waits === "left") {
+      const heldBack = (waits: "stop" | "left") => {
         // What they said since, so the way it names is one that works; with nothing said, there is none.
         const said = core.log.read({ stream: "channel", beforeSeq: core.log.head() + 1, kinds: ["user_msg"], limit: 50 }).filter((e) => e.origin === "user" && since(e.seq)).slice(-4).map((e) => clipLine(redactSecrets(wordsOfMessage(e.body as Bodies["user_msg"]).text, []), 120)).filter(Boolean);
         const why = waits === "stop" ? `the user stopped task ${args.taskId}` : `task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card`;
@@ -4505,7 +4506,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             ? `Not sent yet: ${why}. Since then the user said: ${said.map((x) => JSON.stringify(x)).join(", ")}. If one of these asks for it to go on, now or once what just came has come, call task_send again now with the first words of that message in earlier: it goes then, and you don't ask them again. If none does, it rests: send it nothing, and never say it goes on.`
             : `Not sent: ${why}, and they have said nothing since. It goes on with their next words to it, never by your own idea. Never say it goes on; if they should know something about it, tell them.`,
         };
-      }
+      };
+      if (waits === "stop" || waits === "left") return heldBack(waits);
       // D1217: work handed over with words from outside doesn't go into a helper's task that has no mark (the gate
       // is set where a task starts): it gets a task of its own.
       const handed = [...(turn?.triggers ?? []).flatMap((e) => (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "in" ? [e.body as Bodies["bridge_msg"]] : [])), ...(turn?.goneFor ?? [])].filter((m) => m.helper);
@@ -4546,7 +4548,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (!text && !told.words.length && !told.came.length && !named.media.length) return { ok: false, error: "Nothing to send: this task has the user's words of this turn already, or none go with it. Say what you add in text." };
         // A command for its agent goes as typed (D534).
         const marked = /^\/\S+$/.test(text) ? text : markWords({ words: told.words, came: told.came, note: text, who: partnerName() });
-        const r = await runner.send(args.taskId, marked + noMarks(asksBrief(sendWords)), args.mode, undefined, undefined, named.media.length ? named.media : undefined, { cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true });
+        const unsaid = (err: Error): never => { throw err; }; // said below, with the way on
+        const r = await offer(
+          runner,
+          { taskId: args.taskId, text: marked + noMarks(asksBrief(sendWords)), ...(args.mode ? { mode: args.mode } : {}), ...(named.media.length ? { media: named.media } : {}), cause, ...(wanted ? { wanted } : {}), conversation: args.once === true ? "once" : true },
+          { stopped: () => heldBack(core.tasks.stopOf(args.taskId)?.why ?? "left"), gone: unsaid, away: unsaid, failed: unsaid },
+        );
+        if (!("delivered" in r)) return r;
         if (t) (t.wordsTo ??= new Set()).add(args.taskId), (t.sentBack ??= new Set()).add(args.taskId);
         linesUnder(t, args.taskId, sendWords);
         // D1028: the person's own message started this turn, so this is their work in that task now.

@@ -1,4 +1,5 @@
 // Assembles the control plane: Log, registry, decisions, living message, MCP hub, WS server.
+import { anyRefusal, offer } from "@ducter/protocol/src/offer.ts";
 import { ensureLocalKey } from "@ducter/protocol/src/local-key.ts";
 import { keepFromChrome } from "./browser/run.ts";
 import { createPrMerges } from "./pr-merges.ts";
@@ -1945,7 +1946,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     decide,
     send: async (taskId, text, clientId, media) => {
       if (!runner) throw new Error("runner is not available");
-      return runner.send(taskId, text, "steer", "user", clientId, media, { cause: "person", conversation: true, keep: false }); // refused: the partner has them
+      return offer(runner, { taskId, text, mode: "steer", from: "user", ...(clientId ? { clientId } : {}), ...(media ? { media } : {}), cause: "person", conversation: true }, anyRefusal<never>((err) => { throw err; })); // refused: the partner has them; their own words, so no Stop refuses them
     },
     note: async (taskId, text) => runner?.send(taskId, text, "steer", "ducter", undefined, undefined, { cause: "partner" }),
     conversationOf: conversationOfTask,
@@ -2584,7 +2585,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     waiters: work.waiters,
     loops: work.loops,
     look: (spec, taskId) => work.look(spec, taskId),
-    tell: async (taskId, text) => runner?.send(taskId, text, undefined, "partner", undefined, undefined, { cause: "result" }),
+    tell: async (taskId, text) => runner?.send(taskId, text, undefined, "partner", undefined, undefined, { cause: "result", keep: true }),
     keeps: () => keepsRef,
     clock: workClock,
     ...(opts.work?.holdingsEveryMs !== undefined ? { everyMs: opts.work.holdingsEveryMs } : process.env.NODE_ENV === "test" ? {} : { everyMs: HOLDINGS_EVERY_MS }),
@@ -2761,7 +2762,10 @@ export function startCore(opts: CoreOptions = {}): Core {
       const r = runner;
       return r?.workbench ? diffFromWorkbench((req) => r.workbench!(id, req)) : undefined;
     },
-    send: (id, text) => (runner ? runner.send(id, text, "queue", "ducter", undefined, undefined, { cause: "result", keep: false }) : Promise.reject(new Error("no runner yet"))),
+    send: (id, text) => (runner ? offer(runner, { taskId: id, text, mode: "queue", from: "ducter", cause: "result" }, (() => {
+      const goesOn = (err: Error): never => { throw err; }; // the result goes on with what was found, and the card says it
+      return { stopped: goesOn, gone: goesOn, away: goesOn, failed: goesOn };
+    })()) : Promise.reject(new Error("no runner yet"))),
     off: () => (process.env.DUCTER_FRESH_LOOK ?? process.env.DUCTER_SECOND_LOOK) === "off",
     // D449: on a free key a result's look is skipped; an outward Go's still gets one until the day runs low.
     frugal: (by, what) => freeBudget.frugal(by.harness) && (what === "code" || freeBudget.low()),

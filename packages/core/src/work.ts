@@ -1,6 +1,7 @@
 // Work over time (D112–D115), wired: waiters (timer, check, event, judge), `until` loops,
 // routines, the partner's and tasks' tools for them, the client frames, and On hand's view.
 // See waiters.ts, until.ts, routines.ts for each mechanism.
+import { offer } from "@ducter/protocol/src/offer.ts";
 import { readdir, stat } from "node:fs/promises";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -577,11 +578,19 @@ export function createWork(o: WorkOptions): Work {
     // D427: a round that can't start (its computer asleep, the runner not up yet) is tried again by the keeper.
     // Anything else it waited for has nobody to try it again: it is kept, and said when it can be (D1229).
     if (!r) loops.wakeFailed(w.taskId, "the runner isn't up yet", w.said);
-    else
-      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, { cause, ...(theirs ? { wanted: true } : {}), ...(paused || !round ? { keep: true } : {}) }).then(() => loops.woke(w.taskId!)).catch((err) => {
-        console.warn(`[work] could not wake ${w.taskId}: ${(err as Error).message}`);
-        loops.wakeFailed(w.taskId!, (err as Error).message);
-      });
+    else {
+      const failed = (err: Error) => {
+        console.warn(`[work] could not wake ${w.taskId}: ${err.message}`);
+        loops.wakeFailed(w.taskId, err.message);
+      };
+      const more = theirs ? { wanted: true } : {};
+      const said =
+        paused || !round
+          ? r.send(w.taskId, text, undefined, "partner", undefined, undefined, { cause, ...more, keep: true })
+          : // Stopped just now: the keeper's next try is a wait of its own, and the Stop holds that with the rest.
+            offer(r, { taskId: w.taskId, text, from: "partner", cause, ...more }, { stopped: failed, gone: failed, away: failed, failed });
+      void said.then((x) => void (x && loops.woke(w.taskId)), failed);
+    }
   }
 
   // A task's own wait: it rests on Waiting while armed, and carries on when the wait is over.
@@ -623,11 +632,15 @@ export function createWork(o: WorkOptions): Work {
       if (card.attention === "blocked" && !paused) tasks.setState(w.taskId, "working", card.residency);
       const r = o.runner();
       if (!r) deadline();
-      else
-        void r.send(w.taskId, text, undefined, "partner", undefined, undefined, { cause: "result", ...(paused ? { keep: true } : {}) }).catch((err) => {
-          console.warn(`[work] could not tell ${w.taskId} its wait ended: ${(err as Error).message}`);
+      else {
+        const { taskId } = w;
+        const keep = () => r.send(taskId, text, undefined, "partner", undefined, undefined, { cause: "result", keep: true });
+        const asks = (err: Error) => {
+          console.warn(`[work] could not tell ${taskId} its wait ended: ${err.message}`);
           deadline();
-        });
+        };
+        void (paused ? keep() : offer(r, { taskId, text, from: "partner", cause: "result" }, { stopped: keep, gone: asks, away: asks, failed: asks })).catch(asks);
+      }
       if (r && paused && goesOn(w)) deadline(); // they wait for it, and nothing starts: their card says so
     } else if (w.state === "cancelled" && card.attention === "blocked" && !w.replacedBy) {
       // D633: a wait that ended is not a turn. It used to set "working" here, which is where
