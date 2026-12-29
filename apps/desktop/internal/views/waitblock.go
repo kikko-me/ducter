@@ -40,6 +40,9 @@ func (a *App) heldWhy(task *store.Task) string {
 	if h == nil {
 		h = &protocol.TruthHeld{}
 	}
+	if h.Away != "" {
+		return a.tp("held.away", h.Away)
+	}
 	past := func(at time.Time) bool { return !at.IsZero() && !at.After(a.Now()) }
 	if at := store.ParseTime(h.At); past(at) {
 		return a.tp("held.passed", a.soon(at))

@@ -157,7 +157,8 @@ func stoppedAlone(t *testing.T, lang i18n.Lang, held protocol.TruthHeld) (*App, 
 			oh.Tasks[i].Truth = &protocol.TaskTruth{State: protocol.TruthStopped, Left: true, Held: &held}
 		}
 	}
-	oh.Waiters = []protocol.Waiter{}
+	// A reminder about it that wakes the person isn't what it rests on.
+	oh.Waiters = []protocol.Waiter{{WaiterID: "w_me", TaskID: "t2", Reason: "ask Kay", State: "armed", At: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}
 	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
 	return app, sent
 }
@@ -177,6 +178,7 @@ func TestStoppedWaitStays(t *testing.T) {
 			{protocol.TruthHeld{Name: "the event ends", Kind: "time", At: soon}, "held.time", false},
 			{protocol.TruthHeld{Name: "the event ends", Kind: "time", At: gone}, "held.passed", true},
 			{protocol.TruthHeld{Name: "new feedback", Kind: "rounds"}, "held.rounds", false},
+			{protocol.TruthHeld{Name: "PR #1592's CI passes", Kind: "look", Until: gone, Away: "MacBook Pro"}, "held.away", true},
 			{protocol.TruthHeld{}, "held.rest", false},
 		} {
 			for _, w := range []int{1000, 1400} {
@@ -187,7 +189,10 @@ func TestStoppedWaitStays(t *testing.T) {
 				}
 				why := app.L.T(k.why)
 				if k.past {
-					why = strings.SplitN(app.L.T(k.why, "|"), "|", 2)[0]
+					said := strings.SplitN(app.L.T(k.why, "|"), "|", 2)
+					if why = said[0]; why == "" {
+						why = said[1]
+					}
 				}
 				if timesSaid(tt, why) != 1 {
 					t.Errorf("%s %d %+v: %q isn't said once: %q", lang, w, k.held, why, tt.Texts())
@@ -295,6 +300,8 @@ func TestWaitingShots(t *testing.T) {
 				shot(app, "stopped", w)
 				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{})
 				shot(app, "stopped-rest", w)
+				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Away: "MacBook Pro"})
+				shot(app, "stopped-away", w)
 			}
 			app, _ := waitingApp(t, lang, nil)
 			app.OpenTask("t2")

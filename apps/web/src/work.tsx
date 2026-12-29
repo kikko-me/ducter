@@ -253,6 +253,7 @@ export const heldStands = (task: Task): boolean => attention(task) === "blocked"
 /** Why nothing comes by itself now, or that the time it had has passed. */
 export function heldWhy(task: Task, now = Date.now()): string {
   const h = heldBy(task) ?? {};
+  if (h.away) return tp("held.away", h.away);
   const past = (iso?: string) => !!iso && Date.parse(iso) <= now;
   if (past(h.at)) return tp("held.passed", soonish(h.at!));
   if (past(h.until)) return tp("held.passed.until", soonish(h.until!));

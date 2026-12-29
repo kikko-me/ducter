@@ -237,7 +237,7 @@ test("D1229: the partner stops a task on the person's word, and the Stop says wh
   const clock = new FakeClock();
   const fc = fakeCore(clock, dir);
   const asked: unknown[] = [];
-  let answer: { ok: boolean; error?: string } | undefined;
+  let answer: { ok: boolean; error?: string; note?: string } | undefined;
   const fr = fakeRunner(async (_i, s) => {
     answer = (await fc.callTool("task_send", { taskId: "t_rel", mode: "pause" })) as never;
     s.end();
@@ -245,7 +245,11 @@ test("D1229: the partner stops a task on the person's word, and the Stop says wh
   fr.bindCards(fc.cards);
   const card = { taskId: "t_rel", title: "The release", project: "", place: { kind: "none" }, harness: "codex", attention: "blocked", residency: "warm", openedAt: "", updatedAt: "" };
   fc.cards.set("t_rel", card as never);
+  let stands = true;
+  let there: string | undefined;
   fr.runner.interrupt = async (id, o) => void asked.push([id, o]);
+  fr.runner.atDoor = () => (stands ? "stop" : undefined);
+  fr.runner.runsThere = () => there;
   const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
   stops.push(() => partner.close());
   const word = fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "stop the release, and go on when the build is out" } });
@@ -261,6 +265,15 @@ test("D1229: the partner stops a task on the person's word, and the Stop says wh
   fc.cards.set("t_rel", { ...card, attention: "done" } as never);
   partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "stop it" } }));
   await partner.idle();
-  expect(answer!.error).toContain("Nothing to pause");
-  expect(asked.length).toBe(1);
+  expect(answer).toMatchObject({ ok: true, paused: true, was: "done" }); // over or not, they don't want it to move
+  // It says what was recorded, and where the work may still go on.
+  const again = async () => (partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "stop it" } })), await partner.idle(), answer!);
+  fc.cards.set("t_rel", card as never);
+  there = "vps-2";
+  expect(await again()).toMatchObject({ ok: true, stillRunsOn: "vps-2", note: expect.stringContaining("may go on until it is back") });
+  stands = false;
+  expect(await again()).toMatchObject({ ok: false, error: expect.stringContaining("didn't hold") });
+  fc.cards.set("t_rel", { ...card, attention: "dropped" } as never);
+  expect((await again()).error).toContain("Nothing to pause");
+  expect(asked.length).toBe(4);
 });

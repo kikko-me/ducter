@@ -2408,13 +2408,25 @@ func (s *Store) BridgeWaitFor(taskID string) *protocol.BridgeMsg {
 	return best.Peer
 }
 
+// WaiterFor is the wait a task rests on: its own first. A reminder about it (a time that wakes the person)
+// never stands in for one on a task they stopped (D1229).
 func (s *Store) WaiterFor(taskID string) *protocol.Waiter {
+	var about *protocol.Waiter
 	for _, w := range s.ArmedWaiters() {
-		if w.TaskID == taskID {
+		if w.TaskID != taskID {
+			continue
+		}
+		if (w.Kind != "" && w.Kind != "timer") || w.At == "" || w.Check != nil || w.Event != nil || w.Wakes == "task" {
 			return w
 		}
+		if about == nil {
+			about = w
+		}
 	}
-	return nil
+	if t := s.Task(taskID); t != nil && t.LeftStopped() {
+		return nil
+	}
+	return about
 }
 
 func (s *Store) resolve(r *protocol.DecisionResolved) {

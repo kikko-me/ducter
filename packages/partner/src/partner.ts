@@ -4601,7 +4601,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (!c) return { ok: false, error: `There is no task ${taskId}.` };
     const said = turnWord(taskId);
     if (!said) return { ok: false, error: "Not paused: only the user stops a task, and nothing they said opened this turn." };
-    if (["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention)) return { ok: false, error: `Nothing to pause: the task is ${c.attention}.` };
+    if (c.attention === "dropped" || c.attention === "superseded") return { ok: false, error: `Nothing to pause: the task is ${c.attention}.` };
     if (turn) takeSendLine(turn, taskId);
     flushPending();
     try {
@@ -4609,7 +4609,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     } catch (err) {
       return { ok: false, error: `It couldn't be stopped: ${(err as Error).message}` };
     }
-    return { ok: true, paused: true, note: "Stopped: nothing Ducter says by itself starts it, and what it waited for before is held. It goes on with their words, or once a wait you set for it from this same message holds: if they said what to go on after and you haven't set it, call wait_for with its taskId now. A line that you are stopping it, written before this call, is enough: add no second one." };
+    // What was recorded, never what was asked: the Stop stands, or it doesn't.
+    if (runner.atDoor?.(taskId, "result") !== "stop") return { ok: false, error: "The Stop didn't hold: the task goes on. Say so, and never that it is stopped." };
+    const there = runner.runsThere?.(taskId);
+    if (there) return { ok: true, paused: true, stillRunsOn: there, note: `The Stop stands, but ${there} is away now: what runs there may go on until it is back, and is stopped then. Tell them that in one short line. Nothing Ducter says by itself starts the task; it goes on with their words, or once a wait you set for it from this same message holds.` };
+    return { ok: true, paused: true, ...(["done", "done_claimed", "failed"].includes(c.attention) ? { was: c.attention } : {}), note: "Stopped: nothing Ducter says by itself starts it, and what it waited for before is held. It goes on with their words, or once a wait you set for it from this same message holds: if they said what to go on after and you haven't set it, call wait_for with its taskId now. A line that you are stopping it, written before this call, is enough: add no second one." };
   }
 
   async function endByUser(taskId: string, text: string) {

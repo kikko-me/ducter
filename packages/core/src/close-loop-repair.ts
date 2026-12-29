@@ -15,7 +15,7 @@ import { turnEndAttention } from "@ducter/protocol/src/turn-end.ts";
 import type { CoreRegistry } from "./registry.ts";
 import type { Loops } from "./loops.ts";
 import type { Waiters } from "./waiters.ts";
-import { kindOf } from "./waiters.ts";
+import { kindOf, wakesTask } from "./waiters.ts";
 import type { Holdings } from "./holdings.ts";
 
 /** D633: the marker: the repair ran on this home, once. */
@@ -67,7 +67,7 @@ export function createCloseLoopRepair(o: {
     const fixed: string[] = [];
     for (const c of o.tasks.list()) {
       if (c.attention === "done" || c.attention === "dropped" || c.attention === "superseded" || c.attention === "failed") continue;
-      const armed = o.waiters.views().filter((w) => w.taskId === c.taskId && w.state === "armed");
+      const armed = o.waiters.views().filter((w) => wakesTask(w, c.taskId) && w.state === "armed");
       const timersOnly = armed.length > 0 && armed.every((w) => kindOf(w) === "timer");
       const idle = c.attention === "working" && c.residency !== "hot";
       const staleWait = c.attention === "blocked" && (timersOnly || armed.length === 0);

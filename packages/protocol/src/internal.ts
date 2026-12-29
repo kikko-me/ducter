@@ -515,7 +515,7 @@ export interface CoreApi {
   saidSinceStop?(taskId: string, seq: number): boolean;
   /** D1229: the person's word in the turn each partner is in, by persona: where it is in the Log. With a task: only what may be about it. */
   turnWords?: Map<string, (taskId?: string) => number | undefined>;
-  /** D1229: the task has a wait of its own armed: a Stop holds it, though nothing runs. */
+  /** D1229: the task has a wait of its own armed (waiters.ts wakesTask). */
   waitsItself?: (taskId: string) => boolean;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
   memFiles?: {
@@ -1517,6 +1517,8 @@ export interface Runner {
   // own (D1155): Ducter's own stop (a budget, a time limit), not the person's: the next words of anyone end it.
   // said (D1229): where in the Log the person's message is that the partner stops it for: what else they asked for there comes after the Stop.
   interrupt(taskId: string, opts?: { own?: true; said?: number }): Promise<void>;
+  /** D1229: they stopped it while its computer is away and something may still run there: that computer's name. It is stopped once back. */
+  runsThere?(taskId: string): string | undefined;
   /** D1229: their Resume: the hold of a Stop is over, and what it held goes. */
   endStop?(taskId: string): void;
   // Optional (D521): stop one of the task's background jobs (TaskCard.background) through its agent's own stop.

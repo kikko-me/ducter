@@ -51,6 +51,8 @@ export interface TruthHeld {
   at?: string;
   /** look: it was to wait until then at most. */
   until?: string;
+  /** Its computer is away and it may still be running there: that computer's name. It is stopped once it is back. */
+  away?: string;
 }
 
 export interface TaskTruth {

@@ -1702,6 +1702,7 @@ type TruthHeld struct {
 	Kind  string `json:"kind,omitempty"` // look | time | rounds
 	At    string `json:"at,omitempty"`
 	Until string `json:"until,omitempty"`
+	Away  string `json:"away,omitempty"` // its computer, away: it may still run there
 }
 
 // TruthAttr is another holder of the same outside thing, shown as an

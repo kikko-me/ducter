@@ -2300,7 +2300,7 @@ export function createKeeps(o: {
     const about = bellAbout(label);
     log.append({ stream: `keep:${mine}`, origin: "system", kind: "keep_ring", body: { keepId: mine, at: iso(now), ...(about ? { label: about } : {}) }, ...(k.persona ? { persona: k.persona } : {}) } as never);
     // The mechanism rings the round; a keeper that can't start it still leaves the ring recorded.
-    await act(mine, { action: "look_now" }).catch(() => ({ ok: false }));
+    await act(mine, { action: "look_now" }, false).catch(() => ({ ok: false }));
     return "ok";
   }
 
@@ -2316,13 +2316,13 @@ export function createKeeps(o: {
 
   // ---------- the person's gestures, and the partner's verbs ----------
 
-  async function act(id: string, a: KeepAction, said?: number): Promise<{ ok: boolean; message?: string }> {
+  async function act(id: string, a: KeepAction, said?: number | false): Promise<{ ok: boolean; message?: string; held?: true }> {
     if (held && (a.action === "look_now" || a.action === "resume")) return { ok: false, message: lang().startsWith("zh") ? "Ducter 正在搬到另一台电脑，等搬完再看。" : "Ducter is moving to another computer; it will look again when it is back." };
     const k = byId.get(id);
     if (!k) return { ok: false, message: "I can't find that." };
     if ((k.life === "done" || k.life === "stopped") && a.action !== "stop") return { ok: false, message: "It has ended." };
     const f = k.from;
-    let r: { ok: boolean; message?: string } = { ok: false };
+    let r: { ok: boolean; message?: string; held?: true } = { ok: false };
     if (f.kind === "helper") {
       const hs = o.helpers?.();
       if (!hs) return { ok: false, message: "Helpers aren't available here." };
@@ -2721,6 +2721,8 @@ export function createKeeps(o: {
     const k = byId.get(id);
     if (!k) return { ok: false, error: "No Keep with that id; see keep_list." };
     const f = k.from;
+    // D1229: their own tap is now; the partner's change stands where their word is; a file's is nobody's word.
+    const word = opt.by === undefined || opt.by === "you" ? undefined : (opt.said ?? false);
     // D831 (design/auto.md §4.1, amending D829): a rule of an Auto bound to a file may
     // change in Ducter when the keeper's own person makes it (the page, or a turn answering their own
     // message). Any other hand still gets D829's answer: the rule lives in the file. A gesture (pause,
@@ -2788,7 +2790,7 @@ export function createKeeps(o: {
     if (c.at && f.kind === "helper" && !before.at) edits.push({ field: "at", to: describeTrigger(c.at, lang()) });
     // The mechanism first (its own checks may still say no); the Keep records only what took.
     if (c.everyMinutes !== undefined && f.kind === "loop" && c.everyMinutes !== before.every) {
-      const r = await o.ongoing()?.act("task", f.taskId, { action: "every", minutes: c.everyMinutes });
+      const r = await o.ongoing()?.act("task", f.taskId, { action: "every", minutes: c.everyMinutes }, word);
       if (!r?.ok) return { ok: false, error: r?.message ?? "The rhythm didn't change." };
     }
     // D1054: a routine's rhythm is its trigger: `every` retimes it (on hel, "每轮结束隔 30 分钟" was
@@ -2984,7 +2986,7 @@ export function createKeeps(o: {
     if (added && f.kind === "helper" && o.tell)
       for (const it of itemsOf(byId.get(id)!)) await o.tell(it.taskId, fill(words(W, lang()).alsoItem, { title: k.title, also: added })).catch(() => false);
     if (c.act) {
-      const r = await act(id, c.act, opt.said);
+      const r = await act(id, c.act, word);
       if (!r.ok) return { ok: false, error: r.message ?? "That didn't take." };
     }
     // D1130: a card drafted under the older rules is taken back at once.

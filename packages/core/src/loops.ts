@@ -127,7 +127,8 @@ export interface Loops {
   /** The rhythm the person set ("改成每小时"); the task's own timers follow it. */
   rhythm(taskId: string): number | undefined;
   /** 多久跑一轮 / How often: every this many minutes, from the round now waiting. */
-  every(taskId: string, minutes: number, by: "user" | "partner"): { ok: boolean; message?: string; nextAt?: string };
+  /** said, here and below (D1229): where in the Log the person asked for it; left out: their tap now; false: nobody did just now (a file, a timer). */
+  every(taskId: string, minutes: number, by: "user" | "partner", said?: number | false): { ok: boolean; message?: string; nextAt?: string };
   /** D533: its end in the person's words, as they changed it on its Keep (empty: none). */
   setUntil(taskId: string, until: string): boolean;
   /** D831 brief f: a file-driven Auto's full `when` (or a change of it): its rounds wake on its firings. */
@@ -136,10 +137,10 @@ export interface Loops {
   startFile(taskId: string, o: { at?: Extract<RoutineTrigger, { kind: "time" }>; atWords?: string; everyMs?: number }): boolean;
   /** stop (D1229): where in the Log the person said so, when a message of theirs did. */
   pause(taskId: string, stop?: number): boolean;
-  resume(taskId: string): boolean;
+  resume(taskId: string, said?: number | false): boolean;
   end(taskId: string, by: "user" | "partner" | "condition"): boolean;
   /** A round now, outside the rhythm (the next one follows from it). */
-  runNow(taskId: string): boolean;
+  runNow(taskId: string, said?: number | false): boolean;
   /** D429: 换到醒着的电脑上跑: the task moves to that computer (task_switch's move), then a round now. */
   move(taskId: string, device: string): Promise<{ ok: boolean; message?: string }>;
   /** work.ts: a round's wake reached the task: a round that couldn't start has started (its rhythm counts from now). */
@@ -463,7 +464,7 @@ export function createLoops(o: {
       told.delete(b.decisionId);
       const to = moveOf.get(b.decisionId);
       moveOf.delete(b.decisionId);
-      if (b.option === "go") to ? void move(taskId, to) : runNow(taskId);
+      if (b.option === "go") to ? void move(taskId, to) : runNow(taskId, false, b.by === "user" ? log.head() + 1 : false);
     }
   };
 
@@ -584,7 +585,7 @@ export function createLoops(o: {
   }
 
   /** own: Ducter's own try (D999), not the person's tap. */
-  function runNow(taskId: string, own = false): boolean {
+  function runNow(taskId: string, own = false, said: number | false = own ? false : log.head() + 1): boolean {
     const s = loops.get(taskId);
     if (!s || s.b.state === "ended") return false;
     const c = tasks.get(taskId);
@@ -596,7 +597,7 @@ export function createLoops(o: {
     rest(taskId, s.b.reason);
     s.wakeFail = undefined;
     // The round now is its own timer, due at once; the next one follows from it.
-    const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + 1000), wakes: "task", ...(own ? {} : { said: log.head() + 1 }) });
+    const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + 1000), wakes: "task", ...(said ? { said } : {}) });
     forcedWakes.add(w.waiterId);
     for (const v of before) waiters.cancel(v.waiterId, { by: own ? "system" : "user", replacedBy: w.waiterId });
     return true;
@@ -606,11 +607,12 @@ export function createLoops(o: {
   async function move(taskId: string, device: string): Promise<{ ok: boolean; message?: string }> {
     const s = loops.get(taskId);
     if (!s || s.b.state === "ended") return { ok: false, message: "It doesn't run in rounds." };
+    const said = log.head() + 1; // they tapped now, however long the move takes
     if (!o.where) return { ok: false, message: "Moving a task to another computer isn't available here." };
     const r = await o.where.move(taskId, device).catch((err: Error) => ({ ok: false, message: err.message }));
     if (!r.ok) return r;
     s.wakeFail = undefined;
-    runNow(taskId);
+    runNow(taskId, false, said);
     return { ok: true };
   }
 
@@ -742,7 +744,7 @@ export function createLoops(o: {
       const s = loops.get(taskId);
       return s?.b.state === "on" && s.b.rhythmBy === "user" ? s.b.everyMs : undefined;
     },
-    every(taskId, minutes, _by) {
+    every(taskId, minutes, _by, said = log.head() + 1) {
       const s = loops.get(taskId);
       if (!s || s.b.state === "ended") return { ok: false, message: "It doesn't run in rounds." };
       const m = Math.round(Number(minutes));
@@ -757,7 +759,7 @@ export function createLoops(o: {
       const from = s.lastFire ?? clock.now();
       const due = Math.max(clock.now() + MIN, from + m * MIN);
       if (cur || !tasks.get(taskId) || tasks.get(taskId)!.residency !== "hot") {
-        const w = armOwn({ reason: s.b.reason, taskId, at: iso(due), wakes: "task", said: log.head() + 1 });
+        const w = armOwn({ reason: s.b.reason, taskId, at: iso(due), wakes: "task", ...(said ? { said } : {}) });
         if (cur) waiters.cancel(cur.waiterId, { by: "user", replacedBy: w.waiterId });
       }
       return { ok: true, nextAt: iso(due) };
@@ -819,17 +821,17 @@ export function createLoops(o: {
       write(s, { state: "paused", ...(stop ? { stop } : {}) });
       return true;
     },
-    resume(taskId) {
+    resume(taskId, said = log.head() + 1) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "paused") return false;
-      o.asked?.(taskId);
+      if (said) o.asked?.(taskId);
       write(s, { state: "on", stop: undefined });
-      s.said = log.head(); // their Resume: the round it arms is asked for
+      s.said = said || undefined; // the round it arms was asked for then
       clock.setTimeout(() => ensure(s), SETTLE_MS);
       return true;
     },
     end: (taskId, by) => end(taskId, by),
-    runNow: (taskId) => runNow(taskId),
+    runNow: (taskId, said) => runNow(taskId, false, said),
     move,
     woke(taskId) {
       const s = loops.get(taskId);

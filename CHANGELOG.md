@@ -15,6 +15,8 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
   by pausing several at once, or by telling your partner. Its page still shows what it was waiting for, says you left it
   stopped, and has Continue in the same place. Continue, or your next words, bring the wait back, and if it came true meanwhile the
   task hears it right away.
+- Stop holds whatever the task is doing, even while its computer is away: it stops there once that computer is back. A reminder
+  you asked for still comes.
 - Telling your partner to stop a task really stops it. Before, it only passed the word on.
 
 **Nothing you gave is lost**

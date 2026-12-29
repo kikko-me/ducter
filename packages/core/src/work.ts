@@ -26,7 +26,7 @@ import { createTalk, type Talk } from "./talk.ts";
 import { endTaskByPerson } from "./end-task.ts";
 import { restAttention } from "./attention.ts";
 import { createQuietWait } from "./quiet-wait.ts";
-import { createWaiters, kindOf, type Judge, type WaiterDeps, type Waiters } from "./waiters.ts";
+import { createWaiters, kindOf, wakesTask, type Judge, type WaiterDeps, type Waiters } from "./waiters.ts";
 import type { WorkFrames } from "./ws.ts";
 
 export interface Work {
@@ -525,7 +525,7 @@ export function createWork(o: WorkOptions): Work {
     const now = tasks.get(taskId);
     if (!now || now.attention !== "blocked") return;
     if (now.left) return; // their Stop holds what it waited for: it stays stopped (D1229)
-    if (waiters.views().some((v) => v.taskId === taskId && v.state === "armed")) return; // another wait holds it
+    if (waiters.views().some((v) => wakesTask(v, taskId) && v.state === "armed")) return; // another wait holds it
     const loop = loops.get(taskId);
     if (loop?.state === "on" || loop?.state === "paused") return; // its keeper arms the next round (or the person paused it)
     const to = restAttention(now, loop?.state === "ended" ? loop.before : undefined);
@@ -588,8 +588,7 @@ export function createWork(o: WorkOptions): Work {
   const unsubscribe = log.subscribe((e) => {
     if (e.kind !== "waiter") return;
     const w = e.body as Bodies["waiter"];
-    // D267: a timer wakes a task only when it is the task's own (wait_for with a time).
-    if (!w.taskId || (kindOf(w) === "timer" && w.wakes !== "task")) return;
+    if (!w.taskId || !wakesTask(w)) return;
     const card = tasks.get(w.taskId);
     if (!card || !isActive(card.attention)) return;
     if (w.state === "armed") {
@@ -827,6 +826,7 @@ export function createWork(o: WorkOptions): Work {
     }
   };
 
+  const sameWatch = (a: Bodies["waiter"], b: Bodies["waiter"]) => ((k: (w: Bodies["waiter"]) => string) => k(a) === k(b))((w) => JSON.stringify([w.check, w.event, w.judge]));
   const waitFor = async (a: { reason?: string; taskId?: string; check?: CheckSpec; event?: EventSpec; judge?: string; everyMinutes?: number; untilISO?: string; unmetSays?: string; afterMinutes?: number; atISO?: string }, ctx: { role: string; taskId?: string; persona?: string }) => {
     const taskId = ctx.role === "task" ? ctx.taskId : a.taskId;
     const said = ctx.role === "partner" ? o.turnWord?.(ctx.persona, taskId) : undefined;
@@ -883,6 +883,17 @@ export function createWork(o: WorkOptions): Work {
         ...(a.unmetSays && a.check?.failWhen ? { unmetSays: String(a.unmetSays) } : {}),
         ...(said ? { said } : {}),
       });
+      // The Log says whether it stands: one nobody asked for since the person's Stop is held as it is set (D1229).
+      const on = waiters.views().some((v) => v.waiterId === w.waiterId);
+      // One wait for one thing: the same condition set again (its wait came back with their words) takes the earlier one's place.
+      if (on && taskId) for (const v of waiters.views()) if (v.waiterId !== w.waiterId && !v.limit && wakesTask(v, taskId) && sameWatch(v, w)) waiters.cancel(v.waiterId, { by: "task", replacedBy: w.waiterId });
+      if (!on)
+        return {
+          ok: true,
+          held: true,
+          now: first.summary,
+          note: ctx.role === "task" ? "Not looking: the person stopped this task. The wait is kept, and starts with their next words. End your turn now." : `Kept, not looking: the user stopped task ${taskId}, and this isn't something they asked for since. It starts once they go on with the task. Never say you are waiting for it now.`,
+        };
       return {
         ok: true,
         waiterId: w.waiterId,
@@ -950,7 +961,8 @@ export function createWork(o: WorkOptions): Work {
     async (a: { taskId: string; condition: string; check?: CheckSpec; maxTries?: number }) => {
       try {
         const u = untils.start({ taskId: String(a.taskId), condition: String(a.condition ?? ""), ...(a.check ? { check: a.check } : {}), ...(a.maxTries ? { maxTries: a.maxTries } : {}) });
-        return { ok: true, maxTries: u.maxTries, note: "Set. The tries run by themselves; you hear when it holds or stops." };
+        const held = ((why) => why === "stop" || why === "left")(o.runner()?.atDoor?.(u.taskId, "rhythm"));
+        return { ok: true, maxTries: u.maxTries, ...(held ? { held: true } : {}), note: held ? "Set, but no try runs: the user stopped this task. The tries go on with their next words to it. Never say it is going on now." : "Set. The tries run by themselves; you hear when it holds or stops." };
       } catch (err) {
         return { ok: false, error: (err as Error).message };
       }
