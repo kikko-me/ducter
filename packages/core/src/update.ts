@@ -17,6 +17,7 @@
 // Every side effect goes through UpdateSys, so tests drive it with fakes (no network, no
 // systemctl). A Linux end-to-end needs a real systemd box; a Windows one, a real Scheduled Task
 // or Run-key worker (design/windows-worker.md).
+import { localHeaders } from "@ducter/protocol/src/local-key.ts";
 import { accessSync, chmodSync, constants, copyFileSync, createReadStream, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -581,7 +582,7 @@ export async function waitHealthy(sys: UpdateSys, p: FinishPlan, version: string
     if (a?.version === version && Date.parse(a.at) >= since - 1000) return { ok: true };
     if (p.role === "home") {
       try {
-        const r = await sys.fetch(`http://127.0.0.1:${p.port}/health`, { signal: AbortSignal.timeout(2000) });
+        const r = await sys.fetch(`http://127.0.0.1:${p.port}/health`, { headers: localHeaders(), signal: AbortSignal.timeout(2000) });
         if (r.ok) {
           const j: any = await r.json().catch(() => ({}));
           if (j?.version === version) return { ok: true };

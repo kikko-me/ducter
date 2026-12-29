@@ -1,6 +1,7 @@
 // D151 without a Chrome: the live-view protocol over a fake CDP (blind first, one frame in flight,
 // rate limit, input mapping, only the opener drives it, done = Go), the installer's choices, the
 // Sites grouping, and 上网 on a Linux server in Devices.
+import { containerYes } from "../src/browser/container-yes.ts";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,11 +9,12 @@ import type { ServerFrame } from "@ducter/protocol";
 import { createLive } from "../src/browser/live.ts";
 import type { BrowserHost, RunningBrowser } from "../src/browser/host.ts";
 import type { CdpConn, CdpEvent } from "../src/browser/cdp.ts";
-import { aptNames, cftPlatform, chromeArgs, debPackages, installChrome, plainUserAgent, sandboxBlocked, sandboxCommand, type Exec } from "../src/browser/chrome.ts";
+import { aptNames, cftPlatform, chromeArgs, CHROME_PACKAGES, debPackages, installChrome, plainUserAgent, sandboxBlocked, sandboxCommand, type Exec } from "../src/browser/chrome.ts";
 import { readSites, rememberSite, siteOf } from "../src/browser/sites.ts";
 import { pageUrl } from "../src/browser/tools.ts";
 import { forwardText } from "../src/decisions.ts";
-import { createDevicesView } from "../src/devices.ts";
+import { createDevicesView, webAbilityOf } from "../src/devices.ts";
+import { readAbilitySettings } from "@ducter/protocol/src/abilities.ts";
 import type { BrowserSetup } from "../src/browser/index.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -200,19 +202,18 @@ describe("installing Ducter's browser (D151)", () => {
     expect(await aptNames(["libasound2", "libnss3"], exec)).toEqual(["libasound2t64", "libnss3"]);
   });
 
-  test("the flags: new headless, loopback DevTools, the persona's profile, no sandbox only as root", () => {
+  test("the flags: new headless, loopback DevTools, the persona's profile; the sandbox is run.ts's to decide", () => {
     const a = chromeArgs({ chrome: "c", profileDir: "/d/browser-profiles/default", version: "157.0.8103.38", platform: "linux", root: true });
     expect(a).toContain("--headless=new");
     expect(a).toContain("--remote-debugging-address=127.0.0.1");
     expect(a).toContain("--user-data-dir=/d/browser-profiles/default");
     expect(a).toContain("--password-store=basic");
-    expect(a).toContain("--no-sandbox");
+    expect(a).not.toContain("--no-sandbox");
     expect(a.find((x) => x.startsWith("--user-agent="))).toBe(`--user-agent=${plainUserAgent("157.0.8103.38", "linux")}`);
     expect(plainUserAgent("157.0.8103.38", "linux", "x64")).not.toContain("Headless");
-    expect(chromeArgs({ chrome: "c", profileDir: "/p", platform: "linux" })).not.toContain("--no-sandbox");
   });
 
-  function fakeInstall(dir: string, o: { missing: string[]; root: boolean; afterApt?: string[] }) {
+  function fakeInstall(dir: string, o: { missing: string[]; root: boolean; image?: boolean; afterApt?: string[] }) {
     const calls: string[][] = [];
     let installed = false;
     const exec: Exec = async (argv) => {
@@ -221,7 +222,7 @@ describe("installing Ducter's browser (D151)", () => {
         const top = join(argv[5]!, "chrome-linux64");
         mkdirSync(top, { recursive: true });
         writeFileSync(join(top, "chrome"), "#!/bin/sh\n");
-        writeFileSync(join(top, "deb.deps"), "libnss3 (>= 2:3.35)\nlibasound2 (>= 1.0.17)\nwget\n");
+        writeFileSync(join(top, "deb.deps"), "libnss3 (>= 2:3.35)\nlibasound2 (>= 1.0.17)\nlibgtk-3-0 (>= 3.9.10) | libgtk-4-1\nlibbrandnew1\nwget\n");
         return { code: 0, out: "" };
       }
       if (argv[0] === "ldd") return { code: 0, out: (installed ? (o.afterApt ?? []) : o.missing).map((l) => `\t${l} => not found`).join("\n") };
@@ -233,7 +234,7 @@ describe("installing Ducter's browser (D151)", () => {
       String(url).endsWith(".json")
         ? Response.json({ channels: { Stable: { version: "157.0.8103.38", downloads: { chrome: [{ platform: "linux64", url: "https://example.test/chrome-linux64.zip" }] } } } })
         : new Response("zip-bytes")) as unknown as typeof fetch;
-    return installChrome({ dataDir: dir, platform: "linux", arch: "x64", fetch: fetchFake, exec, root: o.root, check: async () => "HeadlessChrome/157" }).then((r) => ({ r, calls }));
+    return installChrome({ dataDir: dir, platform: "linux", arch: "x64", fetch: fetchFake, exec, root: o.root, image: o.image ?? false, check: async () => "HeadlessChrome/157" }).then((r) => ({ r, calls }));
   }
 
   test("as root: downloads, unpacks, installs the missing libraries (t64 names, CJK fonts), records it", async () => {
@@ -251,12 +252,20 @@ describe("installing Ducter's browser (D151)", () => {
     td.cleanup();
   });
 
+  test("in the container image: a newer image, never apt or sudo", async () => {
+    const td = tempDir();
+    const { r, calls } = await fakeInstall(td.dir, { missing: ["libbrandnew.so.1"], root: false, image: true });
+    expect(r).toMatchObject({ ok: false, reason: "image", command: "docker compose pull && docker compose up -d", missing: ["libbrandnew.so.1"] });
+    expect(calls.some((c) => /apt|sudo/.test(c[0]!))).toBe(false);
+    td.cleanup();
+  });
+
   test("as a normal user: no sudo, the one command to run instead", async () => {
     const td = tempDir();
     const { r, calls } = await fakeInstall(td.dir, { missing: ["libnss3.so"], root: false });
     expect(r).toMatchObject({ ok: false, reason: "deps" });
     if (r.ok || r.reason !== "deps") throw new Error("unreachable");
-    expect(r.command).toBe("sudo apt-get install -y --no-install-recommends libnss3 libasound2t64 fonts-liberation fonts-noto-cjk");
+    expect(r.command).toBe(`sudo apt-get install -y --no-install-recommends ${CHROME_PACKAGES.join(" ").replace("libasound2", "libasound2t64")} libbrandnew1`);
     expect(calls.some((c) => c[0] === "apt-get" || c[0] === "sudo")).toBe(false);
     expect(existsSync(join(td.dir, "browser", "installed.json"))).toBe(false);
     td.cleanup();
@@ -335,6 +344,47 @@ describe("上网 on a Linux server (D151)", () => {
     expect(s.installs()).toBe(1);
     s.v.stop();
     s.td.cleanup();
+  });
+
+  test("a container image without what Chrome needs says how to get a newer one, and can be tried again", async () => {
+    const s = view(() => ({ state: "deps", command: "docker compose pull && docker compose up -d", why: "image" }));
+    expect(await web(s.v)).toMatchObject({ state: "unavailable", reason: "browser_image", detail: "docker compose pull && docker compose up -d" });
+    expect((await s.v.setAbility("local", "web", true)).ok).toBe(true); // Try again looks again
+    expect(s.installs()).toBe(1);
+    s.v.stop();
+    s.td.cleanup();
+  });
+
+  test.each([
+    ["experiment", "browser_experiment", "fence"],
+    ["unfenced", "browser_unfenced", "none"],
+  ] as const)("in Ducter's container (%s): off, then the one question, then only the second tap; off forgets the yes", async (state, reason, to) => {
+    let yes = false;
+    const s = view(() => (yes || containerYes(s.td.dir) ? { state: "missing" } : { state }));
+    expect(await web(s.v)).toEqual({ id: "web", state: "off", where: "ducter" });
+    expect(await s.v.setAbility("local", "web", true)).toMatchObject({ ok: false, reason });
+    expect(s.installs()).toBe(0);
+    expect(await web(s.v)).toMatchObject({ state: "unavailable", reason });
+    expect((await s.v.setAbility("local", "web", false)).ok).toBe(true); // 先不打开 / Leave it off
+    expect(await web(s.v)).toMatchObject({ state: "off" });
+    expect((await s.v.setAbility("local", "web", true, undefined, true)).ok).toBe(true);
+    expect(s.installs()).toBe(1);
+    expect(readAbilitySettings(s.td.dir)).toEqual({ web: true });
+    expect(containerYes(s.td.dir)).toBe(to);
+    yes = true;
+    expect((await s.v.setAbility("local", "web", false)).ok).toBe(true);
+    expect(readAbilitySettings(s.td.dir)).toEqual({ web: false });
+    expect(containerYes(s.td.dir)).toBeUndefined();
+    s.v.stop();
+    s.td.cleanup();
+  });
+
+  test("the chip's experimental mark is the container's only", () => {
+    const td = tempDir();
+    const of = (image: boolean) => webAbilityOf({ env: {}, dataDir: td.dir, cua: { missing: "no" }, native: undefined, platform: "linux", browser: { setup: () => ({ state: "ready", version: "157" }) }, image });
+    expect(of(true)).toMatchObject({ state: "on", experimental: true });
+    expect(of(false)).not.toHaveProperty("experimental");
+    td.cleanup();
   });
 
   // Found by the E2E rig (D172): Ubuntu 24.04 as a normal user, Chrome dies "No usable sandbox!".

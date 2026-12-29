@@ -83,6 +83,15 @@ describe("the Caddy block", () => {
 });
 
 describe("ducter domain", () => {
+  test("in the container: said to go outside it, nothing changed, no sudo; the block can still be printed", async () => {
+    const { sys, calls } = fakeSys({ caddy: false });
+    expect(await run(sys, { image: true })).toBe(1);
+    expect(out.join("\n")).toContain("on the computer that runs the container");
+    expect(out.join("\n")).toContain("ducter domain ducter.example.com --print");
+    expect(out.join("\n")).not.toMatch(/sudo|apt/);
+    expect(calls).toEqual([]);
+    expect(await run(sys, { image: true, print: true })).toBe(0);
+  });
   test("DNS first: a name that points elsewhere stops before anything changes, with the exact record", async () => {
     const { sys, calls } = fakeSys({ dns: ["198.51.100.9"], caddy: false });
     expect(await run(sys)).toBe(1);

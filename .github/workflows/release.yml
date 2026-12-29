@@ -405,9 +405,34 @@ jobs:
           gh release edit "$tag" --draft=false
           gh release view "$tag" --json url,assets --jq '.url, (.assets[].name)'
 
+  # The arm64 image, run on a real arm64 computer before either is pushed: Chrome is another build there.
+  image-arm64:
+    name: Container image, arm64 check
+    needs: [meta, release]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    # Red here and nothing is pushed (image asks for `ok`); the release itself stands.
+    continue-on-error: true
+    outputs:
+      ok: ${{ steps.ran.outputs.ok }}
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: sh scripts/ci/released-linux.sh "$RUNNER_TEMP/linux" "$GITHUB_REF_NAME" "$VERSION"
+      - uses: docker/setup-buildx-action@v3
+      - id: ran
+        run: |
+          set -eu
+          sh scripts/ci/image.sh "$RUNNER_TEMP/linux" "$VERSION" --platform linux/arm64 --load --tag ducter:check
+          bash scripts/ci/image-check.sh ducter:check
+          echo ok=true >>"$GITHUB_OUTPUT"
+
   image:
     name: Container image (ghcr.io)
-    needs: [meta, release]
+    needs: [meta, release, image-arm64]
+    if: needs.image-arm64.outputs.ok == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # The release is already published; a red image is said here, never on the run.
@@ -425,25 +450,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: The release's own Linux tarballs, checked against its SHA256SUMS.txt
-        run: |
-          set -eu
-          mkdir -p "$RUNNER_TEMP/linux" && cd "$RUNNER_TEMP/linux"
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern "ducter-$VERSION-linux-*.tar.gz" --pattern SHA256SUMS.txt
-          for arch in arm64 x64; do
-            name="ducter-$VERSION-linux-$arch"
-            grep "  $name.tar.gz\$" SHA256SUMS.txt | sha256sum -c -
-            tar -xzf "$name.tar.gz"
-            mv "$name" "linux-$arch"
-          done
+      - run: sh scripts/ci/released-linux.sh "$RUNNER_TEMP/linux" "$GITHUB_REF_NAME" "$VERSION"
 
       - uses: docker/setup-qemu-action@v3 # arm64's packages, on this x64 runner
       - uses: docker/setup-buildx-action@v3
 
       - name: Build x64 and run it
         run: |
+          set -eu
           sh scripts/ci/image.sh "$RUNNER_TEMP/linux" "$VERSION" --platform linux/amd64 --load --tag ducter:check
-          sh scripts/ci/image-check.sh ducter:check
+          bash scripts/ci/image-check.sh ducter:check
 
       - name: Build both and push
         run: |

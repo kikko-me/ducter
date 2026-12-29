@@ -2289,6 +2289,8 @@ type AbilityReq struct {
 	// Named: a tunnel the person made in Cloudflare's dashboard, for
 	// 从外面连 (D228).
 	Named *NamedTunnel `json:"named,omitempty"`
+	// Anyway: the second tap a browser_experiment or browser_unfenced card asks for.
+	Anyway bool `json:"anyway,omitempty"`
 }
 
 // NamedTunnel is a Cloudflare tunnel of the person's own: its token and the
@@ -3859,6 +3861,8 @@ type DeviceAbility struct {
 	// web only (D130): where browser tasks run. WhereChrome = the user's own Chrome through an
 	// AI agent's own browser tools (no cua-driver needed); WhereDucter = Ducter's own browser.
 	Where string `json:"where,omitempty"`
+	// Experimental: Ducter's browser in its container; the chip says so.
+	Experimental bool `json:"experimental,omitempty"`
 	// Setup (D151): "installing" while Ducter installs its own browser here
 	// (and D217: its phone).
 	Setup string `json:"setup,omitempty"`

@@ -2,6 +2,8 @@
 // device is, whether it is awake, which AI accounts are signed in on it, and which abilities it
 // has. Only what the server knows: probes on this machine (cua-driver, harness logins, a
 // battery = a laptop), and what workers said in their hello. No allowance is ever estimated.
+import { keepContainerYes } from "./browser/container-yes.ts";
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { platform as osPlatform } from "node:os";
 import { saidHow } from "./update.ts";
@@ -136,7 +138,7 @@ export function callAbility(calling: { connectionId: string } | undefined, conne
 
 export interface DevicesView {
   frame(): Promise<DevicesFrame>;
-  setAbility(device: string, ability: AbilityId, on: boolean, named?: { token: string; hostname: string }): Promise<AbilityResult>;
+  setAbility(device: string, ability: AbilityId, on: boolean, named?: { token: string; hostname: string }, anyway?: boolean): Promise<AbilityResult>;
   pairCode(): Promise<PairCodeFrame>;
   /** 改名字 / Rename any device (D84); the home's is a display name beside its host name (D155). */
   rename(device: string, name: string): RenameResult;
@@ -273,6 +275,8 @@ export function webAbilityOf(p: {
   native: Awaited<ReturnType<NativeBrowserProbe>>;
   platform: string;
   browser?: { setup(): BrowserSetup };
+  /** Test seam: in Ducter's container image. */
+  image?: boolean;
 }): DeviceAbility {
   const { env } = p;
   const pinned = webPinned(env);
@@ -286,18 +290,26 @@ export function webAbilityOf(p: {
   // cua-driver needed. detail names whose tools ("codex" | "claude").
   if (p.native && !cuaOnly) return { id: "web", state: pinned === "on" ? "on" : savedOff() ? "off" : "on", detail: p.native, where: "chrome" };
   if (ducterMode && !cuaOnly) {
+    // In Ducter's own container this is an experiment, and its chip says so (box.md).
+    const trial = p.image ?? inImage() ? { experimental: true as const } : {};
     const s = p.browser!.setup();
     switch (s.state) {
       case "ready":
-        return { id: "web", state: pinned === "on" || !savedOff() ? "on" : "off", detail: s.version, where: "ducter" };
+        return { id: "web", state: pinned === "on" || !savedOff() ? "on" : "off", detail: s.version, where: "ducter", ...trial };
       case "installing":
-        return { id: "web", state: "on", where: "ducter", setup: "installing" };
+        return { id: "web", state: "on", where: "ducter", ...trial, setup: "installing" };
       case "deps":
-        return { id: "web", state: "unavailable", reason: s.why === "sandbox" ? "browser_sandbox" : "browser_deps", detail: s.command, where: "ducter" };
+        return { id: "web", state: "unavailable", reason: s.why === "sandbox" ? "browser_sandbox" : s.why === "image" ? "browser_image" : "browser_deps", detail: s.command, where: "ducter", ...trial };
       case "failed":
-        return { id: "web", state: "unavailable", reason: "browser_failed", detail: s.message, where: "ducter" };
+        return { id: "web", state: "unavailable", reason: "browser_failed", detail: s.message, where: "ducter", ...trial };
       case "missing":
-        return { id: "web", state: "off", where: "ducter" };
+        return { id: "web", state: "off", where: "ducter", ...trial };
+      case "experiment":
+      case "unfenced": {
+        // Off like any other until they ask for it; asked for, it says what it would mean and waits.
+        const reason = askOf(s)!;
+        return pinned === "on" || readAbilitySettings(p.dataDir).web === true ? { id: "web", state: "unavailable", reason, detail: ASKED[reason], where: "ducter", ...trial } : { id: "web", state: "off", where: "ducter", ...trial };
+      }
     }
   }
   if ("missing" in p.cua) {
@@ -307,6 +319,15 @@ export function webAbilityOf(p: {
   if (pinned === "on") return { id: "web", state: "on", detail: p.cua.version, where: "ducter" };
   return { id: "web", state: savedOff() ? "off" : "on", detail: p.cua.version, where: "ducter" };
 }
+
+/** The question 上网 waits on in Ducter's container (browser/run.ts askHere), as the reason a card shows. */
+export const askOf = (s?: BrowserSetup) => (s?.state === "unfenced" ? ("browser_unfenced" as const) : s?.state === "experiment" ? ("browser_experiment" as const) : undefined);
+
+/** For an app from before these reasons, which shows one it doesn't know with this. */
+const ASKED = {
+  browser_experiment: "it is an experiment in a container, and nobody independent has checked its protection yet; a newer Ducter app asks you about it on this card",
+  browser_unfenced: "a harmful page could reach what Ducter keeps in this container; a newer Ducter app asks you about it on this card",
+};
 
 /**
  * D157: a computer that doesn't sleep keeps long work going. A server or a desktop Mac does; a
@@ -564,7 +585,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
   const offAnywhere = o.anywhere?.onChange(changed);
   const offHandsets = o.handsets?.onChange(changed);
 
-  async function setAbility(device: string, ability: AbilityId, on: boolean, named?: { token: string; hostname: string }): Promise<AbilityResult> {
+  async function setAbility(device: string, ability: AbilityId, on: boolean, named?: { token: string; hostname: string }, anyway = false): Promise<AbilityResult> {
     const res = (ok: boolean, reason?: AbilityReason, detail?: string): AbilityResult => ({
       t: "ability_result",
       device,
@@ -615,17 +636,31 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
       if (!link?.online()) return res(false, "offline");
       if (a.reason === "worker_old") return res(false, "worker_old");
       try {
-        const r = await link.call<{ ok: boolean; reason?: AbilityReason; detail?: string }>("ability", { id: "web", on }, 30_000);
+        const r = await link.call<{ ok: boolean; reason?: AbilityReason; detail?: string }>("ability", { id: "web", on, ...(anyway ? { anyway: true } : {}) }, 30_000);
         changed();
         return res(!!r?.ok, r?.ok ? undefined : (r?.reason ?? "failed"), r?.detail);
       } catch (e) {
         return res(false, "failed", (e as Error).message);
       }
     }
+    const ask = ability === "web" && d.home ? askOf(o.browser?.setup()) : undefined;
+    if (ask) {
+      if (envPinned() === "off") return res(false, "env_off");
+      if (!on || !anyway) {
+        writeAbilitySettings(o.dataDir, { web: on });
+        changed();
+        return on ? res(false, ask, ASKED[ask]) : res(true);
+      }
+      writeAbilitySettings(o.dataDir, { web: true });
+      keepContainerYes(o.dataDir, ask === "browser_unfenced" ? "none" : "fence");
+      if (o.browser!.setup().state !== "ready") void o.browser!.install();
+      changed();
+      return res(true);
+    }
     // D151: adding Browse the web on a server installs Ducter's browser (again, after a failure or
     // once the missing libraries are there). The choice is saved at once; the frame says
     // 正在准备 / Getting it ready until it is.
-    if (ability === "web" && on && d.home && a.where === "ducter" && (a.state === "off" || a.reason === "browser_deps" || a.reason === "browser_sandbox" || a.reason === "browser_failed")) {
+    if (ability === "web" && on && d.home && a.where === "ducter" && (a.state === "off" || a.reason === "browser_deps" || a.reason === "browser_sandbox" || a.reason === "browser_image" || a.reason === "browser_failed")) {
       if (envPinned() === "off") return res(false, "env_off");
       writeAbilitySettings(o.dataDir, { web: true });
       if (o.browser!.setup().state !== "ready") void o.browser!.install();
@@ -637,6 +672,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
       case "web":
         if (envPinned()) return res(false, "env_off");
         writeAbilitySettings(o.dataDir, { web: on });
+        if (!on) keepContainerYes(o.dataDir, undefined); // the next on asks again
         changed();
         return res(true);
       case "call":

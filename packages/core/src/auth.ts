@@ -11,6 +11,7 @@
 // - Remote /ws needs `Authorization: Bearer dvc.…` (or X-Ducter-Device); remote /mcp needs
 //   X-Ducter-Device next to its own role bearer.
 // Tokens and codes are never logged.
+import { fromOurs } from "@ducter/protocol/src/local-key.ts";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
@@ -425,8 +426,11 @@ const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 /** A reverse proxy or tunnel on this box connects from loopback; these headers give it away. */
 const PROXY_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "via", "cf-connecting-ip", "tailscale-user-login"];
 
-/** On this machine, not relayed: the peer and the Host are loopback and no proxy says otherwise. */
-export function isLocalRequest(req: Request, peerIp: string | undefined): boolean {
+/** Ours, on this machine: the peer and the Host are loopback, no proxy says otherwise, and in the
+ *  container image it shows this folder's key (local-key.ts): Ducter's Chrome is on that loopback too. */
+export const isLocalRequest = (req: Request, peerIp: string | undefined): boolean => onLoopback(req, peerIp) && fromOurs(req.headers);
+
+function onLoopback(req: Request, peerIp: string | undefined): boolean {
   if (!peerIp || !LOOPBACK_IP.test(peerIp)) return false;
   if (!LOOPBACK_HOST.test(req.headers.get("host") ?? "")) return false;
   for (const name of req.headers.keys()) if (isProxyHeader(name.toLowerCase())) return false;
@@ -537,6 +541,8 @@ export function createGate(opts: { auth: DeviceAuth; trustLoopback?: boolean; pe
       }
       if (local) return { pass: true, via: "local" };
       if (url.pathname === "/health") return { pass: false, response: json(200, { ok: true }) };
+      // An agent on this machine has its own key for its tools, which /mcp reads itself.
+      if (trust && url.pathname === "/mcp" && onLoopback(req, peerIp)) return { pass: true, via: "local" };
       const token = tokenOf(req, url.pathname);
       const device = token ? opts.auth.verify(token) : undefined;
       // D1072: a device that offers a token the home no longer knows (removed, or paired with

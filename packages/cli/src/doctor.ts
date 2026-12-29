@@ -1,5 +1,6 @@
 // `ducter doctor`: what this Mac has, what's missing, and the one command that fixes it.
 // Every probe goes through `Host`, so tests fake the machine (no real logins, no model calls).
+import { localHeaders } from "@ducter/protocol/src/local-key.ts";
 import { PI_INSTALL } from "@ducter/protocol/src/api-keys.ts";
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -594,7 +595,7 @@ export function realHost(): Host {
         return "free";
       } catch {
         try {
-          const r = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1500) });
+          const r = await fetch(`http://127.0.0.1:${port}/health`, { headers: localHeaders(), signal: AbortSignal.timeout(1500) });
           const j: any = await r.json();
           return j?.ok === true && typeof j.headSeq === "number" ? "ducter" : "busy";
         } catch {

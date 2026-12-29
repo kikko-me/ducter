@@ -53,6 +53,7 @@ import { openDeviceAuth } from "@ducter/core/src/auth.ts";
 import { probeHarnesses } from "@ducter/core/src/harness-probe.ts";
 import { cmdKey } from "./key-cmd.ts";
 import { harnessName } from "@ducter/protocol";
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { whichNow } from "@ducter/protocol/src/which.ts";
 
 declare const DUCTER_COMMIT: string | undefined; // set by build.sh via --define
@@ -974,6 +975,7 @@ export async function run(argv: string[]): Promise<number | "running"> {
         domain: args.rest?.[0],
         remove: args.remove,
         print: args.print,
+        image: inImage(),
         dnsCheck: args.dnsCheck,
         pair: () => cmdPair({ t, style, dataDir, port, json: false, running: true, wait: Boolean(process.stdout.isTTY) }),
       });
@@ -984,6 +986,7 @@ export async function run(argv: string[]): Promise<number | "running"> {
         t,
         style,
         sys: realTailscaleSys(),
+        image: inImage(),
         dataDir,
         port,
         json: args.json,
@@ -994,7 +997,7 @@ export async function run(argv: string[]): Promise<number | "running"> {
       if (ctx.target.kind === "remote") return cmdDevicesAt({ t, style, target: ctx.target, json: args.json, rest: args.rest ?? [] });
       return cmdDevices({ t, style, dataDir, json: args.json, rest: args.rest ?? [], port });
     case "ability":
-      return cmdAbility({ t, target: ctx.target, json: args.json, rest: args.rest ?? [] });
+      return cmdAbility({ t, target: ctx.target, json: args.json, rest: args.rest ?? [], ...(args.anyway ? { anyway: true } : {}) });
     case "browser":
       return cmdBrowser({ t, target: ctx.target, json: args.json, rest: args.rest ?? [] });
     case "proactive":

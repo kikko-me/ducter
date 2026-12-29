@@ -7,7 +7,10 @@
 //
 // The live view's frames ride the same path: Page.screencastFrame is a CDP event from the
 // worker's Chrome, so it reaches the user's window through the worker socket and the main.
+import { containerYes } from "./container-yes.ts";
+import { movedDownloads } from "./downloads.ts";
 import { randomBytes } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { WorkerLink, WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
 import { profileRoot } from "@ducter/protocol/src/browser-profile.ts";
@@ -103,6 +106,7 @@ export function workerBrowserOps(o: WorkerBrowserOptions): { ops: Record<string,
         const launched = await launch({
           chrome: chrome.path,
           profileDir: join(profileRoot(o.dataDir), profile),
+          yes: containerYes(o.dataDir),
           ...(chrome.version ? { version: chrome.version } : {}),
           lang: typeof a.lang === "string" ? a.lang : "en-US",
           root: process.getuid?.() === 0,
@@ -111,11 +115,12 @@ export function workerBrowserOps(o: WorkerBrowserOptions): { ops: Record<string,
           // This computer's own test hook, never the home's.
           extra: (o.env?.DUCTER_CHROME_FLAGS ?? "").trim().split(/\s+(?=--)/).filter(Boolean),
         });
-        const conn = await connect(launched.wsUrl);
-        if (!conn) {
+        const direct = await connect(launched.wsUrl);
+        if (!direct) {
           launched.proc.kill();
           throw new Error("Ducter's browser started but its DevTools port didn't answer");
         }
+        const conn = launched.downloads ? movedDownloads(direct, launched.downloads) : direct;
         if (auth) await attachProxyAuth(conn, auth);
         const key = "cdp_" + randomBytes(6).toString("hex");
         running.set(key, { conn, launched, profile });

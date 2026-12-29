@@ -5,6 +5,8 @@
 //
 // The blind rule lives here: while a live view is open on a profile, `blind(profile)` is true and
 // every task tool on it refuses before touching the page (tools.ts).
+import { containerYes } from "./container-yes.ts";
+import { movedDownloads } from "./downloads.ts";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { thisComputer } from "../this-computer.ts";
@@ -212,6 +214,7 @@ export function createBrowserHost(o: HostOptions): BrowserHost {
     const launched = await launch({
       chrome: chrome.path,
       profileDir: dir,
+      yes: containerYes(o.dataDir),
       ...(chrome.version ? { version: chrome.version } : {}),
       lang: o.lang?.() ?? "en-US",
       root: o.root ?? process.getuid?.() === 0,
@@ -220,11 +223,12 @@ export function createBrowserHost(o: HostOptions): BrowserHost {
       // One flag per "--…", so a value may hold spaces (--host-resolver-rules=MAP a b).
       extra: ((o.env ?? process.env).DUCTER_CHROME_FLAGS ?? "").trim().split(/\s+(?=--)/).filter(Boolean),
     });
-    const cdp = await connect(launched.wsUrl);
-    if (!cdp) {
+    const direct = await connect(launched.wsUrl);
+    if (!direct) {
       launched.proc.kill();
       throw new Error("Ducter's browser started but its DevTools port didn't answer");
     }
+    const cdp = launched.downloads ? movedDownloads(direct, launched.downloads) : direct;
     const v = await cdp.send("Browser.getVersion", {}, undefined, 5_000).catch(() => undefined);
     if (auth) await attachProxyAuth(cdp, auth);
     const b: RunningBrowser = { name: profile, dir, cdp, launched, sessions: new Map(), frames: new Map(), gen: ++gen };

@@ -11,6 +11,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, sep } from "node:path";
 import type { OnePasswordProblem } from "@ducter/protocol/src/saved.ts";
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { envGet } from "@ducter/protocol/src/os-env.ts";
 import { killTree, spawnNow, whichNow } from "@ducter/protocol/src/which.ts";
 
@@ -204,7 +205,8 @@ async function runOnce(argv: string[], env: Record<string, string>, call: OpCall
 }
 
 /** The one line that installs `op` on this computer, from 1Password's own page; none when only the page fits. */
-export function installLine(o: { platform?: string; arch?: string; which?: (cmd: string) => unknown } = {}): string | undefined {
+export function installLine(o: { platform?: string; arch?: string; which?: (cmd: string) => unknown; image?: boolean } = {}): string | undefined {
+  if (o.image ?? inImage()) return undefined; // no apt or sudo in the container
   const platform = o.platform ?? process.platform;
   const which = o.which ?? ((c: string) => whichNow(c));
   if (platform === "darwin") return "brew install 1password-cli";

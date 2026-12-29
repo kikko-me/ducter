@@ -1,6 +1,7 @@
 // Ducter on a server: `ducter pair`, `ducter devices`, `ducter service`, and the headless
 // banner. Pairing state lives in <dataDir>/devices.db (core/src/auth.ts), shared with the
 // running service, so these commands work whether or not it is up.
+import { localHeaders } from "@ducter/protocol/src/local-key.ts";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname, userInfo } from "node:os";
 import { sameComputer } from "@ducter/protocol";
@@ -278,7 +279,7 @@ export function formatDevices(list: Device[], t: T, style: Style, now = Date.now
 /** Workers connected to the running Ducter right now (empty when it isn't running). */
 async function awakeWorkers(port: number): Promise<Set<string>> {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/devices/online`, { signal: AbortSignal.timeout(1500) });
+    const r = await fetch(`http://127.0.0.1:${port}/devices/online`, { headers: localHeaders(), signal: AbortSignal.timeout(1500) });
     const j: any = await r.json();
     return new Set((j.workers ?? []).map((w: any) => w.deviceId));
   } catch {
@@ -804,6 +805,8 @@ export async function cmdService(o: {
   onInstalled?: () => Promise<void>;
   /** Tests: the platform, and the home folder a LaunchAgent goes under. */
   platform?: string;
+  /** In Ducter's container image (default: inImage()): Docker keeps it running. */
+  image?: boolean;
   home?: string;
   uid?: number;
   /** Tests: where a system unit goes (default /etc/systemd/system). */
@@ -821,6 +824,7 @@ export async function cmdService(o: {
   if (platform === "win32" && o.worker) return cmdTaskWorker({ t, style, host, dataDir: o.dataDir, verb, ...(o.user ? { user: o.user } : {}), ...(o.upWaitMs ? { upWaitMs: o.upWaitMs } : {}) });
   if (platform === "win32") return console.log(t("service.win.homeOnly")), 1;
   if (platform !== "linux") return console.log(t("service.linuxOnly")), 1;
+  if (o.image ?? inImage()) return console.log(t("service.image")), 1;
   // D347: root's worker is a system service (root often has no user manager: sudo, a container).
   if (o.worker && (o.uid ?? process.getuid?.()) === 0) return cmdSystemWorker({ t, style, host, dataDir: o.dataDir, verb, dir: o.systemDir ?? "/etc/systemd/system" });
   const probe = await sh(host, ["systemctl", "--user", "show-environment"]);

@@ -5,7 +5,8 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IMAGE_DATA, IMAGE_MARK } from "@ducter/protocol/src/image.ts";
+import { CHROME_PACKAGES } from "@ducter/core/src/browser/chrome.ts";
+import { IMAGE_DATA, IMAGE_MARK, IMAGE_UPDATE } from "@ducter/protocol/src/image.ts";
 
 setDefaultTimeout(20_000); // a dozen small programs a start, and a Mac looks at each new one
 
@@ -112,13 +113,35 @@ describe("the files agree", () => {
     for (const f of ["docs/install.md", "design/box.md"]) expect(read(f)).toContain("```yaml\n" + compose + "```");
   });
 
+  test("the image has exactly what the program says Ducter's own browser needs", () => {
+    const from = dockerfile.indexOf("(CHROME_PACKAGES in");
+    const run = dockerfile.slice(dockerfile.indexOf("--no-install-recommends", from) + "--no-install-recommends".length, dockerfile.indexOf("&& rm", from));
+    // Debian 13 gave some of them another name, for 64-bit time.
+    const has = run.split(/[\s\\]+/).filter(Boolean).map((p) => p.replace(/t64(?=-|$)/, ""));
+    expect(from).toBeGreaterThan(0);
+    expect(has.sort()).toEqual([...CHROME_PACKAGES].sort());
+  });
+
+  test("the line that gets a newer image is the docs' and both apps'", () => {
+    for (const f of ["docs/install.md", "apps/web/src/update-lines.ts", "apps/desktop/internal/views/devupdate.go", "packages/cli/src/i18n.ts"]) expect(read(f)).toContain(IMAGE_UPDATE);
+  });
+
   test("a release's image takes the released tarballs, after the release, and can't fail it", () => {
     const release = read(".github/workflows/release.yml");
-    const job = release.slice(release.indexOf("\n  image:\n"));
-    expect(job).toContain("needs: [meta, release]");
-    expect(job).toContain("continue-on-error: true");
-    expect(job).toContain('name="ducter-$VERSION-linux-$arch"');
-    expect(job).toContain("sha256sum -c -");
+    const at = release.indexOf("\n  image:\n");
+    const arm = release.slice(release.indexOf("\n  image-arm64:\n"), at);
+    const job = release.slice(at);
+    // Both CPUs open a page for real before either is pushed.
+    expect(job).toContain("needs: [meta, release, image-arm64]");
+    expect(job).toContain("if: needs.image-arm64.outputs.ok == 'true'");
+    expect(arm).toContain("runs-on: ubuntu-24.04-arm");
+    expect(arm.indexOf("image-check.sh")).toBeLessThan(arm.indexOf("ok=true"));
+    for (const j of [arm, job]) {
+      expect(j).toContain("continue-on-error: true");
+      expect(j).toContain("sh scripts/ci/released-linux.sh ");
+      expect(j.replace(/bash scripts\/ci\/image-check\.sh/g, "")).not.toContain("image-check.sh"); // it is bash's (dash has no pipefail)
+    }
+    expect(read("scripts/ci/released-linux.sh")).toContain("sha256sum -c -");
     expect(release.match(/packages: write/g)).toHaveLength(1);
     expect(release.indexOf("packages: write")).toBeGreaterThan(release.indexOf("\n  image:\n"));
     for (const f of ["scripts/ci/image.sh", "scripts/ci/image-check.sh"]) expect(existsSync(join(root, f))).toBe(true);

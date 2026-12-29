@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startCore, type Core } from "@ducter/core/src/core.ts";
+import { containerYes } from "@ducter/core/src/browser/container-yes.ts";
 import { cmdAbility, cmdBrowser } from "../src/browser-cmd.ts";
 import { translator } from "../src/i18n.ts";
 import { fakeChrome } from "@ducter/core/test/fake-chrome.ts";
@@ -63,6 +64,38 @@ test("missing libraries as a normal user: the one command, in Chinese too", asyn
   expect(code).toBe(1);
   expect(out.lines.join("\n")).toContain("Chrome 还缺几个系统库");
   expect(out.lines.join("\n")).toContain("sudo apt-get install -y --no-install-recommends libnss3");
+});
+
+test("in the container: the line that gets a newer image, in both languages, and no sudo", async () => {
+  const line = "docker compose pull && docker compose up -d";
+  for (const [lang, says] of [["en", "in the folder with compose.yaml"], ["zh", "在放 compose.yaml 的文件夹里"]] as const) {
+    const c = start(async () => ({ ok: false, reason: "image", command: line, missing: ["libx.so"], version: "157", path: "/x" }));
+    const out = capture();
+    const o = { t: translator(lang), target: { kind: "local" as const, port: c.port }, json: false };
+    expect(await cmdAbility({ ...o, rest: ["add", "browser"] })).toBe(1);
+    expect(await cmdBrowser({ ...o, rest: ["check"] })).toBe(1);
+    out.done();
+    const said = out.lines.join("\n");
+    expect(said.split(says)).toHaveLength(3);
+    expect(said.split(line)).toHaveLength(3);
+    expect(said).not.toMatch(/sudo|apt/);
+  }
+});
+
+test("in the container it asks first: what it is and the flag that turns it on, in both languages", async () => {
+  for (const [ask, lang, says] of [["experiment", "en", "nobody independent has checked"], ["experiment", "zh", "实验功能"], ["unfenced", "en", "experimental"], ["unfenced", "zh", "实验功能"]] as const) {
+    const c = start(async () => ({ ok: true, version: "157", path: "/x" }), { ask: () => (containerYes(dir) ? undefined : ask) });
+    const o = { t: translator(lang), target: { kind: "local" as const, port: c.port }, json: false, rest: ["add", "browser"] };
+    const out = capture();
+    expect(await cmdAbility(o)).toBe(1);
+    expect(out.lines).toHaveLength(2);
+    expect(out.lines[0]).toContain(says);
+    expect(out.lines[1]).toBe("  ducter ability add browser --anyway");
+    expect(await cmdAbility({ ...o, anyway: true })).toBe(0);
+    out.done();
+    await c.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("browser sites with nothing set up, and the usage line", async () => {

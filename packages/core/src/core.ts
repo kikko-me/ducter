@@ -1,4 +1,6 @@
 // Assembles the control plane: Log, registry, decisions, living message, MCP hub, WS server.
+import { ensureLocalKey } from "@ducter/protocol/src/local-key.ts";
+import { keepFromChrome } from "./browser/run.ts";
 import { createPrMerges } from "./pr-merges.ts";
 import { runtimeOf } from "../../protocol/src/keeps.ts";
 import { createPreviews, loopbackOf } from "./preview.ts";
@@ -884,6 +886,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   settleMove(dataDir); // what was let in beside it takes its place first (D1211)
   const why = cantRun(dataDir);
   if (why) throw new Error(why);
+  ensureLocalKey(dataDir);
   // Owner-only when we create it: it holds the Log, worktrees, browser profiles, the key file.
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   // An existing dir from an older install (0755/0775) is tightened too, when it is ours.
@@ -5557,6 +5560,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   const port = server.port!;
   listening = port;
+  keepFromChrome(port);
   // D1099: a home that never counted reads it once from the Log, after the start's own work.
   const goingFirst = setTimeout(() => void going.backfill(tasks.onHand().tasks).catch((err) => console.warn("[going] couldn't read the Log:", err)), 30_000);
   goingFirst.unref?.();

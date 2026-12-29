@@ -15,6 +15,7 @@
 // `--receive <file>` checks it into a fresh data folder and says what is still to be redone.
 // D1210: the switch-over and the way back (design/move.md §5a). Who may run is decided only by
 // packages/core/src/move-state.ts; this file asks, sends and says.
+import { localHeaders } from "@ducter/protocol/src/local-key.ts";
 import { Database } from "bun:sqlite";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -759,7 +760,7 @@ type Here = { away?: string };
 async function runsHere(c: MoveCtx): Promise<Here | undefined> {
   if (!c.port) return undefined;
   try {
-    const h = (await (await fetch(`http://127.0.0.1:${c.port}/health`, { signal: AbortSignal.timeout(1500) })).json()) as Here & { ok?: boolean };
+    const h = (await (await fetch(`http://127.0.0.1:${c.port}/health`, { headers: localHeaders(), signal: AbortSignal.timeout(1500) })).json()) as Here & { ok?: boolean };
     const pid = (readAlive(c.dataDir) as { pid?: number } | undefined)?.pid;
     return h.ok && pidAlive(pid) ? h : undefined;
   } catch {

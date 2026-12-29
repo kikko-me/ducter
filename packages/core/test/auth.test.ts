@@ -1,3 +1,4 @@
+import { ensureLocalKey, localHeaders, useLocalKey } from "@ducter/protocol/src/local-key.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 // Pairing codes, device tokens, and the gate in front of core's routes. No model calls.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -419,6 +420,28 @@ describe("gate on a real server", () => {
     expect((await post({ ...REMOTE, ...role, "x-ducter-device": r.token })).status).not.toBe(401);
     expect((await post({ ...REMOTE, authorization: `Bearer ${r.token}` })).status).toBe(401); // a device token is not a role token
     expect((await post(role)).status).not.toBe(401); // local harness, as today
+  });
+
+  test("in the container image /mcp answers a caller on this machine only by its own key: none, a wrong one, or the port's own is refused", async () => {
+    const core = boot();
+    useLocalKey(core.dataDir, true);
+    try {
+      ensureLocalKey(core.dataDir);
+      const role = core.mcp.configFor("partner").headers!.Authorization!;
+      const post = async (headers: Record<string, string>) => {
+        const r = await fetch(`http://127.0.0.1:${core.port}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
+        return { status: r.status, tools: (await r.text()).includes('"tools"') };
+      };
+      const no = { status: 401, tools: false };
+      expect(await post({})).toEqual(no);
+      expect(await post({ authorization: "Bearer not-a-real-key" })).toEqual(no);
+      expect(await post({ authorization: role.slice(0, -1) + (role.endsWith("A") ? "B" : "A") })).toEqual(no);
+      expect(await post(localHeaders())).toEqual(no); // the command line's key opens the port, not the tools
+      expect(await post({ authorization: role })).toEqual({ status: 200, tools: true });
+      expect((await fetch(`http://127.0.0.1:${core.port}/devices/online`, { headers: { authorization: role } })).status).toBe(401); // nor the tools' key the port
+    } finally {
+      useLocalKey(undefined);
+    }
   });
 
   test("createGate honours trustLoopback: false (every caller needs a token)", async () => {

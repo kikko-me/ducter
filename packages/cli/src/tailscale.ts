@@ -141,6 +141,8 @@ interface Opts {
   port: number;
   json: boolean;
   remove?: boolean;
+  /** In Ducter's container image: Tailscale goes outside it. */
+  image?: boolean;
   pair?: () => Promise<number>;
   /** Seconds to wait for https://<name>/health (the first certificate takes a few seconds). */
   waitS?: number;
@@ -166,6 +168,7 @@ export async function cmdTailscale(o: Opts): Promise<number> {
     return code;
   };
   if (sys.platform !== "linux" && sys.platform !== "darwin") return fail(t("ts.platform"), "ducter pair");
+  if (o.image && !o.remove) return fail(t("ts.image", { port: o.port }), "https://tailscale.com/download");
 
   const bin = findTailscale(sys);
   const install = sys.platform === "darwin" ? "https://tailscale.com/download/mac" : "curl -fsSL https://tailscale.com/install.sh | sh";

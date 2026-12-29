@@ -44,6 +44,7 @@ test("what runs: a job is left out only when every changed file says so", () => 
   expect(runs("packages/runner/src/session-link.ts").link).toBe("true");
   expect(runs("packages/cli/src/hold.ts").link).toBe("true");
   expect(runs("packages/core/src/saved/fill.ts").browser).toBe("true");
+  expect(runs("packages/core/src/browser/run.ts")).toMatchObject({ browser: "true", image: "true" });
   expect(runs("docker/ducter.sh")).toMatchObject({ desktop: "false", image: "true" });
   expect(runs()).toEqual({ desktop: "true", android: "true", link: "true", browser: "true", image: "true" }); // the list couldn't be read
 });

@@ -169,10 +169,15 @@ jobs:
   # Ducter's container image, built and really run (design/box.md): only where the image or what its
   # start needs changes, and for a release. release.yml runs the same check before it pushes one.
   image:
-    name: container image
+    name: container image (${{ matrix.arch }})
     needs: what
     if: ${{ needs.what.outputs.image == 'true' }}
-    runs-on: ubuntu-latest
+    # Both CPUs for real: Chrome is another build on each.
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ arch: amd64, on: ubuntu-latest }, { arch: arm64, on: ubuntu-24.04-arm }]
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
@@ -181,8 +186,8 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: sh scripts/install.sh --linux "$RUNNER_TEMP/linux"
       - uses: docker/setup-buildx-action@v3
-      - run: sh scripts/ci/image.sh "$RUNNER_TEMP/linux" 0.0.0-ci --platform linux/amd64 --load --tag ducter:check
-      - run: sh scripts/ci/image-check.sh ducter:check
+      - run: sh scripts/ci/image.sh "$RUNNER_TEMP/linux" 0.0.0-ci --platform linux/${{ matrix.arch }} --load --tag ducter:check
+      - run: bash scripts/ci/image-check.sh ducter:check
 
   go:
     name: desktop (Go)

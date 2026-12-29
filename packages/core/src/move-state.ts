@@ -182,6 +182,9 @@ export function isNewHome(dataDir: string): boolean {
   }
 }
 
+/** The person's yes to Ducter's browser in its container (browser/container-yes.ts): for the computer it was given on. */
+export const CONTAINER_YES = "browser-in-container.json";
+
 /** What a move never carries: it stays with this computer, or is made again there (D504 §2). */
 export const NOT_CARRIED = new Set([
   "accounts",
@@ -189,6 +192,7 @@ export const NOT_CARRIED = new Set([
   "alive.json",
   "bin",
   "browser",
+  CONTAINER_YES,
   "checks",
   "doctor-data",
   FOLDER_NAME, // the Ducter folder (projects, working copies) when it is in here: code stays where it is
@@ -201,6 +205,7 @@ export const NOT_CARRIED = new Set([
   "kept-keys",
   "key-grants.json",
   "link.db",
+  "local-key", // made again there
   "login-path", // this computer's own folders of programs (agent-path.ts)
   ...MOVE_FILES,
   "own-phone.json",

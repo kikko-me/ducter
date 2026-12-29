@@ -364,7 +364,7 @@ On a Linux server (a VPS with no screen) your AI agent has no browser of its own
 brings one: **Ducter's own browser**, a real Chrome that runs on the server with no window.
 
 - **Adding it is one tap.** Tap **+ Browse** on the server's card in Devices.
-  Ducter downloads Chrome (about 170 MB, the first time only) and says **Getting ready…** until
+  Ducter downloads Chrome (about 210 MB, the first time only) and says **Getting ready…** until
   it can start. From a terminal, `ducter ability add browser` does the same.
 - **If the server lacks a few system libraries**, and Ducter doesn't run as root, it can't
   install them itself. The card says so under its chips, with the one line to run on the server
@@ -372,6 +372,8 @@ brings one: **Ducter's own browser**, a real Chrome that runs on the server with
 - **On Ubuntu 23.10 and later** (24.04 included), the system doesn't let a normal user's Chrome
   start its security sandbox. The card says so with one line to run on the server once: it
   allows only Ducter's copy of Chrome, and keeps the sandbox on. Run it, then **Try again**.
+- **In a container** ([on a NAS, say](install.md#on-a-nas-or-any-computer-with-docker)) it is experimental and
+  works a little differently: see [In a container](#browsing-in-a-container-experimental) below.
 - **Its profile is its own**, kept on the server, separate from any Chrome of yours. Sites you
   sign into stay signed in for later tasks.
 - **Files a page downloads** land in the task's own folder.
@@ -420,6 +422,36 @@ there. **Sign out** forgets one site's sign-in on the server; **Clear all** forg
 
 Good to know: sites see a server's address, which some treat with suspicion; you may get a
 "confirm it's you" check or a puzzle the first time. Solve it in the same live view.
+
+### Browsing in a container (experimental)
+
+Browsing the web also works when Ducter runs [in Docker](install.md#on-a-nas-or-any-computer-with-docker).
+**It is an experiment, and off until you turn it on.** Ducter protects you there in a way of its own, and
+nobody independent has checked that protection yet.
+
+**Turning it on.** Tap **+ Browse (experimental)** on the computer's card. It says what is protected and what
+isn't, and asks once on each computer: **Turn it on** or **Leave it off**. From a terminal,
+`ducter ability add browser` says the same, and `ducter ability add browser --anyway` turns it on. There is
+nothing to install and no extra right to give; never give the container `privileged` for this.
+
+**Turning it off.** Tap **Browse (experimental)** again, or run `ducter ability remove browser`. The next time
+you turn it on, it asks again.
+
+Docker doesn't let Chrome start its own security sandbox, so Ducter puts up a fence of its own around it.
+
+| If a harmful page broke out of Chrome | |
+|---|---|
+| The sign-ins, keys and conversation Ducter keeps there, your tasks' files | The fence is there to keep it out |
+| Controlling Ducter | The fence is there to keep it out |
+| The sites you signed in to in this browser | **Not protected** |
+| Your home network | **Not protected** |
+| A page a task is serving, another partner's Chrome | **Not protected** |
+
+The fence needs Linux 5.13 or later. On an older system, common on NAS boxes, there is none, and the card says
+so before you choose: a harmful page could then reach everything Ducter keeps in the container.
+
+If the card says the image is older than Chrome needs,
+[update the container](install.md#on-a-nas-or-any-computer-with-docker), then **Try again**.
 
 ### Going out through your own address
 

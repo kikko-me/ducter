@@ -5,14 +5,19 @@
 // Install, in one tap from Devices or `ducter ability add browser`:
 //   1. the Stable `chrome` build for this platform from Chrome for Testing's JSON index;
 //   2. unpacked with `unzip`, else Python's zipfile (Ubuntu ships python3, not always unzip);
-//   3. Linux: the system libraries in the zip's own deb.deps. As root Ducter installs the missing
-//      ones with apt-get (t64 names on Ubuntu 24.04) plus CJK fonts; as a normal user it says the
-//      one `sudo apt-get install` line to run;
+//   3. Linux: the system libraries it needs (CHROME_PACKAGES, and any new one the zip's own deb.deps
+//      names). As root Ducter installs the missing ones with apt-get (t64 names on Ubuntu 24.04); as
+//      a normal user it says the one `sudo apt-get install` line to run. The container image
+//      carries them, so there the way to more is a newer image;
 //   4. one headless start that answers CDP, then installed.json records it.
+import { containerYes, type YesTo } from "./container-yes.ts";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
+import { IMAGE_UPDATE, inImage } from "@ducter/protocol/src/image.ts";
 import { whichNow } from "@ducter/protocol/src/which.ts";
 import { exitFlags, type ExitProxy } from "@ducter/protocol/src/browser-exit.ts";
+import { chromeRun, chromeWall, downloadsOf } from "./run.ts";
 
 type Env = Record<string, string | undefined>;
 export type Exec = (argv: string[], opts?: { timeoutMs?: number; env?: Record<string, string>; signal?: AbortSignal }) => Promise<{ code: number; out: string }>;
@@ -98,9 +103,19 @@ const defaultExec: Exec = async (argv, opts = {}) => {
   }
 };
 
-/** deb.deps lines → package names: versions dropped, the first of alternatives, no wget/xdg-utils. */
+/**
+ * What Chrome with no window needs of a Linux system, as Debian names it (docker/Dockerfile installs
+ * the same list; scripts/image.test.ts holds the two together).
+ */
+export const CHROME_PACKAGES = [
+  "libasound2", "libatk-bridge2.0-0", "libatk1.0-0", "libatspi2.0-0", "libcairo2", "libcups2", "libcurl3-gnutls", "libdbus-1-3", "libexpat1",
+  "libgbm1", "libglib2.0-0", "libnspr4", "libnss3", "libpango-1.0-0", "libudev1", "libx11-6", "libxcb1", "libxcomposite1", "libxdamage1",
+  "libxext6", "libxfixes3", "libxkbcommon0", "libxrandr2", "fonts-liberation", "fonts-noto-cjk",
+];
+
+/** deb.deps lines → package names: versions dropped, the first of alternatives; none that only a window or Chrome's own installer uses. */
 export function debPackages(debDeps: string): string[] {
-  const skip = new Set(["wget", "xdg-utils", "libc6", "ca-certificates"]);
+  const skip = new Set(["wget", "xdg-utils", "libc6", "ca-certificates", "libgtk-3-0", "libvulkan1"]);
   return debDeps
     .split("\n")
     .map((l) => l.split("|")[0]!.replace(/\(.*?\)/g, "").trim())
@@ -131,10 +146,16 @@ export async function aptNames(pkgs: string[], exec: Exec = defaultExec): Promis
 
 export type InstallStep = "download" | "unpack" | "libraries" | "check";
 
+/** What stands in the way of Ducter's browser here, with the one line to run; or how setting it up failed. */
+export const setupTrouble = (r: Exclude<InstallResult, { ok: true }>): { state: "deps"; command: string; why?: "sandbox" | "image" } | { state: "failed"; message: string } =>
+  r.reason === "failed" ? { state: "failed", message: r.message } : { state: "deps", command: r.command, ...(r.reason === "deps" ? {} : { why: r.reason }) };
+
 export type InstallResult =
   | { ok: true; version: string; path: string; installedLibs?: string[] }
   | { ok: false; reason: "deps"; command: string; missing: string[]; version: string; path: string }
   | { ok: false; reason: "sandbox"; command: string; version: string; path: string }
+  /** In the container image: it lacks a library, and a newer image is the way to it. */
+  | { ok: false; reason: "image"; command: string; missing: string[]; version: string; path: string }
   | { ok: false; reason: "failed"; message: string };
 
 /** Where Ubuntu 23.10+ keeps the switch that stops unprivileged user namespaces (AppArmor). */
@@ -154,8 +175,8 @@ export function sandboxCommand(dataDir: string): string {
 }
 
 /** Chrome's sandbox can't start here for a normal user, and Ducter's profile isn't in place. */
-export function sandboxBlocked(o: { root?: boolean; read?: (p: string) => string | undefined; exists?: (p: string) => boolean } = {}): boolean {
-  if (o.root) return false; // root runs Chrome with --no-sandbox
+export function sandboxBlocked(o: { root?: boolean; image?: boolean; read?: (p: string) => string | undefined; exists?: (p: string) => boolean } = {}): boolean {
+  if (o.root || (o.image ?? inImage())) return false; // run.ts: Chrome starts without it there
   const read = o.read ?? ((p: string) => (existsSync(p) ? readFileSync(p, "utf8") : undefined));
   const exists = o.exists ?? existsSync;
   return (read(USERNS_SWITCH) ?? "").trim() === "1" && !exists(APPARMOR_PROFILE);
@@ -169,6 +190,8 @@ export interface InstallOptions {
   exec?: Exec;
   /** Running as root (installs system libraries itself). */
   root?: boolean;
+  /** In Ducter's container image (default: inImage()). */
+  image?: boolean;
   /** Tests: whether Chrome's sandbox is blocked here (default: sandboxBlocked()). */
   sandboxBlocked?: () => boolean;
   /** The start check (default: launch headless once and ask CDP for its version). */
@@ -258,12 +281,13 @@ export async function installChrome(o: InstallOptions): Promise<InstallResult> {
   if (plat.startsWith("linux")) {
     o.onStep?.("libraries");
     const missing = await missingLibs(chrome, exec);
+    if (missing.length && (o.image ?? inImage())) {
+      return { ok: false, reason: "image", command: IMAGE_UPDATE, missing, version, path: chrome };
+    }
     if (missing.length) {
       const depsFile = join(target, `chrome-${plat}`, "deb.deps");
-      const pkgs = existsSync(depsFile) ? debPackages(readFileSync(depsFile, "utf8")) : ["libnss3", "libgbm1", "libatk-bridge2.0-0", "libcups2", "libxkbcommon0", "libasound2"];
-      const names = await aptNames(pkgs, exec);
-      const fonts = ["fonts-liberation", "fonts-noto-cjk"];
-      const all = [...new Set([...names, ...fonts])];
+      const pkgs = [...CHROME_PACKAGES, ...(existsSync(depsFile) ? debPackages(readFileSync(depsFile, "utf8")) : [])];
+      const all = await aptNames([...new Set(pkgs)], exec);
       if (!o.root) {
         return { ok: false, reason: "deps", command: `sudo apt-get install -y --no-install-recommends ${all.join(" ")}`, missing, version, path: chrome };
       }
@@ -308,6 +332,8 @@ export interface LaunchOptions {
   platform?: string;
   /** Show a window (debugging on a Mac); default headless. */
   headed?: boolean;
+  /** What the person said yes to in Ducter's container (container-yes.ts); none: Chrome doesn't start there. */
+  yes?: YesTo | undefined;
   /**
    * D840: this computer's Exit, as stored on it: a proxy for every site (`--proxy-server`) or
    * only the listed ones (a `data:` PAC), plus the WebRTC policy. Never a password: a proxy
@@ -336,8 +362,6 @@ export function chromeArgs(o: LaunchOptions): string[] {
     `--lang=${o.lang ?? "en-US"}`,
     ...(o.version ? [`--user-agent=${plainUserAgent(o.version, o.platform)}`] : []),
     ...((o.platform ?? process.platform) === "darwin" ? ["--use-mock-keychain"] : []),
-    // Chrome refuses to run as root with its sandbox; Ducter run as a normal user keeps it.
-    ...(o.root ? ["--no-sandbox"] : []),
     // D840: the Exit, before the test hook, so DUCTER_CHROME_FLAGS still wins in a demo.
     ...(o.exit ? exitFlags(o.exit) : []),
     ...(o.extra ?? []),
@@ -349,18 +373,26 @@ export function chromeArgs(o: LaunchOptions): string[] {
 export interface Launched {
   proc: ReturnType<typeof Bun.spawn>;
   wsUrl: string;
+  /** The one folder this Chrome may save to, when that isn't the task's (downloads.ts). */
+  downloads?: string;
 }
 
 /**
  * A Ducter browser left running on this profile by a Ducter that didn't stop cleanly (a crash, a
  * kill -9) holds the profile, and a new Chrome on it exits at once. Chrome's SingletonLock names
  * its pid ("<host>-<pid>"); when that process is a Chrome on this very profile, quit it.
+ * In a container the host is the container's: a lock of another one belongs to the container this
+ * one replaced, and Chrome would refuse the profile as open on another computer. It goes.
  */
-export async function quitStale(profileDir: string, exec: Exec = defaultExec): Promise<boolean> {
+export async function quitStale(profileDir: string, exec: Exec = defaultExec, here: { image: boolean; host: string } = { image: inImage(), host: hostname() }): Promise<boolean> {
   let target: string;
   try {
     target = readlinkSync(join(profileDir, "SingletonLock"));
   } catch {
+    return false;
+  }
+  if (here.image && target.slice(0, target.lastIndexOf("-")) !== here.host) {
+    for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) rmSync(join(profileDir, f), { force: true });
     return false;
   }
   const pid = Number(target.split("-").pop());
@@ -390,12 +422,17 @@ export async function quitStale(profileDir: string, exec: Exec = defaultExec): P
 
 /** Start Chrome on a profile and wait for its DevTools endpoint (a fresh DevToolsActivePort). */
 export async function launchChrome(o: LaunchOptions, timeoutMs = 20_000): Promise<Launched> {
+  if (inImage() && !o.yes) throw new Error("Ducter's browser in its container is an experiment and nobody has turned it on: Browse the web (上网) on this computer's card in Devices asks");
   mkdirSync(o.profileDir, { recursive: true, mode: 0o700 });
   await quitStale(o.profileDir);
   const portFile = join(o.profileDir, "DevToolsActivePort");
   rmSync(portFile, { force: true });
   // Chrome's own messages go beside the profile (a file, so a full pipe never stalls it).
-  const proc = Bun.spawn([o.chrome, ...chromeArgs(o)], { stdout: "ignore", stderr: Bun.file(`${o.profileDir}.log`), stdin: "ignore" });
+  // In the image's fence it saves downloads to a folder of its own (downloads.ts).
+  const downloads = inImage() && chromeWall({ root: o.root }) === "fence" ? downloadsOf(o.profileDir) : undefined;
+  if (downloads) mkdirSync(downloads, { recursive: true, mode: 0o700 });
+  const run = chromeRun(o.chrome, chromeArgs(o), { root: o.root, write: [o.profileDir, ...(downloads ? [downloads] : [])], bare: o.yes === "none" });
+  const proc = Bun.spawn(run.argv, { ...(run.env ? { env: run.env } : {}), stdout: "ignore", stderr: Bun.file(`${o.profileDir}.log`), stdin: "ignore" });
   const until = Date.now() + timeoutMs;
   const { parseActivePort } = await import("./cdp.ts");
   while (Date.now() < until) {
@@ -404,7 +441,7 @@ export async function launchChrome(o: LaunchOptions, timeoutMs = 20_000): Promis
     }
     if (existsSync(portFile)) {
       const url = parseActivePort(readFileSync(portFile, "utf8"));
-      if (url) return { proc, wsUrl: url };
+      if (url) return { proc, wsUrl: url, ...(downloads ? { downloads } : {}) };
     }
     await Bun.sleep(100);
   }
@@ -418,7 +455,7 @@ export async function checkChrome(chrome: string, dataDir: string, platform: str
   rmSync(profileDir, { recursive: true, force: true });
   let launched: Launched | undefined;
   try {
-    launched = await launchChrome({ chrome, profileDir, platform, root: process.getuid?.() === 0 });
+    launched = await launchChrome({ chrome, profileDir, platform, root: process.getuid?.() === 0, yes: containerYes(dataDir) });
     const { connectCdp } = await import("./cdp.ts");
     const cdp = await connectCdp(launched.wsUrl);
     const v = await cdp?.send("Browser.getVersion").catch(() => undefined);

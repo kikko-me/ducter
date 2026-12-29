@@ -3,6 +3,7 @@
 // reply, `ducter tail` follows the conversation or one task, `ducter answer` answers a
 // decision, `ducter open <task>` shows a task in the app. Each speaks the apps' protocol over
 // the client WebSocket (client.ts), so a lead agent can work Ducter without anyone relaying.
+import { localKeyMissing } from "@ducter/protocol/src/local-key.ts";
 import { withoutMarks } from "../../protocol/src/marked-note.ts";
 import { replacedBy } from "@ducter/protocol/src/replaced.ts";
 import { basename, resolve } from "node:path";
@@ -56,7 +57,7 @@ const withHome = (c: TalkCtx, o: object) => ({ ...o, home: homeJson(targetOf(c))
 export async function notReached(t: T, target: Target): Promise<string> {
   // A port that answers its health check is running: a greeting that didn't come is "no answer",
   // never "isn't running, start it" (the person would start a second one).
-  if (target.kind === "local") return t((await answersHealth(target.port)) ? "status.noAnswer" : "status.notRunning", { port: target.port });
+  if (target.kind === "local") return t(!(await answersHealth(target.port)) ? "status.notRunning" : localKeyMissing() ? "status.notOurs" : "status.noAnswer", { port: target.port });
   const why = await whyUnreached(target);
   const vars = { name: target.name, address: target.address };
   return t(why === "revoked" ? "home.revoked" : why === "unreachable" ? "home.unreachable" : "home.noGreeting", vars);

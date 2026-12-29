@@ -578,7 +578,7 @@ func (a *App) reasonLine(c *ui.Context, text string) {
 
 func (a *App) reasonText(reason string) string {
 	switch reason {
-	case "cua_missing", "cua_old", "env_off", "failed", "browser_deps", "browser_sandbox", "worker_old", "offline":
+	case "cua_missing", "cua_old", "env_off", "failed", "browser_deps", "browser_sandbox", "browser_image", "browser_unfenced", "browser_experiment", "worker_old", "offline":
 		return a.L.T("ability.reason." + reason)
 	case "home_only":
 		return a.L.T("ability.reason.home_only", a.S.PersonaName)
@@ -709,6 +709,9 @@ func (a *App) drainAbilityResults() {
 		case r.Ability == protocol.AbilityRemote && r.On && r.Reason == "no_address":
 			// D228: no tunnel made yet: on is the guided setup.
 			a.beginAnywhere()
+		case r.Reason == "browser_unfenced", r.Reason == "browser_experiment":
+			// Asked back, not refused: its card has the note and the second tap.
+			delete(d.refused, key)
 		default:
 			d.refused[key] = r
 		}

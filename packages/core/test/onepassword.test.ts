@@ -838,6 +838,7 @@ describe("the pieces", () => {
     expect(["github.com", "t.co", "x.ai", "web.de", "go.com", "192.168.1.1"].filter(sharedSuffix)).toEqual([]);
     expect(installLine({ platform: "darwin" })).toBe("brew install 1password-cli");
     expect(installLine({ platform: "linux", arch: "x64", which: (c) => c === "apt" })).toContain("1password-cli-amd64-latest.deb");
+    expect(installLine({ platform: "linux", arch: "x64", which: (c) => c === "apt", image: true })).toBeUndefined(); // no apt or sudo to run in a container
     expect(installLine({ platform: "linux", arch: "riscv64", which: () => true })).toBeUndefined();
   });
 

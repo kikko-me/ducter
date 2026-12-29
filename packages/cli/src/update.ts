@@ -10,6 +10,7 @@
 //
 // With a Ducter running here, the work goes through it (it waits for a safe point and logs every
 // step); without one (a worker machine, or Ducter stopped), this process does the staged update.
+import { localHeaders } from "@ducter/protocol/src/local-key.ts";
 import { existsSync } from "node:fs";
 import pkg from "../package.json" with { type: "json" };
 import { arch as osArch, platform as osPlatform } from "node:os";
@@ -503,7 +504,7 @@ async function homeBack(target: Target, v: string, ms: number, phase: (p: string
       if (failed) return failed;
       if (target.kind === "local") {
         try {
-          const r = await fetch(`http://127.0.0.1:${target.port}/health`, { signal: AbortSignal.timeout(1500) });
+          const r = await fetch(`http://127.0.0.1:${target.port}/health`, { headers: localHeaders(), signal: AbortSignal.timeout(1500) });
           const j: any = await r.json();
           if (j?.version === v) return { ok: true };
         } catch {}

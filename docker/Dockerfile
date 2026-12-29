@@ -12,7 +12,17 @@ ARG REVISION=
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       tini ca-certificates curl git openssh-client procps lsof tzdata \
-      poppler-utils fonts-noto-cjk pipx \
+      poppler-utils pipx \
+ && rm -rf /var/lib/apt/lists/*
+
+# What Ducter's own browser needs (CHROME_PACKAGES in packages/core/src/browser/chrome.ts, under Debian 13's
+# names; scripts/image.test.ts holds the two together). Chrome itself is downloaded into /data on the first tap.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 \
+      libcurl3t64-gnutls libdbus-1-3 libexpat1 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 \
+      libudev1 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+      fonts-liberation fonts-noto-cjk \
  && rm -rf /var/lib/apt/lists/*
 
 # ssh refuses a user id the system has no name for, and looks for ~/.ssh where /etc/passwd says home
@@ -26,6 +36,8 @@ RUN awk -F: '{ print; seen[$3] = 1 } END { \
 
 COPY --from=bundle --chmod=755 ${TARGETARCH}/ducter /usr/local/lib/ducter/ducter
 COPY --chmod=755 ducter.sh /usr/local/bin/ducter
+# What Ducter's Chrome runs inside of (packages/core/src/browser/run.ts). python3 is pipx's.
+COPY --chmod=755 fence.py /usr/local/lib/ducter/fence.py
 
 ENV HOME=/data USER=ducter SHELL=/bin/bash LANG=C.UTF-8 \
     PATH=/data/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \

@@ -1,8 +1,9 @@
 // Ducter's own browser (D151): installed on one tap, held by the main process, driven by Ducter's
 // browser tools, signed into by the user through a live view, with a Sites list.
+import { askHere, type BrowserAsk } from "./run.ts";
 import type { DucterBrowserPort, LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { CoreMcpHub } from "../mcp.ts";
-import { installChrome, type InstallResult, type InstallStep } from "./chrome.ts";
+import { installChrome, setupTrouble, type InstallResult, type InstallStep } from "./chrome.ts";
 import { createBrowserHost, type BrowserHost, type HostOptions } from "./host.ts";
 import { createLive, type Live, type LiveDeps } from "./live.ts";
 import { createSites, type Sites } from "./sites.ts";
@@ -22,7 +23,9 @@ export type BrowserSetup =
   | { state: "ready"; version: string }
   | { state: "missing" }
   | { state: "installing"; step?: InstallStep }
-  | { state: "deps"; command: string; why?: "sandbox" }
+  /** The image, on a system that can't fence Chrome in: it waits for the person's second tap (run.ts). */
+  | { state: BrowserAsk }
+  | { state: "deps"; command: string; why?: "sandbox" | "image" }
   | { state: "failed"; message: string };
 
 export interface DucterBrowser {
@@ -50,6 +53,7 @@ export interface DucterBrowserOptions extends HostOptions {
   decisions: LiveDeps["decisions"];
   persona: string;
   /** Test seam: the installer. It is given the install's AbortSignal, so a fake can stop too. */
+  ask?: () => BrowserAsk | undefined;
   installer?: (signal?: AbortSignal) => Promise<InstallResult>;
   /** D157: the paired workers, whose own Ducter browser the main drives over their socket. */
   workers?: () => WorkerLinks | undefined;
@@ -116,9 +120,11 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
 
   const setup = (): BrowserSetup => {
     if (installing) return { state: "installing", ...(step ? { step } : {}) };
+    const ask = o.ask ? o.ask() : askHere(o.dataDir);
+    if (ask) return { state: ask };
     const found = host.find();
     if (found) return { state: "ready", version: found.version ?? "system" };
-    if (last && !last.ok) return last.reason === "deps" ? { state: "deps", command: last.command } : last.reason === "sandbox" ? { state: "deps", command: last.command, why: "sandbox" } : { state: "failed", message: last.message };
+    if (last && !last.ok) return setupTrouble(last);
     return { state: "missing" };
   };
 
@@ -140,7 +146,7 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
       step = undefined;
       changed();
       if (r.ok) console.log(`[ducter] browser: Chrome ${r.version} installed at ${r.path}`);
-      else console.warn(`[ducter] browser: install ${r.reason === "deps" || r.reason === "sandbox" ? `needs: ${r.command}` : `failed: ${r.message}`}`);
+      else console.warn(`[ducter] browser: install ${r.reason === "failed" ? `failed: ${r.message}` : `needs: ${r.command}`}`);
       return r;
     });
     return installing;
@@ -153,10 +159,16 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
       const why =
         s.state === "installing"
           ? "Ducter is installing its browser on this device right now; try again in a minute"
+          : s.state === "experiment"
+            ? "browsing in Ducter's container is an experiment nobody independent has checked, so it stays off until the person reads that on this computer's card in Devices (Browse the web, 上网) and turns it on themselves"
+          : s.state === "unfenced"
+            ? "this system can't hold Ducter's browser apart from what Ducter keeps in this container, so it stays off until the person reads that on its card in Devices (Browse the web, 上网) and turns it on themselves"
           : s.state === "deps"
             ? s.why === "sandbox"
               ? `This system doesn't let Ducter's browser start its sandbox; run once: ${s.command}`
-              : `Ducter's browser needs system libraries here; run: ${s.command}`
+              : s.why === "image"
+                ? `This container's image is too old for Ducter's browser. A newer image has what it needs; run in the folder with compose.yaml: ${s.command}`
+                : `Ducter's browser needs system libraries here; run: ${s.command}`
             : s.state === "failed"
               ? `Ducter's browser couldn't be set up here: ${s.message}`
               : "Ducter's browser isn't installed on this device: add Browse the web (上网) in Devices, or run `ducter ability add browser`";

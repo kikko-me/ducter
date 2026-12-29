@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.339 - 2026-12-29
+
+<!-- whats-new
+zh: Docker 里的 Ducter 能替你上网了。实验功能，默认不开
+en: Ducter in Docker can browse the web: an experiment, off until you turn it on
+-->
+
+**Browsing the web in Docker (experimental)**
+- Ducter in a container, on a NAS say, can now look things up and read pages for you in a browser of its own. Tap Browse
+  (experimental) on its card in Your devices. There is nothing to install by hand; before, it asked for a command that
+  can't work there.
+- It is an experiment and off by default. Ducter keeps Chrome apart from the sign-ins, keys and conversation it holds in the
+  container, but nobody independent has checked that protection yet. The sites you sign in to in that browser and your
+  home network are not covered. On a system older than Linux 5.13 there is no such protection, and the card says so.
+- It asks once on each computer before it turns on. Tap Browse again to turn it off, and the next time it asks again. In a
+  terminal, ducter ability add browser says the same.
+- The container needs no extra rights for it. Its image is about 74 MB larger to download, for what Chrome needs.
+- On an ordinary computer or server, nothing changes.
+
 ## 0.1.338 - 2026-12-29
 
 <!-- whats-new

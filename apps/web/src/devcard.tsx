@@ -670,7 +670,7 @@ function Chips({ dv, go }: { dv: DeviceView; go: (id: string) => void }) {
   const chips = chipsFor(dv, A.devices ?? []);
   if (!chips.length) return null;
   const web = dv.abilities.find((a) => a.id === "web");
-  const about = (id: string) => (id === "web" && web?.where === "chrome" ? "ability.web.about.chrome" : id === "web" && web?.where === "ducter" ? "ability.web.about.ducter" : id === "phone" && chips.find((c) => c.id === id)?.look === "later" ? "ability.phone.later" : id === "computer" && chips.find((c) => c.id === id)?.look === "later" ? "ability.computer.later" : `ability.${id}.about`);
+  const about = (id: string) => (id === "web" && web?.where === "chrome" ? "ability.web.about.chrome" : id === "web" && web?.where === "ducter" ? (web.experimental ? "ability.web.about.container" : "ability.web.about.ducter") : id === "phone" && chips.find((c) => c.id === id)?.look === "later" ? "ability.phone.later" : id === "computer" && chips.find((c) => c.id === id)?.look === "later" ? "ability.computer.later" : `ability.${id}.about`);
   const set = (id: string, on: boolean) => A.send({ t: "ability", device: dv.id, ability: id as "web", on });
   // D228: From outside on the home: failed shows as failed; being set up or kept off is no "+".
   const any = dv.home ? A.reach?.anywhere : undefined;
@@ -690,7 +690,7 @@ function Chips({ dv, go }: { dv: DeviceView; go: (id: string) => void }) {
         {chips.map((c) => (
           <Chip
             key={c.id}
-            label={t(`chip.${c.id}`)}
+            label={t(c.id === "web" && web?.experimental ? "chip.web.experimental" : `chip.${c.id}`)}
             art={art(c.look === "later" ? `ab_${c.id}_later` : `ab_${c.id}`)}
             look={lookOf(c)}
             {...(c.at ? { where: c.at.more ? t("chip.elsewhere.more", c.at.name, c.at.more) : t("chip.elsewhere", c.at.name) } : {})}
@@ -717,10 +717,17 @@ function Chips({ dv, go }: { dv: DeviceView; go: (id: string) => void }) {
       {web?.where === "ducter" && web.setup === "installing" && <div class="dc-note">{t("web.installing")}</div>}
       {web?.where === "ducter" && web.state === "unavailable" && web.reason !== "env_off" && (
         <div class="dc-note">
-          {web.reason === "browser_deps" ? t("web.deps") : web.reason === "browser_sandbox" ? t("web.sandbox") : t("web.failed", web.detail ?? "")}
-          {(web.reason === "browser_deps" || web.reason === "browser_sandbox") && <code class="dev-cmd">{web.detail}</code>}
+          {web.reason === "browser_deps" ? t("web.deps") : web.reason === "browser_sandbox" ? t("web.sandbox") : web.reason === "browser_image" ? t("web.image") : web.reason === "browser_unfenced" ? t("web.unfenced") : web.reason === "browser_experiment" ? t("web.experiment") : t("web.failed", web.detail ?? "")}
+          {(web.reason === "browser_deps" || web.reason === "browser_sandbox" || web.reason === "browser_image") && <code class="dev-cmd">{web.detail}</code>}
           <div class="acts">
-            <Btn kind="secondary" size="sm" label={t("web.retry")} onClick={() => set("web", true)} />
+            {web.reason === "browser_unfenced" || web.reason === "browser_experiment" ? (
+              <>
+                <Btn kind="secondary" size="sm" label={t(web.reason === "browser_unfenced" ? "web.anyway" : "web.turnOn")} onClick={() => A.send({ t: "ability", device: dv.id, ability: "web", on: true, anyway: true })} />
+                <Btn kind="text" size="sm" label={t("web.leaveOff")} onClick={() => set("web", false)} />
+              </>
+            ) : (
+              <Btn kind="secondary" size="sm" label={t("web.retry")} onClick={() => set("web", true)} />
+            )}
           </div>
         </div>
       )}

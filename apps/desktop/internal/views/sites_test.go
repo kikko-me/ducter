@@ -51,6 +51,46 @@ func TestServerBrowseTheWeb(t *testing.T) {
 		t.Errorf("Try again sent %#v", *sent)
 	}
 
+	// In a container, waiting for the person's yes or a newer image: off (+ 上网), never drawn as failed, also
+	// after the server's answer to the first tap; the note has the way on, and the way back.
+	for _, reason := range []string{"browser_experiment", "browser_unfenced", "browser_image"} {
+		app, sent, tt := devicesApp(t, i18n.EN, protocol.DeviceAbility{ID: "web", State: "unavailable", Reason: reason, Where: "ducter", Detail: "docker compose pull"})
+		look := func(state string) chipLook {
+			dv := app.S.Devices[0]
+			ab := dv.Abilities[0]
+			ab.State = state
+			if state == "off" {
+				ab.Reason, ab.Detail = "", ""
+			}
+			dv.Abilities = []protocol.DeviceAbility{ab}
+			return app.abilitySpec(nil, "", &dv, &ab).look
+		}
+		app.Receive(protocol.ServerFrame{T: "ability_result", Device: app.S.Devices[0].ID, Ability: "web", On: true, Reason: reason})
+		tt.Frame()
+		if got := look("unavailable"); got != chipAdd {
+			t.Errorf("%s: the chip looks %v, not as when off", reason, got)
+		}
+		yes := map[string]string{"browser_experiment": "Turn it on", "browser_unfenced": "Turn it on anyway"}[reason]
+		if yes == "" {
+			continue
+		}
+		if got := look("off"); got != chipAdd {
+			t.Errorf("left off: the chip looks %v", got)
+		}
+		if err := tt.Click(yes); err != nil {
+			t.Fatal(err)
+		}
+		if req, ok := lastSent[protocol.AbilityReq](*sent); !ok || !req.On || !req.Anyway {
+			t.Errorf("the second tap sent %#v", *sent)
+		}
+		if err := tt.Click("Leave it off"); err != nil {
+			t.Fatal(err)
+		}
+		if req, ok := lastSent[protocol.AbilityReq](*sent); !ok || req.On || req.Anyway {
+			t.Errorf("leaving it off sent %#v", *sent)
+		}
+	}
+
 	// Ready: the sites signed in to, each with Sign out; Clear all asks first.
 	app, sent, tt := devicesApp(t, i18n.ZH, protocol.DeviceAbility{ID: "web", State: "on", Where: "ducter", Detail: "157.0.8103.38"})
 	// D161: Try it and the sites are in 上网's ⓘ, one tap away.

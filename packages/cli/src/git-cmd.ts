@@ -3,6 +3,7 @@
 // CLI, exactly as the app's sign-in does there (protocol/src/git-login.ts): GitHub's one-time code
 // and link, entered on any device; or `--with-token`, a key read from stdin. Then plain git and
 // every task here use it. The key never leaves this computer and nothing is logged.
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { createGitLogin, type GitLogin, type GitLoginState } from "@ducter/protocol/src/git-login.ts";
 import type { T } from "./i18n.ts";
 
@@ -28,7 +29,7 @@ function line(c: GitCtx, s: GitLoginState): string {
     case "signed_out":
       return t("git.signedOut");
     case "no_gh":
-      return t("git.noGh");
+      return t(inImage() ? "git.noGh.image" : "git.noGh");
     case "cancelled":
       return t("git.cancelled");
     default:

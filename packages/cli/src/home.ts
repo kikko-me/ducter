@@ -4,6 +4,7 @@
 // follows. That is <dataDir>/home.json (0600) when it exists, written by the Mac app when it
 // connects to a Ducter on a server, or by `ducter connect`; else the Ducter on this machine.
 // home.json holds the CLI's own device token (a device of its own, revocable apart from the app).
+import { localHeaders } from "@ducter/protocol/src/local-key.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { thisComputer } from "@ducter/core/src/this-computer.ts";
 import { join } from "node:path";
@@ -118,8 +119,8 @@ export const sameAddress = (a: string, b: string) => parseAddress(a)?.base.toLow
 
 /** The client socket for a target, and the headers that authenticate it (the phone/app path). */
 export function wsEndpoint(t: Target | number): { url: string; headers: Record<string, string> } {
-  if (typeof t === "number") return { url: `ws://127.0.0.1:${t}/ws`, headers: {} };
-  if (t.kind === "local") return { url: `ws://127.0.0.1:${t.port}/ws`, headers: {} };
+  if (typeof t === "number") return { url: `ws://127.0.0.1:${t}/ws`, headers: localHeaders() };
+  if (t.kind === "local") return { url: `ws://127.0.0.1:${t.port}/ws`, headers: localHeaders() };
   return { url: t.address.replace(/^http/, "ws") + "/ws", headers: t.token ? { authorization: `Bearer ${t.token}` } : {} };
 }
 

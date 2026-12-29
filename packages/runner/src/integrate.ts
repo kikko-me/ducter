@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirS
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import type { BranchChanges, CopyFacts, Place } from "@ducter/protocol";
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { loginWhy } from "@ducter/protocol/src/git-login.ts";
 import { refuse, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { isInside } from "@ducter/protocol/src/os-env.ts";
@@ -569,7 +570,9 @@ export async function openDraftPr(place: Place, opts: { gh?: string; limit?: Lim
     return {
       ...no,
       message: missing
-        ? "GitHub CLI isn't installed on this computer. Install it (macOS: brew install gh; Ubuntu: sudo apt install gh), run ducter git login here, then try again."
+        ? inImage()
+          ? "GitHub CLI isn't in this container yet. Sign in to GitHub on this computer in Your devices: Ducter installs it there. Then try again."
+          : "GitHub CLI isn't installed on this computer. Install it (macOS: brew install gh; Ubuntu: sudo apt install gh), run ducter git login here, then try again."
         : "This computer isn't signed in to GitHub. Run ducter git login here, or Sign in to GitHub when you clone in New task, then try again.",
     };
   }

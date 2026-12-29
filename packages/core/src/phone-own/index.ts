@@ -6,6 +6,7 @@
 //
 // What it may do with the owner's phone is adb.ts's six things, nothing more. One call at a time;
 // never while the owner is on their own call; never answers a call; nothing recorded.
+import { inImage } from "@ducter/protocol/src/image.ts";
 import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { e164, fill, OWN_PHONE, words, type LangTag, type OwnPhoneAction, type OwnPhoneView } from "@ducter/protocol";
@@ -149,7 +150,7 @@ export function openOwnPhone(deps: OwnPhoneDeps): OwnPhone {
   let looking = false;
   let lookedAt: string | undefined;
   const platform = deps.platform ?? process.platform;
-  const os: OwnPhoneView["os"] = platform === "darwin" ? "mac" : platform === "linux" ? "linux" : "other";
+  const os: OwnPhoneView["os"] = platform === "darwin" ? "mac" : platform === "linux" && !inImage() ? "linux" : "other"; // the container image has no apt to run
   const kind = () => deps.kind?.() ?? (platform === "linux" ? "server" : "laptop");
 
   const phone = (): AdbDevice | undefined => phones.find((p) => p.serial === file.serial) ?? phones.find((p) => p.usb) ?? phones[0];

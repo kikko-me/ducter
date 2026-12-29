@@ -9,6 +9,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { chromeRun } from "./browser/run.ts";
 import { diffLook, LOOK_FILES, lookKind, pageDoc, pageHeaders, pageWords, type FileLook, type MediaRef } from "@ducter/protocol";
 
 /** The page as a card shows it: a laptop's width, its top, at twice the card's own size. */
@@ -75,8 +76,8 @@ export async function shootPage(chrome: string, html: Uint8Array, ms = 20_000): 
       `--user-data-dir=${join(dir, "profile")}`, `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`,
       "--virtual-time-budget=3000", `--screenshot=${shot}`, `http://${HOST}/`,
     ];
-    if (process.platform === "linux" && process.getuid?.() === 0) args.unshift("--no-sandbox");
-    const p = Bun.spawn([chrome, ...args], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+    const run = chromeRun(chrome, args, { root: process.platform === "linux" && process.getuid?.() === 0, write: [dir] });
+    const p = Bun.spawn(run.argv, { ...(run.env ? { env: run.env } : {}), stdout: "ignore", stderr: "ignore", stdin: "ignore" });
     const timer = setTimeout(() => p.kill("SIGKILL"), ms);
     await p.exited;
     clearTimeout(timer);

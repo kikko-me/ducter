@@ -3,7 +3,7 @@
 // SSH. Both talk to the running Ducter over its WebSocket, like the apps.
 import type { DeviceAbility, ServerFrame } from "@ducter/protocol";
 import { connect, type Conn } from "./client.ts";
-import type { T } from "./i18n.ts";
+import type { MsgKey, T } from "./i18n.ts";
 import type { Target } from "./home.ts";
 import { notReached } from "./talk.ts";
 
@@ -13,6 +13,8 @@ interface Opts {
   target: Target;
   json: boolean;
   rest: string[];
+  /** ability add browser --anyway: in Ducter's container, they read what it means and go on. */
+  anyway?: boolean;
   /** Test seam. */
   conn?: Conn;
   /** How long `ability add` waits for the install before leaving it in the background. */
@@ -37,6 +39,9 @@ function webOf(f: Extract<ServerFrame, { t: "devices" }>): { name: string; web?:
   return { name: home?.name ?? "this computer", web: home?.abilities.find((a) => a.id === "web") };
 }
 
+/** What stands in the browser's way, each with one line to run (the reason's detail). */
+const NEEDS: Record<string, MsgKey> = { browser_deps: "ability.deps", browser_sandbox: "ability.sandbox", browser_image: "ability.image" };
+
 export async function cmdAbility(o: Opts): Promise<number> {
   const [verb, what] = o.rest;
   if (!(verb === "add" || verb === "remove") || !BROWSER_WORDS.has(String(what))) {
@@ -50,11 +55,16 @@ export async function cmdAbility(o: Opts): Promise<number> {
     const first = await c.next(isFrame("devices"), 15_000);
     if (!first) return 1;
     const { name } = webOf(first);
-    c.send({ t: "ability", device: "local", ability: "web", on: verb === "add" });
+    c.send({ t: "ability", device: "local", ability: "web", on: verb === "add", ...(o.anyway ? { anyway: true } : {}) });
     const r = await c.next(isFrame("ability_result"), 30_000);
     if (!r?.ok) {
-      if ((r?.reason === "browser_deps" || r?.reason === "browser_sandbox") && r.detail) {
-        console.log(o.t(r.reason === "browser_sandbox" ? "ability.sandbox" : "ability.deps"));
+      if (r?.reason === "browser_unfenced" || r?.reason === "browser_experiment") {
+        console.log(o.t(r.reason === "browser_unfenced" ? "ability.unfenced" : "ability.experiment"));
+        console.log("  ducter ability add browser --anyway");
+        return 1;
+      }
+      if (r?.reason && r.reason in NEEDS && r.detail) {
+        console.log(o.t(NEEDS[r.reason]!));
         console.log(`  ${r.detail}`);
         return 1;
       }
@@ -79,8 +89,8 @@ export async function cmdAbility(o: Opts): Promise<number> {
         if (o.json) console.log(JSON.stringify({ ok: true, device: name, version: web.detail ?? "" }));
         else console.log(o.t("ability.ready", { device: name, version: web.detail ?? "" }));
         return 0;
-      } else if (web?.reason === "browser_deps" || web?.reason === "browser_sandbox") {
-        console.log(o.t(web.reason === "browser_sandbox" ? "ability.sandbox" : "ability.deps"));
+      } else if (web?.reason && web.reason in NEEDS) {
+        console.log(o.t(NEEDS[web.reason]!));
         console.log(`  ${web.detail ?? ""}`);
         return 1;
       } else if (web?.state === "unavailable") {
@@ -133,8 +143,8 @@ async function cmdCheck(o: Opts): Promise<number> {
     }
     if (r.reason === "missing") console.log(o.t("browser.notReady"));
     else if (r.reason === "installing") console.log(o.t("browser.check.installing"));
-    else if (r.reason === "deps") {
-      console.log(o.t("ability.deps"));
+    else if (r.reason === "deps" || r.reason === "image") {
+      console.log(o.t(r.reason === "image" ? "ability.image" : "ability.deps"));
       console.log(`  ${r.message ?? ""}`);
     } else console.log(o.t("browser.check.failed", { device, reason: r.message ?? "?" }));
     return 1;

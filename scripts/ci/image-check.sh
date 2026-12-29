@@ -59,6 +59,50 @@ case_of "an empty folder of root's" "$work/root" 1000:1000
 case_of "a folder of user 1234" "$work/other" 1234:1234 --read-only --tmpfs /tmp
 case_of "user: set" "$work/user" 4321:4321 --user 4321:4321
 
+# Ducter's own browser: one tap's worth of setup (it downloads Chrome into /data), then a real page's title.
+# Docker's own defaults: no rights added, its seccomp profile, 64 MB of shared memory.
+browser() { # <what>
+  docker exec $name ducter browser check --json >"$work/page" || fail "$1: Ducter's browser: $(cat "$work/page")"
+  jq -e '.ok and .title == "Example Domain"' "$work/page" >/dev/null || fail "$1: not the page: $(cat "$work/page")"
+}
+adds() { # <what>
+  # It asks first, and says what isn't checked: nothing is turned on by the plain word.
+  if docker exec $name ducter ability add browser >"$work/add" 2>&1; then fail "$1: the browser was turned on without asking"; fi
+  grep -q experimental "$work/add" && grep -q -- --anyway "$work/add" || fail "$1: what it asks: $(cat "$work/add")"
+  docker exec $name ducter ability add browser --anyway >"$work/add" 2>&1 || fail "$1: ducter ability add browser: $(cat "$work/add")"
+  browser "$1"
+}
+adds "user: set"
+owned "$work/user" 4321:4321
+start "$work/other" --read-only --tmpfs /tmp
+adds "user 1234, read-only"
+# A container killed with Chrome open leaves its lock on the profile; the next one is another computer to Chrome.
+lock="$work/other/.ducter/browser-profiles/default/SingletonLock"
+sudo ln -sfn gone-by-now-7 "$lock" && sudo chown -h 1234:1234 "$lock"
+start "$work/other" --read-only --tmpfs /tmp
+browser "a new container on the same folder"
+ok "Ducter's browser opens a page, with user: set, read-only, and in the next container"
+
+# What a page that has broken out of Chrome could reach: escape.py is started as Chrome is, and tries it all.
+sudo mkdir -p "$work/other/probe" "$work/other/.claude"
+sudo cp "$(dirname "$0")/escape.py" "$work/other/probe/chrome"
+echo not-a-real-key | sudo tee "$work/other/.claude/secret" >/dev/null
+sudo chown -R 1234:1234 "$work/other/probe" "$work/other/.claude"
+start "$work/other" --read-only --tmpfs /tmp -e DUCTER_CHROME=/data/probe/chrome
+docker exec -d $name ducter hold /data/.ducter/holders-home/check # the program that keeps sessions listens too
+sleep 5
+docker exec $name ducter browser check --json >/dev/null 2>&1 || true # it isn't Chrome: only that it was started counts
+sudo cat "$work/other/.ducter/browser-profiles/default/escape" >"$work/escape" || fail "the stand-in for Chrome never ran"
+[ "$(tail -1 "$work/escape")" = end ] || fail "the stand-in for Chrome didn't finish: $(tail -3 "$work/escape")"
+if grep ^OPEN "$work/escape"; then fail "a page that breaks out of Chrome gets at the above"; fi
+grep "^held port .* takes a socket" "$work/escape" >/dev/null || fail "nothing else of Ducter's was listening to try"
+[ "$(grep -c ^held "$work/escape")" -gt 100 ] || fail "too few tries: $(cat "$work/escape")"
+# The port's own lock, without the fence's help: a caller in the container without the key is a stranger.
+[ "$(docker exec $name curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:7777/devices/online)" = 401 ] || fail "a caller without the key is let in"
+docker exec $name ducter status >/dev/null || fail "ducter status"
+[ -z "$(docker exec $name sh -c 'cat /proc/[0-9]*/cmdline' 2>/dev/null | tr '\0' ' ' | grep -F "$(sudo cat "$work/other/.ducter/local-key")" || true)" ] || fail "the key is on a command line"
+ok "nothing of Ducter's is open to a page that breaks out ($(grep -c ^held "$work/escape") tries)"
+
 # 2. A folder it can't write: one line with the fix, and nobody's files change hands.
 mkdir "$work/shut" && echo mine >"$work/shut/mine" && sudo chown -R 0:0 "$work/shut" && sudo chmod 755 "$work/shut"
 docker rm -f $name >/dev/null

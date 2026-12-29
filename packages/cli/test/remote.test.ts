@@ -323,6 +323,20 @@ describe("service install --worker on a Mac (launchd)", () => {
   });
 });
 
+test("ducter service in the container: Docker keeps it running, and nothing is asked of systemd", async () => {
+  const said: string[] = [];
+  const log = console.log;
+  console.log = (...a: unknown[]) => void said.push(a.join(" "));
+  try {
+    const host = { which: () => null, run: () => Promise.reject(new Error("nothing is run")) } as unknown as Parameters<typeof cmdService>[0]["host"];
+    expect(await cmdService({ t: en, style: plainStyle, host, dataDir: "/nowhere", port: 7777, rest: ["install"], platform: "linux", image: true })).toBe(1);
+  } finally {
+    console.log = log;
+  }
+  expect(said.join("\n")).toContain("restart: unless-stopped");
+  expect(said.join("\n")).not.toContain("sudo");
+});
+
 test("Windows worker PATH (D684, #270): ';'-joined, no ':' glue, Git and the user's agent folders", () => {
   const p = servicePath({ Path: "C:\\Windows;C:\\Tools", APPDATA: "C:\\Users\\u\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local", ProgramFiles: "C:\\Program Files" }, "C:\\Users\\u", ["C:\\login\\bin"], "win32");
   expect(p).toBe("C:\\Windows;C:\\Tools;C:\\login\\bin;C:\\Users\\u\\.local\\bin;C:\\Users\\u\\.bun\\bin;C:\\Users\\u\\AppData\\Roaming\\npm;C:\\Users\\u\\AppData\\Local\\Programs\\Ducter;C:\\Program Files\\Git\\cmd;C:\\Program Files\\nodejs");

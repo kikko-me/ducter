@@ -133,6 +133,8 @@ interface Opts {
   domain?: string;
   remove?: boolean;
   print?: boolean;
+  /** In Ducter's container image: Caddy goes outside it. */
+  image?: boolean;
   dnsCheck?: boolean;
   /** Prints the pair code the human way (and waits for the device); JSON carries it instead. */
   pair?: () => Promise<number>;
@@ -197,6 +199,7 @@ export async function cmdDomain(o: Opts): Promise<number> {
     if (o.json) return console.log(JSON.stringify({ ok: true, domain, block: caddyBlock(domain, o.port) }, null, 2)), 0;
     return console.log(caddyBlock(domain, o.port)), 0;
   }
+  if (o.image) return fail(t("domain.image", { domain }), `ducter domain ${domain} --print`);
   say(`\n  ${style.bold(t("domain.title", { domain }))}\n`);
 
   // 1. Ducter answers here: Caddy only forwards to it. An installed service that isn't running

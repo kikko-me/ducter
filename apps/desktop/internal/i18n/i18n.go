@@ -775,6 +775,7 @@ var zh = Table{
 	"ability.oneStep":                "还差一步",
 	"ability.reason.browser_deps":    "这台还缺 Chrome 要用的几个系统库。在这台上运行一次下面这行，再试一次。",
 	"ability.reason.browser_sandbox": "这台的系统不让 Chrome 开它的安全沙盒。在这台上运行一次下面这行（只给 Ducter 的 Chrome 放行），再试一次。",
+	"ability.reason.browser_image":   "这个容器的镜像旧了，缺 Chrome 要用的系统库，新镜像里有。在放 compose.yaml 的文件夹里运行下面这行，再试一次。",
 	"ability.reason.browser_failed":  "浏览器没装好：%s",
 	"ability.retry":                  "再试一次",
 	"sites.title":                    "已登录的网站",
@@ -944,6 +945,14 @@ var zh = Table{
 	"bridge.mem.closed.there":                    "在 %s 上打开 Nowledge Mem 应用就好。",
 	"bridge.mem.open":                            "打开 Nowledge Mem",
 	"bridge.mem.local":                           "%s 上的这份只记它自己的；更新它，或者用云端工作区登录，再点「再试一次」。",
+
+	"chip.web.experimental":             "上网（实验功能）",
+	"ability.web.about.container":       "让这台电脑用 Ducter 自己的浏览器替你上网：查资料、看网页、整理找到的东西。这是实验功能：它在容器里的保护，还没有外部的人独立检查过。要登录的网站由你自己登录，提交和付款都留给你。不想用了，再点一下「上网」就关掉。",
+	"ability.reason.browser_experiment": "这是新的实验功能。Ducter 会把 Chrome 和它存在这里的登录、密钥和对话隔开，但这层保护还没有外部的人独立检查过。你在这个浏览器里登录的网站和你家里的网络，不在保护范围里。",
+	"ability.reason.browser_unfenced":   "这是新的实验功能，而且这台的系统没法把 Chrome 和这个容器里的其他东西隔开。碰上恶意网页，它可能拿到 Ducter 存在这里的登录、密钥和对话，还能连到你家里的网络。",
+	"ability.turnOn":                    "打开",
+	"ability.anyway":                    "仍然打开",
+	"ability.leaveOff":                  "先不打开",
 }
 
 var en = Table{
@@ -1671,6 +1680,7 @@ var en = Table{
 	"ability.oneStep":                "One step left",
 	"ability.reason.browser_deps":    "Chrome needs a few system libraries this device doesn't have yet. Run this line on it once, then try again.",
 	"ability.reason.browser_sandbox": "This system doesn't let Chrome start its security sandbox. Run this line on it once (it allows only Ducter's Chrome), then try again.",
+	"ability.reason.browser_image":   "This container's image is older than Chrome needs; a newer one has the system libraries. Run this line in the folder with compose.yaml, then try again.",
 	"ability.reason.browser_failed":  "The browser didn't install: %s",
 	"ability.retry":                  "Try again",
 	"sites.title":                    "Signed-in sites",
@@ -1855,6 +1865,14 @@ var en = Table{
 	"bridge.mem.closed.there":                    "Open the Nowledge Mem app on %s.",
 	"bridge.mem.open":                            "Open Nowledge Mem",
 	"bridge.mem.local":                           "The copy on %s keeps its own memory only. Update it, or sign in to a cloud workspace, then tap Try again.",
+
+	"chip.web.experimental":             "Browse (experimental)",
+	"ability.web.about.container":       "Lets this computer get things done on the web in Ducter's own browser: look things up, read pages, gather what it finds. This is experimental: nobody independent has checked its protection in a container yet. You sign in to sites yourself; submitting and paying are always left to you. To turn it off, tap Browse again.",
+	"ability.reason.browser_experiment": "This is new and experimental. Ducter keeps Chrome apart from the sign-ins, keys and conversation it holds here, and nobody independent has checked that protection yet. The sites you sign in to in this browser and your home network are not covered.",
+	"ability.reason.browser_unfenced":   "This is new and experimental, and this system can't keep Chrome apart from the rest of this container. A harmful page could then reach the sign-ins, keys and conversation Ducter holds here, and your home network.",
+	"ability.turnOn":                    "Turn it on",
+	"ability.anyway":                    "Turn it on anyway",
+	"ability.leaveOff":                  "Leave it off",
 }
 
 // Tables returns the tables by language, for tests.

@@ -155,7 +155,9 @@ export function chipsFor(dv: DeviceView, all: DeviceView[] = []): ChipOut[] {
       continue;
     }
     let look: ChipLook = "off";
-    if (id === "web" && ab.where === "ducter" && ab.state === "unavailable" && ab.reason !== "env_off") look = "fail";
+    // Off, and its note says what it waits for: the person's yes, or a newer image. Nothing failed.
+    if (id === "web" && (ab.reason === "browser_unfenced" || ab.reason === "browser_experiment" || ab.reason === "browser_image")) look = dv.state === "awake" ? "add" : "off";
+    else if (id === "web" && ab.where === "ducter" && ab.state === "unavailable" && ab.reason !== "env_off") look = "fail";
     // D235: 用电脑 added, but macOS hasn't given cua-driver its two switches yet.
     else if (id === "computer" && ab.state === "unavailable" && ab.reason === "computer_permissions") look = "fail";
     else if (ab.state === "on") look = "on";

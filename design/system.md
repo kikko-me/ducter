@@ -1657,8 +1657,8 @@ so the main process holds one.
   live view uses it (at once on release, else after 5 idle minutes, and on shutdown). A Chrome
   from a crashed Ducter still holding the profile is found by its `SingletonLock` pid and quit.
 - **Install (`installChrome`):** the CfT JSON index, the zip, `unzip` or `python3 -m zipfile`
-  (then chmod), `ldd` for missing libraries, the zip's `deb.deps` mapped to apt names (`t64`
-  when apt has it), `fonts-liberation` and `fonts-noto-cjk`; installed with apt-get as root,
+  (then chmod), `ldd` for missing libraries, one list (`CHROME_PACKAGES`, and any
+  package the zip's `deb.deps` newly names) in apt's names (`t64` when apt has it); installed with apt-get as root,
   else returned as the one `sudo apt-get install …` line. **The sandbox (D172):** Ubuntu 23.10+
   (24.04) stops unprivileged user namespaces with AppArmor
   (`kernel.apparmor_restrict_unprivileged_userns=1`), so a normal user's Chrome dies at start
@@ -1667,7 +1667,9 @@ so the main process holds one.
   `browser_sandbox` and the one line that writes that profile (`userns,` for
   `<dataDir>/browser/*/chrome-linux*/chrome` only, a glob so Chrome's next version needs nothing)
   and loads it; the card words it as "this system doesn't let Chrome start its security sandbox".
-  The sandbox stays on; Ducter never falls back to `--no-sandbox` for a normal user. Then one
+  The sandbox stays on; on a computer Ducter never falls back to `--no-sandbox` for a normal user.
+  Only in its container image, where Docker lets no sandbox start, a fence stands in,
+  as an experiment the person turns on themselves (D1228, `box.md`). Then one
   headless start that must answer CDP. Devices drives it (`setAbility web on`), and so does `ducter ability add browser`.
 - **Tools (`tools.ts`):** `browser_open, _read, _click, _type, _press, _scroll, _do, _back, _tabs,
   _screenshot, _ask_sign_in, _at_checkout` (D436; `_ask_sign_in` takes `step` for any step that is the person's) on Ducter's MCP, `registerWhen` only for tasks the runner attached

@@ -5688,6 +5688,14 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 
 A finished task on a worker left eight phone emulators and their helpers running for a day and a half: 42 GB of memory and four to five cores. Tidying looks at files, never at programs. When a task ends, Ducter should close what that task's sessions started (known by the task's own environment, never by name), tell the task first if it only rests, and leave anything another program is connected to. Trigger: next work on tidying or on worker load.
 
+## Ducter's browser in its container, after D1228
+
+- **A second partner's Chrome over a pipe.** Each Chrome's DevTools port is open to the container's loopback,
+  so a page that broke out of one partner's Chrome could drive another's. Chrome can speak DevTools over a pipe
+  instead (`--remote-debugging-pipe`). *Trigger:* partners leave preview, or the next change to `browser/cdp.ts`.
+- **An older command line in a newer container** says "didn't answer in time, try again": it can't know the
+  key. *Trigger:* somebody meets it (the image holds one command line, its own).
+
 ## Hand-overs between tasks, after D1225
 
 - **Two tasks that write a new file for every answer** are never held: each new file counts as something made. *Trigger:* a pair that

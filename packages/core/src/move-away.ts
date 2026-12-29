@@ -3,6 +3,7 @@
 // key (CHALLENGE_PATH) nor says a word on a device's standing, so no device takes it for the home or drops its
 // pairing over it; a device it knows is told the new address and dials there. The move's own door is the same
 // as a running Ducter's (move-door.ts). Once the new one runs, this computer does tasks for it.
+import { ensureLocalKey } from "@ducter/protocol/src/local-key.ts";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { CHALLENGE_PATH, kindOfUrl, normalizeBase, type ReachWay } from "@ducter/protocol/src/reach.ts";
@@ -113,6 +114,7 @@ function createHelper(o: AwayInput) {
 
 /** Runs until this folder may be a home (true), or `stop` is called (false). Throws when the port is taken. */
 export function standAway(o: AwayInput): { done: Promise<boolean>; stop(): void } {
+  ensureLocalKey(o.dataDir);
   let stand: MoveStand | undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
   let auth: DeviceAuth | undefined;

@@ -1,5 +1,6 @@
 // D627: the Ducter that runs on this computer, as `ducter move` reaches it: its own socket for the four things a
 // send asks of it, and the move's door (D1211) for everything a page could ask too.
+import { localHeaders } from "@ducter/protocol/src/local-key.ts";
 import type { MoveState } from "@ducter/protocol";
 import { MOVE_PATH, type MoveVerb, type MoveView } from "@ducter/protocol/src/arrive.ts";
 import { connect } from "./client.ts";
@@ -29,7 +30,7 @@ export async function localMoveHost(port: number): Promise<MoveHost | undefined>
 /** What the Ducter here (or its stand-in) shows; undefined: none answers. */
 export async function askDoor(port: number, verb?: MoveVerb): Promise<MoveView | undefined> {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}${MOVE_PATH}`, { ...(verb ? { method: "POST", body: JSON.stringify(verb), headers: { "content-type": "application/json" } } : {}), signal: AbortSignal.timeout(60_000) });
+    const r = await fetch(`http://127.0.0.1:${port}${MOVE_PATH}`, { ...(verb ? { method: "POST", body: JSON.stringify(verb) } : {}), headers: { ...localHeaders(), ...(verb ? { "content-type": "application/json" } : {}) }, signal: AbortSignal.timeout(60_000) });
     return r.ok ? ((await r.json()) as MoveView) : undefined;
   } catch {
     return undefined;

@@ -14,7 +14,8 @@ export type CheckSetup =
   | { state: "ready" }
   | { state: "missing" }
   | { state: "installing" }
-  | { state: "deps"; command: string }
+  | { state: "unfenced" | "experiment" }
+  | { state: "deps"; command: string; why?: "sandbox" | "image" }
   | { state: "failed"; message: string };
 
 export async function checkBrowser(host: BrowserHost, setup: CheckSetup, profile: string, url = CHECK_URL, now: () => number = Date.now): Promise<BrowserCheck> {
@@ -27,7 +28,9 @@ export async function checkBrowser(host: BrowserHost, setup: CheckSetup, profile
   }
   if (setup.state !== "ready") {
     const message = setup.state === "deps" ? setup.command : setup.state === "failed" ? setup.message : undefined;
-    return { ok: false, reason: setup.state, ...(message ? { message } : {}), url: target, ms: 0 };
+    if (setup.state === "experiment") return { ok: false, reason: "failed", message: "browsing in Ducter's container is an experiment nobody independent has checked; it stays off until the person turns it on, knowing that, on this computer's card in Devices", url: target, ms: 0 };
+    if (setup.state === "unfenced") return { ok: false, reason: "failed", message: "this system can't hold the browser apart from what Ducter keeps in this container; it stays off until the person turns it on, knowing that, on this computer's card in Devices", url: target, ms: 0 };
+    return { ok: false, reason: setup.state === "deps" && setup.why === "image" ? "image" : setup.state, ...(message ? { message } : {}), url: target, ms: 0 };
   }
   const wasRunning = !!host.running(profile);
   let targetId: string | undefined;
@@ -65,6 +68,8 @@ export function checkLine(c: BrowserCheck): string {
       return "Ducter's own browser is being installed on this machine right now; check again in a minute.";
     case "deps":
       return `Ducter's own browser is installed but needs system libraries first; the user runs this once: ${c.message}`;
+    case "image":
+      return `This container's image lacks what Ducter's own browser needs; a newer image has it. The user runs this in the folder with compose.yaml: ${c.message}`;
     default:
       return `Doesn't work yet: ${c.browser ? aboutLine(c.browser) : "Ducter's own browser"} failed: ${c.message ?? "no reason given"}.`;
   }

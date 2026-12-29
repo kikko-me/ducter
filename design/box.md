@@ -162,7 +162,7 @@ services:
   resumes every session by its id, told what was cut off (D1203). `ducter` is PID 1's only child under a tiny
   init; the image carries a `HEALTHCHECK` that asks `/health`; compose waits 30 s at a stop.
 - **What the image holds:** the release's own Linux binary (checksum checked), git, SSH client, certificates,
-  fonts with Chinese, Poppler. Debian slim, amd64 and arm64. AI agents are not in it: they are the person's own
+  fonts with Chinese, Poppler, Chrome's libraries. Debian slim, amd64 and arm64. AI agents are not in it: they are the person's own
   programs, installed into `/data` from the page, so they outlive an image and update on their own.
 - **It knows it is in a container** (a file the image carries, never a guess): `doctor` drops the service and
   `apt` lines, Update shows the image line, the code is in the container's log.
@@ -173,9 +173,51 @@ services:
   something in it keeps its owner and gets the fixing line. pipx is in it for Nowledge Mem's command line.
 - **Its name.** Docker's made-up host name changes with every container, so an unnamed one is called Docker
   until the person renames it or sets `hostname:`.
-- **Not in it yet:** Ducter's own browser (Chrome's libraries, and a sandbox Docker's default profile blocks;
-  INFERRED).
-- **Released** after the GitHub release, from its own tarballs, checked and run once before the push; `latest` and `x.y`
+- **Ducter's own browser works in it** (D1228): the image has Chrome's libraries, one list with the line
+  an ordinary server is told (`CHROME_PACKAGES`; a test holds the Dockerfile to it). They add about 74 MB to the
+  download (236 to 310 MB) and 224 MB on disk (505 to 728 MB), most of it LLVM, which Debian's libgbm brings.
+  Chrome itself is downloaded into `/data` on the first tap: most containers never browse, it updates apart from
+  Ducter, and it outlives an image. Chrome for Testing has a build for both CPUs.
+- **Chrome's sandbox can't start there** (VERIFIED on Docker 28's defaults: no user namespaces, and the root
+  helper fails too), and nobody is asked for more rights: `privileged` or `SYS_ADMIN` would weaken the one wall
+  that protects the NAS. So where namespaces are really refused, and only in the image, Chrome starts without
+  it, inside the image's own fence (`docker/fence.py`, chosen by `browser/run.ts`), which needs no rights:
+  - *Files:* Landlock. Chrome opens its program, the system's libraries, its profile, its temp folder and one
+    folder for downloads. Not the sign-ins, the keys, the conversation or a task's files. Ducter moves a finished
+    download into the task's folder itself, and only a plain file (`browser/downloads.ts`). It is started without
+    the environment's keys.
+  - *Other programs:* their memory (Landlock), and their command lines and environment: an agent's holds the key
+    to its tools. A small keeper outside the fence answers what Landlock can't tell apart, for Chrome's own
+    processes only: a signal, a limit, a look into `/proc`. It costs about 13 MB.
+  - *Ducter's port:* a lock and a wall. In the image a caller on loopback also shows a secret from
+    `<data>/local-key`, which the fence keeps from Chrome (`local-key.ts`); the command line reads it by itself, and
+    without it the caller is a stranger, as from outside. On Linux 6.7 and later the fence closes the port as well.
+    Everything else of ours that listens there already asks for a key of its own: the sessions' holder and its
+    tools door, the task previews, Mem's relay, kimi's and OpenCode's servers.
+  - Anything of the fence that can't stand ends it before Chrome runs, never half of it. `scripts/ci/escape.py`
+    is started the way Chrome is and tries every way above; CI runs it on both CPUs, and a release before it pushes.
+- **It is an experiment, and asks once per computer.** Nobody independent has checked the fence, so in the image
+  the first tap on 上网 always asks, whatever stands (`askHere`): the card says that, what is kept apart and what
+  isn't, with 打开 / Turn it on and 先不打开 / Leave it off (`browser_experiment`). No Chrome starts before the yes,
+  not for a look at a made page either. The chip carries the mark, 上网（实验功能）/ Browse (experimental).
+  `ducter ability add browser` says the same and needs `--anyway`. Turned off, it forgets the yes. The mark goes
+  when an independent review has passed; then, with the fence, the question goes too.
+- **No fence: the same one question, with more in it.** Before Linux 5.13, or with Landlock left out of the kernel,
+  the container is the only wall. The note then says that a harmful page could reach what Ducter keeps there, and
+  its button says 仍然打开 / Turn it on anyway (`browser_unfenced`). Never two questions in a row.
+  The yes is that computer's (`browser-in-container.json`: the computer, the file's own place on its disk, and what
+  it was given to): a folder copied to another machine asks again, moves and backups leave it out, and a yes to a
+  fenced Chrome is none to a bare one.
+- **What is given up**, even with the fence. A page that breaks out of Chrome's own code is held by the fence and
+  the container, not by Chrome. It has what that Chrome has: the sites signed in to there. It can reach the home
+  network and the internet, as any program in the container can. On the container's own loopback it can reach the
+  pages a task serves, and the Chrome of a second partner, whose DevTools port asks for no key (`todo.md`). It can
+  tell whether a file it knows the name of exists. Before Linux 6.7 Ducter's port can be knocked at (`/health`,
+  wrong pairing codes), not opened. An ordinary computer never loses the sandbox: there Ducter still says the
+  line that keeps it.
+- **No line in it says `apt` or `sudo`**: the browser, `ducter domain`, `tailscale`, `service`, `git login` and
+  1Password say the container's own way, or nothing. A missing library means a newer image.
+- **Released** after the GitHub release, from its own tarballs, checked, and run on a real computer of each CPU before either is pushed; `latest` and `x.y`
   only when that release is GitHub's latest.
 - **Reaching it.** The home network by its port; from outside, Tailscale or the Cloudflare tunnel, set up from
   the page. To check: which of the apps accept a plain home-network address.

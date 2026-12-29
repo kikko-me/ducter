@@ -29,4 +29,4 @@ job() { # <name> <pattern>
 job android '^apps/android/|^\.github/workflows/ci\.yml$'
 job link '^packages/cli/(package\.json|src/(worker|hold|move[^/]*)\.ts|test/(link-faults|move-switch))|^packages/(core/src/(workers|log|mcp|move-)|runner/src/(runner|remote|session-|tools-door|worker-host|holder|home-sessions)|protocol/src/(link-store|internal))'
 job browser '^packages/cli/package\.json$|^packages/core/(src/(browser|saved)/|test/browser-frames-chrome)|^\.github/workflows/ci\.yml$'
-job image '^docker/|^scripts/(install\.sh|ci/image(-check)?\.sh)$|^packages/cli/(package\.json|build\.sh|src/(main|doctor|image-log)\.ts)$|^packages/protocol/src/image\.ts$|^\.github/workflows/(ci|release)\.yml$'
+job image '^docker/|^packages/core/src/browser/(chrome|run)\.ts$|^scripts/(install\.sh|ci/image(-check)?\.sh)$|^packages/cli/(package\.json|build\.sh|src/(main|doctor|image-log)\.ts)$|^packages/protocol/src/image\.ts$|^\.github/workflows/(ci|release)\.yml$'
