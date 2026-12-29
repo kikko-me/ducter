@@ -43,7 +43,13 @@ async function life(seed: number): Promise<string[]> {
   const pick = <T,>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)]!;
   const trail: string[] = [];
   const dir = mkdtempSync(join(tmpdir(), "straight-random-"));
-  const clock = new FakeClock();
+  const clock = new (class extends FakeClock {
+    set = 0; // timers for now or earlier
+    override setTimeout(fn: () => void, ms: number) {
+      if (ms <= 0) this.set++;
+      return super.setTimeout(fn, ms);
+    }
+  })();
   const log = openLog({ path: join(dir, "ducter.db"), persona: "default", clock });
   const card = { taskId: "t1", title: "Sorter", attention: "working", residency: "warm", place: { kind: "none" }, updatedAt: new Date(clock.now()).toISOString() } as unknown as TaskCard;
   const event = (b: Partial<Bodies["task_event"]>) => log.append({ stream: "task:t1", origin: "task", kind: "task_event", body: { taskId: "t1", ...b } as Bodies["task_event"] });
@@ -131,7 +137,7 @@ async function life(seed: number): Promise<string[]> {
   const settle = (fails: boolean) => {
     const r = readings.splice(Math.floor(rnd() * readings.length), 1)[0];
     if (r && fails && r.q.id.startsWith("settles")) unread.push(log.head());
-    if (r) r.done({ pick: fails ? r.q.fallback : truth(r.q), backend: "model", ms: 1, ...(fails ? { fell: "timeout" as never } : {}) });
+    if (r) r.done({ pick: fails ? r.q.fallback : truth(r.q), backend: "model", ms: 1, ...(fails ? { fell: (rnd() < 0.5 ? "timeout" : "budget") as never } : {}) });
   };
 
   const make = (): Straight =>
@@ -235,7 +241,17 @@ async function life(seed: number): Promise<string[]> {
     [0.4, "restart", restart],
   ];
   const sum = ops.reduce((a, o) => a + o[0], 0);
-  const go = async (name: string, f: () => void | Promise<void>) => (trail.push(name), await f(), await rest());
+  /** A step that has done what there was to do leaves no time that is already past: that would be a loop. */
+  const spins: string[] = [];
+  const go = async (name: string, f: () => void | Promise<void>) => {
+    trail.push(name), await f(), await rest();
+    for (let i = 0; i < 6 && !readings.length && !spins.length; i++) {
+      const [set, head] = [clock.set, log.head()];
+      clock.advance(0), await rest();
+      if (clock.set === set) break;
+      if (i === 5 || (log.head() === head && !readings.length)) spins.push(`after ${trail.length} (${name}) a time already past, and nothing to do`);
+    }
+  };
   await go("own work", () => start());
   for (let i = 0; i < 60; i++) {
     let x = rnd() * sum;
@@ -252,7 +268,7 @@ async function life(seed: number): Promise<string[]> {
     clock.advance(60_000), await rest();
   }
 
-  const wrong: string[] = [];
+  const wrong: string[] = [...spins];
   const shown = log.read({ stream: "channel", kinds: ["ai_msg"], fromSeq: 0, limit: 5000 }).map((e) => e.body as Bodies["ai_msg"]);
   const count = (text: string) => shown.filter((m) => `\n\n${m.text}\n\n`.includes(`\n\n${text}\n\n`)).length;
   const moved = new Set(log.read({ stream: "channel", kinds: ["straight"], fromSeq: 0, limit: 5000 }).map((e) => e.body as Bodies["straight"]).filter((b) => !b.taskId && !b.reading).map((b) => b.msgSeq));

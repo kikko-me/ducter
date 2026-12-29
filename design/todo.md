@@ -60,8 +60,8 @@ What the partner can still only answer with "open it and press". Each needs a do
   left unanswered for minutes there.
 - [ ] **A question behind a long turn of Ducter's** (D-PENDING-ANSWER) waits for its end: nothing puts words into a partner turn under way.
   Trigger: a wait of minutes there in the Log. First candidate: a short turn of its own beside the long one, read-only.
-- [ ] **Readings after Ducter was asked** (D-PENDING-ANSWER): a task that talks a lot and doesn't answer costs up to 65 readings
-  in two hours, of the 200 a day for that kind. Trigger: the count after a week shows a day that ran out.
+- [ ] **An answer read as a remark** (D-PENDING-ANSWER) is no message, only the turn's last words are; it stays in the opened task.
+  Trigger: the count after a week shows people missing one.
 
 ## Held to what the person said, after D1192
 

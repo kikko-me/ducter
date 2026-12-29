@@ -9,7 +9,7 @@ import type { AsksBody, Bodies, LogEvent } from "@ducter/protocol";
 import type { HarnessEvent, HarnessPort } from "@ducter/protocol/src/internal.ts";
 import { FakeClock } from "../../core/src/clock.ts";
 import { startCore, type Core } from "../../core/src/core.ts";
-import type { DecideQuestion } from "../../core/src/decide.ts";
+import { DECIDE_BUDGET, type DecideQuestion } from "../../core/src/decide.ts";
 import { ANSWER_MS, OPENER_MS } from "../../core/src/straight-answer.ts";
 import { createOarHarnessPort, createRunner, registerTaskTools } from "../src/index.ts";
 import { helpLine } from "../../partner/src/render.ts";
@@ -868,7 +868,7 @@ test("Two hours, a remark every 20 s, every reading right", async () => {
   for (let i = 0; i < 360; i++) { turn.say(`Now I'm reading part ${i} of the sorter, then I run its small test once more to see.`); await Bun.sleep(9); clock.advance(20_000); }
   await Bun.sleep(100);
   expect(h.answers(m.seq)).toEqual(["ducter: Not known yet."]);
-  expect(h.asked.length).toBeLessThan(75); // a day has a limit on readings, for the whole home
+  expect(h.asked.length).toBeLessThan(16); // a day has a limit on readings, for the whole home
   await finish(h, turn);
 }, 40000);
 test("Nothing spins while Ducter answers, on a task with 4000 steps since the question", async () => {
@@ -896,7 +896,7 @@ test("a minute with a question, remarks, Ducter's long turn and a late answer: f
     await Bun.sleep(12);
   }
   expect(clock.set - timers).toBeLessThan(40); // the home's own among them: one a second and a few
-  expect(h.asked.length - readings).toBeLessThan(6); // once Ducter was asked, no oftener than every 15 s
+  expect(h.asked.length - readings).toBeLessThan(6); // once Ducter was asked, 15 s apart, then more
   h.partnerSays(m.seq, "Not known yet.");
   await finish(h, turn);
 }, 20_000);
@@ -1043,3 +1043,58 @@ test("the answer waits to be read when Ducter's home restarts: the new home read
   await Bun.sleep(80); await pass(clock, 20_000);
   expect(h.answers(m.seq).filter((a) => a.includes("69.50"))).toHaveLength(1);
 }, 20000);
+
+// ---------- When readings run out, and when the task is gone (the fourth independent check) ----------
+
+for (const how of ["dropped", "failed"] as const) test(`"Looking now.", then the task is ${how} before Ducter has answered: nothing spins`, async () => {
+  const clock = new Running(), turn = longTurn(), h = await atWork(clock, turn);
+  const m = h.say("Is the third one in?"); await sent(h, m.seq, "sent"); turn.step(); await sent(h, m.seq, "read");
+  turn.say("Looking now."); await Bun.sleep(60);
+  if (how === "dropped") void h.runner.drop("t1");
+  else h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_state", body: { taskId: "t1", attention: "failed", residency: "cold" } } as never);
+  await waitFor(() => h.wokeFor(m.seq) === 1, "Ducter's"); await Bun.sleep(100);
+  const [timers, readings] = [clock.set, h.asked.length];
+  await Bun.sleep(1000);
+  expect(clock.set - timers).toBeLessThan(20);
+  expect(h.asked.length - readings).toBeLessThan(2);
+  h.core.straightStill!(m.seq); h.partnerSays(m.seq, "It ended."); turn.end();
+}, 15_000);
+test("a chatty task with three open questions for two hours leaves the day's readings to the others", async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+  const ms = ["Is the third one in?", "How long still?", "Which is ahead?"].map((t) => h.say(t));
+  for (const m of ms) await sent(h, m.seq, "sent");
+  turn.step(); for (const m of ms) await sent(h, m.seq, "read");
+  await pass(clock, ANSWER_MS + 1);
+  for (const m of ms) h.core.straightStill!(m.seq);
+  for (const m of ms) h.partnerSays(m.seq, "Not known yet.");
+  for (let i = 0; i < 360; i++) { turn.say(`Now I'm reading part ${i} of the sorter, and then its test.`); await Bun.sleep(9); clock.advance(20_000); }
+  expect(h.asked.filter((q) => q.door === "reply").length).toBeLessThan(45);
+  turn.end();
+}, 40_000);
+test("the day's readings are used up: an instruction wakes nobody, and a question has the first words, then the result", async () => {
+  const clock = new FakeClock(), turn = longTurn(), h = await atWork(clock, turn);
+  const day = DECIDE_BUDGET.reply;
+  DECIDE_BUDGET.reply = 0;
+  stops.push(() => (DECIDE_BUDGET.reply = day));
+  const k = h.say("Use two decimals from now on."), m = h.say("Is the third one in?");
+  await sent(h, k.seq, "sent"); await sent(h, m.seq, "sent"); turn.step(); await sent(h, m.seq, "read");
+  for (let i = 0; i < 10; i++) await pass(clock, ANSWER_MS);
+  expect([h.wokeFor(k.seq), h.wokeFor(m.seq)]).toEqual([0, 0]);
+  turn.say("Looking now."); await Bun.sleep(40);
+  turn.say("The third is in, 69.50 points."); await finish(h, turn); await pass(clock, 600_000);
+  expect([h.wokeFor(k.seq), h.wokeFor(m.seq)]).toEqual([0, 0]);
+  expect(all(h, k.seq)[0]).toBe("task: Looking now.");
+}, 20_000);
+test("words Ducter helped with that never got to the task's record: after a restart they are Ducter's, whole", async () => {
+  const clock = new FakeClock(), turn = longTurn();
+  let h = await atWork(clock, turn);
+  const m = await ask1(h, clock, turn, "Is the third one in?");
+  const lost = h.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "And make it green. How long will it take?", forwarded: true } as never });
+  h.core.log.append({ stream: "channel", origin: "system", kind: "straight", body: { msgSeq: lost.seq, taskId: "t1", by: "read", helps: true } });
+  await h.stop(); stops.length = 0;
+  h = open(clock, (t) => longTurn().run(t), meaning, true);
+  await Bun.sleep(80);
+  const now = (seq: number) => h.core.log.read({ stream: "channel", kinds: ["straight"], fromSeq: 0, limit: 500 }).map((e) => e.body as Bodies["straight"]).findLast((b) => b.msgSeq === seq);
+  expect(now(lost.seq)).toEqual({ msgSeq: lost.seq, by: "read", reading: true }); // the partner takes these up as it starts
+  expect(now(m.seq)).toMatchObject({ taskId: "t1", helps: true }); // the task has these
+}, 20_000);

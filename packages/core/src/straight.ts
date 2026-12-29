@@ -82,8 +82,10 @@ const ANSWER_MAX = 6_000;
 /** A home that starts leaves a task this long to answer by itself, and lets go of what is older than half a day. */
 const START_MS = 15_000;
 const OWED_MS = 12 * 3_600_000;
-/** Until what a task said is read again: a reading that couldn't be had, once; after Ducter was asked, whatever it says next. A day's readings are counted. */
-const LOOK_MS = [15_000, 30_000, 60_000, 120_000];
+/** What a task said is read again this much later, then twice as long each time: what is read late came late anyway.
+ *  Ten times is two hours of one question, and a twentieth of the home's readings for the day. */
+const LOOK_MS = 15_000;
+const LOOKS = 10;
 /** What it said after its first words, the newest of it, looked through for the answer. */
 const LATER = 16;
 const LIVE = new Set<Attention>(["working", "needs_you", "blocked", "done_claimed", "done"]);
@@ -181,11 +183,11 @@ export function createStraight(d: StraightDeps): Straight {
   /** The message as it is now, if it is still this giving and not settled. */
   const live = (h: Hold) => ((n) => (n && n.id === h.id && n.taskId === h.taskId && !settled(n) ? n : undefined))(holds.get(h.msgSeq));
 
-  /** A reading that was had; nothing when it wasn't (time, a limit, words it wouldn't read). */
+  /** A reading that was had; nothing when it wasn't (time, words it wouldn't read); "out": the day's are used up. */
   async function sure(q: DecideQuestion): Promise<string | undefined> {
     try {
       const r = await d.decide(q);
-      return r.fell ? undefined : r.pick;
+      return r.fell === "budget" ? "out" : r.fell ? undefined : r.pick;
     } catch (err) {
       console.warn("[straight] reading:", (err as Error).message);
       return undefined;
@@ -202,7 +204,7 @@ export function createStraight(d: StraightDeps): Straight {
     if (mere.has(h.id) || d.clock.now() - h.at > OWED_MS) return Infinity;
     if (h.helps) {
       const [at, seen] = [readOf(h), looked.get(h.id)];
-      return at?.read && (saying.get(h.taskId!)?.at(-1)?.seq ?? 0) > Math.max(at.heard, seen?.seq ?? 0) ? (seen?.next ?? 0) : Infinity;
+      return at?.read && (seen?.times ?? 0) <= LOOKS && (saying.get(h.taskId!)?.at(-1)?.seq ?? 0) > Math.max(at.heard, seen?.seq ?? 0) ? (seen?.next ?? 0) : Infinity;
     }
     // One it had free hands for is what it is doing now: that is no silence yet.
     return Math.max(looked.get(h.id)?.next ?? 0, h.at + (h.opens ? OPENER_MS : ANSWER_MS), h.at < started ? started + START_MS : 0);
@@ -244,7 +246,7 @@ export function createStraight(d: StraightDeps): Straight {
     // them, so none is left for a turn of its own a moment later.
     const opener = end?.opened ? end.from.id : undefined;
     const wait = open().filter((h) => (h.id !== opener || h.helps || (h.said && unseen(h).some((p) => p !== turn.at(-1)))));
-    const due = wait.filter((h) => (over && readOf(h)?.read ? !h.helps || unseen(h).length > 0 : d.clock.now() >= dueAt(h)));
+    const due = wait.filter((h) => d.clock.now() >= dueAt(h) || (over && readOf(h)?.read && (!h.helps || unseen(h).length > 0)));
     const owed: Hold[] = [];
     for (const h of wait.filter((h) => due.includes(h) || (due.length && !h.helps && !h.opens && !mere.has(h.id)))) {
       const text = messageOf(h)?.text ?? "";
@@ -254,8 +256,8 @@ export function createStraight(d: StraightDeps): Straight {
       const asks = () => sure(asksQuestion(text, quote));
       const ask = () => (had ? sure(settlesQuestion({ text, ...(quote ? { reply: quote } : {}), shown: shownOf(h, readOf(h)!.heard).join("\n"), later: rest.map((p) => p.text) })) : asks());
       const times = looked.get(h.id)?.times ?? 0;
-      looked.set(h.id, { seq: turn.at(-1)?.seq ?? 0, next: d.clock.now() + LOOK_MS[Math.min(times, LOOK_MS.length - 1)]!, times: times + 1 });
-      let pick = mere.has(h.id) ? "no" : end && !had ? "open" : ((await ask()) ?? (over || h.helps ? await ask() : undefined));
+      looked.set(h.id, { seq: turn.at(-1)?.seq ?? 0, next: d.clock.now() + LOOK_MS * 2 ** times, times: times + 1 });
+      let pick = mere.has(h.id) ? "no" : end && !had ? "open" : h.helps && !over && times >= LOOKS ? "out" : ((await ask()) ?? (over || h.helps ? await ask() : undefined));
       // "Could you make it bigger?" has the shape of a question: asked by itself, that is read right.
       if (pick === "open" && h.said && !h.helps && (await asks()) === "no") pick = "no";
       const now = live(h);
@@ -266,8 +268,10 @@ export function createStraight(d: StraightDeps): Straight {
       else if (pick === "shown" || (pick === "no" && (had || over))) close(now);
       else if (pick === "no") mere.add(h.id);
       // Nobody can read it: the newest is shown, as first words are.
-      else if (!pick && now.helps && !now.said && rest.length) say(now, rest.slice(-1)), mark(now, { ...helping(now), said: true });
-      else if (!now.helps && (pick || over || times)) owed.push(now), looked.delete(h.id);
+      else if ((!pick || pick === "out") && now.helps && !now.said && rest.length) say(now, rest.slice(-1)), mark(now, { ...helping(now), said: true });
+      // No readings left: as it was before there were any. Its first words were the answer, and its turn's end tells the rest.
+      else if (pick === "out" && !now.helps && (!over || had)) over ? close(now) : looked.set(h.id, { seq: 0, next: Infinity, times });
+      else if (!now.helps && (pick || over || times)) owed.push(now), looked.set(h.id, { seq: turn.at(-1)?.seq ?? 0, next: 0, times: 0 });
     }
 
     if (end) {
@@ -436,7 +440,7 @@ export function createStraight(d: StraightDeps): Straight {
   for (const h of [...holds.values()]) {
     if (!h.taskId || settled(h)) continue; // what the partner owes it looks for by itself (partner.ts)
     // A home that stopped between giving a message and the task having it: the partner's, when it starts (partner.ts).
-    if (!readOf(h) && !h.helps) write(h.stream, { msgSeq: h.msgSeq, by: "read", reading: true });
+    if (!readOf(h)) write(h.stream, { msgSeq: h.msgSeq, by: "read", reading: true });
     else {
       // What it said that nobody has looked at yet.
       const at = readOf(h);

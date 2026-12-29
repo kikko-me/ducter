@@ -89,8 +89,10 @@ in seconds, or within about a minute, and one, not two. *How it starts:* by itse
    Ducter is writing or after it. Where both say the same, the person reads it twice: that costs less than a lost answer.
 5. **An answer is told from a remark by a reading.** "Looking now." is shown at once and settles nothing. When the time is
    up, one reading of what it said since looks for the answer, and all of it is shown. After Ducter was asked, what the
-   task says next is read at once, then at most every 15 seconds, stretching to 2 minutes (a day's readings are counted).
-   Remarks stay on the card. What came of a turn is said at its end, however long the turn.
+   task says next is read at once, then after 15 seconds and twice as long each time, ten
+   times in all: about two hours, and a twentieth of the home's readings for a day. With none left it is as it was before
+   there were any: the next words are shown, the result comes at the turn's end, and nobody is woken in between.
+   Remarks stay in the opened task. What came of a turn is said at its end, however long the turn.
 6. **One thing after another.** What a task says, the time and the task's end go through one line per task. An answer that
    comes before Ducter has begun leaves it no turn.
 7. **What Ducter is told is worked out as its turn starts:** whether it has answered this message already, whether the
