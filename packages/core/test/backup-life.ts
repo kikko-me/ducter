@@ -1439,6 +1439,7 @@ export class Life {
     // What it was for may be over: that place was thought better of, or another was chosen.
     const lock = next?.lock ?? (c.written ? undefined : (c.ways.fresh ?? c.ways.lock));
     if (!lock || !openLock({ id: "", lock }, now)) return this.drops(h);
+    this.dropped.delete(now); // a copy of this home may have replaced it; here it is the person's from now on
     if (next) {
       h.waits = undefined;
       if (h === this.home) this.knows(h, now);
@@ -2121,6 +2122,9 @@ export class Life {
     if (copied) (h.copied = this.at(h)?.id ?? ""), (this.named = true);
     this.woke = true;
     this.ghost = { id: ++this.n, dir, ...(copied ? { copied: h.copied! } : {}), rows: h.rows.map((x) => ({ ...x })), files, before: new Map(h.before), unread: new Set(), forgot: new Set([...h.forgot, ...(h.soon ?? [])]), linked: false, owed: new Map([...h.owed, ...(h.linked && !copied ? [[LINK, [{ bytes: Buffer.alloc(0), in: "" }]] as const] : [])]), told: new Map(h.told), unseen: new Set(), links: new Map(), begun: copied ? new Map([...h.begun].map(([id, x]) => [id, new Set(x)])) : new Map([...this.folders.values()].map((f) => [f.id, new Set([...f.all.keys()].filter((n) => LIST.test(n)))])), refused: 0, off: 0, stuck: 0, ...(h.words ? { words: h.words } : {}) };
+    // The one that waits to be written down went along, unless it is for a place only the other one chose.
+    const next = readConfig(dir)?.ways.fresh;
+    if (h.waits && next && openLock({ id: "", lock: next }, h.waits)) this.ghost.waits = h.waits;
     this.say(this.ghost, 1);
     await this.night(this.ghost);
     if (copied) this.ghost.copied = h.copied!; // it took a name of its own, and the other hasn't been there since
