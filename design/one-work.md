@@ -318,9 +318,9 @@ session that takes a thing gets the words that hold, that thing with what counts
 
 ## 14. It always goes on: the check (draft)
 
-*No longer the engine (2026-12-29): `work-engine.md` §6 puts one door before every turn, built, and a decider, not built, in its place. It acts only
-behind a switch of its own (`DUCTER_PIECES_CHECK=on`). One thing leans on it still: how the work stands (`state`), for the list's line and the row in the
-column. Until the decider is there, work with a list is started again by what starts every task today: D1214's reading, a goal, its own timers.*
+*2026-12-29: these rules are the decider of `work-engine.md` §8, behind the one door of its §6. They act only behind a switch of their own
+(`DUCTER_PIECES_CHECK=on`), off, because in the simulation most work still doesn't finish. How the work stands (`state`) is read without it, for the list's line and the row in the
+column. While it is off, work with a list is started again by what starts every task today: D1214's reading, a goal, its own timers.*
 
 A list shows a stop; it doesn't end one. **The check** is code in the home's core, no session and no model. It must find
 one of three for every such work: somebody at work on it; a wait for something that will come, and until when; one
@@ -354,8 +354,11 @@ What it does:
 **If the check itself dies**, it died with the core, and the system starts that again (launchd on a Mac, systemd on a server). Its
 first act is to look at everything. **Not covered:** the home computer is off. Nothing new starts then, and the phone says so.
 
-**A wait is only a wait while something will end it.** A session's own timer counts for half an hour. So does any wait while
-another thing on the list could be done: waiting for a review is no reason to stand still.
+**A wait is only a wait while something will end it.** A session's own timer counts for half an hour, and any wait for five minutes while
+another thing on the list could be done: a wait holds what it is about. The same goes for a look: its maker goes on with the rest.
+
+**What is made goes to somebody else, and Ducter asks them.** A task that helps with the work and made none of it is asked by name, one thing at a time, twice at most; one the
+person stopped is asked nothing. A look from which nothing came for an hour and a half is let go. Only when nobody can look does the maker hear that nobody has.
 
 **Busy is not moving.** Six hours at work with nothing done, and the session hears so. After the second time the person is asked.
 
@@ -371,11 +374,11 @@ A fourth beside them would make it worse. For work with a list the check is the 
 | Waits for a real thing (checks, a review, a file) | Stay: they bring news |
 
 The budget is four starts an hour and twelve in all while nothing gets done, whichever door they came by: the check, a timer of its own, a
-limit that reset. A start nobody heard costs nothing. Then the person is asked. A thing done for the first time, or their word that it goes on, starts the
+limit that reset. A start nobody heard costs nothing. Then the person is asked. A thing made or done for the first time, or their word that it goes on, starts the
 count again; a longer list or a tick that comes and goes doesn't. Work without a list keeps what it has today.
 
 **A finding belongs to the thing it is about.** While the task that checks goes on looking at others, what it already found is read
-within five minutes, the thing is ready again, and the one who made it hears it by name, whether or not it had said it was done.
+within ten minutes, the thing is ready again, and the one who made it hears it by name, whether or not it had said it was done.
 
 **Everything done**: once the work itself reports done after the last tick, it is over. If it never said so, it is told once to finish up and report;
 if it has nothing to add, or its computer is away, it is over and Ducter reports it.

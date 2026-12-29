@@ -105,6 +105,35 @@ fails. Neither answers "it stops".
 DOCUMENTED in general terms only: such containers in today's assistants share instructions and files between conversations.
 We didn't try one for this report.
 
+## 6. The simulation again, on the merged code (2026-12-30)
+
+VERIFIED as counts of a scripted world on a fake clock, no model. The script of §4 with three corrections: the door of D1229 is played (without it a stop that a tap ended seemed to stand for good), the
+reviewer can be asked and let go by Ducter, and the hours are counted by what held them. Seed 6 of the unchanged script gave the figures of §4 exactly. The table is in `design/work-engine.md` §8, C.
+
+**The ten lives with hurts, now.** The cause is the largest block of hours outside work; *one seat* is a limit, a computer away or a session that wouldn't open.
+
+| Life | Ticked | Cause | Hours |
+|---|---|---|---|
+| 1 | 14 of 24 | one seat | 44 |
+| 2 | 19 of 22 | the person had stopped it | 26 |
+| 3 | 15 of 18 | one seat | 36 |
+| 4 | 11 of 15 | one seat | 53 |
+| 5 | 7 of 13 | one seat | 37 |
+| 6 | all | the end was taken back by its own timer | |
+| 7 | 7 of 14 | one seat | 35 |
+| 8 | 8 of 13 | one seat, and nearly as long stopped by the person | 20 |
+| 9 | 10 of 18 | one seat | 31 |
+| 10 | 7 of 13 | one seat | 31 |
+
+Of the plain lives, five of ten had everything ticked and the same end taken back. Counting such lives as finished, plain goes from 2 to 5 and hurts from 3 to 1: ten lives are few, and one changed start changes all that follows in a life.
+
+**The nearer date** was followed within two hours in seven of ten lives; in the other three (12 to 17 hours) other holds stood in the way; which ones wasn't looked into. The review that says no twice, the restart and the change of mind lost no words.
+
+**A perfect driver** (ESTIMATED: a small model of the same chances, not the core; 1,000 lives with hurts): 35 of 100 finish in four days; 62 with a way round limits, 54 round an away computer, 82 with both; 66 in six days, 85 in eight. The script's session
+also takes any thing left, not the one it was named: doing what it is told gives 45.
+
+**Limits.** The world is made up, its chances are guesses, and nothing here says how good the work is.
+
 ## Implications for Ducter
 
 1. A thing on the list must be Ducter's own record, and who does it another fact.

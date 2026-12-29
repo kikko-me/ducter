@@ -3635,6 +3635,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}), ...(w.until ? { until: w.until } : {}), ...(w.armedAt ? { since: w.armedAt } : {}) })),
       online: (id) => ((d) => !d || d === "local" || !!workersRef?.link(d)?.online())(tasks.get(id)?.place.device),
       held: (id) => !!channelDoorRef?.asksPerson(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
+      stopped: (id) => !!tasks.stopOf(id) || inTerminal.lent(id),
       goal: (id) => work.untils.goal(id),
       finish: (id, say) => void (work.untils.stop(id, "met") || (say && log.append({ stream: `task:${id}`, origin: "system", kind: "report", body: { taskId: id, state: "done", summary: say, questions: [], evidence: [] }, ...((p) => (p ? { persona: p } : {}))(tasks.get(id)?.persona) } as never)), tasks.setState(id, "done", tasks.get(id)!.residency)),
       renew: async (id) => !!(await runner?.renew?.(id))?.ok,
@@ -3694,7 +3695,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       conversation: (_id, clientId, text, open) => void (clientId && straight.answered(clientId, text, open)),
     });
     if (opts.pieces?.front) frontRef!.setAsk(opts.pieces.front);
-    Object.assign(api, { pieces, pieceCheck: pieceCheckRef, taskListOf: listViewOf, agreed, ...(frontRef ? { front: frontRef } : {}), pageRead: (id: string) => agreed.readBy(id) });
+    Object.assign(api, { pieces, onThing: (id: string, name: string) => pieces.says(id, name), pieceCheck: pieceCheckRef, taskListOf: listViewOf, agreed, ...(frontRef ? { front: frontRef } : {}), pageRead: (id: string) => agreed.readBy(id) });
   }
   const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;

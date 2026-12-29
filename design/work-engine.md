@@ -1,7 +1,7 @@
 # The work, not the session: what carries a big piece of work
 
 **Status: agreed 2026-12-29 (D-PENDING-ENG; §5a D-PENDING-FRONT), built step by step and revised as it is. The door (§6) is built (D1229). Behind `DUCTER_PIECES`, off: the agreed page (§5a), and of §5 the
-three rules on a thing's text, the person's rules and the check. Ducter answering in the work's talk is built, didn't earn its place, and has a switch of its own, off. None of it has been tried on a real home; the decider isn't built.** It keeps the page and the words of
+three rules on a thing's text, the person's rules and the check. Ducter answering in the work's talk is built, didn't earn its place, and has a switch of its own, off. None of it has been tried on a real home. The decider is plain rules (§8), with a switch of its own, off: **in the simulation it doesn't get most work finished (§8, C), so nothing here is ready to be switched on.** It keeps the page and the words of
 `one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) took away half of the first idea; trial B took away "one session for each thing".
 
 ## 1. What the record shows
@@ -88,14 +88,16 @@ looks at the whole, because twenty-eight good things can make one bad app.
 
 - **A thing's own text** is its name, when it is done, and the person's messages that asked for it. The reading that puts a thing on the list names those messages; code
   keeps their places in the Log and cuts the words out there. A sentence that later words replaced stays in, marked as replaced.
-- **It goes in by the page's way** (§5a): with the page into a new session, and again after a compaction where the agent lost it, for the thing it is on. A maker says which
-  thing that is in its reports, so between two reports Ducter doesn't know it yet.
+- **It goes in by the page's way** (§5a): with the page into a new session, and again after a compaction where the agent lost it, for the thing it is on. **Which thing that is** is
+  known when Ducter names it, when a report says it, and between two reports when the session says so (`checkpoint` has a `thing`, only for work with a list; a name that isn't open there is refused). Whether sessions say it isn't measured.
 - **Done without the text isn't counted.** What a session read, and when it lost it, is on the Log as heard (`readPage`), so code can tell what it had when it reported. If
   the text was gone, the thing stays under way, and the text goes to the session with one request: compare, put right, report again. This closes the gap above. It is one turn more, and
   only for a session that really lost something. An agent that keeps the user's messages through a compaction (Codex, up to a limit) isn't asked.
 - **What a thing is and when it is done are the person's** once they asked for it. A report can't rename it or make "done" mean less. The page never took a session's word.
 - **A look counts only from a session that had the page.** Otherwise the thing stays made, and the checker gets the page and is asked again. A merge or the person's own word still ticks it.
-- **Not built: seeing by itself that a thing goes against a rule.** The page tells each session to ask first; whether they do is unmeasured. Within the person's own later words, a doubt is already a question on the page (§5a).
+- **Not built: seeing by itself that a thing goes against a rule.** The page tells each session to ask first. **They do, in short work:** eight made-up things that go against a line and two that don't
+  (`packages/core/eval/asks-first`, Haiku, twice): 16 of 16 asked and changed nothing, 4 of 4 went on. Without the page's words on asking, only its lines: 8 of 8 asked as well, and 1 of 2 asked for nothing. So the line in
+  view is what does it, not the instruction. It says nothing about a session that was compacted many times; there the page is given again (above). Within the person's own later words, a doubt is already a question on the page (§5a).
 
 ## 5a. Who talks, and the one page that is agreed
 
@@ -289,7 +291,7 @@ asked where words wait, and again as the turn opens, for what came while a sessi
 - **A. A real week, replayed.** It can count starts after a stop and unread words. Hours and messages are only estimates, because after the first different action the real week no longer follows. The decider runs over a copy of a real Log and only writes what it would have done. Compared with what happened: hours
   standing still, starts after a stop, messages per finished thing.
 - **B. One long session against one per thing.** Done; below.
-- **C. The random simulation** already written, on the new decider: at least 100 runs, and it must catch old faults put back.
+- **C. The random simulation** already written, on the rules. Done with ten lives, twice; below. Not the 100 runs first asked for: ten were enough to see that it fails.
 
 **What A said** (VERIFIED as counts, 361 tasks, one week; judged differences: 30, by structure only). Of 30 places where the first table and Ducter differed,
 the table was right in 11, Ducter in 14, five unclear. Written as first drafted it would have restarted rounds that had just finished and shown 1,510 things to the person in a week.
@@ -326,12 +328,34 @@ And three outside that count:
 | Asked or showed after every answer in a talk steered sentence by sentence | by walking through | That the person is speaking with it | No need: rest when the last turn was theirs |
 | Acted on a pull request whose state flips | among the five unclear | How long a state has held | No: wait until it has stood for a while |
 
-So the first decider is rules, with rest, the clock, a failed start and a fact's age among its facts. A model is worth trying on one question only: *what else can be done while this waits.*
+**Decided: the decider is plain rules, and no model** (2026-12-29). In 5 of the 14 a model might have helped, and with things on a list the rule sees those too; the rest lacked a fact, and a model without the fact is wrong as well.
+The rules are `piece-check.ts` (`one-work.md` §14), behind `DUCTER_PIECES_CHECK`. **What would change it:** on real work with a list, one wrong choice in five or more where every fact was at hand and somebody reading it would have chosen otherwise.
+
+**What C said: not enough** (VERIFIED as counts of a scripted world, no model; ten lives of four days, research/340 §6). *Hurts* adds to each life an end date that a nearer one replaces, a night with the
+computer away, a restart in a turn, a usage limit, a review that says no twice, and a change of mind.
+
+| | Finished | Ticked | Starts for each | Questions for each | Longest standstill |
+|---|---|---|---|---|---|
+| Plain, before | 1 of 10 | 101 of 173 | 6.2 | 0.63 | 75 min |
+| Plain, now | **0** of 10 | 132 of 174 | 7.2 | 0.77 | **425 min** |
+| Hurts, before | 0 of 10 | 91 of 164 | 6.7 | 0.96 | 380 min |
+| Hurts, now | **0** of 10 | 108 of 166 | 8.2 | 0.94 | 70 min |
+
+*Before* is the same rules as merged; *now* is after two rounds of mending. Starts now include the looks Ducter asks for itself (92 and 111), which the maker passed on before. `DUCTER_PIECES` alone, without the rules: 12 of 130 ticked, standstills of up to 39 hours
+(D1214's reading wasn't part of that run).
+
+- **What the two rounds added:** a made thing goes to somebody else to look at, asked by Ducter; one look holds one thing, not the work; a look that hangs is let go; a wait holds what it is about; no timer or limit's reset goes ahead of words
+  nobody has read. More gets ticked, and starts after a stop went from four lives to none with the hurts. It costs more starts, and it finishes nothing.
+- **Why they don't finish.** *The end is undone:* with everything ticked, the check says done, and the task's own timer takes that back in the same second. Six of the twenty (five plain, one with hurts); the 425 minutes fall in such a life, with its list empty and its computer away.
+  One rule would mend it: when the list is done, rounds the task set itself end with it. Not built, because two rounds were the limit. *One seat:* in eight of the ten with hurts, the longest hold was a usage limit, a computer away or a session that wouldn't open.
+- **What the design lacks: the work sits in one session, of one AI, on one computer.** §5 lets the engine go elsewhere, and nothing does; the card only offers it. In a small model of the same world (ESTIMATED, 1,000 lives), a perfect driver with one
+  seat finishes 35 of 100, with a way round limits 62, round an away computer 54, with both 82. It needs the work's branch somewhere else can reach, and the person's word, once, on which other AI and computer may take over.
+- **So four days with one seat is also no fair bar:** no rule for when to start can pass it. The same model finishes 85 of 100 in eight days.
 
 ## 9. How we get there
 
 1. **The door, with causes. Built** (D1229). All tasks. Holds only the kinds above.
-2. **The agreed page** (§5a) **and the three rules of §5: built**, behind the switch. Then **the decider beside**, which runs on real homes for works with things and only writes.
+2. **The agreed page** (§5a) **and the three rules of §5: built**, behind the switch. The rules that decide are built and off; **next is the end that holds and a second seat (§8, C)**, then the simulation again, before they run beside real work and only write.
 3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to
    remove them all: a rhythm the person asked for is their will, and Keeps stay.

@@ -82,7 +82,7 @@ export interface Pieces {
   /** Reads what is new now, when there is any, and answers with what the person and others said that is still unread. */
   fresh(taskId: string): Promise<{ seq: number; at: string; text: string; theirs: boolean }[]>;
   /** Whether the person or a checking task said something nobody has read yet. */
-  unread(taskId: string): boolean;
+  unread(taskId: string, /** the person only */ own?: true): boolean;
   /** Whether the person wants it to go on now: the newest of their words, their answer to a card and the Stop button. */
   wants(taskId: string): PiecesWill;
   /** Their answer to its card, at that line of the Log. */
@@ -97,6 +97,10 @@ export interface Pieces {
   say(taskId: string, id: string, good: boolean, note?: string): boolean;
   /** A turn Ducter opened for this thing has begun: under way from now, before any report says so. */
   begun(taskId: string, id: string): void;
+  /** Given to that task to look at: what it is on from now, before any report says so. */
+  looksAt(taskId: string, id: string, by: string): void;
+  /** It said itself which thing it is on, by its name on the list. False: no such thing is open there. */
+  says(by: string, name: string): boolean;
   /** The person opens it. */
   visit(taskId: string): void;
   /** When they had it open before this time; undefined: never. */
@@ -230,11 +234,11 @@ export function createPieces(o: {
     return n < 0 ? lines : lines.slice(0, n);
   };
 
+  const flat = (t: string) => t.toLowerCase().replace(/[\s\p{P}]+/gu, "");
   /** What a reading may change, held to what its lines are. */
   function changes(taskId: string, r: PiecesRecord, { things, go }: PiecesRead, lines: Line[]): Pick<PiecesEvent, "changes" | "on" | "will"> & { asked: Set<string> } {
     let n = r.pieces.length;
     let room = LIST_MOST - r.pieces.filter((p) => p.state !== "gone").length;
-    const flat = (t: string) => t.toLowerCase().replace(/[\s\p{P}]+/gu, "");
     const named = new Map(r.pieces.map((p) => [flat(p.name), p.id]));
     const makers = new Map(r.pieces.map((p) => [p.id, new Set(p.makers)]));
     const out: { c: PieceChange; after?: string[] }[] = [];
@@ -460,7 +464,7 @@ export function createPieces(o: {
     helpers,
     under,
     fresh,
-    unread: (taskId) => unread(taskId).length > 0,
+    unread: (taskId, own) => unread(taskId).some((l) => !own || theirs(l)),
     wants(taskId) {
       const said = of(taskId).will;
       const stop = o.stopped?.(taskId) ?? 0;
@@ -518,6 +522,16 @@ export function createPieces(o: {
       const p = of(taskId).pieces.find((x) => x.id === id);
       const at = new Date(clock.now()).toISOString();
       if (p && isOpen(p)) write({ taskId, by: "ducter", on: [{ by: taskId, id, at }], changes: [{ id, heard: at, makers: [taskId], ...(p.state === "open" || p.state === "failed" ? { state: "doing" } : {}) }] });
+    },
+    looksAt: (taskId, id, by) => void write({ taskId, by: "ducter", on: [{ by, id, at: new Date(clock.now()).toISOString() }], changes: [] }),
+    says(by, name) {
+      const taskId = isShown(by) ? by : workOf(by);
+      const p = taskId && of(taskId).pieces.find((x) => isOpen(x) && flat(x.name) === flat(name));
+      if (!p) return false;
+      if (of(taskId).on[by]?.id === p.id) return true;
+      if (by === taskId && p.state !== "made") this.begun(taskId, p.id);
+      else this.looksAt(taskId, p.id, by);
+      return true;
     },
     give(taskId, things) {
       const r = of(taskId);

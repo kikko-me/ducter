@@ -64,7 +64,9 @@ What the partner can still only answer with "open it and press". Each needs a do
   days; put the same twenty questions to both, read beside each other by the author. Clearly better: switch it on. Not: take `front.ts` out.
 - [ ] **A replaced line that stays on the page** (D-PENDING-FRONT): mended in D1220's reading, but the made-up cases held back never showed the fault, so only real work can say that it is gone.
   Trigger: a line the author took back stands beside the new one with no question. Add it to `packages/core/eval/ends`.
-- [ ] **A thing that goes against one of the person's rules** (`work-engine.md` §5): the page tells each session to ask first. Measure whether they do. Trigger: a session does it its own way on real work.
+- [ ] **A thing that goes against one of the person's rules** (`work-engine.md` §5): short sessions ask first (16 of 16, made up); one compacted many times isn't measured. Trigger: a session does it its own way on real work.
+- [ ] **The end that holds** (`work-engine.md` §8, C): with the list done, rounds the task set itself end with it. Today its timer takes "done" back in the same second. First thing before the simulation runs again.
+- [ ] **A second seat** (`work-engine.md` §8, C): when a limit, an away computer or a session that won't open holds the work, another AI or computer the person named goes on. Needs their word once, and the branch where it can be reached. A design question for the author.
 - [ ] **What is said to a helper and holds for the whole work** doesn't reach the page: with the decider, which knows whose session it is.
 - [ ] **A person's wish about a thing can count as their word that it is good** when the reading says "checked" (`pieces.ts`, the person as proof): seen once in the eval of §5a.
 - [ ] **Before `DUCTER_PIECES` is on for anyone:** the list of one real long task read beside its author (research/340).

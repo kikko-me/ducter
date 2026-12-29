@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { listSaid, type Bodies, type TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
-import { createPieceCheck, type PieceCheckDeps, AWAY_MS, EVERY_MS, ROUND_MS, SETTLE_MS, UNHEARD_MS, WAIT_OK_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
+import { createPieceCheck, type PieceCheckDeps, AWAY_MS, EVERY_MS, LOOK_STILL_MS, LOOKS_MOST, OTHER_OK_MS, ROUND_MS, SETTLE_MS, UNHEARD_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
 import { parsePieces, type PieceRead, type PiecesFacts, type PiecesRead } from "../src/pieces-ask.ts";
 import { READ_EVERY_MS, READ_FROM, ROOM } from "../src/pieces.ts";
 import { tempDir, tick } from "./helpers.ts";
@@ -194,20 +194,85 @@ test("it stops: the next thing is named to the one doing it, once", async () => 
   expect(h.sent[0]!.text).toContain("1 done, 5 left");
 });
 
-test("work, or a task that helps it, under way is no stop; the helper's end is one", async () => {
-  const h = await boot();
+test("all that is left is with a task that helps: no stop; the helper's end is one", async () => {
+  const h = await boot({ read: (f) => (line(f, "began") ? NAMES.map((_, i) => ({ n: i + 1, state: i ? "made" as const : "doing" as const, see: [line(f, "began")] })) : []) });
   await listed(h);
   h.open("r1");
   h.pass("t1", "r1");
+  h.report("t1", "began and made", "done");
+  await h.go(MIN);
+  h.pieces.say("t1", "p1", true);
   h.rest("t1");
   await h.go(20 * MIN);
   expect(h.sent.length).toBe(0);
   h.core.tasks.setState("r1", "done", "warm");
   await h.go(SETTLE_MS + MIN);
+  expect(h.sent.map((s) => s.taskId)).toEqual(["r1"]); // and is asked about the next one, not its maker
+});
+
+test("somebody looks at one thing: its maker goes on with the others meanwhile", async () => {
+  const h = await boot();
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.rest("t1");
+  await h.go(SETTLE_MS + 2 * MIN);
   expect(h.sent.map((s) => s.taskId)).toEqual(["t1"]);
 });
 
-test("a wait holds it for half an hour while something else could be done", async () => {
+const madeSearch: Read = (f) => (line(f, "I made") ? [{ n: 2, state: "made", see: [line(f, "I made")] }] : []);
+test("a thing said to be made goes to somebody who made none of it, by name, a set number of times, and not under their Stop", async () => {
+  const h = await boot({ read: madeSearch });
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.core.tasks.setState("r1", "done", "warm");
+  h.report("t1", "I made Search", "done");
+  h.rest("t1");
+  await h.go(MIN + SETTLE_MS);
+  const looks = () => h.sent.filter((s) => s.taskId === "r1");
+  expect(looks().map((s) => [s.text.includes("“Search”"), s.text.includes("Search works as before")])).toEqual([[true, true]]);
+  await h.go(3 * 60 * MIN, 5 * MIN);
+  expect(looks().length).toBe(LOOKS_MOST);
+});
+
+test("they stopped the one that looks: it is asked nothing", async () => {
+  const h = await boot({ read: madeSearch });
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.say("task_event", "r1", { role: "system", from: "runner", raw: { stands: true } }, "system");
+  h.core.tasks.setState("r1", "done", "warm");
+  h.report("t1", "I made Search", "done");
+  h.rest("t1");
+  await h.go(60 * MIN, 5 * MIN);
+  expect(h.sent.filter((s) => s.taskId === "r1")).toEqual([]);
+});
+
+test("a look that hangs is let go, and the thing is given to look at again", async () => {
+  const h: H = await boot({ read: madeSearch, send: (id) => id === "t1" && h.run(id) });
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.report("t1", "I made Search", "done");
+  h.rest("t1");
+  await h.go(LOOK_STILL_MS - 10 * MIN, 5 * MIN);
+  expect(h.renewed).not.toContain("r1");
+  await h.go(20 * MIN, 5 * MIN);
+  expect(h.renewed.filter((id) => id === "r1")).toEqual(["r1"]);
+});
+
+test("between two reports a session says which thing it went on to; a name that isn't there is refused", async () => {
+  const h = await boot();
+  await listed(h);
+  expect(h.core.onThing!("t1", "Pictures")).toBe(true);
+  expect([h.pieces.of("t1").on["t1"]?.id, h.piece("t1", "Pictures").state]).toEqual(["p4", "doing"]);
+  expect(h.core.onThing!("t1", "Printing")).toBe(false);
+  const off = await boot({ on: false });
+  expect(off.core.onThing).toBeUndefined(); // and the tool's words are as they were
+});
+
+test("a wait holds what it is about: with something else to do, the work goes on after a few minutes", async () => {
   const h = await boot();
   await listed(h);
   h.core.log.append({ stream: "waiters", origin: "task", kind: "waiter", body: { waiterId: "w1", taskId: "t1", wakes: "task", at: new Date(h.clock.now() + 5 * 60 * MIN).toISOString(), reason: "look again", state: "armed" } } as never);
@@ -215,9 +280,9 @@ test("a wait holds it for half an hour while something else could be done", asyn
   // The Log alone arms nothing: the wait is put in through the door a task uses.
   const armed = h.core.work.waiters.arm({ reason: "the review", taskId: "t1", wakes: "task", at: new Date(h.clock.now() + 5 * 60 * MIN).toISOString() } as never);
   expect(armed).toBeTruthy();
-  await h.go(WAIT_OK_MS - 2 * MIN);
+  await h.go(OTHER_OK_MS - MIN);
   expect(h.sent.length).toBe(0);
-  await h.go(EVERY_MS + 5 * MIN);
+  await h.go(EVERY_MS + 2 * MIN);
   expect(h.sent.length).toBe(1);
 });
 
@@ -276,9 +341,11 @@ test("leave it stopped means nobody tries again", async () => {
   expect(h.sent.length).toBe(0);
 });
 
-test("a question while a helper goes on: the work isn't at rest for it; with nothing live it is", async () => {
-  const h = await boot();
+test("a question while all that is left is with a helper: the work isn't at rest for it; with nothing live it is", async () => {
+  const h = await boot({ read: (f) => (line(f, "all six") ? NAMES.map((_, i) => ({ n: i + 1, state: "made" as const, see: [line(f, "all six")] })) : []) });
   await listed(h);
+  h.report("t1", "made all six", "done");
+  await h.go(MIN);
   h.open("r1");
   h.pass("t1", "r1");
   h.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d_x", taskId: "t1", question: "Blue or green?", reversible: true, defaultOption: "hold" } } as never);
@@ -347,9 +414,10 @@ test("the person ends it with things left: it is put down, not done", async () =
   expect(h.core.tasks.get("t1")!.attention).toBe("dropped");
 });
 
-test("somebody's look finds two things broken while it still looks at others: the one who made them hears it at the next look", async () => {
+test("somebody's look finds two things broken while it still looks at others: the one who made them hears it at the next reading", async () => {
   const h = await boot();
   await listed(h);
+  for (const p of ["p1", "p3", "p4", "p5", "p6"]) h.pieces.say("t1", p, true);
   h.open("r1");
   h.pass("t1", "r1");
   h.read = (f) => f.lines.flatMap((l, i): PieceRead[] => (l.text.includes("two fail") ? [{ n: 2, state: "doing", note: "two searches still fail", see: [i + 1] }] : l.text.includes("I made") ? [{ n: 2, state: "made", see: [i + 1] }] : []));
@@ -360,7 +428,7 @@ test("somebody's look finds two things broken while it still looks at others: th
   h.report("r1", "looking at Settings");
   await h.go(MIN); // read just now: the next reading by the clock is ten minutes away
   h.report("r1", "Search: two fail, still testing the rest");
-  await h.go(EVERY_MS + MIN);
+  await h.go(READ_EVERY_MS + MIN);
   expect(h.sent.map((s) => [s.taskId, s.text.includes("“Search”"), s.text.includes("two searches still fail")])).toEqual([["t1", true, true]]);
   h.run("t1");
   await h.go(20 * MIN);
@@ -945,6 +1013,16 @@ test("a list that grows, or a tick that comes and goes, gives no new starts", as
   expect(h.cards().length).toBe(1);
 });
 
+test("they said something nobody could read yet: neither its own timer nor a limit's reset starts it ahead of that", async () => {
+  const h = await boot({ read: () => { throw new Error("away"); } });
+  await listed(h);
+  h.rest("t1");
+  h.core.work.waiters.arm({ reason: "limit", taskId: "t1", wakes: "task", at: new Date(h.clock.now() + 10 * MIN).toISOString(), limit: { harness: "codex" } } as never);
+  person(h, "Stop here for today");
+  await h.go(40 * MIN);
+  expect(h.sent).toEqual([]);
+});
+
 test("starts by its own timer use the budget up too", async () => {
   const h = await boot();
   await listed(h);
@@ -971,7 +1049,7 @@ test("a list has an upper size for what the person didn't ask for themself", asy
   expect(h.piece("t1", "Theirs")).toBeTruthy();
 });
 
-test("all of it begun and one review nobody writes: it holds the others for half an hour", async () => {
+test("all of it begun and one review nobody writes: it holds the others for a few minutes", async () => {
   const h = await boot();
   await listed(h);
   h.read = (f) => NAMES.map((_, i) => ({ n: i + 1, state: "doing", see: [f.lines.length] }));
@@ -979,7 +1057,7 @@ test("all of it begun and one review nobody writes: it holds the others for half
   await h.go(MIN);
   await checkWith(h, { waits: () => [{ id: "w", kind: "check", since: "2026-12-29T08:01:00Z", until: "2026-12-30T08:01:00Z" }] });
   h.rest("t1");
-  await h.go(20 * MIN);
+  await h.go(MIN);
   expect(h.sent.length).toBe(0);
   await h.go(20 * MIN);
   expect(h.sent.length).toBe(1);

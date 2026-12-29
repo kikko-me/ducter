@@ -230,6 +230,8 @@ export interface CoreApi {
   /** D1120: a task asks to mark PRs ready: done on the person's standing words for its Auto (`said`, back to the task; `left`, the questions still theirs), or undefined: all are their cards. */
   /** D1222: what this task settled without a question since the last report the person saw, in one line they can answer. */
   owedWords?(taskId: string): string | undefined;
+  /** Work with a list: that task says which thing it is on now, by its name. False: nothing open there is called that. */
+  onThing?(taskId: string, name: string): boolean;
   readyOnWords?(taskId: string, body: import("./index.ts").Bodies["report"]): Promise<{ said: string; left: import("./index.ts").Bodies["report"]["questions"] } | undefined>;
   /** D1222: the partner's own question, read before it is asked (core's ask-door.ts): what it hears instead, or what is new since it was last asked; undefined: ask. */
   beforeAsking?(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;

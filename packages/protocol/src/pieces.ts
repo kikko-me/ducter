@@ -104,6 +104,8 @@ export interface Piece {
   changed?: string;
   /** How often it was ticked. */
   ticks: number;
+  /** Said to be made once: said again, it is no step on. */
+  once?: true;
   closedAt?: string;
   /** First worked on. */
   begunAt?: string;
@@ -122,7 +124,7 @@ export interface PiecesRecord {
   will?: PiecesWill;
   /** By task: the one thing it is on, by its own word or as Ducter started it. */
   on: Record<string, { id: string; at: string }>;
-  /** When a piece was closed that never was before, or the list appeared: what "going round" is counted from. */
+  /** When a piece was closed, or said to be made, that never was before, or the list appeared: what "going round" is counted from. */
   movedAt?: string;
   /** Each time the total changed after the list appeared. */
   grew: { at: string; names: string[] }[];
@@ -179,6 +181,7 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
         delete p.closedAt;
         delete p.proof;
       }
+      if (c.state === "made" && !p.once && !p.ticks) (p.once = true), (movedAt = at);
       p.state = c.state;
       delete p.note; // said of how it stood before
       delete p.owed;
