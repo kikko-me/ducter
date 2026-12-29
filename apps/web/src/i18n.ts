@@ -573,8 +573,8 @@ const zh: Record<string, string> = {
   "held.round.day": "你停的只是这一轮，「%s」的下一轮%s照常跑。",
   "held.round": "你停的只是这一轮，「%s」的下一轮照常跑。",
   "held.pause": "暂停这个 Auto",
-  "held.came.one": "停着的时候来了 1 件新的，接着做时会告诉它。",
-  "held.came": "停着的时候来了 %d 件新的，接着做时会一起告诉它。",
+  "held.came.one": "停着的时候来了 1 条新消息，接着做时会告诉它。",
+  "held.came": "停着的时候来了 %d 条新消息，接着做时会一起告诉它。",
   "held.passed": "它等到%s，这个时间已经过了。",
   "held.passed.until": "它最多等到%s，已经过了。",
   // D279: a wait that comes back on its own says when; its ring, its looks, the moment it comes true.
