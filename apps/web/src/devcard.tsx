@@ -717,8 +717,8 @@ function Chips({ dv, go }: { dv: DeviceView; go: (id: string) => void }) {
       {web?.where === "ducter" && web.setup === "installing" && <div class="dc-note">{t("web.installing")}</div>}
       {web?.where === "ducter" && web.state === "unavailable" && web.reason !== "env_off" && (
         <div class="dc-note">
-          {web.reason === "browser_deps" ? t("web.deps") : web.reason === "browser_sandbox" ? t("web.sandbox") : web.reason === "browser_image" ? t("web.image") : web.reason === "browser_unfenced" ? t("web.unfenced") : web.reason === "browser_experiment" ? t("web.experiment") : t("web.failed", web.detail ?? "")}
-          {(web.reason === "browser_deps" || web.reason === "browser_sandbox" || web.reason === "browser_image") && <code class="dev-cmd">{web.detail}</code>}
+          {web.reason === "browser_deps" ? t("web.deps") : web.reason === "browser_sandbox" ? t("web.sandbox") : web.reason === "browser_image" ? t("web.image") : web.reason === "browser_unfenced" ? t("web.unfenced") : web.reason === "browser_experiment" ? t("web.experiment") : web.reason === "browser_disk" ? t("web.disk") : web.reason === "browser_memory" ? t("web.memory") : t(web.reason === "browser_start" ? "web.start" : "web.failed", web.detail ?? "")}
+          {(web.reason === "browser_deps" || web.reason === "browser_sandbox" || web.reason === "browser_image") && <CopyLine text={web.detail ?? ""} kind="line" />}
           <div class="acts">
             {web.reason === "browser_unfenced" || web.reason === "browser_experiment" ? (
               <>

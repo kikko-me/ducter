@@ -2,6 +2,7 @@
 // device is, whether it is awake, which AI accounts are signed in on it, and which abilities it
 // has. Only what the server knows: probes on this machine (cua-driver, harness logins, a
 // battery = a laptop), and what workers said in their hello. No allowance is ever estimated.
+import { cantStart, reasonOf, troubleLine, type BrowserTrouble } from "./browser/trouble.ts";
 import { keepContainerYes } from "./browser/container-yes.ts";
 import { inImage } from "@ducter/protocol/src/image.ts";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -288,7 +289,15 @@ export function webAbilityOf(p: {
   if (pinned === "off") return { id: "web", state: "unavailable", reason: "env_off" };
   // An AI agent's own browser is ready (D130): Browse the web works in the user's Chrome, no
   // cua-driver needed. detail names whose tools ("codex" | "claude").
-  if (p.native && !cuaOnly) return { id: "web", state: pinned === "on" ? "on" : savedOff() ? "off" : "on", detail: p.native, where: "chrome" };
+  const troubled = (t: BrowserTrouble) => {
+    const reason = reasonOf(t);
+    const line = reason === "browser_sandbox" || reason === "browser_deps" || reason === "browser_image";
+    return { reason, detail: (line ? t.command : t.detail) ?? troubleLine(t) };
+  };
+  if (p.native && !cuaOnly) {
+    const own = ducterMode ? p.browser!.setup() : undefined;
+    return { id: "web", state: pinned === "on" ? "on" : savedOff() ? "off" : "on", detail: p.native, where: "chrome", ...(own?.state === "trouble" ? { own: troubled(own.trouble) } : {}) };
+  }
   if (ducterMode && !cuaOnly) {
     // In Ducter's own container this is an experiment, and its chip says so (box.md).
     const trial = p.image ?? inImage() ? { experimental: true as const } : {};
@@ -298,8 +307,10 @@ export function webAbilityOf(p: {
         return { id: "web", state: pinned === "on" || !savedOff() ? "on" : "off", detail: s.version, where: "ducter", ...trial };
       case "installing":
         return { id: "web", state: "on", where: "ducter", ...trial, setup: "installing" };
-      case "deps":
-        return { id: "web", state: "unavailable", reason: s.why === "sandbox" ? "browser_sandbox" : s.why === "image" ? "browser_image" : "browser_deps", detail: s.command, where: "ducter", ...trial };
+      case "trouble":
+        // Turned off by the person, it is off: nothing of theirs waits on what stands in its way.
+        if (savedOff() && pinned !== "on") return { id: "web", state: "off", where: "ducter", ...trial };
+        return { id: "web", state: "unavailable", ...troubled(s.trouble), where: "ducter", ...trial };
       case "failed":
         return { id: "web", state: "unavailable", reason: "browser_failed", detail: s.message, where: "ducter", ...trial };
       case "missing":
@@ -660,7 +671,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
     // D151: adding Browse the web on a server installs Ducter's browser (again, after a failure or
     // once the missing libraries are there). The choice is saved at once; the frame says
     // 正在准备 / Getting it ready until it is.
-    if (ability === "web" && on && d.home && a.where === "ducter" && (a.state === "off" || a.reason === "browser_deps" || a.reason === "browser_sandbox" || a.reason === "browser_image" || a.reason === "browser_failed")) {
+    if (ability === "web" && on && d.home && a.where === "ducter" && (a.state === "off" || cantStart(a.reason) || a.reason === "browser_failed")) {
       if (envPinned() === "off") return res(false, "env_off");
       writeAbilitySettings(o.dataDir, { web: true });
       if (o.browser!.setup().state !== "ready") void o.browser!.install();

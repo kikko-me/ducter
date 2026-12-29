@@ -9,7 +9,7 @@ import type { ServerFrame } from "@ducter/protocol";
 import { createLive } from "../src/browser/live.ts";
 import type { BrowserHost, RunningBrowser } from "../src/browser/host.ts";
 import type { CdpConn, CdpEvent } from "../src/browser/cdp.ts";
-import { aptNames, cftPlatform, chromeArgs, CHROME_PACKAGES, debPackages, installChrome, plainUserAgent, sandboxBlocked, sandboxCommand, type Exec } from "../src/browser/chrome.ts";
+import { aptNames, cftPlatform, chromeArgs, CHROME_PACKAGES, debPackages, installChrome, plainUserAgent, sandboxCommand, type Exec } from "../src/browser/chrome.ts";
 import { readSites, rememberSite, siteOf } from "../src/browser/sites.ts";
 import { pageUrl } from "../src/browser/tools.ts";
 import { forwardText } from "../src/decisions.ts";
@@ -267,7 +267,8 @@ describe("installing Ducter's browser (D151)", () => {
     if (r.ok || r.reason !== "deps") throw new Error("unreachable");
     expect(r.command).toBe(`sudo apt-get install -y --no-install-recommends ${CHROME_PACKAGES.join(" ").replace("libasound2", "libasound2t64")} libbrandnew1`);
     expect(calls.some((c) => c[0] === "apt-get" || c[0] === "sudo")).toBe(false);
-    expect(existsSync(join(td.dir, "browser", "installed.json"))).toBe(false);
+    // It is on the disk: whether it starts is judged by starting it, so the line once run is enough.
+    expect(existsSync(join(td.dir, "browser", "installed.json"))).toBe(true);
     td.cleanup();
   });
 
@@ -338,7 +339,7 @@ describe("上网 on a Linux server (D151)", () => {
   });
 
   test("missing libraries as a normal user: says the command; adding again retries", async () => {
-    const s = view(() => ({ state: "deps", command: "sudo apt-get install -y libnss3" }));
+    const s = view(() => ({ state: "trouble", trouble: { why: "libraries", command: "sudo apt-get install -y libnss3" } }));
     expect(await web(s.v)).toMatchObject({ state: "unavailable", reason: "browser_deps", detail: "sudo apt-get install -y libnss3" });
     expect((await s.v.setAbility("local", "web", true)).ok).toBe(true);
     expect(s.installs()).toBe(1);
@@ -347,7 +348,7 @@ describe("上网 on a Linux server (D151)", () => {
   });
 
   test("a container image without what Chrome needs says how to get a newer one, and can be tried again", async () => {
-    const s = view(() => ({ state: "deps", command: "docker compose pull && docker compose up -d", why: "image" }));
+    const s = view(() => ({ state: "trouble", trouble: { why: "image", command: "docker compose pull && docker compose up -d" } }));
     expect(await web(s.v)).toMatchObject({ state: "unavailable", reason: "browser_image", detail: "docker compose pull && docker compose up -d" });
     expect((await s.v.setAbility("local", "web", true)).ok).toBe(true); // Try again looks again
     expect(s.installs()).toBe(1);
@@ -389,16 +390,12 @@ describe("上网 on a Linux server (D151)", () => {
 
   // Found by the E2E rig (D172): Ubuntu 24.04 as a normal user, Chrome dies "No usable sandbox!".
   test("a blocked sandbox (Ubuntu 23.10+ AppArmor) as a normal user: the one line that allows only Ducter's Chrome", async () => {
-    const s = view(() => ({ state: "deps", command: "sudo sh -c '…'", why: "sandbox" }));
+    const s = view(() => ({ state: "trouble", trouble: { why: "sandbox", command: "sudo sh -c '…'" } }));
     expect(await web(s.v)).toMatchObject({ state: "unavailable", reason: "browser_sandbox", detail: "sudo sh -c '…'" });
     expect((await s.v.setAbility("local", "web", true)).ok).toBe(true);
     expect(s.installs()).toBe(1);
     s.v.stop();
     s.td.cleanup();
-    expect(sandboxBlocked({ read: () => "1\n", exists: () => false })).toBe(true);
-    expect(sandboxBlocked({ read: () => "1\n", exists: () => true })).toBe(false); // the profile is there
-    expect(sandboxBlocked({ read: () => "0\n", exists: () => false })).toBe(false);
-    expect(sandboxBlocked({ root: true, read: () => "1", exists: () => false })).toBe(false); // root: --no-sandbox
     const cmd = sandboxCommand("/home/u/.ducter");
     expect(cmd).toContain("profile ducter-chrome /home/u/.ducter/browser/*/chrome-linux*/chrome flags=(unconfined)");
     expect(cmd).toContain("userns,");

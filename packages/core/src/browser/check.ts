@@ -5,6 +5,7 @@
 // browser" has one answer: which browser, on which machine, which profile, how long.
 import type { BrowserCheck } from "@ducter/protocol";
 import type { BrowserHost } from "./host.ts";
+import { troubleLine, troubleOf, type BrowserTrouble } from "./trouble.ts";
 import { aboutLine, pageUrl, settle } from "./tools.ts";
 
 /** The page a check (and Try it) opens: harmless, tiny, and the same for everyone. */
@@ -15,8 +16,12 @@ export type CheckSetup =
   | { state: "missing" }
   | { state: "installing" }
   | { state: "unfenced" | "experiment" }
-  | { state: "deps"; command: string; why?: "sandbox" | "image" }
+  | { state: "trouble"; trouble: BrowserTrouble }
   | { state: "failed"; message: string };
+
+/** The line to run where one mends it, else the cause in words. */
+const troubled = (t: BrowserTrouble): Pick<BrowserCheck, "reason" | "message"> =>
+  t.command && (t.why === "libraries" || t.why === "image" || t.why === "sandbox") ? { reason: t.why === "libraries" ? "deps" : t.why, message: t.command } : { reason: "failed", message: troubleLine(t) };
 
 export async function checkBrowser(host: BrowserHost, setup: CheckSetup, profile: string, url = CHECK_URL, now: () => number = Date.now): Promise<BrowserCheck> {
   const t0 = now();
@@ -27,10 +32,11 @@ export async function checkBrowser(host: BrowserHost, setup: CheckSetup, profile
     return { ok: false, reason: "failed", message: (e as Error).message, url, ms: 0 };
   }
   if (setup.state !== "ready") {
-    const message = setup.state === "deps" ? setup.command : setup.state === "failed" ? setup.message : undefined;
+    if (setup.state === "trouble") return { ok: false, ...troubled(setup.trouble), url: target, ms: 0 };
+    const message = setup.state === "failed" ? setup.message : undefined;
     if (setup.state === "experiment") return { ok: false, reason: "failed", message: "browsing in Ducter's container is an experiment nobody independent has checked; it stays off until the person turns it on, knowing that, on this computer's card in Devices", url: target, ms: 0 };
     if (setup.state === "unfenced") return { ok: false, reason: "failed", message: "this system can't hold the browser apart from what Ducter keeps in this container; it stays off until the person turns it on, knowing that, on this computer's card in Devices", url: target, ms: 0 };
-    return { ok: false, reason: setup.state === "deps" && setup.why === "image" ? "image" : setup.state, ...(message ? { message } : {}), url: target, ms: 0 };
+    return { ok: false, reason: setup.state, ...(message ? { message } : {}), url: target, ms: 0 };
   }
   const wasRunning = !!host.running(profile);
   let targetId: string | undefined;
@@ -48,7 +54,8 @@ export async function checkBrowser(host: BrowserHost, setup: CheckSetup, profile
     const v = r?.result?.value ?? {};
     return { ok: true, browser: host.about(profile), url: String(v.url || target), ...(v.title ? { title: String(v.title) } : {}), ms: now() - t0 };
   } catch (e) {
-    return { ok: false, reason: "failed", message: (e as Error).message, ...(b ? { browser: host.about(profile) } : {}), url: target, ms: now() - t0 };
+    const trouble = b ? undefined : troubleOf(e);
+    return { ok: false, ...(trouble ? troubled(trouble) : { reason: "failed" as const, message: (e as Error).message }), ...(b ? { browser: host.about(profile) } : {}), url: target, ms: now() - t0 };
   } finally {
     if (b && targetId) await b.cdp.send("Target.closeTarget", { targetId }).catch(() => {});
     // It started for this look only: quit it again (sign-ins saved), unless a task or a view holds it.
@@ -68,6 +75,8 @@ export function checkLine(c: BrowserCheck): string {
       return "Ducter's own browser is being installed on this machine right now; check again in a minute.";
     case "deps":
       return `Ducter's own browser is installed but needs system libraries first; the user runs this once: ${c.message}`;
+    case "sandbox":
+      return `Ducter's own browser is installed, but this system doesn't let it start its sandbox; the user runs this once on this computer, and browsing comes back by itself: ${c.message}`;
     case "image":
       return `This container's image lacks what Ducter's own browser needs; a newer image has it. The user runs this in the folder with compose.yaml: ${c.message}`;
     default:

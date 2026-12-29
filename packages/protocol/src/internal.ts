@@ -509,6 +509,8 @@ export interface CoreApi {
   skillCarry?(text: string, device?: { id: string; name: string }): string;
   /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and what starts its count over: the person's word, or a turn that ended as it should. */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
+  /** D-PENDING-BROWSER: the reason on a task held until its computer's browser can start again (core browser/mend.ts). */
+  browserHeld?: (taskId: string) => string | undefined;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
   memFiles?: {
     save(mediaId: string, by?: "tap" | "partner" | "auto", pick?: "personal" | "shared"): Promise<({ ok: true; saved: import("./index.ts").MemFileSaved }) | { ok: false; why: import("./index.ts").MemFileWhy; message?: string; shared?: import("./index.ts").MemFileShared }>;

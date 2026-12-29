@@ -5712,3 +5712,10 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   in the meantime arrives as the newer one under the older note. *Trigger:* a tester that tried another build than its note named.
 - **A report's line for a pull request's owner that isn't held** waits up to five minutes in memory for the next look, and a restart in
   between loses it (the partner has the report). *Trigger:* one record for all of it comes with `ducter/keeps-on-steps`.
+
+## Ducter's browser that can't start, after D-PENDING-BROWSER
+
+- **Ducter runs the line itself behind a Go.** Only where `sudo -n` already works for the user it runs as (many cloud servers), with
+  the whole line on the card; anywhere else the line stays the person's to copy. *Trigger:* the author's yes, or a second person who
+  meets it and doesn't know how to open a terminal on their server.
+- **A worker from before this** still says "installed", and needs its update first. *Trigger:* none; it goes away with updates.

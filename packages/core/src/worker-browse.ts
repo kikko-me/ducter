@@ -10,7 +10,9 @@ import type { DeviceAbility, DeviceKind } from "@ducter/protocol";
 import type { DucterBrowserPort } from "@ducter/protocol/src/internal.ts";
 import { writeAbilitySettings } from "@ducter/protocol/src/abilities.ts";
 import { alwaysOnKind, askOf, defaultCuaProbe, defaultNativeProbe, webAbilityOf, webPinned, type CuaProbe, type NativeBrowserProbe } from "./devices.ts";
-import { findChrome, installChrome, setupTrouble, type InstallResult } from "./browser/chrome.ts";
+import { findChrome, installChrome, installTrouble, type InstallResult } from "./browser/chrome.ts";
+import { createCanStart, type CanStartOptions } from "./browser/can-start.ts";
+import { cantStart, troubleLine } from "./browser/trouble.ts";
 import type { BrowserSetup } from "./browser/index.ts";
 import { workerBrowserOps } from "./browser/remote.ts";
 import { readAbilitySettings } from "@ducter/protocol/src/abilities.ts";
@@ -52,6 +54,8 @@ export function createWorkerBrowse(o: {
   install?: () => Promise<InstallResult>;
   find?: () => { path: string; version?: string } | undefined;
   ask?: () => BrowserAsk | undefined;
+  /** One real start of Chrome, and what a proof stands on (tests start none without it). */
+  proof?: Pick<CanStartOptions, "prove" | "on" | "facts" | "now" | "everyMs">;
   /** D234: Ducter's phone on this Mac (absent: none here). */
   phone?: PhoneHost;
   /** D235 seams: cua-driver's tool calls and macOS's two switches here. */
@@ -66,20 +70,36 @@ export function createWorkerBrowse(o: {
   const find = o.find ?? (() => findChrome(o.dataDir, { env, platform }));
   let installing: Promise<InstallResult> | undefined;
   let last: InstallResult | undefined;
+  const asks = () => (o.ask ? o.ask() : askHere(o.dataDir));
+  const ducterMode = platform === "linux" || /^ducter$/i.test((env.DUCTER_BROWSER_DRIVER ?? "").trim());
+  const proof = createCanStart({
+    dataDir: o.dataDir,
+    find,
+    may: () => ducterMode && !installing && webPinned(env) !== "off" && readAbilitySettings(o.dataDir).web !== false && !asks(),
+    changed: () => void tell().catch(() => {}),
+    ...(o.proof ?? {}),
+  });
+  if (o.proof || !(process.env.NODE_ENV === "test" || process.env.DUCTER_TEST_RUN_ROOT)) proof.start();
   const setup = (): BrowserSetup => {
     if (installing) return { state: "installing" };
-    const ask = o.ask ? o.ask() : askHere(o.dataDir);
+    const ask = asks();
     if (ask) return { state: ask };
     const c = find();
+    const trouble = c ? proof.trouble() : last && installTrouble(last);
+    if (trouble) return { state: "trouble", trouble };
     if (c) return { state: "ready", version: c.version ?? "system" };
-    if (last && !last.ok) return setupTrouble(last);
+    if (last && !last.ok && last.reason === "failed") return { state: "failed", message: last.message };
     return { state: "missing" };
   };
-  const remote = workerBrowserOps({ dataDir: o.dataDir, send: o.send, env, platform, find });
+  const remote = workerBrowserOps({ dataDir: o.dataDir, send: o.send, env, platform, find, heard: async (t) => {
+    proof.heard(t);
+    if (t) await tell().catch(() => {}); // the home reads this computer can't browse before the task's error lands
+  } });
   const perms = o.perms ?? defaultPermsProbe(env);
   const cuaCall = o.cuaCall ?? localCuaCall(env);
   const phoneOps = o.phone ? workerPhoneOps(o.phone) : undefined;
   const abilities = async (): Promise<DeviceAbility[]> => {
+    await Promise.race([proof.settled(), Bun.sleep(5_000)]); // a second at most on a healthy computer, once per system
     const [c, n, p] = await Promise.all([cua().catch((e) => ({ missing: String((e as Error).message ?? e) })), native().catch(() => undefined), platform === "darwin" ? perms().catch(() => undefined) : undefined]);
     return [
       webAbilityOf({ env, dataDir: o.dataDir, cua: c, native: n, platform, browser: { setup } }),
@@ -110,9 +130,12 @@ export function createWorkerBrowse(o: {
     alwaysOn: alwaysOnKind,
     ducter: {
       async status() {
+        await proof.settled();
         const s = setup();
         if (s.state === "ready") return { ok: true, version: s.version };
         if (askOf(s)) return { ok: false, why: "browsing in Ducter's container is an experiment and stays off until the person reads what isn't protected on this computer's card in Devices and turns it on themselves" };
+        if (s.state === "trouble") return { ok: false, why: `${troubleLine(s.trouble)}. Trying again won't help until that is mended; browsing there comes back by itself then` };
+        if (s.state === "failed") return { ok: false, why: `Ducter's browser couldn't be set up on this computer: ${s.message}` };
         return { ok: false, why: s.state === "installing" ? "Ducter is installing its browser on this computer right now; try again in a minute" : "Ducter's browser isn't installed on this computer: add Browse the web (上网) on its card in Devices" };
       },
       // The home holds the task's tabs and drives the browser here (browser/remote.ts).
@@ -169,7 +192,7 @@ export function createWorkerBrowse(o: {
       }
       if (ask) keepContainerYes(o.dataDir, ask === "browser_unfenced" ? "none" : "fence");
       const now = (await abilities())[0]!;
-      if (now.state === "unavailable" && !(on && now.where === "ducter" && (now.reason === "browser_deps" || now.reason === "browser_sandbox" || now.reason === "browser_image" || now.reason === "browser_failed"))) return { ok: false, reason: now.reason ?? "failed", ...(now.detail ? { detail: now.detail } : {}) };
+      if (now.state === "unavailable" && !(on && now.where === "ducter" && (cantStart(now.reason) || now.reason === "browser_failed"))) return { ok: false, reason: now.reason ?? "failed", ...(now.detail ? { detail: now.detail } : {}) };
       writeAbilitySettings(o.dataDir, { web: on });
       if (!on) keepContainerYes(o.dataDir, undefined);
       // Ducter's own browser isn't here yet: install it (the card says 正在准备 meanwhile).
@@ -179,6 +202,8 @@ export function createWorkerBrowse(o: {
           .then((r) => {
             last = r;
             installing = undefined;
+            const trouble = installTrouble(r);
+            if (r.ok || trouble) proof.heard(trouble);
             void tell();
             return r;
           });
@@ -187,6 +212,7 @@ export function createWorkerBrowse(o: {
       return { ok: true };
     },
     stopAll: async () => {
+      proof.stop();
       phoneOps?.releaseAll();
       await remote.stopAll();
     },

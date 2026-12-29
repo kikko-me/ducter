@@ -368,10 +368,13 @@ brings one: **Ducter's own browser**, a real Chrome that runs on the server with
   it can start. From a terminal, `ducter ability add browser` does the same.
 - **If the server lacks a few system libraries**, and Ducter doesn't run as root, it can't
   install them itself. The card says so under its chips, with the one line to run on the server
-  (`sudo apt-get install …`); run it, then **Try again**. As root, Ducter installs them itself.
+  (`sudo apt-get install …`); run it, and the card clears by itself. As root, Ducter installs them itself.
 - **On Ubuntu 23.10 and later** (24.04 included), the system doesn't let a normal user's Chrome
   start its security sandbox. The card says so with one line to run on the server once: it
-  allows only Ducter's copy of Chrome, and keeps the sandbox on. Run it, then **Try again**.
+  allows only Ducter's copy of Chrome, and keeps the sandbox on. Run it, and the card clears by itself.
+- **If it stops working later** (you moved Ducter to another user or computer, or upgraded the system), Ducter
+  notices, tells you once with the line to run, and keeps the tasks that need it waiting:
+  see [The browser on a server can't start](troubleshooting.md#the-browser-on-a-server-cant-start).
 - **In a container** ([on a NAS, say](install.md#on-a-nas-or-any-computer-with-docker)) it is experimental and
   works a little differently: see [In a container](#browsing-in-a-container-experimental) below.
 - **Its profile is its own**, kept on the server, separate from any Chrome of yours. Sites you

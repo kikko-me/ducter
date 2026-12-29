@@ -3789,6 +3789,15 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.stallNoted = false;
       return;
     }
+    // D-PENDING-BROWSER: it met a browser that can't start: held until that is mended, whatever this turn said of it.
+    // No nudge, no try of its own: Ducter tells it when the browser is back.
+    const held = stopped ? undefined : core.browserHeld?.(t.id);
+    if (held) {
+      setState(t, "blocked", t.session ? "warm" : "parked", held);
+      t.nudged = false;
+      t.stallNoted = false;
+      return;
+    }
     // D1040: its link to Ducter's tools is gone (the home restarted under a live session): park it
     // now, so the next turn resumes the same session in a fresh process with a fresh link.
     if (t.toolsLost) {

@@ -37,6 +37,9 @@ func (a *App) subjectStateWord(state string) string {
 }
 
 func (a *App) subjectLine(line string) string {
+	if w := a.computerWait(line); w != "" {
+		return w // a code of the runner's is never shown
+	}
 	if reason := a.replacesReason(line); reason != "" {
 		return reason
 	}

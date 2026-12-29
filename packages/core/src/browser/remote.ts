@@ -18,6 +18,7 @@ import type { CdpConn, CdpEvent } from "./cdp.ts";
 import { connectCdp } from "./cdp.ts";
 import { findChrome, launchChrome, type Launched } from "./chrome.ts";
 import { createBrowserHost, type BrowserHost, type HostOptions } from "./host.ts";
+import { troubleOf, type BrowserTrouble } from "./trouble.ts";
 import { attachProxyAuth, type ProxyAuth } from "./proxy-auth.ts";
 import { exitProxyKey, type ExitProxy, type ExitSettings, type ExitView } from "@ducter/protocol/src/browser-exit.ts";
 import { readExitSettings } from "@ducter/protocol/src/browser-exit-file.ts";
@@ -56,6 +57,8 @@ export interface WorkerBrowserOptions {
   send(frame: object): void;
   env?: Record<string, string | undefined>;
   platform?: string;
+  /** What a start showed: it worked, or why this computer can't (before the home hears the error). */
+  heard?: (trouble: BrowserTrouble | undefined) => Promise<void> | void;
   /** Test seams. */
   find?: () => { path: string; version?: string } | undefined;
   launch?: (o: Parameters<typeof launchChrome>[0]) => Promise<Launched>;
@@ -114,7 +117,12 @@ export function workerBrowserOps(o: WorkerBrowserOptions): { ops: Record<string,
           ...(proxy ? { exit: proxy } : {}),
           // This computer's own test hook, never the home's.
           extra: (o.env?.DUCTER_CHROME_FLAGS ?? "").trim().split(/\s+(?=--)/).filter(Boolean),
+        }).catch(async (e) => {
+          const t = troubleOf(e);
+          if (t) await o.heard?.(t);
+          throw e;
         });
+        await o.heard?.(undefined);
         const direct = await connect(launched.wsUrl);
         if (!direct) {
           launched.proc.kill();

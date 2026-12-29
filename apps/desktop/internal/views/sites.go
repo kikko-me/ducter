@@ -47,6 +47,10 @@ func (a *App) ducterBrowserTrouble(c *ui.Context, dv *protocol.DeviceView, ab *p
 	case "browser_deps", "browser_sandbox", "browser_image":
 		a.reasonLine(c, a.L.T("ability.reason."+ab.Reason))
 		a.commandBoxSized(c, ab.Detail, 12)
+	case "browser_disk", "browser_memory":
+		a.reasonLine(c, a.L.T("ability.reason."+ab.Reason))
+	case "browser_start":
+		a.reasonLine(c, a.L.T("ability.reason.browser_start", ab.Detail))
 	case "browser_experiment", "browser_unfenced":
 		a.reasonLine(c, a.L.T("ability.reason."+ab.Reason))
 		if dv.State != protocol.DeviceAwake {

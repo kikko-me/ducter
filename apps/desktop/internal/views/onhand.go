@@ -355,6 +355,18 @@ func (a *App) waitReason(task *store.Task) string {
 	if reason := a.replacesReason(r); reason != "" {
 		return reason
 	}
+	if w := a.computerWait(r); w != "" {
+		return w
+	}
+	if strings.HasPrefix(r, "report:") || strings.HasSuffix(r, "by user") {
+		return ""
+	}
+	return r
+}
+
+// computerWait is a reason that names a computer or its browser, in words
+// ("" for any other): the one place that knows the runner's codes.
+func (a *App) computerWait(r string) string {
 	// The task's machine dropped (runner: unreachableReason); glossary 连不上 / Can't reach.
 	if d, ok := strings.CutPrefix(r, "device:unreachable:"); ok {
 		return a.L.T("device.unreachable", d)
@@ -373,13 +385,13 @@ func (a *App) waitReason(task *store.Task) string {
 		}
 		return a.L.T("wait.closing", d)
 	}
+	if d, ok := strings.CutPrefix(r, "browser:mend:"); ok { // D-PENDING-BROWSER
+		return a.L.T("wait.browser", d)
+	}
 	if r == "browser:native_missing" { // D207
 		return a.L.T("wait.native_missing")
 	}
-	if strings.HasPrefix(r, "report:") || strings.HasSuffix(r, "by user") {
-		return ""
-	}
-	return r
+	return ""
 }
 
 // when is a time of day, with the weekday when it is not today.

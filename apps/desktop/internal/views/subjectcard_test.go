@@ -77,6 +77,19 @@ func TestSubjectCardUnderTheMessage(t *testing.T) {
 	}
 }
 
+// A reason that is a code of the runner's is said in words on the card (D-PENDING-BROWSER).
+func TestSubjectCardSaysTheWaitInWords(t *testing.T) {
+	app := subjectCardApp(t, i18n.EN)
+	for _, r := range []string{"browser:mend:studio", "device:asleep:studio", "device:unreachable:studio"} {
+		if got := app.subjectLine(r); strings.Contains(got, ":") || !strings.Contains(got, "studio") {
+			t.Errorf("%s is said as %q", r, got)
+		}
+	}
+	if got := app.subjectLine("Reading the page"); got != "Reading the page" {
+		t.Errorf("its own words changed: %q", got)
+	}
+}
+
 func TestSubjectCardOpensItsTask(t *testing.T) {
 	app := subjectCardApp(t, i18n.ZH)
 	tt := ui.NewTesterWith(app.View, 1000, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
