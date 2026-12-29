@@ -43,6 +43,19 @@ What the partner can still only answer with "open it and press". Each needs a do
   days before), questions it led to and their answers, messages that changed nothing, readings a day and their cost (research/337 has the before).
 - [ ] **The words' index on a large Log** (`events_words`): made once at the first start, about 2 s for 700,000 made-up events on a Mac; the
   server's own time is unmeasured. Look at the first start after the update.
+- [ ] **What the partner itself promises** ("next I'll move it there") with nobody doing it is read only when the report names the step too
+  (D1237). The case: a finished report that names nothing, and the partner's own message about it that does. Reading that message for
+  every report is a call more for each. Trigger: the first one seen, or the count below.
+- [ ] **Count D1237 two weeks after it is out** (the author's server, counts only): done reports read, steps handed to the partner, and of
+  those how many were wanted, already under way, or wrong. Before: 2 wrong in 254 reports, replayed once.
+- [ ] **Words from a marked task sent to a running task without the mark (D780).** In 14 days on the author's server the partner sent words 33 times
+  to about 12 such tasks right after a marked task's news; about 9 of them pushed later. The mark's gate is set where a task starts, so this needs a
+  design: a mark that can come later, a task of its own, or nothing. Only a step a marked task left is refused there now (D1237).
+- [ ] **A correction round after a turn that took in words from outside (D780).** A line the partner marked [[later]] with nothing behind it is asked
+  about once more, in a turn of its own that carries no mark, so a task opened there isn't marked (since before D1238). *Trigger:* the next change to those rounds.
+- [ ] **Order inside marked news (D1238):** an older `task_talk` or `keep_stuck` is read after its task's newer unmarked report, so the partner may
+  speak of a state that has passed. And marked news has no bound while the person writes in every turn (25 turns in the check). Trigger: a line that
+  says something already over, or news that waited more than a few minutes.
 - [ ] **A marked task's step (D780)** that it may not take, such as passing its findings on, is left as it is until the author answers.
 
 ## Words straight to the task, after D1194

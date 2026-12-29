@@ -143,7 +143,9 @@ offers **Check now** (it looks again now).
 
 A card says which computer it runs on only when that isn't the one most of your tasks use.
 
-A finished task shows what it made, such as its pull request (**#1190**), which you can open.
+A finished task shows what it made, such as its pull request (**#1190**), which you can open. If it says it's done and names a
+step you asked for that nobody has taken yet, the task goes on with it, or your partner sees that another task does it. You are
+asked, once, only when that step is yours.
 
 ### A task whose result is a pull request
 

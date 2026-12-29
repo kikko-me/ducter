@@ -59,6 +59,12 @@ export const READS_MAX = 3;
 const LEFT_MS = 3_600_000;
 const APART_MS = 20_000;
 
+/** Words of the person's own, and when they said them. */
+export interface OwnSaid {
+  at: number;
+  text: string;
+}
+
 export interface NextStepDeps {
   log: LogStore;
   tasks: Pick<CoreRegistry, "get" | "pendingDecisions" | "openQuestions" | "asideOnly" | "stoppedAt" | "wentOnAt">;
@@ -79,6 +85,16 @@ export interface NextStepDeps {
   busy?: (taskId: string) => boolean;
   /** D1227: Ducter finishes this pull request itself at this commit, on the person's kept permission: nobody is told to ask for it. */
   finishes?: (pr: string, head: string | undefined) => boolean;
+  /** D1237: what the person was told, which tasks were opened since that event, and what they said in that conversation. */
+  since?: (taskId: string, seq: number) => Pick<NextFacts, "told" | "opened" | "chat">;
+  /** D1237: the newest message of theirs in the conversation the task belongs to. */
+  chatAt?: (taskId: string) => number;
+  /** D1237: the person's own words to it (what it opened with, what came since), each with when they said it (ms), however often it was passed on. */
+  own?: (taskId: string) => OwnSaid[];
+  /** The person's own words in an event of that task's, or none (person-lines.ts). */
+  line?: (e: LogEvent, taskId: string) => { text: string; at: string } | undefined;
+  /** D1237: its whole work is to say what is missing (a Ready check, D890): that is its answer, not a step left. */
+  looksOnly?: (taskId: string) => boolean;
   /** The routine whose round it is: whether that goes on is its clock's (D1115). */
   round?: (taskId: string) => string | undefined;
 }
@@ -97,6 +113,8 @@ export interface NextSteps {
   saidSinceStop(taskId: string, seq: number): boolean;
   /** Something outside its record changed whose step it is: looked at again, when it rests. */
   again(taskId: string): void;
+  /** D1237: a done report of it is read for a step it names: not a round, whose clock reads that itself, nor work that is open anyway. */
+  readsDone(taskId: string): boolean;
   /** Every step left is another's, and news Ducter watches for will say it came: its own timer adds nothing. */
   waitsElsewhere(taskId: string): boolean;
   stop(): void;
@@ -160,6 +178,7 @@ const ACT_OF: Record<string, StepAct> = { approve_or_merge_by_hand: "merge", mar
 const atWork = (x: { attention: string; residency: string }) => x.attention === "queued" || (x.attention === "working" && x.residency !== "warm" && x.residency !== "parked");
 const OVER = new Set(["dropped", "superseded", "failed"]);
 const ALL = Number.MAX_SAFE_INTEGER;
+const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const short = (v: unknown) => Bun.hash(JSON.stringify(v)).toString(36);
 
 export function createNextSteps(o: NextStepDeps): NextSteps {
@@ -191,6 +210,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const pausedAt = new Map<string, number>();
   /** What they had asked for and came: at `seq`, asked for at `said`. Whether that was after their Stop is read, never kept. */
   const brought = new Map<string, { seq: number; said: number }[]>();
+  /** D1237: what they typed as an answer to its questions. */
+  const typed = new Map<string, OwnSaid[]>();
   /** The person's last answer to a question of it: `answered` keeps only the last three, whoever gave them. */
   const theirs = new Map<string, number>();
   /** D1222: cards the person hasn't answered, and each task's questions that were kept from them (step: how the work stood then). */
@@ -226,6 +247,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       // Closed without their answer: whoever else rests on that pull request may have to ask now.
       if (live && card?.taskId && b.by !== "user") for (const { ref } of o.prs(card.taskId)) for (const id of o.onPr(ref)) if (id !== card.taskId) again(id);
       if (q && b.by === "user") theirs.set(q.taskId, e.seq);
+      const line = q && o.line?.(e, q.taskId);
+      if (line) typed.set(q.taskId, [...(typed.get(q.taskId) ?? []), { at: Date.parse(line.at), text: line.text }].slice(-6));
       if (q) answered.set(q.taskId, [...(answered.get(q.taskId) ?? []), { seq: e.seq, own: b.by === "user", at: e.ts.slice(0, 16), asked: q.question, answer: `${b.option}${b.text ? `: ${b.text.slice(0, 400)}` : ""}${b.by === "user" ? "" : ` (${b.by}, not the person)`}` }].slice(-3));
     } else if (e.kind === "ask_read") {
       const b = e.body as Bodies["ask_read"];
@@ -315,6 +338,36 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
 
   /** An Auto's card that puts in what this task wrote: it is in front of the person already, though the task never asked. */
   const autoCards = (taskId: string) => [...cards].filter(([, c]) => c.wrote === taskId);
+
+  /** What was in the Log when this start began: a report of the last hour from before it, whose line never came, is read itself. */
+  const before = log.head();
+  const ownOf = (taskId: string): OwnSaid[] => [...(o.own?.(taskId) ?? []), ...(typed.get(taskId) ?? [])];
+  /**
+   * D1237: a step left is told once for one piece of work, to whoever takes it, and only the person's own
+   * words open that again: no new report, file, wording or passing on of what they said before. A task opened after
+   * that, for the same words, is the same piece. With no words of theirs on record there is nothing to go by.
+   */
+  const toldOnce = (taskId: string): boolean => {
+    const own = ownOf(taskId);
+    if (!own.length) return true;
+    const at = Math.max(...own.map((x) => x.at));
+    if (at <= (acts.get(taskId)?.done?.at ?? -1)) return true;
+    const texts = new Set(own.map((x) => flat(x.text)));
+    let opened: number | undefined;
+    for (const [id, { done }] of acts) {
+      if (id === taskId || !done || at > done.at) continue;
+      opened ??= log.read({ stream: `task:${taskId}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]?.seq ?? 0;
+      if (opened > done.seq && ownOf(id).some((x) => texts.has(flat(x.text)))) return true;
+    }
+    return false;
+  };
+  const readsDone = (taskId: string) => !o.looksOnly?.(taskId) && !o.round?.(taskId) && !o.prs(taskId).length && !o.waits(taskId).length && !toldOnce(taskId);
+  /** Its done report names a step still to do (gists.ts), as far as the cheap line can tell. */
+  const names = (taskId: string, report: LogEvent): Pick<NextFacts, "maybe"> | undefined => {
+    if (!readsDone(taskId)) return undefined;
+    const line = log.read({ stream: `task:${taskId}`, kinds: ["task_gist"], limit: 1 }).map((e) => e.body as Bodies["task_gist"]).find((b) => b.reportSeq === report.seq);
+    return line ? (line.left ? { maybe: line.left } : undefined) : report.seq <= before && clock.now() - Date.parse(report.ts) < LEFT_MS ? {} : undefined;
+  };
 
   const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
   /** Every fact a reading rests on, its waits by their ids: any of them new, and an old reading says nothing. */
@@ -448,11 +501,18 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const waits = o.waits(taskId);
     const f = await facts(taskId);
     // Open work, from facts: a pull request, a wait, commits nobody has, or a report that isn't done.
-    if (!f || !(f.prs.length || waits.length || f.local?.unpushed || (report.body as Bodies["report"]).state !== "done")) return;
+    const open = !!f && !!(f.prs.length || waits.length || f.local?.unpushed || (report.body as Bodies["report"]).state !== "done");
+    // Nothing is open, and it said done: only a step its report names is left to look at (D1237).
+    const named = open ? undefined : names(taskId, report);
+    const over = !!named;
+    if (!f || !(open || over)) return;
+    if (over) Object.assign(f, { when: "done", own: ownOf(taskId).sort((a, b) => a.at - b.at).map((x) => x.text) }, named, o.since?.(taskId, report.seq));
+    const chat = over ? o.chatAt?.(taskId) : undefined;
     lately.set(taskId, [...read1h, clock.now()]);
     const raw = await read(taskId, f);
     const r = raw && settled(taskId, raw);
     if (stopped || !rests(taskId)) return; // whatever happened while it was read wins
+    if (over && o.chatAt?.(taskId) !== chat) return reads.delete(taskId), plan(taskId, SETTLE_MS); // they said something there meanwhile: read with it
     if (!r) {
       const n = (tries.get(taskId)?.key === key ? tries.get(taskId)!.n : 0) + 1;
       tries.set(taskId, { key, n });
@@ -469,18 +529,20 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const day = act?.day?.out === out && now - act.day.since < DAY_MS ? act.day : { out, told: 0, since: now };
     const full = day.told >= DAY_TOLD_MAX;
     const handed = Object.fromEntries(Object.entries(act?.handed ?? {}).filter(([, at]) => now - at < DAY_MS)); // the same is said to the partner once a day
-    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), ...(act?.pr ? { pr: act.pr } : {}), day: { ...day }, handed };
+    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), ...(act?.pr ? { pr: act.pr } : {}), ...(act?.done ? { done: act.done } : {}), day: { ...day }, handed };
     acts.set(taskId, next);
     const soon = waits.some((w) => w.kind === "timer" && !!w.at && Date.parse(w.at) - now <= SOON_MS);
     const round = !!o.round?.(taskId);
     const step = askOf(taskId);
     const person = r.steps.some((s) => s.who === "person");
     const again = person && next.asked === step; // told to ask, and it stopped without asking
-    const alone = !waits.length && !round && !r.standing && r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
-    const text = nextWords(r, { own: !soon && !r.standing && !round, ready: !soon, person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
+    const alone = !over && !waits.length && !round && !r.standing && r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
+    // Done, and what is left is no step of its own: whoever comes first has it, and nobody may (D1237). The partner finds who.
+    const nobodys = over && r.steps.some((s) => s.who === "agent");
+    const text = nextWords(r, { own: !soon && (over || !r.standing) && !round, ready: !soon, person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
     const heard = () => !!handed[moved] || (again && !!handed[step]) || (full && !!handed[out]);
     const hand = () => ((handed[moved] = now), again && (handed[step] = now), full && (handed[out] = now));
-    const tell = (text ? next.told >= HEARD_MAX || full : again) && !heard();
+    const tell = (nobodys || (text ? next.told >= HEARD_MAX || full : again)) && !heard();
     const said = text && next.told < HEARD_MAX && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
     if (said) next.told++, next.day!.told++;
     if (said === "person") {
@@ -490,11 +552,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       else delete next.pr;
     }
     if (tell) hand();
+    if (over && (said || tell)) next.done = { at: Math.max(...ownOf(taskId).map((x) => x.at)), seq: report.seq };
     const note = (more: Partial<Bodies["next_step"]>) => {
       const c = tasks.get(taskId);
       log.append({ stream: `task:${taskId}`, origin: "system", kind: "next_step", body: { taskId, key, steps: r.steps, ...(r.standing ? { standing: true } : {}), act: next, ...more }, ...(c?.persona ? { persona: c.persona } : {}) } as never);
     };
-    note({ ...(said ? { said } : {}), ...(tell ? { stuck: true } : {}) });
+    note({ ...(said ? { said } : {}), ...(tell ? { stuck: true, ...(nobodys ? { left: true } : {}) } : {}) });
     if (!said) return;
     try {
       await o.runner()?.send(taskId, text!, "queue", "ducter", undefined, undefined, { cause: "next" });
@@ -518,6 +581,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   };
 
   const onEvent = (e: LogEvent) => {
+    // Its line came after the look at that stop: looked at again.
+    if (e.kind === "task_gist") return void ((e.body as Bodies["task_gist"]).left && again((e.body as Bodies["task_gist"]).taskId));
     if ((FOLDED as readonly string[]).includes(e.kind) || e.kind === "waiter" || e.kind === "task_event") return fold(e);
     if (e.kind !== "task_state") return;
     const b = e.body as Bodies["task_state"];
@@ -567,6 +632,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     stoppedByThem,
     saidSinceStop,
     again,
+    readsDone,
     waitsElsewhere(taskId) {
       const l = reads.get(taskId);
       if (!l || l.read.standing || l.key !== keyOf(taskId)) return false;
