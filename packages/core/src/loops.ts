@@ -175,6 +175,8 @@ interface State {
   wakeFail?: { at: number; error: string; asleep: boolean; dev?: string };
   told?: number; // when the watchdog last said something about it
   rested?: boolean; // its latest state was no turn going: a hot one after it is a turn that started
+  turn?: boolean; // a turn that started after a rest is going
+  madeUp?: { fail: NonNullable<State["wakeFail"]>; lastFire?: number }; // forgotten since the last wake fired: put back if that wake turns out to have failed
   backTried?: number; // when a round was last started because its computer is back
   selfRan?: number; // D999: when the watchdog last started a late round by itself, instead of asking
   looked?: { round: number; at: number }; // D481: the round last handed to the partner to look at, and when
@@ -382,6 +384,7 @@ export function createLoops(o: {
         const s = loops.get(taskId);
         // A retry of a round that couldn't start keeps the round's own time (how late it is counts from it).
         if (s && !s.wakeFail) s.lastFire = at;
+        if (s) s.madeUp = undefined;
         return;
       }
       if (w.state !== "armed" || arming || mine.has(w.waiterId)) return;
@@ -426,11 +429,16 @@ export function createLoops(o: {
       if (!s || s.b.state === "ended") return;
       if (b.residency === "hot") {
         s.lastHot = Date.parse(e.ts);
-        // It runs, whoever woke it (its own next step, news of its pull request): the round that couldn't
-        // start is made up for. hel, 2026-12-29: two such rounds ran, and it was still said to be late.
-        if (s.wakeFail && s.rested) (s.wakeFail = undefined), (s.lastFire = s.lastHot);
+        if (s.rested) s.turn = true;
       }
       s.rested = b.residency !== "hot";
+      // A turn ran to its end, whoever woke it (its own next step, news of its pull request): the round that
+      // couldn't start is made up for. hel, 2026-12-29: two such turns ran, and it was still said to be late.
+      // Not a round at a fixed time of day: that one is owed until it runs.
+      if (s.rested && s.turn) {
+        s.turn = undefined;
+        if (s.wakeFail && !s.b.at) (s.madeUp = { fail: s.wakeFail, lastFire: s.lastFire }), (s.wakeFail = undefined), (s.lastFire = s.lastHot);
+      }
       if (GONE.has(b.attention)) return void end(b.taskId, "user");
       if (s.b.state !== "on") return;
       if (FINISHED.has(b.attention)) {
@@ -494,11 +502,18 @@ export function createLoops(o: {
    * Ducter itself is enough for a round to miss its computer by seconds.
    */
   function catchUp(s: State) {
-    if (!s.wakeFail?.asleep || !linked(s.b.taskId)) return;
+    const taskId = s.b.taskId;
+    if (!s.wakeFail?.asleep || s.turn || !linked(taskId) || limitWait(taskId)) return;
+    if (tasks.get(taskId)?.attention === "needs_you" || tasks.pendingDecisions(taskId).length) return; // it asks the person
     const now = clock.now();
     if (s.backTried && now - s.backTried < RETRY_WAKE_MS) return; // it is there and still wouldn't start: the ordinary tries
     s.backTried = now;
-    runNow(s.b.taskId, true);
+    // The ordinary retry, brought forward. Not runNow: that is the person's word (it lifts a pause) and
+    // forgets the failure, so a computer that only blinks would never be said to be away.
+    const retries = ownWaits(taskId).filter((w) => forcedWakes.has(w.waiterId));
+    const w = armOwn({ reason: s.b.reason, taskId, at: iso(now + 1000), wakes: "task" });
+    forcedWakes.add(w.waiterId);
+    for (const v of retries) waiters.cancel(v.waiterId, { by: "system", replacedBy: w.waiterId });
   }
 
   function healthOf(s: State): OngoingHealth | undefined {
@@ -510,7 +525,7 @@ export function createLoops(o: {
     const lim = limitWait(b.taskId);
     if (lim) return { state: "late", why: "quota", ...(lim.at ? { resetsAt: lim.at } : {}) };
     const grace = graceOf(b.everyMs);
-    if (s.wakeFail && now - s.wakeFail.at >= 0) {
+    if (s.wakeFail && !s.turn && now - s.wakeFail.at >= 0) {
       const lateMin = Math.round((now - (s.lastFire ?? s.wakeFail.at)) / MIN);
       if (lateMin * MIN >= grace) {
         // D429: asleep, and another computer is awake to take it: that is the one fix.
@@ -862,6 +877,9 @@ export function createLoops(o: {
     wakeFailed(taskId, error) {
       const s = loops.get(taskId);
       if (!s || s.b.state !== "on") return;
+      s.turn = undefined; // whatever began, this wake didn't get through
+      if (s.madeUp && !s.wakeFail) (s.wakeFail = s.madeUp.fail), (s.lastFire = s.madeUp.lastFire);
+      s.madeUp = undefined;
       if (o.stoppedByThem?.(taskId)) {
         rest(taskId, s.b.reason);
         if (!ownWaits(taskId).length) armNext(s);

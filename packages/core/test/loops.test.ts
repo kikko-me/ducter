@@ -676,3 +676,68 @@ test("a computer that is connected is never said to be asleep, and a round that 
   expect(cards(b).length).toBeLessThanOrEqual(1);
   expect(og(b, "pr")?.health?.why).not.toBe("asleep");
 });
+
+// What an independent look found in the first version of the above: a blink of the link made the failure
+// forgotten, so a computer that was really away was never said; and a task that asks was woken.
+const step = async (b: Boot, ms: number, each = 1000) => {
+  for (let t = 0; t < ms; t += each) {
+    b.clock.advance(Math.min(each, ms - t));
+    for (let i = 0; i < 6; i++) await tick();
+  }
+};
+const open1 = (b: Boot) => cards(b).filter((c) => b.core.decisions.isPending(c.decisionId));
+async function missed() {
+  const s = { up: true, forceFail: undefined as boolean | undefined };
+  const b = onWorker({ failing: () => s.forceFail ?? !s.up, online: () => s.up });
+  await waitFor(b, "pr", 30);
+  turnEnd(b, "pr");
+  await flush();
+  return { b, s };
+}
+
+test("a card stays through one blink of the link", async () => {
+  const { b, s } = await missed();
+  s.up = false;
+  await step(b, 60 * MIN, MIN / 2);
+  expect(open1(b)).toHaveLength(1);
+  s.up = true; s.forceFail = true;
+  await step(b, MIN, 10_000);
+  s.up = false;
+  await step(b, 3 * 60 * MIN, MIN);
+  expect(open1(b)).toHaveLength(1);
+});
+
+test("a round at a fixed time is owed until it runs, whatever other turns do", async () => {
+  const { b, s } = await missed();
+  // daily at a time 1h from start (05:12Z -> 07:00Z)
+  b.core.work.loops.startFile("pr", { at: { kind: "time", time: "07:00", zone: "world", tz: "UTC", every: "day" } as never, atWords: "daily 7" });
+  await flush();
+  for (const w of armed(b, "pr")) if (!w.at!.includes("T07:00")) b.core.work.waiters.cancel(w.waiterId, { by: "system", replacedBy: "x" });
+  s.up = false;
+  const at = Date.parse(armed(b, "pr").at(0)!.at!);
+  await step(b, at - b.clock.now() + 3000, MIN);
+  s.up = true; // back within 3 s, before the sweep a chat turn runs
+  const n = b.woke.length;
+  b.core.tasks.setState("pr", "working", "hot"); await flush();
+  await waitFor(b, "pr", 600); turnEnd(b, "pr"); await flush();
+  await step(b, 5 * 60 * MIN, MIN);
+  expect(b.woke.length - n + cards(b).length).toBeGreaterThan(0);
+});
+
+test("a task that asks the person is not woken because its computer is back", async () => {
+  const { b, s } = await missed();
+  s.up = false; await step(b, 30 * MIN + 2000, MIN / 2);
+  b.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d_q", taskId: "pr", question: "A or B?", goLabel: "A", defaultOption: "hold", reversible: true } as never });
+  b.core.tasks.setState("pr", "needs_you", "parked"); await flush();
+  s.up = true; await step(b, 2 * MIN, 10_000);
+  expect(b.woke.length).toBe(0);
+  expect(b.core.tasks.get("pr")!.attention).toBe("needs_you");
+});
+
+test("a wake that begins and then fails makes up for nothing", async () => {
+  const { b } = await missed();
+  const r = (b.core as any);
+  r.setRunner({ send: async (id: string) => { r.tasks.setState(id, "working", "hot"); r.tasks.setState(id, "working", "warm"); throw new Error("session ended before it took the message"); }, interrupt: async () => {}, drop: async () => {} });
+  await step(b, 3 * 60 * MIN, MIN);
+  expect(cards(b).length).toBe(1);
+});
