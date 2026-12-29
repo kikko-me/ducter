@@ -138,7 +138,7 @@ test("a stopped task's page says what it waited for, and why nothing comes", asy
 // D1229: finished or asking, it keeps its own state and title; one block says the Stop stands and what came in.
 test("a Stop on finished or asking work, and on an Auto's round, says what comes next", async () => {
   const { heldFor, heldStands, heldRound, heldSays } = await import("../src/work.tsx");
-  const { relayWaits } = await import("../src/task-result.tsx");
+  const { againTurn, relayWaits } = await import("../src/task-result.tsx");
   const next = new Date(Date.now() + 26 * 3_600_000).toISOString();
   const auto = { id: "r1", name: "Mem upkeep" };
   for (const lang of ["zh", "en"] as const)
@@ -160,7 +160,12 @@ test("a Stop on finished or asking work, and on an Auto's round, says what comes
       expect(more).toBe(came ? (came === 1 ? t("held.came.one") : t("held.came", came)) : undefined);
       expect(!!heldRound(x)).toBe(pause);
       // What waits for it is never said as told.
-      expect([relayWaits(x, 40), relayWaits(x, 42)]).toEqual([false, came > 0]);
+      expect([relayWaits(x, 40), relayWaits(x, 42)]).toEqual([false, true]);
+      // Nor as a look that found nothing new: two came before the Stop and were heard, two wait.
+      const e = (seq: number, kind: string, body: object) => ({ seq, ts: `2026-12-29T10:00:${seq}.000Z`, persona: "default", stream: "task:t1", origin: "system", kind, body: { taskId: "t1", ...body } });
+      const told = (seq: number) => e(seq, "task_event", { role: "user", from: "partner", text: "news" });
+      x.events = [e(10, "task_open", { brief: "b", title: "T", harness: "codex" }), e(11, "report", { state: "done", summary: "Done.", questions: [], evidence: [] }), told(12), told(13), told(42), told(43)] as never;
+      expect([12, 13, 42, 43].map((q) => againTurn(x, q)?.n)).toEqual([2, 2, undefined, undefined]);
       s.A.continueTask(`k-${lang}-${why}-${attention}`, "t1", t("onhand.quiet.go"));
       expect(s.sent.at(-1)).toMatchObject({ t: "past_continue", tap: true, stop: 41 });
     }
