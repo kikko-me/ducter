@@ -53,6 +53,9 @@ What the partner can still only answer with "open it and press". Each needs a do
   design: a mark that can come later, a task of its own, or nothing. Only a step a marked task left is refused there now (D1237).
 - [ ] **A correction round after a turn that took in words from outside (D780).** A line the partner marked [[later]] with nothing behind it is asked
   about once more, in a turn of its own that carries no mark, so a task opened there isn't marked (since before D1238). *Trigger:* the next change to those rounds.
+- [ ] **Order inside marked news (D1238):** an older `task_talk` or `keep_stuck` is read after its task's newer unmarked report, so the partner may
+  speak of a state that has passed. And marked news has no bound while the person writes in every turn (25 turns in the check). Trigger: a line that
+  says something already over, or news that waited more than a few minutes.
 - [ ] **A marked task's step (D780)** that it may not take, such as passing its findings on, is left as it is until the author answers.
 
 ## Words straight to the task, after D1194
