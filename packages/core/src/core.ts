@@ -954,7 +954,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1200: the person waits on this one, so its session is opened ahead (`readyToRead`, below).
   let workAsk: HarnessAsk | undefined;
   const decideModel = modelBackend(
-    (door, system) => door === "work" ? workReader() : createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: door === "door" ? "channel-door" : door === "answer" ? "thread-answer" : door === "route" ? "route-read" : door === "folder" ? "folder-read" : "mention-read", timeoutMs: DECIDE_TIMEOUT_MS, system }),
+    (door, system) => door === "work" ? workReader() : createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: door === "door" ? "channel-door" : door === "answer" ? "thread-answer" : door === "route" ? "route-read" : door === "folder" ? "folder-read" : door === "reply" ? "reply-read" : "mention-read", timeoutMs: DECIDE_TIMEOUT_MS, system }),
     () => judgeModel(brainInUse().harness, brainInUse().model),
   );
   const workReader = () => (workAsk ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: "work-read", timeoutMs: DECIDE_TIMEOUT_MS, system: WORK_SYSTEM }));
@@ -1285,7 +1285,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         for (const e of log.read({ stream, kinds: ["ack"], text: j, limit: 5 })) if ((e.body as Bodies["ack"]).jobId === j) seqs.add((e.body as Bodies["ack"]).replyTo);
     return [...seqs].flatMap((seq) => (seq < before ? log.read({ fromSeq: seq, limit: 1 }).filter((e) => e.seq === seq && e.kind === "user_msg") : []));
   };
-  /** D-PENDING-DONE: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
+  /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
   const ownSaid = (id: string): OwnSaid[] => {
     const of = whose.ofTask(id);
     const first = new Map<string, number>(); // the same words passed on with no time of theirs count from the first time
@@ -1319,7 +1319,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
     return out;
   };
-  /** D-PENDING-DONE: what the partner said and opened since a report (a step it already gave away is nobody's no more), and what the person last said there. */
+  /** D1237: what the partner said and opened since a report (a step it already gave away is nobody's no more), and what the person last said there. */
   const sinceReport = (id: string, seq: number) => {
     const after = log.read({ fromSeq: seq + 1, limit: 200, kinds: ["ai_msg", "task_open"] });
     const told = after.flatMap((e) => (e.kind === "ai_msg" && ((e.body as Bodies["ai_msg"]).aboutTask === id || (e.body as Bodies["ai_msg"]).replyTo === seq) ? [(e.body as Bodies["ai_msg"]).text] : []));
@@ -2026,9 +2026,10 @@ export function startCore(opts: CoreOptions = {}): Core {
       const dev = t.place.kind === "none" ? undefined : t.place.device;
       return !dev || dev === "local" || !!workersRef?.link(dev)?.online();
     },
+    stopped: (taskId) => !!tasks.stopOf(taskId),
     pass: (e) => wake(e),
     reading: (stream) => ws.reading(partnerOfStream(stream) ?? DEFAULT_PARTNER),
-    now: () => clock.now(),
+    clock,
   });
   log.subscribe((e) => straight.onEvent(e));
   // D1200: the person is here (an app came up, they read or said something) and what they say next is read
@@ -2048,7 +2049,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line per report for the task's row. The
   // asker is set once the runner exists (below); until then reports wait in its queue.
   const gists: Gists = createGists({ log, ...(opts.gists?.ask ? { ask: opts.gists.ask } : {}),
-    // D-PENDING-DONE: a done report nothing else reads is read for a step it names, in the same call.
+    // D1237: a done report nothing else reads is read for a step it names, in the same call.
     handed: (id) => (nextSteps?.readsDone(id) ? { asked: (log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined)?.brief ?? "", said: wordsHeld(id).map((x) => x.text) } : undefined),
   });
   log.subscribe((e) => gists.onEvent(e));
@@ -4216,6 +4217,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   api.taskSaid = (taskId, text, end) => straight.said(taskId, text, end);
   api.straightMove = (msgSeq, taskId) => straight.move(msgSeq, taskId);
   api.straightHeld = (msgSeq) => straight.held(msgSeq);
+  api.straightHelps = (msgSeq) => straight.helps(msgSeq);
+  api.straightStill = (msgSeq) => straight.still(msgSeq);
+  api.straightHelped = (msgSeq, said) => straight.helped(msgSeq, said);
   api.taskShown = (taskId) => straight.shown(taskId);
   // D511: the partner's keep_list and keep_change (keep_make is the partner's own, with its receipt card).
   // D631 (#243): the caller (the hub sets it with actAs), never the captured default, so each
@@ -5974,7 +5978,7 @@ export function startCore(opts: CoreOptions = {}): Core {
 {
           const system = "You answer with one JSON object and nothing else. You never use tools.";
           const usual = nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system }));
-          // D-PENDING-DONE: finished work is pushed on only when the partner's own model says so too: the small one was wrong for one report in twenty.
+          // D1237: finished work is pushed on only when the partner's own model says so too: the small one was wrong for one report in twenty.
           const left = nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "done-left", timeoutMs: ASK_READ_MS, system }));
           setNextAsk((f) => (f.when === "done" ? left : usual)(f));
         }
@@ -6092,6 +6096,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       clearTimeout(pastSoon);
       pastWarm?.();
       inTerminal.stop(); // D1161
+      straight.stop();
       handovers.stop(); // D809: the look at handed-over conversations here
       await connectors.stop().catch(() => {}); // D991: plugin servers that stay
       wmSection.stop(); // D905: its morning look and debounce

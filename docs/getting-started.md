@@ -160,7 +160,8 @@ or Warp, whichever you have. **Open** shows when the copy is on this Mac.
 **Changing something along the way.** Just say it in the conversation ("make the button dark green").
 When it's clearly about a task that's under way, the task gets your words exactly as you wrote them
 and answers you there. Under your message you see the task's name, with **Not seen yet** until it
-reads it and then **Seen**. If you meant something else, click that line and give the message to
+reads it and then **Seen**. If you asked something and the task is in the middle of a long step, Ducter answers you
+within about a minute, from what is known so far. If you meant something else, click that line and give the message to
 another task, or to Ducter. Words like these never count as a yes to sending, paying or signing in:
 you're still asked for those.
 

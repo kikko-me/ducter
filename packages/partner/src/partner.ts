@@ -92,7 +92,7 @@ import { AI_TOOLS, memSource } from "../../protocol/src/mem-source.ts";
 import { buildSystemPrompt } from "./persona.ts";
 import { realFs, resolvePlace, type PlaceFs } from "./place.ts";
 import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folder.ts";
-import { FILE_INLINE_CHARS, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
+import { FILE_INLINE_CHARS, helpLine, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayLocal, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
 import { outwardChoice } from "../../protocol/src/outward-ask.ts";
@@ -673,7 +673,7 @@ export function turnLength(queue: readonly LogEvent[]): number {
 const isTheirs = (e: LogEvent) => e.kind === "user_msg" || e.kind === "decision_resolved" || e.kind === "web_look";
 
 /**
- * D1217, D-PENDING-MARK: what waits is two groups, whatever its order: what carries no mark, the person's own with it, and
+ * D1217, D1238: what waits is two groups, whatever its order: what carries no mark, the person's own with it, and
  * what brings words from outside (a marked task's news, a helper's work handed over with them, a stranger in a chat).
  * In one turn, what the person asks for would be held as the second is. The first goes first; `behind` (the second was
  * left waiting already) lets it go before newer news, never before the person. Other letters stay where they are.
@@ -770,11 +770,11 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
   return said;
 }
 
-/** D-PENDING-DONE: what a task's record says comes next, or two tasks' talk, wakes the partner to act on their words: those tasks. */
+/** D1237: what a task's record says comes next, or two tasks' talk, wakes the partner to act on their words: those tasks. */
 const aboutTasks = (e: LogEvent): string[] =>
   e.kind === "next_step" ? [(e.body as Bodies["next_step"]).taskId] : e.kind === "task_talk" ? ((b) => [b.taskId, b.with])(e.body as Bodies["task_talk"]) : [];
 /**
- * D-PENDING-MARK: its report, a failure Ducter couldn't mend, a goal that ended, a wait set on it, an Auto's rounds that got
+ * D1238: its report, a failure Ducter couldn't mend, a goal that ended, a wait set on it, an Auto's rounds that got
  * nowhere (their reports), a call it asked for: the partner may open a task on what it says. Not `source_seen`: a to-do
  * starts only on the person's own yes, a tap or their standing go for that source.
  */
@@ -783,7 +783,7 @@ const newsOfTasks = (e: LogEvent): string[] => {
   const b = e.body as { taskId?: string; reports?: { taskId?: string }[] };
   return [...new Set([b.taskId, ...(e.kind === "keep_stuck" ? (b.reports ?? []).map((r) => r.taskId) : [])].filter((id) => id !== undefined))];
 };
-/** D-PENDING-MARK: words in it that are no task's: a stranger's in a chat, what the voice on a call reported (never what the person said of their own call). */
+/** D1238: words in it that are no task's: a stranger's in a chat, what the voice on a call reported (never what the person said of their own call). */
 const saidOutside = (e: LogEvent): UntrustedFrom[] => {
   if (e.kind === "chat_other") return ["chat"];
   const c = e.kind === "phone_call" ? (e.body as Bodies["phone_call"]) : undefined;
@@ -801,7 +801,7 @@ const markedFrom = (taskId: string, markOf?: (taskId: string) => { known: boolea
  * start work without asking (D170 X2, a helper): that agent's words are not counted. `originals`:
  * the agent message the call names. What the person's answer in this turn was about always counts
  * (`goneFor`): the model naming another never drops it. `opening`: for a task opened in the turn, which carries
- * the mark of each task whose news woke it too (D-PENDING-MARK).
+ * the mark of each task whose news woke it too (D1238).
  */
 export function untrustedOfTurn(
   t: Pick<TurnState, "triggers" | "outside" | "goneFor"> | null,
@@ -2756,6 +2756,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   if (persist && handledSeq !== undefined) core.log.read({ stream: "channel", fromSeq: handledSeq + 1, limit: 500, kinds: ["straight", "ai_msg"] }).forEach(goesAside);
   core.log.subscribe((e) => e.stream === "channel" && goesAside(e));
+  // D1236: a message whose question was answered here comes a second time when the task let go of it unheard.
+  core.log.subscribe((e) => {
+    if (e.stream !== "channel" || e.kind !== "straight") return;
+    const b = e.body as Bodies["straight"];
+    if (!b.taskId && !b.reading && !queue.some((q) => q.seq === b.msgSeq)) seen.delete(b.msgSeq);
+  });
 
   /**
    * D733: every user message of this conversation before `beforeSeq`, redacted and in order.
@@ -2786,7 +2792,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D539 (D528): the person's zone, so every time this turn reads (and says) is theirs, never UTC.
     setRenderZone(core.zone?.());
     const heard = renderAside(aside.splice(0), (seq) => core.log.read({ fromSeq: seq, limit: 1 })[0], ctx, new Set(batch.map((e) => e.seq)), fresh);
-    const deltas = [...noted.map((e) => renderTrigger(e, ctx)), ...(heard ? [heard] : []), ...batch.map((e) => renderTrigger(e, ctx))];
+    const deltas = [...noted.map((e) => renderTrigger(e, ctx)), ...(heard ? [heard] : []), ...batch.map((e) => `${renderTrigger(e, ctx)}${helpLine(e.kind === "user_msg" ? core.straightHelps?.(e.seq) : undefined, (id) => core.tasks.get(id)?.attention)}`)];
     // Spike (J-Q7): a task opened for another agent's request owes that agent its outcome.
     for (const e of batch) {
       if (e.kind !== "report") continue;
@@ -3169,7 +3175,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     });
   }
 
-  /** D-PENDING-MARK: news left for the next turn, by its tasks' titles alone, so "how is X?" is never answered as if nothing had come. */
+  /** D1238: news left for the next turn, by its tasks' titles alone, so "how is X?" is never answered as if nothing had come. */
   const waitingNote = (behind: LogEvent[]) => {
     const ids = [...new Set(behind.flatMap((e) => [...aboutTasks(e), ...newsOfTasks(e)]))];
     const titles = [...new Set(ids.flatMap((id) => core.tasks.get(id)?.title ?? jobs.get(id)?.title ?? []))].map((t) => `"${clipLine(t, 60)}"`);
@@ -3178,7 +3184,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   async function runTurn(batch: LogEvent[], behind: LogEvent[] = []): Promise<Unanswered | undefined> {
     // research/244 rule 10: never say a report older than the subject's last result.
-    const live = freshReports(batch);
+    // Nor answer a question its own task has answered by now, or that went to other work (D1236).
+    const live = freshReports(batch).filter((e) => e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false);
     if (!live.length) {
       handledSeq = Math.max(handledSeq ?? 0, ...batch.map((e) => e.seq));
       saveState();
@@ -3710,7 +3717,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   async function drain() {
     const tries = new Map<number, number>();
-    let behind = false; // a turn just ran before what came from outside (D-PENDING-MARK)
+    let behind = false; // a turn just ran before what came from outside (D1238)
     // D435: what waited goes first once someone can answer (once per pass: what this pass sets aside stays).
     if (deferred.length && !(holdable() && core.brainHold!.now()?.waits) && !blindNow()) queue.unshift(...deferred.splice(0));
     while (queue.length && !closed) {
@@ -3762,9 +3769,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           await dropSession();
           return { partway: true, again: false } satisfies Unanswered;
         });
+        // D1236: what a task said meanwhile waited for this turn, however it ended.
+        for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, !end);
         if (end) await heldTurn(batch, end, tries);
         else if (!closed && batch.some((e) => e.seq > 0)) tellGroup(), (groupTold = []); // an answer got through
       } catch (err) {
+        for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, false);
         onError(err);
         await dropSession();
       }
@@ -4527,6 +4537,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // computer), the Log saying it was the user, through you.
       if (args.mode === "end") return endByUser(args.taskId, args.text ?? "");
       if (args.mode === "pause") return pauseByUser(args.taskId);
+      // D1236: it has these very words and does what they ask: said twice, it would do them twice.
+      const words = (turn?.triggers ?? []).filter((e) => e.origin === "user").map((e) => core.straightHelps?.(e.seq));
+      if (words.length && !stuck?.cant && words.every((h) => h?.taskId === args.taskId && !h.stopped) && !["failed", "dropped", "superseded"].includes(stuck?.attention ?? "dropped")) return { ok: false, error: `Not sent: task ${args.taskId} has the user's words already and does what they ask. Answer their question yourself now, from what you know and its record (task_read); say plainly what only the task can tell.` };
       if (stuck?.cant && core.places && placeStuck(args.taskId)) {
         const pf = await core.places.preflight({ place: stuck.place, texts: [stuck.title], userTexts: turn?.userTexts ?? [], replaces: args.taskId });
         if (!pf.ok || !samePlace(pf.place, stuck.place)) {
@@ -4575,7 +4588,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (from.some((k) => !stuck.untrusted?.from.includes(k)))
             return { ok: false, error: `Not sent: the work in message ${m.messageId} holds words that aren't the user's own (${from.join(", ")}), and task ${args.taskId} started without any. Open it as its own task: task_open with forMessage "${m.messageId}". If what you were sending is the user's own words, open that first, then send it again.` };
         }
-      // D-PENDING-DONE: nor does a step a marked task left, in a turn that is about nothing else.
+      // D1237: nor does a step a marked task left, in a turn that is about nothing else.
       const from = turn?.triggers.some((e) => e.kind === "user_msg") ? undefined : turn?.triggers.find((e) => e.kind === "next_step" && (e.body as Bodies["next_step"]).left && taskMark((e.body as Bodies["next_step"]).taskId).mark?.from.some((k) => !stuck?.untrusted?.from.includes(k)));
       if (from && (from.body as Bodies["next_step"]).taskId !== args.taskId)
         return { ok: false, error: `Not sent: that step comes from task ${(from.body as Bodies["next_step"]).taskId}, which started from words that aren't the user's own, and task ${args.taskId} started without any. Open it as its own task: task_open.` };
@@ -9338,12 +9351,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const flights = [inflight, cutBefore].filter((x) => !!x);
     const waited = new Set([...lateSeqs, ...flights.flatMap((x) => x.seqs)]);
     const older = new Set(waited);
-    const cutReads = new Set<number>();
+    const cutReads = new Map<number, Bodies["straight"]>();
     for (const e of core.log.read({ stream: "channel", beforeSeq: core.log.head() + 1, limit: 500, kinds: ["straight"] })) {
       const b = e.body as Bodies["straight"];
       if (core.straightHeld?.(b.msgSeq)) continue;
-      b.reading ? cutReads.add(b.msgSeq) : cutReads.delete(b.msgSeq);
-      if (b.reading) older.add(b.msgSeq);
+      b.reading ? cutReads.set(b.msgSeq, b) : cutReads.delete(b.msgSeq);
+      if (b.reading || (b.helps && b.taskId && !b.answered)) older.add(b.msgSeq);
       else if (b.taskId || !waited.has(b.msgSeq)) older.delete(b.msgSeq);
     }
     for (const n of older) if (n < from) missed.push(...core.log.read({ fromSeq: n, limit: 1 }).filter((e) => e.seq === n && wanted(e)));
@@ -9358,7 +9371,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D1194: a message that went straight to a task is that task's to answer, unless it came back here.
     for (const e of core.log.read({ stream: "channel", fromSeq: from, limit: 5000, kinds: ["straight"] })) {
       const b = e.body as Bodies["straight"];
-      b.taskId ? replied.add(b.msgSeq) : replied.delete(b.msgSeq);
+      b.taskId && !(b.helps && !b.answered) ? replied.add(b.msgSeq) : replied.delete(b.msgSeq);
     }
     // The cut-off turn's own triggers run again, whatever it managed to say first.
     const cut = new Set(flights.flatMap((x) => x.seqs));
@@ -9374,7 +9387,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         requeuing = false;
         saveState();
         // Kept by name from here: the Log says they are Ducter's, so the next start doesn't find them being read again.
-        for (const msgSeq of cutReads) core.log.append({ stream: "channel", origin: "system", kind: "straight", body: { msgSeq, by: "read" } });
+        for (const { reading: _, ...b } of cutReads.values()) core.log.append({ stream: "channel", origin: "system", kind: "straight", body: { ...b, by: "read" } });
         kick();
       });
   } else if (persist) {

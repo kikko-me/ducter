@@ -12,6 +12,7 @@ var zhAsks = Table{
 
 	"straight.sent":  "还没看到",
 	"straight.read":  "看到了",
+	"straight.helps": "它正忙，我先答",
 	"straight.about": "你这句话给了它",
 	"straight.open":  "打开这个任务",
 	"straight.wrong": "不是说它？改给",
@@ -25,6 +26,7 @@ var enAsks = Table{
 
 	"straight.sent":  "Not seen yet",
 	"straight.read":  "Seen",
+	"straight.helps": "It's busy, I'll answer",
 	"straight.about": "Your words went to it",
 	"straight.open":  "Open this task",
 	"straight.wrong": "Not about this? Give it to",

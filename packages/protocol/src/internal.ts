@@ -291,6 +291,16 @@ export interface CoreApi {
   /** D1194: what the person was last shown about this task in the conversation, which its agent never saw. */
   /** D1194: this message is being read whose it is right now; it reaches the partner by itself if it is Ducter's. */
   straightHeld?(msgSeq: number): boolean;
+  /**
+   * D1236: why the partner has this message, worked out now: its task couldn't answer in time, or the person
+   * has that task stopped; without a task, it is all the partner's (the task never heard it, or they moved it here).
+   * `answered`: the partner has replied to this very message. `said`: what they have seen from the task.
+   */
+  straightHelps?(msgSeq: number): { taskId?: string; title?: string; stopped?: true; said?: string; answered?: true; unheard?: true; moved?: true } | undefined;
+  /** The partner is about to answer such a message: false when it is answered already, or somebody else's now. */
+  straightStill?(msgSeq: number): boolean;
+  /** Its turn on such a message ended: it had its say (over), or broke off and comes again. */
+  straightHelped?(msgSeq: number, over: boolean): void;
   taskShown?(taskId: string): string | undefined;
   /** D522: one short, tool-less question on the cheapest model of the agent the partner thinks with, for a new task's branch words (runner/src/branch-name.ts); absent in tests and stubs (then: the fallback name). */
   branchAsk?(prompt: string): Promise<string>;

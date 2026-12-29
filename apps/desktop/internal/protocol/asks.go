@@ -31,6 +31,9 @@ type AskLine struct {
 	// Straight (D1194): the whole message went to this task as said; the one
 	// line under it, Words the task's title: sent, read or answered.
 	Straight string `json:"straight,omitempty"`
+	// Helps (D1236): that task is deep in a step, so Ducter is
+	// answering what they asked.
+	Helps bool `json:"helps,omitempty"`
 }
 
 // Asks is the lines under one message.

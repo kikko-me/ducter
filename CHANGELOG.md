@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.348 - 2026-12-30
+
+<!-- whats-new
+zh: 任务说做完了，可你交代的事还差一步：那一步会有人接着做
+en: When a task says it's done but a step you asked for is left, that step gets done
+-->
+
+**Done means all of it**
+- A task sometimes says it's done and names what comes next, such as running it on your other computer. If you asked for that
+  step, it no longer lies there until you ask: the task goes on with it, or your partner sees that another task does it.
+- If only you can do that step, you're asked once.
+- Ideas, known limits and what you said to leave stay as they are.
+
+**Work that began with someone else's words**
+- A task that started from a stranger's message, a web page or an email asks before anything goes out. Now a task your partner
+  starts from what that one reported asks too, and so does one started from what a teammate wrote in a chat.
+- What you ask for yourself is not held by it, and your message is answered before such news.
+- When a task reported more than once while your partner was busy, you hear only the latest.
+
+## 0.1.347 - 2026-12-30
+
+<!-- whats-new
+zh: 任务正忙时问它一句，也很快有回答：它顾不上，Ducter 先答
+en: Ask while a task is busy and hear back soon: if it can't answer, Ducter does
+-->
+
+**A question gets an answer soon**
+- Ask something while a task is deep in a long step, and you no longer wait in silence until the step is over. The task has
+  45 seconds; then Ducter answers from what is known so far, and says plainly what isn't known yet. The line under your
+  message says so: "It's busy, I'll answer".
+- The task still has your words and does what you asked for. Its own answer comes too: at once when it says little, later when
+  it talks a lot, usually by the time it stops working. So now and then you read the same thing twice.
+- Ask about something Ducter itself told you, and Ducter explains it, not the task.
+- Ask about a task you stopped, and Ducter answers while the task stays stopped.
+- What a task says about its work on the way stays in the opened task, so your conversation isn't filled with it.
+
 ## 0.1.346 - 2026-12-30
 
 <!-- whats-new

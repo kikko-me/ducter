@@ -124,7 +124,7 @@ Each rest read three times with the changed question, and the rules played over 
 
 ## 7. Done, and a step left in its words
 
-2026-12-30, for D-PENDING-DONE. Seven days of the author's Log, read only, counts only. Of 1,432 done reports 933 were rounds of a routine, 65 of a
+2026-12-30, for D1237. Seven days of the author's Log, read only, counts only. Of 1,432 done reports 933 were rounds of a routine, 65 of a
 task in rounds, 58 were read already for open work, and 376 (54 a day, 113 tasks) were read by nobody. VERIFIED by replay, each reading once unless said.
 
 Three sets, no more than three reports from one task, Ready checks left out: 96 reports from 96 tasks, labelled by hand before any reading (3

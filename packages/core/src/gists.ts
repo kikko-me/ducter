@@ -9,7 +9,7 @@ import { oneLineOf } from "./one-line.ts";
 
 /** D519's asker's shape: one short line in the person's language. */
 export type TaskGistAsk = (w: { title: string; report: string; lang: LangTag; asked?: GistAsked }) => Promise<{ line: string; left?: string }>;
-/** What the person handed over: given with a report that says done, to read it for a step still to do (D-PENDING-DONE). */
+/** What the person handed over: given with a report that says done, to read it for a step still to do (D1237). */
 export interface GistAsked {
   asked: string;
   /** What they said since, oldest first. */
@@ -21,7 +21,7 @@ const GIST_LANG = {
   en: { in: "English (at most 90 characters)", nothing: "e.g. Looked; nothing new" },
 };
 
-/** D-PENDING-DONE: a done report is asked one thing more in the same call; what it names is read again with the whole record (next-step.ts). */
+/** D1237: a done report is asked one thing more in the same call; what it names is read again with the whole record (next-step.ts). */
 const LEFT = [
   'Then "left": does the report itself say that a step of what was handed over is still to be done? Copy that step in a few words, in the report\'s language. Else "". Most reports have none.',
   "What was handed over decides. Leave it empty for an idea or an offer, for a limit the report owns up to (something it could not test), for what the person said not to do or to leave, for how they use the result (restart an app, read it, paste it), for what a review found or hands back to the author, and for what others follow after this work (a check in a later release, an issue left open, a board to be updated).",

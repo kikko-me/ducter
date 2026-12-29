@@ -1,4 +1,4 @@
-// D-PENDING-DONE: what the partner hears of a task that said done and named a step nobody has.
+// D1237: what the partner hears of a task that said done and named a step nobody has.
 import { expect, test } from "bun:test";
 import type { LogEvent } from "@ducter/protocol";
 import { renderTrigger } from "../src/render.ts";

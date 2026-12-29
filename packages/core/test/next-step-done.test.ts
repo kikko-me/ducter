@@ -1,4 +1,4 @@
-// D-PENDING-DONE: a report that says done and names a step nobody has. A real core, a fake reading, a fake
+// D1237: a report that says done and names a step nobody has. A real core, a fake reading, a fake
 // line, a fake clock, a fake runner; every name is made up.
 import { afterEach, expect, test } from "bun:test";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";

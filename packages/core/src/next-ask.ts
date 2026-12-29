@@ -39,7 +39,7 @@ export interface NextFacts {
   /**
    * What its reader asks besides (the brakes of D1115 and D1141). round: whether an Auto's next round could go
    * on now. over: whether a task that wakes itself and says done is finished.
-   * done (D-PENDING-DONE): it said done and nothing of it is open, but its report names a step still to do.
+   * done (D1237): it said done and nothing of it is open, but its report names a step still to do.
    */
   when?: "round" | "over" | "done";
   title: string;
@@ -168,7 +168,7 @@ const says = (quote: string): boolean => {
   return words.length > 1 && words.reduce((n, x) => n + (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(x) ? 2 : x.length), 0) >= 8;
 };
 /**
- * D-PENDING-DONE: a finished task is only pushed on for something the person's own words ask for and its report
+ * D1237: a finished task is only pushed on for something the person's own words ask for and its report
  * says is not done. The words the reading goes by are looked up, not believed; a brief's other words (Ducter's
  * note, a mail it carries) are nobody's asking.
  */
@@ -183,7 +183,7 @@ function stillOwed(j: { asked?: unknown; undone?: unknown; has?: unknown }, w: P
 export const CHAT_MAX = 6000;
 const CHAT_ONE = 500;
 /**
- * What they said there that a reading can hold (D-PENDING-DONE), oldest first: by size, never by count, so a "leave it"
+ * What they said there that a reading can hold (D1237), oldest first: by size, never by count, so a "leave it"
  * isn't pushed out by a few messages about other things. The newest go first; when not all fit, those about this task do, and a short older one still takes the room a long one couldn't.
  */
 export function chatFor(said: { at: string; text: string; about?: boolean }[]): { at: string; text: string }[] {

@@ -270,7 +270,7 @@ steps left, each with whose it is, or that this is standing work. It assumes no 
 | another's or something outside, with no pull request watched and no wait set | told once to set a wait, or to say who has it |
 | nobody's | nothing is said; for an Auto that says done, this is its end |
 
-**Done, and nothing open (D-PENDING-DONE).** A done report is read too, in two steps. The line the small model writes for its row (`gists.ts`)
+**Done, and nothing open (D1237).** A done report is read too, in two steps. The line the small model writes for its row (`gists.ts`)
 also says which step of what was handed over the report leaves, if any. Only when it names one, the partner's own model reads it with the
 whole record, what the partner said and the tasks opened since (`when: "done"`). It copies the person's words that ask for that step and the
 report's words that say it isn't done, and says who has it; code finds both quotes, or there is no step. What is left for another task or

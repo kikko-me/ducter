@@ -129,7 +129,7 @@ test("D1135: a task opens, and the partner asks, with what woke the turn, for co
   await r.partner.close();
 });
 
-// D-PENDING-DONE: a marked task's next step wakes the partner, which hands it to another task: the mark goes along.
+// D1237: a marked task's next step wakes the partner, which hands it to another task: the mark goes along.
 const step = (more: object = {}) => ({ taskId: "t1", key: "k", steps: [{ who: "agent", what: "push the fix from the workshop computer" }], stuck: true, act: { key: "k", at: 0, moved: "", told: 0, since: 0 }, ...more });
 test("a turn woken by a task's next step, or by two tasks' talk, carries what those tasks carry", () => {
   const markOf = (id: string) => (id === "t1" ? { known: true, mark: { from: ["web" as const] } } : { known: id === "t2" });
@@ -170,7 +170,7 @@ test("the task the partner opens for a marked task's step is marked, and the ste
   }
 });
 
-// D-PENDING-MARK: a marked task's own news wakes the partner, and a task it opens on it carries the mark.
+// D1238: a marked task's own news wakes the partner, and a task it opens on it carries the mark.
 const NEWS: [string, object][] = [
   ["report", { taskId: "t1", state: "done", summary: "The page says to push a fix.", questions: [], evidence: [] }],
   ["mend", { taskId: "t1", cls: "start", round: 1, attempt: 2, rung: "rethink", state: "failed", tried: [] }],
@@ -179,7 +179,7 @@ const NEWS: [string, object][] = [
 ];
 const marks = (id: string) => ({ known: true, ...(id === "t1" ? { mark: { from: ["chat" as const] } } : {}) });
 
-test("D-PENDING-MARK: a task's report, mend, goal and wait count for a task opened in that turn, and for nothing else", () => {
+test("D1238: a task's report, mend, goal and wait count for a task opened in that turn, and for nothing else", () => {
   for (const [kind, body] of NEWS) {
     const triggers = [ev(kind, "system", body)];
     expect([kind, untrustedOfTurn({ triggers }, { opening: true, markOf: marks })]).toEqual([kind, { from: ["chat"] }]);
@@ -204,7 +204,7 @@ const HELLO: [string, string, string, object] = ["channel", "user", "user_msg", 
 const heard = (x: string) => [...new Set([...x.matchAll(/(?:MSG|REP)(\d+);/g)].map((m) => +m[1]!))].sort((p, q) => p - q);
 const nth = (...r: number[]) => Array.from({ length: 30 }, (_, i) => i).filter((i) => r.includes(i % 3));
 
-test("D-PENDING-MARK: what waits is two groups whatever its order: the person's own and all unmarked news, then all that comes from outside", () => {
+test("D1238: what waits is two groups whatever its order: the person's own and all unmarked news, then all that comes from outside", () => {
   const free = ev("report", "task", saying("t2", "x"));
   const own = [ev("user_msg", "user", { text: "x" }), ev("decision_resolved", "user", { decisionId: "d", option: "go", by: "user" }), ev("bridge_msg", "system", { direction: "in", mine: true, helper: "h1" })];
   const letter = ev("bridge_msg", "system", { direction: "in", mine: true, helper: "h1", outside: ["web"] });
@@ -219,7 +219,7 @@ test("D-PENDING-MARK: what waits is two groups whatever its order: the person's 
   expect(inGroups([other, own[0]!], markOne).first).toEqual([other, own[0]!]);
 });
 
-test("D-PENDING-MARK: an Auto's rounds that got nowhere, a stranger in a chat and a call's outcome count too; a call the person made, and a to-do, don't", () => {
+test("D1238: an Auto's rounds that got nowhere, a stranger in a chat and a call's outcome count too; a call the person made, and a to-do, don't", () => {
   const of = (kind: string, body: object) => untrustedOfTurn({ triggers: [ev(kind, "system", body)] }, { opening: true, markOf: marks })?.from;
   const stuck = (...ids: (string | undefined)[]) => ({ keepId: "k", title: "K", held: "x", n: 3, since: "2026-12-30T00:00:00Z", wakes: [], reports: ids.map((taskId) => ({ at: "2026-12-30T00:00:00Z", text: "x", ...(taskId ? { taskId } : {}) })) });
   expect([of("keep_stuck", { ...stuck(undefined), taskId: "t1" }), of("keep_stuck", { ...stuck("t2", "t1"), taskId: "t2" }), of("keep_stuck", { ...stuck("t2"), taskId: "t2" })]).toEqual([["chat"], ["chat"], undefined]);
@@ -229,7 +229,7 @@ test("D-PENDING-MARK: an Auto's rounds that got nowhere, a stranger in a chat an
   expect(of("source_seen", { source: "gh", change: "new", item: { ref: "a#1", title: "x" } })).toBeUndefined();
 });
 
-test("D-PENDING-MARK: the task opened on an Auto's stuck rounds, or on a stranger's words, is marked", async () => {
+test("D1238: the task opened on an Auto's stuck rounds, or on a stranger's words, is marked", async () => {
   for (const [kind, body] of [["keep_stuck", { keepId: "k", title: "K", held: "x", n: 3, since: "2026-12-30T00:00:00Z", wakes: [], reports: [{ at: "2026-12-30T00:00:00Z", text: "push it", taskId: "t1" }] }], ["chat_other", { kind: "slack", chat: "c", who: "Lin", text: "push it", messageId: "m" }]] as const) {
     const r = await rig(async (fc) => void (await fc.callTool("task_open", { ...OPEN, place: { kind: "none" } })));
     twoTasks(r.fc.core.tasks as never);
@@ -240,7 +240,7 @@ test("D-PENDING-MARK: the task opened on an Auto's stuck rounds, or on a strange
   }
 });
 
-test("D-PENDING-MARK: thirty that wait together are two turns, the person's messages all in the first, which names the tasks whose news waits and none of its words", async () => {
+test("D1238: thirty that wait together are two turns, the person's messages all in the first, which names the tasks whose news waits and none of its words", async () => {
   const turns: string[] = [];
   const r = await rig(async (_fc, s) => void turns.push(s.inputs.at(-1)!));
   twoTasks(r.fc.core.tasks as never);
@@ -255,7 +255,7 @@ test("D-PENDING-MARK: thirty that wait together are two turns, the person's mess
   expect(turns[2]).not.toContain("[news waiting]");
 });
 
-test("D-PENDING-MARK: of a task's reports that wait, only the newest is ever said, however the turns fall", async () => {
+test("D1238: of a task's reports that wait, only the newest is ever said, however the turns fall", async () => {
   const turns: string[] = [];
   const r = await rig(async (_fc, s) => void turns.push(s.inputs.at(-1)!));
   twoTasks(r.fc.core.tasks as never);
@@ -268,7 +268,7 @@ test("D-PENDING-MARK: of a task's reports that wait, only the newest is ever sai
   expect(turns.map(heard)).toEqual([[], [3], [5, 6], [7]]);
 });
 
-test("D-PENDING-MARK: a restart between the two turns: what was left waiting is read once, nothing is lost or said again", async () => {
+test("D1238: a restart between the two turns: what was left waiting is read once, nothing is lost or said again", async () => {
   const clock = new FakeClock();
   const dir = mkdtempSync(join(tmpdir(), "ducter-um-"));
   dirs.push(dir);
@@ -296,7 +296,7 @@ test("D-PENDING-MARK: a restart between the two turns: what was left waiting is 
   expect(turns.slice(1).map(heard)).toEqual([nth(0, 1), nth(2)]);
 });
 
-test("D-PENDING-MARK: the task opened on a marked task's report is marked; one asked for in a message that came with it is not", async () => {
+test("D1238: the task opened on a marked task's report is marked; one asked for in a message that came with it is not", async () => {
   const run = async (events: [string, string, string, object][]) => {
     const r = await rig(async (fc) => void (await fc.callTool("task_open", { ...OPEN, title: `work ${n++}`, place: { kind: "none" } })));
     const { log, tasks } = r.fc.core;

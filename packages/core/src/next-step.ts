@@ -85,15 +85,15 @@ export interface NextStepDeps {
   busy?: (taskId: string) => boolean;
   /** D1227: Ducter finishes this pull request itself at this commit, on the person's kept permission: nobody is told to ask for it. */
   finishes?: (pr: string, head: string | undefined) => boolean;
-  /** D-PENDING-DONE: what the person was told, which tasks were opened since that event, and what they said in that conversation. */
+  /** D1237: what the person was told, which tasks were opened since that event, and what they said in that conversation. */
   since?: (taskId: string, seq: number) => Pick<NextFacts, "told" | "opened" | "chat">;
-  /** D-PENDING-DONE: the newest message of theirs in the conversation the task belongs to. */
+  /** D1237: the newest message of theirs in the conversation the task belongs to. */
   chatAt?: (taskId: string) => number;
-  /** D-PENDING-DONE: the person's own words to it (what it opened with, what came since), each with when they said it (ms), however often it was passed on. */
+  /** D1237: the person's own words to it (what it opened with, what came since), each with when they said it (ms), however often it was passed on. */
   own?: (taskId: string) => OwnSaid[];
   /** The person's own words in an event of that task's, or none (person-lines.ts). */
   line?: (e: LogEvent, taskId: string) => { text: string; at: string } | undefined;
-  /** D-PENDING-DONE: its whole work is to say what is missing (a Ready check, D890): that is its answer, not a step left. */
+  /** D1237: its whole work is to say what is missing (a Ready check, D890): that is its answer, not a step left. */
   looksOnly?: (taskId: string) => boolean;
   /** The routine whose round it is: whether that goes on is its clock's (D1115). */
   round?: (taskId: string) => string | undefined;
@@ -113,7 +113,7 @@ export interface NextSteps {
   saidSinceStop(taskId: string, seq: number): boolean;
   /** Something outside its record changed whose step it is: looked at again, when it rests. */
   again(taskId: string): void;
-  /** D-PENDING-DONE: a done report of it is read for a step it names: not a round, whose clock reads that itself, nor work that is open anyway. */
+  /** D1237: a done report of it is read for a step it names: not a round, whose clock reads that itself, nor work that is open anyway. */
   readsDone(taskId: string): boolean;
   /** Every step left is another's, and news Ducter watches for will say it came: its own timer adds nothing. */
   waitsElsewhere(taskId: string): boolean;
@@ -210,7 +210,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const pausedAt = new Map<string, number>();
   /** What they had asked for and came: at `seq`, asked for at `said`. Whether that was after their Stop is read, never kept. */
   const brought = new Map<string, { seq: number; said: number }[]>();
-  /** D-PENDING-DONE: what they typed as an answer to its questions. */
+  /** D1237: what they typed as an answer to its questions. */
   const typed = new Map<string, OwnSaid[]>();
   /** The person's last answer to a question of it: `answered` keeps only the last three, whoever gave them. */
   const theirs = new Map<string, number>();
@@ -343,7 +343,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const before = log.head();
   const ownOf = (taskId: string): OwnSaid[] => [...(o.own?.(taskId) ?? []), ...(typed.get(taskId) ?? [])];
   /**
-   * D-PENDING-DONE: a step left is told once for one piece of work, to whoever takes it, and only the person's own
+   * D1237: a step left is told once for one piece of work, to whoever takes it, and only the person's own
    * words open that again: no new report, file, wording or passing on of what they said before. A task opened after
    * that, for the same words, is the same piece. With no words of theirs on record there is nothing to go by.
    */
@@ -502,7 +502,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const f = await facts(taskId);
     // Open work, from facts: a pull request, a wait, commits nobody has, or a report that isn't done.
     const open = !!f && !!(f.prs.length || waits.length || f.local?.unpushed || (report.body as Bodies["report"]).state !== "done");
-    // Nothing is open, and it said done: only a step its report names is left to look at (D-PENDING-DONE).
+    // Nothing is open, and it said done: only a step its report names is left to look at (D1237).
     const named = open ? undefined : names(taskId, report);
     const over = !!named;
     if (!f || !(open || over)) return;
@@ -537,7 +537,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const person = r.steps.some((s) => s.who === "person");
     const again = person && next.asked === step; // told to ask, and it stopped without asking
     const alone = !over && !waits.length && !round && !r.standing && r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
-    // Done, and what is left is no step of its own: whoever comes first has it, and nobody may (D-PENDING-DONE). The partner finds who.
+    // Done, and what is left is no step of its own: whoever comes first has it, and nobody may (D1237). The partner finds who.
     const nobodys = over && r.steps.some((s) => s.who === "agent");
     const text = nextWords(r, { own: !soon && (over || !r.standing) && !round, ready: !soon, person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
     const heard = () => !!handed[moved] || (again && !!handed[step]) || (full && !!handed[out]);
