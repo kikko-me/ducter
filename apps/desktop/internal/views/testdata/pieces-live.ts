@@ -10,7 +10,9 @@ const AFTER: Record<string, string[]> = { 打印: ["编辑器"], 历史版本: [
 const port = Number(process.argv[2]);
 let core: ReturnType<typeof startCore>;
 let dead = false;
+/** What the agent is on, and what the other one looks at: the script knows, whatever the core made of it. */
 let cur = "";
+let eyed = "";
 const sent: string[] = [];
 const seen: unknown[] = [];
 
@@ -45,11 +47,13 @@ const truth = () => {
   const c = core.tasks.get("w")!;
   const shown = core.pieces!.isShown("w");
   const rest = core.pieceCheck!.state("w").rest;
+  const is = (name: string, state: string) => r.pieces.some((p) => p.name === name && p.state === state);
   return {
     shown,
     rest: rest === "round" ? "working" : rest === "limit" ? "waiting" : rest,
     attention: c.attention,
     things: r.pieces.filter((p) => p.state !== "gone").map((p) => ({ id: p.id, name: p.name, state: p.state, after: p.after.map((id) => r.pieces.find((x) => x.id === id)!).filter((x) => x.state !== "closed" && x.state !== "gone").map((x) => x.name), heard: p.heard ?? "", proof: p.proof?.kind ?? "" })),
+    on: [...(c.attention === "working" && is(cur, "doing") ? [cur] : []), ...(eyed && is(eyed, "made") ? [eyed] : [])],
     asks: core.tasks.pendingDecisions("w").map((d) => (d as { question: string }).question),
   };
 };
@@ -85,7 +89,7 @@ const acts: Record<string, (a: { name?: string; min?: number; on?: boolean }) =>
   made: (a) => (say("w", `「${a.name}」能用了，跟旧版一样。`), report("w", "progress", `做好「${a.name}」`)),
   failed: (a) => report("w", "progress", `没做成「${a.name}」`),
   add: (a) => report("w", "progress", `加上「${a.name}」`),
-  looks: (a) => core.tasks.setState("r", a.on ? "working" : "done", a.on ? "hot" : "warm"),
+  looks: (a) => ((eyed = a.name ?? ""), core.tasks.setState("r", eyed ? "working" : "done", eyed ? "hot" : "warm")),
   checked: (a) => report("r", "done", `检查过「${a.name}」，没问题`),
   broken: (a) => report("r", "done", `坏了「${a.name}」，打开就退出`),
   rests: () => core.tasks.setState("w", "blocked", "warm"),

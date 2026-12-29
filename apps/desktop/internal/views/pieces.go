@@ -339,15 +339,7 @@ func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine
 // from the left, the one motion of it.
 func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine) {
 	t := a.T
-	n, now := l.Done+l.Left, len(l.Now)
-	if v := task.List; v != nil && a.pieces.asked == task.ID {
-		now = 0
-		for _, it := range v.Items {
-			if it.At == "now" {
-				now++
-			}
-		}
-	}
+	n, now := l.Done+l.Left, l.Begun
 	bar := ui.Box(c.Key("listbar")).Height(8).MinWidth(0).AccessHidden(true)
 	done := float32(l.Done)
 	if !c.Preferences().ReduceMotion {
@@ -424,11 +416,13 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 				}
 				return
 			}
-			var now, next, done []*protocol.TaskListItem
+			var now, begun, next, done []*protocol.TaskListItem
 			for i := range v.Items {
-				switch it := &v.Items[i]; it.At {
+				switch it := &v.Items[i]; a.listAt(v, it) {
 				case "now":
 					now = append(now, it)
+				case "begun":
+					begun = append(begun, it)
 				case "done":
 					done = append(done, it)
 				default:
@@ -436,10 +430,6 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 				}
 			}
 			first := !a.listNew(c, task, v)
-			head := "now"
-			if listRests(v.Rest) || !a.listReachable() {
-				head = "half" // nothing is under way this moment
-			}
 			sec := func(name string, items []*protocol.TaskListItem, show int, more, line string) {
 				if len(items) == 0 {
 					return
@@ -466,7 +456,8 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 					}
 				})
 			}
-			sec(head, now, len(now), "", "")
+			sec("now", now, len(now), "", "")
+			sec("begun", begun, len(begun), "", "")
 			sec("next", next, listAhead, "pieces.next.more", a.listAdded(v))
 			sec("done", done, listBehind, "pieces.done.more", "")
 			a.listDecided(c, task, v, first)
@@ -600,20 +591,14 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 		return it.Note, it.At == "next"
 	case it.Unsure:
 		return L("pieces.unsure"), false
-	case it.State == "made" && it.Checking && a.listReachable() && !listRests(v.Rest):
+	case a.listAt(v, it) == "now" && it.Checking:
 		return L("pieces.checking"), false
 	case it.State == "made":
 		return L("pieces.made"), false
-	case it.At == "next" && it.State == "doing": // begun, and not what is worked on now
-		return L("pieces.half"), true
 	case it.At == "next" && len(it.After) == 1:
 		return L("pieces.after", it.After[0]), true
-	case it.At == "next":
-		return "", true // the heading over it has said it all
-	case listRests(v.Rest):
-		return L("pieces.half"), false
 	}
-	return L("pieces.doing"), false
+	return "", true // the heading over it has said it
 }
 
 func (a *App) listProof(it *protocol.TaskListItem) string {
@@ -660,6 +645,15 @@ func (a *App) pieceMark(c *ui.Context, kind string, landed time.Time) {
 	}
 }
 
+// listAt is where a thing stands: now (worked on or looked at this moment), begun (and it rests), next
+// or done. The home says which; with the home out of reach nobody can say that a thing is worked on.
+func (a *App) listAt(v *protocol.TaskListView, it *protocol.TaskListItem) string {
+	if it.At == "now" && (!a.listReachable() || listRests(v.Rest)) {
+		return "begun"
+	}
+	return it.At
+}
+
 // listRests: nothing on the list is worked on this moment, whatever stands under way on it.
 func listRests(rest string) bool {
 	return rest == "held" || rest == "away" || rest == "stopped" || rest == "asked"
@@ -673,12 +667,12 @@ func (a *App) pieceKind(v *protocol.TaskListView, it *protocol.TaskListItem) str
 		return "failed"
 	case it.At == "next":
 		return "next"
-	case it.State == "made" && (!it.Checking || !a.listReachable() || listRests(v.Rest)):
+	case a.listAt(v, it) == "now":
+		return "doing"
+	case it.State == "made":
 		return "wait"
-	case !a.listReachable() || listRests(v.Rest):
-		return "half"
 	}
-	return "doing"
+	return "half"
 }
 
 // listThing is one thing; it opens to what it needs to count as done, who checked it, and what the
@@ -721,7 +715,7 @@ func (a *App) listThing(c *ui.Context, task *store.Task, v *protocol.TaskListVie
 			switch {
 			case closed:
 				need("done", a.listProof(it), a.whenOf(it.ClosedAt))
-			case it.Checking:
+			case kind == "doing" && it.Checking:
 				need("doing", a.L.T("pieces.need.check"), "")
 			default:
 				need("next", a.L.T("pieces.need.check"), "")

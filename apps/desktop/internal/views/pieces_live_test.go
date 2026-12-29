@@ -41,24 +41,20 @@ type liveTruth struct {
 	Rest      string
 	Attention string
 	Things    []liveThing
-	Asks      []string
+	On, Asks  []string
 }
 
+// at is where a thing stands, from its state and from what the script knows is being done.
 func (v liveTruth) at(x liveThing) string {
-	newest := time.Time{}
-	for _, y := range v.Things {
-		if h, _ := time.Parse(time.RFC3339, y.Heard); h.After(newest) {
-			newest = h
-		}
-	}
-	h, _ := time.Parse(time.RFC3339, x.Heard)
 	switch {
 	case x.State == "closed":
 		return "done"
-	case x.State == "open", x.State == "doing" && x.Heard != "" && newest.Sub(h) > 2*time.Hour:
+	case slices.Contains(v.On, x.Name):
+		return "now"
+	case x.State == "open":
 		return "next"
 	}
-	return "now"
+	return "begun"
 }
 
 func (v liveTruth) names(at string) (out []string) {
@@ -205,15 +201,17 @@ func (l *live) wrong() string {
 	if d.lead != v.lead() {
 		return fmt.Sprintf("the line says %q, the core %q", d.lead, v.lead())
 	}
+	if !up { // nobody can say now that a thing is worked on
+		v.On = nil
+	}
 	if !v.Shown {
-		if d.left != "" || has("正在做") || has("已经做完的") || has("这里会出现什么") {
+		if d.left != "" || has("开了头的") || has("已经做完的") || has("这里会出现什么") {
 			return "something of a list is drawn"
 		}
 		return ""
 	}
-	still := !up || v.Rest == "held" || v.Rest == "away" || v.Rest == "stopped" || v.Rest == "asked"
 	sub := map[string]string{"asked": "有一处要你定", "stopped": "停住了，马上让它接着做", "held": "先停着，你说继续就接着做", "waiting": "在等，等到了就接着做"}[v.Rest]
-	now, next, done := v.names("now"), v.names("next"), v.names("done")
+	now, begun, next, done := v.names("now"), v.names("begun"), v.names("next"), v.names("done")
 	if !up {
 		sub = "连不上家里，这是刚才的样子"
 	} else if v.Rest == "waiting" && len(now) > 0 {
@@ -225,7 +223,7 @@ func (l *live) wrong() string {
 	if sub == "" && strings.HasPrefix(d.sub, "在做：") && l.app.listShown(l.app.S.Task("w")) {
 		return "the line repeats the list beside it"
 	}
-	if want := len(now) + len(next); want > 0 && d.left != strconv.Itoa(want) {
+	if want := len(now) + len(begun) + len(next); want > 0 && d.left != strconv.Itoa(want) {
 		return fmt.Sprintf("the row says %q left, the core %d", d.left, want)
 	}
 	if !l.app.listShown(l.app.S.Task("w")) {
@@ -235,8 +233,8 @@ func (l *live) wrong() string {
 		return ""
 	}
 	// The list's own three parts, in the order they are drawn.
-	heads := []string{map[bool]string{true: "做到一半的", false: "正在做"}[still], "接下来，会自动开始", "已经做完的"}
-	for i, names := range [][]string{now, next, done} {
+	heads := []string{"正在做", "开了头的", "接下来，会自动开始", "已经做完的"}
+	for i, names := range [][]string{now, begun, next, done} {
 		if has(heads[i]) != (len(names) > 0) {
 			return fmt.Sprintf("%q drawn %v, the core has %q there", heads[i], has(heads[i]), names)
 		}
@@ -244,7 +242,7 @@ func (l *live) wrong() string {
 	part := ""
 	drew := map[string]int{}
 	for i, s := range d.all {
-		if s == heads[0] || s == heads[1] || s == heads[2] {
+		if slices.Contains(heads, s) && s != part {
 			part = s
 			continue
 		}
@@ -255,7 +253,7 @@ func (l *live) wrong() string {
 			if s != x.Name || i+1 >= len(d.all) {
 				continue
 			}
-			want := heads[map[string]int{"now": 0, "next": 1, "done": 2}[v.at(x)]]
+			want := heads[map[string]int{"now": 0, "begun": 1, "next": 2, "done": 3}[v.at(x)]]
 			if part != want {
 				return fmt.Sprintf("%s stands under %q, want %q", s, part, want)
 			}
@@ -270,23 +268,21 @@ func (l *live) wrong() string {
 				after = "没做成"
 			case x.State == "open" && len(x.After) == 1:
 				after = "「" + x.After[0] + "」做完就自动开始"
-			case x.State == "doing" && (still || v.at(x) == "next"):
-				after = "做到一半"
-			case x.State == "doing":
-				after = "正在做"
+			case x.State == "made" && v.at(x) == "now":
+				after = "做好了，另一个 AI 正在检查"
 			case x.State == "made":
-				if line != "做好了，等另一个 AI 检查" && (still || line != "做好了，另一个 AI 正在检查") {
-					return fmt.Sprintf("%s says %q", s, line)
-				}
+				after = "做好了，等另一个 AI 检查"
+			case slices.Contains([]string{"正在做", "做到一半", "前面的做完就自动开始"}, line):
+				return fmt.Sprintf("%s says its heading again: %q", s, line)
 			}
 			if after != "" && line != after {
 				return fmt.Sprintf("%s (%s) says %q, want %q", s, x.State, line, after)
 			}
 		}
 	}
-	for i, names := range [][]string{now, next, done} {
+	for i, names := range [][]string{now, begun, next, done} {
 		most := len(names)
-		if i > 0 && most > 3 {
+		if i > 1 && most > 3 {
 			most = 2 // the rest is one fold
 		}
 		if drew[heads[i]] != most {
@@ -443,11 +439,11 @@ func TestPiecesLive(t *testing.T) {
 	l.tap("看清单") // it came while the page was open: nothing opened by itself
 	l.settle("the list beside it")
 	l.do("made", name("笔记列表"))
-	l.do("looks", map[string]any{"on": true})
-	step("made, being looked at", "advance", min(12))
-	l.do("looks", map[string]any{"on": false})
-	l.do("checked", name("笔记列表"))
+	l.do("looks", name("笔记列表"))
 	l.do("begin", name("编辑器"))
+	step("made, being looked at", "advance", min(12))
+	l.do("looks", nil)
+	l.do("checked", name("笔记列表"))
 	step("one is done", "advance", min(12))
 	l.do("add", name("字数统计"))
 	step("one is added", "advance", min(12))
@@ -485,6 +481,7 @@ func TestPiecesLive(t *testing.T) {
 	l.settle("a new socket")
 	c.Redial()
 	l.do("failed", name("编辑器"))
+	l.do("begin", name("搜索"))
 	step("changed across a new socket", "advance", min(12))
 
 	l.do("dead", map[string]any{"on": true})
@@ -509,6 +506,7 @@ func TestPiecesLive(t *testing.T) {
 	l.until("answered", func(v liveTruth) bool { return len(v.Asks) == 0 && v.Rest == "working" })
 
 	l.do("made", name("搜索"))
+	l.do("begin", name("标签页"))
 	step("made", "advance", min(12))
 	l.tap("搜索")
 	l.tap("算做完")
