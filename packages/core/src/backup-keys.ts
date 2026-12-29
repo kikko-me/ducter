@@ -196,6 +196,11 @@ export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, 
   let opens = false;
   for (const n of names) {
     const named = isKeyOf(id, n) ? NAME.exec(n)![3]! : undefined;
+    // Nothing goes now: what is in one that was replaced by its name needn't be read, however many tries left some.
+    if (!may && goes(named)) {
+      opens = true;
+      continue;
+    }
     const got = saw.has(n) ? saw.get(n) : await only(store.get(n));
     const f = got === "shut" ? undefined : readKeyFile(got);
     const tag = f && f.id === id && isLockOf(master, f.lock) ? tagOf(f.lock) : undefined;

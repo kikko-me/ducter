@@ -129,3 +129,14 @@ test("another's way whose files are spoilt is made again from what this home saw
   await settleWays(m.store, master, { lock: one, others });
   expect([await m.opens(OLD), await m.opens(NEW)]).toEqual([true, false]);
 });
+
+test("one more try reads none of the files that earlier ones left, however many there are", async () => {
+  const m = memory();
+  const left = Array.from({ length: 6 }, (_, i) => makeLock(master, NEW, 3 + i));
+  for (const l of left) m.all.set(keyName(id, l, 1), packKey(id, l));
+  const read: string[] = [];
+  const { get } = m.store;
+  m.store.get = (n) => (read.push(n), get(n));
+  expect((await settleWays(m.store, master, { lock: one, fresh: two, retired: left.map(tagOf) })).opens).toBe(true);
+  expect(read.filter((n) => left.some((l) => n.includes(tagOf(l))))).toEqual([]);
+});
