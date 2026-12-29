@@ -93,6 +93,15 @@ asked where words wait, and again as the turn opens, for what came while a sessi
 
 - **It holds what goes against the person:** a stop of theirs (of a part, such as its rounds or goal: news and next steps only), and a word of theirs still
   unread: the turn is that word's, with what Ducter had to say ahead of it in the same turn, so nothing is read out of order.
+- **Whether a stop stands has one reading**, `tasks.stopOf(taskId)` (`protocol/src/stands.ts`): which stop, since when, where among their words, whether it only rested, and what came in under it.
+  It is folded out of the Log and stored nowhere else. *Written* by the runner alone (`raw.stands`), and by a stalled card answered "leave it". *Read* through `stopOf` by the door and the runner,
+  the card's `left` and `truth.held`, next steps, a stalled task, waits put away, countdowns, an Auto's rounds, bulk actions, a thread's door, a sign-in that is back, and Continue. `stands.test.ts` fails when another file reads or writes the mark itself.
+- **Words that may be refused are offered** (`offer`, `protocol/src/offer.ts`) with an answer for each reason: stopped, gone, away, failed. All other words say `keep` and wait. Nothing is recorded as told, taken or begun before the call has returned.
+- **Continue is one function** (`core/src/go-on.ts`), whichever button, list, Undo, device or older app presses it. A stop that only held a wait, a question or finished work is just over: what came in goes to the
+  agent, and nobody says "continue". Work that was cut off hears it once. A press says which stop it saw; when that one is over, it does nothing.
+- **A question's countdown rests with its task**: no countdown is shown, no default is taken, and it starts again whole when they go on.
+- **A stopped round of an Auto.** With a goal, the task is the work: no round starts, there or beside it, until they go on, and the Auto says so once. Without one, each round has its own task: this one ends and the next
+  runs, and the page says when, with a way to pause the Auto.
 - **What they said after a stop ends it, also when it comes due later.** "Stop, and go on when X is done" is one word of theirs. A wait or a time set in a turn their words opened,
   or by their own tap, keeps where in the Log they said so (`waiter.said`); when it comes true it starts the task if that is later than the stop (or the pause) that stands, over a
   restart too. Set before the stop, or by the partner's own idea, it is held and heard with their next words. When what came has no wait of its own (another
