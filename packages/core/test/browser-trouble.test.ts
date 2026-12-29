@@ -515,6 +515,81 @@ describe("the person hears it once, and the work goes on by itself", () => {
     m.started("default");
     await settle(m);
     expect(n).toBe(1);
+    // Its words only wait in line (the person has it in their terminal): a day of looks and starts adds no copy.
+    for (let i = 0; i < 24; i++) {
+      h.now += 3600_000;
+      if (i % 6 === 5) m.started("default");
+      await settle(m);
+    }
+    expect(n).toBe(1);
+  });
+
+  test("words for it wait already, also after a restart: none are put behind them, and it is told once they are gone", async () => {
+    const h = home();
+    h.task("a");
+    let waits = true;
+    let m = h.make("m1", { queued: () => waits });
+    h.meet(m, "a");
+    h.down.clear();
+    m.started("default");
+    await settle(m);
+    m.stop();
+    m = h.make("m1", { queued: () => waits });
+    h.now += 3600_000;
+    await settle(m);
+    expect(h.told).toEqual([]);
+    waits = false;
+    h.now += 3600_000;
+    await settle(m);
+    expect(h.told).toEqual(["a"]);
+  });
+
+  test("a browser that runs all along is one start, not one at every try", async () => {
+    const h = home();
+    h.task("a");
+    let running = false;
+    let tries = 0;
+    const m: ReturnType<typeof createBrowserMend> = h.make("m1", {
+      start: async () => {
+        tries++;
+        if (!running) (running = true), m.started("default");
+      },
+    });
+    h.meet(m, "a");
+    h.now += 3600_000;
+    await settle(m);
+    expect(h.told).toEqual(["a"]);
+    // Another task meets an old trouble as that browser already runs: told, once.
+    h.task("b");
+    m.hold("b", "default", SANDBOX);
+    for (let i = 0; i < 12; i++) (h.now += 3600_000), await settle(m);
+    expect(h.told).toEqual(["a", "b"]);
+    expect(tries).toBeLessThan(5);
+  });
+
+  test.each(["fails", "names no home"])("a reading of the computers that %s sets the next one itself", async (how) => {
+    const h = home();
+    h.task("a");
+    let bad = false;
+    const m = h.make("m1", {
+      devices: async () => {
+        if (bad) {
+          bad = false;
+          if (how === "fails") throw new Error("not now");
+          return [];
+        }
+        return [{ id: "home", home: true, name: "studio", state: "awake", abilities: [h.web.local] }];
+      },
+    });
+    h.meet(m, "a");
+    await settle(m);
+    h.down.clear();
+    h.now += 3600_000;
+    bad = true;
+    await m.look();
+    expect(h.told).toEqual([]);
+    for (let i = 0; i < 60 && !h.told.length; i++) await Bun.sleep(50); // nobody asks for a look
+    expect(h.told).toEqual(["a"]);
   });
 
   test("the person's Try again tries what the task waits for, now", async () => {

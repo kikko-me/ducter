@@ -5729,4 +5729,6 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **Ducter runs the line itself behind a Go.** Only where `sudo -n` already works for the user it runs as (many cloud servers), with
   the whole line on the card; anywhere else the line stays the person's to copy. *Trigger:* the author's yes, or a second person who
   meets it and doesn't know how to open a terminal on their server.
+- **Two profiles that fail on one computer for the same kind of reason:** the second one's line isn't said while the first
+  lasts, in the message or on the card. *Trigger:* someone meets it.
 - **A worker from before this** still says "installed", and needs its update first. *Trigger:* none; it goes away with updates.
