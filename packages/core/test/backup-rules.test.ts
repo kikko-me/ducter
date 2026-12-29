@@ -649,3 +649,22 @@ test("Try again in the place itself, once its marker is lost: it is known by its
   await again(n, 2);
   expect(existsSync(join(n, "media/plan.txt"))).toBe(true);
 }, 30_000);
+
+test("back in a place that somebody else's passphrase opens as well: that one is known at once, so key files spoilt before the first night there are made again for both", async () => {
+  const d = home();
+  const words = await setUp(d);
+  confirmLock(d);
+  await night(d, 0);
+  const old = root(d);
+  mkdirSync(join(dir, "disk2"));
+  await setUpBackup(d, { folder: join(dir, "disk2") }, { ...fast, now: () => T0 + DAY / 2 });
+  await night(d, 1);
+  const [master, theirs] = [readMaster(d)!, "ABCD-EFGH-JKMN-PQRS"];
+  const lock = makeLock(master, theirs, 9);
+  writeFileSync(join(old, keyName(idOf(master), lock, 1)), packKey(idOf(master), lock));
+  await setUpBackup(d, folder(), { ...fast, now: () => T0 + 1.5 * DAY });
+  expect(root(d)).toBe(old);
+  for (const x of readdirSync(old)) if (x.startsWith("key-")) writeFileSync(join(old, x), "");
+  await night(d, 2);
+  expect([await opened(join(dir, "disk"), words), await opened(join(dir, "disk"), theirs)]).toEqual([2, 2]);
+});

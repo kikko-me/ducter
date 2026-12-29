@@ -1032,8 +1032,10 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     const passphrase = sure ? undefined : newPassphrase();
     const key = master;
     // It takes, keeps and gives back. What opens it now stays until the first backup there: this may yet fail.
-    const ways: Ways = { lock: sure ?? makeLock(key, passphrase!, was.ways.lock.n + 1), retired: retire(was.ways, was.ways.fresh, sure ? undefined : was.ways.lock), ...(was.ways.others ? { others: was.ways.others } : {}) };
-    await overKeys(dataDir, () => settleWays(store, key, ways));
+    const its: Ways = { lock: sure ?? makeLock(key, passphrase!, was.ways.lock.n + 1), retired: retire(was.ways, was.ways.fresh, sure ? undefined : was.ways.lock), ...(was.ways.others ? { others: was.ways.others } : {}) };
+    // Whatever else opens it is known from here on, as after a night: its files may be spoilt before there is one.
+    const { others } = await overKeys(dataDir, () => settleWays(store, key, its));
+    const ways: Ways = { ...its, ...(others.length ? { others } : {}) };
     if (!marks.includes(mark)) await putMark(store, mark);
     await leaveNote(store);
     // The newest that opens.

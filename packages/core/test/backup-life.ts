@@ -1646,8 +1646,8 @@ export class Life {
     must(right || r === "killed" || !r.ok, 5, "a night was made by a clock that can't be right");
     if (r !== "killed" && r.ok) delete h.sure;
     for (const name of f.all.keys())
-      // Two copies of one home are one writer: while the place doesn't show the other's backup, not even by its name, this one's takes it.
-      if (LIST.test(name) && (!had.has(name) || (unseen.has(name) && this.named && this.truths.get(`${f.id} ${name}`)?.first.at !== this.open(f, name, key)?.list?.at))) {
+      // Two copies of one home are one writer, and so is one put back as it was: while the place doesn't show the other's backup, not even by its name, this one's takes it.
+      if (LIST.test(name) && (!had.has(name) || (unseen.has(name) && (this.named || this.back) && this.truths.get(`${f.id} ${name}`)?.first.at !== this.open(f, name, key)?.list?.at))) {
         const b = this.open(f, name, key)?.list;
         // One that was lost and came back from what was kept of it is still that night's.
         if (b && this.truths.get(`${f.id} ${name}`)?.first.at === b.at) continue;
