@@ -110,7 +110,7 @@ describe("every task card under a message is a reply target of its own", () => {
     expect(src("views.tsx")).toContain("<SubjectCards cards={cards} msgSeq={p.e.firstSeq} />");
   });
   test("a tap still opens the task; a swipe's or a long press's trailing click is swallowed", () => {
-    expect(subjects).toContain("onClick={() => c.taskId && A.openTaskPage(c.taskId)}");
+    expect(subjects).toContain("onClick={() => (held ? mendBrowser(held) : c.taskId && A.openTaskPage(c.taskId))}");
     expect(gestures).toContain('closest("button:not(.ask-row):not(.subject-row):not(.tile), textarea, input, .tray, .imprint")');
     expect(gestures).toContain("if (s.on) heldAt = Date.now();");
     expect(gestures).toContain('root.addEventListener("click", swallow, true);');

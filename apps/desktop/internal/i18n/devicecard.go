@@ -125,6 +125,12 @@ var zhDeviceCard = Table{
 	"list.state.now":               "现在连着",
 	"list.state.this":              "这台",
 	"list.state.updating":          "在更新",
+
+	// D1230: Ducter's own browser can't start there.
+	"ability.reason.browser_line":        "如果确定没有别的程序在用它，运行下面这行就能打开。",
+	"ability.reason.browser_deps.tap":    "这台还缺 Chrome 要用的几个系统库。在这台上运行一次下面这行，再点「再试一次」。",
+	"ability.reason.browser_sandbox.tap": "这台的系统不让 Chrome 开它的安全沙盒。在这台上运行一次下面这行（只给 Ducter 的 Chrome 放行），再点「再试一次」。",
+	"ability.reason.browser_image.tap":   "这个容器的镜像旧了，缺 Chrome 要用的系统库，新镜像里有。在放 compose.yaml 的文件夹里运行下面这行，再试一次。",
 }
 
 var enDeviceCard = Table{
@@ -247,6 +253,12 @@ var enDeviceCard = Table{
 	"list.state.now":               "Connected",
 	"list.state.this":              "This one",
 	"list.state.updating":          "Updating",
+
+	// D1230: Ducter's own browser can't start there.
+	"ability.reason.browser_line":        "If you're sure no other program is using it, this line lets it open.",
+	"ability.reason.browser_deps.tap":    "Chrome needs a few system libraries this device doesn't have yet. Run this line on it once, then tap Try again.",
+	"ability.reason.browser_sandbox.tap": "This system doesn't let Chrome start its security sandbox. Run this line on it once (it allows only Ducter's Chrome), then tap Try again.",
+	"ability.reason.browser_image.tap":   "This container's image is older than Chrome needs; a newer one has the system libraries. Run this line in the folder with compose.yaml, then try again.",
 }
 
 func init() {
