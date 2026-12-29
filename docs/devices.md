@@ -195,14 +195,15 @@ When the Ducter app on your Mac is connected to a Ducter on a server (say, *hel*
 card has a chip **Does tasks for you**, and **Settings › Where it runs** has the same switch: **Let this
 Mac help Ducter with tasks**. Turn it on and your Mac becomes one of hel's computers, with the AI agents signed in on it (Claude
 Code and others), its repos and its browsers: *"run it on my Mac"* now works, and so do errands
-that need the sites you're signed in to in your Chrome. If a task on hel comes to a page that
-wants you signed in, and your Mac is awake and signed in there already, Ducter asks once for that
-site: **Continue on {your Mac}, in your Chrome where you're signed in?** Tap **Move it there** and
+that need the sites you're signed in to in your Chrome. If a task on hel comes to something only
+you can do at a site (signing in, signing up, showing you're human), Ducter asks once for that
+site: **Continue on {your Mac}, in your own Chrome?** Tap **Move it there** and
 the task carries on in your Mac's Chrome; its line says **Continued on {your Mac}**, and from then
 on that site goes straight to your Chrome without asking. **I'll sign in here** signs in on hel as
 before. The sites you said yes to are listed under **Signed-in sites** as **Straight to your
 Chrome**; **Remove** one and Ducter asks again next time. Your sign-ins stay on your Mac: hel only gets back what the pages say. Buying still stops
-at the checkout for your own tap, and if your Mac is asleep, hel asks you to sign in as before.
+at the checkout for your own tap. If your Mac is asleep, the card says so: open it, then tap
+**Move it there**.
 It keeps running in the background,
 starts when you log in, and starts again if it stops. It only does tasks: it never sees your
 conversation. Turn it off and it stops, and hel forgets it. If tasks are still running on it,
@@ -409,19 +410,26 @@ and that the task can't see the page or touch it; the task waits. Tap the addres
 another page, use the back and forward arrows, type (Chinese input included; on a phone the
 keyboard button brings up the keyboard). When you're done, tap **Hand it back**: the task carries
 on, and if the page changed while you had it, it is told where it is now. Closing the view hands
-it back too. This is also the easy way to sign in to a site before a task needs it: sites you
-sign in to on your turn join **Signed-in sites**.
+it back too, unless a sign-in card is still open: then it stays your turn. This is also a way to
+sign in to a site before a task needs it: sites you visit on your turn join **Signed-in sites**.
 
 When the app goes to the background the picture pauses, so it costs nothing on your data; it
 picks up again when you come back.
 
 **Signed-in sites.** The **i** on the server's **Browse** chip lists the sites you signed into
-there. **Sign out** forgets one site's sign-in on the server; **Clear all** forgets every one.
+there. One that says **sign-in not confirmed** is a site you visited where no task has seen your account
+yet. One that **doesn't accept this computer's browser** turned it away; **Remove** it to have it tried
+again. **Sign out** forgets one site's sign-in on the server; **Clear all** forgets every one.
 (To be sure, also sign that session out on the site's own security page.) From a terminal:
 `ducter browser sites`, `ducter browser signout <site>`, `ducter browser clear`.
 
-Good to know: sites see a server's address, which some treat with suspicion; you may get a
-"confirm it's you" check or a puzzle the first time. Solve it in the same live view.
+**When a site won't let the server's browser in.** Some sites, Google's sign-in among them, turn away
+a browser that runs on a server, or show an "are you human" check there that doesn't pass, whoever
+answers it. Ducter doesn't try to get round that. It tells you once and offers the place that works:
+your own Chrome on your Mac, if your Mac [helps with tasks](#let-this-mac-help-with-tasks). With no Mac to
+go on in, do that step in any browser of your own and tap **I did it**. If it was for a key, save the key
+in **Settings › Passwords & cards**, never in the conversation. **Try here anyway** gives the server's
+browser another go.
 
 ### Browsing in a container (experimental)
 
