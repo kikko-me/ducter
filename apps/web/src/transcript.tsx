@@ -43,6 +43,7 @@ import { computerName, manyComputers, taskWhere } from "./where.ts";
 import { rangeOf, topsOf } from "./vlist.ts";
 import { Menu, MenuItem, MenuSep } from "./menu.tsx";
 import { benchable, toggleBench } from "./workbench.tsx";
+import { AgreedSays, ListSays } from "./work-list.tsx";
 import { SentLines } from "./line-quotes.tsx";
 import { useCanFill, useFill } from "./wide.ts";
 import { GConfirm } from "./set-grid.tsx";
@@ -976,6 +977,8 @@ function BlockView({ task, b, live, took, times, last }: { task: Task; b: Block;
       return <Stretch task={task} b={b} live={!!live && !!b.live} />;
     case "plan":
       return <PlanCard b={b} />;
+    case "list":
+      return <ListSays task={task} s={b.said} at={seqClock(task, b.seq)} />;
     case "report": {
       // D677: a result once, as a card with its objects; the same result again, folded.
       const extra = (
@@ -1107,8 +1110,10 @@ function YouWords({ text }: { text: string }) {
 
 function YouBubble({ task, b }: { task: Task; b: Extract<Block, { k: "you" }> }) {
   const r = steerReceipt(task, b.seq);
+  if (b.agreed) return <AgreedSays mark={b.agreed} text={b.text} />;
   return (
     <>
+      {b.about && <small class="you-about">{t("piece.to", b.about)}</small>}
       <div class="tx you" dir="auto">
         {b.media?.length ? <MediaBlock media={b.media} side="task" ctx={{ kind: "task", taskId: task.id }} /> : null}
         {/* D534: the person's words with their @ chips; what Ducter put after them for the agent is never shown. */}
@@ -1323,7 +1328,7 @@ function TurnBody({ task, turn, live }: { task: Task; turn: Turn; live: boolean 
   return (
     <>
       <WorkHead words={workWords(w)} facts={workFacts(head, live ? "" : took)} failed={w.failed} live={live} open={open} onClick={() => setToggled(!toggled)} />
-      {open ? <div class="worked-body">{draw(head)}</div> : asked ? draw(head.filter(saidOut)) : null}
+      {open ? <div class="worked-body">{draw(head)}</div> : draw(head.filter((b) => b.k === "list" || (asked && saidOut(b))))}
       {draw(body.slice(head.length))}
     </>
   );
@@ -1360,7 +1365,7 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
         {q?.first && <QuietFold q={q} />}
         {ag?.first && (ag.waits ? <WaitsLine task={task} id={ag.id} n={ag.n} at={clockOf(ag.at)} /> : <AgainLine id={ag.id} n={ag.n} at={clockOf(ag.at)} />)}
         {/* D677: what Ducter told it, one line in the person's words; what it read opens under it. */}
-        {(p?.k === "wake" || p?.k === "told") && <RelayLine line={waits ? t("relay.waits", A.nameOf(task.card?.persona)) : promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
+        {(p?.k === "wake" || (p?.k === "told" && !(p.say === "other" && turn.body.some((b) => b.k === "list" && b.said.say === "again")))) && <RelayLine line={waits ? t("relay.waits", A.nameOf(task.card?.persona)) : promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
         {/* D1154: a brief that is only the title says nothing the head or the tab over it hasn't. */}
         {p?.k === "brief" && (!sameWords(p.text, title(task)) || !!p.note || !!p.media?.length) && <PromptCard task={task} b={p} label={p.by === "you" ? t("task.asked.you") : p.by === "agent" ? t("agent.asked", harnessName(harnessOf(task))) : t("task.asked", A.nameOf(task.card?.persona))} />}
         {p?.k === "brief" && <RecalledLine task={task} />}
@@ -1450,7 +1455,7 @@ const heightsOf = (task: Task) => {
 const rowsOf = (slots: Slot[]) => slots.map((s, i) => ({ s, i }));
 
 /** The open virtual lists, by task: a locator click far away goes through them (D320). */
-const vlists = new Map<string, { goTo(seq: number): boolean }>();
+const vlists = new Map<string, { goTo(seq: number, near?: boolean): boolean }>();
 
 /**
  * D320: the turns on screen and about a screen either side are in the page; the rest are two
@@ -1591,10 +1596,11 @@ function VTurns({ task, slots, view, scroll }: { task: Task; slots: Slot[]; view
     sc.addEventListener("scroll", on, { passive: true });
     addEventListener("resize", on);
     vlists.set(task.id, {
-      goTo(seq) {
+      goTo(seq, near) {
         const rows = rowsOf(taskSlots(task));
-        const k = rows.findIndex(({ s }) => s.it.seq === seq);
-        if (k < 0) return false;
+        // near: said into a turn under way, or before the first: the turn it stands in.
+        const k = near ? Math.max(0, rows.filter(({ s }) => s.it.seq <= seq).length - 1) : rows.findIndex(({ s }) => s.it.seq === seq);
+        if (!rows[k]) return false;
         const tp = topsOf(rows.map(({ s }) => hs.get(s.it.seq) ?? s.it.h * 16), st.current.gap);
         // Far: there at once, its placeholder (or the turn) at the top; the window follows.
         scroll?.current?.detach();
@@ -1602,7 +1608,7 @@ function VTurns({ task, slots, view, scroll }: { task: Task; slots: Slot[]; view
         st.current.atEnd = false;
         sc.scrollTop = st.current.top + tp[k]! - landOffset(sc);
         scroll?.current?.syncTop(sc.scrollTop);
-        st.current.flash = seq;
+        st.current.flash = rows[k]!.s.it.seq;
         look();
         return true;
       },
@@ -1646,7 +1652,7 @@ function VTurns({ task, slots, view, scroll }: { task: Task; slots: Slot[]; view
 }
 
 /** D320: a locator click: the virtual list goes to the turn (false: no such list or turn). */
-export const goToTurn = (taskId: string, seq: number) => vlists.get(taskId)?.goTo(seq) ?? false;
+export const goToTurn = (taskId: string, seq: number, near?: boolean) => vlists.get(taskId)?.goTo(seq, near) ?? false;
 
 /** The transcript's last line (D271), from state, never a guess: a turn under way says what it
  *  does; a task resting on its wait says what it waits for and when it looks again, how it checks

@@ -69,6 +69,10 @@ export interface Owed {
   told?: boolean;
   /** The person asked for this after their Stop, and it came by itself (a wait, a time): it ends the hold as their words do, and is none of theirs. */
   wanted?: boolean;
+  /** Ducter answers these words of the person's in the work's talk: whoever is at work only takes them in (core/src/front.ts). */
+  front?: true;
+  /** The thing of the list these words are about, by name: `text` begins with it as a quoted line. */
+  thing?: string;
   /** What a session was to hear first (its brief, the record), held before its turn opened: on the Log as a line of its own. */
   opening?: boolean;
   /** What its sender hears. */
@@ -112,7 +116,7 @@ export function owedFrom(events: readonly LogEvent[]): { owed: Owed[]; unread: O
         seq: e.seq, text: raw.whole ?? b.text ?? "", from: b.from ?? "user", keep: true, maybe: true,
         ...(b.media?.length ? { media: b.media } : {}), ...(b.conversation ? { conversation: b.once ? ("once" as const) : true } : {}),
         ...(raw.delivered === "queue" ? { queue: true } : {}), ...(raw.answer ? { answer: true } : {}), ...(isTurnCause(raw.cause) ? { cause: raw.cause } : {}),
-        ...(raw.wanted === true ? { wanted: true } : {}), ...(raw.opening === true ? { opening: true, maybe: false } : {}),
+        ...(raw.wanted === true ? { wanted: true } : {}), ...(raw.opening === true ? { opening: true, maybe: false } : {}), ...((raw as { front?: unknown }).front === true ? { front: true as const } : {}), ...(typeof (raw as { thing?: unknown }).thing === "string" ? { thing: (raw as { thing: string }).thing } : {}),
       };
       all.set(e.seq, o), (raw.held ? kept : owed).set(e.seq, o);
       continue;

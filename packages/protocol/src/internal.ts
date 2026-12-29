@@ -232,6 +232,8 @@ export interface CoreApi {
   /** D1120: a task asks to mark PRs ready: done on the person's standing words for its Auto (`said`, back to the task; `left`, the questions still theirs), or undefined: all are their cards. */
   /** D1222: what this task settled without a question since the last report the person saw, in one line they can answer. */
   owedWords?(taskId: string): string | undefined;
+  /** Work with a list: that task says which thing it is on now, by its name. False: nothing open there is called that. */
+  onThing?(taskId: string, name: string): boolean;
   readyOnWords?(taskId: string, body: import("./index.ts").Bodies["report"]): Promise<{ said: string; left: import("./index.ts").Bodies["report"]["questions"] } | undefined>;
   /** D1222: the partner's own question, read before it is asked (core's ask-door.ts): what it hears instead, or what is new since it was last asked; undefined: ask. */
   beforeAsking?(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
@@ -283,7 +285,9 @@ export interface CoreApi {
    * names its own paths), and what changed since `since` (the `mark` it came with). The runner alone
    * decides which of the two a session gets (runner/src/told.ts). Absent in tests and stubs.
    */
-  record?(taskId: string, o?: { without?: number[]; since?: unknown; /** The message this goes with: `news` leaves out a line it says whole. */ saying?: string }): { text: string; pictures: string; files: SendFile[]; news: string; mark: unknown };
+  record?(taskId: string, o?: { without?: number[]; since?: unknown; /** The message this goes with: `news` leaves out a line it says whole. */ saying?: string }): { text: string; pictures: string; files: SendFile[]; news: string; mark: unknown; /** The page of what was agreed it holds or brings up to date, by its version (core/src/agreed.ts): written down once the session has read it. */ page?: string };
+  /** The version of the agreed page a task's session was last seen to have read (core/src/agreed.ts). */
+  pageRead?(taskId: string): string | undefined;
   /** D1194: a task's own words as it says them, a whole piece at a time, for a message of the person's that went straight to it (core/src/straight.ts). */
   taskSaid?(taskId: string, text: string, end?: "theirs" | "own"): void;
   /** D1194: a message of theirs was meant for other work (or, with no task, for Ducter). */
@@ -1500,6 +1504,10 @@ export interface SendOpts {
   conversation?: boolean | "once";
   logged?: number;
   keep?: true;
+  /** Ducter answers these words of the person's in the work's talk (core/src/front.ts); with asksNothing they start no turn, and go first with the next one. */
+  front?: true;
+  /** The thing of the list these words of theirs were said about, by its name (said_so_far's `thing`): a fact beside the words. */
+  thing?: string;
 }
 
 export interface Runner {
@@ -1579,6 +1587,8 @@ export interface Runner {
   // with another model or effort (D282) keeps its native session: it reopens with them for the
   // next turn. ok:false with a user-facing message when it can't. own: Ducter's own idea, nobody's ask (D1155).
   switchBody?(taskId: string, harness: string, model?: string, effort?: string, o?: { own?: boolean }): Promise<{ ok: boolean; message?: string }>;
+  /** Its session doesn't move when called: it is let go (kept on disk), and the next words begin a new one of the same agent from the record. */
+  renew?(taskId: string): Promise<{ ok: boolean; message?: string }>;
   /**
    * Optional (D820, where.md §21): the same agent and model on another of its accounts on the
    * same computer (slot 2, 3…; undefined: the person's own). The session file is carried into that

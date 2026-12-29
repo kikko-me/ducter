@@ -147,7 +147,7 @@ export function plainAsk(d: Bodies["decision"]): boolean {
  * send, start or hand over; no device step; no outward step a marked task asked for; no destructive choice.
  */
 export function plainShape(d: Bodies["decision"]): boolean {
-  if (d.pay || d.checkout || d.key || d.copyKey || d.bring || d.signIn || d.deviceSignIn || d.signInWhere || d.fill || d.phone || d.computer || d.handset || d.where || d.relay || d.call || d.anywhere || d.stalled) return false;
+  if (d.pay || d.checkout || d.key || d.copyKey || d.bring || d.signIn || d.deviceSignIn || d.signInWhere || d.fill || d.phone || d.computer || d.handset || d.where || d.relay || d.call || d.anywhere || d.stalled || d.pieces) return false;
   if (d.routineId || d.forApp || d.loop || d.memPlugin || d.src || d.saying || d.findId || d.cal || d.write || d.closing || d.offer || d.draft || d.asker || d.trust || d.sender) return false;
   // D780: a task that started from untrusted content asking for an outward step: the floor.
   if (d.untrusted) return false;
@@ -203,7 +203,7 @@ export function forwardText(d: Bodies["decision"], r: Bodies["decision_resolved"
   // sign-in card up where it is; either way the next thing the task hears comes from that.
   if (d.signInWhere) return "";
   // D1164: its Go is Ducter's to carry out (stalls.ts).
-  if (d.stalled && r.option !== "reply") return "";
+  if ((d.stalled || d.pieces) && r.option !== "reply") return "";
   // D448: a task's message to another agent: the partner tells the task what came of it.
   if (d.relay) return "";
   // D233: the task got the answer in the call it was waiting in; nothing to send again.

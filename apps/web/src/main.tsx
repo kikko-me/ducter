@@ -21,11 +21,11 @@ import { TasksFull } from "./board.tsx";
 import { sidebarKey } from "./sidebar.tsx";
 import { deskNow, useColumnWidth } from "./desk.tsx";
 import { isLayout } from "./desk-model.ts";
-import { openKey, ROOMY_BENCH, useRoomy } from "./wide.ts";
+import { openKey, ROOMY_BENCH, ROOMY_LIST, useRoomy } from "./wide.ts";
 import { PartnerList, clayFilter, partnerKey } from "./partners.tsx";
 import { backOne, escUp, layerUp, phoneNow, syncBack, syncBackSoon, tabTitle, useFill, usePhone, useSplit, useWide } from "./wide.ts";
 import { convFindKey } from "./conv-find.tsx";
-import { benchKey, benchOpen, benchShown, Workbench } from "./workbench.tsx";
+import { benchKey, benchOpen, benchShown, listBeside, tabOf, Workbench } from "./workbench.tsx";
 import { liveInBench } from "./live.tsx";
 import { nthKey, walkKey } from "./onhand.tsx";
 import { colsKey, composeKey, keysKey } from "./keymap.tsx";
@@ -121,7 +121,8 @@ function App() {
   // D214: the opened task's workbench: wide, a column at the whole screen's right; else a sheet;
   // in a group's layout it opens as a sheet over the focused column.
   const benchTask = r.name === "task" ? A.S.tasks.get(r.id) : undefined;
-  const benched = benchOpen(benchTask) && (fill || !wide);
+  const roomyList = useRoomy(ROOMY_LIST);
+  const benched = (benchOpen(benchTask) || (listBeside(benchTask, fill && roomyList) && !several)) && (fill || !wide);
   A.liveInBenchId = liveInBench.taskId = benchShown.taskId = benched && benchTask ? benchTask.id : "";
   // D244: the sidebar, a task and its workbench all stand from 1560; under it an open workbench takes
   // the sidebar's place. On a book fold a task opened at the whole screen stands in the second half
@@ -150,7 +151,7 @@ function App() {
     <>
       {fill ? (
         <div class={`${book ? `full ${split!.kind}` : "full"}${benched && !bookFold && !several ? " benched" : ""}`}>
-          <TasksFull task={r.name === "task" ? { id: r.id, it: benchTask } : undefined} width={winW} bench={benched} tight={benched && !roomyBench} book={book} />
+          <TasksFull task={r.name === "task" ? { id: r.id, it: benchTask } : undefined} width={winW} bench={benched} tight={benched && !(tabOf(benchTask!) === "list" ? roomyList : roomyBench)} book={book} />
           {benched && benchTask && !several && <Workbench key={benchTask.id} task={benchTask} sheet={bookFold} />}
         </div>
       ) : wide ? (

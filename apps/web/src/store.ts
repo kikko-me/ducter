@@ -95,6 +95,8 @@ export interface Send {
   points?: import("@ducter/protocol").AppPoint[];
   /** D1160: the lines quoted with it (a resend sends them again). */
   quotes?: import("@ducter/protocol").LineQuote[];
+  /** The thing of the task's list it is about. */
+  piece?: string;
   delivered?: Delivery;
   failed?: string;
   /** D1159: why the home refused it, with its ways on. */
@@ -379,6 +381,8 @@ export class Store {
   awayNow = new Set<string>();
   waiters = new Map<string, WaiterView>();
   /** D145: task-less waits that ended unmet today: the finished area keeps them, with Keep waiting. */
+  /** The lists of the tasks opened here that have one, as last sent. */
+  lists = new Map<string, import("@ducter/protocol").TaskListView>();
   missed = new Map<string, Bodies["waiter"] & { endedAt: string }>();
   /** Tasks whose wait just came true, and when (for the pop and glide, D115). */
   arrived = new Map<string, number>();
@@ -571,6 +575,11 @@ export class Store {
         } else if (first != null && (!t.histFrom || first < t.histFrom)) (t.histFrom = first), (t.histMore = more);
         else t.histMore = false;
         this.tailFromSpans(t);
+        return;
+      }
+      case "task_list": {
+        if (f.list) this.lists.set(f.taskId, f.list);
+        else this.lists.delete(f.taskId);
         return;
       }
       case "task_index": {
@@ -1344,7 +1353,7 @@ export class Store {
     const out: ClientFrame[] = pending.filter((p) => !echoed.has(p.clientId)).map((p) => ({ t: "send", text: p.text, clientId: p.clientId, ...(p.persona ? { persona: p.persona } : {}), ...(p.media?.length ? { media: p.media } : {}), ...(p.reply ? { reply: p.reply } : {}), ...(p.refs?.length ? { refs: p.refs } : {}), ...(p.quotes?.length ? { quotes: p.quotes } : {}) }));
     for (const t of this.tasks.values())
       for (const sd of t.sends)
-        if (sd.clientId && !sd.delivered && !sd.failed && (!sd.pics || sd.media)) out.push({ t: "task_send", taskId: t.id, text: sd.text, clientId: sd.clientId, ...(sd.media?.length ? { media: sd.media } : {}), ...(sd.mode ? { mode: sd.mode } : {}), ...(sd.refs?.length ? { refs: sd.refs } : {}), ...(sd.points?.length ? { points: sd.points } : {}), ...(sd.quotes?.length ? { quotes: sd.quotes } : {}) });
+        if (sd.clientId && !sd.delivered && !sd.failed && (!sd.pics || sd.media)) out.push({ t: "task_send", taskId: t.id, text: sd.text, clientId: sd.clientId, ...(sd.media?.length ? { media: sd.media } : {}), ...(sd.mode ? { mode: sd.mode } : {}), ...(sd.refs?.length ? { refs: sd.refs } : {}), ...(sd.points?.length ? { points: sd.points } : {}), ...(sd.quotes?.length ? { quotes: sd.quotes } : {}), ...(sd.piece ? { piece: sd.piece } : {}) });
     return out;
   }
 

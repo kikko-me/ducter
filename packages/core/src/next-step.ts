@@ -111,6 +111,8 @@ export interface NextSteps {
   stoppedByThem(taskId: string): boolean;
   /** Whether what they said there came after the Stop that stands, or after it was paused (D1229). */
   saidSinceStop(taskId: string, seq: number): boolean;
+  /** Where in the Log they last did so and didn't take it back; 0: nowhere. */
+  stoppedAt(taskId: string): number;
   /** Something outside its record changed whose step it is: looked at again, when it rests. */
   again(taskId: string): void;
   /** D1237: a done report of it is read for a step it names: not a round, whose clock reads that itself, nor work that is open anyway. */
@@ -288,11 +290,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   /** Their last words to it, or their last answer to a question of its. */
   const lastWord = (taskId: string) => Math.max(o.said(taskId).reduce((n, x) => Math.max(n, x.seq), 0), theirs.get(taskId) ?? 0, ...(brought.get(taskId) ?? []).flatMap((x) => (saidSinceStop(taskId, x.said) ? x.seq : [])));
   /** The person stopped, paused or ended it and has said nothing to it since. */
-  const stoppedByThem = (taskId: string): boolean => {
+  const stoppedAt = (taskId: string): number => {
     const at = lastStop(taskId);
     // What a Stop held of it (its wait, its rounds) was stopped with it, and went on with it, brought back or not.
-    return at > 0 && at > Math.max(lastWord(taskId), tasks.wentOnAt(taskId));
+    return at > tasks.wentOnAt(taskId) ? at : 0;
   };
+  const stoppedByThem = (taskId: string): boolean => ((at) => at > 0 && at > lastWord(taskId))(stoppedAt(taskId));
 
   /** D1222: those questions stay kept until they say something. */
   const keptOf = (taskId: string): Kept[] => ((from) => (kept.get(taskId) ?? []).filter((k) => k.seq > from))(lastWord(taskId));
@@ -631,6 +634,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     read: async (taskId, more) => (more ? ((f) => f && read(taskId, { ...f, ...more }))(await facts(taskId)) : read(taskId)),
     stoppedByThem,
     saidSinceStop,
+    stoppedAt,
     again,
     readsDone,
     waitsElsewhere(taskId) {

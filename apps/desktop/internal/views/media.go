@@ -136,6 +136,7 @@ type taskWait struct {
 	atts                   []*attach
 	points                 []protocol.AppPoint  // D706
 	quotes                 []protocol.LineQuote // D1160
+	piece                  string               // the thing of its list it is about
 	at                     time.Time
 }
 
@@ -387,7 +388,7 @@ func (a *App) flushMediaSends() {
 	keep := m.taskWait[:0]
 	for _, w := range m.taskWait {
 		if allReady(w.atts) {
-			a.sendToTaskWith(w.taskID, w.text, w.clientID, w.mode, w.atts, w.points, w.quotes)
+			a.sendToTaskWith(w.taskID, w.text, w.clientID, w.mode, w.atts, w.points, w.quotes, w.piece)
 			continue
 		}
 		keep = append(keep, w)
@@ -1064,7 +1065,7 @@ func (a *App) dropHint(c *ui.Context) {
 // ---------- sending to a task ----------
 
 // sendToTaskWith sends words and pictures straight into a task.
-func (a *App) sendToTaskWith(id, text, cid, mode string, atts []*attach, points []protocol.AppPoint, quotes []protocol.LineQuote) {
+func (a *App) sendToTaskWith(id, text, cid, mode string, atts []*attach, points []protocol.AppPoint, quotes []protocol.LineQuote, piece string) {
 	if cid == "" {
 		a.nextClient++
 		cid = fmt.Sprintf("t%d-%d", a.Now().UnixMilli(), a.nextClient)
@@ -1074,7 +1075,8 @@ func (a *App) sendToTaskWith(id, text, cid, mode string, atts []*attach, points 
 	sd.Refs = a.takeRefs(id, text) // D534
 	sd.Points = points             // D706: a resend carries them too
 	sd.Quotes = quotes             // D1160
-	a.send(protocol.TaskSend{T: "task_send", TaskID: id, Text: text, ClientID: cid, Media: idsOf(atts), Mode: mode, Refs: sd.Refs, Points: points, Quotes: quotes})
+	sd.Piece = piece
+	a.send(protocol.TaskSend{T: "task_send", TaskID: id, Text: text, ClientID: cid, Media: idsOf(atts), Mode: mode, Refs: sd.Refs, Points: points, Quotes: quotes, Piece: piece})
 }
 
 // waitingTaskSends are a task's messages whose pictures are still going up.

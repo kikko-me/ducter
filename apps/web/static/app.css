@@ -539,6 +539,10 @@ a.task-link,
 .pl-n,
 .choice-mark,
 .table-row,
+.thing-row,
+.pline-row,
+.pline-note,
+.work-bar,
 .try-bar {
   -webkit-user-select: none;
   user-select: none;
@@ -15999,8 +16003,8 @@ img[src$="art/done.webp"], img[src$="art/napping.webp"], img[src$="art/waiting.w
 .recall-acts.fix { justify-content: flex-start; }
 /* D708: the shared multi-line field at the card's full content width, 2–6 lines, then it scrolls. */
 .recall-fix { width: 100%; }
-.recall-fix .textbox { box-sizing: border-box; width: 100%; min-height: calc(2 * 1.5em + 2 * var(--s2)); max-height: calc(6 * 1.5em + 2 * var(--s2)); padding: var(--s2) var(--s3); border: 1px solid var(--line-soft); border-radius: var(--r-md); background: var(--bg); color: var(--ink); font: inherit; line-height: 1.5; resize: none; overflow-y: auto; field-sizing: content; }
-.recall-fix .textbox:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.recall-fix .textbox, .pline-in .textbox { box-sizing: border-box; width: 100%; min-height: calc(2 * 1.5em + 2 * var(--s2)); max-height: calc(6 * 1.5em + 2 * var(--s2)); padding: var(--s2) var(--s3); border: 1px solid var(--line-soft); border-radius: var(--r-md); background: var(--bg); color: var(--ink); font: inherit; line-height: 1.5; resize: none; overflow-y: auto; field-sizing: content; }
+.recall-fix .textbox:focus-visible, .pline-in .textbox:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .learned-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
 .learned-line .ftext { flex: 1 1 16em; }
 .learned-lede { margin: 2px 28px 8px; font-size: var(--sm); color: var(--ink-muted); line-height: var(--lh-read); }
@@ -31129,11 +31133,11 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 :where(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, .set-row, .set-hero) {
   --slab: transparent;
 }
-:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero) {
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar) {
   position: relative;
   isolation: isolate;
 }
-:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero)::after {
+:is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar)::after {
   content: "";
   position: absolute;
   z-index: -1;
@@ -31145,7 +31149,7 @@ button.tr-main { width: 100%; border: 0; background: none; font: inherit; text-a
 }
 .otable > .lrow::after { inset: 2px 8px; border-radius: var(--r-sm); }
 @media (prefers-reduced-motion: reduce) {
-  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero)::after { transition: none; }
+  :is(.task-row, .onhand-list:not(.room-rail) .ocard, .otable > .lrow, .ho-row, .sf-list .sf-row, .ar-main, .ar-eg, .kp-head, .mem-item, a.set-row, button.set-row, .set-hero, .thing-row, .pline-row, button.work-bar)::after { transition: none; }
 }
 
 /* D1167: a note just made and Details share one row; the way back is as quiet as Details. */
@@ -31458,3 +31462,85 @@ html.kb body { touch-action: none; }
   .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set, .bkp-body { animation: none; }
   .mv-bar i, .mv-heard { transition: none; }
 }
+/* ---------- A task's list (one-work.md §13): the line on top of its talk, the panel's page, what the talk says ---------- */
+.work-bar {
+  flex: none;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--s3) max(var(--s4), calc((100% - 40rem) / 2)) var(--s3);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-align: start;
+}
+button.work-bar { cursor: pointer; }
+.wbar-l { display: flex; align-items: flex-start; gap: var(--s3); }
+.wbar-l > .rmark { margin-top: 3px; }
+.wbar-t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); line-height: 1.5; }
+.wbar-t b { font-size: var(--body); font-weight: 700; font-variant-numeric: tabular-nums; }
+.wbar-t > span { min-width: 0; font-size: var(--sm); color: var(--ink-soft); overflow-wrap: anywhere; }
+.wbar-see { flex: none; display: flex; align-items: center; gap: 2px; min-height: 24px; font-size: var(--sm); font-weight: 600; color: var(--ink-soft); }
+.beads { display: flex; gap: 3px; margin-top: var(--s2); }
+.beads i { flex: 1 1 0; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink-muted) 22%, transparent); }
+.beads .d { background: var(--done-dot); }
+.beads .w { background: var(--working-dot); }
+.work-list { display: flex; flex-direction: column; gap: var(--s4); padding-bottom: var(--s4); }
+.work-list .sec-head { margin: 0 0 4px; }
+.work-list > .bench-note { margin: 0; padding-inline: 4px; }
+.things { background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 var(--ledge) 0 var(--line-2); overflow: hidden; }
+.things > .thing + .thing, .things > .dc-fold { border-top: 1px solid var(--line-soft); }
+.things > .dc-fold:first-child { border-top: 0; }
+.thing-row { display: flex; align-items: flex-start; gap: var(--s3); width: 100%; min-height: 44px; padding: 10px var(--s4); text-align: start; color: var(--ink); cursor: pointer; }
+.thing-row > .rmark { margin-top: 3px; }
+.thing-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.thing-row b { font-size: var(--md); font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.thing-row small { font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; overflow-wrap: anywhere; }
+.thing.quiet b { font-weight: 600; }
+.thing.quiet small { color: var(--ink-muted); }
+.thing-row > .chev-g { flex: none; margin-top: 5px; color: var(--ink-muted); }
+.thing-in { padding: 0 var(--s4) var(--s3) calc(var(--s4) + 18px + var(--s3)); display: flex; flex-direction: column; gap: var(--s3); animation: dc-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.thing-in p { margin: 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
+.thing-in p small { display: block; font-size: var(--xs); color: var(--ink-muted); }
+.thing-in .btns { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
+.thing-in .btns:empty { display: none; }
+.things .dc-fold { margin: 0; padding: 0; }
+.things .dc-fold-row { min-height: 44px; padding: 0 var(--s4); border-radius: 0; }
+.things .dc-fold-row b { font-weight: 600; font-size: var(--md); }
+.things .dc-fold-body > .thing { border-top: 1px solid var(--line-soft); }
+.agreed { padding: var(--s2) 0 var(--s1); }
+.pline-row { display: block; width: 100%; min-height: 36px; box-sizing: border-box; padding: 6px var(--s4); text-align: start; font-size: var(--md); line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; text-wrap: pretty; cursor: pointer; }
+.pline-row:focus-visible { outline-offset: -2px; }
+.pline-top { display: flex; align-items: center; }
+.pline-top .pline-row { flex: 1; min-width: 0; }
+.pline-top .btn { flex: none; margin: var(--s1) var(--s4) var(--s1) 0; }
+.pline-note { display: block; padding: 0 var(--s4) var(--s2); }
+.pline-note, .pline-in small, .agreed-foot small, .agreed-ask small { font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); text-wrap: pretty; overflow-wrap: anywhere; }
+.pline-in { display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: var(--s2) var(--s4) var(--s3); animation: dc-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pline-in .btns, .agreed-ask .btns { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
+.pline-more { display: inline-flex; margin-inline-start: auto; }
+.pline-note:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); }
+.you-agreed { align-self: flex-end; display: flex; flex-direction: column; gap: 2px; width: fit-content; max-width: 80%; margin-inline-start: auto; padding: var(--s1) 0; font-size: var(--sm); line-height: 1.55; overflow-wrap: anywhere; text-wrap: pretty; }
+.you-agreed small, .you-agreed s { font-size: var(--sm); color: var(--ink-muted); }
+.you-agreed p { margin: 0; color: var(--ink); }
+.you-about { display: block; width: fit-content; margin: 0 0 var(--s1) auto; font-size: var(--sm); color: var(--ink-muted); }
+.agreed .dc-fold { border-top: 0; }
+.agreed-none { margin: 0; padding: 6px var(--s4); font-size: var(--md); line-height: 1.55; color: var(--ink-soft); text-wrap: pretty; }
+.agreed-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s3); padding: var(--s1) var(--s4); }
+.agreed-foot small { flex: 1 1 12em; padding: 6px 0; }
+.agreed-ask { display: flex; flex-direction: column; gap: var(--s1); margin-top: var(--s1); padding: var(--s3) var(--s4); border-top: 1px solid var(--line-soft); }
+.agreed-ask p { margin: 0; font-size: var(--md); line-height: 1.55; color: var(--ink); overflow-wrap: anywhere; }
+.agreed-ask .btns { margin-top: var(--s1); }
+.about-thing { display: flex; padding: var(--s2) var(--s2) 0; min-width: 0; }
+@media (pointer: coarse) { .pline-row { min-height: 44px; padding-block: 10px; } }
+.list-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s3); margin: var(--s2) 0; font-size: var(--sm); line-height: 1.55; color: var(--ink-muted); }
+.list-says > span { min-width: 0; text-wrap: pretty; }
+.list-says time { font-size: var(--xs); font-variant-numeric: tabular-nums; }
+@media (hover: hover), (any-hover: hover) {
+  .thing-row:hover, .pline-row:hover, button.work-bar:hover { --slab: var(--row-hover); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thing-in, .pline-in { animation: none; }
+}
+/* On a phone the list covers the talk, never the box: speaking stays in the one place it always was. */
+:has(> .bench.by-box) > .composer-wrap { position: relative; z-index: 51; background: var(--bg-deep); }
+.bench.by-box .page-list { padding-bottom: 140px; }

@@ -173,6 +173,15 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 			}
 			a.relayLine(c, task, fmt.Sprintf("relay:%s:%d", task.ID, p.Seq), line, more, a.promptAt(task, p), p.Text, true, p.Note)
 		case "you":
+			if p.Agreed != nil {
+				a.agreedSaid(c, p)
+				break
+			}
+			if p.About != "" {
+				ui.Row(c.Key("you-about")).Justify(ui.End).MinWidth(0).Children(func() {
+					uiText(c, a.L.T("piece.to", p.About)).FontSize(a.T.SM).TextColor(a.T.InkMuted).MinWidth(0)
+				})
+			}
 			a.sentBubble(c, p.Text, p.Quoted, task.SendFor(p.Seq), queued, p.Media...)
 			a.steerReceipt(c, task, p.Seq) // D325
 			if p.Full > 0 {
@@ -239,9 +248,12 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 		}
 	}
 	var prev *Block
-	for i := from; i < len(tu.Body); i++ {
+	for i := range tu.Body {
 		b := &tu.Body[i]
-		if i < folded && !saidOut(b) {
+		if i < from && b.K != "list" {
+			continue // folded; what the list says is said to the person, so it stays out
+		}
+		if i < folded && !saidOut(b) && b.K != "list" {
 			continue // folded: only what it said to the person shows (D585)
 		}
 		if b.K == "note" && b.Say == "retry" {
@@ -475,6 +487,8 @@ func (a *App) block(c *ui.Context, task *store.Task, b *Block) {
 		a.stepItems(c, task, b)
 	case "plan":
 		a.planCard(c, b)
+	case "list":
+		a.listSaid(c, task, b)
 	case "report":
 		// D677: a result once, as a card with its objects; the same result again, folded.
 		a.reportBlock(c, task, b)

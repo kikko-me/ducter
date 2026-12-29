@@ -236,6 +236,7 @@ export const NOT_CARRIED = new Set([
   "phone",
   "scratch",
   "saved", // by its own way
+  "shadow.db", // what the check on big work would have done here (pieces-shadow.ts): notes beside this home, never part of it
   "task-keys",
   "tools",
   "updates",
@@ -246,7 +247,7 @@ export const NOT_CARRIED = new Set([
 /** Of those, what was only this folder's life as a home or a worker, or travelled by its own way. */
 const OVER = (n: string) => MOVE_FILES.includes(n) || /^(ducter|devices)\.db/.test(n) || ["holders", "holders-home", "home.json", "in-terminal.json", "saved", "worker.json", "backup-next.json", "backup-work"].includes(n);
 /** This computer's own, whoever runs on it. */
-const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db");
+const TOOLS = (n: string) => isCopy(n) || n === "browser-profiles" || (NOT_CARRIED.has(n) && !WORK.has(n) && n !== "link.db" && n !== "shadow.db");
 /** Folders of people's work: what tasks made or were given. A computer that does tasks fills them after the move too. */
 export const WORK: ReadonlySet<string> = new Set([FOLDER_NAME, "evidence", "media", "media-in", "saved-work", "scratch", "snapshots", "worktrees"]);
 /**
@@ -263,7 +264,7 @@ export const LISTS: ReadonlySet<string> = new Set(names(`.doctor-passed abilitie
   mem-plugins.json memory-watch.json no-home no-outside notes-mac.json notes-watch.json notes.json official-index.json onhand-away.json outside.json partners.json paused.json persona.json pins.json placement-mem.json plugin-clone- plugin-clone-agent plugin-peek- plugin-tmp- plugin-update- plugins.json proactive.json
   proactive.lease profiles projects.json public-url records.json redo.json repo-install- rules.json run said-memory.json settings.json sidebar.json skill-autos.json standing.json task-groups.json task-sources-handover.json task-sources-pile.json theme-clone- theme-state.json
   unit-refreshed.json update-all.json updater.json views.json watch.json wm-section.json
-  acted acted-facts ask-read auto-wakes branch-name cross done-left drafts fresh-look goal-go judge keep-brief keep-end keep-examples keep-moving keep-over keep-ready keep-round keep-rules keep-words next-step phone-loan pile pr-finish ready-go said-read spot stand-in-score task-gist task-names
+  acted acted-facts ask-read auto-wakes branch-name cross done-left drafts fresh-look front goal-go judge keep-brief keep-end keep-examples keep-moving keep-over keep-ready keep-round keep-rules keep-words next-step phone-loan pieces pile pr-finish ready-go said-read spot stand-in-score task-gist task-names
   triage work-read`));
 /** What a Ducter nobody has used yet writes by itself. Everything else in the folder is somebody's, a name nobody has heard of too. */
 const BY_ITSELF: ReadonlySet<string> = new Set(names(".doctor-passed agents-latest.json calls.db close-loop-repaired.json devices.db home-key.pem left-out.json link.db mcp.secret official-index.json plugin-dev.key proactive.json proactive.lease updater.json watch.json"));

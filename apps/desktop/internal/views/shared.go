@@ -923,3 +923,70 @@ func (a *App) stackFold(c *ui.Context, key, title, tag, line string, open bool) 
 	})
 	return row.Clicked()
 }
+
+// markedRow is a row of a list of things: its mark, its name, one line under it, and a chevron
+// when it opens in place.
+type markedRow struct {
+	key, name, line string
+	said            string // its state in words, for a screen reader
+	mark            func(c *ui.Context)
+	muted           bool // finished or not begun: the line steps back
+	first           bool // no hairline over it
+	opens, open     bool
+}
+
+// markRow draws a markedRow edge to edge in its card; it says whether it was pressed.
+func (a *App) markRow(c *ui.Context, r markedRow) bool {
+	t := a.T
+	row := ui.Row(c.Key("mr:"+r.key)).Gap(t.S3).AlignItems(ui.Start).Padding(14, t.S4).MinWidth(0)
+	if !r.first {
+		row.BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft)
+	}
+	if r.opens {
+		row.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(spoken(a.L, r.name, r.said, r.line)).Expanded(r.open).Focusable()
+		a.rowHover(c, row, groundNeutral().in(14, t.S4), false)
+	}
+	row.Children(func() {
+		if r.mark != nil {
+			ui.Box(c).Size(markCol, 22).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true).Children(func() { r.mark(c) })
+		}
+		ui.Column(c).Gap(2).Grow(1).Shrink(1).Basis(0).MinWidth(0).AccessHidden(r.opens).Children(func() {
+			uiText(c, keepWords(autospace(r.name))).FontSize(t.MD).FontWeight(600).TextColor(t.Ink).LineHeight(1.45).MinWidth(0)
+			if r.line != "" {
+				ink := t.InkSoft
+				if r.muted {
+					ink = t.InkMuted
+				}
+				l := uiText(c, r.line).FontSize(t.SM).TextColor(ink).LineHeight(1.45).MinWidth(0)
+				if !r.open {
+					l.MaxLines(2)
+				}
+			}
+		})
+		if r.opens {
+			ui.Box(c).Size(14, 22).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).AccessHidden(true).Children(func() {
+				a.glyph(c, 14, drawChevron(t.InkMuted, r.open))
+			})
+		}
+	})
+	return r.opens && row.Clicked()
+}
+
+// listLineRow is the line on top of big work. Where its list isn't beside it the whole line opens
+// it (goes says where to); beside it, it is words. It says whether it was pressed.
+func (a *App) listLineRow(c *ui.Context, goes, said string, body func()) bool {
+	t := a.T
+	row := ui.Column(c.Key("listline")).MinWidth(0).Gap(t.S2).Padding(t.S3, 0)
+	if goes == "" {
+		row.Role(ui.RoleStatus).Children(body)
+		return false
+	}
+	row.Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(spoken(a.L, said, goes)).Focusable().Radius(t.RadiusSM)
+	a.rowHover(c, row, groundPage().in(t.S1, t.S3), false)
+	if a.pieces.focus {
+		a.pieces.focus = false
+		row.Focus()
+	}
+	row.Children(body)
+	return row.Clicked()
+}

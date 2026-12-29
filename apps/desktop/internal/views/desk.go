@@ -601,6 +601,9 @@ func (a *App) deskView(c *ui.Context, d *desk) {
 				if task == nil {
 					task = &store.Task{ID: s.front}
 				}
+				if s.front == a.TaskID {
+					a.listLook(task)
+				}
 				a.markOpenSeen(task)
 				col := ui.Column(c.Key("deskcol:" + s.tabs[0])).Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 				if i > 0 {
@@ -780,7 +783,7 @@ func (a *App) deskTabOne(c *ui.Context, d *desk, col int, id string, front bool,
 				a.taskMenuItems(c, m, x, func(m *ui.Menu) {
 					if a.benchOpenable(x) && m.Item(a.L.T("wb.toggle")).Shortcut(ui.Alt|ui.Cmd, ui.KeyB).Chosen() {
 						if a.benchShown(x) {
-							a.bench.open = false
+							a.benchHide(x)
 						} else {
 							a.deskTab(id)
 							a.benchShow(x, "")

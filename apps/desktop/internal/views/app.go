@@ -350,6 +350,8 @@ type App struct {
 	diffs     map[string]*diffPane
 	// D214: the opened task's workbench (workbench.go).
 	bench benchState
+	// the list of the task that is open (pieces.go).
+	pieces piecesState
 	// D142: a folder task's list was asked for (throttle), and an undo
 	// that came back asking to confirm (what would be lost).
 	folderAsked   map[string]int // 1: asked; 2: asked, and ask again on the answer
@@ -723,7 +725,7 @@ func (a *App) resendUnechoed() {
 				for _, m := range sd.Media {
 					ids = append(ids, m.ID)
 				}
-				a.send(protocol.TaskSend{T: "task_send", TaskID: t.ID, Text: sd.Text, ClientID: sd.ClientID, Media: ids, Refs: sd.Refs, Points: sd.Points, Quotes: sd.Quotes})
+				a.send(protocol.TaskSend{T: "task_send", TaskID: t.ID, Text: sd.Text, ClientID: sd.ClientID, Media: ids, Refs: sd.Refs, Points: sd.Points, Quotes: sd.Quotes, Piece: sd.Piece})
 			}
 		}
 	}
@@ -994,6 +996,9 @@ func (a *App) shortcuts(c *ui.Context) {
 		if _, ok := a.agentOpen[a.TaskID]; ok && a.Route == RouteTask {
 			a.CloseAgent(a.TaskID) // D813: a subagent's conversation goes back to its task
 			break
+		}
+		if a.listEsc() {
+			break // the list over a narrow window closes before Esc means anything to the task
 		}
 		if a.Route == RouteOnHand && a.keepEsc() {
 			break // D533: a Keep's open editor closes first
@@ -1272,6 +1277,7 @@ func (a *App) OpenTask(id string) {
 // showTask is the route to a task, and what it needs asked for.
 func (a *App) showTask(id string) {
 	a.Route, a.TaskID = RouteTask, id
+	a.pieces.look = listLook{} // a fresh look at it
 	a.dsk.pick = deskPick{}
 	a.Local.SetFocusFront(a.deskKey(id), id)
 	a.markRead()
@@ -1319,12 +1325,13 @@ func (a *App) sendToTask(id, text, mode string) {
 	atts := a.takeTray("task:" + id)
 	points := a.takeTaskPoints(id) // D706: the pins leave the composer with the words
 	quotes := a.takeLineQuotes(id) // D1160: and the lines
+	piece := a.takeAbout(id)
 	if !allReady(atts) {
 		m := a.med()
-		m.taskWait = append(m.taskWait, &taskWait{taskID: id, text: text, clientID: cid, mode: mode, atts: atts, points: points, quotes: quotes, at: a.Now()})
+		m.taskWait = append(m.taskWait, &taskWait{taskID: id, text: text, clientID: cid, mode: mode, atts: atts, points: points, quotes: quotes, piece: piece, at: a.Now()})
 		return
 	}
-	a.sendToTaskWith(id, text, cid, mode, atts, points, quotes)
+	a.sendToTaskWith(id, text, cid, mode, atts, points, quotes, piece)
 }
 
 // SendHeld sends the held message after all, and empties its composer.
@@ -1547,6 +1554,7 @@ func (a *App) Receive(f protocol.ServerFrame) {
 	}
 	if f.T == "welcome" {
 		a.homeCan, a.homeSaid = f.Can, true
+		a.pieces.asked = ""       // a new socket: the open task's list is asked again
 		a.oh.keep.pending = false // a new socket: the open page is asked again at once
 		a.keepAhead = nil
 	}
@@ -1560,6 +1568,15 @@ func (a *App) Receive(f protocol.ServerFrame) {
 		return
 	}
 	a.S.Apply(f)
+	if f.T == "task_list" {
+		a.listCame(f.TaskID)
+	}
+	if f.T == "task_agreed_done" && !f.OK {
+		a.toast(a.L.T("agreed.gone"))
+	}
+	if f.T == "task_list_done" {
+		a.listAnswered(f)
+	}
 	if f.T == "on_hand" || f.T == "welcome" {
 		a.aheadSettled() // what the home said yes to, it now holds itself
 		a.aheadShow()

@@ -27,6 +27,8 @@ const CHROME = [
   "TimeCol", "StepNumber", "CountPebble", "CalLeaf", "RailTab", "RowAct", "LookTiles",
   // D966: the sidebar's find opener, part head and row (a row is a link to its task, chrome like ListRow).
   "FindOpener", "SidebarHead", "SidebarPlace", "SidebarRow",
+  // Work with a list: a thing on it, a line of what was agreed (the line itself opens to be changed), the count on top.
+  "MarkRow", "PageLine", "ListLineRow",
 ];
 /** Quiet words around content (facts, a card's notice, a setup step's state, a plugin card): not selectable on a touch screen,
  *  where a long press must never start a selection; a mouse may still drag across them with the content beside them. */

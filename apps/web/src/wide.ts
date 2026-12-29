@@ -230,6 +230,8 @@ export const SETTINGS_PAGE = "(min-width: 1000px)";
 /** All three (the sidebar, a task, its workbench) from here, as on the Mac; under it an open workbench
  *  takes the sidebar's place (Lody's two-slot rule), never a sheet. */
 export const ROOMY_BENCH = "(min-width: 1560px)";
+/** A task's list is narrow: the sidebar, the talk and the list stand together from here. */
+export const ROOMY_LIST = "(min-width: 1280px)";
 export function useRoomy(query: string): boolean {
   const q = () => (typeof matchMedia === "function" ? matchMedia(query) : undefined);
   const [on, setOn] = useState(() => !!q()?.matches);
