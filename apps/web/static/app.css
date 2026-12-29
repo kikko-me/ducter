@@ -31449,7 +31449,7 @@ button.work-bar { cursor: pointer; }
 .pline-in { display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: var(--s2) var(--s4) var(--s3); animation: dc-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 .pline-in .btns, .agreed-ask .btns { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0; }
 .pline-more { display: inline-flex; margin-inline-start: auto; }
-.pline-note .btn { margin-inline-start: var(--s2); }
+.pline-note:has(.btn) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); }
 .you-agreed { align-self: flex-end; display: flex; flex-direction: column; gap: 2px; width: fit-content; max-width: 80%; margin-inline-start: auto; padding: var(--s1) 0; font-size: var(--sm); line-height: 1.55; overflow-wrap: anywhere; text-wrap: pretty; }
 .you-agreed small, .you-agreed s { font-size: var(--sm); color: var(--ink-muted); }
 .you-agreed p { margin: 0; color: var(--ink); }

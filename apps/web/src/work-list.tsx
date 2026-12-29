@@ -168,9 +168,7 @@ function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
     </PageLine>
   );
   const lost = !!edit?.id && !page.lines.some((l) => l.id === edit.id);
-  // What was said last matters most, so the fold holds the earliest; and never two lines that wait for the person.
-  const newest = [...page.lines].sort((a, b) => b.seq - a.seq).slice(0, LINES);
-  const cut = page.lines.length > LINES + 1 ? page.lines.filter((l) => newest.includes(l) || l.both) : page.lines;
+  const cut = openLines(page.lines);
   const more = page.lines.filter((l) => !cut.includes(l));
   const r = page.readers;
   const foot = away ? t("pieces.offline") : page.unread ? t("agreed.unread") : r && page.changed ? (r.read < r.at ? t("agreed.read.not", r.at - r.read) : r.at === 1 ? t("agreed.read.one") : t("agreed.read.all", r.at)) : t("agreed.foot");
@@ -204,6 +202,12 @@ function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
       </div>
     </section>
   );
+}
+/** The lines that aren't folded. What was said last matters most, so the fold holds the earliest; and never two lines that wait for the person. */
+export function openLines(lines: AgreedLine[]): AgreedLine[] {
+  if (lines.length <= LINES + 1) return lines;
+  const newest = new Set([...lines].sort((a, b) => b.seq - a.seq).slice(0, LINES));
+  return lines.filter((l) => newest.has(l) || l.both);
 }
 /** The rest of what can be done with a line, under the one ⋯: seldom wanted, and never beside Save. */
 function LineMore({ l, away, onSeen, onOff }: { l: AgreedLine; away: boolean; onSeen: () => void; onOff: () => void }) {

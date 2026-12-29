@@ -62,7 +62,7 @@ export const listWords: { zh: Record<string, string>; en: Record<string, string>
     "agreed.acts": "这一条还能做的",
     "agreed.only": "只管「%s」",
     "agreed.did.edit": "你改了一条说好的",
-    "agreed.did.add": "说好的加了一条",
+    "agreed.did.add": "你给说好的加了一条",
     "agreed.did.off": "你从说好的里拿掉了一条",
     "agreed.did.yes": "你同意写上",
     "agreed.more": "更早的 %d 条",

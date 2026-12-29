@@ -1,7 +1,8 @@
 # The work, not the session: what carries a big piece of work
 
-**Status: agreed 2026-12-29 (D-PENDING-ENG; §5a D-PENDING-FRONT), built step by step and revised as it is. The door (§6) is built (D1229); the agreed page and Ducter in the work's talk (§5a) are built behind a switch that is off. Neither has been tried on a real home; nothing else is built.** It keeps the page and the words of
-`one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) has run and took away half of the first idea; trial B is running.
+**Status: agreed 2026-12-29 (D-PENDING-ENG; §5a D-PENDING-FRONT), built step by step and revised as it is. The door (§6) is built (D1229). Behind `DUCTER_PIECES`, off: the agreed page (§5a), and of §5 the
+three rules on a thing's text, the person's rules and the check. Ducter answering in the work's talk is built, didn't earn its place, and has a switch of its own, off. None of it has been tried on a real home; the decider isn't built.** It keeps the page and the words of
+`one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) took away half of the first idea; trial B took away "one session for each thing".
 
 ## 1. What the record shows
 
@@ -67,25 +68,40 @@ what the watchers do is watching, reading, delivering and mending, and no table 
 **What a fact must say**, or it isn't one: how far it was read, and since when it couldn't be; whether what was sent was heard; whether the session at work moves,
 and by what sign; whether its computer can be reached. What was tried, heard, asked and refused is written down too.
 
-## 5. One thing, one session
+## 5. The thing stands in the record, whichever session does it
 
-A session begins from the record: the words that hold, its one thing with what counts as done, the work's branch, and the shared files that hold what
-earlier ones settled. It stays with that thing through its corrections. The next thing starts a new session.
+The first draft said: one thing, one session. Trial B (§8) saw no better work for it, at twice the cost. What went wrong there went wrong in every arm, and had
+another cause: after a compaction a session no longer had what was asked for in two things, built them from their names, and reported them done; and sessions
+rewrote one of the person's rules in the repository's notes, because a new thing seemed to ask for it. So the rules are about what a session has in hand, not which one it is.
 
-- A crash, a limit, a sleeping computer or another agent costs one thing's progress at most.
-- The window stays small, where models work best. 231 compactions become none or a few.
-- To the person nothing changes: one task, one talk. The session behind it is changed today too, at every compaction, and says so nowhere.
-- **The risk is real:** what a session learned and never wrote down is lost. So each leaves a short note of what the next should know, in the
-  repository when it is about the code. Whether that is enough is trial B, not an opinion.
+- **Which session does a thing is the engine's choice.** Carry on in the one that knows the most. A new one when things go side by side; on another computer or with another
+  AI; when the old one is lost, stuck or has gone wrong; and for the check, which is never the maker's. The reason is recovery and side-by-side work, not better results.
+- **Each thing's own text is handed over word for word, when it is begun and again after a compaction**, whatever the session. **One that no longer has it can't report the thing done.**
+- **The person's rules live in the record, in their own words, and no session can change them.** Where a thing seems to go against one, that is a question to the person, never a
+  quiet exception. A file in the repository is a copy for reading; where it differs, the record holds.
+- **The check of a thing also compares with the page**, not only with the thing's own "done when".
 
-**Results come together one at a time.** Each thing is one small change onto the work's own branch, checked by itself. After each stage somebody looks at the
-whole, because twenty-eight good things can make one bad app.
+To the person nothing changes: one task, one talk. **Results come together one at a time.** Each thing is one small change onto the work's own branch, checked by itself. After each stage somebody
+looks at the whole, because twenty-eight good things can make one bad app.
+
+**As built** (behind `DUCTER_PIECES`; no store, tool or watcher was added):
+
+- **A thing's own text** is its name, when it is done, and the person's messages that asked for it. The reading that puts a thing on the list names those messages; code
+  keeps their places in the Log and cuts the words out there. A sentence that later words replaced stays in, marked as replaced.
+- **It goes in by the page's way** (§5a): with the page into a new session, and again after a compaction where the agent lost it, for the thing it is on. A maker says which
+  thing that is in its reports, so between two reports Ducter doesn't know it yet.
+- **Done without the text isn't counted.** What a session read, and when it lost it, is on the Log as heard (`readPage`), so code can tell what it had when it reported. If
+  the text was gone, the thing stays under way, and the text goes to the session with one request: compare, put right, report again. This closes the gap above. It is one turn more, and
+  only for a session that really lost something. An agent that keeps the user's messages through a compaction (Codex, up to a limit) isn't asked.
+- **What a thing is and when it is done are the person's** once they asked for it. A report can't rename it or make "done" mean less. The page never took a session's word.
+- **A look counts only from a session that had the page.** Otherwise the thing stays made, and the checker gets the page and is asked again. A merge or the person's own word still ticks it.
+- **Not built: seeing by itself that a thing goes against a rule.** The page tells each session to ask first; whether they do is unmeasured. Within the person's own later words, a doubt is already a question on the page (§5a).
 
 ## 5a. Who talks, and the one page that is agreed
 
-**Agreed by the author 2026-12-29 (D-PENDING-FRONT). Built 2026-12-29 behind `DUCTER_PIECES`, off; not tried on real work.** Only for work with a list. A small task stays as it is: the one who does it answers.
+**Agreed by the author 2026-12-29 (D-PENDING-FRONT). Built 2026-12-29 behind `DUCTER_PIECES`, off; not tried on real work. Ducter answering is off by itself (below).** Only for work with a list. A small task stays as it is: the one who does it answers.
 
-**What was missing.** §5 gives each thing its own session and never said who the person is then talking to. The one that builds can't be it: the
+**What was missing.** Several sessions may do one work, and nothing said who the person is then talking to. The one that builds seemed a poor choice: the
 largest task was compacted 231 times in a week, so what it answered from was its own summary of its own summary. And what the person had decided stood in
 their old messages, where a new session has to find it and the person can't see whether it did.
 
@@ -93,24 +109,36 @@ their old messages, where a new session has to find it and the person can't see 
 "too expensive" once. *A fresh user with one small thing* meets none of this. **Before:** say it again, and wonder who heard. **After:** it is on the page, and
 everybody at work has read it. **How it starts:** by itself, when the list appears. Nothing to make, nobody to choose.
 
-### Ducter itself answers
+### Who answers
 
-- **The same partner, in this work's talk**, with a session of its own that starts from the record: the agreed page, the list, the last reports. It answers, splits the
-  work, and says what stands. It has no tools that write code, so it is never busy when the person speaks, and its window stays small.
-- **It is no go-between.** D1193 came from words that were bent on the way. So the person's words go whole, at once, to the record and to the sessions they are
-  about (D1194's reading), through the door as their words. Ducter answers beside that. What it adds is its own marked note (D1198), never their sentence said again.
-- **Opening a thing is talking to the one who makes it**, directly. What is said there and holds for all reaches all (`one-work.md` §15 on `ducter/big-work`).
-- **It says what it knows and from where.** A question only the maker can answer goes to the maker, and Ducter says that it asked. It never guesses a detail of the code.
-- **It is woken by the person, and by what the decider hands it**: a stage is done, a question that is theirs. Reports, checks and merges don't wake it.
-- **When it changes over.** The task's own agent goes on as the maker of its thing. The talk says so in the line that announces the list, and the box then says 跟 Ducter 说.
-  With 不要清单 / Don't keep a list it goes back.
-- **The main conversation knows the same.** Asked there, the partner answers from the same record, so there are never two accounts of one work.
+**The maker, by the same rule as in every task** (`one-work.md` §3a, D-PENDING-ANSWER), with the page in its hand. Work with a list has no way of answering of its own.
+
+The first idea was that Ducter answers, from a session of its own that reads the record and builds nothing. It is built and off (`DUCTER_PIECES_FRONT`, `front.ts`), and it is measured:
+
+`packages/partner/eval/front`: made-up work of 12 things on Haiku, twenty questions and changes, put to (a) the maker's session compacted twice and (b) Ducter from the record. Three runs. Between
+them the judge was given the whole story and (b)'s faults were fixed, so only the last is the code as it stands.
+
+| | (a) the maker | (b) Ducter |
+|---|---|---|
+| Right, run 1 (20 answers, same answers judged again with the whole story) | 16 | 8 |
+| Right, run 2 (40) | 31 | 20 |
+| Right, run 3 (40) | 34 | 33 |
+| First answer, median, run 3 | 5.0 s | 6.2 s |
+
+- **No better than the maker, and later.** Of 40 answers 7 were judged wrong (read by hand, about 3 are, the rest are the judge's); our own limit was one in twenty.
+- **Both are flattered.** (a): its history was small, two compactions aren't 231, and its wait for the step in hand isn't counted. (b): its faults were found and fixed on these same twenty questions.
+- **What would change our mind:** one real piece of work of several days, the same questions put to both, and Ducter clearly better there. Until then the switch stays off.
+
+What holds whoever answers: the person's words go whole, at once, to the record and to the sessions they are about, never through a retelling (D1193, D1194). Opening a thing talks to its maker.
+The main conversation answers from the same record.
 
 ### 说好的 / What we agreed
 
 One short page on top of the list: what it is for, what they decided, what counts as done, what stays out.
 
 - **Only what the person said or said yes to is on it.** An idea of Ducter's is a question or a note until then, and never stands among their decisions.
+- **A line that may be replaced is asked about.** When it isn't sure that a later word ends an older line, both stand, side by side, as one question: keep one, or both. Until then
+  the makers are told that the later one holds where the two differ. Nobody is interrupted for it.
 - **Each line knows where it was said**, and opens there. A newer word replaces an older line, which stays in its history.
 - **The person can change it on the page.** An edit is their word like any other, the newest holds, and it goes to the sessions at work. The line under it says who has
   read it (正在做的 3 个 AI 都看到了). Changed on two devices at once, both versions are shown; neither is dropped.
@@ -127,37 +155,39 @@ One short page on top of the list: what it is for, what they decided, what count
 
 - **The page is a view, not a second record.** It is what D1220 already keeps of the person's messages, cut out by code, plus what they changed on the page. An edit is written to the Log as a
   message of theirs, with the old line quoted above it, so an app that doesn't know the page still shows it. A line without such a message can't exist: that is the whole guard.
-- **Ducter's answer is a fresh session each time, not one long one.** It is given the page, the list, the reports and the last of the talk, and has no tools. A session that lives for days
-  would be compacted like the maker, which is what this is to end; and nobody has to renew it. The cost is reading the record each time.
 - **An edit is brought to sessions at work only.** One that rests reads it before its next turn: waking everyone for one line would start work nobody asked for.
 - **After a compaction the page is given again where the agent lost it.** Codex keeps the user's messages through one (up to a limit), Claude Code doesn't. Read means that it went into a turn that was really heard.
 - **Which sessions belong to the work** is known from the hand-overs between them. One opened without that link gets the page the moment the link appears, not before its first word. The decider of §6
   opens sessions itself and closes this gap.
-- **Ducter suggests a line, never one for the list.** A yes makes it the person's word, and the list reads their words anyway. One way in.
+- **Ducter suggests a line, never one for the list** (only while it answers in the talk, so not now). A yes makes it the person's word, and the list reads their words anyway. One way in.
 - **A line said about one thing names that thing.** "A bit larger" means nothing on a page that everyone reads.
-- **When Ducter can't answer within a minute, the maker does**, as in a small task.
 - **Two devices, one line:** both stand, with 留这条 / Keep on each.
+- **On a long page the newest lines show**, and any that wait for the person; the earlier ones fold above them. What was said last matters most.
 
-### What the eval showed (2026-12-29)
+### What the page is worth, and its worst fault
 
-`packages/partner/eval/front`: made-up work of 12 things on Haiku, twenty questions and changes, put to (a) the maker's session compacted twice and (b) Ducter from the record. Three runs; between
-them the judge was given the whole story and (b)'s faults were fixed, so only the last is the code as it stands, less one later line about the answer's language.
+In run 3 of the same eval, 12 changes were to reach the next session. Word for word: 12 with the page, 2 without. **But a replaced line stayed.** Only two of the six kinds of change have a line that must go,
+so the count is small and bad: of four real replacements three stayed (run 3), and all four in the run before. A page that shows an old wish beside the new one makes the makers wrong with confidence.
 
-| | (a) the maker | (b) Ducter |
-|---|---|---|
-| Right, run 1 (20 answers, same answers judged again with the whole story) | 16 | 8 |
-| Right, run 2 (40) | 31 | 20 |
-| Right, run 3 (40) | 34 | 33 |
-| A change reaches the next session word for word, run 3 (12) | 2 | 12 |
-| ... and the line it replaces is gone, run 3 (12) | 2 | 9 |
-| First answer, median, run 3 | 5.0 s | 6.2 s |
+**The cause was in D1220's reading**, which every task uses (`holds-ask.ts`). It always found the right line. Then two readings had to agree that both can't be kept; in the
+eval's home they agreed on a plain replacement only every other time, and a split was dropped without a word. And a message that is over once done ("put her old photos in") was never asked what it ends ("no photos").
 
-- **The page earns its place.** Words arrive whole with it and almost never without it.
-- **Ducter's answers do not, yet.** They are no better than the maker's, and later. By our own measure below this half fails: 7 of 40 were judged wrong (read by hand, about 3 are, the rest are the judge's), where
-  one in twenty was the limit, and the first answer comes a second later. (a) is flattered: its history was small and two compactions
-  aren't 231, and its wait for the step in hand isn't counted. (b) is flattered too: its faults were found and fixed on these same twenty questions.
-- **So the two are not one decision.** The page can go on without Ducter answering: the maker answers with the page in hand, as in small work. Before Ducter answers in anyone's big work, compare the two
-  on one real piece of work that has gone on for days. If it isn't clearly better there, leave the answer with the maker.
+**Mended there.** Each line named is asked about by itself: what does it ask for, what do the later words say on that very matter, and is it gone, changed in part, or standing. Two say
+gone: it goes. One says gone, or both say changed: a question on the page. Whatever changes a line that holds, holds itself.
+
+Made-up cases, Haiku, three runs each (`packages/core/eval/ends`). Not the twelve of the eval above. *Tuned on* and *held back* are apart; the last step of the rule ("both say changed") came after a look at the held-back ones, so its row isn't blind any more.
+
+| | Replaced lines: ended / asked / stayed | Changed in part: asked | Lines that stand: wrongly ended |
+|---|---|---|---|
+| Old reading, tuned on (1 run) | 6 / – / **2** of 8 | – | 0 of 113 |
+| New, tuned on | 20 / 4 / **0** of 24 | 9 of 9 | 0 of 339 |
+| Old reading, held back | 33 / – / **0** of 33 | – | **6** of 415 |
+| New, held back, blind | 29 / 3 / **1** of 33 | 3 of 6 | **3** of 414 |
+| New, held back, as it stands | 30 / 2 / **1** of 33 | 6 of 6 | **2** of 415 |
+
+- **Held back, the old reading missed no replacement.** So these cases don't show that the mending ends more. They show that it wrongly ends fewer, and asks where the old one was silent. Why it
+  failed so often in the eval's home and never here isn't known; its messages said more than one thing at once. That is what to watch on real work.
+- The lines wrongly ended are one case: "once it's public, friends can comment" ends "only for me". Arguable, and the person can put it back from the line's history.
 
 ### Weighed
 
@@ -167,8 +197,7 @@ them the judge was given the whole story and (b)'s faults were fixed, so only th
 | The main conversation answers for every work | Thirty things and a dinner in one talk: what the author called interleaved |
 | The newest maker answers | Knows one thing in thirty |
 
-**The cost** is one more session, and one more voice that can be wrong. **What would prove it wrong:** the person repeats themselves to a maker; Ducter's answer differs from what the
-record says in more than one of twenty; or an answer in the work's talk comes later than it does from a maker today.
+**What would prove the page wrong:** the person repeats themselves to a maker all the same; a line stands that they had taken back; or it asks them more than it spares them.
 
 ## 6. One door for every turn, one decider for things
 
@@ -249,8 +278,7 @@ asked where words wait, and again as the turn opens, for what came while a sessi
 
 - **A. A real week, replayed.** It can count starts after a stop and unread words. Hours and messages are only estimates, because after the first different action the real week no longer follows. The decider runs over a copy of a real Log and only writes what it would have done. Compared with what happened: hours
   standing still, starts after a stop, messages per finished thing.
-- **B. One long session against one per thing.** The same made-up work of about twelve things that share code, a cheap model, three runs each: things that pass hidden
-  checks, contradictions between things, tokens, and what was lost between sessions. **If the long session wins, §5 is wrong** and the rest stands without it.
+- **B. One long session against one per thing.** Done; below.
 - **C. The random simulation** already written, on the new decider: at least 100 runs, and it must catch old faults put back.
 
 **What A said** (VERIFIED as counts, 361 tasks, one week; judged differences: 30, by structure only). Of 30 places where the first table and Ducter differed,
@@ -258,10 +286,42 @@ the table was right in 11, Ducter in 14, five unclear. Written as first drafted 
 It lacked: rest, move, mend, news during a turn; and with "stop" above "unread" the word that lifts a stop would never be read. Messages for each finished task
 would fall from 23 to about 15 to 19, not by half (ESTIMATED). Clear waste, whatever is decided: 213 of 375 reminders to report went to tasks whose last report said done.
 
+**What B said** (VERIFIED, 12 counted runs, Haiku, the rules fixed beforehand). One made-up program, 13 things that share code and one change of mind; hidden checks on the last commit, of 64.
+
+| | Passed, three runs | Cost of a run |
+|---|---|---|
+| One long session | 60, 52, 55 | $0.21 |
+| One long session, given each thing's text again as it begins | 59, 57, 58 | $0.31 |
+| A session per thing, with a note for the next | 58, 61, 56 | $0.44 |
+| A session per thing, no note | 58, 58, 61 | $0.45 |
+
+- **No difference beyond the noise.** By the rule set before, one counts only when all three runs of an arm lie on the same side of all three of another; none do. The note changed nothing either.
+- **It can't speak for** strong models, windows of the normal size (these were kept at 100,000 tokens), or work compacted hundreds of times: here it was three to eight times a run.
+- **What failed, failed in every arm**, and is what §5 now guards: a thing built from its name after a compaction, and the person's rule rewritten in a file.
+
+**Where the plain rules of §6 go wrong, and whether a model would do better.** The fourteen of A's thirty in which Ducter was right, by kind. The last column is our judgement (INFERRED): no model was asked.
+
+| The rules did | Cases | What was missing | Would a model get it right? |
+|---|---|---|---|
+| Waited, because a wait was set, while other useful work was there | 5 | Whether what is left depends on what is waited for | **Perhaps.** With things on a list and "after" written down, the rule sees it too. Without, somebody has to read it |
+| Started again a round that had just finished | 3 | That it rests until its clock | No need: a fact |
+| Tried a failed start again, or acted on an old state of a pull request | 4 | That the start failed; how old the state is | No: a model is misled by a stale fact as well |
+| Rested although its rhythm was due | 2 | The clock | No need: a fact |
+
+And three outside that count:
+
+| The rules did | Seen | What was missing | Would a model get it right? |
+|---|---|---|---|
+| Held a reminder after "done" that would have brought something new | 11 of 84 | No fact at hand tells these from the other 73 (§6) | **Unknown.** It would have to read the report's words. Cheap to try on the same 84 |
+| Asked or showed after every answer in a talk steered sentence by sentence | by walking through | That the person is speaking with it | No need: rest when the last turn was theirs |
+| Acted on a pull request whose state flips | among the five unclear | How long a state has held | No: wait until it has stood for a while |
+
+So the first decider is rules, with rest, the clock, a failed start and a fact's age among its facts. A model is worth trying on one question only: *what else can be done while this waits.*
+
 ## 9. How we get there
 
 1. **The door, with causes. Built** (D1229). All tasks. Holds only the kinds above.
-2. **The agreed page and Ducter in the work's talk** (§5a, built), and **the decider beside**, which runs on real homes for works with things and only writes. All behind the switch.
+2. **The agreed page** (§5a) **and the three rules of §5: built**, behind the switch. Then **the decider beside**, which runs on real homes for works with things and only writes.
 3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to
    remove them all: a rhythm the person asked for is their will, and Keeps stay.
@@ -271,4 +331,4 @@ Kept from `ducter/big-work`: the record, its page on the web and the Mac, the so
 
 ## 10. What would prove it wrong
 
-Trial B goes to the long session. Or the things can't be named ahead for most real work, so the list is always being rewritten. Or, in the simulation, it doesn't finish far more than one life in ten with fewer than 6.8 starts and 0.9 questions a thing.
+The things can't be named ahead for most real work, so the list is always being rewritten. Or, in the simulation, it doesn't finish far more than one life in ten with fewer than 6.8 starts and 0.9 questions a thing. Or on real work a thing is still reported done that was built from its name.

@@ -1,10 +1,12 @@
 package views
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -14,7 +16,7 @@ import (
 
 // agreedOn puts the page into a screen's list, in one of its states.
 func agreedOn(l i18n.Lang, state string) func(*App, *ui.Tester, *pieceScreen) {
-	return func(_ *App, _ *ui.Tester, s *pieceScreen) {
+	return func(app *App, _ *ui.Tester, s *pieceScreen) {
 		w := func(z, e string) string {
 			if l == i18n.EN {
 				return e
@@ -51,6 +53,24 @@ func agreedOn(l i18n.Lang, state string) func(*App, *ui.Tester, *pieceScreen) {
 			a.Was, a.Both, b.Was, b.Both = was, "w2:0", was, "w2:0"
 			p.Lines = []protocol.AgreedLine{p.Lines[0], p.Lines[1], a, b, p.Lines[3]}
 			readers(2, 1)
+		case "maybe":
+			p.Lines = append(p.Lines, line(8, w("旧标签的颜色我挺喜欢的，能留就留。", "I rather like the old tag colours. Keep them if you can.")))
+			for i := len(p.Lines) - 2; i < len(p.Lines); i++ {
+				p.Lines[i].Both, p.Lines[i].Unsure = "w3:0", true
+			}
+		case "said": // what they changed on the page, and said about one thing, in the talk
+			say := func(seq int64, text, raw string) {
+				app.S.ApplyEvent(protocol.NewEvent(seq, piecesNow.Add(-time.Minute).UTC().Format(time.RFC3339), "default", protocol.TaskStream(mossID), protocol.OriginUser, protocol.KindTaskEvent,
+					protocol.TaskEvent{TaskID: mossID, Role: "user", From: "user", Text: text, Raw: json.RawMessage(raw)}))
+			}
+			was, now, thing := p.Lines[2].Text, w("打开要比旧版快一倍。", "It opens twice as fast as the old one."), w("搜索", "Search")
+			say(900, "> "+was+"\n\n"+now, fmt.Sprintf(`{"agreed":{"was":%q}}`, was))
+			say(901, "> "+p.Lines[3].Text+"\n\n"+w("这条去掉。", "Take this one off."), fmt.Sprintf(`{"agreed":{"was":%q,"off":true}}`, p.Lines[3].Text))
+			say(902, "> "+thing+"\n\n"+w("结果的字再大一点。", "Make the results a bit larger."), fmt.Sprintf(`{"thing":%q}`, thing))
+			a := line(9, w("结果的字再大一点。", "Make the results a bit larger."))
+			a.About = thing
+			p.Lines[2].Text = now
+			p.Lines[3] = a
 		case "read":
 			readers(3, 3)
 		case "unread":
@@ -58,7 +78,7 @@ func agreedOn(l i18n.Lang, state string) func(*App, *ui.Tester, *pieceScreen) {
 		case "ask":
 			p.Asks = []protocol.AgreedAsk{{ID: "s1", Text: w("旧版的文件格式不变，两个版本都能打开同一本。", "The file format stays, so both versions open the same notebook."), Over: []string{"w0:0"}}}
 		}
-		s.List.Agreed, s.List.Front, s.List.Decided = p, true, nil
+		s.List.Agreed, s.List.Decided = p, nil
 	}
 }
 
@@ -83,7 +103,7 @@ func TestAgreedShots(t *testing.T) {
 		dark  bool
 		w     int
 		state string
-	}{{i18n.ZH, false, 1400, "plain"}, {i18n.EN, true, 1400, "plain"}, {i18n.ZH, false, 1000, "plain"}, {i18n.EN, false, 1000, "both"}, {i18n.ZH, true, 1400, "both"}, {i18n.ZH, false, 1400, "edit"}, {i18n.EN, false, 1000, "edit"}, {i18n.ZH, false, 1400, "forty"}, {i18n.EN, false, 1400, "ask"}, {i18n.ZH, false, 1400, "empty"}, {i18n.EN, false, 1400, "one"}, {i18n.ZH, false, 1400, "read"}, {i18n.ZH, false, 1400, "unread"}, {i18n.EN, false, 1400, "talk"}} {
+	}{{i18n.ZH, false, 1400, "plain"}, {i18n.EN, true, 1400, "plain"}, {i18n.ZH, false, 1000, "plain"}, {i18n.EN, false, 1000, "both"}, {i18n.ZH, true, 1400, "both"}, {i18n.ZH, false, 1400, "edit"}, {i18n.EN, false, 1000, "edit"}, {i18n.ZH, false, 1400, "forty"}, {i18n.EN, false, 1400, "ask"}, {i18n.ZH, false, 1400, "empty"}, {i18n.EN, false, 1400, "one"}, {i18n.ZH, false, 1400, "read"}, {i18n.ZH, false, 1400, "unread"}, {i18n.EN, false, 1400, "talk"}, {i18n.ZH, false, 1400, "maybe"}, {i18n.EN, true, 1000, "maybe"}, {i18n.EN, false, 1400, "empty"}, {i18n.ZH, false, 1400, "said"}, {i18n.EN, true, 1000, "said"}} {
 		app, tt, _, s := pieceUp(t, x.l, "day4", x.w, 900, true, agreedOn(x.l, x.state), func(_ *App, tt *ui.Tester, _ *pieceScreen) { tt.SetDark(x.dark) })
 		if x.w < listStandsFrom {
 			app.benchShow(app.S.Task(mossID), "list")
@@ -118,6 +138,12 @@ func TestAgreedPage(t *testing.T) {
 	if hasText(tt, "你定过的") {
 		t.Error("the old section is still there")
 	}
+	// The one doing the work answers, unless the home says that Ducter does.
+	if hasPlaceholder(tt, app.L.T("front.place", "Ducter")) {
+		t.Error("the box says that Ducter answers, and it doesn't")
+	}
+	s.List.Front = true
+	tt.Frame()
 	if !hasPlaceholder(tt, app.L.T("front.place", "Ducter")) {
 		t.Error("the box doesn't say that Ducter answers")
 	}
@@ -195,5 +221,40 @@ func TestAgreedOlderHome(t *testing.T) {
 	app, tt, _, _ := pieceUp(t, i18n.ZH, "day4", 1400, 900, true)
 	if hasText(tt, "说好的") || hasPlaceholder(tt, app.L.T("front.place", "Ducter")) || !hasText(tt, "正在做") {
 		t.Error("an older home's list isn't drawn as it was")
+	}
+}
+
+// What they did on the page stands in the talk as what changed, never as a quote somebody typed; a thing's name is a label.
+func TestAgreedSaidInTheTalk(t *testing.T) {
+	app, tt, _, s := pieceUp(t, i18n.EN, "day4", 1400, 900, true, agreedOn(i18n.EN, "said"))
+	for _, want := range []string{app.L.T("agreed.did.edit"), app.L.T("agreed.did.off"), app.L.T("piece.to", "Search"), app.L.T("agreed.only", "Search"), s.List.Agreed.Lines[2].Text} {
+		if !hasText(tt, want) {
+			t.Errorf("no %q", want)
+		}
+	}
+	if hasText(tt, "Take this one off.") || hasText(tt, "> Search") {
+		t.Error("the marks the makers get are on the screen")
+	}
+}
+
+// A long page folds what was said first: the newest lines show, and any that wait for the person. Keeping both is one tap.
+func TestAgreedLongPageAndKeepBoth(t *testing.T) {
+	app, tt, sent, s := pieceUp(t, i18n.EN, "day4", 1400, 900, true, agreedOn(i18n.EN, "forty"), func(_ *App, _ *ui.Tester, s *pieceScreen) {
+		ls := s.List.Agreed.Lines
+		for _, i := range []int{4, 5} {
+			ls[i].Both, ls[i].Unsure = ls[4].ID, true
+		}
+	})
+	ls := s.List.Agreed.Lines
+	for i, l := range ls {
+		if want := i == 4 || i == 5 || i >= len(ls)-agreedLinesShown; hasText(tt, l.Text) != want {
+			t.Errorf("line %d: shown %v", i+1, !want)
+		}
+	}
+	if err := tt.Click(app.L.T("agreed.keep.both")); err != nil {
+		t.Fatal(err)
+	}
+	if got := agreedActs(*sent); len(got) != 1 || got[0].Op != "both" || got[0].ID != ls[4].ID {
+		t.Fatalf("sent %+v", got)
 	}
 }

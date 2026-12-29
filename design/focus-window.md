@@ -271,8 +271,9 @@ Never in it: Ducter's own wakes, tries, news and notes, a command to the agent, 
 sent with `once` count only until that turn of work ends (a report that isn't progress, or a rest).
 
 *Each message is read once, as it comes.* The cheapest model gets the message alone, as numbered sentences, and answers
-with numbers: which ones the work is still held to after this step. Only when some are, it is asked with the list so far
-which earlier ones they take back, and then, of those alone, whether both can be kept, by two readings that must agree. Code cuts those sentences out of
+with numbers: which ones the work is still held to after this step. Then, for the person's own
+words also when none are, it is asked with the list so far which earlier ones they take back, and of those alone, by two readings, what is left of each: gone, changed in part, or standing. Two that say
+gone end it. One that does, or two that say changed, are written down as a doubt (`maybe`): both stand, the later one holds where they differ, and work with a list asks the person (`work-engine.md` §5a). Code cuts those sentences out of
 the message, so nothing is ever retold. A line that quotes ("> ") is shown to the reader without a number: it is somebody
 else's words, never picked, and stays above an answer to it, as quoted. The answer is one line in the
 task's Log (`said_read`: where the pieces are, and what they end); a restart, a move and every reader have it, and a run
