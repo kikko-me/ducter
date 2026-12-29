@@ -122,6 +122,28 @@ Each rest read three times with the changed question, and the rules played over 
 - `wait_for`'s own answer told a task to end its turn as soon as a timer was set. It now says a timer is only an alarm, and to do first what
   can be done now. Its effect is not measured.
 
+## 7. Done, and a step left in its words
+
+2026-12-30, for D-PENDING-DONE. Seven days of the author's Log, read only, counts only. Of 1,432 done reports 933 were rounds of a routine, 65 of a
+task in rounds, 58 were read already for open work, and 376 (54 a day, 113 tasks) were read by nobody. VERIFIED by replay, each reading once unless said.
+
+Three sets, no more than three reports from one task, Ready checks left out: 96 reports from 96 tasks, labelled by hand before any reading (3
+with a clear step left, 8 that can be seen both ways, 85 finished); 87 more of the same week, where only what a reading named was judged; and 71
+of the week before, labelled by hand and not used to word the question (1 clear, about 6 both ways).
+
+| Reading | Told, of 183 | Wrong | Told, of 71 | Wrong | The case that started this |
+|---|---|---|---|---|---|
+| Small model, one full reading of every report (first wordings, two runs) | 9 and 8 | 3 and 6 | not run | | found in 1 of 2 |
+| The report's own line first (it names a step in 73 and 26), then the small model | 6 and 5 | 1 and 2 | 5 | 4 | found in 1 of 2 |
+| **The line first, then the partner's model (built)** | 7 | 2 | 1 | 0 | found, 1 of 1 |
+
+- Built: 2 wrong in 254, 1 in 127 (95%: as many as 1 in 35 can't be ruled out). One said to wait for a check that was running, one named a test in a later release.
+- Clear steps by hand: 2 of 3 found in the 96, 0 of 1 in the 71. None of the 8 seen both ways was told in the 96; the one told in the 71 is one of those.
+- The question was worded with the week's reports and the small model, so the 183 flatter it; the 71 don't.
+- What code can't replay: the pull requests and waits a task had at that moment, and words an Auto's own record adds. INFERRED to matter little.
+- Cost: about 1,000 tokens more in 54 lines a day (under $0.02), and about 21 readings a day by the partner's model, 6,000 to 12,000 tokens
+  each: about $0.25 a day (INFERRED from list prices of similar models; on a plan it is use, not money). About two steps a day come out.
+
 ## Implications for Ducter
 
 1. Read where the work stands once, when it stops, instead of adding a watcher for each kind of stop.

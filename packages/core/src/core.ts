@@ -1273,6 +1273,15 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
   };
   let nextSteps: NextSteps | undefined;
+  /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
+  const wordsHeld = (id: string) => whatHolds(keepsRef?.wordsOf(id, { atReport: true }) ?? []).map(({ at, text, seq }) => ({ at, text, seq })).reverse();
+  /** D-PENDING-DONE: what the partner said and opened since a report: a step it already gave away is nobody's no more. */
+  const sinceReport = (id: string, seq: number) => {
+    const after = log.read({ fromSeq: seq + 1, limit: 200, kinds: ["ai_msg", "task_open"] });
+    const told = after.flatMap((e) => (e.kind === "ai_msg" && ((e.body as Bodies["ai_msg"]).aboutTask === id || (e.body as Bodies["ai_msg"]).replyTo === seq) ? [(e.body as Bodies["ai_msg"]).text] : []));
+    const opened = after.flatMap((e) => (e.kind === "task_open" ? [(e.body as Bodies["task_open"]).title] : []));
+    return { ...(told.length ? { told } : {}), ...(opened.length ? { opened } : {}) };
+  };
   const ranFor = new Map<string, number>();
   let bringRef: BringFiles | undefined;
   const work = createWork({
@@ -1981,7 +1990,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   log.subscribe((e) => subjects.onEvent(e));
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line per report for the task's row. The
   // asker is set once the runner exists (below); until then reports wait in its queue.
-  const gists: Gists = createGists({ log, ...(opts.gists?.ask ? { ask: opts.gists.ask } : {}) });
+  const gists: Gists = createGists({ log, ...(opts.gists?.ask ? { ask: opts.gists.ask } : {}),
+    // D-PENDING-DONE: a done report nothing else reads is read for a step it names, in the same call.
+    handed: (id) => (nextSteps?.readsDone(id) ? { asked: (log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined)?.brief ?? "", said: wordsHeld(id).map((x) => x.text) } : undefined),
+  });
   log.subscribe((e) => gists.onEvent(e));
   // D1226: a name for every task that came with none; its asker is set once the runner exists.
   const taskNames = createTaskNames({ log, tasks, ...(opts.names?.settleMs !== undefined ? { settleMs: opts.names.settleMs } : {}) });
@@ -3595,7 +3607,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
     waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
-    said: (id) => whatHolds(keeps.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(),
+    said: wordsHeld,
+    since: sinceReport,
+    looksOnly: (id) => !!(log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined)?.readyCheck,
     local: async (id) => {
       const at = await runner?.onlyHere?.(id);
       work.talk.saw(id, commitOf(at));
@@ -5893,7 +5907,13 @@ export function startCore(opts: CoreOptions = {}): Core {
           keepsRef?.setMovingAsk(keepMovingAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-moving", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // D1214: what comes next for work that stopped, and whose step it is.
         if (!opts.nextAsk && process.env.NODE_ENV !== "test")
-          setNextAsk(nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+{
+          const system = "You answer with one JSON object and nothing else. You never use tools.";
+          const usual = nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system }));
+          // D-PENDING-DONE: finished work is pushed on only when the partner's own model says so too: the small one was wrong for one report in twenty.
+          const left = nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "done-left", timeoutMs: ASK_READ_MS, system }));
+          setNextAsk((f) => (f.when === "done" ? left : usual)(f));
+        }
         // D1220: what of a message a task is still held to after its step.
         if (!opts.holdsAsk && process.env.NODE_ENV !== "test")
           holds.setAsk(holdsAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "said-read", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));

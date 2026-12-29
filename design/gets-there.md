@@ -36,7 +36,7 @@ Every guard worked as built, and each looked at one session. Nobody looked at **
 **Work handed over is always in one of three states: moving toward the result, waiting for something named that will wake it, or
 asked of the person once.** Anything else is a fault of Ducter's, found by Ducter.
 
-1. **Every stop has a next step and someone who takes it** (D1214). Its own: carry on. Another task's: delivered now. A
+1. **Every stop has a next step and someone who takes it** (D1214; a report that says done as well, D-PENDING-DONE). Its own: carry on. Another task's: delivered now. A
    machine's: an event wakes it. The person's: one card. Nobody's: said once.
 2. **What is ready goes out first.** A finished piece that others wait for never waits for the next piece. Inside what the
    person already allowed, no new question; outside it, the card is raised when the piece is ready, not when all of it is.

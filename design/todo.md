@@ -43,6 +43,11 @@ What the partner can still only answer with "open it and press". Each needs a do
   days before), questions it led to and their answers, messages that changed nothing, readings a day and their cost (research/337 has the before).
 - [ ] **The words' index on a large Log** (`events_words`): made once at the first start, about 2 s for 700,000 made-up events on a Mac; the
   server's own time is unmeasured. Look at the first start after the update.
+- [ ] **What the partner itself promises** ("next I'll move it there") with nobody doing it is read only when the report names the step too
+  (D-PENDING-DONE). The case: a finished report that names nothing, and the partner's own message about it that does. Reading that message for
+  every report is a call more for each. Trigger: the first one seen, or the count below.
+- [ ] **Count D-PENDING-DONE two weeks after it is out** (the author's server, counts only): done reports read, steps handed to the partner, and of
+  those how many were wanted, already under way, or wrong. Before: 2 wrong in 254 reports, replayed once.
 - [ ] **A marked task's step (D780)** that it may not take, such as passing its findings on, is left as it is until the author answers.
 
 ## Words straight to the task, after D1194

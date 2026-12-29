@@ -876,7 +876,7 @@ export interface Bodies {
   body_selected: { taskId: string; harness: string; /** issue #343: an ACP agent plugin's own name, never its id. */ name?: string; model?: string; effort?: string; why: BodyWhy };
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line for one report, in the person's
   // language, appended after the report; the card's `gist` is the newest one.
-  task_gist: { taskId: string; reportSeq: number; text: string };
+  task_gist: { taskId: string; reportSeq: number; text: string; /** D-PENDING-DONE: a step still to do that a done report names; next-step.ts reads it with the whole record. */ left?: string };
   // D1226: what lists call it, written by a model and guarded by code (task-name.ts). The newest is
   // its name; the person's own (their mark) always wins over it. No work of the task's: it moves no time.
   // From core's own call it may carry what the row is to other work (`as`, `of`: read from the titles, only for
@@ -1148,6 +1148,8 @@ export interface Bodies {
     standing?: true;
     said?: "own" | "person" | "wait";
     stuck?: true;
+    /** With stuck (D-PENDING-DONE): it said done, and its report names a step nobody has; it was told nothing. */
+    left?: true;
     act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
   };
   /**

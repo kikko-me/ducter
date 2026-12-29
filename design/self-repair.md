@@ -253,7 +253,7 @@ Who meets it: anyone who handed something over and went away. Before, they come 
 question that needs them is waiting. There is nothing to turn on.
 
 **When.** A task leaves its turn, 30 seconds pass (most stops go on by themselves), and it still holds open work: a pull request it
-looks after, a wait, commits nobody else has, or a last report that isn't done. Not when a question of its holds everything (on a card or in
+looks after, a wait, commits nobody else has, a last report that isn't done, or a done one that names a step still to do. Not when a question of its holds everything (on a card or in
 its chat thread), a goal drives it, the person has it in a terminal, or its agent's limit holds it. Not after the person's Stop, pause or
 end, on any route, until their next words. A question beside the work leaves the rest to be read.
 
@@ -269,6 +269,14 @@ steps left, each with whose it is, or that this is standing work. It assumes no 
 | another task's, or something outside, on a pull request it looks after | nothing is said. Its own timer is held at the steps of a wait on the person (30, 60, 120 min); news of the pull request wakes it |
 | another's or something outside, with no pull request watched and no wait set | told once to set a wait, or to say who has it |
 | nobody's | nothing is said; for an Auto that says done, this is its end |
+
+**Done, and nothing open (D-PENDING-DONE).** A done report is read too, in two steps. The line the small model writes for its row (`gists.ts`)
+also says which step of what was handed over the report leaves, if any. Only when it names one, the partner's own model reads it with the
+whole record, what the partner said and the tasks opened since (`when: "done"`). It copies the person's words that ask for that step and the
+report's words that say it isn't done, and says who has it; code finds both quotes, or there is no step. What is left for another task or
+computer goes to the partner at that stop (`next_step.left`), which sees it done instead of announcing it; the task is told nothing about it.
+The task's own step and the person's go as in the table. A routine's round and a Ready check are not read, and get no longer question in
+their line. A report whose line a restart lost is read once without it.
 
 **Guards, in code** (`next-step.ts`). That the facts were read and that something was done about them are kept apart, both in the Log
 (`next_step`), so an Auto's reading of its end never hides a step. The same facts are read once; the waits are part of them, so a timer set
