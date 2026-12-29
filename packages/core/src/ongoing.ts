@@ -48,12 +48,14 @@ export interface Ongoing {
   act(kind: "routine" | "task", id: string, a: OngoingAction, said?: number | false): Promise<{ ok: boolean; message?: string; /** Their Stop stands, and nobody asked for this since. */ held?: true }>;
   /** D1229: the person's Stop stands on this resting task, and what it holds (nothing named: just the rest). */
   held(taskId: string): TruthHeld | undefined;
-  /** D1229: a tap on Continue where the Stop only held a wait: it waits again, and no turn starts. False: not such a task. */
-  waitAgain(taskId: string): boolean;
+  /** D1229: what a Stop held waits again (go-on.ts, which ends the Stop). False: it held nothing. */
+  bringBack(taskId: string): boolean;
   /** Resumes what was paused until a time that has come (the timer runs it too). */
   sweep(): void;
   stop(): void;
 }
+
+const STOPPED = "The person stopped it. It goes on with their next words to it, or their tap on Continue.";
 
 export function createOngoing(o: {
   dataDir: string;
@@ -75,7 +77,9 @@ export function createOngoing(o: {
   drop?: (taskId: string) => Promise<void>;
   /** What they asked for there came after that Stop (next-step.ts). */
   saidSinceStop?: (taskId: string, seq: number) => boolean;
-  /** Their Resume ends the Stop too. */
+  /** The one Continue (go-on.ts): Resume on a task they stopped. */
+  goOn?: (taskId: string) => Promise<{ ok: boolean; message?: string }>;
+  /** Run now ends the Stop too. */
   endStop?: (taskId: string) => void;
 }): Ongoing {
   const clock = o.clock ?? realClock;
@@ -361,7 +365,7 @@ export function createOngoing(o: {
     if (!c) return { ok: false, message: "I can't find that task." };
     const loop = o.loops?.get(id);
     // They stopped it, and this isn't something they asked for since: it stays so (D1229).
-    if ((a.action === "resume" || a.action === "run_now") && stopped(id) && !(asked && (o.saidSinceStop?.(id, asked) ?? true))) return { ok: false, held: true, message: "The person stopped it. It goes on with their next words to it, or their tap on Continue." };
+    if ((a.action === "resume" || a.action === "run_now") && stopped(id) && !(asked && (o.saidSinceStop?.(id, asked) ?? true))) return { ok: false, held: true, message: STOPPED };
     switch (a.action) {
       case "pause": {
         // D427: the keeper rests first, so it doesn't bring back the waits this pause ends.
@@ -382,6 +386,8 @@ export function createOngoing(o: {
         return { ok: true };
       }
       case "resume": {
+        // Resume on what they stopped is Continue (go-on.ts), wherever it is pressed.
+        if (stopped(id) && o.goOn) return o.goOn(id);
         const back = resumeTask(id, asked);
         if (back) o.endStop?.(id);
         return back || (loop && o.loops!.resume(id, asked)) ? { ok: true } : { ok: false, message: "It isn't paused." };
@@ -476,19 +482,20 @@ export function createOngoing(o: {
     const p = paused[id];
     const w = p?.stop ? p.waiters[0] : undefined;
     const n = o.tasks.stopOf(id)?.came;
-    const came = n ? { came: n } : {};
+    const st = o.tasks.stopOf(id);
+    const came = { ...(st ? { stop: st.seq } : {}), ...(n ? { came: n } : {}) };
     if (!w) return !p && stopped(id) ? came : undefined;
     const kind = w.check || w.event ? "look" : o.loops?.isRound(w) ? "rounds" : "time";
     return { ...came, ...(w.reason ? { name: w.reason } : {}), kind, ...(kind === "time" && w.at ? { at: w.at } : {}), ...(kind === "look" && w.until ? { until: w.until } : {}) };
   }
-  function waitAgain(id: string): boolean {
-    if (!paused[id]?.stop || !paused[id]!.rested || !resumeTask(id, o.log.head() + 1)) return false;
-    o.endStop?.(id);
+  /** What the Stop held waits again, asked for by their press just now. The Stop itself is ended by whoever calls (go-on.ts). */
+  function bringBack(id: string): boolean {
+    if (!paused[id]?.stop || !resumeTask(id, o.log.head() + 1)) return false;
     o.onChange?.();
     return true;
   }
 
-  return { list, rounds, held, waitAgain, act, sweep, stop: () => (clearInterval(timer), unsubscribe()) };
+  return { list, rounds, held, bringBack, act, sweep, stop: () => (clearInterval(timer), unsubscribe()) };
 }
 
 /**

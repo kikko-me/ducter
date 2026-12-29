@@ -1,4 +1,5 @@
 // Assembles the control plane: Log, registry, decisions, living message, MCP hub, WS server.
+import { createGoOn } from "./go-on.ts";
 import { anyRefusal, offer } from "@ducter/protocol/src/offer.ts";
 import { ensureLocalKey } from "@ducter/protocol/src/local-key.ts";
 import { keepFromChrome } from "./browser/run.ts";
@@ -3446,7 +3447,16 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D591: "这周谁用掉了我的额度" from the conversation: D588's count, with each agent's limit as last read.
   registerUsageTool(mcp, { report: (days, tz) => usageDays(log, { now: clock.now(), days, tzOffsetMin: tz, top: 5 }), limits: (h) => accountUsage.peek(h)?.usage, zone: callZone, now: () => clock.now() });
   // D285: 一直在跑的 / Ongoing: routines and tasks that look again on their own, paused and resumed.
-  const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); }, saidSinceStop: (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true, endStop: (id) => runner?.endStop?.(id) }));
+  const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); }, saidSinceStop: (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true, endStop: (id) => runner?.endStop?.(id), goOn: async (id) => ((w) => (w.ok ? { ok: true } : w))(await goOn(id)) }));
+  // D1229: the one Continue, for every button, list, Undo and app (go-on.ts).
+  const goOn = createGoOn({
+    tasks,
+    runner: () => runner,
+    waits: (id) => work.waiters.views().some((w) => w.state === "armed" && !w.limit && wakesTask(w, id)),
+    bringBack: (id) => ongoing.bringBack(id),
+    paused: (id) => stalls.paused(id),
+  });
+  api.goOn = goOn;
   // D511: 照看 / Looking after. Every routine, task in rounds and helper becomes a Keep on start (the
   // migration: their own records stay as they are), and whatever becomes one later is kept at once.
   /** D1221: Ducter's own word to a task: the words of an Auto it was merging, as they are now. */
@@ -3875,12 +3885,17 @@ export function startCore(opts: CoreOptions = {}): Core {
       const c = tasks.get(id);
       if (!c) return undefined;
       const place = (c as { place?: import("@ducter/protocol").Place }).place;
-      return { id: c.taskId, title: c.title, attention: c.attention, harness: c.harness, ...(c.model ? { model: c.model } : {}), device: place && "device" in place && place.device ? place.device : "local", ...(c.imported ? { imported: true } : {}), ...(api.waitsItself?.(c.taskId) ? { waits: true } : {}) };
+      return { id: c.taskId, title: c.title, attention: c.attention, harness: c.harness, ...(c.model ? { model: c.model } : {}), device: place && "device" in place && place.device ? place.device : "local", ...(c.imported ? { imported: true } : {}), ...(api.waitsItself?.(c.taskId) ? { waits: true } : {}), ...(tasks.stopOf(c.taskId) ? { stopped: true } : {}) };
     },
     end: (id) => work.endTask(id),
     interrupt: async (id) => {
       if (!runner?.interrupt) throw new Error("Pausing isn't available here.");
       await runner.interrupt(id);
+    },
+    goOn: async (id) => {
+      const w = await goOn(id);
+      if (!w.ok) throw new Error(w.message);
+      return w.did !== "nothing";
     },
     reopen: async (id) => {
       if (!runner?.reopen) throw new Error("Continue isn't available here.");

@@ -6268,7 +6268,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     endStop(taskId) {
       const t = tasks.get(taskId);
       if (!t || !stood(t)) return;
-      endHold(t);
+      askedToRun(t); // what couldn't open before is tried again too
       void drain(t);
     },
 

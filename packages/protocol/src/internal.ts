@@ -515,6 +515,8 @@ export interface CoreApi {
   stoppedByThem?(taskId: string): boolean;
   /** D1229: whether what the person said at this point of the Log came after their Stop of it, or after it was paused (nothing holds it: true). */
   saidSinceStop?(taskId: string, seq: number): boolean;
+  /** D1229: the one Continue (core's go-on.ts), whoever's button it was. */
+  goOn?(taskId: string, o?: { words?: string; stop?: number }): Promise<{ ok: true; did: "back" | "told" | "nothing"; delivered?: Delivery } | { ok: false; message: string }>;
   /** D1229: the person's word in the turn each partner is in, by persona: where it is in the Log. With a task: only what may be about it. */
   turnWords?: Map<string, (taskId?: string) => number | undefined>;
   /** D1229: the task has a wait of its own armed (waiters.ts wakesTask). */

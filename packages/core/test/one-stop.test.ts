@@ -90,7 +90,7 @@ const doors: [string, (h: Home) => Promise<void>][] = [
   ["one device, then several at once on the other", async (h) => { const x = await screen(h), y = await screen(h); await x.go(tap("c1")); await y.go({ t: "task_bulk", op: "continue", taskIds: [ID], clientId: "b1" }); }],
 ];
 for (const [door, go] of doors)
-  (door === "the tap" || door === "Resume" ? test : test.failing)(`Continue on a task that only rested on its wait: ${door}`, async () => {
+  test(`Continue on a task that only rested on its wait: ${door}`, async () => {
     const s = await start(); const h = s.h, a = s.world.agent;
     await rests(h, a); const before = truth(h);
     await stop(h);
@@ -104,7 +104,7 @@ for (const [door, go] of doors)
   });
 
 for (const door of doors.filter(([d]) => /tap|before|once|devices/.test(d)))
-  (door[0] === "two devices" ? test.failing : test)(`Continue on a task they cut off: it hears one Continue: ${door[0]}`, async () => {
+  test(`Continue on a task they cut off: it hears one Continue: ${door[0]}`, async () => {
     const s = await start(); const h = s.h, a = s.world.agent;
     await own(h); await stop(h);
     const n = a.read.length;
@@ -114,7 +114,7 @@ for (const door of doors.filter(([d]) => /tap|before|once|devices/.test(d)))
     expect(h.card().attention).toBe("working");
   });
 
-test.failing("several stopped at once, then Undo: as it was, and the agent hears nothing", async () => {
+test("several stopped at once, then Undo: as it was, and the agent hears nothing", async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   await rests(h, a); const n = a.read.length;
   const x = await screen(h);
@@ -138,6 +138,16 @@ test("several continued at once, then Undo: stopped again", async () => {
   expect(waits(h)).toEqual([]);
 });
 
+test("several stopped at once, one of them already: Undo leaves that one stopped", async () => {
+  const s = await start(); const h = s.h, a = s.world.agent;
+  await rests(h, a); await stop(h);
+  const x = await screen(h);
+  await x.go({ t: "task_bulk", op: "pause", taskIds: [ID], clientId: "b1" });
+  const r = x.got.find((g) => typeof g.batchId === "string")!;
+  await x.go({ t: "task_bulk_undo", batchId: r.batchId, clientId: "b2" });
+  expect(truth(h)).toMatchObject({ state: "stopped" });
+});
+
 test("Stop pressed twice is one Stop", async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   await rests(h, a); await stop(h); const at = h.core.tasks.stopOf(ID)!.seq;
@@ -150,7 +160,7 @@ test("Stop pressed twice is one Stop", async () => {
 
 // ---------- 5. a Stop on finished work, and what came in meanwhile ----------
 for (const at of ["done", "failed"] as const)
-  test.failing(`a Stop on a task that is ${at}: it still reads so, says it is stopped and what came in, and Continue gives it that`, async () => {
+  test(`a Stop on a task that is ${at}: it still reads so, says it is stopped and what came in, and Continue gives it that`, async () => {
     const s = await start(); let h = s.h; const a = s.world.agent;
     h.say("report", { taskId: ID, state: at, summary: "PR 1 is open.", questions: [], evidence: [] });
     a.last.end(); await real(); h.core.tasks.setState(ID, at, "warm"); await real();
@@ -171,15 +181,19 @@ for (const at of ["done", "failed"] as const)
     expect(heard).not.toContain("Continue"); // what came in is what it goes on with
   });
 
-test.failing("a Stop on a finished task with nothing since: Continue only takes the Stop back", async () => {
+test("a Stop on a finished task with nothing since: Continue only takes the Stop back", async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   h.say("report", { taskId: ID, state: "done", summary: "Done.", questions: [], evidence: [] });
   a.last.end(); await real(); h.core.tasks.setState(ID, "done", "warm"); await real();
   await stop(h); const n = a.read.length;
-  await (await screen(h)).go(tap());
-  expect(a.read.length).toBe(n);
+  const seen = held(h)!.stop;
+  const x = await screen(h), y = await screen(h);
+  await x.go(tap("c1", { stop: seen }));
   expect(truth(h)).toMatchObject({ state: "done" });
   expect(held(h)).toBeUndefined();
+  await y.go(tap("c2", { stop: seen })); // the other device's page, a moment behind
+  expect(a.read.length).toBe(n);
+  expect(truth(h)).toMatchObject({ state: "done" });
 });
 
 test("what comes in under a Stop is counted on a task that rests, too, and never the person's own words", async () => {
