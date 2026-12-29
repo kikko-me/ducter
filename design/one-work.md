@@ -292,7 +292,6 @@ the list says on top what moved since the last look: 你上次看过以后，做
 **Which task gets the list.** Of two that hand things to each other, the elder. Work that goes on in rounds gets one; a standing job, with no
 end to count to, never does. "Now" is what was heard of lately: a begun thing not mentioned for two hours before the newest word stands under next.
 
-
 ### How it is sorted out of work already under way
 
 A cheap model reads the Log, never the session: the person's words that still hold and the reports of the task and of

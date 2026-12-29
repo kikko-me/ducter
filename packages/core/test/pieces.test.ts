@@ -361,8 +361,10 @@ test("somebody's look finds two things broken while it still looks at others: th
   h.rest("t1");
   await h.go(12 * MIN);
   expect(h.sent.length).toBe(0); // it is being looked at: no reason to call anybody
+  h.report("r1", "looking at Settings");
+  await h.go(MIN); // read just now: the next reading by the clock is ten minutes away
   h.report("r1", "Search: two fail, still testing the rest");
-  await h.go(EVERY_MS);
+  await h.go(EVERY_MS + MIN);
   expect(h.sent.map((s) => [s.taskId, s.text.includes("“Search”"), s.text.includes("two searches still fail")])).toEqual([["t1", true, true]]);
   h.run("t1");
   await h.go(20 * MIN);
