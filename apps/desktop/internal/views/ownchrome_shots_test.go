@@ -23,8 +23,8 @@ import (
 var ownChromeWords = []struct{ name, zh, en, holdZh, holdEn string }{
 	{"refused", "service.example 不接受 hel 上的浏览器。换到 MacBook，在你自己的 Chrome 里接着做？", "service.example doesn't accept the browser on hel. Continue on MacBook, in your own Chrome?", "还是在这里试", "Try here anyway"},
 	{"step", "service.example 有一步要你来做：拖动滑块完成验证。换到 MacBook，在你自己的 Chrome 里接着做？", "service.example has a step only you can do: Drag the slider to show you're human. Continue on MacBook, in your own Chrome?", "我在这里做", "I'll do it here"},
-	{"asleep", "service.example 不接受 hel 上的浏览器。MacBook 现在没醒：把它打开，再点「换过去」，就在你自己的 Chrome 里接着做。", "service.example doesn't accept the browser on hel. MacBook is asleep: open it, then tap Move it there to go on in your own Chrome.", "还是在这里试", "Try here anyway"},
-	{"signedout", "通过 Google 登录 service.example 被拒绝了：Google 不接受 hel 上的浏览器。MacBook 上的 Codex 没登录：在那台 Mac 上登录它，再点「换过去」。", "Signing in to service.example through Google was refused: Google doesn't accept the browser on hel. Codex isn't signed in on MacBook: sign it in on that Mac, then tap Move it there.", "还是在这里试", "Try here anyway"},
+	{"asleep", "service.example 不接受 hel 上的浏览器。MacBook 现在没醒：把它打开，再点「换过去」，就在你自己的 Chrome 里接着做。", "service.example doesn't accept the browser on hel. MacBook is asleep: open it, then tap “Move it there” to go on in your own Chrome.", "还是在这里试", "Try here anyway"},
+	{"signedout", "通过 Google 登录 service.example 被拒绝了：Google 不接受 hel 上的浏览器。MacBook 上的 Codex 没登录：在那台 Mac 上登录它，再点「换过去」。", "Signing in to service.example through Google was refused: Google doesn't accept the browser on hel. Codex isn't signed in on MacBook: sign it in on that Mac, then tap “Move it there”.", "还是在这里试", "Try here anyway"},
 }
 
 func ownChromeCard(t *testing.T, lang i18n.Lang, card int) *App {
