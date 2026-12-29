@@ -38,6 +38,8 @@ COPY --from=bundle --chmod=755 ${TARGETARCH}/ducter /usr/local/lib/ducter/ducter
 COPY --chmod=755 ducter.sh /usr/local/bin/ducter
 # What Ducter's Chrome runs inside of (packages/core/src/browser/run.ts). python3 is pipx's.
 COPY --chmod=755 fence.py /usr/local/lib/ducter/fence.py
+# What runs Ducter itself, and holds the container up when it keeps dying.
+COPY --chmod=755 keep.py /usr/local/lib/ducter/keep.py
 
 ENV HOME=/data USER=ducter SHELL=/bin/bash LANG=C.UTF-8 \
     PATH=/data/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
@@ -46,7 +48,7 @@ WORKDIR /data
 EXPOSE 7777
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s \
   CMD curl -fsS "http://127.0.0.1:$DUCTER_PORT/health" >/dev/null || exit 1
-ENTRYPOINT ["tini", "--", "/usr/local/bin/ducter"]
+ENTRYPOINT ["tini", "--", "/usr/local/bin/ducter", "--container"]
 CMD ["up", "--headless"]
 
 # For the updater a person may put beside it (docs/install.md "Updates by itself"; design/box.md): only in this scope,

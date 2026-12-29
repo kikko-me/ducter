@@ -50,7 +50,7 @@ describe("the one line to run on a computer that can't be updated from here", ()
     expect(updateLine(device({ platform: "linux-x64", update: { ...at, how: "manual" } }))).toBe("curl -fsSL https://ducter.ai/install.sh | sh");
     expect(updateLine(device({ platform: "win32-x64", update: { ...at, how: "manual" } }))).toBe('powershell -NoProfile -Command "irm https://ducter.ai/install.ps1 | iex"');
     // The container image: a new image, never an installer inside it.
-    expect(updateLine(device({ platform: "linux-x64", update: { ...at, how: "image" } }))).toBe("docker compose pull && docker compose up -d");
+    expect(updateLine(device({ platform: "linux-x64", update: { ...at, how: "image" } }))).toBe("docker compose pull && docker compose up -d --force-recreate");
     // Nothing newer: no line at all.
     expect(updateLine(device({ update: { current: "0.1.109", how: "self" } }))).toBe("");
   });

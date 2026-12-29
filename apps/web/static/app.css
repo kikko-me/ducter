@@ -7385,6 +7385,7 @@ button.dev-name {
 .dc-ver .tx { flex: 1; min-width: 0; font-weight: 700; }
 .dc-ver .tx.done { color: var(--done-ink); }
 .dc-ver .tx.failed { color: var(--failed-ink); }
+.set .dc-ver > .sub { margin-inline: 0; } /* one left edge with the title and the links */
 /* D344: 看看都改了什么 / See what changed: a quiet link to that version's notes, a full tap tall. */
 .dc-ver .btn.text.dc-notes { align-self: flex-start; padding-left: 0; }
 .dc-ver .how > .lend-copy { align-self: stretch; }
@@ -17581,17 +17582,13 @@ svg .wave.w2.on {
 .lend-copy.line { background: var(--cmd-ground); padding: var(--s2) var(--s2) var(--s2) var(--s4); }
 .lend-copy.line .prompt { flex: none; font-family: var(--mono); font-size: var(--sm); line-height: 1.5; font-weight: 800; color: var(--accent); }
 .lend-copy.line code { color: var(--cmd-ink); font-size: var(--sm); font-weight: 700; overflow-wrap: break-word; } /* a shell line breaks at its spaces, never inside a URL */
+.lend-copy .flag { white-space: nowrap; } /* --an-option is one word */
 .lend-copy.ghost { min-height: 64px; background: var(--surface-sunken); }
 .lend-copy.check code { font-size: var(--xs); }
-/* Settings P1: under ~360 a line to run stays one row: the command takes the flexible width and
-   scrolls in its own box (never wraps mid-command), Copy at the row's right edge, centred. */
+/* On a narrow phone the line may be all a person has to go on: whole, at the slab's full width, Copy under it. */
 @media (max-width: 359px) {
-  .lend-copy.line { flex-wrap: nowrap; align-items: center; }
-  .lend-copy.line .lend-cmd { flex: 1 1 auto; min-width: 0; align-items: baseline; }
-  .lend-copy.line code { white-space: pre; overflow-x: auto; overflow-wrap: normal; scrollbar-width: none; }
-  .lend-copy.line code wbr { display: none; }
-  /* The end fades where the line runs on, so a cut command reads as one that scrolls. */
-  .lend-copy.line code { padding-inline-end: var(--s4); -webkit-mask-image: linear-gradient(to right, black calc(100% - var(--s5)), transparent); mask-image: linear-gradient(to right, black calc(100% - var(--s5)), transparent); }
+  .lend-copy.line { flex-direction: column; align-items: stretch; }
+  .lend-copy.line .btn { align-self: flex-end; }
 }
 .lend-facts { display: flex; flex-direction: column; gap: 2px; }
 .lend-same { font-size: var(--sm); line-height: 1.5; color: var(--ink); }

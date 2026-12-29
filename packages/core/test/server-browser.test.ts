@@ -255,7 +255,7 @@ describe("installing Ducter's browser (D151)", () => {
   test("in the container image: a newer image, never apt or sudo", async () => {
     const td = tempDir();
     const { r, calls } = await fakeInstall(td.dir, { missing: ["libbrandnew.so.1"], root: false, image: true });
-    expect(r).toMatchObject({ ok: false, reason: "image", command: "docker compose pull && docker compose up -d", missing: ["libbrandnew.so.1"] });
+    expect(r).toMatchObject({ ok: false, reason: "image", command: "docker compose pull && docker compose up -d --force-recreate", missing: ["libbrandnew.so.1"] });
     expect(calls.some((c) => /apt|sudo/.test(c[0]!))).toBe(false);
     td.cleanup();
   });
@@ -347,8 +347,8 @@ describe("上网 on a Linux server (D151)", () => {
   });
 
   test("a container image without what Chrome needs says how to get a newer one, and can be tried again", async () => {
-    const s = view(() => ({ state: "deps", command: "docker compose pull && docker compose up -d", why: "image" }));
-    expect(await web(s.v)).toMatchObject({ state: "unavailable", reason: "browser_image", detail: "docker compose pull && docker compose up -d" });
+    const s = view(() => ({ state: "deps", command: "docker compose pull && docker compose up -d --force-recreate", why: "image" }));
+    expect(await web(s.v)).toMatchObject({ state: "unavailable", reason: "browser_image", detail: "docker compose pull && docker compose up -d --force-recreate" });
     expect((await s.v.setAbility("local", "web", true)).ok).toBe(true); // Try again looks again
     expect(s.installs()).toBe(1);
     s.v.stop();

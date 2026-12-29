@@ -137,7 +137,7 @@ async function boot(o: { park?: number } = {}) {
     appendFileSync(file, `${JSON.stringify({ ...base, type: "user", message: { role: "user", content: "round half up" }, uuid: "t1", timestamp: at(5) })}\n${JSON.stringify({ ...base, type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "It rounds half up now." }] }, uuid: "t2", timestamp: at(6) })}\n`);
   };
   const lines = () => core.log.read({ stream: `task:${id}`, kinds: ["task_event"], limit: 500 }).map((e) => e.body as Bodies["task_event"]);
-  return { core, port, runner, id, ask, there, inTheirs, live, claude, lines, folder, say, got, dir };
+  return { core, port, runner, id, ask, there, inTheirs, live, claude, lines, folder, say, got, dir, reader };
 }
 
 test("lent once Ducter's own side closed; nothing reaches it meanwhile; taken back, what was said there is on the record and what waited is said", async () => {
@@ -177,6 +177,19 @@ test("lent once Ducter's own side closed; nothing reaches it meanwhile; taken ba
   await until("the same session goes on", () => b.port.sessions[1]?.sent.length);
   expect(b.port.specs[1]!.resumeSessionId).toBe(ID);
   expect(b.port.sessions[1]!.sent[0]).toContain("the tests are red");
+});
+
+test("D-PENDING-UPDATER: open here only while something there has it open: lent and left for days, it holds up no update", async () => {
+  const b = await boot();
+  const open = () => b.core.inTerminal.openHere((a) => sessionLook(join(b.dir, "data"), a, { reader: b.reader }));
+  await b.ask("take");
+  await until("it is theirs", () => b.there()?.state === "yours");
+  expect(open()).toEqual([]);
+  b.inTheirs(4242);
+  expect(open()).toEqual([b.id]);
+  expect(b.core.inTerminal.openHere(() => { throw new Error("can't be read"); })).toEqual([b.id]);
+  b.live.delete(4242);
+  expect(open()).toEqual([]);
 });
 
 test("a quiet one is theirs at once; while Ducter waits on its side it says what for, and taking it back then goes on as it was", async () => {

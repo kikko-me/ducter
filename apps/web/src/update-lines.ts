@@ -7,7 +7,7 @@ import { behind } from "./format.ts";
 export const UPDATE_LINE_SH = "curl -fsSL https://ducter.ai/install.sh | sh";
 export const UPDATE_LINE_PS1 = `powershell -NoProfile -Command "irm https://ducter.ai/install.ps1 | iex"`;
 export const UPDATE_LINE_GIT = "git pull";
-export const UPDATE_LINE_IMAGE = "docker compose pull && docker compose up -d";
+export const UPDATE_LINE_IMAGE = "docker compose pull && docker compose up -d --force-recreate";
 export const isWin = (dv: DeviceView) => /^win/i.test(dv.platform ?? "");
 
 export function updateLine(dv: DeviceView): string {

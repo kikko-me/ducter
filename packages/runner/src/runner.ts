@@ -1363,10 +1363,19 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (!t.dropped) setState(t, "needs_you", t.session ? "warm" : "parked");
   }
 
+  const beginning = new Set<TaskRt>(); // past the door, its turn not begun yet
   /** Returns false when the turn was held for the folder question (askFirst). */
-  async function sendTurn(t: TaskRt, text: string, from: From, logged = false, media?: MediaRef[], conversation: boolean | "once" = false, owed: Owed[] = []): Promise<boolean> {
+  async function sendTurn(...a: Parameters<typeof beginTurn>): Promise<boolean> {
     const rest = core.resting?.(); // D-PENDING-UPDATER
     if (rest) await rest;
+    beginning.add(a[0]);
+    try {
+      return await beginTurn(...a);
+    } finally {
+      beginning.delete(a[0]);
+    }
+  }
+  async function beginTurn(t: TaskRt, text: string, from: From, logged = false, media?: MediaRef[], conversation: boolean | "once" = false, owed: Owed[] = []): Promise<boolean> {
     clearTimeout(t.parkTimer);
     t.limitStopped = undefined;
     if (folderOf(t) && !t.gated) {
@@ -5546,6 +5555,14 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
   const runner: RunnerExt = {
     critical: () => [...inCritical.keys()],
+    cut(replaced) {
+      const ends = (t: TaskRt) => !t.dropped && !(t.session?.linkKey && (t.ops.device || !replaced));
+      const here = [...tasks.values()].filter(ends);
+      return {
+        turn: here.filter((t) => t.running || isBusy(t) || beginning.has(t)).map((t) => t.id),
+        background: here.filter((t) => t.session && bgLive(t) > 0).map((t) => t.id),
+      };
+    },
     holdCritical(why) {
       criticalHold = why;
     },

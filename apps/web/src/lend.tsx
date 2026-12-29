@@ -64,7 +64,7 @@ export function CopyLine({ text, kind }: { text: string; kind: "line" | "ask" | 
           {text.split(kind === "check" ? /(?<=(?<!:\/)\/)(?!\/)|(?<=\.)(?=[a-z])/i : /(?<=(?<!:\/)\/)(?!\/)/).map((p, i) => (
             <Fragment key={i}>
               {i > 0 && <wbr />}
-              {p}
+              {kind === "line" ? p.split(/(?<= )(--[\w-]{2,24})(?= |$)/).map((x, j) => (j % 2 ? <span class="flag">{x}</span> : x)) : p}
             </Fragment>
           ))}
         </code>

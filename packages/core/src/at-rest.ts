@@ -1,22 +1,24 @@
 // D-PENDING-UPDATER: what a restart of this Ducter would cut or disturb right now. One definition, for the
-// night's own update (update-all.ts) and for the updater beside a container (updater.ts). A task that
-// only waits (for an answer, a time, a limit) is not in it: it goes on after the restart as before.
-import { callLive, type LogEvent, type TaskCard } from "@ducter/protocol";
+// night's own update (update-all.ts) and for the updater beside a container (updater.ts). Only what the
+// restart really ends is in it, and nothing that can stand for days without being cut: a task that waits
+// (for its start, an answer, a time, a limit) goes on after it as before, one whose session is kept in a
+// process of its own or on another computer goes on during it, and a window left open is nobody's hands.
+import { callLive, type LogEvent } from "@ducter/protocol";
 import type { RestWhy } from "@ducter/protocol/src/updater.ts";
 import { PERSON_MS } from "./updater.ts";
 
 export interface RestFacts {
   now: number;
-  /** The whole container goes, with every process in it; a plain restart leaves the agents' sessions running (D1100, D1103). */
-  replaced: boolean;
-  tasks: Pick<TaskCard, "attention" | "background">[]; // background: only what runs on this computer
+  /** Tasks in a turn the restart ends, and tasks resting on a job of their agent's that it ends (Runner.cut). */
+  turn: number;
+  background: number;
   /** Any partner in a turn, or with something in line. */
   partner: boolean;
   /** When a person last said or answered something, anywhere. */
   personAt: number;
-  /** Tasks the person has open in their own terminal. */
+  /** Tasks the person has open now in a terminal that goes with it. */
   terminal: number;
-  /** The person has a page or a phone in their hands. */
+  /** The person touched a page or a phone in their own turn a moment ago. */
   hands: boolean;
   calls: { state: Parameters<typeof callLive>[0] }[];
   /** An agent, a browser or a computer's Ducter being installed or updated from here. */
@@ -30,11 +32,11 @@ export interface RestFacts {
 export function atRest(f: RestFacts): RestWhy[] {
   const out: RestWhy[] = [];
   const add = (why: RestWhy, on: boolean) => void (on && out.push(why));
-  add("task", f.tasks.some((c) => c.attention === "working" || c.attention === "queued"));
-  add("background", f.replaced && f.tasks.some((c) => c.background?.jobs.some((j) => j.state === "running")));
+  add("task", f.turn > 0);
+  add("background", f.background > 0);
   add("partner", f.partner);
   add("person", f.now - f.personAt < PERSON_MS);
-  add("terminal", f.replaced && f.terminal > 0);
+  add("terminal", f.terminal > 0);
   add("browser", f.hands);
   add("call", f.calls.some((c) => c.state !== "waiting" && callLive(c.state))); // waiting: its time is still to come
   add("update", f.updating);

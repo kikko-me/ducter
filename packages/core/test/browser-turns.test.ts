@@ -1,7 +1,7 @@
 // D190 without a Chrome: watching a task's tab (no blindness, no resize, no input), the task's
 // steps on the watcher's line, whose turn it is across two windows, what a hand-back tells, the
 // quality stepping down on a slow link.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test, setSystemTime } from "bun:test";
 import { join } from "node:path";
 import type { ServerFrame } from "@ducter/protocol";
 import { createLive, TIERS } from "../src/browser/live.ts";
@@ -63,6 +63,26 @@ function rig(o: { attention?: string } = {}) {
 }
 
 describe("看它上网 / Watch it browse (D190)", () => {
+  test("D-PENDING-UPDATER: a page is in their hands from their last touch of it in their own turn, not for as long as its window is open", async () => {
+    const r = rig();
+    const id = (await r.live.watch(r.sink, "t1", { width: 390, height: 700 }))!;
+    const t = Date.now();
+    try {
+      setSystemTime(t);
+      await r.live.input(r.sink, id, { kind: "text", text: "x" }); // the task's turn: nothing of theirs
+      expect(r.live.handAt()).toBe(0);
+      await r.live.turn(r.sink, id, true);
+      expect(r.live.handAt()).toBe(t);
+      setSystemTime(t + 60_000);
+      await r.live.input(r.sink, id, { kind: "mouse", type: "down", x: 0.5, y: 0.5 });
+      expect(r.live.handAt()).toBe(t + 60_000);
+      await r.live.turn(r.sink, id, false);
+      expect(r.live.handAt()).toBe(0);
+    } finally {
+      setSystemTime();
+      r.td.cleanup();
+    }
+  });
   test("watching shows the task's tab as it is: not blind, not resized, scaled for the viewer", async () => {
     const r = rig();
     const id = (await r.live.watch(r.sink, "t1", { width: 390, height: 700, scale: 3 }))!;

@@ -235,7 +235,7 @@ import { createTaskGroups, type TaskGroups } from "./task-groups.ts";
 import { createOnHandAway } from "./onhand-away.ts";
 import { createSidebar } from "./sidebar.ts";
 import { createGoing } from "./going.ts";
-import { createInTerminal, sessionLook, type SessionLook } from "./in-terminal.ts";
+import { createInTerminal, sessionLook, type LookAsk, type SessionLook } from "./in-terminal.ts";
 import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
@@ -247,7 +247,7 @@ import { createReleaseWatch, type Fetch as ReleaseFetch, type ReleaseWatch } fro
 import { createUpdates, type Updates, type UpdatesDeps } from "./updates.ts";
 import { atRest, saidByPerson } from "./at-rest.ts";
 import { UPDATER_PATH, type RestWhy, type UpdaterAsk } from "@ducter/protocol/src/updater.ts";
-import { createUpdater, type Updater } from "./updater.ts";
+import { createUpdater, PERSON_MS, type Updater } from "./updater.ts";
 import { createAgentLatest, createAgentUpdates, inVerified, type AgentUpdates, type AgentUpdatesDeps } from "./agents.ts";
 import { createUpdateAll, type UpdateAll } from "./update-all.ts";
 import { bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
@@ -3292,6 +3292,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
     return [...out.values()];
   };
+  const lookHere = (a: LookAsk) => sessionLook(dataDir, a, opts.localAgents ? { reader: opts.localAgents, now: () => clock.now() } : {});
   // D1161: 在你的终端里接着做 / Continue in your terminal: a task's own session lent to the person.
   const inTerminal = createInTerminal({
     dataDir,
@@ -3300,7 +3301,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     card: (id) => tasks.get(id),
     runner: () => runner,
     look: async (device, a) => {
-      if (device === "local") return sessionLook(dataDir, a, opts.localAgents ? { reader: opts.localAgents, now: () => clock.now() } : {});
+      if (device === "local") return lookHere(a);
       const link = workersRef?.link(device);
       if (!link?.online()) throw new Error("offline");
       return link.call<SessionLook>("session_look", a, 10_000);
@@ -3976,20 +3977,19 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   let personAt = Date.parse(log.read({ kinds: ["user_msg"], beforeSeq: log.head() + 1, limit: 1 }).at(-1)?.ts ?? "") || 0;
   log.subscribe((e) => void (saidByPerson(e) && (personAt = clock.now())));
+  const tasksCut = (replaced: boolean): { turn: number; background: number } => {
+    const c = runner?.cut?.(replaced);
+    return c ? { turn: c.turn.length, background: c.background.length } : { turn: tasks.list().filter((t) => t.attention === "working").length, background: 0 };
+  };
   /** What a restart would cut now. replaced: the whole container goes, not only this process. */
   const cutNow = (replaced: boolean): RestWhy[] =>
     atRest({
       now: clock.now(),
-      replaced,
-      tasks: tasks.list().map((c) => {
-        const at = c.place && "device" in c.place ? c.place.device : undefined;
-        const background = replaced && !(at && at !== "local" && devices.list().some((x) => x.kind === "worker" && (x.id === at || x.name === at))) ? backgroundIndex.of(c.taskId, c.residency) : undefined;
-        return { attention: c.attention, ...(background ? { background } : {}) };
-      }),
+      ...tasksCut(replaced),
       partner: [partner, ...sessions.values()].some((p) => p?.atWork?.()) || starting.size > 0,
       personAt,
-      terminal: inTerminal.all().length,
-      hands: !!browser?.live.views().some((v) => v.turn === "you") || !!ownPhone?.steered?.(),
+      terminal: replaced ? inTerminal.openHere(lookHere).length : 0,
+      hands: Date.now() - Math.max(browser?.live.handAt() ?? 0, ownPhone?.handAt?.() ?? 0) < PERSON_MS,
       calls: phone.calls(),
       updating: ["downloading", "verifying", "waiting", "restarting"].includes(updatesRef?.phase("local") ?? "") || !!agentsRef?.updating("local").length || !!homeSetup?.busy() || browser?.setup().state === "installing",
       moving: frozen || !!moveDoor?.busy(),

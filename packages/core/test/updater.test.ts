@@ -26,16 +26,11 @@ const scratch = () => {
 };
 
 describe("what a restart would cut", () => {
-  const still: RestFacts = { now: 1e12, replaced: true, tasks: [], partner: false, personAt: 0, terminal: 0, hands: false, calls: [], updating: false, moving: false, critical: false };
-  const running = { jobs: [{ id: "1", kind: "shell" as const, title: "", at: "", state: "running" as const }], done: 0 };
+  const still: RestFacts = { now: 1e12, turn: 0, background: 0, partner: false, personAt: 0, terminal: 0, hands: false, calls: [], updating: false, moving: false, critical: false };
   const cases: [string, Partial<RestFacts>, RestWhy[]][] = [
     ["nothing", {}, []],
-    ["tasks that only wait", { tasks: [{ attention: "needs_you" }, { attention: "blocked" }, { attention: "done_claimed" }, { attention: "failed" }] }, []],
-    ["a task in a turn", { tasks: [{ attention: "blocked" }, { attention: "working" }] }, ["task"]],
-    ["a task about to start", { tasks: [{ attention: "queued" }] }, ["task"]],
-    ["a command a waiting task left running", { tasks: [{ attention: "blocked", background: running }] }, ["background"]],
-    ["the same, when its session outlives the restart", { replaced: false, tasks: [{ attention: "blocked", background: running }] }, []],
-    ["one that ended", { tasks: [{ attention: "blocked", background: { jobs: [{ ...running.jobs[0]!, state: "done" }], done: 1 } }] }, []],
+    ["a task in a turn", { turn: 1 }, ["task"]],
+    ["a command a waiting task left running", { background: 1 }, ["background"]],
     ["the partner in a turn", { partner: true }, ["partner"]],
     ["a person just now", { personAt: 1e12 - PERSON_MS + 1 }, ["person"]],
     ["a person a while ago", { personAt: 1e12 - PERSON_MS }, []],
@@ -209,7 +204,12 @@ describe("a Ducter in a container", () => {
     core.log.append({ stream: "task:t1", origin: "system", kind: "task_open", body: { taskId: "t1", title: "t", project: "", place: { kind: "none" }, harness: "claude-code", brief: "b" } });
     core.tasks.setState("t1", "working", "hot");
     expect(await ready()).toEqual({ ok: false, busy: ["task"] });
-    core.tasks.setState("t1", "needs_you", "warm");
+    // One that waits, for days maybe, for its start, an answer or its agent's limit, goes on after a restart.
+    for (const waits of ["queued", "needs_you", "blocked", "done_claimed", "failed"] as const) {
+      core.tasks.setState("t1", waits, "warm");
+      expect([waits, (await ready()).ok]).toEqual([waits, true]);
+    }
+    clock.advance(REST_MS);
     core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "hi" } as never });
     expect(await ready()).toEqual({ ok: false, busy: ["person"] });
     clock.advance(PERSON_MS);

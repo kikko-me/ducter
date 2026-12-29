@@ -156,7 +156,7 @@ services:
   compose's own `user:` it starts as that user and changes nothing. A folder it can't write is said in one line,
   with the line that fixes it.
 - **Updating is a new image**, never a program that replaces itself: `docker compose pull && docker compose up
-  -d`, or the NAS's own update button. In a container, Ducter's Update shows that line and says what is new; it
+  -d --force-recreate`, or the NAS's own update button. In a container, Ducter's Update shows that line and says what is new; it
   never downloads a binary there. Going back is the previous tag. Tags: `latest`, `0.1`, `0.1.330`. At night, by
   itself: the next section.
 - **A replaced container loses no work.** Stop is SIGTERM: turns in flight are recorded, and the next start
@@ -246,11 +246,23 @@ the compose file doesn't change:
 
 `ducter` on the image's PATH is the start step, so both run as the folder's owner.
 
-**What Ducter answers** (`at-rest.ts`, the one definition; Ducter's own night restarts use it too): no while the
-partner or a task is in a turn or about to start one, the person said or did something in the last 10 minutes, they
-have a page in their hands, a call is on, or an update, a move or a merge is under way. A new container ends every
-process, so here a command left running by a waiting task and a task open in the person's terminal count as well. A task
-that only waits doesn't. Whatever can't be found out is a no.
+**What Ducter answers** (`at-rest.ts`, the one definition; Ducter's own night restarts use it too): no only for what
+the restart really ends. Something that can stand for days without being cut would hold every update, so it isn't in it.
+
+| | A new container | Ducter's own restart (a server, a Mac) |
+|---|---|---|
+| The partner in a turn | no | no |
+| A task in a turn, or the moment before it (`Runner.cut`) | no; on another computer it goes on (D1100) | no, unless its session is kept outside Ducter's process (D1103) or on another computer |
+| A task waiting: for its start, an answer, a time, a limit | goes on after | goes on after |
+| A job a resting task's agent left running | no, until 12 hours without a word of it (D266) | the same, unless its session is kept |
+| A task lent to the person's terminal | no while something here has it open; lent and closed isn't | goes on |
+| A page or phone in the person's own turn | no for 10 minutes from their last touch; a window left open isn't | the same |
+| The person's last word or answer | no for 10 minutes | the same |
+| A call | no while it rings or talks | the same |
+| An update, an install, a sign-in, a merge | no | no |
+| A move | no while something is on its way, or for 10 minutes from asking for a code; what rests on disk stands the same after | the same |
+
+Whatever can't be found out is a no.
 
 **After a yes nothing new starts** for two minutes, and then by itself again (`updater.ts`): turns wait at the door,
 timers and routines hold as in a move. What the person says meanwhile is kept and answered after.
@@ -272,11 +284,39 @@ updater killed before and after each of its six changes repairs it at its next l
 Ducters on one computer the busy one stays and the idle one goes; a container without the label, or of another
 scope, isn't touched.
 
+A second trial the same day, the same way, with the start step below: a version that dies a second after its start
+went in, was held after three deaths (one start of the container, unhealthy after about two and a half minutes, 503 on its port), and the next
+good version went in by itself at the next look, 44 seconds after it was pushed. The line repaired a held one, a stopped one, and a stopped
+one under another name. After an update the conversation says once what is new, on the person's first visit.
+
+**When it keeps dying** (`docker/keep.py`, what the container's own start runs Ducter in). A new version that dies right
+after its start would leave a container that Docker restarts for ever. The updater can't ask one like that anything
+and passes over it, so no later, good version would go in either. So the container stays up:
+
+- A death is started again at once, in the same container, and said in its log. Whatever it left running ends first,
+  as it would with the container.
+- Three in ten minutes, and it holds: Ducter's port answers every address with one plain page (what happened, that
+  everything is still in the folder, the line), the log says the same, and `ducter updater ready` is a yes, answered by the start
+  step, because Ducter itself can't be asked. The next good version goes in at the next look.
+- It is tried again after 5, 10, 20 and then every 30 minutes; up for ten minutes, it counts as well again.
+- **Nothing is hidden.** `/health` answers 503, so Docker says unhealthy. What it does change: Docker's own count of
+  restarts stays at 0, because the container never ends. The log has every death with its code.
+- It runs as the folder's owner and writes nothing. A stop from outside goes to Ducter as before, and an ordinary
+  end after the first minute ends the container. A folder it can't write still ends it with one line: no version
+  would help there.
+
+**One line for everything**: `docker compose pull && docker compose up -d --force-recreate` (`IMAGE_UPDATE`), on the card,
+in the docs, on that page and in the log. Without the last word it left the name of a half-made container behind. It
+makes every container in that compose file anew, not only Ducter's.
+
+**What the person hands over** is said before the compose lines, not after: whoever controls the updater's container
+controls the computer. Its version is fixed, so nothing of another project's comes in unseen; a newer one is a
+number the person changes.
+
 **Known gaps.** Killed in the second between stopping the old container and renaming it, the updater leaves Ducter
 stopped, and its next look doesn't start it (it passes over stopped containers, and has to: a Ducter that moved away must
-stay stopped); `docker compose up -d --force-recreate` does. A new version that starts and then misbehaves isn't undone,
-and one that ends again and again right after its start isn't replaced by a later good one either (Watchtower passes over a
-restarting container): a person's `pull` and `up` is.
+stay stopped); the line does. A new version that runs and then misbehaves isn't undone. A look that comes in the few
+seconds in which a dying Ducter is being tried again is a no, and the next night's is a yes.
 A container that only does tasks for another Ducter has no such answer and is never updated this way.
 
 ## Order

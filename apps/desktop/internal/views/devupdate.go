@@ -579,7 +579,7 @@ const (
 	updateLinePs1 = `powershell -NoProfile -Command "irm https://ducter.ai/install.ps1 | iex"`
 	updateLineGit = "git pull"
 	// updateLineImage is for a Ducter in its container image (design/box.md).
-	updateLineImage = "docker compose pull && docker compose up -d"
+	updateLineImage = "docker compose pull && docker compose up -d --force-recreate"
 )
 
 // winPlatform: a computer whose platform the home calls win32-… (D684).

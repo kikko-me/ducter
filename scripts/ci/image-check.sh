@@ -151,3 +151,22 @@ code=0; docker exec -e DUCTER_PORT=1 $name sh -c "$(label lifecycle.pre-update)"
 [ "$code" = 75 ] || fail "a Ducter that doesn't answer is $code, not 75"
 owned "$work/root" 1000:1000
 ok "an updater is told go when idle, not now when not, and leaves no files of root's"
+
+# 6. A Ducter that dies again and again (docker/keep.py): the container stays up and says so, and the next version may go in.
+docker rm -f $name >/dev/null
+mkdir "$work/dies"
+printf '#!/bin/sh\nsetsid sleep 9999 &\nsleep 0.2\nexit 9\n' >"$work/dying" && chmod 755 "$work/dying"
+docker run -d --name $name -p $port:7777 -v "$work/dies:/data" -v "$work/dying:/usr/local/lib/ducter/ducter:ro" --read-only --restart unless-stopped \
+  --health-start-period 1s --health-interval 1s --health-retries 2 "$image" >/dev/null
+for _ in $(seq 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' $name)" = unhealthy ] && curl -s http://127.0.0.1:$port/updater/held | grep held >/dev/null && break; sleep 1; done
+[ "$(docker inspect -f '{{.State.Health.Status}} {{.State.Running}} {{.RestartCount}}' $name)" = "unhealthy true 0" ] || fail "a dying Ducter: $(docker inspect -f '{{json .State}}' $name)"
+curl -s http://127.0.0.1:$port/ | grep -- '--force-recreate' >/dev/null || fail "no page with the line"
+[ "$(docker logs $name 2>&1 | grep -c 'exit 9')" = 3 ] || fail "not three deaths in the log"
+hook pre-check >/dev/null && hook pre-update >/dev/null || fail "the next version may not go in"
+if docker exec $name pgrep -x sleep >/dev/null; then fail "what a dead Ducter left running still runs"; fi
+docker exec $name ps -o user= -C python3 | grep ducter >/dev/null || fail "the page isn't served as the folder's owner"
+[ -z "$(sudo find "$work/dies" -type f)" ] || fail "it wrote into the folder"
+from=$(date +%s)
+docker stop -t 30 $name >/dev/null
+[ $(($(date +%s) - from)) -lt 10 ] || fail "held, and slow to stop"
+ok "a Ducter that keeps dying is held up, says so, and can be replaced"
