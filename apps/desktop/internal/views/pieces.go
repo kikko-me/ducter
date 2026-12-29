@@ -586,6 +586,8 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 		return L("pieces.checking"), false
 	case it.State == "made":
 		return L("pieces.made"), false
+	case it.At == "next" && it.State == "doing": // begun, and not what is worked on now
+		return L("pieces.half"), true
 	case it.At == "next" && len(it.After) > 0:
 		return L("pieces.after", a.listNames(it.After)), true
 	case it.At == "next":
@@ -810,7 +812,10 @@ func (a *App) listSaid(c *ui.Context, task *store.Task, b *Block) {
 	if s == nil {
 		return
 	}
-	words, op := "", ""
+	words, more, op := "", "", ""
+	back := func(names []string) string {
+		return a.L.T("pieces.said.back", strings.Join(names, a.L.T("list.sep")))
+	}
 	switch s.Say {
 	case "list":
 		words = a.L.T("pieces.said.list", s.N)
@@ -824,6 +829,11 @@ func (a *App) listSaid(c *ui.Context, task *store.Task, b *Block) {
 		}
 	case "grew":
 		words = a.L.T("pieces.said.grew", len(s.Names), strings.Join(s.Names, a.L.T("list.sep")))
+		if len(s.Back) > 0 {
+			more = back(s.Back)
+		}
+	case "back":
+		words = back(s.Names)
 	case "again":
 		d := a.L.T("pieces.min", max(1, int((s.Ms+30_000)/60_000)))
 		if s.Ms >= 3_600_000 {
@@ -837,6 +847,11 @@ func (a *App) listSaid(c *ui.Context, task *store.Task, b *Block) {
 	}
 	if !a.listReachable() {
 		op = ""
+	}
+	if more != "" { // one line of the Log did both: each says itself
+		defer func() {
+			uiText(c.Key("listsaid-more"), more).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.5)).MinWidth(0).Wrap()
+		}()
 	}
 	ui.Row(c.Key("listsaid")).Gap(t.S3).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
 		uiText(c, words).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.5)).Shrink(1).MinWidth(0)

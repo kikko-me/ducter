@@ -791,3 +791,28 @@ func TestPiecesMotionShots(t *testing.T) {
 	_ = tt.Click("看清单")
 	frames(tt, "open", ui.Rect{X: 0, Y: 0, W: 1400, H: 460})
 }
+
+// A tick taken back is said in the talk, with what grew when one line did both; a begun thing that
+// rests among what comes next says it is half done.
+func TestPiecesBack(t *testing.T) {
+	app, tt, _, s := pieceUp(t, i18n.ZH, "day4", 1400, 900, true, func(app *App, _ *ui.Tester, s *pieceScreen) {
+		for i, body := range []map[string]any{{"taskId": mossID, "back": []string{"侧栏"}}, {"taskId": mossID, "grew": []string{"字数统计"}, "back": []string{"设置"}}} {
+			app.S.ApplyEvent(protocol.NewEvent(int64(300+i), piecesNow.UTC().Format(time.RFC3339), "default", protocol.TaskStream(mossID), protocol.OriginTask, protocol.KindPieces, body))
+		}
+		for i := range s.List.Items {
+			if s.List.Items[i].At == "next" {
+				s.List.Items[i].State, s.List.Items[i].Note = "doing", ""
+				break
+			}
+		}
+	})
+	_, _ = app, s
+	for _, want := range []string{"还有问题，放回去接着做：侧栏", "清单加了 1 样：字数统计", "还有问题，放回去接着做：设置", "做到一半"} {
+		if !hasText(tt, want) {
+			t.Errorf("nothing says %q", want)
+		}
+	}
+	if dir := os.Getenv("DUCTER_PIECES_SHOTS"); dir != "" {
+		goingShot(t, tt, filepath.Join(dir, "edge-zh-light-back.png"), nil)
+	}
+}
