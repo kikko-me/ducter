@@ -283,6 +283,15 @@ once: 这件事有 28 样要做，我列了个清单，做完一样勾一样。 
 Code decides this from which lines were named; the reading can't close anything by itself. The total may grow, and when it does
 the list says so and names what came: 加了 2 样：表格、回收站.
 
+A tick can be taken back: when a line newer than its proof finds the thing broken, it goes back among what is left and the talk says
+so. Its maker going on with it changes nothing. A change the person asks for is said in the talk too, with the things it was noted on.
+
+**Days of work and nothing done yet** is not said as a zero: the line leads with what is begun, 开工了 6 样，一共 12 样. Opened again,
+the list says on top what moved since the last look: 你上次看过以后，做完了 10 样，又开工了 3 样.
+
+**Which task gets the list.** Of two that hand things to each other, the elder. Work that goes on in rounds gets one; a standing job, with no
+end to count to, never does. "Now" is what was heard of lately: a begun thing not mentioned for two hours before the newest word stands under next.
+
 ### How it is sorted out of work already under way
 
 A cheap model reads the Log, never the session: the person's words that still hold and the reports of the task and of
@@ -310,7 +319,8 @@ question in front of the person. None of them is a stop, and it acts:
 1. **It names the next thing** to the session doing the work: carry on with this one, start that one, have this one
    checked. Told twice about the same one, it names another that can go on.
 2. **Something failed**: the session hears what failed and why, and that it should try another way.
-3. **Nobody heard it**, twice: *later release*: a new session starts from the record. Until then, 4.
+3. **Nobody heard it**, twice: *later release*: a new session starts from the record. Until then, 4; and while that question
+   stands it is tried again every hour, up to 24 times, so a night isn't lost. Once a turn begins the question goes away.
 4. **The person is asked once**: what stands still, that what is done is safe, and Go, which Ducter can really carry out.
 
 | It looks | Because |
@@ -333,12 +343,18 @@ A fourth beside them would make it worse. For work with a list the check is the 
 | Today | For work with a list |
 |---|---|
 | D1214's reading at each stop, and its nudge | Doesn't run |
-| A goal's next try after each report, its sparse looks, its limit on tries (D1175) | Opens no turn. Whether the goal is met is still judged |
+| A goal's judging, its next try after each report, its sparse looks, its limits (D1175) | None of it runs. The goal is what the whole list works toward, and every start says it |
+| A done report, a failed session, a merged pull request, the end a Keep guessed | None ends the work. It is over when the list is done, or when the person ends it: then it is put down, not done |
 | The session's own timers | Fire within the budget, and wait when it is used up |
 | Waits for a real thing (checks, a review, a file) | Stay: they bring news |
 
 The budget is four starts an hour and twelve in all while nothing gets done. Then the person is asked. Something done, or a word from
 them, starts the count again. Work without a list keeps what it has today.
+
+**A finding belongs to the thing it is about.** While the task that checks goes on looking at others, what it already found is read
+within five minutes, the thing is ready again, and the one who made it hears it by name, whether or not it had said it was done.
+
+**Everything done**: once the work itself reports done after the last tick, it is over. If it never said so, it is told once to finish up and report.
 
 **Why what we built wasn't enough** (said plainly): D1214 reads one task when that task stops. It has no clock, takes up
 only stops of the last hour after a restart, leaves out failed and dropped tasks, and can name only steps it finds in that
@@ -430,5 +446,8 @@ shown as done isn't; or the check starts a session and nothing gets done, more o
 
 ## 20. Unproven (draft)
 
-The readers were a small model playing people. The sorting was measured on made-up work. The check has met a fake clock and
-fake sessions, no real evening. That a session told the next thing by name really finishes it is assumed, not shown.
+The readers were a small model playing people. The sorting was measured on made-up work and once over a real history, in one go, not day by
+day (research/340 §4). The check has met a fake clock and scripted sessions, no real evening. That a session told the next thing by name
+really finishes it is assumed, not shown. A goal with an exact check of its own (a build is green) isn't tested against it once more when the list
+ends. A Keep whose guessed end has come still tells such work that it is over, until keeps.ts asks whether it has a list. The first
+real use is one watched task.
