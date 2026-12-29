@@ -202,7 +202,7 @@ export function formerName(L: Strings, x: { name: string; at: string }, now: Bac
 }
 /** Where backups went before: what the passphrase from then is still good for. */
 export const formerKeep = (L: Strings, now: BackupPlace, former?: BackupView["former"]): string =>
-  former ? L.t("bk.former.keep", ((names) => (names.length < 2 || !L.style.spaced ? names.join("、") : names.slice(0, -1).join(", ") + L.t("arr.aside.and") + names.at(-1)))([...new Set(former.map((x) => formerName(L, x, now)))])) : "";
+  former ? L.t("bk.former.keep", ((names) => (names.length < 2 || !L.style.spaced ? names.join("、") : names.slice(0, -1).join(", ") + L.t("arr.aside.and") + names.at(-1)))([...new Set(former.map((x) => formerName(L, x, now)))])).replace("」 ", "」") : "";
 /** The folder is on the home's own disk, or nobody can tell: what that would cost. */
 export const hereSaid = (L: Strings, place: BackupPlace, computer: string) => (place.here ? L.t("bk.here", computer) : place.unsure ? L.t("bk.here.unsure") : "");
 /** Two sentences on one line, as each language sets them. */

@@ -484,7 +484,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
           <div class="bkp-what in">
             {client.view.former.map((x) => (
               <p key={x.at}>
-                <Kept s={t("bk.former.how", formerName(A.L, x, b.place))} />
+                <Kept s={t("bk.former.how", formerName(A.L, x, b.place)).replace("」 ", "」")} />
                 <br />
                 <span class="bkp-path">{x.at}</span>
               </p>

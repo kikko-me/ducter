@@ -94,7 +94,7 @@ export const backupWords: { zh: Record<string, string>; en: Record<string, strin
     "bk.new.ask": "以后所有备份都用新的打开。你抄好之前，旧的还能用。",
     "bk.new.ask.here": "现在放到 %s 的备份，以后都用新的打开。你抄好之前，旧的还能用。",
     "bk.former.keep": "%s 里以前的备份，还是只能用那时的口令打开，别扔掉它。",
-    "bk.former.folder": "%s 的“%s”",
+    "bk.former.folder": "%s 的「%s」",
     "bk.former": "以前的备份还在",
     "bk.former.how": "%s 里还有以前的备份，只能用那时的口令打开。它们一直占着地方，我不会再清理。确定不要了，就自己把那里的删掉。",
     "bk.fresh.old.named": "%s 里的，还是只能用旧口令打开，别扔掉它。旧口令被别人知道了，就把那里的删掉。",
