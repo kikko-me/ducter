@@ -54,6 +54,18 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **Count D1198 two weeks after 0.1.317** (about 2027-01-12, the author's server, counts only): how many tasks opened after a
   message hold it whole (0 of 24 before), how many have a note and its length, and how many notes hold a limit.
 
+- [ ] **Count D1236 a week after its release** (the author's server, counts only): how long until the first answer to a
+  question (before: 5 of 30 over 10 minutes, 2 never), how often Ducter answered for a task, and how often the task's later words were shown.
+- [ ] **A question typed in an opened task's own box** has no 45-second answer: it goes to that task, whose steps are on the screen. Trigger: one
+  left unanswered for minutes there.
+- [ ] **A question behind a long turn of Ducter's** (D1236) waits for its end: nothing puts words into a partner turn under way.
+  Trigger: a wait of minutes there in the Log. First candidate: a short turn of its own beside the long one, read-only.
+- [ ] **Stopped with a question's readings used up** (D1236): what the task said last and nobody read stays in the opened task. The same where no
+  reading can be had at a turn's end, for all but its last two pieces. Trigger: the count after a week shows one.
+- [ ] **The computer's clock set back** (D1236): Ducter's word to a waiting question comes that much later. Trigger: seen once in a real Log.
+- [ ] **An answer read as a remark** (D1236) is no message, only the turn's last words are; it stays in the opened task.
+  Trigger: the count after a week shows people missing one.
+
 ## Held to what the person said, after D1192
 
 - [ ] **Phase 2** (one record over all the tasks of one work; the judge says which of the person's words a try

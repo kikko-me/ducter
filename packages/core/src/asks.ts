@@ -23,7 +23,7 @@ export interface Asks {
   /** The partner named these lines for this task, under the person's message (task_open / task_send). Returns the lines added. */
   add(msgSeq: number, taskId: string, words: string[], held?: string): AskLine[];
   /** D1194: the whole message went to this task, which answers it; undefined: it didn't after all. */
-  straight(msgSeq: number, line: { taskId: string; title: string; phase: NonNullable<AskLine["straight"]> } | undefined): void;
+  straight(msgSeq: number, line: { taskId: string; title: string; phase: NonNullable<AskLine["straight"]>; helps?: boolean } | undefined): void;
   /** D360: a member held in a group's line opened as this task. */
   heldOpened(key: string, taskId: string): void;
   /** The lines under a message. */
@@ -188,7 +188,7 @@ export function createAsks(d: AsksDeps): Asks {
     straight(msgSeq, line) {
       const had = byMsg.get(msgSeq);
       if (line) {
-        const l: AskLine = { words: cutWords(line.title), taskId: line.taskId, state: line.phase === "answered" ? "done" : "working", straight: line.phase };
+        const l: AskLine = { words: cutWords(line.title), taskId: line.taskId, state: line.phase === "answered" ? "done" : "working", straight: line.phase, ...(line.helps ? { helps: true as const } : {}) };
         if (had?.lines.length === 1 && JSON.stringify(had.lines[0]) === JSON.stringify(l)) return;
         byMsg.set(msgSeq, { stream: had?.stream ?? streamOf(msgSeq), lines: [l] });
         trim();

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.347 - 2026-12-30
+
+<!-- whats-new
+zh: 任务正忙时问它一句，也很快有回答：它顾不上，Ducter 先答
+en: Ask while a task is busy and hear back soon: if it can't answer, Ducter does
+-->
+
+**A question gets an answer soon**
+- Ask something while a task is deep in a long step, and you no longer wait in silence until the step is over. The task has
+  45 seconds; then Ducter answers from what is known so far, and says plainly what isn't known yet. The line under your
+  message says so: "It's busy, I'll answer".
+- The task still has your words and does what you asked for. Its own answer comes too: at once when it says little, later when
+  it talks a lot, usually by the time it stops working. So now and then you read the same thing twice.
+- Ask about something Ducter itself told you, and Ducter explains it, not the task.
+- Ask about a task you stopped, and Ducter answers while the task stays stopped.
+- What a task says about its work on the way stays in the opened task, so your conversation isn't filled with it.
+
 ## 0.1.346 - 2026-12-30
 
 <!-- whats-new
