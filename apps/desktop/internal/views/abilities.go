@@ -34,6 +34,8 @@ type devicesState struct {
 	ability  string // the ability in the detail card
 	removing string // the ability whose 取下 is being confirmed
 	fx       *equipFx
+	// mendLand: the card opens scrolled to why its browser can't start, once.
+	mendLand bool
 	// acp (D772): a computer's own ACP agents on its card (devacp.go).
 	acp acpDevState
 	// optimistic: abilities the server said yes to, until its next
@@ -106,6 +108,7 @@ type equipFx struct {
 // OpenDevices shows Your devices and abilities, asking the server for them
 // (and to keep them fresh while this socket lives).
 func (a *App) OpenDevices() {
+	a.dev.mendLand = false
 	a.Route = RouteDevices
 	a.ghr.asked = "" // D1145: each opening asks where the computer stands
 	a.send(protocol.DevicesReq{T: "devices"})

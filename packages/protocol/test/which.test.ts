@@ -20,7 +20,7 @@ test("a Windows path stays as it is; a bare name is looked up on PATH", () => {
   expect(resolveArgv(["git", "status"], { Path: "" })[0]).toBe("git"); // not found: kept, so the spawn fails as before
 });
 
-test("D-PENDING-BROWSER: a process ended by a signal has ended", async () => {
+test("D1230: a process ended by a signal has ended", async () => {
   const p = Bun.spawn(["/bin/sh", "-c", "kill -ABRT $$"], { stdout: "ignore", stderr: "ignore" });
   expect(hasEnded({ exitCode: null, signalCode: null })).toBe(false);
   await p.exited;

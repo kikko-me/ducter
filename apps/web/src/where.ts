@@ -129,6 +129,8 @@ export function replacesReason(reason: string): string | undefined {
   return t("replaces.reason", (task && title(task).trim()) || id);
 }
 
+/** D1230: the computer whose browser a held task waits for (its name), else undefined. */
+export const browserHeldOn = (reason: string | undefined): string | undefined => /^browser:mend:(.+)$/.exec(reason ?? "")?.[1];
 /** A task waiting on its computer, in words (the runner's device:asleep / device:unreachable reasons). */
 export function deviceWait(reason: string): string | undefined {
   const asleep = /^device:asleep:(.+)$/.exec(reason);
@@ -139,7 +141,7 @@ export function deviceWait(reason: string): string | undefined {
   if (room) return t("where.waiting.room", room[1]);
   const closing = /^device:closing:(.+)$/.exec(reason); // D1165
   if (closing) return t("wait.closing", closing[1] === "local" ? computerName("local") : closing[1]);
-  const browser = /^browser:mend:(.+)$/.exec(reason); // D-PENDING-BROWSER
+  const browser = /^browser:mend:(.+)$/.exec(reason); // D1230
   if (browser) return t("wait.browser", browser[1]);
   if (reason === "browser:native_missing") return t("wait.native_missing"); // D207
   return undefined;

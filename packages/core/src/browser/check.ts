@@ -63,6 +63,9 @@ export async function checkBrowser(host: BrowserHost, setup: CheckSetup, profile
   }
 }
 
+/** A line to run is the person's: an agent is told where they find it, never the line. */
+const ON_CARD = "Only the user can mend it, with the one line this computer's card in Your devices shows them; browsing comes back by itself then.";
+
 /** The check, in one line for a model (the partner says it to the user in their words). */
 export function checkLine(c: BrowserCheck): string {
   const secs = (c.ms / 1000).toFixed(1);
@@ -74,11 +77,11 @@ export function checkLine(c: BrowserCheck): string {
     case "installing":
       return "Ducter's own browser is being installed on this machine right now; check again in a minute.";
     case "deps":
-      return `Ducter's own browser is installed but needs system libraries first; the user runs this once: ${c.message}`;
+      return `Ducter's own browser is installed but needs system libraries first. ${ON_CARD}`;
     case "sandbox":
-      return `Ducter's own browser is installed, but this system doesn't let it start its sandbox; the user runs this once on this computer, and browsing comes back by itself: ${c.message}`;
+      return `Ducter's own browser is installed, but this system doesn't let it start its sandbox. ${ON_CARD}`;
     case "image":
-      return `This container's image lacks what Ducter's own browser needs; a newer image has it. The user runs this in the folder with compose.yaml: ${c.message}`;
+      return `This container's image lacks what Ducter's own browser needs; a newer image has it. ${ON_CARD}`;
     default:
       return `Doesn't work yet: ${c.browser ? aboutLine(c.browser) : "Ducter's own browser"} failed: ${c.message ?? "no reason given"}.`;
   }

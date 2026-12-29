@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.342 - 2026-12-29
+
+<!-- whats-new
+zh: 服务器上的浏览器打不开时，我会说清原因和修法，修好就接着做
+en: When a server's browser can't start, I tell you why and how to mend it
+-->
+
+**A server's browser that can't start**
+- When a task needs the browser on a computer and it can't start, Ducter tells you once why, with the one line to copy when
+  there is one. Before, tasks only said the browser took too long, and kept trying.
+- Once it's mended, the tasks that were waiting carry on by themselves. No restart, and nothing to tap. (A computer with an
+  older Ducter needs one tap on **Try again** on its card.)
+- If yours is already in this state, Ducter finds it after this update and says so on that computer's card in **Your devices**. That includes a
+  Ducter that was moved to another computer or user, restored, or whose system was upgraded.
+- **See how to mend it** on a waiting task opens that computer's card at the line. `ducter doctor` says it too.
+- Ducter never runs the line for you, and never starts the browser without its security sandbox.
+
 ## 0.1.341 - 2026-12-29
 
 <!-- whats-new

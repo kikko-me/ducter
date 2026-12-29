@@ -170,6 +170,8 @@ export type InstallResult =
 /** Where Ubuntu 23.10+ keeps the switch that stops unprivileged user namespaces (AppArmor). */
 export const USERNS_SWITCH = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
 export const APPARMOR_PROFILE = "/etc/apparmor.d/ducter-chrome";
+/** A path a quoted AppArmor name holds as it is: nothing of its patterns ([]{}*?^,), variables (@{) or escapes, no control character. */
+const PLAIN_FOLDER = /^[^\[\]{}*?^,@"\\\p{Cc}]+$/u;
 
 /**
  * Ubuntu 23.10+ (24.04: hel-like servers) stops unprivileged user namespaces with AppArmor, so a
@@ -178,8 +180,9 @@ export const APPARMOR_PROFILE = "/etc/apparmor.d/ducter-chrome";
  * versions Ducter installs, so the next Chrome needs no second line. Found by the E2E rig (D172).
  * AppArmor matches the real path, and one written for another data folder allows nothing here, so
  * the line always names the Chrome that failed (`chrome`; one Ducter didn't install, by itself).
+ * undefined: the folder's name has a character AppArmor reads as a pattern or an end, so no line is right for it.
  */
-export function sandboxCommand(dataDir: string, chrome?: string): string {
+export function sandboxCommand(dataDir: string, chrome?: string): string | undefined {
   const real = (p: string) => {
     try {
       return realpathSync(p);
@@ -191,8 +194,12 @@ export function sandboxCommand(dataDir: string, chrome?: string): string {
   const exe = chrome ? real(chrome) : undefined;
   const from = exe ? relative(dir, exe) : "";
   const mine = !exe || (!from.startsWith("..") && !isAbsolute(from));
+  const base = mine ? dir : exe;
+  if (!PLAIN_FOLDER.test(base)) return undefined;
   const glob = mine ? join(dir, "*", "chrome-linux*", "chrome") : exe;
-  const profile = `abi <abi/4.0>,\\ninclude <tunables/global>\\nprofile ducter-chrome ${glob} flags=(unconfined) {\\n  userns,\\n}\\n`;
+  // Quoted for AppArmor, then for printf's format, the double quotes around it, and the single ones around all of it.
+  const inside = (/^[\w./*-]+$/.test(glob) ? glob : `"${glob}"`).replaceAll("%", "%%").replace(/[\\"$`]/g, "\\$&").replaceAll("'", `'\\''`);
+  const profile = `abi <abi/4.0>,\\ninclude <tunables/global>\\nprofile ducter-chrome ${inside} flags=(unconfined) {\\n  userns,\\n}\\n`;
   return `sudo sh -c 'printf "${profile}" > ${APPARMOR_PROFILE} && apparmor_parser -r ${APPARMOR_PROFILE}'`;
 }
 
@@ -218,9 +225,11 @@ async function librariesCommand(chrome: string, exec: Exec): Promise<{ command: 
 async function withCommand(t: BrowserTrouble, { chrome, profileDir, restricted = usernsRestricted() }: LaunchOptions): Promise<BrowserTrouble> {
   if (t.why === "sandbox") {
     // <dataDir>/browser-profiles/<name>, or <dataDir>/browser/check-profile.
-    return restricted ? { ...t, command: sandboxCommand(dirname(dirname(profileDir)), chrome) } : { ...t, detail: "No usable sandbox!" };
+    if (!restricted) return { ...t, detail: "No usable sandbox!" };
+    const command = sandboxCommand(dirname(dirname(profileDir)), chrome);
+    return command ? { ...t, command } : { ...t, detail: `No usable sandbox! The line that would allow it can't be written safely for a folder named ${dirname(dirname(profileDir))}: Ducter's folder needs a name of plain letters and digits` };
   }
-  if (t.why === "profile") {
+  if (t.why === "unknown" && /profile appears to be in use/i.test(t.detail ?? "")) {
     // Another computer's name on the lock (this one renamed, or the folder copied from there): Ducter can't know that
     // nobody there has it open, so it says how to take the lock off and never does it by itself.
     try {
@@ -395,6 +404,10 @@ export interface LaunchOptions {
    * password is answered over CDP (proxy-auth.ts), never a flag.
    */
   exit?: ExitProxy;
+  /** Ends the Chrome it started, at once. */
+  signal?: AbortSignal;
+  /** Its process, the moment it is there. */
+  spawned?: (pid: number) => void;
   /** Test seam: AppArmor stops a normal user's sandbox here (default: read from the system). */
   restricted?: boolean;
   /** More flags (DUCTER_CHROME_FLAGS: demos and tests, e.g. --host-resolver-rules). */
@@ -477,13 +490,31 @@ export async function quitStale(profileDir: string, exec: Exec = defaultExec, he
   return true;
 }
 
+/** Whether a program that runs here has this profile open: its lock names one (quitStale has quit Ducter's own). */
+function heldHere(profileDir: string): boolean {
+  try {
+    const lock = readlinkSync(join(profileDir, "SingletonLock"));
+    const at = lock.lastIndexOf("-");
+    const pid = Number(lock.slice(at + 1));
+    if (lock.slice(0, at) !== hostname() || !(pid > 1)) return false;
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (e) {
+      return (e as { code?: string }).code === "EPERM"; // another user's
+    }
+  } catch {
+    return false;
+  }
+}
+
 /** Start Chrome on a profile and wait for its DevTools endpoint. One that ended with no known cause, or for memory, is started once more. */
 export async function launchChrome(o: LaunchOptions, timeoutMs = 20_000): Promise<Launched> {
   try {
     return await launchOnce(o, timeoutMs);
   } catch (e) {
     const why = troubleOf(e)?.why;
-    if (why !== "unknown" && why !== "memory") throw e;
+    if ((why !== "unknown" && why !== "memory") || o.signal?.aborted) throw e;
     await Bun.sleep(500);
     return launchOnce(o, timeoutMs);
   }
@@ -498,6 +529,8 @@ async function launchOnce(o: LaunchOptions, timeoutMs: number): Promise<Launched
   let downloads: string | undefined;
   let proc: ReturnType<typeof Bun.spawn>;
   const killed = oomKills();
+  const stopped = () => new Error("Ducter stopped while its browser was starting");
+  if (o.signal?.aborted) throw stopped();
   try {
     mkdirSync(o.profileDir, { recursive: true, mode: 0o700 });
     await quitStale(o.profileDir);
@@ -506,18 +539,23 @@ async function launchOnce(o: LaunchOptions, timeoutMs: number): Promise<Launched
     if (downloads) mkdirSync(downloads, { recursive: true, mode: 0o700 });
     const run = chromeRun(o.chrome, chromeArgs(o), { root: o.root, write: [o.profileDir, ...(downloads ? [downloads] : [])], bare: o.yes === "none" });
     writeFileSync(logFile, "", { mode: 0o600 }); // an earlier start's words are never read as this one's
+    if (o.signal?.aborted) throw stopped();
     proc = Bun.spawn(run.argv, { ...(run.env ? { env: run.env } : {}), stdout: "ignore", stderr: Bun.file(logFile), stdin: "ignore" });
   } catch (e) {
     if ((e as { code?: string }).code === "ENOSPC") throw new BrowserTroubleError({ why: "disk" });
     throw e;
   }
+  // At once, not at the next look: the process that stops may be gone by then.
+  o.signal?.addEventListener("abort", () => proc.kill("SIGKILL"), { once: true });
+  o.spawned?.(proc.pid);
   const until = Date.now() + timeoutMs;
   const { parseActivePort } = await import("./cdp.ts");
   while (Date.now() < until) {
+    if (o.signal?.aborted) throw stopped();
     // A process ended by a signal has no exit code: a server's Chrome died in a quarter of a second, and was waited for.
     if (hasEnded(proc)) {
       const free = freeOn(o.profileDir);
-      const trouble = troubleFrom({ code: proc.exitCode, signal: proc.signalCode === null ? null : String(proc.signalCode), log: readOr(logFile) ?? "", ...(free !== undefined ? { free } : {}), oom: killed !== undefined && (oomKills() ?? 0) > killed });
+      const trouble = troubleFrom({ code: proc.exitCode, signal: proc.signalCode === null ? null : String(proc.signalCode), log: readOr(logFile) ?? "", ...(free !== undefined ? { free } : {}), oom: killed !== undefined && (oomKills() ?? 0) > killed, held: heldHere(o.profileDir) });
       throw new BrowserTroubleError(await withCommand(trouble, o));
     }
     if (existsSync(portFile)) {
@@ -530,13 +568,53 @@ async function launchOnce(o: LaunchOptions, timeoutMs: number): Promise<Launched
   throw new Error("Chrome didn't open its DevTools port in time");
 }
 
+const runs = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/**
+ * The Chrome of a check whose Ducter was killed under it: ended by the pid it left ("<chrome> <ducter>"), when that
+ * is still a Chrome on this folder. One another Ducter is running now (`ducter doctor` beside the app) is waited for.
+ */
+async function quitCheck(profileDir: string, pidFile: string): Promise<void> {
+  const left = () => (readOr(pidFile) ?? "").split(" ").map(Number);
+  for (let i = 0; i < 250; i++) {
+    const [, by] = left();
+    if (!by || by === process.pid || !runs(by)) break;
+    await Bun.sleep(100);
+  }
+  const [pid = 0] = left();
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return;
+  const ps = await defaultExec(["ps", "-o", "command=", "-p", String(pid)], { timeoutMs: 5_000 });
+  if (ps.code !== 0 || !ps.out.includes(`--user-data-dir=${profileDir}`)) return;
+  try {
+    process.kill(pid, "SIGKILL"); // its profile is thrown away: nothing to save
+  } catch {
+    /* gone */
+  }
+}
+
+function keepPid(pidFile: string, pid: number) {
+  try {
+    writeFileSync(pidFile, `${pid} ${process.pid}`, { mode: 0o600 });
+  } catch {
+    /* a full disk: the check itself says so */
+  }
+}
+
 /** One headless start on a throwaway profile: the version CDP answers, why it can't start, or undefined (it said nothing). */
-export async function checkChrome(chrome: string, dataDir: string, platform: string = process.platform): Promise<string | BrowserTrouble | undefined> {
+export async function checkChrome(chrome: string, dataDir: string, platform: string = process.platform, signal?: AbortSignal): Promise<string | BrowserTrouble | undefined> {
   const profileDir = join(browserDir(dataDir), "check-profile");
+  const pidFile = `${profileDir}.pid`;
+  await quitCheck(profileDir, pidFile);
   rmSync(profileDir, { recursive: true, force: true });
   let launched: Launched | undefined;
   try {
-    launched = await launchChrome({ chrome, profileDir, platform, root: process.getuid?.() === 0, yes: containerYes(dataDir) });
+    launched = await launchChrome({ chrome, profileDir, platform, root: process.getuid?.() === 0, yes: containerYes(dataDir), ...(signal ? { signal } : {}), spawned: (pid) => keepPid(pidFile, pid) });
     const { connectCdp } = await import("./cdp.ts");
     const cdp = await connectCdp(launched.wsUrl);
     const v = await cdp?.send("Browser.getVersion").catch(() => undefined);
@@ -549,5 +627,6 @@ export async function checkChrome(chrome: string, dataDir: string, platform: str
     launched?.proc.kill();
     await launched?.proc.exited;
     rmSync(profileDir, { recursive: true, force: true });
+    rmSync(pidFile, { force: true });
   }
 }

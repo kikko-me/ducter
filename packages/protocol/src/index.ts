@@ -3417,7 +3417,7 @@ export type AbilityState = "on" | "off" | "unavailable" | "later";
  * that gets a newer one; browser_experiment = in that image it is an experiment and asks once per computer;
  * browser_unfenced = the same question where the system can't hold Chrome apart from what Ducter keeps there
  * either. Both wait for a second, informed tap (ability with anyway: true); browser_failed = the install failed (detail).
- * D-PENDING-BROWSER: it is there and can't start, judged by starting it: browser_disk = its disk is full, browser_memory =
+ * D1230: it is there and can't start, judged by starting it: browser_disk = its disk is full, browser_memory =
  * the system stops it for memory, browser_start = for another reason (detail: Chrome's own words). These
  * and deps, sandbox and image clear by themselves once it starts again.
  * D157: worker_old = the Ducter on that computer is from before workers browsed (update it there);
@@ -3704,8 +3704,10 @@ export interface DeviceAbility {
    * own browser (cua-driver).
    */
   where?: "chrome" | "ducter";
-  /** web on through the user's own Chrome (D-PENDING-BROWSER): Ducter's own browser, which some tasks still need, can't start here. */
-  own?: { reason: AbilityReason; detail: string };
+  /** web on through the user's own Chrome (D1230): Ducter's own browser, which some tasks still need, can't start here. */
+  own?: { reason: AbilityReason; detail: string; line?: string; /** a bare one starts: only the one a waiting task needs doesn't */ only?: true };
+  /** web only: a Ducter from before D1230 there doesn't look again by itself, so the person taps Try again once they ran the line. */
+  tap?: true;
   /** web only: Ducter's browser in its container, an experiment; the chip says so. */
   experimental?: true;
   /** web only (D151): Ducter is installing its own browser on this device right now. phone (D217) too. */

@@ -233,7 +233,7 @@ test("a wait for a program on its own computer is work under way while a recent 
   expect(truthOf({ now, card: { ...(card as object), attention: "needs_you", waitsFor: "Which login page, the old or the new one?" } as never, waiter: { reason: "x", check: { argv: ["pgrep", "x"], succeedWhen: { exitCode: 1 } }, ...seen } }).state).toBe("needs_you");
 });
 
-test("D-PENDING-BROWSER: a task held for a browser that can't start is the person's at once, with where to look", () => {
+test("D1230: a task held for a browser that can't start is the person's at once, with where to look", () => {
   const card = { taskId: "t1", title: "Read the page", attention: "blocked", residency: "warm", reason: "browser:mend:studio", place: { kind: "browser" }, openedAt: new Date(1e12).toISOString(), updatedAt: new Date(1e12).toISOString() } as any;
   expect(truthOf({ now: 1e12 + 1000, card, lang: "en" } as any)).toMatchObject({ state: "needs_you", needs: "stopped", waitsFor: expect.stringContaining("The browser on studio can't start") });
 });

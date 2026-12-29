@@ -375,7 +375,7 @@ async function serverChecks(host: Host, c: Mk, opts: DoctorOptions): Promise<Che
   return [...runsAs, ...(service ? [service] : []), devices, ...(browser ? [browser] : []), pdf, ...(clock ? [clock] : []), await memoryCheck(host, c, opts)];
 }
 
-/** D-PENDING-BROWSER: Ducter's own browser here, and the one line that mends it. */
+/** D1230: Ducter's own browser here, and the one line that mends it. */
 function browserCheckOf(t: BrowserTrouble | undefined, c: Mk): Check {
   if (!t) return c("browser", "check.browser", "ok", false, "check.browser.ok");
   const known = (t.why === "sandbox" && !!t.command) || t.why === "libraries" || t.why === "disk" || t.why === "memory";

@@ -3,6 +3,8 @@
 // status line, its AI agents as coins whose detail opens in place, its abilities as chips, one
 // line of how it is connected (⋯ opens the connections in place), Ducter's version only with an
 // update, one 断开这台 {device}. Every control here is a shared one (controls.tsx).
+import { SFState } from "./set-land.ts";
+import { computerOf } from "./where.ts";
 import { MOVE_PANE, MoveRow, MoveSettings } from "./move-settings.tsx";
 import { KeyRow } from "./settings-more.tsx";
 import { PhoneBlock, PhoneInfo, startInstall } from "./phone-use.tsx";
@@ -146,6 +148,14 @@ export function DevicesSection({ open, setOpen }: { open: string | null; setOpen
   useEffect(() => {
     if (A.S.welcomed) A.send({ t: "devices" });
   }, []);
+  const to = SFState.land?.dev;
+  useEffect(() => {
+    // D1230: a landing on one computer's card opens it (SetLanding finds the part).
+    const dv = to && A.devices?.length ? computerOf(to) : undefined;
+    if (!dv) return;
+    delete SFState.land?.dev;
+    setOpen(`dev:${dv.id}`);
+  }, [to, !!A.devices?.length]);
   // D347: the sheet doesn't wait for the list (the partner's card opens it before Devices has come).
   if (A.lend) return <LendSheet />;
   if (open === MOVE_PANE) return <MoveSettings close={() => setOpen(null)} />;
@@ -665,11 +675,16 @@ function CoinDetail({ dv, h }: { dv: DeviceView; h: DeviceHarness }) {
 
 // ---------- what it can do ----------
 
+/** The reasons whose detail is the one line to run. */
+const LINE_WHY: ReadonlySet<string> = new Set(["browser_deps", "browser_sandbox", "browser_image"]);
+
 function Chips({ dv, go }: { dv: DeviceView; go: (id: string) => void }) {
   const [info, setInfo] = useState("");
   const chips = chipsFor(dv, A.devices ?? []);
   if (!chips.length) return null;
   const web = dv.abilities.find((a) => a.id === "web");
+  // D1230: Ducter's own browser can't start: on its own chip, or beside a 上网 that is on (the person's Chrome, or only a task's browser).
+  const stuck = web?.own ?? (web?.where === "ducter" && web.state === "unavailable" && web.reason !== "env_off" ? web : undefined);
   const about = (id: string) => (id === "web" && web?.where === "chrome" ? "ability.web.about.chrome" : id === "web" && web?.where === "ducter" ? (web.experimental ? "ability.web.about.container" : "ability.web.about.ducter") : id === "phone" && chips.find((c) => c.id === id)?.look === "later" ? "ability.phone.later" : id === "computer" && chips.find((c) => c.id === id)?.look === "later" ? "ability.computer.later" : `ability.${id}.about`);
   const set = (id: string, on: boolean) => A.send({ t: "ability", device: dv.id, ability: id as "web", on });
   // D228: From outside on the home: failed shows as failed; being set up or kept off is no "+".
@@ -715,10 +730,11 @@ function Chips({ dv, go }: { dv: DeviceView; go: (id: string) => void }) {
       <PhoneBlock dv={dv} />
       <ComputerBlock dv={dv} />
       {web?.where === "ducter" && web.setup === "installing" && <div class="dc-note">{t("web.installing")}</div>}
-      {web?.where === "ducter" && web.state === "unavailable" && web.reason !== "env_off" && (
-        <div class="dc-note">
-          {web.reason === "browser_deps" ? t("web.deps") : web.reason === "browser_sandbox" ? t("web.sandbox") : web.reason === "browser_image" ? t("web.image") : web.reason === "browser_unfenced" ? t("web.unfenced") : web.reason === "browser_experiment" ? t("web.experiment") : web.reason === "browser_disk" ? t("web.disk") : web.reason === "browser_memory" ? t("web.memory") : t(web.reason === "browser_start" ? "web.start" : "web.failed", web.detail ?? "")}
-          {(web.reason === "browser_deps" || web.reason === "browser_sandbox" || web.reason === "browser_image") && <CopyLine text={web.detail ?? ""} kind="line" />}
+      {stuck && web && (
+        <div class="dc-note mend">
+          {LINE_WHY.has(stuck.reason ?? "") ? t(`web.${stuck.reason!.slice("browser_".length)}${web.tap ? ".tap" : ""}`) : web.reason === "browser_unfenced" ? t("web.unfenced") : web.reason === "browser_experiment" ? t("web.experiment") : stuck.reason === "browser_disk" ? t("web.disk") : stuck.reason === "browser_memory" ? t("web.memory") : t(stuck.reason === "browser_start" ? "web.start" : "web.failed", stuck.detail ?? "")}
+          {web.own?.line && <div class="small">{t("web.start.line")}</div>}
+          {(LINE_WHY.has(stuck.reason ?? "") || web.own?.line) && <CopyLine text={web.own?.line ?? stuck.detail ?? ""} kind="line" />}
           <div class="acts">
             {web.reason === "browser_unfenced" || web.reason === "browser_experiment" ? (
               <>

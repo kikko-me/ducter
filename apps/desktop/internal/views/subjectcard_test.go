@@ -77,7 +77,7 @@ func TestSubjectCardUnderTheMessage(t *testing.T) {
 	}
 }
 
-// A reason that is a code of the runner's is said in words on the card (D-PENDING-BROWSER).
+// A reason that is a code of the runner's is said in words on the card (D1230).
 func TestSubjectCardSaysTheWaitInWords(t *testing.T) {
 	app := subjectCardApp(t, i18n.EN)
 	for _, r := range []string{"browser:mend:studio", "device:asleep:studio", "device:unreachable:studio"} {

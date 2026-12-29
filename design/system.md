@@ -1667,30 +1667,40 @@ so the main process holds one.
   `<dataDir>/browser/*/chrome-linux*/chrome` only, a glob so Chrome's next version needs nothing)
   and loads it; the card words it as "this system doesn't let Chrome start its security sandbox".
   The sandbox stays on; on a computer Ducter never falls back to `--no-sandbox` for a normal user.
-  AppArmor matches a real path, so the line always names the Chrome that failed (D-PENDING-BROWSER).
+  AppArmor matches a real path, so the line always names the Chrome that failed (D1230).
   Only in its container image, where Docker lets no sandbox start, a fence stands in,
   as an experiment the person turns on themselves (D1228, `box.md`). Then one
   headless start that must answer CDP. Devices drives it (`setAbility web on`), and so does `ducter ability add browser`.
-- **Whether it can start, and why not (D-PENDING-BROWSER; `trouble.ts`, `can-start.ts`, `mend.ts`):**
+- **Whether it can start, and why not (D1230; `trouble.ts`, `can-start.ts`, `mend.ts`):**
   - *The cause.* A Chrome that ended is told by how it ended (an exit code **or a signal**: `hasEnded`) and by its own
-    log: `sandbox`, `libraries`, `image`, `disk`, `memory`, `profile` (another program holds that profile), else
-    `unknown` with its last telling line. `unknown` and `memory` are started once more first. One still running with no
-    port is a real timeout and has no cause. `BrowserTroubleError.code` carries the cause over a worker's socket.
+    log: `sandbox`, `libraries`, `image`, `disk` (only when the folder's own disk is out of room), `memory`,
+    `profile` (only when a program that runs here holds it), else `unknown` with its last telling line. `unknown` and `memory` are started once more first. One still running with no
+    port is a real timeout and has no cause. `BrowserTroubleError.code` and `.trouble` carry the cause over a worker's socket.
+    The line to run is never in an error, a tool's answer or `browser_check`: only the person is shown it.
   - *Judged by starting it.* `browser/can-start.json` keeps what the last start proved, under a hash of what it stood on:
     the user, the computer (`machine-id`), the system (release, kernel, the AppArmor switch) and the Chrome's path and version.
     No proof (a home from before this) or another hash: one start on a throwaway profile, in the background. A start a task needed
-    counts too. The folder isn't carried by a move or a backup; a restored copy's proof doesn't match.
+    that worked counts too; one that failed asks for a bare start at once, and only when that fails as well is it the computer's.
+    On a computer where nothing is judged ahead (a Mac), a trouble that was met is looked at like anywhere. The check's Chrome
+    ends with Ducter (`check-profile.pid` names one a killed Ducter left, for the next check to end). The folder isn't carried by a move or a backup; a restored copy's proof doesn't match.
   - *Mended.* While it can't start, the switch, the profile's file, the library cache and the disk are read every 15 s; one
-    changed, and Chrome is tried (for a minute, since the file is written before it is loaded); without a change, every 30 minutes
-    (memory: 5). No restart, no tap.
+    changed, and Chrome is tried (for a minute, since the file is written before it is loaded); without a change, after 10
+    minutes, then twice as long each time, 6 hours at most (`againAfter`), a Chrome that never answers too. No restart, no tap.
   - *Who knows.* `setup()` says `trouble`, so 上网 is `unavailable` with its reason (`browser_disk`, `browser_memory`,
     `browser_start` are new), `candidates.ts` places nothing there, `ducter doctor` and `browser check` say it. A worker
     sends its abilities before the task's error leaves it. Where 上网 is on through the person's own Chrome, `own` carries it.
-  - *The person* gets one message for each cause and computer, with the line to run (`browser/told.json`), found by
-    itself or met by a task; not while they look at the card they just tapped. Another computer that can browse is named only when
-    the work is tied to none.
+  - *The person* gets one message for each cause (never Chrome's changing words) and computer, with the line to run
+    (`browser/told.json`), in each partner's conversation that has a task waiting. With none waiting the card is enough. Another
+    computer that can browse is named only when the work is tied to none. A worker older than this doesn't look again by itself
+    (`tap`), so its words say to tap Try again.
+  - *The line* is quoted for AppArmor, `printf` and the shell. A folder whose name AppArmor would read as a pattern gets words instead.
   - *The task* hears the cause, not the line, and that Ducter holds it: `blocked` with `browser:mend:<computer>`, set again
-    when its turn ends (no nudge), `needs_you` in truth. When that computer's 上网 is on again it is told to go on; a start that met it is started again.
+    when its turn ends (no nudge), `needs_you` in truth. It waits for its own launch: that computer, that profile, with its flags and Exit. That launch
+    is what is tried again (when the computer's own trouble is over, when the person taps Try again, else at the growing gap), and
+    the task is told to go on, or a refused start (an errand's too) is started again, once for each time it has really started.
+    A launch that fails where a bare one works is on the card as `own.only`. Not told: a task the person stopped, one whose
+    question is open (told after the answer), one whose browser answered it. A computer that is removed: `device:unreachable`. Its
+    ways on are `mendBrowser` (web `set-land.ts`, Mac `sites.go`), that computer's card at the line, and Put down; never Continue.
 - **Tools (`tools.ts`):** `browser_open, _read, _click, _type, _press, _scroll, _do, _back, _tabs,
   _screenshot, _ask_sign_in, _at_checkout` (D436; `_ask_sign_in` takes `step` for any step that is the person's) on Ducter's MCP, `registerWhen` only for tasks the runner attached
   (`DucterBrowserPort.attach` in the sidecar's `ready`, `release` on done). Each task works in

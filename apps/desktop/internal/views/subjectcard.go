@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -88,7 +89,11 @@ func (a *App) subjectCardRow(c *ui.Context, card protocol.SubjectCard, rt *reply
 		}
 		// A click on the pebble replies; anywhere else on the card opens its task.
 		if row.Clicked() && (rt == nil || a.rp.held != rt.key()) {
-			a.OpenTask(card.TaskID)
+			if comp, held := strings.CutPrefix(card.Line, browserHold); held && card.State == protocol.SubjectWaiting {
+				a.mendBrowser(comp)
+			} else {
+				a.OpenTask(card.TaskID)
+			}
 		}
 	}
 	row.Label(card.Title + ": " + word)

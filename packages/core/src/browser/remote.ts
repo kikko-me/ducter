@@ -122,7 +122,7 @@ export function workerBrowserOps(o: WorkerBrowserOptions): { ops: Record<string,
           if (t) await o.heard?.(t);
           throw e;
         });
-        await o.heard?.(undefined);
+        void o.heard?.(undefined);
         const direct = await connect(launched.wsUrl);
         if (!direct) {
           launched.proc.kill();
@@ -216,7 +216,7 @@ export function tunnelCdp(link: WorkerLink, key: string): CdpConn {
  */
 export function remoteBrowserHost(
   link: WorkerLink,
-  o: Pick<HostOptions, "dataDir" | "lang" | "idleMs" | "env"> & {
+  o: Pick<HostOptions, "dataDir" | "lang" | "idleMs" | "env" | "onStart"> & {
     version?: () => string | undefined;
     /** D840: the worker's own Exit as it last said it (its hello): its launch gets the password for that proxy. */
     exitOf?: () => ExitView | undefined;
@@ -229,6 +229,7 @@ export function remoteBrowserHost(
     dataDir: o.dataDir,
     ...(o.lang ? { lang: o.lang } : {}),
     ...(o.idleMs ? { idleMs: o.idleMs } : {}),
+    ...(o.onStart ? { onStart: o.onStart } : {}),
     remote: true,
     device: () => link.name,
     // The worker says whether its Chrome is there (its 上网); starting it answers for sure.

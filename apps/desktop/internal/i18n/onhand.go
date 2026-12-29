@@ -10,6 +10,9 @@ var zhOnhand = Table{
 	// D915: one item names itself; an item with no card of its own says what is asked.
 	"door.line.one":           "「%s」在等你",
 	"door.line.stopped":       "「%s」停下了",
+	"door.line.browser":       "「%s」在等浏览器",
+	"onhand.brief.browser":    "「%s」在等 %s 上的浏览器：它打不开，修好就接着做。",
+	"onhand.brief.browser.go": "看怎么修",
 	"needs.keep.paused":       "我先暂停了它，要接着跑吗？",
 	"needs.keep.look":         "先看看",
 	"needs.keep.open":         "打开看看",
@@ -315,6 +318,12 @@ var zhOnhand = Table{
 	"pr.merge.waits":        "好，%s 能合并时就合并",
 	"onhand.prs.see":        "看 PR",
 	"onhand.prs.sep":        "、",
+
+	// D1230: that computer's card.
+	"ability.reason.browser_line":        "如果确定没有别的程序在用它，运行下面这行就能打开。",
+	"ability.reason.browser_deps.tap":    "这台还缺 Chrome 要用的几个系统库。在这台上运行一次下面这行，再点「再试一次」。",
+	"ability.reason.browser_sandbox.tap": "这台的系统不让 Chrome 开它的安全沙盒。在这台上运行一次下面这行（只给 Ducter 的 Chrome 放行），再点「再试一次」。",
+	"ability.reason.browser_image.tap":   "这个容器的镜像旧了，缺 Chrome 要用的系统库，新镜像里有。在放 compose.yaml 的文件夹里运行下面这行，再试一次。",
 }
 
 var enOnhand = Table{
@@ -323,6 +332,9 @@ var enOnhand = Table{
 	// D915: one item names itself; an item with no card of its own says what is asked.
 	"door.line.one":                 "“%s” is waiting on you",
 	"door.line.stopped":             "“%s” has stopped",
+	"door.line.browser":             "“%s” is waiting for the browser",
+	"onhand.brief.browser":          "“%s” is waiting for the browser on %s: it can't start, and this carries on once it's mended.",
+	"onhand.brief.browser.go":       "See how to mend it",
 	"needs.keep.paused":             "I paused it. Resume it?",
 	"needs.keep.look":               "Look first",
 	"needs.keep.open":               "Open",
@@ -620,6 +632,12 @@ var enOnhand = Table{
 	"pr.merge.waits":                "OK, %s merges as soon as it can",
 	"onhand.prs.see":                "See the PR",
 	"onhand.prs.sep":                ", ",
+
+	// D1230: that computer's card.
+	"ability.reason.browser_line":        "If you're sure no other program is using it, this line lets it open.",
+	"ability.reason.browser_deps.tap":    "Chrome needs a few system libraries this device doesn't have yet. Run this line on it once, then tap Try again.",
+	"ability.reason.browser_sandbox.tap": "This system doesn't let Chrome start its security sandbox. Run this line on it once (it allows only Ducter's Chrome), then tap Try again.",
+	"ability.reason.browser_image.tap":   "This container's image is older than Chrome needs; a newer one has the system libraries. Run this line in the folder with compose.yaml, then try again.",
 }
 
 func init() {

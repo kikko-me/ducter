@@ -12,7 +12,7 @@ const ZW = /[​⁠­]/g;
 export const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(ZW, "").replace(/%(\[\d+\])?[sd]/g, " ").trim();
 
 /** Where a jump is landing: the pane, the words its row draws, and its group's heading. */
-export type Landing = { id: string; page: Page; own: string[]; near?: string; at: number };
+export type Landing = { id: string; page: Page; own: string[]; near?: string; at: number; /** The part itself, by its mark, on a device's own card (opened by DevicesSection). */ sel?: string; dev?: string };
 
 export const SFState: { land?: Landing } = {};
 
@@ -25,4 +25,10 @@ export function landOn(page: Page, titles: string[], near?: string, id = "") {
   const own = titles.map(norm).filter(Boolean);
   SFState.land = own.length || near ? { id, page, own, ...(near ? { near: norm(near) } : {}), at: Date.now() } : undefined;
   A.openSettings(page);
+}
+
+/** D1230: that computer's card in Your devices, at the line that mends its browser. */
+export function mendBrowser(computer: string) {
+  SFState.land = { id: "mend", page: "devices", own: [], at: Date.now(), sel: ".dc-note.mend", dev: computer };
+  A.openSettings("devices");
 }

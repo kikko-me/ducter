@@ -385,7 +385,7 @@ func (a *App) computerWait(r string) string {
 		}
 		return a.L.T("wait.closing", d)
 	}
-	if d, ok := strings.CutPrefix(r, "browser:mend:"); ok { // D-PENDING-BROWSER
+	if d, ok := strings.CutPrefix(r, "browser:mend:"); ok { // D1230
 		return a.L.T("wait.browser", d)
 	}
 	if r == "browser:native_missing" { // D207

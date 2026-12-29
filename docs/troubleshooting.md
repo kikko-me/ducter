@@ -246,8 +246,9 @@ switches are for CuaDriver, not for Ducter. If a step won't turn green:
 
 ### The browser on a server can't start
 
-Ducter tells you once, in the conversation, what is wrong and what to do. The same is on that computer's card
-in **Your devices**, and `ducter doctor` on that computer says it too.
+That computer's card in **Your devices** says what is wrong and what to do, and `ducter doctor` on that computer
+says it too. When a task needs that browser, Ducter also tells you once, in the conversation, and the task has
+**See how to mend it**, which opens the card.
 
 - **The system doesn't let it start its security sandbox** (Ubuntu 23.10 and later, 24.04 included). Copy the
   line and run it once in a terminal on that computer. It allows only Ducter's copy of Chrome, and the sandbox stays on.
@@ -256,8 +257,9 @@ in **Your devices**, and `ducter doctor` on that computer says it too.
 - **The disk is full**, or **there isn't enough memory**. Free some up.
 - **Anything else**: the card says what the browser itself said as it closed.
 
-You don't need to restart Ducter or tap anything afterwards. It notices within a minute, and the tasks that
-were waiting carry on by themselves.
+You don't need to restart Ducter. Once you ran the line or freed some of the disk, it notices within a minute, and
+the tasks that were waiting carry on by themselves. After anything else it tries again now and then; **Try again** on the
+card does it at once. If that computer has an older Ducter, tap **Try again** there after you ran the line.
 
 ### A website sign-in got lost
 

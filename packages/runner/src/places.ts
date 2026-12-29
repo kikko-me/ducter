@@ -143,7 +143,7 @@ export type StartWhy = PlaceWhy | "agent" | "not_installed" | "signed_out" | "ol
 export function startProblem(message: string): { why: StartWhy; path: string; download?: true; copy?: true } {
   const p = placeProblem(message);
   if (p) return p;
-  // D-PENDING-BROWSER: the browser there, never the agent, whatever words its fix has in it ("sudo", "spawn").
+  // D1230: the browser there, never the agent, whatever words its fix has in it ("sudo", "spawn").
   if (/browser tasks are unavailable: /.test(message)) return { why: "other", path: "" };
   // D549: an agent that won't run as root (Claude Code's own check, or Ducter's pre-flight saying it):
   // nothing a retry, another place or a sign-in changes on that computer.

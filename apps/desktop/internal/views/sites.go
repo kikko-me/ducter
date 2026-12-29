@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
 
 // Devices › 上网 on a server (D151): what's in the way of Ducter's own
@@ -39,18 +40,52 @@ type exitForm struct {
 	seed    string
 }
 
+// browserHold is a held task's reason: the computer whose browser it waits for follows (core's mend.ts).
+const browserHold = "browser:mend:"
+
+// browserHeldOn is the name of the computer whose browser a task waits for, or "" (D1230).
+func browserHeldOn(task *store.Task) string {
+	if task == nil || task.Attention() != protocol.Blocked {
+		return ""
+	}
+	comp, _ := strings.CutPrefix(task.Reason(), browserHold)
+	if comp == task.Reason() {
+		return ""
+	}
+	return comp
+}
+
+// mendBrowser opens that computer's card in Your devices at the line that mends its browser.
+func (a *App) mendBrowser(computer string) {
+	a.OpenDevices()
+	d := a.devState()
+	d.selClient, d.ability = "", protocol.AbilityWeb
+	if dv := a.computerOf(computer); dv != nil {
+		d.sel = dv.ID
+	}
+	d.mendLand = true
+}
+
 // ducterBrowserTrouble says why Ducter's browser isn't ready here, and the
-// way on: a command to run (libraries), or another try.
-func (a *App) ducterBrowserTrouble(c *ui.Context, dv *protocol.DeviceView, ab *protocol.DeviceAbility) {
+// way on: a command to run (libraries; line, beside Chrome's own words), or another try.
+func (a *App) ducterBrowserTrouble(c *ui.Context, dv *protocol.DeviceView, ab *protocol.DeviceAbility, line string) {
 	t := a.T
 	switch ab.Reason {
 	case "browser_deps", "browser_sandbox", "browser_image":
-		a.reasonLine(c, a.L.T("ability.reason."+ab.Reason))
+		key := "ability.reason." + ab.Reason
+		if ab.Tap {
+			key += ".tap"
+		}
+		a.reasonLine(c, a.L.T(key))
 		a.commandBoxSized(c, ab.Detail, 12)
 	case "browser_disk", "browser_memory":
 		a.reasonLine(c, a.L.T("ability.reason."+ab.Reason))
 	case "browser_start":
 		a.reasonLine(c, a.L.T("ability.reason.browser_start", ab.Detail))
+		if line != "" {
+			a.reasonLine(c, a.L.T("ability.reason.browser_line"))
+			a.commandBoxSized(c, line, 12)
+		}
 	case "browser_experiment", "browser_unfenced":
 		a.reasonLine(c, a.L.T("ability.reason."+ab.Reason))
 		if dv.State != protocol.DeviceAwake {

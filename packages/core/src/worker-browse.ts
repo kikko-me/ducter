@@ -75,7 +75,8 @@ export function createWorkerBrowse(o: {
   const proof = createCanStart({
     dataDir: o.dataDir,
     find,
-    may: () => ducterMode && !installing && webPinned(env) !== "off" && readAbilitySettings(o.dataDir).web !== false && !asks(),
+    may: () => !installing && webPinned(env) !== "off" && readAbilitySettings(o.dataDir).web !== false && !asks(),
+    ahead: () => ducterMode,
     changed: () => void tell().catch(() => {}),
     ...(o.proof ?? {}),
   });
@@ -92,7 +93,7 @@ export function createWorkerBrowse(o: {
     return { state: "missing" };
   };
   const remote = workerBrowserOps({ dataDir: o.dataDir, send: o.send, env, platform, find, heard: async (t) => {
-    proof.heard(t);
+    await proof.heard(!t);
     if (t) await tell().catch(() => {}); // the home reads this computer can't browse before the task's error lands
   } });
   const perms = o.perms ?? defaultPermsProbe(env);
@@ -203,7 +204,7 @@ export function createWorkerBrowse(o: {
             last = r;
             installing = undefined;
             const trouble = installTrouble(r);
-            if (r.ok || trouble) proof.heard(trouble);
+            if (r.ok || trouble) proof.proven(trouble);
             void tell();
             return r;
           });

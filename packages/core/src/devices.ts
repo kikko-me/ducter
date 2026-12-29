@@ -2,7 +2,8 @@
 // device is, whether it is awake, which AI accounts are signed in on it, and which abilities it
 // has. Only what the server knows: probes on this machine (cua-driver, harness logins, a
 // battery = a laptop), and what workers said in their hello. No allowance is ever estimated.
-import { cantStart, reasonOf, troubleLine, type BrowserTrouble } from "./browser/trouble.ts";
+import { cantStart, LINES, saidOn } from "./browser/trouble.ts";
+import { compareVersions } from "@ducter/protocol/src/version.ts";
 import { keepContainerYes } from "./browser/container-yes.ts";
 import { inImage } from "@ducter/protocol/src/image.ts";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -117,6 +118,9 @@ export interface DevicesOptions {
   /** D228: 从外面连 / From outside: the tunnel Ducter runs (anywhere.ts). */
   anywhere?: Pick<AnywhereCtl, "view" | "turnOn" | "turnOff" | "onChange">;
   /** D217: 用手机 / Use a phone on the home: Ducter's own phone (an Android emulator on a Mac). */
+  /** D1230: a computer whose Chrome starts, but not the one a waiting task needs: what its card says, and Try again there. */
+  browserCard?: (device: string) => DeviceAbility["own"];
+  browserRetry?: (device: string) => void;
   ownPhone?: { ability(): DeviceAbility; onChange(fn: () => void): () => void };
   /** D235: 用电脑 / Use the computer on this computer (computer/index.ts). */
   computer?: { ability(): Promise<DeviceAbility>; refresh(): void };
@@ -224,6 +228,9 @@ export function qrRows(text: string): string[] {
   return rows;
 }
 
+/** The first Ducter that looks again by itself whether its browser can start. */
+const LOOKS_AGAIN = "0.1.342";
+
 const firstVersion = (s: string) => s.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? "";
 
 function parseJson(s: string): any {
@@ -289,14 +296,9 @@ export function webAbilityOf(p: {
   if (pinned === "off") return { id: "web", state: "unavailable", reason: "env_off" };
   // An AI agent's own browser is ready (D130): Browse the web works in the user's Chrome, no
   // cua-driver needed. detail names whose tools ("codex" | "claude").
-  const troubled = (t: BrowserTrouble) => {
-    const reason = reasonOf(t);
-    const line = reason === "browser_sandbox" || reason === "browser_deps" || reason === "browser_image";
-    return { reason, detail: (line ? t.command : t.detail) ?? troubleLine(t) };
-  };
   if (p.native && !cuaOnly) {
     const own = ducterMode ? p.browser!.setup() : undefined;
-    return { id: "web", state: pinned === "on" ? "on" : savedOff() ? "off" : "on", detail: p.native, where: "chrome", ...(own?.state === "trouble" ? { own: troubled(own.trouble) } : {}) };
+    return { id: "web", state: pinned === "on" ? "on" : savedOff() ? "off" : "on", detail: p.native, where: "chrome", ...(own?.state === "trouble" ? { own: saidOn(own.trouble) } : {}) };
   }
   if (ducterMode && !cuaOnly) {
     // In Ducter's own container this is an experiment, and its chip says so (box.md).
@@ -310,7 +312,7 @@ export function webAbilityOf(p: {
       case "trouble":
         // Turned off by the person, it is off: nothing of theirs waits on what stands in its way.
         if (savedOff() && pinned !== "on") return { id: "web", state: "off", where: "ducter", ...trial };
-        return { id: "web", state: "unavailable", ...troubled(s.trouble), where: "ducter", ...trial };
+        return { id: "web", state: "unavailable", ...((x) => ({ reason: x.reason, detail: x.detail }))(saidOn(s.trouble)), where: "ducter", ...trial };
       case "failed":
         return { id: "web", state: "unavailable", reason: "browser_failed", detail: s.message, where: "ducter", ...trial };
       case "missing":
@@ -577,6 +579,13 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
         } satisfies DeviceView;
       });
     const devices = [home, ...workers];
+    for (const d of devices) {
+      const web = d.abilities.find((a) => a.id === "web");
+      if (!web) continue;
+      const own = web.state === "on" && !web.own ? o.browserCard?.(d.id) : undefined;
+      const tap = !d.home && LINES.has(web.reason ?? "") && compareVersions(d.version ?? "", LOOKS_AGAIN) < 0;
+      if (own || tap) d.abilities = d.abilities.map((a) => (a === web ? { ...a, ...(own ? { own } : {}), ...(tap ? { tap } : {}) } : a));
+    }
     const ua = o.updateAll?.()?.view(devices);
     return { t: "devices", devices, reach: reach(), ...(ua ? { updateAll: ua } : {}), ...(o.cuaSetup?.view() ? { cua: o.cuaSetup.view()! } : {}) };
   }
@@ -610,6 +619,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
     let d = f.devices.find((x) => x.id === device || x.name === device);
     if (!d) return res(false, "unknown_device");
     let a = d.abilities.find((x) => x.id === ability);
+    if (ability === "web" && on) o.browserRetry?.(d.id); // D1230: what its tasks wait for is tried again too
     // cua-driver may have been installed or updated a moment ago (the app's own setup): look
     // again before saying no, instead of answering from a minute-old probe.
     if (a?.state === "unavailable" && (a.reason === "cua_missing" || a.reason === "cua_old") && d.home) {
