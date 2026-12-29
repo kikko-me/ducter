@@ -7,7 +7,7 @@ package voice
 // framework's SFSpeechRecognizer fed from AVAudioEngine's input, asked to
 // stay on this Mac whenever it can for the language, and
 // AVSpeechSynthesizer for Read aloud. The sound is never written anywhere;
-// only the words come back. Nothing here runs in tests (they use Fake).
+// only the words come back. Tests use Fake or a stand-in for the native task.
 
 import (
 	"math"
@@ -217,11 +217,21 @@ func (s *System) Start(locale string, h Hearing) error {
 	l.handler = objc.NewBlock(func(_ objc.Block, result objc.ID, err objc.ID) {
 		l.result(result, err)
 	})
-	l.task = l.rec.Send(sel("recognitionTaskWithRequest:resultHandler:"), l.req, l.handler)
+	l.setTask(l.rec.Send(sel("recognitionTaskWithRequest:resultHandler:"), l.req, l.handler))
 	s.mu.Lock()
 	s.run = l
 	s.mu.Unlock()
 	return nil
+}
+
+// The recognizer returns a borrowed task. Keep it past Start's autorelease
+// pool unless the result handler already finished before the call returned.
+func (l *listening) setTask(task objc.ID) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.done && task != 0 {
+		l.task = task.Send(sel("retain"))
+	}
 }
 
 func (l *listening) level(buf objc.ID) {
@@ -263,24 +273,37 @@ func (l *listening) result(result, err objc.ID) {
 		final = objc.Send[bool](result, sel("isFinal"))
 	}
 	stopping, text := l.stopping, l.last
-	if final || err != 0 {
-		l.done = true
+	if !final && err == 0 {
+		l.mu.Unlock()
+		if l.h.Partial != nil {
+			l.h.Partial(text)
+		}
+		return
 	}
+	task := l.finishLocked()
 	l.mu.Unlock()
-	switch {
-	case final || (err != 0 && (stopping || text != "")):
+	if !stopping {
 		l.teardown()
+	}
+	if task != 0 {
+		task.Send(sel("release"))
+	}
+	if final || stopping || text != "" {
 		if l.h.Final != nil {
 			l.h.Final(text)
 		}
-	case err != 0:
-		l.teardown()
-		if l.h.Error != nil {
-			l.h.Error(WhyError)
-		}
-	case l.h.Partial != nil:
-		l.h.Partial(text)
+	} else if l.h.Error != nil {
+		l.h.Error(WhyError)
 	}
+}
+
+// Only the first terminal event takes the retained task. Send messages
+// after unlocking because cancel can call the result handler again.
+func (l *listening) finishLocked() objc.ID {
+	l.done = true
+	task := l.task
+	l.task = 0
+	return task
 }
 
 func (l *listening) teardown() {
@@ -299,27 +322,17 @@ func (s *System) Stop() {
 		return
 	}
 	l.mu.Lock()
+	if l.done {
+		l.mu.Unlock()
+		return
+	}
 	l.stopping = true
 	l.mu.Unlock()
 	l.teardown()
 	l.req.Send(sel("endAudio"))
 	// The last words come in the task's final result; if it doesn't come,
 	// what was heard so far stands.
-	go func() {
-		time.Sleep(2 * time.Second)
-		l.mu.Lock()
-		if l.done {
-			l.mu.Unlock()
-			return
-		}
-		l.done = true
-		text := l.last
-		l.mu.Unlock()
-		l.task.Send(sel("cancel"))
-		if l.h.Final != nil {
-			l.h.Final(text)
-		}
-	}()
+	time.AfterFunc(2*time.Second, l.cancel)
 }
 
 func (s *System) Cancel() {
@@ -327,15 +340,31 @@ func (s *System) Cancel() {
 	l := s.run
 	s.run = nil
 	s.mu.Unlock()
-	if l == nil {
+	if l != nil {
+		l.cancel()
+	}
+}
+
+// Cancel an active talk silently. After Stop, the timeout instead delivers
+// the last words heard, unless the recognizer already delivered its result.
+func (l *listening) cancel() {
+	l.mu.Lock()
+	if l.done {
+		l.mu.Unlock()
 		return
 	}
-	l.mu.Lock()
-	l.done = true
+	stopping, text := l.stopping, l.last
+	task := l.finishLocked()
 	l.mu.Unlock()
-	l.teardown()
-	if l.task != 0 {
-		l.task.Send(sel("cancel"))
+	if !stopping {
+		l.teardown()
+	}
+	if task != 0 {
+		task.Send(sel("cancel"))
+		task.Send(sel("release"))
+	}
+	if stopping && l.h.Final != nil {
+		l.h.Final(text)
 	}
 }
 
