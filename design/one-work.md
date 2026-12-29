@@ -319,7 +319,7 @@ session that takes a thing gets the words that hold, that thing with what counts
 ## 14. It always goes on: the check (draft)
 
 *2026-12-29: these rules are the decider of `work-engine.md` §8, behind the one door of its §6. They act only behind a switch of their own
-(`DUCTER_PIECES_CHECK=on`), off, because an end is still taken back by the task's own timer (`work-engine.md` §6), and none of it has run beside real work. How the work stands (`state`) is read without it, for the list's line and the row in the
+(`DUCTER_PIECES_CHECK=on`), off, because none of it has run beside real work; it can now, and only write what it would do (`work-engine.md` §8a). How the work stands (`state`) is read without it, for the list's line and the row in the
 column. While it is off, work with a list is started again by what starts every task today: D1214's reading, a goal, its own timers.*
 
 A list shows a stop; it doesn't end one. **The check** is code in the home's core, no session and no model. It must find

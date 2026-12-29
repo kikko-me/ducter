@@ -141,6 +141,8 @@ export interface PieceCheckDeps {
   clock?: Clock;
   /** False: it says how the work stands and starts, asks and ends nothing (work-engine.md §6 takes its place). */
   acts?: boolean;
+  /** With `acts` false: told what it would do at this moment, and nothing of it is done (work-engine.md §8a). It reads nothing for it either. */
+  would?: (b: Bodies["piece_shadow"]) => void;
   lang: () => LangTag;
   waits: (taskId: string) => { id: string; kind: string; limit?: boolean; at?: string; until?: string; since?: string }[];
   /** The computer it runs on is there. */
@@ -187,6 +189,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   const { log, tasks, pieces, decisions } = o;
   const clock = o.clock ?? realClock;
   let stopped = false;
+  const would = o.acts === false ? o.would : undefined;
   type Why = Bodies["piece_check"]["why"];
   type Unread = Awaited<ReturnType<Pieces["fresh"]>>;
   /** heard: a turn of it began after it was told. */
@@ -361,23 +364,37 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     if (stopped || looking.has(taskId)) return;
     looking.add(taskId);
     try {
-      if (o.acts !== false) await act(taskId);
+      if (o.acts !== false || would) await act(taskId);
     } finally {
       looking.delete(taskId);
       if (!stopped) tellRest(taskId);
     }
   }
+  /** Each once for one stop: until a turn begins, or something moves. A look: once for what was made. */
+  const foretold = new Map<string, Set<string>>();
+  function foretell(taskId: string, b: Omit<Bodies["piece_shadow"], "taskId" | "moved">): void {
+    const moved = movedOf(taskId);
+    const key = b.act === "look" ? `look:${b.piece}:${madeAt.get(`${taskId}:${b.piece}`)}` : `${b.act}:${b.why ?? b.rest}:${b.piece ?? ""}:${moved}:${began.get(taskId) ?? 0}`;
+    const had = foretold.get(taskId) ?? new Set();
+    if (had.has(key)) return;
+    foretold.set(taskId, had.add(key));
+    would!({ taskId, ...b, moved });
+  }
+  /** What was said and isn't read yet. Only a check that acts has it read now. */
+  const news = async (taskId: string): Promise<Unread> => (would ? pieces.left(taskId) : pieces.fresh(taskId));
+
   async function act(taskId: string): Promise<void> {
     settle(taskId);
     const c = tasks.get(taskId);
     if (!c || !pieces.isShown(taskId)) return;
     // It was over, and somebody's words opened something on its list again.
-    if (c.attention === "done") tasks.setState(taskId, "blocked", c.residency);
+    if (c.attention === "done" && !would) tasks.setState(taskId, "blocked", c.residency);
     // However it stands meanwhile: told to go on, they hear at once that its computer has long been gone.
     if (o.online(taskId)) awaySince.delete(taskId);
     else if (!awaySince.has(taskId)) awaySince.set(taskId, clock.now());
     let s = stand(taskId);
     if (s.rest !== "asked" && (await over(taskId))) return;
+    if (would && s.rest !== "stopped" && s.rest !== "working" && s.rest !== "round") foretell(taskId, { act: "rest", rest: s.rest, ...(s.piece ? { piece: s.piece.id } : {}), ...(s.until && Number.isFinite(s.until) ? { until: new Date(s.until).toISOString() } : {}) });
     if (s.rest === "limit" || s.rest === "away") {
       if (await seat(taskId, s.rest === "away")) return plan(taskId, UNHEARD_MS);
       if (stopped) return;
@@ -391,7 +408,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       // read below
     } else if (s.rest !== "stopped" && s.rest !== "round") return (s.rest === "waiting" || s.rest === "held") && s.until ? plan(taskId, Math.max(MIN, s.until - clock.now())) : undefined;
     // The record first: what it said when it stopped may close a thing, or name the next.
-    const unread = await pieces.fresh(taskId);
+    const unread = await news(taskId);
     if (stopped) return;
     settle(taskId);
     s = stand(taskId);
@@ -440,7 +457,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   /** Its own question goes once what it asks about isn't so any more. */
   function settle(taskId: string) {
     const card = pending(taskId);
-    if (!card) return;
+    if (!card || would) return;
     const { asked } = card;
     const c = tasks.get(taskId);
     const gone = !pieces.isShown(taskId) || asked.moved !== movedOf(taskId) || (asked.why === "away" && o.online(taskId)) || (asked.why === "unread" && !pieces.unread(taskId)) || (asked.why === "stopped" && !!c && atWork(c) && (began.get(taskId) ?? 0) >= asked.at);
@@ -452,7 +469,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
    * woken to pass it on. Right after it was made the maker may still do that itself. A look that hangs is let go first.
    */
   async function askLook(taskId: string): Promise<void> {
-    for (const id of pieces.helpers(taskId)) if (atWork(tasks.get(id)!) && o.online(id) && !moves(id)) (await o.renew(id).catch(() => false)) && sign.set(id, clock.now());
+    if (!would) for (const id of pieces.helpers(taskId)) if (atWork(tasks.get(id)!) && o.online(id) && !moves(id)) (await o.renew(id).catch(() => false)) && sign.set(id, clock.now());
     if (stopped || pieces.unread(taskId) || !pieces.wants(taskId).go) return;
     const c = tasks.get(taskId)!;
     const taken = new Set<string>();
@@ -465,6 +482,10 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       const by = lookers(taskId, p).find((id) => !atWork(tasks.get(id)!) && !taken.has(id) && !just(id));
       if (!by) continue;
       taken.add(by);
+      if (would) {
+        foretell(taskId, { act: "look", why: "stopped", piece: p.id, by });
+        continue;
+      }
       const w = words(W, langOfText(p.name));
       note({ taskId, act: "look", why: "stopped", moved: movedOf(taskId), piece: p.id, by });
       pieces.looksAt(taskId, p.id, by); // the text of the thing goes to it with this
@@ -476,7 +497,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   async function over(taskId: string): Promise<boolean> {
     const c = tasks.get(taskId)!;
     if (open(taskId).length || (atWork(c) && o.online(taskId)) || !pieces.wants(taskId).go || o.held(taskId) || c.attention === "needs_you") return false;
-    if ((await pieces.fresh(taskId)).length || stopped || open(taskId).length || (atWork(tasks.get(taskId)!) && o.online(taskId))) return false;
+    if ((await news(taskId)).length || stopped || open(taskId).length || (atWork(tasks.get(taskId)!) && o.online(taskId))) return false;
     finish(taskId);
     return true;
   }
@@ -495,7 +516,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     for (const p of all) {
       const by = p.state === "doing" ? opened(taskId, p) : undefined;
       const c = by && tasks.get(by);
-      if (!by || !c || !o.online(by) || o.stopped?.(by) || !["blocked", "done"].includes(c.attention) || o.waits(by).length || (acts.get(taskId) ?? []).some((a) => a.act === "look" && a.piece === p.id && a.by === by)) continue;
+      if (!by || !c || !o.online(by) || o.stopped?.(by) || !["blocked", "done"].includes(c.attention) || o.waits(by).length || would || (acts.get(taskId) ?? []).some((a) => a.act === "look" && a.piece === p.id && a.by === by)) continue;
       const w = words(W, langOfText(p.name));
       note({ taskId, act: "look", why: "stopped", moved: movedOf(taskId), piece: p.id, by });
       await o.runner()?.send(by, [fill(w.doing, { name: p.name }), ...(p.done ? [fill(w.counts, { what: p.done })] : [])].join("\n"), "queue", "ducter", undefined, undefined, { cause: "next" }).catch((err) => console.warn(`[pieces] ${by}: ${(err as Error).message}`));
@@ -503,6 +524,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     }
     const p = given ?? readyPieces(all).find((x) => !x.makers.length && !opened(taskId, x) && (!away || !x.after.length));
     if (!p || opened(taskId, p) || budget(taskId) !== undefined) return false;
+    if (would) return foretell(taskId, { act: "opened", why: "stopped", piece: p.id }), true;
     const w = words(W, langOfText(p.name));
     const by = await o.start(taskId, p, (branch) => fill(w.alone, { title: tasks.get(taskId)!.title, name: p.name, what: p.done || p.name, base: branch ? fill(w.base, { branch }) : "" })).catch((err) => void console.warn(`[pieces] could not open “${p.id}” of ${taskId}: ${(err as Error).message}`));
     if (!by) return false;
@@ -513,6 +535,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
 
   /** Over. Its own done report has told everybody already; without one, Ducter says it. */
   function finish(taskId: string) {
+    if (would) return foretell(taskId, { act: "over" });
     const last = lastReport(taskId);
     const of = pieces.of(taskId).pieces.filter((x) => x.state === "closed").length;
     const own = (last?.body as Bodies["report"] | undefined)?.state === "done" && last!.seq > pieces.tickedAt(taskId);
@@ -547,6 +570,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   /** Handed over and not yet seen to begin. */
   const handed = new Map<string, { at: number; p?: Piece; still?: number }>();
   async function tell(taskId: string, why: "stopped" | "round", p: Piece | undefined, x: { unread: Unread; still?: number | undefined; lead?: string }) {
+    if (would) return foretell(taskId, { act: "told", why, ...(p ? { piece: p.id } : {}) });
     note({ taskId, act: "told", why, moved: movedOf(taskId), ...(p ? { piece: p.id } : {}) });
     handed.set(taskId, { at: clock.now(), ...(p ? { p } : {}), ...(x.still ? { still: x.still } : {}) });
     try {
@@ -577,6 +601,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
 
   /** The one question: what is wrong, and what the person can really change about it. */
   async function ask(taskId: string, why: Why, p: Piece | undefined, unread: Unread = []) {
+    if (would) return foretell(taskId, { act: "asked", why, ...(p ? { piece: p.id } : {}) });
     const other = why === "stopped" ? await o.other?.(taskId).catch(() => undefined) : undefined;
     const c = tasks.get(taskId);
     if (!c || stopped || pending(taskId) || (why !== "unread" && !pieces.wants(taskId).go)) return;

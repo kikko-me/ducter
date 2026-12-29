@@ -145,7 +145,7 @@ The script's session also takes any thing left, not the one it was named: doing 
 | Plain, without the door's rule | 1 | 124 | 111 | |
 | Two AIs, hurts, without it | 1 | 138 | 95 | 46 |
 
-The first four play a rule of the door that isn't built: a task's own rounds end with it. The need for it isn't special to big work: a one-off task with no list, on a real core, was woken six times in the two hours after it said done.
+The first four play a rule that wasn't built when they ran: the end of the list ends the rounds the task gave itself. It is built since. Ordinary tasks need no such rule: a reading ends theirs (D1141), measured in `design/work-engine.md` §6.
 In the script the reader of words is never out of usage when there are two AIs, which is kinder than life.
 
 **Limits.** The world is made up, its chances are guesses, and nothing here says how good the work is.

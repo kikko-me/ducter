@@ -564,7 +564,7 @@ export interface CoreOptions {
   /** D1214: what comes next for work that stopped (a fake in tests). */
   nextAsk?: NextAsk;
   /** The list a big piece of work is held to (one-work.md §13): off unless `on` or DUCTER_PIECES=on; `ask` is a fake in tests. */
-  pieces?: { on?: boolean; /** its check acts too (piece-check.ts): off unless this or DUCTER_PIECES_CHECK=on */ check?: boolean; ask?: import("./pieces-ask.ts").PiecesAsk; /** Ducter's answers in its talk (front.ts); none under test: the builder answers. */ front?: import("./front-ask.ts").FrontAsk };
+  pieces?: { on?: boolean; /** its check acts too (piece-check.ts): off unless this or DUCTER_PIECES_CHECK=on */ check?: boolean; /** and while it doesn't act, writes what it would do (or DUCTER_PIECES_SHADOW=on) */ shadow?: boolean; ask?: import("./pieces-ask.ts").PiecesAsk; /** Ducter's answers in its talk (front.ts); none under test: the builder answers. */ front?: import("./front-ask.ts").FrontAsk };
   /** D1220: reads what of a message holds (tests pass a fake; none: every message stays whole). */
   holdsAsk?: HoldsAsk;
   keeps?: { /** D1225: work only its own list, or the person, ends (a fake in tests). */ listed?: (taskId: string) => boolean; /** D1221 */ wordsAsk?: import("./auto-words.ts").KeepWordsAsk; endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
@@ -3681,8 +3681,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     : undefined;
   if (pieces) {
     pieceListsRef = pieces;
+    // Its list is done: the rounds it gave itself end with it, or its next timer would take that end back. The person's rounds are theirs to end.
+    const endOwnRounds = (id: string) => ((l) => l?.by === "rounds" && l.rhythmBy === "task" && !l.at && work.loops.end(id, "condition"))(work.loops.get(id));
     pieceCheckRef = createPieceCheck({
       log, tasks, pieces, decisions, clock: workClock, acts: opts.pieces?.check ?? process.env.DUCTER_PIECES_CHECK === "on",
+      // The same check, switched off, only writes down what it would do.
+      ...((opts.pieces?.shadow ?? process.env.DUCTER_PIECES_SHADOW === "on") ? { would: (b: Bodies["piece_shadow"]) => void log.append({ stream: `shadow:${b.taskId}`, origin: "system", kind: "piece_shadow", body: b }) } : {}),
       runner: () => runner,
       lang: () => langNow(),
       waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}), ...(w.until ? { until: w.until } : {}), ...(w.armedAt ? { since: w.armedAt } : {}) })),
@@ -3690,7 +3694,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       held: (id) => !!channelDoorRef?.asksPerson(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
       stopped: (id) => !!tasks.stopOf(id) || inTerminal.lent(id),
       goal: (id) => work.untils.goal(id),
-      finish: (id, say) => void (work.untils.stop(id, "met") || (say && log.append({ stream: `task:${id}`, origin: "system", kind: "report", body: { taskId: id, state: "done", summary: say, questions: [], evidence: [] }, ...((p) => (p ? { persona: p } : {}))(tasks.get(id)?.persona) } as never)), tasks.setState(id, "done", tasks.get(id)!.residency)),
+      finish: (id, say) => void (endOwnRounds(id), work.untils.stop(id, "met") || (say && log.append({ stream: `task:${id}`, origin: "system", kind: "report", body: { taskId: id, state: "done", summary: say, questions: [], evidence: [] }, ...((p) => (p ? { persona: p } : {}))(tasks.get(id)?.persona) } as never)), tasks.setState(id, "done", tasks.get(id)!.residency)),
       renew: async (id) => !!(await runner?.renew?.(id))?.ok,
       // One thing as a task of its own goes the way of every new task (loadout.choose, by Settings), and nowhere when that would wait too.
       start: async (id, p, brief) => {

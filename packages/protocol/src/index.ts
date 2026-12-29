@@ -1184,6 +1184,11 @@ export interface Bodies {
    * about `piece`; asked: the one card. moved: what stood closed then, so a restart counts on from here.
    */
   piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again" | /** Its session never moved: a new one of the same agent takes over. */ "renewed" | /** Nor did that one move on this thing. */ "stuck" | /** Somebody who made none of it was asked to look at a thing: `by`. */ "look" | /** A thing its maker can't begin now was opened as a task of its own: `by`. */ "opened"; by?: string; why: "stopped" | "round" | "away" | /** Their last words to it can't be read. */ "unread"; piece?: string; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
+  /**
+   * What the check would have done at this moment while it is switched off (work-engine.md §8a), in a stream of its
+   * own, `shadow:<task>`: nothing was sent and no screen shows it. rest: it would leave it as it is, and why.
+   */
+  piece_shadow: { taskId: string; act: "told" | "asked" | "look" | "opened" | "over" | "rest"; why?: "stopped" | "round" | "away" | "unread"; rest?: string; piece?: string; by?: string; until?: string; moved: string };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).

@@ -253,10 +253,11 @@ asked where words wait, and again as the turn opens, for what came while a sessi
   too often. **Not the reminder after a report that said done.** Holding it was built and taken out: of 84 in the real week, 11 brought new evidence or
   a report that no longer said done (1 in 8), and no fact at hand tells those apart: not the news before it, the evidence in the done report, what the task had written or how
   long it had answered. No evidence in the done report was the one clean group (0 of 12), but 11 of the 12 were one task.
-- **An end that a timer takes back: open, and the door's to mend.** VERIFIED on a real core with a fake clock, no list anywhere: a one-off task ("fix the login page, make sure the build passes") sets a timer of its own twice
-  to look at the build, then reports done. `loops.ts` has read rounds out of the second timer, takes "done" for the end of a round, and sets the next. It is woken every 20 minutes, six times in two hours, with no end. The same when Ducter sets it done by a fact,
-  as a goal that is met or a list with everything ticked does. D1059 mended this for a task that waits for something outside (`onlyAWait`), not for a plain timer. *The rule asked for:* rounds the task set itself (`by: "rounds"`, `rhythmBy: "task"`, a brief that asks for no
-  rhythm) end with "done"; rounds the person asked for go on as today. Not measured: how often it happens on a real home.
+- **An end that a timer takes back: for ordinary tasks the reading of D1141 already ends it; for work with a list the list does** (D-PENDING-ROUNDS). Measured read-only on the author's Log, 2026-12-15 to 29, 2,729 done reports, 513 tasks. In rounds a task gave itself,
+  "done" was followed by another wake and another "done" 432 times in the first two days, 122 in the next eight, 9 in the three after D1141 and once in the last two, since D1059, D1141 and D1214 (VERIFIED as counts; the last stretch is 8 reports, so few). Of the 45 wakes that brought
+  other words than the time before, all read by hand, one brought news the finished work had waited for. So nothing would be gained by a second rule, and a blunt one ("done ends its rounds") would also stop the three tasks in 19 whose person had asked them to keep going.
+  A single timer or watch still set at "done" (117) is no round and stands: a merge, a review, a test's end. *Corrected:* an earlier version of this note said a one-off task is woken for ever after "done". That was a core without the reading model; a home has it.
+  **What was missing was the list's own end.** When everything on it is ticked, code knows, and no reading is asked. `finish` now ends the rounds the task gave itself first (`by: "rounds"`, `rhythmBy: "task"`, no fixed time). A rhythm the person set stays.
 - **It counts, and doesn't judge by count.** In the real week, what a budget would have held was useful nearly as often as the rest (30 to 44% against 46%). So a budget only
   is read out of the causes afterwards (`scripts/turn-door.ts`, counts only), with the turns begun while the last one wasn't heard; it never silently holds.
 - **On the real week** (4,401 turns the person didn't start, the rule run over ids, kinds and counts): 14 wait or join another turn: 2 merges start nothing, 11 go in with
@@ -351,7 +352,7 @@ computer away, a restart in a turn, a usage limit, a review that says no twice, 
 | Two AIs, plain | **5** of 10 | 8.9 of 10 | 124 of 153 | 7.9 | 0.64 | 70 min |
 | Two AIs, hurts | **6** of 10 | 7.8 of 10 | 116 of 156 | 8.1 | 0.73 | 55 min |
 
-**These rows play in the script a rule the core doesn't have yet**: an end that is a fact ends the rounds the task set itself (§6). Without it: plain 1 of 10 with standstills up to 605 minutes, two AIs with hurts 1 of 10. The same
+**These rows play in the script a rule the core didn't have when they were run**: the end of the list ends the rounds the task set itself (§6). It is built now. Without it: plain 1 of 10 with standstills up to 605 minutes, two AIs with hurts 1 of 10. The same
 two shapes with two AIs before this round, on the rules as they were: 1 and 0 of 10. Ten lives are few: plain has lucky ones, and one life more or less moves "two AIs, plain" to either side of half.
 
 - **The standstill of 425 minutes** in the round before (plain life 2, traced): at 86.3 h the last of 19 things was ticked and the check said the work was over. In the same second the task's own timer took that back, and again every five minutes, until its computer was back at 95.6 h.
@@ -361,13 +362,25 @@ two shapes with two AIs before this round, on the rules as they were: 1 and 0 of
   work's own session can't go on. What is under way follows their limit setting. In the two rows with two AIs 144 things were opened so, and 103 of them made there.
 - **What no setting covers, and is left alone:** what was made on a computer that is now away. Nothing that builds on it can begin elsewhere unless it was pushed or copied out before.
 - **What still holds the work** with two AIs: the laptop away (226 of about 1,600 hours), and limits (163), because what is under way waits for its AI unless they chose otherwise.
-- **The late-round question** ("was due for a round at …") still comes for work with a list whose computer is away, beside the check's own. It is the same misreading of a timer as rounds, and goes with the rule in §6.
-- **Starts counted after a stop:** eight, in two lives. Two fall in the very step in which the date they named came; six follow their own words after the Stop button, which end a stop by §6 (INFERRED from the trace, not followed one by one).
+- **The late-round question** ("was due for a round at …") still comes for work with a list whose computer is away, beside the check's own. It is the same misreading of a timer as rounds, and still open: §6 ends rounds only when the list is done.
+- **Starts counted after a stop: eight, in two lives, and none was one** (VERIFIED, each followed in the Log). Two came at 17:00 of the date the person had named ("go on from …"), in the minute it came. Six came after the Stop button and then words of the person's to the same work; the door wrote
+  down at those words that the stop no longer stands, before the first start. Any words of theirs end the button's stop, whatever they say (D1229); a stop said in words is read. The script's count didn't know either rule. With both in it, the same ten lives again: no start after a stop.
+
+### 8a. Beside real work, and only writing
+
+The check can run on a real task with a list without acting: `DUCTER_PIECES_SHADOW=on`, off by default, needs `DUCTER_PIECES=on`, and does nothing while `DUCTER_PIECES_CHECK` is on. It is the same code, not a copy: at each place where it would send words, ask, open a task, give something to be looked at or
+end the work, it writes one line (`piece_shadow`, in the stream `shadow:<task>`, which no screen, no agent and no other part of Ducter reads) and stops there. When it would leave the work alone it writes why, and until when. Each line comes once for a stop, however long that lasts.
+It reads nothing: words nobody has read yet are named as unread. The list's own readings are those of `DUCTER_PIECES`, with or without it.
+
+`bun scripts/pieces-shadow.ts <ducter.db> [taskId]` puts each line beside what happened: who started the work next, how many minutes later, on the same thing or another, and whether the person's stop held at that moment. It prints numbers and ids, never words.
+
+**What it can't say:** what would have come after. The first step of each stop is compared; a second one would stand on a day that never was. Session renewals and choices of another agent aren't in it.
+**What would count for the switch:** no line while a stop held; stops that really lasted longer than the check would have let them; and the things it named read beside the author's own judgment (§8, one wrong in five).
 
 ## 9. How we get there
 
 1. **The door, with causes. Built** (D1229). All tasks. Holds only the kinds above.
-2. **The agreed page** (§5a) **and the three rules of §5: built**, behind the switch. The rules that decide are built and off; the last tick is the end, and things not begun go the way of a new task (§8, C). **Next is the door's rule for an end that a timer takes back (§6)**; then they run beside real work and only write.
+2. **The agreed page** (§5a) **and the three rules of §5: built**, behind the switch. The rules that decide are built and off; the last tick is the end, and things not begun go the way of a new task (§8, C). **Next: they run beside real work and only write (§8a, built, off).**
 3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to
    remove them all: a rhythm the person asked for is their will, and Keeps stay.

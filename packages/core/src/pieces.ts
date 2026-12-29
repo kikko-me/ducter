@@ -81,6 +81,8 @@ export interface Pieces {
   under(taskId: string): { taskId: string; pieces: string[] } | undefined;
   /** Reads what is new now, when there is any, and answers with what the person and others said that is still unread. */
   fresh(taskId: string): Promise<{ seq: number; at: string; text: string; theirs: boolean }[]>;
+  /** The same, and nothing is read for it. */
+  left(taskId: string): { seq: number; at: string; text: string; theirs: boolean }[];
   /** Whether the person or a checking task said something nobody has read yet. */
   unread(taskId: string, /** the person only */ own?: true): boolean;
   /** Whether the person wants it to go on now: the newest of their words, their answer to a card and the Stop button. */
@@ -416,6 +418,7 @@ export function createPieces(o: {
   }
   /** One task at a time for the whole home. */
   let line: Promise<unknown> = Promise.resolve();
+  const leftOf = (taskId: string) => unread(taskId).map((l) => ({ seq: l.seq, at: (l.spoke ?? l.at)!, text: l.text, theirs: theirs(l) }));
   async function fresh(taskId: string) {
     if (!running.has(taskId) && ask && clock.now() >= (failed.get(taskId)?.off ?? 0) && worth(taskId)) {
       clock.clearTimeout(timers.get(taskId)?.t);
@@ -425,7 +428,7 @@ export function createPieces(o: {
       running.set(taskId, line);
     }
     await running.get(taskId);
-    return stopped ? [] : unread(taskId).map((l) => ({ seq: l.seq, at: (l.spoke ?? l.at)!, text: l.text, theirs: theirs(l) }));
+    return stopped ? [] : leftOf(taskId);
   }
   function plan(taskId: string, ms: number) {
     const due = Math.max(clock.now() + ms, failed.get(taskId)?.off ?? 0);
@@ -467,6 +470,7 @@ export function createPieces(o: {
     helpers,
     under,
     fresh,
+    left: leftOf,
     unread: (taskId, own) => unread(taskId).some((l) => !own || theirs(l)),
     wants(taskId) {
       const said = of(taskId).will;
