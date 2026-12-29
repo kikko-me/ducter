@@ -31433,6 +31433,7 @@ html.kb body { touch-action: none; }
 .bkp-look .bkp-now.going b { flex-wrap: wrap; row-gap: 0; }
 .bkp-acts > .g-confirm { flex-wrap: wrap; justify-content: flex-end; }
 .bkp-acts > .g-confirm > .grow { flex: 1 1 100%; }
+.bkp-acts > .g-confirm small.strong { margin-block: var(--s1); color: var(--ink); font-weight: 700; }
 .bkp-acts > .g-confirm b { display: block; font-size: var(--md); font-weight: 700; line-height: 1.5; }
 .bkp-body .notice { margin: 0; }
 .bkp-set .dc-fold-row { padding-inline: var(--set-in, var(--s4)); }

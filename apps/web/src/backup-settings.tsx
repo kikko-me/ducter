@@ -8,7 +8,7 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
 import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, PlaceTile, WhichOnes } from "./backup-places.tsx";
-import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
+import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
 import { BackRow, Btn, CodeToCopy, Fold, Notice, Toggle } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
 import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
@@ -267,6 +267,11 @@ function Pass({ b, broke }: { b: Extract<Backing, { at: "passphrase" }>; broke: 
             <Kept s={t("bk.pass.bucket")} />
           </p>
         )}
+        {said.keep && (
+          <p class="strong">
+            <Kept s={said.keep} />
+          </p>
+        )}
         {said.old?.map((x) => (
           <p key={x}>
             <Kept s={x} />
@@ -468,7 +473,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
       <Group label={t("bk.row")} class="bkp-acts">
         {!first && <GoRow tile={null} title={t("bk.look")} line={t("bk.look.line")} onClick={() => (put({ ask: { open: "look", shut: brokeKey(client?.view) }, sure: "" }), client?.view?.look || void say({ do: "days" }))} />}
         {BK.sure === "new" ? (
-          <GConfirm title={t("bk.new")} ask={newAsk(A.L, b.place, client?.view?.former)} more={t("bk.new.leak")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={anew} />
+          <GConfirm title={t("bk.new")} ask={newAsk(A.L, b.place, client?.view?.former)} strong={formerKeep(A.L, b.place, client?.view?.former)} more={t("bk.new.leak")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={anew} />
         ) : (
           <GoRow tile={null} title={t("bk.new")} line={t("bk.new.line")} onClick={() => put({ sure: "new" })} />
         )}

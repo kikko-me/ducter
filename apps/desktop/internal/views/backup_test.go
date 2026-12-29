@@ -499,7 +499,7 @@ func TestBackupWalk(t *testing.T) {
 	scene(h, d, now, "on")
 	n := len(d.said)
 	h.clickFound("New passphrase")
-	h.says("The new one will open every backup. Until you've written it down, the old one still does.", "If someone else knows the old one, this isn't enough")
+	h.says("The new one will open every backup. After you've written it down, the old one still works for about a week.", "If someone else knows the old one, this isn't enough")
 	h.clickFound("Keep the old one")
 	h.lacks("The new one will open every backup.")
 	h.clickFound("Stop backing up")

@@ -368,7 +368,7 @@ func (a *App) confirmRow(c *ui.Context, key, ask, keep, goLabel, about string) (
 
 // confirmRowTitled is confirmRow that takes a goRow's place (D1212): the title stays where it was and the
 // question stands in its line, so the row doesn't move under the pointer.
-func (a *App) confirmRowTitled(c *ui.Context, key, title, ask, more, keep, goLabel string) (bool, bool) {
+func (a *App) confirmRowTitled(c *ui.Context, key, title, ask, strong, more, keep, goLabel string) (bool, bool) {
 	t := a.T
 	var k, g bool
 	a.sep(c)
@@ -376,6 +376,9 @@ func (a *App) confirmRowTitled(c *ui.Context, key, title, ask, more, keep, goLab
 		a.wordsThenControl(c, func() {
 			uiText(c, keepClauses(title)).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4))
 			uiText(c, keepClauses(ask)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+			if strong != "" { // what a yes could cost, in a paragraph of its own
+				uiText(c.Key("strong"), keepClauses(strong)).FontSize(t.SM).FontWeight(700).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+			}
 			if more != "" { // for whoever needs more than the question
 				uiText(c.Key("more"), keepClauses(more)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.Ink)
 			}

@@ -581,16 +581,16 @@ func (a *App) backupForgot() string {
 // the new one has surely gone up.
 func (a *App) newAsk(p *protocol.BackupPlace, former []protocol.OldPlace) string {
 	if p == nil {
-		return a.L.T("bk.new.ask")
+		return a.sentences(a.L.T("bk.new.ask"), a.L.T("bk.new.until"))
 	}
-	ask, week := a.L.T("bk.new.ask"), ""
+	ask, until := a.L.T("bk.new.ask"), a.L.T("bk.new.until")
 	if len(former) > 0 {
 		ask = a.bkT("bk.new.ask.here", p.Name)
 	}
 	if p.Kind == "drive" {
-		week = a.bkT("bk.new.drive", p.Name)
+		until = a.L.T("bk.new.drive")
 	}
-	return a.sentences(ask, week, a.formerKeep(p, former))
+	return a.sentences(ask, until)
 }
 
 // formerName is a place backups went to before; one that has the name of the place there is now is called by its folder.
@@ -638,8 +638,8 @@ func (a *App) sentences(s ...string) string {
 	return out
 }
 
-// passSaid is the passphrase's page: old, what those before still open and what to do if somebody else has one, a paragraph each.
-func (a *App) passSaid(b protocol.Backing, former []protocol.OldPlace) (title, lead string, old []string) {
+// passSaid is the passphrase's page: keep, the older one that is still needed, as strong as what losing this one costs; old, what those before still open and what to do if somebody else has one, a paragraph each.
+func (a *App) passSaid(b protocol.Backing, former []protocol.OldPlace) (title, lead, keep string, old []string) {
 	place, until, was := a.L.T("bk.there"), "", a.L.T("bk.fresh.old")
 	if b.Place != nil {
 		place = b.Place.Name
@@ -650,13 +650,13 @@ func (a *App) passSaid(b protocol.Backing, former []protocol.OldPlace) (title, l
 	}
 	switch {
 	case b.Passphrase == "":
-		return a.L.T("bk.pass.else"), a.sentences(a.L.T("bk.pass.else.how"), until), nil
+		return a.L.T("bk.pass.else"), a.sentences(a.L.T("bk.pass.else.how"), until), "", nil
 	case b.Fresh:
-		return a.L.T("bk.pass.anew"), a.sentences(a.bkT("bk.fresh", place), until), []string{was, a.formerKeep(b.Place, former)}
+		return a.L.T("bk.pass.anew"), a.sentences(a.bkT("bk.fresh", place), until), "", []string{was, a.formerKeep(b.Place, former)}
 	case b.Anew:
-		return a.L.T("bk.pass.anew"), a.newAsk(b.Place, former), nil
+		return a.L.T("bk.pass.anew"), a.newAsk(b.Place, former), a.formerKeep(b.Place, former), nil
 	}
-	return a.L.T("bk.pass"), a.L.T("bk.pass.how"), []string{a.formerKeep(b.Place, former)}
+	return a.L.T("bk.pass"), a.L.T("bk.pass.how"), a.formerKeep(b.Place, former), nil
 }
 
 // driveSaid: a drive's folder is on that computer, and its own app sends it up from there.

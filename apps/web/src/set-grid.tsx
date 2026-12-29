@@ -157,7 +157,7 @@ export function shortNote(s: string): boolean {
 
 /** A destructive action asking in place, as the group's last line. */
 /** `title` (D1212): what is being asked about, kept above the question when it takes a titled row's place. */
-export function GConfirm(p: { title?: string; ask: string; /** D1212: a second line under the question, for whoever needs more than it. */ more?: string; keep: string; go: string; about?: string; onKeep: () => void; onGo: () => void }) {
+export function GConfirm(p: { title?: string; ask: string; /** D1212: what a yes could cost, in a paragraph of its own. */ strong?: string; /** D1212: a second line under the question, for whoever needs more than it. */ more?: string; keep: string; go: string; about?: string; onKeep: () => void; onGo: () => void }) {
   return (
     <div class="chat-foot g-confirm" role="group">
       {p.title ? (
@@ -166,6 +166,11 @@ export function GConfirm(p: { title?: string; ask: string; /** D1212: a second l
           <small>
             <Kept s={p.ask} />
           </small>
+          {p.strong && (
+            <small class="strong">
+              <Kept s={p.strong} />
+            </small>
+          )}
           {p.more && (
             <small>
               <Kept s={p.more} />

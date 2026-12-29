@@ -50,7 +50,7 @@ func (a *App) backupHead() (title, up string) {
 		}
 		return a.L.T("bk.look"), a.L.T("bk.row")
 	case "pass":
-		title, _, _ = a.passSaid(v.Backup, nil)
+		title, _, _, _ = a.passSaid(v.Backup, nil)
 		return title, up
 	}
 	return a.L.T("bk.row"), up
@@ -339,7 +339,7 @@ func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupB
 	b := st.View.Backup
 	home, _ := a.backupHome()
 	written := func() { a.backupDo(protocol.BackupVerb{Do: "written"}) }
-	_, lead, old := a.passSaid(b, st.View.Former)
+	_, lead, keep, old := a.passSaid(b, st.View.Former)
 	// Nothing has changed yet: the way back to how it was.
 	no := func() {
 		if b.Fresh && a.backupBtn(c, st, "cancel", a.L.T("bk.cancel"), btnText, t.ControlMD, t.Bg, false) {
@@ -373,6 +373,9 @@ func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupB
 		uiText(c, keepClauses(a.bkT("bk.pass.keep", home))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
 		if b.Place != nil && b.Place.Kind == "bucket" {
 			uiText(c, keepClauses(a.L.T("bk.pass.bucket"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+		}
+		if keep != "" {
+			uiText(c, keepClauses(keep)).FontSize(t.SM).FontWeight(700).LineHeight(a.leading(1.5)).TextColor(t.Ink)
 		}
 		for _, x := range old {
 			if x != "" {
@@ -480,7 +483,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 			}
 		}
 		if b.sure == "new" {
-			keep, yes := a.confirmRowTitled(c, "bk-new", a.L.T("bk.new"), a.newAsk(place, st.View.Former), a.L.T("bk.new.leak"), a.L.T("bk.new.keep"), a.L.T("bk.new.go"))
+			keep, yes := a.confirmRowTitled(c, "bk-new", a.L.T("bk.new"), a.newAsk(place, st.View.Former), a.formerKeep(place, st.View.Former), a.L.T("bk.new.leak"), a.L.T("bk.new.keep"), a.L.T("bk.new.go"))
 			if keep || yes {
 				b.sure = ""
 			}
@@ -495,7 +498,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 			a.backupOpen("places", 1)
 		}
 		if b.sure == "stop" {
-			keep, yes := a.confirmRowTitled(c, "bk-stop", a.L.T("bk.stop"), a.bkT("bk.stop.ask", place.Name), "", a.L.T("bk.stop.keep"), a.L.T("bk.stop.go"))
+			keep, yes := a.confirmRowTitled(c, "bk-stop", a.L.T("bk.stop"), a.bkT("bk.stop.ask", place.Name), "", "", a.L.T("bk.stop.keep"), a.L.T("bk.stop.go"))
 			if keep || yes {
 				b.sure = ""
 			}

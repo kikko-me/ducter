@@ -2,7 +2,7 @@
 // key that was sent leaves the form.
 import { describe, expect, test } from "bun:test";
 import type { BackupPlace, BackupView, BackupWhy } from "@ducter/protocol/src/backup.ts";
-import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, emptyForm, fieldOf, flawsSaid, forgotSaid, formPick, hereSaid, lacksSaid, lostSaid, namesSaid, newAsk, passSaid, passWrong, rowFacts, rowValue, sent, wantsRegion, wholeInstead, whySaid } from "../src/backup-words.ts";
+import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, emptyForm, fieldOf, flawsSaid, forgotSaid, formerKeep, formPick, hereSaid, lacksSaid, lostSaid, namesSaid, newAsk, passSaid, passWrong, rowFacts, rowValue, sent, wantsRegion, wholeInstead, whySaid } from "../src/backup-words.ts";
 import { backupWords } from "../src/i18n-backup.ts";
 import { strings } from "../src/i18n.ts";
 import { foundIn, screenOf } from "../src/move-screen.ts";
@@ -272,15 +272,17 @@ describe("D1212 entries that went bad", () => {
 
 describe("D1212 the passphrase page", () => {
   test("a new passphrase: the old one works until the new one is written down", () => {
-    expect(strings("en").t("bk.new.ask")).toBe("The new one will open every backup. Until you've written it down, the old one still does.");
-    expect(strings("zh").t("bk.new.ask")).toBe("以后所有备份都用新的打开。你抄好之前，旧的还能用。");
-    for (const l of ["zh", "en"] as const) expect(passSaid(strings(l), { at: "passphrase", place: drive, passphrase: "x", anew: true }).lead).toBe(strings(l).t("bk.new.ask") + (l === "en" ? " " : "") + strings(l).t("bk.new.drive", "Google Drive")); // its key file is kept there a while
+    expect(strings("en").t("bk.new.ask")).toBe("The new one will open every backup.");
+    expect(strings("zh").t("bk.new.ask")).toBe("以后所有备份都用新的打开。");
+    for (const l of ["zh", "en"] as const) expect(passSaid(strings(l), { at: "passphrase", place: drive, passphrase: "x", anew: true }).lead).toBe(strings(l).t("bk.new.ask") + (l === "en" ? " " : "") + strings(l).t("bk.new.drive")); // its key file is kept there a while
   });
   test("backups that went elsewhere before: nothing says that the new passphrase opens those", () => {
     const former = [{ name: "Backup Disk", at: "/Volumes/Backup Disk/Ducter Backup a-b-c" }, { name: "Google Drive", at: "/x/My Drive/Ducter Backup d-e-f" }];
     for (const l of ["zh", "en"] as const) {
       const L = strings(l);
-      const said = [newAsk(L, drive, former), passSaid(L, { at: "passphrase", place: drive, passphrase: "x", anew: true }, former).lead, passSaid(L, { at: "passphrase", place: drive, passphrase: "x" }, former).old!.join(), passSaid(L, { at: "passphrase", place: bucket, passphrase: "x", fresh: true, was: drive }, former).old!.join()];
+      const anew = passSaid(L, { at: "passphrase", place: drive, passphrase: "x", anew: true }, former);
+      for (const x of [newAsk(L, drive, former), anew.lead]) expect(x).toBe(L.t("bk.new.ask.here", "Google Drive") + (l === "en" ? " " : "") + L.t("bk.new.drive")); // what must be kept stands on its own
+      const said = [formerKeep(L, drive, former), anew.keep!, passSaid(L, { at: "passphrase", place: drive, passphrase: "x" }, former).keep!, passSaid(L, { at: "passphrase", place: bucket, passphrase: "x", fresh: true, was: drive }, former).old!.join()];
       for (const x of said) expect(x).toContain("Backup Disk");
       for (const x of said.slice(0, 3)) expect(x).toContain("Ducter Backup d-e-f"); // of one name: by its folder
       for (const x of said) expect(x).not.toContain(L.t("bk.new.ask").slice(0, 12 + (l === "en" ? 24 : 0)));
