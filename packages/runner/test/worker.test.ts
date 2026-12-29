@@ -790,7 +790,7 @@ test("#363: the person's Go reaches a parked task whose worker is away: it waits
   core.tasks.setState(card.taskId, "needs_you", "parked");
   await w.drop();
 
-  expect(await runner.send(card.taskId, GO, undefined, "ducter", undefined, undefined, { answer: true })).toEqual({ delivered: "queued" });
+  expect(await runner.send(card.taskId, GO, undefined, "ducter", undefined, undefined, { cause: "answer" })).toEqual({ delivered: "queued" });
   const go = core.events.find((e) => e.kind === "task_event" && (e.body as Bodies["task_event"]).text === GO)!;
   expect(((go.body as Bodies["task_event"]).raw as any).answer).toBe(true);
   // Past the grace: waiting for vps-2, said by name (not Working, not lost).

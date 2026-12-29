@@ -213,6 +213,8 @@ export const truthNow = (t: Task): TaskTruth | undefined => (t.card?.truth && (!
 export const ownRun = (t: Task): string | undefined => ((x) => (x?.state === "working" ? x.wait?.name : undefined))(truthNow(t));
 /** D1164: the person left it stopped: its one state on every surface, from core's truth. */
 export const leftStopped = (t: Task): boolean => !!truthNow(t)?.left;
+/** D1229: the person's Stop stands on it while it rests, and what that holds, as core says it. */
+export const heldBy = (t: Task) => truthNow(t)?.held;
 export const attention = (t: Task): Attention => {
   const truth = truthNow(t)?.state;
   if (truth) {
@@ -1403,8 +1405,12 @@ export class Store {
     return [...this.missed.values()].filter((w) => new Date(w.endedAt).toDateString() === day).sort((a, b) => b.endedAt.localeCompare(a.endedAt));
   }
 
+  /** The wait a task rests on: its own first. A reminder about it (a time that wakes the person) never stands in for one on a task they stopped (D1229). */
   waiterFor(taskId: string) {
-    return this.armedWaiters().find((w) => w.taskId === taskId);
+    const about = this.armedWaiters().filter((w) => w.taskId === taskId);
+    const own = about.find((w) => (w.kind ?? "timer") !== "timer" || !w.at || !!w.check || !!w.event || w.wakes === "task");
+    const truth = this.tasks.get(taskId)?.card?.truth;
+    return own ?? (truth?.left || truth?.held ? undefined : about[0]);
   }
 
   /** Routines (D114), proposed ones included (their proposal card), newest last. */

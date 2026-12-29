@@ -529,8 +529,11 @@ func (a *App) rowDo(c *ui.Context, task *store.Task, mark rowSign, acted *bool) 
 		return nil, nil // D473: Ducter is on it
 	case att == protocol.NeedsYou && !mergeHere(task):
 		return a.askDo(c, a.S.PendingDecision(task.ID), task.Title(), acted, func() { a.OpenTask(task.ID) })
-	case stopped || task.LeftStopped() || att == protocol.Failed: // D1164: Continue and Put down stay beside what was left
+	case stopped || a.heldStands(task) || att == protocol.Failed: // D1164: Continue and Put down stay beside what was left
 		f := a.stuckFix(task)
+		if a.heldStands(task) {
+			f = a.heldFix(task.ID)
+		}
 		for _, b := range f.buttons {
 			labels = append(labels, b.label)
 		}

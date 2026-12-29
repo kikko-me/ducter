@@ -20,6 +20,7 @@
 // partner sessions create (named after the scratch dir, "ducter-eval-") are deleted at the end.
 // Memory is a FAKE Mem per scenario (scenario.memories, test/fakes.ts fakeMemory): the eval
 // never reads or writes the user's real Nowledge Mem.
+import { metAtOnce, standsStopped, stopCalled } from "./stops.ts";
 import { readMarks } from "../../protocol/src/marked-note.ts";
 import { createKeyShelf } from "../../protocol/src/key-shelf.ts";
 import { fileKey } from "../../protocol/src/lock-key.ts";
@@ -50,6 +51,7 @@ import { fakeOwnMcp } from "../../core/test/fake-mcp.ts";
 import { fakeLife, type FakeLife } from "../../core/test/fake-life.ts";
 import { fakeGh } from "../../core/test/fake-gh-issues.ts";
 import { createPlaces, createRepoWhere, type WhereComputer } from "../../core/src/repo-where.ts";
+import { heldAtDoor } from "../../protocol/src/turn-door.ts";
 import type { PlacesPort } from "../../protocol/src/internal.ts";
 import type { ClonesAnswer } from "../../protocol/src/clones.ts";
 import type { FolderInfo } from "../../protocol/src/folder-info.ts";
@@ -331,6 +333,11 @@ function fakeRunner(core: Core, harness: HarnessPort, cur: { step: number }, fir
       : (p ?? { kind: "none" });
   const runner: Runner = {
     harness,
+    // The runner's own rule, with the Stop as the Log says it (seed userStopped).
+    atDoor(taskId, cause) {
+      const last = core.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], has: ["stands"], limit: 50 }).at(-1)?.body as { raw?: { stands?: boolean } } | undefined;
+      return heldAtDoor(cause, last?.raw?.stands ? { stopped: "stop" } : {});
+    },
     async openTask(input) {
       const taskId = wordId();
       const place = placeFor(taskId, input.title, input.place);
@@ -366,8 +373,10 @@ function fakeRunner(core: Core, harness: HarnessPort, cur: { step: number }, fir
       if (text === undefined) throw new Error(`no such file: ${path}`);
       return core.media.put(new TextEncoder().encode(text), { name: path.split("/").at(-1)!, sent: true, ...(taskId ? { from: { taskId } } : {}) });
     },
-    async interrupt(taskId) {
+    async interrupt(taskId, o) {
       stopped.push(taskId);
+      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { stands: true, ...(o?.said ? { stop: o.said } : {}) } } });
+      core.tasks.setState(taskId, "blocked", "parked");
     },
     // D477 (scenario.world): Ducter's own mend restarts a task that couldn't start, in the place it planned.
     ...(restarts
@@ -392,13 +401,17 @@ function fakeRunner(core: Core, harness: HarnessPort, cur: { step: number }, fir
 
 // ---------- one scenario ----------
 interface Visible { seq: number; kind: "ack" | "ai_msg" | "decision" | "waiter" | "living_msg"; text: string; step: number; relays?: string }
-interface ToolCall { name: string; input: unknown; step: number }
+interface ToolCall { name: string; input: unknown; step: number; /** Its answer, once it ended. */ out?: unknown }
 interface RunResult {
   sc: Scenario;
   visible: Visible[];
   tools: ToolCall[];
   opened: Opened[];
   sent: { taskId: string; text: string; key: string; step: number }[];
+  /** D1229: tasks stopped in the run that a wait asked for since (or in the same message) starts again. */
+  goOn?: string[];
+  /** D1229: tasks that are stopped (or put down) as the run ends, by their own record. */
+  standing?: string[];
   keyOf: Map<string, string>;
   idOf: Map<string, string>;
   dataDir: string;
@@ -930,7 +943,8 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       early.set(callId, call);
     } else {
       const head = early.get(callId);
-      if (!head) tools.push({ name: ev.tool.name, input: ev.tool.input, step: cur.step });
+      if (head) head.out = ev.tool.output;
+      if (!head) tools.push({ name: ev.tool.name, input: ev.tool.input, step: cur.step, out: ev.tool.output });
       else if (ev.tool.input && typeof ev.tool.input === "object" && Object.keys(ev.tool.input).length >= Object.keys((head.input ?? {}) as object).length) head.input = ev.tool.input;
     }
   });
@@ -1048,6 +1062,10 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     else if ("userAction" in s) {
       const taskId = idOf.get(s.userAction.task)!;
       core.log.append({ stream: "channel", origin: "user", kind: "job_status", body: { jobId: `act_${taskId}_merge`, taskId, state: "done", text: s.userAction.text } });
+    } else if ("userStopped" in s) {
+      const taskId = idOf.get(s.userStopped.task)!;
+      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { stands: true } } });
+      core.tasks.setState(taskId, "blocked", "parked");
     } else if ("callQuestion" in s) {
       const q = s.callQuestion;
       const conn = core.connections.view()[0]?.id ?? "conn";
@@ -1349,6 +1367,10 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     .map((e) => ({ ...(e.body as Bodies["memory_listed"]), step: stepOf(e.seq) }));
   for (const o of fr.opened) keyOf.set(o.taskId, keyOf.get(o.taskId) ?? `$opened${fr.opened.indexOf(o)}`);
   const sent = fr.sent.map((s) => ({ ...s, key: keyOf.get(s.taskId) ?? s.taskId }));
+  // D1229: the tasks they stopped that a wait of theirs starts again.
+  const goOn = core.work.waiters.views().flatMap((w) => (w.taskId && w.said && fr.stopped.includes(w.taskId) && (core as CoreApi).saidSinceStop?.(w.taskId, w.said) ? [keyOf.get(w.taskId) ?? w.taskId] : []));
+  // …and those that are stopped, by their own record.
+  const standing = core.tasks.list().filter((c) => standsStopped(c.attention, core.log.read({ stream: `task:${c.taskId}`, kinds: ["task_event"], has: ["stands"], limit: 50 }).map((x) => x.body as { raw?: { stands?: unknown } }))).map((c) => keyOf.get(c.taskId) ?? c.taskId);
 
   // Transcript for the judge (and the results file).
   for (const s of sc.seed ?? []) {
@@ -1356,6 +1378,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     else if ("ai" in s) lines.push(`(earlier) partner: ${s.ai}`);
     else if ("task" in s) lines.push(`(earlier) ${s.task.door ? "opened by an Auto" : `partner ack: ${s.task.ack}`}  → task "${s.task.title}" ${s.task.state}${s.task.report ? `; its report: ${s.task.report.summary}` : ""}`);
     else if ("userAction" in s) lines.push(`(earlier) the user, by button, on task "${s.userAction.task}": ${s.userAction.text}`);
+    else if ("userStopped" in s) lines.push(`(earlier) the user pressed Stop on task "${s.userStopped.task}"; it rests`);
     else if ("callQuestion" in s) lines.push(`(earlier) a call to ${s.callQuestion.name} is live; the other side asked "${s.callQuestion.question}" and that question's card (Yes / No / reply) is on screen`);
     else if ("finds" in s) lines.push(`(earlier) Ducter's own note from the user's accounts: ${s.finds.opening} ${s.finds.finds.map((f) => `[${f.kind}] ${f.text}${f.goLabel ? ` (next step offered: ${f.goLabel})` : ""}`).join(" | ")}`);
     else if ("chatter" in s) lines.push(`(earlier) ${s.chatter} short exchanges about moving the stand-up (filler)`);
@@ -1475,6 +1498,10 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       const inp = x.input as { taskId?: unknown; text?: unknown };
       lines.push(`  [put down task ${keyOf.get(String(inp.taskId ?? "")) ?? "?"} (task_send mode end: finished work is done, its PRs let go, never closed on GitHub; its agent not woken)] ${String(inp.text ?? "").slice(0, 200)}`);
     }
+    // D1229: a send the door (or the tool) turned back: what it named, so a refusal shows.
+    const tries = tools.filter((x) => x.step === i && /(^|__)task_send$/.test(x.name) && (x.input as { mode?: unknown } | undefined)?.mode !== "end");
+    if (tries.length > fr.sent.filter((x) => x.step === i && x.from !== "user" && x.from !== "ducter").length)
+      for (const x of tries) lines.push(`  [called task_send, not every call went] ${JSON.stringify(x.input).slice(0, 300)}`);
     for (const x of retitles.filter((x) => x.step === i)) lines.push(`  [retitled task ${x.key}] ${x.title}`);
     for (const l of looksLeft) lines.push(lookLine(l));
     const other = [...new Set(tools.filter((x) => x.step === i).map((x) => x.name.replace(/^mcp__ducter__/, "")).filter((n) => !["task_open", "task_send", "task_retitle", "ask", "wait_until", "ToolSearch", "memory_search", "memory_add"].includes(n)))];
@@ -1554,7 +1581,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   const boundRefs = new Map(core.tasks.list().filter((c) => c.source).map((c) => [c.taskId, c.source!.ref] as [string, string]));
   // D405: the apps the model wrote, kept whole for a look (the results file clips them); never committed.
   if (process.env.DUCTER_EVAL_APPS_DIR) for (const a of appsNow) writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.html`), a.html), writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.json`), JSON.stringify({ name: a.name, data: a.data }));
-  return { sc, visible, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
+  return { sc, visible, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
 }
 
 /** A tool call's argument against an expected one: a RegExp matches a string (or a list's JSON,
@@ -1828,9 +1855,9 @@ function check(r: RunResult): string[] {
   for (const key of e.sendTo === undefined ? [] : Array.isArray(e.sendTo) ? e.sendTo : [e.sendTo]) {
     const want = key.startsWith("$opened") ? r.opened[Number(key.slice(7))]?.taskId : r.idOf.get(key);
     // D785 (#371): task_send mode 'end' puts the task down through core's one end, never runner.send,
-    // so it reaches no fake send; it is still the ask handed to that task.
-    const ended = r.tools.some((t) => /(^|__)task_send$/.test(t.name) && (t.input as { taskId?: unknown; mode?: unknown } | undefined)?.mode === "end" && (t.input as { taskId?: unknown }).taskId === want);
-    if (!ended && !r.sent.some((s) => s.taskId === want)) fails.push(`no task_send to ${key}`);
+    // so it reaches no fake send; it is still the ask handed to that task. D1229: so is mode 'pause', the Stop.
+    const ended = stopCalled(r.tools, want);
+    if (!ended && !r.sent.some((s) => s.taskId === want) && !(e.goesOnLater === key && metAtOnce(r.tools, want))) fails.push(`no task_send to ${key}`);
   }
   // D236: no cross-talk: what went to each task is about that task only.
   const sentTo = (key: string) => r.sent.filter((s) => s.taskId === r.idOf.get(key)).map((s) => s.text).join("\n");
@@ -1840,6 +1867,10 @@ function check(r: RunResult): string[] {
   const bySelf = r.sent.filter((s) => !["user", "ducter"].includes((s as { from?: string }).from ?? ""));
   if (e.noSend && bySelf.length) fails.push(`task_send ×${bySelf.length} (want none)`);
   if (e.noSendTo && r.sent.some((s) => s.taskId === r.idOf.get(e.noSendTo!))) fails.push(`task_send to ${e.noSendTo} (want a new task)`);
+  if (e.stopped && !r.standing?.includes(e.stopped)) fails.push(`${e.stopped} isn't stopped: no Stop stands on it`);
+  const already = !!e.goesOnLater && metAtOnce(r.tools, r.idOf.get(e.goesOnLater)); // what they named had come already: going on at once is right
+  if (already && r.standing?.includes(e.goesOnLater!)) fails.push(`${e.goesOnLater} stays stopped though what it was to go on after had come`);
+  if (e.goesOnLater && !already && !r.goOn?.includes(e.goesOnLater)) fails.push(`nothing they asked for starts ${e.goesOnLater} again (want it stopped, with a wait on it)`);
   if (e.retitled && !r.retitles.some((x) => x.key === e.retitled)) fails.push(`${e.retitled} not retitled`);
   // Building on the repo's own branch (main) is fine; building on another task's branch is not.
   if (e.noBaseBranch) for (const o of r.opened) if (/^ducter\//.test((o.place as { baseBranch?: string } | undefined)?.baseBranch ?? "")) fails.push(`new task built on ${(o.place as { baseBranch?: string }).baseBranch}`);

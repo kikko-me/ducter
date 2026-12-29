@@ -27,6 +27,8 @@
 //     first run that works clears it ("works_again").
 //   - A change watch that isn't sure of what it saw (all of it gone at once) asks before it runs.
 //   - The runner not wired yet (just after a restart): the firing waits a few seconds, not skipped.
+import { offer } from "@ducter/protocol/src/offer.ts";
+import type { TaskStop } from "@ducter/protocol/src/stands.ts";
 import { UI_LANGS } from "@ducter/protocol/src/lang.ts";
 import type { Bodies, LangTag, LogEvent, Place, RoutineBody, RoutineTrigger, RoutineTrouble, RoutineView, WatchBaseline } from "@ducter/protocol";
 import { directOnly, directOnlyWhy, fill, harnessName, languageOfTexts, words } from "@ducter/protocol";
@@ -35,7 +37,7 @@ import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { isActive, type CoreRegistry } from "./registry.ts";
 import { describeTrigger, nextFirings, periodMs, validateTimeTrigger, validateWindow } from "./schedule.ts";
-import { kindOf, type ArmInput, type Waiters } from "./waiters.ts";
+import { kindOf, wakesTask, type ArmInput, type Waiters } from "./waiters.ts";
 import { BODY_NOTE_PREFIX } from "./loadout.ts";
 import { actingPersona } from "./acting.ts";
 import { conversationOf as conversationOfStream, createReadPositions } from "./read-positions.ts";
@@ -219,7 +221,8 @@ export interface Routines {
   leaves(taskId: string): "next" | "pauses" | undefined;
   /** D1206: a sign-in is back: what was spaced out by one looks again now, not at its next try. */
   signedBack(): void;
-  pause(routineId: string, by: "user" | "partner" | "system", reason?: RoutineBody["pauseReason"]): boolean;
+  /** stop (D1229): where in the Log the message is that asked for it. */
+  pause(routineId: string, by: "user" | "partner" | "system", reason?: RoutineBody["pauseReason"], stop?: number): boolean;
   /** A paused one runs again; an active one has its clock armed again (a missed firing runs late). */
   resume(routineId: string): boolean;
   /**
@@ -231,6 +234,10 @@ export interface Routines {
   markReviews(routineId: string): boolean;
   /** D931: the routine whose round this task is (a run it opened), if any. */
   ofTask(taskId: string): string | undefined;
+  /** D1229: the Auto whose latest round this task is, for what a Stop on it says about the next one. */
+  roundOf(taskId: string): { id: string; name: string; goal?: true; next?: string } | undefined;
+  /** D1229: the task an Auto with a goal is worked in, while their Stop stands on it. */
+  stoppedTask(routineId: string): string | undefined;
   /**
    * D1220: what a task that does a goal's rounds one after another is held to beyond the brief it began with:
    * the brief as it is now, once changed, and the rules the person changed. Its session is told once.
@@ -557,7 +564,26 @@ export function createRoutines(opts: {
     }
     await startRun(s, scheduledFor, extra);
   }
+  /**
+   * D1229: their Stop stands on the task an Auto's goal is worked in: no round starts, there or in a task beside it,
+   * until they go on. An Auto without a goal has a task for each round: a Stop ends that round, and the next one runs.
+   */
+  const stoppedGoal = (s: State): TaskStop | undefined => {
+    const id = opts.goal?.(s.r.routineId) ? (s.running?.taskId ?? s.lastRun?.taskId) : undefined;
+    const c = id ? tasks.get(id) : undefined;
+    const st = c && c.attention !== "dropped" && c.attention !== "superseded" ? tasks.stopOf(c.taskId) : undefined;
+    return st?.why === "stop" && !st.ended ? st : undefined; // left stopped on its own card (D1164): that card said the next round runs
+  };
+  /** Said once a Stop, however many rounds it holds. */
+  const restsStopped = (s: State, scheduledFor: number): boolean => {
+    const st = stoppedGoal(s);
+    if (!st) return false;
+    const last = log.read({ stream: `routine:${s.r.routineId}`, kinds: ["routine_run"], limit: 1 })[0];
+    if (!(last && last.seq > st.seq && (last.body as Bodies["routine_run"]).reason === "stopped")) run({ routineId: s.r.routineId, runId: newId("run"), scheduledFor: iso(scheduledFor), state: "skipped", reason: "stopped" });
+    return true;
+  };
   async function startRun(s: State, scheduledFor: number, extra: StartExtra = {}) {
+    if (restsStopped(s, scheduledFor)) return;
     // D910: an Auto's daily cap, held by code; a retry of a round already counted is not a new one.
     const cap = !extra.attempt ? opts.dailyCap?.(s.r.routineId) : undefined;
     if (cap !== undefined) {
@@ -581,6 +607,8 @@ export function createRoutines(opts: {
     const attempt = extra.attempt ?? 0;
     const coalesced = extra.coalesced ?? 0;
     if (s.running?.reported) closeReported(s);
+    // D1229: they stopped that round: it is over, and this one runs.
+    if (s.running && tasks.stopOf(s.running.taskId)) finishRun(s, "done", 0, "stopped");
     // D711: a run whose round ended with nothing reported (its turn ended, its card settled)
     // closes as a silent done round: a fresh firing starts a fresh round, never a skipped one.
     if (s.running && (!tasks.get(s.running.taskId) || !isActive(tasks.get(s.running.taskId)!.attention))) finishRun(s, "done", 0);
@@ -599,7 +627,7 @@ export function createRoutines(opts: {
         const began = cur.startedAt ?? Date.parse(cur.scheduledFor);
         // D1206: a round that stopped (nothing runs, nothing it waits for) is no long round: looked at when
         // the next one is due, not three rounds later (a daily Auto lost three days behind one).
-        const stopped = card.attention === "blocked" && (card.residency === "warm" || card.residency === "parked") && !card.waitsFor && !waiters.views().some((w) => w.taskId === cur.taskId && w.state === "armed");
+        const stopped = card.attention === "blocked" && (card.residency === "warm" || card.residency === "parked") && !card.waitsFor && !waiters.views().some((w) => wakesTask(w, cur.taskId) && w.state === "armed");
         if ((stopped || clock.now() - began > lookAfterOf(everyMs)) && (!cur.lookedAt || clock.now() - cur.lookedAt >= LOOK_AGAIN_MS)) {
           cur.lookedAt = clock.now();
           const looked = log.read({ stream: `task:${cur.taskId}`, kinds: ["mend"], limit: 200 }).length + 1;
@@ -760,13 +788,15 @@ export function createRoutines(opts: {
     const goal = opts.goal?.(r.routineId);
     const last = goal && attempt === 0 && s.lastRun?.taskId ? tasks.get(s.lastRun.taskId) : undefined;
     if (last && (last.attention === "done" || last.attention === "done_claimed" || last.attention === "needs_you" || last.attention === "blocked" || (last.attention === "working" && s.lastRun!.state === "done")) && (!r.harness || !last.harness || last.harness === r.harness)) {
-      try {
-        await runner.send(last.taskId, workRoundAgain(at, opts.rules?.(r.routineId, "ring"), extra.goOn, tasks.openQuestions(last.taskId)), undefined, "ducter", undefined, undefined, { keep: false });
-        started(last.taskId);
-        return;
-      } catch {
-        // It can't go on (its session is gone): a fresh task does the round, as before.
-      }
+      // It can't go on (its session is gone, its computer away): a fresh task does the round, as before.
+      const fresh = () => "fresh" as const;
+      const went = await offer(
+        runner,
+        { taskId: last.taskId, text: workRoundAgain(at, opts.rules?.(r.routineId, "ring"), extra.goOn, tasks.openQuestions(last.taskId)), from: "ducter", cause: "rhythm" },
+        { stopped: () => (stoppedGoal(s) ? ("stopped" as const) : fresh()), gone: fresh, away: fresh, failed: fresh },
+      );
+      if (went === "stopped") return void restsStopped(s, scheduledFor); // stopped just now: nothing goes around it
+      if (went !== "fresh") return started(last.taskId);
     }
     const brief = [
       r.brief,
@@ -916,7 +946,7 @@ export function createRoutines(opts: {
       if (gap) arm(s);
       return;
     }
-    run({ routineId: s.r.routineId, runId: cur.runId, scheduledFor: cur.scheduledFor, state, taskId: cur.taskId, tokens: cur.tokens, ...(cur.attempt ? { attempt: cur.attempt } : {}) });
+    run({ routineId: s.r.routineId, runId: cur.runId, scheduledFor: cur.scheduledFor, state, taskId: cur.taskId, tokens: cur.tokens, ...(cur.attempt ? { attempt: cur.attempt } : {}), ...(reason ? { reason } : {}) });
     const patch: Partial<RoutineBody> = noteDone(s, cur.taskId, reportSeq, cur.asked);
     // Per-run budget: 2x what the first run actually cost (D29), stored so its numbers stay
     // stable; #581 checks it with perRunCap's tenth-of-the-month floor.
@@ -1125,12 +1155,12 @@ export function createRoutines(opts: {
     }
   }
 
-  function pause(routineId: string, by: "user" | "partner" | "system", reason: RoutineBody["pauseReason"] = "asked"): boolean {
+  function pause(routineId: string, by: "user" | "partner" | "system", reason: RoutineBody["pauseReason"] = "asked", stop?: number): boolean {
     const s = states.get(routineId);
     if (!s || s.r.state !== "active") return false;
     disarm(s);
     s.pending = undefined;
-    setState(s, { state: "paused", pausedBy: by, pauseReason: reason });
+    setState(s, { state: "paused", pausedBy: by, pauseReason: reason, stop });
     // D650 (B11): Ducter's own pause (the month's budget) asks in words, with its number, once.
     if (by === "system" && reason === "budget") askBudget(s);
     return true;
@@ -1449,6 +1479,11 @@ export function createRoutines(opts: {
     cur.reported = { state: b.state as "done" | "failed", seq: r.seq, ...(b.state === "failed" ? { reason: b.summary.slice(0, 200) } : {}), timer: undefined };
     queueMicrotask(() => s.running === cur && closeReported(s));
   }
+  // A rhythm counted from a round's end: a round they stopped ends as they stop it, or no next one would ever come.
+  const unhear = tasks.onStop?.((taskId) => {
+    const s = states.get(byTask.get(taskId) ?? "");
+    if (s?.running?.taskId === taskId && s.r.trigger.kind === "time" && s.r.trigger.after && !opts.goal?.(s.r.routineId) && tasks.stopOf(taskId)) finishRun(s, "done", 0, "stopped");
+  });
   const unsubscribe = log.subscribe(onEvent);
   // D650 (B11): a routine Ducter paused for the month's budget before this version asks now, in words.
   for (const s of states.values()) if (s.r.state === "paused" && s.r.pausedBy === "system" && s.r.pauseReason === "budget") askBudget(s);
@@ -1498,7 +1533,7 @@ export function createRoutines(opts: {
   const view =(s: State): RoutineView => {
     const v: RoutineView = { ...s.r };
     if (s.lastRun) v.lastRun = { ...s.lastRun };
-    if (s.running && !s.running.reported) v.running = s.running.taskId;
+    if (s.running && !s.running.reported && !tasks.stopOf(s.running.taskId)) v.running = s.running.taskId;
     if (s.monthTokens) v.monthTokens = s.monthTokens;
     if (s.dryRun) v.dryRun = s.dryRun;
     // D1069: a watching one says when it last looked, so resting reads as looking, not stopped.
@@ -1666,7 +1701,7 @@ export function createRoutines(opts: {
         arm(s);
       }
     },
-    pause: (id, by, reason) => pause(id, by, reason ?? "asked"),
+    pause: (id, by, reason, stop) => pause(id, by, reason ?? "asked", stop),
     seen(of) {
       const id = of.routineId ?? (of.taskId ? byTask.get(of.taskId) : undefined);
       const s = id ? states.get(id) : undefined;
@@ -1682,6 +1717,16 @@ export function createRoutines(opts: {
       return true;
     },
     ofTask: (taskId) => byTask.get(taskId),
+    roundOf(taskId) {
+      const s = states.get(byTask.get(taskId) ?? "");
+      if (!s || s.r.state !== "active" || (s.running?.taskId ?? s.lastRun?.taskId) !== taskId || tasks.stopOf(taskId)?.ended) return undefined; // ended by them: the next round is a task of its own
+      const next = view(s).nextAt;
+      return { id: s.r.routineId, name: s.r.name, ...(opts.goal?.(s.r.routineId) ? { goal: true as const } : {}), ...(next ? { next } : {}) };
+    },
+    stoppedTask(routineId) {
+      const s = states.get(routineId);
+      return s && stoppedGoal(s) ? (s.running?.taskId ?? s.lastRun?.taskId) : undefined;
+    },
     standingOf: (taskId) => {
       const id = byTask.get(taskId);
       const r = id && opts.goal?.(id) ? states.get(id)?.r : undefined;
@@ -1829,6 +1874,7 @@ export function createRoutines(opts: {
       stopped = true;
       held = false;
       unsubscribe();
+      unhear?.();
       if (guardTimer !== undefined) clock.clearTimeout(guardTimer), (guardTimer = undefined);
       for (const s of states.values()) {
         clearTimers(s);

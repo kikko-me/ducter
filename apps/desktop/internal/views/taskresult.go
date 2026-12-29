@@ -139,6 +139,23 @@ func (a *App) againLine(c *ui.Context, key string, n int, at string) bool {
 	return false
 }
 
+// waitsLine is what waits under their Stop, said once with its count (D1229): it opens the rows it folds.
+func (a *App) waitsLine(c *ui.Context, task *store.Task, key string, n int, at string) {
+	t := a.T
+	open := againOpen[key]
+	words := a.L.T("relay.waits.many", a.taskName(task), n)
+	clicked := false
+	ui.Column(c.Key("again:" + key)).MinWidth(0).Children(func() {
+		clicked = a.stepLineAt(c, spoken(a.L, words, at), at, true, open, func(ui.Element) {
+			a.marginMark(c, task)
+			uiText(c, words).FontSize(stepSize).TextColor(t.InkMuted).MaxLines(2).MinWidth(0).Shrink(1).AccessHidden(true)
+		})
+	})
+	if clicked {
+		againOpen[key] = !open
+	}
+}
+
 func (a *App) resultState(state string) (string, ui.Color) {
 	t := a.T
 	switch state {

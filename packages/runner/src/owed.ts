@@ -12,9 +12,11 @@
 //   goOn     it holds them no longer: the person's or the partner's next words came, or the Stop couldn't be made
 //   stands   whether such a Stop stands: then what Ducter says by itself waits with them
 //   line     their order, where it isn't the Log's
+//   held     on the words' own line: finished work isn't woken for them; they go with its next turn (D1229)
+//   wanted, opening  on the words' own line too (see Owed)
 //   letGo    they won't be sent: their sender heard the error, or the task is over
 // So the queue is never kept anywhere else: it is what the Log says after a restart.
-import type { Bodies, Delivery, LogEvent, MediaRef } from "@ducter/protocol";
+import { causeOf, isTheirs, isTurnCause, type Bodies, type Delivery, type LogEvent, type MediaRef, type TurnCause } from "@ducter/protocol";
 import { slashKeepsFirst } from "./slash-first.ts";
 
 export interface Owed {
@@ -22,6 +24,8 @@ export interface Owed {
   seq: number;
   text: string;
   from: NonNullable<Bodies["task_event"]["from"]>;
+  /** Why it is said (D1229); absent on words from a Ducter before that. */
+  cause?: TurnCause;
   media?: MediaRef[];
   /** "once" (D1192): for one time only. */
   conversation?: boolean | "once";
@@ -63,6 +67,10 @@ export interface Owed {
   unsure?: boolean;
   /** Its refusal by a session at work was said. */
   told?: boolean;
+  /** The person asked for this after their Stop, and it came by itself (a wait, a time): it ends the hold as their words do, and is none of theirs. */
+  wanted?: boolean;
+  /** What a session was to hear first (its brief, the record), held before its turn opened: on the Log as a line of its own. */
+  opening?: boolean;
   /** What its sender hears. */
   done?: Delivery;
   err?: unknown;
@@ -78,8 +86,8 @@ export const inLineOrder = (a: Owed, b: Owed): number => (a.at ?? a.seq) - (b.at
 /** The words of several messages as one turn, in order. */
 export const wordsOf = (batch: readonly Owed[]): string => batch.map((o) => (o.maybe && o.text.trim() ? slashKeepsFirst(o.text, MAYBE_HAD) : o.text)).filter((s) => s.trim()).join("\n\n");
 
-/** Somebody asks for it: the person, their answer to a card, or the partner's own words to the task. Not what Ducter says by itself. */
-export const asksIt = (o: { from?: string; answer?: boolean; asked?: boolean; conversation?: boolean | "once" }): boolean => o.from === "user" || !!o.asked || !!o.answer || !!o.conversation;
+/** The person asks for it: their words, whoever carries them, or their answer. Never what a session opens with, whoever asked for that. */
+export const theirs = (o: Pick<Owed, "cause" | "from" | "answer" | "conversation" | "opening">): boolean => !o.opening && isTheirs(causeOf(o));
 
 /** The keys of the lines above: what a home that starts looks for (runner RECOVERY_KEYS). */
 export const OWED_KEYS = ["owed", "carried", "handedBack", "unsent", "open", "letGo", "settled", "heard", "waits", "goOn", "stands", "line"] as const;
@@ -88,23 +96,25 @@ export const OWED_KEYS = ["owed", "carried", "handedBack", "unsent", "open", "le
 export const RECOVERY_KEYS = ["sessionId", "accountMoved", "compaction_ended", "switched", "folder", ...OWED_KEYS] as const;
 
 /** One task's accepted words from its Log lines (those with an OWED_KEYS key), oldest first. */
-export function owedFrom(events: readonly LogEvent[]): { owed: Owed[]; unread: Owed[]; stands: boolean } {
+export function owedFrom(events: readonly LogEvent[]): { owed: Owed[]; unread: Owed[]; kept: Owed[]; stands: boolean } {
   let stands = false;
   const owed = new Map<number, Owed>();
   const unread = new Map<number, Owed>();
+  const kept = new Map<number, Owed>();
   const all = new Map<number, Owed>();
   for (const e of events) {
     if (e.kind !== "task_event") continue;
     const b = e.body as Bodies["task_event"];
-    const raw = b.raw as { owed?: unknown; whole?: string; delivered?: string; answer?: boolean; carried?: unknown; unread?: unknown; since?: unknown; handedBack?: unknown; unsent?: unknown; open?: unknown; letGo?: unknown; read?: unknown; settled?: unknown; waits?: unknown; goOn?: unknown; stands?: unknown; line?: unknown; opens?: unknown; unsure?: unknown } | undefined;
+    const raw = b.raw as { owed?: unknown; cause?: unknown; held?: unknown; wanted?: unknown; opening?: unknown; whole?: string; delivered?: string; answer?: boolean; carried?: unknown; unread?: unknown; since?: unknown; handedBack?: unknown; unsent?: unknown; open?: unknown; letGo?: unknown; read?: unknown; settled?: unknown; waits?: unknown; goOn?: unknown; stands?: unknown; line?: unknown; opens?: unknown; unsure?: unknown } | undefined;
     if (!raw || typeof raw !== "object") continue;
     if (b.role === "user" && raw.owed === true) {
       const o: Owed = {
         seq: e.seq, text: raw.whole ?? b.text ?? "", from: b.from ?? "user", keep: true, maybe: true,
         ...(b.media?.length ? { media: b.media } : {}), ...(b.conversation ? { conversation: b.once ? ("once" as const) : true } : {}),
-        ...(raw.delivered === "queue" ? { queue: true } : {}), ...(raw.answer ? { answer: true } : {}),
+        ...(raw.delivered === "queue" ? { queue: true } : {}), ...(raw.answer ? { answer: true } : {}), ...(isTurnCause(raw.cause) ? { cause: raw.cause } : {}),
+        ...(raw.wanted === true ? { wanted: true } : {}), ...(raw.opening === true ? { opening: true, maybe: false } : {}),
       };
-      all.set(e.seq, o), owed.set(e.seq, o);
+      all.set(e.seq, o), (raw.held ? kept : owed).set(e.seq, o);
       continue;
     }
     // `carried` is also D1146's note of a record that came along, never a list.
@@ -114,12 +124,12 @@ export function owedFrom(events: readonly LogEvent[]): { owed: Owed[]; unread: O
     for (let i = list.length - 2; i >= 0; i--) if (inLineOrder(list[i]!, list[i + 1]!) > 0) list[i]!.at = (list[i + 1]!.at ?? list[i + 1]!.seq) - 0.5;
     for (const s of seqs(raw.carried)) {
       const o = all.get(s);
-      owed.delete(s), unread.delete(s);
+      owed.delete(s), unread.delete(s), kept.delete(s);
       if (o && typeof raw.unread === "string") (o.inputId = raw.unread), (o.opens = raw.opens === true || undefined), (o.since = typeof raw.since === "number" ? raw.since : undefined), (o.unsure = raw.unsure === true || undefined), unread.set(s, o);
     }
     for (const s of seqs(raw.handedBack)) if (all.has(s)) unread.delete(s), owed.set(s, Object.assign(all.get(s)!, { had: true, opens: undefined }));
     for (const s of seqs(raw.unsent)) if (all.has(s)) all.get(s)!.maybe = false;
-    if (raw.open) for (const o of owed.values()) o.maybe = true;
+    if (raw.open) for (const o of owed.values()) if (!o.opening || !o.waits) o.maybe = true;
     // `settled` is also D633's note of a merged pull request, never a list.
     for (const s of [...seqs(raw.read), ...seqs(raw.settled)]) owed.delete(s), unread.delete(s);
     if (typeof raw.stands === "boolean") {
@@ -129,13 +139,13 @@ export function owedFrom(events: readonly LogEvent[]): { owed: Owed[]; unread: O
     }
     for (const s of seqs(raw.waits)) if (all.has(s)) all.get(s)!.waits = true;
     for (const s of seqs(raw.goOn)) if (all.has(s)) all.get(s)!.waits = undefined;
-    for (const s of seqs(raw.letGo)) owed.delete(s), unread.delete(s);
+    for (const s of seqs(raw.letGo)) owed.delete(s), unread.delete(s), kept.delete(s);
   }
   // A home that went between accepting a word and saying what the hold makes of it: what somebody asked ends it, the rest waits.
   if (stands) {
-    if ([...owed.values()].some((o) => !o.waits && asksIt(o))) stands = false;
+    if ([...owed.values()].some((o) => !o.waits && (o.wanted || theirs(o)))) stands = false;
     for (const o of [...owed.values(), ...unread.values()]) o.waits = stands || undefined;
   }
   const inOrder = (m: Map<number, Owed>) => [...m.values()].sort(inLineOrder);
-  return { owed: inOrder(owed), unread: inOrder(unread), stands };
+  return { owed: inOrder(owed), unread: inOrder(unread), kept: inOrder(kept), stands };
 }

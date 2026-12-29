@@ -73,7 +73,7 @@ export const EARLIER_MAX = 6;
  * The earlier messages this work rests on, each named by some words copied from it: found in the
  * conversation and given whole, oldest first. `missing`: words no message of theirs has.
  */
-export function namedEarlier(log: Pick<LogStore, "read" | "head">, stream: string, named: unknown, skip: ReadonlySet<number>): { words: MarkedWords[]; missing: string[] } {
+export function namedEarlier(log: Pick<LogStore, "read" | "head">, stream: string, named: unknown, skip: ReadonlySet<number>): { words: MarkedWords[]; missing: string[]; at?: number } {
   const asked = (Array.isArray(named) ? named : typeof named === "string" ? [named] : []).filter((x): x is string => typeof x === "string" && !!flat(x)).slice(0, EARLIER_MAX);
   if (!asked.length) return { words: [], missing: [] };
   const msgs = log.read({ stream, beforeSeq: log.head() + 1, kinds: ["user_msg"], limit: LOOKBACK }).filter((e) => e.origin === "user");
@@ -86,5 +86,27 @@ export function namedEarlier(log: Pick<LogStore, "read" | "head">, stream: strin
     if (!e) missing.push(q);
     else if (!skip.has(e.seq)) found.set(e.seq, { text: wordsOfMessage(e.body as Bodies["user_msg"]).text, at: e.ts, earlier: true });
   }
-  return { words: [...found].sort((a, b) => a[0] - b[0]).map((x) => x[1]), missing };
+  return { words: [...found].sort((a, b) => a[0] - b[0]).map((x) => x[1]), missing, ...(found.size ? { at: Math.max(...found.keys()) } : {}) };
+}
+
+/**
+ * D1229: the person's newest word in a turn that may be about this task: where it is in the Log.
+ * Their tap says which card it was: another task's card is about that one, and Hold or Leave it stopped asks for
+ * nothing. What a message means is the model's to judge: any of theirs counts, except (`strict`) a reply on
+ * another task's words, which has to be named.
+ */
+export function wordFor(triggers: readonly LogEvent[], decision: (id: string) => Bodies["decision"] | undefined, task?: string, strict = false): number | undefined {
+  return triggers.findLast((e) => {
+    if (e.seq <= 0 || e.origin !== "user") return false;
+    if (e.kind === "user_msg") {
+      const b = e.body as Bodies["user_msg"];
+      if (b.forwarded || b.app?.ask) return false;
+      const on = b.reply?.taskIds ?? [];
+      return !strict || !task || !on.length || on.includes(task);
+    }
+    if (e.kind !== "decision_resolved") return false;
+    const r = e.body as Bodies["decision_resolved"];
+    const about = decision(r.decisionId)?.taskId;
+    return r.by === "user" && r.option !== "hold" && (!task || !about || about === task);
+  })?.seq;
 }

@@ -1,4 +1,6 @@
 // TaskRegistry: the TaskCard projection, rebuilt from the Log and kept live by subscription.
+import { createStands, readStands } from "@ducter/protocol/src/stands.ts";
+import { wakesTask } from "./waiters.ts";
 import type { Attention, Bodies, LogEvent, OnHand, PastMark, Place, Residency, TaskCard } from "@ducter/protocol";
 import { isDoneToday } from "@ducter/protocol/src/done-today.ts";
 import { untrustedJoin, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
@@ -57,6 +59,12 @@ export const taskStream = (taskId: string) => `task:${taskId}`;
 export const isActive = (a: Attention) => ACTIVE.includes(a);
 
 export interface CoreRegistry extends TaskRegistry {
+  /** D1229: where in the Log they last stopped or ended it, and have not gone on since; 0: nowhere. */
+  stoppedAt(taskId: string): number;
+  /** Where in the Log a Stop of theirs last ended; 0: never. */
+  wentOnAt(taskId: string): number;
+  /** Hears each task whose Stop began, ended, or holds something more. */
+  onStop(fn: (taskId: string) => void): () => void;
   /** Unresolved decisions per task, oldest first. */
   pendingDecisions(taskId: string): string[];
   /** D1117: the words of the task's questions still open. */
@@ -439,7 +447,6 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         // into working may not write while parked): the answer is still being carried out, so the
         // task keeps acting until its report or a real stop.
         if (b.attention !== was && b.attention !== "working" && b.attention !== "queued") delete c.acting;
-        if (b.left === false || (b.attention !== was && b.attention !== "blocked")) delete c.left;
         break;
       }
       case "body_selected": {
@@ -472,7 +479,6 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         }
         // D712: the task spoke: its report is the truth now, never a stale "acting on the old answer".
         delete c.acting;
-        delete c.left;
         delete c.reportAnswered;
         c.updatedAt = e.ts;
         reportSeqOf.set(b.taskId, e.seq);
@@ -529,7 +535,6 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           const acting = b.by !== "ended" && !b.inTask && !!d && !d.relay && (!(b.write ?? d.write) || !!d.taskId) && (b.option !== "hold" || !!(d.key || d.copyKey || d.bring || d.write || d.checkout));
           if (acting) c.acting = true;
           else delete c.acting;
-          if (d?.stalled && b.option === "hold" && b.by === "user") c.left = true; // D1164
           c.updatedAt = e.ts;
         }
         break;
@@ -575,7 +580,20 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   };
 
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: [...PROJECTED_KINDS] })) apply(e);
-  log.subscribe(apply);
+  // D1229: before anybody else hears of an event, so whoever asks because of it is told what is so now.
+  const stands = createStands();
+  readStands(stands, (r) => log.read(r));
+  const stopHeard = new Set<(taskId: string) => void>();
+  log.subscribe((e) => {
+    apply(e);
+    const moved = stands.fold(e);
+    if (moved) for (const fn of stopHeard) fn(moved);
+  });
+  /** They stopped it, and nothing they asked for since comes by itself. */
+  const isLeft = (c: TaskCard): boolean => {
+    const s = stands.of(c.taskId);
+    return !!s && ![...waiters.values()].some((w) => !!w.said && w.said > s.place && wakesTask(w, c.taskId));
+  };
 
   const roundOf = (c: TaskCard) => (c.fromRoutine && !onceRoutines.has(c.fromRoutine.routineId) ? c.fromRoutine.name : "");
   /** D1226: its own name: the person's, its Auto's, else the one written for it. */
@@ -597,6 +615,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   };
   const copy = (c: TaskCard): TaskCard => {
     const out = structuredClone(c);
+    if (isLeft(c)) out.left = true;
     const m = markOf(c.persona, c.taskId);
     if (m) {
       out.mark = m;
@@ -665,6 +684,10 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       for (const c of cards.values()) if (!hidden.has(c.taskId)) out.push({ taskId: c.taskId, ...(c.place ? { place: structuredClone(c.place) } : {}) });
       return out;
     },
+    stopOf: (id) => stands.of(id),
+    stoppedAt: (id) => stands.place(id),
+    wentOnAt: (id) => stands.wentOn(id),
+    onStop: (fn) => (stopHeard.add(fn), () => void stopHeard.delete(fn)),
     pendingDecisions: (id) => [...(pending.get(id) ?? [])],
     openQuestions: (id) => (pending.get(id) ?? []).flatMap((d) => decisionBody.get(d)?.question ?? []),
     asideOnly: (id) => {

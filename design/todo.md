@@ -5707,6 +5707,10 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
   with it.
 - **A clock that drifts after the install (D1223).** Your devices could say when a computer's clock and the home's differ, from the times they already exchange. Trigger: a second case like hel's, or two computers whose times disagree in one task.
 
+## Programs a finished task left running (2026-12-29)
+
+A finished task on a worker left eight phone emulators and their helpers running for a day and a half: 42 GB of memory and four to five cores. Tidying looks at files, never at programs. When a task ends, Ducter should close what that task's sessions started (known by the task's own environment, never by name), tell the task first if it only rests, and leave anything another program is connected to. Trigger: next work on tidying or on worker load.
+
 ## Ducter's browser in its container, after D1228
 
 - **A second partner's Chrome over a pipe.** Each Chrome's DevTools port is open to the container's loopback,
@@ -5732,3 +5736,9 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **Two profiles that fail on one computer for the same kind of reason:** the second one's line isn't said while the first
   lasts, in the message or on the card. *Trigger:* someone meets it.
 - **A worker from before this** still says "installed", and needs its update first. *Trigger:* none; it goes away with updates.
+
+## A Stop, after D1229
+
+- **Moving a stopped task ends the Stop and starts nothing.** Asked for by the person, the move is a word of theirs, so what comes in
+  next is heard there; the task itself rests until then, on a card that doesn't say why. *Trigger:* someone moves a stopped task and
+  waits for it; then the move either keeps the Stop or says Continue there.

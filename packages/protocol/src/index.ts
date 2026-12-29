@@ -809,7 +809,8 @@ export interface Bodies {
   // D382: back at its time and first seen (the first read past its return, on any client): its
   // countdown runs from now, the length it was first given. D1222: "" takes its countdown off for good
   // (they said "ask me first"): it waits until answered.
-  decision_seen: { decisionId: string; defaultAt: string };
+  // D1229: stopped: "" only while the person's Stop stands on its task; it runs again, whole, when they go on.
+  decision_seen: { decisionId: string; defaultAt: string; stopped?: true };
   read_receipt: { upToSeq: number };
   task_open: {
     taskId: string;
@@ -876,7 +877,7 @@ export interface Bodies {
     /** D939 (A): opened for this Auto (its helper id) by the channel door. */
     forAuto?: string;
   };
-  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** D1164: what the person left stopped goes on: they spoke, though its card still rests (its computer is away). */ left?: false };
+  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** Written by a Ducter before D1229, read by nobody: whether a Stop stands is read from the Stop itself (stands.ts). */ left?: boolean };
   // D662 (private research, 2026-11-27 §3.5): one bulk action on a selection, logged once as a batch, with what
   // it did and what it skipped. Each task still went through its own path (end, stop, move, reassign),
   // so the batch is a record of the person's one gesture, never a second way to act.
@@ -1053,8 +1054,14 @@ export interface Bodies {
     decisionId?: string;
     routineId?: string; // a condition routine's watch (D114): firing starts a run, then it re-arms
     wakes?: "task"; // D267: a task's own timer: when due it wakes that task, not the partner
+    /** The person asked for this wait: where in the Log they said so (their message, or their tap). A Stop from before that doesn't hold what it brings; one from after does (D1229). */
+    said?: number;
     /** D297: the task's agent hit its usage limit: the task rests until `at` (the reset, or the next try when it is unknown) and carries on in the same session. */
     limit?: LimitWait;
+    /** Cancelled for the person's Stop (D1229): where in the Log they asked for it. */
+    stop?: number;
+    /** Brought back after a Stop or a pause (D1229): it looks at once, from what it saw last, so what came meanwhile is said. */
+    again?: true;
     at?: string;
     reason: string;
     state: "armed" | "fired" | "cancelled" | "expired";
@@ -1748,7 +1755,7 @@ export interface TaskCard {
   going?: true;
   /** D1161: the person has its session open in their own terminal (or is about to, or is giving it back). */
   terminal?: import("./in-terminal.ts").TaskTerminal;
-  /** D1164: it kept stopping without a report and the person left it stopped: it asks nothing until they speak. */
+  /** D1164, D1229: the person stopped it, or left it stopped on its card, and nothing they asked for since comes by itself: it asks nothing until they go on. Read from the Log as the card is handed out (stands.ts). */
   left?: true;
   /** D1099: sent only because it (or its group) is pinned: its row and desk need it; the board doesn't list it. */
   aside?: true;
@@ -2010,7 +2017,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
+export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account
@@ -2167,6 +2174,8 @@ export interface TaskLoopBody {
    *  outside thing (a PR to merge) was read as a task in rounds; it is the task's wait again, and
    *  no Auto. */
   endedBy?: "user" | "partner" | "condition" | "wait";
+  /** Paused for their word (D1229): where in the Log it is, when that isn't this event itself. */
+  stop?: number;
   /** Ducter brought it back: a round's done read as the loop's end, a failed round, a lost wait, a restart. */
   back?: { at: string; from: "done" | "failed" | "lost" | "restart"; stoppedAt?: string };
 }
@@ -2192,6 +2201,8 @@ export interface RoutineBody {
   createdAt: string;
   reviewAt: string; // 30 days after it starts; then it asks "Keep this?"
   pausedBy?: "user" | "partner" | "system";
+  /** Paused for their word (D1229): where in the Log it is. */
+  stop?: number;
   pauseReason?: "asked" | "failures" | "unread" | "review" | "budget" | "rest";
   /** D185: made by the user on the New task card (no proposal card; active at once). Its runs
    *  take the brief as the user's own words, and the agent they picked. */
@@ -5062,6 +5073,7 @@ export interface LendFrame {
 }
 export * from "./names.ts";
 export * from "./pr-state.ts";
+export * from "./turn-door.ts";
 export * from "./refusals.ts";
 export * from "./truth.ts";
 export * from "./backstory.ts";

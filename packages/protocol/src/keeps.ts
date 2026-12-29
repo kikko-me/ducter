@@ -732,7 +732,7 @@ export interface KeepsApi {
   /** Ended ones, newest first (已结束 / Ended). */
   ended(persona: string): KeepSheet[];
   page(id: string): KeepPage | undefined;
-  act(id: string, a: KeepAction): Promise<{ ok: boolean; message?: string }>;
+  act(id: string, a: KeepAction, /** D1229: whose doing it is; left out: nobody asked just now. */ by?: import("./stands.ts").Asked): Promise<{ ok: boolean; message?: string; held?: true }>;
   /** `already`: a Keep stood on the same `pr` and is returned (extended), not a second (D676). */
   make(input: KeepMakeInput): Promise<{ ok: true; keep: KeepBody; card: KeepCard; already?: true; /** D1221: what it lacked was not added yet: a card asks the person, or why it can't be. */ asked?: true; notAdded?: string } | { ok: false; error: string }>;
   /** One path for the partner's keep_change and the person's edit on the page (D533): checked in code, recorded as a line among its rounds. */

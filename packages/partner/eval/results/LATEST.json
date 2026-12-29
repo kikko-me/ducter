@@ -1,10 +1,10 @@
 {
-  "file": "2026-12-30-haiku-own-chrome.md",
+  "file": "2026-12-30-haiku-stop-chrome.md",
   "date": "2026-12-30",
   "harness": "claude-code",
   "model": "haiku",
-  "pass": "368/442",
-  "against": "2026-12-29-haiku-finish-prs.md",
-  "persona": "a0ada2ee213a732f",
-  "tools": "d5b5da19d87cc928"
+  "pass": "360/445",
+  "against": "2026-12-30-haiku-own-chrome.md",
+  "persona": "e6a6faa433fa8f21",
+  "tools": "255ba6f143e7586e"
 }

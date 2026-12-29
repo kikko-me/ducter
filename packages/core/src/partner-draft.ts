@@ -36,7 +36,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameS
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { fill, words, type Bodies, type LangTag, type LogEvent, type MediaRef } from "@ducter/protocol";
-import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { DEFAULT_PARTNER, DRAFT_FIGURE_PREFIX, PARTNERS_MAX, PARTNER_ABOUT_MAX, PARTNER_NAME_MAX, PARTNER_POSES, PARTNER_STYLE_MAX, PARTNER_INSTRUCTIONS_MAX, PARTNER_STARTERS_MAX, PARTNER_STARTER_TEXT_MAX, PARTNER_LOOKS, channelOf, type CustomFigureInfo, type PartnerDraftAsk } from "@ducter/protocol/src/partners.ts";
 import { CLAY_STYLE_SPEC, CUSTOM_FIGURE_MAX_BYTES, CUSTOM_FIGURE_MAX_PX, CUSTOM_FIGURE_MIN_PX, FIGURE_FILE, FIGURE_MIN_FILL, importBlueprint, validateCustomFigureDir, validatePartnerBlueprint, type CustomFigures, type PartnerBlueprint } from "./partner-kit.ts";
 import type { Partners } from "./partners.ts";
@@ -97,7 +97,7 @@ interface Saved {
 /** What the runner gives this module: open a task, tell it something, read a file where it works. */
 export interface DraftRunner {
   openTask(input: { persona: string; title: string; brief: string; language?: LangTag; needs?: { draw?: boolean } }): Promise<{ taskId: string }>;
-  send(taskId: string, text: string, mode?: "steer" | "queue", from?: "user" | "partner" | "ducter"): Promise<unknown>;
+  send: Runner["send"];
   fileOpen?(path: string, taskId?: string): Promise<MediaRef>;
 }
 
@@ -362,7 +362,7 @@ export function createPartnerDrafts(d: PartnerDraftsDeps): PartnerDrafts {
     rec.sentBack = (rec.sentBack ?? 0) + 1;
     save();
     const text = `Ducter checked your partner draft and can't show it to the user yet:\n${issues.map((i) => `- ${i}`).join("\n")}\nFix these in your ${DRAFT_FOLDER} folder, call partner_draft_check until it checks out, then report done again.`;
-    void d.runner()?.send(taskId, text, "queue", "ducter").catch(() => {});
+    void d.runner()?.send(taskId, text, "queue", "ducter", undefined, undefined, { cause: "result" }).catch(() => {});
   };
 
   const onDone = async (taskId: string) => {

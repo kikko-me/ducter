@@ -3,14 +3,14 @@
 // it over as a `mend` of class "round": its earlier rounds, its latest steps, what it waits on now.
 import type { Bodies, RoundFacts } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
-import { kindOf, type Waiters } from "./waiters.ts";
+import { wakesTask, type Waiters } from "./waiters.ts";
 
 const MIN = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** A task's own wait (its round), never a routine's watch or a limit's wait. */
 export const own = (w: Pick<Bodies["waiter"], "taskId" | "wakes" | "limit" | "routineId" | "check" | "event" | "watch" | "judge" | "kind">, taskId?: string) =>
-  !!w.taskId && (!taskId || w.taskId === taskId) && !w.routineId && !w.limit && (kindOf(w) === "timer" ? w.wakes === "task" : true);
+  !w.limit && wakesTask(w, taskId);
 
 /**
  * D481: the facts of a round that runs long, from when it began (`since`) up to now. `everyMs` is

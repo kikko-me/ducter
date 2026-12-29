@@ -387,6 +387,7 @@ describe("the person hears it once, and the work goes on by itself", () => {
       told: [] as string[],
       reopened: [] as string[],
       bound: {} as Record<string, any>,
+      stopped: new Set<string>(),
       broken: { id: "web", state: "unavailable", reason: "browser_sandbox", detail: "sudo sh -c 'x'", where: "ducter" },
       task: (id: string, device = "local", more: object = {}) => cards.set(id, { taskId: id, title: `Task ${id}`, attention: "working", residency: "hot", place: { kind: "browser", device }, ...more }),
       make(me = "m1", more: object = {}) {
@@ -399,6 +400,7 @@ describe("the person hears it once, and the work goes on by itself", () => {
           say: (t, owner) => void (h.said.push(t), h.to.push(owner ?? "first")),
           tell: async (id) => (h.told.push(id), Object.assign(cards.get(id), { attention: "working", reason: undefined })),
           reopen: async (id) => void (h.reopened.push(id), Object.assign(cards.get(id), { attention: "working", cant: undefined })),
+          stopped: (id) => h.stopped.has(id),
           start: async (p) => {
             h.tried.push(p);
             const t = h.down.get(p);
@@ -710,21 +712,26 @@ describe("the person hears it once, and the work goes on by itself", () => {
     expect(h.told).toEqual(["a"]);
   });
 
-  test("stopped by the person, or its browser answered it: nothing wakes it", async () => {
+  test("stopped by the person, or its browser answered it: nothing wakes it; one they stopped goes on with it once they do (D1229)", async () => {
     const h = home();
     h.task("a");
     h.task("b");
     const m = h.make();
     h.meet(m, "a");
     m.hold("b", "default", SANDBOX);
-    m.release("a", true);
-    expect(h.cards.get("a")).toMatchObject({ attention: "blocked", reason: undefined });
+    h.task("f", "local", { attention: "failed", cant: { why: "other", device: "local", detail: "browser tasks are unavailable: Ducter's browser can't start here: this system …" } });
+    h.stopped.add("a").add("f");
+    await settle(m);
     h.cards.get("b").attention = "working";
     m.release("b");
     expect(m.held("b")).toBeUndefined();
+    h.down.clear();
     m.started("default");
     await settle(m);
-    expect(h.told).toEqual([]);
+    expect([h.told, h.reopened]).toEqual([[], []]);
+    h.stopped.clear();
+    await settle(m);
+    expect([h.told, h.reopened]).toEqual([["a"], ["f"]]);
   });
 });
 
@@ -826,12 +833,20 @@ test("a whole home already broken when it starts: off on its card, said once a t
   await failure(core.mcp.call({ role: "task", taskId: "t2" } as any, "browser_open", { url: "https://example.com" }));
   await until(() => said().length === 1, "said once");
   expect(said()[0]).toContain(sandboxCommand(d, path)!);
+  // D1229: beside them one the person stopped: its browser coming back is not their word to go on.
+  openTask(core.log, "t3", "Read a third");
+  core.tasks.setState("t3", "blocked", "parked", `${BROWSER_HOLD}studio`);
+  const stands = (on: boolean) => core.log.append({ stream: "task:t3", origin: "system", kind: "task_event", body: { taskId: "t3", role: "system", from: "runner", raw: { stands: on } } } as never);
+  stands(true);
   mended = true; // the person ran the line; nobody tapped anything
   await until(() => sent.length > 1, "both tasks go on");
   expect(core.ducterBrowser!.setup()).toEqual({ state: "ready", version: "1.2.3.4" });
   await Bun.sleep(100);
   expect(sent).toHaveLength(2);
   expect(said()).toHaveLength(1);
+  expect(core.tasks.get("t3")!.attention).toBe("blocked");
+  stands(false); // they go on: heard at once, with no computer changing
+  await until(() => sent.length === 3, "the stopped one goes on once they do");
 });
 
 test("a home with two partners: the one whose task waits says it, in its own conversation", async () => {

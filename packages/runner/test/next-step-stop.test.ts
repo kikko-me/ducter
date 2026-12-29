@@ -120,11 +120,11 @@ test("Run now on a task in rounds that the person stopped is their word: the rou
   };
   const rounds = () => heard.filter((x) => /It's time|到时间了/.test(x)).length;
   const timers = () => core.log.read({ kinds: ["waiter"], limit: 500 }).filter((e) => (e.body as Bodies["waiter"]).state === "fired").length;
-  // Its clock starts nothing of what they stopped, and comes again an hour later, not every ten minutes.
+  // Its clock starts nothing of what they stopped, and doesn't even come: the rounds rest with it (D1229).
   await over(60 * 60_000 + 1000);
   for (let i = 0; i < 5; i++) await over(10 * 60_000);
-  expect([rounds(), timers(), stands()]).toEqual([0, 1, [true]]);
-  expect(core.work.loops.runNow("t1")).toBe(true);
+  expect([rounds(), timers(), stands()]).toEqual([0, 0, [true]]);
+  expect(await core.ongoing.act("task", "t1", { action: "run_now" }, "tap")).toEqual({ ok: true });
   await over(2000);
   await waitFor(() => rounds() === 1, "the round they asked for");
   expect(stands()).toEqual([true, false]);

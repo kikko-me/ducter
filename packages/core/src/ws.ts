@@ -1,4 +1,5 @@
 // Client WebSocket protocol (ClientFrame / ServerFrame) over Bun's built-in WS.
+import { isPress } from "./go-on.ts";
 import { RefusedError, refuse, saidThere, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { importerInstalledLine, lookInstalledLine } from "./plugins/said.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
@@ -356,7 +357,7 @@ export interface WorkFrames {
   zone(tz: string): void;
   /** handoff (D297): a limit wait's task goes to another agent now. */
   waiter(waiterId: string, action: "look" | "cancel" | "rearm" | "handoff"): Promise<boolean>;
-  routine(routineId: string, action: "pause" | "resume" | "end"): boolean;
+  routine(routineId: string, action: "pause" | "resume" | "end"): boolean | Promise<boolean>;
   until(taskId: string, action: "stop"): boolean;
   /** D931: the person opened an Auto's page (keepId) or a task (one of its rounds): what it reported is read. */
   seen?(of: { keepId?: string; taskId?: string }): void;
@@ -1585,7 +1586,7 @@ export function createWsHandler(deps: WsDeps) {
           const said = (withRefs(f.text ?? "", held) + (points.length ? `\n\n${pagePointFence(points)}` : "")).trim();
           return lineQuotes.length ? `${said}\n\n${lineQuotesFence(lineQuotes, places, points.length + 1)}`.trim() : said;
         };
-        const say = (text: string) => r.send(f.taskId, text, mode, "user", f.clientId, media.length ? media : undefined);
+        const say = (text: string) => r.send(f.taskId, text, mode, "user", f.clientId, media.length ? media : undefined, { cause: "person" });
         const before = taskQueue.get(f.taskId);
         let delivering: Promise<Delivery>;
         if (!before && !wanted.length && !lineQuotes.length) delivering = say(words([])).then((x) => x.delivered);
@@ -1717,9 +1718,9 @@ export function createWsHandler(deps: WsDeps) {
               }
               if (f.action !== "reopen") return result(false, "That only applies to a task that couldn't start.");
               // Truthful state only: the runner resumes the session and the task goes back to work.
-              if (!r?.reopen) return result(false, "Reopen isn't available.");
-              const { delivered } = await r.reopen(f.taskId);
-              send(ws, { t: "sent", taskId: f.taskId, delivered });
+              const w = await core.goOn!(f.taskId); // the one Continue (go-on.ts): pressed twice, it goes on once
+              if (!w.ok) return result(false, w.message);
+              if (w.delivered) send(ws, { t: "sent", taskId: f.taskId, delivered: w.delivered });
               return result(true);
             }
             case "merge": {
@@ -2804,7 +2805,7 @@ export function createWsHandler(deps: WsDeps) {
         const action = f.action;
         const ok =
           f.t === "waiter_action" ? await deps.work.waiter(String(id ?? ""), f.action)
-          : f.t === "routine_action" ? deps.work.routine(String(id ?? ""), f.action)
+          : f.t === "routine_action" ? await deps.work.routine(String(id ?? ""), f.action)
           : deps.work.until(String(id ?? ""), f.action);
         send(ws, { t: "action_result", taskId: String(id ?? ""), action, ok, ...(ok ? {} : { message: "not found or already finished" }) });
         // A look that changed nothing logs nothing: send the fresh view anyway.
@@ -3672,7 +3673,7 @@ export function createWsHandler(deps: WsDeps) {
                 ? await ready.fix(kid, String((a as { computer?: unknown }).computer ?? "").slice(0, 80))
                 : { ok: false, message: "Ready check is not available" }
               : act
-                ? await k.act(kid, act).catch((err: Error) => ({ ok: false, message: err.message }))
+                ? await k.act(kid, act, "tap").catch((err: Error) => ({ ok: false, message: err.message }))
                 : { ok: false, message: "unknown action" };
         send(ws, { t: "action_result", taskId: kid, action: String(a.action ?? ""), ok: r.ok, ...(f.clientId ? { clientId: f.clientId } : {}), ...(r.message ? { message: r.message } : {}) });
         const page = k.page(kid);
@@ -3684,7 +3685,7 @@ export function createWsHandler(deps: WsDeps) {
         const o = deps.past?.ongoing;
         if (!o) throw new Error("ongoing work is not available");
         const { t: _t, kind, id, ...a } = f;
-        const r = await o.act(kind === "routine" ? "routine" : "task", String(id ?? ""), a as import("@ducter/protocol").OngoingAction).catch((err: Error) => ({ ok: false, message: err.message }));
+        const r = await o.act(kind === "routine" ? "routine" : "task", String(id ?? ""), a as import("@ducter/protocol").OngoingAction, "tap").catch((err: Error) => ({ ok: false, message: err.message }));
         send(ws, { t: "action_result", taskId: String(id ?? ""), action: a.action, ok: r.ok, ...(f.clientId ? { clientId: f.clientId } : {}), ...(r.message ? { message: r.message } : {}) });
         ongoingChanged();
         return;
@@ -3757,6 +3758,17 @@ export function createWsHandler(deps: WsDeps) {
         try {
           const harness = typeof f.harness === "string" && f.harness ? f.harness : "";
           const words = typeof f.words === "string" ? f.words.trim() : "";
+          // The partner knows (it never wakes for this): the person took up an earlier task.
+          const tookUp = () =>
+            log.append({ stream: "channel", origin: "user", kind: "job_status", body: { jobId: `act_${f.taskId}_continue`, taskId: f.taskId, state: "running", text: `the user took this earlier task up again from Past tasks${harness && harness !== card.harness ? ` with ${harness}` : ""}` } });
+          // D1229: a press of Continue is one thing wherever it is pressed (go-on.ts); words of theirs are words.
+          if (!harness && isPress({ ...(f.tap ? { tap: true } : {}), words })) {
+            const w = await core.goOn!(f.taskId, { ...(words ? { words } : {}), ...(typeof f.stop === "number" ? { stop: f.stop } : {}) });
+            if (!w.ok) return result(false, w.message);
+            if (w.delivered) send(ws, { t: "sent", taskId: f.taskId, delivered: w.delivered });
+            if (w.did !== "nothing") tookUp();
+            return result(true);
+          }
           const active = ["queued", "working", "needs_you", "blocked", "done_claimed"].includes(card.attention);
           // A dropped task comes back first (a switch refuses a dropped one).
           const reopened = card.attention === "dropped";
@@ -3767,13 +3779,12 @@ export function createWsHandler(deps: WsDeps) {
             if (!sw.ok) return result(false, sw.message);
           }
           if (words) {
-            const { delivered } = await r.send(f.taskId, words, reopened ? "queue" : undefined, "user", `past_${Date.now().toString(36)}`);
+            const { delivered } = await r.send(f.taskId, words, reopened ? "queue" : undefined, "user", `past_${Date.now().toString(36)}`, undefined, { cause: "person" });
             send(ws, { t: "sent", taskId: f.taskId, delivered });
           } else if ((!active || core.stalls?.paused(f.taskId)) && !reopened) {
             send(ws, { t: "sent", taskId: f.taskId, delivered: (await reopen(f.taskId)).delivered });
           }
-          // The partner knows (it never wakes for this): the person took up an earlier task.
-          log.append({ stream: "channel", origin: "user", kind: "job_status", body: { jobId: `act_${f.taskId}_continue`, taskId: f.taskId, state: "running", text: `the user took this earlier task up again from Past tasks${harness && harness !== card.harness ? ` with ${harness}` : ""}` } });
+          tookUp();
           return result(true);
         } catch (err) {
           return result(false, (err as Error).message);

@@ -151,7 +151,7 @@ import { splitRich } from "@ducter/protocol/src/rich.ts";
 import { ContextButton, meterOf, warmOf } from "./context-meter.tsx";
 import { ComposerTune } from "./composer-tune.tsx";
 import { LoopLine } from "./loop-line.tsx";
-import { Goal, Groove, RoutineFacts, RoutineShelf, TryStrip, untilLine, backWords, waitStands, WatchCard } from "./work.tsx";
+import { Goal, Groove, RoutineFacts, RoutineShelf, TryStrip, untilLine, backWords, heldBeside, heldFor, heldStands, waitStands, WatchCard, type HeldActs } from "./work.tsx";
 import { CantStartView, cantClause } from "./cant.tsx";
 import { HOME_SECTION, SECTIONS } from "./set-sections.ts";
 import { SetFindBox, SetFindResults, SetLanding, setFindKey, SF } from "./setfind-view.tsx";
@@ -1225,16 +1225,31 @@ export function outcomeProof(task: Task, evs: EvidenceRef[]): EvidenceRef[] {
   return evs.filter((ev) => !(/^https?:/.test(ev.ref) && ev.ref === pr));
 }
 
-export function ResultActions({ task, inTask }: { task: Task; inTask?: boolean }) {
+/** What a finished task they stopped offers in its one row: a result's steps, or for one that didn't work, to tell it. */
+const heldActs = (task: Task): HeldActs => (go, rest) =>
+  attention(task) === "failed" ? (
+    <div class="btns">
+      {go}
+      <Btn kind="text" size="sm" label={t("task.action.tell")} onClick={() => document.getElementById("composer-task")?.focus()} />
+      {rest}
+    </div>
+  ) : (
+    <ResultActions task={task} go={go} rest={rest} />
+  );
+
+/** go and rest: the person's Stop stands on it, so its Continue is first in this row and the quiet rest last (HeldCard). */
+export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?: boolean; go?: preact.ComponentChildren; rest?: preact.ComponentChildren }) {
   const p = placeOf(task);
   const h = headPrs(task);
-  if (!h && (!canIntegrate(task) || p.kind !== "repo")) return null;
+  if (!h && (!canIntegrate(task) || p.kind !== "repo")) return go ? <div class="btns">{go}{rest}</div> : null;
   const base = (p.kind === "repo" ? p.baseBranch : "") || "main";
   const offer = outcomeActions(task);
+  const size = go ? ({ size: "sm" } as const) : {};
   return (
     <>
     {inTask && <LookLine left={reportOf(task)?.look?.left} at={`task:${task.id}`} />}
     <div class="btns" data-says={task.id}>
+      {go}
       {task.acting ? (
         <span class="small">{t(`result.acting.${task.acting}`, base)}</span>
       ) : task.unsure ? (
@@ -1242,7 +1257,7 @@ export function ResultActions({ task, inTask }: { task: Task; inTask?: boolean }
         // offer to try again, never claim a failure.
         <>
           <span class="small">{t("result.unsure")}</span>
-          <Btn kind="secondary" label={t("task.action.retry")} about={title(task)} onClick={() => A.retryAction(task.id)} />
+          <Btn kind="secondary" {...size} label={t("task.action.retry")} about={title(task)} onClick={() => A.retryAction(task.id)} />
         </>
       ) : task.acted?.ok && task.acted.action === "merge" && !h ? (
         <span class="small" style={{ color: "var(--done-ink)", fontWeight: 700 }}>
@@ -1250,11 +1265,12 @@ export function ResultActions({ task, inTask }: { task: Task; inTask?: boolean }
         </span>
       ) : (
         <>
-          {offer.pr && !(h && mergedElsewhere(h.pr)) && <Btn kind="secondary" label={t(h && prSaid(h.pr).draft ? "info.pr.draft" : "info.pr.open")} about={title(task)} onClick={() => window.open(offer.pr, "_blank", "noopener")} />}
-          {offer.draft && <Btn kind="secondary" label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
-          {h ? <MergePrBtn task={task} /> : offer.merge && <Btn kind="primary" label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
+          {offer.pr && !(h && mergedElsewhere(h.pr)) && <Btn kind="secondary" {...size} label={t(h && prSaid(h.pr).draft ? "info.pr.draft" : "info.pr.open")} about={title(task)} onClick={() => window.open(offer.pr, "_blank", "noopener")} />}
+          {offer.draft && <Btn kind="secondary" {...size} label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
+          {h ? <MergePrBtn task={task} {...size} /> : offer.merge && <Btn kind="primary" {...size} label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
         </>
       )}
+      {rest}
     </div>
     <MergeLines task={task} />
     </>
@@ -2773,6 +2789,7 @@ export function Composer({ taskId }: { taskId?: string }) {
   // family of clay buttons. Held words are chips over the composer.
   const task = taskId ? A.S.tasks.get(taskId) : undefined;
   const busy = !!task && attention(task) === "working" && !ownRun(task);
+  const waits = !!task && waitStands(task); // D1229: what it waits for would start it again: Stop holds that too
   const gone = !!task && attention(task) === "dropped";
   const lent = !!task && !gone && terminalShown(task); // D1161: the person has it in their terminal
   // D706 (#294, Phase 2): the pins pointed at in the task's preview are chips in its composer and
@@ -2842,8 +2859,8 @@ export function Composer({ taskId }: { taskId?: string }) {
             {task && <ContextButton task={task} />}
             {/* D677: the caps give way to the warm ring's offer. */}
             {task && !warmOf(task, meterOf(task)) && <ComposerHints value={value} />}
-            {busy && (
-              <button type="button" class="btn secondary icon stop" aria-label={t("task.action.pause")} title={`${t("task.action.pause")} (Esc Esc)`} onClick={() => A.taskAction(taskId!, "interrupt")}>
+            {(busy || waits) && (
+              <button type="button" class="btn secondary icon stop" aria-label={t("task.action.pause")} title={busy ? `${t("task.action.pause")} (Esc Esc)` : t("task.action.pause")} onClick={() => A.taskAction(taskId!, "interrupt")}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                   <rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="currentColor" />
                 </svg>
@@ -3612,7 +3629,7 @@ function FolderChangesView({ task }: { task: Task }) {
 const stateWordOf = (task: Task): string => {
   const a = attention(task);
   if (task.card?.terminal) return t("term.state"); // D1161
-  if (leftStopped(task)) return t("subject.left"); // D1164
+  if (leftStopped(task) || heldStands(task)) return t("subject.left"); // D1164
   // Waiting on you with nothing to answer: its turn (D152).
   if (yourTurn(task, !!A.S.pendingDecision(task.id))) return t("task.your.turn");
   if (stoppedWait(task)) return tagLabel("needs_you"); // D1171: as the bar over its composer says
@@ -3634,7 +3651,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
   const ownTight = useBarTight(scroller, barKey(task), compact && !column && !full);
   const tight = full ? !!barTight : ownTight;
   const split = useSplit();
-  const waitTitle = !!task && !!full && !column && !split && waitStands(task);
+  const waitTitle = !!task && !!full && !column && !split && (waitStands(task) || !!heldFor(task));
   // D716 (#306, amending D210 (9)) + D254: open at latest messages on first visit (or when
   // left at the end), finished or not, or at the last-read turn when left scrolled up; stay pinned
   // during streaming, index arrival, and sends.
@@ -3932,15 +3949,15 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
           <div class="head-words">
             {/* Under its tab, which has the name, the head starts with where the task stands. */}
             {/* D1154: with the name in the bar over it, a task that waits has what it waits for as its title. */}
-            <h1 class={column ? "sr" : undefined} title={safe(title(task))}>{safe(waitTitle ? storyOf(task).words : cutAtWord(shortTitle(title(task)), 90)) || t("task.unknown")}</h1>
+            <h1 class={column ? "sr" : undefined} title={safe(title(task))}>{safe(waitTitle ? heldFor(task) || storyOf(task).words : cutAtWord(shortTitle(title(task)), 90)) || t("task.unknown")}</h1>
             <TaskMeta task={task} stateLabel={stateWord} needs={stoppedWait(task)} placed={placed} />
             {/* D602: 结束任务 asks in place, one line under the meta line. */}
             <EndAsk task={task} />
             {/* D261: what it waits for, always (its waiter, its reason, what it last reported, or
                 that it stopped without saying), then when it looks again or since when it's quiet. */}
-            {a === "blocked" && !isLent(task.card) && !leftStopped(task) && !waitStands(task) && <p class="waitline">{storyOf(task).words}</p>}
+            {a === "blocked" && !isLent(task.card) && !heldStands(task) && !waitStands(task) && <p class="waitline">{storyOf(task).words}</p>}
             {/* D279: a wait of its own says when it comes back in the state and the watch card. */}
-            {a === "blocked" && !isLent(task.card) && !leftStopped(task) && !A.S.waiterFor(id) && taskNext(task) && <p class="waitnext">{taskNext(task)}</p>}
+            {a === "blocked" && !isLent(task.card) && !heldStands(task) && !A.S.waiterFor(id) && taskNext(task) && <p class="waitnext">{taskNext(task)}</p>}
             {/* D679: a phone's one-column bar has no room for the PR: it stands here, its
                 chip and its verb; wider, the bar carries them (TaskHeadActs), unless the bar is
                 too narrow for them beside ‹, ⋯ and the fill (a foldable's half, useBarTight), and in a
@@ -3988,6 +4005,8 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             <SentLine task={task} />
             {a === "failed" && cantOf(task) ? (
               <CantStartView taskId={task.id} about={safe(title(task))} c={cantOf(task)!} />
+            ) : heldBeside(task) ? ( // stopped by them: what to do is in the one row below, after its Continue
+              a !== "failed" && <LookLine left={r?.look?.left} at={`task:${id}`} />
             ) : a === "failed" ? (
               // Didn't work (D76): try the same again, or tell it how; that opens its composer.
               <div class="btns">
@@ -4000,7 +4019,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
           </div>
         )}
         <PrNext task={task} />
-        <WatchCard task={task} {...wakeTally(task)} titled={waitTitle} />
+        <WatchCard task={task} {...wakeTally(task)} titled={waitTitle} {...(finished(task) && !(a === "failed" && cantOf(task)) ? { acts: heldActs(task) } : {})} />
         <TryStrip task={task} />
         <FolderChangesView task={task} />
         <WhatItDid task={task} blocks={blocks} scroll={scroll} />

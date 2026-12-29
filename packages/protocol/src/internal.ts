@@ -56,7 +56,7 @@ export interface LogStore {
   append<K extends EventKind>(e: AppendInput<K>): LogEvent<K>;
   /** has: only events whose body names at least one of these JSON keys (`"key"`), checked by the store before any is parsed (D1055).
    *  text: only events whose body holds this plain text somewhere (D1058; a tool name with its server's prefix). The caller still checks what it reads. */
-  read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; has?: string[]; text?: string }): LogEvent[];
+  read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string }): LogEvent[];
   // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
   search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
   head(): number;
@@ -143,6 +143,8 @@ export interface TaskRegistry {
   places?(): { taskId: string; place?: TaskCard["place"] }[];
   /** D1226: what lists call this partner's tasks under way now (absent in stubs); `not` leaves that task's out. */
   namesNow?(persona: string, not?: string): string[];
+  /** D1229: the person's Stop that stands on it, and what came in under it (stands.ts); undefined: none. The one place it is asked. */
+  stopOf(taskId: string): import("./stands.ts").TaskStop | undefined;
   onHand(): OnHand;
   setState(taskId: string, attention: Attention, residency: Residency, reason?: string, cant?: import("./index.ts").CantStart, waitsFor?: string): void; // appends task_state
 }
@@ -511,10 +513,18 @@ export interface CoreApi {
   skillCarry?(text: string, device?: { id: string; name: string }): string;
   /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and what starts its count over: the person's word, or a turn that ended as it should. */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
+  /** D1214: the person stopped, paused or ended it, or a part of it, and has said nothing to it since. */
+  stoppedByThem?(taskId: string): boolean;
+  /** D1229: whether what the person said at this point of the Log came after their Stop of it, or after it was paused (nothing holds it: true). */
+  saidSinceStop?(taskId: string, seq: number): boolean;
+  /** D1229: the one Continue (core's go-on.ts), whoever's button it was. */
+  goOn?(taskId: string, o?: { words?: string; stop?: number }): Promise<{ ok: true; did: "back" | "told" | "nothing"; delivered?: Delivery } | { ok: false; message: string }>;
+  /** D1229: the person's word in the turn each partner is in, by persona: where it is in the Log. With a task: only what may be about it. */
+  turnWords?: Map<string, (taskId?: string) => number | undefined>;
+  /** D1229: the task has a wait of its own armed (waiters.ts wakesTask). */
+  waitsItself?: (taskId: string) => boolean;
   /** D1230: the reason on a task held until its computer's browser can start again (core browser/mend.ts). */
   browserHeld?: (taskId: string) => string | undefined;
-  /** The person stopped it: nothing of the browser's wakes it any more. */
-  browserLet?: (taskId: string) => void;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
   memFiles?: {
     save(mediaId: string, by?: "tap" | "partner" | "auto", pick?: "personal" | "shared"): Promise<({ ok: true; saved: import("./index.ts").MemFileSaved }) | { ok: false; why: import("./index.ts").MemFileWhy; message?: string; shared?: import("./index.ts").MemFileShared }>;
@@ -1472,6 +1482,16 @@ export interface AdoptSession {
   fresh?: "large";
 }
 
+/** How words are sent to a task (Runner.send). */
+export interface SendOpts {
+  cause: import("./turn-door.ts").TurnCause;
+  asksNothing?: boolean;
+  wanted?: boolean;
+  conversation?: boolean | "once";
+  logged?: number;
+  keep?: true;
+}
+
 export interface Runner {
   harness: HarnessPort;
   /** D1227: notes the commits made in this task's own copies until now (`commits_made`), none too; also done as each of its turns ends. */
@@ -1498,17 +1518,28 @@ export interface Runner {
   // D1155: resolving means the words are taken: on the Log, and said to the task once, in order,
   // whatever happens to its session, its computer's link or this home meanwhile ("queued" while they
   // wait; its card says why when it can't carry on). Rejecting means they never will be.
-  // keep: false for a sender with another way to go when they can't be said now (it hears the throw);
-  // true for a partner's words nobody hears a throw for (D974). By default only the partner's own words throw.
+  // D1229: a sender with another way to go when they can't be said now never sends with less than `keep`: it calls
+  // `offer` (offer.ts) and says what it does for each reason. The partner's words say keep: true themselves (D974).
   // answer (#363): the person's answer to the task's own question, carried by Ducter (a Go, a
   // reply on the card): never given up, whatever refuses it. logged: the seq of an answer logged
   // before D1155 and not delivered (a restart's re-send).
-  send(taskId: string, text: string, mode?: "steer" | "queue", from?: "user" | "partner" | "ducter", clientId?: string, media?: MediaRef[], opts?: { conversation?: boolean | "once"; answer?: boolean; logged?: number; keep?: boolean; /** The person pressed for this very turn (Run now): it ends a Stop's hold, as their words do. */ asked?: boolean }): Promise<{ delivered: Delivery }>;
+  /** D1229: whether a turn of this cause would wait now, and why (turn-door.ts). Asked before a sender gathers what it would say. */
+  atDoor?(taskId: string, cause: import("./turn-door.ts").TurnCause): import("./turn-door.ts").HeldWhy | undefined;
+  // cause (D1229, turn-door.ts): why the turn starts; asksNothing: news its bringer knows asks for nothing.
+  // wanted: the person asked for this after their Stop, and it came by itself: it ends the hold, and stays none of their words.
+  // Held words resolve as "queued": they go with the next turn.
+  send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "user" | "ducter", clientId: string | undefined, media: MediaRef[] | undefined, opts: SendOpts): Promise<{ delivered: Delivery }>;
+  send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "partner" | undefined, clientId: string | undefined, media: MediaRef[] | undefined, opts: SendOpts & { keep: true }): Promise<{ delivered: Delivery }>;
   // D325: the person's held words (TaskCard.held): change one, take it back, or say it now.
   // Throws when that id is no longer held (it already went).
   held?(taskId: string, id: string, op: "edit" | "drop" | "now", text?: string): Promise<{ delivered?: Delivery }>;
   // own (D1155): Ducter's own stop (a budget, a time limit), not the person's: the next words of anyone end it.
-  interrupt(taskId: string, opts?: { own?: true }): Promise<void>;
+  // said (D1229): where in the Log the person's message is that the partner stops it for: what else they asked for there comes after the Stop.
+  interrupt(taskId: string, opts?: { own?: true; said?: number }): Promise<void>;
+  /** D1229: they stopped it while its computer is away and something may still run there: that computer's name. It is stopped once back. */
+  runsThere?(taskId: string): string | undefined;
+  /** D1229: their Resume: the hold of a Stop is over, and what it held goes. */
+  endStop?(taskId: string): void;
   // Optional (D521): stop one of the task's background jobs (TaskCard.background) through its agent's own stop.
   stopBackground?(taskId: string, jobId: string): Promise<{ ok: boolean; message?: string }>;
   // Optional: resume (or start) a finished/dropped task's session and tell it to carry on.

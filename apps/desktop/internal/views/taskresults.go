@@ -244,32 +244,87 @@ type againMember struct {
 	first bool
 	n     int
 	at    string
+	waits bool // several in a row that wait under their Stop, one row with the count (D1229)
 }
 
 var resultsCache = map[*store.Task]struct {
-	n int
-	r taskResults
-	m map[int64]againMember
+	n    int
+	stop int64
+	r    taskResults
+	m    map[int64]againMember
 }{}
+
+// relayWaits (D1229): it came in under their Stop, so the task hasn't heard it: no line says it was told, or looked again.
+func relayWaits(task *store.Task, seq int64) bool {
+	h := task.HeldBy()
+	return h != nil && h.Stop > 0 && seq > h.Stop
+}
+
+// waitRuns are what waits under their Stop, by neighbours: two or more with nothing of the task's between them.
+func waitRuns(task *store.Task) (runs [][]*protocol.LogEvent) {
+	var g []*protocol.LogEvent
+	end := func() {
+		if len(g) > 1 {
+			runs = append(runs, g)
+		}
+		g = nil
+	}
+	for i := range task.Events {
+		ev := &task.Events[i]
+		if ev.Kind != "task_event" || !relayWaits(task, ev.Seq) {
+			continue
+		}
+		if p, ok := promptOf(ev, true); ok {
+			if p.Yours || p.K != "partner" && p.K != "told" && p.K != "wake" {
+				end()
+				continue
+			}
+			g = append(g, ev)
+			continue
+		}
+		if b, _ := ev.Typed(); b != nil {
+			if te, ok := b.(*protocol.TaskEvent); ok && te.Role == "assistant" {
+				end()
+			}
+		}
+	}
+	end()
+	return runs
+}
 
 // againOpen are the runs and reports opened by a click, by task and key.
 var againOpen = map[string]bool{}
 
 func resultsFor(task *store.Task) (taskResults, map[int64]againMember) {
-	if c, ok := resultsCache[task]; ok && c.n == len(task.Events) {
+	stop := int64(0)
+	if h := task.HeldBy(); h != nil {
+		stop = h.Stop
+	}
+	if c, ok := resultsCache[task]; ok && c.n == len(task.Events) && c.stop == stop {
 		return c.r, c.m
 	}
 	r := resultsOf(task.Events)
 	m := map[int64]againMember{}
 	for _, run := range r.runs {
-		for i, k := range run.Keys {
-			m[k] = againMember{id: run.Keys[0], first: i == 0, n: len(run.Keys), at: run.Times[len(run.Times)-1]}
+		// What waits under their Stop opened no turn: nothing was looked at again.
+		n := len(run.Keys)
+		for n > 0 && relayWaits(task, run.Keys[n-1]) {
+			n--
+		}
+		for i, k := range run.Keys[:n] {
+			m[k] = againMember{id: run.Keys[0], first: i == 0, n: n, at: run.Times[n-1]}
+		}
+	}
+	for _, g := range waitRuns(task) {
+		for i, ev := range g {
+			m[ev.Seq] = againMember{id: g[0].Seq, first: i == 0, n: len(g), at: g[len(g)-1].TS, waits: true}
 		}
 	}
 	resultsCache[task] = struct {
-		n int
-		r taskResults
-		m map[int64]againMember
-	}{len(task.Events), r, m}
+		n    int
+		stop int64
+		r    taskResults
+		m    map[int64]againMember
+	}{len(task.Events), stop, r, m}
 	return r, m
 }

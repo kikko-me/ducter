@@ -116,7 +116,7 @@ func (a *App) turnTook(task *store.Task, tu *Turn) time.Duration {
 func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool) {
 	t := a.T
 	// D544: a round that changed nothing, opened by its own wake: its run's one row.
-	if p := tu.Prompt; p != nil && p.K == "wake" && !live {
+	if p := tu.Prompt; p != nil && p.K == "wake" && !live && !relayWaits(task, int64(p.Seq)) {
 		if q, ok := quietOf(task)[p.Seq]; ok {
 			if q.first {
 				a.quietFold(c, task, q)
@@ -133,7 +133,11 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 		if g, ok := members[p.Seq]; ok && !quiet {
 			key := fmt.Sprintf("%s:again:%d", task.ID, g.id)
 			if g.first {
-				a.againLine(c, key, g.n, clock(g.at))
+				if g.waits {
+					a.waitsLine(c, task, key, g.n, clock(g.at))
+				} else {
+					a.againLine(c, key, g.n, clock(g.at))
+				}
 			}
 			if !againOpen[key] {
 				return
@@ -164,6 +168,9 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 		case "partner":
 			// D677: what Ducter told it, one line in the person's words; what it read opens under it.
 			line, more := a.relayWords(task, p.News, p.Yours)
+			if !p.Yours && relayWaits(task, int64(p.Seq)) {
+				line, more = a.L.T("relay.waits", a.taskName(task)), nil // D1229: it hasn't heard it
+			}
 			a.relayLine(c, task, fmt.Sprintf("relay:%s:%d", task.ID, p.Seq), line, more, a.promptAt(task, p), p.Text, true, p.Note)
 		case "you":
 			a.sentBubble(c, p.Text, p.Quoted, task.SendFor(p.Seq), queued, p.Media...)
@@ -177,7 +184,11 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 		case "wake", "told":
 			// D271: Ducter woke it, or told it something itself: a hairline
 			// with its time, the reason (or what was sent) on hover.
-			a.relayLine(c, task, fmt.Sprintf("relay:%s:%d", task.ID, p.Seq), a.promptLine(task, p), nil, a.promptAt(task, p), p.Text, p.K == "told")
+			line := a.promptLine(task, p)
+			if relayWaits(task, int64(p.Seq)) {
+				line = a.L.T("relay.waits", a.taskName(task))
+			}
+			a.relayLine(c, task, fmt.Sprintf("relay:%s:%d", task.ID, p.Seq), line, nil, a.promptAt(task, p), p.Text, p.K == "told")
 		}
 	}
 	took := a.turnTook(task, tu)

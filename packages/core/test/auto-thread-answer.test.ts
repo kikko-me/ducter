@@ -33,7 +33,7 @@ afterEach(async () => {
   stops = [];
 });
 
-function setup(o: { nudge?: "answers" | "ignores" | "fails"; paused?: () => boolean } = {}) {
+function setup(o: { nudge?: "answers" | "ignores" | "fails"; paused?: () => boolean | number } = {}) {
   const rig = channelRig({ slackChannels: { [RELEASE]: "release" }, slackNames: { [OWNER]: "Siwei" } });
   const helper: Helper = { id: "h_rel", name: "mem-release", about: "Cut a Nowledge Mem release: plan, an approver's ok, rc, verify, GA.", brief: "Each request in #release is one release.", persona: "default", agentId: "a1", state: "on", createdAt: "2026-12-08T00:00:00Z", mem: "ready" };
   const told: { taskId: string; text: string }[] = [];
@@ -305,4 +305,25 @@ test("D1164: a word to a run paused after stopping again and again: the thread h
   paused = true;
   await word("GA 呢", 5);
   await waitFor(() => s.posts().slice(before).filter((p) => p.text === LINE).length === 2);
+});
+
+test("D1229: the owner stopped the run: a colleague's word hears once that it waits for them; stopped again later, it hears so again", async () => {
+  let stop: number | false = false; // which Stop stands, by its seq
+  const s = setup({ nudge: "ignores", paused: () => stop });
+  const root = await upTo1545(s);
+  stop = 41;
+  const LINE = "这件先停下了，要不要接着做等 wey-gu 定。你的消息我记着，一接着做就先看它。";
+  const lines = () => s.posts().filter((p) => p.text === LINE).length;
+  const word = async (text: string, n: number) => {
+    s.rig.sl.inChannel("UMIA00001", text, { thread_ts: root }, RELEASE);
+    await waitFor(() => s.told.length === n);
+    await settle();
+  };
+  await word("RC 好了吗", 2);
+  await waitFor(() => lines() === 1);
+  await word("还在吗", 3);
+  expect(lines()).toBe(1);
+  stop = 57; // they went on and stopped it again, with no word in the thread between
+  await word("GA 呢", 4);
+  await waitFor(() => lines() === 2);
 });

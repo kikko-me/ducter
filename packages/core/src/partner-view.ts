@@ -191,7 +191,7 @@ function scopedKeeps(keeps: KeepsApi, id: string): KeepsApi {
     sheets: (persona) => (persona === id ? keeps.sheets(id) : []),
     ended: (persona) => (persona === id ? keeps.ended(id) : []),
     page: (keepId) => (mine(keepId) ? keeps.page(keepId) : undefined),
-    act: (keepId, a) => (mine(keepId) ? keeps.act(keepId, a) : Promise.resolve({ ok: false as const, message: "That one isn't this partner's." })),
+    act: (keepId, a, by) => (mine(keepId) ? keeps.act(keepId, a, by) : Promise.resolve({ ok: false as const, message: "That one isn't this partner's." })),
     make: (input) => keeps.make({ ...input, persona: id }),
     change: (keepId, c, o) => (mine(keepId) ? keeps.change(keepId, c, o) : Promise.resolve({ ok: false as const, error: "That one isn't this partner's." })),
     ring: (token, label) => keeps.ring(token, label),
@@ -269,6 +269,7 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
   const tasks: TaskRegistry = {
     get: (t) => ownTask(core.tasks.get(t)),
     list: () => core.tasks.list().filter((c) => whose.ofTask(c.taskId) === id),
+    stopOf: (t) => (ownTask(core.tasks.get(t)) ? core.tasks.stopOf(t) : undefined),
     onHand: () => core.tasks.onHand(),
     namesNow: (_persona, not) => core.tasks.namesNow?.(id, not) ?? [], // D1226: its own rows only
     setState: (t, a, r, why) => core.tasks.setState(t, a, r, why),
@@ -360,6 +361,8 @@ export function partnerView(o: PartnerViewOptions): CoreApi {
       : {}),
     ...(core.goesFor ? { goesFor: (taskId: string) => (whose.ofTask(taskId) === id ? core.goesFor!(taskId) : []) } : {}),
     ...(o.activity ? { activity: o.activity } : {}),
+    ...(core.saidSinceStop ? { saidSinceStop: core.saidSinceStop } : {}),
+    ...(core.turnWords ? { turnWords: core.turnWords } : {}),
     ...(rawSpine ? { spine: scopedSpine(rawSpine, id) } : {}),
     ...(core.browser ? { browser: core.browser } : {}),
     ...(core.phone ? { phone: core.phone } : {}),

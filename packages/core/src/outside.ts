@@ -470,7 +470,7 @@ export function createOutside(d: OutsideDeps): Outside {
         await d.takeBack?.(own.taskId); // whether it closed there is looked at, never taken from the hand-over
         // What it was handed over with is what the task hears next, once it is back.
         const note = handedNote(o.handover?.note?.trim() ?? "", o.handover?.ongoing?.trim());
-        const tell = (words: string, from: "ducter" | "user") => void runner?.send(own.taskId, words, undefined, from, undefined, undefined, { keep: true }).catch((err) => console.warn(`[outside] ${own.taskId}: what it was handed over with couldn't be said:`, (err as Error).message));
+        const tell = (words: string, from: "ducter" | "user") => void runner?.send(own.taskId, words, undefined, from, undefined, undefined, { cause: from === "user" ? "person" : "handover", keep: true }).catch((err) => console.warn(`[outside] ${own.taskId}: what it was handed over with couldn't be said:`, (err as Error).message));
         if (note) tell(note, "ducter");
         if (o.ask?.trim()) tell(o.ask.trim(), "user");
         return { ok: true, taskId: own.taskId, reused: true };

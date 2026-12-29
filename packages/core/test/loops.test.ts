@@ -463,7 +463,7 @@ test("D429: 换到醒着的电脑上跑 is an ongoing action too; a home task as
   expect(h).toMatchObject({ state: "late", why: "asleep", fix: "run_now" });
   expect(h?.detail).toBeTruthy(); // the home's own name
   expect(h?.moveTo).toBeUndefined();
-  expect(await b.core.ongoing.act("task", "swj3zc4w", { action: "move", device: "w1" })).toMatchObject({ ok: true });
+  expect(await b.core.ongoing.act("task", "swj3zc4w", { action: "move", device: "w1" }, "tap")).toMatchObject({ ok: true });
   expect(moved).toEqual(["w1"]);
 });
 
@@ -780,3 +780,26 @@ test("a wake already on its way to a computer that is back isn't sent a second t
   await step(b, 80_000, 1000);
   expect(sent).toBe(1);
 });
+
+test("a wake that never answers is sent once, not every minute, and the round is still said to be late (D1229)", async () => {
+  const { b, s } = await missed();
+  s.up = false;
+  await step(b, 30 * MIN + 2000, 30_000);
+  let sent = 0;
+  b.core.setRunner({ send: () => (sent++, new Promise(() => {})), interrupt: async () => {}, drop: async () => {} } as unknown as Runner);
+  s.up = true;
+  await step(b, 100 * MIN, 30_000);
+  expect([sent, cards(b).length]).toEqual([1, 1]);
+}, 30_000);
+
+test("a round missed on a task they then stopped isn't caught up because its computer is back (D1229)", async () => {
+  const { b, s } = await missed();
+  s.up = false;
+  await step(b, 31 * MIN, 5000);
+  const stands = (on: boolean) => b.core.log.append({ stream: "task:pr", origin: "system", kind: "task_event", body: { taskId: "pr", role: "system", from: "runner", raw: { stands: on } } } as never);
+  stands(true);
+  const n = armed(b, "pr").length;
+  s.up = true;
+  await step(b, 60_000, 1000);
+  expect([b.woke.length, armed(b, "pr").length <= n]).toEqual([0, true]);
+}, 30_000);
