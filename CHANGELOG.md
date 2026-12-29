@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.345 - 2026-12-30
+
+<!-- whats-new
+zh: 网站不让服务器登录时，任务可以换到你 Mac 的 Chrome 接着做
+en: When a site won't let your server sign in, go on in your Mac's own Chrome
+-->
+
+**Sites that need you**
+- When a task on a server needs you to sign in, sign up or show you're human, Ducter offers your own Chrome on your Mac from the first
+  ask. Tap **Move it there** and the task carries on there; Ducter remembers that site, so it isn't asked again.
+- If a site doesn't accept the server's browser, the card says so once and says what to do: open your Mac if it's asleep, sign in the AI
+  agent there, or do the step in a browser of your own.
+- A password, then a code, then a check are each asked for in turn, and your answer still works after Ducter restarts.
+- A task no longer wakes to look again while the page is in your hands.
+- **Signed-in sites** says which sign-ins were really seen, which aren't confirmed, and which sites don't accept that computer's browser.
+
 ## 0.1.344 - 2026-12-30
 
 <!-- whats-new

@@ -110,7 +110,7 @@ export function createLoadout(o: {
   devices: () => DevicesView | undefined;
   /** D157: the sites Ducter's own browser on a computer is signed in to. */
   sites?: (deviceId: string) => string[];
-  /** D-PENDING-CHROME: and the ones the person only said so of. */
+  /** D1235: and the ones the person only said so of. */
   saidSites?: (deviceId: string) => string[];
   /** D202: each agent's models on each computer, to check an effort against the chosen model. */
   models?: ModelCatalog;

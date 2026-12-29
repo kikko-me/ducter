@@ -422,7 +422,7 @@ picks up again when you come back.
 **Signed-in sites.** The **i** on the server's **Browse** chip lists the sites you signed into
 there. One that says **sign-in not confirmed** is a site you visited where no task has seen your account
 yet. One that **doesn't accept this computer's browser** turned it away; **Remove** it to have it tried
-again. **Sign out** forgets one site's sign-in on the server; **Clear all** forgets every one.
+again. One **signed out by the site** can only be removed too. **Sign out** forgets one site's sign-in on the server; **Clear all** forgets every one.
 (To be sure, also sign that session out on the site's own security page.) From a terminal:
 `ducter browser sites`, `ducter browser signout <site>`, `ducter browser clear`.
 

@@ -18,7 +18,7 @@
 //
 // D1214: the same while everything left is another's to do on a pull request Ducter already watches
 // (next-step.ts): the commit, the review or the merge wakes the task; its timer only looked again.
-// D-PENDING-CHROME: while the person has the task's page (a sign-in, a step or a checkout that is
+// D1235: while the person has the task's page (a sign-in, a step or a checkout that is
 // theirs), there is no safety wake either, however long they take: a turn opened beside them moved
 // the page they were typing in. What came due fires once their turn is over. Work in rounds (an Auto)
 // is held so only while the page is in their hands: a card nobody saw slows its rounds, no more (work.ts).

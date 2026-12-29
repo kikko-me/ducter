@@ -1,4 +1,4 @@
-// D-PENDING-CHROME: work that needs the person signed in, signed up or proven human goes to their
+// D1235: work that needs the person signed in, signed up or proven human goes to their
 // own Chrome on a computer of theirs, early. The shape measured on a server home (2026-12-29): six
 // asks in 45 minutes, every one with `step` filled, a Mac connected all along, and the offer to go
 // on in the Mac's Chrome (D505) never shown. Fakes only: no Chrome, no sign-in, no real site.

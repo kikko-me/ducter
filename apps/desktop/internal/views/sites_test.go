@@ -115,6 +115,14 @@ func TestServerBrowseTheWeb(t *testing.T) {
 		}
 	}
 	shoot(t, tt, "desktop-sites-zh.png")
+	// D1235: Sign out only where there is a sign-in to end; the site that ended it itself, and the one that refused, are removed.
+	n := map[string]int{}
+	for _, s := range tt.Texts() {
+		n[s]++
+	}
+	if n["退出"] != 2 || n["移除"] != 2 {
+		t.Errorf("%d 退出 and %d 移除, want 2 and 2", n["退出"], n["移除"])
+	}
 	// The first 退出 is github.com's row.
 	if err := tt.Click("退出"); err != nil {
 		t.Fatal(err)

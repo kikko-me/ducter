@@ -1764,7 +1764,7 @@ so the main process holds one.
     fills: `autofill.md`; the person's turn blinds frames too; nothing new crosses a worker's relay.
   - *"Are you human" checks* (`humanCheck`: known services, or a `captcha` path) are never read or
     pressed: the read says it is the person's own step. On a server that step is offered in their own
-    Chrome first (D-PENDING-CHROME, `where.md` §22): these checks often refuse a server's browser
+    Chrome first (D1235, `where.md` §22): these checks often refuse a server's browser
     whoever presses them.
   - *Ducter's mark.* A script checks a random mark before it runs, since a world's number can come to
     name another world once its document has gone.

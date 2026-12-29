@@ -4833,7 +4833,7 @@ type SiteView struct {
 	SignedInAt string `json:"signedInAt"`
 	Cookies    int    `json:"cookies"`
 	// State: "seen" (a task saw their account there), "refused" (the site turns
-	// this browser away) or "" (not known) (D-PENDING-CHROME).
+	// this browser away) or "" (not known) (D1235).
 	State string `json:"state,omitempty"`
 }
 

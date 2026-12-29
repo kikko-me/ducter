@@ -62,7 +62,7 @@ export interface Computer {
   web?: { on: boolean; /** Not there to be turned on (as against off by the person). */ cannot?: true; where?: "chrome" | "ducter"; /** The agents whose own Chrome tools are ready there; absent: not said. */ agents?: string[] };
   /** Seen signed in there. */
   sites?: string[];
-  /** D-PENDING-CHROME: the person said so (or was there) and no task has seen it: good enough to start there as before, never to keep the offer back. */
+  /** D1235: the person said so (or was there) and no task has seen it: good enough to start there as before, never to keep the offer back. */
   saidSites?: string[];
   /** D217: Ducter's phone is on here (用手机). */
   phone?: boolean;
@@ -688,7 +688,7 @@ const signedInto = (c: Computer, site: string) => (c.sites ?? []).some((s) => s 
  * browser there already signed in to the site, then the person's own Chrome. Buying or booking
  * (D436) never goes to their Chrome: the stop and the pay gate are code only in Ducter's browser.
  * `asleep`: no awake computer can, and one that could is asleep (said, never waited on silently).
- * D-PENDING-CHROME: `missing`: a Mac is awake, but no agent there can use the person's Chrome;
+ * D1235: `missing`: a Mac is awake, but no agent there can use the person's Chrome;
  * `refused`: the site turned this computer's browser away, whatever is signed in there. Undefined:
  * nothing to carry it to; the sign-in card stays where the task is (D151).
  */

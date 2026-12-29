@@ -182,7 +182,7 @@ export function standInForward(answer: string, quote: string): string {
   return `Ducter answered this for the user from what they already said ("${quote.slice(0, 300)}"): ${answer}\nIt is labeled as answered for them where it shows, and they can take it back; if they do, you'll be told. Go on with it.`;
 }
 
-/** D-PENDING-CHROME: what a task does with a page the person hands back (model-visible). */
+/** D1235: what a task does with a page the person hands back (model-visible). */
 const SIGN_IN_CHECK =
   "If it shows them signed in, call browser_sign_in_result {account_shown} with the words on the page that show it, and carry on. If the site turned this browser away, or its check still stands, call browser_sign_in_result {turned_away} with what it says: Ducter takes it from there. Never look for another way round it.";
 

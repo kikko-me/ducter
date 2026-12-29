@@ -119,7 +119,7 @@ export interface BrowserHost {
   find(): { path: string; version?: string; source?: "env" | "ducter" | "system" } | undefined;
   /** D154: which browser this profile runs on, in the words every surface uses. */
   about(profile: string): BrowserAbout;
-  /** D-PENDING-CHROME: this browser as a site meets it (its major version and its Exit): a refusal is about one of these. */
+  /** D1235: this browser as a site meets it (its major version and its Exit): a refusal is about one of these. */
   mark?(profile: string): string;
   /** A task or a live view holds this profile now. */
   inUse(profile: string): boolean;

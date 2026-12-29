@@ -8,7 +8,7 @@
 //   its where line's reason 你说过 taobao.com 都直接用你的 Chrome.
 // The card is put up the way browser_ask_sign_in puts it (the same report); the move is written as
 // the runner writes it. Nothing leaves this machine.
-// DEMO_STAGE=refused | asleep | missing | signedout | alone (D-PENDING-CHROME): the same card once Taobao
+// DEMO_STAGE=refused | asleep | missing | signedout | alone (D1235): the same card once Taobao
 //   turned hel's browser away: the MacBook awake, asleep, without an agent that has the person's Chrome,
 //   with that agent signed out, or not there. step: a slider, named as what it is; again: it came straight
 //   back; via: refused at Google on the way in; key: asleep, and all the work is after is a key.

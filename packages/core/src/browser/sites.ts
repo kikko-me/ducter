@@ -4,7 +4,7 @@
 // 退出 / Sign out clears one site's cookies and stored data; 全部清掉 / Clear all clears every
 // site's (the profile itself stays).
 //
-// D-PENDING-CHROME: one state per site per computer's browser, in the same file. "Signed in" is a
+// D1235: one state per site per computer's browser, in the same file. "Signed in" is a
 // claim until it was seen: 好了 / Done, or cookies left by a visit, only say the person was there
 // (`signedInAt`); it is signed in once a task back on the page saw their account (`seenAt`).
 // `refused` is the site turning this browser away after the person had their turn at it, and never

@@ -51,7 +51,7 @@ export interface LiveDeps {
   notes?: BrowserNotes;
   /** D190: tell a task something (the hand-back), as a message into it. */
   tell?: (taskId: string, text: string) => unknown;
-  /** D-PENDING-CHROME: their turn on a sign-in card ended on the site's own "not in this browser" page. */
+  /** D1235: their turn on a sign-in card ended on the site's own "not in this browser" page. */
   turnedAway?: (taskId: string, decisionId: string, url: string) => void;
   /** The browser profile a task that isn't running works in (after a restart), its computer's included. */
   profileOf?: (taskId: string) => string | undefined;

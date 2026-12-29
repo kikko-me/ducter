@@ -246,14 +246,14 @@ func (a *App) chromeSites(c *ui.Context) {
 
 func (a *App) siteRow(c *ui.Context, site protocol.SiteView) {
 	t := a.T
-	line, act := a.L.T("sites.gone"), "sites.signout"
+	line, act := a.L.T("sites.gone"), "sites.chrome.remove"
 	switch {
 	case site.State == "refused":
-		line, act = a.L.T("sites.refused"), "sites.chrome.remove"
+		line = a.L.T("sites.refused")
 	case site.Cookies > 0 && site.State == "seen":
-		line = a.L.T("sites.when", a.agoLong(site.SignedInAt))
+		line, act = a.L.T("sites.when", a.agoLong(site.SignedInAt)), "sites.signout"
 	case site.Cookies > 0:
-		line = a.L.T("sites.unsure", a.agoLong(site.SignedInAt))
+		line, act = a.L.T("sites.unsure", a.agoLong(site.SignedInAt)), "sites.signout"
 	}
 	ui.Row(c.Key("site:"+site.Site)).Gap(t.S3).AlignItems(ui.Center).Padding(t.S2, t.S3).Radius(t.RadiusSM).Background(t.SurfaceSunken).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {

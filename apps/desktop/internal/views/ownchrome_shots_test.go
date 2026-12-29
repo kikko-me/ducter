@@ -1,6 +1,6 @@
 package views
 
-// D-PENDING-CHROME: a site that turned the server's browser away: the card that says so once, with
+// D1235: a site that turned the server's browser away: the card that says so once, with
 // the person's own Chrome as its main button, and Signed-in sites with one row of each state. Run:
 //
 //	DUCTER_SHOTS_DIR=$PWD/.shots/own-chrome go test ./internal/views -run TestOwnChromeShots

@@ -378,7 +378,7 @@ describe("partner eval regressions", () => {
     expect(said).toEqual([{ text: "Changing the default moves the recovery numbers too. Want me to redo that table?", decisionId: "d1" }]);
   });
 
-  test("where to go on for a site is Ducter's own card: never retold in the partner's words (D-PENDING-CHROME)", async () => {
+  test("where to go on for a site is Ducter's own card: never retold in the partner's words (D1235)", async () => {
     const { fc, partner } = setup((_i, s) => {
       s.say("The site wants you signed in. Shall I move it?");
       s.end();

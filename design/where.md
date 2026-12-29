@@ -894,7 +894,7 @@ never again for that site.
   not, which computers browse in the person's own Chrome (`web.where: chrome`) and with which
   agents (`web.agents`), what is known of the site in each Ducter browser (below), whether the
   task's computer is a Mac, which computers the person ruled out.
-- **What counts (D-PENDING-CHROME).** Signing in, signing up, choosing an account, an "are you
+- **What counts (D1235).** Signing in, signing up, choosing an account, an "are you
   human" check, any step of theirs with a site. It stays in this browser only when the task names
   what would be lost elsewhere (`only_here`), and not even then once the site turned this browser
   away.

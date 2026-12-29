@@ -1421,10 +1421,10 @@ What the partner can still only answer with "open it and press". Each needs a do
   the real orders; then a task that starts on hel with public pages and meets the sign-in page
   mid-way (the move itself); then the lid closed (it waits, never signs in on hel by itself).
   Check: `ducter check run worker-browser` (its `signin_*` steps). Trigger: due, D505 has shipped; the next live walk on hel.
-- [ ] **A mistyped code offers their own Chrome once** (D-PENDING-CHROME): the same step coming straight back reads
+- [ ] **A mistyped code offers their own Chrome once** (D1235): the same step coming straight back reads
   the same whether the site turned the browser away or the person mistyped, so they get one extra card. Left as it is.
   Trigger: someone is bothered by it, or the task can tell the two apart from the page.
-- [ ] **D-PENDING-CHROME live** on hel and the MacBook: a sign-up at a service that signs in through Google, asked
+- [ ] **D1235 live** on hel and the MacBook: a sign-up at a service that signs in through Google, asked
   from the phone: the card names the MacBook at the first ask, Go carries it on there, and the person is asked once in
   that window; then with the MacBook asleep (the card, the lid opened, Go); then "I'll sign in here" to a refusal, to see
   that Google's refusal page has the address `refusalAt` knows (INFERRED). Trigger: the release that carries it.

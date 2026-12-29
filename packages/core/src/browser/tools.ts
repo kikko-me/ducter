@@ -257,7 +257,7 @@ export interface BrowserToolsDeps {
 }
 
 /**
- * D505 (rev.), D-PENDING-CHROME: the one card before something that is the person's goes to their own
+ * D505 (rev.), D1235: the one card before something that is the person's goes to their own
  * Chrome on their Mac. Its words say only what is known: which computer, and whether the site turned
  * this browser away. Never that they are signed in there (nobody looked).
  */
@@ -319,7 +319,7 @@ export function whereWords(lang: LangTag | undefined, o: { site: string; to: str
 export type SignInElsewhere = (taskId: string, site: string, o?: { refused?: boolean }) => Promise<{ to: string; uses: "chrome" | "ducter"; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> } | { asleep: string } | { missing: string; signIn?: string } | undefined>;
 
 export interface BrowserTools {
-  /** D-PENDING-CHROME: the person's turn ended on the site's own "not in this browser" page: the card is closed and where to go on is asked instead. */
+  /** D1235: the person's turn ended on the site's own "not in this browser" page: the card is closed and where to go on is asked instead. */
   turnedAway(taskId: string, decisionId: string, url: string): void;
 }
 
@@ -388,7 +388,7 @@ export function registerBrowserTools(d: BrowserToolsDeps): BrowserTools {
     return `${lines.join("\n")}\nOn screen now:\n${formatRead(r, undefined, SCREEN_LINES, SCREEN_CHARS)}`;
   };
   /**
-   * D-PENDING-CHROME: the browser profile a task works in. The host knows it only while the task runs: a
+   * D1235: the browser profile a task works in. The host knows it only while the task runs: a
    * card outlives that (a restart parks the task that waits), so everything a card does goes by the
    * Log, the card and the task's place, never by a live task.
    */
@@ -964,7 +964,7 @@ export function registerBrowserTools(d: BrowserToolsDeps): BrowserTools {
 
   const endCard = (decisionId: string) => void d.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "hold", by: "ended", settled: true } } as never);
   /**
-   * D505, D-PENDING-CHROME: where something that is the person's is done: signing in, signing up, an
+   * D505, D1235: where something that is the person's is done: signing in, signing up, an
    * "are you human" check, a step on a page. On a computer the person doesn't sit at, their own
    * Chrome is offered first; `onlyHere` (the task's words for what would be lost) keeps it here,
    * unless the site turned this browser away (`met`: just now). An offer they turned down isn't made

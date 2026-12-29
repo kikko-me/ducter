@@ -1282,7 +1282,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D982: a task waits on a person while a card of it is open, or while an Auto's
     // run has asked someone in its thread and no word there answered: its own timer is held.
     waitsOnPerson: (taskId) => tasks.pendingDecisions(taskId).length > 0 || !!channelDoorRef?.asksPerson(taskId),
-    // D-PENDING-CHROME: their turn is theirs: the page in their hands now, or a card that hands it to them.
+    // D1235: their turn is theirs: the page in their hands now, or a card that hands it to them.
     theirTurn: (taskId) => (browserRef?.live.has(taskId) ? "page" : tasks.pendingDecisions(taskId).some((id) => ((x) => !!(x?.signIn || x?.signInWhere || x?.checkout))(decisions.get(id))) ? "card" : undefined),
     // D1214: and while what is left is another's, on a pull request Ducter watches.
     waitsElsewhere: (taskId) => !!nextSteps?.waitsElsewhere(taskId),
