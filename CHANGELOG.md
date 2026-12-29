@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.341 - 2026-12-29
+## 0.1.343 - 2026-12-29
 
 <!-- whats-new
 zh: 你让停的任务就一直停着；说「等构建好了再继续」，它真的会接着做
@@ -17,13 +17,26 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
   task hears it right away.
 - Stop holds whatever the task is doing, even while its computer is away: it stops there once that computer is back. A reminder
   you asked for still comes.
+- A question the task asked waits with it: nothing is taken as your answer while it is stopped, and its time starts again
+  when you press Continue.
+- Stop one round of an Auto and the task tells you when the next round runs, with a way to pause the Auto. An Auto that works
+  toward a goal waits until you press Continue.
+- What came in meanwhile is counted on the task, finished or not, and reaches it when it goes on. Continue works once, however
+  many times or on however many devices you press it.
 - Telling your partner to stop a task really stops it. Before, it only passed the word on.
 
 **Nothing you gave is lost**
 - Stopping a task while it is still starting no longer loses its pictures and files.
 - When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
 
-**Fixed**
+## 0.1.341 - 2026-12-29
+
+<!-- whats-new
+zh: 免提说话时点麦克风结束，Mac app 不会再闪退
+en: Ending a hands-free talk no longer closes the Mac app
+-->
+
+**Fixed on the Mac**
 - Tapping the microphone or End to finish a hands-free talk could close the Mac app. It no longer does.
   (#992, thanks @vladyslav-prytula)
 
