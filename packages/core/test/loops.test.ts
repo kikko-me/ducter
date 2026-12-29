@@ -602,3 +602,181 @@ test("D999: a round that didn't start for no known reason is started once by Duc
   expect(cards(c)).toHaveLength(1);
   expect(cards(c)[0]!.question).toContain("晚了");
 });
+
+// hel, 2026-12-29 14:54: Ducter restarted for an update, a round came due 3 s before its computer had
+// reconnected, and the computer was back at once. Two rounds woken by other things ran there, and 15
+// minutes later the person was still asked whether to move the task: "haswell is asleep".
+function onWorker(o: { failing: () => boolean; online: () => boolean }) {
+  const link = { name: "haswell", online: o.online };
+  const b = boot({
+    sendFails: () => (o.failing() ? "haswell is not connected" : undefined),
+    core: {
+      newTaskComputers: { nameOf: (d: string) => (d === "has" ? "haswell" : undefined), homeName: () => "hel", folderInfo: async () => "offline" as const },
+    },
+  });
+  b.core.workers.link = ((id: string) => (id === "has" ? link : undefined)) as never;
+  b.core.log.append({ stream: "task:pr", origin: "partner", kind: "task_open", body: { taskId: "pr", title: "跟到合并", project: "", place: { kind: "none", device: "has" }, harness: "codex", brief: BRIEF } });
+  b.core.tasks.setState("pr", "working", "hot");
+  return b;
+}
+
+test("a round that ran, whoever woke it, is not late any more", async () => {
+  let failing = false;
+  const b = onWorker({ failing: () => failing, online: () => false });
+  await waitFor(b, "pr", 30);
+  turnEnd(b, "pr");
+  failing = true;
+  b.clock.advance(30 * MIN);
+  await flush();
+  expect(b.woke).toHaveLength(0);
+  // Its own next step starts it: not one of its rounds, but its work.
+  b.clock.advance(MIN);
+  b.core.tasks.setState("pr", "working", "hot");
+  await waitFor(b, "pr", 30);
+  turnEnd(b, "pr");
+  await flush();
+  b.clock.advance(25 * MIN);
+  await flush();
+  expect(og(b, "pr")?.health).toBeUndefined();
+  expect(cards(b)).toEqual([]);
+});
+
+test("its computer is back: the round is caught up at once, not ten minutes later, and nobody is asked", async () => {
+  let up = true;
+  const b = onWorker({ failing: () => !up, online: () => up });
+  await waitFor(b, "pr", 30);
+  turnEnd(b, "pr");
+  up = false;
+  b.clock.advance(30 * MIN);
+  await flush();
+  expect(b.woke).toHaveLength(0);
+  up = true;
+  b.clock.advance(SWEEP_MS);
+  await flush();
+  b.clock.advance(2000);
+  await flush();
+  expect(b.woke.map((w) => w.taskId)).toEqual(["pr"]);
+  expect(cards(b)).toEqual([]);
+});
+
+test("a computer that is connected is never said to be asleep, and a round that won't start there isn't tried every minute", async () => {
+  let up = true;
+  const b = onWorker({ failing: () => true, online: () => up });
+  await waitFor(b, "pr", 30);
+  turnEnd(b, "pr");
+  up = false;
+  b.clock.advance(30 * MIN);
+  await flush();
+  up = true;
+  const tries = () => b.core.log.read({ stream: "channel", kinds: ["waiter"], limit: 1000 }).filter((e) => (e.body as Bodies["waiter"]).state === "fired").length;
+  const before = tries();
+  for (let i = 0; i < 60; i++) b.clock.advance(MIN), await flush();
+  expect(tries() - before).toBeLessThanOrEqual(8);
+  for (const c of cards(b)) expect(c.question).not.toContain("睡着");
+  expect(cards(b).length).toBeLessThanOrEqual(1);
+  expect(og(b, "pr")?.health?.why).not.toBe("asleep");
+});
+
+// What an independent look found in the first version of the above: a blink of the link made the failure
+// forgotten, so a computer that was really away was never said; and a task that asks was woken.
+const step = async (b: Boot, ms: number, each = 1000) => {
+  for (let t = 0; t < ms; t += each) {
+    b.clock.advance(Math.min(each, ms - t));
+    for (let i = 0; i < 6; i++) await tick();
+  }
+};
+const open1 = (b: Boot) => cards(b).filter((c) => b.core.decisions.isPending(c.decisionId));
+async function missed() {
+  const s = { up: true, forceFail: undefined as boolean | undefined };
+  const b = onWorker({ failing: () => s.forceFail ?? !s.up, online: () => s.up });
+  await waitFor(b, "pr", 30);
+  turnEnd(b, "pr");
+  await flush();
+  return { b, s };
+}
+
+test("a card stays through one blink of the link", async () => {
+  const { b, s } = await missed();
+  s.up = false;
+  await step(b, 60 * MIN, MIN / 2);
+  expect(open1(b)).toHaveLength(1);
+  s.up = true; s.forceFail = true;
+  await step(b, MIN, 10_000);
+  s.up = false;
+  await step(b, 3 * 60 * MIN, MIN);
+  expect(open1(b)).toHaveLength(1);
+});
+
+test("a round at a fixed time is owed until it runs, whatever other turns do", async () => {
+  const { b, s } = await missed();
+  // daily at a time 1h from start (05:12Z -> 07:00Z)
+  b.core.work.loops.startFile("pr", { at: { kind: "time", time: "07:00", zone: "world", tz: "UTC", every: "day" } as never, atWords: "daily 7" });
+  await flush();
+  for (const w of armed(b, "pr")) if (!w.at!.includes("T07:00")) b.core.work.waiters.cancel(w.waiterId, { by: "system", replacedBy: "x" });
+  s.up = false;
+  const at = Date.parse(armed(b, "pr").at(0)!.at!);
+  await step(b, at - b.clock.now() + 3000, MIN);
+  s.up = true; // back within 3 s, before the sweep a chat turn runs
+  const n = b.woke.length;
+  b.core.tasks.setState("pr", "working", "hot"); await flush();
+  await waitFor(b, "pr", 600); turnEnd(b, "pr"); await flush();
+  await step(b, 5 * 60 * MIN, MIN);
+  expect(b.woke.length - n + cards(b).length).toBeGreaterThan(0);
+});
+
+test("a task that asks the person is not woken because its computer is back", async () => {
+  const { b, s } = await missed();
+  s.up = false; await step(b, 30 * MIN + 2000, MIN / 2);
+  b.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d_q", taskId: "pr", question: "A or B?", goLabel: "A", defaultOption: "hold", reversible: true } as never });
+  b.core.tasks.setState("pr", "needs_you", "parked"); await flush();
+  s.up = true; await step(b, 2 * MIN, 10_000);
+  expect(b.woke.length).toBe(0);
+  expect(b.core.tasks.get("pr")!.attention).toBe("needs_you");
+});
+
+test("a wake that begins and then fails makes up for nothing", async () => {
+  const { b } = await missed();
+  const r = (b.core as any);
+  r.setRunner({ send: async (id: string) => { r.tasks.setState(id, "working", "hot"); r.tasks.setState(id, "working", "warm"); throw new Error("session ended before it took the message"); }, interrupt: async () => {}, drop: async () => {} });
+  await step(b, 3 * 60 * MIN, MIN);
+  expect(cards(b).length).toBe(1);
+});
+
+test("a link that blinks makes a task hot and cold: that is no round made up for, and it is still said", async () => {
+  const { b, s } = await missed();
+  b.core.tasks.setState("pr", "working", "hot");
+  await flush();
+  s.up = false;
+  b.core.tasks.setState("pr", "working", "offline");
+  await flush();
+  for (let i = 0; i < 120; i++) {
+    if (i % 8 === 5) {
+      b.core.tasks.setState("pr", b.core.tasks.get("pr")!.attention, "hot");
+      await step(b, 10_000, 5000);
+      b.core.tasks.setState("pr", b.core.tasks.get("pr")!.attention, "offline");
+    }
+    await step(b, MIN, MIN / 2);
+  }
+  expect(cards(b).length).toBeGreaterThan(0);
+});
+
+test("a wake already on its way to a computer that is back isn't sent a second time", async () => {
+  const { b, s } = await missed();
+  s.up = false;
+  await step(b, 31 * MIN, 5000);
+  let sent = 0;
+  b.core.setRunner({
+    send: () => {
+      if (!s.up) return Promise.reject(new Error("haswell is not connected"));
+      sent++;
+      return new Promise((ok) => b.clock.setTimeout(() => ok({ delivered: "prompted" }), 90_000));
+    },
+    interrupt: async () => {},
+    drop: async () => {},
+  } as unknown as Runner);
+  // Back 3 s before the ordinary retry fires, between two sweeps.
+  await step(b, Date.parse(armed(b, "pr").find((w) => w.at)!.at!) - b.clock.now() - 3000, 1000);
+  s.up = true;
+  await step(b, 80_000, 1000);
+  expect(sent).toBe(1);
+});
