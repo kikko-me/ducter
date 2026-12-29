@@ -1,6 +1,6 @@
 # The work, not the session: what carries a big piece of work
 
-**Status: agreed 2026-12-29 (D-PENDING-ENG), built step by step and revised as it is. The door (§6) is built (D1229) and not yet tried on a real home; nothing else is.** It keeps the page and the words of
+**Status: agreed 2026-12-29 (D-PENDING-ENG; §5a D-PENDING-FRONT), built step by step and revised as it is. The door (§6) is built (D1229) and not yet tried on a real home; nothing else is.** It keeps the page and the words of
 `one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) has run and took away half of the first idea; trial B is running.
 
 ## 1. What the record shows
@@ -81,6 +81,59 @@ earlier ones settled. It stays with that thing through its corrections. The next
 **Results come together one at a time.** Each thing is one small change onto the work's own branch, checked by itself. After each stage somebody looks at the
 whole, because twenty-eight good things can make one bad app.
 
+## 5a. Who talks, and the one page that is agreed
+
+**Agreed by the author 2026-12-29 (D-PENDING-FRONT), not built.** Only for work with a list. A small task stays as it is: the one who does it answers.
+
+**What was missing.** §5 gives each thing its own session and never said who the person is then talking to. The one that builds can't be it: the
+largest task was compacted 231 times in a week, so what it answered from was its own summary of its own summary. And what the person had decided stood in
+their old messages, where a new session has to find it and the person can't see whether it did.
+
+**Who.** *The author*, days into a rewrite, asks "can I use it yet?" and wants an answer now, from somebody who knows the whole. *Someone with a trip* says
+"too expensive" once. *A fresh user with one small thing* meets none of this. **Before:** say it again, and wonder who heard. **After:** it is on the page, and
+everybody at work has read it. **How it starts:** by itself, when the list appears. Nothing to make, nobody to choose.
+
+### Ducter itself answers
+
+- **The same partner, in this work's talk**, with a session of its own that starts from the record: the agreed page, the list, the last reports. It answers, splits the
+  work, and says what stands. It has no tools that write code, so it is never busy when the person speaks, and its window stays small.
+- **It is no go-between.** D1193 came from words that were bent on the way. So the person's words go whole, at once, to the record and to the sessions they are
+  about (D1194's reading), through the door as their words. Ducter answers beside that. What it adds is its own marked note (D1198), never their sentence said again.
+- **Opening a thing is talking to the one who makes it**, directly. What is said there and holds for all reaches all (`one-work.md` §15 on `ducter/big-work`).
+- **It says what it knows and from where.** A question only the maker can answer goes to the maker, and Ducter says that it asked. It never guesses a detail of the code.
+- **It is woken by the person, and by what the decider hands it**: a stage is done, a question that is theirs. Reports, checks and merges don't wake it.
+- **When it changes over.** The task's own agent goes on as the maker of its thing. The talk says so in the line that announces the list, and the box then says 跟 Ducter 说.
+  With 不要清单 / Don't keep a list it goes back.
+- **The main conversation knows the same.** Asked there, the partner answers from the same record, so there are never two accounts of one work.
+
+### 说好的 / What we agreed
+
+One short page on top of the list: what it is for, what they decided, what counts as done, what stays out.
+
+- **Only what the person said or said yes to is on it.** An idea of Ducter's is a question or a note until then, and never stands among their decisions.
+- **Each line knows where it was said**, and opens there. A newer word replaces an older line, which stays in its history.
+- **The person can change it on the page.** An edit is their word like any other, the newest holds, and it goes to the sessions at work. The line under it says who has
+  read it (正在做的 3 样，2 样看到了). Changed on two devices at once, both versions are shown; neither is dropped.
+- **Every session of the work reads it before it starts**, whole and word for word, so it has a limit: about forty lines. Past that Ducter proposes what to put together, and changes nothing by itself.
+- **It takes the place of 你定过的 / What you decided** at the bottom of the list.
+
+| What | Lives | Because |
+|---|---|---|
+| The agreed page, the list | The Log | Private; a file in the repository can be changed by any session |
+| What the code taught: how to build it, a style, an old-to-new map | The work's branch | It belongs to the code, and is reviewed with it |
+| What outlives the work | Mem, at the end of a stage, under the person's own setting for that | One memory for every AI they use |
+
+### Weighed
+
+| Other way | Why not |
+|---|---|
+| A project the person makes, with a lead they choose, instructions and settings | Clear at a glance. But it is a thing to make, keep up and close, and by itself it starts nothing. The work's own name in the column is the place |
+| The main conversation answers for every work | Thirty things and a dinner in one talk: what the author called interleaved |
+| The newest maker answers | Knows one thing in thirty |
+
+**The cost** is one more session, and one more voice that can be wrong. **What would prove it wrong:** the person repeats themselves to a maker; Ducter's answer differs from what the
+record says in more than one of twenty; or an answer in the work's talk comes later than it does from a maker today.
+
 ## 6. One door for every turn, one decider for things
 
 **The door, for every task.** Whoever opens a turn gives its cause: the person's words, an answer, a result that came back, a rhythm, news, a nudge. One function lets it
@@ -153,7 +206,7 @@ asked where words wait, and again as the turn opens, for what came while a sessi
 |---|---|
 | Finish §14 as it is | Quickest, and the simulation gets greener. It leaves two engines and a table of exceptions that every new feature must remember |
 | An AI manager that runs the others | Its state is a session again: it forgets, costs tokens to do nothing, and stops the way the others stop |
-| A project container with shared instructions | Gives a subject a place. Holds no state and starts nothing |
+| A project container with shared instructions | Gives a subject a place. Holds no state and starts nothing. Two things in it are right and are taken: who talks doesn't build, and one page everybody reads (§5a) |
 | Rewrite the core first | A hundred thousand lines carry real homes. Nothing would be proved for months |
 
 ## 8. Proof before it acts
@@ -172,7 +225,7 @@ would fall from 23 to about 15 to 19, not by half (ESTIMATED). Clear waste, what
 ## 9. How we get there
 
 1. **The door, with causes. Built** (D1229). All tasks. Holds only the kinds above.
-2. **The decider beside**: runs on real homes for works with things and only writes.
+2. **The agreed page and Ducter in the work's talk** (§5a), and **the decider beside**, which runs on real homes for works with things and only writes. All behind the switch.
 3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to
    remove them all: a rhythm the person asked for is their will, and Keeps stay.
