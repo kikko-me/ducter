@@ -8,6 +8,7 @@
 // end (by the user) and are kept in <dataDir>/paused.json, and come back as they were on resume.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Asked } from "@ducter/protocol/src/stands.ts";
 import type { TruthHeld } from "@ducter/protocol/src/truth.ts";
 import type { Bodies, LangTag, OngoingAction, OngoingHealth, OngoingItem, OngoingRun, TaskRounds } from "@ducter/protocol";
 import { words } from "@ducter/protocol";
@@ -44,8 +45,8 @@ export interface Ongoing {
   list(persona: string): OngoingItem[];
   /** D498: a task in rounds, for its On hand card (undefined when it isn't one). */
   rounds(taskId: string): TaskRounds | undefined;
-  /** said (D1229): the person's message it is done for, by its place in the Log; left out: their own tap, now; false: nobody asked just now (a file, a timer). */
-  act(kind: "routine" | "task", id: string, a: OngoingAction, said?: number | false): Promise<{ ok: boolean; message?: string; /** Their Stop stands, and nobody asked for this since. */ held?: true }>;
+  /** by (D1229): their tap now, or their message it is done for; left out: nobody asked just now (a file, a timer), and what they stopped stays so. */
+  act(kind: "routine" | "task", id: string, a: OngoingAction, by?: Asked): Promise<{ ok: boolean; message?: string; /** Their Stop stands, and nobody asked for this since. */ held?: true }>;
   /** D1229: the person's Stop stands on this resting task, and what it holds (nothing named: just the rest). */
   held(taskId: string): TruthHeld | undefined;
   /** D1229: what a Stop held, or they had paused before it, waits again (go-on.ts, which ends the Stop). False: nothing was held. */
@@ -330,9 +331,9 @@ export function createOngoing(o: {
     return true;
   }
 
-  async function act(kind: "routine" | "task", id: string, a: OngoingAction, word?: number | false): Promise<{ ok: boolean; message?: string; held?: true }> {
-    const said = word || undefined;
-    const asked = word ?? o.log.head() + 1;
+  async function act(kind: "routine" | "task", id: string, a: OngoingAction, by?: Asked): Promise<{ ok: boolean; message?: string; held?: true }> {
+    const said = typeof by === "number" ? by : undefined;
+    const asked = by === "tap" ? o.log.head() + 1 : (said ?? false);
     const until = a.action === "pause" && a.until && Date.parse(a.until) > clock.now() ? iso(Date.parse(a.until)) : undefined;
     // Paused until a time: resumed then (the sweep catches it too, after a restart).
     if (until) {
@@ -426,7 +427,7 @@ export function createOngoing(o: {
       case "move": {
         // D429: 换到醒着的电脑上跑: on the person's tap, the task moves there and runs a round now.
         if (!loop || !o.loops) return { ok: false, message: "It doesn't run in rounds." };
-        return o.loops.move(id, String(a.device ?? ""));
+        return o.loops.move(id, String(a.device ?? ""), asked);
       }
       case "every": {
         if (!loop) return { ok: false, message: "It doesn't run in rounds." };
@@ -486,8 +487,12 @@ export function createOngoing(o: {
       if (!w.said || !o.saidSinceStop?.(w.taskId, w.said)) holdForStop(w.taskId, e.seq + 1); // set by a turn from before it
     }
   });
-  // The Stop was over, and the home went down before what it held was back: it comes back now.
-  for (const id of Object.keys(paused)) if (paused[id]!.stop && !stopped(id)) resumeTask(id, false, true);
+  // The home went down halfway: what was coming back comes back now, and what was being held is held, or it would come twice.
+  for (const [id, p] of Object.entries(paused)) {
+    const on = o.waiters.views().filter((v) => v.state === "armed" && p.waiters.some((w) => w.waiterId === v.waiterId));
+    if (p.stop ? !stopped(id) : on.some((v) => (v.armedAt ?? "") > p.at)) resumeTask(id, p.stop ? false : (p.said ?? false), !!p.stop);
+    else for (const v of on) if (!(p.stop && v.said && v.said >= p.stop)) o.waiters.cancel(v.waiterId, { by: "user", ...(p.stop ? { stop: p.stop } : {}) });
+  }
   const timer = setInterval(sweep, 30_000);
   (timer as { unref?: () => void }).unref?.();
 

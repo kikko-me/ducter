@@ -158,7 +158,7 @@ test("a worker's 上网: native tools say chrome; on a server, Ducter's browser 
   const mac = createWorkerBrowse({ dataDir: join(td.dir, "mac"), send: (f) => sent.push(f), env: {}, platform: "darwin", cua: async () => ({ missing: "cua-driver is not installed" }), native: async () => "claude", perms: async () => undefined });
   // D235: 用电脑 rides along: it needs cua-driver on that Mac.
   expect(await mac.abilities()).toEqual([
-    { id: "web", state: "on", detail: "claude", where: "chrome" },
+    { id: "web", state: "on", detail: "claude", where: "chrome", agents: ["claude-code"] },
     { id: "computer", state: "unavailable", reason: "cua_missing", detail: "cua-driver is not installed" },
   ]);
   expect(mac.alwaysOn("laptop")).toBe(false);

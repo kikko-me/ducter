@@ -56,6 +56,7 @@ func (a *App) sideW(w float32) float32 {
 
 // sidebarState is what this Mac holds while the sidebar is drawn.
 type sidebarState struct {
+	wayKept   map[string]bool     // D1234: at work in 进行中 since the window was last hidden
 	hidden    bool                // ⌃⌘S folded it beside an opened task (this Mac only)
 	shown     bool                // ⌃⌘S showed it where it folds by width
 	over      bool                // D1026: drawn as the sheet over a window too narrow for it beside
@@ -87,6 +88,7 @@ type sbItem struct {
 	ref   protocol.SidebarRef
 	task  *store.Task
 	keep  *protocol.KeepSheet
+	round *store.Task // in 进行中, the round that Auto is at work on (D1234)
 	todo  *protocol.SidebarTodo
 	group *protocol.TaskGroup
 	proj  *lensGroup
@@ -344,6 +346,13 @@ func (a *App) sidebarParts(b store.Board) []sbPart {
 		case "pinned":
 		case "inprogress":
 			p.rows = a.standUnder(a.wayRows(p.rows))
+			// D1234: an Auto at work now, after the tasks, unless it is pinned or its round has a row of its own.
+			for _, x := range a.autosAtWork(b) {
+				ref := protocol.SidebarRef{Kind: "keep", ID: x.keep.ID}
+				if !used[sbKey(ref)] && !used["task:"+x.task.ID] && byID[x.task.ID] == nil {
+					p.rows = append(p.rows, sbItem{ref: ref, keep: x.keep, round: x.task, part: k})
+				}
+			}
 			p.n = len(p.rows)
 		default:
 			p.rows = a.standUnder(sbOrder(p.rows, sv.Order[k]))
@@ -578,8 +587,11 @@ func (a *App) sidebarTop(c *ui.Context, b store.Board) {
 	}
 	a.sidebarApps(c)
 	ui.Column(c.Key("sb-places")).Gap(1).Children(func() {
-		n := 0
+		n, rounds := 0, a.roundIDs()
 		for _, x := range tableTasks(b) {
+			if rounds[x.ID] && !a.waitsForYou(x) && !a.atWork(x) {
+				continue // an Auto counts while it works (D1234)
+			}
 			if !finishedAtt(x.Attention()) || a.waitsForYou(x) || a.onTheWay(x) {
 				n++
 			}
@@ -1085,6 +1097,9 @@ func (a *App) sbRowWords(it sbItem) (title, role, right, second string, ink ui.C
 		} else if s.tone == "failed" {
 			ink = t.Failed.Ink
 		}
+	case it.round != nil:
+		s := a.rowSays(it.round, rowCtx{room: roomSidebar, partner: a.shownPartnerID()})
+		title, role, right = keepWords(autospace(it.keep.Title)), s.role, s.time
 	case it.keep != nil:
 		k := it.keep
 		title = k.Title
@@ -1245,7 +1260,7 @@ func (a *App) sidebarRow(c *ui.Context, it sbItem) {
 			if second != "" {
 				ui.Row(c.Key("l2r")).Gap(t.S1 + 2).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					// D988: an Auto's round moving: D498's pebble, beating once when a step lands.
-					if it.keep != nil && it.keep.Asks == 0 {
+					if it.keep != nil && it.round == nil && it.keep.Asks == 0 {
 						if run := keepRunOf(it.keep); run != nil && run.State == "moving" {
 							var beat time.Time
 							if x := a.S.Task(keepRunTask(it.keep)); x != nil {
@@ -1435,6 +1450,9 @@ func (a *App) sbMark(c *ui.Context, it sbItem) {
 	t := a.T
 	mark := func() ui.Element { return ui.Box(c.Key("m")).Size(18, 18).AccessHidden(true) }
 	switch {
+	case it.round != nil:
+		a.rowMark(c, a.signOf(it.round), it.round)
+		return
 	case it.keep != nil:
 		a.keepMark(c, it.keep.ID, it.keep.Life, 20)
 		return

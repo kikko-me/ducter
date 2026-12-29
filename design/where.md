@@ -885,14 +885,29 @@ once. Research: research/219.
 MacBook a worker whose Chrome is signed in everywhere. Every server-mode user is in the same
 place. **Before:** a task on hel that met a sign-in page asked him to sign in on hel, typing a
 password through a live view the server relays. **After:** the task goes on in the MacBook's
-Chrome, where he is signed in already; nothing is typed anywhere, the cookies stay on the Mac,
+Chrome, where he usually is signed in already; the cookies stay on the Mac,
 and one line says where. Ducter asks once per site before it uses his own Chrome (D505 rev.), then
 never again for that site.
 
-- **Who judges.** The model: the partner's `needs.signedIn` from the person's words at the start
+- **Who judges.** The model: the partner's `needs.signedIn` (signed in there, or signing up) from the person's words at the start
   (§4.1, W2), or, mid-task, the task's own `browser_ask_sign_in`. Code reads only facts: awake or
-  not, which computers browse in the person's own Chrome (`web.where: chrome`), which Ducter
-  browsers already hold the site (Signed-in sites), whether the task's computer is a Mac.
+  not, which computers browse in the person's own Chrome (`web.where: chrome`) and with which
+  agents (`web.agents`), what is known of the site in each Ducter browser (below), whether the
+  task's computer is a Mac, which computers the person ruled out.
+- **What counts (D1235).** Signing in, signing up, choosing an account, an "are you
+  human" check, any step of theirs with a site. It stays in this browser only when the task names
+  what would be lost elsewhere (`only_here`), and not even then once the site turned this browser
+  away.
+- **What is known of a site, per browser** (`core/src/browser/sites.ts`, one record): **seen** (a task
+  back on the page quoted words that show the account, `browser_sign_in_result`, checked against the
+  page), **refused** (right after a step they did at that site in the task, by its refusal page's address or
+  the task's word), or not known (they said Done, or a visit left cookies). An address alone records
+  nothing, since any page can lead there, and a refusal never takes the place of an account seen. One
+  site's refusal on the way into another (Google's, signing in to a service) is kept for neither: that
+  task's cards remember it, from the Log. A name many owners share is not a site: `me.github.io` is one
+  of its own. Read by the offer, by `browser_open` (one line,
+  so the next task doesn't try the same wall) and by Signed-in sites. A refusal is forgotten when an
+  account is seen, the browser's major version or Exit changes, after 30 days, or on the person's word.
 - **Where it goes** (`core/src/candidates.ts` `signInRoute`, `loadout.ts` `signInElsewhere`): a
   sign-in asked on a computer that is not a Mac goes to another awake computer that has it: a
   Ducter browser there signed in to the site first (least access), else the person's Chrome on a
@@ -900,17 +915,39 @@ never again for that site.
   browser step: their own Chrome is reachable only by an agent on that Mac, and driving their real
   profile from the server would put every session one command from leaving it.
 - **Asked once per site** (D505 rev.), only when the route is the person's own Chrome: the first
-  sign-in at a site is one go/hold card, in the task's language: **要登录 {site}。换到 {computer} 上你已登录的
-  Chrome 接着做？ / This needs you signed in to {site}. Continue on {computer}, in your Chrome where
-  you're signed in?** Go **换过去 / Move it there** moves the task and remembers the site (Settings'
+  sign-in at a site is one go/hold card, in the task's language: **{site} 这一步要用你的账号。换到 {computer}，
+  在你自己的 Chrome 里接着做？ / This step at {site} needs your account. Continue on {computer}, in your
+  own Chrome?** Go **换过去 / Move it there** moves the task and remembers the site (Settings'
   `chromeSites`); Hold **我在这里登录 / I'll sign in here** puts the sign-in card below up where the
   task is; unanswered it waits (A3, no countdown). Later sign-ins at that site move with no card.
   A Ducter browser elsewhere already signed in to the site takes it with no card (nothing widens).
   Never answered on a standing word (D499), a reply or a chat app's button.
+- **Turned away**: the same card, opening with **{site} 不接受 {here} 上的浏览器。 / {site} doesn't accept the
+  browser on {here}.**, or **通过 Google 登录 {site} 被拒绝了：… / Signing in to {site} through Google was
+  refused: …**, its Hold **还是在这里试 / Try here anyway**.
+- **A step done is not a failed try.** A password, then a code, then a slider are three steps, each asked
+  for here, however many. Only the same step at the same place coming back within ten minutes of the
+  person doing it opens the offer again: **你刚在 {here} 上做过这一步，{site} 又要了一次。 / You just did this
+  step on {here}, and {site} asks for it again.**, never as a refusal. A step that isn't plainly signing
+  in is named in the task's words (**{site} 有一步要你来做：{step}。 / {site} has a step only you can do:
+  {step}.**), never as needing their account.
+- **A card outlives the task's session.** What its answer needs is on it and in the Log (the page, the
+  step, why), never in a running task: after a restart Go still moves it, and whatever goes wrong ends in
+  a card, not in a task that waits on nothing.
+- **No Mac to go on in now**, said once: asleep (**把它打开，再点「换过去」**, Go looks again and moves it),
+  no agent there with their Chrome (what to connect, or which agent to sign in there), or no Mac at all (**请在你自己的浏览器里做完这一步，再点
+  「我做完了」**, their word to the task). One or two sentences; only when all the work is after an account or a
+  key (`gets`, the task's word) one more says any browser will do, and that a key goes in 密码和银行卡 /
+  Passwords & cards, never in the conversation. Asleep is offered before a first try here; the other two only
+  after a refusal.
+- **Their turn** ends when they say so: the live view closed with the card open wakes nobody, a
+  second ask shows the page as they left it, and the task's timer waits (`quiet-wait.ts` `theirTurn`). Work in rounds (an
+  Auto) is held only while the page is in their hands; a card left open slows its rounds as any card
+  does (30, 60, then every 120 minutes).
 - **The remembered sites** are listed in 上网 / Web under Signed-in sites as **直接用你的 Chrome /
   Straight to your Chrome**, one row per site with **移除 / Remove**; a site removed asks again.
-- **Still the sign-in card** (D151, as before): a task on a Mac; a step that is theirs on the page (a
-  CAPTCHA, a code); buying or booking with no Ducter browser elsewhere already signed in to the
+- **Still the sign-in card** (D151, as before): a task on a Mac; a step with `only_here` (a code sent for
+  this page's form); buying or booking with no Ducter browser elsewhere already signed in to the
   site (D436: never in their Chrome, the pay gate is code only in Ducter's browser); no computer
   that has it; a move that fails.
 - **What they see.** The task's move line **换到 {computer} 接着做 / Continued on
@@ -923,11 +960,11 @@ never again for that site.
   holds it whatever the home asks (`browser/remote.ts` `staysHere`): cookie reads come up without
   values; network traffic, posted form data, response bodies and page storage are refused. The
   briefs say never to read, copy or report cookies, tokens or saved passwords.
-- **When the Mac sleeps.** Nothing moves to a sleeping computer: the card stays on hel. Once on
+- **When the Mac sleeps.** Nothing moves to a sleeping computer: the card says so, with Go once it is
+  awake. Once on
   the Mac, a lid that closes is A3: the task waits with its session held and goes on when it
   wakes, never back to the server by itself.
-- **Not yet** (`design/todo.md`): with the Mac asleep, wait for it by default with signing in on
-  hel as the other choice; a sign-in in a worker's Ducter browser still relays keys through the
+- **Not yet** (`design/todo.md`): moving by itself when the Mac wakes; a sign-in in a worker's Ducter browser still relays keys through the
   home; a standing "never my Chrome" said to the partner (a partner-tool change); the live run
   (`ducter check run worker-browser`).
 ## 23. New tasks start where and with whom you said (D510)

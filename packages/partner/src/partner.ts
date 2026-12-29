@@ -1927,7 +1927,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     for (const e of evs) {
       if (e.kind !== "decision") continue;
       const d = e.body as Bodies["decision"];
-      if (d.taskId && tasks.has(d.taskId) && !closed.has(d.decisionId)) return d.decisionId;
+      // D1235: where to go on for a site is Ducter's own card, and its words are the way there (which Mac to wake, where a key goes): never replaced by a retelling.
+      if (d.taskId && tasks.has(d.taskId) && !d.signInWhere && !closed.has(d.decisionId)) return d.decisionId;
     }
     return undefined;
   };
@@ -3984,7 +3985,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             "What the task needs of the computer it runs on, before place. Ducter ranks computers and agents by it and never widens access. Leave out what it doesn't need.",
           properties: {
             browse: { type: "boolean", description: "It works on web pages (public pages need no sign-in: Ducter's own browser does them)" },
-            signedIn: { type: "boolean", description: "It needs sites the user is signed in to (their orders, their inbox on the web, an account page)" },
+            signedIn: { type: "boolean", description: "It needs the user at a site: signed in (their orders, their inbox on the web), or signing up (a new account, a key from one); they do that step themselves then, so no ask first" },
             site: { type: "string", description: 'With signedIn: the site as its domain, when known, even when the user names it in words (淘宝: "taobao.com")' },
             buy: { type: "boolean", description: "It buys or books something (a ticket, a hotel, what is in a cart): it does everything up to the checkout in Ducter's own browser and stops there for the user to pay with their own tap" },
             app: { type: "string", description: 'A Mac app it works in ("Keynote", "Xcode")' },
@@ -4440,7 +4441,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   tools.register(
     "partner",
     "task_send",
-    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when you know something that helps. Running or finished (a finished one goes back to work in its own session and place: branch and worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, or a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). mode 'pause' is their stop: it rests until they say go on. Separate work (another bug, another errand), anything after the user merged its work, or a new one the user asks for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
+    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when that helps. Running or finished (finished: back to work in its own session, worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). mode 'pause' is their stop: it rests until they say go on. Separate work (another bug or errand), anything after they merged its work, or a new one they ask for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
     {
       type: "object",
       properties: {

@@ -196,7 +196,7 @@ test("its own five-minute rounds: three, not a hundred", async () => {
     await Bun.sleep(5);
   }
   expect([b.port.heard.length, b.cards(id).length, b.core.stalls!.paused(id)]).toEqual([heard, 1, true]);
-  await b.core.keeps!.act(k, { action: "resume" });
+  await b.core.keeps!.act(k, { action: "resume" }, "tap");
   expect(b.core.stalls!.paused(id)).toBe(false);
   for (let i = 0; i < 12 && b.port.heard.length === heard; i++) {
     b.clock.advance(MIN);
@@ -400,7 +400,7 @@ test("Run now on its rounds is the person's word: the pause ends, its card goes"
   }
   expect(b.open(id).length).toBe(1);
   const heard = b.port.heard.length;
-  await b.core.keeps!.act(b.core.keeps!.ofTask(id)!.id, { action: "look_now" });
+  await b.core.keeps!.act(b.core.keeps!.ofTask(id)!.id, { action: "look_now" }, "tap");
   b.clock.advance(2_000);
   await until("a round", () => b.port.heard.length > heard);
   expect(b.cards(id).length).toBe(1);
