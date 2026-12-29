@@ -277,28 +277,33 @@ once: 这件事有 28 样要做，我列了个清单，做完一样勾一样。 
 | It stands as | Because |
 |---|---|
 | Made | The one doing it says so. It counts as **left** |
-| Done | Another task looked and found it good, its pull request went in, or the person saw it. For anything of taste, only the person |
+| Done | A task that made none of it looked and found it good, in a look that began after the last change; or the pull request it is in went in; or the person saw it. For anything of taste, only the person |
+| Changed since the check | Its maker worked on it again: 检查过以后又改了. It is left again and gets checked again. After the third time it stays ticked and says so, or checks and changes would never end |
+| Let go | The person said no to it, or that it can wait. Off the list, with a line in the talk; whoever still speaks of it, only the person brings it back |
 | Not sure | The record leaves it open: 没把握做没做完. It counts as left, never as done |
 
 Code decides this from which lines were named; the reading can't close anything by itself. The total may grow, and when it does
-the list says so and names what came: 加了 2 样：表格、回收站.
+the list says so and names what came: 加了 2 样：表格、回收站. Past sixty, only what the person asks for comes on it.
 
 A tick can be taken back: when a line newer than its proof finds the thing broken, it goes back among what is left and the talk says
-so. Its maker going on with it changes nothing. A change the person asks for is said in the talk too, with the things it was noted on.
+so. Its maker going on with it changes nothing. A change the person asks for is said in the talk too, with the things it was noted on; what they want done again is said as their wish, never as a fault found.
 
 **Days of work and nothing done yet** is not said as a zero: the line leads with what is begun, 开工了 6 样，一共 12 样. Opened again,
 the list says on top what moved since the last look: 你上次看过以后，做完了 10 样，又开工了 3 样.
 
 **Which task gets the list.** Of two that hand things to each other, the elder. Work that goes on in rounds gets one; a standing job, with no
-end to count to, never does. One session is on one thing: 正在做 / Now holds the last one its maker named or was
-told, while it is at work, and one for each task that looks at something. What else is begun stands under 开了头的 / Begun, with what is left of it.
+end to count to, never does.
+
+**What stands under 正在做 / Now** is only what a line says: the newest words of a task at work name one thing it is on, or Ducter
+started it on that thing and its turn began. Otherwise the line says that it is working and names nothing. The question about a stop names
+what it is held up at by the same rule. What else is begun stands under 开了头的 / Begun, with what is left of it.
 
 ### How it is sorted out of work already under way
 
 A cheap model reads the Log, never the session: the person's words that still hold and the reports of the task and of
 those that check it, 24,000 characters at a time, at most ten readings to catch up, oldest first, then at most one
-every ten minutes. Past ten, the maker's oldest "still going" reports are left out; the person's words never
-are. The running session is told nothing and its context isn't touched. What it costs and where it fails: research/340 §4.
+every ten minutes, and at once when the person says something. Long words of theirs are read in parts, to the end. Only the maker's own lines
+may be left out, past ten readings or when no reading gets through them; what the person or a checking task said never is, however long the reader is away. The running session is told nothing and its context isn't touched. What it costs and where it fails: research/340 §4.
 
 ### What else is in the record, and where it lives
 
@@ -313,16 +318,30 @@ session that takes a thing gets the words that hold, that thing with what counts
 
 ## 14. It always goes on: the check (draft)
 
+*Its place in the design is being looked at again (2026-12-29). This section says what is built behind the switch, nothing more.*
+
 A list shows a stop; it doesn't end one. **The check** is code in the home's core, no session and no model. It must find
 one of three for every such work: somebody at work on it; a wait for something that will come, and until when; one
-question in front of the person. None of them is a stop, and it acts:
+question in front of the person. None of them is a stop, and it acts.
+
+**Two things come before that:**
+
+- **It never acts on a record it hasn't finished reading.** While something the person or a checking task said is unread, no thing is named and
+  nothing ends. After half an hour the maker goes on with a checker's words as they are. When it is the person's words, whether it should go on
+  isn't known: after an hour they are asked, with those words. Work that is over is read again when somebody speaks, and can come back.
+- **Whether the person wants it to go on is one answer**, by whatever door it came: typed in the task, said to the partner, the Stop button, the
+  card. The newest holds, with until when if they said so. The reading finds it, code keeps it with its line, and the check, the question, the budget, the
+  task's own timers and the reset of a usage limit all go by it. A pause is never written on a thing, so it can't be sent along with "carry on".
+
+What it does:
 
 1. **It names the next thing** to the session doing the work: carry on with this one, start that one, have this one
    checked. Told twice about the same one, it names another that can go on.
 2. **Something failed**: the session hears what failed and why, and that it should try another way.
-3. **Nobody heard it**, twice: *later release*: a new session starts from the record. Until then, 4; and while that question
-   stands it is tried again every hour, up to 24 times, so a night isn't lost. Once a turn begins the question goes away.
-4. **The person is asked once**: what stands still, that what is done is safe, and Go, which Ducter can really carry out.
+3. **Nobody heard it**, twice: a new session of the same agent on the same computer starts from the record on the same thing, once for each
+   thing. The talk says so in one line. If that one doesn't move either, another thing is tried; while the rest goes on there is nothing to ask.
+4. **The person is asked once**, when nothing moves: what stands still, and what they can change (let another agent take it, by name; see to the sign-in or
+   the usage; turn that computer on; leave that thing out). It is tried again every hour meanwhile, and the card says that. Once a turn begins the question goes away.
 
 | It looks | Because |
 |---|---|
@@ -349,13 +368,17 @@ A fourth beside them would make it worse. For work with a list the check is the 
 | The session's own timers | Fire within the budget, and wait when it is used up |
 | Waits for a real thing (checks, a review, a file) | Stay: they bring news |
 
-The budget is four starts an hour and twelve in all while nothing gets done. Then the person is asked. Something done, or a word from
-them, starts the count again. Work without a list keeps what it has today.
+The budget is four starts an hour and twelve in all while nothing gets done, whichever door they came by: the check, a timer of its own, a
+limit that reset. A start nobody heard costs nothing. Then the person is asked. A thing done for the first time, or their word that it goes on, starts the
+count again; a longer list or a tick that comes and goes doesn't. Work without a list keeps what it has today.
 
 **A finding belongs to the thing it is about.** While the task that checks goes on looking at others, what it already found is read
 within five minutes, the thing is ready again, and the one who made it hears it by name, whether or not it had said it was done.
 
-**Everything done**: once the work itself reports done after the last tick, it is over. If it never said so, it is told once to finish up and report.
+**Everything done**: once the work itself reports done after the last tick, it is over. If it never said so, it is told once to finish up and report;
+if it has nothing to add, or its computer is away, it is over and Ducter reports it.
+
+**Its computer is away**: after two hours the person is told, each time it goes. It goes on by itself when that computer is back, whatever the card says.
 
 **Why what we built wasn't enough** (said plainly): D1214 reads one task when that task stops. It has no clock, takes up
 only stops of the last hour after a restart, leaves out failed and dropped tasks, and can name only steps it finds in that
@@ -368,7 +391,7 @@ D1215 said the right sentence. None of them held the whole.
 
 - **On top of the talk**, one line and a bar: 做完 10，还剩 18, and what is being done now.
 - **Beside it**, where files and changes open today, the list: the thing as it is now with what changed since the last look; 正在做 / Now; 开了头的 / Begun; 接下来 / Next, with what
-  starts it; 已经做完的 / Done, with who saw it; 你定过的 / What you decided. Open by itself where there is room. Below 1280 and on the
+  starts it (会自动开始 / by itself only while that is true); 已经做完的 / Done, with who saw it; 你定过的 / What you decided. Open by itself where there is room. Below 1280 and on the
   phone the line on top opens it, and the box stays under it.
 
 **One place to speak.** What is said there reaches everything it holds for. Speaking inside a thing works too, and if it holds for
@@ -448,7 +471,8 @@ shown as done isn't; or the check starts a session and nothing gets done, more o
 ## 20. Unproven (draft)
 
 The readers were a small model playing people. The sorting was measured on made-up work and once over a real history, in one go, not day by
-day (research/340 §4). The check has met a fake clock and scripted sessions, no real evening. That a session told the next thing by name
+day (research/340 §4). The check has met a fake clock, scripted sessions and random lives of them, no real evening. A new session taking over from the record has been
+tried only with a scripted agent. While Ducter restarts in the moment between closing a session and its next words, the old one is resumed. That a session told the next thing by name
 really finishes it is assumed, not shown. A goal with an exact check of its own (a build is green) isn't tested against it once more when the list
 ends. A Keep whose guessed end has come still tells such work that it is over, until keeps.ts asks whether it has a list. The first
 real use is one watched task.

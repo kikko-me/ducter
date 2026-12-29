@@ -233,7 +233,10 @@ func (l *live) wrong() string {
 		return ""
 	}
 	// The list's own three parts, in the order they are drawn.
-	heads := []string{"正在做", "开了头的", "接下来，会自动开始", "已经做完的"}
+	heads := []string{"正在做", "开了头的", "接下来", "已经做完的"}
+	if up && (v.Rest == "working" || v.Rest == "waiting") {
+		heads[2] = "接下来，会自动开始"
+	}
 	for i, names := range [][]string{now, begun, next, done} {
 		if has(heads[i]) != (len(names) > 0) {
 			return fmt.Sprintf("%q drawn %v, the core has %q there", heads[i], has(heads[i]), names)
@@ -289,7 +292,7 @@ func (l *live) wrong() string {
 			return fmt.Sprintf("%d things under %q, want %d of %q", drew[heads[i]], heads[i], most, names)
 		}
 	}
-	if ask := has("接着做") || has("好，接着做"); ask != (len(v.Asks) > 0) {
+	if ask := has("再试一次") || has("好，再试一次"); ask != (len(v.Asks) > 0) {
 		return fmt.Sprintf("the question drawn %v, the core has %d open", ask, len(v.Asks))
 	}
 	return ""
@@ -498,9 +501,9 @@ func TestPiecesLive(t *testing.T) {
 		t.Error("the talk says it went on while nothing could start it")
 	}
 	l.do("dead", map[string]any{"on": false})
-	go_ := "好，接着做"
+	go_ := "好，再试一次"
 	if _, ok := l.tt.Find(go_); !ok {
-		go_ = "接着做"
+		go_ = "再试一次"
 	}
 	l.tap(go_)
 	l.until("answered", func(v liveTruth) bool { return len(v.Asks) == 0 && v.Rest == "working" })
@@ -520,13 +523,8 @@ func TestPiecesLive(t *testing.T) {
 	l.tap("恢复清单")
 	l.until("the list again", func(v liveTruth) bool { return v.Shown })
 
-	for _, x := range l.last.Truth.Things {
-		l.do("checked", name(x.Name))
-	}
-	step("all done", "advance", min(12))
-	step("over", "over", nil)
 	// The talk says each thing of the list once, whatever sockets came and went.
-	for _, s := range []string{"要做的有 8 样，我列了个清单，做完一样勾一样。", "清单加了 1 样：字数统计", "还有问题，放回去接着做：笔记列表", "清单不列了，事情照常做。"} {
+	for _, s := range []string{"要做的有 8 样，我列了个清单，做完一样勾一样。", "清单加了 1 样：字数统计", "还有问题，放回去接着做：笔记列表", "按你说的，放回清单再做：搜索", "清单不列了，事情照常做。"} {
 		n := 0
 		for _, x := range l.drawn().all {
 			if x == s {
@@ -537,6 +535,13 @@ func TestPiecesLive(t *testing.T) {
 			t.Errorf("the talk says %q %d times", s, n)
 		}
 	}
+
+	for _, x := range l.last.Truth.Things {
+		l.do("made", name(x.Name)) // a check counts only of what somebody made
+		l.do("checked", name(x.Name))
+	}
+	step("all done", "advance", min(12))
+	step("over", "over", nil)
 	t.Logf("%d frames held against %d states of the core", l.n, len(l.hist))
 }
 

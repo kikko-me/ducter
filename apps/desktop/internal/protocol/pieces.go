@@ -63,6 +63,7 @@ type TaskListItem struct {
 	Proof    *TaskListProof `json:"proof,omitempty"`
 	ClosedAt string         `json:"closedAt,omitempty"`
 	Checking bool           `json:"checking,omitempty"` // another task looks at it now
+	Changed  bool           `json:"changed,omitempty"`  // changed since it was last checked
 }
 
 // TaskListProof is who says it is done: check (another task looked), merged, person.
@@ -113,26 +114,31 @@ type TaskListDone struct {
 
 // ListSaid is what one of the list's Log lines says in the talk.
 type ListSaid struct {
-	Say   string   `json:"say"` // list, off, grew, back, theirs, again
+	Say   string   `json:"say"` // list, off, grew, back, changed, dropped, theirs, again, renewed
 	N     int      `json:"n,omitempty"`
 	Names []string `json:"names,omitempty"`
 	// Back: what is among what is left again, said with what grew when one line did both.
 	Back []string `json:"back,omitempty"`
-	Ms   int64    `json:"ms,omitempty"`
-	Name string   `json:"name,omitempty"`
+	// Yours: back because the person asked for it, not because something was found.
+	Yours bool   `json:"yours,omitempty"`
+	Ms    int64  `json:"ms,omitempty"`
+	Name  string `json:"name,omitempty"`
 }
 
 // ListSaidOf reads a pieces or piece_check event; nil: it says nothing (most don't).
 func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 	var b struct {
-		List   string   `json:"list"`
-		N      int      `json:"n"`
-		Grew   []string `json:"grew"`
-		Back   []string `json:"back"`
-		Theirs []string `json:"theirs"`
-		Act    string   `json:"act"`
-		Still  int64    `json:"still"`
-		Name   string   `json:"name"`
+		List    string   `json:"list"`
+		N       int      `json:"n"`
+		Grew    []string `json:"grew"`
+		Back    []string `json:"back"`
+		Yours   bool     `json:"yours"`
+		Theirs  []string `json:"theirs"`
+		Changed []string `json:"changed"`
+		Dropped []string `json:"dropped"`
+		Act     string   `json:"act"`
+		Still   int64    `json:"still"`
+		Name    string   `json:"name"`
 	}
 	if (kind != "pieces" && kind != "piece_check") || json.Unmarshal(body, &b) != nil {
 		return nil
@@ -142,6 +148,9 @@ func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 		if b.Act == "again" && b.Still >= StillSaidMs {
 			return &ListSaid{Say: "again", Ms: b.Still, Name: b.Name}
 		}
+		if b.Act == "renewed" {
+			return &ListSaid{Say: "renewed", Name: b.Name}
+		}
 		return nil
 	case b.List == "shown":
 		return &ListSaid{Say: "list", N: b.N}
@@ -150,7 +159,11 @@ func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 	case len(b.Grew) > 0:
 		return &ListSaid{Say: "grew", Names: b.Grew, Back: b.Back}
 	case len(b.Back) > 0:
-		return &ListSaid{Say: "back", Names: b.Back}
+		return &ListSaid{Say: "back", Names: b.Back, Yours: b.Yours}
+	case len(b.Changed) > 0:
+		return &ListSaid{Say: "changed", Names: b.Changed}
+	case len(b.Dropped) > 0:
+		return &ListSaid{Say: "dropped", Names: b.Dropped}
 	case len(b.Theirs) > 0:
 		return &ListSaid{Say: "theirs", Names: b.Theirs}
 	}

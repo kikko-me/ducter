@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -148,7 +149,11 @@ func resultsOf(events []protocol.LogEvent) taskResults {
 		run.Times = append(run.Times, t.ts)
 	}
 	// The task has a list: what Ducter opens a turn for is the next thing on it, never the same result once more.
-	listed := false
+	// Also before the list came: the reports it was sorted from name different things.
+	listed := slices.ContainsFunc(events, func(e protocol.LogEvent) bool {
+		s := protocol.ListSaidOf(string(e.Kind), e.Body)
+		return s != nil && s.Say == "list"
+	})
 	for i := range events {
 		ev := &events[i]
 		if said := protocol.ListSaidOf(string(ev.Kind), ev.Body); ev.Kind == "pieces" {

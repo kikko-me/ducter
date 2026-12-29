@@ -32,8 +32,22 @@ export interface PieceChange {
   looked?: string[];
   /** When the newest line that speaks of it was written, not when it was read. */
   heard?: string;
-  /** When the one doing it last named it, or was told to. */
-  worked?: string;
+  /** Tasks that made some of it: what they say of it is no check. */
+  makers?: string[];
+  /** The pull request it is in: only its merge counts. */
+  pr?: string;
+  /** Its maker changed it at this time, after somebody had looked: that look says nothing of it as it is now. */
+  changed?: string;
+}
+
+/** Whether the person wants the work to go on, from their words by whatever door, a card or the Stop button; the newest holds. */
+export interface PiecesWill {
+  go: boolean;
+  /** Not before this time, when they said one. */
+  until?: string;
+  /** The line of the Log that says so, and when it was written. */
+  seq: number;
+  at: string;
 }
 
 export interface PiecesEvent {
@@ -50,6 +64,15 @@ export interface PiecesEvent {
   grew?: string[];
   /** The names of what was ticked and is found broken, or wanted otherwise: back among what is left. */
   back?: string[];
+  /** back: because the person asked for it, not because something was found. */
+  yours?: true;
+  /** The names of what was ticked and has been changed since: it is checked again. */
+  changed?: string[];
+  /** The names of what the person let go, or put off: off the list until they bring it back. */
+  dropped?: string[];
+  will?: PiecesWill;
+  /** What each of these tasks says it is on, or was started on by Ducter; no id: it spoke of something else since. */
+  on?: { by: string; id?: string; at: string }[];
   /** The person opened it. Only when: it changes nothing. */
   seen?: true;
   /** The names of what was there and now has a change the person asked for. */
@@ -69,8 +92,12 @@ export interface Piece {
   /** Its times in the Log. */
   at: string;
   heard?: string;
-  /** When the one doing it last named it, or was told to: what it is on. */
-  worked?: string;
+  makers: string[];
+  pr?: string;
+  /** Changed since somebody last looked. */
+  changed?: string;
+  /** How often it was ticked. */
+  ticks: number;
   closedAt?: string;
   /** First worked on. */
   begunAt?: string;
@@ -83,7 +110,10 @@ export interface PiecesRecord {
   pieces: Piece[];
   /** Readings in a row, up to now, that found enough for a list. */
   ripe: number;
-  /** When a piece was last closed, or the list appeared: what "going round" is counted from. */
+  will?: PiecesWill;
+  /** By task: the one thing it is on, by its own word or as Ducter started it. */
+  on: Record<string, { id: string; at: string }>;
+  /** When a piece was closed that never was before, or the list appeared: what "going round" is counted from. */
   movedAt?: string;
   /** Each time the total changed after the list appeared. */
   grew: { at: string; names: string[] }[];
@@ -95,10 +125,14 @@ export const LIST_FROM = 5;
 export const LIST_LEFT = 2;
 /** in this many readings in a row. */
 export const LIST_READS = 2;
+/** What the work itself adds to its list stops here; what the person asks for never does. */
+export const LIST_MOST = 60;
+/** Ticked this often and changed again, a thing stays ticked and says so: checks and changes must come to an end. */
+export const TICKS_MOST = 3;
 
 export const isOpen = (p: Pick<Piece, "state">) => p.state !== "closed" && p.state !== "gone";
 export const enough = (ps: readonly Piece[]) => ps.filter((p) => p.state !== "gone").length >= LIST_FROM && ps.filter(isOpen).length >= LIST_LEFT;
-export const emptyPieces = (): PiecesRecord => ({ upTo: 0, pieces: [], ripe: 0, grew: [] });
+export const emptyPieces = (): PiecesRecord => ({ upTo: 0, pieces: [], ripe: 0, grew: [], on: {} });
 
 /** One line taken into the record. The same lines always give the same record. */
 export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesRecord {
@@ -109,14 +143,16 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
     let p = pieces.find((x) => x.id === c.id);
     if (!p) {
       if (!c.name) continue;
-      p = { id: c.id, name: c.name, done: c.done ?? "", state: "open", after: [], looked: [], at, tries: 0 };
+      p = { id: c.id, name: c.name, done: c.done ?? "", state: "open", after: [], looked: [], makers: [], at, tries: 0, ticks: 0 };
       pieces.push(p);
       added.push(c.name);
     }
     if (c.name) p.name = c.name;
     if (c.done) p.done = c.done;
     if (c.heard && c.heard > (p.heard ?? "")) p.heard = c.heard;
-    if (c.worked && c.worked > (p.worked ?? "")) p.worked = c.worked;
+    if (c.makers) p.makers = [...new Set([...p.makers, ...c.makers])];
+    if (c.pr) p.pr = c.pr;
+    if (c.changed) p.changed = c.changed;
     if (c.after) p.after = c.after.filter((id) => id !== c.id);
     if (c.looked) p.looked = [...new Set([...p.looked, ...c.looked])];
     if (c.unsure !== undefined) c.unsure ? (p.unsure = true) : delete p.unsure;
@@ -124,8 +160,10 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
       if (c.state === "failed") p.tries++;
       if (c.state !== "open" && c.state !== "gone") p.begunAt ??= at;
       if (c.state === "closed") {
-        p.closedAt = movedAt = at;
+        p.closedAt = at;
+        if (!p.ticks++) movedAt = at; // ticked again after it was taken back is no step on
         delete p.unsure;
+        delete p.changed;
       } else {
         delete p.closedAt;
         delete p.proof;
@@ -140,7 +178,10 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
   const list = e.list ?? r.list;
   if (e.list === "shown") movedAt = at;
   const ripe = e.upTo === undefined ? r.ripe : enough(pieces) ? r.ripe + 1 : 0;
-  return { ...(list ? { list } : {}), upTo: Math.max(r.upTo, e.upTo ?? 0), pieces, ripe, ...(movedAt ? { movedAt } : {}), grew: r.list === "shown" && added.length ? [...r.grew, { at, names: added }] : r.grew };
+  const will = e.will && e.will.seq >= (r.will?.seq ?? 0) ? e.will : r.will;
+  const on = { ...r.on };
+  for (const x of e.on ?? []) x.id ? (on[x.by] = { id: x.id, at: x.at }) : delete on[x.by];
+  return { ...(list ? { list } : {}), ...(will ? { will } : {}), on, upTo: Math.max(r.upTo, e.upTo ?? 0), pieces, ripe, ...(movedAt ? { movedAt } : {}), grew: r.list === "shown" && added.length ? [...r.grew, { at, names: added }] : r.grew };
 }
 
 /** What can be started now: open, with everything before it closed or fallen away. */
@@ -165,6 +206,8 @@ export interface TaskListItem {
   closedAt?: string;
   /** Another task looks at it now. */
   checking?: true;
+  /** Changed since it was last checked. */
+  changed?: true;
 }
 
 /** The list as a person sees it, whole: its frame is sent again whenever it changes. */
@@ -194,34 +237,17 @@ export interface TaskListLine {
   rest: ListRest;
 }
 
-/** The one doing it has named other things for this long since: it can't be said that it is on this one. */
-export const LATELY_MS = 2 * 3_600_000;
-/** What is worked on or looked at this moment: the one thing its maker named last, and one for each task that looks. */
-function nowOf(all: Piece[], on: boolean, lookers: readonly string[]): Set<string> {
-  const ms = (t?: string) => Date.parse(t ?? "") || 0;
-  const last = (ps: Piece[], t: (p: Piece) => number) => ps.reduce<Piece | undefined>((a, p) => (!a || t(p) > t(a) ? p : a), undefined);
-  const worked = (p: Piece) => ms(p.worked ?? p.at);
-  const out = new Set<string>();
-  const its = on ? last(all.filter((p) => p.state === "doing"), worked) : undefined;
-  if (its && Math.max(...all.map(worked)) - worked(its) <= LATELY_MS) out.add(its.id);
-  for (const who of lookers) {
-    const made = all.filter((p) => p.state === "made" && !out.has(p.id));
-    const p = last(made.filter((x) => x.looked.includes(who)), (x) => ms(x.heard)) ?? last(made, worked);
-    if (p) out.add(p.id);
-  }
-  return out;
-}
 /** The list as it is shown: what is worked on now, what is begun, what can start, what waits, then done, the newest first. */
-export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; who?: (taskId: string) => string | undefined; /** Its session is at work this moment. */ on?: boolean; /** The tasks that look at something this moment. */ looking?: readonly string[] }): TaskListView {
+export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; who?: (taskId: string) => string | undefined; /** The things that are worked on or looked at this moment, as far as somebody said so. */ now?: readonly { id: string; checking?: boolean }[] }): TaskListView {
   const all = r.pieces.filter((p) => p.state !== "gone");
   const name = new Map(all.map((p) => [p.id, p]));
-  const now = nowOf(all, !!o.on, o.looking ?? []);
+  const now = new Map((o.now ?? []).map((x) => [x.id, x]));
   const at = (p: Piece): TaskListItem["at"] => (p.state === "closed" ? "done" : now.has(p.id) ? "now" : p.state === "open" ? "next" : "begun");
   const waits = (p: Piece) => p.after.flatMap((id) => ((x) => (x && isOpen(x) ? [x.name] : []))(name.get(id)));
   const item = (p: Piece): TaskListItem => {
     const after = p.state === "open" ? waits(p) : [];
     const who = p.proof?.by ? o.who?.(p.proof.by) : undefined;
-    return { id: p.id, name: p.name, ...(p.done ? { done: p.done } : {}), at: at(p), state: p.state as TaskListItem["state"], ...(p.note ? { note: p.note } : {}), ...(p.unsure ? { unsure: true } : {}), ...(after.length ? { after } : {}), ...(p.proof ? { proof: { ...p.proof, ...(who ? { who } : {}) } } : {}), ...(p.closedAt ? { closedAt: p.closedAt } : {}), ...(p.state === "made" && now.has(p.id) ? { checking: true } : {}) };
+    return { id: p.id, name: p.name, ...(p.done ? { done: p.done } : {}), at: at(p), state: p.state as TaskListItem["state"], ...(p.note ? { note: p.note } : {}), ...(p.unsure ? { unsure: true } : {}), ...(after.length ? { after } : {}), ...(p.proof ? { proof: { ...p.proof, ...(who ? { who } : {}) } } : {}), ...(p.closedAt ? { closedAt: p.closedAt } : {}), ...(now.get(p.id)?.checking && p.state === "made" ? { checking: true } : {}), ...(p.changed ? { changed: true } : {}) };
   };
   const heard = (x: TaskListItem) => name.get(x.id)!.heard ?? "";
   const order = { now: 0, begun: 1, next: 2, done: 3 };
@@ -238,12 +264,13 @@ export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "begun" | "
 /** A stop shorter than this is nothing to tell. */
 export const STILL_SAID_MS = 5 * 60_000;
 /** What one of the list's Log lines says in the talk; most say nothing. */
-export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[] } | { say: "theirs"; names: string[] } | { say: "again"; ms: number; name?: string };
+export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[]; yours?: true } | { say: "changed"; names: string[] } | { say: "dropped"; names: string[] } | { say: "renewed"; name?: string } | { say: "theirs"; names: string[] } | { say: "again"; ms: number; name?: string };
 export function listSaid(e: { kind: string; body: unknown }): ListSaid | undefined {
   if (e.kind === "pieces") {
     const b = e.body as PiecesEvent;
-    return b.list === "shown" ? { say: "list", n: b.n ?? 0 } : b.list === "off" ? { say: "off" } : b.grew?.length ? { say: "grew", names: b.grew, ...(b.back?.length ? { back: b.back } : {}) } : b.back?.length ? { say: "back", names: b.back } : b.theirs?.length ? { say: "theirs", names: b.theirs } : undefined;
+    return b.list === "shown" ? { say: "list", n: b.n ?? 0 } : b.list === "off" ? { say: "off" } : b.grew?.length ? { say: "grew", names: b.grew, ...(b.back?.length ? { back: b.back } : {}) } : b.back?.length ? { say: "back", names: b.back, ...(b.yours ? { yours: true } : {}) } : b.changed?.length ? { say: "changed", names: b.changed } : b.dropped?.length ? { say: "dropped", names: b.dropped } : b.theirs?.length ? { say: "theirs", names: b.theirs } : undefined;
   }
   const c = e.body as { act?: string; why?: string; still?: number; name?: string };
+  if (e.kind === "piece_check" && c.act === "renewed") return { say: "renewed", ...(c.name ? { name: c.name } : {}) };
   return e.kind === "piece_check" && c.act === "again" && (c.still ?? 0) >= STILL_SAID_MS ? { say: "again", ms: c.still!, ...(c.name ? { name: c.name } : {}) } : undefined;
 }

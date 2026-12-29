@@ -1305,7 +1305,7 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	if d.Handset != nil {
 		return a.L.T("handset.ask.go") // D238: 借给它 / Lend it
 	}
-	if d.Stalled != nil && d.GoLabel != "" {
+	if (d.Stalled != nil || d.Pieces != nil) && d.GoLabel != "" {
 		return d.GoLabel // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
 	}
 	if d.HandFrom != nil && d.GoLabel != "" {
@@ -1344,6 +1344,9 @@ func (a *App) defaultLine(c *ui.Context, d *store.DecisionState) string {
 	}
 	if !d.Reversible {
 		return a.L.T("decision.no_default") // never claim it can be undone
+	}
+	if d.Pieces != nil && d.Pieces.Tries != "" {
+		return a.L.T("pieces.tries." + d.Pieces.Tries) // it goes on trying, whatever the answer
 	}
 	if d.DefaultOption != "go" {
 		return a.L.T("decision.default.hold")

@@ -77,6 +77,25 @@ one thing twice under two words. The misses: a finished thing still shown as goi
 hour and a half, the home starts again once). Before: 4 of 8 things done and standing still from 3:11. Now: 8 of 8, one question that went
 away by itself, the line on top never untrue for two minutes running, 20 minutes the longest standstill outside that question.
 
+**After the second independent check** (2026-12-29). It found that the check acted on a record it hadn't finished reading, and that it knew the
+person's will only from a button. Both were made one rule each (one-work.md §14). VERIFIED, all with a scripted agent and a fake clock:
+
+- 20 of the first 22 new tests failed on the code before; all pass now. The other two describe what already held. Twenty-five faults put in one at a time: twenty-four caught; one, whether the row in the task list is redrawn when only the standing
+  changes, has no test.
+- **A fixed script of 38 hours**: the reader away five hours while the person speaks, a stop by words, go on through the partner, a restart with the question open, one thing
+  that no session begins and nobody answering for ten hours, one more wish and a finding after the end, work that only adds to its list. 14 of 14 points; the line on top
+  never untrue for two minutes running; three questions; 59 minutes the longest standstill, while it wasn't known whether the person wanted it to go on.
+- **Random lives** (the checker's script, up to four days each). The code before, 18 lives (seeds 3 to 20): a start after their stop in 15, standing still with no
+  reason in 14, words lost in 11, 23.5 hours the longest standstill. Now, seeds 1 to 10, with a reader that also says whether to go on: none lost, no start after a stop, no finish with something
+  unread, never over four starts an hour. One standstill of 75 minutes, when the reader and the agent were away one after the other. The script still flags
+  two lives for "away three hours and no card"; both had their card, answered within the hour before, with the computer still away. The two runs aren't a clean comparison:
+  other seeds, and a changed reader.
+- **What is still poor in those ten lives:** 590 starts and 75 questions for 87 things ticked of 159. Only one of the ten was all done within its four days.
+- **Switch off**: the same scripted work on the base and here gives the same 314 Log lines and the same 13 messages to the task, word for word.
+- **The reading, with haiku**, twice each on 13 made-up cases (a maker posing as a checker, open findings under "looks good", a rewrite after the check, somebody
+  else's merge, a question, a pause, a pause with an end, "go on" through the partner, several begun at once, one thing put off, instructions inside a quoted issue): all as they should be.
+- **Sorting with the changed prompt**, made-up work of 60, 14, 160 (hard), 300 and 660 reports: 15, 15, 16, 15 and 14 of 16 right, no false tick.
+
 ## 5. The three shapes
 
 The table is in `design/one-work.md` §16, walked over the same nine moments. INFERRED from the designs, not tried: a container with shared

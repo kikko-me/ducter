@@ -39,20 +39,23 @@ export function createQuietWait(o: {
   paused?: (taskId: string) => boolean;
   /** D1175: a try of its goal is under way (until.ts). */
   driven?: (taskId: string) => boolean;
-  /** Work with a list has used up this hour's starts (piece-check.ts): held for this long. */
+  /** Work with a list that the person stopped, or whose starts are used up (piece-check.ts): held for this long. */
   spent?: (taskId: string) => number | undefined;
-  /** A wake someone asked for (Run now, a retry): never held. */
+  /** Run now, by somebody: never held. */
+  pressed?: (waiterId: string) => boolean;
+  /** That, or a retry of Ducter's: held only by `spent`. */
   forced?: (waiterId: string) => boolean;
 }): QuietWait {
   /** Holds in a row per task while it waits on the same person: the next safety wake's step. */
   const steps = new Map<string, number>();
   return {
     hold(w, again) {
-      if (!w.taskId || kindOf(w) !== "timer" || w.wakes !== "task" || w.limit || o.forced?.(w.waiterId)) return undefined;
+      if (!w.taskId || kindOf(w) !== "timer" || w.wakes !== "task" || o.pressed?.(w.waiterId)) return undefined;
+      const spent = o.spent?.(w.taskId);
+      if (spent || w.limit) return spent; // a quota's reset waits for nothing else
+      if (o.forced?.(w.waiterId)) return undefined;
       if (o.paused?.(w.taskId)) return MIN; // looked at again a minute on, for as long as it is
       if (o.driven?.(w.taskId)) return 5 * MIN; // the same, for as long as the goal opens its turns
-      const spent = o.spent?.(w.taskId);
-      if (spent) return spent;
       if (again) return undefined;
       if (!o.waitsOnPerson(w.taskId) && !o.elsewhere?.(w.taskId)) {
         steps.delete(w.taskId);

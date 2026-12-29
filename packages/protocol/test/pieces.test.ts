@@ -18,14 +18,16 @@ test("a thing let go leaves the list and the count, and what waited for it can s
   expect(taskListView("t", r, { rest: "working" })).toMatchObject({ done: 0, left: 1, items: [{ name: "b", at: "next" }] });
   expect(taskListView("t", r, { rest: "working" }).items[0]!.after).toBeUndefined();
 });
-test("one session is on one thing: the last its maker named, and one for each that looks; the rest is begun", () => {
-  const at = "2026-12-29T00:00:00Z", h = (n: number) => `2026-12-29T0${n}:00:00Z`;
-  const r = foldPieces(emptyPieces(), { taskId: "t", by: "read", list: "shown", changes: [
-    { id: "p1", name: "a", state: "doing", worked: h(3) }, { id: "p2", name: "b", state: "doing", worked: h(2), heard: h(4) }, // somebody else spoke of b later
-    { id: "p3", name: "c", state: "made", worked: h(1), looked: ["r"], heard: h(4) }, { id: "p4", name: "d", state: "made", worked: h(3) }, { id: "p5", name: "e", state: "failed" }, { id: "p6", name: "f" }] }, at);
-  const now = (o: { on?: boolean; looking?: string[] }, x = r) => taskListView("t", x, { rest: "working", ...o }).items.filter((i) => i.at === "now").map((i) => i.name);
-  expect([now({ on: true }), now({ on: true, looking: ["r"] }), now({ looking: ["new"] }), now({})]).toEqual([["a"], ["c", "a"], ["d"], []]);
-  expect(taskListView("t", r, { rest: "working", on: true })).toMatchObject({ begun: 5, items: [{ name: "a" }, { at: "begun" }, { at: "begun" }, { at: "begun" }, { at: "begun" }, { name: "f", at: "next" }] });
-  // It has long been naming other things: which one it is on can't be said.
-  expect(now({ on: true }, foldPieces(r, { taskId: "t", by: "read", changes: [{ id: "p4", worked: h(6) }] }, h(6)))).toEqual([]);
+test("only what somebody said is under Now; the rest is begun, and a look is one only at what is made", () => {
+  const r = foldPieces(emptyPieces(), { taskId: "t", by: "read", list: "shown", changes: [{ id: "p1", name: "a", state: "doing" }, { id: "p2", name: "b", state: "doing" }, { id: "p3", name: "c", state: "made" }, { id: "p4", name: "d", state: "failed" }, { id: "p5", name: "e" }] }, "2026-12-29T00:00:00Z");
+  const now = (...x: { id: string; checking?: boolean }[]) => taskListView("t", r, { rest: "working", now: x }).items.filter((i) => i.at === "now").map((i) => [i.name, !!i.checking]);
+  expect([now(), now({ id: "p2" }, { id: "p3", checking: true }), now({ id: "p1", checking: true })]).toEqual([[], [["b", false], ["c", true]], [["a", false]]]);
+  expect(taskListView("t", r, { rest: "working" })).toMatchObject({ begun: 4, items: [{ at: "begun" }, { at: "begun" }, { at: "begun" }, { at: "begun" }, { name: "e", at: "next" }] });
+});
+test("ticked again after it was taken back is no step on; the newest word on whether it goes on holds", () => {
+  const at = (n: number) => `2026-12-29T0${n}:00:00Z`;
+  const step = (r: ReturnType<typeof emptyPieces>, n: number, e: object) => foldPieces(r, { taskId: "t", by: "read", changes: [], ...e }, at(n));
+  let r = step(emptyPieces(), 1, { changes: [{ id: "p1", name: "a", state: "closed" }], will: { go: false, seq: 9, at: at(1) } });
+  r = step(step(r, 2, { changes: [{ id: "p1", state: "doing" }], will: { go: true, seq: 5, at: at(0) } }), 3, { changes: [{ id: "p1", state: "closed" }] });
+  expect([r.movedAt, r.pieces[0]!.ticks, r.will!.go]).toEqual([at(1), 2, false]);
 });

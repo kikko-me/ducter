@@ -22,7 +22,7 @@ export function listNow(l: TaskListLine): string {
   if (A.status === "offline") return t("pieces.offline");
   if (l.rest === "over") return "";
   if (l.rest !== "working" && l.rest !== "waiting") return t(`pieces.${l.rest}`);
-  return l.now.length ? t("pieces.now", named(l.now)) : l.rest === "waiting" ? t("pieces.waiting") : "";
+  return l.now.length ? t("pieces.now", named(l.now)) : t(l.rest === "waiting" ? "pieces.waiting" : "pieces.working");
 }
 const signOf = (l: TaskListLine): RowSign => (l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "working" || l.rest === "stopped" ? "working" : "waiting");
 
@@ -34,17 +34,18 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
   const v = A.S.lists.get(task.id);
   const at = v ? { done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest } : l;
   // Beside its open list the line is short while the work goes on: the list says what is worked on.
-  const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && A.status !== "offline" ? "" : listNow(at)];
+  const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && at.now.length > 0 && A.status !== "offline" ? "" : listNow(at)];
   return <ListLineRow mark={<RowMark k={signOf(at)} />} lead={lead} sub={sub} done={at.done} now={at.begun ?? 0} total={at.done + at.left} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
 }
 
 const proofWords = (i: TaskListItem) => (i.proof?.kind === "merged" ? t("pieces.proof.merged") : i.proof?.kind !== "check" ? t("pieces.proof.person") : i.proof.who ? t("pieces.proof.by", i.proof.who) : t("pieces.proof.check"));
 /** Its one line: who saw it, what is tried now, or what it waits for. Not begun, the heading over it has said it all. */
 export function itemLine(i: TaskListItem): string {
-  if (i.at === "done") return proofWords(i);
+  if (i.at === "done") return i.changed ? t("pieces.changed.done") : proofWords(i);
   if (i.state === "failed") return i.note ? t("pieces.failed.why", i.note) : t("pieces.failed");
   if (i.note) return i.note;
   if (i.unsure) return t("pieces.unsure");
+  if (i.changed && !i.checking) return t("pieces.changed");
   if (i.state === "made") return t(i.checking ? "pieces.checking" : "pieces.made");
   if (i.state === "open") return i.after?.length ? t("pieces.after", i.after.join(t("list.sep"))) : "";
   return ""; // under way: its heading has said it
@@ -93,7 +94,7 @@ export function ListPage({ task }: { task: Task }) {
       {now.length > 0 && <Part label={t("pieces.sec.now")}>{rows(now)}</Part>}
       {begun.length > 0 && <Part label={t("pieces.sec.begun")}>{rows(begun)}</Part>}
       {next.length > 0 && (
-        <Part label={t("pieces.sec.next")}>
+        <Part label={t(A.status !== "offline" && ["working", "waiting"].includes(v.rest) ? "pieces.sec.next.auto" : "pieces.sec.next")}>
           {rows(next, true)}
           {later.length > 0 && <Fold title={t("pieces.next.more", later.length)}>{rows(later, true)}</Fold>}
         </Part>
@@ -131,8 +132,13 @@ export function listSaidWords(s: ListSaid): string {
   if (s.say === "list") return t("pieces.said.list", s.n);
   if (s.say === "off") return t("pieces.said.off");
   const back = (names: string[]) => t("pieces.said.back", named(names));
-  if (s.say === "grew") return [t("pieces.said.grew", s.names.length, named(s.names)), ...(s.back ? [back(s.back)] : [])].join(A.L.lang === "en" ? ". " : "。");
-  if (s.say === "back") return back(s.names);
+  if (s.say === "grew") {
+    const grew = t("pieces.said.grew", s.names.length, named(s.names));
+    return s.back ? t("pieces.said.both", grew, back(s.back)) : grew;
+  }
+  if (s.say === "back") return s.yours ? t("pieces.said.yours", named(s.names)) : back(s.names);
+  if (s.say === "changed" || s.say === "dropped") return t(`pieces.said.${s.say}`, named(s.names));
+  if (s.say === "renewed") return s.name ? t("pieces.said.renewed", s.name) : t("pieces.said.renewed.bare");
   if (s.say === "theirs") return t("pieces.said.theirs", named(s.names));
   return s.name ? t("pieces.said.again", dur(s.ms), s.name) : t("pieces.said.again.bare", dur(s.ms));
 }

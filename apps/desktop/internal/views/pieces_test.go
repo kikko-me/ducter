@@ -46,7 +46,8 @@ var piecesEN = map[string]string{
 	"每个窗口都跟着系统变": "Every window follows the system", "没有密码打不开": "It won’t open without the password", "用拼音打一整篇不丢字": "A whole page in pinyin with nothing lost",
 	"能加行加列": "Rows and columns can be added", "能导出成 PDF 和网页": "Exports as PDF and as a web page", "能拖动排序": "They can be sorted by dragging", "能看能恢复": "Old versions can be read and restored",
 	"能读选中的一段": "It reads the part selected", "贴进来的图片能看能放大": "Pasted pictures show and zoom",
-	"「苔藓笔记换成原生界面」停住了，叫了它几次都没有动。让它重新开始接着做吗？\n\n卡在「搜索」。做完的 10 样都还在。": "Moss Notes, native has stopped and didn’t move when called. Start it again from here?\n\nIt is stuck on Search. The 10 things done are all kept.",
+	"「苔藓笔记换成原生界面」停住了：叫了它几次，也换过新的会话，都没有动。\n\n要不要换 Codex 接着做？也可以回一句先不做「搜索」，它就做别的。\n\n卡在「搜索」。做完的 10 样都还在。": "“Moss Notes, native” has stopped: calling it a few times changed nothing, and neither did a new session.\n\nLet Codex carry on with it? Or answer that “Search” can wait, and it does the rest.\n\nIt is held up at “Search”. What is done so far (10) is safe.",
+	"换 Codex 接着做": "Go on with Codex",
 }
 
 // piecesScreens is the shared fixture, in l's words.
@@ -93,12 +94,6 @@ func piecesScreens(t *testing.T, l i18n.Lang) map[string]pieceScreen {
 	line.Rest, list.Rest = "stopped", "stopped"
 	stop.Card.List, stop.List = &line, &list
 	out["stopped"], out["goeson"] = stop, on
-	// The home names the kind of the question (piece-check.ts); the fixture leaves it out.
-	if d := out["ask"].Card.PendingDecision; d != nil {
-		d.Pieces = &struct {
-			TaskID string `json:"taskId"`
-		}{mossID}
-	}
 	return out
 }
 

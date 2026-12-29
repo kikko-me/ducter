@@ -507,6 +507,8 @@ type Decision struct {
 	// Pieces: work with a list that stopped, or closes nothing: Go starts it again.
 	Pieces *struct {
 		TaskID string `json:"taskId"`
+		// Tries: unanswered, Ducter goes on trying: "hour", every hour; "back", once its computer is back.
+		Tries string `json:"tries,omitempty"`
 	} `json:"pieces,omitempty"`
 	// Kinds this app draws no differently, kept so a row knows the card is more than its question and
 	// its Go (D1154): an app's outward ask (D405), files to bring (D1021), a sign-in moved (D505), a

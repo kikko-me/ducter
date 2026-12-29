@@ -656,7 +656,7 @@ export interface Bodies {
     // under a notification's title; `leave`: what leaving it stopped does to the Auto whose round it is; `said`: its last words, the question's last paragraph.
     stalled?: { n: number; to?: { harness: string; model?: string }; what: string; ask: string; leave?: string; said?: string };
     /** Work with a list that stopped, or closes nothing, though it was told to go on: Go starts it again. */
-    pieces?: { taskId: string };
+    pieces?: { taskId: string; /** Unanswered, Ducter doesn't rest: it tries again every hour, or goes on once its computer is back. */ tries?: "hour" | "back" };
     rulePr?: import("./auto-stop.ts").AutoRuleChange & { pr: number; url: string; title: string };
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
@@ -1140,7 +1140,7 @@ export interface Bodies {
    * The check on such work (core/src/piece-check.ts) did something about it. told: words to the task doing it,
    * about `piece`; asked: the one card. moved: what stood closed then, so a restart counts on from here.
    */
-  piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again"; why: "stopped" | "round" | "away"; piece?: string; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
+  piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again" | /** Its session never moved: a new one of the same agent takes over. */ "renewed" | /** Nor did that one move on this thing. */ "stuck"; why: "stopped" | "round" | "away" | /** Their last words to it can't be read. */ "unread"; piece?: string; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).

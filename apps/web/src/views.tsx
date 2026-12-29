@@ -353,6 +353,7 @@ export function defaultInfo(d: DecisionState, now: number): { line: string; frac
   const sd = A.standInReady.get(d.decisionId)?.default;
   if (sd) return { line: sd.goesAt ? t("standin.default.foot", String(Math.max(1, Math.ceil((Date.parse(sd.goesAt) - now) / 60_000)))) : t("standin.default.foot.here") };
   if (!d.reversible) return { line: t("decision.no_default") };
+  if (d.pieces?.tries) return { line: t(`pieces.tries.${d.pieces.tries}`) };
   const at = d.defaultAt ? Date.parse(d.defaultAt) : NaN;
   if (d.defaultOption !== "go" || Number.isNaN(at)) return { line: t("decision.default.hold") };
   // D984: findings still open, or a Go that reaches other people unread: the home never applies it,
@@ -388,6 +389,7 @@ export function goLabel(d: DecisionState): string {
   if (d.setting) return d.goLabel; // D815: 打开 Agent 通信 / Turn on Agent messaging, whole
   if (d.handFrom) return d.goLabel; // D837: 接下 / Take it, whole
   if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
+  if (d.pieces) return d.goLabel; // the same for work with a list, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
   return shortGo(d.goLabel);
 }
@@ -536,7 +538,7 @@ export function answeredWords(d: DecisionState): string {
   if (opt === "reply" && d.pending && A.formSent.has(d.decisionId)) return t("form.sent");
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
-  const holds = (d.stalled || d.keep) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
+  const holds = (d.stalled || d.keep || d.pieces) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
   const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
   if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");
@@ -628,7 +630,7 @@ export function saidTurn(d: DecisionState): { words: string; typed: boolean; lin
     const words = r ? (r.text ?? "") : (d.pendingText ?? "");
     return { words: words.trim() ? words : "", typed: true, line: "" };
   }
-  if (opt === "hold") return { words: ((d.stalled || d.keep) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
+  if (opt === "hold") return { words: ((d.stalled || d.keep || d.pieces) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
   return { words: goLabel(d), typed: false, line: r?.always ? t("always.after") : (d.afterGo ?? "") };
 }
 

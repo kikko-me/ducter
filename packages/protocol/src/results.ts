@@ -72,8 +72,8 @@ export function resultsOf(events: readonly LogEvent[]): TaskResults {
     });
   };
   // The turn under way: whether Ducter opened it, and what makes it more than a restatement.
-  /** The task has a list: what Ducter opens a turn for is the next thing on it, never the same result once more. */
-  let listed = false;
+  /** The task has a list, or gets one: what Ducter opens a turn for is the next thing on it, never the same result once more. */
+  let listed = events.some((e) => listSaid(e)?.say === "list"); // also before it came: the reports it was sorted from name different things
   let turn: { seq: number; ts: string; ducter: boolean; loud: boolean; reported: boolean } | undefined;
   let run: AgainRun | undefined;
   // The latest turn, and the turn and state of the latest report: the latest turn folds only when

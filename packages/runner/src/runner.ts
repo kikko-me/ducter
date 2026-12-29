@@ -5996,6 +5996,24 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       });
     },
 
+    renew(taskId) {
+      const t = get(taskId);
+      return moved(t, true, async () => {
+        if (t.dropped) return { ok: false, message: "That task was dropped." };
+        await t.started.catch(() => {});
+        const old = t.session;
+        t.session = undefined;
+        t.running = false;
+        t.sessionId = t.loggedSessionId = undefined;
+        t.handedFrom = t.backFrom = t.carried = undefined;
+        clearTimeout(t.parkTimer);
+        await old?.close().catch(() => {});
+        const att = currentAttention(t);
+        setState(t, att === "working" || att === "queued" ? "blocked" : att, "parked");
+        return { ok: true };
+      });
+    },
+
     // D820 (where.md §21): the same agent and model on another of its accounts here. The
     // session file goes into that account's folder first, so the next turn resumes it in place.
     switchAccount(taskId, slot, who) {

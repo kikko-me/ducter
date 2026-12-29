@@ -97,6 +97,8 @@ export interface WorkOptions {
   waitsElsewhere?: (taskId: string) => boolean;
   /** Work with a list: its check alone starts it again (piece-check.ts), and its own timers share that budget. */
   listed?: (taskId: string) => boolean;
+  /** Such work, while something is left on its list or unread: no loop ends it, and the person who does puts it down. */
+  unfinished?: (taskId: string) => boolean;
   wakesSpent?: (taskId: string) => number | undefined;
   /** D1214: the person stopped it, and has said nothing to it since. */
   stoppedByThem?: (taskId: string) => boolean;
@@ -433,7 +435,7 @@ export function createWork(o: WorkOptions): Work {
   };
 
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id) && !o.listed?.(id), ...(o.wakesSpent ? { spent: o.wakesSpent } : {}), forced: (id) => loops.isForced(id) }) : undefined;
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (id) => !!o.stalls?.paused(id), driven: (id) => untils.drives(id) && !o.listed?.(id), ...(o.wakesSpent ? { spent: o.wakesSpent } : {}), forced: (id) => loops.isForced(id), pressed: (id) => loops.isPressed(id) }) : undefined;
   const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   const untils = createUntils({ log, tasks, runner: o.runner, check, ...(o.listed ? { listed: o.listed } : {}), ...(o.clock ? { clock: o.clock } : {}) });
   let keepRules: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing", lang?: LangTag) => string | undefined) | undefined;
@@ -465,7 +467,7 @@ export function createWork(o: WorkOptions): Work {
       return new Date(ms).toISOString().slice(11, 16);
     }
   };
-  const loops = createLoops({ ...(o.listed ? { listed: o.listed } : {}), ...(o.stoppedByThem ? { stoppedByThem: o.stoppedByThem } : {}), log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
+  const loops = createLoops({ ...(o.unfinished ? { listed: o.unfinished } : {}), ...(o.stoppedByThem ? { stoppedByThem: o.stoppedByThem } : {}), log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
 
   /** D483: what a wait's last looks saw (they are logged only when what they saw changed), oldest first. */
   const looksOf = (w: Bodies["waiter"]): string => {
@@ -1018,13 +1020,13 @@ export function createWork(o: WorkOptions): Work {
     setKeepGoOn: (f) => void (keepGoOn = f),
     setAppNote: (f) => void (appNote = f),
     setSettledNote: (f) => void (settledNote = f),
-    endTask: (taskId, reason) => endTaskByPerson({ log, tasks, waiters, loops, ...(o.listed ? { unfinished: o.listed } : {}), ...(o.runner() ? { drop: async (id: string) => { await o.runner()?.drop(id); } } : {}) }, taskId, reason),
+    endTask: (taskId, reason) => endTaskByPerson({ log, tasks, waiters, loops, ...(o.unfinished ? { unfinished: o.unfinished } : {}), ...(o.runner() ? { drop: async (id: string) => { await o.runner()?.drop(id); } } : {}) }, taskId, reason),
     frames: {
       zone: (tz) => routines.setUserZone(tz),
       waiter: (id, action) => (action === "look" ? waiters.look(id) : action === "rearm" ? Promise.resolve(waiters.rearm(id)) : action === "handoff" ? Promise.resolve(false) : Promise.resolve(waiters.cancel(id, { by: "user" }))),
       routine: (id, action) => (action === "pause" ? routines.pause(id, "user", "asked") : action === "resume" ? routines.resume(id) : routines.end(id)),
       until: (id) => untils.stop(id, "user"),
-      end: (taskId) => endTaskByPerson({ log, tasks, waiters, loops, ...(o.listed ? { unfinished: o.listed } : {}), ...(o.runner() ? { drop: async (id: string) => { await o.runner()?.drop(id); } } : {}) }, taskId),
+      end: (taskId) => endTaskByPerson({ log, tasks, waiters, loops, ...(o.unfinished ? { unfinished: o.unfinished } : {}), ...(o.runner() ? { drop: async (id: string) => { await o.runner()?.drop(id); } } : {}) }, taskId),
     },
     decorate(on) {
       const views = new Map(waiters.views().map((v) => [v.waiterId, v]));

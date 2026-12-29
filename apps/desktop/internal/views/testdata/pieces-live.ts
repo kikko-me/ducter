@@ -12,6 +12,8 @@ let core: ReturnType<typeof startCore>;
 let dead = false;
 /** What the agent is on, and what the other one looks at: the script knows, whatever the core made of it. */
 let cur = "";
+/** What its last words said it is on: it named something else since, and nobody can tell. */
+let says = "";
 let eyed = "";
 const sent: string[] = [];
 const seen: unknown[] = [];
@@ -20,22 +22,23 @@ const read = async (f: { list: { name: string }[]; lines: { text: string }[] }) 
   const out: Record<string, unknown>[] = [];
   if (!f.list.length) for (const name of NAMES) out.push({ name, done: `「${name}」跟旧版一样能用`, state: "open", see: [1], ...(AFTER[name] ? { after: AFTER[name] } : {}) });
   f.lines.forEach((l, i) => {
-    const m = /(开始|做好|检查过|没做成|坏了|加上)「(.+?)」/.exec(l.text);
+    const m = /(开始|做好|检查过|没做成|坏了|加上|正在看)「(.+?)」/.exec(l.text);
     if (!m) return;
     const n = f.list.findIndex((p) => p.name === m[2]) + 1;
-    const state = { 开始: "doing", 做好: "made", 检查过: "checked", 没做成: "failed", 坏了: "failed", 加上: "open" }[m[1]!]!;
+    const state = { 开始: "doing", 做好: "made", 检查过: "checked", 没做成: "failed", 坏了: "failed", 加上: "open", 正在看: undefined }[m[1]!];
+    const now = m[1] === "开始" || m[1] === "正在看";
     const had = out.find((x) => x.name === m[2]);
-    if (had) Object.assign(had, { state, see: [i + 1] });
-    else out.push({ ...(n ? { n } : { name: m[2], done: `「${m[2]}」能用` }), state, see: [i + 1] });
+    if (had) Object.assign(had, { ...(state ? { state } : {}), now, see: [...(had.see as number[]), i + 1] });
+    else out.push({ ...(n ? { n } : { name: m[2], done: `「${m[2]}」能用` }), ...(state ? { state } : {}), now, see: [i + 1] });
   });
-  return out;
+  return { things: out } as never;
 };
 
 const log = (id: string, kind: string, body: object, origin = "task") => core.log.append({ stream: `task:${id}`, origin, kind, body: { taskId: id, ...body } } as never);
 const say = (id: string, text: string) => log(id, "task_event", { role: "assistant", text });
 const report = (id: string, state: string, summary: string) => log(id, "report", { state, summary, questions: [], evidence: [] });
 const begin = (name: string) => {
-  cur = name;
+  cur = says = name;
   core.tasks.setState("w", "working", "hot");
   say("w", `好，做「${name}」。`);
   report("w", "progress", `开始「${name}」`);
@@ -53,7 +56,7 @@ const truth = () => {
     rest: rest === "round" ? "working" : rest === "limit" ? "waiting" : rest,
     attention: c.attention,
     things: r.pieces.filter((p) => p.state !== "gone").map((p) => ({ id: p.id, name: p.name, state: p.state, after: p.after.map((id) => r.pieces.find((x) => x.id === id)!).filter((x) => x.state !== "closed" && x.state !== "gone").map((x) => x.name), heard: p.heard ?? "", proof: p.proof?.kind ?? "" })),
-    on: [...(c.attention === "working" && is(cur, "doing") ? [cur] : []), ...(eyed && is(eyed, "made") ? [eyed] : [])],
+    on: [...(c.attention === "working" && is(says, "doing") ? [says] : []), ...(eyed && is(eyed, "made") ? [eyed] : [])],
     asks: core.tasks.pendingDecisions("w").map((d) => (d as { question: string }).question),
   };
 };
@@ -77,7 +80,7 @@ const boot = () => {
       begin(NAMES.find((n) => text.includes(`「${n}」`) || text.includes(n)) ?? cur);
       return { delivered: "prompted" };
     },
-    async openTask() { return {}; }, async interrupt() {}, async drop() {},
+    async renew() { return { ok: true }; }, async openTask() { return {}; }, async interrupt() {}, async drop() {},
   } as never);
   core.log.subscribe(() => queueMicrotask(note));
 };
@@ -86,10 +89,10 @@ const advance = async (min: number) => { for (let i = 0; i < min; i++) { clock.a
 
 const acts: Record<string, (a: { name?: string; min?: number; on?: boolean }) => unknown> = {
   begin: (a) => begin(a.name!),
-  made: (a) => (say("w", `「${a.name}」能用了，跟旧版一样。`), report("w", "progress", `做好「${a.name}」`)),
-  failed: (a) => report("w", "progress", `没做成「${a.name}」`),
-  add: (a) => report("w", "progress", `加上「${a.name}」`),
-  looks: (a) => ((eyed = a.name ?? ""), core.tasks.setState("r", eyed ? "working" : "done", eyed ? "hot" : "warm")),
+  made: (a) => ((says = ""), (say("w", `「${a.name}」能用了，跟旧版一样。`), report("w", "progress", `做好「${a.name}」`))),
+  failed: (a) => ((says = ""), report("w", "progress", `没做成「${a.name}」`)),
+  add: (a) => ((says = ""), report("w", "progress", `加上「${a.name}」`)),
+  looks: (a) => ((eyed = a.name ?? ""), core.tasks.setState("r", eyed ? "working" : "done", eyed ? "hot" : "warm"), eyed && report("r", "progress", `正在看「${eyed}」`)),
   checked: (a) => report("r", "done", `检查过「${a.name}」，没问题`),
   broken: (a) => report("r", "done", `坏了「${a.name}」，打开就退出`),
   rests: () => core.tasks.setState("w", "blocked", "warm"),

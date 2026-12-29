@@ -152,6 +152,8 @@ export interface Loops {
   forced(waiterId: string): boolean;
   /** D982: the same, without using it up (a wake someone asked for is never held). */
   isForced(waiterId: string): boolean;
+  /** Run now, by somebody. */
+  isPressed(waiterId: string): boolean;
   /** Tests: one pass of the keeper and the watchdog now. */
   sweep(): void;
   stop(): void;
@@ -870,6 +872,7 @@ export function createLoops(o: {
     forced: (waiterId) => forcedWakes.delete(waiterId),
     pressed: (waiterId) => pressed.delete(waiterId),
     isForced: (waiterId) => forcedWakes.has(waiterId),
+    isPressed: (waiterId) => pressed.has(waiterId),
     sweep,
     stop() {
       stopped = true;

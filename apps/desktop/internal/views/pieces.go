@@ -261,7 +261,7 @@ func (a *App) listLineWords(l *protocol.TaskListLine) (lead, sub string) {
 	if l.Rest == "waiting" {
 		return lead, a.L.T("pieces.waiting")
 	}
-	return lead, ""
+	return lead, a.L.T("pieces.working")
 }
 
 // listStrip is the line and the bar on top of the talk. It takes no room without a list, and one
@@ -434,7 +434,11 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 				if len(items) == 0 {
 					return
 				}
-				a.listHead(c, a.L.T("pieces.sec."+name), first)
+				head := "pieces.sec." + name
+				if name == "next" && a.listReachable() && (v.Rest == "working" || v.Rest == "waiting") {
+					head += ".auto" // only while it is true
+				}
+				a.listHead(c, a.L.T(head), first)
 				first = false
 				a.listCard(c, name, func() {
 					if len(items) <= show+1 {
@@ -579,10 +583,11 @@ func (a *App) listPicture(task *store.Task) *listPic {
 // listState is a thing's one line and whether it steps back.
 func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (line string, muted bool) {
 	L := a.L.T
-	if it.At == "done" {
-		return a.listProof(it), true
-	}
 	switch {
+	case it.At == "done" && it.Changed:
+		return L("pieces.changed.done"), true
+	case it.At == "done":
+		return a.listProof(it), true
 	case it.State == "failed" && it.Note != "":
 		return L("pieces.failed.why", it.Note), false
 	case it.State == "failed":
@@ -593,6 +598,8 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 		return L("pieces.unsure"), false
 	case a.listAt(v, it) == "now" && it.Checking:
 		return L("pieces.checking"), false
+	case it.Changed:
+		return L("pieces.changed"), false
 	case it.State == "made":
 		return L("pieces.made"), false
 	case it.At == "next" && len(it.After) == 1:
@@ -845,7 +852,15 @@ func (a *App) listSaid(c *ui.Context, task *store.Task, b *Block) {
 			more = back(s.Back)
 		}
 	case "back":
-		words = back(s.Names)
+		if words = back(s.Names); s.Yours {
+			words = a.L.T("pieces.said.yours", strings.Join(s.Names, a.L.T("list.sep")))
+		}
+	case "changed", "dropped":
+		words = a.L.T("pieces.said."+s.Say, strings.Join(s.Names, a.L.T("list.sep")))
+	case "renewed":
+		if words = a.L.T("pieces.said.renewed.bare"); s.Name != "" {
+			words = a.L.T("pieces.said.renewed", s.Name)
+		}
 	case "theirs":
 		words = a.L.T("pieces.said.theirs", strings.Join(s.Names, a.L.T("list.sep")))
 	case "again":

@@ -290,7 +290,7 @@ export interface WsDeps {
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
-  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean };
+  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
   /** D1137: after a group changed: a pin whose group holds one task or none is that task's again. */
@@ -842,6 +842,7 @@ export function createWsHandler(deps: WsDeps) {
     send(ws, { t: "task_list", taskId: l.taskId, ...(list ? { list } : {}) });
   };
   const listDue = new Set<string>();
+  const offRest = deps.taskList?.onRest(() => stopped || [...sockets].forEach(sendList));
   const offLists = log.subscribe((e) => {
     if (!deps.taskList || stopped || !["pieces", "piece_check", "task_state", "decision", "decision_resolved", "waiter", "said_read"].includes(e.kind)) return;
     const taskId = (e.body as { taskId?: string }).taskId;
@@ -4377,7 +4378,7 @@ export function createWsHandler(deps: WsDeps) {
       if (ownTimer) clearTimeout(ownTimer);
       offLook?.();
       if (lookTimer) clearTimeout(lookTimer);
-      offLists();
+      offRest?.(), offLists();
       offNoted();
       offStandIn();
       indexes.close();

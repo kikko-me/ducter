@@ -6,8 +6,8 @@ import { afterEach, expect, test } from "bun:test";
 import { listSaid, type Bodies, type TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
-import { AWAY_MS, EVERY_MS, ROUND_MS, SETTLE_MS, UNHEARD_MS, WAIT_OK_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
-import { parsePieces, type PieceRead, type PiecesFacts } from "../src/pieces-ask.ts";
+import { createPieceCheck, type PieceCheckDeps, AWAY_MS, EVERY_MS, ROUND_MS, SETTLE_MS, UNHEARD_MS, WAIT_OK_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
+import { parsePieces, type PieceRead, type PiecesFacts, type PiecesRead } from "../src/pieces-ask.ts";
 import { READ_EVERY_MS, READ_FROM, ROOM } from "../src/pieces.ts";
 import { tempDir, tick } from "./helpers.ts";
 
@@ -22,7 +22,7 @@ const MIN = 60_000;
 const NAMES = ["Sidebar", "Search", "Settings", "Pictures", "Shortcuts", "Tabs"];
 const all = (state: PieceRead["state"] = "open"): PieceRead[] => NAMES.map((name) => ({ name, done: `${name} works as before`, state, see: [1] }));
 
-type Read = (f: PiecesFacts) => PieceRead[];
+type Read = (f: PiecesFacts) => PieceRead[] | PiecesRead;
 async function boot(o: { read?: Read; on?: boolean; dir?: string; clock?: FakeClock; send?: (taskId: string, text: string) => void } = {}) {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
   const clock = o.clock ?? new FakeClock(Date.parse("2026-12-29T08:00:00Z"));
@@ -30,11 +30,12 @@ async function boot(o: { read?: Read; on?: boolean; dir?: string; clock?: FakeCl
   const h = { read: o.read ?? (() => []), refuse: false, online: true };
   const core = startCore({
     dataDir: t.dir, port: 0, batchMs: 5, clock,
-    pieces: { on: o.on ?? true, ask: async (f: PiecesFacts) => (facts.push(f), h.read(f)) },
+    pieces: { on: o.on ?? true, ask: async (f: PiecesFacts) => (facts.push(f), ((r) => (Array.isArray(r) ? { things: r } : r))(h.read(f))) },
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
   } as never);
   core.setPartner({ onTrigger: () => {} });
   const sent: { taskId: string; text: string; at: number }[] = [];
+  const renewed: string[] = [];
   core.setRunner({
     async send(taskId: string, text: string) {
       if (h.refuse) throw new Error("no session");
@@ -42,12 +43,13 @@ async function boot(o: { read?: Read; on?: boolean; dir?: string; clock?: FakeCl
       o.send?.(taskId, text);
       return { delivered: "prompted" as const };
     },
+    async renew(id: string) { renewed.push(id); return { ok: true }; },
     async openTask() { return {} as TaskCard; }, async interrupt() {}, async drop() {},
   } as never);
   stops.push(t.cleanup, () => core.stop());
   const say = (kind: string, taskId: string, body: object, origin = "task") => core.log.append({ stream: `task:${taskId}`, origin, kind, body: { taskId, ...body } } as never);
   return Object.assign(h, {
-    core, clock, facts, sent, say, dir: t.dir,
+    core, clock, facts, sent, renewed, say, dir: t.dir,
     pieces: core.pieces!, check: core.pieceCheck!,
     open: (id: string, title = `work ${id}`) => {
       say("task_open", id, { title, brief: "Rewrite the notes app", place: { kind: "none", device: "local" }, harness: "codex" }, "partner");
@@ -129,18 +131,20 @@ test("the one who made it can't close it; another task's look can, and the perso
   expect(h.piece("t1", "Search").proof).toBeUndefined();
 });
 
-test("done and then found broken by somebody's later look: the tick is taken back and the talk says so; its maker going on with it changes nothing", async () => {
+test("done and then found broken by somebody's later look: the tick is taken back and the talk says so; its maker speaking of it changes nothing", async () => {
   const h = await boot();
   await listed(h);
-  h.pieces.of("t1");
   h.open("r1");
   h.pass("t1", "r1");
+  h.read = (f) => [{ n: 2, state: "made", see: [f.lines.length] }];
+  h.report("t1", "Search is there");
+  await h.go(READ_EVERY_MS);
   h.read = (f) => [good("t1", "Search", [f.lines.length])];
   h.report("r1", "Search: looked at it, it is good", "done");
   await h.go(READ_EVERY_MS);
   expect(h.piece("t1", "Search").state).toBe("closed");
-  h.read = (f) => [{ n: 2, state: "doing", see: [f.lines.length], note: "making it faster still" }];
-  h.report("t1", "Search: making it faster still");
+  h.read = (f) => [{ n: 2, state: "made", see: [f.lines.length], note: "went into the app" }];
+  h.report("t1", "Search went into the app");
   await h.go(READ_EVERY_MS);
   expect(h.piece("t1", "Search")).toMatchObject({ state: "closed", proof: { by: "r1" } });
   expect(h.piece("t1", "Search").note).toBeUndefined(); // never "not good yet" under a tick
@@ -222,8 +226,10 @@ test("nobody hears it, twice: the person is asked once, and their Go starts it a
   await listed(h);
   h.refuse = true;
   h.rest("t1");
-  await h.go(3 * UNHEARD_MS);
-  expect(h.cards().length).toBe(1);
+  await h.go(4 * UNHEARD_MS); // twice the old session, once the new one, and then one other thing
+  expect([h.cards().length, h.renewed]).toEqual([0, ["t1"]]);
+  await h.go(UNHEARD_MS);
+  expect([h.cards().length, h.renewed]).toEqual([1, ["t1"]]);
   expect(h.cards()[0]!.defaultOption).toBe("hold");
   await h.go(3 * 60 * MIN);
   expect(h.cards().length).toBe(1);
@@ -236,7 +242,7 @@ test("nobody hears it, twice: the person is asked once, and their Go starts it a
 test("a session that is dead at night: asked once, tried again every hour, and the talk says it goes on only when it does", async () => {
   const h = await boot();
   await listed(h);
-  const said = () => h.core.log.read({ kinds: ["piece_check"], limit: 200 }).flatMap((e) => listSaid(e) ?? []);
+  const said = () => h.core.log.read({ kinds: ["piece_check"], limit: 200 }).flatMap((e) => listSaid(e) ?? []).filter((s) => s.say === "again");
   h.refuse = true;
   h.rest("t1");
   await h.go(4 * 60 * MIN, 5 * MIN);
@@ -263,7 +269,7 @@ test("leave it stopped means nobody tries again", async () => {
   await listed(h);
   h.refuse = true;
   h.rest("t1");
-  await h.go(40 * MIN);
+  await h.go(HOUR);
   h.core.decisions.decide(h.cards()[0]!.decisionId, "hold");
   h.refuse = false;
   await h.go(5 * 60 * MIN, 5 * MIN);
@@ -329,16 +335,6 @@ test("rounds of its own on a timer: their condition ends them only once the list
   await listed(h, "t2");
   h.core.work.loops.startFile("t2", { everyMs: 30 * MIN });
   expect(h.core.work.loops.end("t2", "user")).toBe(true);
-});
-
-test("everything is done and it never said so: told once to finish up", async () => {
-  const h = await boot();
-  await listed(h);
-  for (const p of h.pieces.of("t1").pieces) h.pieces.say("t1", p.id, true);
-  h.rest("t1");
-  await h.go(60 * MIN, 5 * MIN);
-  expect(h.sent.map((s) => s.text.includes("Everything on the list is done"))).toEqual([true]);
-  expect(h.cards().length).toBe(0);
 });
 
 test("the person ends it with things left: it is put down, not done", async () => {
@@ -427,7 +423,9 @@ test("the list put away: the check lets go of it, and it can come back", async (
 
 test("an answer's shape: numbers that aren't there name nothing, prose is no answer", () => {
   const f = { list: [{ name: "a", done: "", state: "open" as const }], lines: [{ who: "maker" as const, text: "x" }] };
-  expect(parsePieces('Sure: {"things":[{"n":9,"state":"made","see":[1]},{"n":1,"state":"built","see":[1,7]},{"name":"b","see":[1],}]}', f)).toEqual([{ n: 1, see: [1] }, { name: "b", see: [1] }]);
+  expect(parsePieces('Sure: {"things":[{"n":9,"state":"made","see":[1]},{"n":1,"state":"built","see":[1,7]},{"name":"b","see":[1],}]}', f)).toEqual({ things: [{ n: 1, see: [1] }, { name: "b", see: [1] }] });
+  const g = parsePieces('{"go":{"on":false,"until":"Tue 2026-12-29T14:00+08:00","see":1},"things":[{"n":1,"now":true,"pr":"#7","see":[1]}]}', f);
+  expect(g).toEqual({ go: { on: false, until: "2026-12-29T06:00:00.000Z", see: 1 }, things: [{ n: 1, see: [1], now: true, pr: "#7" }] });
   expect(() => parsePieces("I can't", f)).toThrow();
 });
 
@@ -548,6 +546,28 @@ test("what a client gets: how far on the card, the helper under the work, the wh
   expect(got.map((f) => f.list?.done)).toEqual([0, 1, undefined]);
 });
 
+test("a wait runs out with no line of the Log: who looks at the list gets it again", async () => {
+  const h = await boot({ read: () => { throw new Error("away"); } }); // a reading that works would write a line
+  await listed(h);
+  await h.go(MIN);
+  const at = h.clock.now() + 20 * MIN;
+  // Four starts this hour already: nothing is told when the wait ends, so nothing is written either.
+  for (let i = 0; i < WAKES_HOUR; i++) h.say("waiter", "t1", { waiterId: `f${i}`, wakes: "task", at: new Date(h.clock.now()).toISOString(), reason: "again", state: "fired" }, "waiter");
+  h.say("waiter", "t1", { waiterId: "w1", wakes: "task", at: new Date(at).toISOString(), reason: "the build", state: "armed" }, "waiter");
+  h.rest("t1");
+  await h.go(2 * MIN);
+  const ws = new WebSocket(`ws://127.0.0.1:${h.core.port}/ws`, { headers: { Authorization: `Bearer ${h.core.token}` } } as never);
+  stops.push(() => ws.close());
+  const got: string[] = [];
+  ws.onmessage = (m) => ((f) => void (f.t === "task_list" && got.push(f.list?.rest)))(JSON.parse(String(m.data)));
+  await new Promise((r) => (ws.onopen = r));
+  ws.send(JSON.stringify({ t: "hello", client: "web", cursors: {} }));
+  ws.send(JSON.stringify({ t: "task_list", taskId: "t1" }));
+  while (!got.length) await tick();
+  await h.go(30 * MIN);
+  expect([h.sent.filter((x) => x.text.includes("isn't finished")).length, got]).toEqual([0, ["waiting", "stopped"]]);
+});
+
 test("work that goes on in rounds gets its list; a standing job, with no end to count to, never does", async () => {
   const t = tempDir();
   const clock = new FakeClock(Date.parse("2026-12-29T08:00:00Z"));
@@ -575,4 +595,572 @@ test("two that hand things to each other: the elder is the work, and the younger
   for (let i = 0; i < READ_FROM; i++) h.report("t1", "going");
   await h.go(READ_EVERY_MS);
   expect([h.pieces.isShown("t1"), h.pieces.isShown("r1"), h.pieces.under("r1")?.taskId]).toEqual([true, false, "t1"]);
+});
+
+// What an independent look found (one-work.md §14, §15): each of these ended, started or named something wrongly.
+const HOUR = 60 * MIN;
+const line = (f: PiecesFacts, text: string) => f.lines.findIndex((l) => l.text.includes(text)) + 1;
+const person = (h: H, text: string, id = "t1") => h.say("task_event", id, { role: "user", from: "user", text }, "user");
+const partner = (h: H, text: string) => h.say("task_event", "t1", { role: "user", from: "partner", conversation: true, text }, "partner");
+/** A session that takes what it gets, reports and stops. */
+const brief = (h: H, text = "went on") => (id: string) => (h.run(id), h.report(id, text), h.rest(id));
+const asks = (h: H) => h.cards().filter((c) => h.core.decisions.isPending(c.decisionId));
+const att = (h: H) => h.core.tasks.get("t1")!.attention;
+const tickAll = (h: H) => h.pieces.of("t1").pieces.forEach((p) => h.pieces.say("t1", p.id, true));
+/** The check alone, over what the test says is there. */
+async function checkWith(h: H, o: Partial<PieceCheckDeps>) {
+  h.check.stop();
+  const check = createPieceCheck({
+    log: h.core.log, tasks: h.core.tasks, pieces: h.pieces, decisions: h.core.decisions, clock: h.clock, lang: () => "en", waits: () => [], held: () => false, finish: () => {}, renew: async () => false, online: () => true,
+    runner: () => ({ send: async (taskId: string, text: string) => (h.sent.push({ taskId, text, at: h.clock.now() }), h.run(taskId), { delivered: "prompted" as const }) }) as never, ...o,
+  });
+  stops.push(() => check.stop());
+  return check;
+}
+
+test("the reader is away for five hours: nothing is named meanwhile, and what they said is read after it", async () => {
+  let down = true;
+  const h: H = await boot({ send: (id) => brief(h)(id) });
+  await listed(h);
+  h.read = (f) => {
+    if (down) throw new Error("limit");
+    return line(f, "not do Tabs") ? [{ n: 6, state: "gone", see: [line(f, "not do Tabs")] }] : [];
+  };
+  person(h, "Do not do Tabs any more");
+  h.report("t1", "ok, without Tabs");
+  h.rest("t1");
+  await h.go(5 * HOUR, 5 * MIN);
+  expect(h.sent.filter((s) => NAMES.some((n) => s.text.includes(`“${n}”`)))).toEqual([]);
+  expect(asks(h).map((c) => c.question.includes("Do not do Tabs any more"))).toEqual([true]); // it stands still for one thing only, and says which
+  down = false;
+  await h.go(HOUR, 5 * MIN);
+  expect([h.piece("t1", "Tabs").state, asks(h).length, h.sent.length > 0]).toEqual(["gone", 0, true]);
+});
+
+test("words just said to work that has long stood still: an hour for the reading before they are asked about them", async () => {
+  const h = await boot();
+  await listed(h);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(2 * HOUR, 5 * MIN);
+  expect(asks(h).length).toBe(1);
+  h.read = () => { throw new Error("limit"); };
+  h.pieces.say("t1", h.piece("t1", "Tabs").id, true);
+  person(h, "And make it dark");
+  await h.go(50 * MIN);
+  expect(asks(h).length).toBe(0);
+  await h.go(20 * MIN);
+  expect(asks(h).map((c) => c.question.includes("And make it dark"))).toEqual([true]);
+});
+
+test("a reviewer's words can't be read: the maker goes on, with those words and without a name", async () => {
+  const h: H = await boot({ send: (id) => brief(h)(id) });
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.read = () => { throw new Error("limit"); };
+  h.report("r1", "Search loses notes when offline", "done");
+  h.core.tasks.setState("r1", "done", "warm");
+  h.rest("t1");
+  await h.go(HOUR, 5 * MIN);
+  expect(h.sent.length).toBeGreaterThan(0);
+  expect(h.sent.every((s) => s.text.includes("loses notes when offline") && !s.text.includes("“Search”"))).toBe(true);
+});
+
+test("lines of its own that no reading gets through are passed over once a reading without them works; long words of theirs are read to their end", async () => {
+  const seen: string[] = [];
+  const h = await boot({ read: (f) => {
+    if (line(f, "poison")) throw new Error("no answer");
+    seen.push(...f.lines.map((l) => l.text));
+    return [];
+  } });
+  await listed(h);
+  h.report("t1", "poison");
+  person(h, `${"x".repeat(7000)} and keep the old icons`);
+  await h.go(2 * HOUR, 5 * MIN);
+  expect([seen.some((t) => t.includes("keep the old icons")), h.pieces.of("t1").upTo > 0]).toEqual([true, true]);
+});
+
+test("everything is ticked and they want one more thing: not over before that was read, and over work comes back when they speak", async () => {
+  const h: H = await boot();
+  await listed(h);
+  h.read = (f) => (line(f, "dark mode") ? [{ name: "Dark mode", state: "open", see: [line(f, "dark mode")] }] : line(f, "print") ? [{ name: "Printing", state: "open", see: [line(f, "print")] }] : []);
+  h.report("t1", "something");
+  await h.go(MIN);
+  tickAll(h);
+  person(h, "Good. Also add dark mode");
+  h.report("t1", "all of it is there", "done");
+  h.rest("t1");
+  await h.go(9 * MIN);
+  expect([att(h) === "done", h.sent.at(-1)?.text.includes("Dark mode")]).toEqual([false, true]);
+  h.run("t1");
+  h.pieces.say("t1", "p7", true);
+  h.report("t1", "dark mode too", "done");
+  h.rest("t1");
+  await h.go(20 * MIN);
+  expect(att(h)).toBe("done");
+  partner(h, "They also want to print");
+  await h.go(5 * MIN);
+  expect([att(h) === "done", h.sent.at(-1)!.text.includes("Printing")]).toEqual([false, true]);
+});
+
+test("all ticked just after a reading, one more wish, and half of it reported as done: not over", async () => {
+  const h = await boot({ read: (f) => (line(f, "dark mode") ? [{ name: "Dark mode", state: "made", see: [line(f, "dark mode")] }] : []) });
+  await listed(h);
+  h.report("t1", "something");
+  await h.go(MIN);
+  tickAll(h);
+  person(h, "Good. Also add dark mode");
+  h.run("t1");
+  await h.go(3 * MIN);
+  h.report("t1", "dark mode is half there");
+  h.report("t1", "first half of dark mode done", "done");
+  h.rest("t1");
+  await h.go(20 * MIN);
+  expect([att(h) === "done", h.pieces.of("t1").pieces.length]).toEqual([false, 7]);
+});
+
+test("a reviewer's finding not read yet and the last tick by the person: not over; and a finding after the end brings it back", async () => {
+  const h = await boot();
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.read = (f) => f.lines.flatMap((l, i): PieceRead[] => (l.text.includes("loses notes") ? [{ n: 2, state: "failed", note: "loses notes", see: [i + 1] }] : l.text.includes("hangs") ? [{ n: 3, state: "doing", note: "hangs", see: [i + 1] }] : []));
+  h.report("t1", "Search done", "done");
+  await h.go(MIN);
+  tickAll(h);
+  h.report("t1", "all done", "done");
+  h.report("r1", "Search loses notes when offline", "done");
+  h.core.tasks.setState("r1", "done", "warm");
+  h.rest("t1");
+  await h.go(9 * MIN);
+  expect([att(h) === "done", h.piece("t1", "Search").state]).toEqual([false, "failed"]);
+  h.run("t1");
+  h.pieces.say("t1", "p2", true);
+  h.report("t1", "mended", "done");
+  h.rest("t1");
+  await h.go(20 * MIN);
+  expect(att(h)).toBe("done");
+  h.report("r1", "Settings hangs", "done");
+  await h.go(5 * MIN);
+  await h.go(READ_EVERY_MS);
+  expect([att(h) === "done", h.piece("t1", "Settings").state]).toEqual([false, "doing"]);
+});
+
+const wills: Read = (f) => (line(f, "Stop here") ? { things: [{ n: 2, state: "doing", note: "stopped for today", see: [line(f, "Stop here")] }], go: { on: false, see: line(f, "Stop here") } } : line(f, "go on with it now") ? { things: [], go: { on: true, see: line(f, "go on with it now") } } : []);
+test("they write to stop: nobody starts it, its own timer neither, and no note says it later; told through the partner to go on, it goes on", async () => {
+  const h = await boot({ read: wills });
+  await listed(h);
+  person(h, "Stop here for today, I will look at it tomorrow. Don't go on.");
+  await h.go(MIN);
+  h.report("t1", "Stopped, as you asked.");
+  h.rest("t1");
+  h.core.work.waiters.arm({ reason: "look again", taskId: "t1", wakes: "task", at: new Date(h.clock.now() + 10 * MIN).toISOString() } as never);
+  person(h, "What did it cost so far?"); // says nothing about going on
+  await h.go(12 * HOUR, 5 * MIN);
+  expect([h.sent.length, h.cards().length, h.check.state("t1").rest, h.piece("t1", "Search").note, h.piece("t1", "Search").state]).toEqual([0, 0, "held", undefined, "open"]);
+  partner(h, "Please go on with it now");
+  await h.go(10 * MIN);
+  expect(h.sent.length).toBeGreaterThan(0);
+});
+
+test("stopped until a time they said: it goes on by itself then", async () => {
+  const h = await boot({ read: (f) => (line(f, "until two") ? { things: [], go: { on: false, until: "2026-12-29T14:00:00Z", see: line(f, "until two") } } : []) });
+  await listed(h);
+  person(h, "Hold it until two");
+  await h.go(MIN);
+  h.rest("t1");
+  await h.go(5 * HOUR + 30 * MIN, 5 * MIN);
+  expect(h.sent.length).toBe(0);
+  await h.go(HOUR, 5 * MIN);
+  expect(h.sent.length).toBeGreaterThan(0);
+});
+
+test("the Stop button, their card and their words are one answer, the newest first", async () => {
+  const h: H = await boot({ read: wills });
+  await listed(h);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(HOUR);
+  h.core.decisions.decide(asks(h)[0]!.decisionId, "hold");
+  h.refuse = false;
+  await h.go(HOUR, 5 * MIN);
+  expect([h.sent.length, h.check.state("t1").rest]).toEqual([0, "held"]);
+  partner(h, "Please go on with it now");
+  await h.go(2 * HOUR, 5 * MIN);
+  expect(h.sent.length).toBeGreaterThan(0);
+  h.say("task_event", "t1", { role: "system", from: "ducter", raw: { stands: true } }, "system");
+  const n = h.sent.length;
+  await h.go(2 * HOUR, 5 * MIN);
+  expect([h.sent.length - n, h.check.state("t1").rest]).toEqual([0, "held"]);
+  partner(h, "Please go on with it now");
+  await h.go(2 * HOUR, 5 * MIN);
+  expect(h.sent.length).toBeGreaterThan(n);
+});
+
+test("words in answer to its card are read as words, not as a no", async () => {
+  const h: H = await boot({ read: wills, send: (id) => brief(h)(id) });
+  await listed(h);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(2 * HOUR, 5 * MIN);
+  h.refuse = false;
+  person(h, "Please go on with it now");
+  h.core.log.append({ stream: "channel", origin: "partner", kind: "decision_resolved", body: { decisionId: asks(h)[0]!.decisionId, option: "reply", text: "Please go on with it now", by: "user" } } as never);
+  await h.go(20 * MIN);
+  expect([h.sent.length > 0, h.pieces.wants("t1").go]).toEqual([true, true]);
+});
+
+test("words to a stopped work that can't be read: an hour, then they are asked, for it may be a go on", async () => {
+  const h = await boot({ read: wills });
+  await listed(h);
+  person(h, "Stop here for today");
+  await h.go(MIN);
+  h.rest("t1");
+  h.read = () => { throw new Error("limit"); };
+  await h.go(5 * HOUR, 5 * MIN);
+  expect(asks(h).length).toBe(0);
+  partner(h, "Please go on with it now");
+  await h.go(70 * MIN);
+  expect(asks(h).map((c) => c.question.includes("go on with it now"))).toEqual([true]);
+});
+
+test("they ask something while its card is open and nothing can start: the card stays, and it is still tried", async () => {
+  const h = await boot();
+  await listed(h);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(HOUR);
+  person(h, "what is going on?");
+  await h.go(3 * HOUR, 5 * MIN);
+  expect(asks(h).length).toBe(1);
+  h.refuse = false;
+  await h.go(2 * HOUR, 5 * MIN);
+  expect(h.sent.length).toBeGreaterThan(0);
+});
+
+test("their Go, then Ducter starts again: no new question at once", async () => {
+  const t = tempDir();
+  const clock = new FakeClock(Date.parse("2026-12-29T08:00:00Z"));
+  const a: H = await boot({ dir: t.dir, clock, send: (id) => brief(a)(id) });
+  stops.unshift(t.cleanup);
+  await listed(a);
+  a.rest("t1");
+  await a.go(6 * HOUR, 3 * MIN);
+  expect(a.cards().length).toBe(1);
+  a.core.decisions.decide(a.cards()[0]!.decisionId, "go");
+  await a.go(5 * MIN);
+  await a.core.stop();
+  const h: H = await boot({ dir: t.dir, clock, send: (id) => brief(h)(id) });
+  h.rest("t1");
+  await h.go(20 * MIN);
+  expect(h.cards().length).toBe(1);
+});
+
+test("it goes away a second time: the person hears that too; all of it ticked meanwhile, it is over and said so", async () => {
+  const h = await boot();
+  await listed(h);
+  let online = false;
+  const over: (string | undefined)[] = [];
+  await checkWith(h, { online: () => online, finish: (id, say) => (over.push(say), h.core.tasks.setState(id, "done", "warm")) });
+  h.rest("t1");
+  await h.go(3 * HOUR, 5 * MIN);
+  expect(h.cards().length).toBe(1);
+  online = true;
+  await h.go(30 * MIN);
+  h.rest("t1");
+  online = false;
+  await h.go(3 * HOUR, 5 * MIN);
+  expect([h.cards().length, asks(h).length, over.length]).toEqual([2, 1, 0]);
+  tickAll(h);
+  await h.go(10 * MIN);
+  expect([asks(h).length, over.length, over[0]?.includes("All 6 things"), att(h)]).toEqual([0, 1, true, "done"]);
+});
+
+test("what they let go stays gone, whoever still speaks of it, until they bring it back", async () => {
+  const h = await boot({ read: (f) => f.lines.flatMap((l, i): PieceRead[] => (l.text.includes("No Tabs") ? [{ n: 6, state: "gone", see: [i + 1] }] : l.text.includes("Tabs ready") ? [{ n: 6, state: l.who === "other" ? "checked" : "made", see: [i + 1] }] : l.text.includes("Tabs after all") ? [{ n: 6, state: "open", see: [i + 1] }] : [])) });
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  person(h, "No Tabs, please");
+  await h.go(15 * MIN);
+  expect(h.core.log.read({ kinds: ["pieces"], limit: 50 }).flatMap((e) => listSaid(e) ?? []).at(-1)).toEqual({ say: "dropped", names: ["Tabs"] });
+  for (const who of ["t1", "r1"]) {
+    h.report(who, "Tabs ready", "done");
+    await h.go(15 * MIN);
+    expect(h.piece("t1", "Tabs").state).toBe("gone");
+  }
+  person(h, "Tabs after all");
+  await h.go(15 * MIN);
+  expect(h.piece("t1", "Tabs").state).toBe("open");
+});
+
+test("they stopped it: a limit's reset starts it no more than its own timer does, and counts as a start like any other", async () => {
+  const h: H = await boot({ read: wills, send: (id) => brief(h)(id) });
+  await listed(h);
+  const reset = (ms: number) => h.core.work.waiters.arm({ reason: "limit", taskId: "t1", wakes: "task", at: new Date(h.clock.now() + ms).toISOString(), limit: { harness: "codex" } } as never);
+  person(h, "Stop here for today");
+  await h.go(MIN);
+  h.rest("t1");
+  reset(HOUR);
+  await h.go(6 * HOUR, 5 * MIN);
+  expect(h.sent.length).toBe(0);
+  partner(h, "Please go on with it now");
+  await h.go(40 * MIN);
+  expect(h.sent.length).toBeGreaterThan(0);
+  for (let i = 0; i < 30; i++) {
+    if (!h.core.work.waiters.views().some((w) => w.taskId === "t1" && w.state === "armed")) reset(5 * MIN);
+    await h.go(20 * MIN, 5 * MIN);
+  }
+  expect(h.sent.length).toBeLessThanOrEqual(WAKES_ALL);
+  expect(asks(h).length).toBe(1);
+});
+
+test("its computer is back while the question about it is open: the question goes and the work goes on", async () => {
+  const h = await boot();
+  await listed(h);
+  let online = false;
+  await checkWith(h, { online: () => online });
+  h.rest("t1");
+  await h.go(3 * HOUR, 5 * MIN);
+  expect(asks(h).length).toBe(1);
+  online = true;
+  await h.go(10 * MIN);
+  expect([asks(h).length, h.sent.length]).toEqual([0, 1]);
+});
+
+test("a list that grows, or a tick that comes and goes, gives no new starts", async () => {
+  let n = 0;
+  const h: H = await boot({ send: (id) => (n++, h.run(id), h.report(id, `extra ${n}`), h.report("r1", n % 2 ? "Sidebar good" : "Sidebar broken", "done"), h.rest(id)) });
+  await listed(h);
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.core.tasks.setState("r1", "done", "warm");
+  h.read = (f) => f.lines.flatMap((l, i): PieceRead[] => (l.text.includes("made it") ? [{ n: 1, state: "made", see: [i + 1] }] : l.text.includes("extra") ? [{ name: `Extra ${l.text.split(" ").at(-1)}`, state: "open", see: [i + 1] }] : l.text.includes("good") ? [{ n: 1, state: "checked", see: [i + 1] }] : l.text.includes("broken") ? [{ n: 1, state: "doing", see: [i + 1] }] : []));
+  h.report("t1", "made it");
+  await h.go(MIN);
+  h.rest("t1");
+  await h.go(12 * HOUR, 3 * MIN);
+  expect(h.sent.length).toBeLessThanOrEqual(2 * WAKES_ALL); // the first tick is a real step, and starts the count over once
+  expect(h.cards().length).toBe(1);
+});
+
+test("starts by its own timer use the budget up too", async () => {
+  const h = await boot();
+  await listed(h);
+  h.rest("t1");
+  const arm = () => h.core.work.waiters.arm({ reason: "look again", taskId: "t1", wakes: "task", at: new Date(h.clock.now() + 14 * MIN).toISOString() } as never);
+  let fired = 0;
+  stops.push(h.core.log.subscribe((e) => {
+    const b = e.body as Bodies["waiter"];
+    if (e.kind === "waiter" && b.state === "fired" && b.taskId === "t1") fired++, queueMicrotask(() => (h.run("t1"), h.rest("t1"), arm()));
+  }));
+  arm();
+  await h.go(9 * HOUR, 2 * MIN);
+  expect([h.cards().length, fired <= WAKES_ALL + 1]).toEqual([1, true]);
+});
+
+test("a list has an upper size for what the person didn't ask for themself", async () => {
+  const h = await boot({ read: (f) => (line(f, "plan") ? Array.from({ length: 200 }, (_, i): PieceRead => ({ name: `Thing ${i}`, state: "open", see: [line(f, "plan")] })) : line(f, "also") ? [{ name: "Theirs", state: "open", see: [line(f, "also")] }] : []) });
+  await listed(h);
+  h.report("t1", "plan");
+  await h.go(MIN);
+  expect(h.pieces.of("t1").pieces.length).toBe(60);
+  person(h, "also Theirs");
+  await h.go(READ_EVERY_MS + MIN);
+  expect(h.piece("t1", "Theirs")).toBeTruthy();
+});
+
+test("all of it begun and one review nobody writes: it holds the others for half an hour", async () => {
+  const h = await boot();
+  await listed(h);
+  h.read = (f) => NAMES.map((_, i) => ({ n: i + 1, state: "doing", see: [f.lines.length] }));
+  h.report("t1", "began all six");
+  await h.go(MIN);
+  await checkWith(h, { waits: () => [{ id: "w", kind: "check", since: "2026-12-29T08:01:00Z", until: "2026-12-30T08:01:00Z" }] });
+  h.rest("t1");
+  await h.go(20 * MIN);
+  expect(h.sent.length).toBe(0);
+  await h.go(20 * MIN);
+  expect(h.sent.length).toBe(1);
+});
+
+test("the end: a done from before the last tick doesn't count, words that didn't arrive are said again, and one that heard them and adds nothing is done", async () => {
+  const h = await boot();
+  await listed(h);
+  h.report("t1", "done with it", "done");
+  await h.go(MIN);
+  tickAll(h);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(5 * MIN);
+  expect(att(h)).toBe("blocked");
+  h.refuse = false;
+  await h.go(10 * MIN);
+  expect(h.sent.map((s) => s.text.includes("Everything on the list is done"))).toEqual([true]);
+  h.run("t1");
+  h.rest("t1");
+  await h.go(10 * MIN);
+  expect([att(h), h.sent.length]).toEqual(["done", 1]);
+});
+
+test("the list put away while its question is open: the question goes with it", async () => {
+  const h = await boot();
+  await listed(h);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(HOUR);
+  expect(asks(h).length).toBe(1);
+  h.pieces.setList("t1", false);
+  await h.go(MIN);
+  expect([asks(h).length, att(h)]).toEqual([0, "blocked"]);
+});
+
+test("a session that doesn't move: a new one of the same agent, once, then the person, with what they can change; the rest goes on meanwhile", async () => {
+  const h = await boot();
+  await listed(h);
+  let renewed = 0;
+  let moved = 0;
+  // Whatever is told about the sidebar kills its session, old or new.
+  await checkWith(h, {
+    renew: async () => !!++renewed,
+    other: async () => ({ name: "Codex", take: async () => !!++moved }),
+    runner: () => ({ send: async (taskId: string, text: string) => {
+      h.sent.push({ taskId, text, at: h.clock.now() });
+      if (text.includes("“Sidebar”")) return { delivered: "prompted" as const };
+      h.run(taskId);
+      const name = NAMES.find((n) => text.includes(`“${n}”`));
+      if (name) h.pieces.say(taskId, h.piece(taskId, name).id, true);
+      h.rest(taskId);
+      return { delivered: "prompted" as const };
+    } }) as never,
+  });
+  h.report("t1", "on Sidebar");
+  h.rest("t1");
+  await h.go(25 * MIN);
+  expect([renewed, h.cards().length, moved]).toEqual([1, 0, 0]);
+  await h.go(10 * MIN);
+  // Another thing goes on: there is nothing to ask yet, and all the others get done first.
+  expect([h.cards().length, h.piece("t1", "Search").state]).toEqual([0, "closed"]);
+  await h.go(2 * HOUR, 5 * MIN);
+  expect(h.cards().length).toBe(1);
+  expect(h.cards()[0]).toMatchObject({ goLabel: "Go on with Codex", pieces: { tries: "hour" } });
+  expect(h.cards()[0]!.question).not.toContain("0 thing");
+  expect(h.cards()[0]!.question).toContain("“Sidebar” can wait, and the work is done without it"); // the others began, this one never did
+  await h.go(10 * HOUR, 5 * MIN);
+  expect([h.pieces.of("t1").pieces.filter((p) => p.state !== "closed").map((p) => p.name), renewed]).toEqual([["Sidebar"], 1]);
+  expect(asks(h).length).toBe(1);
+  h.core.decisions.decide(asks(h)[0]!.decisionId, "go");
+  await h.go(MIN);
+  expect(moved).toBe(1);
+});
+
+test("at work all the time and nothing finished: its question moves it nowhere", async () => {
+  const h = await boot();
+  await listed(h);
+  let moved = 0;
+  await checkWith(h, { other: async () => ({ name: "Codex", take: async () => !!++moved }) });
+  await h.go(3 * ROUND_MS + HOUR, 10 * MIN);
+  expect([h.cards().length, h.cards()[0]!.goLabel, !!h.cards()[0]!.pieces!.tries]).toEqual([1, "Go on", false]);
+  h.core.decisions.decide(h.cards()[0]!.decisionId, "go");
+  await h.go(MIN);
+  expect(moved).toBe(0);
+});
+
+test("a tick needs somebody who didn't make it, the merge of the pull request it is in, and work not changed since", async () => {
+  const h = await boot();
+  await listed(h);
+  for (const id of ["r1", "r2"]) h.open(id), h.pass("t1", id);
+  const read = async (id: string, text: string, r: Omit<PieceRead, "see">, state: Bodies["report"]["state"] = "done") => {
+    h.read = (f) => (line(f, text) ? [{ ...r, see: [line(f, text)] }] : []);
+    h.report(id, text, state);
+    await h.go(READ_EVERY_MS + MIN);
+  };
+  const at = (name: string) => [h.piece("t1", name).state, !!h.piece("t1", name).changed];
+  await read("r1", "Tabs is built", { n: 6, state: "made" });
+  await read("r1", "Tabs: looked, good", { n: 6, state: "checked" });
+  expect(at("Tabs")).toEqual(["made", false]);
+  await read("r2", "Tabs is good", { n: 6, state: "checked" });
+  expect(at("Tabs")).toEqual(["closed", false]);
+  await read("r2", "Pictures built and fine", { n: 4, state: "checked" }); // nobody else is known to have made it
+  expect(at("Pictures")).toEqual(["made", false]);
+
+  await read("t1", "Search is in acme/notes#7", { n: 2, state: "made", pr: "acme/notes#7" });
+  const merge = async (pr: string) => {
+    h.read = (f) => (line(f, pr) ? [{ n: 2, state: "checked", see: [line(f, pr)] }] : []);
+    h.say("pr_merge", "t1", { pr, state: "merged" });
+    await h.go(READ_EVERY_MS + MIN);
+  };
+  await merge("acme/notes#12");
+  expect(at("Search")).toEqual(["made", false]);
+  await merge("acme/notes#7");
+  expect(at("Search")).toEqual(["closed", false]);
+
+  // Changed after the tick: checked again, by a look that began after the change, and not for ever.
+  await read("t1", "rewrote Search", { n: 2, state: "made", changed: true });
+  expect(at("Search")).toEqual(["made", true]);
+  await read("r1", "old Search is good", { n: 2, state: "checked" }); // it has been at it since before the change
+  expect(at("Search")).toEqual(["made", true]);
+  for (let i = 0; i < 4 && h.piece("t1", "Search").state === "made"; i++) {
+    h.pass("t1", "r1");
+    await read("r1", `Search good ${i}`, { n: 2, state: "checked" });
+    expect(at("Search")).toEqual(["closed", false]);
+    await read("t1", `polished Search ${i}`, { n: 2, state: "made", changed: true });
+  }
+  expect(at("Search")).toEqual(["closed", true]);
+});
+
+test("under Now stands what the one at work says, or what Ducter started it on; else it is working and nothing is named", async () => {
+  const h = await boot();
+  await listed(h);
+  for (const id of ["r1", "r2"]) h.open(id), h.pass("t1", id);
+  const now = () => h.core.taskListOf("t1")!.items.filter((i) => i.at === "now").map((i) => [i.name, !!i.checking]).sort();
+  const read = async (id: string, text: string, r: Omit<PieceRead, "see">[], state: Bodies["report"]["state"] = "progress") => {
+    h.read = (f) => (line(f, text) ? r.map((x) => ({ ...x, see: [line(f, text)] })) : []);
+    h.report(id, text, state);
+    await h.go(READ_EVERY_MS + MIN);
+  };
+  await read("t1", "began three", [1, 2, 3].map((n) => ({ n, state: "doing" })));
+  expect(now()).toEqual([]);
+  await read("t1", "began two at once", [1, 2].map((n) => ({ n, state: "doing", now: true })));
+  expect(now()).toEqual([]);
+  await read("t1", "on Search now", [{ n: 2, state: "doing", now: true }]);
+  expect(now()).toEqual([["Search", false]]);
+  await read("r1", "Settings breaks", [{ n: 3, state: "doing", note: "breaks" }]); // a finding
+  expect(now()).toEqual([["Search", false]]);
+  await read("t1", "Tabs is there", [{ n: 6, state: "made" }]);
+  expect(now()).toEqual([]); // it spoke of something else since; r1 and r2 are at work and say nothing
+  await read("r1", "looking at Tabs", [{ n: 6, now: true }]);
+  await read("r2", "building Pictures", [{ n: 4, state: "doing", now: true }]);
+  expect(now()).toEqual([["Pictures", false], ["Tabs", true]]);
+  h.core.tasks.setState("r1", "queued", "hot");
+  h.core.tasks.setState("r2", "done", "warm");
+  expect(now()).toEqual([]);
+  h.rest("t1");
+  h.pieces.begun("t1", "p1");
+  h.run("t1");
+  expect([now(), h.core.taskListOf("t1")!.rest]).toEqual([[["Sidebar", false]], "working"]);
+  h.pieces.say("t1", "p1", true); // no older thing is put in its place
+  expect(now()).toEqual([]);
+  h.pieces.begun("t1", "p3");
+  await h.go(MIN);
+  h.rest("t1");
+  h.run("t1"); // a new turn: what the last one was on says nothing about it
+  expect(now()).toEqual([]);
+});
+
+test("the stop card names what a line says it was on, else nothing", async () => {
+  const h = await boot();
+  await listed(h);
+  h.refuse = true;
+  h.rest("t1");
+  await h.go(HOUR);
+  expect(NAMES.filter((n) => h.cards()[0]!.question.includes(n))).toEqual([]);
+  await listed(h, "t2");
+  h.read = (f) => (line(f, "on Search") ? [{ n: 2, state: "doing", now: true, see: [line(f, "on Search")] }] : []);
+  h.report("t2", "on Search");
+  await h.go(MIN);
+  h.rest("t2");
+  await h.go(HOUR);
+  expect(NAMES.filter((n) => h.cards().find((c) => c.taskId === "t2")!.question.includes(n))).toEqual(["Search"]);
 });
