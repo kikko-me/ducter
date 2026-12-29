@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.343 - 2026-12-29
+## 0.1.344 - 2026-12-29
 
 <!-- whats-new
 zh: 你让停的任务就一直停着；说「等构建好了再继续」，它真的会接着做
@@ -28,6 +28,19 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
 **Nothing you gave is lost**
 - Stopping a task while it is still starting no longer loses its pictures and files.
 - When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
+
+## 0.1.342 - 2026-12-29
+
+<!-- whats-new
+zh: 电脑明明连着，不会再说它睡着了、问你要不要换一台
+en: A computer that is connected is no longer called asleep
+-->
+
+**Rounds that missed their computer**
+- When a task's round came due while its computer was briefly out of reach, for instance during an update of Ducter, you could be asked
+  to move the task long after the computer was back and the task had gone on. A round that has run isn't called late any more, and a
+  computer that is connected isn't called asleep.
+- Once the computer is back, the missed round starts within a minute or so instead of up to ten.
 
 ## 0.1.341 - 2026-12-29
 
