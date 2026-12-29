@@ -656,18 +656,27 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
  * own: two replies to two things are two turns, each with its own subject and its own answer
  * (no cross-talk), and each answer replies to its own message. Plain messages still batch.
  */
-export function turnLength(queue: readonly LogEvent[], markOf?: (m: Bodies["bridge_msg"]) => string): number {
+export function turnLength(queue: readonly LogEvent[], markOf?: (e: LogEvent) => string): number {
   let key: string | undefined;
   let mark: string | undefined;
+  /** Whose words the turn holds so far: the person's, and those of a marked task. */
+  let own = false;
+  let others = false;
   for (let i = 0; i < queue.length; i++) {
     const e = queue[i]!;
     // D1217: the person's own work and work from someone else's words, handed to a helper at once, are two
     // turns: in one, the first would be held as the second is.
-    if (markOf && e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).helper && (e.body as Bodies["bridge_msg"]).direction === "in") {
-      const m = markOf(e.body as Bodies["bridge_msg"]);
+    // So are news of a marked task's next step and the person's message: what they ask for is theirs.
+    const news = aboutTasks(e).length > 0;
+    if (markOf && (news || (e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).helper && (e.body as Bodies["bridge_msg"]).direction === "in"))) {
+      const m = markOf(e);
       if (mark === undefined) mark = m;
       else if (m !== mark) return i;
+      if (news && m && own) return i;
+      others ||= news && !!m;
     }
+    if (e.kind === "user_msg" && others) return i;
+    own ||= e.kind === "user_msg";
     if (e.kind !== "user_msg") continue;
     const r = (e.body as Bodies["user_msg"]).reply;
     const k = r ? `#${r.seq}${r.findId ? `/${r.findId}` : ""}` : "";
@@ -761,6 +770,12 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
   return said;
 }
 
+/** D-PENDING-DONE: what a task's record says comes next, or two tasks' talk, wakes the partner to act on their words: those tasks. */
+const aboutTasks = (e: LogEvent): string[] =>
+  e.kind === "next_step" ? [(e.body as Bodies["next_step"]).taskId] : e.kind === "task_talk" ? ((b) => [b.taskId, b.with])(e.body as Bodies["task_talk"]) : [];
+/** The mark a task's words carry wherever they go; one Ducter doesn't know is not vouched for. */
+const markedFrom = (taskId: string, markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted }): readonly UntrustedFrom[] => ((c) => (c.known ? (c.mark?.from ?? []) : ["agent"]))(markOf?.(taskId) ?? { known: false });
+
 /**
  * D780: where the content a task opened in this turn may carry came from, when it isn't the
  * person's own words: their message forwarded, shared in or written under a chat thread (others'
@@ -783,8 +798,7 @@ export function untrustedOfTurn(
     // to the partner itself, still counts. D1217: the same when the call names it, and it brings what
     // the task that handed it carries, so passing work on never washes a mark off.
     if (b.mine && b.helper && b.direction === "in") {
-      const giver = b.fromTask ? (o.markOf?.(b.fromTask) ?? { known: false }) : { known: true };
-      for (const k of giver.known ? (giver.mark?.from ?? []) : (["agent"] as const)) from.add(k);
+      if (b.fromTask) for (const k of markedFrom(b.fromTask, o.markOf)) from.add(k);
       for (const k of b.outside ?? []) from.add(k); // handed through this home, but not the person's words
     } else if (!o.trustedAgent) from.add("agent");
   };
@@ -795,6 +809,7 @@ export function untrustedOfTurn(
       if (b.shared) from.add("shared");
       if (b.thread) from.add("chat");
     } else if (e.kind === "bridge_msg") letter(e.body as Bodies["bridge_msg"]);
+    else for (const id of aboutTasks(e)) for (const k of markedFrom(id, o.markOf)) from.add(k);
   }
   for (const b of [...(o.originals ?? []), ...(t.goneFor ?? [])]) letter(b);
   return untrustedOf({ from: [...from] });
@@ -3696,7 +3711,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // each other become one turn, so one message. Only when nothing from the user waits.
       if (settleMs > 0 && !queue.some((e) => e.kind === "user_msg" || e.seq < 0)) await Bun.sleep(settleMs);
       // D236: replies to different messages are separate turns, each answering its own.
-      const most = turnLength(queue, (m) => untrustedOfTurn({ triggers: [] }, { originals: [m], markOf: taskMark })?.from.join() ?? "");
+      const most = turnLength(queue, (e) => untrustedOfTurn({ triggers: [e] }, { markOf: taskMark })?.from.join() ?? "");
       // D1224: what already ran out of time once runs on its own: a new message beside it keeps its own second try.
       // So does a correction round: another answer beside it would take the place of the line it holds back.
       const kind = (e: LogEvent) => (e.seq < 0 ? "own" : ranOnce.has(e.seq) ? "again" : "first");
@@ -4521,6 +4536,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (from.some((k) => !stuck.untrusted?.from.includes(k)))
             return { ok: false, error: `Not sent: the work in message ${m.messageId} holds words that aren't the user's own (${from.join(", ")}), and task ${args.taskId} started without any. Open it as its own task: task_open with forMessage "${m.messageId}". If what you were sending is the user's own words, open that first, then send it again.` };
         }
+      // D-PENDING-DONE: nor does a step a marked task left, in a turn that is about nothing else.
+      const from = turn?.triggers.some((e) => e.kind === "user_msg") ? undefined : turn?.triggers.find((e) => e.kind === "next_step" && (e.body as Bodies["next_step"]).left && taskMark((e.body as Bodies["next_step"]).taskId).mark?.from.some((k) => !stuck?.untrusted?.from.includes(k)));
+      if (from && (from.body as Bodies["next_step"]).taskId !== args.taskId)
+        return { ok: false, error: `Not sent: that step comes from task ${(from.body as Bodies["next_step"]).taskId}, which started from words that aren't the user's own, and task ${args.taskId} started without any. Open it as its own task: task_open.` };
       if (turn) takeSendLine(turn, args.taskId); // the line before it, if the stream didn't take it yet
       flushPending(); // a line written before this call is a message, not an ack
       // A turn woken only by a task's question: the user answers it on its card (eval: the

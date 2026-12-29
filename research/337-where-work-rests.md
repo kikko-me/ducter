@@ -144,6 +144,12 @@ of the week before, labelled by hand and not used to word the question (1 clear,
 - Cost: about 1,000 tokens more in 54 lines a day (under $0.02), and about 21 readings a day by the partner's model, 6,000 to 12,000 tokens
   each: about $0.25 a day (INFERRED from list prices of similar models; on a plan it is use, not money). About two steps a day come out.
 
+- After an independent check the reading changed: only the person's own words may ask for a step, longer quotes, and what they said in the
+  conversation is in it. The table was measured before that and was not run again: the sample is deleted. 20 made-up cases (7 with a step left, 13
+  without: a mail quoted or pasted, a note, "leave it" said in the conversation, an offer, a review; four in Chinese): Claude Sonnet, three
+  runs, and Haiku, one, all 20 right each time. They are plainer than real reports, so this shows the new rules work and no error rate. Real
+  briefs from before D1198, or with no words of the person's, are not read now: how many that leaves out is not counted.
+
 ## Implications for Ducter
 
 1. Read where the work stands once, when it stops, instead of adding a watcher for each kind of stop.

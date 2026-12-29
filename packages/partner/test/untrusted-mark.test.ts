@@ -10,7 +10,7 @@ import type { LogEvent } from "../../protocol/src/index.ts";
 import { openConnections, ooSource } from "../../core/src/connections.ts";
 import { fakeOwnMcp } from "../../core/test/fake-mcp.ts";
 import { createPartner } from "../src/index.ts";
-import { untrustedOfTurn } from "../src/partner.ts";
+import { turnLength, untrustedOfTurn } from "../src/partner.ts";
 import { FakeClock, fakeCore, fakeMemory, fakeRunner, type FakeSession } from "./fakes.ts";
 
 let dirs: string[] = [];
@@ -89,8 +89,8 @@ async function rig(script: (fc: ReturnType<typeof fakeCore>, s: FakeSession) => 
     await script(fc, s);
     s.end();
   });
-  const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, persistState: false, onError: () => {}, memory: fakeMemory([]).memory, spine: false });
-  return { fr, partner, say: async (text: string) => (partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } })), await partner.idle()) };
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, persistState: false, settleMs: 0, onError: () => {}, memory: fakeMemory([]).memory, spine: false });
+  return { fr, fc, partner, say: async (text: string) => (partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } })), await partner.idle()) };
 }
 
 const OPEN = { title: "修复登录页", brief: "按邮件里说的修复登录页。", place: JSON.stringify({ kind: "none" }) };
@@ -127,4 +127,45 @@ test("D1135: a task opens, and the partner asks, with what woke the turn, for co
   expect(turn).toHaveLength(1);
   expect(asked?.goal).toBe(`g_${turn![0]}`);
   await r.partner.close();
+});
+
+// D-PENDING-DONE: a marked task's next step wakes the partner, which hands it to another task: the mark goes along.
+const step = (more: object = {}) => ({ taskId: "t1", key: "k", steps: [{ who: "agent", what: "push the fix from the workshop computer" }], stuck: true, act: { key: "k", at: 0, moved: "", told: 0, since: 0 }, ...more });
+test("a turn woken by a task's next step, or by two tasks' talk, carries what those tasks carry", () => {
+  const markOf = (id: string) => (id === "t1" ? { known: true, mark: { from: ["web" as const] } } : { known: id === "t2" });
+  const of = (kind: string, body: object, o: object = { markOf }) => untrustedOfTurn({ triggers: [ev(kind, "system", body)] }, o);
+  for (const more of [{}, { left: true }]) expect(of("next_step", step(more))).toEqual({ from: ["web"] });
+  expect(of("next_step", step({ taskId: "t2" }))).toBeUndefined();
+  expect(of("next_step", step({ taskId: "gone" }))).toEqual({ from: ["agent"] });
+  expect(of("next_step", step(), {})).toEqual({ from: ["agent"] });
+  const talk = (a: string, b: string) => ({ taskId: a, with: b, stuck: { from: a, text: "x" } });
+  expect(of("task_talk", talk("t2", "t1"))).toEqual({ from: ["web"] });
+  expect(of("task_talk", talk("t1", "t2"))).toEqual({ from: ["web"] });
+  expect(of("task_talk", talk("t2", "t2"))).toBeUndefined();
+});
+
+test("their own message that waits beside a marked task's next step is a turn of its own, and carries nothing", () => {
+  const mark = (e: LogEvent) => untrustedOfTurn({ triggers: [e] }, { markOf: (id) => ({ known: true, ...(id === "t1" ? { mark: { from: ["web" as const] } } : {}) }) })?.from.join() ?? "";
+  const [mine, marked, free] = [ev("user_msg", "user", { text: "x" }), ev("next_step", "system", step()), ev("next_step", "system", step({ taskId: "t2" }))];
+  const n = (...q: LogEvent[]) => turnLength(q, mark);
+  expect([n(mine, marked), n(marked, mine), n(free, marked), n(marked, marked)]).toEqual([1, 1, 1, 2]);
+  expect([n(mine, free), n(free, mine)]).toEqual([2, 2]);
+});
+
+test("the task the partner opens for a marked task's step is marked, and the step goes into no running task without the mark", async () => {
+  for (const [from, left] of [[["web"], true], [["web"], false], [undefined, true]] as const) {
+    let sent: { ok?: boolean; error?: string } | undefined;
+    const r = await rig(async (fc) => {
+      sent = (await fc.callTool("task_send", { taskId: "t2", text: "push the fix" })) as typeof sent;
+      await fc.callTool("task_open", { ...OPEN, place: { kind: "none" } });
+    });
+    const { log, tasks } = r.fc.core;
+    const get = tasks.get.bind(tasks);
+    tasks.get = (id: string) => (id === "t1" || id === "t2" ? ({ taskId: id, title: id, attention: "done", residency: "warm", place: { kind: "none", device: "local" }, harness: "codex", ...(id === "t1" && from ? { untrusted: { from: [...from] } } : {}) } as never) : get(id));
+    r.partner.onTrigger(log.append({ stream: "task:t1", origin: "system", kind: "next_step", body: step(left ? { left: true } : {}) } as never));
+    await r.partner.idle();
+    expect([from, left, r.fr.opened.map((x) => x.untrusted)]).toEqual([from, left, [from ? { from: [...from] } : undefined]]);
+    expect([from, left, JSON.stringify(sent).includes("aren't the user's own")]).toEqual([from, left, !!from && left]);
+    await r.partner.close();
+  }
 });

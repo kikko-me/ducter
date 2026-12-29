@@ -275,8 +275,12 @@ also says which step of what was handed over the report leaves, if any. Only whe
 whole record, what the partner said and the tasks opened since (`when: "done"`). It copies the person's words that ask for that step and the
 report's words that say it isn't done, and says who has it; code finds both quotes, or there is no step. What is left for another task or
 computer goes to the partner at that stop (`next_step.left`), which sees it done instead of announcing it; the task is told nothing about it.
-The task's own step and the person's go as in the table. A routine's round and a Ready check are not read, and get no longer question in
-their line. A report whose line a restart lost is read once without it.
+The task's own step and the person's go as in the table.
+Whoever is told, it is once for one piece of work since the person's last own words (`act.done`): not again for a new report, a new file, another wording, their earlier
+words passed on again, or a task opened after it for the same words. Own words are the marked ones of a brief or a message (D1198), what they typed to the task and typed
+answers, without what they quote; with none on record nothing is read. What they said in the conversation goes into the reading and only holds a step back; said while it reads, it is read again.
+The turn a marked task's step wakes is a marked turn (D780). A routine's round and a Ready check are not read, and get no longer question in
+their line. A report under an hour old whose line a restart lost is read once without it.
 
 **Guards, in code** (`next-step.ts`). That the facts were read and that something was done about them are kept apart, both in the Log
 (`next_step`), so an Auto's reading of its end never hides a step. The same facts are read once; the waits are part of them, so a timer set

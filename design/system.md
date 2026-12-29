@@ -431,7 +431,8 @@ the containment is that the way out needs the person.
   Not counted: the person's own words, a message another partner passed on (still theirs), a
   request from one of their own agents they let start work without asking (D170 X2, a helper), and
   work one of their own tasks handed to their helper, whatever else woke the turn and whether or not
-  the call names the message (D1052, D1217). That task's own mark, if it has one, comes along; a
+  the call names the message (D1052, D1217). That task's own mark, if it has one, comes along, as it does
+  when a task's next step or two tasks' talk wakes the partner (D-PENDING-DONE); a
   giver Ducter doesn't know counts as another agent. A hand-off also says whose words it holds when
   they aren't the person's (`outside` on the record and its arrival): a teammate's in a chat, another
   agent's letter asked for again (Take it now), or what the partner's turn had read when it handed the
