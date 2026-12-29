@@ -794,7 +794,8 @@ export interface Bodies {
   // D382: back at its time and first seen (the first read past its return, on any client): its
   // countdown runs from now, the length it was first given. D1222: "" takes its countdown off for good
   // (they said "ask me first"): it waits until answered.
-  decision_seen: { decisionId: string; defaultAt: string };
+  // D1229: stopped: "" only while the person's Stop stands on its task; it runs again, whole, when they go on.
+  decision_seen: { decisionId: string; defaultAt: string; stopped?: true };
   read_receipt: { upToSeq: number };
   task_open: {
     taskId: string;

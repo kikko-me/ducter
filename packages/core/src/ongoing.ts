@@ -349,8 +349,13 @@ export function createOngoing(o: {
         case "resume":
           delete routineUntil[id], save();
           return o.routines.resume(id) ? { ok: true } : { ok: false, message: "It isn't paused." };
-        case "run_now":
+        case "run_now": {
+          // D1229: its rounds wait under their Stop on the task: Run now is Continue there, and only their own word is that.
+          const at = o.routines.stoppedTask(id);
+          if (at && !(asked && (o.saidSinceStop?.(at, asked) ?? true))) return { ok: false, held: true, message: STOPPED };
+          if (at && o.goOn) return o.goOn(at);
           return o.routines.runNow(id) ? { ok: true } : { ok: false, message: "It can't run now." };
+        }
         case "retime":
           return o.routines.retime(id, a.trigger) ? { ok: true } : { ok: false, message: "Only a routine on a schedule can change when it runs." };
         case "end":

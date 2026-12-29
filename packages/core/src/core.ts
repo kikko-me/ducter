@@ -1082,9 +1082,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
       // throw here, so the runner never loses it (held for the next words, or for its computer) and
       // makes the card true when it can't carry on; the throw that still comes is only logged.
-      // Its time ran out and nobody answered: on a task they stopped, that waits for their words like anything of Ducter's (D1229).
-      const unasked = r.by === "default" && ["stop", "left"].includes(runner.atDoor?.(taskId, "result") ?? "");
-      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, unasked ? { cause: "result", keep: true } : { cause: "answer" });
+      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, { cause: "answer" });
     },
   });
   // D815: 说一声就改: what the partner can set by talk, and the floor card's Go, through settings.set.
@@ -1674,7 +1672,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     const withHeld = (c: TaskCard, t: NonNullable<TaskCard["truth"]>): NonNullable<TaskCard["truth"]> => {
       const held = t.state !== "working" && t.state !== "ended" && !c.terminal ? ongoingRef?.held(c.taskId) : undefined;
       const away = held && runner?.runsThere?.(c.taskId);
-      return held ? { ...t, held: { ...held, ...(away ? { away } : {}) } } : t;
+      const round = held && workRef?.routines.roundOf(c.taskId);
+      return held ? { ...t, held: { ...held, ...(round ? { round } : {}), ...(away ? { away } : {}) } } : t;
     };
     const byTask = new Map(truth.needsYou.concat(truth.working, truth.waiting, truth.stopped, truth.done, truth.failed).filter((x) => x.taskId).map((x) => [x.taskId!, x]));
     const tasks = withHolders.map((c) => {
@@ -2428,7 +2427,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     where: (helperId) => api.autoWhere?.(helperId) ?? Promise.resolve(undefined),
     // D939 (2026-12-09): the push line the run's file would need, read from the clone's own git
     // config (never git itself: everything in that folder was written by the task), on this computer only.
-    paused: (id) => !!stallsRef?.paused(id), // D1164
+    paused: (id) => tasks.stopOf(id)?.seq ?? !!stallsRef?.paused(id), // D1164, D1229
     pushNeed: async (taskId, at) => {
       const p = tasks.get(taskId)?.place;
       if (p && "device" in p && p.device && p.device !== "local") return undefined;
@@ -4795,7 +4794,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     tasks: () =>
       tasks
         .list()
-        .filter((c) => c.attention === "failed" && c.cant?.why === "signed_out")
+        .filter((c) => c.attention === "failed" && c.cant?.why === "signed_out" && !tasks.stopOf(c.taskId)) // D1229: one they stopped waits for them
         .map((card) => ({ card, at: Date.parse(log.read({ stream: `task:${card.taskId}`, kinds: ["task_state"], limit: 1 }).at(-1)?.ts ?? "") || 0 })),
     deviceKey: canonicalDevice,
     goOn: async (c) => {

@@ -10,7 +10,7 @@ const ask = (h: Home) => h.say("report", { taskId: ID, state: "needs_input", sum
 
 // ---------- 1. a question's default ----------
 for (const restart of [false, true])
-  test.failing(`a question they stopped the task on: its default rests, and the question stays open until they go on${restart ? ", over a restart" : ""}`, async () => {
+  test(`a question they stopped the task on: its default rests, and the question stays open until they go on${restart ? ", over a restart" : ""}`, async () => {
     const s = await start(); let h = s.h; const a = s.world.agent;
     ask(h); a.last.end(); await real();
     await stop(h);
@@ -58,6 +58,7 @@ for (const how of ["in the middle of a round", "between two rounds"])
     expect(a.read.length).toBe(n);
     const held = runs(h).filter((r) => r.reason === "stopped");
     expect(held.length).toBe(1); // said once, however many rounds it holds
+    expect(h.core.tasks.onHand().tasks.find((c) => c.taskId === "r_1")?.truth?.held).toMatchObject({ round: { goal: true, name: "Mem upkeep" } });
     const x = await screen(h);
     await x.go({ ...tap(), taskId: "r_1" });
     if (how.startsWith("in")) { h.core.log.append({ stream: "task:r_1", origin: "task", kind: "report", body: { taskId: "r_1", state: "done", summary: "One bug fixed.", questions: [], evidence: [] } } as never); a.last.end(); await real(); }
@@ -67,7 +68,7 @@ for (const how of ["in the middle of a round", "between two rounds"])
     expect(others(h).map((c) => c.taskId)).toEqual(["r_1"]);
   }, 60_000);
 
-test.failing("an Auto without a goal: a Stop ends this round only; what it says names the next one, and that one runs", async () => {
+test("an Auto without a goal: a Stop ends this round only; what it says names the next one, and that one runs", async () => {
   const s = await auto(false); const h = s.h;
   await stop(h, "r_1");
   const t = h.core.tasks.onHand().tasks.find((c) => c.taskId === "r_1")?.truth;

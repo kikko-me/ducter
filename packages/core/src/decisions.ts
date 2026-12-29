@@ -372,8 +372,31 @@ export function createDecisions(opts: {
   const dropped = (taskId: string | undefined) => !!taskId && tasks.get(taskId)?.attention === "dropped";
 
   /** D1222: a Go that would go by itself, while they said to ask first; or its countdown was taken off for that ("" kept). */
-  const heldGo = (d: Bodies["decision"]) => d.defaultOption === "go" && (restarted.get(d.decisionId) === "" || !!opts.asksFirst?.(d.taskId));
-  const settlesByDefault = (d: Bodies["decision"]) => settlesAlone(d) && !heldGo(d);
+  const heldGo = (d: Bodies["decision"]) => d.defaultOption === "go" && ((restarted.get(d.decisionId) === "" && !stopRests.has(d.decisionId)) || !!opts.asksFirst?.(d.taskId));
+  /** D1229: their Stop stands on its task: nothing is taken for an answer, and no countdown is shown, until they go on. */
+  const underStop = (d: Bodies["decision"]) => !!d.taskId && !!tasks.stopOf(d.taskId);
+  const stopRests = new Set<string>(); // countdowns a Stop took off, as the Log says
+  const settlesByDefault = (d: Bodies["decision"]) => settlesAlone(d) && !heldGo(d) && !underStop(d);
+  /** A countdown rests as a Stop comes, and starts again, its whole length, as the Stop ends. */
+  const restUnderStop = (taskId?: string) => {
+    for (const d of [...all.values()]) {
+      const id = d.decisionId;
+      if (!d.taskId || (taskId && d.taskId !== taskId) || resolved.has(id) || laterAt.has(id) || unseen.has(id) || !settlesAlone(d)) continue;
+      if (underStop(d) === stopRests.has(id)) continue;
+      if (underStop(d)) {
+        if (restarted.get(id) !== "") log.append({ stream: "channel", origin: "system", kind: "decision_seen", body: { decisionId: id, defaultAt: "", stopped: true } });
+      } else {
+        const defaultAt = restartAt(id);
+        stopRests.delete(id);
+        if (defaultAt) log.append({ stream: "channel", origin: "system", kind: "decision_seen", body: { decisionId: id, defaultAt } });
+      }
+    }
+  };
+  /** The Log's word on a countdown: started again, taken off for good (D1222), or resting under a Stop. */
+  const noteSeen = (b: Bodies["decision_seen"]) => {
+    restarted.set(b.decisionId, b.defaultAt);
+    b.stopped ? stopRests.add(b.decisionId) : stopRests.delete(b.decisionId);
+  };
   /** "Ask me first" said: every open card it covers loses its countdown, for every client, and stays until answered. */
   const holdDefaults = () => {
     for (const d of all.values())
@@ -741,10 +764,11 @@ export function createDecisions(opts: {
     clearWake(b.decisionId);
     laterAt.delete(b.decisionId);
     if (resolved.has(b.decisionId)) return;
-    if (b.defaultAt) restarted.set(b.decisionId, b.defaultAt);
+    if (b.defaultAt) restarted.set(b.decisionId, b.defaultAt), stopRests.delete(b.decisionId);
     else if (counts(b.decisionId)) unseen.set(b.decisionId, seq);
     const d = all.get(b.decisionId);
     if (d) schedule(d);
+    if (d && underStop(d)) later(() => restUnderStop(d.taskId));
     if (d?.taskId && !dropped(d.taskId)) setAttention(d.taskId, "needs_you");
   };
 
@@ -758,7 +782,7 @@ export function createDecisions(opts: {
     if (e.kind === "decision_seen") {
       const b = e.body as Bodies["decision_seen"];
       unseen.delete(b.decisionId);
-      restarted.set(b.decisionId, b.defaultAt);
+      noteSeen(b);
       continue;
     }
     if (e.kind === "decision") {
@@ -774,7 +798,7 @@ export function createDecisions(opts: {
     } else if (e.kind === "decision_back") {
       const b = e.body as Bodies["decision_back"];
       laterAt.delete(b.decisionId);
-      if (b.defaultAt) restarted.set(b.decisionId, b.defaultAt);
+      if (b.defaultAt) restarted.set(b.decisionId, b.defaultAt), stopRests.delete(b.decisionId);
       else if (counts(b.decisionId)) unseen.set(b.decisionId, e.seq);
     } else {
       const r = e.body as Bodies["decision_resolved"];
@@ -853,13 +877,16 @@ export function createDecisions(opts: {
       // its timer. On start this is the same work the boot pass does, and `resolved` makes it once.
       if (settlesByDefault(d) && Date.parse(d.defaultAt!) <= clock.now()) settleDefault(d);
       else schedule(d);
+      if (underStop(d)) later(() => restUnderStop(d.taskId));
     } else if (e.kind === "decision_later") onLater(e.body as Bodies["decision_later"]);
     else if (e.kind === "decision_back") onBack(e.body as Bodies["decision_back"], e.seq);
     else if (e.kind === "decision_seen") {
       const b = e.body as Bodies["decision_seen"];
-      restarted.set(b.decisionId, b.defaultAt);
+      noteSeen(b);
+      const t = timers.get(b.decisionId);
+      if (t !== undefined) clock.clearTimeout(t), timers.delete(b.decisionId);
       const d = all.get(b.decisionId);
-      if (d && !resolved.has(b.decisionId)) schedule(d);
+      if (d && !resolved.has(b.decisionId)) schedule(d), later(() => restUnderStop(d.taskId));
     } else if (reads.note(e)) {
       if (unseen.size) seen();
     } else if (e.kind === "decision_resolved") onResolved(e.body as Bodies["decision_resolved"]);
@@ -893,11 +920,14 @@ export function createDecisions(opts: {
   // D382: put-off questions wait for their time again (one past it while down comes back now).
   queueMicrotask(() => {
     holdDefaults(); // said just before the home went down
+    restUnderStop();
     for (const id of [...laterAt.keys()]) armWake(id);
     seen(); // read past its return while down (the countdown was never logged): it runs from now
     // D481: a task that finished with a question still open (before D481 nothing closed it): closed now.
     for (const d of all.values()) if (d.taskId && !resolved.has(d.decisionId) && ENDS.has(tasks.get(d.taskId)?.attention as Attention)) api.close(d.decisionId);
   });
+
+  tasks.onStop((taskId) => later(() => restUnderStop(taskId)));
 
   const api: Decisions = {
     answeredByMessage(taskId, text, by) {

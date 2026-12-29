@@ -55,6 +55,8 @@ export interface TruthHeld {
   until?: string;
   /** D1229: how many things came in meanwhile and wait with it: news, results, rounds, hand-overs. Never their own words. */
   came?: number;
+  /** It works an Auto's round. goal: no round starts until they go on. Else the next one runs all the same, at `next`: Pause is the Auto's own. */
+  round?: { id: string; name: string; goal?: true; next?: string };
   /** Its computer is away and it may still be running there: that computer's name. It is stopped once it is back. */
   away?: string;
 }

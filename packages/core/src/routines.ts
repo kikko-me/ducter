@@ -234,6 +234,10 @@ export interface Routines {
   markReviews(routineId: string): boolean;
   /** D931: the routine whose round this task is (a run it opened), if any. */
   ofTask(taskId: string): string | undefined;
+  /** D1229: the Auto whose latest round this task is, for what a Stop on it says about the next one. */
+  roundOf(taskId: string): { id: string; name: string; goal?: true; next?: string } | undefined;
+  /** D1229: the task an Auto with a goal is worked in, while their Stop stands on it. */
+  stoppedTask(routineId: string): string | undefined;
   /**
    * D1220: what a task that does a goal's rounds one after another is held to beyond the brief it began with:
    * the brief as it is now, once changed, and the rules the person changed. Its session is told once.
@@ -1529,7 +1533,7 @@ export function createRoutines(opts: {
   const view =(s: State): RoutineView => {
     const v: RoutineView = { ...s.r };
     if (s.lastRun) v.lastRun = { ...s.lastRun };
-    if (s.running && !s.running.reported) v.running = s.running.taskId;
+    if (s.running && !s.running.reported && !tasks.stopOf(s.running.taskId)) v.running = s.running.taskId;
     if (s.monthTokens) v.monthTokens = s.monthTokens;
     if (s.dryRun) v.dryRun = s.dryRun;
     // D1069: a watching one says when it last looked, so resting reads as looking, not stopped.
@@ -1713,6 +1717,16 @@ export function createRoutines(opts: {
       return true;
     },
     ofTask: (taskId) => byTask.get(taskId),
+    roundOf(taskId) {
+      const s = states.get(byTask.get(taskId) ?? "");
+      if (!s || s.r.state !== "active" || (s.running?.taskId ?? s.lastRun?.taskId) !== taskId) return undefined;
+      const next = view(s).nextAt;
+      return { id: s.r.routineId, name: s.r.name, ...(opts.goal?.(s.r.routineId) ? { goal: true as const } : {}), ...(next ? { next } : {}) };
+    },
+    stoppedTask(routineId) {
+      const s = states.get(routineId);
+      return s && stoppedGoal(s) ? (s.running?.taskId ?? s.lastRun?.taskId) : undefined;
+    },
     standingOf: (taskId) => {
       const id = byTask.get(taskId);
       const r = id && opts.goal?.(id) ? states.get(id)?.r : undefined;
