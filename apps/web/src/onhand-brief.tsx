@@ -14,7 +14,8 @@ import { Btn } from "./controls.tsx";
 import { ago, clock } from "./format.ts";
 import { attention, cantOf, harnessOf, placeOf, reasonOf, reportOf, title, type Task } from "./store.ts";
 import { harnessName } from "./format.ts";
-import { computerName, computerOf } from "./where.ts";
+import { mendBrowser } from "./set-land.ts";
+import { browserHeldOn, computerName, computerOf } from "./where.ts";
 import { heldFrame, openPhone } from "./phone-use.tsx";
 import { liveSize } from "./live.tsx";
 import { groupWords, sayName, shortTitle } from "./transcript.tsx";
@@ -137,7 +138,7 @@ export function backAt(task: Task): number {
 
 // ---------- what stopped, and what fixes it (D467 round 4) ----------
 
-export type StuckKind = "cant" | "signin" | "signin-pi" | "offline" | "perm" | "phone" | "failed" | "unknown" | "stopped";
+export type StuckKind = "cant" | "browser" | "signin" | "signin-pi" | "offline" | "perm" | "phone" | "failed" | "unknown" | "stopped";
 /** `text` names the task (a sentence said anywhere); `line` is the card's own line, without its name. */
 export type BriefNeed = { task: Task; kind: StuckKind; text: string; line: string; device?: string; harness?: string; pr?: string; ci?: boolean };
 
@@ -200,6 +201,9 @@ export function stuckOf(x: Task, name = briefName(title(x)) || t("task.unknown")
     // D472: why it couldn't start and its real fix, one source with the task's page (cant.tsx).
     return of("cant", cantWords(x), cantWords(x));
   }
+  // D1230: held for a browser that can't start: the way on is that computer's card; to go on now would only meet it again.
+  const held = attention(x) === "blocked" ? browserHeldOn(reasonOf(x)) : undefined;
+  if (held) return of("browser", t("onhand.brief.browser", name, held), t("wait.browser", held), { device: held });
   const device = placeOf(x).device || "local";
   const h = computerOf(device)?.harnesses.find((y) => y.harness === harnessOf(x));
   if (h?.installed && !h.loggedIn) {
@@ -252,6 +256,13 @@ export function StuckActs({ n, onRetry }: { n: BriefNeed; onRetry?: () => void }
         </>
       );
     }
+    case "browser":
+      return (
+        <>
+          <Btn kind="secondary" size="sm" label={t("onhand.brief.browser.go")} about={title(x)} onClick={() => mendBrowser(n.device!)} />
+          {drop}
+        </>
+      );
     case "signin":
       return (
         <>

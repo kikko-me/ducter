@@ -22,6 +22,8 @@ import type { BrowserEvent, BrowserHost, RunningBrowser } from "./host.ts";
 import { isKey, pressKey } from "./keys.ts";
 import { FOCUS_FUNCTION, narrow, PAY_FACTS, VALUE_FUNCTION } from "./reader.ts";
 import { frameSessions, openPage, stale, type Doc, type Page, type PageEl, type ReadResult, type SendTo } from "./page.ts";
+import { splitProfile } from "./remote.ts";
+import { troubleOf, type BrowserTrouble } from "./trouble.ts";
 import type { BrowserNotes } from "./notes.ts";
 import { forgetRefusal, readSites, refusalAt, siteOf, siteRefused, siteSeen, stateOf } from "./sites.ts";
 import { siteOf as savedSite } from "@ducter/protocol/src/saved.ts";
@@ -241,6 +243,10 @@ export interface BrowserToolsDeps {
   signInElsewhere?: SignInElsewhere;
   /** Tell a task something, as a message into it. */
   tell?: (taskId: string, text: string) => unknown;
+  /** D1230: Chrome can't start on that computer: the task is held there, and this is what it hears. */
+  cantStart?: (taskId: string, profile: string, trouble: BrowserTrouble) => string;
+  /** One of its browser tools answered: whatever it waited for is over. */
+  works?: (taskId: string) => void;
   /** D505 (rev.): the sites the person said go straight to their own Chrome (Settings' chromeSites); 换过去 adds one. */
   chromeSites?: { has(site: string): boolean; add(site: string): void };
 }
@@ -380,8 +386,14 @@ export function registerBrowserTools(d: BrowserToolsDeps): BrowserTools {
   };
   const reg = (name: string, description: string, schema: object, fn: (args: any, taskId: string) => Promise<string>) =>
     mcp.registerWhen("task", name, description, schema, async (args, ctx) => {
-      mine(ctx);
-      const out = await fn(args ?? {}, ctx.taskId!);
+      const t = mine(ctx);
+      const out = await fn(args ?? {}, ctx.taskId!).catch((e) => {
+        // The computer's trouble, not the page's: Ducter holds the task until it is mended (mend.ts).
+        const trouble = troubleOf(e);
+        if (!trouble) throw e;
+        throw new Error(d.cantStart ? d.cantStart(ctx.taskId!, t.profile, trouble) : `${(e as Error).message}. Trying again won't help until that is mended: report it, and set no timer to try again.`);
+      });
+      d.works?.(ctx.taskId!);
       return d.scrub ? d.scrub(out) : out;
     }, visible);
 

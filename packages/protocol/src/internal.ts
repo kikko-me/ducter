@@ -209,6 +209,8 @@ export interface CoreApi {
   dataDir: string; // ~/.ducter
   /** D627: true while this home is frozen for a move (the partner holds its Bridge turns). */
   frozen?(): boolean;
+  /** D1232: this container is about to be replaced: no turn starts until it is over (undefined: it isn't). */
+  resting?(): Promise<void> | undefined;
   /** Paired worker machines (system.md "Workers"); absent in tests and stubs. */
   workers?: WorkerLinks;
   /**
@@ -509,6 +511,10 @@ export interface CoreApi {
   skillCarry?(text: string, device?: { id: string; name: string }): string;
   /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and what starts its count over: the person's word, or a turn that ended as it should. */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
+  /** D1230: the reason on a task held until its computer's browser can start again (core browser/mend.ts). */
+  browserHeld?: (taskId: string) => string | undefined;
+  /** The person stopped it: nothing of the browser's wakes it any more. */
+  browserLet?: (taskId: string) => void;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
   memFiles?: {
     save(mediaId: string, by?: "tap" | "partner" | "auto", pick?: "personal" | "shared"): Promise<({ ok: true; saved: import("./index.ts").MemFileSaved }) | { ok: false; why: import("./index.ts").MemFileWhy; message?: string; shared?: import("./index.ts").MemFileShared }>;
@@ -1267,7 +1273,7 @@ export class NotNowError extends Error {
 }
 export const isNotNow = (err: unknown): boolean => (err as { notNow?: unknown } | undefined)?.notNow === true;
 /** D1163: `code`: why, as the error itself had it (a file that can't be shown); a computer from before says only its words. */
-export const saidError = (err: unknown): { ok: false; error: string; gone?: true; notNow?: true; code?: string } => ({ ok: false, error: err instanceof Error ? err.message : String(err), ...(isGone(err) ? { gone: true as const } : {}), ...(isNotNow(err) ? { notNow: true as const } : {}), ...(typeof (err as { code?: unknown } | undefined)?.code === "string" ? { code: (err as { code: string }).code } : {}) });
+export const saidError = (err: unknown): { ok: false; error: string; gone?: true; notNow?: true; code?: string; trouble?: object } => ({ ok: false, error: err instanceof Error ? err.message : String(err), ...(isGone(err) ? { gone: true as const } : {}), ...(isNotNow(err) ? { notNow: true as const } : {}), ...(typeof (err as { code?: unknown } | undefined)?.code === "string" ? { code: (err as { code: string }).code } : {}), ...(err instanceof Error && typeof (err as { trouble?: unknown }).trouble === "object" ? { trouble: (err as unknown as { trouble: object }).trouble } : {}) });
 /** What a session host answers for a key it doesn't hold. */
 export const NO_SESSION = "no such session on this worker (it may have restarted)";
 /** What OAR's rejections of an ended session read as, word for word, from a process older than D1155. */
@@ -1289,10 +1295,10 @@ export const isUnanswered = (err: unknown): boolean => (err as { unanswered?: un
 /** A computer whose Ducter is from before an op says so with these words (worker-host.ts, holder.ts). */
 export const isOldOp = (err: unknown): boolean => /^unknown op\b/i.test(String((err as Error | undefined)?.message ?? err));
 /** A computer whose Ducter is older than D1155 says it only with those words. */
-export const heardError = (f: { error?: unknown; gone?: unknown; notNow?: unknown; code?: unknown }): Error => {
+export const heardError = (f: { error?: unknown; gone?: unknown; notNow?: unknown; code?: unknown; trouble?: unknown }): Error => {
   const words = String(f.error ?? "failed");
   if (f.notNow === true) return new NotNowError(words);
-  return f.gone === true || words === NO_SESSION || OLD_GONE.has(words) ? new SessionGoneError(words) : typeof f.code === "string" ? Object.assign(new Error(words), { code: f.code }) : new Error(words);
+  return f.gone === true || words === NO_SESSION || OLD_GONE.has(words) ? new SessionGoneError(words) : typeof f.code === "string" ? Object.assign(new Error(words), { code: f.code, ...(f.trouble && typeof f.trouble === "object" ? { trouble: f.trouble } : {}) }) : new Error(words);
 };
 
 /**
@@ -1579,6 +1585,11 @@ export interface Runner {
   // archive), as task ids; and, while an update restarts Ducter, a reason new ones are refused
   // with (undefined lets them through again).
   critical?(): string[];
+  // Optional (D1232): the tasks no restart may come between: in a turn (or a moment before one), or
+  // resting on a job of their agent's; on any computer, wherever the session is kept. A turn whose session outlives
+  // the restart (D1100, D1103) still loses the call to Ducter's tools it is in. asking: not in it any more, a turn that
+  // has waited 12 hours for a person's answer to a permission question; its computer ("local": here), one entry each.
+  cut?(): { turn: string[]; background: string[]; asking: string[] };
   holdCritical?(why: string | undefined): void;
   // Optional (D156): while an AI agent's updater runs on this machine, a session on it waits to start.
   holdHarness?(harness: string, on: boolean): void;
@@ -1627,6 +1638,8 @@ export interface Partner {
   // Called by core for: user_msg, report (done/failed/needs_input), decision_resolved, waiter fired.
   /** D1224: the home is stopping: nothing new starts, and a turn cut off from here on is left for the next start. */
   stop?(): void;
+  /** D1232: in a turn, or about to be. */
+  atWork?(): boolean;
   onTrigger(e: LogEvent): void; // must not block; queues and coalesces (principle 6)
   // Optional (D156): close an idle session running on this harness (or mark a busy one to drop
   // before its next turn) when the agent is updated in place on this computer.

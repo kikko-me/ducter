@@ -3868,6 +3868,13 @@ func (u *AgentUpdate) Running() bool {
 	return u != nil && (u.Phase == "waiting" || u.Phase == "updating" || u.Phase == "checking")
 }
 
+// AbilityOwn is why Ducter's own browser can't start on a computer whose 上网 is on. Line: one to run beside Chrome's words.
+type AbilityOwn struct {
+	Reason string `json:"reason"`
+	Detail string `json:"detail"`
+	Line   string `json:"line,omitempty"`
+}
+
 type DeviceAbility struct {
 	ID     string `json:"id"`
 	State  string `json:"state"`
@@ -3876,6 +3883,10 @@ type DeviceAbility struct {
 	// web only (D130): where browser tasks run. WhereChrome = the user's own Chrome through an
 	// AI agent's own browser tools (no cua-driver needed); WhereDucter = Ducter's own browser.
 	Where string `json:"where,omitempty"`
+	// Own (D1230): 上网 is on, and Ducter's own browser, which a task needs, can't start there.
+	Own *AbilityOwn `json:"own,omitempty"`
+	// Tap (D1230): an older Ducter there doesn't look again by itself: Try again once the line was run.
+	Tap bool `json:"tap,omitempty"`
 	// Experimental: Ducter's browser in its container; the chip says so.
 	Experimental bool `json:"experimental,omitempty"`
 	// Setup (D151): "installing" while Ducter installs its own browser here
@@ -4097,6 +4108,18 @@ type DeviceUpdate struct {
 	RolledBack bool    `json:"rolledBack,omitempty"`
 	At         string  `json:"at,omitempty"`
 	CheckedAt  string  `json:"checkedAt,omitempty"`
+	// Nightly (how "image"): an updater beside the container replaces it at night; nil: none came by lately.
+	Nightly *NightUpdater `json:"nightly,omitempty"`
+}
+
+// NightUpdater is when the updater beside a Ducter in a container last looked, and the nights a newer
+// version was out and didn't come in (Why busy | other), only from the third.
+type NightUpdater struct {
+	LookedAt string `json:"lookedAt"`
+	Missed   *struct {
+		Nights int    `json:"nights"`
+		Why    string `json:"why"`
+	} `json:"missed,omitempty"`
 }
 
 // UpdateAllItem is one step of Update all (D224): a computer's Ducter

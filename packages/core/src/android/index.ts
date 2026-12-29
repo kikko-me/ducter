@@ -45,6 +45,8 @@ export interface DucterPhone {
   liveFor(where: string): PhoneLive | undefined;
   /** The live view a view id belongs to (input, acks and turns go to it). */
   liveOf(viewId: string): PhoneLive | undefined;
+  /** When the person last touched one of these phones in their own turn; 0 when none is theirs. */
+  handAt?(): number;
   /** Drops a window's views on every computer's phone. */
   drop(sink: PhoneSink): Promise<void>;
   /** The computer a task runs on ("local" or a worker's device id). */
@@ -358,6 +360,7 @@ export function createDucterPhone(o: DucterPhoneOptions): DucterPhone {
       return remoteFor(where)?.live;
     },
     liveOf: (id) => lives().find((l) => l.views().some((v) => v.id === id)),
+    handAt: () => Math.max(0, ...lives().map((l) => l.handAt())),
     async drop(sink) {
       for (const l of lives()) await l.drop(sink);
     },

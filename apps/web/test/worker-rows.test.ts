@@ -50,7 +50,7 @@ describe("the one line to run on a computer that can't be updated from here", ()
     expect(updateLine(device({ platform: "linux-x64", update: { ...at, how: "manual" } }))).toBe("curl -fsSL https://ducter.ai/install.sh | sh");
     expect(updateLine(device({ platform: "win32-x64", update: { ...at, how: "manual" } }))).toBe('powershell -NoProfile -Command "irm https://ducter.ai/install.ps1 | iex"');
     // The container image: a new image, never an installer inside it.
-    expect(updateLine(device({ platform: "linux-x64", update: { ...at, how: "image" } }))).toBe("docker compose pull && docker compose up -d");
+    expect(updateLine(device({ platform: "linux-x64", update: { ...at, how: "image" } }))).toBe("docker compose pull && docker compose up -d --force-recreate");
     // Nothing newer: no line at all.
     expect(updateLine(device({ update: { current: "0.1.109", how: "self" } }))).toBe("");
   });
@@ -126,5 +126,25 @@ describe("per-computer agents in New tasks", () => {
       for (const L of [zh, en]) expect(L.t(k, "X", "Y", "Z")).not.toBe(k);
       expect(macDevup).toContain(`"${k}":`);
     }
+  });
+});
+describe("a Ducter in a container that updates itself at night (D1232)", () => {
+  const nas = (nightly: object, more = {}) => device({ name: "NAS", update: { current: "0.1.340", latest: "0.1.341", available: true, how: "image", nightly: { lookedAt: "2026-12-29T04:17:00Z", ...nightly }, ...more } });
+  const missed = { missed: { nights: 3, why: "busy" } };
+  test("nothing is owed until nights went by without, and never the shared block's line too", async () => {
+    const { installerLines, updatesAtNight } = await import("../src/update-lines.ts");
+    expect([updatesAtNight(nas({})), updatesAtNight(nas(missed)), updatesAtNight(device({ update: { how: "image" } }))]).toEqual([true, false, false]);
+    expect(installerLines([nas({})])).toEqual([]);
+    expect(installerLines([nas(missed)])).toEqual([]);
+  });
+  test("the switch says it isn't its own", async () => {
+    const { nightHelp } = await import("../src/devcard.tsx");
+    const A = await state("en", [nas({})], true);
+    expect(nightHelp([nas({})], A.settings!)).toBe("NAS updates itself at night; this switch doesn't change that.");
+    expect(nightHelp([nas({})], { ...A.settings!, autoUpdate: false })).toBe("Off: a new version waits until you press Update. NAS updates itself at night; this switch doesn't change that.");
+  });
+  test("zh and en have every word, the Mac the same ones", () => {
+    for (const k of ["devup.night", "devup.night.now", "devup.night.line", "devup.night.busy", "devup.night.other"])
+      for (const l of ["zh", "en"] as const) expect(macDevup).toContain(JSON.stringify(strings(l).t(k).replace(/undefined/g, "")).slice(1, 12));
   });
 });

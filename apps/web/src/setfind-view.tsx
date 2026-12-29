@@ -157,7 +157,7 @@ export function SetLanding({ page }: { page: SettingsPage }) {
       const root = document.querySelector(`.set-page.pushed[data-page="${page}"]`);
       // The row's own words arrive with the pane's data; its group's heading is the landing only
       // once the row has had a second to come (quiet hours while notifications are off).
-      const row = root && (findRow(root, land.own) ?? (tries > 12 && land.near ? findRow(root, [land.near]) : null));
+      const row = root && (land.sel ? root.querySelector<HTMLElement>(land.sel) : findRow(root, land.own) ?? (tries > 12 && land.near ? findRow(root, [land.near]) : null));
       if (row) {
         clearInterval(tick);
         SFState.land = undefined;

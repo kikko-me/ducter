@@ -95,6 +95,8 @@ export interface HostOptions {
   device?: () => string;
   launch?: (o: LaunchOptions) => Promise<Launched>;
   connect?: (url: string) => Promise<CdpConn | undefined>;
+  /** Each start of a profile's browser, whoever needed it: it worked, or its error. */
+  onStart?: (profile: string, error?: unknown) => void;
   /** Quit a browser nobody uses after this long (default 5 min). */
   idleMs?: number;
   /** D157: the Chrome runs on a worker (remote.ts): its downloads folder is the worker's, not made here. */
@@ -323,7 +325,13 @@ export function createBrowserHost(o: HostOptions): BrowserHost {
       }
       let p = starting.get(profile);
       if (!p) {
-        p = start(profile).finally(() => starting.delete(profile));
+        p = start(profile).then(
+          (nb) => (browsers.set(profile, nb), o.onStart?.(profile), nb),
+          (e) => {
+            o.onStart?.(profile, e ?? new Error("it didn't start"));
+            throw e;
+          },
+        ).finally(() => starting.delete(profile));
         starting.set(profile, p);
       }
       const nb = await p;

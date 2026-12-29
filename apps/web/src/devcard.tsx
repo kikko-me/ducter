@@ -3,6 +3,8 @@
 // status line, its AI agents as coins whose detail opens in place, its abilities as chips, one
 // line of how it is connected (⋯ opens the connections in place), Ducter's version only with an
 // update, one 断开这台 {device}. Every control here is a shared one (controls.tsx).
+import { SFState } from "./set-land.ts";
+import { computerOf } from "./where.ts";
 import { MOVE_PANE, MoveRow, MoveSettings } from "./move-settings.tsx";
 import { KeyRow } from "./settings-more.tsx";
 import { PhoneBlock, PhoneInfo, startInstall } from "./phone-use.tsx";
@@ -18,7 +20,7 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
-import { AddRow, BackRow, Btn, Chip, LinkBtn, CoinButton, DangerButton, Facts, Field, Fold, ListRow, MoreButton, RenameTitle, Seg, SocketButton, TextBox, Toggle, TextLink } from "./controls.tsx";
+import { AddRow, BackRow, Btn, Chip, LinkBtn, CoinButton, DangerButton, Facts, Field, Fold, How, ListRow, MoreButton, RenameTitle, Seg, SocketButton, TextBox, Toggle, TextLink } from "./controls.tsx";
 import { Coin } from "./coin.tsx";
 import { noBrain, webOptIn } from "./partner-story.tsx";
 import { AboutComputer } from "./about-computer.tsx";
@@ -30,7 +32,7 @@ import { disablePush } from "./push-client.ts";
 import { turnOnPush } from "./views.tsx";
 import { liveSize } from "./live.tsx";
 import { Mark, UpdateAllCard } from "./updateall.tsx";
-import { isWin, updateLine, updatableFromHere } from "./update-lines.ts";
+import { isWin, updateLine, updatableFromHere, updatesAtNight } from "./update-lines.ts";
 import { Qr } from "./phone.tsx";
 import { AnywhereInfo } from "./anywhere-info.tsx";
 import { AddDeviceRow, CopyLine, LendSheet } from "./lend.tsx";
@@ -146,6 +148,14 @@ export function DevicesSection({ open, setOpen }: { open: string | null; setOpen
   useEffect(() => {
     if (A.S.welcomed) A.send({ t: "devices" });
   }, []);
+  const to = SFState.land?.dev;
+  useEffect(() => {
+    // D1230: a landing on one computer's card opens it (SetLanding finds the part).
+    const dv = to && A.devices?.length ? computerOf(to) : undefined;
+    if (!dv) return;
+    delete SFState.land?.dev;
+    setOpen(`dev:${dv.id}`);
+  }, [to, !!A.devices?.length]);
   // D347: the sheet doesn't wait for the list (the partner's card opens it before Devices has come).
   if (A.lend) return <LendSheet />;
   if (open === MOVE_PANE) return <MoveSettings close={() => setOpen(null)} />;
@@ -176,7 +186,7 @@ export function DevicesSection({ open, setOpen }: { open: string | null; setOpen
         {list.map((dv) => {
           const w = listWord(A.L, dv, { persona: A.S.personaName, running: runningOn(dv), blind: !!A.settings && noBrain() });
           // Batch C: only a computer the one 更新 can't reach speaks in its row; the others are in the hero.
-          return <ListRow key={dv.id} art={deviceArt(dv)} name={dv.name} word={w.text} tone={w.tone} update={dv.update && behind(dv.update) && !updatableFromHere(dv) ? t("devices.update_word") : undefined} onClick={() => setOpen(`dev:${dv.id}`)} />;
+          return <ListRow key={dv.id} art={deviceArt(dv)} name={dv.name} word={w.text} tone={w.tone} update={dv.update && behind(dv.update) && !updatableFromHere(dv) && !updatesAtNight(dv) ? t("devices.update_word") : undefined} onClick={() => setOpen(`dev:${dv.id}`)} />;
         })}
         {A.reach?.clients
           .filter((cl) => !f.hidden.has(cl.id))
@@ -232,14 +242,17 @@ function upToDate(u: DeviceUpdate): string {
  * said nothing when every computer was current).
  */
 export function nightHelp(devices: DeviceView[], s: NonNullable<typeof A.settings>): string {
-  if (!s.autoUpdate) return t("settings.versions.night.off");
   const said = (xs: string[]) => xs.join(t("acct.sep"));
+  // D1232: a container's own updater isn't this switch's.
+  const own = devices.filter((d) => d.update?.nightly).map((d) => d.name);
+  const apart = own.length ? t("settings.versions.night.apart", said(own)) : "";
+  if (!s.autoUpdate) return t("settings.versions.night.off") + apart;
   const covered = devices.filter((d) => d.update?.how === "self").map((d) => d.name);
-  if (!covered.length) return t("settings.versions.night.none");
-  const others = devices.filter((d) => d.update && d.update.how !== "self").map((d) => d.name);
+  if (!covered.length) return apart.trim() || t("settings.versions.night.none");
+  const others = devices.filter((d) => d.update && d.update.how !== "self" && !d.update.nightly).map((d) => d.name);
   // D719's words, taken by the web (D870): one computer agrees in number.
   const tail = others.length ? t(others.length === 1 ? "settings.versions.night.other1" : "settings.versions.night.others", said(others)) : "";
-  return (s.quiet?.start ? t("settings.versions.night.quiet", s.quiet.start, s.quiet.end, said(covered)) : t("settings.versions.night.note", said(covered))) + tail;
+  return (s.quiet?.start ? t("settings.versions.night.quiet", s.quiet.start, s.quiet.end, said(covered)) : t("settings.versions.night.note", said(covered))) + tail + apart;
 }
 
 /**
@@ -665,11 +678,16 @@ function CoinDetail({ dv, h }: { dv: DeviceView; h: DeviceHarness }) {
 
 // ---------- what it can do ----------
 
+/** The reasons whose detail is the one line to run. */
+const LINE_WHY: ReadonlySet<string> = new Set(["browser_deps", "browser_sandbox", "browser_image"]);
+
 function Chips({ dv, go }: { dv: DeviceView; go: (id: string) => void }) {
   const [info, setInfo] = useState("");
   const chips = chipsFor(dv, A.devices ?? []);
   if (!chips.length) return null;
   const web = dv.abilities.find((a) => a.id === "web");
+  // D1230: Ducter's own browser can't start: on its own chip, or beside a 上网 that is on (the person's Chrome, or only a task's browser).
+  const stuck = web?.own ?? (web?.where === "ducter" && web.state === "unavailable" && web.reason !== "env_off" ? web : undefined);
   const about = (id: string) => (id === "web" && web?.where === "chrome" ? "ability.web.about.chrome" : id === "web" && web?.where === "ducter" ? (web.experimental ? "ability.web.about.container" : "ability.web.about.ducter") : id === "phone" && chips.find((c) => c.id === id)?.look === "later" ? "ability.phone.later" : id === "computer" && chips.find((c) => c.id === id)?.look === "later" ? "ability.computer.later" : `ability.${id}.about`);
   const set = (id: string, on: boolean) => A.send({ t: "ability", device: dv.id, ability: id as "web", on });
   // D228: From outside on the home: failed shows as failed; being set up or kept off is no "+".
@@ -715,10 +733,11 @@ function Chips({ dv, go }: { dv: DeviceView; go: (id: string) => void }) {
       <PhoneBlock dv={dv} />
       <ComputerBlock dv={dv} />
       {web?.where === "ducter" && web.setup === "installing" && <div class="dc-note">{t("web.installing")}</div>}
-      {web?.where === "ducter" && web.state === "unavailable" && web.reason !== "env_off" && (
-        <div class="dc-note">
-          {web.reason === "browser_deps" ? t("web.deps") : web.reason === "browser_sandbox" ? t("web.sandbox") : web.reason === "browser_image" ? t("web.image") : web.reason === "browser_unfenced" ? t("web.unfenced") : web.reason === "browser_experiment" ? t("web.experiment") : t("web.failed", web.detail ?? "")}
-          {(web.reason === "browser_deps" || web.reason === "browser_sandbox" || web.reason === "browser_image") && <code class="dev-cmd">{web.detail}</code>}
+      {stuck && web && (
+        <div class="dc-note mend">
+          {LINE_WHY.has(stuck.reason ?? "") ? t(`web.${stuck.reason!.slice("browser_".length)}${web.tap ? ".tap" : ""}`) : web.reason === "browser_unfenced" ? t("web.unfenced") : web.reason === "browser_experiment" ? t("web.experiment") : stuck.reason === "browser_disk" ? t("web.disk") : stuck.reason === "browser_memory" ? t("web.memory") : t(stuck.reason === "browser_start" ? "web.start" : "web.failed", stuck.detail ?? "")}
+          {web.own?.line && <div class="small">{t("web.start.line")}</div>}
+          {(LINE_WHY.has(stuck.reason ?? "") || web.own?.line) && <CopyLine text={web.own?.line ?? stuck.detail ?? ""} kind="line" />}
           <div class="acts">
             {web.reason === "browser_unfenced" || web.reason === "browser_experiment" ? (
               <>
@@ -980,11 +999,33 @@ function Via({ card, list, computer, only }: { card: string; list: Client[]; com
 
 // ---------- the foot ----------
 
+/** D1232: a Ducter in a container that updates itself at night: when it last looked, and the line to
+ *  run by hand behind a tap; open, with why, once some nights went by without. */
+function NightLine({ dv }: { dv: DeviceView }) {
+  const n = dv.update!.nightly!;
+  if (n.missed)
+    return (
+      <>
+        <div class="small sub">{t(`devup.night.${n.missed.why}`, n.missed.nights)}</div>
+        <CopyLine text={updateLine(dv)} kind="line" />
+      </>
+    );
+  return (
+    <>
+      <div class="small sub">{t("devup.night", ago(A.L, n.lookedAt).replace(/(\d) /, "$1\u00a0"))}</div>
+      <How label={t("devup.night.now")} about={dv.name} detail={t("devup.night.line")}>
+        <CopyLine text={updateLine(dv)} kind="line" />
+      </How>
+    </>
+  );
+}
+
 /** Ducter's own version, only when it says something: an update, its steps, how it ended. */
 function DucterLine({ dv }: { dv: DeviceView }) {
   const [why, setWhy] = useState(false);
   const u = dv.update;
   const answer = A.deviceAnswer?.device === dv.id ? A.deviceAnswer.reason : undefined;
+  if (u?.nightly && !behind(u) && !u.phase && !answer) return <div class="dc-status dc-tidied">{t("devup.night", ago(A.L, u.nightly.lookedAt).replace(/(\d) /, "$1\u00a0"))}</div>;
   if (!u || (!behind(u) && !u.phase && !answer)) return null;
   const line = phaseWords(A.L, u as DeviceUpdate);
   const offer = behind(u) || (u.phase === "failed" && u.available);
@@ -1013,7 +1054,8 @@ function DucterLine({ dv }: { dv: DeviceView }) {
       {behind(u) && (u.how === "self" || u.how === "image") && u.notesBy?.[A.L.lang]?.map((n) => <div class="small sub">{n}</div>)}
       {behind(u) && u.latest && <NotesLink version={u.latest} />}
       {offer && !failed && here && u.how === "app" && dv.state === "awake" && <div class="small sub">{t("devup.how.app.here", dv.name)}</div>}
-      {offer && !here && (
+      {offer && !here && u.nightly && <NightLine dv={dv} />}
+      {offer && !here && !u.nightly && (
         <>
           <div class="small sub">{u.how === "app" ? t("devup.how.app", dv.name) : u.how === "image" ? t("devup.how.image", dv.name) : u.how === "manual" || (u.how === "source" && isWin(dv)) ? t("devup.how.manual", dv.name) : t("devup.how.source")}</div>
           {/* D690 (#280): never a dead end: the one line to run on that computer, with Copy. */}

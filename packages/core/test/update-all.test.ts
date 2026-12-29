@@ -462,6 +462,34 @@ test("the night: with the switch on, inside quiet hours (else 3–5 at night), n
   expect(ua.plan()!.id).not.toBe(before);
 });
 
+test("D1232: at night something under way is no failure: that computer looks again, and none goes past it, until the night is over", async () => {
+  const clock = { t: Date.parse("2026-11-12T03:10:00Z") };
+  const w = world([device("local", { home: true }), device("mini")], { now: clock });
+  let working = 0;
+  const ua = w.make({ settings: () => ({ autoUpdate: true, quiet: null as any }), working: () => working, tz: "UTC", nightEveryMs: 10 * 60_000 });
+  const look = async () => (await ua.nightly(), await ua.step(), states(ua));
+  expect(await look()).toEqual({ "ducter:local": "running", "ducter:mini": "queued" });
+  w.ducterFailed("local", "busy"); // a turn began while it downloaded
+  expect(await look()).toEqual({ "ducter:local": "queued", "ducter:mini": "queued" });
+  clock.t += 9 * 60_000;
+  expect(await look()).toEqual({ "ducter:local": "queued", "ducter:mini": "queued" });
+  clock.t += 60_000;
+  expect(await look()).toEqual({ "ducter:local": "running", "ducter:mini": "queued" });
+  w.devs[0]!.update = { ...w.devs[0]!.update!, phase: undefined }; // as the home says it (updates.ts)
+  expect(await look()).toEqual({ "ducter:local": "queued", "ducter:mini": "queued" });
+  clock.t += 10 * 60_000;
+  await look();
+  working = 1;
+  w.ducterOn("local", "0.0.31");
+  expect(await look()).toEqual({ "ducter:local": "done", "ducter:mini": "queued" });
+  clock.t = Date.parse("2026-11-12T05:01:00Z");
+  expect(await look()).toEqual({ "ducter:local": "done", "ducter:mini": "skipped" });
+  working = 0;
+  clock.t = Date.parse("2026-11-13T03:01:00Z"); // the next night, nothing held against it
+  expect(await look()).toEqual({ "ducter:mini": "running" });
+  expect(w.calls).toEqual(["ducter:local", "ducter:local", "ducter:local", "ducter:mini"]);
+});
+
 // ---------- through the real home (startCore): the frame, the op, the restart ----------
 
 import { startCore, type Core } from "../src/core.ts";

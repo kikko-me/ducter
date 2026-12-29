@@ -316,10 +316,11 @@ export function Toggle(p: { label: string; help?: string; checked: boolean; onCh
 }
 
 /** 怎么做到的 / How it works (D424): an explanation kept reachable, not shown. The quiet link with
- *  its drawn chevron; pressed, the words open under it in the muted ink and it reads 收起 / Hide. */
-export function How(p: { about: string; detail: string }) {
+ *  its drawn chevron; pressed, the words open under it in the muted ink and it reads 收起 / Hide.
+ *  With a `label` of its own (现在就更新 / Update it now) it keeps that, and what opens may be more than words. */
+export function How(p: { about: string; label?: string; detail?: string; children?: ComponentChildren }) {
   const [open, setOpen] = useState(false);
-  const label = t(open ? "how.less" : "how.more");
+  const label = p.label ?? t(open ? "how.less" : "how.more");
   return (
     <div class={`how${open ? " open" : ""}`}>
       <button type="button" class="qlink how-tap" aria-expanded={open} aria-label={spoken(A.L, p.about, label)} onClick={() => setOpen(!open)}>
@@ -328,7 +329,8 @@ export function How(p: { about: string; detail: string }) {
           <path d={open ? "M3 4.5l3 3 3-3" : "M4.5 3l3 3-3 3"} />
         </svg>
       </button>
-      {open && <p class="how-text">{p.detail}</p>}
+      {open && p.detail && <p class="how-text">{p.detail}</p>}
+      {open && p.children}
     </div>
   );
 }

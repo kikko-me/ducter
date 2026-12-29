@@ -10,13 +10,15 @@ import { join } from "node:path";
 import type { ServerFrame } from "@ducter/protocol";
 import type { WorkerLink, WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
 import { createBrowserHost } from "../src/browser/host.ts";
+import { createDucterBrowser } from "../src/browser/index.ts";
 import { createLive } from "../src/browser/live.ts";
 import { remoteBrowserHost, routedHost, splitProfile, workerBrowserOps, workerProfile } from "../src/browser/remote.ts";
 import { createWorkerBrowse } from "../src/worker-browse.ts";
+import { BrowserTroubleError } from "../src/browser/trouble.ts";
 import { fakeChrome } from "./fake-chrome.ts";
 import { tempDir } from "./helpers.ts";
 
-function pair(dir: string) {
+function pair(dir: string, fails: () => Error | undefined = () => undefined) {
   const chrome = fakeChrome({ title: "淘宝网 - 我的订单" });
   const sessions = new Map<string, (f: WorkerSessionFrame) => void>();
   const launched: string[] = [];
@@ -26,6 +28,8 @@ function pair(dir: string) {
     find: () => ({ path: "/opt/chrome", version: "157.0.8103.38" }),
     // A Chrome that keeps running until it is told to close.
     launch: async (o) => {
+      const e = fails();
+      if (e) throw e;
       launched.push(o.profileDir);
       const l = await chrome.launch();
       return { ...l, proc: { exited: new Promise<number>(() => {}), kill() {} } as any };
@@ -51,7 +55,7 @@ function pair(dir: string) {
     online = false;
     for (const [key, fn] of [...sessions]) fn({ t: "end", key, offline: true });
   };
-  return { chrome, host, launched, worker, drop };
+  return { chrome, host, launched, worker, drop, link };
 }
 
 test("profiles name their computer; the home's stay plain", () => {
@@ -108,6 +112,33 @@ test("the sign-in card's live view: blind first, frames come up through the work
   await live.close(sink, id!, true);
   expect(p.host.blind(profile)).toBe(false);
   expect(pending).toBe(false); // 好了 / Done answered the card
+  td.cleanup();
+});
+
+test("D1230: the home hears how a worker's browser started, or didn't, by its own profile name", async () => {
+  const td = tempDir();
+  let broken = true;
+  const p = pair(td.dir, () => (broken ? new BrowserTroubleError({ why: "memory" }) : undefined));
+  const heard: [string, string?][] = [];
+  const b = createDucterBrowser({
+    dataDir: join(td.dir, "main"),
+    mcp: { register() {}, registerWhen() {} },
+    log: { subscribe: () => () => {} },
+    tasks: { get: () => undefined, list: () => [] },
+    decisions: { get: () => undefined, isPending: () => false, decide() {} },
+    persona: "default",
+    find: () => undefined,
+    workers: () => ({ link: (id: string) => (id === "w1" ? p.link : undefined), online: () => [] }),
+    onStart: (profile: string, e?: unknown) => void heard.push(e === undefined ? [profile] : [profile, (e as { trouble?: { why: string } }).trouble?.why]),
+  } as any);
+  const profile = workerProfile("w1", "default");
+  await expect(b.host.ensure(profile)).rejects.toThrow();
+  expect(heard).toEqual([[profile, "memory"]]);
+  broken = false;
+  await b.host.ensure(profile);
+  await b.host.ensure(profile); // running: not another start
+  expect(heard).toEqual([[profile, "memory"], [profile]]);
+  await b.host.stop();
   td.cleanup();
 });
 

@@ -92,6 +92,12 @@ func (a *App) stuckFix(task *store.Task) stuckFix {
 		}
 		return f
 	}
+	// D1230: held for a browser that can't start. The way on is that computer's card; to
+	// go on now would only meet it again.
+	if comp := browserHeldOn(task); comp != "" {
+		return stuckFix{kind: "browser", sentence: a.L.T("onhand.brief.browser", name, comp), line: a.L.T("wait.browser", comp), buttons: []fixButton{
+			{a.L.T("onhand.brief.browser.go"), btnSecondary, func() { a.mendBrowser(comp) }, "", ""}, drop}}
+	}
 	// 2. Its agent is signed out on its computer.
 	if dv := a.computerOf(place.Device); dv != nil {
 		for _, h := range dv.Harnesses {

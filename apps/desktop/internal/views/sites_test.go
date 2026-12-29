@@ -41,7 +41,7 @@ func TestServerBrowseTheWeb(t *testing.T) {
 
 	// Missing libraries (not root): the command and Try again, which adds it again.
 	_, sent, tt := devicesApp(t, i18n.EN, protocol.DeviceAbility{ID: "web", State: "unavailable", Reason: "browser_deps", Where: "ducter", Detail: "sudo apt-get install -y --no-install-recommends libnss3"})
-	if !hasText(tt, "sudo apt-get install -y --no-install-recommends libnss3") || !hasText(tt, "Chrome needs a few system libraries this device doesn't have yet. Run this line on it once, then try again.") {
+	if !hasText(tt, "sudo apt-get install -y --no-install-recommends libnss3") || !hasText(tt, "Chrome needs a few system libraries this device doesn't have yet. Run this line on it once, and it comes back here by itself.") {
 		t.Errorf("deps: %q", tt.Texts())
 	}
 	if err := tt.Click("Try again"); err != nil {

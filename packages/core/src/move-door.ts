@@ -12,6 +12,7 @@ import type { ReachWay } from "@ducter/protocol/src/reach.ts";
 import { proveHome } from "@ducter/protocol/src/reach-verify.ts";
 import { isLocalRequest, rateKey, sameOriginWs, type Gate } from "./auth.ts";
 import { homeIdentity } from "./home-key.ts";
+import { PERSON_MS } from "./updater.ts";
 import { readBundle, readBundleInfo, roomFor, type BundleReadResult } from "./move-bundle.ts";
 import { isLoopback, isLoopbackHost, jsonWithin, maySend, normalizeBase, ownAddresses } from "./move-net.ts";
 import { arrive, canSwap, dropAfter, dropReceived, incomingOf, incomingStand, isCopy, MOVE_AFTER, MOVE_ARRIVED, MOVE_FRESH, MOVE_NOW, MOVE_PROGRESS, moveStand, outgoingOf, readArrived, readOut, readProgress, readReceived, sayProgress, sending, sweepComing, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveReceived } from "./move-state.ts";
@@ -120,6 +121,8 @@ export interface MoveDoor {
   view(): MoveView;
   /** For a client as it connects: what its first screen is, if not the conversation. */
   flag(): "new" | "arrived" | "leaving" | undefined;
+  /** Something is under way, either way. */
+  busy(): boolean;
   /** D1211: to the device that asked for the move: the key it knew this address by before. */
   was(device: string | undefined): string | undefined;
   stop(): void;
@@ -127,6 +130,7 @@ export interface MoveDoor {
 
 interface Coming {
   phase: "waiting" | "connected" | "receiving" | "checking";
+  askedAt: number;
   address: string;
   code: string;
   until: number;
@@ -361,7 +365,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     // Told to the old one's devices, so only what stays open once this one runs.
     const ways = [...(at.listen || (!exact && isLoopback(at.address)) ? [] : [wayTo(at.address)]), ...own.filter((w) => normalizeBase(w.url) !== at.address)];
     const asked = askedBy(req);
-    coming = { phase: "waiting", code: "", until: 0, got: 0, size: 0, ways, ...at, ...(asked ? { asked } : {}) };
+    coming = { phase: "waiting", askedAt: Date.now(), code: "", until: 0, got: 0, size: 0, ways, ...at, ...(asked ? { asked } : {}) };
     listen(coming);
   }
 
@@ -372,7 +376,7 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
     if (!canSwap(dataDir)) return void (broke = { why: "failed" });
     forget();
     const asked = askedBy(req);
-    const c: Coming = { phase: "receiving", address: "", code: "", until: Infinity, got: 0, size: file.bytes, asOf: file.at, ways: [], ...(asked ? { asked } : {}) };
+    const c: Coming = { phase: "receiving", askedAt: Date.now(), address: "", code: "", until: Infinity, got: 0, size: file.bytes, asOf: file.at, ways: [], ...(asked ? { asked } : {}) };
     coming = c;
     let begun = () => {};
     const first = new Promise<void>((r) => (begun = r));
@@ -551,6 +555,13 @@ export function createMoveDoor(o: DoorInput): MoveDoor {
       if (path === HELLO_PATH || path === SEND_PATH || path === RELEASE_PATH) return Promise.resolve(wire(req, peer));
     },
     view,
+    busy() {
+      const v = view();
+      // At rest on disk (held, gone, received, arrived) it stands the same after a restart. Waiting goes on by itself for
+      // days, with one code after the other: only the person who just asked for it is held up.
+      if (v.leaving) return ["finishing", "packing", "sending", "checking"].includes(v.leaving.at);
+      return v.arriving!.at === "waiting" ? Date.now() - (coming?.askedAt ?? 0) < PERSON_MS : ["connected", "receiving", "checking", "starting"].includes(v.arriving!.at);
+    },
     flag() {
       const v = view();
       if (v.leaving) return v.leaving.at === "idle" ? undefined : "leaving";

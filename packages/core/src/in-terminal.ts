@@ -106,6 +106,9 @@ export interface InTerminal {
   taskOf(sessionId: string): string | undefined;
   /** Every task that is, but the cancelled ones (they show nothing of it, and nothing opens them): a move waits for these. */
   all(): string[];
+  /** Those with something open now on this computer, as its agents' own records say (D1232). One lent and
+   *  closed again, or lent on another computer, isn't. */
+  openHere(look: (a: LookAsk) => SessionLook): string[];
   /** Lent, or on its way there or back: the runner opens no session of it (CoreApi.lent). */
   lent(taskId: string): boolean;
   event(e: LogEvent): void;
@@ -236,6 +239,10 @@ export function createInTerminal(d: {
     save();
     d.runner()?.goOn?.(id);
   }
+  /** Claude Code and Codex say which sessions their processes have open. An older one, or Codex on
+   *  Windows, only leaves a record written lately ("recent"): Ducter's own last words to it, before
+   *  it was theirs, don't count. */
+  const openThere = (row: Row, l: SessionLook) => l.open === "running" || (!!row.unsure && l.open === "recent" && (l.written ?? 0) > row.since && l.now - (l.written ?? 0) < OPEN_RECENT_MS);
   async function giveBack(id: string, sure: boolean): Promise<TerminalAnswer> {
     const row = rows[id];
     if (!row) {
@@ -267,11 +274,8 @@ export function createInTerminal(d: {
     }
     // Proven open: Codex would refuse a second one, and two Claude Codes would write over each other.
     if (l.held) return waits(), sure ? no(id, "open") : yes(id);
-    // Claude Code and Codex say which sessions their processes have open. An older one, or Codex on
-    // Windows, only leaves a record written lately ("recent"): Ducter's own last words to it, before
-    // it was theirs, don't count. The person's word goes before all of them: a killed one's number is another's by now.
-    const open = !sure && (l.open === "running" || (row.unsure && l.open === "recent" && (l.written ?? 0) > row.since && l.now - (l.written ?? 0) < OPEN_RECENT_MS));
-    if (open) return waits(), yes(id);
+    // The person's word goes before what the records say: a killed one's number is another's by now.
+    if (!sure && openThere(row, l)) return waits(), yes(id);
     finish(id, l.gone ? undefined : l);
     return yes(id);
   }
@@ -286,6 +290,15 @@ export function createInTerminal(d: {
       return { state: r.state, at: r.at, ...(r.waits ? { waits: r.waits } : {}), ...(r.state === "closing" ? {} : { command: r.command }), ...(r.unsure ? { unsure: true as const } : {}), ...(held ? { held } : {}) };
     },
     lent: (id) => !!rows[id],
+    openHere: (look) =>
+      self.all().filter((id) => {
+        const r = rows[id]!;
+        try {
+          return r.device === "local" && openThere(r, look({ agent: r.agent, id: r.sessionId, ...(r.account ? { account: r.account } : {}) }));
+        } catch {
+          return true; // can't be read: not known to be closed
+        }
+      }),
     all: () => Object.keys(rows).filter((id) => !!self.of(id)),
     taskOf: (sessionId) => Object.keys(rows).find((id) => rows[id]!.sessionId === sessionId),
     take: (id) =>

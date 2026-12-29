@@ -34,6 +34,8 @@ type devicesState struct {
 	ability  string // the ability in the detail card
 	removing string // the ability whose 取下 is being confirmed
 	fx       *equipFx
+	// mendLand: the card opens scrolled to why its browser can't start, once.
+	mendLand bool
 	// acp (D772): a computer's own ACP agents on its card (devacp.go).
 	acp acpDevState
 	// optimistic: abilities the server said yes to, until its next
@@ -106,6 +108,7 @@ type equipFx struct {
 // OpenDevices shows Your devices and abilities, asking the server for them
 // (and to keep them fresh while this socket lives).
 func (a *App) OpenDevices() {
+	a.dev.mendLand = false
 	a.Route = RouteDevices
 	a.ghr.asked = "" // D1145: each opening asks where the computer stands
 	a.send(protocol.DevicesReq{T: "devices"})
@@ -313,7 +316,7 @@ func (a *App) deviceCards(c *ui.Context, width float32) {
 		dv := &a.S.Devices[i]
 		sel := shown != nil && shown.ID == dv.ID && d.selClient == ""
 		word, ink := a.listWord(dv)
-		if a.listRow(c, "dev:"+dv.ID, a.deviceName(dv), word, ink, behind(dv), sel, width, func() {
+		if a.listRow(c, "dev:"+dv.ID, a.deviceName(dv), word, ink, behind(dv) && !updatesAtNight(dv), sel, width, func() {
 			a.deviceClay(c, "list:"+dv.ID, dv).Size(36, 32).Shrink(0)
 		}) {
 			d.sel, d.selClient = dv.ID, ""
@@ -578,7 +581,7 @@ func (a *App) reasonLine(c *ui.Context, text string) {
 
 func (a *App) reasonText(reason string) string {
 	switch reason {
-	case "cua_missing", "cua_old", "env_off", "failed", "browser_deps", "browser_sandbox", "browser_image", "browser_unfenced", "browser_experiment", "worker_old", "offline":
+	case "cua_missing", "cua_old", "env_off", "failed", "browser_deps", "browser_sandbox", "browser_image", "browser_disk", "browser_memory", "browser_unfenced", "browser_experiment", "worker_old", "offline":
 		return a.L.T("ability.reason." + reason)
 	case "home_only":
 		return a.L.T("ability.reason.home_only", a.S.PersonaName)
