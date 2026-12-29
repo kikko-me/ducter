@@ -16,6 +16,8 @@ import type { CoreRegistry } from "./registry.ts";
 
 /** Work with fewer reports than this is never read: nearly every task stays below, and costs nothing. */
 export const READ_FROM = 6;
+/** Opened again within this long is the same look at it. */
+export const VISIT_MS = 30 * 60_000;
 /** What one reading holds, in characters, */
 export const ROOM = 24_000;
 /** and one line of it. */
@@ -59,6 +61,12 @@ export interface Pieces {
   setList(taskId: string, on: boolean): void;
   /** The person looked at a thing and it is good, or it is to be done again. */
   say(taskId: string, id: string, good: boolean, note?: string): boolean;
+  /** Ducter told the one doing the work to go on with it: under way from now, before any report says so. */
+  begun(taskId: string, id: string): void;
+  /** The person opens it. */
+  visit(taskId: string): void;
+  /** When they had it open before this time; undefined: never. */
+  seen(taskId: string): string | undefined;
   /** The things of a plan the person gave: the list is there at once. */
   give(taskId: string, things: { name: string; done?: string; after?: string[] }[]): void;
   stop(): void;
@@ -99,9 +107,12 @@ export function createPieces(o: {
     for (const [x, y] of [[a, b], [b, a]] as const) with_.set(x, (with_.get(x) ?? new Set()).add(y));
   };
 
+  /** When the person had it open: this time, and the time before. */
+  const visits = new Map<string, { at: string; before?: string }>();
   const take = (e: LogEvent) => {
     if (e.kind === "pieces") {
       const b = e.body as PiecesEvent;
+      if (b.seen) return void visits.set(b.taskId, { at: e.ts, ...((v) => (v ? { before: v.at } : {}))(visits.get(b.taskId)) });
       records.set(b.taskId, foldPieces(of(b.taskId), b, e.ts));
     } else if (e.kind === "report") {
       const { taskId } = e.body as Bodies["report"];
@@ -226,6 +237,7 @@ export function createPieces(o: {
     if (b.list === "shown") b = { ...b, n: all.filter((p) => p.state !== "gone").length };
     const c = tasks.get(b.taskId);
     log.append({ stream: `task:${b.taskId}`, origin, kind: "pieces", body: b, ...(c?.persona ? { persona: c.persona } : {}) } as never);
+    return b;
   };
 
   const worth = (taskId: string) => {
@@ -255,7 +267,12 @@ export function createPieces(o: {
       if (stopped || !live(taskId) || of(taskId) !== r) return void plan(taskId, SETTLE_MS); // the person changed the list meanwhile: read against that
       if (read.length) failed.delete(taskId);
       const upTo = lines.length === left.length ? lines.at(-1)!.seq : left[lines.length]!.seq - 1;
-      write({ taskId, by: "read", upTo, changes: changes(r, read, lines) });
+      const c = changes(r, read, lines);
+      const e = write({ taskId, by: "read", upTo, changes: c });
+      // Their words changed something on it: the talk says that it is noted, and on what.
+      const told = r.list === "shown" ? read.flatMap((x) => (x.n && (x.note || x.state === "open" || x.done) && x.see.some((i) => lines[i - 1]?.who === "person") ? r.pieces[x.n - 1]! : [])) : [];
+      const theirs = told.filter((p) => c.some((x) => x.id === p.id && (x.note || x.done || (x.state && x.state !== "closed" && x.state !== "gone"))) && !e.back?.includes(p.name)).map((p) => p.name);
+      if (theirs.length) write({ taskId, by: "read", changes: [], theirs });
       const now = of(taskId);
       if (!now.list && now.ripe >= LIST_READS && enough(now.pieces)) write({ taskId, by: "ducter", changes: [], list: "shown" });
       left = left.slice(lines.length);
@@ -314,6 +331,16 @@ export function createPieces(o: {
       if (!p || (good ? p.state === "closed" : p.state === "open")) return false;
       write({ taskId, by: "person", changes: [{ id, state: good ? "closed" : "open", ...(good ? { proof: { kind: "person" } } : {}), ...(note ? { note } : {}) }] }, "user");
       return true;
+    },
+    seen: (taskId) => visits.get(taskId)?.before,
+    visit(taskId) {
+      if (!isShown(taskId) || clock.now() - (Date.parse(visits.get(taskId)?.at ?? "") || 0) < VISIT_MS) return;
+      const c = tasks.get(taskId);
+      log.append({ stream: `task:${taskId}`, origin: "user", kind: "pieces", body: { taskId, by: "person", changes: [], seen: true }, ...(c?.persona ? { persona: c.persona } : {}) } as never);
+    },
+    begun(taskId, id) {
+      const p = of(taskId).pieces.find((x) => x.id === id);
+      if (p && isOpen(p)) write({ taskId, by: "ducter", changes: [{ id, heard: new Date(clock.now()).toISOString(), ...(p.state === "open" || p.state === "failed" ? { state: "doing" } : {}) }] });
     },
     give(taskId, things) {
       const r = of(taskId);

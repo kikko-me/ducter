@@ -27,7 +27,7 @@ func TestPiecesFixture(t *testing.T) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Screens) != 8 || len(f.Said) == 0 {
+	if len(f.Screens) != 9 || len(f.Said) == 0 {
 		t.Fatalf("%d screens, %d lines", len(f.Screens), len(f.Said))
 	}
 	for name, s := range f.Screens {

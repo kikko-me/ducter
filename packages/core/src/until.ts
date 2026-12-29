@@ -38,6 +38,8 @@ export interface Untils {
   start(input: { taskId: string; condition: string; check?: CheckSpec; maxTries?: number }): Bodies["until"];
   stop(taskId: string, why?: Bodies["until"]["stop"]): boolean;
   active(taskId: string): boolean;
+  /** Its condition, while it is on. */
+  goal(taskId: string): string | undefined;
   /** D1175: a try of its goal is under way: its own timers would only open a second turn beside it. */
   drives(taskId: string): boolean;
   setJudge(j: Judge | undefined): void;
@@ -219,7 +221,8 @@ export function createUntils(opts: {
   };
 
   async function judgeTry(l: Loop, report: Bodies["report"]) {
-    if (l.busy) return;
+    // Work with a list: the list says how far it is, and its check alone whether it still gets anywhere. The goal is what the list works toward.
+    if (l.busy || opts.listed?.(l.u.taskId)) return;
     l.busy = true;
     l.sentAt = undefined;
     clock.clearTimeout(l.rest);
@@ -286,9 +289,7 @@ export function createUntils(opts: {
       l.tokens = 0;
       log.append({ stream: `task:${l.u.taskId}`, origin: "system", kind: "until_try", body: t });
       if (met) return end(l, "met", summary);
-      // Reports on work with a list are no tries: whether it still gets anywhere is its check's to say.
-      const listed = !!opts.listed?.(l.u.taskId);
-      if (!listed && n >= l.u.maxTries) return end(l, "max", `tried ${n} times; "${l.u.condition}" still isn't true`);
+      if (n >= l.u.maxTries) return end(l, "max", `tried ${n} times; "${l.u.condition}" still isn't true`);
       const said = clip(report.summary, 1200);
       if (rests) {
         // The same wait again is no news: the partner hears of one once.
@@ -307,11 +308,11 @@ export function createUntils(opts: {
       else if (asks) tell(l, { kind: "asks", report: said, ...(parts ? { parts } : {}) });
       // Looks while it rested were no tries: what counts is since it could work again.
       const last = l.tries.slice(l.tries.findLastIndex((x) => x.rests) + 1).slice(-NO_PROGRESS);
-      if (!listed && last.length === NO_PROGRESS && last.every((x) => x.verdict === "same" || x.verdict === "unknown"))
+      if (last.length === NO_PROGRESS && last.every((x) => x.verdict === "same" || x.verdict === "unknown"))
         return end(l, "no_progress", `${NO_PROGRESS} tries without progress toward "${l.u.condition}"`);
       // Going in circles: what this try saw came back after a different observation.
       const seen = l.tries.slice(0, -1).map((x) => x.summary);
-      if (!listed && n >= 3 && prev && prev.summary !== t.summary && seen.slice(0, -1).includes(t.summary))
+      if (n >= 3 && prev && prev.summary !== t.summary && seen.slice(0, -1).includes(t.summary))
         return end(l, "oscillation", `going back and forth: "${t.summary}" again`);
       const lang = langOfText(l.u.condition);
       await sendTry(l, parts?.some((p) => p.state === "open") ? nextPartsText(n + 1, l.u.condition, parts, since, lang) : nextTryText(n + 1, l.u.condition, t.summary, lang), n + 1);
@@ -376,10 +377,11 @@ export function createUntils(opts: {
     stop(taskId, why = "user") {
       const l = loops.get(taskId);
       if (!l) return false;
-      end(l, why, "stopped");
+      end(l, why, why === "met" ? "everything on its list is done" : "stopped");
       return true;
     },
     active: (taskId) => loops.has(taskId),
+    goal: (taskId) => loops.get(taskId)?.u.condition,
     drives: (taskId) => {
       const at = loops.get(taskId)?.sentAt;
       return at !== undefined && clock.now() - at < DRIVES_MS;

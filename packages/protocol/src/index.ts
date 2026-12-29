@@ -1140,7 +1140,7 @@ export interface Bodies {
    * The check on such work (core/src/piece-check.ts) did something about it. told: words to the task doing it,
    * about `piece`; asked: the one card. moved: what stood closed then, so a restart counts on from here.
    */
-  piece_check: { taskId: string; act: "told" | "asked" | "unheard"; why: "stopped" | "round" | "away"; piece?: string; /** Its name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
+  piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again"; why: "stopped" | "round" | "away"; piece?: string; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).
@@ -3022,6 +3022,8 @@ export type ServerFrame =
   | { t: "task_index"; taskId: string; index: import("./session.ts").SessionIndex; fromSeq?: number }
   // list absent: this task has none (any more).
   | { t: "task_list"; taskId: string; list?: import("./pieces.ts").TaskListView }
+  // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more).
+  | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string; ok: boolean }
   | { t: "mention_list"; id: string; items: import("./mentions.ts").MentionItem[] } // D534
   | { t: "slash_list"; id: string; taskId?: string; entries: import("./mentions.ts").SlashEntry[]; /** the task's agent, for the section's name */ harness?: string; /** #295: the computer the entries were read on (a worker's id), for the client's cache key. */ device?: string; /** #295: the folder a New task's entries were read in (echoed, so a client's key is self-describing). */ cwd?: string; /** D782: what the home knew at once; the agent's own catalog is still being read and a second slash_list with the same id follows (without pending). */ pending?: true } // D534
   /** D1161: how a task_terminal went; where it stands is on its card. */

@@ -8,22 +8,34 @@ import "encoding/json"
 
 // TaskListLine is what a task's row and the line on top of its talk need.
 type TaskListLine struct {
-	Done int      `json:"done"`
-	Left int      `json:"left"`
-	Now  []string `json:"now"`  // at most three names
-	Rest string   `json:"rest"` // as TaskListView.Rest
+	Done int `json:"done"`
+	Left int `json:"left"`
+	// Begun: of what is left, how many are begun; the lead while nothing is done yet.
+	Begun int      `json:"begun,omitempty"`
+	Now   []string `json:"now"`  // at most three names
+	Rest  string   `json:"rest"` // as TaskListView.Rest
 }
 
 // TaskListView is the list whole. A fresh one comes whenever it changes.
 type TaskListView struct {
 	TaskID string `json:"taskId"`
 	// Rest: working, waiting, asked, away, stopped (the check is about to act), held or over.
-	Rest    string            `json:"rest"`
-	Done    int               `json:"done"`
-	Left    int               `json:"left"`
+	Rest  string `json:"rest"`
+	Done  int    `json:"done"`
+	Left  int    `json:"left"`
+	Begun int    `json:"begun,omitempty"`
+	// Since: what moved since the person last had it open.
+	Since   *TaskListSince    `json:"since,omitempty"`
 	Items   []TaskListItem    `json:"items"` // in the order they are shown
 	Added   *TaskListAdded    `json:"added,omitempty"`
 	Decided []TaskListDecided `json:"decided,omitempty"` // newest first
+}
+
+// TaskListSince counts what was finished and what was begun since then.
+type TaskListSince struct {
+	At    string `json:"at"`
+	Done  int    `json:"done"`
+	Begun int    `json:"begun"`
 }
 
 // TaskListAdded is the last time things came to a list.
@@ -79,9 +91,18 @@ type TaskListActReq struct {
 // StillSaidMs: a stop shorter than this is nothing to tell.
 const StillSaidMs = 5 * 60_000
 
+// TaskListDone answers a TaskListActReq, after the fresh list. OK also when it was so already; not OK: that thing or list isn't there any more.
+type TaskListDone struct {
+	T      string `json:"t"` // "task_list_done"
+	TaskID string `json:"taskId"`
+	Op     string `json:"op"`
+	ID     string `json:"id,omitempty"`
+	OK     bool   `json:"ok"`
+}
+
 // ListSaid is what one of the list's Log lines says in the talk.
 type ListSaid struct {
-	Say   string   `json:"say"` // list, off, grew, back, again
+	Say   string   `json:"say"` // list, off, grew, back, theirs, again
 	N     int      `json:"n,omitempty"`
 	Names []string `json:"names,omitempty"`
 	// Back: what is among what is left again, said with what grew when one line did both.
@@ -93,21 +114,21 @@ type ListSaid struct {
 // ListSaidOf reads a pieces or piece_check event; nil: it says nothing (most don't).
 func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 	var b struct {
-		List  string   `json:"list"`
-		N     int      `json:"n"`
-		Grew  []string `json:"grew"`
-		Back  []string `json:"back"`
-		Act   string   `json:"act"`
-		Why   string   `json:"why"`
-		Still int64    `json:"still"`
-		Name  string   `json:"name"`
+		List   string   `json:"list"`
+		N      int      `json:"n"`
+		Grew   []string `json:"grew"`
+		Back   []string `json:"back"`
+		Theirs []string `json:"theirs"`
+		Act    string   `json:"act"`
+		Still  int64    `json:"still"`
+		Name   string   `json:"name"`
 	}
 	if (kind != "pieces" && kind != "piece_check") || json.Unmarshal(body, &b) != nil {
 		return nil
 	}
 	switch {
 	case kind == "piece_check":
-		if b.Act == "told" && b.Why == "stopped" && b.Still >= StillSaidMs {
+		if b.Act == "again" && b.Still >= StillSaidMs {
 			return &ListSaid{Say: "again", Ms: b.Still, Name: b.Name}
 		}
 		return nil
@@ -119,6 +140,8 @@ func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 		return &ListSaid{Say: "grew", Names: b.Grew, Back: b.Back}
 	case len(b.Back) > 0:
 		return &ListSaid{Say: "back", Names: b.Back}
+	case len(b.Theirs) > 0:
+		return &ListSaid{Say: "theirs", Names: b.Theirs}
 	}
 	return nil
 }

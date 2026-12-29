@@ -290,7 +290,7 @@ export interface WsDeps {
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
-  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean };
+  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
   /** D1137: after a group changed: a pin whose group holds one task or none is that task's again. */
@@ -3884,14 +3884,19 @@ export function createWsHandler(deps: WsDeps) {
       }
       case "task_list": {
         if (typeof f.taskId !== "string" || !f.taskId) return;
+        deps.taskList?.visit(f.taskId);
         ws.data.list = { taskId: f.taskId, sent: "" };
         sendList(ws);
         return;
       }
       case "task_list_act": {
         const op = (["off", "on", "good", "again"] as const).find((x) => x === f.op);
-        if (op && typeof f.taskId === "string") deps.taskList?.act(f.taskId, op, typeof f.id === "string" ? f.id : undefined);
-        return; // the change sends a fresh task_list
+        if (!op || typeof f.taskId !== "string") return;
+        const id = typeof f.id === "string" ? f.id.slice(0, 64) : undefined;
+        const ok = deps.taskList?.act(f.taskId, op, id) ?? false;
+        sendList(ws);
+        send(ws, { t: "task_list_done", taskId: f.taskId, op, ...(id ? { id } : {}), ok });
+        return;
       }
       case "wb": {
         // D214: one workbench op; a CLI never opens one.

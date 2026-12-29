@@ -76,6 +76,10 @@ func quietRuns(events []protocol.LogEvent) []quietRun {
 			}
 			loud = true
 		}
+		// What the talk says of the list (it grew, a tick was taken back, it goes on again) is news.
+		if protocol.ListSaidOf(string(ev.Kind), ev.Body) != nil {
+			loud = true
+		}
 		switch b := body.(type) {
 		case *protocol.TaskEvent:
 			if b.Tool != nil && (b.Tool.Name == "review_report" || strings.HasSuffix(b.Tool.Name, "__review_report")) {

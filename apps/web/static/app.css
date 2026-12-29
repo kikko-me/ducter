@@ -31392,6 +31392,7 @@ button.work-bar { cursor: pointer; }
 .beads .w { background: var(--working-dot); }
 .work-list { display: flex; flex-direction: column; gap: var(--s4); padding-bottom: var(--s4); }
 .work-list .sec-head { margin: 0 0 4px; }
+.work-list > .bench-note { margin: 0; padding-inline: 4px; }
 .things { background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 var(--ledge) 0 var(--line-2); overflow: hidden; }
 .things > .thing + .thing, .things > .dc-fold { border-top: 1px solid var(--line-soft); }
 .things > .dc-fold:first-child { border-top: 0; }
