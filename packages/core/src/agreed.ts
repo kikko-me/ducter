@@ -16,21 +16,21 @@ export const ASKS_MOST = 3;
 
 const W = {
   zh: {
-    head: "说好的：这件事的人说过、或点头同意过的话，一行一条，都是原话，做这件事的每个 AI 看到的都是这一页。每一条对每一样都算数，压过开头的交代；两条对不上时，后说的（位置大的）算数。只有用户能改它；哪条做不到，就在报告里说，不要自己绕开。每条后面是它在记录里的位置（log_read stream \"task:{task}\" fromSeq）。",
+    head: "说好的：这件事的人说过、或点头同意过的话，一行一条，都是原话，做这件事的每个 AI 看到的都是这一页。每一条对每一样都算数，压过开头的交代；两条对不上时，后说的（位置大的）算数。只有用户能改它；哪条做不到，就在报告里说，不要自己绕开。交给你的事好像跟哪一条对不上，先把两边都写进报告问用户，不要自己破例，也不要改这些话。仓库文件里抄的只是方便看的副本，不一样时以这一页为准。检查这件事里的任何一样时，除了它自己的标准，也对一遍这里的每一条，没做到的点名说。每条后面是它在记录里的位置（log_read stream \"task:{task}\" fromSeq）。",
     both: "（两台设备同时改了这一条，两种都先算数，等用户留一种）",
+    unsure: "（可能已经被后说的 [{by}] 代替，还没问清：两条对不上的地方照那一条做）",
     news: "说好的那一页改过了，其余的不变：",
     off: "这条去掉。",
   },
   en: {
-    head: "What was agreed: what the person said about this work, or said yes to, a line each, word for word. Every AI on this work reads this same page. Each line counts for every part of the work, and over the opening brief; where two can't both hold, the one said later does (the higher place). Only the person changes it: when a line can't be kept, say so in your report and don't work around it. After each stands its place in the record (log_read stream \"task:{task}\" fromSeq).",
+    head: "What was agreed: what the person said about this work, or said yes to, a line each, word for word. Every AI on this work reads this same page. Each line counts for every part of the work, and over the opening brief; where two can't both hold, the one said later does (the higher place). Only the person changes it: when a line can't be kept, say so in your report and don't work around it. When something you were given seems to go against a line, ask the person in your report, with both, before you do it: never an exception of your own, and never a change to these words. A copy of them in a file of the repository is only for reading; where it differs, this page holds. When you check any part of this work, compare it with every line here too, not only with what that part was to be, and name the line that isn't kept. After each stands its place in the record (log_read stream \"task:{task}\" fromSeq).",
     both: " (changed on two devices at once: both count until the person keeps one)",
+    unsure: " (may have been replaced by the later [{by}], the person hasn't said yet: where the two differ, do as that one says)",
     news: "The page of what was agreed has changed; the rest of it stands:",
     off: "Take this one off.",
   },
 };
 
-/** Said on one thing's page: its name stands above their words (ws.ts), and the line means nothing without it. */
-const thingOf = (text: string) => /^> ([^\n]{1,60})\n\n/.exec(text)?.[1];
 /** The lines as the person's words make them, in the order things were first said: a newer line stands where the older one stood. */
 export function agreedLines(said: readonly SaidWord[]): AgreedLine[] {
   const own = said.filter((w) => w.own && !w.note && w.pieces);
@@ -53,25 +53,43 @@ export function agreedLines(said: readonly SaidWord[]): AgreedLine[] {
   const out = own.flatMap((w) =>
     w.pieces!.map((p) => {
       const was = p.part === firstOf(w) ? history(w, new Set()) : [];
-      const both = p.part === firstOf(w) && takes(w).some((id) => by.get(id)!.size > 1 && [...by.get(id)!].some((x) => edited.has(x)));
-      const line: AgreedLine = { id: `${wordId(w.text)}:${p.part}`, text: p.text, seq: w.seq, at: w.at, ...(w.agreed?.yes ? { yes: true } : w.agreed ? { edited: true } : {}), ...(was.length ? { was } : {}), ...(both ? { both: true } : {}), ...((a) => (a ? { about: a } : {}))(w.agreed ? undefined : thingOf(w.text)) };
+      const both = p.part === firstOf(w) ? takes(w).find((id) => by.get(id)!.size > 1 && [...by.get(id)!].some((x) => edited.has(x))) : undefined;
+      const line: AgreedLine = { id: `${wordId(w.text)}:${p.part}`, text: p.text, seq: w.seq, at: w.at, ...(w.agreed?.yes ? { yes: true } : w.agreed ? { edited: true } : {}), ...(was.length ? { was } : {}), ...(both ? { both } : {}), ...(w.thing ? { about: w.thing } : {}) };
       return { line, w, part: p.part };
     }),
   );
-  const root = (x: (typeof out)[number]) => Math.min(x.line.seq, ...(x.line.was ?? []).map((b) => b.seq));
+  // A later line that may take an earlier one's place stands right under it, and the two are one question.
+  const beside = new Map<string, AgreedLine>();
+  for (const x of out)
+    for (const m of x.part === firstOf(x.w) ? (x.w.maybe ?? []) : []) {
+      const old = out.find((o) => o.line.id === target(m))?.line;
+      if (!old || old.both || x.line.both || old === x.line) continue;
+      (old.both = x.line.both = old.id), (old.unsure = x.line.unsure = true);
+      beside.set(x.line.id, old);
+    }
+  const first = (l: AgreedLine) => Math.min(l.seq, ...(l.was ?? []).map((b) => b.seq));
+  const root = (x: (typeof out)[number]) => Math.min(first(x.line), first(beside.get(x.line.id) ?? x.line));
   return out.sort((a, b) => root(a) - root(b) || a.w.seq - b.w.seq || a.part - b.part).map((x) => x.line);
 }
 
 /** The page's version: the same lines in the same order are the same page. */
-export const pageOf = (lines: readonly AgreedLine[]): string => (lines.length ? createHash("sha256").update(lines.map((l) => `${l.id}${l.both ? "!" : ""}`).join(" ")).digest("hex").slice(0, 12) : "");
+export const pageOf = (lines: readonly AgreedLine[]): string => (lines.length ? createHash("sha256").update(lines.map((l) => `${l.id}${l.unsure ? "?" : l.both ? "!" : ""}`).join(" ")).digest("hex").slice(0, 12) : "");
 
+/** What an agent has to know of a line that isn't settled. */
+const open = (lines: readonly AgreedLine[], l: AgreedLine, lang: LangTag): string => {
+  const w = words(W, lang);
+  if (!l.unsure) return l.both ? w.both : "";
+  return l.id === l.both ? fill(w.unsure, { by: String(lines.find((x) => x.both === l.both && x.id !== l.id)?.seq ?? "") }) : "";
+};
 /** As an agent reads it: whole, word for word, never cut. */
 export function pageText(lines: readonly AgreedLine[], taskId: string, lang: LangTag): string {
   const w = words(W, lang);
-  return lines.length ? `${fill(w.head, { task: taskId })}\n${lines.map((l) => `- ${l.about ? `(${l.about}) ` : ""}${l.text}${l.both ? w.both : ""} [${l.seq}]`).join("\n")}` : "";
+  return lines.length ? `${fill(w.head, { task: taskId })}\n${lines.map((l) => `- ${l.about ? `(${l.about}) ` : ""}${l.text}${open(lines, l, lang)} [${l.seq}]`).join("\n")}` : "";
 }
 /** The same lines as what a session is held to, by name: what is new or gone since it read them is told by keeps.recordFor. */
-export const pageRules = (lines: readonly AgreedLine[], lang: LangTag): Rule[] => lines.map((l) => ({ key: `page:${l.id}`, text: `${l.about ? `(${l.about}) ` : ""}${l.text}${l.both ? words(W, lang).both : ""}` }));
+export const pageRules = (lines: readonly AgreedLine[], lang: LangTag): Rule[] => lines.map((l) => ({ key: `page:${l.id}`, text: `${l.about ? `(${l.about}) ` : ""}${l.text}${open(lines, l, lang)}` }));
+/** What of the page a session is given with the text of the things it is on. The version names both, so what it read is written down as heard. */
+export const withThings = (v: string, things: readonly { id: string }[]): string => [v, ...things.map((t) => t.id)].join(" ");
 /** The messages whose words the page has: the newest few still go whole beside it, for what was just asked may be on its way. */
 export const onPage = (said: readonly SaidWord[]): Set<number> => new Set(said.filter((w) => !w.note && !w.keep).slice(3).filter((w) => w.own && w.pieces).map((w) => w.seq));
 export const pageNews = (lang: LangTag) => words(W, lang).news;
@@ -81,6 +99,8 @@ export interface Agreed {
   view(taskId: string): AgreedPage;
   /** The person's change on the page. `id`: the line it replaces; without `text` that line comes off. */
   edit(taskId: string, o: { id?: string; text?: string; clientId?: string }): { ok: boolean };
+  /** Of two lines that may be one, the person keeps both: neither takes the other's place. */
+  keepBoth(taskId: string, id: string): boolean;
   /** Ducter suggests a line. Refused: not its to add any more, or it says nothing new. */
   suggest(taskId: string, o: { text: string; over?: string[] }): boolean;
   /** The person's answer to a suggestion. */
@@ -89,6 +109,8 @@ export interface Agreed {
   hasRead(taskId: string, whole: string): boolean;
   /** The version its session has read last. */
   readBy(taskId: string): string | undefined;
+  /** What its session held at that place in the Log: the page, the things it was given the text of, and where it last lost what it had. */
+  heldAt(taskId: string, seq: number): { page: boolean; things: Set<string>; lost: number };
   stop(): void;
 }
 
@@ -103,7 +125,8 @@ export function createAgreed(o: {
   lang: () => LangTag;
 }): Agreed {
   const { log } = o;
-  const read = new Map<string, string>();
+  /** What each session read, in order; "": it lost it all. A page's version, then the things whose text came with it. */
+  const read = new Map<string, { seq: number; v: string }[]>();
   const asks = new Map<string, AgreedAsk[]>();
   const take = (e: LogEvent) => {
     if (e.kind === "agreed") {
@@ -113,7 +136,7 @@ export function createAgreed(o: {
     } else if (e.kind === "task_event") {
       const b = e.body as Bodies["task_event"];
       const raw = b.raw as { readPage?: unknown; agreed?: AgreedMark } | undefined;
-      if (typeof raw?.readPage === "string") read.set(b.taskId, raw.readPage);
+      if (typeof raw?.readPage === "string") read.set(b.taskId, [...(read.get(b.taskId) ?? []), { seq: e.seq, v: raw.readPage }]);
       const yes = raw?.agreed?.yes;
       if (yes) asks.set(b.taskId, (asks.get(b.taskId) ?? []).filter((a) => a.id !== yes));
     }
@@ -127,7 +150,18 @@ export function createAgreed(o: {
     for (const e of [...log.read({ stream, limit: ALL, kinds: ["agreed"] }), ...log.read({ stream, limit: ALL, kinds: ["task_event"], has: ["readPage", "agreed"] })].sort((a, b) => a.seq - b.seq)) take(e);
   };
   const off = log.subscribe((e) => loaded.has((e.body as { taskId?: string } | undefined)?.taskId ?? "") && take(e));
-  const readBy = (taskId: string) => (load(taskId), read.get(taskId));
+  const readBy = (taskId: string) => (load(taskId), read.get(taskId)?.at(-1)?.v.split(" ")[0]);
+  const heldAt = (taskId: string, seq: number) => {
+    load(taskId);
+    const out = { page: false, things: new Set<string>(), lost: 0 };
+    for (const x of read.get(taskId) ?? []) {
+      if (x.seq >= seq) break;
+      const [page, ...things] = x.v.split(" ");
+      if (!x.v) out.things.clear(), (out.page = false), (out.lost = x.seq);
+      else (out.page ||= !!page), things.forEach((t) => out.things.add(t));
+    }
+    return out;
+  };
   const asksOf = (taskId: string) => (load(taskId), asks.get(taskId) ?? []);
 
   const lines = (taskId: string) => agreedLines(o.said(taskId));
@@ -151,6 +185,7 @@ export function createAgreed(o: {
     lines,
     hasRead,
     readBy,
+    heldAt,
     view(taskId) {
       const said = o.said(taskId);
       const all = agreedLines(said);
@@ -175,6 +210,19 @@ export function createAgreed(o: {
       if (own === was) return { ok: true };
       write(taskId, own ?? "", { ...(was ? { was } : {}), ...(own === undefined ? { off: true } : {}) }, id === undefined ? [] : [id], clientId);
       return { ok: true };
+    },
+    keepBoth(taskId, id) {
+      const pair = lines(taskId).filter((l) => l.unsure && l.both === id).map((l) => l.id);
+      if (!pair.length || !o.shown(taskId)) return false;
+      // The reading that wondered is written again without its doubt, by the person's hand: the newest one of a message counts.
+      const readings = new Map(log.read({ stream: `task:${taskId}`, kinds: ["said_read"], limit: ALL }).map((e) => ((b) => [b.word, b] as const)(e.body as Bodies["said_read"])));
+      for (const r of readings.values()) {
+        const rest = r.maybe?.filter((m) => !(`${m.word}:${m.part}` === id && pair.some((x) => x.startsWith(`${r.word}:`))));
+        if (!r.maybe || rest!.length === r.maybe.length) continue;
+        const { maybe: _, ...b } = r;
+        log.append({ stream: `task:${taskId}`, origin: "user", kind: "said_read", body: { ...b, ...(rest!.length ? { maybe: rest } : {}) }, ...((p) => (p ? { persona: p } : {}))(o.persona(taskId)) } as never);
+      }
+      return true;
     },
     suggest(taskId, { text, over = [] }) {
       const own = tidy(text);

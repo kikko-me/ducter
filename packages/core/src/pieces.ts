@@ -9,8 +9,8 @@
 // A reading says how far it got (fresh). What the person or a checking task said and nobody has read yet is never
 // passed over, however long no reading works: until it is read nothing is finished and no thing is named.
 import {
-  emptyPieces, enough, foldPieces, isOpen, LIST_MOST, LIST_READS, TICKS_MOST,
-  type Bodies, type LogEvent, type Piece, type PieceChange, type PieceProof, type PiecesEvent, type PiecesRecord, type PiecesWill,
+  emptyPieces, enough, fill, foldPieces, isOpen, LIST_MOST, LIST_READS, TICKS_MOST, words,
+  type Bodies, type LangTag, type LogEvent, type Piece, type PieceChange, type PieceProof, type PiecesEvent, type PiecesRecord, type PiecesWill,
 } from "@ducter/protocol";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
@@ -37,8 +37,23 @@ const BACK_OFF_MS = 10 * 60_000;
 const ALL = Number.MAX_SAFE_INTEGER;
 const OVER = new Set(["done", "dropped", "superseded", "failed"]);
 
+const W = {
+  zh: {
+    thing: "清单里的「{name}」，做完的标准：{done}",
+    asked: "对方要它时说的原话，旧的在前，一字没改（log_read stream \"task:{task}\" fromSeq）。照这些做，也照上面说好的每一条；报告做完之前，把两样都对一遍：",
+    gone: "（其中「{said}」已被后来的话代替）",
+  },
+  en: {
+    thing: "On the list, “{name}”. Done when: {done}",
+    asked: "What the person said when they asked for it, oldest first, word for word (log_read stream \"task:{task}\" fromSeq). Do it by these and by every line agreed above, and go through both before you report it done:",
+    gone: " (of this, “{said}” was replaced by later words)",
+  },
+};
+
 interface Line extends PieceLine {
   seq: number;
+  /** Which stretch of a long message. */
+  part?: number;
   at?: string;
   /** When the person said it. */
   spoke?: string;
@@ -86,6 +101,8 @@ export interface Pieces {
   visit(taskId: string): void;
   /** When they had it open before this time; undefined: never. */
   seen(taskId: string): string | undefined;
+  /** What a task is on, or has to read before its word on it counts, each with its own text: its name, when it is done, and the person's words that ask for it, word for word. */
+  texts(taskId: string, by: string, lang: LangTag): { id: string; name: string; text: string }[];
   /** The things of a plan the person gave: the list is there at once. */
   give(taskId: string, things: { name: string; done?: string; after?: string[] }[]): void;
   stop(): void;
@@ -96,7 +113,9 @@ export function createPieces(o: {
   tasks: Pick<CoreRegistry, "get" | "list">;
   clock?: Clock;
   /** The person's words to it that still hold, whoever carried them (said-so-far.ts). */
-  said: (taskId: string) => { seq: number; at: string; text: string; own: boolean }[];
+  said: (taskId: string) => { seq: number; at: string; text: string; own: boolean; /** Stretches of it that later words replaced. */ changed?: string[] }[];
+  /** What a task's session held at that place in the Log: what it lost in a compaction it holds again once it was given it (agreed.ts). */
+  held?: { thing: (by: string, id: string, said: readonly { seq: number }[], seq: number) => boolean; page: (by: string, taskId: string, seq: number) => boolean };
   /** Their own clock, so that "tomorrow" can be told. */
   zone?: () => string | undefined;
   /** Where in the Log they last pressed Stop or paused it, and didn't take that back. */
@@ -177,7 +196,7 @@ export function createPieces(o: {
   const parts = (text: string) => text.match(new RegExp(`[\\s\\S]{1,${THEIRS}}`, "g")) ?? [];
   /** What of the Log a reading may see, after `from`, oldest first. */
   function linesOf(taskId: string, from: number): Line[] {
-    const own = o.said(taskId).filter((w) => w.seq > from).flatMap((w) => parts(w.text).map((text): Line => ({ seq: w.seq, who: w.own ? "person" : "partner", spoke: w.at, said: clockOf(w.at), text })));
+    const own = o.said(taskId).filter((w) => w.seq > from).flatMap((w) => parts(w.text).map((text, part): Line => ({ seq: w.seq, part, who: w.own ? "person" : "partner", spoke: w.at, said: clockOf(w.at), text })));
     const opened = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 1 })[0];
     const first = opened && opened.seq > from && !own.some((l) => l.seq <= opened.seq) ? [{ seq: opened.seq, who: "maker" as const, text: `(what it was started with) ${(opened.body as Bodies["task_open"]).brief.slice(0, THEIRS)}` }] : [];
     const said = [taskId, ...helpers(taskId)].flatMap((id) =>
@@ -235,8 +254,11 @@ export function createPieces(o: {
       const pause = !!will && !will.go && see.length > 0 && see.every((l) => l === saidGo);
       if (pause && had && x.state !== "gone" && x.state !== "open") continue;
       const id = had?.id ?? `p${++n}`;
-      if (x.name) named.set(flat(x.name), id);
-      const c: PieceChange = { id, ...(x.name ? { name: x.name } : {}), ...(x.done ? { done: x.done } : {}), ...(x.note && !pause ? { note: x.note } : {}) };
+      // What the person asked for is put another way, or counts as done by less, on their word alone.
+      const mine = !had?.theirs || wished;
+      if (x.name && mine) named.set(flat(x.name), id);
+      const asks = pause ? [] : see.filter((l) => theirs(l) && (!had || x.done || x.note || x.state === "open"));
+      const c: PieceChange = { id, ...(x.name && mine ? { name: x.name } : {}), ...(x.done && mine ? { done: x.done } : {}), ...(asks.length ? { said: asks.map((l) => ({ seq: l.seq, part: l.part ?? 0 })) } : {}), ...(asks.length && !had?.theirs ? { theirs: true as const } : {}), ...(x.note && !pause ? { note: x.note } : {}) };
       const looked = [...new Set(see.flatMap((l) => (l.who === "other" && l.by ? [l.by] : [])))];
       if (looked.length) c.looked = looked;
       const heard = see.flatMap((l) => l.at ?? []).sort().at(-1);
@@ -256,12 +278,18 @@ export function createPieces(o: {
       if (edit && had?.state === "closed") {
         if (had.ticks < TICKS_MOST) c.state = x.state === "doing" ? "doing" : "made";
       } else if (x.state === "checked" || x.state === "made") {
-        const proof = proofOf(see, made, c.pr ?? had?.pr, edit ? edit.seq : 0, c.changed ?? had?.changed);
+        const proof = proofOf(taskId, see, made, c.pr ?? had?.pr, edit ? edit.seq : 0, c.changed ?? had?.changed);
         // Said to be checked by nobody a line names: it is made, and nobody has looked.
         if (x.state === "checked" && proof && had?.state !== "closed") (Object.assign(c, { state: "closed", proof }), delete c.changed);
         else if (had?.state !== "closed") c.state = "made";
       } else if (x.state && !(had && !isOpen(had) && !wished && !broken(had, x.state, see))) c.state = x.state === "gone" && !wished ? had?.state ?? "open" : x.state;
       if (c.state === "open" && wished) asked.add(id);
+      // Said to be finished by a session that no longer had what was asked for: it built from the name (work-engine.md §5). Not before it has read it.
+      const maker = c.state === "made" && had && had.state !== "made" ? see.findLast((l) => l.who === "maker" && l.by) : undefined;
+      if (maker && o.held && !o.held.thing(maker.by!, id, had!.said ?? [], maker.seq)) Object.assign(c, { state: "doing", owed: maker.by });
+      // Looked at by somebody who didn't have the page: a look at the thing alone passes what breaks a rule of all of it.
+      const blind = c.state === "made" && x.state === "checked" ? see.findLast((l) => l.good && l.by && !made.has(l.by) && !sawPage(taskId, l)) : undefined;
+      if (blind) c.owed = blind.by!;
       // Said of a thing that stays closed, a note would stand under its tick and say something else.
       if (had?.state === "closed" && !c.state) delete c.note;
       if (c.state && c.state !== "closed") {
@@ -291,9 +319,10 @@ export function createPieces(o: {
    * A look counts from a task that made none of it, when somebody else is known to have made it, and when it began
    * after the last change. A merge counts only for the pull request the thing is in.
    */
-  const proofOf = (see: Line[], made: Set<string>, pr: string | undefined, after: number, changed: string | undefined): PieceProof | undefined => {
+  const sawPage = (taskId: string, l: Line) => !o.held || o.held.page(l.by!, taskId, l.seq);
+  const proofOf = (taskId: string, see: Line[], made: Set<string>, pr: string | undefined, after: number, changed: string | undefined): PieceProof | undefined => {
     const same = (a: string, b: string) => (prIdentity(a) ?? a).toLowerCase() === (prIdentity(b) ?? b).toLowerCase() || (/^#\d+$/.test(a) && (prIdentity(b) ?? b).endsWith(a));
-    const other = see.findLast((l) => l.good && l.seq > after && made.size > 0 && !made.has(l.by!) && (!changed || lookBegan(l) >= Date.parse(changed)));
+    const other = see.findLast((l) => l.good && l.seq > after && made.size > 0 && !made.has(l.by!) && sawPage(taskId, l) && (!changed || lookBegan(l) >= Date.parse(changed)));
     if (other) return { kind: "check", seq: other.seq, by: other.by! };
     const merged = see.findLast((l) => l.who === "merged" && l.seq > after && pr && same(pr, l.pr!));
     if (merged) return { kind: "merged", seq: merged.seq, pr: merged.pr! };
@@ -457,6 +486,22 @@ export function createPieces(o: {
       if (of(taskId).list === (on ? "shown" : "off")) return;
       write({ taskId, by: "person", changes: [], list: on ? "shown" : "off" }, "user");
     },
+    texts(taskId, by, lang) {
+      const r = of(taskId);
+      const said = o.said(taskId);
+      const w = words(W, lang);
+      return r.pieces.flatMap((p) => {
+        if (!isOpen(p) || (r.on[by]?.id !== p.id && p.owed !== by)) return [];
+        const own = (p.said ?? []).flatMap(({ seq, part }) => {
+          const x = said.find((y) => y.seq === seq);
+          const text = x && parts(x.text)[part];
+          if (!text) return [];
+          const gone = x.changed?.filter((t) => text.includes(t)) ?? [];
+          return [`- ${clockOf(x.at)} [${seq}]: 「${text}」${gone.length ? fill(w.gone, { said: gone.join(" … ") }) : ""}`];
+        });
+        return [{ id: p.id, name: p.name, text: [fill(w.thing, { name: p.name, done: p.done || p.name }), ...(own.length ? [fill(w.asked, { task: taskId }), ...own] : [])].join("\n") }];
+      });
+    },
     say(taskId, id, good, note) {
       const p = of(taskId).pieces.find((x) => x.id === id);
       if (!p || (good ? p.state === "closed" : p.state === "open")) return false;
@@ -479,7 +524,7 @@ export function createPieces(o: {
       const ids = new Map(r.pieces.map((p) => [p.name, p.id]));
       let n = r.pieces.length;
       for (const t of things) if (!ids.has(t.name)) ids.set(t.name, `p${++n}`);
-      write({ taskId, by: "person", list: "shown", changes: things.map((t) => ({ id: ids.get(t.name)!, name: t.name, ...(t.done ? { done: t.done } : {}), after: (t.after ?? []).flatMap((a) => ids.get(a) ?? []) })) }, "user");
+      write({ taskId, by: "person", list: "shown", changes: things.map((t) => ({ id: ids.get(t.name)!, name: t.name, theirs: true as const, ...(t.done ? { done: t.done } : {}), after: (t.after ?? []).flatMap((a) => ids.get(a) ?? []) })) }, "user");
     },
     stop() {
       stopped = true;

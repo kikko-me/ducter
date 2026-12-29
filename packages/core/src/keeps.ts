@@ -3531,7 +3531,7 @@ export function createKeeps(o: {
       const apart = [...all.filter((x) => x.keep || x.held).map(ruleOfWord), ...rules, ...page];
       const keys = (xs: Rule[] | undefined) => (xs ?? []).map((x) => x.key);
       // What was said to the task holds too, whatever became of the same words in its Auto.
-      const still = [...keys(apart), ...keys(all.map(ruleOfWord)), ...keys(its.runs), ...(r.since?.told ?? []), ...(r.also ? [] : (r.since?.also ?? [])), ...(k ? [] : keys(r.since?.rules).filter((x) => !r.page || !x.startsWith("page:"))), ...(r.page ? [] : keys(r.since?.rules).filter((x) => x.startsWith("page:")))];
+      const still = [...keys(apart), ...keys(all.map(ruleOfWord)), ...keys(its.runs), ...(r.since?.told ?? []), ...keys(r.since?.rules).filter((x) => x.startsWith("page:thing:")), ...(r.also ? [] : (r.since?.also ?? [])), ...(k ? [] : keys(r.since?.rules).filter((x) => !r.page || !x.startsWith("page:"))), ...(r.page ? [] : keys(r.since?.rules).filter((x) => x.startsWith("page:")))];
       const pageNewsOf = (p: NonNullable<typeof r.page>, since: RecordMark) => {
         const had = since.rules.some((x) => x.key.startsWith("page:"));
         const bare = said.map((x) => ({ ...x, changed: undefined }));

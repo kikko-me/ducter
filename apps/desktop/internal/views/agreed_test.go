@@ -48,7 +48,7 @@ func agreedOn(l i18n.Lang, state string) func(*App, *ui.Tester, *pieceScreen) {
 		case "both":
 			was := []protocol.AgreedWas{{Text: p.Lines[2].Text, Seq: 102, At: p.Lines[2].At}}
 			a, b := line(8, w("打开跟旧版一样快就行。", "As fast as the old one is enough.")), line(9, w("打开要比旧版快一倍。", "It opens twice as fast as the old one."))
-			a.Was, a.Both, b.Was, b.Both = was, true, was, true
+			a.Was, a.Both, b.Was, b.Both = was, "w2:0", was, "w2:0"
 			p.Lines = []protocol.AgreedLine{p.Lines[0], p.Lines[1], a, b, p.Lines[3]}
 			readers(2, 1)
 		case "read":

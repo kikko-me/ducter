@@ -27,8 +27,10 @@ export interface AgreedLine {
   yes?: true;
   /** What stood there before, the newest first. */
   was?: AgreedWas[];
-  /** Another line took the place of the same older one (two devices at once): both stand until the person keeps one. */
-  both?: true;
+  /** It stands beside another that may be the one meant, and the person says which: lines with the same `both` are one question. */
+  both?: string;
+  /** Not two devices at once: the later line may take the earlier one's place, and a reading couldn't tell. On each of them; they may keep both. */
+  unsure?: true;
   /** The thing of the list it was said about, when it was said on that thing's page. */
   about?: string;
 }

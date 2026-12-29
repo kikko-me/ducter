@@ -1490,6 +1490,8 @@ export interface SendOpts {
   keep?: true;
   /** Ducter answers these words of the person's in the work's talk (core/src/front.ts); with asksNothing they start no turn, and go first with the next one. */
   front?: true;
+  /** The thing of the list these words of theirs were said about, by its name (said_so_far's `thing`): a fact beside the words. */
+  thing?: string;
 }
 
 export interface Runner {

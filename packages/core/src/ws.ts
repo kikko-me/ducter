@@ -291,7 +291,7 @@ export interface WsDeps {
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
-  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean; /** Ducter answers what is said about it as a whole (front.ts). */ front(taskId: string): boolean; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no", o: { id?: string; text?: string; clientId?: string }): boolean };
+  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean; /** Ducter answers what is said about it as a whole (front.ts). */ front(taskId: string): boolean; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
   /** D1137: after a group changed: a pin whose group holds one task or none is that task's again. */
@@ -1613,7 +1613,7 @@ export function createWsHandler(deps: WsDeps) {
         // maker, who answers it, with the thing's name above it. A command is the builder's agent's own.
         const thing = typeof f.piece === "string" ? deps.taskList?.of(f.taskId)?.items.find((i) => i.id === f.piece)?.name : undefined;
         const front = !thing && !f.text?.trimStart().startsWith("/") && !!deps.taskList?.front(f.taskId);
-        const say = (text: string) => r.send(f.taskId, thing ? `> ${thing}\n\n${text}` : text, mode, "user", f.clientId, media.length ? media : undefined, { cause: "person", ...(front ? { front: true as const, asksNothing: true } : {}) });
+        const say = (text: string) => r.send(f.taskId, thing ? `> ${thing}\n\n${text}` : text, mode, "user", f.clientId, media.length ? media : undefined, { cause: "person", ...(thing ? { thing } : {}), ...(front ? { front: true as const, asksNothing: true } : {}) });
         const before = taskQueue.get(f.taskId);
         let delivering: Promise<Delivery>;
         if (!before && !wanted.length && !lineQuotes.length) delivering = say(words([])).then((x) => x.delivered);
@@ -3915,7 +3915,7 @@ export function createWsHandler(deps: WsDeps) {
         return;
       }
       case "task_agreed": {
-        const op = (["edit", "yes", "no"] as const).find((x) => x === f.op);
+        const op = (["edit", "yes", "no", "both"] as const).find((x) => x === f.op);
         if (!op || typeof f.taskId !== "string") return;
         const id = typeof f.id === "string" ? f.id.slice(0, 80) : undefined;
         const clientId = typeof f.clientId === "string" ? f.clientId.slice(0, 80) : undefined;

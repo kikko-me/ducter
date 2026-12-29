@@ -756,7 +756,7 @@ func (a *App) listThingActs(c *ui.Context, task *store.Task, it *protocol.TaskLi
 			acts = append(acts, act{"again", it.ID})
 		}
 	}
-	if a.listReachable() && it.At != "done" && task.List != nil && task.List.Front {
+	if a.listReachable() && it.At != "done" && task.List != nil && task.List.Agreed != nil {
 		acts = append(acts, act{"talk", it.ID})
 	}
 	if len(acts) == 0 {

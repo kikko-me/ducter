@@ -43,7 +43,7 @@ import { computerName, manyComputers, taskWhere } from "./where.ts";
 import { rangeOf, topsOf } from "./vlist.ts";
 import { Menu, MenuItem, MenuSep } from "./menu.tsx";
 import { benchable, toggleBench } from "./workbench.tsx";
-import { ListSays } from "./work-list.tsx";
+import { AgreedSays, ListSays } from "./work-list.tsx";
 import { SentLines } from "./line-quotes.tsx";
 import { useCanFill, useFill } from "./wide.ts";
 import { GConfirm } from "./set-grid.tsx";
@@ -1110,8 +1110,10 @@ function YouWords({ text }: { text: string }) {
 
 function YouBubble({ task, b }: { task: Task; b: Extract<Block, { k: "you" }> }) {
   const r = steerReceipt(task, b.seq);
+  if (b.agreed) return <AgreedSays mark={b.agreed} text={b.text} />;
   return (
     <>
+      {b.about && <small class="you-about">{t("piece.to", b.about)}</small>}
       <div class="tx you" dir="auto">
         {b.media?.length ? <MediaBlock media={b.media} side="task" ctx={{ kind: "task", taskId: task.id }} /> : null}
         {/* D534: the person's words with their @ chips; what Ducter put after them for the agent is never shown. */}

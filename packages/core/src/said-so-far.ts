@@ -45,8 +45,12 @@ export interface SaidWord {
   outside?: true;
   /** The earlier pieces it put an end to, as it was read. */
   over?: { word: string; part: number }[];
+  /** The earlier pieces it may put an end to: two readings of it didn't agree (holds-ask.ts), and they hold. */
+  maybe?: { word: string; part: number }[];
   /** It came from 说好的 / What we agreed, the page (agreed.ts). */
   agreed?: AgreedMark;
+  /** Said about one thing of the work's list: its name, which stands above the words as a quoted line. */
+  thing?: string;
   /** The words the work was opened with. */
   opening?: true;
   /** Pictures that came with it. */
@@ -209,7 +213,7 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
     }
     const at = b.at ?? e.ts;
     const pictures = b.media?.filter((m) => m.type.startsWith("image/"));
-    const once = { ...(b.once ? { once: true as const } : {}), ...(pictures?.length ? { pictures } : {}), ...((b.raw as { outside?: unknown } | undefined)?.outside || e.origin === "import" ? { outside: true as const } : {}), ...((a) => (a ? { agreed: a } : {}))((b.raw as { agreed?: AgreedMark } | undefined)?.agreed) };
+    const once = { ...(b.once ? { once: true as const } : {}), ...(pictures?.length ? { pictures } : {}), ...((b.raw as { outside?: unknown } | undefined)?.outside || e.origin === "import" ? { outside: true as const } : {}), ...((a) => (a ? { agreed: a } : {}))((b.raw as { agreed?: AgreedMark } | undefined)?.agreed), ...((x) => (typeof x === "string" ? { thing: x } : {}))((b.raw as { thing?: unknown } | undefined)?.thing) };
     // D1198: a text of the partner's that keeps the two voices apart is read as the two.
     const m = own || !b.conversation ? undefined : readMarks(text);
     if (m) {
@@ -244,6 +248,7 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
         });
       if (changed.length) w.changed = changed;
       if (r.over?.length) w.over = r.over;
+      if (r.maybe?.length) w.maybe = r.maybe;
     }
   const shown = new Set([...whole(all)].map((w) => w.seq));
   for (const w of all) {

@@ -169,6 +169,15 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 			}
 			a.relayLine(c, task, fmt.Sprintf("relay:%s:%d", task.ID, p.Seq), line, more, a.promptAt(task, p), p.Text, true, p.Note)
 		case "you":
+			if p.Agreed != nil {
+				a.agreedSaid(c, p)
+				break
+			}
+			if p.About != "" {
+				ui.Row(c.Key("you-about")).Justify(ui.End).MinWidth(0).Children(func() {
+					uiText(c, a.L.T("piece.to", p.About)).FontSize(a.T.SM).TextColor(a.T.InkMuted).MinWidth(0)
+				})
+			}
 			a.sentBubble(c, p.Text, p.Quoted, task.SendFor(p.Seq), queued, p.Media...)
 			a.steerReceipt(c, task, p.Seq) // D325
 			if p.Full > 0 {

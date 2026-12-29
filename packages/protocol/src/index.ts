@@ -1159,7 +1159,7 @@ export interface Bodies {
    * (from, to in its text) the work is held to from here on, and which earlier pieces it puts an end to.
    * word: the message, by its own words (the same words by two doors are one). holds []: over once done.
    */
-  said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[] };
+  said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[]; /** Earlier pieces it may put an end to: two readings didn't agree. They hold, and the page (agreed.ts) asks. */ maybe?: { word: string; part: number }[] };
   /** The list a big piece of work is held to (pieces.ts): what a reading, the person or Ducter changed in it. */
   pieces: import("./pieces.ts").PiecesEvent;
   /** 说好的 / What we agreed: a line Ducter suggests for the page, or the person's no to it (agreed.ts). */
@@ -2440,7 +2440,7 @@ export type ClientFrame =
   // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id).
   | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string }
   // 说好的 / What we agreed. edit: `id` the line it replaces (none: a new line), `text` its new words (none: it comes off). yes, no: to a line Ducter suggests.
-  | { t: "task_agreed"; taskId: string; op: "edit" | "yes" | "no"; id?: string; text?: string; clientId?: string }
+  | { t: "task_agreed"; taskId: string; op: "edit" | "yes" | "no" | /** of two lines that may be one (AgreedLine.unsure; `id` their `both`): both stay */ "both"; id?: string; text?: string; clientId?: string }
   // Devices and abilities (D43, D51): "devices" answers with a devices frame and keeps the
   // socket subscribed (a fresh frame whenever a device or an ability changes). "ability" adds
   // (on: true, 装上) or removes (on: false, 取下) an ability on a device; it is answered with
@@ -3070,7 +3070,7 @@ export type ServerFrame =
   // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more).
   | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string; ok: boolean }
   // The answer to a task_agreed, to the socket that sent it, after the fresh page. not ok: that line is not there, or it says nothing.
-  | { t: "task_agreed_done"; taskId: string; op: "edit" | "yes" | "no"; id?: string; clientId?: string; ok: boolean }
+  | { t: "task_agreed_done"; taskId: string; op: "edit" | "yes" | "no" | "both"; id?: string; clientId?: string; ok: boolean }
   | { t: "mention_list"; id: string; items: import("./mentions.ts").MentionItem[] } // D534
   | { t: "slash_list"; id: string; taskId?: string; entries: import("./mentions.ts").SlashEntry[]; /** the task's agent, for the section's name */ harness?: string; /** #295: the computer the entries were read on (a worker's id), for the client's cache key. */ device?: string; /** #295: the folder a New task's entries were read in (echoed, so a client's key is self-describing). */ cwd?: string; /** D782: what the home knew at once; the agent's own catalog is still being read and a second slash_list with the same id follows (without pending). */ pending?: true } // D534
   /** D1161: how a task_terminal went; where it stands is on its card. */

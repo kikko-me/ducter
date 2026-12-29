@@ -86,13 +86,16 @@ type AgreedPage struct {
 
 // AgreedLine is one line, with where it was said and what stood there before.
 type AgreedLine struct {
-	ID    string      `json:"id"`
-	Text  string      `json:"text"`
-	Seq   int64       `json:"seq"`
-	At    string      `json:"at"`
-	Was   []AgreedWas `json:"was,omitempty"`
-	Both  bool        `json:"both,omitempty"`  // two devices changed the same line: both stand
-	About string      `json:"about,omitempty"` // the thing it was said about
+	ID   string      `json:"id"`
+	Text string      `json:"text"`
+	Seq  int64       `json:"seq"`
+	At   string      `json:"at"`
+	Was  []AgreedWas `json:"was,omitempty"`
+	// Both: it stands beside another that may be the one meant: lines with the same Both are one question.
+	// Unsure: not two devices at once, but a later line that may take this one's place, or this may be it.
+	Both   string `json:"both,omitempty"`
+	Unsure bool   `json:"unsure,omitempty"`
+	About  string `json:"about,omitempty"` // the thing it was said about
 }
 
 // AgreedWas is an older version of a line, newest first.
@@ -100,6 +103,14 @@ type AgreedWas struct {
 	Text string `json:"text"`
 	Seq  int64  `json:"seq"`
 	At   string `json:"at"`
+}
+
+// AgreedMark is on the person's message when it came from the page: the line it took the place of,
+// that it only took one off, or the suggestion they said yes to.
+type AgreedMark struct {
+	Was string `json:"was,omitempty"`
+	Off bool   `json:"off,omitempty"`
+	Yes string `json:"yes,omitempty"`
 }
 
 // AgreedAsk is a line Ducter suggests; Over: the lines it would stand in place of.
@@ -110,7 +121,7 @@ type AgreedAsk struct {
 	Over []string `json:"over,omitempty"`
 }
 
-// TaskAgreedReq changes the page: edit (ID and Text; no ID: a new line; no Text: take it off), yes or no to a suggestion.
+// TaskAgreedReq changes the page: edit (ID and Text; no ID: a new line; no Text: take it off), yes or no to a suggestion, both (ID: the lines' Both): the two stay.
 type TaskAgreedReq struct {
 	T        string `json:"t"` // "task_agreed"
 	TaskID   string `json:"taskId"`

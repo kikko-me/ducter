@@ -14,6 +14,7 @@ import { FRONT_MS } from "../src/front.ts";
 import { frontPrompt, type FrontAnswer, type FrontFacts } from "../src/front-ask.ts";
 import type { HoldsAsk } from "../src/holds-ask.ts";
 import { wordId } from "../src/said-so-far.ts";
+import type { PieceRead, PiecesFacts } from "../src/pieces-ask.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 class Sess implements HarnessSession {
@@ -78,7 +79,7 @@ afterEach(async () => {
 const flush = async (n = 40) => {
   for (let i = 0; i < n; i++) await tick();
 };
-type World = { agent: Agent; facts: FrontFacts[]; front?: (f: FrontFacts) => Promise<FrontAnswer> | FrontAnswer; holds: HoldsAsk; on: boolean };
+type World = { agent: Agent; facts: FrontFacts[]; front?: (f: FrontFacts) => Promise<FrontAnswer> | FrontAnswer; holds: HoldsAsk; on: boolean; noFront?: true; /** What a reading of the reports says of the list. */ read?: (f: PiecesFacts) => PieceRead[] };
 
 function boot(dir: string, at: number, w: World) {
   const clock = new FakeClock(at);
@@ -86,7 +87,7 @@ function boot(dir: string, at: number, w: World) {
   const core = startCore({
     decide: { backend: () => ({ id: "model", read: async () => ({ pick: "A" }) }) },
     dataDir: dir, port: 0, batchMs: 5, push: false, browser: false, clock, holdsAsk: w.holds,
-    pieces: { on: w.on, ask: async () => ({ things: [] }), front: async (f: FrontFacts) => (w.facts.push(f), w.front ? w.front(f) : { answer: "Two of six are done." }) },
+    pieces: { on: w.on, ask: async (f: PiecesFacts) => ({ things: w.read?.(f) ?? [] }), ...(w.noFront ? {} : { front: async (f: FrontFacts) => (w.facts.push(f), w.front ? w.front(f) : { answer: "Two of six are done." }) }) },
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
   } as never);
   core.setPartner({ onTrigger: () => {} });
@@ -226,12 +227,153 @@ test("two devices changing the same line: both stand and both are shown, until t
   expect(h.agreed.edit(T, { id, text: "Under two seconds is fine.", clientId: "mac-1" })).toEqual({ ok: true });
   expect(h.agreed.edit(T, { id, text: "Under half a second.", clientId: "phone-1" })).toEqual({ ok: true });
   expect(h.agreed.edit(T, { id, text: "Under half a second.", clientId: "phone-1" })).toEqual({ ok: true }); // resent: once
-  expect(h.agreed.lines(T).map((l) => [l.text, l.both])).toEqual([["Under two seconds is fine.", true], ["Under half a second.", true]]);
+  expect(h.agreed.lines(T).map((l) => [l.text, l.both])).toEqual([["Under two seconds is fine.", id], ["Under half a second.", id]]);
   expect(h.core.record!(T).text).toContain("changed on two devices at once");
   h.agreed.edit(T, { id: h.agreed.lines(T)[0]!.id });
   expect(h.agreed.lines(T).map((l) => [l.text, l.both])).toEqual([["Under half a second.", undefined]]);
   h.agreed.edit(T, { id: h.agreed.lines(T)[0]!.id, text: "Under a second." });
   expect(h.agreed.lines(T).map((l) => [l.text, l.both, l.was?.length])).toEqual([["Under a second.", undefined, 2]]);
+});
+
+test("a line that may have ended another: both stand as one question, the makers are told which holds, and the person's answer lasts", async () => {
+  const LOUD = "Leave the sounds out.", QUIET = "Some quiet sounds would be nice.";
+  const { h, again } = await start({
+    holds: async (q) => ({ holds: [[0, q.message.text.length]], ...(q.message.text === QUIET ? { maybe: q.list.filter((l) => l.text === LOUD).map(({ word, part }) => ({ word, part })) } : {}) }),
+  });
+  h.person(LOUD);
+  await settle(h);
+  h.person("The basket keeps its things.");
+  await settle(h);
+  h.person(QUIET);
+  await settle(h);
+  const lines = h.agreed.lines(T);
+  const [a, b] = lines.filter((l) => l.unsure);
+  // Side by side, the later one right under the one it may replace.
+  expect(lines.slice(-3).map((l) => l.text)).toEqual([LOUD, QUIET, "The basket keeps its things."]);
+  expect([a!.both, b!.both]).toEqual([a!.id, a!.id]);
+  expect(h.core.record!(T).text).toContain(`${LOUD} (may have been replaced by the later [${b!.seq}]`);
+  expect(h.core.record!(T).text).not.toContain(`${QUIET} (may`);
+  expect(h.agreed.keepBoth(T, "nope:0")).toBe(false);
+  expect(h.agreed.keepBoth(T, a!.both!)).toBe(true);
+  expect(h.agreed.keepBoth(T, a!.both!)).toBe(false); // answered once
+  expect(h.agreed.lines(T).filter((l) => l.unsure || l.both)).toEqual([]);
+  const back = await again(h);
+  await settle(back);
+  expect(back.agreed.lines(T).filter((l) => l.unsure || l.both)).toEqual([]);
+  expect(back.lines()).toEqual(expect.arrayContaining([LOUD, QUIET]));
+});
+
+test("of two that may be one, keeping the later takes the earlier off, and nothing is asked any more", async () => {
+  const LOUD = "Leave the sounds out.", QUIET = "Some quiet sounds would be nice.";
+  const { h } = await start({
+    holds: async (q) => ({ holds: [[0, q.message.text.length]], ...(q.message.text === QUIET ? { maybe: q.list.filter((l) => l.text === LOUD).map(({ word, part }) => ({ word, part })) } : {}) }),
+  });
+  h.person(LOUD);
+  h.person(QUIET);
+  await settle(h);
+  h.agreed.edit(T, { id: h.agreed.lines(T).find((l) => l.text === LOUD)!.id });
+  expect(h.agreed.lines(T).filter((l) => l.unsure || l.both || l.text === LOUD)).toEqual([]);
+  expect(h.lines()).toContain(QUIET);
+});
+
+test("without its own switch Ducter doesn't answer in the work's talk: the maker does, as in any task, and the page is there", async () => {
+  const { h, w, s } = await start({ noFront: true });
+  h.person("Is Home done?");
+  await settle(h);
+  expect([w.facts, h.answers(), h.core.front, h.list().front]).toEqual([[], [], undefined, undefined]);
+  expect(s().read.at(-1)).toContain("Is Home done?");
+  expect(s().read.join("\n")).not.toContain(FRONT_NOTE);
+  expect(h.lines()).toContain(WANT);
+});
+
+const LARGE = "Search has to find words inside pictures too, and show the picture beside the hit.";
+/** Work whose reader takes each line by who wrote it: what a thing is asked for in, what its maker or a checker says of it. */
+const reading = (say: (l: PiecesFacts["lines"][number], i: number) => PieceRead[]) => (f: PiecesFacts) => f.lines.flatMap((l, i) => say(l, i + 1));
+const look = async (h: Home) => {
+  h.clock.advance(11 * 60_000);
+  await settle(h);
+  await h.core.pieces!.fresh(T);
+  await settle(h);
+};
+const thing = (h: Home, name: string) => h.core.pieces!.of(T).pieces.find((p) => p.name === name)!;
+const report = (h: Home, id: string, summary: string, state = "progress") => h.say("report", id, { state, summary, questions: [], evidence: [] });
+const SEARCH = NAMES.indexOf("Search") + 1;
+
+test("a session that lost what was asked for in a thing can't report it done: it gets the words whole and says it again", async () => {
+  const { h, s } = await start({ noFront: true, harness: "claude-code", read: reading((l, i) => [
+    ...(l.text === LARGE ? [{ n: SEARCH, note: "pictures too", state: "open" as const, see: [i] }] : []),
+    ...(l.who === "maker" && l.text.includes("Search is finished") ? [{ n: SEARCH, state: "made" as const, see: [i] }] : []),
+  ]) });
+  h.person(LARGE);
+  await look(h);
+  await compact(h, s());
+  const n = s().read.length;
+  report(h, T, "Search is finished.");
+  await look(h);
+  expect([thing(h, "Search").state, thing(h, "Search").owed]).toEqual(["doing", T]);
+  const got = last(s(), n);
+  expect(got).toContain(`「${LARGE}」`);
+  expect(got).toContain("“Search” as finished, but what the person asked for there was no longer in your context");
+  report(h, T, "Compared: Search is finished.");
+  await look(h);
+  expect([thing(h, "Search").state, thing(h, "Search").owed]).toEqual(["made", undefined]);
+});
+
+test("a session that lost nothing is believed at once; one that says which thing it is on gets that thing's words with it", async () => {
+  const { h, s } = await start({ noFront: true, harness: "claude-code", read: reading((l, i) => [
+    ...(l.text === LARGE ? [{ n: SEARCH, note: "pictures too", state: "open" as const, see: [i] }] : []),
+    ...(l.who === "maker" ? NAMES.flatMap((name, k) => (l.text.includes(`${name} is finished`) ? [{ n: k + 1, state: "made" as const, see: [i] }] : l.text.includes(`on ${name}`) ? [{ n: k + 1, state: "doing" as const, now: true, see: [i] }] : [])) : []),
+  ]) });
+  h.person(LARGE);
+  await look(h);
+  report(h, T, "Home is finished.");
+  await look(h);
+  expect(thing(h, "Home").state).toBe("made");
+  await compact(h, s());
+  const n = s().read.length;
+  report(h, T, "Now on Search.");
+  await look(h);
+  expect(last(s(), n)).toContain(`「${LARGE}」`);
+  report(h, T, "Search is finished.");
+  await look(h);
+  expect(thing(h, "Search").state).toBe("made");
+  // It empties again: what it is given back holds what it is on, and not the rest of the list.
+  report(h, T, "Now on Search.");
+  expect(h.core.record!(T).text.split(LARGE).length).toBeGreaterThan(1);
+});
+
+test("what the person asked for is not put another way by a session: neither what counts as done, nor their page", async () => {
+  const { h } = await start({ noFront: true, read: reading((l, i) => (l.who === "maker" ? [{ n: SEARCH, name: "Titles search", done: "titles are found", see: [i] }] : [])) });
+  const before = h.lines();
+  report(h, T, "Pictures are too slow to search, so Search now means titles only, and I wrote that into RULES.md.");
+  await look(h);
+  expect([thing(h, "Search").name, thing(h, "Search").done]).toEqual(["Search", "Search is live"]);
+  expect(h.lines()).toEqual(before);
+  const page = h.core.record!(T).text;
+  expect(page).toContain("When something you were given seems to go against a line, ask the person");
+  expect(page).toContain("A copy of them in a file of the repository is only for reading");
+});
+
+test("a look that never had the page ticks nothing; with the page it does", async () => {
+  const { h, w, s } = await start({ noFront: true, read: reading((l, i) => [
+    ...(l.who === "maker" && l.text.includes("Prices is finished") ? [{ n: NAMES.indexOf("Prices") + 1, state: "made" as const, see: [i] }] : []),
+    ...(l.who === "other" ? [{ n: NAMES.indexOf("Prices") + 1, state: "checked" as const, see: [i] }] : []),
+  ]) });
+  report(h, T, "Prices is finished.");
+  await look(h);
+  const c = await helper(h, w);
+  // Its own words are lost to it, and it answers before it was given anything again.
+  h.say("task_event", H, { role: "system", from: "runner", raw: { readPage: "" } });
+  const n = c.read.length;
+  report(h, H, "Prices is good: it does what it was to do.", "done");
+  await look(h);
+  expect([thing(h, "Prices").state, thing(h, "Prices").owed]).toEqual(["made", H]);
+  expect(last(c, n)).toContain("“Prices” as good without what was agreed for the whole work");
+  h.say("task_event", H, { role: "system", from: "runner", raw: { readPage: "0123456789ab" } });
+  report(h, H, "Compared with every line too: Prices is good.", "done");
+  await look(h);
+  expect(thing(h, "Prices").state).toBe("closed");
+  expect(s().read.join("\n")).not.toContain("as good without");
 });
 
 test("forty lines are given whole; past that Ducter adds nothing, only puts together", async () => {
@@ -416,7 +558,9 @@ test("an app from before the page reads the same talk: an edit is a message with
   h.agreed.edit(T, { id: h.agreed.lines(T)[0]!.id, text: "Under two seconds." });
   await settle(h);
   const blocks = blocksOf("codex", h.core.log.read({ stream: `task:${T}`, limit: 1000 }), true);
-  expect(blocks.filter((b) => b.k === "you" || b.k === "voice").map((b) => ("text" in b ? b.text : "")).filter((t) => t !== "On it.")).toEqual(["How far is it?", "Two of six are done.", `> ${WANT}\n\nUnder two seconds.`]);
+  expect(blocks.filter((b) => b.k === "you" || b.k === "voice").map((b) => ("text" in b ? b.text : "")).filter((t) => t !== "On it.")).toEqual(["How far is it?", "Two of six are done.", "Under two seconds."]);
+  expect(blocks.findLast((b) => b.k === "you")).toMatchObject({ agreed: { was: WANT } }); // the old line is a fact beside the words, never a ">" on screen
+  expect(h.events().findLast((e) => e.role === "user" && e.from === "user")!.text).toBe(`> ${WANT}\n\nUnder two seconds.`); // what an app from before shows
   expect(h.list().decided!.map((d) => d.text)).toContain("Under two seconds.");
 });
 

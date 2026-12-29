@@ -1,7 +1,9 @@
 package views
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -30,10 +32,10 @@ func (a *App) agreedSend(task *store.Task, op, id, text string) {
 	a.send(protocol.TaskAgreedReq{T: "task_agreed", TaskID: task.ID, Op: op, ID: id, Text: text, ClientID: fmt.Sprintf("a%d-%d", a.Now().UnixMilli(), a.nextClient)})
 }
 
-// agreedTwins are the versions of one line two devices made at once.
+// agreedTwins are the lines that are one question: made on two devices at once, or a later one that may take an earlier one's place.
 func agreedTwins(p *protocol.AgreedPage, l protocol.AgreedLine) (out []protocol.AgreedLine) {
 	for _, x := range p.Lines {
-		if x.Both && len(x.Was) > 0 && len(l.Was) > 0 && x.Was[0].Seq == l.Was[0].Seq && x.Was[0].Text == l.Was[0].Text {
+		if x.Both != "" && x.Both == l.Both {
 			out = append(out, x)
 		}
 	}
@@ -82,18 +84,20 @@ func (a *App) agreedPage(c *ui.Context, task *store.Task, v *protocol.TaskListVi
 				}
 				a.agreedLine(c, task, p, l)
 			}
-			// Two versions of one line are never in a fold: they wait for the person.
-			var rest []protocol.AgreedLine
+			// What was said last matters most, so the fold holds the earliest; and never two lines that wait for the person.
+			bySeq := slices.Clone(p.Lines)
+			slices.SortFunc(bySeq, func(x, y protocol.AgreedLine) int { return cmp.Compare(y.Seq, x.Seq) })
+			var rest, shown []protocol.AgreedLine
 			found := edit == nil || edit.id == ""
-			for i, l := range p.Lines {
+			for _, l := range p.Lines {
 				if edit != nil && edit.id == l.ID {
 					found = true
 				}
-				if len(p.Lines) > agreedLinesShown+1 && i >= agreedLinesShown && !l.Both {
+				if len(p.Lines) > agreedLinesShown+1 && l.Both == "" && l.Seq <= bySeq[agreedLinesShown].Seq {
 					rest = append(rest, l)
 					continue
 				}
-				line(l)
+				shown = append(shown, l)
 			}
 			if len(rest) > 0 {
 				key := "pieces:" + task.ID + ":agreed"
@@ -105,6 +109,9 @@ func (a *App) agreedPage(c *ui.Context, task *store.Task, v *protocol.TaskListVi
 						line(l)
 					}
 				}
+			}
+			for _, l := range shown {
+				line(l)
 			}
 			if edit != nil && (edit.id == "" || !found) {
 				a.agreedEditor(c, task, edit, nil, !found)
@@ -130,7 +137,7 @@ func (a *App) agreedLine(c *ui.Context, task *store.Task, p *protocol.AgreedPage
 		if a.pageLine(c, l.ID, l.Text, a.L.T("agreed.edit")) {
 			a.pieces.edit = &agreedEdit{task: task.ID, id: l.ID, text: l.Text, focus: true}
 		}
-		if l.Both && a.listReachable() {
+		if l.Both != "" && a.listReachable() {
 			ui.Box(c.Key("keep")).Shrink(0).Margin(t.S1, t.S4, t.S1, 0).Children(func() {
 				if a.buttonFor(c, a.L.T("agreed.keep"), l.Text, btnSecondary, t.ControlSM, t.Surface) {
 					for _, x := range twins {
@@ -142,10 +149,17 @@ func (a *App) agreedLine(c *ui.Context, task *store.Task, p *protocol.AgreedPage
 			})
 		}
 	})
-	if l.Both && len(twins) > 0 && twins[len(twins)-1].ID == l.ID {
+	if l.Unsure && twins[len(twins)-1].ID == l.ID {
+		ui.Row(c.Key("unsure:"+l.ID)).Gap(t.S3).Wrap().AlignItems(ui.Center).Padding(0, t.S4, t.S2, t.S4).MinWidth(0).Children(func() {
+			uiText(c, a.L.T("agreed.unsure")).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.5)).Shrink(1).MinWidth(0)
+			if a.listReachable() && a.quietButton(c, "agreed:both:"+l.ID, a.L.T("agreed.keep.both"), "", true, 0) {
+				a.agreedSend(task, "both", l.Both, "")
+			}
+		})
+	} else if l.Both != "" && !l.Unsure && twins[len(twins)-1].ID == l.ID {
 		uiText(c.Key("both:"+l.ID), a.L.T("agreed.both")).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.5)).Padding(0, t.S4, t.S2, t.S4).MinWidth(0)
 	} else if l.About != "" {
-		uiText(c.Key("about:"+l.ID), a.L.T("piece.to", l.About)).FontSize(t.SM).TextColor(t.InkMuted).Padding(0, t.S4, t.S2, t.S4).MinWidth(0)
+		uiText(c.Key("about:"+l.ID), a.L.T("agreed.only", l.About)).FontSize(t.SM).TextColor(t.InkMuted).Padding(0, t.S4, t.S2, t.S4).MinWidth(0)
 	}
 }
 
@@ -207,15 +221,20 @@ func (a *App) agreedEditor(c *ui.Context, task *store.Task, e *agreedEdit, l *pr
 			if l == nil {
 				return
 			}
-			if a.quietButton(c, "agreed:seen", a.L.T("agreed.seen"), "", true, 0) {
-				a.pieces.edit = nil
-				a.tpage.jump = &jumpTo{task: task.ID, seq: l.Seq, near: true}
-			}
+			// The rest is seldom wanted, and never beside Save: under the one ⋯.
 			ui.Box(c.Key("sp")).Grow(1)
-			if a.listReachable() && a.quietButton(c, "agreed:off", a.L.T("agreed.off"), "", true, 0) {
-				a.agreedSend(task, "edit", l.ID, "")
-				a.pieces.edit = nil
-			}
+			a.menuMark(c, "agreed:more", a.L.T("agreed.acts"), t.ControlSM, func(m *ui.Menu) {
+				if m.Item(a.L.T("agreed.seen")).Chosen() {
+					a.pieces.edit = nil
+					a.tpage.jump = &jumpTo{task: task.ID, seq: l.Seq, near: true}
+				}
+				if a.listReachable() {
+					if m.Item(a.L.T("agreed.off")).Chosen() {
+						a.agreedSend(task, "edit", l.ID, "")
+						a.pieces.edit = nil
+					}
+				}
+			})
 		})
 	})
 }
@@ -276,5 +295,34 @@ func (a *App) aboutChip(c *ui.Context, task *store.Task) {
 	ui.Row(c.Key("about")).Padding(a.T.S2, 0, 0, 0).MinWidth(0).Children(func() {
 		label := a.L.T("piece.to", x.name)
 		a.chipButtonClose(c, "about", label, label, false, true, func() { delete(a.pieces.about, task.ID) })
+	})
+}
+
+// agreedSaid is what they did on the page, in the talk, as one small thing on their side: the old line
+// struck, the new one under it (the web's AgreedSays).
+func (a *App) agreedSaid(c *ui.Context, p *Block) {
+	t, m := a.T, p.Agreed
+	did := "agreed.did.add"
+	switch {
+	case m.Off:
+		did = "agreed.did.off"
+	case m.Yes != "":
+		did = "agreed.did.yes"
+	case m.Was != "":
+		did = "agreed.did.edit"
+	}
+	ui.Row(c.Key("agreed-said")).Justify(ui.End).MinWidth(0).Children(func() {
+		ui.Column(c).Gap(2).Padding(t.S1, 0).MaxWidthPercent(80).MinWidth(0).Children(func() {
+			line := func(key, s string, col ui.Color) ui.Element {
+				return uiText(c.Key(key), autospace(s)).FontSize(t.SM).TextColor(col).LineHeight(a.leading(1.55)).MinWidth(0)
+			}
+			line("did", a.L.T(did), t.InkMuted)
+			if m.Was != "" && m.Yes == "" {
+				line("was", m.Was, t.InkMuted).Strikethrough().Label(a.L.T("agreed.was", m.Was))
+			}
+			if p.Text != "" {
+				line("now", p.Text, t.Ink).Selectable()
+			}
+		})
 	})
 }

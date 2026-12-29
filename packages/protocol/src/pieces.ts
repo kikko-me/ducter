@@ -38,6 +38,12 @@ export interface PieceChange {
   pr?: string;
   /** Its maker changed it at this time, after somebody had looked: that look says nothing of it as it is now. */
   changed?: string;
+  /** The person's messages that ask for it, by their place in the Log and which stretch of a long one: its own text is read there, word for word. */
+  said?: { seq: number; part: number }[];
+  /** What it is and when it is done are the person's: no session's word changes them. */
+  theirs?: true;
+  /** This task spoke of it as done or good without its text, or without the page, in its session: it gets them and says it again. */
+  owed?: string;
 }
 
 /** Whether the person wants the work to go on, from their words by whatever door, a card or the Stop button; the newest holds. */
@@ -102,6 +108,9 @@ export interface Piece {
   /** First worked on. */
   begunAt?: string;
   tries: number;
+  said?: { seq: number; part: number }[];
+  theirs?: true;
+  owed?: string;
 }
 
 export interface PiecesRecord {
@@ -155,6 +164,8 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
     if (c.changed) p.changed = c.changed;
     if (c.after) p.after = c.after.filter((id) => id !== c.id);
     if (c.looked) p.looked = [...new Set([...p.looked, ...c.looked])];
+    if (c.said) p.said = [...(p.said ?? []), ...c.said.filter((x) => !p!.said?.some((y) => y.seq === x.seq && y.part === x.part))];
+    if (c.theirs) p.theirs = true;
     if (c.unsure !== undefined) c.unsure ? (p.unsure = true) : delete p.unsure;
     if (c.state && c.state !== p.state) {
       if (c.state === "failed") p.tries++;
@@ -170,9 +181,11 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
       }
       p.state = c.state;
       delete p.note; // said of how it stood before
+      delete p.owed;
       p.at = at;
     }
     if (c.note !== undefined) p.note = c.note;
+    if (c.owed) p.owed = c.owed;
     if (c.proof && p.state === "closed") p.proof = c.proof;
   }
   const list = e.list ?? r.list;

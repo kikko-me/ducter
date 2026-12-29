@@ -1,16 +1,17 @@
 // A task with many things in it (design/one-work.md §13): one line on top of its talk (how far it is, what is
 // worked on), the list beside the talk as the panel's first page, and the few lines the talk says of it. A
 // task without a list draws nothing here. The home sorts and orders it; nothing is worked out on a client.
-import type { AgreedLine, AgreedPage, ListSaid, TaskListItem, TaskListLine } from "@ducter/protocol";
+import type { AgreedLine, AgreedMark, AgreedPage, ListSaid, TaskListItem, TaskListLine } from "@ducter/protocol";
 import { A } from "./app.ts";
-import { Btn, Fold, ListLineRow, MarkRow, PageLine, SectionHead, TextBox } from "./controls.tsx";
+import { Btn, Fold, ListLineRow, MarkRow, MoreButton, PageLine, SectionHead, TextBox } from "./controls.tsx";
 import { spoken } from "./format.ts";
+import { Menu, MenuItem } from "./menu.tsx";
 import { dur, goToTurn } from "./transcript.tsx";
 import { RowMark } from "./row.tsx";
 import { type RowSign } from "./row-says.ts";
 import { type Task } from "./store.ts";
 import { listPage, toggleBench } from "./workbench.tsx";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
 const named = (names: string[]) => names.join(t("list.sep"));
@@ -67,7 +68,7 @@ function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: 
         </p>
       )}
       <div class="btns">
-        {i.at !== "done" && A.S.lists.get(taskId)?.front && <Btn kind="secondary" size="sm" label={t("piece.talk")} about={i.name} onClick={() => talkTo(taskId, i.makers?.find((m) => m !== taskId && A.S.tasks.has(m)), i)} />}
+        {i.at !== "done" && A.S.lists.get(taskId)?.agreed && <Btn kind="secondary" size="sm" label={t("piece.talk")} about={i.name} onClick={() => talkTo(taskId, i.makers?.find((m) => m !== taskId && A.S.tasks.has(m)), i)} />}
         {by && <Btn kind="secondary" size="sm" label={t("pieces.see")} about={i.name} onClick={() => A.go({ name: "task", id: by })} />}
         {theirs && <Btn kind="secondary" size="sm" label={t("pieces.good")} about={i.name} onClick={() => act("good")} />}
         {(theirs || i.at === "done") && <Btn kind="secondary" size="sm" label={t("pieces.again")} about={i.name} onClick={() => act("again")} />}
@@ -120,7 +121,7 @@ function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
   const edit = edits.get(taskId);
   const away = A.status === "offline";
   const set = (e: Edit | undefined) => (e ? edits.set(taskId, e) : edits.delete(taskId), redraw((n) => n + 1));
-  const send = (op: "edit" | "yes" | "no", id?: string, text?: string) => A.send({ t: "task_agreed", taskId, op, ...(id ? { id } : {}), ...(text !== undefined ? { text } : {}), clientId: A.cid("a") });
+  const send = (op: "edit" | "yes" | "no" | "both", id?: string, text?: string) => A.send({ t: "task_agreed", taskId, op, ...(id ? { id } : {}), ...(text !== undefined ? { text } : {}), clientId: A.cid("a") });
   const focus = (id: string) => requestAnimationFrame(() => ((el) => (el?.querySelector("button") ?? el)?.focus({ preventScroll: true }))(document.getElementById(`pl-${id}`)));
   const close = () => (set(undefined), focus(edit?.id ?? "add"));
   const save = () => {
@@ -148,22 +149,28 @@ function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
       <div class="btns">
         <Btn kind="primary" size="sm" label={t("agreed.save")} disabled={away || !edit!.text.trim()} onClick={save} />
         <Btn kind="text" size="sm" label={t("agreed.cancel")} onClick={close} />
-        {l && <Btn kind="text" size="sm" label={t("agreed.seen")} about={l.text} onClick={() => (set(undefined), seeSaid(taskId, l.seq))} />}
-        {l && <Btn kind="text" size="sm" class="off" label={t("agreed.off")} about={l.text} disabled={away} onClick={() => (send("edit", l.id), set(undefined))} />}
+        {l && <LineMore l={l} away={away} onSeen={() => (set(undefined), seeSaid(taskId, l.seq))} onOff={() => (send("edit", l.id), set(undefined))} />}
       </div>
     </div>
   );
-  // The other version of the same line goes; what they keep stays theirs.
-  const twins = (l: AgreedLine) => page.lines.filter((x) => x.both && x.was?.[0]?.seq === l.was?.[0]?.seq && x.was?.[0]?.text === l.was?.[0]?.text);
+  // The other one of the same question goes; what they keep stays theirs.
+  const twins = (l: AgreedLine) => page.lines.filter((x) => x.both && x.both === l.both);
   const keep = (l: AgreedLine) => twins(l).forEach((x) => x.id !== l.id && send("edit", x.id));
+  const unsure = (l: AgreedLine) => (
+    <>
+      {t("agreed.unsure")}
+      {!away && <Btn kind="text" size="sm" flush label={t("agreed.keep.both")} onClick={() => send("both", l.both)} />}
+    </>
+  );
   const line = (l: AgreedLine) => (
-    <PageLine key={l.id} id={`pl-${l.id}`} text={l.text} about={t("agreed.edit")} open={edit?.id === l.id} onClick={() => set({ id: l.id, text: l.text })} note={l.both && twins(l).at(-1)?.id === l.id ? t("agreed.both") : l.about ? t("piece.to", l.about) : undefined} end={l.both && !away ? <Btn kind="secondary" size="sm" label={t("agreed.keep")} about={l.text} onClick={() => keep(l)} /> : undefined}>
+    <PageLine key={l.id} id={`pl-${l.id}`} text={l.text} about={t("agreed.edit")} open={edit?.id === l.id} onClick={() => set({ id: l.id, text: l.text })} note={l.both && twins(l).at(-1)?.id === l.id ? (l.unsure ? unsure(l) : t("agreed.both")) : l.about ? t("agreed.only", l.about) : undefined} end={l.both && !away ? <Btn kind="secondary" size="sm" label={t("agreed.keep")} about={l.text} onClick={() => keep(l)} /> : undefined}>
       {edit?.id === l.id && editor(l)}
     </PageLine>
   );
   const lost = !!edit?.id && !page.lines.some((l) => l.id === edit.id);
-  // Two versions of one line are never in a fold: they wait for the person.
-  const cut = page.lines.length > LINES + 1 ? page.lines.filter((l, i) => i < LINES || l.both) : page.lines;
+  // What was said last matters most, so the fold holds the earliest; and never two lines that wait for the person.
+  const newest = [...page.lines].sort((a, b) => b.seq - a.seq).slice(0, LINES);
+  const cut = page.lines.length > LINES + 1 ? page.lines.filter((l) => newest.includes(l) || l.both) : page.lines;
   const more = page.lines.filter((l) => !cut.includes(l));
   const r = page.readers;
   const foot = away ? t("pieces.offline") : page.unread ? t("agreed.unread") : r && page.changed ? (r.read < r.at ? t("agreed.read.not", r.at - r.read) : r.at === 1 ? t("agreed.read.one") : t("agreed.read.all", r.at)) : t("agreed.foot");
@@ -172,8 +179,8 @@ function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
       <SectionHead label={t("agreed.sec")} />
       <div class="things agreed">
         {!page.lines.length && !edit && <p class="agreed-none">{t("agreed.none")}</p>}
-        {cut.map(line)}
         {more.length > 0 && <Fold title={t("agreed.more", more.length)}>{more.map(line)}</Fold>}
+        {cut.map(line)}
         {edit && (lost || !edit.id) && <div class="pline open">{editor(undefined, lost)}</div>}
         <div class="agreed-foot">
           <small role="status">{foot}</small>
@@ -196,6 +203,33 @@ function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
         ))}
       </div>
     </section>
+  );
+}
+/** The rest of what can be done with a line, under the one ⋯: seldom wanted, and never beside Save. */
+function LineMore({ l, away, onSeen, onOff }: { l: AgreedLine; away: boolean; onSeen: () => void; onOff: () => void }) {
+  const [open, setOpen] = useState(false);
+  const at = useRef<HTMLSpanElement>(null);
+  const label = t("agreed.acts");
+  return (
+    <span class="pline-more" ref={at}>
+      <MoreButton label={label} open={open} onClick={() => setOpen(!open)} />
+      {open && (
+        <Menu class="pmenu" label={label} anchor={at} onClose={() => setOpen(false)}>
+          <MenuItem onClick={onSeen}>{t("agreed.seen")}</MenuItem>
+          {!away && <MenuItem onClick={onOff}>{t("agreed.off")}</MenuItem>}
+        </Menu>
+      )}
+    </span>
+  );
+}
+/** In the talk: what they did on the page, as one small thing: the old line struck, the new one under it. */
+export function AgreedSays({ mark, text }: { mark: AgreedMark; text: string }) {
+  return (
+    <div class="you-agreed">
+      <small>{t(mark.off ? "agreed.did.off" : mark.yes ? "agreed.did.yes" : mark.was ? "agreed.did.edit" : "agreed.did.add")}</small>
+      {mark.was && !mark.yes && <s aria-label={t("agreed.was", mark.was)}>{mark.was}</s>}
+      {text && <p>{text}</p>}
+    </div>
   );
 }
 /** The list is a sheet over the talk (a phone, a narrow window). */

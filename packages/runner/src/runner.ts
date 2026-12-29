@@ -1448,7 +1448,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   // that may answer the person's open decision; a wake, a watcher's news and Ducter's notes do not.
   /** answer (#363): the person's answer Ducter carries (a Go, a reply on the card): not the person at work in the task. */
   /** kept (D974): words nobody hears a throw for (a word in an Auto's thread): held, never lost. */
-  const logInput = (t: TaskRt, text: string, from: From, mode: string, cause?: TurnCause, clientId?: string, media?: MediaRef[], conversation: boolean | "once" = false, answer = false, kept = false, owed = false, more: { held?: HeldWhy; wanted?: boolean; opening?: boolean; front?: boolean } = {}) =>
+  const logInput = (t: TaskRt, text: string, from: From, mode: string, cause?: TurnCause, clientId?: string, media?: MediaRef[], conversation: boolean | "once" = false, answer = false, kept = false, owed = false, more: { held?: HeldWhy; wanted?: boolean; opening?: boolean; front?: boolean; thing?: string } = {}) =>
     logEvent(t, { role: "user", from, text: preview(text, SAID_MAX), ...(clientId ? { clientId } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation: true as const } : {}), ...(conversation === "once" ? { once: true as const } : {}), raw: { delivered: mode, ...(cause ? { cause } : {}), ...more, ...(answer ? { answer: true } : {}), ...(kept ? { kept: true } : {}), ...(owed ? { owed: true, ...(text.length > SAID_MAX ? { whole: text } : {}) } : {}) } });
 
   /**
@@ -1650,7 +1650,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
 
   function logAccepted(t: TaskRt, w: Omit<Owed, "seq">, clientId?: string, held?: HeldWhy): number {
     const mode = !isBusy(t) || t.stopping ? "turn" : w.queue || !t.session?.canSteer ? "queue" : "steer";
-    return logInput(t, w.text, w.from as From, mode, causeOf(w), clientId, w.media, w.conversation, w.answer, w.keep && w.from === "partner", true, { ...(held ? { held } : {}), ...(w.wanted ? { wanted: true } : {}), ...(w.opening ? { opening: true } : {}), ...(w.front ? { front: true } : {}) }).seq;
+    return logInput(t, w.text, w.from as From, mode, causeOf(w), clientId, w.media, w.conversation, w.answer, w.keep && w.from === "partner", true, { ...(held ? { held } : {}), ...(w.wanted ? { wanted: true } : {}), ...(w.opening ? { opening: true } : {}), ...(w.front ? { front: true } : {}), ...(w.thing ? { thing: w.thing } : {}) }).seq;
   }
   /** On the Log before anything is tried with them. */
   function accept(t: TaskRt, w: Omit<Owed, "seq">, o: { clientId?: string; logged?: number } = {}): Owed {
@@ -2384,9 +2384,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     logEvent(t, { role: "system", from: "runner", raw: { readPage: p.v } });
   }
   /** A new session, or one that let it go: it hasn't read it until it is told again. */
-  function pageForgotten(t: TaskRt) {
+  function pageForgotten(t: TaskRt, lost = false) {
     t.pageIn = undefined;
-    if (t.pageRead || core.pageRead?.(t.id)) logEvent(t, { role: "system", from: "runner", raw: { readPage: "" } });
+    // `lost`: what was said to it went, whether or not there was a page then. A core that keeps none wants no line.
+    if (t.pageRead || (lost ? core.pageRead : core.pageRead?.(t.id))) logEvent(t, { role: "system", from: "runner", raw: { readPage: "" } });
     t.pageRead = undefined;
   }
   function settled(t: TaskRt, seen: Owed[]) {
@@ -3545,7 +3546,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   function emptied(t: TaskRt) {
     loadForgotten(t);
     t.told.emptied(t.session, t.spec.harness);
-    pageForgotten(t);
+    pageForgotten(t, true);
     const text = again(t, "cleared");
     if (text) t.prefix.push(text); // never into the turn that empties it
   }
@@ -3582,7 +3583,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // D1220: what the agent still has word for word isn't said again: the list of what the person said
     // goes in with this (deliver) only where the session let it go, the brief only where its instructions did.
     t.told.compacted(t.session, t.spec.harness);
-    if (t.session && !t.told.has(t.session)) pageForgotten(t);
+    if (t.session && !t.told.has(t.session)) pageForgotten(t, true);
     const text = again(t, "compacted")!;
     // The person's own Compact now: this goes before their next words, never into
     // the compacting turn itself (steered in, it reads as "carry on" and the agent redoes the work).
@@ -5730,7 +5731,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const words = (from !== "user" || cause === "answer" || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
     const wanted = opts?.wanted === true;
     const front = from === "user" && opts?.front === true;
-    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(front ? { front: true as const } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
+    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(front ? { front: true as const } : {}), ...(opts?.thing ? { thing: opts.thing } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
     const logged = opts?.logged ?? (keep && words && !opts?.asksNothing ? logAccepted(t, { ...w, text }, clientId) : undefined);
     const on = { ...(clientId ? { clientId } : {}), ...(logged !== undefined ? { logged } : {}) };
     const asked: AtDoor = {};

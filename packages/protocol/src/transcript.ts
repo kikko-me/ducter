@@ -10,6 +10,7 @@ import type { Bodies, CantStart, LogEvent, OwnedFact } from "./index.ts";
 import type { MediaRef } from "./media.ts";
 import { redact } from "./redact.ts";
 import { listSaid, type ListSaid } from "./pieces.ts";
+import type { AgreedMark } from "./agreed.ts";
 import { splitLineQuotes, type SentLine } from "./line-quote.ts";
 import { briefShown } from "./brief-shown.ts";
 import { type Marked, readMarks } from "./marked-note.ts";
@@ -93,7 +94,7 @@ export type Block =
   /** A stretch of steps between two things said; `live` = the one under way. */
   | { k: "steps"; seq: number; lines: Line[]; live?: boolean }
   /** The person's own words to the task. */
-  | { k: "you"; seq: number; text: string; full?: number; media?: MediaRef[]; /** D1160: the lines quoted with it, read before the text is cut. */ quoted?: SentLine[] }
+  | { k: "you"; seq: number; text: string; full?: number; media?: MediaRef[]; /** D1160: the lines quoted with it, read before the text is cut. */ quoted?: SentLine[]; /** Said about one thing of the work's list, by its name. */ about?: string; /** Done on the page of what was agreed (agreed.ts): `text` is the new line ("": taken off). */ agreed?: AgreedMark }
   /** D284: the person's Go on a card, relayed to the task: `label` the Go's ("" its plain Go), `text` what was sent (on hover). A quiet chip, never their bubble; it opens a turn. */
   | { k: "go"; seq: number; label: string; text: string }
   /** D677: `news`: what Ducter's PR watch told it, as facts (the owned_news logged after it); the
@@ -587,6 +588,11 @@ export function promptOf(ev: LogEvent, briefed: boolean): Block | undefined {
   const m = fromPartner ? readMarks(text) : undefined;
   if (m) return { k: "partner", seq: ev.seq, ...voices(m), ...(theirs(m) ? { yours: true as const } : {}), ...media };
   if (fromPartner) return { k: "partner", seq: ev.seq, ...words(text), ...media };
+  // What stands above the words for the agent (the thing they are about, the line they replace) is a fact beside them here: nobody typed that mark.
+  const raw = b.raw as { thing?: unknown; agreed?: AgreedMark } | undefined;
+  const under = (above: string) => ((q) => (text.startsWith(q) ? text.slice(q.length) : text))(`${above.split("\n").map((l) => `> ${l}`).join("\n")}\n\n`);
+  if (raw?.agreed) return { k: "you", seq: ev.seq, ...words(raw.agreed.off ? "" : raw.agreed.was && !raw.agreed.yes ? under(raw.agreed.was) : text), agreed: { ...raw.agreed, ...(raw.agreed.was ? { was: redact(raw.agreed.was) } : {}) } };
+  if (typeof raw?.thing === "string") return { k: "you", seq: ev.seq, ...words(under(raw.thing)), ...media, about: redact(raw.thing) };
   const quoted = splitLineQuotes(text).map((l) => (l.note ? { ...l, note: redact(l.note) } : l));
   return { k: "you", seq: ev.seq, ...words(text), ...media, ...(quoted.length ? { quoted } : {}) };
 }

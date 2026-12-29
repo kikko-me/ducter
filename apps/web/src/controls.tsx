@@ -560,7 +560,7 @@ export function MarkRow({ mark, title, line, quiet, open, onClick, children }: {
 
 /** One line of a page the person keeps (说好的 / What we agreed): plain words that are a button; open, what changes it
  *  stands in its place. `note`: under it, for what they must see without opening. The Mac's pageLine. */
-export function PageLine({ id, text, note, about, open, onClick, children, end }: { id: string; text: string; note?: string; about: string; open?: boolean; onClick: () => void; children?: ComponentChildren; end?: ComponentChildren }) {
+export function PageLine({ id, text, note, about, open, onClick, children, end }: { id: string; text: string; note?: ComponentChildren; about: string; open?: boolean; onClick: () => void; children?: ComponentChildren; end?: ComponentChildren }) {
   if (open) return <div class="pline open">{children}</div>;
   return (
     <div class="pline">

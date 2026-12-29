@@ -432,6 +432,18 @@ func (a *App) workbench(c *ui.Context, task *store.Task, width float32) {
 		}
 		head.Padding(headY, t.S4).Gap(t.S2).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(t.Line).Children(func() {
+			if len(tabs) == 1 { // nothing to choose between: its name is the head's title, as the launcher's is
+				label := a.L.T("wb.tab." + tabs[0])
+				if tabs[0] == "changes" && b.changes != nil && len(b.changes.Files) > 0 {
+					label += fmt.Sprintf("  %d", len(b.changes.Files)+b.changes.More)
+				}
+				uiText(c.Key("bench-title"), label).FontSize(t.MD).FontWeight(800).TextColor(t.Ink).SingleLine()
+				ui.Spacer(c)
+				if a.button(c, a.L.T("wb.close"), btnText, t.ControlSM, t.BgDeep) {
+					a.benchHide(task)
+				}
+				return
+			}
 			ui.Row(c.Key("bench-tabs")).Gap(t.S1).Padding(t.S1).Radius(t.RadiusMD).Background(t.SurfaceSunken).Children(func() {
 				for _, k := range tabs {
 					on := k == a.bench.tab
