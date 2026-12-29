@@ -112,3 +112,32 @@ test("what the user says in the conversation goes to it, and the count hears tha
   expect(order[0]).toBe("asked t_rel");
   expect(order.some((x) => x.startsWith("sent ") && x.includes("just check the tag"))).toBe(true);
 });
+
+test("D-PENDING-DOOR: under the person's Stop the partner's own idea is turned back; what the person says goes, and lifts it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-door-"));
+  stops.push(() => rmSync(dir, { recursive: true, force: true }));
+  const clock = new FakeClock();
+  const fc = fakeCore(clock, dir);
+  const said: string[] = [];
+  const answers: { ok: boolean; error?: string }[] = [];
+  const fr = fakeRunner(async (_i, s) => {
+    answers.push((await fc.callTool("task_send", { taskId: "t_rel", text: "go on" })) as { ok: boolean });
+    s.say("OK.");
+    s.end();
+  });
+  fr.bindCards(fc.cards);
+  const at = new Date(clock.now()).toISOString();
+  fc.cards.set("t_rel", { taskId: "t_rel", title: "Release", project: "", place: { kind: "none" }, harness: "codex", attention: "blocked", residency: "parked", openedAt: at, updatedAt: at } as never);
+  fr.runner.atDoor = (_id, cause) => (cause === "person" ? undefined : "stop");
+  const send = fr.runner.send.bind(fr.runner);
+  fr.runner.send = (async (...a: Parameters<typeof send>) => (said.push(a[6].cause), send(...a))) as never;
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
+  stops.push(() => partner.close());
+  partner.onTrigger(fc.core.log.append({ stream: "task:t_x", origin: "task", kind: "report", body: { taskId: "t_x", state: "done", summary: "Done.", questions: [], evidence: [] } } as never));
+  await partner.idle();
+  partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "let the release one go on" } }));
+  await partner.idle();
+  expect(answers.map((a) => a.ok)).toEqual([false, true]);
+  expect(answers[0]!.error).toContain("the user stopped task t_rel");
+  expect(said).toEqual(["person"]);
+});

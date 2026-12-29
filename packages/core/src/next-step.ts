@@ -478,7 +478,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     note({ ...(said ? { said } : {}), ...(tell ? { stuck: true } : {}) });
     if (!said) return;
     try {
-      await o.runner()?.send(taskId, text!, "queue", "ducter");
+      await o.runner()?.send(taskId, text!, "queue", "ducter", undefined, undefined, { cause: "next" });
     } catch (err) {
       // It can't hear it: the partner has it, once.
       console.warn(`[next] could not tell ${taskId}: ${(err as Error).message}`);

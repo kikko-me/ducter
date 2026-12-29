@@ -4481,7 +4481,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       // D1164: paused after stopping three times without a report: only what the user says goes to it.
       const theirs = !!turn?.triggers.some((e) => e.kind === "user_msg" && e.origin === "user");
-      if (core.stalls?.paused(args.taskId) && !theirs)
+      // D-PENDING-DOOR: words of the turn the person's message or answer opened are theirs; anything else is your own idea.
+      const cause = theirs || turn?.triggers.some((e) => e.kind === "decision_resolved" && e.origin === "user") ? "person" : "partner";
+      const waits = runner.atDoor?.(args.taskId, cause);
+      if (waits === "stop")
+        return { ok: false, error: `Not sent: the user stopped task ${args.taskId} and has said nothing to it since. It goes on with their next words to it, never by your own idea. If they should know something about it, tell them.` };
+      if (waits === "left")
         return { ok: false, error: `Not sent: task ${args.taskId} stopped several times in a row without a report, so Ducter paused it and asked the user on its card. Send it nothing by yourself; it goes on with the user's answer. Say nothing about it unless they ask.` };
       // D1217: work handed over with words from outside doesn't go into a helper's task that has no mark (the gate
       // is set where a task starts): it gets a task of its own.
@@ -4515,7 +4520,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const t = turn;
         const was = core.tasks.get(args.taskId)?.attention;
         const sendWords = askList(args.asks);
-        if (theirs) core.stalls?.asked(args.taskId); // D1164: the user's word, carried by you
+        if (cause === "person") core.stalls?.asked(args.taskId); // D1164: the user's word, carried by you
         // The partner's own words in the conversation: the one partner-origin input that answers
         // the task's open decision. Every automated wake or watcher news leaves this unset.
         const text = redactSecrets(args.text ?? "", t?.userTexts ?? []).trim();
@@ -4523,7 +4528,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (!text && !told.words.length && !told.came.length && !named.media.length) return { ok: false, error: "Nothing to send: this task has the user's words of this turn already, or none go with it. Say what you add in text." };
         // A command for its agent goes as typed (D534).
         const marked = /^\/\S+$/.test(text) ? text : markWords({ words: told.words, came: told.came, note: text, who: partnerName() });
-        const r = await runner.send(args.taskId, marked + noMarks(asksBrief(sendWords)), args.mode, undefined, undefined, named.media.length ? named.media : undefined, { conversation: args.once === true ? "once" : true });
+        const r = await runner.send(args.taskId, marked + noMarks(asksBrief(sendWords)), args.mode, undefined, undefined, named.media.length ? named.media : undefined, { cause, conversation: args.once === true ? "once" : true });
         if (t) (t.wordsTo ??= new Set()).add(args.taskId), (t.sentBack ??= new Set()).add(args.taskId);
         linesUnder(t, args.taskId, sendWords);
         // D1028: the person's own message started this turn, so this is their work in that task now.
@@ -7473,7 +7478,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const c = core.tasks.get(taskId);
     if (!c || c.attention === "dropped") return false;
     try {
-      await runner.send(taskId, text, undefined, "ducter");
+      await runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "result" });
       return true;
     } catch (err) {
       onError(err);

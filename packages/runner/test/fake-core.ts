@@ -66,7 +66,9 @@ export function createFakeCore(dataDir: string): FakeCore {
       return e;
     },
     read(o) {
-      return events.filter((e) => (!o.stream || e.stream === o.stream) && (!o.kinds || o.kinds.includes(e.kind))).slice(0, o.limit ?? 1e9);
+      // As the real Log: from a start point forward, else the latest `limit`.
+      const all = events.filter((e) => e.seq >= (o.fromSeq ?? 0) && (!o.stream || e.stream === o.stream) && (!o.kinds || o.kinds.includes(e.kind)));
+      return o.limit === undefined ? all : o.fromSeq === undefined ? all.slice(-o.limit) : all.slice(0, o.limit);
     },
     search(q) {
       return events.filter((e) => JSON.stringify(e.body).includes(q));

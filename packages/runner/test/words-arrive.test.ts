@@ -748,6 +748,41 @@ const said = (k: string) => steps().flatMap((e) => ((e.body.raw as Record<string
 const seqOf = (w: string) => steps().find((e) => e.body.role === "user" && e.body.text?.includes(w))!.seq;
 const KILLED = "harness exited: signal SIGKILL";
 
+describe("the door is asked at home, whatever the worker's version (D-PENDING-DOOR)", () => {
+  for (const old of [false, true])
+    test(`${old ? "an older" : "a"} worker: a Stop, its computer away and back, the home restarted: nothing starts; held news goes with their next word, once`, async () => {
+      const a = new Agent();
+      const w = await there(a);
+      if (old) older();
+      await w.runner().send(ID, "W0", undefined, "user");
+      await core.call("report_to_main", { state: "done", summary: "Done.", evidence: [] }, ID);
+      await rest(a);
+      expect(await w.runner().send(ID, "MERGED", undefined, "partner", undefined, undefined, { cause: "news", asksNothing: true })).toEqual({ delivered: "queued" });
+      a.last.own();
+      core.tasks.setState(ID, "working", "hot");
+      await Bun.sleep(10);
+      await w.runner().interrupt(ID);
+      await Bun.sleep(10);
+      const turns = a.read.length;
+      w.drop();
+      a.last.exit(KILLED); // gone while its computer was away
+      core.tasks.setState(ID, "working", "hot");
+      await Bun.sleep(30);
+      w.rise();
+      await Bun.sleep(40);
+      await w.restart();
+      if (old) older();
+      await Bun.sleep(60);
+      expect([a.read.length - turns, heard(a, "MERGED").length]).toEqual([0, 0]);
+      await w.runner().send(ID, "W1", undefined, "user");
+      await waitFor(() => heard(a, "W1").length > 0, "their word");
+      await Bun.sleep(30);
+      expect(heard(a, "MERGED").length).toBe(1);
+      expect(heard(a, "MERGED")[0]).toContain("W1");
+      await w.close();
+    });
+});
+
 describe("a turn's own words are unread until the agent shows it has them", () => {
   for (const echo of [true, "words", false] as const)
     test(`an idle process killed as it takes them: said to the next one, with the note (its echo: ${echo})`, async () => {
@@ -1201,7 +1236,7 @@ describe("a task that is over, stopped, or moving", () => {
     await r.dispose();
   });
 
-  test("a Stop is over with its turn: a later turn of the agent's own that is cut off is taken up again, once", async () => {
+  test("a turn the agent began by itself after a Stop is cut off: nothing takes it up again while the Stop stands, and their next word opens it, once", async () => {
     const a = new Agent();
     const r = await open(a);
     await r.send(ID, "NEWS", undefined, "ducter");
@@ -1212,11 +1247,17 @@ describe("a task that is over, stopped, or moving", () => {
     core.tasks.setState(ID, "working", "hot");
     await Bun.sleep(10);
     a.last.exit();
-    await waitFor(() => a.live.length === 2 && a.last.turn, "resumed");
-    expect(heard(a, "NEWS")).toEqual([]); // still held: nobody has said anything since
+    await waitFor(() => core.tasks.get(ID)?.attention === "blocked", "at rest");
+    await Bun.sleep(50);
+    expect([a.live.length, heard(a, "NEWS")]).toEqual([1, []]); // nobody has said anything since (D-PENDING-DOOR)
+    await r.send(ID, "W1", undefined, "user");
+    await waitFor(() => heard(a, "W1").length === 1, "their word");
+    expect([a.live.length, heard(a, "NEWS").length]).toEqual([2, 1]);
+    a.last.exit();
+    await waitFor(() => a.live.length === 3 && a.last.turn, "resumed"); // that Stop is over: cut off now, it is taken up again
     a.last.exit();
     await waitFor(() => core.tasks.get(ID)?.attention === "failed", "said so");
-    expect(a.live).toHaveLength(2);
+    expect(a.live).toHaveLength(3);
     await r.dispose();
   });
 

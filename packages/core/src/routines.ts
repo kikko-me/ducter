@@ -761,7 +761,7 @@ export function createRoutines(opts: {
     const last = goal && attempt === 0 && s.lastRun?.taskId ? tasks.get(s.lastRun.taskId) : undefined;
     if (last && (last.attention === "done" || last.attention === "done_claimed" || last.attention === "needs_you" || last.attention === "blocked" || (last.attention === "working" && s.lastRun!.state === "done")) && (!r.harness || !last.harness || last.harness === r.harness)) {
       try {
-        await runner.send(last.taskId, workRoundAgain(at, opts.rules?.(r.routineId, "ring"), extra.goOn, tasks.openQuestions(last.taskId)), undefined, "ducter", undefined, undefined, { keep: false });
+        await runner.send(last.taskId, workRoundAgain(at, opts.rules?.(r.routineId, "ring"), extra.goOn, tasks.openQuestions(last.taskId)), undefined, "ducter", undefined, undefined, { cause: "rhythm", keep: false });
         started(last.taskId);
         return;
       } catch {

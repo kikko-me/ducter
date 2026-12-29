@@ -8,6 +8,7 @@ import { utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { markWords } from "@ducter/protocol/src/marked-note.ts";
 import type { Bodies, KeepBody, Runner, TaskCard } from "@ducter/protocol";
+import { heldAtDoor, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
 import type { Exec } from "@ducter/protocol/src/checks-run.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
@@ -69,6 +70,7 @@ function boot(o: O = {}) {
       core.tasks.setState(taskId, "working", "hot");
       return { delivered: "prompted" as const };
     },
+    atDoor: (taskId: string, cause: TurnCause) => heldAtDoor(cause, { part: core.stoppedByThem(taskId) }),
     async openTask() { return {} as TaskCard; },
     async interrupt() {},
     async onlyHere() { return copy.look(); },

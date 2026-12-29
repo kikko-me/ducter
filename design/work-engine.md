@@ -1,6 +1,6 @@
 # The work, not the session: what carries a big piece of work
 
-**Status: agreed 2026-12-29 (D-PENDING-ENG), built step by step and revised as it is. Nothing here is built yet; the door comes first.** It keeps the page and the words of
+**Status: agreed 2026-12-29 (D-PENDING-ENG), built step by step and revised as it is. The door (§6) is built (D-PENDING-DOOR) and not yet tried on a real home; nothing else is.** It keeps the page and the words of
 `one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) has run and took away half of the first idea; trial B is running.
 
 ## 1. What the record shows
@@ -84,15 +84,27 @@ whole, because twenty-eight good things can make one bad app.
 ## 6. One door for every turn, one decider for things
 
 **The door, for every task.** Whoever opens a turn gives its cause: the person's words, an answer, a result that came back, a rhythm, news, a nudge. One function lets it
-through or holds it, and writes down why. Two places in the runner already see every turn, so this is a small change.
+through or holds it, and writes down why. Built in `turn-door.ts` (protocol): fourteen causes, one pure function, no switch.
 
-- **It holds what goes against the person:** a stop of theirs, a word of theirs still unread (that word goes first).
+The draft said two places in the runner see every turn. They don't: ten more opened one past both (a restart, a computer that came back, a move, an
+ended process, a first brief). All of them end in one function, `sendTurn`, so the cause is a required argument there and in `Runner.send`; the door is
+asked where words wait, and again as the turn opens, for what came while a session was opening. The runner is always the home's, so a worker's version doesn't matter.
+**One kind of turn it can't hold: the agent's own.** Claude Code begins a turn by itself when a background job of its ends; Ducter learns of it once it runs.
+
+- **It holds what goes against the person:** a stop of theirs (of a part, such as its rounds or goal: news and next steps only), and a word of theirs still
+  unread: the turn is that word's, with what Ducter had to say ahead of it in the same turn, so nothing is read out of order.
 - **It holds what asks for nothing:** a reminder to report after a report that said done; news of a pull request to a finished task that needs nothing from it. Held news
-  is kept for the next turn, never dropped.
+  is kept for the next turn, never dropped. The reminder is held only when nothing but Ducter spoke since that report and the task did nothing but answer: a tool
+  of its own, a checkpoint, a round, a result, a hand-over, and it goes. Of the news only a merge with nothing beside it asks nothing: passed checks and
+  other tasks' findings were useful too often.
 - **It counts, and doesn't judge by count.** In the real week, what a budget would have held was useful nearly as often as the rest (30 to 44% against 46%). So a budget only
-  logs, and later may ask; it never silently holds.
+  is read out of the causes afterwards (`scripts/turn-door.ts`, counts only), with the turns begun while the last one wasn't heard; it never silently holds.
+- **On the real week** (4,401 turns the person didn't start, the rule run over ids, kinds and counts): 98 wait or join another turn. 84 reminders and 2 merges
+  start nothing; 11 go in with the person's unread word; 1 waits for a stop. After 14 of the 84 the task had listed something new in its second report; in none
+  of the 98 had it changed a file, committed or asked anything. So the door saves about one turn in fifty. Its worth is the word of the person's that holds everywhere, and
+  knowing why each turn started; the many turns of rounds and news are the decider's.
 - **The runner opens turns by itself for a closed list only:** going on after a restart, a background job that ended, a failed turn once, the first brief.
-- The partner passing on the person's words counts as them. Its own ideas go through the door like anyone's.
+- The partner passing on the person's words, or their answer to a card, counts as them. Its own ideas go through the door like anyone's: under a stop it hears that, and why.
 
 **The decider, for work with things.** Record and facts in; out comes one action for each free session, per thing and not for the work as a whole.
 
@@ -139,7 +151,7 @@ would fall from 23 to about 15 to 19, not by half (ESTIMATED). Clear waste, what
 
 ## 9. How we get there
 
-1. **The door, with causes.** All tasks. Holds only the kinds above, logs the budget. Five to seven files, 250 to 400 lines and tests (ESTIMATED).
+1. **The door, with causes. Built** (D-PENDING-DOOR). All tasks. Holds only the kinds above.
 2. **The decider beside**: runs on real homes for works with things and only writes.
 3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to

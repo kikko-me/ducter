@@ -314,7 +314,7 @@ export function createLoadout(o: {
       const text = `${was} ${how.stalled ? "stopped without a report" : "didn't get this done"}${how.summary ? ` ("${how.summary.slice(0, 300)}")` : ""}. Ducter moved the task to you (the strongest model here) once. Carry on from where it stopped; if it can't be done, report what is in the way.`;
       // A move to another agent may have started it already from its saved progress (needs_you).
       const now = o.tasks.get(taskId)?.attention;
-      if (now !== "working" && now !== "queued") await runner?.send(taskId, text, undefined, "ducter").catch((err) => console.warn(`[loadout] retry ${taskId}:`, (err as Error).message));
+      if (now !== "working" && now !== "queued") await runner?.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "goes_on" }).catch((err) => console.warn(`[loadout] retry ${taskId}:`, (err as Error).message));
       return { ok: true };
     },
 

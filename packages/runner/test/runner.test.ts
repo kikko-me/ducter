@@ -742,7 +742,7 @@ describe("send to a parked task (live regression)", () => {
     const p = runner.send(card.taskId, "answer: b.ts", undefined, "user");
     await Bun.sleep(5);
     expect(taskEvents(card.taskId).filter((e) => e.text === "answer: b.ts")).toEqual([
-      { taskId: card.taskId, role: "user", from: "user", text: "answer: b.ts", raw: { delivered: "turn", owed: true } },
+      { taskId: card.taskId, role: "user", from: "user", text: "answer: b.ts", raw: { delivered: "turn", cause: "person", owed: true } },
     ]);
     release();
     expect(await p).toEqual({ delivered: "prompted" });
@@ -799,9 +799,11 @@ describe("interrupt (live regression)", () => {
     expect(s.sent.map((x) => x.mode)).toEqual(["turn"]); // nothing steered into the ending turn
     s.busyFlag = false;
     s.emit({ role: "system", text: "turn aborted", turnEnd: true, raw: { kind: "turn_ended", outcome: "aborted" } });
-    await waitFor(() => s.sent.length === 3, "both delivered after the stop");
-    expect(s.sent[1]).toEqual({ text: expect.stringContaining("Your loan of Pixel Fold ended"), mode: "turn" });
-    expect(s.sent[2]!.text).toBe(`你还在么？\n\n${DIRECT_NOTE}`);
+    await waitFor(() => s.sent.length === 2, "both delivered after the stop");
+    await Bun.sleep(30);
+    expect(s.sent).toHaveLength(2); // one turn, opened by their words, with Ducter's note ahead of them (D-PENDING-DOOR)
+    expect(s.sent[1]!.text).toMatch(/^Your loan of Pixel Fold ended/);
+    expect(s.sent[1]!.text.endsWith(`你还在么？\n\n${DIRECT_NOTE}`)).toBe(true);
     const said = taskEvents(card.taskId).filter((e) => e.role === "user" && e.from === "user");
     expect(said.map((e) => [e.text, e.clientId])).toEqual([["你还在么？", "c1"]]);
     expect(core.tasks.get(card.taskId)!.attention).toBe("working");

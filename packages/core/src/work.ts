@@ -477,7 +477,7 @@ export function createWork(o: WorkOptions): Work {
   };
   const routines = createRoutines({ log, tasks, waiters, runner: o.runner, clock: o.clock, persona: o.persona, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), rules: (routineId, part, lang) => keepRules?.({ routineId }, part, lang), goal: (routineId) => keepGoal?.(routineId), goOn: async (routineId, reports) => (await keepGoOn?.(routineId, reports)) ?? false, ...(o.conversationOf ? { conversationOf: o.conversationOf } : {}), ...(o.routineGate ? { gate: o.routineGate } : {}), ...(o.routineCap ? { dailyCap: o.routineCap } : {}), ...(o.routineGoes ? { goes: o.routineGoes } : {}), ...(o.connections ? { carryReads: (from, to) => carryReads(from, to) } : {}) });
   const talk = createTalk({ log, clock: o.clock ?? realClock, persona: (id) => tasks.get(id)?.persona });
-  const owned = createOwned({ log, tasks, runner: o.runner, talk, ...(o.hand ? { hand: o.hand } : {}), ...(o.stoppedByThem ? { stoppedByThem: o.stoppedByThem } : {}), check, clock: o.clock, ...(o.ownedEveryMs ? { everyMs: o.ownedEveryMs } : {}) });
+  const owned = createOwned({ log, tasks, runner: o.runner, talk, ...(o.hand ? { hand: o.hand } : {}), check, clock: o.clock, ...(o.ownedEveryMs ? { everyMs: o.ownedEveryMs } : {}) });
   // D528: a time as the person reads it, in their zone ("15:13"; another day: "2026-11-25 15:13", with the zone named).
   const localTime = (ms: number, from?: number): string => {
     const z = o.zone?.() ?? o.defaultZone;
@@ -562,7 +562,7 @@ export function createWork(o: WorkOptions): Work {
     // D427: a round that can't start (its computer asleep, the runner not up yet) is tried again by the keeper.
     if (!r) loops.wakeFailed(w.taskId, "the runner isn't up yet");
     else
-      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, loops.pressed(w.waiterId) ? { asked: true } : paused ? { keep: true } : undefined).then(() => loops.woke(w.taskId!)).catch((err) => {
+      void r.send(w.taskId, text, undefined, "partner", undefined, undefined, loops.pressed(w.waiterId) ? { cause: "person" } : { cause: w.limit ? "goes_on" : loop?.state === "on" ? "rhythm" : "result", ...(paused ? { keep: true } : {}) }).then(() => loops.woke(w.taskId!)).catch((err) => {
         console.warn(`[work] could not wake ${w.taskId}: ${(err as Error).message}`);
         loops.wakeFailed(w.taskId!, (err as Error).message);
       });
@@ -608,7 +608,7 @@ export function createWork(o: WorkOptions): Work {
       const r = o.runner();
       if (!r) deadline();
       else
-        void r.send(w.taskId, text, undefined, "partner", undefined, undefined, paused ? { keep: true } : undefined).catch((err) => {
+        void r.send(w.taskId, text, undefined, "partner", undefined, undefined, { cause: "result", ...(paused ? { keep: true } : {}) }).catch((err) => {
           console.warn(`[work] could not tell ${w.taskId} its wait ended: ${(err as Error).message}`);
           deadline();
         });
@@ -619,7 +619,7 @@ export function createWork(o: WorkOptions): Work {
       if (w.unmet && e.origin === "waiter") {
         // D144: it can no longer come true: the task hears why and decides what is next.
         const text = withPRs(w.taskId, fill(wordsOf(w.reason).wont, { reason: w.reason, unmet: w.unmet }));
-        void o.runner()?.send(w.taskId!, text, undefined, "partner", undefined, undefined, { keep: true }).catch((err) => {
+        void o.runner()?.send(w.taskId!, text, undefined, "partner", undefined, undefined, { cause: "result", keep: true }).catch((err) => {
           console.warn(`[work] could not wake ${w.taskId}: ${(err as Error).message}`);
           restAfterWait(w.taskId!);
         });

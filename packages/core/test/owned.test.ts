@@ -4,7 +4,7 @@
 // data), a fake clock, a fake runner.
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
-import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
+import type { Bodies, HeldWhy, Runner, TaskCard } from "@ducter/protocol";
 import type { Exec } from "@ducter/protocol/src/checks-run.ts";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
 import { FakeClock } from "../src/clock.ts";
@@ -55,8 +55,9 @@ function setup(exec: Exec, dir?: string, clock = new FakeClock(Date.parse("2026-
   if (!dir) cleanup = t.cleanup;
   const log = openLog({ path: join(t.dir, "ducter.db"), persona: "default", clock });
   const tasks = createRegistry(log, clock);
-  const sent: { taskId: string; text: string }[] = [];
-  const runner = { async send(taskId: string, text: string) { sent.push({ taskId, text }); return { delivered: "prompted" as const }; }, async openTask() { return {} as TaskCard; }, async interrupt() {} } as unknown as Runner;
+  const sent: { taskId: string; text: string; asksNothing?: boolean }[] = [];
+  const door: { why?: HeldWhy } = {};
+  const runner = { atDoor: () => door.why, async send(taskId: string, text: string, ...r: unknown[]) { const o = r[4] as { asksNothing?: boolean } | undefined; sent.push({ taskId, text, ...(o?.asksNothing ? { asksNothing: true } : {}) }); return { delivered: "prompted" as const }; }, async openTask() { return {} as TaskCard; }, async interrupt() {} } as unknown as Runner;
   const mcp = createMcpHub({ secret: "s" });
   let bring: BringFiles | undefined;
   const work = createWork({ log, tasks, mcp, runner: () => runner, clock, persona: "default", exec, ownedEveryMs: 60 * 60_000, hand: (...a) => bring?.hand(...a) });
@@ -69,7 +70,7 @@ function setup(exec: Exec, dir?: string, clock = new FakeClock(Date.parse("2026-
     log.close();
     prev();
   };
-  return { dir: t.dir, clock, log, tasks, work, sent, mcp };
+  return { dir: t.dir, clock, log, tasks, work, sent, mcp, door };
 }
 
 const checkpoint = (log: ReturnType<typeof openLog>, taskId: string, body: Partial<Bodies["checkpoint"]>) =>
@@ -506,4 +507,40 @@ test("a line kept back between two tasks outlives a message that couldn't be sen
   await Bun.sleep(40);
   expect(failed).toBe(true);
   for (const what of ["A real comment", "four"]) expect(sent.filter((x) => x.taskId === "checker" && x.text.includes(what))).toHaveLength(1);
+});
+
+test("D-PENDING-DOOR: news stays untold while the door holds it, and comes once, as things stand then", async () => {
+  const { gh, exec } = fakeGitHub();
+  const a = setup(exec);
+  openTask(a.log, "b7", "fix the PR");
+  checkpoint(a.log, "b7", { gitRef: gh.head, owns: ["nowledge-co/mem#10932"] });
+  a.tasks.setState("b7", "blocked", "warm");
+  await a.work.owned.sweep();
+  a.door.why = "stop";
+  gh.comments.push({ id: 1, by: "hawkingrei", at: "2026-11-22T19:07:25Z", text: "P2: wrong button." });
+  await a.work.owned.sweep();
+  gh.comments.push({ id: 2, by: "hawkingrei", at: "2026-11-22T19:09:25Z", text: "And the title." });
+  await a.work.owned.sweep();
+  expect(a.sent).toEqual([]);
+  a.door.why = undefined;
+  await a.work.owned.sweep();
+  expect(a.sent.map((x) => [x.text.includes("wrong button"), x.text.includes("And the title"), !!x.asksNothing])).toEqual([[true, true, false]]);
+});
+
+test("D-PENDING-DOOR: only a merge alone asks nothing of its task; with a comment beside it, it does", async () => {
+  for (const comment of [false, true]) {
+    const { gh, exec } = fakeGitHub();
+    const a = setup(exec);
+    openTask(a.log, "b7", "fix the PR");
+    checkpoint(a.log, "b7", { gitRef: gh.head, owns: ["nowledge-co/mem#10932"] });
+    a.tasks.setState("b7", "done_claimed", "warm");
+    await a.work.owned.sweep();
+    gh.state = "closed";
+    gh.merged = true;
+    if (comment) gh.comments.push({ id: 1, by: "hawkingrei", at: "2026-11-22T19:07:25Z", text: "Merged, but the title is wrong." });
+    await a.work.owned.sweep();
+    expect(a.sent.map((x) => !!x.asksNothing)).toEqual([!comment]);
+    cleanup();
+    cleanup = () => {};
+  }
 });

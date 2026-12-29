@@ -148,7 +148,7 @@ const one = (s: unknown, n = 400) => {
 
 interface Item { id?: number | string; by?: string; at?: string; text?: string; path?: string; line?: number; state?: string; on?: string }
 
-export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () => Runner | undefined; talk: Talk; /** D1225: the person stopped it and has said nothing to it since. */ stoppedByThem?: (taskId: string) => boolean; /** D1225: a line for a task that may not go yet. */ hand?: (from: string, to: string, text: string) => void; check: Check; clock?: Clock; everyMs?: number }): Owned {
+export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () => Runner | undefined; talk: Talk; /** D1225: a line for a task that may not go yet. */ hand?: (from: string, to: string, text: string) => void; check: Check; clock?: Clock; everyMs?: number }): Owned {
   const { log, tasks } = o;
   const clock = o.clock ?? realClock;
   const owns = new Map<string, Map<string, OwnedSeen>>(); // taskId -> pr -> what was told
@@ -420,7 +420,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       if (facts.length) o.talk.made(taskId); // a review, a check: what is said now is about that
       lines = [...lines, ...others.map((x) => x.text)];
       facts = [...facts, ...others.map((): OwnedFact => ({ kind: "other" }))];
-      await r.send(taskId, [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n"), undefined, "partner");
+      await r.send(taskId, [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n"), undefined, "partner", undefined, undefined, { cause: "news", asksNothing: !!facts.length && facts.every((f) => f.kind === "merged") && !stands });
       for (const from of new Set(others.map((x) => x.from))) o.talk.out(from, taskId);
     } catch (err) {
       console.warn(`[owned] could not tell ${taskId} about ${pr}: ${(err as Error).message}`);
@@ -439,6 +439,8 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     return JSON.stringify(x) !== JSON.stringify(y) || a.standing.head !== b.standing.head || a.standing.base !== b.standing.base;
   };
 
+  /** D-PENDING-DOOR: news for this task would wait at the door (the person stopped it, a word of theirs is unread): it stays untold, and is gathered anew. */
+  const waits = (taskId: string) => o.runner()?.atDoor?.(taskId, "news");
   const inTurn = (taskId: string) => {
     const c = tasks.get(taskId);
     return !!c && c.residency === "hot" && (c.attention === "working" || c.attention === "queued");
@@ -487,7 +489,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       soon.delete(key);
       const c = tasks.get(taskId);
       const seen = owns.get(taskId)?.get(pr);
-      if (stopped || !c || !inTurn(taskId) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId) || o.stoppedByThem?.(taskId)) return;
+      if (stopped || !c || !inTurn(taskId) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId) || waits(taskId)) return;
       void tellNow(taskId, pr, seen);
     }, OTHER_SOON_MS);
   }
@@ -538,7 +540,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           const busy = inTurn(taskId);
           // D1214: a conflict and another task's finding are about the work under way: they go into the
           // turn, alone. The rest of the news waits for its end, still untold.
-          if (busy && now.length && !awaitingDecision(taskId) && !o.stoppedByThem?.(taskId)) {
+          if (busy && now.length && !awaitingDecision(taskId) && !waits(taskId)) {
             const seenNow = { ...seen, ...(got.next.standing ? { standing: got.next.standing } : {}) };
             if (await tellNow(taskId, pr, seenNow, got.conflict)) seen = m.get(pr)!;
             if (!got.lines.length) continue;
@@ -550,7 +552,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           // partner's [live] line). Only an active turn triggers the shorter HELD_LOOK_MS retry, so
           // an unanswered card does not poll GitHub every minute.
           // D1225: nor does it lift the person's Stop: it waits until they go on with the task.
-          if (busy || awaitingDecision(taskId) || couldnt(taskId) || o.stoppedByThem?.(taskId)) {
+          if (busy || awaitingDecision(taskId) || couldnt(taskId) || waits(taskId)) {
             if (busy) held = true;
             if (got.next.standing) {
               m.set(pr, { ...seen, standing: got.next.standing });
@@ -621,7 +623,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       for (const [taskId] of others) {
         const line = fill(wordsOf(taskId).other, { title: one(tasks.get(r.taskId)?.title ?? r.taskId, 60), id: r.taskId, text: one(r.summary, 400) });
         // One answer too many: gathered, and late (talk.ts). Stopped by the person: kept until they go on, over a restart too.
-        if (o.hand && (o.talk.due(r.taskId, taskId, true) || o.stoppedByThem?.(taskId))) { o.hand(r.taskId, taskId, line); continue; }
+        if (o.hand && (o.talk.due(r.taskId, taskId, true) || waits(taskId) === "stop")) { o.hand(r.taskId, taskId, line); continue; }
         putBack(taskId, pr, [{ from: r.taskId, text: line }]);
         tellSoon(taskId, pr);
       }

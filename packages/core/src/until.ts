@@ -228,7 +228,7 @@ export function createUntils(opts: {
     const runner = opts.runner();
     if (!runner) return;
     l.sentAt = clock.now();
-    await runner.send(l.u.taskId, text, "queue", "partner", undefined, undefined, { keep: true }).catch((err) => {
+    await runner.send(l.u.taskId, text, "queue", "partner", undefined, undefined, { cause: "rhythm", keep: true }).catch((err) => {
       l.sentAt = undefined;
       console.warn(`[until] could not start try ${n} of ${l.u.taskId}: ${(err as Error).message}`);
     });
@@ -249,7 +249,7 @@ export function createUntils(opts: {
       rest(l, parts); // the next look, later still, unless a report comes first
       if (card?.attention === "working" || card?.attention === "needs_you") return;
       const runner = opts.runner();
-      void runner?.send(l.u.taskId, fill(w.look, { condition: l.u.condition, list: listOf(waits, lang) }), "queue", "partner", undefined, undefined, { keep: false }).catch((err) => console.warn(`[until] a look for ${l.u.taskId}: ${(err as Error).message}`));
+      void runner?.send(l.u.taskId, fill(w.look, { condition: l.u.condition, list: listOf(waits, lang) }), "queue", "partner", undefined, undefined, { cause: "rhythm", keep: false }).catch((err) => console.warn(`[until] a look for ${l.u.taskId}: ${(err as Error).message}`));
     }, step);
     (l.rest as { unref?: () => void } | undefined)?.unref?.();
   };

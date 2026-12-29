@@ -102,6 +102,9 @@ partner sees it marked and sends the task back. A worker's refs are not checked 
 
 **Missing report:** if a turn ends without `report_to_main`, C sends one cheap nudge ("report
 status"). If there is still no report, the stall rule applies.
+**After a done (D-PENDING-DOOR):** when its last report said `done` and since then only Ducter spoke (news, a job's end, a
+restart) and it did nothing but answer, there is nothing to report: no nudge, no miss, and the card goes
+back where it stood. A round, a result, a hand-over, a tool of its own or a checkpoint since: it owes one.
 **The person's own turn (D585):** a turn U opened with their own words in the task's box is a
 conversation with U, answered under their words; ending with no report it is neither nudged nor a
 miss, and C puts the card back where it stood when they wrote (`done`, `done?`, `failed`,
@@ -179,6 +182,7 @@ Auto's round) goes through `runner.send`, and all of it waits in one queue. The 
 | in the session | `carried: [seqs]`, `unread: <input id>` | unread until the agent shows it has them |
 | read | `settled` (a turn's own words: their echo, or that turn's first output, tool or end) or `read` (words into a turn: their echo; the "Seen" mark), else `settled` once every turn since is over | arrived |
 | given back | `handedBack`: its session ended, or a Stop came, before it read them | accepted again |
+| not worth a turn of finished work | `held: "asks_nothing"` on its own line | said with its next turn, whoever opens it |
 | held by a Stop | `waits: [seqs]`, and `stands: true` for the task | `goOn: [seqs]`, `stands: false`: the person's or the partner's next words came (or the Stop couldn't be made), and they are said first |
 | never opened | `unsent`: no session could be opened for them | accepted still; the agent surely never saw them |
 | let go | `letGo`: the sender heard the error, or the task is over (done, replaced, archived, cancelled) | nobody says them; one line when the person's own are among them (a cancelled task shows each as not delivered) |
@@ -278,7 +282,8 @@ A Stop is one act with three parts, each kept where it belongs.
   asked for would start again what the person stopped.
 
 It is over for the turn when the turn is. The hold ends only when somebody asks the task to run again: the
-person's own words (in a chat thread too), what came of their tap on a card, the partner's `task_send`, a retry, a
+person's own words (in a chat thread too), what came of their tap on a card, the partner passing their words on (its
+own idea is turned back, D-PENDING-DOOR), a retry, a
 start somewhere else, or a move to another agent or computer. Then everything held is said in the order it was
 given. Another model or effort (`/model`, `/effort`), a move of Ducter's own (another account, a stronger agent, a
 sign-in) and a move that is refused end nothing. A Stop with
@@ -295,15 +300,15 @@ the words given before it, not later ones.
 | the turn's end | is the Stop's end whatever outcome it names, or none. No nudge for a report follows |
 | the turn's process dies first | nothing is resumed |
 | words the agent or its session gives back | still held: the mark is on the word |
-| a turn the agent starts by itself later | not under the Stop: cut off, it is taken up again once, and the held words still wait. It owes no report |
+| a turn the agent starts by itself later | it runs (Ducter learns of it once it does) and owes no report. Cut off, it isn't taken up again: the next words open it, and say so (D-PENDING-DOOR) |
 | Ducter's own ask (for a report, a background job's end) meeting a session that is gone | nothing is opened for it; a move does the same. With its session there, a job's end is held and no report is asked for |
 | a session still opening, or a move under way | it opens there or not, and does nothing; what it was to hear goes with the next words |
 | the Stop can't be made (its computer isn't connected) | undone whole, on the Log too; whoever pressed it hears so |
 | the session is already gone | the Stop holds: there was nothing left to stop |
 | Cancel | lets go of all of it: in line, unread in the session, at the door and held, each on record as not delivered |
-| a home restart | the marks are on the Log, on each word; the card stopped saying 在做 / Working as the agent took the Stop, so its turn isn't taken up again |
+| a home restart | the marks are on the Log, on each word; the card stopped saying 在做 / Working as the agent took the Stop, so its turn isn't taken up again. Nor is one whose card was still at work as the home went (D-PENDING-DOOR) |
 
-In code this is `holdForStop` and `endHold` in `runner.ts`; every way to run again goes through `askedToRun`; everything else asks `sayable`. `asksIt` (`owed.ts`) says whose words end a hold.
+In code this is `holdForStop` and `endHold` in `runner.ts`; every way to run again goes through `askedToRun`; everything else asks `sayable`. Whose words end a hold, and what of Ducter's own waits, is the door's (`turn-door.ts`, `work-engine.md` §6).
 
 ## Cross-axis invariants
 

@@ -507,6 +507,8 @@ export interface CoreApi {
   skillCarry?(text: string, device?: { id: string; name: string }): string;
   /** D1164: a task that kept stopping without a report (core/src/stalls.ts): whether it is paused, and what starts its count over: the person's word, or a turn that ended as it should. */
   stalls?: { paused(taskId: string): boolean; asked(taskId: string): void };
+  /** D1214: the person stopped, paused or ended it, or a part of it, and has said nothing to it since. */
+  stoppedByThem?(taskId: string): boolean;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
   memFiles?: {
     save(mediaId: string, by?: "tap" | "partner" | "auto", pick?: "personal" | "shared"): Promise<({ ok: true; saved: import("./index.ts").MemFileSaved }) | { ok: false; why: import("./index.ts").MemFileWhy; message?: string; shared?: import("./index.ts").MemFileShared }>;
@@ -1493,7 +1495,11 @@ export interface Runner {
   // answer (#363): the person's answer to the task's own question, carried by Ducter (a Go, a
   // reply on the card): never given up, whatever refuses it. logged: the seq of an answer logged
   // before D1155 and not delivered (a restart's re-send).
-  send(taskId: string, text: string, mode?: "steer" | "queue", from?: "user" | "partner" | "ducter", clientId?: string, media?: MediaRef[], opts?: { conversation?: boolean | "once"; answer?: boolean; logged?: number; keep?: boolean; /** The person pressed for this very turn (Run now): it ends a Stop's hold, as their words do. */ asked?: boolean }): Promise<{ delivered: Delivery }>;
+  /** D-PENDING-DOOR: whether a turn of this cause would wait now, and why (turn-door.ts). Asked before a sender gathers what it would say. */
+  atDoor?(taskId: string, cause: import("./turn-door.ts").TurnCause): import("./turn-door.ts").HeldWhy | undefined;
+  // cause (D-PENDING-DOOR, turn-door.ts): why the turn starts; asksNothing: news its bringer knows asks for nothing.
+  // Held words resolve as "queued": they go with the next turn.
+  send(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "user" | "partner" | "ducter" | undefined, clientId: string | undefined, media: MediaRef[] | undefined, opts: { cause: import("./turn-door.ts").TurnCause; asksNothing?: boolean; conversation?: boolean | "once"; answer?: boolean; logged?: number; keep?: boolean }): Promise<{ delivered: Delivery }>;
   // D325: the person's held words (TaskCard.held): change one, take it back, or say it now.
   // Throws when that id is no longer held (it already went).
   held?(taskId: string, id: string, op: "edit" | "drop" | "now", text?: string): Promise<{ delivered?: Delivery }>;

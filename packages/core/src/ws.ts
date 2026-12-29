@@ -1585,7 +1585,7 @@ export function createWsHandler(deps: WsDeps) {
           const said = (withRefs(f.text ?? "", held) + (points.length ? `\n\n${pagePointFence(points)}` : "")).trim();
           return lineQuotes.length ? `${said}\n\n${lineQuotesFence(lineQuotes, places, points.length + 1)}`.trim() : said;
         };
-        const say = (text: string) => r.send(f.taskId, text, mode, "user", f.clientId, media.length ? media : undefined);
+        const say = (text: string) => r.send(f.taskId, text, mode, "user", f.clientId, media.length ? media : undefined, { cause: "person" });
         const before = taskQueue.get(f.taskId);
         let delivering: Promise<Delivery>;
         if (!before && !wanted.length && !lineQuotes.length) delivering = say(words([])).then((x) => x.delivered);
@@ -3767,7 +3767,7 @@ export function createWsHandler(deps: WsDeps) {
             if (!sw.ok) return result(false, sw.message);
           }
           if (words) {
-            const { delivered } = await r.send(f.taskId, words, reopened ? "queue" : undefined, "user", `past_${Date.now().toString(36)}`);
+            const { delivered } = await r.send(f.taskId, words, reopened ? "queue" : undefined, "user", `past_${Date.now().toString(36)}`, undefined, { cause: "person" });
             send(ws, { t: "sent", taskId: f.taskId, delivered });
           } else if ((!active || core.stalls?.paused(f.taskId)) && !reopened) {
             send(ws, { t: "sent", taskId: f.taskId, delivered: (await reopen(f.taskId)).delivered });
