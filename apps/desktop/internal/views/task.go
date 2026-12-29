@@ -34,6 +34,7 @@ func (a *App) task(c *ui.Context) {
 	if task == nil {
 		task = &store.Task{ID: a.TaskID}
 	}
+	a.listLook(task)
 	a.markOpenSeen(task)
 	a.taskHeader(c, task)
 	a.taskSolo(c, task)
@@ -49,7 +50,7 @@ func (a *App) taskSolo(c *ui.Context, task *store.Task) {
 	if w <= 0 {
 		w = 1280
 	}
-	rail, bench := a.sidePanes(w, a.benchShown(task))
+	rail, bench, bw := a.taskPanes(w, task)
 	// D1026: shown where the window is too narrow for it beside the task: a sheet over it.
 	a.sidebarSheet(c, w, !rail && a.oh.sb.shown)
 	// D271: the task's own column, for the locator (wide only).
@@ -58,7 +59,7 @@ func (a *App) taskSolo(c *ui.Context, task *store.Task) {
 		a.tpage.colW -= a.sideW(w)
 	}
 	if bench {
-		a.tpage.colW -= a.benchW(w)
+		a.tpage.colW -= bw
 	}
 	ui.Row(c.Key("benchrow")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 		a.sidebarBeside(c, rail)
@@ -84,9 +85,8 @@ func (a *App) taskSolo(c *ui.Context, task *store.Task) {
 			}
 			a.carryGhost(c)
 		})
-		bw := float32(0)
-		if bench {
-			bw = a.benchW(w)
+		if !bench {
+			bw = 0
 		}
 		a.slide(c, "bench", bw, func(cw float32) { a.workbench(c, task, cw) })
 	})
@@ -119,7 +119,7 @@ func (a *App) taskHeader(c *ui.Context, task *store.Task) {
 func (a *App) taskCrumbs(c *ui.Context) {
 	rail := a.sidebarStands()
 	if a.deskNow() == nil {
-		rail, _ = a.sidePanes(a.barW(), a.benchShown(a.S.Task(a.TaskID)))
+		rail, _, _ = a.taskPanes(a.barW(), a.S.Task(a.TaskID))
 	}
 	if !rail {
 		a.sidebarToggle(c)
@@ -162,7 +162,7 @@ func (a *App) taskActions(c *ui.Context, task *store.Task) {
 	// beside (the rail is where it sits); its tooltips name the neighbours.
 	// A narrow bar leaves it to ⋯ and the keys (⌘⇧[ ⌘⇧]); D1121: the task's name and the ways of
 	// looking come first.
-	if rail, _ := a.sidePanes(a.barW(), a.benchShown(task)); !rail && a.barW() >= barNav {
+	if rail, _, _ := a.taskPanes(a.barW(), task); !rail && a.barW() >= barNav {
 		a.taskNav(c, task.ID)
 	}
 	// D679: the task's PR (else its branch), opening the working-copy

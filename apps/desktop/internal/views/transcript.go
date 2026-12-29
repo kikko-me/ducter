@@ -141,6 +141,8 @@ type Block struct {
 	// Said is a report's (D680): the agent's last words when the report
 	// follows directly, one tap away on the card (saidOnce).
 	Said *Block `json:"said,omitempty"`
+	// List is a list line's: what a big piece of work's list says in the talk.
+	List *protocol.ListSaid `json:"list,omitempty"`
 }
 
 // RelayNews (D677) is what Ducter's PR watch told a task, as facts: the PR,
@@ -1088,6 +1090,10 @@ func build(harness string, events []protocol.LogEvent, working bool, ctx buildCt
 				out[n-1].Seq = ev.Seq // D349: a run of saves in a row is one, the latest
 			} else {
 				out = append(out, Block{K: "saved", Seq: ev.Seq})
+			}
+		case *protocol.ListEvent:
+			if b.Said != nil {
+				out = append(out, Block{K: "list", Seq: ev.Seq, List: b.Said})
 			}
 		case *protocol.OwnedNews:
 			// D677: what the PR watch just told it, as facts, on the words it was told in.

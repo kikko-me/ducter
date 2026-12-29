@@ -1075,6 +1075,9 @@ func (a *App) sbRowWords(it sbItem) (title, right, second string, ink ui.Color) 
 	case it.task != nil:
 		s := a.rowSays(it.task, rowCtx{room: roomSidebar, partner: a.shownPartnerID()})
 		title, right, second = keepWords(autospace(shortTitle(s.title))), s.time, s.sentence
+		if n := a.listLeft(it.task); n > 0 {
+			right = a.L.T("pieces.left", n) // big work: what is left says more than a time
+		}
 		if s.tone == "needs" {
 			ink = t.NeedsYou.Ink
 		} else if s.tone == "failed" {
@@ -1207,7 +1210,7 @@ func (a *App) sidebarRow(c *ui.Context, it sbItem) {
 				// pointer or the keyboard, or on the row that is open, the ⋯ (D1023) takes its place, as
 				// the web's row does. The slot keeps its width, so nothing comes, goes or moves (D529).
 				// A clicked row that is not open keeps the focus, not the ⋯.
-				more := row.Hovered() || opened || row.FocusVisible() || (row.FocusWithin() && !row.Focused()) || a.sbMenuOpen("r:"+key)
+				more := row.Hovered() || opened && a.listLeft(it.task) == 0 || row.FocusVisible() || (row.FocusWithin() && !row.Focused()) || a.sbMenuOpen("r:"+key)
 				ui.Row(c.Key("re")).MinWidth(20).Height(lineH).AlignItems(ui.Center).Justify(ui.End).Shrink(0).Children(func() {
 					if right != "" {
 						r := uiText(c.Key("r"), right).FontSize(t.XS).TextColor(t.InkMuted).FontFeatures("tnum").SingleLine().Shrink(0)

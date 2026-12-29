@@ -247,6 +247,7 @@ func (a *App) taskBody(c *ui.Context, task *store.Task) {
 	// D271: the last turn is live only while a turn is under way; resting on a wait, it folds.
 	working := isWorking(task) && m.inTurn
 	land := a.jumpRow(c, task, m, ls)
+	a.listStrip(c, task)
 	ui.Column(c.Key("taskpane")).Grow(1).MinHeight(0).Children(func() {
 		ui.List(c, ls, n, func(i int) {
 			if i >= 1 && i <= len(turns) {

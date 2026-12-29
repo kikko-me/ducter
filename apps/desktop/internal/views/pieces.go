@@ -1,0 +1,840 @@
+package views
+
+// A big piece of work is one task with a list Ducter keeps (design/one-work.md, "Big work"). Its
+// page is every task's page, with one line and a bar on top and 清单 / List beside it, a page of the
+// workbench (one place, one way between its pages). The home sorts it out and orders it; this only
+// draws it. A task without a list draws nothing of this.
+
+import (
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
+)
+
+const (
+	// listStandsFrom is the window width the list stands beside the talk from by itself: the sidebar,
+	// a talk of 560 and a list of 380 or more.
+	listStandsFrom = 1280
+	listStandsW    = 480
+	// listAhead and listBehind are how many of what is next and what is done show before a fold.
+	listAhead, listBehind = 2, 2
+	// listActWait is how long a tap on the list waits for the list that answers it.
+	listActWait = 20 * time.Second
+)
+
+type piecesState struct {
+	asked string // the task whose list this socket sends
+	look  listLook
+	// held is each list as it last came, to know what got done while it is open.
+	held map[string]*protocol.TaskListView
+	acts map[string]time.Time // taps not answered yet: "<task>:<thing>:<op>", and "<task>:off"
+	// focus: the list was closed from the keyboard; its line takes the focus back.
+	focus bool
+	pics  map[string]listPic // the newest picture of each task, kept when its page of history is let go
+}
+
+// listLook is one opening of a task's page.
+type listLook struct {
+	task string
+	seen string // when this Mac last had it open before
+	// known: its card came; late: the list came after that, so nothing opens by itself this time.
+	known, late bool
+	done        map[string]time.Time // what got done while it is open
+}
+
+type listPic struct {
+	ref protocol.MediaRef
+	at  string
+}
+
+// ---------- what there is ----------
+
+// listLine is the task's one line, from the list itself once it came; nil: it has none.
+func (a *App) listLine(task *store.Task) *protocol.TaskListLine {
+	if task == nil {
+		return nil
+	}
+	if at, ok := a.pieces.acts[task.ID+":off"]; ok && a.Now().Sub(at) < listActWait {
+		return nil // put away with a tap: gone at once
+	}
+	if v := task.List; v != nil && a.pieces.asked == task.ID {
+		l := &protocol.TaskListLine{Done: v.Done, Left: v.Left, Rest: v.Rest}
+		for _, it := range v.Items {
+			if it.At == "now" && len(l.Now) < 3 {
+				l.Now = append(l.Now, it.Name)
+			}
+		}
+		return l
+	}
+	if task.Card != nil && task.Card.List != nil {
+		return task.Card.List
+	}
+	return nil
+}
+
+func (a *App) hasList(task *store.Task) bool { return a.listLine(task) != nil }
+
+// listLeft is what is left, for a row; 0 when that says nothing.
+func (a *App) listLeft(task *store.Task) int {
+	if l := a.listLine(task); l != nil {
+		return l.Left
+	}
+	return 0
+}
+
+// listReachable: the home would hear a tap on the list.
+func (a *App) listReachable() bool { return a.S.Welcomed && a.Status == client.Connected }
+
+// ---------- opening it ----------
+
+// listLook is called each frame a task's page is drawn: it notes when they last looked, and asks for
+// the list once per socket. Only a card that says it has one is asked, so an older home never is.
+func (a *App) listLook(task *store.Task) {
+	k := &a.pieces.look
+	if k.task != task.ID {
+		*k = listLook{task: task.ID, seen: a.Local.SeenAt(task.ID)}
+	}
+	if !k.known && task.Card != nil {
+		k.known, k.late = true, !a.hasList(task)
+	}
+	if a.pieces.asked != task.ID && a.listReachable() && task.Card != nil && task.Card.List != nil {
+		a.pieces.asked = task.ID
+		a.send(protocol.TaskListReq{T: "task_list", TaskID: task.ID})
+	}
+}
+
+// listCame settles the taps it answers and notes what got done while the page is open.
+func (a *App) listCame(id string) {
+	task := a.S.Task(id)
+	if task == nil {
+		return
+	}
+	for k := range a.pieces.acts {
+		if strings.HasPrefix(k, id+":") {
+			delete(a.pieces.acts, k)
+		}
+	}
+	if task.List == nil && task.Card != nil && task.Card.List != nil && a.pieces.asked == id {
+		card := *task.Card
+		card.List = nil // it has none now; the card says so in a moment too
+		task.Card = &card
+	}
+	if a.pieces.held == nil {
+		a.pieces.held = map[string]*protocol.TaskListView{}
+	}
+	if old, k := a.pieces.held[id], &a.pieces.look; old != nil && task.List != nil && k.task == id {
+		was := map[string]string{}
+		for _, it := range old.Items {
+			was[it.ID] = it.At
+		}
+		for _, it := range task.List.Items {
+			if w, ok := was[it.ID]; ok && w != "done" && it.At == "done" {
+				if k.done == nil {
+					k.done = map[string]time.Time{}
+				}
+				k.done[it.ID] = a.Now()
+			}
+		}
+	}
+	a.pieces.held[id] = task.List
+}
+
+// listRoom: a window this wide has room for the list beside the sidebar and the talk.
+func (a *App) listRoom(w float32) bool {
+	if w < listStandsFrom || a.columnsOn {
+		return false
+	}
+	side := a.sideW(w)
+	if a.oh.sb.hidden {
+		side = 0
+	}
+	return w-side-sbTaskMin >= benchMin
+}
+
+// listStands: the list is beside the talk by itself: there is room, it was there when they opened
+// the task, and they haven't put it away.
+func (a *App) listStands(task *store.Task) bool {
+	k := a.pieces.look
+	return task != nil && a.deskNow() == nil && k.task == task.ID && k.known && !k.late &&
+		a.listRoom(a.barW()) && a.hasList(task) && !a.Local.ListShut(task.ID)
+}
+
+// listShown: the list is the page beside the talk now.
+func (a *App) listShown(task *store.Task) bool {
+	tab := a.bench.tab
+	if a.bench.at != task.ID {
+		tab = a.bench.tabs[task.ID]
+	}
+	return a.benchShown(task) && (tab == "list" || !contains(a.benchTabs(task), tab))
+}
+
+// listEsc closes a list opened where it covers the sidebar.
+func (a *App) listEsc() bool {
+	if a.Route != RouteTask || !a.bench.open || a.bench.owner != a.TaskID || a.bench.tab != "list" || a.listRoom(a.barW()) {
+		return false
+	}
+	a.bench.open, a.pieces.focus = false, true
+	return true
+}
+
+// ---------- taps ----------
+
+func (a *App) listAct(task *store.Task, op, id string) {
+	key := task.ID + ":" + id + ":" + op
+	if op == "off" {
+		key = task.ID + ":off"
+	}
+	if at, ok := a.pieces.acts[key]; ok && a.Now().Sub(at) < listActWait {
+		return
+	}
+	if a.pieces.acts == nil {
+		a.pieces.acts = map[string]time.Time{}
+	}
+	a.pieces.acts[key] = a.Now()
+	if op == "on" {
+		delete(a.pieces.acts, task.ID+":off")
+	}
+	a.send(protocol.TaskListActReq{T: "task_list_act", TaskID: task.ID, Op: op, ID: id})
+}
+
+func (a *App) listBusy(task *store.Task, op, id string) bool {
+	at, ok := a.pieces.acts[task.ID+":"+id+":"+op]
+	return ok && a.Now().Sub(at) < listActWait
+}
+
+// listOff puts the list away for this task, with the way back on the toast.
+func (a *App) listOff(c *ui.Context, task *store.Task) {
+	a.listAct(task, "off", "")
+	c.AddToast(ui.Toast{ID: "list-off:" + task.ID, Title: a.L.T("pieces.off.done"), Timeout: UndoWindow, Action: a.L.T("undo.action"), OnAction: func() {
+		a.listAct(task, "on", "")
+	}})
+}
+
+// ---------- the line and the bar ----------
+
+// listLineWords is what the line says: how far, then where it is now.
+func (a *App) listLineWords(l *protocol.TaskListLine) (lead, sub string) {
+	switch n := l.Done + l.Left; {
+	case l.Left == 0 && n == 1:
+		lead = a.L.T("pieces.over.one")
+	case l.Left == 0:
+		lead = a.L.T("pieces.over", n)
+	default:
+		lead = a.L.T("pieces.line", l.Done, l.Left)
+	}
+	if !a.listReachable() {
+		return lead, a.L.T("pieces.offline")
+	}
+	switch l.Rest {
+	case "asked", "stopped", "held", "away":
+		return lead, a.L.T("pieces." + l.Rest)
+	case "over":
+		return lead, ""
+	}
+	if len(l.Now) > 0 {
+		return lead, a.L.T("pieces.now", strings.Join(l.Now, a.L.T("list.sep")))
+	}
+	if l.Rest == "waiting" {
+		return lead, a.L.T("pieces.waiting")
+	}
+	return lead, ""
+}
+
+// listStrip is the line and the bar on top of the talk. It takes no room without a list, and one
+// that comes while the page is open moves in over EnterDur.
+func (a *App) listStrip(c *ui.Context, task *store.Task) {
+	t := a.T
+	l := a.listLine(task)
+	box := ui.Column(c.Key("liststrip")).Shrink(0).MinWidth(0).ClipY()
+	h := float32(0)
+	if l != nil {
+		h = listStripH
+	}
+	if c.Preferences().ReduceMotion {
+		box.Height(h)
+	} else {
+		box.Height(box.AnimateTo("h", h, ui.Animation{Duration: t.EnterDur, Ease: ui.EaseOut}))
+	}
+	if l == nil {
+		return
+	}
+	lead, sub := a.listLineWords(l)
+	goes := ""
+	if !a.listShown(task) {
+		goes = a.L.T("pieces.show")
+	}
+	padX := t.S5
+	if a.columnsOn {
+		padX = t.S4
+	}
+	box.Children(func() {
+		ui.Row(c).Height(listStripH).Shrink(0).Justify(ui.Center).Padding(0, padX).BorderWidth(0, 0, 1, 0).BorderColor(t.Line).Children(func() {
+			ui.Column(c).Grow(1).MaxWidth(readMeasure).MinWidth(0).Justify(ui.Center).Children(func() {
+				if a.listLineRow(c, goes, spoken(a.L, lead, sub), func() {
+					ui.Row(c).Gap(10).AlignItems(ui.Center).MinWidth(0).Height(24).AccessHidden(goes != "").Children(func() {
+						a.listMark(c, task, l)
+						uiText(c, lead).FontSize(t.MD).FontWeight(700).TextColor(t.Ink).SingleLine().Shrink(0).FontFeatures("tnum")
+						uiText(c, sub).FontSize(t.MD).TextColor(t.InkSoft).SingleLine().Grow(1).Shrink(1).Basis(0).MinWidth(0)
+						if goes != "" {
+							uiText(c, goes).FontSize(t.SM).FontWeight(600).TextColor(t.InkSoft).SingleLine().Shrink(0)
+							ui.Box(c).Margin(0, 0, 0, -6).Children(func() { a.glyph(c, 12, drawChevron(t.InkMuted, false)) })
+						}
+					})
+					a.listBar(c, task, l)
+				}) {
+					a.benchShow(task, "list")
+				}
+			})
+		})
+	})
+}
+
+const listStripH = 65
+
+// listMark is the state of the whole, the mark its row in the sidebar wears.
+func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine) {
+	switch {
+	case l.Left == 0:
+		ui.Box(c.Key("m")).Size(markSize, markSize).Shrink(0).AccessHidden(true).Draw(drawGroupMark("done", a.T.Done.Dot, a.T.Surface))
+	case !a.listReachable(), l.Rest == "stopped":
+		a.pieceMark(c, "half", time.Time{}) // it stands still this moment, or nothing says it moves
+	default:
+		a.rowMark(c, a.signOf(task), task)
+	}
+}
+
+// listBar is one segment a thing: done, under way, left. A thing getting done fills its segment
+// from the left, the one motion of it.
+func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine) {
+	t := a.T
+	n, now := l.Done+l.Left, len(l.Now)
+	if v := task.List; v != nil && a.pieces.asked == task.ID {
+		now = 0
+		for _, it := range v.Items {
+			if it.At == "now" {
+				now++
+			}
+		}
+	}
+	bar := ui.Box(c.Key("listbar")).Height(8).MinWidth(0).AccessHidden(true)
+	done := float32(l.Done)
+	if !c.Preferences().ReduceMotion {
+		done = bar.AnimateTo("done", done, ui.Animation{Duration: 2 * t.EnterDur, Ease: ui.EaseInOut})
+	}
+	doing := t.Working.Dot
+	if t.Dark {
+		doing = t.Working.Ink
+	}
+	switch {
+	case !a.listReachable(), l.Rest == "held", l.Rest == "away", l.Rest == "stopped":
+		doing = doing.Alpha(0.45) // not under way right now
+	}
+	green, rest, floor := t.Done.Dot, t.Line, l.Done
+	bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		if n <= 0 {
+			return
+		}
+		gap := float32(3)
+		if r.W/float32(n) < 9 {
+			gap = 2
+		}
+		w := (r.W - gap*float32(n-1)) / float32(n)
+		if w < 2 { // too many to tell apart: one run of each
+			gap, w = 0, r.W/float32(n)
+		}
+		rad := min(w/2, 4)
+		for i := 0; i < n; i++ {
+			x := r.X + float32(i)*(w+gap)
+			col := rest
+			if i >= floor && i < floor+now || i < floor && float32(i)+1 > done {
+				col = doing
+			}
+			k := max(0, min(1, done-float32(i)))
+			if k < 1 {
+				p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, col, rad)
+			}
+			if k > 0 {
+				p.Fill(ui.Rect{X: x, Y: r.Y, W: w * k, H: r.H}, green, min(rad, w*k/2))
+			}
+		}
+	})
+}
+
+// ---------- the list ----------
+
+// listPage is 清单 / List: what is new, under way, next, done and what they decided.
+func (a *App) listPage(c *ui.Context, task *store.Task) {
+	t := a.T
+	ui.Scroll(c.Key("bench-page:list")).Grow(1).MinHeight(0).Label(a.L.T("wb.tab.list")).Children(func() {
+		ui.Column(c.Key("list:"+task.ID)).Padding(t.S4+t.S1, t.S5, t.S6, t.S5).MinWidth(0).Children(func() {
+			v := task.List
+			if v == nil {
+				if a.listReachable() {
+					a.benchNote(c, a.L.T("task.loading"))
+				} else {
+					a.benchNote(c, a.L.T("pieces.nolist"))
+				}
+				return
+			}
+			var now, next, done []*protocol.TaskListItem
+			for i := range v.Items {
+				switch it := &v.Items[i]; it.At {
+				case "now":
+					now = append(now, it)
+				case "done":
+					done = append(done, it)
+				default:
+					next = append(next, it)
+				}
+			}
+			first := !a.listNew(c, task, v, done, len(next) > listAhead+1)
+			head := "now"
+			if v.Rest == "held" || v.Rest == "away" || v.Rest == "stopped" || !a.listReachable() {
+				head = "half" // nothing is under way this moment
+			}
+			sec := func(name string, items []*protocol.TaskListItem, show int, more, line string) {
+				if len(items) == 0 {
+					return
+				}
+				a.listHead(c, a.L.T("pieces.sec."+name), first)
+				first = false
+				a.listCard(c, name, func() {
+					if len(items) <= show+1 {
+						show = len(items) // one more is a row, not a fold
+					}
+					for i, it := range items[:show] {
+						a.listThing(c, task, v, it, i == 0)
+					}
+					if rest := items[show:]; len(rest) > 0 {
+						key := "pieces:" + task.ID + ":" + name
+						if a.markRow(c, markedRow{key: name + ":more", name: a.L.T(more, len(rest)), line: line, muted: true, opens: true, open: a.open[key]}) {
+							a.open[key] = !a.open[key]
+						}
+						if a.open[key] {
+							for _, it := range rest {
+								a.listThing(c, task, v, it, false)
+							}
+						}
+					}
+				})
+			}
+			sec(head, now, len(now), "", "")
+			sec("next", next, listAhead, "pieces.next.more", a.listAdded(v))
+			sec("done", done, listBehind, "pieces.done.more", "")
+			a.listDecided(c, task, v, first)
+		})
+	})
+}
+
+func (a *App) listHead(c *ui.Context, name string, first bool) {
+	t := a.T
+	top := t.S5 + 2
+	if first {
+		top = 0
+	}
+	uiText(c.Key("lh:"+name), name).FontSize(t.SM).FontWeight(600).TextColor(t.InkMuted).Margin(top, 0, t.S2, 0).Role(ui.RoleHeading)
+}
+
+func (a *App) listCard(c *ui.Context, key string, body func()) {
+	t := a.T
+	ui.Column(c.Key("lc:"+key)).Radius(t.RadiusLG).Background(t.Surface).Shadow(0, 4, 0, 0, t.Line2).Clip().MinWidth(0).Children(body)
+}
+
+// listNames is a few names in a line, the rest counted.
+func (a *App) listNames(names []string) string {
+	if len(names) > 3 {
+		return a.L.T("pieces.names.n", strings.Join(names[:3], a.L.T("list.sep")), len(names))
+	}
+	return strings.Join(names, a.L.T("list.sep"))
+}
+
+// listAdded is what came to the list since yesterday, on the fold it went into.
+func (a *App) listAdded(v *protocol.TaskListView) string {
+	if v.Added == nil || len(v.Added.Names) == 0 {
+		return ""
+	}
+	at := store.ParseTime(v.Added.At)
+	if at.IsZero() || a.Now().Sub(at) > 48*time.Hour {
+		return ""
+	}
+	return a.L.T("pieces.added", i18n.Day(a.L.Lang, at, a.Now()), len(v.Added.Names), a.listNames(v.Added.Names))
+}
+
+// listNew is the thing as it is now with what got done since they last looked; nothing when there is
+// neither. It says whether it drew.
+func (a *App) listNew(c *ui.Context, task *store.Task, v *protocol.TaskListView, done []*protocol.TaskListItem, folded bool) bool {
+	t := a.T
+	var lines []string
+	if seen := store.ParseTime(a.pieces.look.seen); a.pieces.look.task == task.ID && !seen.IsZero() {
+		var names []string
+		for _, it := range done {
+			if store.ParseTime(it.ClosedAt).After(seen) {
+				names = append(names, it.Name)
+			}
+		}
+		if len(names) > 0 {
+			lines = append(lines, a.L.T("pieces.new.done", a.listNames(names)))
+		}
+		if ad := v.Added; ad != nil && v.Left > 0 && len(ad.Names) > 0 && store.ParseTime(ad.At).After(seen) && !(folded && a.listAdded(v) != "") {
+			lines = append(lines, a.L.T("pieces.new.added", a.listNames(ad.Names)))
+		}
+	}
+	pic := a.listPicture(task)
+	if pic == nil && len(lines) == 0 {
+		return false
+	}
+	a.listCard(c, "new", func() {
+		w := a.bench.colW - 2*t.S5
+		if pic != nil {
+			h := w * 0.5
+			if pic.ref.W > 0 {
+				h = min(w*0.62, max(120, w*float32(pic.ref.H)/float32(pic.ref.W)))
+			}
+			ui.Box(c.Key("pic")).Height(h).Shrink(0).Clip().Children(func() {
+				a.mediaTile(c, "list:"+task.ID, mediaItem{ref: &pic.ref}, 0, 0, w, h, 0, func(from ui.Rect) {
+					a.OpenViewerFrom("task:"+task.ID, pic.ref.ID, from)
+				})
+			})
+		}
+		ui.Column(c.Key("newlines")).Padding(t.S3, t.S4, t.S3+1, t.S4).Gap(2).MinWidth(0).Children(func() {
+			for i, s := range lines {
+				uiText(c.Key("nl:"+string(rune('0'+i))), s).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(a.leading(1.45)).MinWidth(0)
+			}
+			if pic != nil {
+				uiText(c.Key("picat"), a.L.T("pieces.pic", a.whenOf(pic.at))).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.45)).MinWidth(0)
+			}
+		})
+	})
+	return true
+}
+
+// listPicture is the newest picture the work itself showed: the thing as it was last seen.
+func (a *App) listPicture(task *store.Task) *listPic {
+	if a.pieces.pics == nil {
+		a.pieces.pics = map[string]listPic{}
+	}
+	had, ok := a.pieces.pics[task.ID]
+	for i := len(task.Events) - 1; i >= 0; i-- {
+		ev := &task.Events[i]
+		if ev.Kind != protocol.KindReport || ok && ev.TS <= had.at {
+			continue
+		}
+		body, _ := ev.Typed()
+		r, is := body.(*protocol.Report)
+		if !is {
+			continue
+		}
+		for j := len(r.Media) - 1; j >= 0; j-- {
+			if r.Media[j].IsImage() {
+				p := listPic{ref: r.Media[j], at: ev.TS}
+				a.pieces.pics[task.ID] = p
+				return &p
+			}
+		}
+	}
+	if !ok {
+		return nil
+	}
+	return &had
+}
+
+// listState is a thing's one line and whether it steps back.
+func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (line string, muted bool) {
+	L := a.L.T
+	if it.At == "done" {
+		return a.listProof(it), true
+	}
+	switch {
+	case it.State == "failed" && it.Note != "":
+		return L("pieces.failed.why", it.Note), false
+	case it.State == "failed":
+		return L("pieces.failed"), false
+	case it.Note != "":
+		return it.Note, it.At == "next"
+	case it.Unsure:
+		return L("pieces.unsure"), false
+	case it.State == "made" && it.Checking:
+		return L("pieces.checking"), false
+	case it.State == "made":
+		return L("pieces.made"), false
+	case it.At == "next" && len(it.After) > 0:
+		return L("pieces.after", a.listNames(it.After)), true
+	case it.At == "next":
+		return L("pieces.turn"), true
+	case v.Rest == "held" || v.Rest == "away" || v.Rest == "stopped":
+		return L("pieces.half"), false
+	}
+	return L("pieces.doing"), false
+}
+
+func (a *App) listProof(it *protocol.TaskListItem) string {
+	L := a.L.T
+	if it.Proof == nil {
+		return ""
+	}
+	switch it.Proof.Kind {
+	case "merged":
+		return L("pieces.proof.merged")
+	case "person":
+		return L("pieces.proof.person")
+	}
+	if it.Proof.Who != "" {
+		return L("pieces.proof.by", it.Proof.Who)
+	}
+	return L("pieces.proof.check")
+}
+
+// pieceMark is a thing's mark, the same five as everywhere: done, under way, waiting its turn, a
+// wait, a failure.
+func (a *App) pieceMark(c *ui.Context, kind string, landed time.Time) {
+	t := a.T
+	box := ui.Box(c.Key("pm:"+kind)).Size(markSize, markSize).Shrink(0)
+	switch kind {
+	case "done":
+		box.Draw(drawCheck(t.Done.Dot))
+		if !landed.IsZero() && !c.Preferences().ReduceMotion && a.Now().Sub(landed) < time.Second {
+			pop := t.Bouncy
+			box.Transition(ui.ElementTransition{Animation: &pop, Enter: &ui.Motion{Scale: 0.2}})
+		}
+	case "failed":
+		box.Draw(drawGroupMark("failed", t.Failed.Dot, t.Surface))
+	case "wait":
+		box.Draw(drawClock(t.Waiting.Ink))
+	case "doing", "half":
+		dot := t.Working.Dot
+		if t.Dark {
+			dot = t.Working.Ink
+		}
+		box.Draw(drawPebble(dot, time.Time{}, kind == "half"))
+	default:
+		box.Draw(drawDashedRing(t.InkMuted))
+	}
+}
+
+func (a *App) pieceKind(v *protocol.TaskListView, it *protocol.TaskListItem) string {
+	switch {
+	case it.At == "done":
+		return "done"
+	case it.State == "failed":
+		return "failed"
+	case it.At == "next":
+		return "next"
+	case it.State == "made" && !it.Checking:
+		return "wait"
+	case !a.listReachable() || v.Rest == "held" || v.Rest == "away" || v.Rest == "stopped":
+		return "half"
+	}
+	return "doing"
+}
+
+// listThing is one thing; it opens to what it needs to count as done, who checked it, and what the
+// person can say about it.
+func (a *App) listThing(c *ui.Context, task *store.Task, v *protocol.TaskListView, it *protocol.TaskListItem, first bool) {
+	t := a.T
+	key := "piece:" + task.ID + ":" + it.ID
+	line, muted := a.listState(v, it)
+	kind := a.pieceKind(v, it)
+	ui.Column(c.Key("th:" + it.ID)).MinWidth(0).Children(func() {
+		if a.markRow(c, markedRow{key: it.ID, name: it.Name, line: line, muted: muted, first: first, opens: true, open: a.open[key],
+			mark: func(c *ui.Context) { a.pieceMark(c, kind, a.pieces.look.done[it.ID]) }}) {
+			a.open[key] = !a.open[key]
+		}
+		if !a.open[key] {
+			return
+		}
+		ui.Column(c.Key("in")).Padding(0, t.S4, t.S4, t.S4+markCol+t.S3).Gap(t.S2).MinWidth(0).Children(func() {
+			need := func(mark, words, when string) {
+				ui.Row(c.Key("need:" + mark + words)).Gap(t.S2).AlignItems(ui.Start).MinWidth(0).Children(func() {
+					ui.Box(c).Size(markSize, 20).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() { a.pieceMark(c, mark, time.Time{}) })
+					uiText(c, words).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(1.5).Grow(1).Shrink(1).Basis(0).MinWidth(0)
+					if when != "" {
+						uiText(c, when).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(0).Margin(3, 0, 0, 0)
+					}
+				})
+			}
+			uiText(c, a.L.T("pieces.need")).FontSize(t.XS).FontWeight(600).TextColor(t.InkMuted)
+			closed := it.At == "done"
+			if it.Done != "" {
+				switch {
+				case closed:
+					need("done", it.Done, "")
+				case it.At == "next":
+					need("next", it.Done, "")
+				default:
+					need(kind, it.Done, "")
+				}
+			}
+			switch {
+			case closed:
+				need("done", a.listProof(it), a.whenOf(it.ClosedAt))
+			case it.Checking:
+				need("doing", a.L.T("pieces.need.check"), "")
+			default:
+				need("next", a.L.T("pieces.need.check"), "")
+			}
+			a.listThingActs(c, task, it)
+		})
+	})
+}
+
+func (a *App) listThingActs(c *ui.Context, task *store.Task, it *protocol.TaskListItem) {
+	t := a.T
+	type act struct{ op, id string }
+	var acts []act
+	if p := it.Proof; p != nil {
+		if strings.HasPrefix(p.PR, "http") {
+			acts = append(acts, act{"pr", p.PR})
+		} else if p.By != "" && a.S.Task(p.By) != nil {
+			acts = append(acts, act{"see", p.By})
+		}
+	}
+	if a.listReachable() {
+		// The person looked at it themselves: their word closes it, or opens it again.
+		// Not while another AI is at it: there is nothing for them to decide then.
+		open := it.At != "done" && !it.Checking && (it.State == "made" || it.Unsure)
+		if open {
+			acts = append(acts, act{"good", it.ID})
+		}
+		if open || it.At == "done" {
+			acts = append(acts, act{"again", it.ID})
+		}
+	}
+	if len(acts) == 0 {
+		return
+	}
+	ui.Row(c.Key("acts")).Gap(t.S4).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
+		for _, x := range acts {
+			switch x.op {
+			case "pr":
+				if a.quietLink(c, "pr:"+it.ID, a.L.T("pieces.pr"), spoken(a.L, a.L.T("pieces.pr"), it.Name)) {
+					c.OpenURL(x.id)
+				}
+			case "see":
+				if a.quietLink(c, "see:"+it.ID, a.L.T("pieces.see"), spoken(a.L, a.L.T("pieces.see"), it.Name)) {
+					a.OpenTask(x.id)
+				}
+			default:
+				label := a.L.T("pieces." + x.op)
+				if a.listBusy(task, x.op, it.ID) {
+					a.busyButton(c, a.L.T("pieces."+x.op+".busy"), it.Name, t.ControlSM, t.Surface)
+				} else if a.quietButton(c, x.op+":"+it.ID, label, spoken(a.L, label, it.Name), x.op == "good", 0) {
+					a.listAct(task, x.op, it.ID)
+				}
+			}
+		}
+	})
+}
+
+// listDecided is what the person said that the work is held to, newest first.
+func (a *App) listDecided(c *ui.Context, task *store.Task, v *protocol.TaskListView, first bool) {
+	if len(v.Decided) == 0 {
+		return
+	}
+	t := a.T
+	a.listHead(c, a.L.T("pieces.sec.said"), first)
+	a.listCard(c, "said", func() {
+		row := func(i int, d protocol.TaskListDecided) {
+			r := ui.Row(c.Key("said:"+d.At+":"+string(rune('a'+i%26)))).Gap(t.S3).AlignItems(ui.Start).Padding(t.S3, t.S4).MinWidth(0)
+			if i > 0 {
+				r.BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft)
+			}
+			r.Children(func() {
+				uiText(c, a.L.T("pieces.quote", strings.TrimSpace(d.Text))).FontSize(t.SM + 1).TextColor(t.Ink).LineHeight(a.leading(1.5)).Grow(1).Shrink(1).Basis(0).MinWidth(0).MaxLines(4)
+				if at := store.ParseTime(d.At); !at.IsZero() {
+					uiText(c, i18n.Day(a.L.Lang, at, a.Now())).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(0).Margin(3, 0, 0, 0)
+				}
+			})
+		}
+		const show = 3
+		n := len(v.Decided)
+		if n > show+1 {
+			n = show
+		}
+		for i, d := range v.Decided[:n] {
+			row(i, d)
+		}
+		if rest := v.Decided[n:]; len(rest) > 0 {
+			key := "pieces:" + task.ID + ":said"
+			if a.markRow(c, markedRow{key: "said:more", name: a.L.T("pieces.said.more", len(rest)), opens: true, open: a.open[key]}) {
+				a.open[key] = !a.open[key]
+			}
+			if a.open[key] {
+				for i, d := range rest {
+					row(n+i, d)
+				}
+			}
+		}
+	})
+}
+
+// ---------- the talk ----------
+
+// listSaid is a line of the list's in the talk: it came, it grew, it stopped and goes on, it is off.
+func (a *App) listSaid(c *ui.Context, task *store.Task, b *Block) {
+	t := a.T
+	s := b.List
+	if s == nil {
+		return
+	}
+	words, op := "", ""
+	switch s.Say {
+	case "list":
+		words = a.L.T("pieces.said.list", s.N)
+		if a.hasList(task) && a.lastListLine(task) == b.Seq {
+			op = "off"
+		}
+	case "off":
+		words = a.L.T("pieces.said.off")
+		if !a.hasList(task) && a.lastListLine(task) == b.Seq {
+			op = "on"
+		}
+	case "grew":
+		words = a.L.T("pieces.said.grew", len(s.Names), strings.Join(s.Names, a.L.T("list.sep")))
+	case "again":
+		d := a.L.T("pieces.min", max(1, int((s.Ms+30_000)/60_000)))
+		if s.Ms >= 3_600_000 {
+			d = a.shortDur(time.Duration(s.Ms) * time.Millisecond)
+		}
+		if words = a.L.T("pieces.said.again.bare", d); s.Name != "" {
+			words = a.L.T("pieces.said.again", d, s.Name)
+		}
+	default:
+		return
+	}
+	if !a.listReachable() {
+		op = ""
+	}
+	ui.Row(c.Key("listsaid")).Gap(t.S3).Wrap().AlignItems(ui.Center).MinWidth(0).Children(func() {
+		uiText(c, words).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.5)).Shrink(1).MinWidth(0)
+		if op != "" {
+			if a.quietButton(c, "list:"+op, a.L.T("pieces."+op), "", true, 0) {
+				if op == "off" {
+					a.listOff(c, task)
+				} else {
+					a.listAct(task, "on", "")
+				}
+			}
+		}
+	})
+}
+
+// lastListLine is the newest line that said the list came or went: the one its button sits on.
+func (a *App) lastListLine(task *store.Task) int64 {
+	for i := len(task.Events) - 1; i >= 0; i-- {
+		ev := &task.Events[i]
+		if ev.Kind != protocol.KindPieces {
+			continue
+		}
+		body, _ := ev.Typed()
+		if e, ok := body.(*protocol.ListEvent); ok && e.Said != nil && (e.Said.Say == "list" || e.Said.Say == "off") {
+			return ev.Seq
+		}
+	}
+	return 0
+}

@@ -341,6 +341,8 @@ type App struct {
 	diffs     map[string]*diffPane
 	// D214: the opened task's workbench (workbench.go).
 	bench benchState
+	// the list of the task that is open (pieces.go).
+	pieces piecesState
 	// D142: a folder task's list was asked for (throttle), and an undo
 	// that came back asking to confirm (what would be lost).
 	folderAsked   map[string]int // 1: asked; 2: asked, and ask again on the answer
@@ -984,6 +986,9 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.CloseAgent(a.TaskID) // D813: a subagent's conversation goes back to its task
 			break
 		}
+		if a.listEsc() {
+			break // the list over a narrow window closes before Esc means anything to the task
+		}
 		if a.Route == RouteOnHand && a.keepEsc() {
 			break // D533: a Keep's open editor closes first
 		}
@@ -1261,6 +1266,7 @@ func (a *App) OpenTask(id string) {
 // showTask is the route to a task, and what it needs asked for.
 func (a *App) showTask(id string) {
 	a.Route, a.TaskID = RouteTask, id
+	a.pieces.look = listLook{} // a fresh look at it
 	a.dsk.pick = deskPick{}
 	a.Local.SetFocusFront(a.deskKey(id), id)
 	a.markRead()
@@ -1536,6 +1542,7 @@ func (a *App) Receive(f protocol.ServerFrame) {
 	}
 	if f.T == "welcome" {
 		a.homeCan, a.homeSaid = f.Can, true
+		a.pieces.asked = ""       // a new socket: the open task's list is asked again
 		a.oh.keep.pending = false // a new socket: the open page is asked again at once
 		a.keepAhead = nil
 	}
@@ -1549,6 +1556,9 @@ func (a *App) Receive(f protocol.ServerFrame) {
 		return
 	}
 	a.S.Apply(f)
+	if f.T == "task_list" {
+		a.listCame(f.TaskID)
+	}
 	if f.T == "on_hand" || f.T == "welcome" {
 		a.aheadSettled() // what the home said yes to, it now holds itself
 		a.aheadShow()

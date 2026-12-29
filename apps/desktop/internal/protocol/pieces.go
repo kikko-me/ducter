@@ -76,6 +76,17 @@ type TaskListActReq struct {
 	ID     string `json:"id,omitempty"`
 }
 
+// The Log lines of a task's list (stream task:<id>).
+const (
+	KindPieces     = "pieces"
+	KindPieceCheck = "piece_check"
+)
+
+// ListEvent is a pieces or piece_check event as the talk reads it.
+type ListEvent struct {
+	Said *ListSaid // nil: nothing to say
+}
+
 // StillSaidMs: a stop shorter than this is nothing to tell.
 const StillSaidMs = 5 * 60_000
 

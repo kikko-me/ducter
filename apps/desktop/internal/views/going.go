@@ -88,6 +88,9 @@ func (a *App) standItems(c *ui.Context, m *ui.Menu, task *store.Task, pin bool) 
 	if m.Item(word).Chosen() {
 		a.setGoing(task, !on)
 	}
+	if a.hasList(task) && a.listReachable() && m.Item(a.L.T("pieces.off")).Chosen() {
+		a.listOff(c, task)
+	}
 }
 
 // ---------- Find, past the board ----------

@@ -115,7 +115,7 @@ func (a *App) benchToggle(c *ui.Context, task *store.Task) {
 		// D685 (D677 (2)): the column's own workbench; from another column the keyboard goes
 		// there so its sheet is drawn over the column it belongs to.
 		if a.benchShown(task) {
-			a.bench.open = false
+			a.benchHide(task)
 		} else {
 			a.benchShow(task, "")
 			a.deskTab(task.ID)

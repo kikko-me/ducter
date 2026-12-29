@@ -1441,6 +1441,9 @@ func (e LogEvent) Typed() (any, error) {
 		v = &TodoSet{}
 	case KindAsks:
 		v = &Asks{}
+	case KindPieces, KindPieceCheck:
+		v = &ListEvent{Said: ListSaidOf(e.Kind, e.Body)}
+		return v, nil
 	default:
 		return nil, nil
 	}

@@ -155,6 +155,9 @@ func (a *App) rowSays(task *store.Task, in rowCtx) rowSays {
 	}
 	add(pr)
 	add(a.countFact(task))
+	if l := a.listLine(task); l != nil && l.Left > 0 {
+		add(rowFact{kind: "count", words: a.L.T("pieces.line", l.Done, l.Left)})
+	}
 	proj, comp := a.rowWhere(task)
 	usualProj, usualComp := !in.projects || proj == in.project, comp == "" || task.Place().Device == in.computer
 	switch {
