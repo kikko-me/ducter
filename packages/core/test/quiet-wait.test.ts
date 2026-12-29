@@ -141,6 +141,24 @@ test("an Auto's rounds with a sign-in card nobody saw: slowed as by any card (30
   expect(b.woke.map((w) => Math.round((w.at - START) / MIN))).toEqual([35, 100, 225]);
 }, 60_000);
 
+test("an Auto's rounds wait while the page is in the person's hands, however long; then go on", async () => {
+  const b = boot();
+  const live = b.core.ducterBrowser!.live;
+  let theirs = true;
+  live.has = (id) => theirs && id === TASK;
+  b.core.work.loops.startFile(TASK, { atWords: "every few minutes" });
+  report(b, "needs_input", "要你登录。", { questions: [{ id: "sign_in", text: "Sign in to service.example", signIn: { site: "service.example" } }] as never });
+  await flush();
+  await b.core.mcp.call({ role: "task", taskId: TASK } as never, "wait_for", { reason: "下一轮", afterMinutes: 5 });
+  await flush();
+  b.core.tasks.setState(TASK, b.core.tasks.get(TASK)!.attention, "warm");
+  await night(b, 238);
+  expect(b.woke).toEqual([]);
+  theirs = false;
+  await night(b, 125);
+  expect(b.woke.length).toBeGreaterThan(0);
+}, 60_000);
+
 test("a task that waits on nobody keeps its rhythm: a timer is held only for a wait on a person", async () => {
   const b = boot();
   await turn(b, "等 #13193 的 CI 跑完。");

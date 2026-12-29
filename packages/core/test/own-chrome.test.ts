@@ -141,7 +141,8 @@ function rig(o: { harness?: string; mac?: DeviceHarness[]; macState?: string; ma
     await Bun.sleep(5);
   };
   const open = () => on.tasks.pendingDecisions("t1").length;
-  return { how, always, restart, call, open, result, answer, frame, goes, td, page, went, told, moves, cards, ask, sink, runner, get live() { return on.live; }, get loadout() { return on.loadout; }, get mcp() { return on.mcp; }, get log() { return on.log; } };
+  const decide = (id: string, option: "reply", text: string) => on.decisions.decide(id, option, text);
+  return { decide, how, always, restart, call, open, result, answer, frame, goes, td, page, went, told, moves, cards, ask, sink, runner, get live() { return on.live; }, get loadout() { return on.loadout; }, get mcp() { return on.mcp; }, get log() { return on.log; } };
 }
 
 const SIGN_UP = "https://service.example/sign-up";
@@ -274,6 +275,50 @@ test("a refusal nobody met isn't recorded: the person hasn't had a turn on that 
   await expect(r.result({ turned_away: "no" })).rejects.toThrow(/hasn't had a turn/);
   await expect(r.result({})).rejects.toThrow(/exactly one/);
   expect(readSites(r.td.dir, "default")).toEqual([]);
+});
+
+test("a refusal needs their turn: with the card still open, or answered in words, nothing is kept and nothing new is asked", async () => {
+  for (const url of ["https://accounts.google.com/v3/signin/rejected", "https://accounts.google.com/signin"]) {
+    const r = rig({ macWeb: null });
+    await r.ask("https://accounts.google.com/signin");
+    r.page.url = url;
+    const nothing = async () => {
+      await expect(r.result({ turned_away: "This browser may not be secure" })).rejects.toThrow(/hasn't had a turn/);
+      expect(readSites(r.td.dir, "default")).toEqual([]);
+      expect(r.cards()).toHaveLength(1);
+    };
+    await nothing();
+    r.decide(r.cards()[0]!.decisionId, "reply", "not now");
+    await Bun.sleep(5);
+    await nothing();
+  }
+});
+
+test("a refusal belongs to the step they just did: days after one, no address and no wall counts against a site", async () => {
+  const r = rig({ ago: 5 * 86_400_000 });
+  await r.ask(SIGN_UP, "Enter the code", { only_here: "the code is for this form" });
+  await r.answer(r.cards()[0]!, "go");
+  for (const url of ["https://accounts.google.com/v3/signin/rejected", SIGN_UP]) {
+    r.page.url = url;
+    await expect(r.result({ turned_away: "This browser may not be secure" })).rejects.toThrow(/hasn't had a turn/);
+  }
+  expect(r.cards()).toHaveLength(1);
+  expect(readSites(r.td.dir, "default")).toEqual([]);
+});
+
+test("their account seen starts over: a refusal this task met before it no longer keeps the site from being asked for here", async () => {
+  const r = rig({ macWeb: null });
+  await r.ask(SIGN_UP);
+  await r.answer(r.cards()[0]!, "go");
+  r.page.url = "https://accounts.google.com/v3/signin/rejected";
+  await r.result({ turned_away: "This browser may not be secure" });
+  expect(r.cards()[1]?.signInWhere).toMatchObject({ via: "Google", way: "alone" });
+  await r.answer(r.cards()[1]!, "go");
+  r.page.url = "https://service.example/home";
+  r.page.text = ["[1] Sign out"];
+  await r.result({ account_shown: "Sign out" });
+  await r.ask(SIGN_UP, "Enter the code");
+  expect(r.cards()[2]?.signIn).toMatchObject({ site: "service.example", step: "Enter the code" });
 });
 
 test("Done on the site's own refusal page: the card gives way to where it can go on", async () => {

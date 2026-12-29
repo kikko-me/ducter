@@ -900,7 +900,7 @@ never again for that site.
   away.
 - **What is known of a site, per browser** (`core/src/browser/sites.ts`, one record): **seen** (a task
   back on the page quoted words that show the account, `browser_sign_in_result`, checked against the
-  page), **refused** (after a step of theirs at that site in the task, by its refusal page's address or
+  page), **refused** (right after a step they did at that site in the task, by its refusal page's address or
   the task's word), or not known (they said Done, or a visit left cookies). An address alone records
   nothing, since any page can lead there, and a refusal never takes the place of an account seen. One
   site's refusal on the way into another (Google's, signing in to a service) is kept for neither: that

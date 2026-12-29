@@ -886,11 +886,13 @@ export function registerBrowserTools(d: BrowserToolsDeps): BrowserTools {
     return refusedHere(taskId, hostOf(a.url)!) ? {} : undefined;
   };
   const recent = (x: Past | undefined) => !!x?.answer && Date.now() - Date.parse(x.answer.ts) < RIGHT_AFTER_MS;
+  /** They just did the step the card put up here: Done, minutes ago. Not one still open, answered in words, or of days ago. */
+  const justDid = (last: Past | undefined): last is Past => !!last && !last.where && last.answer?.option === "go" && recent(last);
   /** The same step, at the same place, right after they did it. A new step (a password, then a code, then a slider) is a step done, not a failed try. */
   const backAgain = (a: Ask, last: Past | undefined): boolean => {
     const flat = (x?: string) => (x ?? "").replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
     const at = (u: string) => u.replace(/[?#].*$/, "").replace(/\/+$/, "");
-    return !!last && !last.where && last.answer?.option === "go" && recent(last) && flat(last.ask.step) === flat(a.step) && at(last.ask.url) === at(a.url);
+    return justDid(last) && flat(last.ask.step) === flat(a.step) && at(last.ask.url) === at(a.url);
   };
   /** D505: move the task to where the sign-in is; a move that fails puts a card up after all. */
   const moveFor = async (taskId: string, there: { to: string; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> }, a: Ask, always?: string, refused?: Refused) => {
@@ -1007,12 +1009,13 @@ export function registerBrowserTools(d: BrowserToolsDeps): BrowserTools {
   /**
    * The person had their turn and a site turned this browser away: kept for that site when it is the
    * one they were asked to (never on an address alone, never for another), and they are asked where to
-   * go on. Undefined: this task asked them to nothing it could follow from.
+   * go on. Undefined: they haven't just done a step it could follow from.
    */
   const refusal = (taskId: string, url: string, by: "address" | "task", c?: Ask): Promise<string> | undefined => {
     const s = siteOf(hostOf(url)!);
     // A refusal page follows whatever they were last asked to; any other wall is the asked site's own.
-    const a = c ?? pastOf(taskId, refusalAt(url) ? undefined : url).filter((x) => !x.where).at(-1)?.ask;
+    const last = c ? undefined : pastOf(taskId, refusalAt(url) ? undefined : url).at(-1);
+    const a = c ?? (justDid(last) ? last.ask : undefined);
     if (!a) return undefined;
     const same = siteOf(hostOf(a.url)!) === s;
     if (same) siteRefused(host.dataDir, profileOf(taskId), s, by, host.mark?.(profileOf(taskId)));
@@ -1064,7 +1067,7 @@ export function registerBrowserTools(d: BrowserToolsDeps): BrowserTools {
       }
       // Only after a turn of theirs: a wall nobody tried isn't one, wherever the page's address leads.
       const asked = refusal(taskId, r.url, refusalAt(r.url) ? "address" : "task");
-      if (!asked) throw new Error("the user hasn't had a turn at a sign-in or a check on this page's site in this task yet: browser_ask_sign_in first");
+      if (!asked) throw new Error("the user hasn't had a turn at a sign-in or a check on this page's site just now: browser_ask_sign_in first");
       return asked;
     },
   );
