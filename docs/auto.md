@@ -116,6 +116,9 @@ That is an Auto at work, not one that stopped.
 - **It ran late.** If your computer was asleep or Ducter was off at the time, the Auto runs
   once when it's back, not once per missed time. It knows it's late and adjusts: a morning brief
   at 3 pm says so. The Auto shows **12 min late** under its last run.
+- **You stopped one of its rounds.** Only that round stops. Its page says when the next one runs, with
+  **Pause this Auto** beside **Continue** if you'd rather have none. An Auto that works toward a goal goes on
+  with one task, so its rounds wait until you tap **Continue** there.
 - **A run didn't work.** If it failed before doing anything, Ducter tries once more about 12
   minutes later (**Tries again 9:12**).
 - **An account needs signing in again**, or your allowance ran out. Ducter tells you once what to

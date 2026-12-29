@@ -286,8 +286,8 @@ given. Another model or effort (`/model`, `/effort`), a move of Ducter's own (an
 sign-in) and a move that is refused end nothing. A Stop is
 what the person wants, so it is on record whatever the task is doing: at work, waiting on something of its own, on
 a review or on them, resting with nothing ahead, or on a computer that is away. The card says it was left stopped,
-what is held if anything (`truth.held`), and offers Continue (D1229). A sender with another way (`keep: false`, a routine's round)
-hears that the task was stopped, and takes it. Ducter's own stop (`own`: a time limit, a routine's budget) holds
+what is held if anything (`truth.held`), and offers Continue (D1229). A sender with another way (`offer`)
+hears that the task was stopped, and has an answer for it: an Auto with a goal waits, and never opens a second task instead. Ducter's own stop (`own`: a time limit, a routine's budget) holds
 the words given before it, not later ones.
 
 | Meanwhile | What the Stop does to it |
@@ -297,6 +297,8 @@ the words given before it, not later ones.
 | the held list | the end of a stopped turn never releases it, not even one that says it completed |
 | the task's own waits, asked for before it | put away, each with the Stop's place. Only waits that would start this task (`wakesTask`, `waiters.ts`): a reminder to the person or a wait the partner is told of still comes; Continue, Resume or the person's next words bring back what isn't over, with a look at once (D1229) |
 | a wait asked for in the same message as the Stop, or later | stands, and starts the task when it comes true: a Stop the partner makes keeps the place of the message that asked for it (D1229) |
+| a question's countdown | rests, and shows none; the question stays open. It starts again whole when they go on (D1229) |
+| finished work | it stays done or didn't work out. Its page says they left it stopped, how many things came in, and has Continue (D1229) |
 | another Stop on its way | each is undone or made by itself. One that didn't get there releases nothing a later one covers |
 | an ACP permission request | answered `cancelled`, as the protocol asks of a client; its card's question is over |
 | the turn's end | is the Stop's end whatever outcome it names, or none. No nudge for a report follows |
