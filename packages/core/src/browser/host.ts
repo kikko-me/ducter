@@ -108,6 +108,8 @@ export interface HostOptions {
    * as before. A change applies at the next start; an idle browser is quit, so it reaches it soon.
    */
   exit?: () => ExitSettings;
+  /** The same for a Chrome on a worker, whose Exit is its own: as it last said it. */
+  exitMark?: () => string;
   /** D840: a proxy's password as kept in 密码和银行卡 / Passwords & cards, for the browser's launch only. */
   proxyAuth?: (proxy: ExitProxy) => ProxyAuth | undefined;
 }
@@ -117,6 +119,8 @@ export interface BrowserHost {
   find(): { path: string; version?: string; source?: "env" | "ducter" | "system" } | undefined;
   /** D154: which browser this profile runs on, in the words every surface uses. */
   about(profile: string): BrowserAbout;
+  /** D1235: this browser as a site meets it (its major version and its Exit): a refusal is about one of these. */
+  mark?(profile: string): string;
   /** A task or a live view holds this profile now. */
   inUse(profile: string): boolean;
   /** The running browser for a profile, started if it isn't. */
@@ -311,6 +315,7 @@ export function createBrowserHost(o: HostOptions): BrowserHost {
       const name = c?.source === "env" ? "Chrome" : c?.source === "system" ? "system Chrome" : "Chrome for Testing";
       return { device: device(), name, ...(version ? { version } : {}), profile };
     },
+    mark: (profile) => `${api.about(profile).version?.split(".")[0] ?? ""}|${Bun.hash(o.exitMark?.() ?? JSON.stringify(o.exit?.() ?? {})).toString(36)}`,
     inUse,
     async ensure(profile) {
       const b = browsers.get(profile);

@@ -760,9 +760,10 @@ func (a *App) flushOutbox() {
 
 // View is the window's content.
 func (a *App) View(c *ui.Context) {
-	a.convFrame(c)             // D573: the layers counted, the place noted, the zoom
-	a.talkFeed(c)              // D442: while talking hands-free, what came is said, on any page
-	defer a.keepDraftsFrame(c) // #378: what the composers hold, kept once this frame has typed it
+	a.leaveWorkSeen(c.WindowHidden()) // D1234
+	a.convFrame(c)                    // D573: the layers counted, the place noted, the zoom
+	a.talkFeed(c)                     // D442: while talking hands-free, what came is said, on any page
+	defer a.keepDraftsFrame(c)        // #378: what the composers hold, kept once this frame has typed it
 	if a.followAppearance(c) {
 		a.uiTheme = nil
 	}

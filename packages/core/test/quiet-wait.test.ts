@@ -104,6 +104,61 @@ test("hel's night: while the run waits on the person, its 5-minute timer wakes i
   expect(b.woke.length - before).toBe(6);
 }, 60_000);
 
+test("while the person has the task's page, its timer never wakes it, however long; then what came due is told once", () => {
+  let theirs = true;
+  const q = createQuietWait({ waitsOnPerson: () => true, theirTurn: () => theirs });
+  const w = { waiterId: "w_a", taskId: TASK, reason: "复查", at: new Date(START).toISOString(), wakes: "task", state: "armed" } as Bodies["waiter"];
+  for (let m = 0; m < 600; m++) expect(q.hold(w, m > 0)).toBe(MIN);
+  theirs = false;
+  expect(q.hold(w, true)).toBeUndefined();
+});
+
+test("a sign-in card is open for five hours: no wake; the answer comes, and the held timer fires once", async () => {
+  const b = boot();
+  report(b, "needs_input", "要你登录。", { questions: [{ id: "sign_in", text: "Sign in to service.example", signIn: { site: "service.example" } }] as never });
+  await flush();
+  for (let i = 0; i < 2; i++) await b.core.mcp.call({ role: "task", taskId: TASK } as never, "wait_for", { reason: "再看看页面", afterMinutes: 5 + i });
+  await flush();
+  for (let m = 0; m < 300; m++) (b.clock.advance(MIN), await tick());
+  expect(b.woke).toEqual([]);
+  b.core.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: b.core.tasks.pendingDecisions(TASK)[0]!, option: "hold", by: "ended", settled: true } });
+  await flush();
+  for (let m = 0; m < 10; m++) (b.clock.advance(MIN), await tick());
+  expect(b.woke).toHaveLength(1);
+}, 60_000);
+
+test("an Auto's rounds with a sign-in card nobody saw: slowed as by any card (30, 60, 120 minutes), never held without end", async () => {
+  const b = boot();
+  b.core.work.loops.startFile(TASK, { atWords: "every few minutes" });
+  expect(b.core.work.loops.get(TASK)?.state).toBe("on");
+  report(b, "needs_input", "要你登录。", { questions: [{ id: "sign_in", text: "Sign in to service.example", signIn: { site: "service.example" } }] as never });
+  await flush();
+  await b.core.mcp.call({ role: "task", taskId: TASK } as never, "wait_for", { reason: "下一轮", afterMinutes: 5 });
+  await flush();
+  b.core.tasks.setState(TASK, b.core.tasks.get(TASK)!.attention, "warm");
+  await night(b, 238);
+  expect(b.core.tasks.pendingDecisions(TASK)).toHaveLength(1);
+  expect(b.woke.map((w) => Math.round((w.at - START) / MIN))).toEqual([35, 100, 225]);
+}, 60_000);
+
+test("an Auto's rounds wait while the page is in the person's hands, however long; then go on", async () => {
+  const b = boot();
+  const live = b.core.ducterBrowser!.live;
+  let theirs = true;
+  live.has = (id) => theirs && id === TASK;
+  b.core.work.loops.startFile(TASK, { atWords: "every few minutes" });
+  report(b, "needs_input", "要你登录。", { questions: [{ id: "sign_in", text: "Sign in to service.example", signIn: { site: "service.example" } }] as never });
+  await flush();
+  await b.core.mcp.call({ role: "task", taskId: TASK } as never, "wait_for", { reason: "下一轮", afterMinutes: 5 });
+  await flush();
+  b.core.tasks.setState(TASK, b.core.tasks.get(TASK)!.attention, "warm");
+  await night(b, 238);
+  expect(b.woke).toEqual([]);
+  theirs = false;
+  await night(b, 125);
+  expect(b.woke.length).toBeGreaterThan(0);
+}, 60_000);
+
 test("a task that waits on nobody keeps its rhythm: a timer is held only for a wait on a person", async () => {
   const b = boot();
   await turn(b, "等 #13193 的 CI 跑完。");

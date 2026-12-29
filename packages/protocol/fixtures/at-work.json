@@ -1,0 +1,1366 @@
+{
+ "about": "D1234: a made-up board of a real shape, read by both clients: one asks, three are at work (one opened days ago, one the person is still in, one an Auto's round), sixteen wait, two groups of two, eleven Autos. A time of -N is N minutes ago, +N is ahead; {en, zh} is a text in each language.",
+ "onHand": {
+  "tasks": [
+   {
+    "taskId": "ask",
+    "persona": "default",
+    "title": {
+     "en": "Pick a name for the reading list",
+     "zh": "给阅读清单起个名字"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/ask",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "needs_you",
+    "residency": "parked",
+    "openedAt": "-220",
+    "updatedAt": "-25",
+    "truth": {
+     "state": "needs_you",
+     "since": "-25",
+     "needs": "question"
+    }
+   },
+   {
+    "taskId": "old",
+    "persona": "default",
+    "title": {
+     "en": "Move the 2019 posts to the new layout",
+     "zh": "把 2019 年的文章搬到新版式"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/old",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "warm",
+    "openedAt": "-4400",
+    "updatedAt": "-2",
+    "latest": {
+     "seq": 101,
+     "ts": "-2",
+     "persona": "default",
+     "stream": "task:old",
+     "origin": "task",
+     "kind": "task_event",
+     "body": {
+      "taskId": "old",
+      "role": "assistant",
+      "text": {
+       "en": "41 of 63 posts are moved.",
+       "zh": "63 篇搬完了 41 篇。"
+      }
+     }
+    },
+    "truth": {
+     "state": "working",
+     "since": "-2"
+    },
+    "turnAt": "-8"
+   },
+   {
+    "taskId": "going",
+    "persona": "default",
+    "title": {
+     "en": "Speed up the search page",
+     "zh": "让搜索页快一些"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/going",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "warm",
+    "openedAt": "-2900",
+    "updatedAt": "-1",
+    "latest": {
+     "seq": 102,
+     "ts": "-1",
+     "persona": "default",
+     "stream": "task:going",
+     "origin": "task",
+     "kind": "task_event",
+     "body": {
+      "taskId": "going",
+      "role": "assistant",
+      "text": {
+       "en": "Measuring the second version.",
+       "zh": "正在量第二版的速度。"
+      }
+     }
+    },
+    "truth": {
+     "state": "working",
+     "since": "-1"
+    },
+    "turnAt": "-7",
+    "going": true
+   },
+   {
+    "taskId": "round",
+    "persona": "default",
+    "title": {
+     "en": "Morning link check, 08:30",
+     "zh": "晨间链接检查，08:30"
+    },
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "working",
+    "residency": "warm",
+    "openedAt": "-5",
+    "updatedAt": "-1",
+    "latest": {
+     "seq": 103,
+     "ts": "-1",
+     "persona": "default",
+     "stream": "task:round",
+     "origin": "task",
+     "kind": "task_event",
+     "body": {
+      "taskId": "round",
+      "role": "assistant",
+      "text": {
+       "en": "212 of 340 links are checked.",
+       "zh": "340 个链接查了 212 个。"
+      }
+     }
+    },
+    "truth": {
+     "state": "working",
+     "since": "-1"
+    },
+    "turnAt": "-7",
+    "name": {
+     "en": "Morning link check",
+     "zh": "晨间链接检查"
+    },
+    "role": {
+     "as": "round",
+     "at": "-5"
+    }
+   },
+   {
+    "taskId": "rest",
+    "persona": "default",
+    "title": {
+     "en": "Price watch, 07:00",
+     "zh": "价格盯梢，07:00"
+    },
+    "project": "",
+    "place": {
+     "kind": "none"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-95",
+    "updatedAt": "-40",
+    "truth": {
+     "state": "waiting",
+     "since": "-40"
+    },
+    "name": {
+     "en": "Price watch",
+     "zh": "价格盯梢"
+    },
+    "role": {
+     "as": "round",
+     "at": "-95"
+    }
+   },
+   {
+    "taskId": "w01",
+    "persona": "default",
+    "title": {
+     "en": "Add dark mode to the reader",
+     "zh": "给阅读页加深色模式"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w01",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-60",
+    "updatedAt": "-30",
+    "truth": {
+     "state": "waiting",
+     "since": "-30"
+    }
+   },
+   {
+    "taskId": "w02",
+    "persona": "default",
+    "title": {
+     "en": "Cache the feed at the edge",
+     "zh": "在边缘缓存订阅源"
+    },
+    "project": "api",
+    "projectKey": "github.com/acme/api",
+    "projectName": "api",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/api",
+     "branch": "ducter/w02",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-130",
+    "updatedAt": "-50",
+    "truth": {
+     "state": "waiting",
+     "since": "-50"
+    }
+   },
+   {
+    "taskId": "w03",
+    "persona": "default",
+    "title": {
+     "en": "Fix the footer on small screens",
+     "zh": "修好小屏幕上的页脚"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w03",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-200",
+    "updatedAt": "-70",
+    "truth": {
+     "state": "waiting",
+     "since": "-70"
+    }
+   },
+   {
+    "taskId": "w04",
+    "persona": "default",
+    "title": {
+     "en": "Renew the certificate by itself",
+     "zh": "让证书自己续期"
+    },
+    "project": "api",
+    "projectKey": "github.com/acme/api",
+    "projectName": "api",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/api",
+     "branch": "ducter/w04",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-270",
+    "updatedAt": "-90",
+    "truth": {
+     "state": "waiting",
+     "since": "-90"
+    }
+   },
+   {
+    "taskId": "w05",
+    "persona": "default",
+    "title": {
+     "en": "Export notes as Markdown",
+     "zh": "把笔记导出成 Markdown"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w05",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-340",
+    "updatedAt": "-110",
+    "truth": {
+     "state": "waiting",
+     "since": "-110"
+    }
+   },
+   {
+    "taskId": "w06",
+    "persona": "default",
+    "title": {
+     "en": "Limit sign-in attempts",
+     "zh": "限制登录次数"
+    },
+    "project": "api",
+    "projectKey": "github.com/acme/api",
+    "projectName": "api",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/api",
+     "branch": "ducter/w06",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-410",
+    "updatedAt": "-130",
+    "truth": {
+     "state": "waiting",
+     "since": "-130"
+    }
+   },
+   {
+    "taskId": "w07",
+    "persona": "default",
+    "title": {
+     "en": "Shrink the cover images",
+     "zh": "压小封面图"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w07",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-480",
+    "updatedAt": "-150",
+    "truth": {
+     "state": "waiting",
+     "since": "-150"
+    }
+   },
+   {
+    "taskId": "w08",
+    "persona": "default",
+    "title": {
+     "en": "Log slow queries",
+     "zh": "记下慢查询"
+    },
+    "project": "api",
+    "projectKey": "github.com/acme/api",
+    "projectName": "api",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/api",
+     "branch": "ducter/w08",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-550",
+    "updatedAt": "-170",
+    "truth": {
+     "state": "waiting",
+     "since": "-170"
+    }
+   },
+   {
+    "taskId": "w09",
+    "persona": "default",
+    "title": {
+     "en": "Translate the welcome mail",
+     "zh": "翻译欢迎邮件"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w09",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-620",
+    "updatedAt": "-190",
+    "truth": {
+     "state": "waiting",
+     "since": "-190"
+    }
+   },
+   {
+    "taskId": "w10",
+    "persona": "default",
+    "title": {
+     "en": "Drop the old webhook",
+     "zh": "去掉旧的 webhook"
+    },
+    "project": "api",
+    "projectKey": "github.com/acme/api",
+    "projectName": "api",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/api",
+     "branch": "ducter/w10",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-690",
+    "updatedAt": "-210",
+    "truth": {
+     "state": "waiting",
+     "since": "-210"
+    }
+   },
+   {
+    "taskId": "w11",
+    "persona": "default",
+    "title": {
+     "en": "Keep drafts on the device",
+     "zh": "把草稿留在设备上"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w11",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-760",
+    "updatedAt": "-230",
+    "truth": {
+     "state": "waiting",
+     "since": "-230"
+    }
+   },
+   {
+    "taskId": "w12",
+    "persona": "default",
+    "title": {
+     "en": "Back up the comments table",
+     "zh": "备份评论表"
+    },
+    "project": "api",
+    "projectKey": "github.com/acme/api",
+    "projectName": "api",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/api",
+     "branch": "ducter/w12",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-830",
+    "updatedAt": "-250",
+    "truth": {
+     "state": "waiting",
+     "since": "-250"
+    }
+   },
+   {
+    "taskId": "w13",
+    "persona": "default",
+    "title": {
+     "en": "Tidy the tag pages",
+     "zh": "整理标签页"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w13",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-900",
+    "updatedAt": "-270",
+    "truth": {
+     "state": "waiting",
+     "since": "-270"
+    }
+   },
+   {
+    "taskId": "w14",
+    "persona": "default",
+    "title": {
+     "en": "Draw the empty bookshelf",
+     "zh": "画空书架的插图"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w14",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-970",
+    "updatedAt": "-290",
+    "truth": {
+     "state": "waiting",
+     "since": "-290"
+    }
+   },
+   {
+    "taskId": "w15",
+    "persona": "default",
+    "title": {
+     "en": "Print a chapter on one page",
+     "zh": "把一章印成一页"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/w15",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-1040",
+    "updatedAt": "-310",
+    "truth": {
+     "state": "waiting",
+     "since": "-310"
+    }
+   },
+   {
+    "taskId": "w16",
+    "persona": "default",
+    "title": {
+     "en": "Send the digest at eight",
+     "zh": "八点发每日摘要"
+    },
+    "project": "api",
+    "projectKey": "github.com/acme/api",
+    "projectName": "api",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/api",
+     "branch": "ducter/w16",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "blocked",
+    "residency": "parked",
+    "openedAt": "-1110",
+    "updatedAt": "-330",
+    "truth": {
+     "state": "waiting",
+     "since": "-330"
+    }
+   },
+   {
+    "taskId": "d1",
+    "persona": "default",
+    "title": {
+     "en": "Fix the date on old posts",
+     "zh": "修好旧文章的日期"
+    },
+    "project": "site",
+    "projectKey": "github.com/acme/site",
+    "projectName": "site",
+    "place": {
+     "kind": "repo",
+     "device": "local",
+     "repoPath": "/r/site",
+     "branch": "ducter/d1",
+     "baseBranch": "main"
+    },
+    "harness": "claude-code",
+    "attention": "done",
+    "residency": "parked",
+    "openedAt": "-300",
+    "updatedAt": "-50",
+    "truth": {
+     "state": "done",
+     "since": "-50"
+    }
+   }
+  ],
+  "counts": {
+   "needs_you": 1,
+   "working": 3,
+   "waiting": 17,
+   "done_today": 1
+  },
+  "waiters": [
+   {
+    "waiterId": "wt_w01",
+    "persona": "default",
+    "taskId": "w01",
+    "reason": {
+     "en": "a review",
+     "zh": "有人评审"
+    },
+    "state": "armed",
+    "createdAt": "-30",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w02",
+    "persona": "default",
+    "taskId": "w02",
+    "reason": {
+     "en": "the checks pass",
+     "zh": "检查跑完"
+    },
+    "state": "armed",
+    "createdAt": "-50",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w03",
+    "persona": "default",
+    "taskId": "w03",
+    "reason": {
+     "en": "a review",
+     "zh": "有人评审"
+    },
+    "state": "armed",
+    "createdAt": "-70",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w04",
+    "persona": "default",
+    "taskId": "w04",
+    "reason": {
+     "en": "the checks pass",
+     "zh": "检查跑完"
+    },
+    "state": "armed",
+    "createdAt": "-90",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w05",
+    "persona": "default",
+    "taskId": "w05",
+    "reason": {
+     "en": "a review",
+     "zh": "有人评审"
+    },
+    "state": "armed",
+    "createdAt": "-110",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w06",
+    "persona": "default",
+    "taskId": "w06",
+    "reason": {
+     "en": "the checks pass",
+     "zh": "检查跑完"
+    },
+    "state": "armed",
+    "createdAt": "-130",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w07",
+    "persona": "default",
+    "taskId": "w07",
+    "reason": {
+     "en": "a review",
+     "zh": "有人评审"
+    },
+    "state": "armed",
+    "createdAt": "-150",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w08",
+    "persona": "default",
+    "taskId": "w08",
+    "reason": {
+     "en": "the checks pass",
+     "zh": "检查跑完"
+    },
+    "state": "armed",
+    "createdAt": "-170",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w09",
+    "persona": "default",
+    "taskId": "w09",
+    "reason": {
+     "en": "a review",
+     "zh": "有人评审"
+    },
+    "state": "armed",
+    "createdAt": "-190",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w10",
+    "persona": "default",
+    "taskId": "w10",
+    "reason": {
+     "en": "the checks pass",
+     "zh": "检查跑完"
+    },
+    "state": "armed",
+    "createdAt": "-210",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w11",
+    "persona": "default",
+    "taskId": "w11",
+    "reason": {
+     "en": "a review",
+     "zh": "有人评审"
+    },
+    "state": "armed",
+    "createdAt": "-230",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w12",
+    "persona": "default",
+    "taskId": "w12",
+    "reason": {
+     "en": "the checks pass",
+     "zh": "检查跑完"
+    },
+    "state": "armed",
+    "createdAt": "-250",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w13",
+    "persona": "default",
+    "taskId": "w13",
+    "reason": {
+     "en": "a review",
+     "zh": "有人评审"
+    },
+    "state": "armed",
+    "createdAt": "-270",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w14",
+    "persona": "default",
+    "taskId": "w14",
+    "reason": {
+     "en": "the checks pass",
+     "zh": "检查跑完"
+    },
+    "state": "armed",
+    "createdAt": "-290",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w15",
+    "persona": "default",
+    "taskId": "w15",
+    "reason": {
+     "en": "a review",
+     "zh": "有人评审"
+    },
+    "state": "armed",
+    "createdAt": "-310",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_w16",
+    "persona": "default",
+    "taskId": "w16",
+    "reason": {
+     "en": "the checks pass",
+     "zh": "检查跑完"
+    },
+    "state": "armed",
+    "createdAt": "-330",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   },
+   {
+    "waiterId": "wt_rest",
+    "persona": "default",
+    "taskId": "rest",
+    "reason": {
+     "en": "the shop opens",
+     "zh": "商店开门"
+    },
+    "state": "armed",
+    "createdAt": "-40",
+    "everyMs": 300000,
+    "check": {
+     "argv": [
+      "true"
+     ]
+    }
+   }
+  ],
+  "groups": [
+   {
+    "id": "g1",
+    "name": {
+     "en": "Reader",
+     "zh": "阅读页"
+    },
+    "by": "you",
+    "persona": "default",
+    "order": "side_by_side",
+    "members": [
+     {
+      "taskId": "w01"
+     },
+     {
+      "taskId": "w03"
+     }
+    ]
+   },
+   {
+    "id": "g2",
+    "name": {
+     "en": "Mail",
+     "zh": "邮件"
+    },
+    "by": "you",
+    "persona": "default",
+    "order": "side_by_side",
+    "members": [
+     {
+      "taskId": "w09"
+     },
+     {
+      "taskId": "w16"
+     }
+    ]
+   }
+  ],
+  "keeps": [
+   {
+    "id": "k01",
+    "title": {
+     "en": "Morning link check",
+     "zh": "晨间链接检查"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [
+     "round"
+    ],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 4,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "running": true
+   },
+   {
+    "id": "k02",
+    "title": {
+     "en": "Price watch",
+     "zh": "价格盯梢"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [
+     "rest"
+    ],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 5,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing"
+   },
+   {
+    "id": "k03",
+    "title": {
+     "en": "Weekly reading digest",
+     "zh": "每周阅读摘要"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 6,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+120"
+   },
+   {
+    "id": "k04",
+    "title": {
+     "en": "Dependency updates",
+     "zh": "依赖更新"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 7,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+150"
+   },
+   {
+    "id": "k05",
+    "title": {
+     "en": "Backup check",
+     "zh": "备份检查"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 8,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+180"
+   },
+   {
+    "id": "k06",
+    "title": {
+     "en": "New issue sorting",
+     "zh": "新 issue 分拣"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 9,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+210"
+   },
+   {
+    "id": "k07",
+    "title": {
+     "en": "Uptime look",
+     "zh": "可用性巡视"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 10,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+240"
+   },
+   {
+    "id": "k08",
+    "title": {
+     "en": "Release notes draft",
+     "zh": "发版说明草稿"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 11,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+270"
+   },
+   {
+    "id": "k09",
+    "title": {
+     "en": "Comment moderation",
+     "zh": "评论审核"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 12,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+300"
+   },
+   {
+    "id": "k10",
+    "title": {
+     "en": "Image alt texts",
+     "zh": "图片替代文字"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 13,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+330"
+   },
+   {
+    "id": "k11",
+    "title": {
+     "en": "Month-end numbers",
+     "zh": "月末数字"
+    },
+    "run": "fresh",
+    "life": "on",
+    "taskIds": [],
+    "items": [],
+    "wakes": [],
+    "roundsRun": 14,
+    "asks": 0,
+    "week": 7,
+    "since": "-9000",
+    "duty": "standing",
+    "nextAt": "+360"
+   }
+  ],
+  "sidebar": {
+   "pins": [],
+   "order": {},
+   "folded": [],
+   "todos": []
+  },
+  "truth": {
+   "needsYou": [
+    {
+     "taskId": "ask",
+     "state": "needs_you",
+     "since": "-25",
+     "needs": "question",
+     "projectKey": "github.com/acme/site"
+    }
+   ],
+   "working": [
+    {
+     "taskId": "old",
+     "state": "working",
+     "since": "-2",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "going",
+     "state": "working",
+     "since": "-1",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "round",
+     "state": "working",
+     "since": "-1",
+     "projectGroup": "none"
+    }
+   ],
+   "waiting": [
+    {
+     "taskId": "rest",
+     "state": "waiting",
+     "since": "-40",
+     "projectGroup": "none"
+    },
+    {
+     "taskId": "w01",
+     "state": "waiting",
+     "since": "-30",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w02",
+     "state": "waiting",
+     "since": "-50",
+     "projectKey": "github.com/acme/api"
+    },
+    {
+     "taskId": "w03",
+     "state": "waiting",
+     "since": "-70",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w04",
+     "state": "waiting",
+     "since": "-90",
+     "projectKey": "github.com/acme/api"
+    },
+    {
+     "taskId": "w05",
+     "state": "waiting",
+     "since": "-110",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w06",
+     "state": "waiting",
+     "since": "-130",
+     "projectKey": "github.com/acme/api"
+    },
+    {
+     "taskId": "w07",
+     "state": "waiting",
+     "since": "-150",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w08",
+     "state": "waiting",
+     "since": "-170",
+     "projectKey": "github.com/acme/api"
+    },
+    {
+     "taskId": "w09",
+     "state": "waiting",
+     "since": "-190",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w10",
+     "state": "waiting",
+     "since": "-210",
+     "projectKey": "github.com/acme/api"
+    },
+    {
+     "taskId": "w11",
+     "state": "waiting",
+     "since": "-230",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w12",
+     "state": "waiting",
+     "since": "-250",
+     "projectKey": "github.com/acme/api"
+    },
+    {
+     "taskId": "w13",
+     "state": "waiting",
+     "since": "-270",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w14",
+     "state": "waiting",
+     "since": "-290",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w15",
+     "state": "waiting",
+     "since": "-310",
+     "projectKey": "github.com/acme/site"
+    },
+    {
+     "taskId": "w16",
+     "state": "waiting",
+     "since": "-330",
+     "projectKey": "github.com/acme/api"
+    }
+   ],
+   "stopped": [],
+   "done": [
+    {
+     "taskId": "d1",
+     "state": "done",
+     "since": "-50",
+     "projectKey": "github.com/acme/site",
+     "doneToday": true
+    }
+   ],
+   "failed": [],
+   "asOf": 999,
+   "at": "-0"
+  }
+ },
+ "want": {
+  "working": [
+   "old",
+   "going",
+   "round"
+  ],
+  "auto": "k01",
+  "never": [
+   "rest"
+  ],
+  "count": 19,
+  "head": {
+   "en": "3 at work, 16 waiting. One thing needs you.",
+   "zh": "3 个在做，16 个等结果。有一个待你处理。"
+  }
+ }
+}

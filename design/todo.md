@@ -1421,10 +1421,15 @@ What the partner can still only answer with "open it and press". Each needs a do
   the real orders; then a task that starts on hel with public pages and meets the sign-in page
   mid-way (the move itself); then the lid closed (it waits, never signs in on hel by itself).
   Check: `ducter check run worker-browser` (its `signin_*` steps). Trigger: due, D505 has shipped; the next live walk on hel.
-- [ ] **With the Mac asleep, wait for it by default** (W2b's ask for a running task): the sign-in
-  card gets **等 {device} 醒（默认） / Wait for {device}** beside signing in on hel, and the task
-  moves when it wakes. Today the card stays on hel as before. Trigger: the first time it happens to
-  the author, or a person asks why it wanted a password on the server.
+- [ ] **A mistyped code offers their own Chrome once** (D1235): the same step coming straight back reads
+  the same whether the site turned the browser away or the person mistyped, so they get one extra card. Left as it is.
+  Trigger: someone is bothered by it, or the task can tell the two apart from the page.
+- [ ] **D1235 live** on hel and the MacBook: a sign-up at a service that signs in through Google, asked
+  from the phone: the card names the MacBook at the first ask, Go carries it on there, and the person is asked once in
+  that window; then with the MacBook asleep (the card, the lid opened, Go); then "I'll sign in here" to a refusal, to see
+  that Google's refusal page has the address `refusalAt` knows (INFERRED). Trigger: the release that carries it.
+- [ ] **Move by itself once the Mac wakes**: today the card says to open it and tap Go. Trigger: a person who tapped Go
+  while it slept and expected it to follow.
 - [ ] **A sign-in in a worker's Ducter browser relays the person's keys through the home** (D151's
   live view, driven from the home): sign in at that Mac itself (its own window) instead. Trigger: a
   buy errand on a server home whose site is signed in nowhere.
@@ -1440,11 +1445,6 @@ What the partner can still only answer with "open it and press". Each needs a do
   card; 移除 in 上网 / Web and the card again. Check: `ducter check run worker-browser`. Trigger: due, D505 (rev.) has shipped; the next live walk on hel.
 - [ ] **D505 (rev.) in a chat app:** the card is answered only in Ducter (open); if people ask to answer it
   from Telegram, its Go there could be allowed (the Hold needs the live view). Trigger: a person asks.
-- [ ] **Which agent there has native Chrome tools**: the move keeps the same agent when it is on the
-  Mac; if that agent's own Chrome tools aren't ready there (Claude in Chrome not connected), it falls
-  back to cua-driver or Ducter's browser on that Mac (D130), which lacks the sign-in. Prefer an agent
-  whose native tools are ready there. Trigger: the live run, or one task that asked to sign in again
-  on the Mac.
 - [ ] **A real phone paying in the live view**: a wallet or a QR page, 3-D Secure, a bank's own app
   opening from the page (it may leave the view: say what then).
 - [ ] **The pay words on real checkouts**: the gate's list (zh, en, ja) read against five real

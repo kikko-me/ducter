@@ -733,7 +733,8 @@
   "never": [
    "round"
   ],
-  "count": 12,
+  "count": 13,
+  "auto": "k_rev",
   "head": {
    "en": "12 on the way, one needs you.",
    "zh": "12 个在路上，有一个待你处理。"
