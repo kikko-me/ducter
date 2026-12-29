@@ -3661,7 +3661,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     };
     /** A session is on a thing whose text it no longer has, or spoke of one without it or without the page: it gets them with this (work-engine.md §5). */
     const tellThings = (id: string, b: Bodies["pieces"]) => {
-      const tell = (to: string, text: string, mode: "steer" | undefined, o: { cause: "next" | "news"; asksNothing?: true }) => void runner?.send(to, text, mode, "ducter", undefined, undefined, o).catch((err) => console.warn(`[agreed] ${to}: ${(err as Error).message}`));
+      const tell = (to: string, text: string, mode: "steer" | undefined, o: { cause: "next" | "news"; asksNothing?: true }) => void runner?.send(to, text, mode, "ducter", undefined, undefined, { ...o, cause: o.cause }).catch((err) => console.warn(`[agreed] ${to}: ${(err as Error).message}`));
       const all = pieces.of(id).pieces;
       const names = (ps: typeof all) => ps.map((p) => `“${p.name}”`).join(", ");
       const owed = b.changes.flatMap((c) => all.filter((p) => c.owed && p.id === c.id && p.owed === c.owed));
