@@ -433,8 +433,9 @@ the containment is that the way out needs the person.
   work one of their own tasks handed to their helper, whatever else woke the turn and whether or not
   the call names the message (D1052, D1217). That task's own mark, if it has one, comes along, as it does
   when a task's next step or two tasks' talk wakes the partner (D-PENDING-DONE, and for a task opened
-  in that turn also its report, a failed mend, the end of its goal or a wait set on it, D-PENDING-MARK; such news and the person's own message, Go or
-  hand-off to a helper are two turns, so what is theirs opens unmarked); a
+  in that turn also its report, a failed mend, the end of its goal, a wait set on it, a call it asked for or an Auto's stuck rounds in it, D-PENDING-MARK,
+  beside a stranger's words in a chat and what the voice on a call reported; all that waits without a mark, the person's own with it, is one turn, and
+  what comes from outside the next, so what is theirs opens unmarked); a
   giver Ducter doesn't know counts as another agent. A hand-off also says whose words it holds when
   they aren't the person's (`outside` on the record and its arrival): a teammate's in a chat, another
   agent's letter asked for again (Take it now), or what the partner's turn had read when it handed the

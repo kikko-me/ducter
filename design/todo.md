@@ -51,6 +51,8 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **Words from a marked task sent to a running task without the mark (D780).** In 14 days on the author's server the partner sent words 33 times
   to about 12 such tasks right after a marked task's news; about 9 of them pushed later. The mark's gate is set where a task starts, so this needs a
   design: a mark that can come later, a task of its own, or nothing. Only a step a marked task left is refused there now (D-PENDING-DONE).
+- [ ] **A correction round after a turn that took in words from outside (D780).** A line the partner marked [[later]] with nothing behind it is asked
+  about once more, in a turn of its own that carries no mark, so a task opened there isn't marked (since before D-PENDING-MARK). *Trigger:* the next change to those rounds.
 - [ ] **A marked task's step (D780)** that it may not take, such as passing its findings on, is left as it is until the author answers.
 
 ## Words straight to the task, after D1194
