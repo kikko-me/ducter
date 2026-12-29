@@ -98,10 +98,12 @@ func (a *App) backupPage(c *ui.Context) {
 			a.backupForm(c, st, s)
 		case "checking":
 			a.backupChecking(c, st)
+			a.backupLeftHere(c, st)
 		case "look":
 			a.backupLook(c, st, s.broke)
 		case "pass":
 			a.backupPass(c, st, s.broke)
+			a.backupLeftHere(c, st)
 		default:
 			a.backupStatus(c, st, s.broke)
 		}
@@ -201,6 +203,9 @@ func (a *App) backupWhere(c *ui.Context, st backup.State, s backupScreen) {
 		} else {
 			a.backupLead(c, "left", a.bkT("bk.left.none", l.Place.Name))
 		}
+	}
+	if !s.change {
+		a.backupLeftHere(c, st)
 	}
 	a.backupPlaces(c, off.Offers, func(o protocol.PlaceOffer) { a.backupUse(protocol.PlacePick{Offer: o.ID}) }, func() {
 		if !a.backupPicks() {
@@ -386,6 +391,20 @@ func (a *App) backupPass(c *ui.Context, st backup.State, broke *protocol.BackupB
 
 // ---------- on ----------
 
+// backupLeftHere is what this Ducter came back without: it is this home's, so it is said wherever its backups stand.
+func (a *App) backupLeftHere(c *ui.Context, st backup.State) {
+	said := a.flawsSaid(nil, st.View.Left, nil, nil)
+	if len(said) == 0 {
+		return
+	}
+	a.group(c, "bk-left", "", "", func() {
+		for _, x := range said {
+			x.alone = true
+			a.backupFlaw(c, x)
+		}
+	})
+}
+
 func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.BackupBroke) {
 	t := a.T
 	b, v := &a.bk, st.View.Backup
@@ -435,10 +454,8 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 		if failing {
 			a.backupBad(c, st, bad, place, now)
 		}
-		if !first {
-			for _, x := range a.flawsSaid(v.Flaws, place, st.View.Again) {
-				a.backupFlaw(c, x)
-			}
+		for _, x := range a.flawsSaid(v.Flaws, st.View.Left, place, st.View.Again) {
+			a.backupFlaw(c, x)
 		}
 	})
 	if place.Kind == "drive" && !failing {
@@ -646,7 +663,9 @@ func (a *App) backupFlaw(c *ui.Context, x flawSaid) {
 		foot = t.S1 // the way to the names is tall enough to press; its own air is under it
 	}
 	ui.Row(c.Key("bk-flaw:"+x.id)).Gap(t.S3).Padding(t.S4, t.S5, foot, t.S5).AlignItems(ui.Center).Children(func() {
-		a.tileCol(c, nil)
+		if !x.alone {
+			a.tileCol(c, nil)
+		}
 		a.wordsThenControl(c, func() {
 			uiText(c, keepClauses(x.title)).FontSize(t.MD).FontWeight(weight).LineHeight(a.leading(1.4)).TextColor(ink)
 			if x.how != "" {

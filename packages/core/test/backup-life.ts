@@ -1093,7 +1093,8 @@ export class Life {
   private toldRight(h: Home, clean: boolean): void {
     const [left, holes] = [readLeft(h.dir), h.rows.filter((r) => r.hole).length];
     const on = readConfig(h.dir)?.on?.mark;
-    const view = leftView(h.dir, on, this.t);
+    const key = readMaster(h.dir);
+    const view = leftView(h.dir, { ...(on ? { mark: on } : {}), ...(key ? { key: idOf(key) } : {}) }, this.t);
     const no = new Set(left?.files.map((x) => x.path));
     must((view.without?.n ?? 0) === this.unsaid(left), 2, "the screens count otherwise than the record");
     for (const [path, all] of h.owed) for (const o of all) must(left?.files.some((x) => x.path === path && this.same(o, x.part)), 2, `${path} didn't come back, and that isn't said`);
@@ -1104,7 +1105,7 @@ export class Life {
     must((view.came?.n ?? 0) === lies.length && (view.came?.some ?? []).every((x) => lies.includes(x.path)), 2, `${lies.length} files lie in the folder beside, and ${view.came?.n ?? 0} are said`);
     must(!view.whole || (!no.size && !left?.older?.length && !h.owed.size && !holes && !lies.length), 2, "everything is said to be here, and it isn't");
     const elsewhere = new Set([...(left?.files ?? []).map((x) => x.in), ...(left?.missing ?? []).flatMap((m) => m.parts?.map((p) => p.in) ?? [])].filter((m) => m && m !== on));
-    must(!on || (view.in?.length ?? 0) === elsewhere.size, 2, "what is still to come is in another place, and that isn't said");
+    must((view.in?.length ?? 0) + (view.old?.length ?? 0) === elsewhere.size, 2, "what is still to come is in another place, and that isn't said");
   }
   /** What a home brought back from this one is to be told, thing by thing, against what it is told. */
   private toldBack(name: string, t: Truth, dir: string, files: Map<string, Buffer>, tables: boolean, odd: string[] = []): { no: Set<string>; old: Set<string> } {

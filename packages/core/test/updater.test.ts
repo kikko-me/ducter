@@ -26,7 +26,7 @@ const scratch = () => {
 };
 
 describe("what a restart would cut", () => {
-  const still: RestFacts = { now: 1e12, turn: 0, background: 0, partner: false, personAt: 0, terminal: 0, hands: false, calls: [], updating: false, moving: false, critical: false };
+  const still: RestFacts = { now: 1e12, turn: 0, background: 0, partner: false, personAt: 0, terminal: 0, hands: false, calls: [], updating: false, moving: false, backup: false, critical: false };
   const cases: [string, Partial<RestFacts>, RestWhy[]][] = [
     ["nothing", {}, []],
     ["a task in a turn", { turn: 1 }, ["task"]],
@@ -39,6 +39,7 @@ describe("what a restart would cut", () => {
     ["a call", { calls: [{ state: "done" }, { state: "talking" }] }, ["call"]],
     ["a call whose time is still to come", { calls: [{ state: "waiting" }] }, []],
     ["an update, a move and a merge", { updating: true, moving: true, critical: true }, ["update", "move", "critical"]],
+    ["a backup or a Try again that is being written", { backup: true }, ["backup"]],
   ];
   for (const [name, over, why] of cases) test(name, () => expect(atRest({ ...still, ...over })).toEqual(why));
 
@@ -178,13 +179,14 @@ describe("the hook's exit code", () => {
 });
 
 describe("a Ducter in a container", () => {
-  function boot(how: "image" | "self" = "image") {
+  function boot(how: "image" | "self" = "image", backups: Parameters<typeof startCore>[0]["backups"] = {}) {
     const clock = new FakeClock(Date.parse("2026-12-29T02:00:00Z"));
     const core = startCore({
       dataDir: scratch(),
       port: 0,
       clock,
       update: { how },
+      backups,
       deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "server" },
     });
     stops.push(() => core.stop());
@@ -215,6 +217,22 @@ describe("a Ducter in a container", () => {
     clock.advance(PERSON_MS);
     expect(await ready()).toEqual({ ok: true });
   });
+
+  test("a backup, a Try again or a look at a place that is being written is a no, and none begins after the yes (D1212)", async () => {
+    const jobs: ((r: unknown) => void)[] = [];
+    const { core, clock, ready } = boot("image", { start: (() => ({ end: new Promise((r) => jobs.push(r)), kill() {} })) as never, places: { home: "/nonexistent", mounts: "" } });
+    const use = () => fetch(`http://127.0.0.1:${core.port}/backup`, { method: "POST", body: JSON.stringify({ do: "use", place: { folder: "/made/up" } }) }).then((r) => r.json());
+    expect(await use()).toMatchObject({ backup: { at: "checking" } });
+    expect(await ready()).toEqual({ ok: false, busy: ["backup"] });
+    jobs[0]!({ ok: false, why: "not_there" });
+    await Bun.sleep(0);
+    expect(await ready()).toEqual({ ok: true });
+    await use();
+    expect(jobs).toHaveLength(1);
+    clock.advance(REST_MS);
+    await use();
+    expect(jobs).toHaveLength(2);
+  }, 15_000);
 
   test("after the yes no turn starts; it ends by itself, and a move's own hold isn't lifted by it", async () => {
     const { core, clock, ready } = boot();

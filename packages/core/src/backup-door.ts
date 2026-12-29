@@ -8,7 +8,7 @@ import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type B
 import { isLocalRequest, sameOriginWs, type Gate } from "./auth.ts";
 import type { BackupDay } from "@ducter/protocol/src/arrive.ts";
 import { type Opened, sweepOpening } from "./backup-back.ts";
-import { forgetHere, type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, handOver, wasHanded, dropNext, flawsOf, isShut, readConfig, readNext, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
+import { forgetHere, type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, handOver, wasHanded, dropNext, flawsOf, isShut, leftHere, BACKUP_LOCK, readConfig, readNext, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
 import type { Running, StartJob } from "./backup-job.ts";
 import { BUILT, isDoubt } from "./backup-clock.ts";
 import { tagOf } from "./backup-keys.ts";
@@ -154,7 +154,7 @@ export interface BackupDoorInput {
   dataDir: string;
   gate(): Gate | undefined;
   start: StartJob;
-  /** A move is on its way: nothing is made meanwhile. */
+  /** A move is on its way, or another Ducter is about to take this one's place: nothing is made meanwhile. */
   frozen(): boolean;
   quiet(): Quiet | null;
   zone(): string;
@@ -178,6 +178,8 @@ export interface BackupDoor {
   handle(req: Request, peer: string | undefined): Promise<Response> | undefined;
   /** What this computer has, by name. */
   offers(): Promise<PlaceOffer[]>;
+  /** Something of a backup is being written, here or in the place, by this Ducter or a terminal. */
+  busy(): boolean;
   /** Stops what is being made now: a move begins. The next time it goes on. */
   rest(): void;
   stop(): void;
@@ -297,7 +299,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   async function view(who: string): Promise<BackupView> {
     const next = readNext(dataDir);
     const c = readConfig(dataDir);
-    const said = { ...(broke ? { broke } : {}), ...(look ? { look } : {}), ...(again ? { again } : {}) };
+    const said = { ...((left) => (left ? { left } : {}))(leftHere(dataDir, clock.now())), ...(broke ? { broke } : {}), ...(look ? { look } : {}), ...(again ? { again } : {}) };
     const words = shown?.who === who ? { passphrase: shown.passphrase } : {};
     if (checking) return { backup: { at: "checking", place: checking.place, ...(mayAsk(checking.pick, checking.since, o.platform) ? { asks: true } : {}), ...(c?.on ? { was: c.on.place } : {}) }, ...said };
     if (next) return { backup: { at: "passphrase", place: next.place, ...words, fresh: true, ...(c?.on ? { was: c.on.place } : {}) }, ...said };
@@ -308,7 +310,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     if (!c.written) return { backup: { at: "passphrase", place, ...words, ...((shown ? shown.anew : s.last) ? { anew: true } : {}) }, ...said };
     const more = { ...(running ? { going: running.going ?? { done: 0, size: 0 } } : {}), ...(wrong ? { trouble: { why: "clock_here" as const, since: s.last?.at ?? new Date(BUILT).toISOString() } } : s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : {}) };
     const offers = await places.offers();
-    const flaws = flawsOf(s, clock.now(), leftView(dataDir, c.on.mark, clock.now()));
+    const flaws = flawsOf(s, clock.now());
     return { backup: s.last ? { at: "on", place, last: { at: s.last.at, sent: s.last.sent }, ...more, offers, ...(flaws ? { flaws } : {}) } : { at: "first", place, ...more, offers }, ...said };
   }
 
@@ -579,6 +581,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
   return {
     handle: (req, peer) => (new URL(req.url).pathname === BACKUP_PATH ? door(req, peer) : undefined),
     offers: places.offers,
+    busy: () => Boolean(running || asking || checking || sending(dataDir, BACKUP_LOCK)),
     rest,
     stop() {
       stopped = true;

@@ -3,10 +3,12 @@
 // Log's stretches (backup-pieces.ts), so what can be forgotten has to be known here before it is written.
 import type { Database } from "bun:sqlite";
 import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Bodies } from "@ducter/protocol";
 import { forgetFirstWordsIn } from "./first-words.ts";
+import { writeDurable } from "./move-state.ts";
 import { SPINE_FROZEN } from "./spine.ts";
 
 /** The kind of an entry that couldn't be brought back: it holds its number, and nothing reads it. */
@@ -19,7 +21,7 @@ export const canForget = (kind: string, body: string): boolean => kind === "ai_m
  */
 export interface Forget {
   id: string;
-  /** What was said up to then: by the clock, or by the newest entry there was when that is later. */
+  /** When it was said: by the clock, or by the newest entry there was when that is later. Only for entries that don't say whether they are after it (`Apart.done`). */
   until: string;
   /** Never by its name, as that is to be forgotten too: `folderMark`. */
   folder?: string;
@@ -36,6 +38,28 @@ export interface Apart {
   done: string[];
   told?: true;
   body: string;
+}
+/** What Try again found, until the next start puts it in (left-out.ts). `coming`: while it is being read; only a whole one gets the other name. */
+export const againOf = (dir: string, coming?: true) => join(dir, "backup-work", coming ? "again.coming" : "again");
+export const AGAIN_ROWS = "rows.json";
+/** What it has of the Log: its rows, and what each of those with words is after. */
+export interface AgainRows {
+  rows: (string | number | null)[][];
+  done: [seq: number, ids: string[]][];
+}
+/** What waits there for a start is forgotten in the same step as in the Log: `all` that is known by then is done to it. */
+export function forgetAgain(dir: string, all: Forget[], now: string): void {
+  const at = join(againOf(dir), AGAIN_ROWS);
+  if (!existsSync(at)) return;
+  try {
+    const is = JSON.parse(readFileSync(at, "utf8")) as AgainRows;
+    const done = new Map(is.done);
+    const known = all.filter((f) => f.until !== UNREAD);
+    const rows = is.rows.map((r) => ((d) => (d ? r.with(6, leftOf({ entry: "", ts: r[1] as string, done: d, body: r[6] as string }, known, now)!.body) : r))(done.get(r[0] as number)));
+    writeDurable(at, { rows, done: is.done } satisfies AgainRows);
+  } catch {
+    rmSync(at, { force: true }); // rather nothing than those words; the next Try again finds the rest
+  }
 }
 /** One dated after now can't be told: it counts as before. */
 export const covers = (f: Pick<Forget, "until">, ts: string, now: string) => f.until === UNREAD || ts <= f.until || ts > now;
@@ -115,13 +139,13 @@ export async function fillDigests(db: Database, upto: number, words: (entry: str
   }
 }
 /** Written down, and the digests that may tell of it go. */
-export function noteForgets(db: Database, some: Forget[], now?: string): void {
+export function noteForgets(db: Database, some: Forget[], now?: string, had: string[] = []): void {
   db.exec("CREATE TABLE IF NOT EXISTS forgets (id TEXT PRIMARY KEY, until TEXT NOT NULL, folder TEXT, home TEXT)");
   for (const f of some) db.query("INSERT OR IGNORE INTO forgets (id, until, folder, home) VALUES (?, ?, ?, ?)").run(f.id, f.until, f.folder ?? null, f.home ?? null);
   if (!now || !has(db, "spine")) return;
   const { told, over } = wordsIn(db);
   db.exec("DROP TRIGGER IF EXISTS spine_frozen_delete");
-  for (const t of told) if (!leftOf({ ...t, done: [] }, some.filter((f) => f.until !== UNREAD), now)) db.query("DELETE FROM spine WHERE 'digest ' || id || ' ' || created = ?").run(t.entry);
+  for (const t of told) if (!leftOf({ ...t, done: had }, some.filter((f) => f.until !== UNREAD), now)) db.query("DELETE FROM spine WHERE 'digest ' || id || ' ' || created = ?").run(t.entry);
   db.exec(SPINE_FROZEN);
   noReasons(db, over);
 }

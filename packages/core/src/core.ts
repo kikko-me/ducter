@@ -909,7 +909,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   try {
     settleAgain(dataDir);
   } catch (e) {
-    console.warn("[backup] what was found waits for the next start:", (e as Error).message);
+    console.warn("[backup] what was found:", (e as Error).message);
   }
   ensureLocalKey(dataDir);
   // Owner-only when we create it: it holds the Log, worktrees, browser profiles, the key file.
@@ -4045,6 +4045,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       calls: phone.calls(),
       updating: ["downloading", "verifying", "waiting", "restarting"].includes(updatesRef?.phase("local") ?? "") || !!agentsRef?.updating("local").length || !!homeSetup?.busy() || browser?.setup().state === "installing",
       moving: frozen || !!moveDoor?.busy(),
+      backup: !!backupsRef?.busy(),
       critical: !!runner?.critical?.().length,
     });
   // D514: what holds a task's working copy beyond its own state, for the runner's tidy.
@@ -5613,7 +5614,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     dataDir,
     gate: () => gate,
     start: opts.backups?.start ?? jobStarter(opts.self ?? [], { now: () => clock.now() }),
-    frozen: () => frozen,
+    frozen: () => frozen || resting,
     quiet: () => push.settings().quiet ?? null,
     zone: () => settings.get().quiet?.tz ?? opts.work?.defaultZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
     clock,

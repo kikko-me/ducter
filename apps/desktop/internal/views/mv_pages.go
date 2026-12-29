@@ -582,7 +582,7 @@ func (a *App) moveArrived(c *ui.Context, st move.State) movePageIs {
 		}
 		a.moveLost(c, r.Missing, more)
 		a.moveOlder(c, r.Older)
-		for _, x := range a.flawsSaid(&protocol.BackupFlaws{Left: &protocol.Left{Came: r.Came, Damaged: r.Damaged}}, &protocol.BackupPlace{}, nil) {
+		for _, x := range a.flawsSaid(nil, &protocol.Left{Came: r.Came, Damaged: r.Damaged}, nil, nil) {
 			open := a.mv.from.rest[x.id]
 			a.moveNames(c, x.id, x.title, x.how, x.names, &open)
 			if a.mv.from.rest == nil {

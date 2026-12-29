@@ -5560,7 +5560,6 @@ type BackupFlaws struct {
 	Kept    string       `json:"kept,omitempty"`
 	Again   *BackupAgain `json:"again,omitempty"`
 	Unread  string       `json:"unread,omitempty"` // ISO: no night has read its share back to the end since
-	Left    *Left        `json:"left,omitempty"`
 	Newer   *BackupNewer `json:"newer,omitempty"`
 	Note    string       `json:"note,omitempty"` // ISO: a note of something forgotten can't be read there for good
 	Here    *BackupHere  `json:"here,omitempty"`
@@ -5587,9 +5586,18 @@ type Left struct {
 	// Damaged: the record itself is, so nobody can say what came along.
 	Older *Older   `json:"older,omitempty"`
 	In    []string `json:"in,omitempty"`
-	Came  *Came    `json:"came,omitempty"`
-	Again bool     `json:"again,omitempty"`
-	Ready *Ready   `json:"ready,omitempty"`
+	// Old: in backups made with another key, that open only with the passphrase from then. Stuck: found, and this computer couldn't take it.
+	Old   []OldPlace `json:"old,omitempty"`
+	Stuck bool       `json:"stuck,omitempty"`
+	Came  *Came      `json:"came,omitempty"`
+	Again bool       `json:"again,omitempty"`
+	Ready *Ready     `json:"ready,omitempty"`
+}
+
+// OldPlace is where those lie.
+type OldPlace struct {
+	Name string `json:"name"`
+	At   string `json:"at"`
 }
 
 // Older is files as they were At another time (ISO), or Torn, parts of several.
@@ -5701,6 +5709,7 @@ type BackupLook struct {
 
 type BackupView struct {
 	Backup Backing      `json:"backup"`
+	Left   *Left        `json:"left,omitempty"` // whatever becomes of its backups
 	Look   *BackupLook  `json:"look,omitempty"`
 	Broke  *BackupBroke `json:"broke,omitempty"`
 	Again  *BackupTried `json:"again,omitempty"`

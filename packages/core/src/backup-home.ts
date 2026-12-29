@@ -20,13 +20,13 @@ import type { BackupPlace, BackupWhy, Flaws, Left, PlacePick, Some } from "@duct
 import { dropKey, readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { describe, findPlaces, insides, isOurs, OUR_FOLDER, placeOf, type Found, type PlacesInput } from "./backup-places.ts";
-import { after as newer, type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, type Lock, makeLock, newMaster, settleWays, tagOf, type Ways, wordsOf } from "./backup-keys.ts";
+import { after as newer, BACKUP_KEY, type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, type Lock, makeLock, newMaster, readKey, readMaster, settleWays, tagOf, type Ways, wordsOf } from "./backup-keys.ts";
 import { type About, anotherAt, askAbsent, type Backup, BAD_DAYS, type Began, type BackupSource, check, clear, backAgain, clockOf, DamagedError, type Entry, forget, GoneError, isPast, lineOf, type ListCache, type Listed, type LogRow, lostFor, madeHere, NewerError, newSeen, numberOf, ours, type PieceStore, readBackup, type Seen, Shelf, type SourceFile, SPARE, UnreadError, waited, type Work, writeBackup, writerOf } from "./backup-pieces.ts";
 import { anewWriter, newWriter } from "./backup-writer.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, heard, StoreError, sweepFolder } from "./backup-store.ts";
 import { isClockRight, isDoubt } from "./backup-clock.ts";
 import { canForget, emptyDigests, type Forget, wordsIn } from "./forget.ts";
-import { holesIn, LEFT_OUT, readLeft } from "./left-out.ts";
+import { holesIn, LEFT_OUT, leftView, type Now, readLeft } from "./left-out.ts";
 import { SCHEMA_VERSION } from "./log.ts";
 import { machineId } from "./machine.ts";
 import { type BundleItem, carried, newPassphrase, snapshotDb, someOf } from "./move-bundle.ts";
@@ -34,7 +34,6 @@ import { moveStand, putDurable, sendLock, writeDurable } from "./move-state.ts";
 import { thisComputer } from "./this-computer.ts";
 
 export const BACKUP_FILE = "backup.json";
-export const BACKUP_KEY = "backup.key";
 export const BACKUP_NEXT = "backup-next.json";
 export const BACKUP_STATUS = "backup-status.json";
 export const BACKUP_SAID = "backup-said.json";
@@ -112,16 +111,7 @@ export const writeConfig = (dataDir: string, c: BackupConfig) => writeDurable(jo
 export const readSaid = (dataDir: string): BackupSaid => read<BackupSaid>(dataDir, BACKUP_SAID) ?? {};
 export const writeSaid = (dataDir: string, s: BackupSaid) => writeDurable(join(dataDir, BACKUP_SAID), s);
 export const writeStatus = (dataDir: string, s: BackupStatus) => writeDurable(join(dataDir, BACKUP_STATUS), s);
-/** "gone": there is none any more (nobody can go on with those backups from here). "shut": it is there and can't be read just now. */
-export function readKey(dataDir: string): Buffer | "gone" | "shut" {
-  try {
-    const b = Buffer.from(readFileSync(join(dataDir, BACKUP_KEY), "utf8").trim(), "base64");
-    return b.length === 32 ? b : "gone";
-  } catch (e) {
-    return (e as { code?: string }).code === "ENOENT" ? "gone" : "shut";
-  }
-}
-export const readMaster = (dataDir: string): Buffer | undefined => ((k) => (typeof k === "string" ? undefined : k))(readKey(dataDir));
+export { BACKUP_KEY, readKey, readMaster };
 /** Where this home's backups are, and what opens them. */
 export function ownPlace(dataDir: string): { at: { where: Where; place: BackupPlace; key?: BucketKey }; master: Buffer } {
   const c = readConfig(dataDir);
@@ -821,15 +811,19 @@ export function troubled(s: BackupStatus, why: BackupWhy, now: number): BackupSt
   return { ...s, tried: at, trouble: { why, since: s.trouble?.since ?? at, days: [...new Set([...(s.trouble?.days ?? []), at.slice(0, 10)])].slice(-30), tries: (s.trouble?.tries ?? 0) + 1 } };
 }
 export const noteTrouble = (dataDir: string, why: BackupWhy, now: number): void => writeStatus(dataDir, troubled(readStatus(dataDir), why, now));
+/** Where backups go now, as what is missing here asks (left-out.ts). Off, the key still opens what was made with it; with settings nobody can read, the next one is a new one. */
+const placeNow = (dataDir: string): Now => ({ ...((m) => (m ? { mark: m } : {}))(readConfig(dataDir)?.on?.mark), ...((k) => (k && !isShut(dataDir) ? { key: idOf(k) } : {}))(readMaster(dataDir)) });
+/** What this home is without, whatever becomes of its backups. Undefined: nothing to say. */
+export const leftHere = (dataDir: string, now: number): Left | undefined => ((l) => (Object.keys(l).some((k) => k !== "whole") ? l : undefined))(leftView(dataDir, placeNow(dataDir), now));
 /** As a screen has it. What was to be forgotten is said once it has taken longer than a damaged piece takes to go. */
-export function flawsOf(s: BackupStatus, now: number, left: Left = {}): Flaws | undefined {
+export function flawsOf(s: BackupStatus, now: number): Flaws | undefined {
   const f = s.flaws ?? {};
   const long = (since: string | undefined) => (since && now - Date.parse(since) > (BAD_DAYS + 1) * 86_400_000 ? since : undefined);
   const [kept, opens] = [long(f.kept), long(f.opens)];
   // One night cut short is nothing: a laptop was closed. By the last backup, not by now: with none made there is other trouble to tell.
   const unread = f.unread && s.last && Date.parse(s.last.at) - Date.parse(f.unread) >= BAD_DAYS * 86_400_000 ? f.unread : undefined;
   const gone = [...new Set([...(f.gone ?? []).map((x) => x.at), ...(f.out ?? [])])].sort();
-  const out: Flaws = { ...(f.skipped ? { skipped: f.skipped } : {}), ...(f.lost ? { lost: f.lost } : {}), ...(gone.length ? { gone } : {}), ...(kept ? { kept } : {}), ...(opens ? { opens } : {}), ...(f.note ? { note: f.note } : {}), ...(f.again ? { again: f.again } : {}), ...(unread ? { unread } : {}), ...(Object.keys(left).some((k) => k !== "whole") ? { left } : {}), ...(f.newer ? { newer: f.newer } : {}), ...(f.here ? { here: { n: f.here.at.length, days: [...new Set(f.here.at.map((x) => x.slice(0, 10)))] } } : {}) };
+  const out: Flaws = { ...(f.skipped ? { skipped: f.skipped } : {}), ...(f.lost ? { lost: f.lost } : {}), ...(gone.length ? { gone } : {}), ...(kept ? { kept } : {}), ...(opens ? { opens } : {}), ...(f.note ? { note: f.note } : {}), ...(f.again ? { again: f.again } : {}), ...(unread ? { unread } : {}), ...(f.newer ? { newer: f.newer } : {}), ...(f.here ? { here: { n: f.here.at.length, days: [...new Set(f.here.at.map((x) => x.slice(0, 10)))] } } : {}) };
   return Object.keys(out).length ? out : undefined;
 }
 /** Seven days with a try in each, and none that worked. */

@@ -606,6 +606,17 @@ test("Try again: asked once at a time, Ducter starts over for what came at once 
   expect([no.again, no.broke?.why, x.did.starts]).toEqual([undefined, "not_there", 2]);
 });
 
+test("what this Ducter came back without is said wherever its backups stand", async () => {
+  const x = alone(() => ({ ok: true }));
+  writeFileSync(join(x.dataDir, "left-out.json"), JSON.stringify({ v: 1, files: [{ path: "media/a.jpg" }] }));
+  const left = { without: { n: 1, some: ["media/a.jpg"] } };
+  const c = readConfig(x.dataDir)!;
+  for (const [at, now] of [["first", () => {}], ["on", () => writeStatus(x.dataDir, { last: { at: new Date(x.clock.now()).toISOString(), sent: 0, name: "m/00000001-000000000000" } })], ["passphrase", () => writeConfig(x.dataDir, { ...c, written: false })], ["off", () => rmSync(join(x.dataDir, "backup.json"))], ["shut", () => writeFileSync(join(x.dataDir, "backup.json"), "{")]] as const) {
+    now();
+    expect([at, await x.view()]).toMatchObject([at, { backup: { at }, left }]);
+  }
+});
+
 test("what is here again and was forgotten once: said with its days, and one word forgets it as it was said then", async () => {
   const x = alone(() => ({ ok: true }));
   const forgets = [{ id: "a", until: "2026-11-20T00:00:00.000Z" }];

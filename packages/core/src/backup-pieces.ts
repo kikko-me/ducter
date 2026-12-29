@@ -500,8 +500,11 @@ export class Shelf {
   }
 }
 const rowLine = (r: LogRow) => lineOf(r[0], r[1], r[4], r[5]);
-const piecesOf = (b: Backup): string[] => [...b.log.parts.map((p) => p.piece), ...b.files.flatMap((f) => f.pieces), ...b.tables.pieces];
-const namedIn = (b: Backup): string[] => [...(b.words ?? []).map((x) => x[1]), ...(b.told ?? [])];
+/** What a home says it still waits for, as a backup names what it has: whoever asks what a backup needs asks both. */
+const waitsFor = (left: LeftOut | undefined): Named => ({ log: { parts: (left?.missing ?? []).flatMap((m) => m.parts ?? []) }, files: (left?.files ?? []).flatMap((x) => x.part ?? []), tables: { pieces: [] }, words: (left?.missing ?? []).flatMap((m) => m.words ?? []) });
+type Named = { log: { parts: { piece: string }[] }; files: { pieces: string[] }[]; tables: { pieces: string[] } } & Pick<Backup, "words" | "told">;
+const piecesOf = (b: Named): string[] => [...b.log.parts.map((p) => p.piece), ...b.files.flatMap((f) => f.pieces), ...b.tables.pieces];
+const namedIn = (b: Named): string[] => [...(b.words ?? []).map((x) => x[1]), ...(b.told ?? [])];
 const logOf = (b: Backup): string[] => b.log.parts.map((p) => p.piece);
 export const isPast = (b: Backup, log: Pick<BackupSource["log"], "line">) => b.log.events === 0 || log.line(b.log.events) === b.log.last;
 /** The Log's small tables, as a person is told of them. */
@@ -598,16 +601,17 @@ export async function forget(o: Work & { later?: Later }): Promise<boolean> {
   }
   return all;
 }
-/** Rows with their words again. What isn't there, or can't be read, stays out: it is as missing as a stretch that is. */
-export async function withWords(shelf: Shelf, rows: LogRow[]): Promise<{ rows: LogRow[]; out: LogRow[] }> {
+/** Rows with their words again, and what each of those is after (`done`). What isn't there, or can't be read, stays out: it is as missing as a stretch that is. */
+export async function withWords(shelf: Shelf, rows: LogRow[]): Promise<{ rows: LogRow[]; out: LogRow[]; done: Map<number, string[]> }> {
   const out: LogRow[] = [];
+  const done = new Map<number, string[]>();
   const all: LogRow[] = [];
   for (const r of rows) {
     const got = r[6] === "" ? await apartThere(shelf, entryOf(shelf.key, rowLine(r))) : undefined;
     if (r[6] === "" && !got) out.push(r);
-    else all.push(got ? [r[0], r[1], r[2], r[3], r[4], r[5], got.body, r[7]] : r);
+    else got && done.set(r[0], got.done), all.push(got ? [r[0], r[1], r[2], r[3], r[4], r[5], got.body, r[7]] : r);
   }
-  return { rows: all, out };
+  return { rows: all, out, done };
 }
 
 /** What of these lies between the two. */
@@ -1147,9 +1151,8 @@ export async function clear(o: Work & { writer: string; later?: Later; save?: ()
   for (const name of go) (await gone(shelf, name, o.later)) ? backups++ : seen.sure!.lists.push(name), await o.rest?.();
 
   let n = 0;
-  const used = new Set([...shelf.words(FORGETS), ...shelf.lists.flatMap(({ b }) => [...piecesOf(b), ...namedIn(b).flatMap((e) => shelf.words(e))])]);
+  const used = new Set([...shelf.words(FORGETS), ...shelf.lists.flatMap(({ b }) => [b, waitsFor(b.left)].flatMap((x) => [...piecesOf(x), ...namedIn(x).flatMap((e) => shelf.words(e))]))]);
   const spare = isSure(seen, now) && !shelf.damaged.length;
-  for (const { b } of shelf.lists) for (const p of [...(b.left?.files ?? []).flatMap((x) => x.part?.pieces ?? []), ...(b.left?.missing ?? []).flatMap((m) => m.parts?.map((x) => x.piece) ?? [])]) used.add(p);
   for (const x of [...shelf.pieces.values()]) {
     if (used.has(x.name) || !spare || !(x.at < time - SPARE || seen.bad[x.name])) continue;
     if (await gone(shelf, x.name, o.later)) n++;

@@ -397,14 +397,19 @@ type flawSaid struct {
 	id, title, how string
 	names          []string
 	loud           bool
+	// alone: in a card of its own, with no tile above it to stand under.
+	alone bool
 	// do puts it right, one press away ("again", "forget"), and what that is called.
 	do, act string
 }
 
 // flawsSaid: the losses first, then what may only be on its way still, what isn't here since it came back, a file that can't be read last.
-func (a *App) flawsSaid(x *protocol.BackupFlaws, place *protocol.BackupPlace, tried *protocol.BackupTried) (out []flawSaid) {
+func (a *App) flawsSaid(x *protocol.BackupFlaws, l *protocol.Left, place *protocol.BackupPlace, tried *protocol.BackupTried) (out []flawSaid) {
 	if x == nil {
-		return nil
+		x = &protocol.BackupFlaws{}
+	}
+	if place == nil {
+		place = &protocol.BackupPlace{}
 	}
 	home, _ := a.backupHome()
 	num := func(n int) string { return itoa(int64(n)) }
@@ -469,7 +474,7 @@ func (a *App) flawsSaid(x *protocol.BackupFlaws, place *protocol.BackupPlace, tr
 			out = append(out, flawSaid{id: "again", title: a.bkT(few("bk.flaw.wait", n), num(n)), how: a.bkT(few("bk.flaw.wait.how", n), place.Name), names: names})
 		}
 	}
-	if l := x.Left; l != nil {
+	if l != nil {
 		if s := l.Without; s != nil {
 			out = append(out, flawSaid{id: "left", title: a.bkT(few("bk.flaw.left", s.N), num(s.N)), how: a.L.T(few("bk.flaw.left.how", s.N)), names: a.namesSaid(s)})
 		}
@@ -487,16 +492,27 @@ func (a *App) flawsSaid(x *protocol.BackupFlaws, place *protocol.BackupPlace, tr
 				key := "bk.flaw.left.again"
 				if tried != nil && tried.At == "asked" && tried.Files+tried.Entries == 0 {
 					key = "bk.flaw.left.none"
+				} else if l.Stuck {
+					key = "bk.flaw.left.stuck"
 				}
 				last.how = a.sentences(last.how, a.bkT(key, place.Name))
 				last.do, last.act = "again", a.L.T("bk.again")
 			}
+			sep := ", "
+			if a.L.Han() {
+				sep = "、"
+			}
 			if len(l.In) > 0 {
-				sep := ", "
-				if a.L.Han() {
-					sep = "、"
-				}
 				last.how = a.sentences(last.how, a.bkT("bk.flaw.in", strings.Join(l.In, sep)))
+			}
+			var old []string
+			for _, p := range l.Old {
+				if !slices.Contains(old, p.Name) {
+					old = append(old, p.Name)
+				}
+			}
+			if len(old) > 0 {
+				last.how = a.sentences(last.how, a.bkT("bk.flaw.old", strings.Join(old, sep)))
 			}
 		}
 		if r := l.Ready; r != nil {

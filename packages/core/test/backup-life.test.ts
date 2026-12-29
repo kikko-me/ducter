@@ -261,6 +261,9 @@ test("what a stretch was, and was before that, goes in its time", async () => ex
 /** Forgotten in, put back by an older copy of the home, and forgotten in again. */
 test("a stretch that becomes what it was before", async () => expect(await live(lifeOf(200128, 50, true))).toBeUndefined(), 60_000);
 
+/** Ten entries missing in one stretch, a list that is taken away and comes back: each of them is asked for by the one Try again (the eleventh check). */
+test("every entry that is missing is called back", async () => expect(await live(lifeOf(1003, 60))).toBeUndefined(), 120_000);
+
 const [from, many] = (process.env.DUCTER_LIVES ?? "").split("+").map(Number);
 const long = Boolean(from && many);
 for (let i = 0; i < (long ? many! : 6); i++) {

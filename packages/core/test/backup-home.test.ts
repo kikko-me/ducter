@@ -8,7 +8,7 @@ import { dirname, basename, join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { bringBack, daysHere, openBackup, type Looked, lookBack, tryAgain } from "../src/backup-back.ts";
-import { type EngineOpts, flawsOf, confirmLock, dropNewLock, dropNext, newLock, openWhere, readConfig, readMaster, readNext, readSaid, readStatus, runBackup, setUpBackup, settlePlace, stopBackups } from "../src/backup-home.ts";
+import { type EngineOpts, flawsOf, leftHere, confirmLock, dropNewLock, dropNext, newLock, openWhere, readConfig, readMaster, readNext, readSaid, readStatus, runBackup, setUpBackup, settlePlace, stopBackups } from "../src/backup-home.ts";
 import { idOf, keyFrom, wordsOf } from "../src/backup-keys.ts";
 import { type Backup, numberOf, readPiece, Shelf } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
@@ -1666,7 +1666,7 @@ test("files that couldn't be read when it came back: the home's own record says 
   const now = NIGHT0 + 2 * DAY;
   expect(leftView(other, undefined, now)).toEqual(left);
   await nightOf(other, 1, { over });
-  expect(flawsOf(readStatus(other), NIGHT0 + DAY, leftView(other, undefined, now))?.left).toEqual(left);
+  expect(leftHere(other, now)).toMatchObject(left);
   // Each backup made without them says so, whoever comes back from it; and a move has the record with it.
   expect((await lookFrom(words, { over })).backups[0]).toMatchObject({ without: 2 });
   const file = join(dir, "one.ducter");

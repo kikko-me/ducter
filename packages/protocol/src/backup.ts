@@ -128,8 +128,12 @@ export interface Left {
   again?: true;
   /** That found so much, and it goes in when Ducter starts next: at once when nothing works, or with `again` once more. */
   ready?: { files: number; entries: number };
+  /** What was found last time couldn't be put in here: a full disk, say. */
+  stuck?: true;
   /** Where the rest of it is, when backups go elsewhere now: those places are asked again only once backups go there, or by opening a backup there. */
   in?: string[];
+  /** And what lies in backups made with another key: only the passphrase from then opens those, as a folder to look into (`at`: where they are). */
+  old?: { name: string; at: string }[];
   /** What lies in "From the backup" in Ducter's folder: something of its name was here already. `path`: with that folder. `at`: how it was then;
    *  absent when only the folder knows of it. `torn`: parts of several moments. */
   came?: { n: number; some: Late[] };
@@ -150,8 +154,6 @@ export interface Flaws {
   again?: { files?: Some; backups?: string[] };
   /** ISO: since then no night has read back its share to the end, so nobody knows whether what is there is still good. Only once that is some days. */
   unread?: string;
-  /** What it came back without and still is. */
-  left?: Left;
   /** ISO. A backup turned up that wasn't to be seen when this Ducter came back from the one of `of`, and is newer than that one. */
   newer?: { at: string; of: string };
   /** ISO: since then something that was to be forgotten is still in the place, because it can't be deleted there. */
@@ -203,6 +205,8 @@ export type Backing =
 
 export interface BackupView {
   backup: Backing;
+  /** What this home came back without and still is: said whatever becomes of its backups. */
+  left?: Left;
   look?: Look;
   /** What this Ducter came back without is being asked for (`again`), or how that ended, until the next verb. */
   again?: { at: "asking" } | { at: "asked"; files: number; entries: number };

@@ -344,3 +344,17 @@ test("what lies in From the backup: each says where it is, what it is and what t
   writeFileSync(join(home, "left-out.json"), "{");
   expect((await ducter([])).out).toMatch(/Nobody can tell what is missing/);
 });
+
+test("what is missing here is said with backups off and with settings nobody can read, with the one command that brings it from an older passphrase's backups", async () => {
+  const home = join(dir, "home");
+  const old = join(dir, "disk", "Ducter-one-two-three");
+  const lacks = { v: 1, files: [{ path: "media/plan.txt", at: "2026-12-01T03:00:00.000Z", in: "old", part: { path: "media/plan.txt", pieces: ["p/1"], size: 1 } }], places: { old: { name: "Disk", at: old, key: "another key" } } };
+  mkdirSync(home, { recursive: true }), writeFileSync(join(home, "left-out.json"), JSON.stringify(lacks));
+  for (const set of [() => rmSync(join(home, "backup.json"), { force: true }), () => writeFileSync(join(home, "backup.json"), "{")]) {
+    set();
+    const { out } = await ducter([]);
+    expect(out).toContain("media/plan.txt");
+    expect(out).toContain(`ducter backup open "${old}"`);
+    expect(JSON.parse((await ducter([], { json: true })).out).left).toMatchObject({ without: { n: 1 }, old: [{ name: "Disk", at: old }] });
+  }
+});

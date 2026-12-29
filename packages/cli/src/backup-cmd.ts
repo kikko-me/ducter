@@ -16,7 +16,7 @@ import { localHeaders } from "@ducter/protocol/src/local-key.ts";
 import type { BackupDay, MoveView } from "@ducter/protocol/src/arrive.ts";
 import type { FoundAt } from "@ducter/core/src/backup-back.ts";
 import { offersOf, pickOf } from "@ducter/core/src/backup-door.ts";
-import { type EngineOpts, confirmLock, flawsOf, forgetHere, handOver, isShut, readConfig, readNext, readStatus, stopBackups } from "@ducter/core/src/backup-home.ts";
+import { type EngineOpts, confirmLock, flawsOf, forgetHere, handOver, isShut, leftHere, readConfig, readNext, readStatus, stopBackups } from "@ducter/core/src/backup-home.ts";
 import { jobStarter, serveJob, type StartJob } from "@ducter/core/src/backup-job.ts";
 import { thisComputer } from "@ducter/core/src/this-computer.ts";
 import type { PlacesInput } from "@ducter/core/src/backup-places.ts";
@@ -94,8 +94,9 @@ export const leftOf = (l: Left, t: T): string[] => {
 };
 /** What the person can do about it. */
 const nextOf = (l: Left, place: string | undefined, t: T): string[] => [
-  ...(l.ready ? [t("backup.left.ready")] : l.again && place ? [t("backup.left.again", { place })] : []),
+  ...(l.ready ? [t("backup.left.ready")] : l.again && place ? [t(l.stuck ? "backup.left.stuck" : "backup.left.again", { place })] : []),
   ...(l.in ?? []).map((x) => t("backup.left.in", { place: x })),
+  ...(l.old ?? []).map((x) => t("backup.left.old", { place: x.name, at: /^https?:/.test(x.at) ? `${x.at} ${x.name}` : `"${x.at}"` })),
 ];
 
 export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
@@ -317,14 +318,15 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       const s = readStatus(dataDir);
       const on = readConfig(dataDir)?.on;
       const going = running ? await door() : undefined;
-      const flaws = flawsOf(s, Date.now(), leftView(dataDir, on?.mark));
+      const flaws = flawsOf(s, Date.now());
+      const lacks = leftHere(dataDir, Date.now());
       const left = () => {
-        if (flaws?.left) for (const x of [...leftOf(flaws.left, t), ...nextOf(flaws.left, on?.place.name, t)]) print(x);
+        if (lacks) for (const x of [...leftOf(lacks, t), ...nextOf(lacks, on?.place.name, t)]) print(x);
       };
       const open = Boolean(next || (on && !readConfig(dataDir)!.written));
       const g = going && (going.backup.at === "first" || going.backup.at === "on") ? going.backup.going : undefined;
       if (c.json) {
-        print(JSON.stringify({ ok: true, on: Boolean(on), ...(isShut(dataDir) ? { shut: true } : {}), ...(on ? { place: on.place } : {}), ...(open ? { unconfirmed: true } : {}), ...(next ? { next: next.place } : {}), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}) }, null, 2));
+        print(JSON.stringify({ ok: true, on: Boolean(on), ...(isShut(dataDir) ? { shut: true } : {}), ...(on ? { place: on.place } : {}), ...(open ? { unconfirmed: true } : {}), ...(next ? { next: next.place } : {}), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}), ...(lacks ? { left: lacks } : {}) }, null, 2));
         return s.trouble || open || isShut(dataDir) ? 1 : 0;
       }
       if (!on) {
@@ -458,6 +460,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       }
       const { files, entries } = leftView(dataDir).ready!;
       settleAgain(dataDir);
+      if (leftView(dataDir).stuck) return fail("failed", t("backup.left.stuck", { place: on.place.name }));
       print(c.json ? JSON.stringify({ ok: true, files, entries }) : t("backup.again.done", { files: String(files), entries: String(entries) }));
       return 0;
     }

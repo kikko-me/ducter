@@ -137,18 +137,8 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 					x.Kept = bkAt(now, 3, 12, 4)
 				case "unread":
 					x.Unread = bkAt(now, 3, 12, 4)
-				case "left":
-					x.Left = &protocol.Left{Without: &protocol.Some{N: 5, Some: []string{"media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"}}, Again: true, Missing: []protocol.Missing{{Entries: 96, To: bkAt(now, 9, 10, 60)}, {Entries: 1204, From: bkAt(now, 21, 40, 9), To: bkAt(now, 8, 5, 7)}}}
-				case "older":
-					x.Left = &protocol.Left{Without: &protocol.Some{N: 1, Some: []string{"media/2026-10/beach.jpg"}}, Older: &protocol.Older{N: 7, Some: []protocol.OldFile{{Path: "media/2026-12/thesis.md", At: bkAt(now, 3, 12, 6)}, {Path: "apps/trip/trip.db", Torn: true}, {Path: "persona.json"}}}, In: []string{"Dropbox"}}
-				case "ended":
-					x.Left = &protocol.Left{Came: &protocol.Came{N: 3, Some: []protocol.CameFile{{Path: "From the backup/apps/trip/thesis.md", At: bkAt(now, 3, 12, 6)}, {Path: "From the backup/keys.env", At: bkAt(now, 3, 12, 6), What: "keys"}, {Path: "From the backup/saved/p.enc", At: bkAt(now, 3, 12, 6), What: "saved"}}}}
-				case "ready":
-					x.Left = &protocol.Left{Without: &protocol.Some{N: 5, Some: []string{"media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"}}, Again: true, Ready: &protocol.Ready{Files: 4}}
 				case "here":
 					x.Here = &protocol.BackupHere{N: 3, Days: []string{bkAt(now, 12, 0, 9)[:10], bkAt(now, 12, 0, 7)[:10], bkAt(now, 12, 0, 5)[:10]}}
-				case "late":
-					x.Left = &protocol.Left{Damaged: true, Came: &protocol.Came{N: 1, Some: []protocol.CameFile{{Path: "From the backup/projects.json", At: bkAt(now, 3, 12, 6), What: "own"}}}}
 				case "opens":
 					x.Opens = bkAt(now, 3, 12, 9)
 				case "newer":
@@ -156,6 +146,22 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 				}
 			}
 			b.Flaws = &x
+		}
+	}
+	// What this Ducter came back without: it is the home's, wherever its backups stand.
+	left := func(what string, over scene) scene {
+		return func(a *App, d *fakeBackup, now time.Time) {
+			over(a, d, now)
+			d.st.View.Left = map[string]*protocol.Left{
+				"left":  {Without: &protocol.Some{N: 5, Some: []string{"media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"}}, Again: true, Missing: []protocol.Missing{{Entries: 96, To: bkAt(now, 9, 10, 60)}, {Entries: 1204, From: bkAt(now, 21, 40, 9), To: bkAt(now, 8, 5, 7)}}},
+				"older": {Without: &protocol.Some{N: 1, Some: []string{"media/2026-10/beach.jpg"}}, Older: &protocol.Older{N: 7, Some: []protocol.OldFile{{Path: "media/2026-12/thesis.md", At: bkAt(now, 3, 12, 6)}, {Path: "apps/trip/trip.db", Torn: true}, {Path: "persona.json"}}}, In: []string{"Dropbox"}},
+				"ended": {Came: &protocol.Came{N: 3, Some: []protocol.CameFile{{Path: "From the backup/apps/trip/thesis.md", At: bkAt(now, 3, 12, 6)}, {Path: "From the backup/keys.env", At: bkAt(now, 3, 12, 6), What: "keys"}, {Path: "From the backup/saved/p.enc", At: bkAt(now, 3, 12, 6), What: "saved"}}}},
+				"ready": {Without: &protocol.Some{N: 5, Some: []string{"media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"}}, Again: true, Ready: &protocol.Ready{Files: 4}},
+				"late":  {Damaged: true, Came: &protocol.Came{N: 1, Some: []protocol.CameFile{{Path: "From the backup/projects.json", At: bkAt(now, 3, 12, 6), What: "own"}}}},
+				"stuck": {Without: &protocol.Some{N: 1, Some: []string{"media/2026-10/beach.jpg"}}, Again: true, Stuck: true},
+				"old":   {Without: &protocol.Some{N: 5, Some: []string{"media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"}}, Old: []protocol.OldPlace{{Name: "Dropbox", At: "/Users/ada/Dropbox/Ducter Backup calm-otter-lamp"}}},
+				"in":    {Without: &protocol.Some{N: 5, Some: []string{"media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"}}, In: []string{"Google Drive"}},
+			}[what]
 		}
 	}
 	at := func(b protocol.Backing) scene {
@@ -218,18 +224,18 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 		"flaws_all":         on(bkPlace(""), flaws("gone", "lost", "kept", "again", "skipped")),
 		"flaws_again":       on(bkPlace(""), flaws("again")),
 		"flaws_unread":      on(bkPlace(""), flaws("unread")),
-		"flaws_left":        on(bkPlace(""), flaws("left")),
-		"flaws_older":       on(bkPlace("disk"), flaws("older")),
-		"flaws_ended":       on(bkPlace(""), flaws("ended")),
-		"flaws_late":        on(bkPlace(""), flaws("late")),
-		"flaws_ready":       on(bkPlace(""), flaws("ready")),
+		"flaws_left":        left("left", on(bkPlace(""), nil)),
+		"flaws_older":       left("older", on(bkPlace("disk"), nil)),
+		"flaws_ended":       left("ended", on(bkPlace(""), nil)),
+		"flaws_late":        left("late", on(bkPlace(""), nil)),
+		"flaws_ready":       left("ready", on(bkPlace(""), nil)),
 		"flaws_here":        on(bkPlace(""), flaws("here")),
 		"again_asking": func(a *App, d *fakeBackup, now time.Time) {
-			on(bkPlace(""), flaws("left"))(a, d, now)
+			left("left", on(bkPlace(""), nil))(a, d, now)
 			d.st.View.Again = &protocol.BackupTried{At: "asking"}
 		},
 		"again_none": func(a *App, d *fakeBackup, now time.Time) {
-			on(bkPlace(""), flaws("left"))(a, d, now)
+			left("left", on(bkPlace(""), nil))(a, d, now)
 			d.st.View.Again = &protocol.BackupTried{At: "asked"}
 		},
 		"passphrase_bucket": at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: testPass}),
@@ -239,6 +245,16 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 			p.Here, p.Unsure = false, true
 			on(&p, nil)(a, d, now)
 		},
+		"flaws_stuck":     left("stuck", on(bkPlace(""), nil)),
+		"flaws_old":       left("old", on(bkPlace(""), nil)),
+		"first_left":      left("old", at(protocol.Backing{At: "first", Place: bkPlace("")})),
+		"passphrase_left": left("in", at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: testPass})),
+		"off_left": left("in", func(a *App, d *fakeBackup, now time.Time) {
+			d.put(protocol.Backing{At: "off", Offers: bkOffers(a), Left: &protocol.BackupLeft{Place: *bkPlace(""), Last: bkAt(now, 3, 12, 9)}}, nil)
+		}),
+		"shut_left": left("old", func(a *App, d *fakeBackup, _ time.Time) {
+			d.put(protocol.Backing{At: "shut", Offers: bkOffers(a)}, nil)
+		}),
 		"flaws_newer": on(bkPlace("disk"), flaws("newer")),
 		"shut": func(a *App, d *fakeBackup, _ time.Time) {
 			d.put(protocol.Backing{At: "shut", Offers: bkOffers(a)}, nil)
@@ -343,6 +359,11 @@ func TestBackupWords(t *testing.T) {
 		{i18n.ZH, "failing_key_gone", []string{"备份的钥匙不在这台电脑上了", "里的都还在，用你抄下的口令能打开。这里可以重新开始，用新的口令。", "重新开始"}},
 		{i18n.EN, "failing_key_shut", []string{"Can't read the backups' key on this computer", "Nothing was changed.", "Try again"}},
 		{i18n.EN, "flaws_older", []string{"7 files aren't as they last were", "There was nothing better in the backup I came back from.", "Some of it is in Dropbox, where backups went before. Choose that place again and I can look there."}},
+		{i18n.EN, "off_left", []string{"5 files are still missing here", "Some of it is in Google Drive, where backups went before."}},
+		{i18n.ZH, "shut_left", []string{"这里还少 5 个文件", "有些在 Dropbox 以前的备份里，要用当时的口令才能打开。"}},
+		{i18n.EN, "first_left", []string{"5 files are still missing here", "Type ducter backup in a terminal"}},
+		{i18n.ZH, "passphrase_left", []string{"这里还少 5 个文件", testPass}},
+		{i18n.EN, "flaws_stuck", []string{"couldn't put it in here", "Try again"}},
 		{i18n.ZH, "flaws_ended", []string{"后来又回来了 3 个文件"}},
 		{i18n.EN, "flaws_ready", []string{"Found 4 of them. They go back in when I start again", "tasks at work pause for it", "Start again now"}},
 		{i18n.ZH, "flaws_here", []string{"你让我忘掉的 AI 记录内容，这里又有了 3 条", "备份里没有。", "再忘一次"}},
@@ -626,7 +647,7 @@ func TestBackupFlaws(t *testing.T) {
 	h, d, now = backupApp(t, i18n.ZH)
 	scene(h, d, now, "flaws_all")
 	h.says("有 2 份旧的备份回不来，或者回不全", "旧的备份里少了 3 个文件", "再有坏的，就换个地方放。", "让我忘掉的 AI 记录内容，还留在旧的备份里", "有 12 样没能备份")
-	said := h.app.flawsSaid(d.st.View.Backup.Flaws, bkPlace(""), nil)
+	said := h.app.flawsSaid(d.st.View.Backup.Flaws, nil, bkPlace(""), nil)
 	if len(said) != 5 || !said[0].loud || !said[1].loud || !said[2].loud || said[3].loud || said[4].loud || strings.Contains(said[0].how, "换个地方") {
 		t.Errorf("said %+v", said)
 	}

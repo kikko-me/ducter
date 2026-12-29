@@ -3,7 +3,7 @@
 //   DUCTER_PORT=7797 DEMO_LANG=zh DEMO_MOVE=idle DEMO_BACKUP=off bun apps/web/demo-move.ts
 // `/backup/demo?scene=<name>` goes to another scene, `/backup/demo` lists them, &still=1 stays there. The happy way
 // walks by itself. A bucket's secret "wrong" is refused, "region" wants its region; the offer "Backup Disk" holds this Ducter's own, which goes on from another computer.
-import { BACKUP_PATH, type Backing, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Flaws, type Look, type PlaceOffer, type PlacePick } from "@ducter/protocol/src/backup.ts";
+import { BACKUP_PATH, type Backing, type BackupPlace, type BackupVerb, type BackupView, type BackupWhy, type Flaws, type Left, type Look, type PlaceOffer, type PlacePick } from "@ducter/protocol/src/backup.ts";
 
 const GB = 1024 ** 3;
 export const offers = (zh: boolean): PlaceOffer[] => [
@@ -42,6 +42,20 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
 
   const secret = zh ? "私人/体检报告.pdf" : "Private/check-up.pdf";
   const OLDER = { n: 2, some: [{ path: "media/2026-12/thesis.md", at: hour(3, 12, 6) }, { path: "apps/trip/trip.db", torn: true as const }] };
+  // What this Ducter came back without: it is the home's, wherever its backups stand.
+  const LEFT: Record<string, Left> = {
+    left: { without: { n: 5, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, again: true },
+    left_gap: { again: true, without: { n: 1, some: ["media/2026-10/beach.jpg"] }, missing: [{ entries: 1204, from: hour(21, 40, 9), to: hour(8, 5, 7) }] },
+    left_gaps: { missing: [{ entries: 96, to: hour(9, 10, 60) }, { entries: 1204, from: hour(21, 40, 9), to: hour(8, 5, 7) }] },
+    older: { older: OLDER },
+    older_away: { without: { n: 1, some: ["media/2026-10/beach.jpg"] }, older: OLDER, in: ["Backup Disk"] },
+    ready: { without: { n: 5, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, again: true, ready: { files: 4, entries: 0 } },
+    late: { damaged: true, came: { n: 1, some: [{ path: "From the backup/projects.json", at: hour(3, 12, 6), what: "own" }] } },
+    ended: { came: { n: 3, some: [{ path: "From the backup/apps/trip/thesis.md", at: hour(3, 12, 6) }, { path: "From the backup/keys.env", at: hour(3, 12, 6), what: "keys" }, { path: "From the backup/saved/p.enc", at: hour(3, 12, 6), what: "saved" }] } },
+    stuck: { without: { n: 1, some: ["media/2026-10/beach.jpg"] }, again: true, stuck: true },
+    old: { without: { n: 5, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, old: [{ name: "Dropbox", at: "/Users/ada/Dropbox/Ducter Backup calm-otter-lamp" }] },
+    in: { without: { n: 5, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, in: ["Google Drive"] },
+  };
   const FLAWS: Record<string, Flaws> = {
     skipped: { skipped: { n: 1, some: [secret] } },
     lost: { lost: { n: 3, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] } },
@@ -52,16 +66,8 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     again: { again: { files: { n: 5, some: ["media/2026-12/scan.png", "media/2026-12/trip.mov", "saved/logins.json"] }, backups: [hour(3, 12)] } },
     again_one: { again: { files: { n: 1, some: ["media/2026-12/scan.png"] } } },
     unread: { unread: hour(3, 12, 4) },
-    left: { left: { without: { n: 5, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, again: true } },
-    left_gap: { left: { again: true, without: { n: 1, some: ["media/2026-10/beach.jpg"] }, missing: [{ entries: 1204, from: hour(21, 40, 9), to: hour(8, 5, 7) }] } },
-    left_gaps: { left: { missing: [{ entries: 96, to: hour(9, 10, 60) }, { entries: 1204, from: hour(21, 40, 9), to: hour(8, 5, 7) }] } },
-    older: { left: { older: OLDER } },
-    older_away: { left: { without: { n: 1, some: ["media/2026-10/beach.jpg"] }, older: OLDER, in: ["Backup Disk"] } },
-    ready: { left: { without: { n: 5, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, again: true, ready: { files: 4, entries: 0 } } },
     here: { here: { n: 3, days: [hour(12, 0, 9).slice(0, 10), hour(12, 0, 7).slice(0, 10), hour(12, 0, 5).slice(0, 10)] } },
     here_one: { here: { n: 1, days: [hour(12, 0, 9).slice(0, 10)] } },
-    late: { left: { damaged: true, came: { n: 1, some: [{ path: "From the backup/projects.json", at: hour(3, 12, 6), what: "own" }] } } },
-    ended: { left: { came: { n: 3, some: [{ path: "From the backup/apps/trip/thesis.md", at: hour(3, 12, 6) }, { path: "From the backup/keys.env", at: hour(3, 12, 6), what: "keys" }, { path: "From the backup/saved/p.enc", at: hour(3, 12, 6), what: "saved" }] } } },
     opens: { opens: hour(3, 12, 9) },
     newer: { newer: { at: hour(3, 12, 2), of: hour(3, 12, 6) } },
     all: { skipped: { n: 12, some: [secret, "apps/trip/", "media/2026-12/scan.png"] }, lost: { n: 3, some: ["media/2026-10/beach.jpg", "media/2026-10/dinner.mov", "saved/logins.json"] }, again: { files: { n: 2, some: ["media/2026-12/scan.png", "media/2026-12/trip.mov"] } }, gone: [hour(3, 12, 24), hour(3, 12, 31)], kept: hour(3, 12, 4) },
@@ -98,8 +104,13 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     ...Object.fromEntries(WHYS.map((w) => [`failing_long_${w}`, () => on(about(w), { last: { ...last, at: hour(3, 12, 9) }, trouble: { why: w, since: hour(3, 10, 8), long: true } })])),
     ...Object.fromEntries(WHYS.map((w) => [`broke_${w}`, () => ({ ...off(), broke: { why: w, place: about(w), ...(w === "another" ? { last: hour(4, 2, 1) } : {}) } })])),
     ...Object.fromEntries(Object.entries(FLAWS).map(([k, flaws]) => [`flaws_${k}`, () => on(k === "kept_bucket" ? bucket : k === "kept" ? disk : drive, { flaws })])),
-    again_asking: () => ({ ...on(drive, { flaws: FLAWS.left }), again: { at: "asking" } }),
-    again_none: () => ({ ...on(drive, { flaws: FLAWS.left }), again: { at: "asked", files: 0, entries: 0 } }),
+    ...Object.fromEntries(Object.entries(LEFT).map(([k, left]) => [`flaws_${k}`, () => ({ ...on(), left })])),
+    off_left: () => ({ ...SCENES.off_stopped!(), left: LEFT.in! }),
+    shut_left: () => ({ ...SCENES.shut!(), left: LEFT.old! }),
+    first_left: () => ({ ...SCENES.first_starting!(), left: LEFT.old! }),
+    passphrase_left: () => ({ ...SCENES.passphrase_bucket!(), left: LEFT.in! }),
+    again_asking: () => ({ ...on(), left: LEFT.left!, again: { at: "asking" } }),
+    again_none: () => ({ ...on(), left: LEFT.left!, again: { at: "asked", files: 0, entries: 0 } }),
     shut: () => ({ backup: { at: "shut", offers: offers(zh) } }),
     look_listing: () => look({ at: "listing" }),
     look_days: () => look({ at: "days", backups: days }),
@@ -166,10 +177,10 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
         if (b.at !== "on" && b.at !== "first") return;
         return walk(going((g) => (b.at === "on" ? on(b.place, { going: g }) : { backup: { at: "first", place: b.place, going: g } }), () => done(b.place)));
       case "again": {
-        const l = b.at === "on" ? b.flaws?.left : undefined;
+        const l = view.left;
         if (l?.ready) return to(on(b.at === "on" ? b.place : drive)), walk();
         to({ ...view, again: { at: "asking" } });
-        return walk(() => to({ ...on(drive, { flaws: FLAWS.ready }), again: { at: "asked", files: 4, entries: 0 } }));
+        return walk(() => to({ ...on(), left: LEFT.ready!, again: { at: "asked", files: 4, entries: 0 } }));
       }
       case "forget":
         return to(b.at === "on" ? on(b.place) : view), walk();
@@ -198,7 +209,7 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     if (url.pathname !== BACKUP_PATH) return undefined;
     if (req.method === "POST") {
       const before = view;
-      view = { backup: view.backup, ...(view.look ? { look: view.look } : {}) }; // what broke belongs to the last try
+      view = { backup: view.backup, ...(view.left ? { left: view.left } : {}), ...(view.look ? { look: view.look } : {}) }; // what broke belongs to the last try
       verb((await req.json()) as BackupVerb, before);
     }
     return Response.json(view, { headers: { "cache-control": "no-store" } });

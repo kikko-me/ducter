@@ -237,6 +237,10 @@ describe("D1212 entries that went bad", () => {
       expect(both[1]!.how).toContain(L.t("bk.flaw.in", l === "zh" ? "NAS、Dropbox" : "NAS, Dropbox"));
       // Elsewhere only: there is nothing to press here.
       expect(of({ without, in: ["NAS"] })[0]!.act).toBeUndefined();
+      // Another key opens those: choosing the place again wouldn't.
+      const old = of({ without, old: [{ name: "NAS", at: "/a" }, { name: "NAS", at: "/b" }] })[0]!;
+      expect([old.act, old.how.includes(L.t("bk.flaw.old", "NAS")), old.how.includes(L.t("bk.flaw.in", "NAS"))]).toEqual([undefined, true, false]);
+      expect(of({ without, again: true, stuck: true })[0]).toMatchObject({ act: { do: "again" }, how: expect.stringContaining(L.t("bk.flaw.left.stuck", drive.name)) });
       expect(of({ without, again: true }, { at: "asked", files: 0, entries: 0 })[0]!.how).toContain(L.t("bk.flaw.left.none", drive.name));
       // Found: one way on, which starts Ducter over.
       const ready = of({ without, again: true, ready: { files: 4, entries: 0 } });

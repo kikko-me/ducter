@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, lookBack, tryAgain } from "../src/backup-back.ts";
-import { confirmLock, type EngineOpts, flawsOf, newLock, openWhere, readConfig, readMaster, readStatus, runBackup, settlePlace, setUpBackup, stopBackups } from "../src/backup-home.ts";
+import { confirmLock, type EngineOpts, flawsOf, leftHere, newLock, openWhere, readConfig, readMaster, readStatus, runBackup, settlePlace, setUpBackup, stopBackups } from "../src/backup-home.ts";
 import { keyFrom } from "../src/backup-keys.ts";
 import { readPiece, Shelf } from "../src/backup-pieces.ts";
 import { describe as whatIs } from "../src/backup-places.ts";
@@ -303,7 +303,7 @@ test("its own record is damaged: as the copy beside it has it; with that damaged
   writeFileSync(files[0]!, "");
   expect(leftView(t.d)).toMatchObject({ without: { n: 1 } });
   for (const x of files) writeFileSync(x, "{");
-  expect([leftView(t.d), flawsOf(readStatus(t.d), clock.now, leftView(t.d))]).toEqual([{ damaged: true }, { left: { damaged: true } }]);
+  expect([leftView(t.d), leftHere(t.d, clock.now)]).toEqual([{ damaged: true }, { damaged: true }]);
   t.again();
   await nights(t.d, 1);
   await again(t.d);
@@ -326,15 +326,15 @@ test("backups go elsewhere while something is still missing: it is said where it
   const there = all(root("e-disk"));
   expect(await again(b.d)).toEqual({ ok: true, files: 0, entries: 0 });
   const mark = () => readConfig(b.d)!.on!.mark;
-  expect(leftView(b.d, mark())).toMatchObject({ without: { n: 1 }, missing: [{}], in: ["e-disk"] });
-  expect(leftView(b.d, mark()).again).toBeUndefined();
+  expect(leftHere(b.d, clock.now)).toMatchObject({ without: { n: 1 }, missing: [{}], in: ["e-disk"] });
+  expect(leftHere(b.d, clock.now).again).toBeUndefined();
   expect(all(root("e-disk"))).toEqual(there);
   // Chosen again.
   expect(await use(b.d, p)).toMatchObject({ ok: true });
-  expect(leftView(b.d, mark())).toMatchObject({ again: true });
-  expect(leftView(b.d, mark()).in).toBeUndefined();
+  expect(leftHere(b.d, clock.now)).toMatchObject({ again: true });
+  expect(leftHere(b.d, clock.now).in).toBeUndefined();
   expect(await again(b.d)).toMatchObject({ files: 1 });
-  expect([read(b.d), leftView(b.d, mark())]).toEqual([DONE, { whole: true }]);
+  expect([read(b.d), leftHere(b.d, clock.now), leftView(b.d)]).toEqual([DONE, undefined, { whole: true }]);
   const db = new Database(join(b.d, "ducter.db"));
   expect(db.query("SELECT count(*) FROM events WHERE kind = 'missing'").values()).toEqual([[0]]);
   db.close();

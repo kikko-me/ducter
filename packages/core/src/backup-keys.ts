@@ -2,6 +2,8 @@
 // more than one copy: `key-<whose>-<n>-<which>-<copy>.json`. They are added and never written over: one that is empty or
 // damaged is no key file, and the next copy goes beside it. One goes only once the one after it has been read back.
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scryptSync } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ID_WORDS } from "@ducter/runner/src/word-id.ts";
 import type { PieceStore } from "./backup-pieces.ts";
 import { StoreError } from "./backup-store.ts";
@@ -215,3 +217,17 @@ export async function settleWays(store: PieceStore, master: Buffer, ways: Ways, 
 }
 /** The number of a lock that is newer than all these. */
 export const after = (...locks: (Lock | undefined)[]) => Math.max(0, ...locks.map((l) => l?.n ?? 0)) + 1;
+
+// ---------- this home's own ----------
+
+export const BACKUP_KEY = "backup.key";
+/** "gone": there is none any more (nobody can go on with those backups from here). "shut": it is there and can't be read just now. */
+export function readKey(dataDir: string): Buffer | "gone" | "shut" {
+  try {
+    const b = Buffer.from(readFileSync(join(dataDir, BACKUP_KEY), "utf8").trim(), "base64");
+    return b.length === 32 ? b : "gone";
+  } catch (e) {
+    return (e as { code?: string }).code === "ENOENT" ? "gone" : "shut";
+  }
+}
+export const readMaster = (dataDir: string): Buffer | undefined => ((k) => (typeof k === "string" ? undefined : k))(readKey(dataDir));

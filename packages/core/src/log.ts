@@ -6,12 +6,13 @@
 //   1: the bigram index (back-filled from every indexed event) and the spine tables.
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync } from "node:fs";
+import { dirname } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
-import { type Forget, forgetsIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
+import { type Forget, forgetAgain, forgetsIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
 export interface SqliteLog extends LogStore {
@@ -73,10 +74,10 @@ export function putRows(db: Database, rows: [number, ...(string | number | null)
     })();
 }
 
-/** Forgotten: written down for good (forget.ts), and gone from every entry here it holds for, search and digests too. */
-export function forgetIn(db: Database, some: Forget[], now = new Date().toISOString()): void {
+/** Forgotten: written down for good (forget.ts), and gone from every entry here it holds for, search and digests too. `done`: what an entry is after already; `had`: what all that was here is. */
+export function forgetIn(db: Database, some: Forget[], now = new Date().toISOString(), had: string[] = [], done = new Map<number, string[]>()): void {
   for (const { seq, ...w } of wordsIn(db).now) {
-    const body = leftOf({ ...w, done: [] }, some.filter((f) => f.until !== UNREAD), now)!.body;
+    const body = leftOf({ ...w, done: done.get(seq) ?? had }, some.filter((f) => f.until !== UNREAD), now)!.body;
     if (body === w.body) continue;
     db.query("UPDATE events SET body = ? WHERE seq = ?").run(body, seq);
     db.query("DELETE FROM events_fts WHERE rowid = ?").run(seq);
@@ -84,21 +85,23 @@ export function forgetIn(db: Database, some: Forget[], now = new Date().toISOStr
     const text = textOf(JSON.parse(body));
     if (text) db.query("INSERT INTO events_fts (rowid, text) VALUES (?, ?)").run(seq, text), db.query("INSERT INTO events_bg (rowid, text) VALUES (?, ?)").run(seq, indexText(text));
   }
-  noteForgets(db, some, now);
+  noteForgets(db, some, now, had);
 }
 
 /**
  * The one way words from outside come into a Log (a backup that comes back, Try again): `put`, and in the same step everything that
- * was ever forgotten, as it is in this Log and as the place has it (`told`), is done to all that is here. By the newest entry when
- * the clock is behind it: what a clock says today must not make something said after a forget look as if it had been before.
+ * was ever forgotten, as it is in this Log and as the place has it (`told`), is done to all that isn't after it. What is after a forget
+ * is never judged by a clock: what was here is after all this Log knew (`had`), and what comes says for itself what it is after
+ * (`Apart.done`; `put` returns it by number). Only between two ways of one home, which have no order, does the time decide; by the
+ * newest entry when the clock is behind it.
  */
-export function bringWords(db: Database, put: () => void, told: Forget[]): void {
+export function bringWords(db: Database, put: () => Map<number, string[]>, told: Forget[], had = forgetsIn(db).map((f) => f.id)): void {
   db.transaction(() => {
-    put();
+    const done = put();
     const own = forgetsIn(db);
     const last = (db.query("SELECT max(ts) AS ts FROM events").get() as { ts: string | null }).ts ?? "";
     const now = new Date().toISOString();
-    forgetIn(db, [...own, ...told.filter((f) => !own.some((x) => x.id === f.id))], last > now ? last : now);
+    forgetIn(db, [...own, ...told.filter((f) => !own.some((x) => x.id === f.id))], last > now ? last : now, had, done);
   })();
 }
 
@@ -446,10 +449,13 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       // app is the one further case — it is the person's own words said elsewhere, read from
       // outside, so removing that source forgets them too (phase 2's removal). The search
       // indexes forget it too.
-      if ("again" in o) return bringWords(db, () => {}, o.again);
       const now = new Date(clock.now()).toISOString();
+      // What Try again found and waits for a start has words of before.
+      const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
+      if ("again" in o) return bringWords(db, () => new Map(), o.again), lies();
       const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
       db.transaction(() => forgetIn(db, [newForget(until, o)], now))();
+      lies();
     },
 
     spine,

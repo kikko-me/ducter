@@ -168,6 +168,7 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
         />
       )}
       {left && !why && <Lead s={left.last ? t("bk.left", left.place.name, backupWhenIn(A.L, left.last)) : t("bk.left.none", left.place.name)} />}
+      {!s.change && <LeftHere />}
       <Places offers={offers} onOffer={(o) => void use({ offer: o.id })} onFolder={() => put({ ask: { open: "folder", shut: brokeKey(v) } })} onBucket={() => put({ ask: { open: "bucket", shut: brokeKey(v) } })} />
       {/* By choice, and never what it starts as: there is one that opens what is there already. */}
       {(s.change || left) && (
@@ -392,6 +393,19 @@ function Flaw({ x }: { x: Omit<FlawSaid, "how"> & { how?: string } }) {
   );
 }
 
+/** What this Ducter came back without: it is this home's, so it is said wherever its backups stand. */
+const lacks = () => ((left) => (left ? { left } : {}))(client?.view?.left);
+function LeftHere() {
+  const said = flawsSaid(A.L, lacks(), { kind: "folder", name: "", at: "" }, homeFacts());
+  return said.length ? (
+    <Group label={t("bk.row")} class="bkp-card">
+      {said.map((x) => (
+        <Flaw key={x.id} x={x} />
+      ))}
+    </Group>
+  ) : null;
+}
+
 function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; broke: Ended }) {
   const f = homeFacts();
   const first = b.at === "first";
@@ -439,7 +453,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
             {ownable(bad!.why) ? <Own why={bad!.why} /> : inForm ? <Btn kind="secondary" size="sm" label={t(inForm === "region" ? "bk.reregion" : "bk.rekey")} onClick={reform} /> : now("secondary", clock ? "bk.do" : "bk.again")}
           </div>
         )}
-        {b.at === "on" && flawsSaid(A.L, b.flaws, b.place, f, Date.now(), client?.view?.again).map((x) => <Flaw key={x.id} x={x} />)}
+        {flawsSaid(A.L, { ...(b.at === "on" ? b.flaws : {}), ...lacks() }, b.place, f, Date.now(), client?.view?.again).map((x) => <Flaw key={x.id} x={x} />)}
       </Group>
       {/* 昨晚 / Last night means its folder here: from there on it is the drive's own app. */}
       {b.place.kind === "drive" && !why && (
@@ -513,7 +527,7 @@ export function BackupSettings({ close }: { close: () => void }) {
         {title}
       </h2>
       <div class="bkp-body" key={s.id === "checking" ? "status" : s.id}>
-        {"change" in s ? <Pick s={s} /> : s.id === "look" ? <LookIn look={v.look} broke={s.broke} /> : b.at === "checking" ? <Checking b={b} /> : b.at === "passphrase" ? <Pass b={b} broke={"broke" in s ? s.broke : undefined} /> : b.at !== "off" && b.at !== "shut" ? <Status b={b} broke={"broke" in s ? s.broke : undefined} /> : null}
+        {"change" in s ? <Pick s={s} /> : s.id === "look" ? <LookIn look={v.look} broke={s.broke} /> : b.at === "checking" ? <><Checking b={b} /><LeftHere /></> : b.at === "passphrase" ? <><Pass b={b} broke={"broke" in s ? s.broke : undefined} /><LeftHere /></> : b.at !== "off" && b.at !== "shut" ? <Status b={b} broke={"broke" in s ? s.broke : undefined} /> : null}
       </div>
       {(c.quiet || c.missed) && (
         <p class="bkp-heard" role="status">

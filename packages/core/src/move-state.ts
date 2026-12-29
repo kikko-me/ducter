@@ -4,7 +4,7 @@
 // D1211 (design/box.md): what arrives is checked beside this folder, in `<folder>.incoming`, and let in by one
 // rename there; whoever starts next puts it in this one's place (settleMove).
 import { createHash, randomInt } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, type Stats } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, type Stats } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { constants, Database } from "bun:sqlite";
 import { FOLDER_NAME } from "@ducter/protocol/src/ducter-folder.ts";
@@ -348,7 +348,22 @@ const writtenSince = (dir: string, since: number): boolean =>
     const x = has(join(dir, n))!;
     return x.isDirectory() ? writtenSince(join(dir, n), since) : x.mtimeMs > since;
   });
-const sameFile = (a: string, b: string, x: Stats, y: Stats) => (x.isSymbolicLink() && y.isSymbolicLink() ? readlinkSync(a) === readlinkSync(b) : x.isFile() && y.isFile() && x.size === y.size && readFileSync(a).equals(readFileSync(b)));
+export const sameFile = (a: string, b: string, x: Stats, y: Stats) => (x.isSymbolicLink() && y.isSymbolicLink() ? readlinkSync(a) === readlinkSync(b) : x.isFile() && y.isFile() && x.size === y.size && sameBytes(a, b));
+/** Some at a time: a film may be larger than what this computer can hold. */
+function sameBytes(a: string, b: string): boolean {
+  const [x, y] = [openSync(a, "r"), openSync(b, "r")];
+  try {
+    const [p, q] = [Buffer.allocUnsafe(1 << 20), Buffer.allocUnsafe(1 << 20)];
+    for (let at = 0; ; ) {
+      const n = readSync(x, p, 0, p.length, at);
+      if (readSync(y, q, 0, q.length, at) !== n || p.compare(q, 0, n, 0, n)) return false;
+      if (!n) return true;
+      at += n;
+    }
+  } finally {
+    closeSync(x), closeSync(y);
+  }
+}
 
 /**
  * The folder that was here goes, but nothing in it that is only here: what no move carries, whatever its name,

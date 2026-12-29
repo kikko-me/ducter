@@ -134,7 +134,7 @@ export interface FlawSaid {
   act?: { do: "again" | "forget"; label: string };
 }
 /** What isn't as it should be although backups go on: the losses first, then what may only be on its way still, what isn't here since it came back, a file that can't be read last. */
-export function flawsSaid(L: Strings, x: Flaws | undefined, place: BackupPlace, f: WhyFacts, now = Date.now(), tried?: BackupView["again"]): FlawSaid[] {
+export function flawsSaid(L: Strings, x: (Flaws & { left?: Left }) | undefined, place: BackupPlace, f: WhyFacts, now = Date.now(), tried?: BackupView["again"]): FlawSaid[] {
   if (!x) return [];
   const out: FlawSaid[] = [];
   const { gone, lost, note, kept, opens, again, skipped, unread, left, newer, here } = x;
@@ -164,8 +164,9 @@ export function flawsSaid(L: Strings, x: Flaws | undefined, place: BackupPlace, 
   // What helps, once, under the last of them: here, or where backups went before.
   if (without || missing) {
     const last = out.at(-1)!;
+    const places = (all: string[]) => all.join(L.style.spaced ? ", " : "、");
     const none = tried?.at === "asked" && !tried.files && !tried.entries;
-    last.how = joined(L, last.how, ...(left!.again && !left!.ready ? [L.t(none ? "bk.flaw.left.none" : "bk.flaw.left.again", place.name)] : []), ...(left!.in ? [L.t("bk.flaw.in", left!.in.join(L.style.spaced ? ", " : "、"))] : []));
+    last.how = joined(L, last.how, ...(left!.again && !left!.ready ? [L.t(none ? "bk.flaw.left.none" : left!.stuck ? "bk.flaw.left.stuck" : "bk.flaw.left.again", place.name)] : []), ...(left!.in ? [L.t("bk.flaw.in", places(left!.in))] : []), ...(left!.old ? [L.t("bk.flaw.old", places([...new Set(left!.old.map((x) => x.name))]))] : []));
     if (left!.again && !left!.ready) last.act = { do: "again", label: L.t("bk.again") };
   }
   if (left?.ready) {

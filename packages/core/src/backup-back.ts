@@ -16,12 +16,12 @@ import type { MediaRef } from "@ducter/protocol/src/media.ts";
 import { DEFAULT_PARTNER, partnerOfStream } from "@ducter/protocol/src/partners.ts";
 import { type BackupConfig, BACKUP_FILE, BACKUP_LOCK, BACKUP_STATUS, type BackupStatus, type EngineOpts, inLog, marksIn, newMark, newWriter, openWhere, OWN, ownPlace, PlaceError, putTables, readConfig, rememberPlace, spotsOf, type Where, whyOf, writeBucketKey, writeMaster } from "./backup-home.ts";
 import { saneNow } from "./backup-clock.ts";
-import { after, keyFrom, keysIn, makeLock, openAny } from "./backup-keys.ts";
+import { after, idOf, keyFrom, keysIn, makeLock, openAny } from "./backup-keys.ts";
 import { apartThere, type Backup, DamagedError, entryOf, type FilePart, firstSeen, lacksOf, lineOf, type LogRow, logRows, MISSING, newSeen, numberOf, type PieceStore, readPiece, rowsIn, sharedTo, Shelf, type Stretch, TABLES, tablesFor, whole, within, withWords, type Wrong } from "./backup-pieces.ts";
 import { type BucketKey, StoreError } from "./backup-store.ts";
 import { foundOf } from "./conv-find.ts";
-import { fillDigests, type Forget, forgetsIn } from "./forget.ts";
-import { againOf, holesIn, type LeftFile, type LeftHole, type LeftOut, leftView, readLeft, readyAgain, writePieces } from "./left-out.ts";
+import { againOf, fillDigests, type Forget, forgetAgain, forgetsIn } from "./forget.ts";
+import { holesIn, type LeftFile, type LeftHole, type LeftOut, leftView, readLeft, readyAgain, writePieces } from "./left-out.ts";
 import { bringWords, indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
 import { type BundleReadInput, encryptSaved, finishReceived, freeBytes, isSafeRel, logFacts, noSuchName, RECEIVE_HEADROOM, SAVED_LATE, someOf } from "./move-bundle.ts";
 import { comingLock, comingOf, incomingOf, incomingStand, isNewHome, NOT_CARRIED, moveStand, sendLock, sweepComing, writeDurable, pidAlive, putDurable, syncFile, whatIs } from "./move-state.ts";
@@ -316,7 +316,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     const now = (o.now ?? Date.now)();
     // The latest there is, so the first good night takes out every other that opens this key.
     const lock = makeLock(master, o.passphrase, after(...keys.files.map((f) => f.lock)));
-    const missing = got.missing.map((m) => ({ ...m, parts: [...b.log.parts.map((p) => ({ ...p, in: mark })), ...(b.left?.missing ?? []).flatMap((x) => x.parts ?? [])].filter((p) => p.from <= m.at.to && p.to >= m.at.from) }));
+    const missing = got.missing.map((m) => ({ ...m, parts: [...b.log.parts.map((p) => ({ ...p, in: mark })), ...(b.left?.missing ?? []).flatMap((x) => x.parts ?? [])].filter((p) => p.from <= m.at.to && p.to >= m.at.from), words: [...(b.words ?? []), ...(b.left?.missing ?? []).flatMap((x) => x.words ?? [])].filter(([seq]) => seq >= m.at.from && seq <= m.at.to) }));
     const came = { mark, n: numberOf(id), at: b.at, when: now, seen: shelf.lists.map((x) => x.name).filter((x) => numberOf(x) > numberOf(id)) };
     writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where, mark }, writer: newWriter(), began: { [mark]: { n, at: now } }, ways: { lock }, written: true, came } satisfies BackupConfig);
     writeDurable(join(staging, BACKUP_STATUS), { mark, last: { at: b.at, sent: 0, name: id } } satisfies BackupStatus);
@@ -326,7 +326,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     const facts = logFacts(join(staging, "ducter.db"));
     const { computer, os, partner, redo } = b.about;
     // Everything the backup was less than whole, and what of it couldn't be had now: this home is no more whole than that.
-    const record: LeftOut = { v: 1, since: new Date(now).toISOString(), files: got.left, missing, ...(got.older.length ? { older: got.older } : {}), ...(lacksOf(b).damaged ? { damaged: true } : {}), places: { ...b.left?.places, [mark]: o.at.place.name } };
+    const record: LeftOut = { v: 1, since: new Date(now).toISOString(), files: got.left, missing, ...(got.older.length ? { older: got.older.map(({ since: _, ...x }) => x) } : {}), ...(lacksOf(b).damaged ? { damaged: true } : {}), places: { ...b.left?.places, [mark]: { name: o.at.place.name, at: o.at.place.at, key: idOf(master) } } };
     const isn = (path: string): LeftFile => ({ path, part: b.files.find((f) => f.path === path)!, at: b.at, in: mark });
     const fin = finishReceived({ target, staging, about: { createdAt: b.at, from: { computer, os, partner }, left: b.about.left, log: facts, redo }, saved: [...saved.keys()], open: saved, left: record, isn, backup: true, taken, ...(o.move ? { move: o.move } : {}), ...(o.machine ? { machine: o.machine } : {}) });
     if (!fin.ok) return { ok: false, why: fin.error === "not_empty" ? "not_empty" : "failed" };
@@ -463,6 +463,7 @@ function writeConversation(dir: string, first: { name: string; others: Awaited<R
 /** The Log's file, from its events and its small tables. What couldn't be read is held by entries that say nothing, so every number after it is what it was. */
 async function makeLog(path: string, tables: { path: string; upto: number } | undefined, b: Backup, shelf: Shelf, had: Forget[], rows: () => ReturnType<typeof logRows>, have: (bytes: number) => void, checking: () => void): Promise<LeftHole[]> {
   const missing: LeftHole[] = [];
+  const done = new Map<number, string[]>();
   disk(() => openLog({ path, persona: "" }).close()); // its tables and indexes, as this version makes them
   const db = new Database(path);
   try {
@@ -476,6 +477,7 @@ async function makeLog(path: string, tables: { path: string; upto: number } | un
       const got = some && (await withWords(shelf, some));
       if (got) disk(() => db.transaction(() => got.rows.forEach((r) => add.run(...r)))());
       else hole(from, to);
+      for (const [seq, x] of got?.done ?? []) done.set(seq, x);
       // What the Log it was made from had lost already is as much missing here, and said.
       for (const r of some ?? []) if (r[5] === MISSING || got!.out.includes(r)) hole(r[0], r[0]);
       have(size);
@@ -502,7 +504,7 @@ async function makeLog(path: string, tables: { path: string; upto: number } | un
     if ((last?.seq ?? 0) !== b.log.events || (last && !lastIsHole && lineOf(last.seq, last.ts, last.origin, last.kind) !== b.log.last)) throw new DamagedError("the end");
     disk(() => indexEvents(db));
     await shelf.hear(had); // somebody may have had something forgotten since this began
-    disk(() => bringWords(db, () => {}, shelf.forgets));
+    disk(() => bringWords(db, () => done, shelf.forgets, []));
     disk(() => db.exec("PRAGMA synchronous = FULL; PRAGMA wal_checkpoint(TRUNCATE)"));
   } finally {
     db.close();
@@ -558,9 +560,11 @@ export async function tryAgain(dataDir: string, o: EngineOpts & Pick<BringInput,
     const came = files.filter((x) => !no.includes(x.part!));
     // Last, by all that is known to be forgotten by now, here and there.
     await shelf.hear(await inLog(dataDir, forgetsIn));
-    const { rows } = await withWords(shelf, lines);
+    const { rows, done } = await withWords(shelf, lines);
     if (!came.length && !rows.length) return { ok: true, files: 0, entries: 0 };
-    disk(() => readyAgain(dataDir, { v: 1, files: came.map((x) => ({ ...x, f: files.indexOf(x) })), entries: rows.length, forgets: shelf.forgets }, rows));
+    disk(() => readyAgain(dataDir, { v: 1, files: came.map((x) => ({ ...x, f: files.indexOf(x) })), entries: rows.length, forgets: shelf.forgets }, rows, done));
+    // Forgotten while this was written down, by somebody who looked before it lay there; until nothing is new.
+    for (let n = shelf.forgets.length, all: Forget[]; (all = [...new Map([...shelf.forgets, ...(await inLog(dataDir, forgetsIn))].map((f) => [f.id, f])).values()]).length > n; n = all.length) disk(() => forgetAgain(dataDir, all, new Date((o.now ?? Date.now)()).toISOString()));
     return { ok: true, files: came.length, entries: rows.length };
   } catch (e) {
     return { ok: false, why: e instanceof PlaceError ? e.why : why(e) };

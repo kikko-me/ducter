@@ -83,7 +83,7 @@ ducter backup to <place> --new-passphrase
 ```
 
 Backups go there once you have written the new passphrase down, and everything is sent again. The old folder still opens with the old passphrase, so delete it once
-the new place has its first backup. If the Backup page still says that something is missing and that it is in the old place, choose that place once more and press **Try again** first, or [open a backup there](#look-into-one) and copy out what you need.
+the new place has its first backup. If the Backup page still says that something is missing and that it is in the old place, do one of two things before you delete it. With the same passphrase as now, choose that place once more and press **Try again**. After a new passphrase, [open a backup there](#look-into-one) with the old one and copy out what you need.
 
 **The backups' key isn't on this computer any more?** Nothing can be added to those backups then, and the Backup page says so. They still open with the passphrase you wrote down.
 Press **Start again** (or `ducter backup to <place>`): you get a new folder and a new passphrase to write down.
@@ -120,7 +120,8 @@ chats, every Auto runs twice, and the two drift apart.
 - **Nothing of yours is ever written over.** A file goes back to where it was if nothing is there. If something is, the one from the backup goes into a folder called **From the backup**, inside Ducter's own folder. The Backup page lists what is in there and what each one is, until you have moved or deleted it.
 - **Files of yours** in there: copy out what you need. **A file of keys:** delete it once you've taken what you need. **Saved sign-ins** in there are locked, and only this Ducter can open them.
 - **What you had forgotten stays forgotten**, also if you say so while this is going on.
-- **If it is in a place your backups went to before**, the page names that place. Choose it again and press **Try again**, or [open a backup there](#look-into-one).
+- **If it is in a place your backups went to before**, the page names that place. Choose it again and press **Try again**. If your backups have had a new passphrase of their own since, only the one from then opens it: `ducter backup` in a terminal says how, and you copy out what you need.
+- **If it couldn't be put in**, because the disk is full for example, the page says so. Make room and press **Try again** once more.
 
 If a newer backup turns up only later, because the drive was still fetching it, the Backup page says so once. It can't be joined with what has happened since. If something is missing,
 [open that one](#look-into-one) and look. It stays for half a year.
