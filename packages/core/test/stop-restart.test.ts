@@ -58,9 +58,11 @@ test("left stopped on its card, a word, a Stop, a restart, Continue: the old car
 });
 
 test("left stopped on its card and stopped as well: one Continue ends both", async () => {
-  const s = await start(); const h = s.h; const a = s.world.agent;
+  const s = await start(); let h = s.h; const a = s.world.agent;
   await over(h, a); await leave(h);
+  h = await s.again(h); await real(); // nothing runs there: the Stop only holds its wait
   await own(h); await h.runner.interrupt(ID); await real();
+  expect(h.core.tasks.stopOf(ID)).toMatchObject({ why: "stop", rested: true });
   const n = a.read.length;
   await ways.Continue!(h);
   expect(h.core.tasks.stopOf(ID)).toBeUndefined();
