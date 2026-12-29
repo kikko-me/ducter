@@ -164,7 +164,7 @@ curl -s http://127.0.0.1:$port/ | grep -- '--force-recreate' >/dev/null || fail 
 [ "$(docker logs $name 2>&1 | grep -c 'exit 9')" = 3 ] || fail "not three deaths in the log"
 hook pre-check >/dev/null && hook pre-update >/dev/null || fail "the next version may not go in"
 if docker exec $name pgrep -x sleep >/dev/null; then fail "what a dead Ducter left running still runs"; fi
-docker exec $name ps -o user= -C python3 | grep ducter >/dev/null || fail "the page isn't served as the folder's owner"
+docker exec $name ps -o user= -C keep.py | grep ducter >/dev/null || fail "the page isn't served as the folder's owner"
 [ -z "$(sudo find "$work/dies" -type f)" ] || fail "it wrote into the folder"
 from=$(date +%s)
 docker stop -t 30 $name >/dev/null
