@@ -201,7 +201,7 @@ test("their rounds, resumed after the Stop, start again; not resumed, they don't
     loops.startFile(ID, { everyMs: 10 * MIN });
     if (resume) loops.pause(ID), s.h.core.work.waiters.views().filter((w) => w.taskId === ID).forEach((w) => s.h.core.work.waiters.cancel(w.waiterId, { by: "user" }));
     await s.h.theyStop();
-    if (resume) expect(loops.resume(ID)).toBe(true);
+    if (resume) expect(loops.resume(ID, s.h.core.log.head() + 1)).toBe(true);
     await s.h.minutes(25);
     expect(s.h.went[0]).toBe(resume ? "rhythm" : undefined);
     expect(s.h.kept).toEqual([]); // a round let go isn't kept: the next one comes

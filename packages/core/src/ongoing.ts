@@ -491,7 +491,7 @@ export function createOngoing(o: {
   for (const [id, p] of Object.entries(paused)) {
     const on = o.waiters.views().filter((v) => v.state === "armed" && p.waiters.some((w) => w.waiterId === v.waiterId));
     if (p.stop ? !stopped(id) : on.some((v) => (v.armedAt ?? "") > p.at)) resumeTask(id, p.stop ? false : (p.said ?? false), !!p.stop);
-    else for (const v of on) if ((v.armedAt ?? "") <= p.at) o.waiters.cancel(v.waiterId, { by: "user", ...(p.stop ? { stop: p.stop } : {}) });
+    else for (const v of on) if (!(p.stop && v.said && v.said >= p.stop)) o.waiters.cancel(v.waiterId, { by: "user", ...(p.stop ? { stop: p.stop } : {}) });
   }
   const timer = setInterval(sweep, 30_000);
   (timer as { unref?: () => void }).unref?.();
