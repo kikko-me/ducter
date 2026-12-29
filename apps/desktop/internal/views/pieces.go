@@ -42,7 +42,6 @@ type piecesState struct {
 // listLook is one opening of a task's page.
 type listLook struct {
 	task string
-	seen string // when this Mac last had it open before
 	// known: its card came; late: the list came after that, so nothing opens by itself this time.
 	known, late bool
 	done        map[string]time.Time // what got done while it is open
@@ -64,7 +63,7 @@ func (a *App) listLine(task *store.Task) *protocol.TaskListLine {
 		return nil // put away with a tap: gone at once
 	}
 	if v := task.List; v != nil && a.pieces.asked == task.ID {
-		l := &protocol.TaskListLine{Done: v.Done, Left: v.Left, Rest: v.Rest}
+		l := &protocol.TaskListLine{Done: v.Done, Left: v.Left, Begun: v.Begun, Rest: v.Rest}
 		for _, it := range v.Items {
 			if it.At == "now" && len(l.Now) < 3 {
 				l.Now = append(l.Now, it.Name)
@@ -105,7 +104,7 @@ func (a *App) listReachable() bool { return a.S.Welcomed && a.Status == client.C
 func (a *App) listLook(task *store.Task) {
 	k := &a.pieces.look
 	if k.task != task.ID {
-		*k = listLook{task: task.ID, seen: a.Local.SeenAt(task.ID)}
+		*k = listLook{task: task.ID}
 	}
 	if !k.known && task.Card != nil {
 		k.known, k.late = true, !a.hasList(task)
@@ -150,6 +149,16 @@ func (a *App) listCame(id string) {
 		}
 	}
 	a.pieces.held[id] = task.List
+}
+
+// listAnswered is the home's word on a tap: it is no longer waited on. When the thing was gone
+// meanwhile (not OK) the fresh list came first, and its row went with it.
+func (a *App) listAnswered(f protocol.ServerFrame) {
+	key := f.TaskID + ":" + f.ID + ":" + f.Op
+	if f.Op == "off" {
+		key = f.TaskID + ":off"
+	}
+	delete(a.pieces.acts, key)
 }
 
 // listRoom: a window this wide has room for the list beside the sidebar and the talk.
@@ -232,6 +241,8 @@ func (a *App) listLineWords(l *protocol.TaskListLine) (lead, sub string) {
 		lead = a.L.T("pieces.over.one")
 	case l.Left == 0:
 		lead = a.L.T("pieces.over", n)
+	case l.Done == 0 && l.Begun > 0: // "0 done" would say that nothing happens
+		lead = a.L.T("pieces.begun", l.Begun, l.Left)
 	default:
 		lead = a.L.T("pieces.line", l.Done, l.Left)
 	}
@@ -424,7 +435,7 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 					next = append(next, it)
 				}
 			}
-			first := !a.listNew(c, task, v, done, len(next) > listAhead+1)
+			first := !a.listNew(c, task, v)
 			head := "now"
 			if listRests(v.Rest) || !a.listReachable() {
 				head = "half" // nothing is under way this moment
@@ -499,26 +510,25 @@ func (a *App) listAdded(v *protocol.TaskListView) string {
 
 // listNew is the thing as it is now with what got done since they last looked; nothing when there is
 // neither. It says whether it drew.
-func (a *App) listNew(c *ui.Context, task *store.Task, v *protocol.TaskListView, done []*protocol.TaskListItem, folded bool) bool {
+func (a *App) listNew(c *ui.Context, task *store.Task, v *protocol.TaskListView) bool {
 	t := a.T
-	var lines []string
-	if seen := store.ParseTime(a.pieces.look.seen); a.pieces.look.task == task.ID && !seen.IsZero() {
-		var names []string
-		for _, it := range done {
-			if store.ParseTime(it.ClosedAt).After(seen) {
-				names = append(names, it.Name)
-			}
-		}
-		if len(names) > 0 {
-			lines = append(lines, a.L.T("pieces.new.done", a.listNames(names)))
-		}
-		if ad := v.Added; ad != nil && v.Left > 0 && len(ad.Names) > 0 && store.ParseTime(ad.At).After(seen) && !(folded && a.listAdded(v) != "") {
-			lines = append(lines, a.L.T("pieces.new.added", a.listNames(ad.Names)))
+	since := ""
+	if s := v.Since; s != nil { // the home's word for when they last looked, on whatever device
+		switch {
+		case s.Done > 0 && s.Begun > 0:
+			since = a.L.T("pieces.since.both", s.Done, s.Begun)
+		case s.Done > 0:
+			since = a.L.T("pieces.since.done", s.Done)
+		case s.Begun > 0:
+			since = a.L.T("pieces.since.begun", s.Begun)
 		}
 	}
 	pic := a.listPicture(task)
-	if pic == nil && len(lines) == 0 {
-		return false
+	if pic == nil {
+		if since != "" {
+			uiText(c.Key("since"), since).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.45)).MinWidth(0).Padding(0, t.S1)
+		}
+		return since != ""
 	}
 	a.listCard(c, "new", func() {
 		w := a.bench.colW - 2*t.S5
@@ -534,8 +544,8 @@ func (a *App) listNew(c *ui.Context, task *store.Task, v *protocol.TaskListView,
 			})
 		}
 		ui.Column(c.Key("newlines")).Padding(t.S3, t.S4, t.S3+1, t.S4).Gap(2).MinWidth(0).Children(func() {
-			for i, s := range lines {
-				uiText(c.Key("nl:"+string(rune('0'+i))), s).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(a.leading(1.45)).MinWidth(0)
+			if since != "" {
+				uiText(c.Key("since"), since).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(a.leading(1.45)).MinWidth(0)
 			}
 			if pic != nil {
 				uiText(c.Key("picat"), a.L.T("pieces.pic", a.whenOf(pic.at))).FontSize(t.SM).TextColor(t.InkMuted).LineHeight(a.leading(1.45)).MinWidth(0)
@@ -842,6 +852,8 @@ func (a *App) listSaid(c *ui.Context, task *store.Task, b *Block) {
 		}
 	case "back":
 		words = back(s.Names)
+	case "theirs":
+		words = a.L.T("pieces.said.theirs", strings.Join(s.Names, a.L.T("list.sep")))
 	case "again":
 		d := a.L.T("pieces.min", max(1, int((s.Ms+30_000)/60_000)))
 		if s.Ms >= 3_600_000 {

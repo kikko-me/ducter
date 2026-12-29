@@ -79,6 +79,15 @@ func (v liveTruth) lead() string {
 	if d == len(v.Things) {
 		return fmt.Sprintf("%d 样都做完了", d)
 	}
+	begun := 0
+	for _, x := range v.Things {
+		if x.State != "closed" && x.State != "open" {
+			begun++
+		}
+	}
+	if d == 0 && begun > 0 {
+		return fmt.Sprintf("开工了 %d 样，一共 %d 样", begun, len(v.Things))
+	}
 	return fmt.Sprintf("做完 %d，还剩 %d", d, len(v.Things)-d)
 }
 
@@ -138,7 +147,7 @@ func (l *live) hear(op string) liveReply {
 }
 
 var (
-	liveLead = regexp.MustCompile(`^(做完 \d+，还剩 \d+|\d+ 样都做完了)$`)
+	liveLead = regexp.MustCompile(`^(做完 \d+，还剩 \d+|开工了 \d+ 样，一共 \d+ 样|\d+ 样都做完了)$`)
 	liveLeft = regexp.MustCompile(`^剩 (\d+)$`)
 )
 
@@ -182,7 +191,7 @@ func (l *live) frame(why string) {
 		l.t.Errorf("%s: a frame drew %q %q, which the core never held (from %d of %d)", why, d.lead, d.sub, l.from, len(l.hist))
 	}
 	if n, _ := strconv.Atoi(d.left); d.left != "" {
-		if lead := l.drawn().lead; !strings.HasSuffix(lead, "还剩 "+strconv.Itoa(n)) {
+		if lead := l.drawn().lead; !strings.HasSuffix(lead, "还剩 "+strconv.Itoa(n)) && !strings.HasSuffix(lead, "一共 "+strconv.Itoa(n)+" 样") {
 			l.t.Errorf("%s: the row says %s left, the line %q", why, d.left, lead)
 		}
 	}
@@ -453,12 +462,23 @@ func TestPiecesLive(t *testing.T) {
 
 	// It stops, and the home is away for a while in the middle.
 	l.do("rests", nil)
-	step("the home goes away", "down", nil)
+	step("the home goes away", "down", min(9))
 	if app.listReachable() {
 		t.Error("the app never saw the home go")
 	}
 	step("the home is back", "up", nil)
 	step("it goes on after", "advance", min(12))
+	again := func() (n int) {
+		for _, x := range l.drawn().all {
+			if strings.HasPrefix(x, "停了 ") {
+				n++
+			}
+		}
+		return
+	}
+	if again() != 1 {
+		t.Errorf("the talk says %d times that it stopped and went on", again())
+	}
 
 	// A new socket with nothing else changed, and a change while there is none.
 	c.Redial()
@@ -477,6 +497,9 @@ func TestPiecesLive(t *testing.T) {
 		t.Fatal("the core never asked")
 	}
 	l.settle("it asks")
+	if again() != 1 {
+		t.Error("the talk says it went on while nothing could start it")
+	}
 	l.do("dead", map[string]any{"on": false})
 	go_ := "好，接着做"
 	if _, ok := l.tt.Find(go_); !ok {
@@ -493,6 +516,7 @@ func TestPiecesLive(t *testing.T) {
 	l.tap("再做一遍")
 	l.until("and once more", func(v liveTruth) bool { return !slices.Contains(v.names("done"), "搜索") })
 
+	l.tap("更多") // the talk has gone on past the line that offers it: the task's menu has it too
 	l.tap("不要清单")
 	l.until("no list", func(v liveTruth) bool { return !v.Shown })
 	l.tap("恢复清单")

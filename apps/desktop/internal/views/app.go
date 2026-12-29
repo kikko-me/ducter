@@ -1559,6 +1559,9 @@ func (a *App) Receive(f protocol.ServerFrame) {
 	if f.T == "task_list" {
 		a.listCame(f.TaskID)
 	}
+	if f.T == "task_list_done" {
+		a.listAnswered(f)
+	}
 	if f.T == "on_hand" || f.T == "welcome" {
 		a.aheadSettled() // what the home said yes to, it now holds itself
 		a.aheadShow()

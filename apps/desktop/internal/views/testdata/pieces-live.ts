@@ -91,7 +91,8 @@ const acts: Record<string, (a: { name?: string; min?: number; on?: boolean }) =>
   rests: () => core.tasks.setState("w", "blocked", "warm"),
   dead: (a) => void (dead = !!a.on),
   advance: (a) => advance(a.min!),
-  down: () => core.stop(),
+  // The home goes away for a while: its clock goes on.
+  down: async (a) => (await core.stop(), clock.advance((a.min ?? 0) * MIN)),
   up: async () => (boot(), await flush()),
   over: () => (report("w", "done", "都做完了。"), core.tasks.setState("w", "done", "warm")),
   truth: () => {},

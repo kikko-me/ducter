@@ -85,13 +85,13 @@ func piecesScreens(t *testing.T, l i18n.Lang) map[string]pieceScreen {
 	if err := json.Unmarshal(b, &out); err != nil {
 		t.Fatal(err)
 	}
-	// The fixture's "stopped" is two moments in one: standing still, and going again after it.
+	// The fixture's "stopped" is the moment after: going again. Standing still comes before it.
 	stop := out["stopped"]
 	on := stop
 	stop.Events, stop.Card.Attention = nil, protocol.Blocked
-	line, list := *on.Card.List, *on.List
-	line.Rest, list.Rest = "working", "working"
-	on.Card.List, on.List = &line, &list
+	line, list := *stop.Card.List, *stop.List
+	line.Rest, list.Rest = "stopped", "stopped"
+	stop.Card.List, stop.List = &line, &list
 	out["stopped"], out["goeson"] = stop, on
 	// The home names the kind of the question (piece-check.ts); the fixture leaves it out.
 	if d := out["ask"].Card.PendingDecision; d != nil {
@@ -259,7 +259,7 @@ func TestPiecesShots(t *testing.T) {
 	for _, l := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		for _, dark := range []bool{false, true} {
 			for _, w := range []int{1000, 1400} {
-				for _, screen := range []string{"small", "first", "day4", "change", "fail", "stopped", "goeson", "ask", "end"} {
+				for _, screen := range []string{"small", "first", "begun", "day4", "change", "fail", "stopped", "goeson", "ask", "end"} {
 					look := "light"
 					if dark {
 						look = "dark"
