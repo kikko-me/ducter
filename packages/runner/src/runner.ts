@@ -399,6 +399,8 @@ interface TaskRt {
   sidecarInput?: SidecarInput; // what built it (a native browser that says no is rebuilt on cua-driver)
   retired?: HarnessSession; // a session closed on purpose mid-turn: its late events are ignored
   ops: PlaceOps; // where the place lives: this machine or a worker (remote.ts)
+  /** A Stop made while its computer is away: made there once it is back. */
+  stopOff?: () => void;
   resumeOnBack?: boolean; // its worker dropped mid-work: resume when the worker is back
   offlineTimer?: ReturnType<typeof setTimeout>;
   parkTimer?: ReturnType<typeof setTimeout>;
@@ -1723,7 +1725,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const words = [...new Set([...t.owed, ...t.steers])].filter((o) => !o.waits && !o.settled);
     const door = [...(t.atDoor ?? [])].filter((x) => !x.stopped);
     const stood = !!t.stands;
-    const me: AskedStop = { words, door, stands: !own && !stood && (words.length > 0 || door.length > 0 || isBusy(t) || t.running || !!t.midTurn || t.goesOn !== undefined || currentAttention(t) === "working" || currentAttention(t) === "queued" || !!core.waitsItself?.(t.id)) };
+    const me: AskedStop = { words, door, stands: !own && !stood }; // their will, whatever it was doing (D1229)
     (t.stopsAsked ??= []).push(me);
     // rested: no turn is cut off and no word is held, so Continue only has to let it wait again (D1229).
     const rested = !words.length && !door.length && !atWork(t) && !t.running && !t.midTurn;
@@ -2634,6 +2636,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     for (const o of t.owed) (o.reasked = !o.had && !!o.maybe), (o.maybe = o.had);
     setState(t, currentAttention(t), t.running || got.more || bgLive(t) ? "hot" : "warm");
     logEvent(t, { role: "system", from: "runner", text: `Ducter restarted; carrying on in the same session${d ? ` on ${d.name}` : ""}`, raw: { attached: { key: row.key, n: row.n } } });
+    if (t.stands) stopThere(t); // it ran on while its computer, or this home, was away
     void (async () => {
       // The turn had ended and this home stopped before it acted on it.
       if (k.ended && !got.more && !t.running) await onTurnEnd(t, k.ended).catch((err) => logEvent(t, { role: "system", text: `turn end failed: ${preview(String(err), 300)}` }));
@@ -3448,11 +3451,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   async function deviceBackNow(t: TaskRt, fromAlreadyOnline: boolean) {
     const d = t.ops.device!;
-    if (!t.resumeOnBack && !sayable(t)) return setState(t, currentAttention(t), "parked");
+    if (!t.resumeOnBack && !sayable(t) && !(t.stands && stillThere(t))) return setState(t, currentAttention(t), "parked");
     try {
       if (await attach(t)) {
         t.resumeOnBack = false;
-        if (currentAttention(t) === "blocked") setState(t, "working", t.residency);
+        if (currentAttention(t) === "blocked" && !t.stands) setState(t, "working", t.residency);
         return;
       }
     } catch (err) {
@@ -5610,14 +5613,42 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   /** The person's Stop (design/focus-window-states.md, "What a Stop holds"). */
   async function interrupt(t: TaskRt, own = false, said?: number): Promise<void> {
     const ended = holdForStop(t, own, said);
+    // Its computer is away: the Stop stands here, and what runs there is stopped once it is back (D1229).
+    if (!own && t.ops.device && !t.ops.device.online()) return ended(true), stopWhenBack(t);
     try {
       await stopTurn(t);
       ended(true);
     } catch (err) {
+      if (!own && t.ops.device && isOffline(err)) return ended(true), stopWhenBack(t);
+      if (!own && !atTurn(t)) return ended(true); // nothing ran: there was nothing to stop there
       ended(false);
       void drain(t);
       throw err;
     }
+  }
+  const atTurn = (t: TaskRt): boolean => isBusy(t) || t.running || !!t.midTurn;
+  /** What may still run on a computer that is away, though they stopped the task: that computer's name. */
+  const runsThere = (t: TaskRt): string | undefined => {
+    const d = t.ops.device;
+    if (!d || !t.stands || t.dropped || d.online()) return undefined;
+    return atTurn(t) || t.resumeOnBack || (stillThere(t)?.state as TurnKept | undefined)?.running ? d.name : undefined;
+  };
+  function stopWhenBack(t: TaskRt) {
+    const att = currentAttention(t);
+    if (att === "working" || att === "queued") setState(t, "blocked", t.residency);
+    if (!t.session) return; // taken up again when it is back (deviceBackNow), and stopped then
+    const d = t.ops.device!;
+    t.stopOff?.();
+    t.stopOff = d.onOnline(() => {
+      t.stopOff?.();
+      t.stopOff = undefined;
+      if (t.stands && !t.dropped && !disposed && t.session && t.ops.device === d) stopThere(t);
+    });
+  }
+  /** Back, with a turn from before their Stop: that turn ends now. */
+  function stopThere(t: TaskRt) {
+    if (!atTurn(t)) return;
+    void stopTurn(t).catch((err) => (isOffline(err) ? stopWhenBack(t) : logEvent(t, { role: "system", from: "runner", text: `couldn't stop it after its computer came back: ${preview(String((err as Error)?.message ?? err), 200)}` })));
   }
   async function stopTurn(t: TaskRt): Promise<void> {
     await opened(t);
@@ -5627,7 +5658,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (currentAttention(t) === "working") setState(t, "blocked", t.residency);
       return;
     }
-    const running = isBusy(t) || t.running || !!t.midTurn; // its end may be on its way here (a turn it began by itself too)
+    const running = atTurn(t); // its end may be on its way here (a turn it began by itself too)
     const asked = !!openPermission(t);
     const was = t.interruptRequested;
     if (running) t.interruptRequested = true;
@@ -6267,6 +6298,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     },
 
     interrupt: async (taskId, o) => interrupt(get(taskId), o?.own, o?.said),
+    runsThere: (taskId) => ((t) => t && runsThere(t))(tasks.get(taskId)),
     endStop(taskId) {
       const t = tasks.get(taskId);
       if (!t?.stands) return;

@@ -553,7 +553,7 @@ func (a *App) waitWords(w *protocol.Waiter) (words, back string) {
 		next = store.ParseTime(w.NextLookAt)
 	}
 	if !next.IsZero() {
-		return a.waitLine(reason), a.L.T("end.wait", hhmm(next))
+		return a.waitSaid(reason, w.Round), a.L.T("end.wait", hhmm(next))
 	}
 	return a.L.T("end.wait.bare", reason), ""
 }

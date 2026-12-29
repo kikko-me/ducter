@@ -35,7 +35,7 @@ import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { isActive, type CoreRegistry } from "./registry.ts";
 import { describeTrigger, nextFirings, periodMs, validateTimeTrigger, validateWindow } from "./schedule.ts";
-import { kindOf, type ArmInput, type Waiters } from "./waiters.ts";
+import { kindOf, wakesTask, type ArmInput, type Waiters } from "./waiters.ts";
 import { BODY_NOTE_PREFIX } from "./loadout.ts";
 import { actingPersona } from "./acting.ts";
 import { conversationOf as conversationOfStream, createReadPositions } from "./read-positions.ts";
@@ -600,7 +600,7 @@ export function createRoutines(opts: {
         const began = cur.startedAt ?? Date.parse(cur.scheduledFor);
         // D1206: a round that stopped (nothing runs, nothing it waits for) is no long round: looked at when
         // the next one is due, not three rounds later (a daily Auto lost three days behind one).
-        const stopped = card.attention === "blocked" && (card.residency === "warm" || card.residency === "parked") && !card.waitsFor && !waiters.views().some((w) => w.taskId === cur.taskId && w.state === "armed");
+        const stopped = card.attention === "blocked" && (card.residency === "warm" || card.residency === "parked") && !card.waitsFor && !waiters.views().some((w) => wakesTask(w, cur.taskId) && w.state === "armed");
         if ((stopped || clock.now() - began > lookAfterOf(everyMs)) && (!cur.lookedAt || clock.now() - cur.lookedAt >= LOOK_AGAIN_MS)) {
           cur.lookedAt = clock.now();
           const looked = log.read({ stream: `task:${cur.taskId}`, kinds: ["mend"], limit: 200 }).length + 1;

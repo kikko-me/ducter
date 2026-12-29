@@ -26,10 +26,10 @@ func (a *App) heldStands(task *store.Task) bool {
 	return task.Attention() == protocol.Blocked && (task.LeftStopped() || task.HeldBy() != nil && !a.stoppedWait(task))
 }
 
-// heldFor is what a task the person stopped was waiting for, in the words it had while it waited; "" when nothing.
+// heldFor is what a task the person stopped was waiting for (or what its rounds do), in the words it had while it waited; "" when nothing.
 func (a *App) heldFor(task *store.Task) string {
 	if h := task.HeldBy(); h != nil && h.Name != "" {
-		return a.waitLine(h.Name)
+		return a.waitSaid(h.Name, h.Kind == "rounds")
 	}
 	return ""
 }
@@ -39,6 +39,9 @@ func (a *App) heldWhy(task *store.Task) string {
 	h := task.HeldBy()
 	if h == nil {
 		h = &protocol.TruthHeld{}
+	}
+	if h.Away != "" {
+		return a.tp("held.away", h.Away)
 	}
 	past := func(at time.Time) bool { return !at.IsZero() && !at.After(a.Now()) }
 	if at := store.ParseTime(h.At); past(at) {

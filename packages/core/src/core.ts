@@ -72,7 +72,7 @@ import { recentFolders } from "./first-words.ts";
 import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
-import { kindOf, type Waiters } from "./waiters.ts";
+import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
 import { nextAsk, type NextAsk } from "./next-ask.ts";
 import { createNextSteps, type NextSteps } from "./next-step.ts";
 import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
@@ -1079,7 +1079,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     delayMs: () => settings.defaultAfterMs(),
     asksFirst: (taskId) => !!standingRef?.asksFirst(taskId), // D1222
     holds: (taskId) => Boolean(workRef?.untils.active(taskId) || pieceCheckRef?.drives(taskId)),
-    rests: (taskId) => Boolean(workRef?.waiters.views().some((w) => w.taskId === taskId && w.state === "armed" && (w.check || w.event || w.watch || w.judge || w.wakes === "task"))),
+    rests: (taskId) => Boolean(workRef?.waiters.views().some((w) => wakesTask(w, taskId) && w.state === "armed")),
     keeps: (taskId) => Boolean(workRef?.loops.keeps(taskId)),
     awaits: (taskId) => workRef?.waiters.views().find((w) => w.taskId === taskId && w.state === "armed" && !w.limit && !w.watch && (w.check || w.event || w.judge))?.reason,
     rounds: (taskId) => Boolean(workRef?.routines.goalOf(taskId)),
@@ -1095,7 +1095,9 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
       // throw here, so the runner never loses it (held for the next words, or for its computer) and
       // makes the card true when it can't carry on; the throw that still comes is only logged.
-      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, { cause: "answer" });
+      // Its time ran out and nobody answered: on a task they stopped, that waits for their words like anything of Ducter's (D1229).
+      const unasked = r.by === "default" && ["stop", "left"].includes(runner.atDoor?.(taskId, "result") ?? "");
+      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, unasked ? { cause: "result", keep: true } : { cause: "answer" });
     },
   });
   // D815: 说一声就改: what the partner can set by talk, and the floor card's Go, through settings.set.
@@ -1704,7 +1706,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       ],
       ...(o.calls?.length ? { calls: o.calls.map((c) => ({ callId: c.callId, state: c.state, ...(c.plan?.name ? { name: c.plan.name } : {}) })) } : {}),
       waiters: o.waiters.map((w) => ({ waiterId: w.waiterId, ...(w.taskId ? { taskId: w.taskId } : {}), ...(w.reason ? { reason: w.reason } : {}), state: w.state, ...(w.persona ? { persona: w.persona } : {}) })),
-      waiterOf: (id) => o.waiters.find((w) => w.taskId === id && w.state === "armed"),
+      waiterOf: (id) => waitShown(o.waiters, id, () => !!withHolders.find((c) => c.taskId === id)?.left),
       bridgeOf: (id) => bridgeWaits.get(id),
       subjectOf: (id) => subjects.cardOf(id),
       keepItemOf: (id) => keepItems.get(id),
@@ -1715,7 +1717,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     const withHeld = (c: TaskCard, t: NonNullable<TaskCard["truth"]>): NonNullable<TaskCard["truth"]> => {
       const rests = c.attention === "blocked" && (t.state === "stopped" || t.state === "waiting" || t.needs === "stopped");
       const held = rests && !c.terminal ? ongoingRef?.held(c.taskId) : undefined;
-      return held ? { ...t, held } : t;
+      const away = held && runner?.runsThere?.(c.taskId);
+      return held ? { ...t, held: { ...held, ...(away ? { away } : {}) } } : t;
     };
     const byTask = new Map(truth.needsYou.concat(truth.working, truth.waiting, truth.stopped, truth.done, truth.failed).filter((x) => x.taskId).map((x) => [x.taskId!, x]));
     const tasks = withHolders.map((c) => {
@@ -1726,7 +1729,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         const t = truthOf({
           now: clock.now(),
           card: c,
-          ...(o.waiters.find((w) => w.taskId === c.taskId && w.state === "armed") ? { waiter: o.waiters.find((w) => w.taskId === c.taskId && w.state === "armed")! } : {}),
+          ...((w) => (w ? { waiter: w } : {}))(waitShown(o.waiters, c.taskId, () => !!c.left)),
           ...(keepItems.get(c.taskId) ? { keepItem: keepItems.get(c.taskId)! } : {}),
           ...(bridgeWaits.get(c.taskId) ? { bridge: bridgeWaits.get(c.taskId) } : {}),
           ...(subjects.cardOf(c.taskId) ? { subject: subjects.cardOf(c.taskId) } : {}),
@@ -2748,7 +2751,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D297: a task whose agent hits its usage limit waits for the reset (or is handed on) and carries on.
   // D503: first the same agent and model another way (another account on another computer), from every agent's limits as last known.
   const limitWaits = createLimitWaits({ deviceKey: canonicalDevice, log, tasks, waiters: work.waiters, loadout, settings, usage: accountUsage, runner: () => runner, clock, limitsNow: () => agentLimits.now(), homeAgents: () => devicesView?.harnessesNow() as ReturnType<NonNullable<Parameters<typeof createLimitWaits>[0]["homeAgents"]>> });
-  limitsDecorate = (o) => ({ ...o, waiters: o.waiters.map((w) => limitWaits.decorate(w)) });
+  limitsDecorate = (o) => ({ ...o, waiters: o.waiters.map((w) => limitWaits.decorate(work.loops.isRound(w) ? { ...w, round: true } : w)) });
   // D478: each agent's limit per computer, a fact in the partner's world line (agent-limits.ts).
   const agentLimits = createAgentLimits({ log, tasks, waiters: () => work.waiters.views(), usage: accountUsage, home: () => devicesView?.harnessesNow(), clock });
   // D435: the partner's own agent, held after a turn failed on it; another signed-in agent answers meanwhile.
@@ -2892,7 +2895,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   api.stoppedByThem = (id) => !!nextSteps?.stoppedByThem(id);
   api.saidSinceStop = (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true;
   api.turnWords = new Map();
-  api.waitsItself = (id) => work.waiters.views().some((w) => w.taskId === id && w.state === "armed" && !w.routineId);
+  api.waitsItself = (id) => work.waiters.views().some((w) => wakesTask(w, id) && w.state === "armed");
   api.endTask = (id, reason) => work.endTask(id, reason);
   api.projectChange = (change) => {
     const r = projects.change(change);

@@ -715,7 +715,8 @@ export function createKeepSpecs(o: {
       pausedBy: old?.pausedBy === "file" || old?.pausedBy === "repo" || old?.pausedBy === "home" ? undefined : old?.pausedBy,
       moving: undefined,
     });
-    if (movedOn) await keeps.act(k.keepId, { action: "resume" });
+    // They stopped it meanwhile: it stays paused by what paused it, and is tried again (D1229).
+    if (movedOn && (await keeps.act(k.keepId, { action: "resume" }, false)).held) ((s) => s && keeps.bind(k.keepId, { ...s, pausedBy: old?.pausedBy }))(keeps.get(k.keepId)?.spec);
     // D946 phase 4: a newer file applied while its runs may be live: what changed, built from the
     // diff (its fields by their names in the file, and the sections of its words that moved).
     if (old?.sha && old.sha !== b.sha) {
@@ -1611,7 +1612,7 @@ export function createKeepSpecs(o: {
         keeps.bind(id, b);
       }
       if (b.pausedBy === "file" || b.pausedBy === "repo") {
-        const r = await keeps.act(id, { action: "resume" });
+        const r = await keeps.act(id, { action: "resume" }, false);
         if (!r.ok) return "same";
         const cur = keeps.get(id)!;
         if (cur.spec) {
@@ -1693,8 +1694,8 @@ export function createKeepSpecs(o: {
       }
       // It names this computer again: a moved-away or renamed copy keeps its own rules.
       if (k.spec.moving || k.spec.pausedBy === "home") {
-        keeps.bind(id, { ...k.spec, moving: undefined, pausedBy: undefined, ...(f.commit ? { commit: f.commit } : {}) });
-        if (k.spec.pausedBy === "home") await keeps.act(id, { action: "resume" });
+        const back = k.spec.pausedBy === "home" ? await keeps.act(id, { action: "resume" }, false) : undefined;
+        keeps.bind(id, { ...k.spec, moving: undefined, pausedBy: back?.held ? "home" : undefined, ...(f.commit ? { commit: f.commit } : {}) });
         closeAsks(keeps.get(id)!);
       }
       const now = keeps.specOf(id);

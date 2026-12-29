@@ -1414,8 +1414,11 @@ export class Store {
     return [...this.missed.values()].filter((w) => new Date(w.endedAt).toDateString() === day).sort((a, b) => b.endedAt.localeCompare(a.endedAt));
   }
 
+  /** The wait a task rests on: its own first. A reminder about it (a time that wakes the person) never stands in for one on a task they stopped (D1229). */
   waiterFor(taskId: string) {
-    return this.armedWaiters().find((w) => w.taskId === taskId);
+    const about = this.armedWaiters().filter((w) => w.taskId === taskId);
+    const own = about.find((w) => (w.kind ?? "timer") !== "timer" || !w.at || !!w.check || !!w.event || w.wakes === "task");
+    return own ?? (this.tasks.get(taskId)?.card?.truth?.left ? undefined : about[0]);
   }
 
   /** Routines (D114), proposed ones included (their proposal card), newest last. */

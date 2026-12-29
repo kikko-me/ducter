@@ -151,6 +151,20 @@ interface Entry {
   baseline?: WatchBaseline; // D245: a change watch's last look
 }
 
+/**
+ * Whom a wait wakes (D1229), the one place it is answered: the task (its own wait, its rounds, its agent's limit), or
+ * else the person or the partner. A time set about a task is a reminder unless it says `wakes: "task"`; a routine's
+ * watch starts its routine. What a Stop holds, and whether a task rests on something, is asked of this.
+ */
+export const wakesTask = (w: Pick<Bodies["waiter"], "taskId" | "wakes" | "routineId" | "check" | "event" | "watch" | "judge" | "kind">, taskId?: string): boolean =>
+  !!w.taskId && (!taskId || w.taskId === taskId) && !w.routineId && (kindOf(w) !== "timer" || w.wakes === "task");
+
+/** What a task's card says it waits for: its own wait, or else a reminder about it, unless they left it stopped (nothing of its own comes then). */
+export const waitShown = <W extends Parameters<typeof wakesTask>[0] & { state: string }>(ws: readonly W[], taskId: string, left: () => boolean): W | undefined => {
+  const armed = ws.filter((w) => w.state === "armed" && w.taskId === taskId);
+  return armed.find((w) => wakesTask(w)) ?? (armed.length && !left() ? armed[0] : undefined);
+};
+
 export function kindOf(w: Pick<Bodies["waiter"], "kind" | "check" | "event" | "judge" | "watch">): NonNullable<Bodies["waiter"]["kind"]> {
   if (w.kind) return w.kind;
   if (w.watch) return "change";
@@ -601,7 +615,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       const w = ended.get(waiterId)?.w;
       if (!w || armed.has(waiterId)) return false;
       const { unmet: _u, observed: _o, ...rest } = w;
-      const body: Bodies["waiter"] = { ...rest, state: "armed" };
+      const body: Bodies["waiter"] = { ...rest, state: "armed", ...(w.taskId ? { said: log.head() + 1 } : {}) }; // their tap, now
       // A deadline already past would end it at once: keep waiting means without it.
       if (body.until && Date.parse(body.until) <= clock.now()) delete body.until;
       log.append({ stream: "channel", origin: "user", kind: "waiter", body });

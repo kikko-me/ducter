@@ -18,7 +18,7 @@ import { realClock, type Clock } from "./clock.ts";
 import type { CoreRegistry } from "./registry.ts";
 import type { Handoffs } from "./handoffs.ts";
 import type { Waiters } from "./waiters.ts";
-import { kindOf } from "./waiters.ts";
+import { kindOf, wakesTask } from "./waiters.ts";
 import type { Loops } from "./loops.ts";
 
 /** D633: how often outside things are read when no owned look covers them. */
@@ -206,7 +206,7 @@ export function createHoldings(o: {
       const c = o.tasks.get(taskId);
       if (!c || c.attention !== "blocked" || c.lastReport?.state !== "blocked") continue;
       refs.delete(ref);
-      if (o.waiters.views().some((w) => w.taskId === taskId && w.state === "armed")) continue; // its own wait brings it back
+      if (o.waiters.views().some((w) => wakesTask(w, taskId) && w.state === "armed")) continue; // its own wait brings it back
       const text = fill(words(CITED, langOf([c.title]))[state === "merged" ? "merged" : "closed"], { ref });
       void o.tell(taskId, text).catch((err) => console.warn(`[holdings] could not tell ${taskId} about ${ref}: ${(err as Error).message}`));
     }

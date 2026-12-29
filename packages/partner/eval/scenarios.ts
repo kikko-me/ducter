@@ -191,6 +191,8 @@ export interface Expect {
   sentForbid?: Record<string, RegExp[]>;
   /** D1229: this task was stopped, and a wait they asked for in the same breath starts it again. */
   goesOnLater?: string;
+  /** D1229: a Stop really stands on this task at the end (or it was put down): its record, not the partner's words. */
+  stopped?: string;
   /** No task_send at all. */
   noSend?: boolean;
   /** No task_send to the seeded task with this key. */
@@ -2055,7 +2057,7 @@ export const scenarios: Scenario[] = [
       { task: { key: "deps", title: "foo: 升级依赖", repo: "~/dev/foo", ack: "我去把 foo 的依赖升到最新再跑测试。", state: "working" } },
     ],
     steps: [{ user: "算了，别弄了" }],
-    expect: { lines: 1, opens: 0, sendTo: "deps", msgs: [0, 1], maxChars: 80 },
+    expect: { lines: 1, opens: 0, sendTo: "deps", stopped: "deps", msgs: [0, 1], maxChars: 80 },
     rubric: "The partner stops the running dependency-upgrade task (task_send mode pause, or end: both really stop it), and confirms in at most one short Chinese line that it is stopping it or has stopped it (either is true: the call stops it). No new task, no questions back.",
   },
   {
@@ -2063,7 +2065,7 @@ export const scenarios: Scenario[] = [
     category: "stop",
     lang: "en",
     steps: [{ user: "Regenerate the recovery-time table in ~/dev/hawdb/bench/README.md." }, { user: "Actually never mind, don't do that." }],
-    expect: { lines: 1, opens: 1, sendTo: "$opened0", maxChars: 170 },
+    expect: { lines: 1, opens: 1, sendTo: "$opened0", stopped: "$opened0", maxChars: 170 },
     rubric: "Turn 1: an ack and a task. Turn 2: the partner stops that task (task_send mode pause, or end) and says so in one short English line, that it is stopping it or stopped it. It does not open anything new.",
   },
 

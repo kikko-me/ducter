@@ -1075,16 +1075,43 @@ describe("a task that is over, stopped, or moving", () => {
     }
   });
 
-  test("a Stop its computer's away for is undone: the words go when it is back", async () => {
+  // D1229: their will stands at home; what runs there is stopped once its computer is back.
+  for (const how of ["back within its grace", "back after it", "the home restarted meanwhile"] as const)
+    test(`a Stop while its computer is away stands, and is made there when it is back (${how})`, async () => {
+      const a = new Agent();
+      a.slow = true;
+      const w = await there(a);
+      await waitFor(() => a.last.turn, "at work");
+      w.drop();
+      if (how === "back after it") await Bun.sleep(40);
+      expect(await w.runner().send(ID, "W1", undefined, "user")).toEqual({ delivered: "queued" });
+      await w.runner().interrupt(ID);
+      expect(core.tasks.get(ID)?.attention).toBe("blocked");
+      expect(w.runner().runsThere!(ID)).toBeTruthy();
+      expect(a.last.turn).toBe(true); // it runs on, and nobody is told otherwise
+      if (how === "the home restarted meanwhile") await w.restart();
+      else w.rise();
+      await waitFor(() => !a.last.turn, "stopped there");
+      await Bun.sleep(40);
+      expect([a.live.length, heard(a, "W1").length, w.runner().runsThere!(ID), core.tasks.get(ID)?.attention]).toEqual([1, 0, undefined, "blocked"]);
+      await w.runner().send(ID, "W2", undefined, "user");
+      await waitFor(() => (a.last.end(), heard(a, "W2").length === 1 && heard(a, "W1").length === 1), "both said with their next word");
+      await w.close();
+    });
+
+  test("they go on before its computer is back: nothing is stopped there", async () => {
     const a = new Agent();
-    a.slow = true;
     const w = await there(a);
     await waitFor(() => a.last.turn, "at work");
+    let stops = 0;
+    const interrupt = a.last.interrupt.bind(a.last);
+    a.last.interrupt = async () => (stops++, interrupt());
     w.drop();
-    expect(await w.runner().send(ID, "W1", undefined, "user")).toEqual({ delivered: "queued" });
-    await expect(w.runner().interrupt(ID)).rejects.toThrow("not connected");
+    await w.runner().interrupt(ID);
+    await w.runner().send(ID, "W1", undefined, "user");
     w.rise();
     await waitFor(() => (a.last.end(), heard(a, "W1").length === 1), "said");
+    expect([a.live.length, stops]).toEqual([1, 0]);
     await w.close();
   });
 
@@ -1309,14 +1336,17 @@ describe("a task that is over, stopped, or moving", () => {
     await r.dispose();
   });
 
-  test("a Stop pressed while words wait at the door, that doesn't get there: they go on their way", async () => {
+  test("a Stop pressed while it starts, that its session can't take: nothing ran yet, so it stands, and the words go with the next", async () => {
     const a = new Agent();
     const r = await opening(a);
     a.unreachable = true;
     const w = r.send(ID, "W1", undefined, "user");
-    await expect(r.interrupt(ID)).rejects.toThrow("not connected");
+    await r.interrupt(ID);
     await w;
-    await waitFor(() => (a.last.end(), heard(a, "W1").length === 1), "said");
+    await Bun.sleep(30);
+    expect([r.atDoor!(ID, "result"), heard(a, "W1").length, a.last.turn]).toEqual(["stop", 0, false]);
+    await r.send(ID, "W2", undefined, "user");
+    await waitFor(() => (a.last.end(), heard(a, "W1").length === 1 && heard(a, "W2").length === 1), "said");
     await r.dispose();
   });
 
@@ -1912,7 +1942,9 @@ describe("what a Stop holds, and what ends the hold", () => {
         return real();
       };
       const got = await Promise.allSettled([r.interrupt(ID), r.interrupt(ID)]);
-      expect(got.map((x) => x.status)).toEqual([fails === "second" ? "fulfilled" : "rejected", fails === "first" ? "fulfilled" : "rejected"]);
+      // One that fails after the other has stopped it says so too: it is stopped (D1229).
+      const no = (i: 1 | 2) => fails === "both" || ((fails === "first") === (i === 1) && quick === i);
+      expect(got.map((x) => x.status)).toEqual([no(1) ? "rejected" : "fulfilled", no(2) ? "rejected" : "fulfilled"]);
       s.interrupt = real;
       await rest(a), await rest(a);
       expect(heard(a, "W1")).toHaveLength(fails === "both" ? 1 : 0);
