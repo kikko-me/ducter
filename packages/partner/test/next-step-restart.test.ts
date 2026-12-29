@@ -23,13 +23,13 @@ test("a stop handed over while the partner was down is heard at the start; the r
   };
   for (let i = 0; i < 230; i++) read(i, false);
   read(900, true);
-  fc.core.log.append({ stream: "task:t901", origin: "system", kind: "owned_news", body: { taskId: "t901", pr: "acme/app#42", news: [], seen: { since: "2026-12-28T00:00:00Z" }, stuck: { from: "t902", text: "line 9 is right" } } });
+  fc.core.log.append({ stream: "task:t901", origin: "system", kind: "task_talk", body: { taskId: "t901", with: "t902", stuck: { from: "t902", text: "line 9 is right" } } });
   const q = boot();
   await q.idle();
   await q.close();
   expect(heard).toHaveLength(1);
   expect(heard[0]).toContain("step number 900");
-  expect(heard[0]).toContain("nothing was pushed");
+  expect(heard[0]).toContain("nothing was made");
   expect(heard[0]).toContain("line 9 is right");
   expect(heard[0]).not.toContain("step number 1\n");
 });

@@ -18,6 +18,9 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import { cutAt, endsOf, ownSentences, sentencesOf } from "./holds-ask.ts";
 
+/** Somebody's own words to a task (typed there, or passed on by the partner in the conversation): every other input is Ducter's, or another task's. */
+export const saidBySomeone = (b: Bodies["task_event"]) => b.role === "user" && (b.from === "user" || (b.from === "partner" && (!!b.conversation || (b.raw as { answer?: unknown } | undefined)?.answer === true)));
+
 export interface SaidWord {
   /** Where it is in the Log, and the task it was said to: each word points at its own place, so several tasks' can be read as one. */
   seq: number;
@@ -349,6 +352,9 @@ const whereIs = (xs: SaidWord[], words: string) =>
     const of = [...new Set(xs.filter((x) => x.taskId === task).map((x) => x.seq))].sort((a, b) => a - b);
     return fill(words, { n: of.length, task, seqs: (of.length > SEQS ? [`${of[0]}…${of.at(-SEQS)}`, ...of.slice(1 - SEQS)] : of).join(", ") });
   });
+
+/** One thing said, with its day, as the list below writes it. */
+export const saidLine = (x: { at: string; text: string; own: boolean }, lang: LangTag, when: (at: string) => string): string => `- ${fill(x.own ? words(W, lang).own : words(W, lang).relayed, { at: when(x.at), said: x.text })}`;
 
 /** The record as an agent hears it ("" when nothing was said since it opened). What holds is never left out without saying so. */
 export function saidText(said: SaidWord[], lang: LangTag, when: (at: string) => string): string {

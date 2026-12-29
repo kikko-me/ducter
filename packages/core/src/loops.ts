@@ -25,6 +25,7 @@
 //     itself once that is no longer so (D481). A round that only runs long is never said from the
 //     time alone (D481, principle 21): the partner gets its facts (its steps, what it waits on, how
 //     long its earlier rounds took) on a `mend` hand-over of class "round", looks, and judges.
+import { saidBySomeone } from "./said-so-far.ts";
 import type { Bodies, LangTag, LogEvent, OngoingHealth, RoutineTrigger, TaskLoopBody, WaiterView } from "@ducter/protocol";
 import { fill, words } from "@ducter/protocol";
 import type { LogStore, Runner, WorkerLinks } from "@ducter/protocol/src/internal.ts";
@@ -357,8 +358,8 @@ export function createLoops(o: {
   /** Someone's words reached the task after this (not a wake of its own). */
   function askedSince(taskId: string, at: number): boolean {
     return log
-      .read({ stream: `task:${taskId}`, kinds: ["task_event"], limit: 40 })
-      .some((e) => Date.parse(e.ts) > at && (e.body as Bodies["task_event"]).role === "user" && !/^(到时间了|等到了|没等到|It's time|The wait is over|The wait ran out|The wait ended|This won't happen)/.test(String((e.body as Bodies["task_event"]).text ?? "")));
+      .read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"role":"user"', limit: 400 }) // its own steps, however many, hide none
+      .some((e) => Date.parse(e.ts) > at && saidBySomeone(e.body as Bodies["task_event"]));
   }
 
   // ---------- the Log ----------
@@ -469,8 +470,8 @@ export function createLoops(o: {
     const s = loops.get(taskId);
     const since = s?.lastFire ?? 0;
     const said = log
-      .read({ stream: `task:${taskId}`, kinds: ["task_event"], limit: 60 })
-      .filter((e) => Date.parse(e.ts) >= since && (e.body as Bodies["task_event"]).role === "user")
+      .read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"role":"user"', limit: 400 })
+      .filter((e) => Date.parse(e.ts) >= since && saidBySomeone(e.body as Bodies["task_event"]))
       .map((e) => String((e.body as Bodies["task_event"]).text ?? ""));
     return said.some((t) => saysStop(t) && !/^(到时间了|It's time)/.test(t));
   }

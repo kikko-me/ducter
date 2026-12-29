@@ -19,6 +19,8 @@ export interface BringItem {
   bytes: number;
   /** A folder: how many files go. */
   files?: number;
+  /** D1225: when it last changed there (ms; a folder: its newest file). Absent: an older Ducter looked. */
+  at?: number;
 }
 
 /**
@@ -56,6 +58,16 @@ export interface BringDelivery {
   got: { path: string; ref: MediaRef }[];
   /** ISO time it was let go. */
   since: string;
+  /** D1225: held until then, gathered with what follows it (core/src/talk.ts). */
+  after?: string;
+  /** D1225: its files go by a standing permission, not the person's own Go for them: looked at again when they are copied. */
+  standing?: true;
+  /** D1225: what a task reported about the receiver's pull request, no hand-over: it waits while the receiver has a question open with the person. */
+  news?: true;
+  /** D1225: the one who handed it over has heard that the person stopped the receiver. */
+  told?: true;
+  /** D1225: what the sender had to show then: its files (computer, path, size, time) and its newest commit. */
+  made?: { files?: string[]; commit?: string };
 }
 
 /** D1175: how long Ducter keeps at a delivery whose computer stays away. */

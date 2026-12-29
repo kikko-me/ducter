@@ -5542,7 +5542,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const place = core.tasks.get(taskId)?.place;
       if (!t || place?.kind !== "repo" || !place.worktree || (t.ops.device && !t.ops.device.online())) return undefined;
       const f = await t.ops.copyFacts(place, true).catch(() => undefined);
-      return f?.ours && f.exists && f.unpushed !== null ? { unpushed: f.unpushed, dirty: f.dirty, ...(f.commits ? { commits: f.commits } : {}) } : undefined;
+      return f?.ours && f.exists && f.unpushed !== null ? { unpushed: f.unpushed, dirty: f.dirty, ...(f.commits ? { commits: f.commits } : {}), ...(f.head ? { head: f.head } : {}) } : undefined;
     },
 
     // D206: report_to_main `show`: each file read where the task runs (only from its own folders)

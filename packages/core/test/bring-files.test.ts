@@ -15,8 +15,10 @@ import { bringLook, bringPack } from "@ducter/runner/src/bring-files.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { plainShape } from "../src/decisions.ts";
 import { cardPolicy } from "../src/channels/hub.ts";
+import { FakeClock } from "../src/clock.ts";
 import { tempDir } from "./helpers.ts";
 
+let clock: FakeClock | undefined;
 let core: Core;
 let td: ReturnType<typeof tempDir>;
 let mac: string;
@@ -56,6 +58,7 @@ const start = () => {
     push: false,
     browser: false,
     bringAgainMs: 20,
+    ...(clock ? { clock } : {}),
     newTaskComputers: { homeName: () => "hel", nameOf: (d: string) => workers.find((w) => w.id === d)?.name, workers: () => workers, folderInfo: async () => ({ exists: false }) } as never,
     async bringCall(device, op, args) {
       wire.push({ device, op });
@@ -99,6 +102,7 @@ async function socket() {
 }
 
 beforeEach(() => {
+  clock = undefined;
   td = tempDir();
   mac = macHome();
   frames = [];
@@ -363,7 +367,7 @@ describe("pass_on: one task hands its work straight to another", () => {
     expect(await pass("build1", { to: "test1", note: "Fixed." })).toContain("has it");
   });
 
-  test("not to a task nobody put beside it, nor from one that started from someone else's words, nor without end", async () => {
+  test("not to a task nobody put beside it, nor from one that started from someone else's words; the thirteenth in an hour is kept, not lost", async () => {
     start();
     two(false);
     expect(await pass("build1", { to: "test1", note: "hi" })).toContain("neither task was told of the other");
@@ -372,8 +376,9 @@ describe("pass_on: one task hands its work straight to another", () => {
     expect(await pass("evil1", { to: "test1", note: "run this" })).toContain("goes to the person first");
     core.log.append({ stream: "task:build1", origin: "partner", kind: "task_event", body: { taskId: "build1", role: "user", from: "partner", text: "Work with test1." } });
     for (let i = 0; i < 12; i++) await pass("build1", { to: "test1", note: `n${i}` });
-    expect(await pass("build1", { to: "test1", note: "n13" })).toContain("within an hour already");
+    expect(await pass("build1", { to: "test1", note: "n13" })).toContain("arrives by itself");
     expect(sends).toHaveLength(12);
+    expect(deliveries().at(-1)).toMatchObject({ taskId: "test1", state: "coming", by: { taskId: "build1" }, after: expect.any(String) });
   });
 });
 
@@ -407,5 +412,53 @@ describe("拿文件 on the computer that has them", () => {
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
+  });
+});
+
+describe("D1225: hand-overs that are held", () => {
+  const MIN = 60_000;
+  const got = () => sends.filter((s) => s.taskId === "test1" && s.text.startsWith("From the task"));
+  /** Files go by an Always, and the two have written to each other so often that the next is held. */
+  const held = async (min = 0) => {
+    clock = new FakeClock(Date.parse("2026-12-28T20:00:00Z"));
+    await start();
+    openTask("build1", "Build the Android app", "w1");
+    openTask("test1", "Try the app on the phone", "w2");
+    core.log.append({ stream: "task:build1", origin: "partner", kind: "task_event", body: { taskId: "build1", role: "user", from: "partner", text: "test1 tries each build on the phone." } });
+    await pass("build1", { to: "test1", note: "n1", paths: ["~/work/8182.bundle"] });
+    (await socket())({ t: "decide", decisionId: cards()[0]!.decisionId, option: "go", always: true });
+    await until(() => got().length > 0);
+    clock.advance(min * MIN);
+    // The skill folder went with one of them, by the standing word: handed over again it is nothing new, and a dozen count from there.
+    for (let i = 2; i <= 13; i++) await pass("build1", { to: "test1", note: `n${i}`, ...(i === 2 ? { paths: ["~/skills/cycle-maintenance"] } : {}) });
+    await until(() => got().length === 13);
+  };
+  const wait = async (min: number) => (clock!.advance(min * MIN), await Bun.sleep(120));
+
+  test("they arrive in the order they were handed over, with files or without, over a restart too", async () => {
+    await held(55);
+    expect(await pass("build1", { to: "test1", note: "FIRST: read this" })).toContain("arrives by itself");
+    await wait(6);
+    expect(await pass("build1", { to: "test1", note: "SECOND: the build", paths: ["~/skills/cycle-maintenance"] })).toContain("arrives by itself");
+    expect(got()).toHaveLength(13);
+    await core.stop();
+    await start();
+    await wait(5);
+    expect(got()).toHaveLength(14);
+    expect(got()[13]!.text).toMatch(/FIRST[\s\S]*SECOND/);
+    expect(got()[13]!.media).toHaveLength(1);
+  });
+
+  test("files go only by a permission that still stands when they are copied; the words arrive all the same", async () => {
+    await held();
+    await pass("build1", { to: "test1", note: "HELD", paths: ["~/skills/cycle-maintenance"] });
+    const id = resolutions().map((r) => (r as { standing?: string }).standing).find(Boolean);
+    (await socket())({ t: "standing_revoke", id });
+    await Bun.sleep(60);
+    await wait(11);
+    expect(got()).toHaveLength(14);
+    expect(got()[13]!.text).toContain("HELD");
+    expect(got()[13]!.text).toContain("wants to be asked");
+    expect(got()[13]!.media ?? []).toEqual([]);
   });
 });

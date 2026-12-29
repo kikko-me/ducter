@@ -5687,3 +5687,12 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 ## Programs a finished task left running (2026-12-29)
 
 A finished task on a worker left eight phone emulators and their helpers running for a day and a half: 42 GB of memory and four to five cores. Tidying looks at files, never at programs. When a task ends, Ducter should close what that task's sessions started (known by the task's own environment, never by name), tell the task first if it only rests, and leave anything another program is connected to. Trigger: next work on tidying or on worker load.
+
+## Hand-overs between tasks, after D1225
+
+- **Two tasks that write a new file for every answer** are never held: each new file counts as something made. *Trigger:* a pair that
+  wakes each other more than twenty times in a day with only notes among the files.
+- **Files packed when they were handed over.** A held hand-over copies its files when it goes, so a build that was built again
+  in the meantime arrives as the newer one under the older note. *Trigger:* a tester that tried another build than its note named.
+- **A report's line for a pull request's owner that isn't held** waits up to five minutes in memory for the next look, and a restart in
+  between loses it (the partner has the report). *Trigger:* one record for all of it comes with `ducter/keeps-on-steps`.

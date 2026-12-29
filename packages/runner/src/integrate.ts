@@ -806,8 +806,9 @@ export async function copyFacts(place: Place, dataDir: string, brief?: boolean):
   const unpushed = await unpushedCommits(wt, p.branch!, p.baseBranch);
   // D1214: a brief look is taken when a task stops: which commits, and no walk of the folder for its size.
   const commits = brief && unpushed ? (await onlyHere(wt, p.branch!, p.baseBranch, ["log", "-n", "6", "--format=%cd %s", "--date=format:%H:%M"]))?.split("\n").filter(Boolean) : undefined;
+  const head = brief ? await git(wt, ["rev-parse", "HEAD"]) : undefined;
   const bytes = brief ? undefined : await sizeOnDisk(wt);
-  return { ours: true, exists: true, dirty, unpushed, ...(commits?.length ? { commits } : {}), ...(g.busy ? { busy: true } : {}), ...(g.otherBranch ? { otherBranch: g.otherBranch } : {}), ...(bytes !== undefined ? { bytes } : {}) };
+  return { ours: true, exists: true, dirty, unpushed, ...(head?.ok && head.out ? { head: head.out.trim() } : {}), ...(commits?.length ? { commits } : {}), ...(g.busy ? { busy: true } : {}), ...(g.otherBranch ? { otherBranch: g.otherBranch } : {}), ...(bytes !== undefined ? { bytes } : {}) };
 }
 
 /**

@@ -54,6 +54,8 @@ export interface CopyFacts {
   otherBranch?: string;
   /** D1214: the newest commits that are only here, "HH:MM subject" (a brief look: no size). */
   commits?: string[];
+  /** D1225: the commit it stands on (a brief look). */
+  head?: string;
   /** Its size on disk (bytes), for the line that says what was freed. */
   bytes?: number;
 }

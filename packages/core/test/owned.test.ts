@@ -11,6 +11,7 @@ import { FakeClock } from "../src/clock.ts";
 import { openLog } from "../src/log.ts";
 import { createDecisions } from "../src/decisions.ts";
 import { createMcpHub } from "../src/mcp.ts";
+import { createBringFiles, type BringFiles } from "../src/bring-files.ts";
 import { createRegistry } from "../src/registry.ts";
 import { createWork } from "../src/work.ts";
 import { openTask, report, tempDir, tick } from "./helpers.ts";
@@ -57,9 +58,13 @@ function setup(exec: Exec, dir?: string, clock = new FakeClock(Date.parse("2026-
   const sent: { taskId: string; text: string }[] = [];
   const runner = { async send(taskId: string, text: string) { sent.push({ taskId, text }); return { delivered: "prompted" as const }; }, async openTask() { return {} as TaskCard; }, async interrupt() {} } as unknown as Runner;
   const mcp = createMcpHub({ secret: "s" });
-  const work = createWork({ log, tasks, mcp, runner: () => runner, clock, persona: "default", exec, ownedEveryMs: 60 * 60_000 });
+  let bring: BringFiles | undefined;
+  const work = createWork({ log, tasks, mcp, runner: () => runner, clock, persona: "default", exec, ownedEveryMs: 60 * 60_000, hand: (...a) => bring?.hand(...a) });
+  // What two tasks may not say yet is kept there (D1225).
+  bring = createBringFiles({ log, tasks, mcp, decisions: { isPending: () => false } as never, workers: () => undefined, homeName: () => "home", computers: () => [], lang: () => "en", media: () => ({}) as never, talk: work.talk, stopped: () => false, send: (id, text) => runner.send(id, text), now: () => clock.now(), againMs: 5 });
   const prev = cleanup;
   cleanup = () => {
+    bring?.stop();
     work.stop();
     log.close();
     prev();
@@ -411,7 +416,7 @@ test("D1111: news for a task that couldn't be brought back rests a while, then g
 });
 
 // D1214: two tasks that look after one PR, each reporting whatever it is told: they must not keep each other awake.
-test("answers go straight back and forth; the fourth in a row with nothing pushed wakes nobody, and the partner has it once", async () => {
+test("answers go straight back and forth; from the fourth in a row with nothing pushed they are gathered and go late, and the partner has it once", async () => {
   const { gh, exec } = fakeGitHub();
   const { clock, log, tasks, work, sent } = setup(exec);
   for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
@@ -431,17 +436,20 @@ test("answers go straight back and forth; the fourth in a row with nothing pushe
   for (let i = 0; i < 60; i++) {
     clock.advance(60_000);
     await flush();
+    await Bun.sleep(8);
     answer();
     if (i % 5 === 4) await work.owned.sweep(), answer();
   }
-  expect(sent.map((x) => x.taskId)).toEqual(["maker", "checker", "maker"]);
-  const handed = () => log.read({ kinds: ["owned_news"], limit: 500 }).map((e) => e.body as Bodies["owned_news"]).filter((b) => b.stuck);
-  expect(handed()).toMatchObject([{ taskId: "checker", pr: "acme/app#42", stuck: { from: "maker", text: "maker looked again" } }]);
+  // D1225: kept, not dropped: gathered after 10 minutes, then 30, then 90.
+  expect(sent.map((x) => x.taskId)).toEqual(["maker", "checker", "maker", "checker", "maker"]);
+  const handed = () => log.read({ kinds: ["task_talk"], limit: 500 }).map((e) => e.body as Bodies["task_talk"]).filter((b) => b.stuck);
+  expect(handed()).toMatchObject([{ taskId: "checker", with: "maker", stuck: { from: "maker", text: expect.stringContaining("maker looked again") } }]);
   // A push: what was kept goes straight to the checker, and they may talk again.
   gh.head = "f".repeat(40);
   for (const id of ["maker", "checker"]) checkpoint(log, id, { gitRef: gh.head }); // no news by itself: only what was kept
   await work.owned.sweep();
   await work.owned.sweep();
+  await Bun.sleep(20);
   expect(sent.at(-1)!.taskId).toBe("checker");
   expect(sent.at(-1)!.text).toContain("maker looked again");
   const n = sent.length;
@@ -451,23 +459,28 @@ test("answers go straight back and forth; the fourth in a row with nothing pushe
   expect(handed()).toHaveLength(1);
 });
 
-test("with nothing pushed for days, two tasks may start again only after longer and longer", async () => {
+test("with nothing pushed all day, two tasks that answer each other start each other each half hour at most", async () => {
   const { exec, gh } = fakeGitHub();
   const { clock, log, tasks, work, sent } = setup(exec);
   for (const id of ["maker", "checker"]) openTask(log, id, `${id} of the PR`), checkpoint(log, id, { gitRef: gh.head, owns: ["acme/app#42"] });
   await work.owned.sweep();
   const says = (taskId: string) => log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "progress", summary: "Looked again.", questions: [], evidence: [{ kind: "link", label: "PR", ref: "https://github.com/acme/app/pull/42" }] } });
   for (const id of ["maker", "checker"]) tasks.setState(id, "blocked", "warm");
-  // Both look every half hour by themselves, for three days.
+  // Both look every ten minutes by themselves, for a day.
   for (let i = 0; i < 144; i++) {
     says(i % 2 ? "maker" : "checker");
-    clock.advance(30 * 60_000);
+    clock.advance(10 * 60_000);
     await flush();
+    await Bun.sleep(8);
     await work.owned.sweep();
   }
-  expect(sent.length).toBeLessThanOrEqual(20);
-  expect(log.read({ kinds: ["owned_news"], limit: 900 }).filter((e) => (e.body as Bodies["owned_news"]).stuck).length).toBeLessThanOrEqual(5);
-});
+  for (const id of ["maker", "checker"]) {
+    const woken = sent.filter((m) => m.taskId === id).length;
+    expect(woken).toBeGreaterThan(20);
+    expect(woken).toBeLessThanOrEqual(52); // 72 without the guard
+  }
+  expect(log.read({ kinds: ["task_talk"], limit: 900 }).filter((e) => (e.body as Bodies["task_talk"]).stuck).length).toBeLessThanOrEqual(5);
+}, 20_000);
 
 test("a line kept back between two tasks outlives a message that couldn't be sent (D1214)", async () => {
   const { gh, exec } = fakeGitHub();
@@ -490,8 +503,7 @@ test("a line kept back between two tasks outlives a message that couldn't be sen
   };
   await work.owned.sweep();
   await work.owned.sweep();
+  await Bun.sleep(40);
   expect(failed).toBe(true);
-  const got = sent.filter((x) => x.taskId === "checker" && x.text.includes("A real comment"));
-  expect(got).toHaveLength(1);
-  expect(got[0]!.text).toContain("four");
+  for (const what of ["A real comment", "four"]) expect(sent.filter((x) => x.taskId === "checker" && x.text.includes(what))).toHaveLength(1);
 });

@@ -23,7 +23,7 @@ import type { CheckResult } from "@ducter/protocol/src/checks-run.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { CoreRegistry } from "./registry.ts";
 import { langOfText } from "./lang.ts";
-import { quietFor } from "./next-step.ts";
+import type { Talk } from "./talk.ts";
 import { words } from "@ducter/protocol";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
 import { prSaid } from "@ducter/protocol/src/pr-state.ts";
@@ -40,8 +40,7 @@ const HELD_LOOK_MS = 60_000;
 /** D1214: another task's report about a PR reaches its owner this soon, in the middle of a turn too, and not more often than the gap. */
 const OTHER_SOON_MS = 5_000;
 const OTHER_GAP_MS = 4 * 60_000;
-/** D1214: answers in a row about one pull request, nothing pushed: a finding, its answer, the answer to that. */
-const HOPS_MAX = 3;
+
 const OUTPUT_MAX = 512 * 1024;
 const SEEN_IDS = 300;
 const GONE = new Set(["dropped", "superseded"]);
@@ -149,12 +148,13 @@ const one = (s: unknown, n = 400) => {
 
 interface Item { id?: number | string; by?: string; at?: string; text?: string; path?: string; line?: number; state?: string; on?: string }
 
-export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () => Runner | undefined; check: Check; clock?: Clock; everyMs?: number }): Owned {
+export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () => Runner | undefined; talk: Talk; /** D1225: the person stopped it and has said nothing to it since. */ stoppedByThem?: (taskId: string) => boolean; /** D1225: a line for a task that may not go yet. */ hand?: (from: string, to: string, text: string) => void; check: Check; clock?: Clock; everyMs?: number }): Owned {
   const { log, tasks } = o;
   const clock = o.clock ?? realClock;
   const owns = new Map<string, Map<string, OwnedSeen>>(); // taskId -> pr -> what was told
   const gitRefs = new Map<string, Set<string>>(); // taskId -> its own checkpointed commits
-  const pending = new Map<string, Map<string, string[]>>(); // taskId -> pr -> other tasks' lines not yet told (each one fact "other")
+  type Line = { from: string; text: string };
+  const pending = new Map<string, Map<string, Line[]>>(); // taskId -> pr -> other tasks' lines not yet told (each one fact "other")
   // D650 (B10): PRs this task reviewed; they are never its own (a review is not an ownership).
   const reviewedBy = new Map<string, Set<string>>();
   // D924: every PR a task ever reviewed (a let-go written before `by: "review"`
@@ -410,22 +410,20 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     return [fill(w.stands, { at: st.at.slice(0, 16).replace("T", " ") + " UTC" }), ...out, ...(st.changes?.length ? [w.changeRule] : [])].join("\n");
   };
 
-  const tell = async (taskId: string, pr: string, lines: string[], facts: OwnedFact[], seen: OwnedSeen, before: OwnedSeen) => {
+  const tell = async (taskId: string, pr: string, lines: string[], facts: OwnedFact[], seen: OwnedSeen, before: OwnedSeen, others: Line[] = []) => {
     const w = wordsOf(taskId);
     const r = o.runner();
     if (!r) return false;
-    let kept: string[] = [];
     try {
       const was = new Set(before.ids ?? []);
       const stands = seen.state === "open" ? standingText(taskId, seen.standing, new Set((seen.ids ?? []).filter((id) => !was.has(id)))) : "";
-      if (facts.some((f) => f.kind !== "other")) talks.delete(pr); // a review, a check: what is said now is about that
-      kept = takeQuiet(taskId, pr);
-      if (kept.length) lines = [...lines, ...kept];
+      if (facts.length) o.talk.made(taskId); // a review, a check: what is said now is about that
+      lines = [...lines, ...others.map((x) => x.text)];
+      facts = [...facts, ...others.map((): OwnedFact => ({ kind: "other" }))];
       await r.send(taskId, [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n"), undefined, "partner");
-      if (facts.some((f) => f.kind === "other")) talks.get(pr)?.told.add(taskId);
+      for (const from of new Set(others.map((x) => x.from))) o.talk.out(from, taskId);
     } catch (err) {
       console.warn(`[owned] could not tell ${taskId} about ${pr}: ${(err as Error).message}`);
-      putBack(taskId, pr, kept);
       return false;
     }
     log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: lines.map((l) => one(l, 300)).slice(0, 20), seen, ...(facts.length ? { facts: facts.slice(0, 20) } : {}) } });
@@ -446,38 +444,6 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     return !!c && c.residency === "hot" && (c.attention === "working" || c.attention === "queued");
   };
 
-  /**
-   * D1214: what tasks on one pull request say of it goes straight to the others: a finding, the answer to it,
-   * "fixed". With nothing pushed that could go on for ever, so the answers in a row are counted: hops, one for
-   * each time another task that had been told speaks. From the fourth on a line wakes nobody; it is kept for the
-   * next real news, and the partner looks once. A push, a review or a comment, or someone's words start it again; so
-   * do some hours, each time twice as many. A task that was told nothing of it always gets through.
-   */
-  interface Talk { hops: number; by: string; told: Set<string>; since: number; times: number; over: boolean; head?: string }
-  const talks = new Map<string, Talk>();
-  const quiet = new Map<string, Map<string, string[]>>(); // taskId -> pr -> lines that wake nobody by themselves
-  const takeQuiet = (taskId: string, pr: string): string[] => {
-    const lines = quiet.get(taskId)?.get(pr) ?? [];
-    quiet.get(taskId)?.delete(pr);
-    return lines;
-  };
-  /** Whether this line is one answer too many. */
-  const tooMany = (pr: string, by: string, head: string | undefined): boolean => {
-    const now = clock.now();
-    let t = talks.get(pr);
-    if (!t || now - t.since >= quietFor(t.times)) talks.set(pr, (t = { hops: 1, by, told: new Set(), since: now, times: t?.over ? t.times + 1 : 0, over: false, ...(head ? { head } : {}) }));
-    else if (t.by !== by) {
-      if (t.told.has(by)) t.hops++;
-      t.by = by;
-    }
-    return t.hops > HOPS_MAX && t.told.has(by);
-  };
-  /** Something real happened: they may talk again, and what was kept goes out. */
-  const talkAgain = (pr: string) => {
-    if (!talks.delete(pr)) return;
-    for (const taskId of quiet.keys()) putBack(taskId, pr, takeQuiet(taskId, pr));
-  };
-
   const awaitingDecision = (taskId: string) => {
     const c = tasks.get(taskId);
     return !!c && !!questionFor(c);
@@ -485,15 +451,15 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
 
   const withId = (x: OwnedSeen, id: string): OwnedSeen => ({ ...x, ids: [...(x.ids ?? []), id].slice(-SEEN_IDS) });
   /** Taken before they are sent, so a look and a word that goes by itself never say one twice. */
-  const takePending = (taskId: string, pr: string): string[] => {
+  const takePending = (taskId: string, pr: string): Line[] => {
     const p = pending.get(taskId);
     const lines = p?.get(pr) ?? [];
     p?.delete(pr);
     return lines;
   };
-  const putBack = (taskId: string, pr: string, lines: string[]) => {
+  const putBack = (taskId: string, pr: string, lines: Line[]) => {
     if (!lines.length) return;
-    const p = pending.get(taskId) ?? new Map<string, string[]>();
+    const p = pending.get(taskId) ?? new Map<string, Line[]>();
     p.set(pr, [...lines, ...(p.get(pr) ?? [])].slice(-5));
     pending.set(taskId, p);
   };
@@ -505,7 +471,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     if (!others.length && !conflict) return false;
     const next = conflict ? withId(seen, conflict.id) : seen;
     toldAt.set(taskId, clock.now());
-    const ok = await tell(taskId, pr, [...(conflict ? [conflict.line] : []), ...others], others.map((): OwnedFact => ({ kind: "other" })), next, seen);
+    const ok = await tell(taskId, pr, conflict ? [conflict.line] : [], [], next, seen, others);
     if (ok) owns.get(taskId)?.set(pr, next);
     else putBack(taskId, pr, others);
     return ok;
@@ -521,7 +487,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       soon.delete(key);
       const c = tasks.get(taskId);
       const seen = owns.get(taskId)?.get(pr);
-      if (stopped || !c || !inTurn(taskId) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId)) return;
+      if (stopped || !c || !inTurn(taskId) || !seen || seen.letGo || (seen.state && seen.state !== "open") || awaitingDecision(taskId) || couldnt(taskId) || o.stoppedByThem?.(taskId)) return;
       void tellNow(taskId, pr, seen);
     }, OTHER_SOON_MS);
   }
@@ -552,9 +518,8 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           }
           if (stopped) return;
           if (m.get(pr)?.letGo) continue; // D602: let go while it was being read
-          const head = talks.get(pr)?.head;
-          if (head && got.next.head && got.next.head !== head) talkAgain(pr);
-          const now = [...(got.conflict ? [got.conflict.line] : []), ...(pending.get(taskId)?.get(pr) ?? [])];
+          if (seen.head && got.next.head && got.next.head !== seen.head) o.talk.made(taskId);
+          const now = [...(got.conflict ? [got.conflict.line] : []), ...(pending.get(taskId)?.get(pr) ?? []).map((x) => x.text)];
           const lines = [...got.lines, ...now];
           if (!seen.head && !lines.length) {
             // A first look with nothing for the task only learns where it stands (D496: a request
@@ -573,7 +538,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           const busy = inTurn(taskId);
           // D1214: a conflict and another task's finding are about the work under way: they go into the
           // turn, alone. The rest of the news waits for its end, still untold.
-          if (busy && now.length && !awaitingDecision(taskId)) {
+          if (busy && now.length && !awaitingDecision(taskId) && !o.stoppedByThem?.(taskId)) {
             const seenNow = { ...seen, ...(got.next.standing ? { standing: got.next.standing } : {}) };
             if (await tellNow(taskId, pr, seenNow, got.conflict)) seen = m.get(pr)!;
             if (!got.lines.length) continue;
@@ -584,7 +549,8 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           // move the task under them. Where the PR stands is known now (the task's wake and the
           // partner's [live] line). Only an active turn triggers the shorter HELD_LOOK_MS retry, so
           // an unanswered card does not poll GitHub every minute.
-          if (busy || awaitingDecision(taskId) || couldnt(taskId)) {
+          // D1225: nor does it lift the person's Stop: it waits until they go on with the task.
+          if (busy || awaitingDecision(taskId) || couldnt(taskId) || o.stoppedByThem?.(taskId)) {
             if (busy) held = true;
             if (got.next.standing) {
               m.set(pr, { ...seen, standing: got.next.standing });
@@ -597,7 +563,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           }
           const others = takePending(taskId, pr);
           const next = got.conflict ? withId(got.next, got.conflict.id) : got.next;
-          if (await tell(taskId, pr, [...got.lines, ...(got.conflict ? [got.conflict.line] : []), ...others], [...got.facts, ...others.map((): OwnedFact => ({ kind: "other" }))], next, seen)) m.set(pr, next);
+          if (await tell(taskId, pr, [...got.lines, ...(got.conflict ? [got.conflict.line] : [])], got.facts, next, seen, others)) m.set(pr, next);
           else putBack(taskId, pr, others);
         }
       }
@@ -615,12 +581,6 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       if (b.seen.letGo && m?.has(b.pr)) m.set(b.pr, b.seen);
       return;
     }
-    if (e.kind === "task_event") {
-      // Someone's words came into it: it speaks for more than what it was told.
-      const b = e.body as Bodies["task_event"];
-      if (talks.size && b.role === "user" && (b.from === "user" || b.conversation)) for (const pr of owns.get(b.taskId)?.keys() ?? []) talkAgain(pr);
-      return;
-    }
     if (e.kind === "handoff") {
       noteHandoff(e.body as HandoffBody);
       return;
@@ -630,7 +590,10 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       fresh = false;
       noteOwns(b.taskId, b.owns);
       declare(b.taskId, b.owns, e.ts, undefined, true);
+      // D1225: a commit nobody on it has named before is something made, pushed or not.
+      const made = !!b.gitRef && ![...gitRefs.keys()].some((id) => ownCommit(id, b.gitRef!));
       noteRef(b.taskId, b.gitRef);
+      if (made) o.talk.made(b.taskId);
       // D924: a PR let go only for a review, claimed again: watched again, said once.
       for (const x of takenBack.splice(0)) log.append({ stream: `task:${x.taskId}`, origin: "system", kind: "owned_news", body: { taskId: x.taskId, pr: x.pr, news: [], seen: x.seen } });
       // D496: a PR just declared is looked at soon, so where it stands (a request for changes
@@ -655,22 +618,12 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     for (const pr of named) {
       const others = [...owns].filter(([id, m]) => id !== r.taskId && m.has(pr));
       if (!others.length) continue;
-      const kept = tooMany(pr, r.taskId, others.map(([, m]) => m.get(pr)!.head).find((x) => !!x));
-      for (const [taskId, m] of others) {
-        const w = wordsOf(taskId);
-        const line = fill(w.other, { title: one(tasks.get(r.taskId)?.title ?? r.taskId, 60), id: r.taskId, text: one(r.summary, 400) });
-        const all = kept ? quiet : pending;
-        const p = all.get(taskId) ?? new Map<string, string[]>();
-        p.set(pr, [...(p.get(pr) ?? []), line].slice(-5));
-        all.set(taskId, p);
-        const t = talks.get(pr)!;
-        const c = tasks.get(taskId);
-        const seen = m.get(pr)!;
-        if (!kept) tellSoon(taskId, pr);
-        else if (!t.over && c && !GONE.has(c.attention) && !seen.letGo && (!seen.state || seen.state === "open")) {
-          t.over = true;
-          log.append({ ...(c.persona ? { persona: c.persona } : {}), stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen, stuck: { from: r.taskId, text: one(r.summary, 400) } } });
-        }
+      for (const [taskId] of others) {
+        const line = fill(wordsOf(taskId).other, { title: one(tasks.get(r.taskId)?.title ?? r.taskId, 60), id: r.taskId, text: one(r.summary, 400) });
+        // One answer too many: gathered, and late (talk.ts). Stopped by the person: kept until they go on, over a restart too.
+        if (o.hand && (o.talk.due(r.taskId, taskId, true) || o.stoppedByThem?.(taskId))) { o.hand(r.taskId, taskId, line); continue; }
+        putBack(taskId, pr, [{ from: r.taskId, text: line }]);
+        tellSoon(taskId, pr);
       }
     }
   };
@@ -704,7 +657,6 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       m.set(pr, seen);
       owns.set(taskId, m);
       pending.get(taskId)?.delete(pr);
-      quiet.get(taskId)?.delete(pr);
       log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen } });
     }
   }

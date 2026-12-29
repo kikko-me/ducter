@@ -490,14 +490,15 @@ test("until: each try is judged; the next one starts by itself; met ends it once
   expect(tasks.get("t1")!.until).toMatchObject({ state: "met", maxTries: 20, tries: [{ n: 1 }, { n: 2 }, { n: 3 }] });
 });
 
-test("until: no progress three times stops it and asks the user", async () => {
+test("until: no progress three times stops it and wakes the partner; it waits, and asks nobody by itself", async () => {
   const { log, tasks, work } = setup({ judge: async () => ({ met: false, reason: "same failure", progress: "same" }) });
   openTask(log, "t1");
   tasks.setState("t1", "working", "hot");
   work.untils.start({ taskId: "t1", condition: "CI green" });
   for (const _ of [1, 2, 3]) report(log, "t1", { state: "done", summary: "Tried." }), await flush();
   expect(log.read({ kinds: ["until"] }).at(-1)!.body).toMatchObject({ state: "stopped", stop: "no_progress" });
-  expect(tasks.get("t1")!.attention).toBe("needs_you");
+  expect(triggersPartner(log.read({ kinds: ["until"] }).at(-1)!)).toBe(true);
+  expect(tasks.get("t1")!.attention).toBe("blocked");
 });
 
 test("until: a compiled check decides before any model, and going in circles stops it", async () => {

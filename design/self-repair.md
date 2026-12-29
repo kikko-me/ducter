@@ -282,9 +282,15 @@ message can't reach the task. However much its own files and commits move, it he
 it may be wrong, and that a piece held on purpose stays held.
 
 **Between two tasks on one pull request** (`owned.ts`). The 5 seconds are for an owner in the middle of its turn. A finding, the answer to it and
-the answer to that go straight through. The fourth answer in a row with nothing pushed wakes nobody: it is kept for the next real news, and the
-partner looks at both once. A push, a review or a comment, or the person's words start the count again and send what was kept; else it
-starts again after four hours, then eight, sixteen, a day. A task that had been told nothing of it always gets through.
+the answer to that go straight through. From the fourth in a row on, with nothing made, they go late (D1225, `talk.ts`): gathered, ten minutes after the last one, then
+thirty each time, since one may be the finding its owner rests on. The partner looks at both once. The same guard counts the hand-overs
+of `pass_on` between the two, held from the thirteenth. Something made frees both and sends what was kept: a new commit (named
+by the task, seen in its copy when it hands something over or stops, or on its pull request), a file it has not handed over before (another path, size or
+time), a review or a check, a part of a goal done. So do the person's words to one of them; the partner's own word does it once, until something is made; and so does a day without a word between them. What is kept is a `bring` record (`system.md`), so a restart loses none.
+
+**A goal that keeps getting stuck (D1225).** No progress and circles go to the partner, which looks for another way. The third such stop
+since the person last spoke to the task, or since a part of the goal was last done, counted from the Log, is the person's (`until.asks`): what
+holds it, and what they can do.
 
 **The person's Run now is their word.** On a task in rounds they had stopped, it starts the round and ends the Stop. The clock's own rounds
 start nothing there: they come again at their rhythm, with no retry and no card. Run now and How often are never read as a stop.

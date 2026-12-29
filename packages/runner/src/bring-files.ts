@@ -14,9 +14,10 @@ export type BringLook = { ok: true; item: BringItem } | { ok: false; path: strin
 const expand = (p: string, home: string) => (p === "~" ? home : p.startsWith("~/") ? join(home, p.slice(2)) : p);
 
 /** The files under `dir` that go (relative to it), with their bytes; stops counting past the caps. */
-function walk(dir: string, home: string): { files: string[]; bytes: number; over: boolean } {
+function walk(dir: string, home: string): { files: string[]; bytes: number; at: number; over: boolean } {
   const files: string[] = [];
   let bytes = 0;
+  let at = 0;
   const stack = [dir];
   while (stack.length) {
     const d = stack.pop()!;
@@ -41,11 +42,12 @@ function walk(dir: string, home: string): { files: string[]; bytes: number; over
       else if (st.isFile()) {
         files.push(relative(dir, abs));
         bytes += st.size;
-        if (files.length > BRING_LIMITS.filesPerDir || bytes > BRING_LIMITS.bytes) return { files, bytes, over: true };
+        at = Math.max(at, Math.round(st.mtimeMs));
+        if (files.length > BRING_LIMITS.filesPerDir || bytes > BRING_LIMITS.bytes) return { files, bytes, at, over: true };
       }
     }
   }
-  return { files: files.sort(), bytes, over: false };
+  return { files: files.sort(), bytes, at, over: false };
 }
 
 /** What one asked path is, on this computer. */
@@ -66,13 +68,13 @@ export function bringLook(said: string, o: { home?: string } = {}): BringLook {
   }
   if (st.isFile()) {
     if (st.size > BRING_LIMITS.bytes) return { ok: false, path: raw, why: `too big (over ${BRING_LIMITS.bytes / 1024 / 1024} MB)` };
-    return { ok: true, item: { path: abs, name: basename(abs), kind: "file", bytes: st.size } };
+    return { ok: true, item: { path: abs, name: basename(abs), kind: "file", bytes: st.size, at: Math.round(st.mtimeMs) } };
   }
   if (st.isDirectory()) {
     const w = walk(abs, home);
     if (w.over) return { ok: false, path: raw, why: `too big (over ${BRING_LIMITS.bytes / 1024 / 1024} MB or ${BRING_LIMITS.filesPerDir} files)` };
     if (!w.files.length) return { ok: false, path: raw, why: "an empty folder (or only files that never go)" };
-    return { ok: true, item: { path: abs, name: `${basename(abs)}.tar`, kind: "dir", bytes: w.bytes, files: w.files.length } };
+    return { ok: true, item: { path: abs, name: `${basename(abs)}.tar`, kind: "dir", bytes: w.bytes, files: w.files.length, at: w.at } };
   }
   return { ok: false, path: raw, why: "not a file or folder" };
 }

@@ -547,7 +547,7 @@ Two primitives plus one property cover every case.
   after each turn. The loop stops on any of:
   - the condition holding;
   - 20 iterations (the default cap);
-  - no progress;
+  - no progress (a try while something it waits for hasn't answered is none; the partner looks for another way first);
   - oscillation.
 
   The card shows how close the goal is: clay lights for checks that must pass ("6 盏灯里亮了 4 盏"),

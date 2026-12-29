@@ -628,7 +628,7 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
   if (e.kind === "web_look") return (e.body as Bodies["web_look"]).state !== "looking"; // D380
   if (e.kind === "keep_stuck") return true; // D1182
   if (e.kind === "keep_words_failed") return true; // D1221
-  if (e.kind === "next_step" || e.kind === "owned_news") return !!(e.body as { stuck?: unknown }).stuck; // D1214
+  if (e.kind === "next_step" || e.kind === "task_talk") return !!(e.body as { stuck?: unknown }).stuck; // D1214
   if (e.kind === "waiter") {
     const w = e.body as Bodies["waiter"];
     if (w.routineId) return false;
@@ -3503,7 +3503,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     return told.length ? `[note] No AI could answer when this came due, so Ducter already told the user that it's time: ${told.join("; ")}. If it asks for work, do it now and tell them what came of it. If it only reminds them of something, they have it: say nothing more about it.` : "";
   };
   /** Ducter's own business: an agent's message, a task it looks into, a group's chatter it may stay silent on. */
-  const OWN_WAKES = new Set<EventKind>(["bridge_msg", "chat_other", "next_step", "owned_news", "keep_stuck"]);
+  const OWN_WAKES = new Set<EventKind>(["bridge_msg", "chat_other", "next_step", "task_talk", "keep_stuck"]);
   /** Meant for the person, who hears at once why it waits. Its own wakes leave the reason owed. */
   const meant = (batch: LogEvent[]) => batch.some((e) => e.seq > 0 && !OWN_WAKES.has(e.kind));
   const theirs = (e: LogEvent) => e.seq > 0 && (e.kind === "user_msg" || e.kind === "decision_resolved" || e.kind === "web_look");
@@ -9223,7 +9223,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     for (const n of older) if (n < from) missed.push(...core.log.read({ fromSeq: n, limit: 1 }).filter((e) => e.seq === n && wanted(e)));
     // D1214: what a stopped task needs looked into, read apart too: most readings say nothing to the partner.
-    const stuck = core.log.read({ fromSeq: from, limit: 200, kinds: ["next_step", "owned_news"], has: ["stuck"] }).filter((e) => !!(e.body as { stuck?: unknown }).stuck && wanted(e));
+    const stuck = core.log.read({ fromSeq: from, limit: 200, kinds: ["next_step", "task_talk"], has: ["stuck"] }).filter((e) => !!(e.body as { stuck?: unknown }).stuck && wanted(e));
     const triggers = [...missed, ...stuck, ...staged.slice(-200)].sort((a, b) => a.seq - b.seq);
     const replied = new Set(
       core.log

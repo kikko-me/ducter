@@ -82,6 +82,16 @@ export interface KeepEnd {
    * whether or not code can test that it is over; null: they only look and tell. Absent: not read yet.
    */
   work?: string | null;
+  /** D1225: the Log's head when it was read: words of the person's after it have it read again before it counts. */
+  seq?: number;
+  /** D1225: the Log's head when it ended the work. It fires once; after that it counts only when the person spoke since. */
+  spent?: number;
+  /** D1225: a date look: their words say it stops on that day, whatever is left. A date without it was read before Ducter asked that: it is read again before it counts. */
+  stops?: true;
+  /** D1225: the sentence was set when it was made or changed (its card, its page, the partner): a reading adds to it and never takes it away. */
+  given?: true;
+  /** D1225: a day it should be ready by: the partner hears that it came, once (`told`), and the work goes on. */
+  due?: { at: string; sentence: string; told?: string };
 }
 
 /** How a Keep came to be: made as one (keep_make), or carried over on start from an older record. */

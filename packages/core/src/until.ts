@@ -5,6 +5,8 @@
 //   observation that came back after a different one); the task finishing on its own (failed,
 //   dropped); or the user (until_action stop).
 // A stop short of the condition puts the task on needs-you with the reason, and wakes the partner;
+// D1225: except no progress and circles: those go to the partner alone, which changes something or asks.
+// A try that moved nothing while something real hadn't answered yet (another task's check, CI) is no failed try.
 // D1175 (research/327): a judged goal is kept as its parts, split once and marked after each try.
 // A try is progress when a part closes, not when its report sounds better (on hel, 72 of 80 tries
 // were "better" while the same part stayed open for 58 of them). The next try names the part to do;
@@ -12,6 +14,7 @@
 // must hear (an ask in a report, a rest, ten tries that closed nothing) reaches it while the loop runs.
 // met wakes the partner too (core suppresses the task's own done report while the loop runs, so
 // the user hears the outcome once).
+import { partsDone } from "./talk.ts";
 import type { Attention, Bodies, CheckSpec, GoalPart, LangTag, LogEvent } from "@ducter/protocol";
 import { fill, words } from "@ducter/protocol";
 import { langOfText } from "./lang.ts";
@@ -141,12 +144,21 @@ const sinceClosed = (tries: Bodies["until_try"][]): number => {
   return n;
 };
 
+/** D1225: stops with nothing moved before the person is asked: the partner looked for another way after each one before. */
+const STUCK_MAX = 3;
+const STUCK_ASK = {
+  zh: "「{condition}」换了几种做法还是没有进展，卡在：{summary}。你可以说说换个什么做法、哪一部分先不要，或者就到这里。",
+  en: "“{condition}” got nowhere, and other ways were tried. What holds it: {summary}. You can say what to try instead, which part to leave out, or to leave it here.",
+};
+
 export function createUntils(opts: {
   log: LogStore;
   tasks: CoreRegistry;
   runner: () => Runner | undefined;
   check?: (spec: CheckSpec, w: { taskId?: string }) => Promise<CheckResult>;
   judge?: Judge;
+  /** D1225: what outside the task it waits for that hasn't answered yet, in a few words; from facts, never its report. */
+  waitsFor?: (taskId: string) => string | undefined;
   clock?: Clock;
 }): Untils {
   const clock = opts.clock ?? realClock;
@@ -157,10 +169,37 @@ export function createUntils(opts: {
 
   const snapshot = (l: Loop) => log.append({ stream: `task:${l.u.taskId}`, origin: "system", kind: "until", body: { ...l.u } });
 
+  /** D1225: how often it stopped with nothing moved since the person last spoke to it, or a part of it was last done: from the Log, whoever started it again. */
+  const stuckTimes = (taskId: string): number => {
+    const said = Math.max(0, ...(saidOf?.(taskId) ?? []).filter((x) => x.own).map((x) => Date.parse(x.at)));
+    let n = 0;
+    let done: number | undefined;
+    let of: number | undefined; // another list of parts is counted anew
+    for (const e of log.read({ stream: `task:${taskId}`, kinds: ["until", "until_try"], limit: 2000 })) {
+      if (e.kind === "until_try") {
+        const t = e.body as Bodies["until_try"];
+        const now = partsDone(t);
+        if (now === undefined) continue;
+        const total = t.progress?.total ?? t.parts?.length;
+        if (done !== undefined && total === of && now > done) n = 0;
+        [done, of] = [now, total];
+        continue;
+      }
+      const u = e.body as Bodies["until"];
+      if (u.state === "stopped" && (u.stop === "no_progress" || u.stop === "oscillation") && Date.parse(e.ts) > said) n++;
+    }
+    return n;
+  };
+
   const end = (l: Loop, stop: NonNullable<Bodies["until"]["stop"]>, why: string) => {
     if (l.u.state !== "on") return;
     l.u.state = stop === "met" ? "met" : "stopped";
     l.u.stop = stop;
+    const asks = stop === "max" || ((stop === "no_progress" || stop === "oscillation") && stuckTimes(l.u.taskId) + 1 >= STUCK_MAX);
+    if (asks && stop !== "max") {
+      l.u.asks = clip(l.tries.at(-1)?.summary || why, 300);
+      why = fill(words(STUCK_ASK, langOfText(l.u.condition)), { condition: l.u.condition, summary: clip(l.u.asks, 160) });
+    }
     clock.clearTimeout(l.rest);
     loops.delete(l.u.taskId);
     snapshot(l);
@@ -170,7 +209,7 @@ export function createUntils(opts: {
       if (card && !ENDED.includes(card.attention) && card.attention !== "done") tasks.setState(l.u.taskId, "done", card.residency);
     } else if (stop !== "task_finished" && stop !== "user") {
       const card = tasks.get(l.u.taskId);
-      if (card && !ENDED.includes(card.attention)) tasks.setState(l.u.taskId, "needs_you", card.residency, clip(why, 160));
+      if (card && !ENDED.includes(card.attention)) tasks.setState(l.u.taskId, asks ? "needs_you" : "blocked", card.residency, clip(why, l.u.asks ? 400 : 160));
     }
   };
 
@@ -278,7 +317,11 @@ export function createUntils(opts: {
         if (!t.progress && parts.length > 1) t.progress = { done: met ? parts.length : parts.filter((p) => p.state === "done").length, total: parts.length, unit: "items" };
       }
       const rests = !met && !!parts?.some((p) => p.state === "waiting") && !parts.some((p) => p.state === "open");
-      if (rests) t.rests = true;
+      // Nothing moved, and what it waits for hasn't answered. Once, it may still do something else beside it; twice, it rests.
+      const outside = !met && !rests && (verdict === "same" || verdict === "unknown") ? opts.waitsFor?.(l.u.taskId) : undefined;
+      if (outside) t.waits = clip(outside, 160);
+      const held = !!outside && !!before?.waits;
+      if (rests || held) t.rests = true;
       l.tries.push(t);
       l.tokens = 0;
       log.append({ stream: `task:${l.u.taskId}`, origin: "system", kind: "until_try", body: t });
@@ -296,17 +339,26 @@ export function createUntils(opts: {
         if (news || asks) tell(l, { kind: news ? "waits" : "asks", report: said, parts });
         return;
       }
+      if (held) {
+        const on: GoalPart[] = [{ what: t.waits!, state: "waiting" }];
+        if (!before?.rests) l.rested = 0;
+        rest(l, on);
+        const card = tasks.get(l.u.taskId);
+        if (card && !ENDED.includes(card.attention) && card.attention !== "needs_you") tasks.setState(l.u.taskId, "blocked", card.residency, clip(fill(words(NEXT_PARTS, langOfText(l.u.condition)).rest, { list: t.waits! }), 160));
+        if (asks) tell(l, { kind: "asks", report: said, ...(parts ? { parts } : {}) });
+        return;
+      }
       l.rested = 0;
       const since = sinceClosed(mine(l));
       if (since && since % STUCK_AFTER === 0) tell(l, { kind: "stuck", report: said, parts, n: since });
       else if (asks) tell(l, { kind: "asks", report: said, ...(parts ? { parts } : {}) });
       // Looks while it rested were no tries: what counts is since it could work again.
-      const last = l.tries.slice(l.tries.findLastIndex((x) => x.rests) + 1).slice(-NO_PROGRESS);
-      if (last.length === NO_PROGRESS && last.every((x) => x.verdict === "same" || x.verdict === "unknown"))
+      const last = l.tries.slice(l.tries.findLastIndex((x) => x.rests) + 1).filter((x) => !x.waits).slice(-NO_PROGRESS);
+      if (!t.waits && last.length === NO_PROGRESS && last.every((x) => x.verdict === "same" || x.verdict === "unknown"))
         return end(l, "no_progress", `${NO_PROGRESS} tries without progress toward "${l.u.condition}"`);
       // Going in circles: what this try saw came back after a different observation.
       const seen = l.tries.slice(0, -1).map((x) => x.summary);
-      if (n >= 3 && prev && prev.summary !== t.summary && seen.slice(0, -1).includes(t.summary))
+      if (!t.waits && n >= 3 && prev && prev.summary !== t.summary && seen.slice(0, -1).includes(t.summary))
         return end(l, "oscillation", `going back and forth: "${t.summary}" again`);
       const lang = langOfText(l.u.condition);
       await sendTry(l, parts?.some((p) => p.state === "open") ? nextPartsText(n + 1, l.u.condition, parts, since, lang) : nextTryText(n + 1, l.u.condition, t.summary, lang), n + 1);
@@ -346,7 +398,7 @@ export function createUntils(opts: {
   // D1175: a goal that was resting rests on: its look comes again from now.
   for (const l of loops.values()) {
     const t = mine(l).at(-1);
-    if (t?.rests && t.parts) rest(l, t.parts);
+    if (t?.rests && (t.waits || t.parts)) rest(l, t.waits ? [{ what: t.waits, state: "waiting" }] : t.parts!);
   }
   const unsubscribe = log.subscribe(onEvent);
 

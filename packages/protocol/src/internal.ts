@@ -1512,7 +1512,7 @@ export interface Runner {
   /** D514: every working copy Ducter made, what goes when and what stays and why (`ducter worktrees`); changes nothing. */
   tidyPlan?(): Promise<import("./tidy.ts").TidyPlan>;
   /** D1214: commits and changed files that are only in a task's own working copy. */
-  onlyHere?(taskId: string): Promise<{ unpushed: number; dirty: number; commits?: string[] } | undefined>;
+  onlyHere?(taskId: string): Promise<{ unpushed: number; dirty: number; commits?: string[]; head?: string } | undefined>;
   merge?(taskId: string, how?: { /** D1202: the task asked, in its own turn. */ byTask?: true; /** D1159: what is uncommitted goes in under this title. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
   /** D596: pr: the title, body and ready-for-review of a PR opened under the person's standing go. */
   openPr?(taskId: string, pr?: { title?: string; body?: string; ready?: boolean; /** D1159: the person tapped: what is uncommitted is committed under this first. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;

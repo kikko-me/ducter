@@ -716,7 +716,8 @@ const OWN: Record<string, Case> = {
     expect(isInside(r.path, s.dir)).toBe(true);
     return [r, readFileSync(r.path, "utf8"), await s.own("gate_pin", { line: "nonsense" })];
   },
-  files_look: async (s) => (put(s.dir, "n.txt", "n"), s.own("files_look", { paths: [join(s.dir, "n.txt"), join(s.dir, "none.txt")] })),
+  // Its time is part of the answer (D1225), so both sides' files get the same one.
+  files_look: async (s) => (put(s.dir, "n.txt", "n"), utimesSync(join(s.dir, "n.txt"), 1_700_000_000, 1_700_000_000), s.own("files_look", { paths: [join(s.dir, "n.txt"), join(s.dir, "none.txt")] })),
   files_pack: async (s) => (put(s.dir, "n.txt", "n"), Object.keys((await s.own("files_pack", { path: join(s.dir, "n.txt") })) as object).sort()),
   async skills_put(s) {
     put(s.dir, "skill/SKILL.md", "---\nname: x\n---\n");

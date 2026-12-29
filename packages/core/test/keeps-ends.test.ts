@@ -127,7 +127,9 @@ describe("D650: ends are testable, or none", () => {
       look: { kind: "pr", ref: "nowledge-co/mem#11230", what: "merged" },
       work: null,
     });
-    expect(await ask({ sentence: "到 12 月 20 日结束", look: { kind: "date", at: "2026-12-20" } })({ title: "t", said: "", brief: "" })).toEqual({ sentence: "到 12 月 20 日结束", look: { kind: "date", at: "2026-12-20T00:00:00.000Z" } , work: null });
+    expect(await ask({ sentence: "到 12 月 20 日结束", look: { kind: "date", at: "2026-12-20" }, stop: true })({ title: "t", said: "", brief: "", zone: "Asia/Shanghai" })).toEqual({ sentence: "到 12 月 20 日结束", look: { kind: "date", at: "2026-12-20T16:00:00.000Z" } , work: null });
+    // D1225: a day it isn't told to stop on is one it should be ready by.
+    expect(await ask({ sentence: "周五前做完", look: { kind: "date", at: "2026-12-20" }, work: "都修好" })({ title: "t", said: "", brief: "" })).toMatchObject({ by: true, work: "都修好" });
   });
 });
 

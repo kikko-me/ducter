@@ -1916,8 +1916,11 @@ note, a git bundle) gets a copy on their one Go: **拿文件 / Bring files**. Bu
   (or it to that one). One that finished its round is woken in its own session (D1181); one set aside, dropped or
   failed is out of reach. A refusal says which it is.
   On the same computer, or with words alone, it goes at once; files to another computer go the way above.
-  It arrives fenced as that task's words, which change nothing the person asked or allowed. Twelve an
-  hour from one task to another (D1217); never from a task that started from someone else's words.
+  It arrives fenced as that task's words, which change nothing the person asked or allowed. A hand-over is a
+  `bring` record first and owed until it is sent, over a restart too, each pair's in the order they were handed over (D1225). It is looked at when it goes: a
+  receiver that is over (failed too) gets nothing and the sender hears that once; one the person stopped gets it when they go on with it; files that
+  go by a standing permission go only while that stands, the words without them. Past a dozen with nothing made in between they
+  are gathered and go each half hour at most (`self-repair.md`); each `bring` record keeps what the sender had to show (`made`: its files, its newest commit), so a restart knows what is new, and the sender is told so; never from a task that started from someone else's words.
 - **How it moves.** Every computer answers `files_look` (what each path is) and `files_pack` (one
   item's bytes: the file, or the system's tar of the folder); the home calls its own. On Go the home
   keeps each in the media store as a sent file (D259) and sends the task one message with them,

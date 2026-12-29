@@ -101,7 +101,7 @@ import { actedStager, doneForYou, modelActedAsk, modelActedExtract } from "./pro
 import { registerProactiveTools } from "./proactive/tools.ts";
 import { createWsHandler, type WsData } from "./ws.ts";
 import { createKeyCopy } from "./key-copy.ts";
-import { computerCall, createBringFiles } from "./bring-files.ts";
+import { computerCall, createBringFiles, type BringFiles } from "./bring-files.ts";
 import { createConnectionAsk } from "./connection-ask.ts";
 import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
 import { openPartners, type Partners, type PartnerError } from "./partners.ts";
@@ -542,7 +542,7 @@ export interface CoreOptions {
   nextAsk?: NextAsk;
   /** D1220: reads what of a message holds (tests pass a fake; none: every message stays whole). */
   holdsAsk?: HoldsAsk;
-  keeps?: { /** D1221 */ wordsAsk?: import("./auto-words.ts").KeepWordsAsk; endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
+  keeps?: { /** D1225: work only its own list, or the person, ends (a fake in tests). */ listed?: (taskId: string) => boolean; /** D1221 */ wordsAsk?: import("./auto-words.ts").KeepWordsAsk; endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
   /** D661 (private research, 2026-11-27 §3.3 rule 4): the cheap model's one line per report (tests and demos pass a fake). */
   gists?: { ask?: import("./gists.ts").TaskGistAsk };
   /** D1226 test seam: what writes the names of the tasks that came with none (none in tests). */
@@ -825,7 +825,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   if (e.kind === "keep_words_failed") return true; // D1221
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
-  if (e.kind === "owned_news") return !!(e.body as Bodies["owned_news"]).stuck;
+  if (e.kind === "task_talk") return !!(e.body as Bodies["task_talk"]).stuck; // D1225
   // D473: a failure Ducter couldn't mend by itself goes to the partner to rethink, with what was tried.
   if (e.kind === "mend") return (e.body as Bodies["mend"]).rung === "rethink";
   // An incoming Bridge message wakes the partner, unless it was set aside or predates Bridge (D170).
@@ -1254,7 +1254,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   let nextSteps: NextSteps | undefined;
   const ranFor = new Map<string, number>();
+  let bringRef: BringFiles | undefined;
   const work = createWork({
+    hand: (...a) => bringRef?.hand(...a),
     log,
     tasks,
     mcp,
@@ -2002,7 +2004,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     ...(opts.keyCopy?.call ? { call: opts.keyCopy.call } : {}),
   });
   // D1021: 拿文件 / Bring files a task needs from another of the person's computers, on their one Go.
-  const bringFiles = createBringFiles({
+  /** D1225: an older Ducter on its computer says only the newest commit that is nowhere else. */
+  const commitOf = (x: { commits?: string[]; head?: string } | undefined) => x?.head ?? x?.commits?.[0];
+  const bringFiles = (bringRef = createBringFiles({
     log,
     decisions,
     tasks,
@@ -2014,9 +2018,13 @@ export function startCore(opts: CoreOptions = {}): Core {
     ...(standing ? { standing } : {}),
     ...(opts.bringAgainMs ? { againMs: opts.bringAgainMs } : {}),
     media: () => mediaRef.store,
-    send: (taskId, text, media) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, media.length ? media : undefined, { answer: true }) : Promise.reject(new Error("runner is not available"))),
+    talk: work.talk,
+    commit: async (taskId) => commitOf(await runner?.onlyHere?.(taskId)),
+    stopped: (taskId) => !!nextSteps?.stoppedByThem(taskId),
+    send: (taskId, text, media, go) => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, media.length ? media : undefined, go ? { answer: true } : undefined) : Promise.reject(new Error("runner is not available"))),
     ...(opts.bringCall ? { call: opts.bringCall } : {}),
-  });
+    now: () => clock.now(),
+  }));
   // D1134: a task's own write in the person's connection, with its files, on one card.
   const connectionAsk = createConnectionAsk({
     log,
@@ -3374,6 +3382,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D620: a doorbell URL uses the address the person already reaches the home by, when one is
     // set (the primary way); with none, the clients build it from where they reached the home.
     homeBase: () => reachRef?.ways().find((w) => w.primary)?.url,
+    ...(opts.keeps?.listed ? { listed: opts.keeps.listed } : {}),
     // D650: only a review task's Keep keeps a review standing (B10).
     isReviewTask: (taskId) => isReviewTask(taskId),
     // D650: a testable end's read: the home's own gh (an end about github.com is a fact about the
@@ -3446,7 +3455,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     onPr: (ref) => work.owned.on(ref),
     waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
     said: (id) => whatHolds(keeps.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(),
-    local: async (id) => runner?.onlyHere?.(id),
+    local: async (id) => {
+      const at = await runner?.onlyHere?.(id);
+      work.talk.saw(id, commitOf(at));
+      return at;
+    },
     // A question in its chat thread (D982) has no card, and is a question all the same.
     held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
     busy: (id) => freshLook.busy(id),
