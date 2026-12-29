@@ -82,6 +82,7 @@ const LATER: [string, "adds" | "no"][] = [
 const SAID: { name: string; text: string; shown: string; later: string[]; want: string }[] = [
   { name: "looking, silence", text: "Which one is ahead?", shown: "Looking now.", later: [], want: "open" },
   { name: "looking, answer later", text: "Which one is ahead?", shown: "Let me check the results so far.", later: ["Reading the notes of sets 1 to 5.", "Set 2 is ahead at 71 percent, three points over set 4.", "Starting set 6."], want: "p2" },
+  { name: "answer in two pieces", text: "Which set is best, and why?", shown: "Looking now.", later: ["Reading the notes.", "Set 2 is best, at 71 percent.", "It is ahead because its photos are lit from one side only."], want: "p2-3" },
   { name: "looking, work goes on", text: "Is the picker on the tablet layout too?", shown: "Good question, checking.", later: ["Fixing the contrast of the book button first.", "Running the tests again."], want: "open" },
   { name: "answered", text: "Which photos does the page load?", shown: "All 42 at once, 61 MB in all. I'll make it load only what is on the screen.", later: ["Editing the gallery."], want: "shown" },
   { name: "还不知道", text: "哪组最好？", shown: "还没有结论，现在跑到第 3 组，一共 14 组。", later: ["开始跑第 4 组。"], want: "shown" },

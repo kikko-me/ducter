@@ -84,12 +84,13 @@ in seconds, or within about a minute, and one, not two. *How it starts:* by itse
 3. **After 45 seconds without an answer, Ducter answers**, if the message asks something (`straight-answer.ts`); three
    minutes where the message opened the task's turn, since that turn is about it. A reading that can't be had is tried once
    more; then Ducter answers. One turn of Ducter's covers everything of that task still waiting.
-4. **First words are shown at once and settle nothing.** "Looking now." stays on the screen. When the time is up, or the
-   turn ends, one reading of everything it said since looks for the answer: found, that piece is shown; not, Ducter answers.
-5. **What a task says is never dropped on a doubt.** Once Ducter has answered, its later words are shown, unless a reading
-   surely says that they tell the same again. A contradiction or a correction always counts as new. No reading, a time-out,
-   short words, the turn's end: shown. What it said between its first words and its own answer is
-   shown after that answer by the same measure: late rather than never. Said twice is a small nuisance; a lost result is what this is about.
+4. **This holds from the question until it is settled:** the task answered, Ducter answered, or the task's turn ended. From
+   then on the task's words go the way they always did: its card says what it does, and what came of its turn is said
+   when that ends. "Looking now." is shown at once and settles nothing: when the time is up, one reading of what it said
+   since looks for the answer. Found, that is shown, all of it; remarks on the way stay on the card.
+5. **What came of a turn is always said**, however long the turn. Where Ducter has answered meanwhile, it is left out only if a
+   reading surely says that it tells the same again. A contradiction or a correction counts as new. No reading, a time-out,
+   short words: shown. Said twice is a small nuisance; a lost result is what this is about.
 6. **One thing after another.** What a task says, the time, Ducter's turn and the task's end go through one line per
    task. While Ducter is at its answer, the task's words wait for the end of that turn; before it has begun, they can still
    be the answer, and Ducter has no turn.
@@ -116,7 +117,7 @@ no promise of an answer: an agent may have been handed the words and still have 
 
 **Who is asked, measured** (`packages/core/eval/straight/run.ts`, 27 made-up messages, gpt-6-luna): with the reading as it was, 40 of
 54 went right, none of the 10 questions about Ducter's own words did, and 11 went to a wrong task. Now 73 to 76 of 81 in
-two runs, 15 of 15, and 1 or 2. Whether what the task has said answers them (8 cases, 3 runs each): 23 of 24; whether a message asks, and
+two runs, 15 of 15, and 1 or 2. Whether what the task has said answers them (9 cases, 3 runs each, the same ones its wording was tried on): 26 of 27; whether a message asks, and
 whether later words tell something new, corrections included: 25 of 25.
 
 **Work with a list** (`work-engine.md` §5a) follows the same rule: the maker answers, with the agreed page in hand, and Ducter answers what is about its own words or what

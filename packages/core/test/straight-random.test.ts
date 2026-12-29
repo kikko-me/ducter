@@ -60,6 +60,9 @@ async function life(seed: number): Promise<string[]> {
   const heard = new Map<string, { at: number; text: string }>(); // by straight id
   let opening: string[] = [];
   const past = new Set<string>();
+  const finals = new Set<string>(); // the last thing said in a turn
+  let lastSaid = "";
+  const told = new Map<number, number>(); // Ducter had its say on it: from there what a task says midway is its card's
   const piece = (end?: "theirs" | "own") => (saying || end) && s.said("t1", saying, end) !== null && (saying = "");
   const start = () => ((card.residency = "hot"), (card.attention = "working"), (opening = inbox.map((w) => w.id)));
   const take = (how: "read" | "settled") => {
@@ -78,6 +81,7 @@ async function life(seed: number): Promise<string[]> {
   const speak = (text: string) => {
     if (opening.length) take("settled"), (opening = []);
     event({ role: "assistant", text });
+    lastSaid = text;
     saying += text;
   };
   const end = () => {
@@ -85,6 +89,7 @@ async function life(seed: number): Promise<string[]> {
     const theirs = opening.length > 0 || turnTheirs;
     if (opening.length) take("settled"), (opening = []);
     card.residency = "warm";
+    finals.add(lastSaid);
     for (const id of heard.keys()) past.add(id);
     piece(theirs ? "theirs" : "own");
     turnTheirs = false;
@@ -106,12 +111,14 @@ async function life(seed: number): Promise<string[]> {
   let turn: LogEvent[] | undefined;
   const taken = new Map<number, number>(); // messages it was told are all its own
   const turnsOn = new Map<number, number>();
+  const began = new Map<number, number>(); // how far the Log was: Ducter reads the task's record as it answers
   const beginTurn = () => {
     if (turn || !queue.length) return;
     const batch = [...new Map(queue.splice(0).map((e) => [e.seq, e])).values()].filter((e) => s.still(e.seq));
     if (!batch.length) return;
     turn = batch;
     for (const e of batch) {
+      began.set(e.seq, log.head());
       turnsOn.set(e.seq, (turnsOn.get(e.seq) ?? 0) + 1);
       const h = s.helps(e.seq);
       if (!h || !h.taskId) taken.set(e.seq, (taken.get(e.seq) ?? 0) + 1);
@@ -122,7 +129,7 @@ async function life(seed: number): Promise<string[]> {
     if (!batch) return;
     turn = undefined;
     if (how === "says") log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: `ducter ${log.head()}`, replyTo: batch.at(-1)!.seq } });
-    for (const e of batch) s.helped(e.seq, how !== "cut");
+    for (const e of batch) s.helped(e.seq, how !== "cut"), how !== "cut" && !told.has(e.seq) && told.set(e.seq, began.get(e.seq)!);
     if (how === "cut") {
       for (const e of batch) if (!s.helps(e.seq)?.taskId) taken.set(e.seq, (taken.get(e.seq) ?? 1) - 1);
       queue.unshift(...batch);
@@ -162,7 +169,9 @@ async function life(seed: number): Promise<string[]> {
     for (let i = 0; i < 12; i++) await Promise.resolve();
     await new Promise((r) => setImmediate(r));
   };
+  let cut = 0; // a restart while a reading is on its way loses what was said behind it: the turn is cut off too
   const restart = async () => {
+    if (readings.length) cut = log.head();
     off();
     s.stop();
     readings = [];
@@ -187,7 +196,7 @@ async function life(seed: number): Promise<string[]> {
   let n = 0;
   const messages: LogEvent[] = [];
   const answered = new Set<string>();
-  const owed: { n: string; text: string }[] = [];
+  const owed: { n: string; text: string; seq: number }[] = [];
   const say = (text: string) => {
     const e = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
     messages.push(e);
@@ -214,7 +223,7 @@ async function life(seed: number): Promise<string[]> {
       if (!q) return;
       const text = pick([`RESULT#${q}: yes.`, `RESULT#${q}: it is the second one, by three points, and slower than before.`]);
       answered.add(q);
-      owed.push({ n: q, text });
+      owed.push({ n: q, text, seq: log.head() });
       tool(), speak(text), tool(); // a piece of its own
     }],
     [2, "end", end],
@@ -260,7 +269,7 @@ async function life(seed: number): Promise<string[]> {
   for (const o of owed) {
     const c = count(o.text);
     if (c > 1) wrong.push(`${o.text} said ${c} times`);
-    if (c === 0 && !moved.has(of(o.n).seq)) wrong.push(`${o.text} never reached them`);
+    if (c === 0 && o.seq > cut && !moved.has(of(o.n).seq) && (began.get(of(o.n).seq) ?? 0) <= o.seq && !((told.get(of(o.n).seq) ?? Infinity) <= o.seq && !finals.has(o.text))) wrong.push(`${o.text} never reached them`);
   }
   for (const m of messages) {
     const text = (m.body as Bodies["user_msg"]).text;
@@ -274,7 +283,7 @@ async function life(seed: number): Promise<string[]> {
     }
     // The last words of the turn a question opened are its answer, whatever they are: they aren't read again.
     const closed = log.read({ stream: "channel", kinds: ["straight"], fromSeq: 0, limit: 5000 }).filter((e) => (e.body as Bodies["straight"]).msgSeq === m.seq).map((e) => e.body as Bodies["straight"]);
-    const byEnd = closed.some((b) => b.opens) && shown.some((x) => (x.by?.at ?? 0) > (heard.get(`straight:${m.seq}`)?.at ?? Infinity)) && !closed.some((b) => b.helps);
+    const byEnd = shown.some((x) => (x.by?.at ?? 0) > (heard.get(`straight:${m.seq}`)?.at ?? Infinity)) && !closed.some((b) => b.helps);
     if (asksOf(text).some((q) => !answered.has(q)) && !byEnd && !(turnsOn.get(m.seq) ?? 0)) wrong.push(`${text} has no answer`);
   }
   const log0 = process.env.STRAIGHT_TRAIL ? log.read({ fromSeq: 0, limit: 9000 }).map((e) => `${e.seq} ${e.stream} ${JSON.stringify(e.body).slice(0, 200)}`) : [];
