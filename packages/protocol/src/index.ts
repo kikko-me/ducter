@@ -895,7 +895,7 @@ export interface Bodies {
   body_selected: { taskId: string; harness: string; /** issue #343: an ACP agent plugin's own name, never its id. */ name?: string; model?: string; effort?: string; why: BodyWhy };
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line for one report, in the person's
   // language, appended after the report; the card's `gist` is the newest one.
-  task_gist: { taskId: string; reportSeq: number; text: string };
+  task_gist: { taskId: string; reportSeq: number; text: string; /** D1237: a step still to do that a done report names; next-step.ts reads it with the whole record. */ left?: string };
   // D1226: what lists call it, written by a model and guarded by code (task-name.ts). The newest is
   // its name; the person's own (their mark) always wins over it. No work of the task's: it moves no time.
   // From core's own call it may carry what the row is to other work (`as`, `of`: read from the titles, only for
@@ -1149,7 +1149,7 @@ export interface Bodies {
   keep_ring: { keepId: string; at: string; label?: string };
   // D1182: an Auto's rounds stay at one place and no rule would free it. To the partner, which looks into it: `held`,
   // `end` (why its wait can never come) and `told` (their words its rounds already heard) are a small model's reading.
-  keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string }[]; told?: string[]; /** D1225: nothing is stuck: a day their words named has come, and the work goes on. */ due?: { at: string; sentence: string; /** The person's own words, newest first. */ said?: string } };
+  keep_stuck: { keepId: string; title: string; held: string; end?: string; n: number; since: string; taskId?: string; wakes: string[]; reports: { at: string; text: string; /** The task that said it. */ taskId?: string }[]; told?: string[]; /** D1225: nothing is stuck: a day their words named has come, and the work goes on. */ due?: { at: string; sentence: string; /** The person's own words, newest first. */ said?: string } };
   // D1221: a change to what an Auto is told that the person said Go to and that couldn't be made: the partner says so.
   keep_words_failed: { keepId: string; title: string; why: "moved" | "failed"; error?: string; taskId?: string };
   /** D1225: two tasks were held back from only answering each other (core/src/talk.ts): the count as it stands, absent: free again. stuck: the partner looks, once. */
@@ -1167,7 +1167,9 @@ export interface Bodies {
     standing?: true;
     said?: "own" | "person" | "wait";
     stuck?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number> };
+    /** With stuck (D1237): it said done, and its report names a step nobody has; it was told nothing. */
+    left?: true;
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number>; /** D1237: a step its done report names was told: seq, that report's; at, the person's last own words then (ms). */ done?: { at: number; seq: number } };
   };
   /**
    * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.348 - 2026-12-30
+
+<!-- whats-new
+zh: 任务说做完了却还差一步时，Ducter 会留意，让那一步接着做下去
+en: When a task says it's done but a step is left, Ducter looks out for it
+-->
+
+**Done means all of it**
+- A task sometimes says it's done and names what comes next, such as running it on your other computer. If you asked for that
+  step, Ducter now looks out for it: the task goes on with it, or your partner sees that another task does it. It won't notice
+  every one, so still say so when something is missing.
+- If only you can do that step, you're asked once.
+- Ideas, known limits and what you said to leave stay as they are.
+
+**Work that began with someone else's words**
+- A task that started from a stranger's message, a web page or an email asks before anything goes out. Now a task your partner
+  starts from what that one reported asks too, and so does one started from what a teammate wrote in a chat.
+- What you ask for yourself is not held by it, and your message is answered before such news.
+- When a task reported more than once while your partner was busy, you hear only the latest.
+
 ## 0.1.347 - 2026-12-30
 
 <!-- whats-new

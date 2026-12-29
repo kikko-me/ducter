@@ -656,18 +656,10 @@ export function isTrigger(e: LogEvent, decisionFor?: (id: string) => Bodies["dec
  * own: two replies to two things are two turns, each with its own subject and its own answer
  * (no cross-talk), and each answer replies to its own message. Plain messages still batch.
  */
-export function turnLength(queue: readonly LogEvent[], markOf?: (m: Bodies["bridge_msg"]) => string): number {
+export function turnLength(queue: readonly LogEvent[]): number {
   let key: string | undefined;
-  let mark: string | undefined;
   for (let i = 0; i < queue.length; i++) {
     const e = queue[i]!;
-    // D1217: the person's own work and work from someone else's words, handed to a helper at once, are two
-    // turns: in one, the first would be held as the second is.
-    if (markOf && e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).helper && (e.body as Bodies["bridge_msg"]).direction === "in") {
-      const m = markOf(e.body as Bodies["bridge_msg"]);
-      if (mark === undefined) mark = m;
-      else if (m !== mark) return i;
-    }
     if (e.kind !== "user_msg") continue;
     const r = (e.body as Bodies["user_msg"]).reply;
     const k = r ? `#${r.seq}${r.findId ? `/${r.findId}` : ""}` : "";
@@ -675,6 +667,23 @@ export function turnLength(queue: readonly LogEvent[], markOf?: (m: Bodies["brid
     else if (k !== key) return i;
   }
   return queue.length;
+}
+
+/** The person waits for this one's words: their message, their answer to a card, a web look they asked for. */
+const isTheirs = (e: LogEvent) => e.kind === "user_msg" || e.kind === "decision_resolved" || e.kind === "web_look";
+
+/**
+ * D1217, D1238: what waits is two groups, whatever its order: what carries no mark, the person's own with it, and
+ * what brings words from outside (a marked task's news, a helper's work handed over with them, a stranger in a chat).
+ * In one turn, what the person asks for would be held as the second is. The first goes first; `behind` (the second was
+ * left waiting already) lets it go before newer news, never before the person. Other letters stay where they are.
+ */
+export function inGroups(queue: readonly LogEvent[], markOf: (e: LogEvent) => string, behind = false): { first: LogEvent[]; then: LogEvent[]; marked: boolean } {
+  const outside = (e: LogEvent) => e.kind !== "user_msg" && (e.kind !== "bridge_msg" || (!!(e.body as Bodies["bridge_msg"]).helper && (e.body as Bodies["bridge_msg"]).direction === "in")) && !!markOf(e);
+  const out = queue.filter(outside);
+  const own = queue.filter((e) => !out.includes(e));
+  const marked = !own.length || (behind && out.length > 0 && !own.some((e) => e.seq < 0 || isTheirs(e)));
+  return marked ? { first: out, then: own, marked } : { first: own, then: out, marked };
 }
 
 /** A turn woken only by Bridge messages (no user message, no answered card). */
@@ -761,6 +770,28 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
   return said;
 }
 
+/** D1237: what a task's record says comes next, or two tasks' talk, wakes the partner to act on their words: those tasks. */
+const aboutTasks = (e: LogEvent): string[] =>
+  e.kind === "next_step" ? [(e.body as Bodies["next_step"]).taskId] : e.kind === "task_talk" ? ((b) => [b.taskId, b.with])(e.body as Bodies["task_talk"]) : [];
+/**
+ * D1238: its report, a failure Ducter couldn't mend, a goal that ended, a wait set on it, an Auto's rounds that got
+ * nowhere (their reports), a call it asked for: the partner may open a task on what it says. Not `source_seen`: a to-do
+ * starts only on the person's own yes, a tap or their standing go for that source.
+ */
+const newsOfTasks = (e: LogEvent): string[] => {
+  if (!["report", "mend", "until", "waiter", "keep_stuck", "phone_call"].includes(e.kind)) return [];
+  const b = e.body as { taskId?: string; reports?: { taskId?: string }[] };
+  return [...new Set([b.taskId, ...(e.kind === "keep_stuck" ? (b.reports ?? []).map((r) => r.taskId) : [])].filter((id) => id !== undefined))];
+};
+/** D1238: words in it that are no task's: a stranger's in a chat, what the voice on a call reported (never what the person said of their own call). */
+const saidOutside = (e: LogEvent): UntrustedFrom[] => {
+  if (e.kind === "chat_other") return ["chat"];
+  const c = e.kind === "phone_call" ? (e.body as Bodies["phone_call"]) : undefined;
+  return c && c.plan?.from !== "self" && (c.outcome || c.agreed?.length) ? ["agent"] : [];
+};
+/** The mark a task's words carry wherever they go; one Ducter doesn't know is not vouched for. */
+const markedFrom = (taskId: string, markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted }): readonly UntrustedFrom[] => ((c) => (c.known ? (c.mark?.from ?? []) : ["agent"]))(markOf?.(taskId) ?? { known: false });
+
 /**
  * D780: where the content a task opened in this turn may carry came from, when it isn't the
  * person's own words: their message forwarded, shared in or written under a chat thread (others'
@@ -769,11 +800,12 @@ export function ownTurn(t: Pick<TurnState, "triggers" | "readOutside"> | null): 
  * hold, never words. `trustedAgent`: the request came from one of the person's own agents they let
  * start work without asking (D170 X2, a helper): that agent's words are not counted. `originals`:
  * the agent message the call names. What the person's answer in this turn was about always counts
- * (`goneFor`): the model naming another never drops it.
+ * (`goneFor`): the model naming another never drops it. `opening`: for a task opened in the turn, which carries
+ * the mark of each task whose news woke it too (D1238).
  */
 export function untrustedOfTurn(
   t: Pick<TurnState, "triggers" | "outside" | "goneFor"> | null,
-  o: { trustedAgent?: boolean; originals?: Bodies["bridge_msg"][]; markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted } } = {},
+  o: { trustedAgent?: boolean; opening?: boolean; originals?: Bodies["bridge_msg"][]; markOf?: (taskId: string) => { known: boolean; mark?: TaskUntrusted } } = {},
 ): TaskUntrusted | undefined {
   if (!t) return undefined;
   const from = new Set<UntrustedFrom>(t.outside ?? []);
@@ -783,8 +815,7 @@ export function untrustedOfTurn(
     // to the partner itself, still counts. D1217: the same when the call names it, and it brings what
     // the task that handed it carries, so passing work on never washes a mark off.
     if (b.mine && b.helper && b.direction === "in") {
-      const giver = b.fromTask ? (o.markOf?.(b.fromTask) ?? { known: false }) : { known: true };
-      for (const k of giver.known ? (giver.mark?.from ?? []) : (["agent"] as const)) from.add(k);
+      if (b.fromTask) for (const k of markedFrom(b.fromTask, o.markOf)) from.add(k);
       for (const k of b.outside ?? []) from.add(k); // handed through this home, but not the person's words
     } else if (!o.trustedAgent) from.add("agent");
   };
@@ -795,6 +826,10 @@ export function untrustedOfTurn(
       if (b.shared) from.add("shared");
       if (b.thread) from.add("chat");
     } else if (e.kind === "bridge_msg") letter(e.body as Bodies["bridge_msg"]);
+    else {
+      for (const id of [...aboutTasks(e), ...(o.opening ? newsOfTasks(e) : [])]) for (const k of markedFrom(id, o.markOf)) from.add(k);
+      if (o.opening) for (const k of saidOutside(e)) from.add(k);
+    }
   }
   for (const b of [...(o.originals ?? []), ...(t.goneFor ?? [])]) letter(b);
   return untrustedOf({ from: [...from] });
@@ -2506,7 +2541,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   function openEarly(t: TurnState, head: Record<string, unknown>, callId: string | undefined) {
     if (!runner.openTaskEarly || bridgeOnly(t)) return;
     // D780: a turn that took in untrusted content opens at its call, where the mark is set with all its facts.
-    if (untrustedOfTurn(t, { markOf: taskMark })) return;
+    if (untrustedOfTurn(t, { opening: true, markOf: taskMark })) return;
     const title = typeof head.title === "string" ? head.title.trim() : "";
     if (!title) return;
     // #304: D373 will ask this turn's first open back; starting it now would leave a dropped task.
@@ -3140,7 +3175,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     });
   }
 
-  async function runTurn(batch: LogEvent[]): Promise<Unanswered | undefined> {
+  /** D1238: news left for the next turn, by its tasks' titles alone, so "how is X?" is never answered as if nothing had come. */
+  const waitingNote = (behind: LogEvent[]) => {
+    const ids = [...new Set(behind.flatMap((e) => [...aboutTasks(e), ...newsOfTasks(e)]))];
+    const titles = [...new Set(ids.flatMap((id) => core.tasks.get(id)?.title ?? jobs.get(id)?.title ?? []))].map((t) => `"${clipLine(t, 60)}"`);
+    return titles.length ? `[news waiting] Something new has come from ${titles.slice(0, 8).join(", ")}${titles.length > 8 ? ` and ${titles.length - 8} more tasks` : ""}; you read it in the next turn, which comes by itself. If the user asks about one of these now, say its news has just come in and you'll have it in a moment (no [[later]], nothing to start). Otherwise don't mention it.` : "";
+  };
+
+  async function runTurn(batch: LogEvent[], behind: LogEvent[] = []): Promise<Unanswered | undefined> {
     // research/244 rule 10: never say a report older than the subject's last result.
     // Nor answer a question its own task has answered by now, or that went to other work (D1236).
     const live = freshReports(batch).filter((e) => e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false);
@@ -3212,7 +3254,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D669 (#4): 别记这个's undo is Mem's to answer. Hold this turn's input until it has, so the
     // fact under the person's words is the truth and never a guess; every other message resolves at once.
     for (const e of userEvents) await core.takenBackSettled?.(e.seq).catch(() => {});
-    const input = buildInput(batch, fresh, [redo?.note, dueNote(batch)].filter(Boolean).join("\n"));
+    const input = buildInput(batch, fresh, [redo?.note, dueNote(batch), waitingNote(behind)].filter(Boolean).join("\n"));
     contextTokens += estTokens(input);
     // A turn woken only by task questions: its words become each question's words (D129), and
     // anything more is dropped (eval: a second line restated it in 4 of 4 runs).
@@ -3518,7 +3560,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const OWN_WAKES = new Set<EventKind>(["bridge_msg", "chat_other", "next_step", "task_talk", "keep_stuck"]);
   /** Meant for the person, who hears at once why it waits. Its own wakes leave the reason owed. */
   const meant = (batch: LogEvent[]) => batch.some((e) => e.seq > 0 && !OWN_WAKES.has(e.kind));
-  const theirs = (e: LogEvent) => e.seq > 0 && (e.kind === "user_msg" || e.kind === "decision_resolved" || e.kind === "web_look");
+  const theirs = (e: LogEvent) => e.seq > 0 && isTheirs(e);
   /** Someone waits for this turn's words: the person's message, their answer to a card, a web look they asked for. Never a round of Ducter's own (seq below 0). */
   const awaited = (batch: LogEvent[]) => batch.some(theirs);
   /** D435, D1224: a turn without its answer: hold its agent and say why once; run the batch again, keep it, or give it up by name. */
@@ -3675,6 +3717,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   async function drain() {
     const tries = new Map<number, number>();
+    let behind = false; // a turn just ran before what came from outside (D1238)
     // D435: what waited goes first once someone can answer (once per pass: what this pass sets aside stays).
     if (deferred.length && !(holdable() && core.brainHold!.now()?.waits) && !blindNow()) queue.unshift(...deferred.splice(0));
     while (queue.length && !closed) {
@@ -3703,15 +3746,24 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // Settlement batch (I-results rule 3, research/16): tasks that finish within a moment of
       // each other become one turn, so one message. Only when nothing from the user waits.
       if (settleMs > 0 && !queue.some((e) => e.kind === "user_msg" || e.seq < 0)) await Bun.sleep(settleMs);
+      // research/244 rule 10, over all that waits: a report a newer one replaced is said in no turn.
+      const fresh = freshReports(queue);
+      if (fresh.length < queue.length) {
+        for (const e of queue) if (!fresh.includes(e)) ranOnce.delete(e.seq);
+        queue.splice(0, queue.length, ...fresh);
+      }
+      const { first, then, marked } = inGroups(queue, (e) => untrustedOfTurn({ triggers: [e] }, { opening: true, markOf: taskMark })?.from.join() ?? "", behind);
       // D236: replies to different messages are separate turns, each answering its own.
-      const most = turnLength(queue, (m) => untrustedOfTurn({ triggers: [] }, { originals: [m], markOf: taskMark })?.from.join() ?? "");
+      const most = turnLength(first);
       // D1224: what already ran out of time once runs on its own: a new message beside it keeps its own second try.
       // So does a correction round: another answer beside it would take the place of the line it holds back.
       const kind = (e: LogEvent) => (e.seq < 0 ? "own" : ranOnce.has(e.seq) ? "again" : "first");
-      const other = queue.findIndex((e) => kind(e) !== kind(queue[0]!));
-      const batch = queue.splice(0, other > 0 ? Math.min(most, other) : most);
+      const other = first.findIndex((e) => kind(e) !== kind(first[0]!));
+      const batch = first.splice(0, other > 0 ? Math.min(most, other) : most);
+      queue.splice(0, queue.length, ...first, ...then);
+      behind = !marked && then.length > 0;
       try {
-        const end = await runTurn(batch).catch(async (err) => {
+        const end = await runTurn(batch, behind && batch[0]!.seq > 0 ? then : []).catch(async (err) => {
           if (!holdable()) throw err;
           onError(err); // its agent went away under the turn: nobody knows how far it came
           await dropSession();
@@ -4287,6 +4339,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D780: by code, from what this turn took in and whose request the call names (D1217).
       const mark = untrustedOfTurn(t, {
         trustedAgent: !!trustedFor,
+        opening: true,
         ...(forOriginal ? { originals: [forOriginal] } : {}),
         markOf: taskMark,
       });
@@ -4535,6 +4588,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (from.some((k) => !stuck.untrusted?.from.includes(k)))
             return { ok: false, error: `Not sent: the work in message ${m.messageId} holds words that aren't the user's own (${from.join(", ")}), and task ${args.taskId} started without any. Open it as its own task: task_open with forMessage "${m.messageId}". If what you were sending is the user's own words, open that first, then send it again.` };
         }
+      // D1237: nor does a step a marked task left, in a turn that is about nothing else.
+      const from = turn?.triggers.some((e) => e.kind === "user_msg") ? undefined : turn?.triggers.find((e) => e.kind === "next_step" && (e.body as Bodies["next_step"]).left && taskMark((e.body as Bodies["next_step"]).taskId).mark?.from.some((k) => !stuck?.untrusted?.from.includes(k)));
+      if (from && (from.body as Bodies["next_step"]).taskId !== args.taskId)
+        return { ok: false, error: `Not sent: that step comes from task ${(from.body as Bodies["next_step"]).taskId}, which started from words that aren't the user's own, and task ${args.taskId} started without any. Open it as its own task: task_open.` };
       if (turn) takeSendLine(turn, args.taskId); // the line before it, if the stream didn't take it yet
       flushPending(); // a line written before this call is a message, not an ack
       // A turn woken only by a task's question: the user answers it on its card (eval: the

@@ -75,8 +75,8 @@ import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
-import { nextAsk, type NextAsk } from "./next-ask.ts";
-import { createNextSteps, type NextSteps } from "./next-step.ts";
+import { chatFor, nextAsk, type NextAsk } from "./next-ask.ts";
+import { createNextSteps, type NextSteps, type OwnSaid } from "./next-step.ts";
 import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
 import { createPieces, type Pieces } from "./pieces.ts";
 import { piecesAsk } from "./pieces-ask.ts";
@@ -86,7 +86,7 @@ import { WORK_SYSTEM } from "./straight-read.ts";
 import { folderQuestion, IN_FOLDER, theirWords } from "./folder-read.ts";
 import { openingOf, picturesOf, saidSoFar, whatHolds, type RecordMark } from "./said-so-far.ts";
 import { createHolds } from "./holds.ts";
-import { holdsAsk, type HoldsAsk } from "./holds-ask.ts";
+import { holdsAsk, unquoted, type HoldsAsk } from "./holds-ask.ts";
 import { piecesHoldsAsk } from "./pieces-holds-ask.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import { createHarnessAsk, wholeAnswer, createHarnessJudge, judgeModel, type HarnessAsk, type LookUsed } from "./judge.ts";
@@ -180,7 +180,7 @@ import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.t
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
-import { ownWordsOf, personTurn, type SomeoneElse } from "./person-lines.ts";
+import { ownWordsOf, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
 import { createFinishCard, type FinishCard } from "./finish-card.ts";
 import { createPrFinish, FINISH_WHY, finishJudge, whyWith, type FinishJudge, type PrFinish } from "./pr-finish.ts";
@@ -1315,6 +1315,69 @@ export function startCore(opts: CoreOptions = {}): Core {
       decided: (agreedRef?.lines(id) ?? []).sort((a, b) => b.seq - a.seq).slice(0, 12).map((w) => ({ at: w.at, text: w.text.slice(0, 400) })),
     });
   };
+  /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
+  const wordsHeld = (id: string) => whatHolds(keepsRef?.wordsOf(id, { atReport: true }) ?? []).map(({ at, text, seq }) => ({ at, text, seq })).reverse();
+  /** The person's messages a task was opened on: its goal's, else the one the partner's line about it answered. Work handed over by an agent, or a Go, has none. */
+  const openedOn = (id: string, goal: string | undefined, before: number): LogEvent[] => {
+    const root = goal ? goals.get(goal)?.root : undefined;
+    const stream = conversationOfTask(id);
+    const seqs = new Set(root && "said" in root ? root.said : []);
+    if (!root)
+      for (const j of new Set(log.read({ stream, kinds: ["job_status"], text: id, limit: 50 }).flatMap((e) => ((b) => (b.taskId === id ? [b.jobId] : []))(e.body as Bodies["job_status"]))))
+        for (const e of log.read({ stream, kinds: ["ack"], text: j, limit: 5 })) if ((e.body as Bodies["ack"]).jobId === j) seqs.add((e.body as Bodies["ack"]).replyTo);
+    return [...seqs].flatMap((seq) => (seq < before ? log.read({ fromSeq: seq, limit: 1 }).filter((e) => e.seq === seq && e.kind === "user_msg") : []));
+  };
+  /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
+  const ownSaid = (id: string): OwnSaid[] => {
+    const of = whose.ofTask(id);
+    const first = new Map<string, number>(); // the same words passed on with no time of theirs count from the first time
+    const out: OwnSaid[] = [];
+    const add = (text: string, at: number) => ((t) => t && out.push({ at, text: t }))(unquoted(text));
+    const passed = (e: LogEvent, text: string) => {
+      if (personsLines.other(e, of)) return;
+      for (const w of readMarks(text)?.words ?? []) {
+        if (w.tap) continue; // a press on a card of the partner's, in its words
+        const at = (w.at && Date.parse(w.at)) || (first.get(w.text) ?? Date.parse(e.ts));
+        first.set(w.text, Math.min(at, first.get(w.text) ?? at));
+        add(w.text, at);
+      }
+    };
+    const stream = `task:${id}`;
+    for (const e of log.read({ stream, kinds: ["task_open"], fromSeq: 0, limit: 20 })) {
+      const b = e.body as Bodies["task_open"];
+      if (b.origin === "you") ((l) => l && add(l.text, Date.parse(e.ts)))(personsLines.line(e, of));
+      else if (readMarks(b.brief ?? "")) passed(e, b.brief);
+      // A brief the partner wrote in one voice (before D1198): what it was opened on is in the Log all the same.
+      else if (b.brief && !b.from && !b.outside) for (const m of openedOn(id, b.goal, e.seq)) ((l) => l && add(l.text, Date.parse(m.ts)))(personsLines.line(m, of));
+    }
+    const events = log.read({ stream, kinds: ["task_event"], text: '"role":"user"', limit: Number.MAX_SAFE_INTEGER });
+    const notHere = new Set(events.flatMap((e) => ((x) => (x ? [x] : []))(((e.body as Bodies["task_event"]).raw as { notHere?: string } | undefined)?.notHere))); // D1194
+    for (const e of events) {
+      const b = e.body as Bodies["task_event"];
+      const text = (b.raw as { whole?: string } | undefined)?.whole ?? b.text ?? "";
+      if (b.role !== "user" || (b.clientId && notHere.has(b.clientId)) || /^\/\S+$/.test(text.trim())) continue;
+      if (b.from === "partner" && b.conversation) passed(e, text);
+      else if (personsLines.line(e, of)) add(text, Date.parse(e.ts));
+    }
+    return out;
+  };
+  /** D1237: what the partner said and opened since a report (a step it already gave away is nobody's no more), and what the person last said there. */
+  const sinceReport = (id: string, seq: number) => {
+    const after = log.read({ fromSeq: seq + 1, limit: 200, kinds: ["ai_msg", "task_open"] });
+    const told = after.flatMap((e) => (e.kind === "ai_msg" && ((e.body as Bodies["ai_msg"]).aboutTask === id || (e.body as Bodies["ai_msg"]).replyTo === seq) ? [(e.body as Bodies["ai_msg"]).text] : []));
+    // Another partner's work is that partner's: neither its name nor the fact of it goes into this one's reading.
+    const opened = after.flatMap((e) => (e.kind === "task_open" && conversationOfTask((e.body as Bodies["task_open"]).taskId) === conversationOfTask(id) ? [(e.body as Bodies["task_open"]).title] : []));
+    const began = log.read({ stream: `task:${id}`, kinds: ["task_open"], fromSeq: 0, limit: 1 })[0]?.seq ?? seq;
+    const title = tasks.get(id)?.title?.trim() ?? "";
+    const chat = chatFor(
+      log.read({ stream: conversationOfTask(id), kinds: ["user_msg"], fromSeq: began + 1, limit: Number.MAX_SAFE_INTEGER }).flatMap((e) => {
+        const text = piecesOf(e.body as Bodies["user_msg"]).map((x) => x.text).join("\n");
+        // A reply, a quote or a mention carries the task's id; else its name in their words.
+        return text ? [{ at: e.ts.slice(0, 16), text, about: JSON.stringify(e.body).includes(`"${id}"`) || (title.length > 3 && text.includes(title)) }] : [];
+      }),
+    );
+    return { ...(told.length ? { told } : {}), ...(opened.length ? { opened } : {}), ...(chat.length ? { chat } : {}) };
+  };
   const ranFor = new Map<string, number>();
   let frontReady: HarnessAsk | undefined;
   let bringRef: BringFiles | undefined;
@@ -2036,7 +2099,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   log.subscribe((e) => subjects.onEvent(e));
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line per report for the task's row. The
   // asker is set once the runner exists (below); until then reports wait in its queue.
-  const gists: Gists = createGists({ log, ...(opts.gists?.ask ? { ask: opts.gists.ask } : {}) });
+  const gists: Gists = createGists({ log, ...(opts.gists?.ask ? { ask: opts.gists.ask } : {}),
+    // D1237: a done report nothing else reads is read for a step it names, in the same call.
+    handed: (id) => (nextSteps?.readsDone(id) ? { asked: (log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined)?.brief ?? "", said: wordsHeld(id).map((x) => x.text) } : undefined),
+  });
   log.subscribe((e) => gists.onEvent(e));
   // D1226: a name for every task that came with none; its asker is set once the runner exists.
   const taskNames = createTaskNames({ log, tasks, ...(opts.names?.settleMs !== undefined ? { settleMs: opts.names.settleMs } : {}) });
@@ -3654,7 +3720,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),
     waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), reason: w.reason, ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}) })),
-    said: (id) => whatHolds(keeps.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(),
+    said: wordsHeld,
+    since: sinceReport,
+    chatAt: (id) => log.read({ stream: conversationOfTask(id), kinds: ["user_msg"], limit: 1 })[0]?.seq ?? 0,
+    own: ownSaid,
+    line: (e, id) => personsLines.line(e, whose.ofTask(id)),
+    looksOnly: (id) => !!(log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 1 })[0]?.body as Bodies["task_open"] | undefined)?.readyCheck,
     local: async (id) => {
       const at = await runner?.onlyHere?.(id);
       work.talk.saw(id, commitOf(at));
@@ -6090,7 +6161,13 @@ export function startCore(opts: CoreOptions = {}): Core {
           keepsRef?.setMovingAsk(keepMovingAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "keep-moving", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // D1214: what comes next for work that stopped, and whose step it is.
         if (!opts.nextAsk && process.env.NODE_ENV !== "test")
-          setNextAsk(nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+{
+          const system = "You answer with one JSON object and nothing else. You never use tools.";
+          const usual = nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system }));
+          // D1237: finished work is pushed on only when the partner's own model says so too: the small one was wrong for one report in twenty.
+          const left = nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: false, dir: "done-left", timeoutMs: ASK_READ_MS, system }));
+          setNextAsk((f) => (f.when === "done" ? left : usual)(f));
+        }
         // The things a big piece of work consists of, and how each stands.
         if ((pieces || shadow) && !opts.pieces?.ask && process.env.NODE_ENV !== "test")
           (pieces ?? shadow!).setAsk(piecesAsk(createHarnessAsk({ onUsed: shadow?.used ?? lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "pieces", timeoutMs: 300_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
