@@ -31389,3 +31389,62 @@ html.kb body { touch-action: none; }
   .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set { animation: none; }
   .mv-bar i, .mv-heard { transition: none; }
 }
+/* ---------- A task's list (one-work.md §13): the line on top of its talk, the panel's page, what the talk says ---------- */
+.work-bar {
+  flex: none;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--s3) max(var(--s4), calc((100% - 40rem) / 2)) var(--s3);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-align: start;
+}
+button.work-bar { cursor: pointer; }
+.wbar-l { display: flex; align-items: flex-start; gap: var(--s3); }
+.wbar-l > .rmark { margin-top: 3px; }
+.wbar-t { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); line-height: 1.5; }
+.wbar-t b { font-size: var(--body); font-weight: 700; font-variant-numeric: tabular-nums; }
+.wbar-t > span { min-width: 0; font-size: var(--sm); color: var(--ink-soft); overflow-wrap: anywhere; }
+.wbar-see { flex: none; display: flex; align-items: center; gap: 2px; min-height: 24px; font-size: var(--sm); font-weight: 600; color: var(--ink-soft); }
+.beads { display: flex; gap: 3px; margin-top: var(--s2); }
+.beads i { flex: 1 1 0; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink-muted) 22%, transparent); }
+.beads .d { background: var(--done-dot); }
+.beads .w { background: var(--working-dot); }
+.work-list { display: flex; flex-direction: column; gap: var(--s4); padding-bottom: var(--s4); }
+.work-list .sec-head { margin: 0 0 4px; }
+.work-list > .bench-note { margin: 0; padding-inline: 4px; }
+.things { background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 var(--ledge) 0 var(--line-2); overflow: hidden; }
+.things > .thing + .thing, .things > .dc-fold { border-top: 1px solid var(--line-soft); }
+.things > .dc-fold:first-child { border-top: 0; }
+.thing-row { display: flex; align-items: flex-start; gap: var(--s3); width: 100%; min-height: 44px; padding: 10px var(--s4); text-align: start; color: var(--ink); cursor: pointer; }
+.thing-row > .rmark { margin-top: 3px; }
+.thing-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.thing-row b { font-size: var(--md); font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.thing-row small { font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; overflow-wrap: anywhere; }
+.thing.quiet b { font-weight: 600; }
+.thing.quiet small { color: var(--ink-muted); }
+.thing-row > .chev-g { flex: none; margin-top: 5px; color: var(--ink-muted); }
+.thing-in { padding: 0 var(--s4) var(--s3) calc(var(--s4) + 18px + var(--s3)); display: flex; flex-direction: column; gap: var(--s3); animation: dc-enter 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.thing-in p { margin: 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
+.thing-in p small { display: block; font-size: var(--xs); color: var(--ink-muted); }
+.thing-in .btns { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
+.thing-in .btns:empty { display: none; }
+.things .dc-fold { margin: 0; padding: 0; }
+.things .dc-fold-row { min-height: 44px; padding: 0 var(--s4); border-radius: 0; }
+.things .dc-fold-row b { font-weight: 600; font-size: var(--md); }
+.things .dc-fold-body > .thing { border-top: 1px solid var(--line-soft); }
+.decided { list-style: none; margin: 0; padding: 0 var(--s4) var(--s3); display: flex; flex-direction: column; gap: var(--s2); }
+.decided li { font-size: var(--sm); line-height: 1.55; color: var(--ink-soft); overflow-wrap: anywhere; }
+.list-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s3); margin: var(--s2) 0; font-size: var(--sm); line-height: 1.55; color: var(--ink-muted); }
+.list-says > span { min-width: 0; text-wrap: pretty; }
+.list-says time { font-size: var(--xs); font-variant-numeric: tabular-nums; }
+@media (hover: hover), (any-hover: hover) {
+  .thing-row:hover, button.work-bar:hover { background: var(--row-hover); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .thing-in { animation: none; }
+}
+/* On a phone the list covers the talk, never the box: speaking stays in the one place it always was. */
+:has(> .bench.by-box) > .composer-wrap { position: relative; z-index: 51; background: var(--bg-deep); }
+.bench.by-box .page-list { padding-bottom: 140px; }

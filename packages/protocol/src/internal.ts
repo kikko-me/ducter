@@ -1548,6 +1548,8 @@ export interface Runner {
   // with another model or effort (D282) keeps its native session: it reopens with them for the
   // next turn. ok:false with a user-facing message when it can't. own: Ducter's own idea, nobody's ask (D1155).
   switchBody?(taskId: string, harness: string, model?: string, effort?: string, o?: { own?: boolean }): Promise<{ ok: boolean; message?: string }>;
+  /** Its session doesn't move when called: it is let go (kept on disk), and the next words begin a new one of the same agent from the record. */
+  renew?(taskId: string): Promise<{ ok: boolean; message?: string }>;
   /**
    * Optional (D820, where.md §21): the same agent and model on another of its accounts on the
    * same computer (slot 2, 3…; undefined: the person's own). The session file is carried into that

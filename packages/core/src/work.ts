@@ -104,6 +104,11 @@ export interface WorkOptions {
   saidSinceStop?: (taskId: string, seq: number) => boolean;
   /** Where the person's word is that opened this partner's turn. */
   turnWord?: (persona?: string, taskId?: string) => number | undefined;
+  /** Work with a list: its check alone starts it again (piece-check.ts), and its own timers share that budget. */
+  listed?: (taskId: string) => boolean;
+  /** Such work, while something is left on its list or unread: no loop ends it, and the person who does puts it down. */
+  unfinished?: (taskId: string) => boolean;
+  wakesSpent?: (taskId: string) => number | undefined;
   /** D1214: a wait's look that ran and found it not over yet. */
   looked?: (w: Bodies["waiter"], since?: string) => void;
   /** D1164: a task paused after stopping again and again without a report, and the person's tap that ends it (stalls.ts). */
@@ -439,7 +444,7 @@ export function createWork(o: WorkOptions): Work {
   /** The person asked for this wait after they stopped the task, or after it was paused: what it brings starts the task (`wanted`, D1229). */
   const goesOn = (w: Bodies["waiter"]): boolean => !!w.taskId && !!w.said && (o.saidSinceStop?.(w.taskId, w.said) ?? true);
   // D982: a task's own timer is held while the task waits on a person (never a round someone asked for).
-  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (w) => !goesOn(w) && !!o.stalls?.paused(w.taskId!), driven: (id) => untils.drives(id), forced: (id) => loops.isForced(id) }) : undefined;
+  const quiet = o.waitsOnPerson ? createQuietWait({ waitsOnPerson: o.waitsOnPerson, ...(o.waitsElsewhere ? { elsewhere: o.waitsElsewhere } : {}), paused: (w) => !goesOn(w) && !!o.stalls?.paused(w.taskId!), driven: (id) => untils.drives(id) && !o.listed?.(id), ...(o.wakesSpent ? { spent: o.wakesSpent } : {}), forced: (id) => loops.isForced(id) }) : undefined;
   const waiters = createWaiters({ log, clock: o.clock, check, readEvent, fetchWatch, minEveryMs: o.minEveryMs, judgeMinMs: o.judgeMinMs, restartLookMs: o.restartLookMs, ...(o.looked ? { looked: o.looked } : {}), ...(quiet ? { hold: (w: Bodies["waiter"], again?: boolean) => quiet.hold(w, again) } : {}) });
   /**
    * D1225: what a task waits for that is real and hasn't answered: a look or an event it set, the checks on its
@@ -465,7 +470,7 @@ export function createWork(o: WorkOptions): Work {
     for (const b of way.values()) if (b.state === "coming" && b.by?.taskId === taskId) return `"${tasks.get(b.taskId)?.title ?? b.taskId}"`;
     return undefined;
   };
-  const untils = createUntils({ log, tasks, runner: o.runner, waitsFor, check, ...(o.clock ? { clock: o.clock } : {}) });
+  const untils = createUntils({ log, tasks, runner: o.runner, waitsFor, check, ...(o.listed ? { listed: o.listed } : {}), ...(o.clock ? { clock: o.clock } : {}) });
   let keepRules: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing", lang?: LangTag) => string | undefined) | undefined;
   let keepGoal: ((routineId: string) => string | undefined) | undefined;
   let keepGoOn: ((routineId: string, reports: string[]) => Promise<boolean>) | undefined;
@@ -496,7 +501,7 @@ export function createWork(o: WorkOptions): Work {
       return new Date(ms).toISOString().slice(11, 16);
     }
   };
-  const loops = createLoops({ held: (id) => holds(id, "rhythm"), log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
+  const loops = createLoops({ ...(o.unfinished ? { listed: o.unfinished } : {}), held: (id) => holds(id, "rhythm"), log, tasks, waiters, runner: o.runner, workers: o.workers, clock: o.clock, lang: o.lang, defaultZone: o.defaultZone, ...(o.zone ? { zone: o.zone } : {}), zoneKnown: () => (o.zone ? (() => { try { return typeof o.zone() === "string"; } catch { return false; } })() : true), ...(o.loopsWhere ? { where: o.loopsWhere } : {}), ...(o.roundOf ? { roundOf: o.roundOf } : {}), ...(o.stalls ? { asked: (id: string) => void (o.stalls!.paused(id) && o.stalls!.asked(id)) } : {}) });
 
   /** D483: what a wait's last looks saw (they are logged only when what they saw changed), oldest first. */
   const looksOf = (w: Bodies["waiter"]): string => {
@@ -1068,13 +1073,13 @@ export function createWork(o: WorkOptions): Work {
     setKeepGoOn: (f) => void (keepGoOn = f),
     setAppNote: (f) => void (appNote = f),
     setSettledNote: (f) => void (settledNote = f),
-    endTask: (taskId, reason) => endTaskByPerson({ log, tasks, waiters, loops, ...(o.runner() ? { drop: async (id: string) => { await o.runner()?.drop(id); } } : {}) }, taskId, reason),
+    endTask: (taskId, reason) => endTaskByPerson({ log, tasks, waiters, loops, ...(o.unfinished ? { unfinished: o.unfinished } : {}), ...(o.runner() ? { drop: async (id: string) => { await o.runner()?.drop(id); } } : {}) }, taskId, reason),
     frames: {
       zone: (tz) => routines.setUserZone(tz),
       waiter: (id, action) => (action === "look" ? waiters.look(id) : action === "rearm" ? Promise.resolve(waiters.rearm(id)) : action === "handoff" ? Promise.resolve(false) : Promise.resolve(waiters.cancel(id, { by: "user" }))),
       routine: (id, action) => (action === "pause" ? routines.pause(id, "user", "asked") : action === "resume" ? routines.resume(id) : routines.end(id)),
       until: (id) => untils.stop(id, "user"),
-      end: (taskId) => endTaskByPerson({ log, tasks, waiters, loops, ...(o.runner() ? { drop: async (id: string) => { await o.runner()?.drop(id); } } : {}) }, taskId),
+      end: (taskId) => endTaskByPerson({ log, tasks, waiters, loops, ...(o.unfinished ? { unfinished: o.unfinished } : {}), ...(o.runner() ? { drop: async (id: string) => { await o.runner()?.drop(id); } } : {}) }, taskId),
     },
     decorate(on) {
       const views = new Map(waiters.views().map((v) => [v.waiterId, v]));

@@ -9,6 +9,7 @@
 import type { Bodies, CantStart, LogEvent, OwnedFact } from "./index.ts";
 import type { MediaRef } from "./media.ts";
 import { redact } from "./redact.ts";
+import { listSaid, type ListSaid } from "./pieces.ts";
 import { splitLineQuotes, type SentLine } from "./line-quote.ts";
 import { briefShown } from "./brief-shown.ts";
 import { type Marked, readMarks } from "./marked-note.ts";
@@ -106,6 +107,8 @@ export type Block =
    * is that line as logged, keys hidden, shown only on a tap for an error; `bad` = something failed.
    */
   | { k: "note"; seq: number; say: NoteSay; name?: string; text: string; bad?: boolean; effort?: string; from?: number; to?: number; at?: string; cant?: CantStart; tries?: number; reported?: string; refusal?: Refusal }
+  /** What the talk says of the task's list (pieces.ts): it came, it grew, the work went on after a stop. */
+  | { k: "list"; seq: number; said: ListSaid }
   /** The agent's plan (D268): one per task, where it first wrote it, holding its latest items. */
   | { k: "plan"; seq: number; items: PlanItem[] }
   /**
@@ -686,6 +689,12 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
         else out.push({ k: "saved", seq: ev.seq });
         break;
       }
+      case "pieces":
+      case "piece_check": {
+        const said = listSaid(ev);
+        if (said) out.push({ k: "list", seq: ev.seq, said });
+        break;
+      }
       case "owned_news": {
         // D677: what the PR watch just told it, as facts, on the words it was told in (logged just
         // before this; the agent may have begun its turn in between).
@@ -862,7 +871,8 @@ export function quietRuns(events: LogEvent[]): QuietRun[] {
       wake = { seq: ev.seq, ts: ev.ts };
       continue;
     }
-    if (p) loud = true;
+    // What the talk says of the list (it grew, a tick was taken back, it goes on again) is news.
+    if (p || listSaid(ev)) loud = true;
     if (ev.kind === "task_event") {
       const tool = (ev.body as Bodies["task_event"]).tool;
       if (tool && /(^|__)review_report$/.test(tool.name)) {

@@ -541,6 +541,67 @@ export function StepRow({ mark, title, sub, open, onClick }: { mark: ComponentCh
   );
 }
 
+/** One thing on a task's list (one-work.md §13): its mark, its name, its one line; open, what is under it. The Mac's markRow. */
+export function MarkRow({ mark, title, line, quiet, open, onClick, children }: { mark: ComponentChildren; title: string; line?: string; quiet?: boolean; open: boolean; onClick: () => void; children?: ComponentChildren }) {
+  return (
+    <div class={`thing${quiet ? " quiet" : ""}`}>
+      <button type="button" class="thing-row" aria-expanded={open} onClick={onClick}>
+        {mark}
+        <span class="grow">
+          <b>{title}</b>
+          {line && <small>{line}</small>}
+        </span>
+        <Chev open={open} />
+      </button>
+      {open && <div class="thing-in">{children}</div>}
+    </div>
+  );
+}
+
+/** How far a task with a list is, on top of its talk: its mark, the count, what is worked on, one bead a thing. A
+ *  button where the list isn't beside it. The Mac's listLineRow. */
+export function ListLineRow(p: { mark: ComponentChildren; lead: string; sub?: string; done: number; now: number; total: number; open?: { label: string; about: string; go: () => void } }) {
+  const inner = (
+    <>
+      <span class="wbar-l">
+        {p.mark}
+        <span class="wbar-t">
+          <b>{p.lead}</b>
+          {p.sub && <span>{p.sub}</span>}
+        </span>
+        {p.open && (
+          <span class="wbar-see">
+            {p.open.label}
+            <Chev />
+          </span>
+        )}
+      </span>
+      {p.total > BEADS ? (
+        <span class="beads whole" aria-hidden="true">
+          <i class="d" style={{ flexGrow: p.done }} />
+          <i class="w" style={{ flexGrow: p.now }} />
+          <i style={{ flexGrow: Math.max(0, p.total - p.done - p.now) }} />
+        </span>
+      ) : (
+        <span class="beads" aria-hidden="true">
+          {Array.from({ length: p.total }, (_, i) => (
+            <i key={i} class={i < p.done ? "d" : i < p.done + p.now ? "w" : ""} />
+          ))}
+        </span>
+      )}
+    </>
+  );
+  return p.open ? (
+    <button type="button" class="work-bar" aria-label={p.open.about} onClick={p.open.go}>
+      {inner}
+    </button>
+  ) : (
+    <div class="work-bar">{inner}</div>
+  );
+}
+/** Past this many a bead is too thin to see on a phone: one bar in three lengths. */
+const BEADS = 40;
+
 /**
  * D664: one live step of a setup checklist (Nowledge Mem's). Its mark on the step number's sunken
  * disc says how it stands: the number while it is next or later, a drawn check when a fact says it

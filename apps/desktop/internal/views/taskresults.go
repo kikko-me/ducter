@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -147,8 +148,23 @@ func resultsOf(events []protocol.LogEvent) taskResults {
 		run.Keys = append(run.Keys, t.seq)
 		run.Times = append(run.Times, t.ts)
 	}
+	// The task has a list: what Ducter opens a turn for is the next thing on it, never the same result once more.
+	// Also before the list came: the reports it was sorted from name different things.
+	listed := slices.ContainsFunc(events, func(e protocol.LogEvent) bool {
+		s := protocol.ListSaidOf(string(e.Kind), e.Body)
+		return s != nil && s.Say == "list"
+	})
 	for i := range events {
 		ev := &events[i]
+		if said := protocol.ListSaidOf(string(ev.Kind), ev.Body); ev.Kind == "pieces" {
+			if said != nil && (said.Say == "list" || said.Say == "off") {
+				listed = said.Say == "list"
+			}
+			if listed && turn != nil {
+				turn.loud = true
+			}
+			continue
+		}
 		body, _ := ev.Typed()
 		switch b := body.(type) {
 		case *protocol.TaskOpen:
@@ -186,7 +202,7 @@ func resultsOf(events []protocol.LogEvent) taskResults {
 			same := last != nil && reflect.DeepEqual(*last, f)
 			// The same facts after work in its turn (an edit, a review that
 			// found a change) are not a restatement.
-			if same && (turn == nil || !turn.loud) {
+			if same && !listed && (turn == nil || !turn.loud) {
 				r.again[ev.Seq] = true
 			}
 			if turn != nil {
@@ -205,7 +221,7 @@ func resultsOf(events []protocol.LogEvent) taskResults {
 		case *protocol.TaskEvent:
 			if p, ok := promptOf(ev, briefed); ok {
 				end()
-				turn = &turnAt{seq: ev.Seq, ts: ev.TS, ducter: p.K == "wake" || p.K == "told" || p.K == "partner"}
+				turn = &turnAt{seq: ev.Seq, ts: ev.TS, ducter: p.K == "wake" || p.K == "told" || p.K == "partner", loud: listed}
 				continue
 			}
 			// A change made in the turn is work, never a restatement; nor is a

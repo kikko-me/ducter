@@ -24,7 +24,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { describeTrigger } from "./schedule.ts";
 import { randomBytes } from "node:crypto";
 import { isAuto, lookKind, pinHolds, githubRepoOfUrl, prLink, pushLineNeeded, readBack, runThreadWords } from "@ducter/protocol";
-import { APP_SANDBOX, accountKey, accountOfKey, moreAccounts, tasksOn, appCsp, appTasks, HARNESSES, HARNESS_IDS, TASK_STEP_ACTIONS, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL,MEM_CONNECT_TOOLS, agentBack, fill, harnessName, normalizeTag, sameComputer, pickTag, taskAgentError, words, type Bodies, type KeepBody, type HarnessId, type LangTag, type HelperWork, type LogEvent, type OnHand, type PartnerAsk, type Place, type StandingAction, type TaskCard, type TaskNeeds, type MoveControl, type MoveState } from "@ducter/protocol";
+import { APP_SANDBOX, accountKey, accountOfKey, moreAccounts, tasksOn, appCsp, appTasks, HARNESSES, HARNESS_IDS, TASK_STEP_ACTIONS, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL,MEM_CONNECT_TOOLS, agentBack, fill, harnessName, normalizeTag, taskListLine, taskListView, type TaskListView, sameComputer, pickTag, taskAgentError, words, type Bodies, type KeepBody, type HarnessId, type LangTag, type HelperWork, type LogEvent, type OnHand, type PartnerAsk, type Place, type StandingAction, type TaskCard, type TaskNeeds, type MoveControl, type MoveState } from "@ducter/protocol";
 import { intlLocale, talkLang } from "./lang.ts";
 import { askComputer } from "./ask-computer.ts";
 import { isOldOp, type CoreApi, type ListedModel, type MemIdentity, type MemLookPort, type NativeEntry, type Partner, type Runner, type TaskMemoryPort } from "@ducter/protocol/src/internal.ts";
@@ -75,6 +75,9 @@ import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import { kindOf, type Waiters } from "./waiters.ts";
 import { nextAsk, type NextAsk } from "./next-ask.ts";
 import { createNextSteps, type NextSteps } from "./next-step.ts";
+import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
+import { createPieces, type Pieces } from "./pieces.ts";
+import { piecesAsk } from "./pieces-ask.ts";
 import { createWork, type Work } from "./work.ts";
 import { WORK_SYSTEM } from "./straight-read.ts";
 import { folderQuestion, IN_FOLDER, theirWords } from "./folder-read.ts";
@@ -550,6 +553,8 @@ export interface CoreOptions {
   readyJudge?: ReadyJudge;
   /** D1214: what comes next for work that stopped (a fake in tests). */
   nextAsk?: NextAsk;
+  /** The list a big piece of work is held to (one-work.md §13): off unless `on` or DUCTER_PIECES=on; `ask` is a fake in tests. */
+  pieces?: { on?: boolean; /** its check acts too (piece-check.ts): off unless this or DUCTER_PIECES_CHECK=on */ check?: boolean; ask?: import("./pieces-ask.ts").PiecesAsk };
   /** D1220: reads what of a message holds (tests pass a fake; none: every message stays whole). */
   holdsAsk?: HoldsAsk;
   keeps?: { /** D1225: work only its own list, or the person, ends (a fake in tests). */ listed?: (taskId: string) => boolean; /** D1221 */ wordsAsk?: import("./auto-words.ts").KeepWordsAsk; endAsk?: import("./keeps.ts").KeepEndAsk; roundAsk?: import("./keeps.ts").KeepRoundAsk; movingAsk?: import("./keeps.ts").KeepMovingAsk; rulesAsk?: import("./keeps.ts").KeepRulesAsk; /** D989 (#579): the cheap model that rewrites a routine's brief when the words change. */ briefAsk?: import("./keeps.ts").KeepBriefAsk; /** Experiment (research/277): the examples judge (a fake in tests). */ exampleJudge?: import("./keep-examples.ts").ExampleJudge; /** D650: the read a testable end runs (a fake in tests). */ endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>; /** D829 (research/266): how a Keep's file is read (a fake in tests; the home's gh otherwise). */ specRead?: import("./keep-specs.ts").SpecReader; specEveryMs?: number; /** D831: the writes (pull requests, statuses); a fake in tests. */ specGit?: import("./auto-git.ts").AutoGit; /** D831: this computer's keeper login (tests pass one; absent: `gh api user`). */ specLogin?: () => Promise<string | undefined>; /** D831 (brief e §3): other Ducters this home knows of (a bare `runs-on` login is then ambiguous). */ specOtherDucters?: () => string[]; /** D854: how an Auto's check runs (a fake in tests; a checkout under the data folder otherwise). */ checkExec?: import("./auto-check.ts").CheckExec; /** D890: sweep bound Autos for a Ready check (default: on, off under test). */ readySweep?: boolean; /** D950: how the home writes a gate pin line here (a fake in tests; under test without one, nothing is written). */ pinWrite?: (line: string) => { ok: true } | { ok: false; error: string } };
@@ -580,6 +585,11 @@ export interface CoreOptions {
 }
 
 export interface Core extends CoreApi {
+  /** The list a big piece of work is held to, and the check that it goes on; absent while the switch is off. */
+  pieces?: import("./pieces.ts").Pieces;
+  pieceCheck?: PieceCheck;
+  /** The list as clients get it. */
+  taskListOf?(taskId: string): TaskListView | undefined;
   /** D277: a chat app reaches the person now (a Mac app's iMessage bridge says on). */
   channelUp(via: string): boolean;
   /** D226: the harness and model the partner thinks with now (triage, the bar and the cheap judge use it). */
@@ -1063,7 +1073,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     defaultDelayMs: opts.defaultDelayMs ?? (Number(process.env.DUCTER_DECISION_DEFAULT_MS) || undefined),
     delayMs: () => settings.defaultAfterMs(),
     asksFirst: (taskId) => !!standingRef?.asksFirst(taskId), // D1222
-    holds: (taskId) => Boolean(workRef?.untils.active(taskId)),
+    holds: (taskId) => Boolean(workRef?.untils.active(taskId) || pieceCheckRef?.drives(taskId)),
     rests: (taskId) => Boolean(workRef?.waiters.views().some((w) => w.taskId === taskId && w.state === "armed" && (w.check || w.event || w.watch || w.judge || w.wakes === "task"))),
     keeps: (taskId) => Boolean(workRef?.loops.keeps(taskId)),
     awaits: (taskId) => workRef?.waiters.views().find((w) => w.taskId === taskId && w.state === "armed" && !w.limit && !w.watch && (w.check || w.event || w.judge))?.reason,
@@ -1266,6 +1276,21 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
   };
   let nextSteps: NextSteps | undefined;
+  let pieceCheckRef: PieceCheck | undefined; // set below, with what it needs
+  let pieceListsRef: Pieces | undefined;
+  /** Its list as a person sees it; undefined: it has none. */
+  const listViewOf = (id: string): TaskListView | undefined => {
+    if (!pieceListsRef?.isShown(id)) return undefined;
+    const rest = pieceCheckRef?.state(id).rest ?? "working";
+    const seen = pieceListsRef.seen(id);
+    return taskListView(id, pieceListsRef.of(id), {
+      ...(seen ? { seen } : {}),
+      rest: rest === "round" ? "working" : rest === "limit" ? "waiting" : rest,
+      now: rest === "away" ? [] : pieceListsRef.now(id),
+      who: (t) => ((c) => c && (c.harnessName ?? harnessName(c.harness)))(tasks.get(t)),
+      decided: whatHolds(keepsRef?.wordsOf(id) ?? []).filter((w) => w.own).slice(0, 12).map((w) => ({ at: w.at, text: w.text.slice(0, 400) })),
+    });
+  };
   const ranFor = new Map<string, number>();
   let bringRef: BringFiles | undefined;
   const work = createWork({
@@ -1280,6 +1305,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     waitsElsewhere: (taskId) => !!nextSteps?.waitsElsewhere(taskId),
     saidSinceStop: (taskId, seq) => nextSteps?.saidSinceStop(taskId, seq) ?? true,
     turnWord: (p, taskId) => api.turnWords!.get(p ?? persona.id)?.(taskId),
+    listed: (taskId) => !!pieceCheckRef?.drives(taskId),
+    unfinished: (taskId) => !!pieceCheckRef?.unfinished(taskId),
+    wakesSpent: (taskId) => pieceCheckRef?.spent(taskId),
     // D1214: a program that runs on for hours is said with how long: the list hears each hour, though the look saw nothing new.
     looked: (w, since) => {
       const n = w.taskId && watchesOwnProgram(w.check, tasks.get(w.taskId)?.place ?? { kind: "none" }) ? longRun(since, clock.now()) : 0;
@@ -1630,6 +1658,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     const pins = sidebar.view().pins;
     const folded = foldedUnder(o.tasks, holder, (id) => pinHolds(pins, id, taskGroups.of(id)?.id)); // D1137
     const withHolders = o.tasks.map((c) => {
+      // What only helps with work that has a list stands under it, at work or not; a question of its own still stands.
+      const whole = c.attention === "needs_you" || c.pendingDecisionId ? undefined : pieceListsRef?.under(c.taskId);
+      if (whole) return { ...c, heldUnder: { ref: "", taskId: whole.taskId } };
+      const line = pieceListsRef?.isShown(c.taskId) ? listViewOf(c.taskId) : undefined;
+      if (line) c = { ...c, list: taskListLine(line) };
       const h = holder.byTask.get(c.taskId);
       if (!h) return c;
       if (h.holder) return { ...c, ...(h.attrs.length ? { holders: h.attrs } : {}) };
@@ -3538,7 +3571,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return at;
     },
     // A question in its chat thread (D982) has no card, and is a question all the same.
-    held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
+    held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id) || !!pieceCheckRef?.drives(id),
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
     finishes: (pr, head) => !!finishRef?.handles(pr, head), // D1227
@@ -3550,6 +3583,30 @@ export function startCore(opts: CoreOptions = {}): Core {
     live: () => tasks.list().filter((c) => !["done", "dropped", "failed"].includes(c.attention)).map((c) => c.taskId),
     said: (id) => keeps.wordsOf(id),
   });
+  // One list for a big piece of work (one-work.md §13); its check acts only with a switch of its own (§14). Off: nothing of it exists.
+  const pieces = (opts.pieces?.on ?? process.env.DUCTER_PIECES === "on")
+    ? createPieces({ log, tasks, clock: workClock, zone: () => zone(), stopped: (id) => steps.stoppedAt(id), said: (id) => keeps.wordsOf(id).flatMap(({ seq, at, text, own, note }) => (note ? [] : [{ seq, at, text, own }])).reverse(), endless: (id) => !!work.routines.ofTask(id) || ((k) => !!k && (k.life === "on" || k.life === "paused") && dutyOf(k) === "standing")(((x) => x && keeps.get(x.id))(keeps.ofTask(id))) })
+    : undefined;
+  if (pieces) {
+    pieceListsRef = pieces;
+    pieceCheckRef = createPieceCheck({
+      log, tasks, pieces, decisions, clock: workClock, acts: opts.pieces?.check ?? process.env.DUCTER_PIECES_CHECK === "on",
+      runner: () => runner,
+      lang: () => langNow(),
+      waits: (id) => work.waiters.views().filter((w) => w.taskId === id && w.state === "armed").map((w) => ({ id: w.waiterId, kind: kindOf(w), ...(w.limit ? { limit: true } : {}), ...(w.at ? { at: w.at } : {}), ...(w.until ? { until: w.until } : {}), ...(w.armedAt ? { since: w.armedAt } : {}) })),
+      online: (id) => ((d) => !d || d === "local" || !!workersRef?.link(d)?.online())(tasks.get(id)?.place.device),
+      held: (id) => !!channelDoorRef?.asksPerson(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
+      goal: (id) => work.untils.goal(id),
+      finish: (id, say) => void (work.untils.stop(id, "met") || (say && log.append({ stream: `task:${id}`, origin: "system", kind: "report", body: { taskId: id, state: "done", summary: say, questions: [], evidence: [] }, ...((p) => (p ? { persona: p } : {}))(tasks.get(id)?.persona) } as never)), tasks.setState(id, "done", tasks.get(id)!.residency)),
+      renew: async (id) => !!(await runner?.renew?.(id))?.ok,
+      other: async (id) => ((to) => to && { name: harnessName(to.harness), take: () => loadout.switchTask(id, to.harness, to.model, runner).then((r) => r.ok) })(await limitWaits.handTo(id, tasks.get(id)?.harness ?? "")),
+    });
+    pieceCheckRef.onRest(() => onHandChanged());
+    tasks.setUnfinished((id) => !!pieceCheckRef?.unfinished(id));
+    if (opts.pieces?.ask) pieces.setAsk(opts.pieces.ask);
+    log.subscribe((e) => void (e.kind === "pieces" && onHandChanged()));
+    Object.assign(api, { pieces, pieceCheck: pieceCheckRef, taskListOf: listViewOf });
+  }
   const setNextAsk = (a: NextAsk) => (steps.setAsk(a), keeps.setNext({ ask: steps.ask, read: steps.read }));
   let keepSync = false;
   const syncKeeps = () => {
@@ -4286,7 +4343,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     partners,
     customFigures,
     removePartner: (id: string) => removeOther(id),
-    core: api, settlePins, going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });
+    core: api, settlePins, going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, taskList: { onRest: (fn: () => void) => pieceCheckRef?.onRest(fn) ?? (() => {}), visit: (id: string) => pieceListsRef?.visit(id), of: listViewOf, whole: (id: string) => pieceListsRef?.under(id)?.taskId ?? id, act: (id: string, op: "off" | "on" | "good" | "again", item?: string) => !pieceListsRef ? false : op === "good" || op === "again" ? pieceListsRef.of(id).pieces.some((p) => p.id === item) && (pieceListsRef.say(id, item!, op === "good"), true) : (pieceListsRef.setList(id, op === "on"), true) }, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });
   handsets.onChange(() => (devicesView?.changed(), ws.onHandChanged()));
   onHandChanged = ws.onHandChanged;
   wsUp = true;
@@ -4386,6 +4443,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
   });
   workersRef = workers;
+  workers.onChange(() => pieceCheckRef?.sweep()); // its computer went or came back: the list says so now
   api.workers = workers; // the runner places tasks on workers through this (runner/src/remote.ts)
   // D148: the newest release (no network in tests unless a feed is given) and updating in place.
   const u = opts.update ?? {};
@@ -5767,6 +5825,9 @@ export function startCore(opts: CoreOptions = {}): Core {
         // D1214: what comes next for work that stopped, and whose step it is.
         if (!opts.nextAsk && process.env.NODE_ENV !== "test")
           setNextAsk(nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+        // The things a big piece of work consists of, and how each stands.
+        if (pieces && !opts.pieces?.ask && process.env.NODE_ENV !== "test")
+          pieces.setAsk(piecesAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "pieces", timeoutMs: 300_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // D1220: what of a message a task is still held to after its step.
         if (!opts.holdsAsk && process.env.NODE_ENV !== "test")
           holds.setAsk(holdsAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "said-read", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
@@ -5931,6 +5992,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       holdings.stop();
       closeLoopRepair.stop();
       steps.stop();
+      pieceCheckRef?.stop();
+      pieces?.stop();
       work.stop();
       prMerges.stop();
       limitWaits.stop();

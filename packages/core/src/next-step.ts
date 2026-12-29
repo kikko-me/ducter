@@ -95,6 +95,8 @@ export interface NextSteps {
   stoppedByThem(taskId: string): boolean;
   /** Whether what they said there came after the Stop that stands, or after it was paused (D1229). */
   saidSinceStop(taskId: string, seq: number): boolean;
+  /** Where in the Log they last did so and didn't take it back; 0: nowhere. */
+  stoppedAt(taskId: string): number;
   /** Something outside its record changed whose step it is: looked at again, when it rests. */
   again(taskId: string): void;
   /** Every step left is another's, and news Ducter watches for will say it came: its own timer adds nothing. */
@@ -267,10 +269,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   /** Their last words to it, or their last answer to a question of its. */
   const lastWord = (taskId: string) => Math.max(o.said(taskId).reduce((n, x) => Math.max(n, x.seq), 0), theirs.get(taskId) ?? 0);
   /** The person stopped, paused or ended it and has said nothing to it since. */
-  const stoppedByThem = (taskId: string): boolean => {
-    const at = lastStop(taskId);
-    return at > 0 && at > lastWord(taskId);
-  };
+  const stoppedAt = (taskId: string): number => lastStop(taskId);
+  const stoppedByThem = (taskId: string): boolean => ((at) => at > 0 && at > lastWord(taskId))(stoppedAt(taskId));
 
   /** D1222: those questions stay kept until they say something. */
   const keptOf = (taskId: string): Kept[] => ((from) => (kept.get(taskId) ?? []).filter((k) => k.seq > from))(lastWord(taskId));
@@ -567,6 +567,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     read: async (taskId, more) => (more ? ((f) => f && read(taskId, { ...f, ...more }))(await facts(taskId)) : read(taskId)),
     stoppedByThem,
     saidSinceStop,
+    stoppedAt,
     again,
     waitsElsewhere(taskId) {
       const l = reads.get(taskId);

@@ -87,7 +87,7 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   offer: "read", form: "read", record: "read", media: "read", routineId: "read", forApp: "read", unsure: "read", loop: "read",
   partnerDraft: "read", moveIn: "read", setting: "read", finish: "read", deploys: "read", rulesRemove: "read", handover: "read",
   keep: "read", // with all it holds: a change to an Auto is its lines (words.lines) or its settings from and to (set.edits), never only its question
-  auto: "read", stop: "read", stalled: "read",
+  auto: "read", stop: "read", stalled: "read", pieces: "row",
   rulePr: "read", budget: "read", signIn: "read", pay: "read", checkout: "read", fill: "read", key: "read", bring: "read", copyKey: "read",
   phone: "read", computer: "read", handset: "read", where: "read", closing: "read", anywhere: "read", memPlugin: "read", write: "read",
   retries: "read", findId: "read", draft: "read", asker: "read", relay: "read", trust: "read", saying: "read", sender: "read",

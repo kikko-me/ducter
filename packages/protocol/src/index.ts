@@ -51,6 +51,7 @@ export * from "./themes.ts";
 export * from "./partners.ts";
 export * from "./helpers.ts";
 export * from "./handoff.ts";
+export * from "./pieces.ts";
 export * from "./keeps.ts";
 export * from "./auto-roster.ts";
 export * from "./sidebar.ts";
@@ -660,6 +661,8 @@ export interface Bodies {
     // happened, for a row that has the task's title; `ask`: the question with no title, for its own page and
     // under a notification's title; `leave`: what leaving it stopped does to the Auto whose round it is; `said`: its last words, the question's last paragraph.
     stalled?: { n: number; to?: { harness: string; model?: string }; what: string; ask: string; leave?: string; said?: string };
+    /** Work with a list that stopped, or closes nothing, though it was told to go on: Go starts it again. */
+    pieces?: { taskId: string; /** Unanswered, Ducter doesn't rest: it tries again every hour, or goes on once its computer is back. */ tries?: "hour" | "back" };
     rulePr?: import("./auto-stop.ts").AutoRuleChange & { pr: number; url: string; title: string };
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
@@ -1155,6 +1158,13 @@ export interface Bodies {
    * word: the message, by its own words (the same words by two doors are one). holds []: over once done.
    */
   said_read: { taskId: string; word: string; at: string; holds: [from: number, to: number][]; over?: { word: string; part: number }[] };
+  /** The list a big piece of work is held to (pieces.ts): what a reading, the person or Ducter changed in it. */
+  pieces: import("./pieces.ts").PiecesEvent;
+  /**
+   * The check on such work (core/src/piece-check.ts) did something about it. told: words to the task doing it,
+   * about `piece`; asked: the one card. moved: what stood closed then, so a restart counts on from here.
+   */
+  piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again" | /** Its session never moved: a new one of the same agent takes over. */ "renewed" | /** Nor did that one move on this thing. */ "stuck"; why: "stopped" | "round" | "away" | /** Their last words to it can't be read. */ "unread"; piece?: string; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).
@@ -1784,6 +1794,8 @@ export interface TaskCard {
   /** D661 (private research, 2026-11-27 §3.3 rule 5): its outside thing is shown under another holder's row;
    *  the board leaves this row out and the holder names it as an attribute. */
   heldUnder?: import("./truth.ts").HeldUnder;
+  /** It has a list: how far it is. Its things come in a task_list frame. */
+  list?: import("./pieces.ts").TaskListLine;
   /** D661: the other holders of the outside thing this row holds (作者… / 复审…), each its own element. */
   holders?: import("./truth.ts").TruthAttr[];
   /** D498 (D427): a task in rounds Ducter keeps: its rhythm and where the rounds stand, so On hand
@@ -2418,6 +2430,11 @@ export type ClientFrame =
   // D320: the task's session index (one small row per turn): all of it, or its turns from fromSeq on
   // (the first seq of the last turn the client holds). Answered with a task_index frame.
   | { t: "task_index"; taskId: string; fromSeq?: number }
+  // The list of a task with many things in it (pieces.ts). Answered with a task_list frame, and with a fresh one whenever it
+  // changes while the socket stays; asking for another task's ends that.
+  | { t: "task_list"; taskId: string }
+  // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id).
+  | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string }
   // Devices and abilities (D43, D51): "devices" answers with a devices frame and keeps the
   // socket subscribed (a fresh frame whenever a device or an ability changes). "ability" adds
   // (on: true, 装上) or removes (on: false, 取下) an ability on a device; it is answered with
@@ -3042,6 +3059,10 @@ export type ServerFrame =
   | { t: "partner_peek"; persona: string; events: LogEvent[]; headSeq: number; more: boolean }
   // D320: the task's session index; fromSeq echoed: its turns from there on replace the client's.
   | { t: "task_index"; taskId: string; index: import("./session.ts").SessionIndex; fromSeq?: number }
+  // list absent: this task has none (any more).
+  | { t: "task_list"; taskId: string; list?: import("./pieces.ts").TaskListView }
+  // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more).
+  | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string; ok: boolean }
   | { t: "mention_list"; id: string; items: import("./mentions.ts").MentionItem[] } // D534
   | { t: "slash_list"; id: string; taskId?: string; entries: import("./mentions.ts").SlashEntry[]; /** the task's agent, for the section's name */ harness?: string; /** #295: the computer the entries were read on (a worker's id), for the client's cache key. */ device?: string; /** #295: the folder a New task's entries were read in (echoed, so a client's key is self-describing). */ cwd?: string; /** D782: what the home knew at once; the agent's own catalog is still being read and a second slash_list with the same id follows (without pending). */ pending?: true } // D534
   /** D1161: how a task_terminal went; where it stands is on its card. */

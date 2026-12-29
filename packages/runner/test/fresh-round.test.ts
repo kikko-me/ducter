@@ -119,6 +119,23 @@ async function run(freshRounds: boolean, harness = "codex", every = 45) {
   return { port, id, reads: rounds.map((r) => r.read), sessions: new Set(rounds.map((r) => r.session)).size };
 }
 
+test("renew: the old session is closed, and the next words begin a new one from the record", async () => {
+  let id = "";
+  const port = new FakePort(() => id);
+  const runner = createRunner(core, { harness: port, newId: () => "tskrenew1", parkIdleMs: 0 });
+  const card = await runner.openTask({ persona: "p1", title: "Notes, native", brief: "Rewrite the notes app.", harness: "codex" } as never);
+  id = card.taskId;
+  await runner.whenStarted(id);
+  await waitFor(() => turnEnds(id) === 1, "the first turn ended");
+  expect(await runner.renew!(id)).toEqual({ ok: true });
+  await runner.send(id, "“Search” is next. Carry on with it.", undefined, "ducter" as never);
+  await waitFor(() => turnEnds(id) === 2, "the new session's turn ended");
+  const [old, fresh] = port.sessions as [FakeSession, FakeSession];
+  expect([port.sessions.length, (old as unknown as { done: boolean }).done, port.specs[1]!.resume]).toEqual([2, true, undefined]);
+  expect([fresh.sent[0]!.includes("Round 1: 8 requests"), fresh.sent.join("\n").includes("“Search” is next")]).toEqual([true, true]);
+  await runner.dispose();
+});
+
 describe("D394: a round after a long rest or a compaction starts afresh", () => {
   test("tokens read per round, before and after (the fake's model of a review round)", async () => {
     const before = await run(false);

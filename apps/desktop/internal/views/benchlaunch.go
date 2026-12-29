@@ -89,7 +89,7 @@ func (a *App) benchLauncher(c *ui.Context, task *store.Task) {
 		uiText(c, a.L.T("wb.launcher")).FontSize(t.MD).FontWeight(800).TextColor(t.Ink)
 		ui.Spacer(c)
 		if a.button(c, a.L.T("wb.close"), btnText, t.ControlSM, t.BgDeep) {
-			a.bench.open = false
+			a.benchHide(task)
 		}
 	})
 	ui.Scroll(c.Key("bench-launch")).Grow(1).MinHeight(0).Children(func() {

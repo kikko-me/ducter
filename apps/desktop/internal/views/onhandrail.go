@@ -66,6 +66,25 @@ func (a *App) sidePanes(w float32, bench bool) (rail, benchOn bool) {
 	return
 }
 
+// taskPanes is sidePanes for an opened task, with the workbench's width: a task with a list has the
+// three beside each other from listStandsFrom, whichever page is shown, so a page never moves the others.
+func (a *App) taskPanes(w float32, task *store.Task) (rail, benchOn bool, bw float32) {
+	bench := a.benchShown(task)
+	if bench && a.listRoom(w) && a.hasList(task) {
+		bw = a.Local.BenchWidth()
+		if bw <= 0 {
+			bw = listStandsW
+		}
+		side := a.sideW(w)
+		if a.oh.sb.hidden {
+			side = 0
+		}
+		return side > 0, true, max(benchMin, min(bw, benchMax, w-side-sbTaskMin))
+	}
+	rail, benchOn = a.sidePanes(w, bench)
+	return rail, benchOn, a.benchW(w)
+}
+
 // panes says which of the rail and the workbench stand beside the task at
 // a window w wide.
 func panes(w float32, bench bool) (rail, benchOn bool) {
@@ -276,7 +295,7 @@ func (a *App) ToggleSidebar() {
 	shown := sidebarOn(w)
 	if a.Route == RouteTask {
 		if task := a.S.Task(a.TaskID); task != nil {
-			shown, _ = a.sidePanes(w, a.benchShown(task))
+			shown, _, _ = a.taskPanes(w, task)
 		}
 	} else if a.oh.sb.hidden {
 		shown = false

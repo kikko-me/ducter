@@ -43,6 +43,7 @@ import { computerName, manyComputers, taskWhere } from "./where.ts";
 import { rangeOf, topsOf } from "./vlist.ts";
 import { Menu, MenuItem, MenuSep } from "./menu.tsx";
 import { benchable, toggleBench } from "./workbench.tsx";
+import { ListSays } from "./work-list.tsx";
 import { SentLines } from "./line-quotes.tsx";
 import { useCanFill, useFill } from "./wide.ts";
 import { GConfirm } from "./set-grid.tsx";
@@ -976,6 +977,8 @@ function BlockView({ task, b, live, took, times, last }: { task: Task; b: Block;
       return <Stretch task={task} b={b} live={!!live && !!b.live} />;
     case "plan":
       return <PlanCard b={b} />;
+    case "list":
+      return <ListSays task={task} s={b.said} at={seqClock(task, b.seq)} />;
     case "report": {
       // D677: a result once, as a card with its objects; the same result again, folded.
       const extra = (
@@ -1323,7 +1326,7 @@ function TurnBody({ task, turn, live }: { task: Task; turn: Turn; live: boolean 
   return (
     <>
       <WorkHead words={workWords(w)} facts={workFacts(head, live ? "" : took)} failed={w.failed} live={live} open={open} onClick={() => setToggled(!toggled)} />
-      {open ? <div class="worked-body">{draw(head)}</div> : asked ? draw(head.filter(saidOut)) : null}
+      {open ? <div class="worked-body">{draw(head)}</div> : draw(head.filter((b) => b.k === "list" || (asked && saidOut(b))))}
       {draw(body.slice(head.length))}
     </>
   );
@@ -1359,7 +1362,7 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
         {q?.first && <QuietFold q={q} />}
         {ag?.first && <AgainLine id={ag.id} n={ag.n} at={clockOf(ag.at)} />}
         {/* D677: what Ducter told it, one line in the person's words; what it read opens under it. */}
-        {(p?.k === "wake" || p?.k === "told") && <RelayLine line={promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
+        {(p?.k === "wake" || (p?.k === "told" && !(p.say === "other" && turn.body.some((b) => b.k === "list" && b.said.say === "again")))) && <RelayLine line={promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
         {/* D1154: a brief that is only the title says nothing the head or the tab over it hasn't. */}
         {p?.k === "brief" && (!sameWords(p.text, title(task)) || !!p.note || !!p.media?.length) && <PromptCard task={task} b={p} label={p.by === "you" ? t("task.asked.you") : p.by === "agent" ? t("agent.asked", harnessName(harnessOf(task))) : t("task.asked", A.nameOf(task.card?.persona))} />}
         {p?.k === "brief" && <RecalledLine task={task} />}
