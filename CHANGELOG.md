@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.341 - 2026-12-29
+
+<!-- whats-new
+zh: 免提说话时点麦克风结束，Mac app 不会再闪退
+en: Ending a hands-free talk no longer closes the Mac app
+-->
+
+**Fixed on the Mac**
+- Tapping the microphone or End to finish a hands-free talk could close the Mac app. It no longer does.
+  (#992, thanks @vladyslav-prytula)
+
 ## 0.1.340 - 2026-12-29
 
 <!-- whats-new

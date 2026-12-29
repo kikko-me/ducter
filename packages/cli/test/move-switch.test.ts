@@ -495,7 +495,8 @@ test("from the app, over a slow line that keeps breaking: every page asks one do
   await until("the task goes on", () => turns("new", "t1").length === 2);
   expect(new Set(turns("new", "t1").map((x) => x.replace(/^turn \d+ in /, ""))).size).toBe(1);
   await Promise.all(looks);
-  for (const s of ["old sending", "new receiving", "old gone", "new starting"]) expect([...seen]).toContain(s);
+  // "starting" lasts a moment and a look can miss it: move-send.test.ts and core's move-door.test.ts hold it still.
+  for (const s of ["old sending", "new receiving", "old gone"]) expect([...seen]).toContain(s);
   expect(line.cuts()).toBeGreaterThan(1);
   expect((await door("new")).arriving).toMatchObject({ at: "arrived", from: expect.any(String) });
   expect((await door("new", { do: "close" })).leaving?.at).toBe("idle");
