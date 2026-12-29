@@ -11,7 +11,7 @@ import { pageText } from "../src/agreed.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { FRONT_MS } from "../src/front.ts";
-import type { FrontAnswer, FrontFacts } from "../src/front-ask.ts";
+import { frontPrompt, type FrontAnswer, type FrontFacts } from "../src/front-ask.ts";
 import type { HoldsAsk } from "../src/holds-ask.ts";
 import { wordId } from "../src/said-so-far.ts";
 import { tempDir, tick } from "./helpers.ts";
@@ -474,4 +474,17 @@ test("over the wire: the page comes with the list and again when it changes; an 
   // What they said on one thing's page means nothing without that thing: the page names it.
   const line = h.agreed.lines(T).find((l) => l.text === "Larger pictures here.")!;
   expect([line.about, pageText([line], T, "en").includes("- (Home) Larger pictures here.")]).toEqual(["Home", true]);
+});
+
+test("what Ducter reads says of a thing that was checked and then changed that it was both, and has the older reports too", async () => {
+  const item = { id: "p1", name: "Home", at: "begun", state: "made", changed: true } as const;
+  const facts = { title: "The site", now: "2026-12-29T08:00:00Z", page: [], asks: [], unread: [], list: { done: 0, left: 1, rest: "working", items: [item] }, reports: [], talk: [], said: [], working: true };
+  const { changed: _, ...plain } = item;
+  const line = (i: object) => frontPrompt({ ...facts, list: { ...facts.list, items: [i] } } as never).split("\n").find((l) => l.startsWith("- Home"))!;
+  expect([line(item).includes("nobody has looked at it since"), line(plain).includes("nobody has checked it")]).toEqual([true, true]);
+  const { h, w } = await start();
+  for (let i = 0; i < 30; i++) h.say("report", T, { state: "progress", summary: `Step ${i} is in.`, questions: [], evidence: [] });
+  await h.person("How far is it?");
+  await settle(h);
+  expect(w.facts.at(-1)!.reports.map((r) => r.text)).toContain("Step 0 is in.");
 });

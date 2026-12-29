@@ -16,7 +16,8 @@ import { realClock, type Clock } from "./clock.ts";
 /** Longer than this and the one who builds answers. */
 export const FRONT_MS = 60_000;
 const TALK = 12;
-const REPORTS = 8;
+/** Reports it is given: the newest of all who work on it, as many as fit. One left out is one it says it can't see. */
+const REPORTS = 60, REPORTS_ROOM = 16_000;
 /** One earlier line of the talk, or a report; what the person says now is never cut. */
 const LINE = 700;
 
@@ -41,6 +42,12 @@ export interface Front {
   stop(): void;
 }
 
+/** The newest that fit, oldest first. */
+function fit<T extends { text: string }>(xs: T[]): T[] {
+  let room = REPORTS_ROOM, from = xs.length;
+  while (from > 0 && (room -= xs[from - 1]!.text.length) >= 0) from--;
+  return xs.slice(from);
+}
 export function createFront(d: {
   log: LogStore;
   tasks: { get(id: string): TaskCard | undefined };
@@ -104,7 +111,7 @@ export function createFront(d: {
       unread: d.unread(taskId).filter((t) => !said.some((e) => bodyOf(e).text === t)).slice(0, 6).reverse(),
       list,
       ...(page.readers ? { readers: page.readers } : {}),
-      reports: reports.sort((a, b) => a.at.localeCompare(b.at)).slice(-REPORTS),
+      reports: fit(reports.sort((a, b) => a.at.localeCompare(b.at)).slice(-REPORTS)),
       talk: talk.filter((t) => t.text).slice(-TALK).map((t) => ({ ...t, text: t.text.length > LINE ? `${t.text.slice(0, LINE)}…` : t.text })),
       said: said.filter((e) => now.has(e.seq)).map((e) => ({ at: e.ts, text: `${bodyOf(e).text ?? ""}${bodyOf(e).media?.length ? `\n(${bodyOf(e).media!.length} picture(s) or file(s) came with it, which you can't see; the one building it can.)` : ""}` })),
       working: working(taskId),
