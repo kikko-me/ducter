@@ -1,5 +1,6 @@
 // TaskRegistry: the TaskCard projection, rebuilt from the Log and kept live by subscription.
 import { createStands, readStands } from "@ducter/protocol/src/stands.ts";
+import { plainCopy } from "./plain-copy.ts";
 import { wakesTask } from "./waiters.ts";
 import type { Attention, Bodies, LogEvent, OnHand, PastMark, Place, Residency, TaskCard } from "@ducter/protocol";
 import { isDoneToday } from "@ducter/protocol/src/done-today.ts";
@@ -614,7 +615,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     return { ...(name ? { name } : {}), ...(roundOf(c) && !mine ? { role: { as: "round" as const, at: c.openedAt } } : {}) };
   };
   const copy = (c: TaskCard): TaskCard => {
-    const out = structuredClone(c);
+    const out = plainCopy(c);
     if (isLeft(c)) out.left = true;
     const m = markOf(c.persona, c.taskId);
     if (m) {
@@ -681,7 +682,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     },
     places: () => {
       const out: { taskId: string; place?: TaskCard["place"] }[] = [];
-      for (const c of cards.values()) if (!hidden.has(c.taskId)) out.push({ taskId: c.taskId, ...(c.place ? { place: structuredClone(c.place) } : {}) });
+      for (const c of cards.values()) if (!hidden.has(c.taskId)) out.push({ taskId: c.taskId, ...(c.place ? { place: plainCopy(c.place) } : {}) });
       return out;
     },
     stopOf: (id) => stands.of(id),
@@ -725,7 +726,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           if (going) card.going = true;
           if (terminal) card.terminal = terminal;
           const l = latestOf(c.taskId);
-          if (l) card.latest = structuredClone(l);
+          if (l) card.latest = plainCopy(l);
           tasks.push(card);
         }
       }

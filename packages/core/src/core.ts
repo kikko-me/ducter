@@ -717,6 +717,8 @@ export interface Core extends CoreApi {
   setPartner(p: Partner): void;
   /** D524: memory is low: drop what can be read again (the outside agents' session records). */
   shedCaches(): void;
+  /** D-PENDING-START: Ducter is up: what its start held of the Log is let go, and what waited for a quiet moment begins. */
+  started(): void;
   /** D1210: how this process stops when it is sent to another computer (main.ts). */
   onStill(fn: () => void): void;
   stop(): Promise<void>;
@@ -928,7 +930,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   let stillFn: (() => void) | undefined; // D1210: how this process stops being the home (main.ts)
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
-  const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock });
+  const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock, starting: true });
   // D591: every one of Ducter's own looks (judges, second looks, reads, Keep checks) says what it used.
   const lookUsed: LookUsed = (u) => void log.append({ stream: "looks", origin: "system", kind: "look_used", body: u });
   const tasks = createRegistry(log, clock, () => settings.get().quiet?.tz ?? opts.work?.defaultZone);
@@ -6075,6 +6077,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     removePartner: (id) => removeOther(id),
     partnerSessions: () => sessions,
+    started: () => log.started(),
     shedCaches() {
       firstReader.forget();
       outsideReader.forget();

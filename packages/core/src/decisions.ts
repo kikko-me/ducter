@@ -829,7 +829,7 @@ export function createDecisions(opts: {
     // It asked something newer since: it got past this one.
     if ([...all.values()].some((x) => x.taskId === taskId && (askedAt.get(x.decisionId) ?? 0) > e.seq)) continue;
     const after = askedAt.get(d.decisionId) ?? 0;
-    const evs = log.read({ stream: `task:${taskId}`, fromSeq: after + 1, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_event"] });
+    const evs = log.read({ stream: `task:${taskId}`, fromSeq: after + 1, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_event"], lines: true });
     // D939 (H): at a restart the Auto's door may not know its runs yet: the scoped text counts as the same input.
     const plain = forwardText(d, e.body);
     // The partner's own message to the task answered it (answeredByMessage): that message is the runner's to deliver.

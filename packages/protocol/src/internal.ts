@@ -55,8 +55,9 @@ export interface AppendInput<K extends EventKind = EventKind> {
 export interface LogStore {
   append<K extends EventKind>(e: AppendInput<K>): LogEvent<K>;
   /** has: only events whose body names at least one of these JSON keys (`"key"`), checked by the store before any is parsed (D1055).
-   *  text: only events whose body holds this plain text somewhere (D1058; a tool name with its server's prefix). The caller still checks what it reads. */
-  read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string }): LogEvent[];
+   *  text: only events whose body holds this plain text somewhere (D1058; a tool name with its server's prefix). The caller still checks what it reads.
+   *  lines (D-PENDING-START): of a task's events, only what was said to it (role user) or noted by Ducter (role system), and a review's report, never its agent's other steps: read from a place of their own, so a long task costs no more than a short one. A step that quotes such a line may come along. */
+  read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string; lines?: boolean }): LogEvent[];
   // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
   search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
   head(): number;

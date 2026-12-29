@@ -208,7 +208,7 @@ export function createStalls(o: {
     else cards.delete(d.taskId);
   }
   queueMicrotask(() => {
-    for (const e of log.read({ kinds: ["task_event"], has: ["stall"], limit: 20 })) {
+    for (const e of log.read({ kinds: ["task_event"], has: ["stall"], lines: true, limit: 20 })) {
       const { taskId } = e.body as TaskEvent;
       if (rawOf(e).stall !== true || clock.now() - Date.parse(e.ts) > JUST_NOW_MS || cards.has(taskId)) continue;
       const { n } = run(taskId);

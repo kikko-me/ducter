@@ -1,0 +1,195 @@
+// D-PENDING-START: what a start holds of the Log, and the tasks' own lines kept together, answer every read as the
+// Log's own events do: over random lives, with everything that can happen to them on the way.
+import { Database } from "bun:sqlite";
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { EventKind, LogEvent } from "@ducter/protocol";
+import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import { FROM_LINES, LINES } from "../src/log-lines.ts";
+import { openLog, readAhead, type SqliteLog } from "../src/log.ts";
+import { rng } from "./fixtures/big-log.ts";
+
+const dirs: string[] = [];
+const open: SqliteLog[] = [];
+afterEach(() => {
+  for (const l of open.splice(0)) l.close();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const at = () => {
+  const d = mkdtempSync(join(tmpdir(), "log-start-"));
+  dirs.push(d);
+  return join(d, "l.db");
+};
+const openIt = (path: string, starting = false) => {
+  const l = openLog({ path, persona: "p", starting });
+  open.push(l);
+  return l;
+};
+type Q = Parameters<LogStore["read"]>[0];
+const KINDS = ["user_msg", "ai_msg", "decision", "waiter", "report", "task_state", "task_event"] as EventKind[];
+const KEYS = ["sessionId", "endedByPerson", "stands", "owed", "note", "said"];
+const ALL = Number.MAX_SAFE_INTEGER;
+
+/** One made-up life: what is written, and what is asked of it. */
+function life(seed: number) {
+  const r = rng(seed);
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
+  const words = () => pick(["看一下", "ok", "review_report", '"role":"user"', "the build passes", "stands", '{"sessionId":1}', "a\nb", "é\u0000z", "😀"]);
+  const event = () => {
+    const kind = pick(KINDS);
+    const task = pick(["a", "b", "c"]);
+    const body = kind === "task_event"
+      ? { taskId: task, role: pick(["user", "system", "assistant", "tool"]), text: words(), ...(r() < 0.5 ? { raw: { [pick(KEYS)]: pick([true, "x", [1], { deep: words() }]) } } : {}) }
+      : { taskId: task, text: words(), ...(r() < 0.3 ? { [pick(KEYS)]: words() } : {}), ...(r() < 0.2 ? { gone: undefined } : {}) };
+    return { stream: kind === "task_event" || r() < 0.4 ? `task:${task}` : "channel", origin: pick(["user", "partner", "system", "task"] as const), kind, body: body as never, ...(r() < 0.1 ? { supersedes: 1 } : {}), ...(r() < 0.2 ? { persona: "other" } : {}) };
+  };
+  const query = (head: number): Q => ({
+    ...(r() < 0.9 ? { kinds: r() < 0.35 ? ["task_event" as EventKind] : Array.from({ length: 1 + Math.floor(r() * 3) }, () => pick(KINDS)) } : {}),
+    ...(r() < 0.4 ? { stream: pick(["channel", "task:a", "task:b", "nowhere"]) } : {}),
+    ...(r() < 0.6 ? { fromSeq: r() < 0.7 ? 0 : Math.floor(r() * (head + 3)) } : {}),
+    ...(r() < 0.25 ? { beforeSeq: Math.floor(r() * (head + 3)) } : {}),
+    ...(r() < 0.75 ? { limit: r() < 0.6 ? ALL : pick([0, 1, 3, 20, 1000, 5000]) } : {}),
+    ...(r() < 0.2 ? { origin: pick(["user", "partner", "system"] as const) } : {}),
+    ...(r() < 0.3 ? { has: Array.from({ length: 1 + Math.floor(r() * 2) }, () => pick(KEYS)) } : {}),
+    ...(r() < 0.2 ? { text: words() } : {}),
+    ...(r() < 0.5 ? { lines: true } : {}),
+  });
+  return { r, event, query };
+}
+
+/** The answer straight from the events, by the rules `read` states. */
+function plainly(db: Database, q: Q): unknown[] {
+  const rows = db.query("SELECT * FROM events ORDER BY seq").all() as { seq: number; stream: string; origin: string; kind: string; body: string; ts: string; persona: string; supersedes: number | null }[];
+  const lines = !!q.lines && q.kinds?.length === 1 && q.kinds[0] === "task_event";
+  const fit = rows.filter((x) =>
+    (!q.stream || x.stream === q.stream) && (q.fromSeq == null || x.seq >= q.fromSeq) && (q.beforeSeq == null || x.seq < q.beforeSeq) && (!q.origin || x.origin === q.origin) &&
+    (!q.kinds?.length || q.kinds.includes(x.kind as EventKind)) && (!q.has?.length || q.has.some((k) => x.body.includes(JSON.stringify(k)))) && (!q.text || x.body.includes(q.text)) &&
+    (!lines || x.body.includes('"role":"user"') || x.body.includes('"role":"system"') || x.body.includes("review_report")));
+  const limit = q.limit ?? 1000;
+  return (q.fromSeq != null ? fit.slice(0, limit) : limit ? fit.slice(-limit) : []).map((x) => ({ seq: x.seq, ts: x.ts, persona: x.persona, stream: x.stream, origin: x.origin, kind: x.kind, body: JSON.parse(x.body), ...(x.supersedes != null ? { supersedes: x.supersedes } : {}) }));
+}
+const same = (got: LogEvent[], want: unknown[], q: Q, seed: number) => {
+  if (JSON.stringify(got) !== JSON.stringify(want)) expect({ seed, q, got }).toEqual({ seed, q, got: want as LogEvent[] });
+};
+
+test("whatever happens, a start's reads are the Log's own", () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const path = at();
+    const { r, event, query } = life(seed);
+    const before = openLog({ path, persona: "p" });
+    for (let i = 0; i < 60; i++) before.append(event());
+    before.close();
+    const log = openIt(path, true);
+    const look = new Database(path);
+    const other = openLog({ path, persona: "p" });
+    log.sessionLinks!.put({ taskId: "a", device: "d", key: "k", n: 0 });
+    for (let step = 0; step < 120; step++) {
+      const x = r();
+      if (x < 0.25) log.append(event());
+      else if (x < 0.29) other.append(event()); // another program on the same Log
+      else if (x < 0.33) log.forgetIn!(1 + Math.floor(r() * log.head()), event().body);
+      else if (x < 0.37)
+        try {
+          log.sessionLinks!.advance("a", "k", step, () => undefined, () => {
+            log.append(event());
+            log.read({ kinds: ["decision"], fromSeq: 0, limit: ALL });
+            if (r() < 0.5) throw new Error("undone");
+          });
+        } catch {}
+      else if (x < 0.38) log.started();
+      else {
+        const q = query(log.head());
+        same(log.read(q), plainly(look, q), q, seed);
+      }
+    }
+    look.close();
+    other.close();
+  }
+});
+
+const settle = async (path: string) => {
+  const db = new Database(path);
+  const left = () => (db.query("SELECT left FROM task_lines_fill").get() as { left: number }).left;
+  for (let i = 0; i < 400 && left() > 0; i++) await Bun.sleep(10);
+  const whole = left() === 0;
+  db.close();
+  return whole;
+};
+/** The lines kept are exactly the events they copy. */
+const linesRight = (path: string) => {
+  const db = new Database(path);
+  const cols = "seq, ts, persona, stream, origin, body, supersedes";
+  const kept = db.query(`SELECT ${cols} FROM task_lines ORDER BY seq`).all();
+  const want = db.query(`SELECT ${cols} FROM events WHERE ${LINES} ORDER BY seq`).all();
+  db.close();
+  expect(kept.length).toBeGreaterThan(5);
+  expect(kept).toEqual(want);
+};
+
+test("the tasks' own lines come back whole from the Log: missing, half made, cut, of another version, or written past", async () => {
+  expect(FROM_LINES).toContain("task_lines");
+  const faults: [string, string][] = [
+    ["none yet", "DROP TRIGGER task_lines_add; DROP TRIGGER task_lines_change; DROP TRIGGER task_lines_drop; DROP TABLE task_lines; DROP TABLE task_lines_fill"],
+    ["half made", "DELETE FROM task_lines WHERE seq <= 200; UPDATE task_lines_fill SET left = 200"],
+    ["the mark is gone", "DELETE FROM task_lines_fill"],
+    ["the newest are cut", "DELETE FROM task_lines WHERE seq > 250"],
+    ["another version's", "DROP TRIGGER task_lines_add; CREATE TRIGGER task_lines_add AFTER INSERT ON events WHEN 0 BEGIN DELETE FROM task_lines WHERE seq = 0; END"],
+    ["a column less", "DROP TABLE task_lines; CREATE TABLE task_lines (seq INTEGER PRIMARY KEY)"],
+    ["not a table", "DROP TABLE task_lines; CREATE VIEW task_lines AS SELECT 1 AS seq"],
+    ["written past with no trigger", "DROP TRIGGER task_lines_add; INSERT INTO events VALUES ((SELECT MAX(seq) + 1 FROM events), '2026-12-30T00:00:00.000Z', 'p', 'task:a', 'task', 'task_event', '{\"taskId\":\"a\",\"role\":\"user\",\"text\":\"late\"}', NULL)"],
+  ];
+  for (const [name, sql] of faults) {
+    const path = at();
+    const { event, query } = life(7);
+    const first = openLog({ path, persona: "p" });
+    for (let i = 0; i < 300; i++) first.append(event());
+    first.close();
+    const db = new Database(path);
+    db.exec(sql);
+    db.close();
+    const log = openIt(path, true);
+    const look = new Database(path);
+    const ask = (seed: number) => {
+      for (let i = 0; i < 25; i++) {
+        const q: Q = { ...query(log.head()), kinds: ["task_event"], lines: true };
+        same(log.read(q), plainly(look, q), q, seed);
+      }
+    };
+    ask(1); // before they are whole
+    log.append(event());
+    log.started();
+    ask(2); // while they are being made
+    log.append(event());
+    if (!(await settle(path))) throw new Error(`${name}: never whole`);
+    ask(3);
+    look.close();
+    linesRight(path);
+  }
+}, 30_000);
+
+test("an older Ducter that knows nothing of the lines keeps them right all the same", async () => {
+  const path = at();
+  const { event } = life(3);
+  const log = openLog({ path, persona: "p" });
+  for (let i = 0; i < 100; i++) log.append(event());
+  log.close();
+  const old = new Database(path);
+  const put = old.prepare("INSERT INTO events VALUES (?, '2026-12-30T00:00:00.000Z', 'p', 'task:a', 'task', 'task_event', ?, NULL)");
+  for (let i = 101; i < 140; i++) put.run(i, JSON.stringify({ taskId: "a", role: i % 2 ? "user" : "tool", text: `n${i}` }));
+  old.exec(`UPDATE events SET body = '{"taskId":"a","role":"tool","text":"was a word"}' WHERE seq = 101`);
+  old.exec("DELETE FROM events WHERE seq = 139");
+  old.close();
+  linesRight(path);
+});
+
+test("the read before an update takes the lines in", async () => {
+  const path = at();
+  const { event } = life(5);
+  const log = openIt(path);
+  for (let i = 0; i < 100; i++) log.append(event());
+  log.started();
+  expect(await settle(path)).toBe(true);
+  expect(readAhead(path)).toMatchObject({ all: true });
+});

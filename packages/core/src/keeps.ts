@@ -3303,21 +3303,18 @@ export function createKeeps(o: {
       .reverse();
   }
 
-  function ofTaskIndex(): Map<string, { id: string; name: string }> {
-    const m = new Map<string, { id: string; name: string }>();
-    const helperOf = new Map([...o.helperTasks()].map(([t, h]) => [t, h]));
+  /** The Keep a task belongs to: the one it is, or whose round or item it is. The latest made wins. Asked for every task at a start. */
+  function ofTask(taskId: string): { id: string; name: string } | undefined {
+    let helper: string | undefined;
+    for (const [t, h] of o.helperTasks()) if (t === taskId) helper = h;
+    let out: KeepBody | undefined;
     for (const k of byId.values()) {
       const f = k.from;
-      const v = { id: k.keepId, name: k.title };
-      if (f.kind === "loop") m.set(f.taskId, v);
-      else if (f.kind === "routine") for (const t of routineTasks(f.routineId, 20)) m.set(t, v);
-      else {
-        for (const [t, h] of helperOf) if (h === f.helperId) m.set(t, v);
-        // D892: its own clock's rounds are its too.
-        if (k.clock) for (const t of routineTasks(k.clock.routineId, 20)) m.set(t, v);
-      }
+      // D892: a helper's own clock's rounds are its too.
+      const its = f.kind === "loop" ? f.taskId === taskId : f.kind === "routine" ? routineTasks(f.routineId, 20).includes(taskId) : helper === f.helperId || (!!k.clock && routineTasks(k.clock.routineId, 20).includes(taskId));
+      if (its) out = k;
     }
-    return m;
+    return out && { id: out.keepId, name: out.title };
   }
 
   function sayOf(id: string): string {
@@ -3357,7 +3354,7 @@ export function createKeeps(o: {
       const k = byId.get(id);
       return k ? sheetOf(k, k.persona ?? o.persona()) : undefined;
     },
-    ofTask: (taskId) => ofTaskIndex().get(taskId),
+    ofTask,
     isRound: (taskId) => runTasks.has(taskId),
     sheets(persona) {
       return [...byId.values()]
