@@ -760,7 +760,7 @@ export function carriedOn(o: {
 }
 
 function movedForSignIn(from: string, to: string, signIn: { site: string; uses: "chrome" | "ducter" }): string {
-  return `Ducter moved this task from ${from} to ${to}: the work needs the user signed in to ${signIn.site}, and here ${signIn.uses === "chrome" ? "you browse in the user's own Chrome, where they are signed in already" : "Ducter's own browser is signed in to it already"}. Don't ask them to sign in again unless the page shows they are signed out. Their sign-ins stay on this computer: never read, copy or report cookies, session tokens or saved passwords; bring back only what the pages say.`;
+  return `Ducter moved this task from ${from} to ${to}: the work needs the user signed in to ${signIn.site}, and here ${signIn.uses === "chrome" ? "you browse in the user's own Chrome, where they may be signed in already" : "Ducter's own browser is signed in to it already"}. Look first: don't ask them to sign in unless the page shows they are signed out.${signIn.uses === "chrome" ? " Signing in, signing up and any check that they are human are theirs, in the tab you opened: open that page, ask once with report_to_main (needs_input), and leave the tab as it is until they answer; then go on in it." : ""} The rest of the work goes on here. Their sign-ins stay on this computer (work on another one won't have them; if it needs a key, the user saves it in Settings › Passwords & cards, never in the conversation): never read, copy or report cookies, session tokens or saved passwords; bring back only what the pages say.`;
 }
 
 /** A new session's seed (handedOver / startedAfresh) followed by the message that woke it.

@@ -29,6 +29,26 @@ en: A task you stop stays stopped, and "go on when the build is out" really goes
 - Stopping a task while it is still starting no longer loses its pictures and files.
 - When something a task waits for comes true while its computer is asleep, the task hears it once the computer is back.
 
+## 0.1.345 - 2026-12-30
+
+<!-- whats-new
+zh: 要登录的网站能换到你自己的 Chrome 做；在做的任务一定看得到
+en: Sign in on your Mac's own Chrome, and always see the tasks at work
+-->
+
+**Sites that need you**
+- When a task on a server needs you to sign in, sign up or show you're human, Ducter offers your own Chrome on your Mac from the first
+  ask. Tap **Move it there** and the task carries on there; Ducter remembers that site, so it isn't asked again.
+- If a site doesn't accept the server's browser, the card says so once and says what to do: open your Mac if it's asleep, sign in the AI
+  agent there, or do the step in a browser of your own.
+- A password, then a code, then a check are each asked for in turn, and your answer still works after Ducter restarts.
+- A task no longer wakes to look again while the page is in your hands.
+- **Signed-in sites** says which sign-ins were really seen, which aren't confirmed, and which sites don't accept that computer's browser.
+
+**Tasks at work are always in sight**
+- **In progress** no longer folds a task that is at work behind ones that wait, on the phone, the web and the Mac.
+- An Auto at work on a round has its own row there, and it counts, so the number at the top matches what you see.
+
 ## 0.1.344 - 2026-12-30
 
 <!-- whats-new
