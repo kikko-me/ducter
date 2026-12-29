@@ -573,20 +573,29 @@ export async function forget(o: Work & { later?: Later }): Promise<boolean> {
   const now = new Date(shelf.now()).toISOString();
   const own = new Map(apartOf(key, c).map(([x]) => [x.split("/")[1]!, namesOf(key, x)]));
   const after = afterOf(key, c.forgets.map((f) => f.id));
-  const isThere = (names: string[]) => names.some((y) => shelf.fits(y) && !seen.bad[y]);
+  // What goes is maybe the last good one: the other counts once it was read, or sent, tonight. Its size alone says nothing.
+  const isThere = async (names: string[]) => {
+    for (const y of names) {
+      if (!shelf.fits(y) || seen.bad[y]) continue;
+      const how = shelf.fresh.has(y) ? undefined : await wrongWith(readPiece(shelf.store, key, y));
+      if (!how) return shelf.fresh.add(y), true;
+      note(seen, y, how, o.now);
+    }
+    return false;
+  };
   let all = !shelf.unsure;
   const drop = async (x: string) => void ((all = (await gone(shelf, x, o.later)) && all), await o.rest?.());
   for (const x of [...shelf.pieces.keys()].filter((x) => x.startsWith("f/"))) {
     const [, entry, name] = x.split("/") as [string, string, string];
     if (entry === FORGETS) {
       const as = c.forgets.find((f) => f.until === UNREAD && f.id === name);
-      if (as && isThere(namesOf(key, forgetName(key, as)))) await drop(x); // it couldn't be read, and lies there as such now
+      if (as && (await isThere(namesOf(key, forgetName(key, as))))) await drop(x); // it couldn't be read, and lies there as such now
       continue;
     }
     const mine = own.get(entry);
     if (mine) {
       if (mine.includes(x)) continue;
-      if (isThere(mine)) await drop(x);
+      if (await isThere(mine)) await drop(x);
       else all = false;
     } else if (!name.startsWith(after))
       try {
