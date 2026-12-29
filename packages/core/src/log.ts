@@ -18,7 +18,7 @@ import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 export interface SqliteLog extends LogStore {
   /** Frozen digests of the channel, in this database. */
   spine: SpineStore;
-  /** D-PENDING-START: Ducter is up: what its start held of the Log (`log-start.ts`) is let go. */
+  /** D1242: Ducter is up: what its start held of the Log (`log-start.ts`) is let go. */
   started(): void;
   close(): void;
 }
@@ -94,7 +94,7 @@ export function readAhead(path: string, ms = 40_000, now: () => number = Date.no
     const step = (sql: string, ...args: (string | number)[]) => (db!.query(sql).get(...args), steps++, now() < end);
     const kinds = (db.query(`SELECT DISTINCT kind FROM events INDEXED BY events_facts WHERE ${FACTS}`).all() as { kind: string }[]).map((r) => r.kind);
     for (const k of kinds) if (!step(`SELECT sum(length(body)) FROM events INDEXED BY events_facts WHERE ${FACTS} AND kind = ?`, k)) return { steps, all: false };
-    // D-PENDING-START: the tasks' own lines, together; a Log that has none yet has only their marks.
+    // D1242: the tasks' own lines, together; a Log that has none yet has only their marks.
     const lines = db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_lines_fill'").get() && (db.query("SELECT left FROM task_lines_fill").get() as { left: number } | null)?.left === 0;
     if (!step(lines ? "SELECT sum(length(body)) FROM task_lines" : `SELECT sum(length(body)) FROM events INDEXED BY events_marked WHERE ${MARKED}`)) return { steps, all: false };
     // One task's own reads go row by row: the rows themselves, newest first.
@@ -124,7 +124,7 @@ function ownIndex(db: Database, name: string, sql: string): boolean {
 /** For tests: every read of a Log in this process, its answer, and whether it came from what the start holds. */
 export const watchReads: { fn?: (q: Parameters<LogStore["read"]>[0], got: LogEvent[], held: boolean) => void } = {};
 
-export function openLog(opts: { path: string; persona: string; clock?: Clock; /** D-PENDING-START: a start goes on: what it reads whole is read once, until `started()`. */ starting?: boolean }): SqliteLog {
+export function openLog(opts: { path: string; persona: string; clock?: Clock; /** D1242: a start goes on: what it reads whole is read once, until `started()`. */ starting?: boolean }): SqliteLog {
   const clock = opts.clock ?? realClock;
   const db = new Database(opts.path, { create: true });
   // The Log is every conversation: owner-only, like devices.db and mcp.secret. SQLite creates
@@ -309,7 +309,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     // D1055: a key the caller needs, matched in SQLite so the rows without it are never parsed.
     if (has?.length) (where.push(`(${has.map(() => "instr(body, ?) > 0").join(" OR ")})`), args.push(...has.map((k) => JSON.stringify(k))));
     if (text) (where.push("instr(body, ?) > 0"), args.push(text));
-    // D-PENDING-START: only what was said to a task or noted about it, never its agent's own steps.
+    // D1242: only what was said to a task or noted about it, never its agent's own steps.
     const ofLines = !!own && kinds?.length === 1 && kinds[0] === "task_event";
     // D1178: every task's events at once, for marks the index holds (fewer still than the lines). One task's own go by its stream.
     const marked = hasMarked && !stream && kinds?.length === 1 && kinds[0] === "task_event" && (has?.length ? has.every((k) => markedKeys.has(k)) : text === MARKED_TEXT);

@@ -1,4 +1,4 @@
-// D-PENDING-START: a task's own lines, kept together. A task's stream is mostly what its agent did (its tools' input and
+// D1242: a task's own lines, kept together. A task's stream is mostly what its agent did (its tools' input and
 // output: nine tenths of the bytes). What Ducter's parts look for in it when they start, and on every card they draw, is
 // the rest: the words said to it and what the runner noted. `task_lines` holds a copy of just those.
 //

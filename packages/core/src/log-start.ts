@@ -1,4 +1,4 @@
-// D-PENDING-START: what a start reads of the Log, read once. Some forty parts of Ducter rebuild what they know from the
+// D1242: what a start reads of the Log, read once. Some forty parts of Ducter rebuild what they know from the
 // Log when it starts, each with a read of its own, and the same kinds were fetched and parsed up to a dozen times over.
 // While the start goes on, a kind that is read whole is held here, and every later read of it, by whoever, is answered
 // from what is held: the same events in the same order as the Log gives, which is asked for anything not held.

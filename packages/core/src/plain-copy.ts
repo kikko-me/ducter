@@ -1,7 +1,7 @@
 /**
  * A copy of plain data (objects, lists, words, numbers): what `structuredClone` gives for it, at a tenth of the time.
  * The registry hands out a copy of every card it is asked for, and a start asks tens of thousands of times
- * (D-PENDING-START). Anything that isn't plain goes to `structuredClone`.
+ * (D1242). Anything that isn't plain goes to `structuredClone`.
  */
 export function plainCopy<T>(x: T): T {
   if (typeof x !== "object" || x === null) return x;

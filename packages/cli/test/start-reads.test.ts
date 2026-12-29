@@ -1,4 +1,4 @@
-// D-PENDING-START: a start stays short however long Ducter is used. It grew back once (D1190 to 0.1.345: 17 to 35
+// D1242: a start stays short however long Ducter is used. It grew back once (D1190 to 0.1.345: 17 to 35
 // seconds), because each new part read the Log by itself when Ducter started, and nothing said so. Here a whole home
 // starts on a made-up Log, every read of it is counted by who asked, and one that reads too much is named.
 //

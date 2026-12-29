@@ -1,4 +1,4 @@
-// How long a Ducter home takes to start on a big Log, and what it reads (D-PENDING-START, design/system.md).
+// How long a Ducter home takes to start on a big Log, and what it reads (D1242, design/system.md).
 //
 //   bun scripts/start-lab.ts make <home> [scale] [--search]   a made-up Log in a new folder (1 = 750,000 events)
 //   bun scripts/start-lab.ts run <home> [--reads] [--profile]  starts a home on it, asks it as an app does, stops it

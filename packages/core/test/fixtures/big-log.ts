@@ -1,4 +1,4 @@
-// A made-up Log of the size and shape of a real one (D-PENDING-START): how many events of each kind, how long their
+// A made-up Log of the size and shape of a real one (D1242): how many events of each kind, how long their
 // bodies are and how often one thing is said again were counted on a home that had been in use for two months. Every
 // word is made up. `scale` 1 is that home (750,000 events); a test uses a small part of it.
 import { existsSync } from "node:fs";

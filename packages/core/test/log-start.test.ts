@@ -1,4 +1,4 @@
-// D-PENDING-START: what a start holds of the Log, and the tasks' own lines kept together, answer every read as the
+// D1242: what a start holds of the Log, and the tasks' own lines kept together, answer every read as the
 // Log's own events do: over random lives, with everything that can happen to them on the way.
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";

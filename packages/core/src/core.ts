@@ -738,7 +738,7 @@ export interface Core extends CoreApi {
   setPartner(p: Partner): void;
   /** D524: memory is low: drop what can be read again (the outside agents' session records). */
   shedCaches(): void;
-  /** D-PENDING-START: Ducter is up: what its start held of the Log is let go, and what waited for a quiet moment begins. */
+  /** D1242: Ducter is up: what its start held of the Log is let go, and what waited for a quiet moment begins. */
   started(): void;
   /** D1210: how this process stops when it is sent to another computer (main.ts). */
   onStill(fn: () => void): void;

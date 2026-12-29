@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.349 - 2026-12-30
+
+<!-- whats-new
+zh: 更新后 Ducter 很快就回来，用得再久也不用干等
+en: Ducter is back within seconds after an update, however long you've used it
+-->
+
+**Updates you hardly notice**
+- Every update restarts Ducter. If you had used it for months, that could take half a minute with nothing on the screen. It now takes
+  about five seconds on a very long history. The first start after this update is a little slower than the ones that follow.
+- After a reboot of the computer it still takes longer, but about half of what it did.
+
 ## 0.1.348 - 2026-12-30
 
 <!-- whats-new

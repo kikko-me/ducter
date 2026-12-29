@@ -4726,7 +4726,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /**
-   * D-PENDING-START: a task a start only knows again has its session's words written when somebody first asks for
+   * D1242: a task a start only knows again has its session's words written when somebody first asks for
    * them. Most were over long ago, and writing every one's brief held the home for close to a second.
    */
   function specLater(t: TaskRt, make: () => SessionSpec): TaskRt {
