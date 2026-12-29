@@ -77,8 +77,8 @@ async function tapContinue(h: Home) {
 }
 const until = (h: Home, min: number) => new Date(h.clock.now() + min * MIN).toISOString();
 for (const [what, spec, says] of [
-  ["a look", () => ({ reason: "CI is green", check: OUT }), { name: "CI is green", kind: "look", until: expect.any(String) }],
-  ["a time", (h: Home) => ({ reason: "the hour is over", atISO: until(h, 60) }), { name: "the hour is over", kind: "time", at: expect.any(String) }],
+  ["a look", () => ({ reason: "CI is green", check: OUT }), { name: "CI is green", kind: "look", until: expect.any(String), stop: expect.any(Number) }],
+  ["a time", (h: Home) => ({ reason: "the hour is over", atISO: until(h, 60) }), { name: "the hour is over", kind: "time", at: expect.any(String), stop: expect.any(Number) }],
 ] as [string, (h: Home) => object, object][])
   for (const restart of [false, true])
     test(`its card says what the Stop holds (${what}), and a tap on Continue undoes the Stop without a turn${restart ? ", over a restart" : ""}`, async () => {
@@ -112,7 +112,7 @@ test("a Stop that cut a turn off: Continue tells the agent to go on, and its wai
 test("a Stop with nothing to hold is on the card too, and goes with their Continue", async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   await h.runner.interrupt(ID); await real();
-  expect(held(h)).toEqual({});
+  expect(held(h)).toEqual({ stop: h.core.tasks.stopOf(ID)!.seq });
   expect(truth(h)).toMatchObject({ state: "stopped", left: true });
   const n = a.read.length;
   await tapContinue(h); await real();
@@ -286,7 +286,7 @@ test("a default nobody chose doesn't start a task they stopped; their own answer
   await h.runner.interrupt(ID); await real();
   const n = a.read.length;
   await h.minutes(180); await real();
-  expect(h.core.log.read({ kinds: ["decision_resolved"], limit: 5 } as never).map((e) => (e.body as { by: string }).by)).toEqual(["default"]);
+  expect(h.core.log.read({ kinds: ["decision_resolved"], limit: 5 } as never).map((e) => (e.body as { by: string }).by)).toEqual([]); // it rests (one-stop.test.ts)
   expect(a.read.length).toBe(n);
   await h.runner.send(ID, "red", undefined, "user", undefined, undefined, { cause: "person" }); await real();
   expect(a.read.length).toBe(n + 1);

@@ -149,6 +149,21 @@ test("several stopped at once, one of them already: Undo leaves that one stopped
   expect(truth(h)).toMatchObject({ state: "stopped" });
 });
 
+for (const door of ["Resume", "Continue"])
+  test(`a wait they paused, the task stopped, then ${door}: it waits again, and goes on when it comes`, async () => {
+  const s = await start(); const h = s.h, a = s.world.agent;
+  await rests(h, a); const n = a.read.length;
+  expect(await ongoing(h).act("task", ID, { action: "pause" })).toEqual({ ok: true });
+  await stop(h);
+  if (door === "Resume") expect(await ongoing(h).act("task", ID, { action: "resume" })).toEqual({ ok: true });
+  else await (await screen(h)).go(tap());
+  await real();
+  expect([a.read.length, waits(h)]).toEqual([n, ["CI is green"]]);
+  s.world.out = true;
+  await h.minutes(12); await real();
+  expect(a.read.length).toBe(n + 1);
+});
+
 test("Stop pressed twice is one Stop", async () => {
   const s = await start(); const h = s.h, a = s.world.agent;
   await rests(h, a); await stop(h); const at = h.core.tasks.stopOf(ID)!.seq;

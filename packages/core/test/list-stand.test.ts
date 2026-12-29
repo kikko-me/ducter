@@ -20,6 +20,7 @@ function fake(tasks: BulkTask[], refuse: string[] = []) {
     drop: async (id) => void calls.push(`drop:${id}`),
     undrop: async () => ({ ok: true }),
     switch: async (id) => (calls.push(`switch:${id}`), refuse.includes(id) ? { ok: false, message: "That computer is asleep." } : { ok: true }),
+    goOn: async () => true,
     keepOf: () => undefined,
     stopKeep: async () => ({ ok: true }),
     logBatch: () => undefined,

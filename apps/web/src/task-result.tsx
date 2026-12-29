@@ -25,18 +25,21 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
 // ---------- a task's results, once per change of its events ----------
 
-const cache = new WeakMap<Task, { n: number; r: TaskResults; members: Map<number, AgainMember> }>();
+const cache = new WeakMap<Task, { n: number; stop: number; r: TaskResults; members: Map<number, AgainMember> }>();
 export type AgainMember = { id: string; first: boolean; n: number; at: string };
 function memo(task: Task) {
   const c = cache.get(task);
-  if (c && c.n === task.events.length) return c;
+  const stop = heldBy(task)?.stop ?? 0;
+  if (c && c.n === task.events.length && c.stop === stop) return c;
   const r = resultsOf(task.events);
   const members = new Map<number, AgainMember>();
   for (const run of r.runs) {
-    const id = `${task.id}:again:${run.keys[0]}`;
-    run.keys.forEach((k, i) => members.set(k, { id, first: i === 0, n: run.keys.length, at: run.times.at(-1) ?? "" }));
+    // What waits under their Stop opened no turn: nothing was looked at again (D1229).
+    const keys = run.keys.filter((k) => !relayWaits(task, k));
+    const id = `${task.id}:again:${keys[0]}`;
+    keys.forEach((k, i) => members.set(k, { id, first: i === 0, n: keys.length, at: run.times[keys.length - 1] ?? "" }));
   }
-  const m = { n: task.events.length, r, members };
+  const m = { n: task.events.length, stop, r, members };
   cache.set(task, m);
   return m;
 }
@@ -79,7 +82,7 @@ export function relayWords(who: string, news: RelayNews | undefined, yours = fal
 }
 
 /** D1229: it came in under their Stop, so the task hasn't heard it: the line never says it was told. */
-export const relayWaits = (task: Task, seq: number): boolean => ((h) => !!h?.stop && !!h.came && seq > h.stop)(heldBy(task));
+export const relayWaits = (task: Task, seq: number): boolean => ((h) => !!h?.stop && seq > h.stop)(heldBy(task));
 
 /** The partner's mark at a margin note's size: its own clay figure, small and still (its owner's,
  *  D546/D565; with one partner, the figure as drawn). */

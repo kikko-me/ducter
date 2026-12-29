@@ -48,7 +48,7 @@ export interface Ongoing {
   act(kind: "routine" | "task", id: string, a: OngoingAction, said?: number | false): Promise<{ ok: boolean; message?: string; /** Their Stop stands, and nobody asked for this since. */ held?: true }>;
   /** D1229: the person's Stop stands on this resting task, and what it holds (nothing named: just the rest). */
   held(taskId: string): TruthHeld | undefined;
-  /** D1229: what a Stop held waits again (go-on.ts, which ends the Stop). False: it held nothing. */
+  /** D1229: what a Stop held, or they had paused before it, waits again (go-on.ts, which ends the Stop). False: nothing was held. */
   bringBack(taskId: string): boolean;
   /** Resumes what was paused until a time that has come (the timer runs it too). */
   sweep(): void;
@@ -493,9 +493,9 @@ export function createOngoing(o: {
     const kind = w.check || w.event ? "look" : o.loops?.isRound(w) ? "rounds" : "time";
     return { ...came, ...(w.reason ? { name: w.reason } : {}), kind, ...(kind === "time" && w.at ? { at: w.at } : {}), ...(kind === "look" && w.until ? { until: w.until } : {}) };
   }
-  /** What the Stop held waits again, asked for by their press just now. The Stop itself is ended by whoever calls (go-on.ts). */
+  /** What the Stop held waits again, and what they had paused before it, asked for by their press just now. The Stop itself is ended by whoever calls (go-on.ts). */
   function bringBack(id: string): boolean {
-    if (!paused[id]?.stop || !resumeTask(id, o.log.head() + 1)) return false;
+    if (!resumeTask(id, o.log.head() + 1)) return false;
     o.onChange?.();
     return true;
   }

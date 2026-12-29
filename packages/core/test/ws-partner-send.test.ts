@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerWebSocket } from "bun";
 import type { Bodies, ClientFrame, ServerFrame } from "@ducter/protocol";
+import { createRegistry } from "../src/registry.ts";
+import { FakeClock } from "../src/clock.ts";
 import { openLog } from "../src/log.ts";
 import { openPartners } from "../src/partners.ts";
 import { createDecisions } from "../src/decisions.ts";
@@ -23,7 +25,7 @@ function setup() {
   const p2 = partners.add({ name: "Health" });
   const p3 = partners.add({ name: "Research" });
   if (!p2.ok || !p3.ok) throw new Error("failed to create test partners");
-  const decisions = createDecisions({ log });
+  const decisions = createDecisions({ log, tasks: createRegistry(log), clock: new FakeClock(Date.now()) });
   const tasks = {
     onHand: () => ({ tasks: [], counts: { needs_you: 0, working: 0, waiting: 0, done_today: 0 }, waiters: [], missed: [] }),
     get: () => undefined,
