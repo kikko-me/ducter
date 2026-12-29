@@ -741,3 +741,42 @@ test("a wake that begins and then fails makes up for nothing", async () => {
   await step(b, 3 * 60 * MIN, MIN);
   expect(cards(b).length).toBe(1);
 });
+
+test("a link that blinks makes a task hot and cold: that is no round made up for, and it is still said", async () => {
+  const { b, s } = await missed();
+  b.core.tasks.setState("pr", "working", "hot");
+  await flush();
+  s.up = false;
+  b.core.tasks.setState("pr", "working", "offline");
+  await flush();
+  for (let i = 0; i < 120; i++) {
+    if (i % 8 === 5) {
+      b.core.tasks.setState("pr", b.core.tasks.get("pr")!.attention, "hot");
+      await step(b, 10_000, 5000);
+      b.core.tasks.setState("pr", b.core.tasks.get("pr")!.attention, "offline");
+    }
+    await step(b, MIN, MIN / 2);
+  }
+  expect(cards(b).length).toBeGreaterThan(0);
+});
+
+test("a wake already on its way to a computer that is back isn't sent a second time", async () => {
+  const { b, s } = await missed();
+  s.up = false;
+  await step(b, 31 * MIN, 5000);
+  let sent = 0;
+  b.core.setRunner({
+    send: () => {
+      if (!s.up) return Promise.reject(new Error("haswell is not connected"));
+      sent++;
+      return new Promise((ok) => b.clock.setTimeout(() => ok({ delivered: "prompted" }), 90_000));
+    },
+    interrupt: async () => {},
+    drop: async () => {},
+  } as unknown as Runner);
+  // Back 3 s before the ordinary retry fires, between two sweeps.
+  await step(b, Date.parse(armed(b, "pr").find((w) => w.at)!.at!) - b.clock.now() - 3000, 1000);
+  s.up = true;
+  await step(b, 80_000, 1000);
+  expect(sent).toBe(1);
+});
