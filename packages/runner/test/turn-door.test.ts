@@ -278,7 +278,8 @@ describe("news that asks nothing of finished work", () => {
     const lines = core.events.length;
     expect(await say(r, "PR merged", "news", { asksNothing: true })).toEqual({ delivered: "queued" });
     await settle();
-    expect([a.read.length, att(), core.events.length - lines]).toEqual([1, stood, 1]); // one line, the one that is there anyway
+    const since = core.events.slice(lines).filter((e) => e.kind !== "commits_made"); // git's word on the turn before comes when git is done
+    expect([a.read.length, att(), since.length]).toEqual([1, stood, 1]); // one line, the one that is there anyway
     expect(inputs().at(-1)).toMatchObject({ cause: "news", held: "asks_nothing" });
     await r.dispose();
     r = home(a);
