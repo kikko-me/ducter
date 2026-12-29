@@ -1705,6 +1705,28 @@ type TruthHeld struct {
 	At    string `json:"at,omitempty"`
 	Until string `json:"until,omitempty"`
 	Away  string `json:"away,omitempty"` // its computer, away: it may still run there
+	// Stop is which Stop it is: Continue says it back, so a second press finds it over.
+	Stop int64 `json:"stop,omitempty"`
+	// Came is how many things came in meanwhile and wait with it, never the person's own words.
+	Came  int        `json:"came,omitempty"`
+	Round *HeldRound `json:"round,omitempty"`
+}
+
+// Rounds is the Auto whose next round runs all the same, for the way to pause it; nil when none does.
+func (h *TruthHeld) Rounds() *HeldRound {
+	if h == nil || h.Round == nil || h.Round.Goal {
+		return nil
+	}
+	return h.Round
+}
+
+// HeldRound is the Auto whose round a stopped task works: with a goal no round starts until they go on;
+// else the next one runs all the same, at Next.
+type HeldRound struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Goal bool   `json:"goal,omitempty"`
+	Next string `json:"next,omitempty"`
 }
 
 // TruthAttr is another holder of the same outside thing, shown as an

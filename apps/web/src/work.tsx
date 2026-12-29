@@ -17,7 +17,7 @@ import { stoppedWait, storyOf } from "./onhand.tsx";
 const pad = (s: string) => cjkPad(A.L, s);
 /** t with a time padded from the Chinese around it, without stray spaces at the ends or before punctuation. */
 const tp = (key: string, v: string) => t(key, pad(v)).trim().replace(/ ([，。；：])/g, "$1");
-import { attention, heldBy, leftStopped, ownRun, title, type Task } from "./store.ts";
+import { attention, finished, heldBy, leftStopped, ownRun, title, type Task } from "./store.ts";
 import { Facts } from "./controls.tsx";
 import { UsageWhy } from "./usage-week.tsx";
 
@@ -249,32 +249,53 @@ export function GoOn({ id, about, words }: { id: string; about: string; words?: 
 }
 
 /** What a task the person stopped was waiting for (or what its rounds do), in the words it had while it waited (D1229); "" when nothing. */
-export const heldFor = (task: Task): string => ((h) => (h?.name ? waitSaid({ reason: h.name, round: h.kind === "rounds" }) : ""))(heldBy(task));
+export const heldFor = (task: Task): string => finished(task) || attention(task) === "needs_you" ? "" : ((h) => (h?.name ? waitSaid({ reason: h.name, round: h.kind === "rounds" }) : ""))(heldBy(task));
 
 /** D1229: whether its page says it is stopped, with Continue. One that stopped by itself has its bar over the composer (D1171). */
 export const heldStands = (task: Task): boolean => attention(task) === "blocked" && (leftStopped(task) || (!!heldBy(task) && !stoppedWait(task)));
+
+/** D1229: finished, or asking, and their Stop stands on it all the same: its state stays, and one block says the rest. */
+const heldBeside = (task: Task): boolean => !!heldBy(task) && !stoppedWait(task) && (finished(task) || attention(task) === "needs_you");
 
 /** Why nothing comes by itself now, or that the time it had has passed. */
 export function heldWhy(task: Task, now = Date.now()): string {
   const h = heldBy(task) ?? {};
   if (h.away) return tp("held.away", h.away);
+  if (h.round?.goal) return t("held.goal", h.round.name);
+  if (h.round) return h.round.next ? t(day(A.L, h.round.next, now) === day(A.L, new Date(now).toISOString(), now) ? "held.round.at" : "held.round.day", h.round.name, pad(soonish(h.round.next, now))) : t("held.round", h.round.name);
+  if (finished(task)) return t("held.over");
+  if (attention(task) === "needs_you") return t("held.asks");
   const past = (iso?: string) => !!iso && Date.parse(iso) <= now;
   if (past(h.at)) return tp("held.passed", soonish(h.at!));
   if (past(h.until)) return tp("held.passed.until", soonish(h.until!));
   return t(h.kind === "look" ? "held.look" : h.kind === "time" ? "held.time" : h.kind === "rounds" ? "held.rounds" : "held.rest");
 }
 
+/** heldWhy and, a fact of its own, how much came in while it was stopped. */
+export function heldSays(task: Task): string[] {
+  const n = heldBy(task)?.came ?? 0;
+  return [heldWhy(task), ...(n ? [n === 1 ? t("held.came.one") : t("held.came", n)] : [])];
+}
+
+/** The Auto whose next round runs all the same: only this round is stopped, so the way to pause it stands beside Continue. */
+export const heldRound = (task: Task) => ((r) => (r && !r.goal ? r : undefined))(heldBy(task)?.round);
+
 /** D1229: a task the person stopped, where its wait stood: what it waited for still, why it isn't looking now, and Continue. */
 function HeldCard({ task, titled }: { task: Task; titled?: boolean }) {
   const what = titled ? "" : heldFor(task);
+  const auto = heldRound(task);
+  const pause = auto ? `ongoing:routine:${auto.id}:pause` : "";
   return (
     <section class="watch wait-held">
       {what && <p class="watch-for">{what}</p>}
       <div class="watch-facts">
-        <span>{heldWhy(task)}</span>
+        {heldSays(task).map((s) => (
+          <span key={s}>{s}</span>
+        ))}
       </div>
       <div class="btns">
         <GoOn id={task.id} about={title(task)} />
+        {auto && <Btn kind="text" size="sm" label={t("held.pause")} busy={A.acting(pause)} about={auto.name} onClick={() => A.ongoingAction(pause, "routine", auto.id, { action: "pause" })} />}
       </div>
     </section>
   );
@@ -293,7 +314,7 @@ export function WatchCard({ task, wakes, wokeAt, titled }: { task: Task; wakes: 
     const h = setInterval(() => tick((n) => n + 1), 30_000);
     return () => clearInterval(h);
   }, []);
-  const held = !w && heldStands(task);
+  const held = !w && (heldStands(task) || heldBeside(task));
   const met = !w && !held && A.S.justArrived(task.id, Date.now(), 2600);
   useEffect(() => {
     if (!met) return;

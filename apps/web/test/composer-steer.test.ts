@@ -135,6 +135,37 @@ test("a stopped task's page says what it waited for, and why nothing comes", asy
     }
 });
 
+// D1229: finished or asking, it keeps its own state and title; one block says the Stop stands and what came in.
+test("a Stop on finished or asking work, and on an Auto's round, says what comes next", async () => {
+  const { heldFor, heldStands, heldRound, heldSays } = await import("../src/work.tsx");
+  const { relayWaits } = await import("../src/task-result.tsx");
+  const next = new Date(Date.now() + 26 * 3_600_000).toISOString();
+  const auto = { id: "r1", name: "Mem upkeep" };
+  for (const lang of ["zh", "en"] as const)
+    for (const [attention, state, held, why, pause] of [
+      ["done", "done", { stop: 41, came: 3, name: "CI" }, "held.over", false],
+      ["failed", "failed", { stop: 41, came: 1 }, "held.over", false],
+      ["needs_you", "needs_you", { stop: 41 }, "held.asks", false],
+      ["blocked", "stopped", { stop: 41, round: { ...auto, goal: true } }, "held.goal", false],
+      ["blocked", "stopped", { stop: 41, round: { ...auto, next } }, "held.round.day", true],
+      ["blocked", "stopped", { stop: 41, round: auto }, "held.round", true],
+    ] as const) {
+      const s = await setup(card({ attention, truth: { state, held, ...(attention === "blocked" ? { left: true } : {}) } } as never), lang);
+      const x = s.task(), t = s.A.L.t.bind(s.A.L), came = "came" in held ? held.came : 0;
+      expect(heldStands(x)).toBe(attention === "blocked");
+      expect(heldFor(x)).toBe("");
+      const first = t(why, "|", "|").split("|")[0]!;
+      const [says, more] = heldSays(x);
+      expect(says!.startsWith(first)).toBe(true);
+      expect(more).toBe(came ? (came === 1 ? t("held.came.one") : t("held.came", came)) : undefined);
+      expect(!!heldRound(x)).toBe(pause);
+      // What waits for it is never said as told.
+      expect([relayWaits(x, 40), relayWaits(x, 42)]).toEqual([false, came > 0]);
+      s.A.continueTask(`k-${lang}-${why}-${attention}`, "t1", t("onhand.quiet.go"));
+      expect(s.sent.at(-1)).toMatchObject({ t: "past_continue", tap: true, stop: 41 });
+    }
+});
+
 test("a task between rounds says what a round does; a wait keeps its waiting words", async () => {
   const { waitSaid } = await import("../src/work.tsx");
   await setup(card({ attention: "blocked" }), "en");

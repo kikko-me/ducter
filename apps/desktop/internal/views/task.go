@@ -633,7 +633,8 @@ func (a *App) outcome(c *ui.Context, task *store.Task) {
 				if a.buttonFor(c, a.L.T("task.action.tell"), task.Title(), btnPrimary, t.ControlMD, t.Bg) {
 					a.focusComposer = true
 				}
-				if a.buttonFor(c, a.L.T("task.action.retry"), task.Title(), btnSecondary, t.ControlMD, t.Bg) {
+				// Stopped by them: its block has the one Continue.
+				if task.HeldBy() == nil && a.buttonFor(c, a.L.T("task.action.retry"), task.Title(), btnSecondary, t.ControlMD, t.Bg) {
 					a.TaskAction(task.ID, "reopen")
 				}
 			})

@@ -3,6 +3,7 @@ package views
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -161,6 +162,64 @@ func stoppedAlone(t *testing.T, lang i18n.Lang, held protocol.TruthHeld) (*App, 
 	oh.Waiters = []protocol.Waiter{{WaiterID: "w_me", TaskID: "t2", Reason: "ask Kay", State: "armed", At: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}}
 	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
 	return app, sent
+}
+
+// heldAs is that task finished, failed or asking, with their Stop on it.
+func heldAs(t *testing.T, lang i18n.Lang, att protocol.Attention, state protocol.TruthState, held protocol.TruthHeld) (*App, *[]any) {
+	app, sent := stoppedAlone(t, lang, held)
+	oh := *app.S.OnHand
+	oh.Tasks = append([]protocol.TaskCard{}, oh.Tasks...)
+	for i := range oh.Tasks {
+		if oh.Tasks[i].TaskID == "t2" {
+			oh.Tasks[i].Attention = att
+			oh.Tasks[i].Truth = &protocol.TaskTruth{State: state, Held: &held}
+		}
+	}
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	return app, sent
+}
+
+// D1229: a Stop on finished work: it still reads as finished, says it is stopped and what came in, and has one Continue.
+func TestStopOnFinishedWork(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		for att, state := range map[protocol.Attention]protocol.TruthState{protocol.Done: protocol.TruthDone, protocol.Failed: protocol.TruthFailed, protocol.NeedsYou: protocol.TruthNeedsYou} {
+			app, sent := heldAs(t, lang, att, state, protocol.TruthHeld{Stop: 41, Came: 3})
+			tt := focusTester(app, 1000)
+			why := map[bool]string{true: "held.asks", false: "held.over"}[att == protocol.NeedsYou]
+			if timesSaid(tt, app.L.T(why)) != 1 || timesSaid(tt, app.L.T("held.came", 3)) != 1 || slices.Contains(tt.Texts(), app.L.T("subject.left")) || hasText(tt, app.L.T("task.action.pause")) || hasText(tt, app.L.T("task.action.retry")) {
+				t.Errorf("%s %s: %q", lang, att, tt.Texts())
+			}
+			if err := tt.Click(app.L.T("onhand.quiet.go")); err != nil {
+				t.Fatalf("%s %s: %v", lang, att, err)
+			}
+			if a, ok := lastSent[protocol.PastContinue](*sent); !ok || a.Stop != 41 || !a.Tap {
+				t.Errorf("%s %s: Continue sent %+v", lang, att, a)
+			}
+		}
+	}
+}
+
+// D1229: a stopped round of an Auto without a goal names the next one, which runs all the same, and can pause the Auto.
+func TestStoppedRoundNamesTheNext(t *testing.T) {
+	next := time.Now().Add(26 * time.Hour)
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		app, sent := stoppedAlone(t, lang, protocol.TruthHeld{Round: &protocol.HeldRound{ID: "r1", Name: "Mem upkeep", Next: next.UTC().Format(time.RFC3339)}})
+		tt := focusTester(app, 1000)
+		if want := app.L.T("held.round.day", "Mem upkeep", app.pad(app.soon(next))); timesSaid(tt, want) != 1 {
+			t.Errorf("%s: %q isn't said: %q", lang, want, tt.Texts())
+		}
+		if err := tt.Click(app.L.T("held.pause")); err != nil {
+			t.Fatal(err)
+		}
+		if a, ok := lastSent[protocol.OngoingAct](*sent); !ok || a.Kind != "routine" || a.ID != "r1" || a.Action != "pause" {
+			t.Errorf("%s: Pause sent %+v", lang, a)
+		}
+		app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Round: &protocol.HeldRound{ID: "r1", Name: "Mem upkeep", Goal: true}})
+		tt = focusTester(app, 1000)
+		if timesSaid(tt, app.L.T("held.goal", "Mem upkeep")) != 1 || hasText(tt, app.L.T("held.pause")) {
+			t.Errorf("%s: with a goal: %q", lang, tt.Texts())
+		}
+	}
 }
 
 // D1229: between rounds, and stopped between two, it says what a round does: nothing waits for that.
@@ -325,6 +384,15 @@ func TestWaitingShots(t *testing.T) {
 				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Away: "MacBook Pro"})
 				shot(app, "stopped-away", w)
 				does := map[i18n.Lang]string{i18n.EN: "look at new feedback", i18n.ZH: "看一遍新的反馈"}[lang]
+				auto := map[i18n.Lang]string{i18n.EN: "Mem upkeep", i18n.ZH: "Mem 日常维护"}[lang]
+				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Came: 2, Round: &protocol.HeldRound{ID: "r1", Name: auto, Next: time.Now().Add(26 * time.Hour).UTC().Format(time.RFC3339)}})
+				shot(app, "held-round", w)
+				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Round: &protocol.HeldRound{ID: "r1", Name: auto, Goal: true}})
+				shot(app, "held-goal", w)
+				app, _ = heldAs(t, lang, protocol.Done, protocol.TruthDone, protocol.TruthHeld{Came: 3})
+				shot(app, "held-done", w)
+				app, _ = heldAs(t, lang, protocol.Failed, protocol.TruthFailed, protocol.TruthHeld{Came: 1})
+				shot(app, "held-failed", w)
 				app, _ = stoppedAlone(t, lang, protocol.TruthHeld{Name: does, Kind: "rounds"})
 				shot(app, "stopped-rounds", w)
 				app, _ = waitingAlone(t, lang, roundOf(does))

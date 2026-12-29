@@ -114,7 +114,7 @@ export function settledLine(task: Task): string | undefined {
 export function storyOf(task: Task): { mark?: string; words: string; code?: string; tone?: "needs" | "failed" | "said" } {
   const a = attention(task);
   if (isLent(task.card) && a === "blocked") return { words: t("term.state") }; // D1161
-  if (leftStopped(task) || (heldBy(task) && truthNow(task)?.needs !== "stopped")) return { words: t("subject.left") }; // D1164
+  if (leftStopped(task) || (a === "blocked" && heldBy(task) && truthNow(task)?.needs !== "stopped")) return { words: t("subject.left") }; // D1164
   const r = reportOf(task);
   // D661 (private research, 2026-11-27 §3.3 rule 4): core's one person-language line for the latest report;
   // the raw report is shown only behind 它说 / It said when no gist exists yet.

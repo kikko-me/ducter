@@ -218,7 +218,11 @@ func (a *App) goOnFix(id, label, words string) fixButton {
 	return fixButton{label, btnSecondary, func() {
 		if cid, ok := a.actStart(key); ok { // D1038: busy until core's action_result echoes it
 			// D1229: Continue as it stands is a tap; other words are said to the task.
-			a.send(protocol.PastContinue{T: "past_continue", TaskID: id, Words: words, Tap: words == a.L.T("onhand.quiet.go"), ClientID: cid})
+			f := protocol.PastContinue{T: "past_continue", TaskID: id, Words: words, Tap: words == a.L.T("onhand.quiet.go"), ClientID: cid}
+			if h := a.S.Task(id).HeldBy(); f.Tap && h != nil {
+				f.Stop = h.Stop
+			}
+			a.send(f)
 		}
 	}, key, a.L.T("onhand.quiet.go.busy")}
 }
