@@ -835,6 +835,8 @@ func (a *App) locatorLine(task *store.Task, tu *Turn) (line, tag string) {
 type jumpTo struct {
 	task string
 	seq  int64
+	// near: seq may be inside a turn or before the first; the turn it stands in is meant.
+	near bool
 	// from is the row the page showed first when the jump began; at, when.
 	from int
 	at   time.Time
@@ -872,6 +874,15 @@ func (a *App) jumpRow(c *ui.Context, task *store.Task, m *taskMemo, ls *ui.ListS
 	j := a.tpage.jump
 	if j == nil || j.task != task.ID {
 		return -1
+	}
+	if j.near && len(turns) > 0 {
+		at := turns[0].Seq
+		for i := range turns {
+			if turns[i].Seq <= j.seq {
+				at = turns[i].Seq
+			}
+		}
+		j.seq, j.near = at, false
 	}
 	row := -1
 	for i := range turns {

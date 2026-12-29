@@ -1452,7 +1452,7 @@ const heightsOf = (task: Task) => {
 const rowsOf = (slots: Slot[]) => slots.map((s, i) => ({ s, i }));
 
 /** The open virtual lists, by task: a locator click far away goes through them (D320). */
-const vlists = new Map<string, { goTo(seq: number): boolean }>();
+const vlists = new Map<string, { goTo(seq: number, near?: boolean): boolean }>();
 
 /**
  * D320: the turns on screen and about a screen either side are in the page; the rest are two
@@ -1593,10 +1593,11 @@ function VTurns({ task, slots, view, scroll }: { task: Task; slots: Slot[]; view
     sc.addEventListener("scroll", on, { passive: true });
     addEventListener("resize", on);
     vlists.set(task.id, {
-      goTo(seq) {
+      goTo(seq, near) {
         const rows = rowsOf(taskSlots(task));
-        const k = rows.findIndex(({ s }) => s.it.seq === seq);
-        if (k < 0) return false;
+        // near: said into a turn under way, or before the first: the turn it stands in.
+        const k = near ? Math.max(0, rows.filter(({ s }) => s.it.seq <= seq).length - 1) : rows.findIndex(({ s }) => s.it.seq === seq);
+        if (!rows[k]) return false;
         const tp = topsOf(rows.map(({ s }) => hs.get(s.it.seq) ?? s.it.h * 16), st.current.gap);
         // Far: there at once, its placeholder (or the turn) at the top; the window follows.
         scroll?.current?.detach();
@@ -1604,7 +1605,7 @@ function VTurns({ task, slots, view, scroll }: { task: Task; slots: Slot[]; view
         st.current.atEnd = false;
         sc.scrollTop = st.current.top + tp[k]! - landOffset(sc);
         scroll?.current?.syncTop(sc.scrollTop);
-        st.current.flash = seq;
+        st.current.flash = rows[k]!.s.it.seq;
         look();
         return true;
       },
@@ -1648,7 +1649,7 @@ function VTurns({ task, slots, view, scroll }: { task: Task; slots: Slot[]; view
 }
 
 /** D320: a locator click: the virtual list goes to the turn (false: no such list or turn). */
-export const goToTurn = (taskId: string, seq: number) => vlists.get(taskId)?.goTo(seq) ?? false;
+export const goToTurn = (taskId: string, seq: number, near?: boolean) => vlists.get(taskId)?.goTo(seq, near) ?? false;
 
 /** The transcript's last line (D271), from state, never a guess: a turn under way says what it
  *  does; a task resting on its wait says what it waits for and when it looks again, how it checks

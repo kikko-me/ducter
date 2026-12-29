@@ -46,6 +46,7 @@ export function createFront(d: {
   tasks: { get(id: string): TaskCard | undefined };
   agreed: Agreed;
   shown: () => string[];
+  zone?: () => string;
   list: (taskId: string) => TaskListView | undefined;
   helpers: (taskId: string) => string[];
   /** Their words that aren't on the page, newest first. */
@@ -97,6 +98,7 @@ export function createFront(d: {
     return {
       title: d.tasks.get(taskId)?.title ?? "",
       now: new Date(clock.now()).toISOString(),
+      ...(d.zone ? { zone: d.zone() } : {}),
       page: page.lines,
       asks: (page.asks ?? []).map((a) => a.text),
       unread: d.unread(taskId).filter((t) => !said.some((e) => bodyOf(e).text === t)).slice(0, 6).reverse(),

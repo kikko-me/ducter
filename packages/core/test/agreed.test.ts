@@ -7,6 +7,7 @@ import { blocksOf } from "@ducter/protocol/src/transcript.ts";
 import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { createRunner } from "../../runner/src/index.ts";
 import { FRONT_NOTE } from "../../runner/src/direct.ts";
+import { pageText } from "../src/agreed.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { FRONT_MS } from "../src/front.ts";
@@ -112,8 +113,8 @@ const settle = async (h: Home) => {
 async function start(o: Partial<World> & { list?: boolean; harness?: string } = {}) {
   const t = tempDir();
   stops.push(t.cleanup);
-  // Every sentence holds, and "pale" ends "dark".
-  const holds: HoldsAsk = async (q) => ({ holds: [[0, q.message.text.length]], ...(q.message.text === PALE ? { over: q.list.filter((l) => l.text === DARK).map((l) => ({ word: l.word, part: l.part })) } : {}) });
+  // Every sentence of theirs holds (a quoted line is none, as holds-ask.ts reads it), and "pale" ends "dark".
+  const holds: HoldsAsk = async (q) => ({ holds: [[q.message.text.startsWith("> ") ? q.message.text.indexOf("\n\n") + 2 : 0, q.message.text.length]], ...(q.message.text === PALE ? { over: q.list.filter((l) => l.text === DARK).map((l) => ({ word: l.word, part: l.part })) } : {}) });
   const w: World = { agent: new Agent(), facts: [], holds, on: true, ...o };
   const h = boot(t.dir, Date.parse("2026-12-29T08:00:00Z"), w);
   await h.runner.openTask({ persona: h.core.persona.id, title: "The site", brief: WANT, origin: "you", own: WANT, place: { kind: "none" }, harness: o.harness ?? "codex" } as never);
@@ -153,8 +154,9 @@ test("the page starts with the words the work was opened with, and a newer word 
 
 test("only the person's words or their yes can stand on it", async () => {
   const { h } = await start();
-  // The partner's own note, a report, an agent's words, and a reading that points at words that aren't there.
+  // The partner's own note, its retelling of them, a report, an agent's words, and a reading that points at words that aren't there.
   await h.runner.send(T, "Use a blue header.", undefined, "partner");
+  await h.runner.send(T, "The user would like a brown header.", undefined, "partner", undefined, undefined, { cause: "partner", conversation: true });
   h.say("report", T, { state: "progress", summary: "The header will be green.", questions: [], evidence: [] });
   h.say("task_event", T, { role: "assistant", text: "I decided on a red header." });
   h.say("said_read", T, { word: wordId("Use a blue header."), at: new Date(h.clock.now()).toISOString(), holds: [[0, 18]] }, "system");
@@ -469,4 +471,7 @@ test("over the wire: the page comes with the list and again when it changes; an 
   expect(w.facts.length).toBe(n);
   const to = s().read.find((t) => t.includes("> Home\n\nLarger pictures here."))!;
   expect(to).not.toContain(FRONT_NOTE);
+  // What they said on one thing's page means nothing without that thing: the page names it.
+  const line = h.agreed.lines(T).find((l) => l.text === "Larger pictures here.")!;
+  expect([line.about, pageText([line], T, "en").includes("- (Home) Larger pictures here.")]).toEqual(["Home", true]);
 });

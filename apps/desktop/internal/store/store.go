@@ -116,6 +116,8 @@ type Send struct {
 	Points []protocol.AppPoint
 	// Quotes (D1160): the lines quoted with it, sent again with a resend.
 	Quotes []protocol.LineQuote
+	// Piece is the thing of the task's list it is about.
+	Piece string
 }
 
 // CheckpointAt is a checkpoint with its time.

@@ -16,19 +16,21 @@ export const ASKS_MOST = 3;
 
 const W = {
   zh: {
-    head: "说好的：这件事的人说过、或点头同意过的话，一行一条，都是原话，做这件事的每个 AI 看到的都是这一页。每一条对每一样都算数，压过开头的交代。只有用户能改它；哪条做不到，就在报告里说，不要自己绕开。每条后面是它在记录里的位置（log_read stream \"task:{task}\" fromSeq）。",
+    head: "说好的：这件事的人说过、或点头同意过的话，一行一条，都是原话，做这件事的每个 AI 看到的都是这一页。每一条对每一样都算数，压过开头的交代；两条对不上时，后说的（位置大的）算数。只有用户能改它；哪条做不到，就在报告里说，不要自己绕开。每条后面是它在记录里的位置（log_read stream \"task:{task}\" fromSeq）。",
     both: "（两台设备同时改了这一条，两种都先算数，等用户留一种）",
     news: "说好的那一页改过了，其余的不变：",
     off: "这条去掉。",
   },
   en: {
-    head: "What was agreed: what the person said about this work, or said yes to, a line each, word for word. Every AI on this work reads this same page. Each line counts for every part of the work, and over the opening brief. Only the person changes it: when a line can't be kept, say so in your report and don't work around it. After each stands its place in the record (log_read stream \"task:{task}\" fromSeq).",
+    head: "What was agreed: what the person said about this work, or said yes to, a line each, word for word. Every AI on this work reads this same page. Each line counts for every part of the work, and over the opening brief; where two can't both hold, the one said later does (the higher place). Only the person changes it: when a line can't be kept, say so in your report and don't work around it. After each stands its place in the record (log_read stream \"task:{task}\" fromSeq).",
     both: " (changed on two devices at once: both count until the person keeps one)",
     news: "The page of what was agreed has changed; the rest of it stands:",
     off: "Take this one off.",
   },
 };
 
+/** Said on one thing's page: its name stands above their words (ws.ts), and the line means nothing without it. */
+const thingOf = (text: string) => /^> ([^\n]{1,60})\n\n/.exec(text)?.[1];
 /** The lines as the person's words make them, in the order things were first said: a newer line stands where the older one stood. */
 export function agreedLines(said: readonly SaidWord[]): AgreedLine[] {
   const own = said.filter((w) => w.own && !w.note && w.pieces);
@@ -52,7 +54,7 @@ export function agreedLines(said: readonly SaidWord[]): AgreedLine[] {
     w.pieces!.map((p) => {
       const was = p.part === firstOf(w) ? history(w, new Set()) : [];
       const both = p.part === firstOf(w) && takes(w).some((id) => by.get(id)!.size > 1 && [...by.get(id)!].some((x) => edited.has(x)));
-      const line: AgreedLine = { id: `${wordId(w.text)}:${p.part}`, text: p.text, seq: w.seq, at: w.at, ...(w.agreed?.yes ? { yes: true } : w.agreed ? { edited: true } : {}), ...(was.length ? { was } : {}), ...(both ? { both: true } : {}) };
+      const line: AgreedLine = { id: `${wordId(w.text)}:${p.part}`, text: p.text, seq: w.seq, at: w.at, ...(w.agreed?.yes ? { yes: true } : w.agreed ? { edited: true } : {}), ...(was.length ? { was } : {}), ...(both ? { both: true } : {}), ...((a) => (a ? { about: a } : {}))(w.agreed ? undefined : thingOf(w.text)) };
       return { line, w, part: p.part };
     }),
   );
@@ -66,10 +68,10 @@ export const pageOf = (lines: readonly AgreedLine[]): string => (lines.length ? 
 /** As an agent reads it: whole, word for word, never cut. */
 export function pageText(lines: readonly AgreedLine[], taskId: string, lang: LangTag): string {
   const w = words(W, lang);
-  return lines.length ? `${fill(w.head, { task: taskId })}\n${lines.map((l) => `- ${l.text}${l.both ? w.both : ""} [${l.seq}]`).join("\n")}` : "";
+  return lines.length ? `${fill(w.head, { task: taskId })}\n${lines.map((l) => `- ${l.about ? `(${l.about}) ` : ""}${l.text}${l.both ? w.both : ""} [${l.seq}]`).join("\n")}` : "";
 }
 /** The same lines as what a session is held to, by name: what is new or gone since it read them is told by keeps.recordFor. */
-export const pageRules = (lines: readonly AgreedLine[], lang: LangTag): Rule[] => lines.map((l) => ({ key: `page:${l.id}`, text: `${l.text}${l.both ? words(W, lang).both : ""}` }));
+export const pageRules = (lines: readonly AgreedLine[], lang: LangTag): Rule[] => lines.map((l) => ({ key: `page:${l.id}`, text: `${l.about ? `(${l.about}) ` : ""}${l.text}${l.both ? words(W, lang).both : ""}` }));
 /** The messages whose words the page has: the newest few still go whole beside it, for what was just asked may be on its way. */
 export const onPage = (said: readonly SaidWord[]): Set<number> => new Set(said.filter((w) => !w.note && !w.keep).slice(3).filter((w) => w.own && w.pieces).map((w) => w.seq));
 export const pageNews = (lang: LangTag) => words(W, lang).news;

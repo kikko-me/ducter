@@ -29,6 +29,8 @@ export interface AgreedLine {
   was?: AgreedWas[];
   /** Another line took the place of the same older one (two devices at once): both stand until the person keeps one. */
   both?: true;
+  /** The thing of the list it was said about, when it was said on that thing's page. */
+  about?: string;
 }
 export interface AgreedAsk {
   id: string;

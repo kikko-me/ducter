@@ -36,7 +36,9 @@ type piecesState struct {
 	acts map[string]time.Time // taps not answered yet: "<task>:<thing>:<op>", and "<task>:off"
 	// focus: the list was closed from the keyboard; its line takes the focus back.
 	focus bool
-	pics  map[string]listPic // the newest picture of each task, kept when its page of history is let go
+	about map[string]aboutThing // by task: the thing what they say next is about
+	edit  *agreedEdit           // the line of the page being changed
+	pics  map[string]listPic    // the newest picture of each task, kept when its page of history is let go
 }
 
 // listLook is one opening of a task's page.
@@ -402,7 +404,7 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 
 // ---------- the list ----------
 
-// listPage is 清单 / List: what is new, under way, next, done and what they decided.
+// listPage is 清单 / List: what is new, what was agreed, what is under way, next and done.
 func (a *App) listPage(c *ui.Context, task *store.Task) {
 	t := a.T
 	ui.Scroll(c.Key("bench-page:list")).Grow(1).MinHeight(0).Label(a.L.T("wb.tab.list")).Children(func() {
@@ -430,6 +432,7 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 				}
 			}
 			first := !a.listNew(c, task, v)
+			first = !a.agreedPage(c, task, v, first) && first
 			sec := func(name string, items []*protocol.TaskListItem, show int, more, line string) {
 				if len(items) == 0 {
 					return
@@ -464,7 +467,6 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 			sec("begun", begun, len(begun), "", "")
 			sec("next", next, listAhead, "pieces.next.more", a.listAdded(v))
 			sec("done", done, listBehind, "pieces.done.more", "")
-			a.listDecided(c, task, v, first)
 		})
 	})
 }
@@ -754,6 +756,9 @@ func (a *App) listThingActs(c *ui.Context, task *store.Task, it *protocol.TaskLi
 			acts = append(acts, act{"again", it.ID})
 		}
 	}
+	if a.listReachable() && it.At != "done" && task.List != nil && task.List.Front {
+		acts = append(acts, act{"talk", it.ID})
+	}
 	if len(acts) == 0 {
 		return
 	}
@@ -768,54 +773,16 @@ func (a *App) listThingActs(c *ui.Context, task *store.Task, it *protocol.TaskLi
 				if a.quietLink(c, "see:"+it.ID, a.L.T("pieces.see"), spoken(a.L, a.L.T("pieces.see"), it.Name)) {
 					a.OpenTask(x.id)
 				}
+			case "talk":
+				if a.quietButton(c, "talk:"+it.ID, a.L.T("piece.talk"), spoken(a.L, a.L.T("piece.talk"), it.Name), true, 0) {
+					a.talkTo(task, it)
+				}
 			default:
 				label := a.L.T("pieces." + x.op)
 				if a.listBusy(task, x.op, it.ID) {
 					a.busyButton(c, a.L.T("pieces."+x.op+".busy"), it.Name, t.ControlSM, t.Surface)
 				} else if a.quietButton(c, x.op+":"+it.ID, label, spoken(a.L, label, it.Name), x.op == "good", 0) {
 					a.listAct(task, x.op, it.ID)
-				}
-			}
-		}
-	})
-}
-
-// listDecided is what the person said that the work is held to, newest first.
-func (a *App) listDecided(c *ui.Context, task *store.Task, v *protocol.TaskListView, first bool) {
-	if len(v.Decided) == 0 {
-		return
-	}
-	t := a.T
-	a.listHead(c, a.L.T("pieces.sec.said"), first)
-	a.listCard(c, "said", func() {
-		row := func(i int, d protocol.TaskListDecided) {
-			r := ui.Row(c.Key("said:"+d.At+":"+string(rune('a'+i%26)))).Gap(t.S3).AlignItems(ui.Start).Padding(t.S3, t.S4).MinWidth(0)
-			if i > 0 {
-				r.BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft)
-			}
-			r.Children(func() {
-				uiText(c, a.L.T("pieces.quote", strings.TrimSpace(d.Text))).FontSize(t.SM + 1).TextColor(t.Ink).LineHeight(a.leading(1.5)).Grow(1).Shrink(1).Basis(0).MinWidth(0).MaxLines(4)
-				if at := store.ParseTime(d.At); !at.IsZero() {
-					uiText(c, i18n.Day(a.L.Lang, at, a.Now())).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(0).Margin(3, 0, 0, 0)
-				}
-			})
-		}
-		const show = 3
-		n := len(v.Decided)
-		if n > show+1 {
-			n = show
-		}
-		for i, d := range v.Decided[:n] {
-			row(i, d)
-		}
-		if rest := v.Decided[n:]; len(rest) > 0 {
-			key := "pieces:" + task.ID + ":said"
-			if a.markRow(c, markedRow{key: "said:more", name: a.L.T("pieces.said.more", len(rest)), opens: true, open: a.open[key]}) {
-				a.open[key] = !a.open[key]
-			}
-			if a.open[key] {
-				for i, d := range rest {
-					row(n+i, d)
 				}
 			}
 		}

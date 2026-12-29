@@ -1,15 +1,15 @@
 // A task with many things in it (design/one-work.md §13): one line on top of its talk (how far it is, what is
 // worked on), the list beside the talk as the panel's first page, and the few lines the talk says of it. A
 // task without a list draws nothing here. The home sorts and orders it; nothing is worked out on a client.
-import type { ListSaid, TaskListItem, TaskListLine } from "@ducter/protocol";
+import type { AgreedLine, AgreedPage, ListSaid, TaskListItem, TaskListLine } from "@ducter/protocol";
 import { A } from "./app.ts";
-import { Btn, Fold, ListLineRow, MarkRow, SectionHead } from "./controls.tsx";
+import { Btn, Fold, ListLineRow, MarkRow, PageLine, SectionHead, TextBox } from "./controls.tsx";
 import { spoken } from "./format.ts";
-import { dur } from "./transcript.tsx";
+import { dur, goToTurn } from "./transcript.tsx";
 import { RowMark } from "./row.tsx";
 import { type RowSign } from "./row-says.ts";
 import { type Task } from "./store.ts";
-import { listPage } from "./workbench.tsx";
+import { listPage, toggleBench } from "./workbench.tsx";
 import { useState } from "preact/hooks";
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
@@ -67,6 +67,7 @@ function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: 
         </p>
       )}
       <div class="btns">
+        {i.at !== "done" && A.S.lists.get(taskId)?.front && <Btn kind="secondary" size="sm" label={t("piece.talk")} about={i.name} onClick={() => talkTo(taskId, i.makers?.find((m) => m !== taskId && A.S.tasks.has(m)), i)} />}
         {by && <Btn kind="secondary" size="sm" label={t("pieces.see")} about={i.name} onClick={() => A.go({ name: "task", id: by })} />}
         {theirs && <Btn kind="secondary" size="sm" label={t("pieces.good")} about={i.name} onClick={() => act("good")} />}
         {(theirs || i.at === "done") && <Btn kind="secondary" size="sm" label={t("pieces.again")} about={i.name} onClick={() => act("again")} />}
@@ -91,6 +92,7 @@ export function ListPage({ task }: { task: Task }) {
   return (
     <div class="work-list">
       {v.since && <p class="bench-note quiet">{sinceWords(v.since)}</p>}
+      {v.agreed && <Agreed taskId={task.id} page={v.agreed} />}
       {now.length > 0 && <Part label={t("pieces.sec.now")}>{rows(now)}</Part>}
       {begun.length > 0 && <Part label={t("pieces.sec.begun")}>{rows(begun)}</Part>}
       {next.length > 0 && (
@@ -105,20 +107,114 @@ export function ListPage({ task }: { task: Task }) {
           {before.length > 0 && <Fold title={t("pieces.done.more", before.length)}>{rows(before, true)}</Fold>}
         </Part>
       )}
-      {v.decided && (
-        <div class="things">
-          <Fold title={t("pieces.sec.said")}>
-            <ul class="decided">
-              {v.decided.map((d) => (
-                <li key={d.at + d.text}>{d.text}</li>
-              ))}
-            </ul>
-          </Fold>
-        </div>
-      )}
     </div>
   );
 }
+/** Past this many lines the page folds: it stands on top of the list, and the list is to be seen. */
+const LINES = 8;
+type Edit = { id?: string; text: string };
+/** A line being changed, by task: it outlives the row it began in, for another device may change that line meanwhile. */
+const edits = new Map<string, Edit>();
+function Agreed({ taskId, page }: { taskId: string; page: AgreedPage }) {
+  const [, redraw] = useState(0);
+  const edit = edits.get(taskId);
+  const away = A.status === "offline";
+  const set = (e: Edit | undefined) => (e ? edits.set(taskId, e) : edits.delete(taskId), redraw((n) => n + 1));
+  const send = (op: "edit" | "yes" | "no", id?: string, text?: string) => A.send({ t: "task_agreed", taskId, op, ...(id ? { id } : {}), ...(text !== undefined ? { text } : {}), clientId: A.cid("a") });
+  const focus = (id: string) => requestAnimationFrame(() => ((el) => (el?.querySelector("button") ?? el)?.focus({ preventScroll: true }))(document.getElementById(`pl-${id}`)));
+  const close = () => (set(undefined), focus(edit?.id ?? "add"));
+  const save = () => {
+    if (!edit || away) return;
+    const was = page.lines.find((l) => l.id === edit.id)?.text;
+    if (edit.text.trim() && edit.text.trim() !== was) send("edit", edit.id, edit.text.trim());
+    close();
+  };
+  const editor = (l?: AgreedLine, moved?: boolean) => (
+    <div
+      class="pline-in"
+      role="group"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") e.preventDefault(), e.stopPropagation(), close();
+        if (e.key === "Enter" && e.target instanceof HTMLTextAreaElement && !e.isComposing) e.preventDefault(), save();
+      }}
+      ref={(el) => {
+        const box = el?.querySelector("textarea");
+        if (el && box && !el.contains(document.activeElement)) box.focus({ preventScroll: true }), box.setSelectionRange(box.value.length, box.value.length);
+      }}
+    >
+      <TextBox value={edit!.text} label={t(edit!.id ? "agreed.edit" : "agreed.add")} onInput={(text) => set({ ...edit!, text })} />
+      {moved && <small>{t("agreed.moved")}</small>}
+      {l?.was?.map((w) => <small key={w.seq}>{t("agreed.was", w.text)}</small>)}
+      <div class="btns">
+        <Btn kind="primary" size="sm" label={t("agreed.save")} disabled={away || !edit!.text.trim()} onClick={save} />
+        <Btn kind="text" size="sm" label={t("agreed.cancel")} onClick={close} />
+        {l && <Btn kind="text" size="sm" label={t("agreed.seen")} about={l.text} onClick={() => (set(undefined), seeSaid(taskId, l.seq))} />}
+        {l && <Btn kind="text" size="sm" class="off" label={t("agreed.off")} about={l.text} disabled={away} onClick={() => (send("edit", l.id), set(undefined))} />}
+      </div>
+    </div>
+  );
+  // The other version of the same line goes; what they keep stays theirs.
+  const twins = (l: AgreedLine) => page.lines.filter((x) => x.both && x.was?.[0]?.seq === l.was?.[0]?.seq && x.was?.[0]?.text === l.was?.[0]?.text);
+  const keep = (l: AgreedLine) => twins(l).forEach((x) => x.id !== l.id && send("edit", x.id));
+  const line = (l: AgreedLine) => (
+    <PageLine key={l.id} id={`pl-${l.id}`} text={l.text} about={t("agreed.edit")} open={edit?.id === l.id} onClick={() => set({ id: l.id, text: l.text })} note={l.both && twins(l).at(-1)?.id === l.id ? t("agreed.both") : l.about ? t("piece.to", l.about) : undefined} end={l.both && !away ? <Btn kind="secondary" size="sm" label={t("agreed.keep")} about={l.text} onClick={() => keep(l)} /> : undefined}>
+      {edit?.id === l.id && editor(l)}
+    </PageLine>
+  );
+  const lost = !!edit?.id && !page.lines.some((l) => l.id === edit.id);
+  // Two versions of one line are never in a fold: they wait for the person.
+  const cut = page.lines.length > LINES + 1 ? page.lines.filter((l, i) => i < LINES || l.both) : page.lines;
+  const more = page.lines.filter((l) => !cut.includes(l));
+  const r = page.readers;
+  const foot = away ? t("pieces.offline") : page.unread ? t("agreed.unread") : r && page.changed ? (r.read < r.at ? t("agreed.read.not", r.at - r.read) : r.at === 1 ? t("agreed.read.one") : t("agreed.read.all", r.at)) : t("agreed.foot");
+  return (
+    <section>
+      <SectionHead label={t("agreed.sec")} />
+      <div class="things agreed">
+        {!page.lines.length && !edit && <p class="agreed-none">{t("agreed.none")}</p>}
+        {cut.map(line)}
+        {more.length > 0 && <Fold title={t("agreed.more", more.length)}>{more.map(line)}</Fold>}
+        {edit && (lost || !edit.id) && <div class="pline open">{editor(undefined, lost)}</div>}
+        <div class="agreed-foot">
+          <small role="status">{foot}</small>
+          {!edit && !away && (
+            <span id="pl-add">
+              <Btn kind="text" size="sm" flush label={t("agreed.add")} onClick={() => set({ text: "" })} />
+            </span>
+          )}
+        </div>
+        {page.asks?.map((a) => (
+          <div class="agreed-ask" key={a.id}>
+            <small>{t("agreed.ask", A.S.personaName)}</small>
+            <p>{a.text}</p>
+            {a.over?.map((id) => page.lines.find((l) => l.id === id)).map((l) => l && <small key={l.id}>{t("agreed.ask.over", l.text)}</small>)}
+            <div class="btns">
+              <Btn kind="secondary" size="sm" label={t("agreed.yes")} about={a.text} disabled={away} onClick={() => send("yes", a.id)} />
+              <Btn kind="text" size="sm" label={t("agreed.no")} about={a.text} disabled={away} onClick={() => send("no", a.id)} />
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+/** The list is a sheet over the talk (a phone, a narrow window). */
+const coversTalk = () => !!document.querySelector(".bench.by-box");
+/** Where they said it, in the talk: on a phone the list steps aside for it. */
+function seeSaid(taskId: string, seq: number) {
+  const go = () => goToTurn(taskId, seq, true);
+  if (coversTalk()) toggleBench(taskId, false), setTimeout(go, 260);
+  else go();
+}
+/** What they say next is for the one making this: its own task when it has one, else the box here, with its name on it. */
+function talkTo(taskId: string, own: string | undefined, i: TaskListItem) {
+  if (own) return A.go({ name: "task", id: own });
+  A.about.set(taskId, { id: i.id, name: i.name });
+  if (coversTalk()) toggleBench(taskId, false);
+  A.changed();
+  requestAnimationFrame(() => document.getElementById("composer-task")?.focus());
+}
+
 listPage.draw = (task) => <ListPage task={task} />;
 const Part = ({ label, children }: { label: string; children: preact.ComponentChildren }) => (
   <section>

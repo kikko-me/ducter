@@ -2793,7 +2793,10 @@ export function Composer({ taskId }: { taskId?: string }) {
   // D542: an agent that can't steer says so in the words' place on every screen (no row under the box for it).
   // D547: longest first; the box shows the longest that fits its width, never a cut one.
   const name = A.S.personaName;
-  const place: string[] = !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
+  // Work with a list: Ducter answers here, or the one making the thing they opened (work-engine.md §5a).
+  const about = taskId ? A.about.get(taskId) : undefined;
+  const front = !!taskId && !!A.S.lists.get(taskId)?.front;
+  const place: string[] = about ? [t("piece.place", about.name), t("piece.place.short")] : front ? [t("front.place", name)] : !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
   return (
     <div class="composer-wrap" ref={wrap}>
       <LinkLost />
@@ -2825,7 +2828,11 @@ export function Composer({ taskId }: { taskId?: string }) {
         canSend={canSend || quoted}
         label={label}
         placeholder={place}
-        top={<>{!taskId && <QuoteChips onSend={() => submit()} />}{taskId && !!points.length && <PointChips points={points} onRemove={(id) => (A.removePreviewPoint(taskId, id), syncPreviewPoint(taskId, { t: "pointRemove", id }))} onClear={() => (A.removePreviewPoint(taskId), syncPreviewPoint(taskId, { t: "pointClear" }))} />}{task && <LineQuoteChips task={task} />}<Tray where={where} /></>}
+        top={<>{about && (
+          <div class="about-thing">
+            <ChipButton label={t("piece.to", about.name)} close onClick={() => (A.about.delete(taskId!), A.changed())} />
+          </div>
+        )}{!taskId && <QuoteChips onSend={() => submit()} />}{taskId && !!points.length && <PointChips points={points} onRemove={(id) => (A.removePreviewPoint(taskId, id), syncPreviewPoint(taskId, { t: "pointRemove", id }))} onClear={() => (A.removePreviewPoint(taskId), syncPreviewPoint(taskId, { t: "pointClear" }))} />}{task && <LineQuoteChips task={task} />}<Tray where={where} /></>}
         onKeyDownCapture={(ev) => {
           if (busy && ev.key === "Enter" && ev.altKey && !ev.isComposing) ev.preventDefault(), ev.stopPropagation(), submit(true);
         }}

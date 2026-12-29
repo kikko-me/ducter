@@ -28,7 +28,11 @@ type TaskListView struct {
 	Since   *TaskListSince    `json:"since,omitempty"`
 	Items   []TaskListItem    `json:"items"` // in the order they are shown
 	Added   *TaskListAdded    `json:"added,omitempty"`
-	Decided []TaskListDecided `json:"decided,omitempty"` // newest first
+	Decided []TaskListDecided `json:"decided,omitempty"` // newest first; from a home that knows no page
+	// Agreed is the page every AI on the work reads (packages/protocol/src/agreed.ts).
+	Agreed *AgreedPage `json:"agreed,omitempty"`
+	// Front: Ducter answers in the talk of this work.
+	Front bool `json:"front,omitempty"`
 }
 
 // TaskListSince counts what was finished and what was begun since then.
@@ -64,6 +68,56 @@ type TaskListItem struct {
 	ClosedAt string         `json:"closedAt,omitempty"`
 	Checking bool           `json:"checking,omitempty"` // another task looks at it now
 	Changed  bool           `json:"changed,omitempty"`  // changed since it was last checked
+	Makers   []string       `json:"makers,omitempty"`   // the tasks making it, when that isn't the one with the list
+}
+
+// AgreedPage is what was agreed about the work, in the person's own words.
+type AgreedPage struct {
+	Lines []AgreedLine `json:"lines"`
+	Asks  []AgreedAsk  `json:"asks,omitempty"` // Ducter's suggestions, none of them agreed yet
+	// Readers: AIs at work now, and how many of them have read the page as it stands.
+	Readers *struct {
+		At   int `json:"at"`
+		Read int `json:"read"`
+	} `json:"readers,omitempty"`
+	Unread  int  `json:"unread,omitempty"`  // words of theirs still being read
+	Changed bool `json:"changed,omitempty"` // changed since those at work began
+}
+
+// AgreedLine is one line, with where it was said and what stood there before.
+type AgreedLine struct {
+	ID    string      `json:"id"`
+	Text  string      `json:"text"`
+	Seq   int64       `json:"seq"`
+	At    string      `json:"at"`
+	Was   []AgreedWas `json:"was,omitempty"`
+	Both  bool        `json:"both,omitempty"`  // two devices changed the same line: both stand
+	About string      `json:"about,omitempty"` // the thing it was said about
+}
+
+// AgreedWas is an older version of a line, newest first.
+type AgreedWas struct {
+	Text string `json:"text"`
+	Seq  int64  `json:"seq"`
+	At   string `json:"at"`
+}
+
+// AgreedAsk is a line Ducter suggests; Over: the lines it would stand in place of.
+type AgreedAsk struct {
+	ID   string   `json:"id"`
+	Text string   `json:"text"`
+	At   string   `json:"at"`
+	Over []string `json:"over,omitempty"`
+}
+
+// TaskAgreedReq changes the page: edit (ID and Text; no ID: a new line; no Text: take it off), yes or no to a suggestion.
+type TaskAgreedReq struct {
+	T        string `json:"t"` // "task_agreed"
+	TaskID   string `json:"taskId"`
+	Op       string `json:"op"`
+	ID       string `json:"id,omitempty"`
+	Text     string `json:"text,omitempty"`
+	ClientID string `json:"clientId,omitempty"`
 }
 
 // TaskListProof is who says it is done: check (another task looked), merged, person.

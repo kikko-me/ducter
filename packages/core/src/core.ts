@@ -3646,7 +3646,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (r && (r.holds.length || r.over?.length)) tellPage(id);
     });
     frontRef = createFront({
-      log, tasks, agreed, clock: workClock, shown: () => pieces.shown(), list: listViewOf, helpers: (id) => pieces.helpers(id),
+      log, tasks, agreed, clock: workClock, zone: () => zone(), shown: () => pieces.shown(), list: listViewOf, helpers: (id) => pieces.helpers(id),
       unread: (id) => saidOf(id).filter((w) => w.own && !w.note && !w.once && !w.pieces).map((w) => w.text),
       note: async (id, text) => runner?.send(id, text, "steer", "ducter", undefined, undefined, { cause: "person" }),
       conversation: (_id, clientId, text, open) => void (clientId && straight.answered(clientId, text, open)),

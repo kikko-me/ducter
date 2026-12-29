@@ -7,8 +7,10 @@ import { verdictJson } from "./judge.ts";
 export interface FrontFacts {
   title: string;
   now: string;
+  /** The person's time zone: every time it reads and says is theirs. */
+  zone?: string;
   /** The page, in its order: named by place, from 1. */
-  page: Pick<AgreedLine, "text" | "at" | "both">[];
+  page: Pick<AgreedLine, "text" | "at" | "both" | "about">[];
   /** What it suggested and nobody answered. */
   asks: string[];
   /** Words of theirs that aren't on the page yet, newest last. */
@@ -39,16 +41,16 @@ export const FRONT_SYSTEM = "You are Ducter, the person's partner for a big piec
 
 const data = (t: string) => t.replace(/[<>]/g, (c) => (c === "<" ? "‹" : "›"));
 const flat = (t: string) => data(t).replace(/\s+/g, " ").trim();
-const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
 
 export function frontPrompt(f: FrontFacts): string {
+  const when = (iso: string) => new Date(iso).toLocaleString("sv-SE", { timeZone: f.zone ?? "UTC", dateStyle: "short", timeStyle: "short" });
   const item = (x: TaskListView["items"][number]) =>
     `- ${flat(x.name)}${x.done && x.at !== "done" ? ` (done when: ${flat(x.done)})` : ""}${x.at === "done" ? `: done, ${x.proof?.kind === "person" ? "the person said it is good" : x.proof?.kind === "merged" ? "its pull request went in" : `checked${x.proof?.who ? ` by ${x.proof.who}` : " by another"}`}${x.changed ? ", but changed since" : ""}` : `: ${x.checking ? "being checked" : x.state === "made" ? "its maker says it is finished; nobody has checked it" : x.state === "failed" ? "tried, does not work yet" : x.at === "next" ? "not begun" : "begun"}`}${x.after?.length ? `; after ${x.after.map(flat).join(", ")}` : ""}${x.note ? `; ${flat(x.note)}` : ""}`;
   const part = (at: string, name: string) => ((xs) => (xs.length ? [`${name}:`, ...xs.map(item)] : []))(f.list.items.filter((x) => x.at === at));
   return [
-    `The work: ${flat(f.title)}. Now: ${when(f.now)} UTC.`,
-    "<agreed> What the person said or said yes to, word for word. It counts for every part of the work, and over everything below.",
-    ...(f.page.length ? f.page.map((l, i) => `${i + 1}. ${data(l.text)}${l.both ? " (changed on two devices at once: both stand until the person keeps one)" : ""} [${when(l.at)}]`) : ["(nothing yet)"]),
+    `The work: ${flat(f.title)}. Now: ${when(f.now)}.`,
+    "<agreed> What the person said or said yes to, word for word. It counts for every part of the work, and over everything below; where two lines can't both hold, the one said later does.",
+    ...(f.page.length ? f.page.map((l, i) => `${i + 1}. ${l.about ? `(${data(l.about)}) ` : ""}${data(l.text)}${l.both ? " (changed on two devices at once: both stand until the person keeps one)" : ""} [${when(l.at)}]`) : ["(nothing yet)"]),
     "</agreed>",
     ...(f.unread.length ? ["<not_on_the_page_yet> Also their words; what holds of them is still being read.", ...f.unread.map((t) => `- ${data(t)}`), "</not_on_the_page_yet>"] : []),
     ...(f.asks.length ? ["<suggested> You suggested these for the page and the person hasn't answered: they do not count.", ...f.asks.map((t) => `- ${data(t)}`), "</suggested>"] : []),
@@ -62,7 +64,7 @@ export function frontPrompt(f: FrontFacts): string {
     "</said_now>",
     `The person's words in <said_now> are already on the record, whole, and ${f.working ? "those at work have them too" : "nobody is at work, so nobody has begun on them"}. Answer the person.`,
     "Return {\"answer\": \"...\", \"work\": true|false, \"ask\": \"...\", \"suggest\": [{\"text\": \"...\", \"over\": [1]}]}.",
-    "answer: in the language of their words, the answer first, in one to four short plain sentences, warm and direct. Only what stands above, with where it is from when that matters (who checked it, when it was reported, when they said it). Give what they decided in their own words. Never call a thing done that only its maker calls finished. What the record doesn't say, say that it doesn't; never guess, least of all about the code. When what they now say goes against a line of <agreed>, the new words hold: say what they replace. Never say that something will be done by a time, or that you did what you didn't.",
+    "answer: in the language of their words, the answer first, in one to four short plain sentences, warm and direct. Only what stands above, with who checked it or who says so when that matters, and the day, not the clock time. Give what they decided in their own words. Never call a thing done that only its maker calls finished. What the record doesn't say, say that it doesn't; never guess, least of all about the code. When what they now say goes against a line of <agreed>, the new words hold: say what they replace. Never say that something will be done by a time, or that you did what you didn't.",
     `work: ${f.working ? "false" : "true only when their words ask for something to be made, changed, checked or gone on with now. A question, a remark, a decision for later, or a wish to stop or wait: false"}.`,
     "ask: when only the one building it can know (a detail of the code, why it did something), the question for them in one sentence, and say in answer that you have asked. Otherwise leave it out.",
     "suggest: nearly always leave it out. What the person says themself comes to the page by itself, never suggest that. Only for what the whole work clearly needs settled and they haven't said, or two lines of <agreed> that could be one (over: their numbers): one line, in their language, as they could have said it.",

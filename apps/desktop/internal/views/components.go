@@ -1787,6 +1787,19 @@ func (a *App) wordsWell(c *ui.Context, key, label string, v *string, placeholder
 	return in
 }
 
+// pageLine is one line of a page the person keeps (说好的 / What we agreed; the web's PageLine): plain
+// words that are a button, for what changes them stands in their place. It says whether it was pressed.
+func (a *App) pageLine(c *ui.Context, key, text, about string) bool {
+	t := a.T
+	row := ui.Row(c.Key("pl:"+key)).Grow(1).Shrink(1).Basis(0).MinWidth(0).MinHeight(36).AlignItems(ui.Center).Padding(6, t.S4).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(spoken(a.L, text, about)).Focusable()
+	a.rowHover(c, row, groundNeutral().in(6, t.S4), false)
+	row.Children(func() {
+		uiText(c, text).FontSize(t.MD).TextColor(t.Ink).LineHeight(a.leading(1.55)).MinWidth(0).AccessHidden(true)
+	})
+	return row.Clicked()
+}
+
 // ---------- the ask cards' kind marks (D642) ----------
 
 // kindMark is one drawn mark per kind of Go card: the same 20-grid family as Done for you's

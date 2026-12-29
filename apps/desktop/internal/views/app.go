@@ -716,7 +716,7 @@ func (a *App) resendUnechoed() {
 				for _, m := range sd.Media {
 					ids = append(ids, m.ID)
 				}
-				a.send(protocol.TaskSend{T: "task_send", TaskID: t.ID, Text: sd.Text, ClientID: sd.ClientID, Media: ids, Refs: sd.Refs, Points: sd.Points, Quotes: sd.Quotes})
+				a.send(protocol.TaskSend{T: "task_send", TaskID: t.ID, Text: sd.Text, ClientID: sd.ClientID, Media: ids, Refs: sd.Refs, Points: sd.Points, Quotes: sd.Quotes, Piece: sd.Piece})
 			}
 		}
 	}
@@ -1314,12 +1314,13 @@ func (a *App) sendToTask(id, text, mode string) {
 	atts := a.takeTray("task:" + id)
 	points := a.takeTaskPoints(id) // D706: the pins leave the composer with the words
 	quotes := a.takeLineQuotes(id) // D1160: and the lines
+	piece := a.takeAbout(id)
 	if !allReady(atts) {
 		m := a.med()
-		m.taskWait = append(m.taskWait, &taskWait{taskID: id, text: text, clientID: cid, mode: mode, atts: atts, points: points, quotes: quotes, at: a.Now()})
+		m.taskWait = append(m.taskWait, &taskWait{taskID: id, text: text, clientID: cid, mode: mode, atts: atts, points: points, quotes: quotes, piece: piece, at: a.Now()})
 		return
 	}
-	a.sendToTaskWith(id, text, cid, mode, atts, points, quotes)
+	a.sendToTaskWith(id, text, cid, mode, atts, points, quotes, piece)
 }
 
 // SendHeld sends the held message after all, and empties its composer.
@@ -1558,6 +1559,9 @@ func (a *App) Receive(f protocol.ServerFrame) {
 	a.S.Apply(f)
 	if f.T == "task_list" {
 		a.listCame(f.TaskID)
+	}
+	if f.T == "task_agreed_done" && !f.OK {
+		a.toast(a.L.T("agreed.gone"))
 	}
 	if f.T == "task_list_done" {
 		a.listAnswered(f)

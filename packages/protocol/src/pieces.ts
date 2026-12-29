@@ -208,6 +208,8 @@ export interface TaskListItem {
   checking?: true;
   /** Changed since it was last checked. */
   changed?: true;
+  /** The tasks making it, when that isn't the one with the list. */
+  makers?: string[];
 }
 
 /** The list as a person sees it, whole: its frame is sent again whenever it changes. */
@@ -251,7 +253,7 @@ export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRes
   const item = (p: Piece): TaskListItem => {
     const after = p.state === "open" ? waits(p) : [];
     const who = p.proof?.by ? o.who?.(p.proof.by) : undefined;
-    return { id: p.id, name: p.name, ...(p.done ? { done: p.done } : {}), at: at(p), state: p.state as TaskListItem["state"], ...(p.note ? { note: p.note } : {}), ...(p.unsure ? { unsure: true } : {}), ...(after.length ? { after } : {}), ...(p.proof ? { proof: { ...p.proof, ...(who ? { who } : {}) } } : {}), ...(p.closedAt ? { closedAt: p.closedAt } : {}), ...(now.get(p.id)?.checking && p.state === "made" ? { checking: true } : {}), ...(p.changed ? { changed: true } : {}) };
+    return { id: p.id, name: p.name, ...(p.done ? { done: p.done } : {}), at: at(p), state: p.state as TaskListItem["state"], ...(p.note ? { note: p.note } : {}), ...(p.unsure ? { unsure: true } : {}), ...(after.length ? { after } : {}), ...(p.proof ? { proof: { ...p.proof, ...(who ? { who } : {}) } } : {}), ...(p.closedAt ? { closedAt: p.closedAt } : {}), ...((m) => (m.length ? { makers: m } : {}))(p.makers.filter((m) => m !== taskId)), ...(now.get(p.id)?.checking && p.state === "made" ? { checking: true } : {}), ...(p.changed ? { changed: true } : {}) };
   };
   const heard = (x: TaskListItem) => name.get(x.id)!.heard ?? "";
   const order = { now: 0, begun: 1, next: 2, done: 3 };

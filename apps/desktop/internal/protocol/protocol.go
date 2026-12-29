@@ -2198,6 +2198,8 @@ type TaskSend struct {
 	Points []AppPoint `json:"points,omitempty"`
 	// Quotes (D1160): the lines of its files quoted with a note each.
 	Quotes []LineQuote `json:"quotes,omitempty"`
+	// Piece is the thing of the task's list it is about: its maker answers.
+	Piece string `json:"piece,omitempty"`
 }
 
 type TaskAction struct {
@@ -5113,7 +5115,7 @@ func DecodeServerFrame(data []byte) (ServerFrame, error) {
 		"move_freeze_result", "move_status_result", "move_unfreeze_result", "move_still_result",
 		"first_screen", "folder_changes", "close_result", "live", "live_frame", "live_turn", "live_doing", "phone_terms", "phone_install_result", "phone_erase_result", "phone_view", "phone_frame", "phone_doing", "browser_sites", "browser_exit", "browser_check", "connection_reads", "proactive_day", "media_keys", "saved", "kept_keys", "phone_did",
 		"connection_signin", "phone_voice_result", "own_phone_result", "wb", "file_open", "channels", "channel_result",
-		"handset_dial_result", "ways", "pong", "key_add_result", "partners", "task_index", "task_list", "task_list_done", "pins", "keep_result", "partner_peek",
+		"handset_dial_result", "ways", "pong", "key_add_result", "partners", "task_index", "task_list", "task_list_done", "task_agreed_done", "pins", "keep_result", "partner_peek",
 		// D966: the answer to a sidebar change (ok, or its error in WbError).
 		"sidebar_result",
 		// D1036: the answer to a task_group change that carried its id.
