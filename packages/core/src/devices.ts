@@ -229,7 +229,7 @@ export function qrRows(text: string): string[] {
 }
 
 /** The first Ducter that looks again by itself whether its browser can start. */
-const LOOKS_AGAIN = "0.1.342";
+const LOOKS_AGAIN = "0.1.343";
 
 const firstVersion = (s: string) => s.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? "";
 
