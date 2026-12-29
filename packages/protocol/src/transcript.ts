@@ -9,6 +9,7 @@
 import type { Bodies, CantStart, LogEvent, OwnedFact } from "./index.ts";
 import type { MediaRef } from "./media.ts";
 import { redact } from "./redact.ts";
+import { listSaid, type ListSaid } from "./pieces.ts";
 import { splitLineQuotes, type SentLine } from "./line-quote.ts";
 import { briefShown } from "./brief-shown.ts";
 import { type Marked, readMarks } from "./marked-note.ts";
@@ -106,6 +107,8 @@ export type Block =
    * is that line as logged, keys hidden, shown only on a tap for an error; `bad` = something failed.
    */
   | { k: "note"; seq: number; say: NoteSay; name?: string; text: string; bad?: boolean; effort?: string; from?: number; to?: number; at?: string; cant?: CantStart; tries?: number; reported?: string; refusal?: Refusal }
+  /** What the talk says of the task's list (pieces.ts): it came, it grew, the work went on after a stop. */
+  | { k: "list"; seq: number; said: ListSaid }
   /** The agent's plan (D268): one per task, where it first wrote it, holding its latest items. */
   | { k: "plan"; seq: number; items: PlanItem[] }
   /**
@@ -684,6 +687,12 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
         else if (prev?.k === "voice") prev.saved = true;
         else if (prev?.k === "saved") prev.seq = ev.seq;
         else out.push({ k: "saved", seq: ev.seq });
+        break;
+      }
+      case "pieces":
+      case "piece_check": {
+        const said = listSaid(ev);
+        if (said) out.push({ k: "list", seq: ev.seq, said });
         break;
       }
       case "owned_news": {

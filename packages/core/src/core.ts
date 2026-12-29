@@ -3483,7 +3483,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   // One list for a big piece of work, and one check that it goes on (one-work.md §13, §14). Off: nothing of it exists.
   const pieces = (opts.pieces?.on ?? process.env.DUCTER_PIECES === "on")
-    ? createPieces({ log, tasks, clock: workClock, said: (id) => whatHolds(keeps.wordsOf(id)).map(({ seq, text, own }) => ({ seq, text, own })).reverse(), endless: (id) => !!work.routines.ofTask(id) || !!keeps.ofTask(id) })
+    ? createPieces({ log, tasks, clock: workClock, said: (id) => whatHolds(keeps.wordsOf(id)).map(({ seq, text, own }) => ({ seq, text, own })).reverse(), endless: (id) => !!work.routines.ofTask(id) || ((k) => !!k && (k.life === "on" || k.life === "paused") && dutyOf(k) === "standing")(((x) => x && keeps.get(x.id))(keeps.ofTask(id))) })
     : undefined;
   if (pieces) {
     pieceListsRef = pieces;
@@ -5705,7 +5705,7 @@ export function startCore(opts: CoreOptions = {}): Core {
           setNextAsk(nextAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "next-step", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // The things a big piece of work consists of, and how each stands.
         if (pieces && !opts.pieces?.ask && process.env.NODE_ENV !== "test")
-          pieces.setAsk(piecesAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "pieces", timeoutMs: 120_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+          pieces.setAsk(piecesAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "pieces", timeoutMs: 300_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // D1220: what of a message a task is still held to after its step.
         if (!opts.holdsAsk && process.env.NODE_ENV !== "test")
           holds.setAsk(holdsAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "said-read", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));

@@ -3,7 +3,7 @@
 // The nights over 1 s run every five-minute look: only that shows work left standing between two looks or started twice
 // (twelve faults put in one at a time, each caught here).
 import { afterEach, expect, test } from "bun:test";
-import type { Bodies, TaskCard } from "@ducter/protocol";
+import { listSaid, type Bodies, type TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { AWAY_MS, EVERY_MS, ROUND_MS, SETTLE_MS, UNHEARD_MS, WAIT_OK_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
@@ -127,6 +127,30 @@ test("the one who made it can't close it; another task's look can, and the perso
   h.pieces.say("t1", "p2", false, "not like this");
   expect(h.piece("t1", "Search")).toMatchObject({ state: "open", note: "not like this" });
   expect(h.piece("t1", "Search").proof).toBeUndefined();
+});
+
+test("done and then found broken by somebody's later look: the tick is taken back and the talk says so; its maker going on with it changes nothing", async () => {
+  const h = await boot();
+  await listed(h);
+  h.pieces.of("t1");
+  h.open("r1");
+  h.pass("t1", "r1");
+  h.read = (f) => [good("t1", "Search", [f.lines.length])];
+  h.report("r1", "Search: looked at it, it is good", "done");
+  await h.go(READ_EVERY_MS);
+  expect(h.piece("t1", "Search").state).toBe("closed");
+  h.read = (f) => [{ n: 2, state: "doing", see: [f.lines.length], note: "making it faster still" }];
+  h.report("t1", "Search: making it faster still");
+  await h.go(READ_EVERY_MS);
+  expect(h.piece("t1", "Search")).toMatchObject({ state: "closed", proof: { by: "r1" } });
+  expect(h.piece("t1", "Search").note).toBeUndefined(); // never "not good yet" under a tick
+  h.read = (f) => [{ n: 2, state: "doing", see: [f.lines.length], note: "finds nothing offline" }];
+  h.report("r1", "Search finds nothing offline", "done");
+  await h.go(READ_EVERY_MS);
+  expect(h.piece("t1", "Search")).toMatchObject({ state: "doing", note: "finds nothing offline" });
+  expect(h.piece("t1", "Search").proof).toBeUndefined();
+  const last = h.core.log.read({ kinds: ["pieces"], limit: 100 }).at(-1)!;
+  expect(listSaid(last)).toEqual({ say: "back", names: ["Search"] });
 });
 
 test("a reading reopens nothing and lets nothing go without the person's own words, and says so when it can't tell", async () => {
@@ -368,4 +392,33 @@ test("what a client gets: how far on the card, the helper under the work, the wh
   ws.send(JSON.stringify({ t: "task_list_act", taskId: "t1", op: "off" }));
   await until(3);
   expect(got.map((f) => f.list?.done)).toEqual([0, 1, undefined]);
+});
+
+test("work that goes on in rounds gets its list; a standing job, with no end to count to, never does", async () => {
+  const t = tempDir();
+  const clock = new FakeClock(Date.parse("2026-12-29T08:00:00Z"));
+  const a = await boot({ dir: t.dir, clock });
+  stops.unshift(t.cleanup);
+  for (const [id, work] of [["t1", "Rewrite the notes app"], ["t2", null]] as const) {
+    a.open(id);
+    const now = new Date(clock.now()).toISOString();
+    a.say("task_loop", id, { state: "on", reason: "the next round", everyMs: 30 * MIN, since: now, by: "rounds" });
+    a.core.log.append({ stream: `keep:k_${id}`, origin: "system", kind: "keep", body: { keepId: `k_${id}`, title: id, said: "Go on", wakes: [{ kind: "every", everyMs: 30 * MIN }], run: "same", life: "on", createdAt: now, from: { kind: "loop", taskId: id }, made: "task_loop", end: { at: now, said: "none", work } } } as never);
+  }
+  await a.core.stop();
+  const h = await boot({ dir: t.dir, clock, read: (f) => (f.list.length ? [] : all()) });
+  for (const id of ["t1", "t2"]) for (let i = 0; i < READ_FROM; i++) h.report(id, "round done", "progress");
+  await h.go(READ_EVERY_MS);
+  expect([h.pieces.isShown("t1"), h.pieces.isShown("t2")]).toEqual([true, false]);
+});
+
+test("two that hand things to each other: the elder is the work, and the younger never gets a list beside it", async () => {
+  const h = await boot({ read: (f) => (f.list.length ? [] : all()) });
+  h.open("t1");
+  h.open("r1");
+  h.pass("t1", "r1");
+  for (let i = 0; i < READ_FROM; i++) h.report("r1", "looked at one"); // it has enough to be read first
+  for (let i = 0; i < READ_FROM; i++) h.report("t1", "going");
+  await h.go(READ_EVERY_MS);
+  expect([h.pieces.isShown("t1"), h.pieces.isShown("r1"), h.pieces.under("r1")?.taskId]).toEqual([true, false, "t1"]);
 });

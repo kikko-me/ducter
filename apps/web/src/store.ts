@@ -377,6 +377,8 @@ export class Store {
   awayNow = new Set<string>();
   waiters = new Map<string, WaiterView>();
   /** D145: task-less waits that ended unmet today: the finished area keeps them, with Keep waiting. */
+  /** The lists of the tasks opened here that have one, as last sent. */
+  lists = new Map<string, import("@ducter/protocol").TaskListView>();
   missed = new Map<string, Bodies["waiter"] & { endedAt: string }>();
   /** Tasks whose wait just came true, and when (for the pop and glide, D115). */
   arrived = new Map<string, number>();
@@ -569,6 +571,11 @@ export class Store {
         } else if (first != null && (!t.histFrom || first < t.histFrom)) (t.histFrom = first), (t.histMore = more);
         else t.histMore = false;
         this.tailFromSpans(t);
+        return;
+      }
+      case "task_list": {
+        if (f.list) this.lists.set(f.taskId, f.list);
+        else this.lists.delete(f.taskId);
         return;
       }
       case "task_index": {

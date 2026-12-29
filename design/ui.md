@@ -628,6 +628,8 @@ A new control is added to the set (and to this table) before it is used.
 | A name renamed in place | `cardName` (`devupdate.go`) | `RenameTitle` |
 | An agent's coin in a tray, and the socket | `coinTile`, `socketTile` (`devicecard.go`); `trayToken` (`loadout.go`) | `CoinButton`, `SocketButton` |
 | An ability chip with its ⓘ | `abilityChip` (`devicecard.go`) | `Chip` |
+| One thing on a task's list (one-work.md §13): its state's mark, its name, its one line; open, what counts as done and the person's own word on it (算做完 / 再做一遍) | `markRow` (`shared.go`) | `MarkRow` |
+| How far a task with a list is, on top of its talk: the count, what is worked on, one bead a thing (one bar in three lengths past 40); a button only where the list isn't beside the talk | `listLineRow` (`shared.go`) | `ListLineRow` |
 | A card's foot that folds what can wait: how it's connected, its addresses (D398); 移除 stands under it, in sight (D1139) | `sheetFold` (`devguard.go`) | `Fold` |
 | A fold read before it opens (D1010, a task's sections): its title with a short tag in the done tint, its muted line under it, wrapping, the chevron at the top right; each on the card's hairline | `stackFold` (`shared.go`) | `Fold` with `stack` and `tag` |
 | A thing on a list that opens in place (big work's 清单 / List): its mark, its name, one line under it, the chevron at the right; what opens under it is the caller's, a hairline between two | `markRow` (`shared.go`) | — |

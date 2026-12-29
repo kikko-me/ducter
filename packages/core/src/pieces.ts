@@ -33,6 +33,7 @@ const OVER = new Set(["done", "dropped", "superseded", "failed"]);
 
 interface Line extends PieceLine {
   seq: number;
+  at?: string;
   /** The task that wrote it. */
   by?: string;
   /** Another task's done report: the only one of its lines that can close a thing. */
@@ -81,6 +82,8 @@ export function createPieces(o: {
   /** Hand-overs between two tasks, both ways, and who looked at whose pull request: facts, never a title. */
   const with_ = new Map<string, Set<string>>();
   const makes = new Set<string>();
+  /** Where each task was first opened: of two that hand things to each other, the elder is the work. */
+  const opened = new Map<string, number>();
   const timers = new Map<string, unknown>();
   const readAt = new Map<string, number>();
   const failed = new Map<string, number>();
@@ -109,15 +112,19 @@ export function createPieces(o: {
     } else if (e.kind === "handoff") {
       const b = e.body as Bodies["handoff"];
       pair(b.from.task, b.taskId);
-    } else if (e.kind === "pr_merge") makes.add((e.body as Bodies["pr_merge"]).taskId);
+    } else if (e.kind === "task_open") opened.set((e.body as Bodies["task_open"]).taskId, opened.get((e.body as Bodies["task_open"]).taskId) ?? e.seq);
+    else if (e.kind === "pr_merge") makes.add((e.body as Bodies["pr_merge"]).taskId);
   };
-  for (const e of log.read({ fromSeq: 0, limit: ALL, kinds: ["pieces", "report", "bring", "handoff", "pr_merge"] })) take(e);
+  for (const e of log.read({ fromSeq: 0, limit: ALL, kinds: ["pieces", "report", "bring", "handoff", "pr_merge", "task_open"] })) take(e);
 
   /**
    * A task helps another when they hand things to each other, and the other is the one with the list. With a
    * list, or a merged pull request, of its own it is work by itself, however much the two talk.
    */
   const helpers = (taskId: string) => [...(with_.get(taskId) ?? [])].filter((id) => !of(id).list && !makes.has(id) && tasks.get(id) && !["dropped", "superseded"].includes(tasks.get(id)!.attention));
+  /** Its elder it hands things to may still turn out to be the work with the list: until that is read, this one isn't. */
+  const waitsFor = (taskId: string) =>
+    !of(taskId).list && [...(with_.get(taskId) ?? [])].some((id) => (opened.get(id) ?? 0) < (opened.get(taskId) ?? 0) && live(id) && !o.endless?.(id) && !of(id).list && (reports.get(id) ?? 0) >= READ_FROM && (!of(id).upTo || enough(of(id).pieces)));
   const under = (taskId: string) => {
     for (const id of with_.get(taskId) ?? []) if (isShown(id) && helpers(id).includes(taskId)) return { taskId: id, pieces: of(id).pieces.filter((p) => p.looked.includes(taskId)).map((p) => p.id) };
     return undefined;
@@ -132,12 +139,12 @@ export function createPieces(o: {
       log.read({ stream: `task:${id}`, fromSeq: from + 1, kinds: ["report"], limit: ALL }).map((e): Line => {
         const b = e.body as Bodies["report"];
         const mine = id === taskId;
-        return { seq: e.seq, by: id, who: mine ? "maker" : "other", text: `${b.state}: ${b.summary.slice(0, LINE)}`, ...(!mine && b.state === "done" ? { good: true } : {}), ...(mine && b.state === "progress" ? { going: true } : {}) };
+        return { seq: e.seq, at: e.ts, by: id, who: mine ? "maker" : "other", text: `${b.state}: ${b.summary.slice(0, LINE)}`, ...(!mine && b.state === "done" ? { good: true } : {}), ...(mine && b.state === "progress" ? { going: true } : {}) };
       }),
     );
     const merged = log.read({ stream: `task:${taskId}`, fromSeq: from + 1, kinds: ["pr_merge"], limit: ALL }).flatMap((e): Line[] => {
       const b = e.body as Bodies["pr_merge"];
-      return b.state === "merged" ? [{ seq: e.seq, who: "merged", text: `${b.pr} was merged`, pr: b.pr }] : [];
+      return b.state === "merged" ? [{ seq: e.seq, at: e.ts, who: "merged", text: `${b.pr} was merged`, pr: b.pr }] : [];
     });
     return [...first, ...own, ...said, ...merged].sort((a, b) => a.seq - b.seq);
   }
@@ -172,16 +179,20 @@ export function createPieces(o: {
       const c: PieceChange = { id, ...(!had || x.name ? (x.name ? { name: x.name } : {}) : {}), ...(x.done ? { done: x.done } : {}), ...(x.note ? { note: x.note } : {}) };
       const looked = [...new Set(see.flatMap((l) => (l.who === "other" && l.by ? [l.by] : [])))];
       if (looked.length) c.looked = looked;
+      const heard = see.flatMap((l) => l.at ?? []).sort().at(-1);
+      if (heard) c.heard = heard;
       const theirs = see.some((l) => l.who === "person");
       if (x.state === "checked" || x.state === "made") {
         const proof = proofOf(see);
         // Said to be checked by nobody a line names: it is made, and nobody has looked.
         if (x.state === "checked" && proof && had?.state !== "closed") Object.assign(c, { state: "closed", proof });
         else if (had?.state !== "closed") c.state = "made";
-      } else if (x.state && !(had && !isOpen(had) && !theirs)) c.state = x.state === "gone" && !theirs ? had?.state ?? "open" : x.state;
-      // Closed or let go stays so, until the person says otherwise.
+      } else if (x.state && !(had && !isOpen(had) && !theirs && !broken(had, x.state, see))) c.state = x.state === "gone" && !theirs ? had?.state ?? "open" : x.state;
+      // Said of a thing that stays closed, a note would stand under its tick and say something else.
+      if (had?.state === "closed" && !c.state) delete c.note;
       if (c.state && c.state !== "closed") {
-        const told = !!x.unsure || (c.state !== "open" && !see.length);
+        // Only whether it is finished can be unsure: begun and not finished is no doubt.
+        const told = (!!x.unsure && (c.state === "made" || c.state === "failed")) || (c.state !== "open" && !see.length);
         if (told !== !!had?.unsure) c.unsure = told;
       }
       out.push({ c, ...(x.after ? { after: x.after } : {}) });
@@ -192,6 +203,10 @@ export function createPieces(o: {
       return Object.keys(all).length > 1 ? [all] : [];
     });
   }
+  /** Closed or let go stays so until the person says otherwise, or something newer than its proof finds it broken:
+   *  for what the person saw themself, only somebody else's look. Its maker going on with it proves nothing. */
+  const broken = (p: Piece, state: PieceRead["state"], see: Line[]) =>
+    p.state === "closed" && (state === "failed" || state === "doing") && see.some((l) => (p.proof?.seq === undefined ? (l.at ?? "") > (p.closedAt ?? "") : l.seq > p.proof.seq) && (l.who === "other" || (state === "failed" && l.who === "maker" && p.proof?.kind !== "person")));
   const proofOf = (see: Line[]): PieceProof | undefined => {
     const other = see.findLast((l) => l.good);
     if (other) return { kind: "check", seq: other.seq, by: other.by! };
@@ -206,6 +221,8 @@ export function createPieces(o: {
     const all = foldPieces(r, b, new Date(clock.now()).toISOString()).pieces;
     const grew = r.list === "shown" ? all.slice(r.pieces.length).map((p) => p.name) : [];
     if (grew.length) b = { ...b, grew };
+    const back = r.list === "shown" ? r.pieces.flatMap((p, i) => (p.state === "closed" && isOpen(all[i]!) ? [p.name] : [])) : [];
+    if (back.length) b = { ...b, back };
     if (b.list === "shown") b = { ...b, n: all.filter((p) => p.state !== "gone").length };
     const c = tasks.get(b.taskId);
     log.append({ stream: `task:${b.taskId}`, origin, kind: "pieces", body: b, ...(c?.persona ? { persona: c.persona } : {}) } as never);
@@ -213,7 +230,7 @@ export function createPieces(o: {
 
   const worth = (taskId: string) => {
     const r = of(taskId);
-    return live(taskId) && r.list !== "off" && !o.endless?.(taskId) && !under(taskId) && (r.list === "shown" || (reports.get(taskId) ?? 0) >= READ_FROM);
+    return live(taskId) && r.list !== "off" && !o.endless?.(taskId) && !under(taskId) && !waitsFor(taskId) && (r.list === "shown" || (reports.get(taskId) ?? 0) >= READ_FROM);
   };
 
   /** One reading after another until nothing is new. A failed one leaves the record as it was. */

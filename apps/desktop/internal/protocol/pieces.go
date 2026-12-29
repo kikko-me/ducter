@@ -92,11 +92,13 @@ const StillSaidMs = 5 * 60_000
 
 // ListSaid is what one of the list's Log lines says in the talk.
 type ListSaid struct {
-	Say   string   `json:"say"` // list, off, grew, again
+	Say   string   `json:"say"` // list, off, grew, back, again
 	N     int      `json:"n,omitempty"`
 	Names []string `json:"names,omitempty"`
-	Ms    int64    `json:"ms,omitempty"`
-	Name  string   `json:"name,omitempty"`
+	// Back: what is among what is left again, said with what grew when one line did both.
+	Back []string `json:"back,omitempty"`
+	Ms   int64    `json:"ms,omitempty"`
+	Name string   `json:"name,omitempty"`
 }
 
 // ListSaidOf reads a pieces or piece_check event; nil: it says nothing (most don't).
@@ -105,6 +107,7 @@ func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 		List  string   `json:"list"`
 		N     int      `json:"n"`
 		Grew  []string `json:"grew"`
+		Back  []string `json:"back"`
 		Act   string   `json:"act"`
 		Why   string   `json:"why"`
 		Still int64    `json:"still"`
@@ -124,7 +127,9 @@ func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 	case b.List == "off":
 		return &ListSaid{Say: "off"}
 	case len(b.Grew) > 0:
-		return &ListSaid{Say: "grew", Names: b.Grew}
+		return &ListSaid{Say: "grew", Names: b.Grew, Back: b.Back}
+	case len(b.Back) > 0:
+		return &ListSaid{Say: "back", Names: b.Back}
 	}
 	return nil
 }

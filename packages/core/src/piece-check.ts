@@ -167,7 +167,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const all = pieces.of(taskId).pieces;
     const by = (s: Piece["state"]) => all.filter((p) => p.state === s);
     const told = new Set(since(taskId).filter((a) => a.act !== "asked").map((a) => a.piece));
-    const list = [...by("doing"), ...readyPieces(all), ...by("made"), ...by("failed").sort((a, b) => a.tries - b.tries)];
+    const list = [...by("doing").sort((a, b) => (b.heard ?? "").localeCompare(a.heard ?? "")), ...readyPieces(all), ...by("made"), ...by("failed").sort((a, b) => a.tries - b.tries)];
     // Told once already and still there: another one that can go on comes first.
     return list.find((p) => !told.has(p.id)) ?? list[0] ?? open(taskId)[0];
   };
