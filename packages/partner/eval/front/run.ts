@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startCore } from "@ducter/core/src/core.ts";
 import { FRONT_SYSTEM, frontPrompt, parseFront, type FrontAnswer } from "@ducter/core/src/front-ask.ts";
+import { piecesHoldsAsk } from "@ducter/core/src/pieces-holds-ask.ts";
 import { holdsAsk } from "@ducter/core/src/holds-ask.ts";
 import { piecesAsk } from "@ducter/core/src/pieces-ask.ts";
 import { afterCompaction } from "../../../runner/src/brief.ts";
@@ -38,7 +39,7 @@ const ask = Object.assign(async (p: string) => ({ text: (await call(p, JSON_ONLY
 
 const T = "t_garden";
 function home(dir: string, on: boolean, front?: (f: Parameters<typeof frontPrompt>[0]) => Promise<FrontAnswer>) {
-  const core = startCore({ dataDir: dir, port: 0, push: false, browser: false, batchMs: 5, holdsAsk: holdsAsk(ask), pieces: { on, ask: piecesAsk(ask), ...(front ? { front } : {}) }, deviceProbes: { cua: async () => ({ missing: "eval" }), harnesses: async () => [], kind: async () => "laptop" } } as never);
+  const core = startCore({ dataDir: dir, port: 0, push: false, browser: false, batchMs: 5, holdsAsk: (on ? piecesHoldsAsk : holdsAsk)(ask), pieces: { on, ask: piecesAsk(ask), ...(front ? { front } : {}) }, deviceProbes: { cua: async () => ({ missing: "eval" }), harnesses: async () => [], kind: async () => "laptop" } } as never);
   core.settings.set({ language: "en" });
   core.setPartner({ onTrigger: () => {} });
   const say = (kind: string, id: string, body: object, origin = "task") => core.log.append({ stream: `task:${id}`, origin, kind, body: { taskId: id, ...body } } as never);

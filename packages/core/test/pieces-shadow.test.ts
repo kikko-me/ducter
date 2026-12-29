@@ -5,7 +5,7 @@ import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import type { Bodies, TaskCard } from "@ducter/protocol";
-import { compare, joined, readings, sum, type Row } from "../../../scripts/pieces-shadow.ts";
+import { joined, readings, sample, stopsOf, sum, type Row } from "../../../scripts/pieces-shadow.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import type { PiecesAsk, PiecesFacts, PiecesRead } from "../src/pieces-ask.ts";
@@ -67,6 +67,8 @@ async function boot(o: { shadow: boolean; ask?: PiecesAsk; reads?: number; dir?:
     rest: (id: string) => core.tasks.setState(id, "blocked", "warm"),
     run: (id: string) => core.tasks.setState(id, "working", "hot"),
     person: (text: string) => say("task_event", "t1", { role: "user", from: "user", text }, "user"),
+    /** What happened, beside what the check would have done. */
+    stops: () => stopsOf(joined(core.log.read({ limit: 100_000 }) as unknown as Row[], core.piecesShadow!.log.read({ limit: 100_000 }) as unknown as Row[]), "t1"),
     shadow: () => (core.piecesShadow?.log.read({ limit: 10_000 }) ?? []).filter((e) => e.kind === "piece_shadow").map((e) => e.body as Bodies["piece_shadow"]),
   };
   await flush();
@@ -142,19 +144,64 @@ test("only the shadow on: the Log, what every client gets, what every session is
   for (const k of ["log", "words", "records", "tools", "sent", "frames"] as const) expect({ [k]: on.same[k] }).toEqual({ [k]: off.same[k] });
 }, 30_000); // two whole homes and a day each
 
-test("beside what happened: the stop that really lasted, one line for each stop, and no start while the person's stop held", async () => {
-  const h = await boot({ shadow: true });
-  await aDay(h);
-  const mine = h.core.piecesShadow!.log.read({ limit: 10_000 }) as unknown as Row[];
-  const rows = joined(h.core.log.read({ limit: 10_000 }) as unknown as Row[], mine);
-  const list = compare(rows, "t1");
-  expect(list.filter((x) => x.tooSoon)).toEqual([]);
-  expect(list.some((x) => x.act === "rest" && x.why === "held")).toBe(true);
-  expect(readings(mine)["2026-12-29"]!.readings).toBe(h.asked());
-  // A start written in the middle of their stop is found.
-  const stop = mine.find((r) => r.kind === "pieces" && r.body.will && !r.body.will.go)!;
-  const wrong = { ...stop, seq: stop.seq + 0.5, stream: "shadow:t1", kind: "piece_shadow", body: { taskId: "t1", act: "told", why: "stopped", moved: "" } };
-  expect(sum(compare(joined(h.core.log.read({ limit: 10_000 }) as unknown as Row[], [...mine, wrong].sort((a, b) => a.seq - b.seq)), "t1")).tooSoon).toBe(1);
+test("beside what happened: each time it stood, who went on with it and how long after; one stop is one, however often Ducter starts again", async () => {
+  let h = await boot({ shadow: true });
+  await grown(h);
+  h.rest("t1");
+  await h.go(HOUR);
+  const lines = () => h.shadow().filter((x) => x.act === "told").length;
+  const [one, before] = [h.stops(), lines()];
+  expect(one).toMatchObject([{ told: { piece: expect.any(String) }, min: expect.any(Number) }]);
+  for (let i = 0; i < 3; i++) {
+    await h.core.stop();
+    h = await boot({ shadow: true, dir: h.dir, clock: h.clock });
+    await h.go(20 * MIN);
+  }
+  expect([lines(), sum(h.stops()).stops]).toEqual([before, 1]);
+  // The partner passes the person's words on: the person started it.
+  h.say("task_event", "t1", { role: "user", from: "partner", conversation: true, text: "Go on with the search first." }, "partner");
+  h.run("t1");
+  await h.go(MIN);
+  expect(h.stops()).toMatchObject([{ by: "person", min: expect.any(Number), to: expect.any(String) }]);
+  expect(readings(h.core.piecesShadow!.log.read({ limit: 10_000 }) as unknown as Row[])["2026-12-29"]!.readings).toBeGreaterThan(0);
+});
+
+test("a mistake is found without the reader: a button's stop from the Log, words it missed put up to be read, a merge under way", async () => {
+  // This reader never sees that anybody said stop.
+  const h = await boot({ shadow: true, ask: async (f) => ({ ...(await reads(f)), go: undefined }) as PiecesRead });
+  await grown(h);
+  h.person("Stop here for today. Don't go on.");
+  h.rest("t1");
+  await h.go(2 * HOUR);
+  expect(h.stops().at(-1)).toMatchObject({ told: {}, spoke: true });
+  expect(sum(h.stops())).toMatchObject({ afterTheirWords: 1, underStop: 0, wouldStart: 1 });
+  const rows = (more: Partial<Row>[]) => {
+    const home = h.core.log.read({ limit: 100_000 }) as unknown as Row[];
+    const ended = home.findLast((r) => r.kind === "task_state")!;
+    return stopsOf(joined([...home, ...more.map((m, i) => ({ ...ended, seq: ended.seq + (i + 1) / 10, ...m }))].sort((a, b) => a.seq - b.seq), h.core.piecesShadow!.log.read({ limit: 100_000 }) as unknown as Row[]), "t1").at(-1)!;
+  };
+  const event = (raw: object) => ({ kind: "task_event", body: { taskId: "t1", role: "system", from: "runner", raw } });
+  expect(rows([event({ stands: true })])).toMatchObject({ underStop: true });
+  expect(rows([event({ stands: true }), event({ stands: false })]).underStop).toBeUndefined();
+  expect(rows([{ kind: "pr_merge", body: { taskId: "t1", pr: "o/r#1", state: "waiting", at: "" } }])).toMatchObject({ prs: "merging" });
+  expect(rows([{ kind: "owned_news", body: { taskId: "t1", pr: "o/r#1", news: [], seen: { state: "merged" } } }])).toMatchObject({ prs: "over" });
+  // Reported done before that: it would have started what was over. Done only later: it wouldn't.
+  const done = { kind: "task_state", body: { taskId: "t1", attention: "done", residency: "warm" } };
+  expect(rows([done])).toMatchObject({ afterEnd: true, over: true });
+  const later = rows([{ ...done, ts: new Date(h.clock.now()).toISOString() }]);
+  expect([later.over, later.afterEnd]).toEqual([true, undefined]);
+  // The draw is the same for the same seed, and one of its own for another.
+  const many = Array.from({ length: 50 }, (_, i) => ({ ...h.stops().at(-1)!, from: new Date(i * MIN).toISOString() }));
+  const drawn = (seed: number) => sample(many, 20, seed).map((x) => x.from);
+  expect([drawn(1).length, new Set(drawn(1)).size, drawn(1).join() === drawn(1).join(), drawn(1).join() === drawn(2).join(), drawn(1).join() === many.slice(0, 20).map((x) => x.from).join()]).toEqual([20, 20, true, false, false]);
+});
+
+test("the ceiling holds inside one reading too: read again without the maker's own lines, it isn't passed by one", async () => {
+  const h = await boot({ shadow: true, reads: 3, ask: async (f) => { if (f.lines.some((l) => l.who === "maker")) throw new Error("no answer"); return reads(f); } });
+  await grown(h);
+  h.person("One more thing: keep the old colours.");
+  await h.go(6 * HOUR);
+  expect(h.asked()).toBe(3);
 });
 
 test("a day's readings are used up: it says so once, tells nothing it can't know, also after a restart, and goes on the next day", async () => {

@@ -31454,7 +31454,6 @@ button.work-bar { cursor: pointer; }
 .you-agreed p { margin: 0; color: var(--ink); }
 .you-about { display: block; width: fit-content; margin: 0 0 var(--s1) auto; font-size: var(--sm); color: var(--ink-muted); }
 .agreed .dc-fold { border-top: 0; }
-.bench-title .bench-count { margin-inline-start: var(--s2); }
 .agreed-none { margin: 0; padding: 6px var(--s4); font-size: var(--md); line-height: 1.55; color: var(--ink-soft); text-wrap: pretty; }
 .agreed-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s3); padding: var(--s1) var(--s4); }
 .agreed-foot small { flex: 1 1 12em; padding: 6px 0; }

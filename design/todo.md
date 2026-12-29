@@ -54,6 +54,18 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **Count D1198 two weeks after 0.1.317** (about 2027-01-12, the author's server, counts only): how many tasks opened after a
   message hold it whole (0 of 24 before), how many have a note and its length, and how many notes hold a limit.
 
+- [ ] **Count D1236 a week after its release** (the author's server, counts only): how long until the first answer to a
+  question (before: 5 of 30 over 10 minutes, 2 never), how often Ducter answered for a task, and how often the task's later words were shown.
+- [ ] **A question typed in an opened task's own box** has no 45-second answer: it goes to that task, whose steps are on the screen. Trigger: one
+  left unanswered for minutes there.
+- [ ] **A question behind a long turn of Ducter's** (D1236) waits for its end: nothing puts words into a partner turn under way.
+  Trigger: a wait of minutes there in the Log. First candidate: a short turn of its own beside the long one, read-only.
+- [ ] **Stopped with a question's readings used up** (D1236): what the task said last and nobody read stays in the opened task. The same where no
+  reading can be had at a turn's end, for all but its last two pieces. Trigger: the count after a week shows one.
+- [ ] **The computer's clock set back** (D1236): Ducter's word to a waiting question comes that much later. Trigger: seen once in a real Log.
+- [ ] **An answer read as a remark** (D1236) is no message, only the turn's last words are; it stays in the opened task.
+  Trigger: the count after a week shows people missing one.
+
 ## Held to what the person said, after D1192
 
 - [ ] **Phase 2** (one record over all the tasks of one work; the judge says which of the person's words a try
@@ -62,10 +74,10 @@ What the partner can still only answer with "open it and press". Each needs a do
   tasks and the look are drafted anew in §13 to §19 (D-PENDING-BIG), with releases.
 - [ ] **Ducter answering in a big work's talk** (D-PENDING-FRONT): built, off (`DUCTER_PIECES_FRONT`), no better than the maker in its eval. Trigger: one real piece of work of several
   days; put the same twenty questions to both, read beside each other by the author. Clearly better: switch it on. Not: take `front.ts` out.
-- [ ] **A replaced line that stays on the page** (D-PENDING-FRONT): mended in D1220's reading, but the made-up cases held back never showed the fault, so only real work can say that it is gone.
-  Trigger: a line the author took back stands beside the new one with no question. Add it to `packages/core/eval/ends`.
+- [ ] **A replaced line that stays on the page** (D-PENDING-FRONT): mended in the list's own reading (`pieces-holds-ask.ts`), but the made-up cases held back never showed the fault, so only real work can say that it is gone.
+  Trigger: a line the author took back stands beside the new one with no question. Add it to `packages/core/eval/ends`. Whether that reading is better for every task too is a decision of its own, with its own measurement: it asks a small model more often and ends more.
 - [ ] **A thing that goes against one of the person's rules** (`work-engine.md` §5): short sessions ask first (16 of 16, made up); one compacted many times isn't measured. Trigger: a session does it its own way on real work.
-- [ ] **Run the shadow beside the author's big work and decide by `one-work.md` §21**: `DUCTER_PIECES_SHADOW=on` alone, five days and 30 stops at least, then `bun scripts/pieces-shadow.ts <data folder>`. Before `DUCTER_PIECES_CHECK` is on for anyone.
+- [ ] **Run the shadow beside the author's big work and decide by `one-work.md` §21**: `DUCTER_PIECES_SHADOW=on` alone, five days and 30 stops at least, then `bun scripts/pieces-shadow.ts <data folder>`, and the author reads the 20 of `--sample 20 --words`. Before `DUCTER_PIECES_CHECK` is on for anyone.
 - [ ] **A late-round question for work with a list whose computer is away** comes beside the check's own (`work-engine.md` §8, C).
 - [ ] **Count again in January how often a done report is followed by another wake** (`work-engine.md` §6): the last stretch measured was two days.
 - [ ] **What was made on a computer that is away** (`work-engine.md` §8, C): a thing that builds on it can't be begun elsewhere unless the work was pushed or copied out before. No setting covers whether Ducter may do that by itself. A question for the author.

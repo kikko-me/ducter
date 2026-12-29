@@ -372,15 +372,16 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       if (!stopped) tellRest(taskId);
     }
   }
-  /** Each once for one stop: until a turn begins, or something moves. A look: once for what was made. */
+  /** Each once for one stop: until a turn begins, or something moves. A look: once for what was made. Known again after a restart from its own record. */
   const foretold = new Map<string, Set<string>>();
   function foretell(taskId: string, b: Omit<Bodies["piece_shadow"], "taskId" | "moved">): void {
     const moved = movedOf(taskId);
     const key = b.act === "look" ? `look:${b.piece}:${madeAt.get(`${taskId}:${b.piece}`)}` : `${b.act}:${b.why ?? b.rest}:${b.piece ?? ""}:${moved}:${began.get(taskId) ?? 0}`;
-    const had = foretold.get(taskId) ?? new Set();
+    const had = foretold.get(taskId) ?? new Set(log.read({ stream: `shadow:${taskId}`, kinds: ["piece_shadow"], limit: ALL }).flatMap((e) => (e.body as Bodies["piece_shadow"]).once ?? []));
+    foretold.set(taskId, had);
     if (had.has(key)) return;
-    foretold.set(taskId, had.add(key));
-    would!({ taskId, ...b, moved });
+    had.add(key);
+    would!({ taskId, ...b, moved, once: key });
   }
   /** What was said and isn't read yet. Only a check that acts has it read now. */
   const news = async (taskId: string): Promise<Unread> => (would ? pieces.left(taskId) : pieces.fresh(taskId));

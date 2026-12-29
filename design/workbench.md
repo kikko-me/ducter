@@ -35,8 +35,8 @@ with while an agent works, hidden until asked for.
   task's; closing the column or focusing another puts it away with the task it belongs to. One
   column keeps the D214 column as it is.
 - **Phone, iPad in a narrow size, foldables folded**: a sheet over the task. A compact strip of
-  pages at the top (tap or swipe; the strip follows the page in view), a close button. With one page
-  there is nothing to choose between, so its name stands as the title, on every width and on the Mac. Pages next
+  pages at the top (tap or swipe; the strip follows the page in view), a close button. A list alone
+  (one-work.md §13) has nothing to choose between, so its name stands as the title; any other page alone keeps its tab. Pages next
   to the one shown are drawn, the rest wait.
 - **Mac (MyGo)**: the same column, 520 pt by default and dragged from 380 to 760 (kept on this Mac), the same pages, MyGo's own code editor and diff view. With On hand's rail (D244) it stands at the window's right: all three from 1560 pt; narrower, it takes the rail's place (task | workbench), and the rail comes back when it closes. Both slide their width in and out (260 ms; snap under reduced motion).
 - **Its edge (D244)** paints nothing at rest: the workbench's deeper ground (`bg-deep`) is the edge. Hovered, a 4 × 40 grip in `line-2`; dragged or focused, `ink-muted`. The arrows move it with a keyboard.

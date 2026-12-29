@@ -71,7 +71,62 @@ what needs the person; the rest of a task's news is one line that updates in pla
 same talk with only that subject in it (the lens of D722), so nothing exists twice.
 
 **When the lead can't answer**, because its computer is asleep or it is deep in a step, the partner answers from the
-record and says so, or offers to go on elsewhere (D1146).
+record and says so, or offers to go on elsewhere (D1146). How soon, and how it is never said twice: §3a.
+
+## 3a. A question is answered soon (D1236)
+
+*Who:* anyone who asks something while a task is at work. *Before:* "it says Seen. Did it forget me?" *After:* an answer
+in seconds, or within about a minute, and one, not two. *How it starts:* by itself.
+
+1. **Whose question it is follows from whose words it is about.** What Ducter said in its own name (a recommendation, a
+   summary) is Ducter's to explain. The task gets it when it changes the work, or asks what only the task can know. The
+   read of D1194 decides, and is told as a fact who said the words shown and the words replied to.
+2. **The task answers first when it can.** It is told to, and does.
+3. **After 45 seconds without an answer, Ducter answers**, if the message asks something (`straight-answer.ts`); three
+   minutes where the message opened the task's turn, since that turn is about it. A reading that can't be had is tried once
+   more; then Ducter answers. One turn of Ducter's covers everything of that task still waiting.
+4. **Only the task's own answer, or its turn's end, settles a question.** Ducter's word fills the silence: it stops the
+   clock for every question it was written for, and nothing else. The task's answer is shown when it comes, also while
+   Ducter is writing or after it. Where both say the same, the person reads it twice: that costs less than a lost answer.
+5. **An answer is told from a remark by a reading.** "Looking now." is shown at once and settles nothing. When the time is
+   up, one reading of what it said since looks for the answer, and all of it is shown. After Ducter was asked, what the
+   task says next is read at once, then after 15 seconds and twice as long each time, ten
+   times in all: about two hours, and a twentieth of the home's readings for a day. A piece too long for a
+   remark (900 characters) is shown at once and doesn't settle anything by itself. A reading takes all that is unread, whole,
+   so nothing is dropped before it is read, and the turn's end reads what is left. So the answer is there at once when the
+   task says little, later when it talks a lot, and at the latest when its turn ends. With the day's readings used up it is
+   as it was before there were any: the next words are shown, then the result, and nobody is woken in between.
+   Remarks stay in the opened task. What came of a turn is said at its end, however long the turn.
+6. **One thing after another.** What a task says, the time and the task's end go through one line per task. An answer that
+   comes before Ducter has begun leaves it no turn.
+7. **What Ducter is told is worked out as its turn starts:** whether it has answered this message already, whether the
+   task has the words, never heard them, or is gone. Words that nobody is left to act on are Ducter's to take up.
+8. **A task they stopped stays stopped.** A question about it is Ducter's from the start. With something to do beside
+   it, or in any doubt, it is their next word to the task, which goes on.
+9. **Who has the words is in the Log alone**, on the message's own `straight` record, and in what the task's stream says. A restart arms the
+   wait again (half a day back at most) and at worst reads once more; a compaction touches none of it.
+
+**The limit.** Ducter has one turn at a time, and nothing puts a new question into a turn under way. Behind a long one
+the question waits, on the screen as before, and the task's own answer still shows (`todo.md`).
+
+**Why 45 seconds.** Made-up work, real agents, from sending to the first words (2026-12-29; few runs, read them as sizes):
+
+| The task is | Claude Code (Haiku) | Codex (gpt-6-luna) |
+|---|---|---|
+| between short steps | 4, 7, 7, 17 s | 2, 5, 6, 10 s |
+| in one long command | 39, 51, 65 s | 5, 92 s |
+| waiting for a helper of its own | nothing in 150 s; 63 s | not tried |
+
+A task that can answer has done so by 17 s; one that hasn't by 45 is in something long. "Seen" (D1194) is
+no promise of an answer: an agent may have been handed the words and still have to end its step first.
+
+**Who is asked, measured** (`packages/core/eval/straight/run.ts`, 27 made-up messages, gpt-6-luna): with the reading as it was, 40 of
+54 went right, none of the 10 questions about Ducter's own words did, and 11 went to a wrong task. Now 73 to 76 of 81 in
+two runs, 15 of 15, and 1 or 2. Whether what the task has said answers them (19 cases, 3 runs each, the same ones its wording was tried on, one answer among sixty remarks included): 54 of 57; what it gets wrong is a message with a thing to do and a question, where the thing done is taken for the answer; whether a message
+asks: right every time.
+
+**Work with a list** (`work-engine.md` §5a) follows the same rule: the maker answers, with the agreed page in hand, and Ducter answers what is about its own words or what
+gets no answer soon.
 
 ## 4. How tasks come together
 
@@ -219,6 +274,9 @@ from the one doing it. *How it starts:* by itself, with the first follow-up. No 
 | An agent that takes nothing mid-turn | The words wait in Ducter's line and open its next turn; the line says not seen until then |
 | Two messages in a row | One line per conversation: the second is never read before the first is placed. One answer can answer both |
 | Two tasks on one thing, one making it and one reviewing it | What it should be goes to the one making it; words about the review to the reviewer (D1199) |
+| A question about what Ducter itself said | Ducter, not the task (D1236, §3a) |
+| A question, and the task is deep in a long step | 看到了 / Seen or 还没看到 / Not seen yet, after 45 seconds 它正忙，我先答 / It's busy, I'll answer, then Ducter's answer. The task still has the words |
+| A question about a task they stopped | Ducter, and the task stays stopped |
 | About two things, or partly for Ducter | The partner, which can tell each |
 | "How is everything?", something new, small talk | The partner |
 | A question of the task's is open | The partner, which can answer that card with their words |
@@ -488,26 +546,31 @@ real use is one watched task.
 
 ## 21. Reading the shadow, and what decides (written 2026-12-30, before any number was seen)
 
-The shadow (`work-engine.md` §8a) writes what the check would do for real work. `bun scripts/pieces-shadow.ts <data folder>` compares. For each work it gives:
+The shadow (`work-engine.md` §8a) writes what the check would do for real work. `bun scripts/pieces-shadow.ts <data folder>` puts that beside what happened.
 
-| | What it says |
+**What happened is never taken from the reading that is being judged.** If it misses a "stop here", the check would start the work, and a comparison by the same reading would find no fault. So a stop is the end of a turn and the next one's beginning (`task_state`), a Stop is the button's own record (D1229),
+who started it is who sent the words (the person's words passed on by the partner are the person's), and pull requests stand where Ducter last saw them. What takes judgment is read by a person.
+
+| By facts | What it says |
 |---|---|
-| `stops` | How often the work stood with something left and nothing to wait for, and the check would have started it |
-| `soonerMin` | How long it really stood after that: the median, the longest, how many over 30 minutes, all together |
-| `startedBy` | Who really started it. `person`: they had to push. This is the number the whole thing is for |
-| `nobodyStarted` | Still standing when the file was read |
-| `sameThing` | How often the work then went on with the thing the check would have named. A hint only: another choice may be as good |
-| `acts.asked` | Cards the person would have got |
-| `tooSoon` | It would have started while their stop held |
+| `stops`, `stoodMin` | How often the work stood with a minute or more in between, and how long: the median, the longest, how many over 30 minutes. Work that ended is left out |
+| `startedBy` | Who went on with it. `person`: they had to push. This is the number the whole thing is for |
+| `wouldStart`, `soonerMin` | How often the check would have started it, and how much sooner than it really went on |
+| `leftLong` | Stood over 30 minutes and the check would have left it, with its reason |
+| `underStop` | It would have started it under the button's Stop |
+| `afterItsEnd`, `prsOver`, `merging` | It would have started work that was already reported done; whose pull requests were all merged or closed; or were waiting for a merge |
+| `afterTheirWords` | It would have started it, and the person's last words came after its last turn began. **They may say "stop here", and only reading tells** |
+| `sameThing` | How often it then went on with the thing the check would have named, as far as the reading knew. A hint, decides nothing |
+
+**By hand:** `--sample 20 --words` draws 20 of all stops at random, whatever the check made of them, with what was said last. The author reads them on their own screen, and every one of `afterTheirWords` too. Each is right or wrong. Wrong is: it would have started what was right to rest; it would have left what should have gone on; it named a thing that wasn't next.
 
 **When it says anything:** at least 30 stops, five days and two works. Fewer decide nothing, whichever way they point.
 
 **On, first for one watched work, when all of these hold:**
-1. `tooSoon` is 0.
+1. `underStop` and `afterItsEnd` are 0, and none of `afterTheirWords` had told it to stop.
 2. There is something to gain: the person had to push at least five times, or at least a third of the stops lasted over 30 minutes.
-3. Of 20 stops drawn at random and read with the record, at most 3 were wrong: work that was right to rest, or a thing it shouldn't have named.
-4. At most one card a day for each work.
-5. The author reads the list of one work and knows it as theirs: at most one thing in ten missing, twice there or made up.
+3. At most 3 of the 20 are wrong.
+4. The author reads the list of one work and knows it as theirs: at most one thing in ten missing, twice there or made up.
 
 **Drop it, and take the check out, when one of these holds:**
 1. Little to gain: the median under 5 minutes and the person pushed at most once in the five days. What starts work today (D1214, goals, rounds, news) then does it already.
@@ -515,7 +578,8 @@ The shadow (`work-engine.md` §8a) writes what the check would do for real work.
 3. The list isn't the author's work, after one more try at the reading.
 4. It costs more than $1 a day, or the ceiling is used up before evening on most days and a better choice of what to read doesn't change that.
 
-**One `tooSoon`** decides nothing by itself: it is followed in the Log line by line. A real one is mended with a test, and the count of stops begins again. A second real one after that drops it.
+**One start under a Stop, after the end or against their words** decides nothing by itself: it is followed in the Log line by line. A real one is mended with a test, and the count of stops begins again. A second real one after that drops it.
 **In between:** one more week, once. Then it is dropped, since a mechanism nobody can show the use of is one too many.
 
-**What it can't show:** only the first step of each stop is compared, for a second would stand on a day that never was. The sessions don't know the list, so it knows less of what they are on than it would switched on. Whether a started session then does good work isn't in it at all; that is what the one watched work is for.
+**What it can't show:** only the first step of each stop, for a second would stand on a day that never was. So **how many cards it would send isn't measured**: it asks only after its own starts weren't heard or changed nothing, and here nothing is started. `wouldAsk` has only the two kinds that need no start (its computer away, words that can't be read); a 0 there
+means nothing. The one watched work counts cards, and more than one a day there sends the check back. Nor does it show whether a started session does good work, and the sessions don't know the list, so it knows less of what they are on than it would switched on.

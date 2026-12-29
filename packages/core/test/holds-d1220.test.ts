@@ -26,7 +26,7 @@ afterEach(async () => {
 const reader = (holds: (s: string) => boolean, over: (f: HoldsFacts) => number[] = () => []): HoldsAsk =>
   holdsAsk(async (prompt) => {
     const f = facts.at(-1)!;
-    if (prompt.includes("<earlier n=")) return { text: JSON.stringify({ lines: [...prompt.matchAll(/<earlier n="(\d+)">/g)].map((m) => ({ n: Number(m[1]), left: "gone" })) }) };
+    if (prompt.includes("<earlier n=")) return { text: JSON.stringify({ cannot: [...prompt.matchAll(/<earlier n="(\d+)">/g)].map((m) => Number(m[1])) }) };
     if (prompt.includes("<list>")) return { text: JSON.stringify({ over: over(f) }) };
     const lines = ownSentences(f.message.text).map(([a, b]) => f.message.text.slice(a, b));
     expect(prompt).toContain(lines[0]!.replace(/\s+/g, " "));
@@ -103,58 +103,46 @@ test("words that answer an older want differently end it, by its own piece only;
 
 const WALK = "每天最多走一万步。";
 const SEA = "第三天加一个能看海的地方。";
-/** The cheap model's three questions, answered by hand; which were asked, in order. `left`: what is left of each line named, the same twice or one after the other. */
-const left = (...xs: string[]) => JSON.stringify({ lines: xs.map((x, i) => ({ n: i + 1, asks: "a", later: "b", left: x })) });
-const three = (o: { belong?: string; over?: string; left?: string | string[] }) => {
+/** The cheap model's three questions, answered by hand; which were asked, in order. */
+const three = (o: { belong?: string; over?: string; cannot?: string }) => {
   const asked: string[] = [];
-  let n = 0;
   const ask = holdsAsk(async (p) => {
-    const q = p.includes("<earlier n=") ? "left" : p.includes("<list>") ? "over" : "belong";
+    const q = p.includes("<earlier n=") ? "cannot" : p.includes("<list>") ? "over" : "belong";
     asked.push(q);
-    const text = q === "left" && Array.isArray(o.left) ? o.left[n++] : (o[q] as string | undefined);
+    const text = o[q];
     if (text === undefined) throw new Error("no agent");
     return { text };
   });
   return { ask, asked };
 };
 
-test("the person's own words are never put up to be ended by words passed on, which end nothing unless they hold", async () => {
+test("the person's own words are never put up to be ended by words passed on; what doesn't hold ends nothing", async () => {
   const list = [{ word: "own", part: 0, text: WANT, own: true }, { word: "passed", part: 0, text: WALK, own: false }];
   const f = (own: boolean): HoldsFacts => ({ title: "t", list, message: { text: SEA, own } });
-  const a = { belong: '{"belong":[1]}', over: '{"over":[1]}', left: left("gone") };
+  const a = { belong: '{"belong":[1]}', over: '{"over":[1]}', cannot: '{"cannot":[1]}' };
   expect((await three(a).ask(f(true))).over).toEqual([{ word: "own", part: 0 }]);
   expect((await three(a).ask(f(false))).over).toEqual([{ word: "passed", part: 0 }]);
   const none = three({ ...a, belong: '{"belong":[]}' });
-  expect(await none.ask(f(false))).toEqual({ holds: [] });
+  expect(await none.ask(f(true))).toEqual({ holds: [] });
   expect(none.asked).toEqual(["belong", "belong"]);
   for (const bad of ["", "nothing", '{"belong":[3]}', '{"belong":"1"}', "{}"]) expect(three({ belong: bad }).ask(f(true))).rejects.toThrow();
 });
 
-test("two readings that agree end an older want; one alone is never dropped in silence, it is a question; no clear answer ends nothing", async () => {
+test("only a clear no to keeping both ends an older want, and what belongs is read without the list beside it", async () => {
   const list = [WANT, WALK].map((text, i) => ({ word: `w${i}`, part: 0, text, own: false }));
   const f: HoldsFacts = { title: "t", list, message: { text: SEA, own: false } };
   const o = { belong: '{"belong":[1]}', over: '{"over":[1,2]}' };
-  const whole = { holds: [[0, SEA.length]] } as never;
-  expect(await three({ ...o, left: left("stands", "gone") }).ask(f)).toEqual({ ...(whole as object), over: [{ word: "w1", part: 0 }] } as never);
-  // The fault this replaces: the two agreed on a real replacement every other time, and the split was lost.
-  expect(await three({ ...o, left: [left("gone", "gone"), left("stands", "gone")] }).ask(f)).toEqual({ ...(whole as object), over: [{ word: "w1", part: 0 }], maybe: [{ word: "w0", part: 0 }] } as never);
-  // Changed in part, both say: the page must not hold "3,000 each" beside "up to 4,500" as if nothing were the matter.
-  expect(await three({ ...o, left: left("part", "stands") }).ask(f)).toEqual({ ...(whole as object), maybe: [{ word: "w0", part: 0 }] } as never);
-  for (const x of [[left("part", "stands"), left("stands", "part")], left("stands", "stands"), "not sure", left("gone"), left("gone", "perhaps")]) expect(await three({ ...o, left: x }).ask(f)).toEqual(whole);
+  expect(await three({ ...o, cannot: '{"cannot":[2]}' }).ask(f)).toEqual({ holds: [[0, SEA.length]], over: [{ word: "w1", part: 0 }] });
+  for (const cannot of ['{"cannot":[]}', "not sure", '{"cannot":[3]}']) expect(await three({ ...o, cannot }).ask(f)).toEqual({ holds: [[0, SEA.length]] });
   expect(three(o).ask(f)).rejects.toThrow("no agent"); // the agent went, so the whole message waits
-  expect(await three({ ...o, over: "not sure", left: left("gone") }).ask(f)).toEqual(whole);
+  expect(await three({ ...o, over: "not sure", cannot: '{"cannot":[1]}' }).ask(f)).toEqual({ holds: [[0, SEA.length]] });
+  let n = 0;
+  const torn = holdsAsk(async (p) => ({ text: p.includes("<earlier n=") ? (n++ ? '{"cannot":[1]}' : '{"cannot":[1,2]}') : p.includes("<list>") ? o.over : o.belong }));
+  expect((await torn(f)).over).toEqual([{ word: "w0", part: 0 }]);
   const usual = three({ ...o, over: '{"over":[]}' });
   await usual.ask(f);
   expect(usual.asked).toEqual(["belong", "over"]);
   expect(holdsPrompt(f)).not.toContain(WALK);
-});
-
-test("a message that is over once done still ends the line it goes against, and is kept because it does", async () => {
-  const f: HoldsFacts = { title: "t", list: [{ word: "w", part: 0, text: "No photos.", own: true }], message: { text: "Put her old photos in.", own: true } };
-  const o = { belong: '{"belong":[]}', over: '{"over":[1]}' };
-  expect(await three({ ...o, left: left("gone") }).ask(f)).toEqual({ holds: [[0, f.message.text.length]], over: [{ word: "w", part: 0 }] });
-  expect(await three({ ...o, left: [left("gone"), left("part")] }).ask(f)).toEqual({ holds: [[0, f.message.text.length]], maybe: [{ word: "w", part: 0 }] });
-  expect(await three({ ...o, left: left("stands") }).ask(f)).toEqual({ holds: [] });
 });
 
 test("neighbouring sentences are one piece, cut from the message as it stands; the reader sees them by number", () => {
@@ -380,7 +368,7 @@ test("a wrong answer costs its own message only, and is asked three times at mos
 test("nothing is ended that wasn't shown whole", async () => {
   const long = `${"每一章都要有图。".repeat(200)}最后一页绝不能写价格。`;
   const shown: string[] = [];
-  const ask = holdsAsk(async (p) => (p.includes("<earlier n=") && shown.push(p), { text: p.includes("<earlier n=") ? left("gone") : p.includes("<list>") ? '{"over":[1]}' : '{"belong":[1]}' }));
+  const ask = holdsAsk(async (p) => (p.includes("<earlier n=") && shown.push(p), { text: p.includes("<earlier n=") ? '{"cannot":[1]}' : p.includes("<list>") ? '{"over":[1]}' : '{"belong":[1]}' }));
   const list = (text: string) => [{ word: "w", part: 0, text, own: true }];
   const message = { text: "图不要了。", own: true };
   expect((await ask({ title: "t", list: list(long), message })).over).toHaveLength(1);

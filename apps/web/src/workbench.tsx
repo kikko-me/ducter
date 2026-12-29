@@ -410,25 +410,22 @@ export function Workbench({ task, sheet, over }: { task: Task; sheet?: boolean; 
     };
   }, [sheet, task.id]);
   if (!tab) return <Launcher task={task} sheet={sheet} />;
-  const count = (k: BenchTab) => (k === "changes" && d.changes?.files.length ? <span class="bench-count">{d.changes.files.length + d.changes.more}</span> : null);
-  // One page alone has nothing to choose between: its name is the head's title, as the launcher's is.
-  const strip = tabs.length === 1 ? (
-    <span class="bench-title">
-      {t(`wb.tab.${tab}`)}
-      {count(tab)}
-    </span>
+  // The list alone has nothing to choose between: its name is the head's title. Any other page keeps its tab.
+  const alone = tabs.length === 1 && tab === "list";
+  const strip = alone ? (
+    <span class="bench-title">{t("wb.tab.list")}</span>
   ) : (
     <div class="bench-tabs" role="tablist" aria-label={t("wb.tabs")}>
       {tabs.map((k) => (
         <button key={k} role="tab" aria-selected={k === tab} class={`bench-tab${k === tab ? " on" : ""}`} onClick={() => showTab(task, k)}>
           {t(`wb.tab.${k}`)}
-          {count(k)}
+          {k === "changes" && d.changes?.files.length ? <span class="bench-count">{d.changes.files.length + d.changes.more}</span> : null}
         </button>
       ))}
     </div>
   );
   const page = (k: BenchTab) => (
-    <section key={k} class={`bench-page page-${k}`} role={tabs.length === 1 ? "region" : "tabpanel"} aria-label={t(`wb.tab.${k}`)} hidden={!sheet && k !== tab}>
+    <section key={k} class={`bench-page page-${k}`} role={alone ? "region" : "tabpanel"} aria-label={t(`wb.tab.${k}`)} hidden={!sheet && k !== tab}>
       {(sheet ? Math.abs(tabs.indexOf(k) - tabs.indexOf(tab)) <= 1 : k === tab) && <Page task={task} tab={k} />}
     </section>
   );

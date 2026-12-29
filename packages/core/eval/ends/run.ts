@@ -1,17 +1,17 @@
 // D1220: does the reading of a new word end the earlier lines it takes the place of, and no other? (cases.ts)
 //   bun packages/core/eval/ends/run.ts --model haiku [--runs 2] [--held] [--only <id>] [--show] [--reader <file>]
-// Everything asked is holds-ask.ts's own. Three mistakes, the worst first: a line that still stands is ended (LOST);
+// Everything asked is pieces-holds-ask.ts's own. Three mistakes, the worst first: a line that still stands is ended (LOST);
 // a line that was replaced stands on with nothing said (STALE); the person is asked for nothing (asked too often).
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HoldsAsk } from "../../src/holds-ask.ts";
+import type { PiecesHoldsAsk } from "../../src/pieces-holds-ask.ts";
 import { CASES } from "./cases.ts";
 
 const arg = (k: string) => ((i) => (i > 0 ? process.argv[i + 1] : undefined))(process.argv.indexOf(`--${k}`));
 const has = (k: string) => process.argv.includes(`--${k}`);
-// --reader <file>: another version of the reading, such as `git show <commit>:packages/core/src/holds-ask.ts`.
-const { holdsAsk } = (await import(arg("reader") ?? "../../src/holds-ask.ts")) as { holdsAsk: (ask: (p: string) => Promise<{ text: string }>) => HoldsAsk };
+// --reader <file>: another version of the reading, such as `git show <commit>:packages/core/src/pieces-holds-ask.ts`.
+const { piecesHoldsAsk } = (await import(arg("reader") ?? "../../src/pieces-holds-ask.ts")) as { piecesHoldsAsk: (ask: (p: string) => Promise<{ text: string }>) => PiecesHoldsAsk };
 const model = arg("model") ?? "haiku";
 const runs = Number(arg("runs") ?? 1);
 const scratch = mkdtempSync(join(tmpdir(), "ducter-ends-"));
@@ -29,7 +29,7 @@ const jobs = Array.from({ length: runs }, () => CASES.filter((c) => (arg("only")
 const n = { gone: 0, ended: 0, askedRight: 0, stale: 0, part: 0, partAsked: 0, lost: 0, idle: 0, stands: 0, unread: 0 };
 async function one(c: (typeof CASES)[number]) {
   const list = c.list.map((text, i) => ({ word: `w${i}`, part: 0, text, own: true }));
-  const r = await holdsAsk(call)({ title: c.list[0]!, list, message: { text: c.say, own: true } });
+  const r = await piecesHoldsAsk(call)({ title: c.list[0]!, list, message: { text: c.say, own: true } });
   const at = (xs?: { word: string }[]) => (xs ?? []).map((x) => Number(x.word.slice(1)));
   const over = at(r.over), maybe = at(r.maybe);
   const out: string[] = [];

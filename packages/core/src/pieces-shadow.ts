@@ -102,7 +102,9 @@ export function createPiecesShadow(o: {
     log: mine,
     used: (u) => void mine.append({ stream: "looks", origin: "system", kind: "look_used", body: u }),
     setAsk: (ask) =>
-      pieces.setAsk((f) => {
+      pieces.setAsk(async (f) => {
+        // Also between the two askings of one reading (pieces.ts reads again without the maker's lines).
+        if (rest()) throw new Error("the day's readings are used up");
         reads++;
         note({ taskId: "", act: "read", moved: "" });
         return ask(f);

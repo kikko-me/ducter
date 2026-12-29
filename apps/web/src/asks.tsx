@@ -116,7 +116,7 @@ export function straightShows(a: AsksBody): boolean {
 
 /**
  * D1194: the one line under words that went straight to a task: its name, and until it answers whether it
- * has seen them (as a messaging app says it). A press opens the task or gives the words to other work.
+ * has seen them (as a messaging app says it), or that Ducter answers because it is busy (D1236). A press opens the task or gives the words to other work.
  */
 export function StraightLine({ a }: { a: AsksBody }) {
   const [open, setOpen] = useState(false);
@@ -138,7 +138,7 @@ export function StraightLine({ a }: { a: AsksBody }) {
             <path d="M3 2.5v3.8a2.2 2.2 0 0 0 2.2 2.2H11M8.4 5.9 11 8.5l-2.6 2.6" />
           </svg>
         }
-        note={l.straight === "answered" ? undefined : t(`straight.${l.straight}`)}
+        note={l.helps ? t("straight.helps") : l.straight === "answered" ? undefined : t(`straight.${l.straight}`)}
         onClick={() => setOpen(!open)}
       />
       {open && (

@@ -12,7 +12,7 @@ import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { FRONT_MS } from "../src/front.ts";
 import { frontPrompt, type FrontAnswer, type FrontFacts } from "../src/front-ask.ts";
-import type { HoldsAsk } from "../src/holds-ask.ts";
+import type { PiecesHoldsAsk } from "../src/pieces-holds-ask.ts";
 import { wordId } from "../src/said-so-far.ts";
 import type { PieceRead, PiecesFacts } from "../src/pieces-ask.ts";
 import { tempDir, tick } from "./helpers.ts";
@@ -79,7 +79,7 @@ afterEach(async () => {
 const flush = async (n = 40) => {
   for (let i = 0; i < n; i++) await tick();
 };
-type World = { agent: Agent; facts: FrontFacts[]; front?: (f: FrontFacts) => Promise<FrontAnswer> | FrontAnswer; holds: HoldsAsk; on: boolean; noFront?: true; /** What a reading of the reports says of the list. */ read?: (f: PiecesFacts) => PieceRead[] };
+type World = { agent: Agent; facts: FrontFacts[]; front?: (f: FrontFacts) => Promise<FrontAnswer> | FrontAnswer; holds: PiecesHoldsAsk; on: boolean; noFront?: true; /** What a reading of the reports says of the list. */ read?: (f: PiecesFacts) => PieceRead[] };
 
 function boot(dir: string, at: number, w: World) {
   const clock = new FakeClock(at);
@@ -115,7 +115,7 @@ async function start(o: Partial<World> & { list?: boolean; harness?: string } = 
   const t = tempDir();
   stops.push(t.cleanup);
   // Every sentence of theirs holds (a quoted line is none, as holds-ask.ts reads it), and "pale" ends "dark".
-  const holds: HoldsAsk = async (q) => ({ holds: [[q.message.text.startsWith("> ") ? q.message.text.indexOf("\n\n") + 2 : 0, q.message.text.length]], ...(q.message.text === PALE ? { over: q.list.filter((l) => l.text === DARK).map((l) => ({ word: l.word, part: l.part })) } : {}) });
+  const holds: PiecesHoldsAsk = async (q) => ({ holds: [[q.message.text.startsWith("> ") ? q.message.text.indexOf("\n\n") + 2 : 0, q.message.text.length]], ...(q.message.text === PALE ? { over: q.list.filter((l) => l.text === DARK).map((l) => ({ word: l.word, part: l.part })) } : {}) });
   const w: World = { agent: new Agent(), facts: [], holds, on: true, ...o };
   const h = boot(t.dir, Date.parse("2026-12-29T08:00:00Z"), w);
   await h.runner.openTask({ persona: h.core.persona.id, title: "The site", brief: WANT, origin: "you", own: WANT, place: { kind: "none" }, harness: o.harness ?? "codex" } as never);

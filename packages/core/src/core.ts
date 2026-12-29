@@ -87,6 +87,7 @@ import { folderQuestion, IN_FOLDER, theirWords } from "./folder-read.ts";
 import { openingOf, picturesOf, saidSoFar, whatHolds, type RecordMark } from "./said-so-far.ts";
 import { createHolds } from "./holds.ts";
 import { holdsAsk, type HoldsAsk } from "./holds-ask.ts";
+import { piecesHoldsAsk } from "./pieces-holds-ask.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import { createHarnessAsk, wholeAnswer, createHarnessJudge, judgeModel, type HarnessAsk, type LookUsed } from "./judge.ts";
 import { appTaskRows } from "./app-tasks.ts";
@@ -972,7 +973,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1200: the person waits on this one, so its session is opened ahead (`readyToRead`, below).
   let workAsk: HarnessAsk | undefined;
   const decideModel = modelBackend(
-    (door, system) => door === "work" ? workReader() : createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: door === "door" ? "channel-door" : door === "answer" ? "thread-answer" : door === "route" ? "route-read" : door === "folder" ? "folder-read" : "mention-read", timeoutMs: DECIDE_TIMEOUT_MS, system }),
+    (door, system) => door === "work" ? workReader() : createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: door === "door" ? "channel-door" : door === "answer" ? "thread-answer" : door === "route" ? "route-read" : door === "folder" ? "folder-read" : door === "reply" ? "reply-read" : "mention-read", timeoutMs: DECIDE_TIMEOUT_MS, system }),
     () => judgeModel(brainInUse().harness, brainInUse().model),
   );
   const workReader = () => (workAsk ??= createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => brainInUse(), dataDir, cheap: true, dir: "work-read", timeoutMs: DECIDE_TIMEOUT_MS, system: WORK_SYSTEM }));
@@ -2013,9 +2014,10 @@ export function startCore(opts: CoreOptions = {}): Core {
       const dev = t.place.kind === "none" ? undefined : t.place.device;
       return !dev || dev === "local" || !!workersRef?.link(dev)?.online();
     },
+    stopped: (taskId) => !!tasks.stopOf(taskId),
     pass: (e) => wake(e),
     reading: (stream) => ws.reading(partnerOfStream(stream) ?? DEFAULT_PARTNER),
-    now: () => clock.now(),
+    clock,
   });
   log.subscribe((e) => straight.onEvent(e));
   // D1200: the person is here (an app came up, they read or said something) and what they say next is read
@@ -4329,6 +4331,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   api.straightMove = (msgSeq, taskId) => straight.move(msgSeq, taskId);
   api.straightHeld = (msgSeq) => straight.held(msgSeq);
+  api.straightHelps = (msgSeq) => straight.helps(msgSeq);
+  api.straightStill = (msgSeq) => straight.still(msgSeq);
+  api.straightHelped = (msgSeq, said) => straight.helped(msgSeq, said);
   api.taskShown = (taskId) => straight.shown(taskId);
   // D511: the partner's keep_list and keep_change (keep_make is the partner's own, with its receipt card).
   // D631 (#243): the caller (the hub sets it with actAs), never the captured default, so each
@@ -6098,7 +6103,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         frontRef?.resume();
         // D1220: what of a message a task is still held to after its step.
         if (!opts.holdsAsk && process.env.NODE_ENV !== "test")
-          holds.setAsk(holdsAsk(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "said-read", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
+          holds.setAsk((pieces ? piecesHoldsAsk : holdsAsk)(createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: brainInUse, dataDir, cheap: true, dir: "said-read", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })));
         // D1222: the read before a question reaches the person, and what is meaning in finishing a reviewed pull
         // request: the partner's own model (the cheapest tier missed a third of the holds: research/321).
         if (process.env.NODE_ENV !== "test") {
@@ -6210,6 +6215,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       clearTimeout(pastSoon);
       pastWarm?.();
       inTerminal.stop(); // D1161
+      straight.stop();
       handovers.stop(); // D809: the look at handed-over conversations here
       await connectors.stop().catch(() => {}); // D991: plugin servers that stay
       wmSection.stop(); // D905: its morning look and debounce

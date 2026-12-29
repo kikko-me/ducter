@@ -747,3 +747,31 @@ describe("a resume draws the page again, never an empty shell", () => {
     expect(A.partners).toBe(before);
   });
 });
+
+// Work with a list puts its page in the workbench, off (design/one-work.md §13). Nobody else's workbench changes for it:
+// this is what a task with one page drew before there was any list (packages/core/test/off-is-base.test.ts says why it is written down).
+describe("without a list, one page keeps its tab", () => {
+  const html = (n: Node_): string => (n instanceof El ? `<${n.localName}${["role", "aria-selected", "class"].map((k) => (k in n.attrs ? ` ${k}="${n.attrs[k]}"` : "")).join("")}>${n.childNodes.map(html).join("")}</${n.localName}>` : n.textContent);
+  for (const sheet of [false, true])
+    test(sheet ? "on a phone" : "beside the task", async () => {
+      const A = await rig("task", sheet ? 390 : 1440);
+      const at = { ts: now, persona: "default", stream: "task:t1" };
+      A.receive({
+        t: "events",
+        events: [
+          { ...at, seq: 1, origin: "partner", kind: "task_open", body: { taskId: "t1", title: "A page to look at", place: { kind: "none" }, harness: "claude-code", brief: "Make it." } },
+          { ...at, seq: 2, origin: "task", kind: "report", body: { taskId: "t1", state: "done", summary: "It is there.", questions: [], evidence: [{ kind: "url", label: "The page", ref: "https://example.com/page" }] } },
+        ],
+      } as unknown as ServerFrame);
+      const { render, h } = await import("preact");
+      const { tabsOf, Workbench } = await import("../src/workbench.tsx");
+      const task = A.S.tasks.get("t1")!;
+      expect(tabsOf(task)).toEqual(["made"]);
+      const root = new El("div");
+      render(h(Workbench, { task, sheet }), root as never);
+      const head = root.all().find((e) => has(e, "bench-tabs") || has(e, "bench-title"))!;
+      expect(html(head)).toBe('<div role="tablist" class="bench-tabs"><button role="tab" aria-selected="true" class="bench-tab on">Results</button></div>');
+      expect(root.all().find((e) => has(e, "bench-page"))!.attrs.role).toBe("tabpanel");
+      render(null, root as never);
+    });
+});

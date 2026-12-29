@@ -1573,7 +1573,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // has to stay the message's first word to be a command; it waits for the words after.
     // D585: the person's own words, exactly as typed, then one line saying who wrote them and where
     // they read the reply (the agent's input only: the Log keeps their words alone).
-    const said = from === "user" ? withDirectNote(text, owed.length && owed.every((o) => o.front || o.from !== "user") ? { front: true } : conversation ? { shown: core.taskShown?.(t.id) } : undefined) : text;
+    const said = from === "user" ? withDirectNote(text, owed.some((o) => o.front) && owed.every((o) => o.front || o.from !== "user") ? { front: true } : conversation ? { shown: core.taskShown?.(t.id) } : undefined) : text;
     // `lead`: what Ducter said before these words, on the Log already as its own lines (D1229).
     let sent = lead ? slashKeepsFirst(said, lead, "\n\n---\n\n") : said;
     // D1220: what the person has said that still holds comes first of all, where the session lacks it.

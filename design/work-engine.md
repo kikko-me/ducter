@@ -171,10 +171,10 @@ One short page on top of the list: what it is for, what they decided, what count
 In run 3 of the same eval, 12 changes were to reach the next session. Word for word: 12 with the page, 2 without. **But a replaced line stayed.** Only two of the six kinds of change have a line that must go,
 so the count is small and bad: of four real replacements three stayed (run 3), and all four in the run before. A page that shows an old wish beside the new one makes the makers wrong with confidence.
 
-**The cause was in D1220's reading**, which every task uses (`holds-ask.ts`). It always found the right line. Then two readings had to agree that both can't be kept; in the
+**The cause was in D1220's reading**, which every task uses (`holds-ask.ts`), and which stays as it is for them. It always found the right line. Then two readings had to agree that both can't be kept; in the
 eval's home they agreed on a plain replacement only every other time, and a split was dropped without a word. And a message that is over once done ("put her old photos in") was never asked what it ends ("no photos").
 
-**Mended there.** Each line named is asked about by itself: what does it ask for, what do the later words say on that very matter, and is it gone, changed in part, or standing. Two say
+**Work with a list has a reading of its own** (`pieces-holds-ask.ts`, only with `DUCTER_PIECES` on). Whether it should be everybody's is a question for later, with a decision of its own: it asks more often, and it ends more. Each line named is asked about by itself: what does it ask for, what do the later words say on that very matter, and is it gone, changed in part, or standing. Two say
 gone: it goes. One says gone, or both say changed: a question on the page. Whatever changes a line that holds, holds itself.
 
 Made-up cases, Haiku, three runs each (`packages/core/eval/ends`). Not the twelve of the eval above. *Tuned on* and *held back* are apart; the last step of the rule ("both say changed") came after a look at the held-back ones, so its row isn't blind any more.
@@ -369,13 +369,16 @@ two shapes with two AIs before this round, on the rules as they were: 1 and 0 of
 ### 8a. Beside real work, and only writing
 
 `DUCTER_PIECES_SHADOW=on`, alone, off by default. With `DUCTER_PIECES` on it does nothing. The same list and the same check (`pieces.ts`, `piece-check.ts`), not a copy, run over a view of the Log that can't be written through (`pieces-shadow.ts`). Where the check would send words, ask, open a task, have something
-looked at or end the work, it writes one line and stops there; where it would leave the work alone, it writes why and until when. Each line comes once for a stop, however long that lasts.
+looked at or end the work, it writes one line and stops there; where it would leave the work alone, it writes why and until when. Each line comes once for a stop, however long that lasts and however often Ducter starts again meanwhile.
 
 - **A file of its own, `shadow.db`, not a stream of the Log.** Every line in the Log moves the number of each later one, which every client gets, and its words are found by a search. Nobody else is given this list or this check: no screen, brief, record or tool list can show it. VERIFIED with a day lived twice, with the switch
-  and without: Log, search index, frames to a client, each session's record, tool lists and everything sent are the same byte for byte. Deleting the file loses nothing else. A move to another computer leaves it behind.
+  and without: Log, search index, frames to a client, each session's record, tool lists and everything sent are the same byte for byte. Deleting the file loses nothing else. A move leaves it behind, and so does a backup (`NOT_CARRIED`).
 - **What is read:** work with at least six reports that other tasks help with, or whose goal is in more than one part, and work that has got its list so. A long task on its own costs nothing.
 - **At most 60 readings a day** by the cheap model, the whole home together. Used up, it writes that once and tells nothing more until the person's next day, since it would be guessing. ESTIMATED from a cent a reading (11 for $0.10, research/340 §4): a day with 30 done reports about $0.30, up to $0.60 with
   the progress reports between them; the ceiling is about $0.60. What each reading used is in the file. It counts toward the person's plan like any other small reading, and isn't on the Usage page.
+
+- **With every switch off, nothing is different for anybody.** Two homes of the same code can't show that, so one scripted life is held to a record made by code that had none of it: Log, what each session is given and told, records, tools, frames, each question to a small model
+  (`off-is-base.test.ts`); and a workbench with one page keeps its tab, on the web and the Mac. Whoever changes something for everybody writes the record anew, and the difference is there to read.
 
 `bun scripts/pieces-shadow.ts <data folder> [taskId]` puts each line beside what happened. How to read it, and which numbers decide: `one-work.md` §21.
 
