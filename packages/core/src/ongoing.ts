@@ -48,12 +48,14 @@ export interface Ongoing {
   act(kind: "routine" | "task", id: string, a: OngoingAction, said?: number | false): Promise<{ ok: boolean; message?: string; /** Their Stop stands, and nobody asked for this since. */ held?: true }>;
   /** D1229: the person's Stop stands on this resting task, and what it holds (nothing named: just the rest). */
   held(taskId: string): TruthHeld | undefined;
-  /** D1229: a tap on Continue where the Stop only held a wait: it waits again, and no turn starts. False: not such a task. */
-  waitAgain(taskId: string): boolean;
+  /** D1229: what a Stop held waits again (go-on.ts, which ends the Stop). False: it held nothing. */
+  bringBack(taskId: string): boolean;
   /** Resumes what was paused until a time that has come (the timer runs it too). */
   sweep(): void;
   stop(): void;
 }
+
+const STOPPED = "The person stopped it. It goes on with their next words to it, or their tap on Continue.";
 
 export function createOngoing(o: {
   dataDir: string;
@@ -73,11 +75,11 @@ export function createOngoing(o: {
   deviceName?: (device: string) => string | undefined;
   /** D633: put the task's agent down when the person ends a task still at work (the runner's drop). */
   drop?: (taskId: string) => Promise<void>;
-  /** D1229: a Stop of the person's stands on it (the runner's door). */
-  stopped?: (taskId: string) => boolean;
   /** What they asked for there came after that Stop (next-step.ts). */
   saidSinceStop?: (taskId: string, seq: number) => boolean;
-  /** Their Resume ends the Stop too. */
+  /** The one Continue (go-on.ts): Resume on a task they stopped. */
+  goOn?: (taskId: string) => Promise<{ ok: boolean; message?: string }>;
+  /** Run now ends the Stop too. */
   endStop?: (taskId: string) => void;
 }): Ongoing {
   const clock = o.clock ?? realClock;
@@ -119,6 +121,8 @@ export function createOngoing(o: {
   // At start too: a home that was down while its task ended opens with the stale entry already gone.
   if (prune()) save();
 
+  /** Their Stop stands on it (D1229: the registry's one reading). */
+  const stopped = (id: string) => o.tasks.stopOf(id)?.why === "stop";
   const iso = (ms: number) => new Date(ms).toISOString();
   const firstLine = (s?: string) => (s ?? "").split("\n").find((l) => l.trim())?.trim().slice(0, 140);
 
@@ -314,7 +318,6 @@ export function createOngoing(o: {
     delete paused[id];
     save();
     if (!p.stop || p.rounds) o.loops?.resume(id, said);
-    if (c.left) leftStopped(id, false);
     for (const w of p.waiters) {
       const { unmet: _u, observed: _o, stop: _s, ...rest } = w;
       const body: Bodies["waiter"] = { ...rest, state: "armed", again: true, ...(!words && said ? { said } : {}) };
@@ -346,8 +349,13 @@ export function createOngoing(o: {
         case "resume":
           delete routineUntil[id], save();
           return o.routines.resume(id) ? { ok: true } : { ok: false, message: "It isn't paused." };
-        case "run_now":
+        case "run_now": {
+          // D1229: its rounds wait under their Stop on the task: Run now is Continue there, and only their own word is that.
+          const at = o.routines.stoppedTask(id);
+          if (at && !(asked && (o.saidSinceStop?.(at, asked) ?? true))) return { ok: false, held: true, message: STOPPED };
+          if (at && o.goOn) return o.goOn(at);
           return o.routines.runNow(id) ? { ok: true } : { ok: false, message: "It can't run now." };
+        }
         case "retime":
           return o.routines.retime(id, a.trigger) ? { ok: true } : { ok: false, message: "Only a routine on a schedule can change when it runs." };
         case "end":
@@ -362,7 +370,7 @@ export function createOngoing(o: {
     if (!c) return { ok: false, message: "I can't find that task." };
     const loop = o.loops?.get(id);
     // They stopped it, and this isn't something they asked for since: it stays so (D1229).
-    if ((a.action === "resume" || a.action === "run_now") && o.stopped?.(id) && !(asked && (o.saidSinceStop?.(id, asked) ?? true))) return { ok: false, held: true, message: "The person stopped it. It goes on with their next words to it, or their tap on Continue." };
+    if ((a.action === "resume" || a.action === "run_now") && stopped(id) && !(asked && (o.saidSinceStop?.(id, asked) ?? true))) return { ok: false, held: true, message: STOPPED };
     switch (a.action) {
       case "pause": {
         // D427: the keeper rests first, so it doesn't bring back the waits this pause ends.
@@ -383,6 +391,8 @@ export function createOngoing(o: {
         return { ok: true };
       }
       case "resume": {
+        // Resume on what they stopped is Continue (go-on.ts), wherever it is pressed.
+        if (stopped(id) && o.goOn) return o.goOn(id);
         const back = resumeTask(id, asked);
         if (back) o.endStop?.(id);
         return back || (loop && o.loops!.resume(id, asked)) ? { ok: true } : { ok: false, message: "It isn't paused." };
@@ -437,10 +447,6 @@ export function createOngoing(o: {
   /** Its waits a Stop holds: all but those asked for in the same message, or after it. */
   const armedOf = (id: string, stop?: number) => o.waiters.views().filter((w) => wakesTask(w, id) && w.state === "armed" && !(stop && w.said && w.said >= stop));
   const bare = ({ armedAt: _a, lastLookAt: _l, lastSummary: _s, looks: _n, nextLookAt: _x, changes: _c, ...w }: ReturnType<Waiters["views"]>[number]) => w as Bodies["waiter"];
-  const leftStopped = (taskId: string, left: boolean) => {
-    const c = o.tasks.get(taskId);
-    if (c) o.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_state", body: { taskId, attention: c.attention, residency: c.residency, ...(c.waitsFor ? { waitsFor: c.waitsFor } : {}), left } });
-  };
   /**
    * D1229: a Stop holds what the task waits for itself, whether it was working or only rested on it: the
    * waits rest as with Pause, and its card says it is stopped. Resume brings them back, and so do their next
@@ -454,36 +460,23 @@ export function createOngoing(o: {
     if (!mine.length) return;
     paused[id] = { waiters: [...(had?.waiters ?? []), ...mine.map(bare)], at: iso(clock.now()), stop, ...(rounds || had?.rounds ? { rounds: true } : {}), ...((had ? had.rested : rested) ? { rested: true } : {}) };
     save();
-    // Before the waits end, so the card stays stopped; one they asked for in the same message goes on, and it waits.
-    if (armedOf(id).length === mine.length) leftStopped(id, true);
     if (rounds) o.loops!.pause(id, stop);
     for (const w of mine) o.waiters.cancel(w.waiterId, { by: "user", stop });
     o.onChange?.();
   }
-  /** It rests, and their Stop stands: the card says they stopped it, whether or not it had anything to hold. */
-  const restsStopped = (taskId: string) => {
-    const c = o.tasks.get(taskId);
-    if (c?.attention === "blocked" && !c.left && !c.terminal && o.stopped?.(taskId) && !taskWaits().has(taskId)) leftStopped(taskId, true);
-  };
   const unsubscribe = o.log.subscribe((e) => {
     if (e.kind === "task_event") {
       const { taskId, raw } = e.body as Bodies["task_event"];
       const { stands, stop, rested } = (raw ?? {}) as { stands?: unknown; stop?: number; rested?: boolean };
       if (stands === true) {
         holdForStop(taskId, stop ?? e.seq, rested);
-        restsStopped(taskId);
       } else if (stands === false) {
         if (paused[taskId]?.stop && resumeTask(taskId, false, true)) o.onChange?.();
-        else if (!o.stopped?.(taskId) && o.tasks.get(taskId)?.left) leftStopped(taskId, false);
       }
-    } else if (e.kind === "task_state") {
-      const b = e.body as Bodies["task_state"];
-      if (b.attention === "blocked" && b.left === undefined) restsStopped(b.taskId); // the turn they cut off is over
     } else if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
-      if (w.state !== "armed" || !w.taskId || !wakesTask(w) || !o.stopped?.(w.taskId)) return;
+      if (w.state !== "armed" || !w.taskId || !wakesTask(w) || !stopped(w.taskId)) return;
       if (!w.said || !o.saidSinceStop?.(w.taskId, w.said)) holdForStop(w.taskId, e.seq + 1); // set by a turn from before it
-      else if (o.tasks.get(w.taskId)?.left) leftStopped(w.taskId, false);
     }
   });
   const timer = setInterval(sweep, 30_000);
@@ -493,18 +486,21 @@ export function createOngoing(o: {
     if (taskWaits().has(id)) return undefined; // one they asked for since the Stop: it waits
     const p = paused[id];
     const w = p?.stop ? p.waiters[0] : undefined;
-    if (!w) return !p && o.stopped?.(id) ? {} : undefined;
+    const n = o.tasks.stopOf(id)?.came;
+    const st = o.tasks.stopOf(id);
+    const came = { ...(st ? { stop: st.seq } : {}), ...(n ? { came: n } : {}) };
+    if (!w) return !p && stopped(id) ? came : undefined;
     const kind = w.check || w.event ? "look" : o.loops?.isRound(w) ? "rounds" : "time";
-    return { ...(w.reason ? { name: w.reason } : {}), kind, ...(kind === "time" && w.at ? { at: w.at } : {}), ...(kind === "look" && w.until ? { until: w.until } : {}) };
+    return { ...came, ...(w.reason ? { name: w.reason } : {}), kind, ...(kind === "time" && w.at ? { at: w.at } : {}), ...(kind === "look" && w.until ? { until: w.until } : {}) };
   }
-  function waitAgain(id: string): boolean {
-    if (!paused[id]?.stop || !paused[id]!.rested || !resumeTask(id, o.log.head() + 1)) return false;
-    o.endStop?.(id);
+  /** What the Stop held waits again, asked for by their press just now. The Stop itself is ended by whoever calls (go-on.ts). */
+  function bringBack(id: string): boolean {
+    if (!paused[id]?.stop || !resumeTask(id, o.log.head() + 1)) return false;
     o.onChange?.();
     return true;
   }
 
-  return { list, rounds, held, waitAgain, act, sweep, stop: () => (clearInterval(timer), unsubscribe()) };
+  return { list, rounds, held, bringBack, act, sweep, stop: () => (clearInterval(timer), unsubscribe()) };
 }
 
 /**

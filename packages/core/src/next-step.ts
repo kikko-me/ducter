@@ -61,7 +61,7 @@ const APART_MS = 20_000;
 
 export interface NextStepDeps {
   log: LogStore;
-  tasks: Pick<CoreRegistry, "get" | "pendingDecisions" | "openQuestions" | "asideOnly">;
+  tasks: Pick<CoreRegistry, "get" | "pendingDecisions" | "openQuestions" | "asideOnly" | "stoppedAt">;
   runner: () => Pick<Runner, "send"> | undefined;
   clock?: Clock;
   /** The open pull requests it looks after, as last seen. */
@@ -186,7 +186,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   // ---- What the Log is asked for at every key, kept as it comes: a task's stream can hold tens of thousands of events.
   const questions = new Map<string, { taskId: string; question: string }>();
   const answered = new Map<string, { seq: number; own: boolean; at: string; asked: string; answer: string }[]>();
-  /** The person's last Stop, pause or end of it: by the task's session, its wait, its rounds, its goal. */
+  /** The person's last pause or end of a part of it: its wait, its rounds, its goal. A Stop of the whole is the registry's (`stoppedAt`, D1229). */
   const stops = new Map<string, Map<string, number>>();
   const ofRoutine = new Map<string, number>();
   /** When it was last paused for stopping again and again, or left so on that card (D1164). */
@@ -208,7 +208,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   };
   const lastStop = (taskId: string): number => {
     const routine = o.round?.(taskId);
-    return Math.max(0, ...(stops.get(taskId)?.values() ?? []), (routine && ofRoutine.get(routine)) || 0);
+    return Math.max(tasks.stoppedAt(taskId), ...(stops.get(taskId)?.values() ?? []), (routine && ofRoutine.get(routine)) || 0);
   };
   const saidSinceStop = (taskId: string, seq: number): boolean => seq > Math.max(lastStop(taskId), pausedAt.get(taskId) ?? 0);
   const fold = (e: LogEvent) => {
@@ -250,20 +250,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       // What they asked for after it came: from there it goes on, as with a word of theirs.
       if (b.state === "fired" && b.said && saidSinceStop(b.taskId, b.said)) theirs.set(b.taskId, e.seq);
       if (e.origin === "user") stop(b.taskId, "wait", b.state === "cancelled" ? placeOf(e, b.stop) : undefined);
-    } else if (e.kind === "task_event") {
-      const b = e.body as Bodies["task_event"];
-      const { stands, stop: said } = (b.raw ?? {}) as { stands?: unknown; stop?: unknown };
-      if (typeof stands === "boolean") stop(b.taskId, "stop", stands ? placeOf(e, said) : undefined);
-      if (stands === false) stop(b.taskId, "end", undefined);
-      if ((b.raw as { endedByPerson?: unknown } | undefined)?.endedByPerson === true) stop(b.taskId, "end", e.seq);
     }
   };
   for (const e of [
     ...log.read({ fromSeq: 0, limit: ALL, kinds: [...FOLDED] }),
     ...log.read({ fromSeq: 0, limit: ALL, kinds: ["waiter"], has: ["cancelled"] }).filter((e) => e.origin === "user"),
     ...log.read({ fromSeq: 0, limit: ALL, kinds: ["waiter"], has: ["said"] }).filter((e) => !((e.body as Bodies["waiter"]).state === "cancelled" && e.origin === "user")),
-    ...log.read({ fromSeq: 0, limit: ALL, kinds: ["task_event"], has: ["stands"] }),
-    ...log.read({ fromSeq: 0, limit: ALL, kinds: ["task_event"], has: ["endedByPerson"] }),
   ].sort((a, b) => a.seq - b.seq)) fold(e);
 
   /** Their last words to it, or their last answer to a question of its. */

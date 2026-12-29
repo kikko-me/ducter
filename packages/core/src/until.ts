@@ -14,6 +14,7 @@
 // must hear (an ask in a report, a rest, ten tries that closed nothing) reaches it while the loop runs.
 // met wakes the partner too (core suppresses the task's own done report while the loop runs, so
 // the user hears the outcome once).
+import { offer } from "@ducter/protocol/src/offer.ts";
 import { partsDone } from "./talk.ts";
 import type { Attention, Bodies, CheckSpec, GoalPart, LangTag, LogEvent } from "@ducter/protocol";
 import { fill, words } from "@ducter/protocol";
@@ -254,7 +255,9 @@ export function createUntils(opts: {
       rest(l, parts); // the next look, later still, unless a report comes first
       if (card?.attention === "working" || card?.attention === "needs_you" || opts.listed?.(l.u.taskId)) return;
       const runner = opts.runner();
-      void runner?.send(l.u.taskId, fill(w.look, { condition: l.u.condition, list: listOf(waits, lang) }), "queue", "partner", undefined, undefined, { cause: "rhythm", keep: false }).catch((err) => console.warn(`[until] a look for ${l.u.taskId}: ${(err as Error).message}`));
+      const unsaid = (err: Error) => console.warn(`[until] a look for ${l.u.taskId}: ${err.message}`);
+      // A look nobody took is let go: the next one comes, or what it waits for does. Under a Stop none is wanted.
+      if (runner) void offer(runner, { taskId: l.u.taskId, text: fill(w.look, { condition: l.u.condition, list: listOf(waits, lang) }), mode: "queue", from: "partner", cause: "rhythm" }, { stopped: () => {}, gone: unsaid, away: unsaid, failed: unsaid });
     }, step);
     (l.rest as { unref?: () => void } | undefined)?.unref?.();
   };

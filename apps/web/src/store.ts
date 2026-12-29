@@ -1418,7 +1418,8 @@ export class Store {
   waiterFor(taskId: string) {
     const about = this.armedWaiters().filter((w) => w.taskId === taskId);
     const own = about.find((w) => (w.kind ?? "timer") !== "timer" || !w.at || !!w.check || !!w.event || w.wakes === "task");
-    return own ?? (this.tasks.get(taskId)?.card?.truth?.left ? undefined : about[0]);
+    const truth = this.tasks.get(taskId)?.card?.truth;
+    return own ?? (truth?.left || truth?.held ? undefined : about[0]);
   }
 
   /** Routines (D114), proposed ones included (their proposal card), newest last. */

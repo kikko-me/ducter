@@ -184,6 +184,8 @@ export interface TruthInput {
   keepName?: string;
   /** D473: Ducter is mending it right now: it is at work, not the person's. */
   mending?: boolean;
+  /** D1229: stopped by the person, and what runs may run on, on a computer that is away. */
+  away?: boolean;
 }
 
 /**
@@ -226,7 +228,7 @@ export function truthOf(i: TruthInput): TaskTruth {
   const ask = asked && !BARE_STOP.test(asked) ? asked : waited && !BARE_STOP.test(waited) ? waited : undefined;
 
   // D473: a repair under way is work, never a stop.
-  if (i.mending) return { state: "working", since };
+  if (i.mending && !leftStopped(card, i.away)) return { state: "working", since };
 
   // 1. An open question, a person's answer owed: needs_you, with its one named line.
   const later = card.pendingDecision?.later;
@@ -248,7 +250,7 @@ export function truthOf(i: TruthInput): TaskTruth {
   if (card.terminal) return { state: "waiting", wait: { name: w.terminal }, since: card.terminal.at };
 
   // 2c. D1164: it kept stopping and the person left it stopped: a rest, never asked about again by itself.
-  if (leftStopped(card)) return { state: "stopped", left: true, since };
+  if (leftStopped(card, i.away)) return { state: "stopped", left: true, since };
 
   // 3. D508: a finished task whose PR is open is not done. Ready is the person's; anything else is
   //    a named thing that comes back by itself (CI, a reviewer).
@@ -392,6 +394,7 @@ export interface OnHandTruthInput {
   subjectOf?: (taskId: string) => { state: SubjectState; line?: string } | undefined;
   keepItemOf?: (taskId: string) => Pick<KeepItem, "at" | "yours" | "pr" | "said"> | undefined;
   mendingOf?: (taskId: string) => boolean;
+  awayOf?: (taskId: string) => boolean;
   asOf?: number;
   at?: string;
 }
@@ -446,6 +449,7 @@ export function onHandTruth(i: OnHandTruthInput): OnHandTruthLite {
       ...(i.bridgeOf?.(c.taskId) ? { bridge: i.bridgeOf(c.taskId) } : {}),
       ...(i.subjectOf?.(c.taskId) ? { subject: i.subjectOf(c.taskId) } : {}),
       ...(i.mendingOf?.(c.taskId) ? { mending: true } : {}),
+      ...(i.awayOf?.(c.taskId) ? { away: true } : {}),
     });
     if (t.state === "ended") continue;
     const item = truthItem(t, {

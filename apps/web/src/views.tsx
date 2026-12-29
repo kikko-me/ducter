@@ -170,6 +170,7 @@ import {
   harnessOf,
   LANE,
   latestByLabel,
+  heldBy,
   leftStopped,
   modelOf,
   effortOf,
@@ -4006,7 +4007,8 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
               // Didn't work (D76): try the same again, or tell it how; that opens its composer.
               <div class="btns">
                 <Btn kind="primary" label={t("task.action.tell")} onClick={() => document.getElementById("composer-task")?.focus()} />
-                <Btn kind="secondary" label={t("task.action.retry")} onClick={() => A.taskAction(id, "reopen")} />
+                {/* Stopped by them: its block below has the one Continue. */}
+                {!heldBy(task) && <Btn kind="secondary" label={t("task.action.retry")} onClick={() => A.taskAction(id, "reopen")} />}
               </div>
             ) : (
               <ResultActions task={task} inTask />

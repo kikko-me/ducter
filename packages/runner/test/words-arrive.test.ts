@@ -1075,6 +1075,26 @@ describe("a task that is over, stopped, or moving", () => {
     }
   });
 
+  // D1229: a Stop writes nothing on the card that their next words would have to take back.
+  for (const grace of [20, 60_000])
+    test(`stopped and told to go on while its computer is away (grace ${grace} ms): back, its card says it works, as it does`, async () => {
+      const a = new Agent();
+      a.slow = true;
+      const w = await there(a, { offlineGraceMs: grace });
+      await waitFor(() => a.last.turn, "at work");
+      w.drop();
+      await Bun.sleep(60);
+      await w.runner().interrupt(ID);
+      await w.runner().send(ID, "W1", undefined, "user", undefined, undefined, { cause: "person" });
+      w.rise();
+      await Bun.sleep(300);
+      expect(core.tasks.stopOf(ID)).toBeUndefined();
+      expect(a.last.turn).toBe(true);
+      expect(core.tasks.get(ID)).toMatchObject({ attention: "working", residency: "hot" });
+      await waitFor(() => (a.last.end(), heard(a, "W1").length === 1), "said there");
+      await w.close();
+    });
+
   // D1229: their will stands at home; what runs there is stopped once its computer is back.
   for (const how of ["back within its grace", "back after it", "the home restarted meanwhile"] as const)
     test(`a Stop while its computer is away stands, and is made there when it is back (${how})`, async () => {
@@ -1086,7 +1106,7 @@ describe("a task that is over, stopped, or moving", () => {
       if (how === "back after it") await Bun.sleep(40);
       expect(await w.runner().send(ID, "W1", undefined, "user")).toEqual({ delivered: "queued" });
       await w.runner().interrupt(ID);
-      expect(core.tasks.get(ID)?.attention).toBe("blocked");
+      expect(core.tasks.stopOf(ID)).toMatchObject({ why: "stop" });
       expect(w.runner().runsThere!(ID)).toBeTruthy();
       expect(a.last.turn).toBe(true); // it runs on, and nobody is told otherwise
       if (how === "the home restarted meanwhile") await w.restart();

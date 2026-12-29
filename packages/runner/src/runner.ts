@@ -37,6 +37,8 @@ import { shownCode } from "./shown.ts";
 import { limitHit, mergeLimits, type FailedOutcome } from "./limit-hit.ts";
 import { carrySession } from "./account-carry.ts";
 import { CARRIES, CARRY_TEXT_TOKENS, fit, recordHead, recordText, stepsOf, writeSession } from "./carry.ts";
+import { markNotTaken } from "@ducter/protocol/src/offer.ts";
+import type { SendOpts } from "@ducter/protocol/src/internal.ts";
 import { theirs, inLineOrder, owedFrom, RECOVERY_KEYS, SAID_MAX, wordsOf, type Owed } from "./owed.ts";
 import { accountHome } from "@ducter/protocol/src/accounts.ts";
 import { WbFail } from "./workbench.ts";
@@ -262,6 +264,10 @@ interface AskedStop {
 }
 
 /** D1161: the person has its session in their terminal: nothing here opens it, and its words wait. */
+/** The person's Stop stands, or it is paused after stopping again and again (offer.ts). */
+class StoppedError extends Error {
+  readonly notTaken = "stopped";
+}
 class LentError extends Error {
   readonly lent = true;
   constructor() {
@@ -513,8 +519,6 @@ interface TaskRt {
   opening?: { id: string; text: string };
   /** D1155: Stops asked for and not yet through, the first one first. */
   stopsAsked?: AskedStop[];
-  /** D1155: the person stopped it and nobody has asked anything since: what Ducter says by itself waits. */
-  stands?: boolean;
   /** D1155: its session said it is in a turn, and no end of that turn came. */
   midTurn?: boolean;
   /** D1155: a turn was running when its computer went: said with the first words when it is back. */
@@ -1677,7 +1681,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (at >= 0) it.at = (t.owed[at]!.at ?? t.owed[at]!.seq) - 0.5;
     t.owed.splice(at < 0 ? t.owed.length : at, 0, it);
     if (at >= 0) logEvent(t, { role: "system", from: "runner", raw: { line: t.owed.map((x) => x.seq) } });
-    if (t.stands || t.owed.every((o) => o === it || o.waits)) markWaits(t, [it], true);
+    if (stood(t) || t.owed.every((o) => o === it || o.waits)) markWaits(t, [it], true);
   }
 
   /** The session took them. */
@@ -1724,13 +1728,13 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   function holdForStop(t: TaskRt, own = false, said?: number): (made: boolean) => void {
     const words = [...new Set([...t.owed, ...t.steers])].filter((o) => !o.waits && !o.settled);
     const door = [...(t.atDoor ?? [])].filter((x) => !x.stopped);
-    const stood = !!t.stands;
-    const me: AskedStop = { words, door, stands: !own && !stood }; // their will, whatever it was doing (D1229)
+    const had = stood(t);
+    const me: AskedStop = { words, door, stands: !own && !had }; // their will, whatever it was doing (D1229)
     (t.stopsAsked ??= []).push(me);
     // rested: no turn is cut off and no word is held, so Continue only has to let it wait again (D1229).
     const rested = !words.length && !door.length && !atWork(t) && !t.running && !t.midTurn;
     if (me.stands) setStands(t, true, said, rested);
-    else if (stood && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true, ...(said ? { stop: said } : {}) } }); // for the words at the door
+    else if (had && !own) logEvent(t, { role: "system", from: "runner", raw: { stands: true, ...(said ? { stop: said } : {}) } }); // for the words at the door
     t.stops = (t.stops ?? 0) + 1;
     t.limitStopped = undefined; // the person stopped it: a move no longer starts it by itself
     for (const x of door) x.stopped = true;
@@ -1749,14 +1753,15 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       const words = [...me.words, ...me.door.flatMap((x) => x.it ?? [])];
       // The hold it began is over, with what Ducter said meanwhile; an earlier one is ended by what somebody asked.
       if (me.stands || words.some(theirs)) return endHold(t);
-      if (!t.stands) markWaits(t, words, false);
+      if (!stood(t)) markWaits(t, words, false);
     };
   }
   function setStands(t: TaskRt, stands: boolean, said?: number, rested = false) {
-    if (!!t.stands === stands) return;
-    t.stands = stands || undefined;
+    if (stood(t) === stands) return;
     logEvent(t, { role: "system", from: "runner", raw: { stands, ...(said ? { stop: said } : {}), ...(rested ? { rested } : {}) } });
   }
+  /** Their Stop stands on it: asked of the one reading of the Log (stands.ts), never kept here (D1229). */
+  const stood = (t: TaskRt): boolean => core.tasks.stopOf(t.id)?.why === "stop";
   const compacts = (t: TaskRt, text: string) => t.base.harness === "claude-code" && text.trim() === "/compact";
   /** The person's next words after a Stop, the partner's, or a retry: what it held goes with them. */
   function endHold(t: TaskRt) {
@@ -2636,7 +2641,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     for (const o of t.owed) (o.reasked = !o.had && !!o.maybe), (o.maybe = o.had);
     setState(t, currentAttention(t), t.running || got.more || bgLive(t) ? "hot" : "warm");
     logEvent(t, { role: "system", from: "runner", text: `Ducter restarted; carrying on in the same session${d ? ` on ${d.name}` : ""}`, raw: { attached: { key: row.key, n: row.n } } });
-    if (t.stands) stopThere(t); // it ran on while its computer, or this home, was away
+    if (stood(t)) stopThere(t); // it ran on while its computer, or this home, was away
     void (async () => {
       // The turn had ended and this home stopped before it acted on it.
       if (k.ended && !got.more && !t.running) await onTurnEnd(t, k.ended).catch((err) => logEvent(t, { role: "system", text: `turn end failed: ${preview(String(err), 300)}` }));
@@ -3237,7 +3242,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         } else {
           setState(t, att, "parked");
           // What the person held for after that turn: over with it, though it never ended (the task was done meanwhile).
-          if (wasRunning && t.held.length && att === "done" && !stopped && !t.stands) releaseHeld(t);
+          if (wasRunning && t.held.length && att === "done" && !stopped && !stood(t)) releaseHeld(t);
           if (t.owed.length) void drain(t);
         }
       }
@@ -3268,7 +3273,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   function atDoor(t: TaskRt, cause: TurnCause, asksNothing = false, wanted = false): HeldWhy | undefined {
     if (isTheirs(cause)) return undefined;
     return heldAtDoor(cause, {
-      stopped: t.stands ? "stop" : core.stalls?.paused(t.id) ? "left" : undefined,
+      stopped: stood(t) ? "stop" : core.stalls?.paused(t.id) ? "left" : undefined,
       part: (cause === "news" || cause === "next") && !!core.stoppedByThem?.(t.id),
       unread: t.owed.some((o) => !o.waits && theirs(o)),
       finished: asksNothing && !isBusy(t) && ["done", "done_claimed"].includes(currentAttention(t)) && restsDone(t),
@@ -3451,11 +3456,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   async function deviceBackNow(t: TaskRt, fromAlreadyOnline: boolean) {
     const d = t.ops.device!;
-    if (!t.resumeOnBack && !sayable(t) && !(t.stands && stillThere(t))) return setState(t, currentAttention(t), "parked");
+    if (!t.resumeOnBack && !sayable(t) && !(stood(t) && stillThere(t))) return setState(t, currentAttention(t), "parked");
     try {
       if (await attach(t)) {
         t.resumeOnBack = false;
-        if (currentAttention(t) === "blocked" && !t.stands) setState(t, "working", t.residency);
+        if (currentAttention(t) === "blocked" && !stood(t)) setState(t, "working", t.residency);
         return;
       }
     } catch (err) {
@@ -3623,7 +3628,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * goes back to work with the first thing the agent does. One that waits for something it named stays so.
    */
   function atWorkAgain(t: TaskRt) {
-    if (t.running || t.dropped || t.stands || t.interruptRequested || t.stopping || t.reportedThisTurn || !isBusy(t)) return;
+    if (t.running || t.dropped || stood(t) || t.interruptRequested || t.stopping || t.reportedThisTurn || !isBusy(t)) return;
     if (currentAttention(t) !== "blocked" || t.waits?.size) return;
     t.running = true;
     setState(t, "working", "hot");
@@ -3874,7 +3879,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     // D325: the turn is over and the person held words for after it: they are the next turn
     // (not after a Stop, a failure or a limit: held, the person says them now or changes them).
-    if (!busy && !t.dropped && t.held.length && outcome === "completed" && !stopped && !t.stands && !compactTurn && !compactsNow) {
+    if (!busy && !t.dropped && t.held.length && outcome === "completed" && !stopped && !stood(t) && !compactTurn && !compactsNow) {
       t.nudged = false;
       t.stallNoted = false;
       releaseHeld(t);
@@ -4759,7 +4764,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const at = new Map(evs.map((x) => [x.seq, x.ts]));
       for (const o of t.owed) o.after = t.held.filter((h) => h.at < at.get(o.seq)!).map((h) => h.id);
       t.steers = left.unread;
-      t.stands = left.stands || undefined;
+      // Words somebody asked for ended it as that home went down: the record says so too, and nobody reads it otherwise.
+      if (!left.stands && stood(t)) logEvent(t, { role: "system", from: "runner", raw: { stands: false } });
       // Its next words, or a retry, open it; only the person's own answer is tried once more by each start (#363).
       t.stuck = (t.attention === "failed" && !(t.residency !== "archived" && t.owed.some((o) => o.answer))) || undefined;
       if (t.held.some((h) => evs.some((x) => (x.body as Bodies["task_event"]).clientId === h.id))) setHeld(t, t.held.filter((h) => !evs.some((x) => (x.body as Bodies["task_event"]).clientId === h.id)));
@@ -5630,19 +5636,17 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   /** What may still run on a computer that is away, though they stopped the task: that computer's name. */
   const runsThere = (t: TaskRt): string | undefined => {
     const d = t.ops.device;
-    if (!d || !t.stands || t.dropped || d.online()) return undefined;
+    if (!d || !stood(t) || t.dropped || d.online()) return undefined;
     return atTurn(t) || t.resumeOnBack || (stillThere(t)?.state as TurnKept | undefined)?.running ? d.name : undefined;
   };
   function stopWhenBack(t: TaskRt) {
-    const att = currentAttention(t);
-    if (att === "working" || att === "queued") setState(t, "blocked", t.residency);
     if (!t.session) return; // taken up again when it is back (deviceBackNow), and stopped then
     const d = t.ops.device!;
     t.stopOff?.();
     t.stopOff = d.onOnline(() => {
       t.stopOff?.();
       t.stopOff = undefined;
-      if (t.stands && !t.dropped && !disposed && t.session && t.ops.device === d) stopThere(t);
+      if (stood(t) && !t.dropped && !disposed && t.session && t.ops.device === d) stopThere(t);
     });
   }
   /** Back, with a turn from before their Stop: that turn ends now. */
@@ -5710,6 +5714,106 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
   }
 
+  /** Words for a task, whoever they are from: taken (on the Log, and said once), or refused with an error. */
+  async function taken(taskId: string, text: string, mode: "steer" | "queue" | undefined, from: "user" | "partner" | "ducter", clientId: string | undefined, media: MediaRef[] | undefined, opts: Omit<SendOpts, "keep"> & { keep?: boolean }): Promise<{ delivered: Delivery }> {
+    const conversation = opts?.conversation ?? false;
+    const t = get(taskId);
+    if (typeof text !== "string" || (!text.trim() && !media?.length)) throw new Error("send needs non-empty text");
+    if (t.dropped) throw new Error(`task ${taskId} was dropped`);
+    if (from !== "user" && !conversation) text = noMarks(text); // D1198: only the partner's own passing on is marked
+    const cause = causeOf({ cause: opts?.cause, from, conversation });
+    // Accepted in the order they were asked, whichever of them had to wait here.
+    const keep = opts?.keep ?? (cause === "answer" || from !== "partner");
+    // A start may take a while, and this home may be gone before it is over: the words are on the Log
+    // first. The person's own too, while one is under way: an app told "Ducter is stopping" doesn't send
+    // them again. A command of theirs isn't words, and is refused then.
+    const words = (from !== "user" || cause === "answer" || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
+    const wanted = opts?.wanted === true;
+    const front = from === "user" && opts?.front === true;
+    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(front ? { front: true as const } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
+    const logged = opts?.logged ?? (keep && words && !opts?.asksNothing ? logAccepted(t, { ...w, text }, clientId) : undefined);
+    const on = { ...(clientId ? { clientId } : {}), ...(logged !== undefined ? { logged } : {}) };
+    const asked: AtDoor = {};
+    (t.atDoor ??= new Set()).add(asked);
+    // D325: the person's After this, or a steer its agent can't take mid-turn: Ducter holds
+    // it (never the agent's own queue), so it can be changed, taken back or said now.
+    // D1194: said in the conversation, they wait in Ducter's line like anything passed on from there.
+    const holds = () => from === "user" && !conversation && !front && !!t.session && isBusy(t) && !t.stopping && !t.gated && !openPermission(t) && (mode === "queue" || !t.session.canSteer);
+    const ready = async () => {
+      await t.started.catch(() => {});
+      if (holds() && (await isOver(t))) await t.started.catch(() => {}); // nothing would end that turn (D1155)
+    };
+    await (t.door = (t.door ?? Promise.resolve()).then(() => orAway(t, ready())));
+    t.atDoor.delete(asked);
+    if (disposed) {
+      if (logged !== undefined && logged !== opts?.logged) return { delivered: "queued" }; // on the Log: the next home says it
+      throw new Error("Ducter is stopping"); // not accepted: this home writes nothing more
+    }
+    if (t.dropped) {
+      // Cancelled while it waited here: on record as every other word a cancelled task didn't hear.
+      const it = accept(t, { ...w, text, keep: false }, on);
+      notSent(t, [it], new Error(`task ${taskId} was dropped`));
+      throw it.err;
+    }
+    const slash = from === "user" && !media?.length ? slashOf(text, t.base.harness) : undefined;
+    // Ducter answers them: they are on the record now, and start nothing until it says that they ask for work (core/src/front.ts).
+    const why = front && opts?.asksNothing && !isBusy(t) ? "asks_nothing" : atDoor(t, cause, opts?.asksNothing, wanted);
+    if (!asked.stopped) {
+      // Another model or effort isn't something to do: what a Stop holds stays held.
+      if (front && why === "asks_nothing") mayOpen(t);
+      else if (!slash && why !== "stop") askedToRun(t);
+      else mayOpen(t);
+    }
+    const held = !!asked.stopped || why === "stop"; // it waits with what the person stopped
+    // A sender of Ducter's with another way to go takes it (a round starts as a task of its own).
+    if (!keep && (why === "stop" || why === "left")) throw new StoppedError(`task ${taskId} was stopped ${why === "stop" ? "by the user" : "after several turns without a report"}, and nobody has asked anything of it since`);
+    // D325: a resend of words already held (the socket came back): held once.
+    if (from === "user" && clientId && t.held.some((h) => h.id === clientId)) return { delivered: "queued" };
+    // D282: the person's own /model and /effort in the task's composer: Ducter's switch, the same
+    // meaning on every agent, the card kept true. Every other slash command goes to the harness.
+    if (slash) return runSlash(t, slash, text, clientId);
+    // #386: words that refer to a skill (a hand-over's note told to its lead) read it where this task runs.
+    text = core.skillCarry?.(text, devOf(t.ops)) ?? text;
+    // D288: the person's own Compact now on Claude Code (its /compact runs as typed): not work, so
+    // a finished or waiting task keeps its state and owes no report after it (research/108).
+    const compacting = setAside(t) !== "lent" && from === "user" && !media?.length && compacts(t, text);
+    if (why === "asks_nothing" && logged === undefined && !held) {
+      t.kept.push({ ...w, text, keep: true, seq: logAccepted(t, { ...w, text }, clientId, why) });
+      return { delivered: "queued" };
+    }
+    t.nudged = false;
+    t.stallNoted = false;
+    // D585: where the card stands before the person's words set it working (the turn they open).
+    t.askedFrom = from === "user" && !isBusy(t) ? stoodAt(t) : undefined;
+    if (compacting && !asked.stopped && !isBusy(t) && !t.gated) {
+      await inLine(t, () => sayCompact(t, text, clientId));
+      return { delivered: "prompted" };
+    }
+    const after = holds();
+    // On the Log already, sent while it was still starting: its next turn, and what they held before it goes first.
+    if (after && logged !== undefined && !asked.stopped) releaseHeld(t, true);
+    else if (after && logged === undefined) {
+      setHeld(t, [...t.held, { id: clientId ?? `h${randomBytes(6).toString("hex")}`, text, at: new Date().toISOString(), ...(media?.length ? { media } : {}) }]);
+      return { delivered: "queued" };
+    }
+    // D1155: taken here means it arrives: on the Log now, said when its session can hear it. Only a
+    // sender that hears the throw and has another way (the partner's own task_send) gets its words back.
+    const d = t.ops.device;
+    if (!keep && d && !d.online() && !(neverStarted(t) && currentAttention(t) === "failed")) throw new DeviceOfflineError(d.name);
+    if (!isBusy(t) && !t.gated && !held) releaseHeld(t); // D325: what they held goes first
+    const it = accept(t, { ...w, text }, on);
+    asked.it = it;
+    if (held) markWaits(t, [it], true);
+    // What got no answer into this turn is asked again before them, once per asking: a session that is gone is noticed so.
+    for (const o of t.owed) o.late = undefined;
+    // Its link going ends the wait, not the delivery: what is on its way may take as long as the computer is away.
+    const going = drain(t);
+    await (keep ? orAway(t, going) : going);
+    if (it.err) throw it.err;
+    it.keep = true;
+    return { delivered: it.done ?? "queued" };
+  }
+
   const runner: RunnerExt = {
     critical: () => [...inCritical.keys()],
     holdCritical(why) {
@@ -5771,103 +5875,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
     atDoor: (taskId, cause) => ((t) => t && atDoor(t, cause))(tasks.get(taskId)),
 
+    /** Each refusal says why (offer.ts), so whoever offered the words can't take one reason for another. */
     async send(taskId, text, mode, from = "partner", clientId, media, opts) {
-      const conversation = opts?.conversation ?? false;
-      const t = get(taskId);
-      if (typeof text !== "string" || (!text.trim() && !media?.length)) throw new Error("send needs non-empty text");
-      if (t.dropped) throw new Error(`task ${taskId} was dropped`);
-      if (from !== "user" && !conversation) text = noMarks(text); // D1198: only the partner's own passing on is marked
-      const cause = causeOf({ cause: opts?.cause, from, conversation });
-      // Accepted in the order they were asked, whichever of them had to wait here.
-      const keep = opts?.keep ?? (cause === "answer" || from !== "partner");
-      // A start may take a while, and this home may be gone before it is over: the words are on the Log
-      // first. The person's own too, while one is under way: an app told "Ducter is stopping" doesn't send
-      // them again. A command of theirs isn't words, and is refused then.
-      const words = (from !== "user" || cause === "answer" || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
-      const wanted = opts?.wanted === true;
-      const front = from === "user" && opts?.front === true;
-      const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(front ? { front: true as const } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
-      const logged = opts?.logged ?? (keep && words && !opts?.asksNothing ? logAccepted(t, { ...w, text }, clientId) : undefined);
-      const on = { ...(clientId ? { clientId } : {}), ...(logged !== undefined ? { logged } : {}) };
-      const asked: AtDoor = {};
-      (t.atDoor ??= new Set()).add(asked);
-      // D325: the person's After this, or a steer its agent can't take mid-turn: Ducter holds
-      // it (never the agent's own queue), so it can be changed, taken back or said now.
-      // D1194: said in the conversation, they wait in Ducter's line like anything passed on from there.
-      const holds = () => from === "user" && !conversation && !front && !!t.session && isBusy(t) && !t.stopping && !t.gated && !openPermission(t) && (mode === "queue" || !t.session.canSteer);
-      const ready = async () => {
-        await t.started.catch(() => {});
-        if (holds() && (await isOver(t))) await t.started.catch(() => {}); // nothing would end that turn (D1155)
-      };
-      await (t.door = (t.door ?? Promise.resolve()).then(() => orAway(t, ready())));
-      t.atDoor.delete(asked);
-      if (disposed) {
-        if (logged !== undefined && logged !== opts?.logged) return { delivered: "queued" }; // on the Log: the next home says it
-        throw new Error("Ducter is stopping"); // not accepted: this home writes nothing more
+      try {
+        return await taken(taskId, text, mode, from, clientId, media, opts);
+      } catch (err) {
+        throw err instanceof StoppedError ? err : markNotTaken(err, isOffline(err) ? "away" : isGone(err) || !tasks.get(taskId) || tasks.get(taskId)!.dropped ? "gone" : "failed");
       }
-      if (t.dropped) {
-        // Cancelled while it waited here: on record as every other word a cancelled task didn't hear.
-        const it = accept(t, { ...w, text, keep: false }, on);
-        notSent(t, [it], new Error(`task ${taskId} was dropped`));
-        throw it.err;
-      }
-      const slash = from === "user" && !media?.length ? slashOf(text, t.base.harness) : undefined;
-      // Ducter answers them: they are on the record now, and start nothing until it says that they ask for work (core/src/front.ts).
-      const why = front && opts?.asksNothing && !isBusy(t) ? "asks_nothing" : atDoor(t, cause, opts?.asksNothing, wanted);
-      if (!asked.stopped) {
-        // Another model or effort isn't something to do: what a Stop holds stays held.
-        if (front && why === "asks_nothing") mayOpen(t);
-        else if (!slash && why !== "stop") askedToRun(t);
-        else mayOpen(t);
-      }
-      const held = !!asked.stopped || why === "stop"; // it waits with what the person stopped
-      // A sender of Ducter's with another way to go takes it (a round starts as a task of its own).
-      if (!keep && (why === "stop" || why === "left")) throw new Error(`task ${taskId} was stopped ${why === "stop" ? "by the user" : "after several turns without a report"}, and nobody has asked anything of it since`);
-      // D325: a resend of words already held (the socket came back): held once.
-      if (from === "user" && clientId && t.held.some((h) => h.id === clientId)) return { delivered: "queued" };
-      // D282: the person's own /model and /effort in the task's composer: Ducter's switch, the same
-      // meaning on every agent, the card kept true. Every other slash command goes to the harness.
-      if (slash) return runSlash(t, slash, text, clientId);
-      // #386: words that refer to a skill (a hand-over's note told to its lead) read it where this task runs.
-      text = core.skillCarry?.(text, devOf(t.ops)) ?? text;
-      // D288: the person's own Compact now on Claude Code (its /compact runs as typed): not work, so
-      // a finished or waiting task keeps its state and owes no report after it (research/108).
-      const compacting = setAside(t) !== "lent" && from === "user" && !media?.length && compacts(t, text);
-      if (why === "asks_nothing" && logged === undefined && !held) {
-        t.kept.push({ ...w, text, keep: true, seq: logAccepted(t, { ...w, text }, clientId, why) });
-        return { delivered: "queued" };
-      }
-      t.nudged = false;
-      t.stallNoted = false;
-      // D585: where the card stands before the person's words set it working (the turn they open).
-      t.askedFrom = from === "user" && !isBusy(t) ? stoodAt(t) : undefined;
-      if (compacting && !asked.stopped && !isBusy(t) && !t.gated) {
-        await inLine(t, () => sayCompact(t, text, clientId));
-        return { delivered: "prompted" };
-      }
-      const after = holds();
-      // On the Log already, sent while it was still starting: its next turn, and what they held before it goes first.
-      if (after && logged !== undefined && !asked.stopped) releaseHeld(t, true);
-      else if (after && logged === undefined) {
-        setHeld(t, [...t.held, { id: clientId ?? `h${randomBytes(6).toString("hex")}`, text, at: new Date().toISOString(), ...(media?.length ? { media } : {}) }]);
-        return { delivered: "queued" };
-      }
-      // D1155: taken here means it arrives: on the Log now, said when its session can hear it. Only a
-      // sender that hears the throw and has another way (the partner's own task_send) gets its words back.
-      const d = t.ops.device;
-      if (!keep && d && !d.online() && !(neverStarted(t) && currentAttention(t) === "failed")) throw new DeviceOfflineError(d.name);
-      if (!isBusy(t) && !t.gated && !held) releaseHeld(t); // D325: what they held goes first
-      const it = accept(t, { ...w, text }, on);
-      asked.it = it;
-      if (held) markWaits(t, [it], true);
-      // What got no answer into this turn is asked again before them, once per asking: a session that is gone is noticed so.
-      for (const o of t.owed) o.late = undefined;
-      // Its link going ends the wait, not the delivery: what is on its way may take as long as the computer is away.
-      const going = drain(t);
-      await (keep ? orAway(t, going) : going);
-      if (it.err) throw it.err;
-      it.keep = true;
-      return { delivered: it.done ?? "queued" };
     },
 
     // D325: one of the person's held messages changed, taken back, or said now.
@@ -5910,7 +5924,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.dropped = false;
       askedToRun(t);
       core.stalls?.asked(taskId); // D1164: the person's tap, whichever button it was
-      if (t.session || t.sessionId || t.handedFrom) return runner.send(taskId, REOPENED, undefined, "ducter", undefined, undefined, { cause: "person", keep: false });
+      if (t.session || t.sessionId || t.handedFrom) return taken(taskId, REOPENED, undefined, "ducter", undefined, undefined, { cause: "person", keep: false });
       // D415: it never started: its place is asked again, fresh (a path that failed is never retried as is).
       if (neverStarted(t) && core.places) {
         if (t.restarting) return { delivered: "prompted" as const };
@@ -5954,7 +5968,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const waits = runner.waiting!(taskId) > 0;
       if (waits) mayOpen(t);
       // The stop that let it go holds its words no longer; one the person made before still does.
-      if (!t.stands) markWaits(t, [...t.owed, ...t.steers], false), releaseHeld(t);
+      if (!stood(t)) markWaits(t, [...t.owed, ...t.steers], false), releaseHeld(t);
       const merged = t.archiveWhenQuiet;
       if (merged && !waits && !t.session) return (t.archiveWhenQuiet = undefined), void archiveAfterMerge(t, merged);
       void drain(t);
@@ -6301,8 +6315,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     runsThere: (taskId) => ((t) => t && runsThere(t))(tasks.get(taskId)),
     endStop(taskId) {
       const t = tasks.get(taskId);
-      if (!t?.stands) return;
-      endHold(t);
+      if (!t || !stood(t)) return;
+      askedToRun(t); // what couldn't open before is tried again too
       void drain(t);
     },
 

@@ -798,7 +798,8 @@ export interface Bodies {
   // D382: back at its time and first seen (the first read past its return, on any client): its
   // countdown runs from now, the length it was first given. D1222: "" takes its countdown off for good
   // (they said "ask me first"): it waits until answered.
-  decision_seen: { decisionId: string; defaultAt: string };
+  // D1229: stopped: "" only while the person's Stop stands on its task; it runs again, whole, when they go on.
+  decision_seen: { decisionId: string; defaultAt: string; stopped?: true };
   read_receipt: { upToSeq: number };
   task_open: {
     taskId: string;
@@ -865,7 +866,7 @@ export interface Bodies {
     /** D939 (A): opened for this Auto (its helper id) by the channel door. */
     forAuto?: string;
   };
-  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** D1164: what the person left stopped goes on: they spoke, though its card still rests (its computer is away). true (D1229): their Stop holds what it waited for. */ left?: boolean };
+  task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** Written by a Ducter before D1229, read by nobody: whether a Stop stands is read from the Stop itself (stands.ts). */ left?: boolean };
   // D662 (private research, 2026-11-27 §3.5): one bulk action on a selection, logged once as a batch, with what
   // it did and what it skipped. Each task still went through its own path (end, stop, move, reassign),
   // so the batch is a record of the person's one gesture, never a second way to act.
@@ -1752,7 +1753,7 @@ export interface TaskCard {
   going?: true;
   /** D1161: the person has its session open in their own terminal (or is about to, or is giving it back). */
   terminal?: import("./in-terminal.ts").TaskTerminal;
-  /** D1164: it kept stopping without a report and the person left it stopped: it asks nothing until they speak. */
+  /** D1164, D1229: the person stopped it, or left it stopped on its card, and nothing they asked for since comes by itself: it asks nothing until they go on. Read from the Log as the card is handed out (stands.ts). */
   left?: true;
   /** D1099: sent only because it (or its group) is pinned: its row and desk need it; the board doesn't list it. */
   aside?: true;

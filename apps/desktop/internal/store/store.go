@@ -2433,7 +2433,7 @@ func (s *Store) WaiterFor(taskID string) *protocol.Waiter {
 			about = w
 		}
 	}
-	if t := s.Task(taskID); t != nil && t.LeftStopped() {
+	if t := s.Task(taskID); t != nil && (t.LeftStopped() || t.HeldBy() != nil) {
 		return nil
 	}
 	return about

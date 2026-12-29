@@ -19,7 +19,7 @@ import { CopyButton } from "./copy-button.tsx";
 import { prPhaseWords } from "./onhand-pr.tsx";
 import { Stone } from "./partners.tsx";
 import type { PartnerLook } from "@ducter/protocol";
-import type { Task } from "./store.ts";
+import { heldBy, type Task } from "./store.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
@@ -77,6 +77,9 @@ export function relayWords(who: string, news: RelayNews | undefined, yours = fal
   if (news.kinds.length > 1) more.push(t("relay.more", news.kinds.length - 1));
   return { line, more };
 }
+
+/** D1229: it came in under their Stop, so the task hasn't heard it: the line never says it was told. */
+export const relayWaits = (task: Task, seq: number): boolean => ((h) => !!h?.stop && !!h.came && seq > h.stop)(heldBy(task));
 
 /** The partner's mark at a margin note's size: its own clay figure, small and still (its owner's,
  *  D546/D565; with one partner, the figure as drawn). */
@@ -136,7 +139,8 @@ export function AddedNote({ note, persona }: { note: string; persona?: string })
 
 /** A partner prompt as its relay line. */
 export function PartnerRelay({ task, b, at }: { task: Task; b: Extract<Block, { k: "partner" }>; at: string }) {
-  const w = relayWords(A.nameOf(task.card?.persona), b.news, b.yours);
+  const who = A.nameOf(task.card?.persona);
+  const w = !b.yours && relayWaits(task, b.seq) ? { line: t("relay.waits", who), more: [] } : relayWords(who, b.news, b.yours);
   return <RelayLine line={w.line} more={w.more} at={at} raw={b.text} note={b.note} persona={task.card?.persona} />;
 }
 

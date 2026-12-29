@@ -1,4 +1,6 @@
 // Assembles the control plane: Log, registry, decisions, living message, MCP hub, WS server.
+import { createGoOn } from "./go-on.ts";
+import { anyRefusal, offer } from "@ducter/protocol/src/offer.ts";
 import { ensureLocalKey } from "@ducter/protocol/src/local-key.ts";
 import { keepFromChrome } from "./browser/run.ts";
 import { createPrMerges } from "./pr-merges.ts";
@@ -1095,9 +1097,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
       // throw here, so the runner never loses it (held for the next words, or for its computer) and
       // makes the card true when it can't carry on; the throw that still comes is only logged.
-      // Its time ran out and nobody answered: on a task they stopped, that waits for their words like anything of Ducter's (D1229).
-      const unasked = r.by === "default" && ["stop", "left"].includes(runner.atDoor?.(taskId, "result") ?? "");
-      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, unasked ? { cause: "result", keep: true } : { cause: "answer" });
+      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, { cause: "answer" });
     },
   });
   // D815: 说一声就改: what the partner can set by talk, and the floor card's Go, through settings.set.
@@ -1711,14 +1711,16 @@ export function startCore(opts: CoreOptions = {}): Core {
       subjectOf: (id) => subjects.cardOf(id),
       keepItemOf: (id) => keepItems.get(id),
       mendingOf: (id) => !!o.tasks.find((c) => c.taskId === id)?.mending,
+      awayOf: (id) => !!runner?.runsThere?.(id),
       asOf: log.head(),
     });
-    // D1229: a resting task the person stopped says what the Stop holds; one that asks or is over doesn't.
+    // D1229: a task the person stopped says what the Stop holds and what came in under it, finished or not,
+    // whatever else its row says; only one at work, or in their own terminal, doesn't.
     const withHeld = (c: TaskCard, t: NonNullable<TaskCard["truth"]>): NonNullable<TaskCard["truth"]> => {
-      const rests = c.attention === "blocked" && (t.state === "stopped" || t.state === "waiting" || t.needs === "stopped");
-      const held = rests && !c.terminal ? ongoingRef?.held(c.taskId) : undefined;
+      const held = t.state !== "working" && t.state !== "ended" && !c.terminal ? ongoingRef?.held(c.taskId) : undefined;
       const away = held && runner?.runsThere?.(c.taskId);
-      return held ? { ...t, held: { ...held, ...(away ? { away } : {}) } } : t;
+      const round = held && workRef?.routines.roundOf(c.taskId);
+      return held ? { ...t, held: { ...held, ...(round ? { round } : {}), ...(away ? { away } : {}) } } : t;
     };
     const byTask = new Map(truth.needsYou.concat(truth.working, truth.waiting, truth.stopped, truth.done, truth.failed).filter((x) => x.taskId).map((x) => [x.taskId!, x]));
     const tasks = withHolders.map((c) => {
@@ -1734,6 +1736,7 @@ export function startCore(opts: CoreOptions = {}): Core {
           ...(bridgeWaits.get(c.taskId) ? { bridge: bridgeWaits.get(c.taskId) } : {}),
           ...(subjects.cardOf(c.taskId) ? { subject: subjects.cardOf(c.taskId) } : {}),
           ...(c.mending ? { mending: true } : {}),
+          ...(runner?.runsThere?.(c.taskId) ? { away: true } : {}),
         });
         return { ...c, truth: withHeld(c, t) };
       }
@@ -1990,7 +1993,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     decide,
     send: async (taskId, text, clientId, media) => {
       if (!runner) throw new Error("runner is not available");
-      return runner.send(taskId, text, "steer", "user", clientId, media, { cause: "person", conversation: true, keep: false, ...(frontRef?.has(taskId) ? { front: true, asksNothing: true } : {}) }); // refused: the partner has them
+      return offer(runner, { taskId, text, mode: "steer", from: "user", ...(clientId ? { clientId } : {}), ...(media ? { media } : {}), cause: "person", conversation: true, ...(frontRef?.has(taskId) ? { front: true as const, asksNothing: true } : {}) }, anyRefusal<never>((err) => { throw err; })); // refused: the partner has them; their own words, so no Stop refuses them
     },
     note: async (taskId, text) => runner?.send(taskId, text, "steer", "ducter", undefined, undefined, { cause: "partner" }),
     conversationOf: conversationOfTask,
@@ -2471,7 +2474,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     where: (helperId) => api.autoWhere?.(helperId) ?? Promise.resolve(undefined),
     // D939 (2026-12-09): the push line the run's file would need, read from the clone's own git
     // config (never git itself: everything in that folder was written by the task), on this computer only.
-    paused: (id) => !!stallsRef?.paused(id), // D1164
+    paused: (id) => tasks.stopOf(id)?.seq ?? !!stallsRef?.paused(id), // D1164, D1229
     pushNeed: async (taskId, at) => {
       const p = tasks.get(taskId)?.place;
       if (p && "device" in p && p.device && p.device !== "local") return undefined;
@@ -2629,7 +2632,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     waiters: work.waiters,
     loops: work.loops,
     look: (spec, taskId) => work.look(spec, taskId),
-    tell: async (taskId, text) => runner?.send(taskId, text, undefined, "partner", undefined, undefined, { cause: "result" }),
+    tell: async (taskId, text) => runner?.send(taskId, text, undefined, "partner", undefined, undefined, { cause: "result", keep: true }),
     keeps: () => keepsRef,
     clock: workClock,
     ...(opts.work?.holdingsEveryMs !== undefined ? { everyMs: opts.work.holdingsEveryMs } : process.env.NODE_ENV === "test" ? {} : { everyMs: HOLDINGS_EVERY_MS }),
@@ -2806,7 +2809,10 @@ export function startCore(opts: CoreOptions = {}): Core {
       const r = runner;
       return r?.workbench ? diffFromWorkbench((req) => r.workbench!(id, req)) : undefined;
     },
-    send: (id, text) => (runner ? runner.send(id, text, "queue", "ducter", undefined, undefined, { cause: "result", keep: false }) : Promise.reject(new Error("no runner yet"))),
+    send: (id, text) => (runner ? offer(runner, { taskId: id, text, mode: "queue", from: "ducter", cause: "result" }, (() => {
+      const goesOn = (err: Error): never => { throw err; }; // the result goes on with what was found, and the card says it
+      return { stopped: goesOn, gone: goesOn, away: goesOn, failed: goesOn };
+    })()) : Promise.reject(new Error("no runner yet"))),
     off: () => (process.env.DUCTER_FRESH_LOOK ?? process.env.DUCTER_SECOND_LOOK) === "off",
     // D449: on a free key a result's look is skipped; an outward Go's still gets one until the day runs low.
     frugal: (by, what) => freeBudget.frugal(by.harness) && (what === "code" || freeBudget.low()),
@@ -3487,7 +3493,16 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D591: "这周谁用掉了我的额度" from the conversation: D588's count, with each agent's limit as last read.
   registerUsageTool(mcp, { report: (days, tz) => usageDays(log, { now: clock.now(), days, tzOffsetMin: tz, top: 5 }), limits: (h) => accountUsage.peek(h)?.usage, zone: callZone, now: () => clock.now() });
   // D285: 一直在跑的 / Ongoing: routines and tasks that look again on their own, paused and resumed.
-  const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); }, stopped: (id) => runner?.atDoor?.(id, "result") === "stop", saidSinceStop: (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true, endStop: (id) => runner?.endStop?.(id) }));
+  const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); }, saidSinceStop: (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true, endStop: (id) => runner?.endStop?.(id), goOn: async (id) => ((w) => (w.ok ? { ok: true } : w))(await goOn(id)) }));
+  // D1229: the one Continue, for every button, list, Undo and app (go-on.ts).
+  const goOn = createGoOn({
+    tasks,
+    runner: () => runner,
+    waits: (id) => work.waiters.views().some((w) => w.state === "armed" && !w.limit && wakesTask(w, id)),
+    bringBack: (id) => ongoing.bringBack(id),
+    paused: (id) => stalls.paused(id),
+  });
+  api.goOn = goOn;
   // D511: 照看 / Looking after. Every routine, task in rounds and helper becomes a Keep on start (the
   // migration: their own records stay as they are), and whatever becomes one later is kept at once.
   /** D1221: Ducter's own word to a task: the words of an Auto it was merging, as they are now. */
@@ -3973,12 +3988,17 @@ export function startCore(opts: CoreOptions = {}): Core {
       const c = tasks.get(id);
       if (!c) return undefined;
       const place = (c as { place?: import("@ducter/protocol").Place }).place;
-      return { id: c.taskId, title: c.title, attention: c.attention, harness: c.harness, ...(c.model ? { model: c.model } : {}), device: place && "device" in place && place.device ? place.device : "local", ...(c.imported ? { imported: true } : {}), ...(api.waitsItself?.(c.taskId) ? { waits: true } : {}) };
+      return { id: c.taskId, title: c.title, attention: c.attention, harness: c.harness, ...(c.model ? { model: c.model } : {}), device: place && "device" in place && place.device ? place.device : "local", ...(c.imported ? { imported: true } : {}), ...(api.waitsItself?.(c.taskId) ? { waits: true } : {}), ...(tasks.stopOf(c.taskId) ? { stopped: true } : {}) };
     },
     end: (id) => work.endTask(id),
     interrupt: async (id) => {
       if (!runner?.interrupt) throw new Error("Pausing isn't available here.");
       await runner.interrupt(id);
+    },
+    goOn: async (id) => {
+      const w = await goOn(id);
+      if (!w.ok) throw new Error(w.message);
+      return w.did !== "nothing";
     },
     reopen: async (id) => {
       if (!runner?.reopen) throw new Error("Continue isn't available here.");
@@ -4405,6 +4425,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     core: api, settlePins, going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, taskList: { onRest: (fn: () => void) => pieceCheckRef?.onRest(fn) ?? (() => {}), visit: (id: string) => (pieceListsRef?.visit(id), pieceListsRef?.isShown(id) && frontReady?.ready()), front: (id: string) => !!frontRef?.has(id), agreed: (id: string, op: "edit" | "yes" | "no", o: { id?: string; text?: string; clientId?: string }) => (!agreedRef ? false : op === "edit" ? agreedRef.edit(id, o).ok : !!o.id && agreedRef.answer(id, o.id, op === "yes")), of: listViewOf, whole: (id: string) => pieceListsRef?.under(id)?.taskId ?? id, act: (id: string, op: "off" | "on" | "good" | "again", item?: string) => !pieceListsRef ? false : op === "good" || op === "again" ? pieceListsRef.of(id).pieces.some((p) => p.id === item) && (pieceListsRef.say(id, item!, op === "good"), true) : (pieceListsRef.setList(id, op === "on"), true) }, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });
   handsets.onChange(() => (devicesView?.changed(), ws.onHandChanged()));
   onHandChanged = ws.onHandChanged;
+  tasks.onStop(() => onHandChanged()); // D1229: a Stop, its end, or something more under it: on the task's stream alone
   wsUp = true;
   keeps.sync(); // D511: the migration, on every start (what is already a Keep is left as it is)
   // D156: a partner turn in flight keeps an update of the agent it thinks with waiting.
@@ -4887,7 +4908,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     tasks: () =>
       tasks
         .list()
-        .filter((c) => c.attention === "failed" && c.cant?.why === "signed_out")
+        .filter((c) => c.attention === "failed" && c.cant?.why === "signed_out" && !tasks.stopOf(c.taskId)) // D1229: one they stopped waits for them
         .map((card) => ({ card, at: Date.parse(log.read({ stream: `task:${card.taskId}`, kinds: ["task_state"], limit: 1 }).at(-1)?.ts ?? "") || 0 })),
     deviceKey: canonicalDevice,
     goOn: async (c) => {

@@ -1,4 +1,5 @@
 // Client WebSocket protocol (ClientFrame / ServerFrame) over Bun's built-in WS.
+import { isPress } from "./go-on.ts";
 import { RefusedError, refuse, saidThere, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { importerInstalledLine, lookInstalledLine } from "./plugins/said.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
@@ -1744,9 +1745,9 @@ export function createWsHandler(deps: WsDeps) {
               }
               if (f.action !== "reopen") return result(false, "That only applies to a task that couldn't start.");
               // Truthful state only: the runner resumes the session and the task goes back to work.
-              if (!r?.reopen) return result(false, "Reopen isn't available.");
-              const { delivered } = await r.reopen(f.taskId);
-              send(ws, { t: "sent", taskId: f.taskId, delivered });
+              const w = await core.goOn!(f.taskId); // the one Continue (go-on.ts): pressed twice, it goes on once
+              if (!w.ok) return result(false, w.message);
+              if (w.delivered) send(ws, { t: "sent", taskId: f.taskId, delivered: w.delivered });
               return result(true);
             }
             case "merge": {
@@ -3784,8 +3785,17 @@ export function createWsHandler(deps: WsDeps) {
         try {
           const harness = typeof f.harness === "string" && f.harness ? f.harness : "";
           const words = typeof f.words === "string" ? f.words.trim() : "";
-          // D1229: a tap on Continue where their Stop only held a wait undoes the Stop: it waits again.
-          if (f.tap && !harness && deps.past?.ongoing?.waitAgain(f.taskId)) return result(true);
+          // The partner knows (it never wakes for this): the person took up an earlier task.
+          const tookUp = () =>
+            log.append({ stream: "channel", origin: "user", kind: "job_status", body: { jobId: `act_${f.taskId}_continue`, taskId: f.taskId, state: "running", text: `the user took this earlier task up again from Past tasks${harness && harness !== card.harness ? ` with ${harness}` : ""}` } });
+          // D1229: a press of Continue is one thing wherever it is pressed (go-on.ts); words of theirs are words.
+          if (!harness && isPress({ ...(f.tap ? { tap: true } : {}), words })) {
+            const w = await core.goOn!(f.taskId, { ...(words ? { words } : {}), ...(typeof f.stop === "number" ? { stop: f.stop } : {}) });
+            if (!w.ok) return result(false, w.message);
+            if (w.delivered) send(ws, { t: "sent", taskId: f.taskId, delivered: w.delivered });
+            if (w.did !== "nothing") tookUp();
+            return result(true);
+          }
           const active = ["queued", "working", "needs_you", "blocked", "done_claimed"].includes(card.attention);
           // A dropped task comes back first (a switch refuses a dropped one).
           const reopened = card.attention === "dropped";
@@ -3801,8 +3811,7 @@ export function createWsHandler(deps: WsDeps) {
           } else if ((!active || core.stalls?.paused(f.taskId)) && !reopened) {
             send(ws, { t: "sent", taskId: f.taskId, delivered: (await reopen(f.taskId)).delivered });
           }
-          // The partner knows (it never wakes for this): the person took up an earlier task.
-          log.append({ stream: "channel", origin: "user", kind: "job_status", body: { jobId: `act_${f.taskId}_continue`, taskId: f.taskId, state: "running", text: `the user took this earlier task up again from Past tasks${harness && harness !== card.harness ? ` with ${harness}` : ""}` } });
+          tookUp();
           return result(true);
         } catch (err) {
           return result(false, (err as Error).message);

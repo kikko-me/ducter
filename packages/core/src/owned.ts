@@ -15,6 +15,7 @@
 // means. News waits while the task is in a turn or has an open question for the person, and goes
 // with its next look. What was delivered is
 // logged (`owned_news` on the task's stream), so a restart neither repeats nor loses it.
+import { offer } from "@ducter/protocol/src/offer.ts";
 import type { Bodies, CheckSpec, LogEvent, OwnedFact, OwnedSeen, OwnedStanding, PrLetGo } from "@ducter/protocol";
 import { HANDOFF_TERMINAL, type HandoffBody } from "@ducter/protocol/src/handoff.ts";
 export type { OwnedSeen, OwnedStanding };
@@ -423,7 +424,11 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       if (facts.length) o.talk.made(taskId); // a review, a check: what is said now is about that
       lines = [...lines, ...others.map((x) => x.text)];
       facts = [...facts, ...others.map((): OwnedFact => ({ kind: "other" }))];
-      await r.send(taskId, [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n"), undefined, "partner", undefined, undefined, { cause: "news", asksNothing: !!facts.length && facts.every((f) => f.kind === "merged") && !stands });
+      const text = [fill(w.head, { pr }), ...lines, ...(stands ? ["", stands] : []), "", w.tail].join("\n");
+      const asksNothing = !!facts.length && facts.every((f) => f.kind === "merged") && !stands;
+      // Not taken: it stays untold, and is gathered anew at the next look (a Stop just now is that too).
+      const later = (err: Error): never => { throw err; };
+      await offer(r, { taskId, text, from: "partner", cause: "news", asksNothing }, { stopped: later, gone: later, away: later, failed: later });
       for (const from of new Set(others.map((x) => x.from))) o.talk.out(from, taskId);
     } catch (err) {
       console.warn(`[owned] could not tell ${taskId} about ${pr}: ${(err as Error).message}`);

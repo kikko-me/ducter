@@ -164,6 +164,9 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 		case "partner":
 			// D677: what Ducter told it, one line in the person's words; what it read opens under it.
 			line, more := a.relayWords(task, p.News, p.Yours)
+			if h := task.HeldBy(); !p.Yours && h != nil && h.Stop > 0 && h.Came > 0 && int64(p.Seq) > h.Stop {
+				line, more = a.L.T("relay.waits", a.taskName(task)), nil // D1229: it hasn't heard it
+			}
 			a.relayLine(c, task, fmt.Sprintf("relay:%s:%d", task.ID, p.Seq), line, more, a.promptAt(task, p), p.Text, true, p.Note)
 		case "you":
 			a.sentBubble(c, p.Text, p.Quoted, task.SendFor(p.Seq), queued, p.Media...)

@@ -1,5 +1,6 @@
 // Minimal in-memory CoreApi for runner tests (core itself is W1).
 import type { Attention, Bodies, EventKind, LogEvent, OnHand, Residency, TaskCard } from "@ducter/protocol";
+import { createStands } from "@ducter/protocol/src/stands.ts";
 import type { AppendInput, CoreApi, ToolHandler } from "@ducter/protocol/src/internal.ts";
 
 export interface FakeCore extends CoreApi {
@@ -14,6 +15,7 @@ export function createFakeCore(dataDir: string): FakeCore {
   const events: LogEvent[] = [];
   const subs = new Set<(e: LogEvent) => void>();
   const cards = new Map<string, TaskCard>();
+  const stands = createStands();
   const tools: FakeCore["tools"] = new Map();
   let mcpUrl = "http://127.0.0.1:0/mcp";
 
@@ -62,6 +64,7 @@ export function createFakeCore(dataDir: string): FakeCore {
       };
       events.push(e as LogEvent);
       fold(e as LogEvent);
+      stands.fold(e as LogEvent);
       for (const s of subs) s(e as LogEvent);
       return e;
     },
@@ -84,6 +87,7 @@ export function createFakeCore(dataDir: string): FakeCore {
     log,
     tasks: {
       get: (id) => cards.get(id),
+      stopOf: (id) => stands.of(id),
       list: () => [...cards.values()],
       onHand: (): OnHand => ({ tasks: [...cards.values()], counts: { needs_you: 0, working: 0, waiting: 0, done_today: 0 } }),
       setState(taskId: string, attention: Attention, residency: Residency, reason?: string, cant?: Bodies["task_state"]["cant"], waitsFor?: string) {

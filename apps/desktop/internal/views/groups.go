@@ -470,7 +470,7 @@ func (a *App) groupCard(c *ui.Context, bg boardGroup) {
 				uiText(c, words).FontSize(t.SM).FontWeight(600).TextColor(t.NeedsYou.Ink).Wrap()
 				ui.Row(c.Key("acts")).Gap(6).Wrap().Children(func() {
 					if a.button(c, a.L.T("group.retry"), btnSecondary, t.ControlSM, t.NeedsYou.Surface) {
-						a.send(protocol.PastContinue{T: "past_continue", TaskID: s.taskID, Words: a.L.T("group.retry")})
+						a.send(protocol.PastContinue{T: "past_continue", TaskID: s.taskID, Tap: true, Words: a.L.T("group.retry")})
 					}
 					if a.button(c, a.L.T("group.go"), btnSecondary, t.ControlSM, t.NeedsYou.Surface) {
 						send(protocol.TaskGroupFrame{Op: "next"})
