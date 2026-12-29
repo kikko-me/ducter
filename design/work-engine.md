@@ -1,7 +1,7 @@
 # The work, not the session: what carries a big piece of work
 
 **Status: draft for the author's yes (2026-12-29, D-PENDING-ENG). Nothing here is built.** It keeps the page and the words of
-`one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Two trials (§8) come before any code that acts.
+`one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) has run and took away half of the first idea; trial B is running.
 
 ## 1. What the record shows
 
@@ -48,8 +48,8 @@ of ten finished. The design below has to beat those numbers; doing nothing would
 | **Facts** | Say what happened: a report, CI, a merge, a timer, a limit, a computer gone, a word from the person | wake anybody |
 | **The decider** | Looks at the record and the facts, and picks the one next action | keeps anything in memory, or guesses at meaning |
 
-**A small task is the same with one thing in it.** No second engine and no moment where a task "becomes" big. The person sees a list from five things on;
-that is a matter of drawing. This is what lets the watchers go, where a mode for big work would keep them all.
+**The decider is for work that has things to do.** The first draft had it take the place of every watcher, small tasks included. A real week said no (§8, A): most of
+what the watchers do is watching, reading, delivering and mending, and no table replaces that. A small task stays as it is. What all tasks share is one door (§6).
 
 ## 4. The record is written where things happen
 
@@ -81,34 +81,39 @@ earlier ones settled. It stays with that thing through its corrections. The next
 **Results come together one at a time.** Each thing is one small change onto the work's own branch, checked by itself. After each stage somebody looks at the
 whole, because twenty-eight good things can make one bad app.
 
-## 6. The decider
+## 6. One door for every turn, one decider for things
 
-One function: record and facts in; out comes at most one action for each session that is free, up to a limit, and never two on the same files. The first line that holds is the answer.
+**The door, for every task.** Whoever opens a turn gives its cause: the person's words, an answer, a result that came back, a rhythm, news, a nudge. One function lets it
+through or holds it, and writes down why. Two places in the runner already see every turn, so this is a small change.
+
+- **It holds what goes against the person:** a stop of theirs, a word of theirs still unread (that word goes first).
+- **It holds what asks for nothing:** a reminder to report after a report that said done; news of a pull request to a finished task that needs nothing from it. Held news
+  is kept for the next turn, never dropped.
+- **It counts, and doesn't judge by count.** In the real week, what a budget would have held was useful nearly as often as the rest (30 to 44% against 46%). So a budget only
+  logs, and later may ask; it never silently holds.
+- **The runner opens turns by itself for a closed list only:** going on after a restart, a background job that ended, a failed turn once, the first brief.
+- The partner passing on the person's words counts as them. Its own ideas go through the door like anyone's.
+
+**The decider, for work with things.** Record and facts in; out comes one action for each free session, per thing and not for the work as a whole.
 
 | | If | Then |
 |---|---|---|
-| 1 | The person said stop, or not yet | Nothing starts |
-| 2 | A word of theirs isn't taken in | Take it in, before anything else. Not possible for an hour: ask |
-| 2b | We don't know: sent and not heard, its computer away, no sign of moving | Wait to a named time, then try the other way, then ask |
-| 3 | A session is at work and moving | Leave it alone |
-| 4 | A thing was found wanting | Its maker hears it, named |
-| 5 | A thing is made, or changed since its check | Have it checked. After three rounds of that, say so and go on |
-| 6 | A thing is ready to start | Start it |
-| 7 | All is waiting for something that will come | Wait, with its name and until when |
-| 8 | All is done | Look at the whole, then show the person |
-| 9 | None of these | One question to the person |
+| 1 | A word of the person's isn't taken in | Take it in. Not possible for an hour: ask |
+| 2 | Their newest word says stop, or not yet | Nothing starts |
+| 3 | Its session is at work and moving | Leave it; only news that changes this very turn goes in |
+| 4 | We don't know: not heard, no sign of moving | Wait to a named time, then the next line |
+| 5 | Its computer, account or agent can't go on | Move it or hand it over |
+| 6 | Its last try failed to start | Mend, within its own count |
+| 7 | It was found wanting | Its maker hears it, named |
+| 8 | It is made, or changed since its check | Have it checked; for taste, show it to the person. After three rounds, say so and go on |
+| 9 | It is ready | Start it |
+| 10 | It waits for something that comes | Wait, with its name and until when |
+| 11 | All is done | Look at the whole, then show the person |
+| 12 | None of these for any thing | One question |
 
-Rules that hold by construction, not by care:
-
-- **Every work is moving, waiting for something named, or asked.** "We don't know" is a wait with an end (2b), so it can't hide inside "moving".
-- **Only the decider sends, starts, ends and asks.** Others hand it facts. The one exception is the person: their words go to the session at once.
-- **An action is written down first, with what it was based on, and checked again when it is sent.** The check is made where the turn begins, on
-  that computer. If the person spoke in between, it is dropped. A restart neither repeats nor loses it.
-- **It looks at how things are, not at events.** A missed event is made good at the next look.
-- **One budget** of starts for all causes, reset only by something finished or by the person.
-- **It can be replayed.** The same Log gives the same decisions, so a real week can be run through a change before the change ships.
-
-Meaning stays with models: what a sentence asks for, whether a result meets its line. They write their answer into the record; the decider reads that (principle 21).
+- **An action has one record**, the runner's own line for accepted words, checked again where the turn begins. No second ledger.
+- **Two works on one pull request or the same files** are a fact both see.
+- Meaning stays with models, which write their answer into the record (principle 21).
 
 ## 7. The other ways
 
@@ -127,20 +132,22 @@ Meaning stays with models: what a sentence asks for, whether a result meets its 
   checks, contradictions between things, tokens, and what was lost between sessions. **If the long session wins, §5 is wrong** and the rest stands without it.
 - **C. The random simulation** already written, on the new decider: at least 100 runs, and it must catch old faults put back.
 
+**What A said** (VERIFIED as counts, 361 tasks, one week; judged differences: 30, by structure only). Of 30 places where the first table and Ducter differed,
+the table was right in 11, Ducter in 14, five unclear. Written as first drafted it would have restarted rounds that had just finished and shown 1,510 things to the person in a week.
+It lacked: rest, move, mend, news during a turn; and with "stop" above "unread" the word that lifts a stop would never be read. Messages for each finished task
+would fall from 23 to about 15 to 19, not by half (ESTIMATED). Clear waste, whatever is decided: 213 of 375 reminders to report went to tasks whose last report said done.
+
 ## 9. How we get there
 
-1. **One gate for every start, first.** Whoever wants to start a turn, the runner included, passes the same four questions: does the person want it now, is a word of
-   theirs unread, is there budget, was the last one heard. Small, good for every task, and useful even if nothing after it is built. The runner may finish or resume a turn
-   it was given and never opens a new one.
-2. **Beside.** The decider runs on real homes and only writes. Nothing a person sees changes.
-3. **New big work only**, behind the switch, one real piece watched. Work under way isn't converted.
-4. **One watcher at a time becomes a source of facts**: limits and own timers, then pull requests and next steps, then goals. Each step deletes code, ships alone and is
-   replayed first. A rhythm the person asked for ("every morning") is their will and stays; Keeps come last and may end as something that only opens work.
-5. **Done when one place starts turns by itself**, in the core and in the runner.
+1. **The door, with causes.** All tasks. Holds only the kinds above, logs the budget. Five to seven files, 250 to 400 lines and tests (ESTIMATED).
+2. **The decider beside**: runs on real homes for works with things and only writes.
+3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
+4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to
+   remove them all: a rhythm the person asked for is their will, and Keeps stay.
 
-Kept from `ducter/big-work`: the record, its page on the web and the Mac, the sorting of work under way, the simulation. Replaced: its check, and
-the exceptions that hold the others back.
+Kept from `ducter/big-work`: the record, its page on the web and the Mac, the sorting of work under way, the simulation, and the lessons of its check. Its one answer to
+"do they want it on" moves to the door, so there are never two.
 
 ## 10. What would prove it wrong
 
-Trial B goes to the long session. Or the things can't be named ahead for most real work, so the list is always being rewritten. Or messages per finished thing don't fall by half.
+Trial B goes to the long session. Or the things can't be named ahead for most real work, so the list is always being rewritten. Or, in the simulation, it doesn't finish far more than one life in ten with fewer than 6.8 starts and 0.9 questions a thing.
