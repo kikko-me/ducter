@@ -5,7 +5,7 @@ import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
 import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { empties, Memory } from "./told.ts";
-import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, type BackgroundEnd, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterClear, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
+import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, type BackgroundEnd, askLost, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterClear, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
 import { inPlaceOfRetired } from "./pi-default.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
@@ -504,6 +504,8 @@ interface TaskRt {
   opening?: { id: string; text: string };
   /** D1155: what the open session was to hear first, when a Stop or a move came before any words. */
   unsaid?: { seed: string; after: boolean };
+  /** D-PENDING-UPDATER: since when its agent waits for the answer to a permission question. */
+  askedAt?: number;
   /** D-PENDING-UPDATER: its words wait until the update's rest is over. */
   rests?: Promise<void>;
   /** D1155: Stops asked for and not yet through, the first one first. */
@@ -1354,6 +1356,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   function askAcpPermission(t: TaskRt, p: import("@ducter/protocol/src/acp.ts").AcpPermission) {
     const names = p.options.map((o) => o.name).filter(Boolean);
     const text = [p.title, p.description, names.length ? names.join(" / ") : ""].filter(Boolean).join("\n");
+    t.askedAt = now().getTime();
+    if (openAsk(t) === text) return; // taken up again after a restart: its card stands
     logEvent(t, { role: "system", from: "runner", text: `agent asks: ${p.title}`, raw: { acp: { permission: { title: p.title, ...(p.description ? { description: p.description } : {}), options: p.options.map((o) => o.kind) } } } });
     core.log.append({
       persona: t.persona,
@@ -1365,12 +1369,32 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (!t.dropped) setState(t, "needs_you", t.session ? "warm" : "parked");
   }
 
+  /** The permission question its card shows, not answered yet. */
+  function openAsk(t: TaskRt): string | undefined {
+    const c = core.tasks.get(t.id);
+    const q = c?.attention === "needs_you" && c.pendingDecisionId ? c.lastReport?.questions?.[0] : undefined;
+    return q?.id === PERMISSION ? q.text : undefined;
+  }
+
+  /**
+   * D-PENDING-UPDATER: the agent's process went with that question open, so no answer can reach it any more. The card
+   * closes, and the agent, opened again, hears that nobody answered and asks once more. False: none was open.
+   */
+  function lostAsk(t: TaskRt): boolean {
+    const text = t.dropped || t.stands ? undefined : openAsk(t);
+    if (text === undefined) return false;
+    core.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: core.tasks.get(t.id)!.pendingDecisionId!, option: "hold", by: "ended", settled: true } });
+    t.askedAt = undefined;
+    t.prefix.push(askLost(text));
+    return true;
+  }
+
   /**
    * D-PENDING-UPDATER: a turn of Ducter's own that comes while an update may stop this process waits here (words in the
    * list wait there: notYet's "rests"). False: cancelled or stopped meanwhile, so it isn't sent. What it was to
-   * say goes before the next words, as with any Stop that comes before a turn.
+   * say waits in the list, with its pictures: on the Log, so the next start of Ducter has it too.
    */
-  async function afterRest(t: TaskRt, text: string): Promise<boolean> {
+  async function afterRest(t: TaskRt, text: string, media: MediaRef[] | undefined, owed: Owed[]): Promise<boolean> {
     const rest = core.resting?.();
     if (!rest) return true;
     const { stops } = t;
@@ -1382,7 +1406,10 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     if (!off()) return true;
     if (disposed || t.dropped) return false;
     if (t.compactTurn) t.compactTurn = false;
-    else t.unsaid = { seed: text, after: false };
+    else {
+      carried(t, owed); // they are in this text
+      markWaits(t, [accept(t, { text, from: "ducter", keep: true, ...(media?.length ? { media } : {}) })], true);
+    }
     const att = currentAttention(t);
     setState(t, att === "working" || att === "queued" ? "blocked" : att, t.session ? "warm" : "parked");
     armPark(t);
@@ -1392,7 +1419,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   const beginning = new Set<TaskRt>(); // past the door, its turn not begun yet
   /** Returns false when the turn was held for the folder question (askFirst). */
   async function sendTurn(...a: Parameters<typeof beginTurn>): Promise<boolean> {
-    if (!(await afterRest(a[0], a[1]))) return true;
+    if (!(await afterRest(a[0], a[1], a[4], a[6] ?? []))) return true;
     beginning.add(a[0]);
     try {
       return await beginTurn(...a);
@@ -3288,7 +3315,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   async function resumeHere(t: TaskRt, midTurn: boolean, words = resumeAfterRestart(t.noReportTool)) {
     setState(t, currentAttention(t), "parked");
     if (disposed) return;
-    if (!midTurn) return void (t.owed.length && drain(t));
+    if (!lostAsk(t) && !midTurn) return void (t.owed.length && drain(t));
     if (setAside(t)) {
       // D1159: words that wait for that commit too are the next turn, and hear with it that the work was cut off.
       t.cutOff = true;
@@ -3361,7 +3388,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   async function deviceBackNow(t: TaskRt, fromAlreadyOnline: boolean) {
     const d = t.ops.device!;
-    if (!t.resumeOnBack && !sayable(t)) return setState(t, currentAttention(t), "parked");
+    if (!t.resumeOnBack && !sayable(t) && openAsk(t) === undefined) return setState(t, currentAttention(t), "parked");
     try {
       if (await attach(t)) {
         t.resumeOnBack = false;
@@ -3374,6 +3401,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     if (setAside(t) === "lent") return stayLent(t, t.resumeOnBack && ["working", "queued", "blocked"].includes(currentAttention(t)));
     t.resumeOnBack = false;
+    lostAsk(t);
     logEvent(t, { role: "system", from: "runner", text: `${d.name} is back; resuming the session`, raw: { device: d.id, name: d.name, offline: false } });
     try {
       if (t.sessionId || t.handedFrom) {
@@ -4719,7 +4747,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       continue;
     }
     if (live && t.residency !== "offline") setState(t, was, "parked");
-    if (was !== "working" && was !== "queued") continue;
+    if (!lostAsk(t) && was !== "working" && was !== "queued") continue;
     // Cut off before its brief arrived (D120): it never did anything, so it never starts.
     if (!opens.get(t.id) || !(opens.get(t.id)!.body as Bodies["task_open"]).brief.trim()) {
       t.dropped = true;
@@ -5589,9 +5617,12 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // A computer that is away and said so on the card: nothing of it can be asked, for days maybe.
       const away = (t: TaskRt) => !!t.ops.device && !t.ops.device.online() && currentAttention(t) !== "working";
       const here = [...tasks.values()].filter((t) => !t.dropped && !away(t));
+      // Its agent has waited as long for an answer as a job of its own may be silent (D266): asked again after the restart (lostAsk).
+      const asking = here.filter((t) => bgCeilingMs > 0 && t.askedAt !== undefined && now().getTime() - t.askedAt >= bgCeilingMs && !!openPermission(t));
       return {
-        turn: here.filter((t) => t.running || isBusy(t) || beginning.has(t)).map((t) => t.id),
+        turn: here.filter((t) => (t.running || isBusy(t) || beginning.has(t)) && !asking.includes(t)).map((t) => t.id),
         background: here.filter((t) => t.session && bgLive(t) > 0).map((t) => t.id),
+        asking: asking.map((t) => t.ops.device?.id ?? "local"),
       };
     },
     holdCritical(why) {

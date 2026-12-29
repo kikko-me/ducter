@@ -4446,7 +4446,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D227: the home's own restart also waits for an AI agent updating here (it would cut it off).
     critical: () => [...(runner?.critical?.() ?? []), ...(agentsRef?.updating("local") ?? []).map((h) => `updating ${h}`)],
     holdCritical: (why) => runner?.holdCritical?.(why),
-    working: () => tasks.list().filter((c) => c.attention === "working").length,
+    // One reading of what is under way (at-rest.ts). A tap waits for work; a night for the person too, never for this update itself.
+    working: (night) => cutNow(false).filter((w) => (night ? w !== "update" : w === "task" || w === "background" || w === "partner")).length,
+    asking: (device) => runner?.cut?.().asking.filter((d) => d === device).length ?? 0,
     settings: () => settings.get(),
     ...(u.run ? { run: u.run } : {}),
     // D224: the night runs Update all's plan (home first); this one's own night look only in tests that ask.

@@ -5,7 +5,7 @@
 
 A container that ends again and again can't be asked anything, and the updater beside it passes over it for good.
 So when Ducter dies a few times in a few minutes, this holds the container up without it: it says so in the log and
-on Ducter's port, stays unhealthy, lets a newer version in (docker/ducter.sh looks for a program named HELD, so the
+on Ducter's port, stays unhealthy, lets a newer version in (docker/ducter.sh looks for this process under the name HELD, so the
 port and whoever fills it have no part in that), and tries Ducter again now and then. What a dead one leaves running ends with it, as with a container's end. It runs as the folder's owner
 and writes nothing anywhere.
 """

@@ -254,6 +254,7 @@ night on several computers restarts each. What can stand for days without being 
 | Under way | |
 |---|---|
 | The partner in a turn; a task in a turn, or the moment before it (`Runner.cut`) | no |
+| A turn that only waits for the person's answer to a permission question (ACP agents) | no, until it has waited 12 hours. The request ends with the agent's process: opened again, the agent hears that nobody answered, and asks once more (`lostAsk`). A session that outlives the restart keeps its question |
 | A task waiting: for its start, an answer, a time, a limit, a computer that is away | goes on after |
 | A job a resting task's agent left running | no, until 12 hours without a word of it (D266) |
 | A task lent to the person's terminal | no for a new container while something in it has it open; lent and closed isn't, and Ducter's own restart doesn't touch it |
@@ -268,7 +269,9 @@ Whatever can't be found out is a no.
 **After a yes nothing new starts** for two minutes, and then by itself again (`updater.ts`): turns wait at the door,
 timers and routines hold as in a move. What the person says meanwhile is kept and answered after; a task they stop
 or cancel meanwhile stays so. Ducter's own night restart has no such rest: it asks again before each computer, and once more
-right before it restarts. Something began meanwhile: two minutes for it to end, else another night.
+right before it restarts. Something began meanwhile: two minutes for it to end, else it looks again ten minutes later, and every
+computer after it waits with it (none goes past its home); with the night over, the rest waits for the next one. That is no
+failure, and no card says one.
 
 **What the person sees** (`DeviceUpdate.nightly`): in the place of the line, that it updates itself at night and when
 it last looked; the line one tap away. After three nights with a newer version out it says so once, there, with
@@ -300,8 +303,8 @@ and passes over it, so no later, good version would go in either. So the contain
   as it would with the container.
 - Three in ten minutes, and it holds: Ducter's port answers every address with one plain page (what happened, that
   everything is still in the folder, the line), the log says the same, and `ducter updater ready` is a yes, answered by the start
-  step, because Ducter itself can't be asked. It knows by the holding program's name (`ducter-held` in `/proc`), so the
-  port, and whoever fills it, has no part in it. The next good version goes in at the next look.
+  step, because Ducter itself can't be asked. It knows by the holding process itself (its name, `ducter-held`, and that it is the
+  container's first process's own child), so the port, whoever fills it, and a program that takes the name have no part in it. The next good version goes in at the next look.
 - It is tried again after 5, 10, 20 and then every 30 minutes; up for ten minutes, it counts as well again.
 - **Nothing is hidden.** `/health` answers 503, so Docker says unhealthy. What it does change: Docker's own count of
   restarts stays at 0, because the container never ends. The log has every death with its code.

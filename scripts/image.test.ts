@@ -34,7 +34,7 @@ function start(o: { as?: string; owner?: string; files?: string[]; shut?: boolea
     fake("mountpoint", `exit ${o.mounted === false ? 1 : 0}`);
     fake("setpriv", `shift 5\nexec "$@"`);
     fake("test", `exit ${o.shut ? 1 : 0}`);
-    fake("grep", `[ "$*" != "\${*#*ducter-held}" ] && exit ${o.held ? 0 : 1}\nexec /usr/bin/grep "$@"`);
+fake("awk", `cat >/dev/null\nexit ${o.held ? 0 : 1}`);
     fake("ducter-real", `${log}`);
     const script = join(d, "ducter.sh");
     const text = read("docker/ducter.sh").replace("data=/data", `data=${data}`).replace("ducter=/usr/local/lib/ducter/ducter", `ducter=${join(bin, "ducter-real")}`).replace("keep=/usr/local/lib/ducter/keep.py", "keep=env").replaceAll("/etc/passwd", passwd);

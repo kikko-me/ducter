@@ -115,6 +115,8 @@ interface RemoteInit {
   /** D1151. */
   canTune?: boolean;
   asks?: boolean;
+  /** The permission it waits for (D-PENDING-UPDATER): a home that started again takes the question up too. */
+  perm?: AcpPermission;
   steps?: unknown;
   busy?: boolean;
   /** D1165: absent from a computer before it. */
@@ -143,7 +145,7 @@ function remoteSession(link: WorkerLink, key: string, init: RemoteInit, from = 0
   let id = init.sessionId ?? "";
   // D772: an ACP agent on the worker asking for permission: held here for the person (the
   // runner's own askAcpPermission), answered by the person's next words, sent down as a send.
-  let pending: AcpPermission | undefined;
+  let pending: AcpPermission | undefined = init.perm;
   let onPerm: ((p: AcpPermission) => void) | undefined;
   let busy = init.busy === true;
   let own = init.own;

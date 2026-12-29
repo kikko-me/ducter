@@ -1583,8 +1583,9 @@ export interface Runner {
   critical?(): string[];
   // Optional (D-PENDING-UPDATER): the tasks no restart may come between: in a turn (or a moment before one), or
   // resting on a job of their agent's; on any computer, wherever the session is kept. A turn whose session outlives
-  // the restart (D1100, D1103) still loses the call to Ducter's tools it is in.
-  cut?(): { turn: string[]; background: string[] };
+  // the restart (D1100, D1103) still loses the call to Ducter's tools it is in. asking: not in it any more, a turn that
+  // has waited 12 hours for a person's answer to a permission question; its computer ("local": here), one entry each.
+  cut?(): { turn: string[]; background: string[]; asking: string[] };
   holdCritical?(why: string | undefined): void;
   // Optional (D156): while an AI agent's updater runs on this machine, a session on it waits to start.
   holdHarness?(harness: string, on: boolean): void;

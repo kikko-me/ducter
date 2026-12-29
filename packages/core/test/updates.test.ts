@@ -207,8 +207,8 @@ test("D-PENDING-UPDATER: at night a turn that began meanwhile isn't cut: nothing
   });
   stops.push(() => u.stop());
   await u.start("local", { to: "0.0.4", by: "night" });
-  for (let i = 0; i < 100 && u.phase("local") !== "failed"; i++) await Bun.sleep(5);
-  expect(u.view("local", "0.0.3", "self")).toMatchObject({ phase: "failed", reason: "busy" });
+  for (let i = 0; i < 100 && u.phase("local"); i++) await Bun.sleep(5);
+  expect(u.view("local", "0.0.3", "self")?.phase).toBeUndefined(); // no failure on its card either
   expect(holds.at(-1)).toBeUndefined();
 });
 

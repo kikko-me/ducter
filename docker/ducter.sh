@@ -21,8 +21,14 @@ if [ "${1:-}" = --container ]; then
 fi
 
 # Held up by keep.py because Ducter keeps dying: nothing is under way, and only a newer version helps. Ducter
-# itself can't be asked then, so the answer is here.
-if [ "${1:-}" = updater ] && grep -qsx ducter-held /proc/[0-9]*/comm; then
+# itself can't be asked then, so the answer is here. keep.py itself, by whose child it is (the container's first
+# process, or this image's tini under one of Docker's): whatever else takes its name has another parent.
+held() {
+  cat /proc/[0-9]*/status 2>/dev/null | awk '
+    /^Name:/ { n = $2 } /^Pid:/ { p = $2; name[p] = n } /^PPid:/ { up[p] = $2 }
+    END { for (p in name) if (name[p] == "ducter-held") { u = up[p]; if (u == 1 || (name[u] == "tini" && up[u] == 1)) ok = 1 }; exit !ok }'
+}
+if [ "${1:-}" = updater ] && held; then
   echo "Ducter keeps stopping, so nothing is under way"
   exit 0
 fi

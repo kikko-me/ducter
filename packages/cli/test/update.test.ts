@@ -214,7 +214,7 @@ test("a Windows worker exits for its restart after the swap", async () => {
 });
 
 test("D-PENDING-UPDATER: a turn that is still going holds a worker's restart at night, in a process of its own no less; a tap waits two minutes for it", async () => {
-  for (const [night, turning, kept] of [[true, 1, 0], [true, 0, 1], [false, 1, 1]] as const) {
+  for (const [night, turning, kept, asking] of [[true, 1, 0, 0], [true, 0, 1, 0], [true, 1, 1, 1], [true, 1, 1, 2], [false, 1, 1, 0]] as const) {
     let t = 0;
     let settled: unknown;
     const u = createWorkerUpdater({
@@ -222,8 +222,8 @@ test("D-PENDING-UPDATER: a turn that is still going holds a worker's restart at 
       sys: { now: () => t, sleep: async (ms: number) => void (t += ms) } as never,
       run: async (_sys, i) => ((settled = await i.settle!()), (settled as { ok: false; reason: "busy" }) ?? { ok: true, restarting: false, target: "/x" }),
     });
-    await u.handle({ id: 1, args: { to: "0.0.4", ...(night ? { night } : {}) } }, () => {}, { critical: () => 0, turning: () => turning, keptTurning: () => kept });
-    if (night) expect(settled).toMatchObject({ ok: false, reason: "busy" });
+    await u.handle({ id: 1, args: { to: "0.0.4", ...(night ? { night, asking } : {}) } }, () => {}, { critical: () => 0, turning: () => turning, keptTurning: () => kept });
+    if (night && turning + kept > asking) expect(settled).toMatchObject({ ok: false, reason: "busy" });
     else expect(settled).toBeUndefined();
   }
 });

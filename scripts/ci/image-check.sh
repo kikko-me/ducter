@@ -147,6 +147,11 @@ docker exec -d $name ducter say hello # somebody talks: not now, exactly 75
 sleep 3
 code=0; hook pre-update >"$work/hook" || code=$?
 [ "$code" = 75 ] || fail "somebody just talked, and the answer is $code: $(cat "$work/hook")"
+# A program that only took the name of the one that holds a dying Ducter up changes nothing.
+fake="import ctypes, time; ctypes.CDLL(None).prctl(15, b'ducter-held', 0, 0, 0); time.sleep(60)"
+docker exec -d $name python3 -c "$fake"
+sleep 1
+docker exec $name pgrep -x ducter-held >/dev/null || fail "no program of that name to try with"
 code=0; docker exec -e DUCTER_PORT=1 $name sh -c "$(label lifecycle.pre-update)" >/dev/null 2>&1 || code=$?
 [ "$code" = 75 ] || fail "a Ducter that doesn't answer is $code, not 75"
 owned "$work/root" 1000:1000

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { MediaRef } from "@ducter/protocol";
 import type { HarnessEvent, HarnessPort, HarnessSession } from "@ducter/protocol/src/internal.ts";
 import { createRunner } from "../src/index.ts";
 import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
@@ -94,5 +95,19 @@ for (const what of ["nothing", "drop", "interrupt"] as const)
     expect(card().attention).toBe(what === "drop" ? "dropped" : "blocked");
     if (what === "drop") return;
     await runner.send("tsk00001", "go on", undefined, "user");
-    expect(sent.join()).toContain("Start the task"); // it hears what it was to do
+    await waitFor(() => sent.join().includes("Start the task"), "it hears what it was to do");
   });
+
+test("pictures that came with a task stopped before its first turn go with it when it starts", async () => {
+  const media = [{ id: "m1", type: "image/png", name: "a.png", bytes: 3 } as MediaRef];
+  const over = rest();
+  await runner.openTask({ persona: "p1", title: "t", brief: "b", media } as never);
+  await Bun.sleep(100);
+  await runner.interrupt("tsk00001");
+  await Bun.sleep(150);
+  over();
+  const kept = core.log.read({ stream: "task:tsk00001", kinds: ["task_event"] }).map((e) => e.body as { raw?: { owed?: boolean }; media?: unknown[] }).filter((b) => b.raw?.owed);
+  expect(kept.map((b) => b.media)).toEqual([media]); // on the Log: the next start of Ducter has them too
+  await runner.send("tsk00001", "go on", undefined, "user");
+  await waitFor(() => sent.join().includes("Start the task"), "started");
+});

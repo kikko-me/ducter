@@ -172,16 +172,16 @@ describe("runner (D266)", () => {
       const runner = createRunner(core, { harness: fake, newId: nextId, backgroundSettleMs: 60_000, backgroundCeilingMs: 3600_000, now: () => new Date(t) });
       const { taskId } = await runner.openTask({ persona: "p1", title: "t", brief: "b" });
       await runner.whenStarted(taskId);
-      expect(runner.cut!()).toEqual({ turn: [taskId], background: [] });
+      expect(runner.cut!()).toEqual({ turn: [taskId], background: [], asking: [] });
       const s = fake.sessions[0]!;
       const said = (e: HarnessEvent, at: number) => s.emit(kept ? { ...e, at } : e);
       said(bgEv("b1", "started"), 1);
       said(turnEnd, 2);
       await waitFor(() => runner.cut!().turn.length === 0, "the turn's end");
       expect(core.tasks.get(taskId)?.attention).toBe("working"); // its card says so for as long as the job runs
-      expect(runner.cut!()).toEqual({ turn: [], background: [taskId] });
+      expect(runner.cut!()).toEqual({ turn: [], background: [taskId], asking: [] });
       t += 3600_000; // nothing heard of it for that long: it holds nothing any more
-      expect(runner.cut!()).toEqual({ turn: [], background: [] });
+      expect(runner.cut!()).toEqual({ turn: [], background: [], asking: [] });
       await runner.dispose();
     });
 
