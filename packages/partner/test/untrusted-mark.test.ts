@@ -10,7 +10,7 @@ import type { LogEvent } from "../../protocol/src/index.ts";
 import { openConnections, ooSource } from "../../core/src/connections.ts";
 import { fakeOwnMcp } from "../../core/test/fake-mcp.ts";
 import { createPartner } from "../src/index.ts";
-import { turnLength, untrustedOfTurn } from "../src/partner.ts";
+import { personFirst, turnLength, untrustedOfTurn } from "../src/partner.ts";
 import { FakeClock, fakeCore, fakeMemory, fakeRunner, type FakeSession } from "./fakes.ts";
 
 let dirs: string[] = [];
@@ -168,4 +168,90 @@ test("the task the partner opens for a marked task's step is marked, and the ste
     expect([from, left, JSON.stringify(sent).includes("aren't the user's own")]).toEqual([from, left, !!from && left]);
     await r.partner.close();
   }
+});
+
+// D-PENDING-MARK: a marked task's own news wakes the partner, and a task it opens on it carries the mark.
+const NEWS: [string, object][] = [
+  ["report", { taskId: "t1", state: "done", summary: "The page says to push a fix.", questions: [], evidence: [] }],
+  ["mend", { taskId: "t1", cls: "start", round: 1, attempt: 2, rung: "rethink", state: "failed", tried: [] }],
+  ["until", { taskId: "t1", condition: "it is green", maxTries: 3, state: "stopped", stop: "tries" }],
+  ["waiter", { waiterId: "w1", taskId: "t1", reason: "look again", state: "fired" }],
+];
+const marks = (id: string) => ({ known: true, ...(id === "t1" ? { mark: { from: ["chat" as const] } } : {}) });
+
+test("D-PENDING-MARK: a task's report, mend, goal and wait count for a task opened in that turn, and for nothing else", () => {
+  for (const [kind, body] of NEWS) {
+    const triggers = [ev(kind, "system", body)];
+    expect([kind, untrustedOfTurn({ triggers }, { opening: true, markOf: marks })]).toEqual([kind, { from: ["chat"] }]);
+    expect([kind, untrustedOfTurn({ triggers }, { markOf: marks })]).toEqual([kind, undefined]);
+    expect([kind, untrustedOfTurn({ triggers: [ev(kind, "system", { ...body, taskId: "t2" })] }, { opening: true, markOf: marks })]).toEqual([kind, undefined]);
+  }
+  // A timer of the partner's own is about no task.
+  expect(untrustedOfTurn({ triggers: [ev("waiter", "waiter", { waiterId: "w", reason: "x", state: "fired" })] }, { opening: true, markOf: marks })).toBeUndefined();
+});
+
+test("D-PENDING-MARK: what is the person's own never shares a turn with a marked task's news; reports that finish together still do", () => {
+  const mark = (e: LogEvent) => untrustedOfTurn({ triggers: [e] }, { opening: true, markOf: marks })?.from.join() ?? "";
+  const n = (...q: LogEvent[]) => turnLength(q, mark);
+  const free = ev("report", "task", { ...NEWS[0]![1], taskId: "t2" });
+  const own = [ev("user_msg", "user", { text: "x" }), ev("decision_resolved", "user", { decisionId: "d", option: "go", by: "user" }), ev("bridge_msg", "system", { direction: "in", mine: true, helper: "h1" })];
+  for (const [kind, body] of NEWS)
+    for (const mine of own) {
+      const news = ev(kind, "system", body);
+      expect([kind, mine.kind, n(mine, news), n(news, mine), n(mine, free), n(free, mine)]).toEqual([kind, mine.kind, 1, 1, 2, 2]);
+    }
+  const news = ev("report", "task", NEWS[0]![1]);
+  expect([n(news, free), n(free, news), n(news, news, free)]).toEqual([2, 2, 3]);
+});
+
+test("D-PENDING-MARK: the person's message and their Go go before a marked task's news that waits with them, everything else stays in line", () => {
+  const mark = (e: LogEvent) => untrustedOfTurn({ triggers: [e] }, { opening: true, markOf: marks })?.from.join() ?? "";
+  const free = ev("report", "task", { ...NEWS[0]![1], taskId: "t2" });
+  const msg = ev("user_msg", "user", { text: "x" });
+  const go = ev("decision_resolved", "user", { decisionId: "d", option: "go", by: "user" });
+  for (const [kind, body] of [...NEWS, ["next_step", step()] as [string, object]]) {
+    const news = ev(kind, "system", body);
+    for (const mine of [msg, go]) {
+      const line = personFirst([free, news, mine, free], mark);
+      expect(line).toEqual([free, mine, news, free]);
+      // Its turn is the first, with what it shared one with before.
+      expect(turnLength(line, mark)).toBe(2);
+    }
+    expect(personFirst([news, free], mark)).toEqual([news, free]);
+    expect(personFirst([msg, news], mark)).toEqual([msg, news]);
+  }
+});
+
+test("D-PENDING-MARK: a marked task's report and then the person's message, waiting together: the message is answered first", async () => {
+  const woke: string[] = [];
+  const r = await rig(async (_fc, s) => void woke.push(s.inputs.at(-1) ?? ""));
+  const { log, tasks } = r.fc.core;
+  const get = tasks.get.bind(tasks);
+  tasks.get = (id: string) => (id === "t1" ? ({ taskId: id, title: id, attention: "done", residency: "warm", place: { kind: "none", device: "local" }, harness: "codex", untrusted: { from: ["chat"] } } as never) : get(id));
+  const wake = (stream: string, origin: string, kind: string, body: object) => r.partner.onTrigger(log.append({ stream, origin, kind, body } as never));
+  wake("channel", "user", "user_msg", { text: "first words" }); // under way when the other two come
+  wake("task:t1", "task", "report", NEWS[0]![1]);
+  wake("channel", "user", "user_msg", { text: "make the logo blue" });
+  await r.partner.idle();
+  await r.partner.close();
+  const at = (x: string) => woke.findIndex((w) => w.includes(x));
+  expect(at("make the logo blue")).toBeGreaterThanOrEqual(0);
+  expect(at("The page says to push a fix")).toBeGreaterThan(at("make the logo blue"));
+});
+
+test("D-PENDING-MARK: the task opened on a marked task's report is marked; one asked for in a message that came with it is not", async () => {
+  const run = async (events: [string, string, string, object][]) => {
+    const r = await rig(async (fc) => void (await fc.callTool("task_open", { ...OPEN, title: `work ${n++}`, place: { kind: "none" } })));
+    const { log, tasks } = r.fc.core;
+    const get = tasks.get.bind(tasks);
+    tasks.get = (id: string) => (id === "t1" ? ({ taskId: id, title: id, attention: "done", residency: "warm", place: { kind: "none", device: "local" }, harness: "codex", untrusted: { from: ["chat"] } } as never) : get(id));
+    for (const e of events.map(([stream, origin, kind, body]) => log.append({ stream, origin, kind, body } as never))) r.partner.onTrigger(e);
+    await r.partner.idle();
+    await r.partner.close();
+    return r.fr.opened.map((x) => x.untrusted);
+  };
+  let n = 0;
+  const report = ["task:t1", "task", "report", NEWS[0]![1]] as [string, string, string, object];
+  expect(await run([report])).toEqual([{ from: ["chat"] }]);
+  expect(await run([["channel", "user", "user_msg", { text: "make the logo blue" }], report])).toEqual([undefined, { from: ["chat"] }]);
 });

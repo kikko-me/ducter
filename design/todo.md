@@ -48,8 +48,9 @@ What the partner can still only answer with "open it and press". Each needs a do
   every report is a call more for each. Trigger: the first one seen, or the count below.
 - [ ] **Count D-PENDING-DONE two weeks after it is out** (the author's server, counts only): done reports read, steps handed to the partner, and of
   those how many were wanted, already under way, or wrong. Before: 2 wrong in 254 reports, replayed once.
-- [ ] **A marked task's report (D780)** still wakes a turn without the mark, so a task the partner opens from that report has none; the same for its
-  `mend`, `until` and wait news. Only `next_step` and `task_talk` carry it (D-PENDING-DONE). With the mark on reports, more pushes would ask: the author's call.
+- [ ] **Words from a marked task sent to a running task without the mark (D780).** In 14 days on the author's server the partner sent words 33 times
+  to about 12 such tasks right after a marked task's news; about 9 of them pushed later. The mark's gate is set where a task starts, so this needs a
+  design: a mark that can come later, a task of its own, or nothing. Only a step a marked task left is refused there now (D-PENDING-DONE).
 - [ ] **A marked task's step (D780)** that it may not take, such as passing its findings on, is left as it is until the author answers.
 
 ## Words straight to the task, after D1194
