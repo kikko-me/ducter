@@ -71,6 +71,13 @@ describe("bulk: each task through its own path, one batch", () => {
     expect(f.calls).toEqual(["interrupt:b"]);
   });
 
+  test("Pause leaves one they stopped already, so Undo never takes that Stop back (D1229)", async () => {
+    const f = fake([t("w", "working"), t("s", "working", { stopped: true }), t("r", "blocked", { waits: true, stopped: true })]);
+    const r = await createBulk(f.port).run({ op: "pause", taskIds: ["w", "s", "r"] });
+    expect([r.done, r.skipped]).toEqual([1, 2]);
+    expect(f.calls).toEqual(["interrupt:w"]);
+  });
+
   test("Move goes through the one switch, skipping finished tasks, and Undo puts each back", async () => {
     const f = fake([t("a", "blocked"), t("b", "working", { device: "haswell" }), t("c", "done")]);
     const bulk = createBulk(f.port);
