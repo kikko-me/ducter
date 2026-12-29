@@ -88,6 +88,13 @@ func (a *App) listLeft(task *store.Task) int {
 	return 0
 }
 
+// listStopped: big work stands still and Ducter is about to get it going itself, so it waits on
+// nobody; when it can't, it asks and the task needs them.
+func (a *App) listStopped(task *store.Task) bool {
+	l := a.listLine(task)
+	return l != nil && l.Rest == "stopped"
+}
+
 // listReachable: the home would hear a tap on the list.
 func (a *App) listReachable() bool { return a.S.Welcomed && a.Status == client.Connected }
 
@@ -295,7 +302,11 @@ func (a *App) listStrip(c *ui.Context, task *store.Task) {
 	})
 }
 
-const listStripH = 65
+const (
+	listStripH = 65
+	// listSegMin is about twice the bar's height: a segment narrower than that reads as a dot.
+	listSegMin = 14
+)
 
 // listMark is the state of the whole, the mark its row in the sidebar wears.
 func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine) {
@@ -332,7 +343,7 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 		doing = t.Working.Ink
 	}
 	switch {
-	case !a.listReachable(), l.Rest == "held", l.Rest == "away", l.Rest == "stopped":
+	case !a.listReachable(), listRests(l.Rest):
 		doing = doing.Alpha(0.45) // not under way right now
 	}
 	green, rest, floor := t.Done.Dot, t.Line, l.Done
@@ -340,15 +351,27 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 		if n <= 0 {
 			return
 		}
-		gap := float32(3)
-		if r.W/float32(n) < 9 {
-			gap = 2
-		}
+		const gap = 3
+		rad := r.H / 2
 		w := (r.W - gap*float32(n-1)) / float32(n)
-		if w < 2 { // too many to tell apart: one run of each
-			gap, w = 0, r.W/float32(n)
+		if w < listSegMin { // too many to tell apart: one unbroken bar, a run of each
+			run := func(to float32, col ui.Color) {
+				to = min(r.W, to*r.W/float32(n))
+				if to <= 0 {
+					return
+				}
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: to, H: r.H}, col, min(rad, to/2))
+				if to < r.W && to > r.H { // it ends straight against the next run
+					p.Fill(ui.Rect{X: r.X + to - r.H, Y: r.Y, W: r.H, H: r.H}, col, 0)
+				}
+			}
+			run(float32(n), rest)
+			if now > 0 || done < float32(floor) {
+				run(float32(floor+now), doing)
+			}
+			run(done, green)
+			return
 		}
-		rad := min(w/2, 4)
 		for i := 0; i < n; i++ {
 			x := r.X + float32(i)*(w+gap)
 			col := rest
@@ -395,7 +418,7 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 			}
 			first := !a.listNew(c, task, v, done, len(next) > listAhead+1)
 			head := "now"
-			if v.Rest == "held" || v.Rest == "away" || v.Rest == "stopped" || !a.listReachable() {
+			if listRests(v.Rest) || !a.listReachable() {
 				head = "half" // nothing is under way this moment
 			}
 			sec := func(name string, items []*protocol.TaskListItem, show int, more, line string) {
@@ -413,7 +436,7 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 					}
 					if rest := items[show:]; len(rest) > 0 {
 						key := "pieces:" + task.ID + ":" + name
-						if a.markRow(c, markedRow{key: name + ":more", name: a.L.T(more, len(rest)), line: line, muted: true, opens: true, open: a.open[key]}) {
+						if a.markRow(c, markedRow{key: name + ":more", name: a.L.T(more, len(rest)), line: line, muted: true, opens: true, open: a.open[key], mark: func(*ui.Context) {}}) {
 							a.open[key] = !a.open[key]
 						}
 						if a.open[key] {
@@ -567,7 +590,7 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 		return L("pieces.after", a.listNames(it.After)), true
 	case it.At == "next":
 		return L("pieces.turn"), true
-	case v.Rest == "held" || v.Rest == "away" || v.Rest == "stopped":
+	case listRests(v.Rest):
 		return L("pieces.half"), false
 	}
 	return L("pieces.doing"), false
@@ -617,6 +640,11 @@ func (a *App) pieceMark(c *ui.Context, kind string, landed time.Time) {
 	}
 }
 
+// listRests: nothing on the list is worked on this moment, whatever stands under way on it.
+func listRests(rest string) bool {
+	return rest == "held" || rest == "away" || rest == "stopped" || rest == "asked"
+}
+
 func (a *App) pieceKind(v *protocol.TaskListView, it *protocol.TaskListItem) string {
 	switch {
 	case it.At == "done":
@@ -627,7 +655,7 @@ func (a *App) pieceKind(v *protocol.TaskListView, it *protocol.TaskListItem) str
 		return "next"
 	case it.State == "made" && !it.Checking:
 		return "wait"
-	case !a.listReachable() || v.Rest == "held" || v.Rest == "away" || v.Rest == "stopped":
+	case !a.listReachable() || listRests(v.Rest):
 		return "half"
 	}
 	return "doing"
@@ -837,4 +865,13 @@ func (a *App) lastListLine(task *store.Task) int64 {
 		}
 	}
 	return 0
+}
+
+// piecesAsk is the question of big work that stopped: the question, and where it is stuck under it.
+func piecesAsk(d *store.DecisionState) (ask string, under []string, ok bool) {
+	if d.Pieces == nil {
+		return "", nil, false
+	}
+	ps := strings.Split(d.Question, "\n\n")
+	return ps[0], ps[1:], true
 }

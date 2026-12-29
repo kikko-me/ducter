@@ -54,7 +54,7 @@ var zhPieces = Table{
 	"pieces.new.done":  "你上次看过以后做完了%s",
 	"pieces.new.added": "你上次看过以后加了%s",
 	"pieces.names.n":   "%s等 %d 样",
-	"pieces.quote":     "“%s”",
+	"pieces.quote":     "「%s」",
 	"pieces.pic":       "最近的一张，%s",
 
 	"pieces.said.list":       "要做的有 %d 样，我列了个清单，做完一样勾一样。",
@@ -125,7 +125,7 @@ var enPieces = Table{
 
 	"pieces.said.list":       "There are %d things in this, so I made a list. Each gets ticked when it is done.",
 	"pieces.said.off":        "No list for this. The work goes on.",
-	"pieces.said.grew":       "Added to the list, %d: %s",
+	"pieces.said.grew":       "Added %d to the list: %s",
 	"pieces.said.again":      "It stopped for %s and is back on %s",
 	"pieces.said.again.bare": "It stopped for %s and is going again",
 	"pieces.min":             "%d min",

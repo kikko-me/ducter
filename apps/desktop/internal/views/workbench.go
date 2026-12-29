@@ -212,7 +212,7 @@ func (a *App) benchShown(task *store.Task) bool {
 // benchHide puts it away. A list that stands by itself stays away for this task until it is opened again.
 func (a *App) benchHide(task *store.Task) {
 	a.bench.open = false
-	if task != nil && a.listStands(task) {
+	if task != nil && a.hasList(task) && a.listRoom(a.barW()) {
 		a.Local.SetListShut(task.ID, true)
 	}
 }
@@ -413,7 +413,7 @@ func (a *App) workbench(c *ui.Context, task *store.Task, width float32) {
 			a.benchLauncher(c, task)
 			return
 		}
-		if len(tabs) == 1 && tabs[0] == "list" && a.listStands(task) {
+		if len(tabs) == 1 && tabs[0] == "list" && a.listRoom(a.barW()) {
 			a.listPage(c, task) // beside its own line, with nothing to choose between: no head over it
 			return
 		}
@@ -422,7 +422,12 @@ func (a *App) workbench(c *ui.Context, task *store.Task, width float32) {
 		if a.compact() {
 			headY, tabY = t.S1+2, t.S1+2 // D457: compact, the header closes up
 		}
-		ui.Row(c.Key("bench-head")).Padding(headY, t.S4).Gap(t.S2).AlignItems(ui.Center).
+		head := ui.Row(c.Key("bench-head"))
+		if a.hasList(task) {
+			head.Height(listStripH) // its rule goes on from the one under the talk's line
+			headY = 0
+		}
+		head.Padding(headY, t.S4).Gap(t.S2).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(t.Line).Children(func() {
 			ui.Row(c.Key("bench-tabs")).Gap(t.S1).Padding(t.S1).Radius(t.RadiusMD).Background(t.SurfaceSunken).Children(func() {
 				for _, k := range tabs {

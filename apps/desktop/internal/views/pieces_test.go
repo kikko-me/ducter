@@ -85,6 +85,20 @@ func piecesScreens(t *testing.T, l i18n.Lang) map[string]pieceScreen {
 	if err := json.Unmarshal(b, &out); err != nil {
 		t.Fatal(err)
 	}
+	// The fixture's "stopped" is two moments in one: standing still, and going again after it.
+	stop := out["stopped"]
+	on := stop
+	stop.Events, stop.Card.Attention = nil, protocol.Blocked
+	line, list := *on.Card.List, *on.List
+	line.Rest, list.Rest = "working", "working"
+	on.Card.List, on.List = &line, &list
+	out["stopped"], out["goeson"] = stop, on
+	// The home names the kind of the question (piece-check.ts); the fixture leaves it out.
+	if d := out["ask"].Card.PendingDecision; d != nil {
+		d.Pieces = &struct {
+			TaskID string `json:"taskId"`
+		}{mossID}
+	}
 	return out
 }
 
@@ -114,7 +128,7 @@ func pieceTalk(l i18n.Lang, screen string) [][2]string {
 		return [][2]string{ask, {"user", w("侧边栏别分栏了，都放在一个列表里。", "No columns in the sidebar. One list.")}, {"assistant", w("好。「侧边栏」已经做完了，照你说的重做；标签页和设置里用到它的地方一起改。", "Right. Sidebar was done, so it gets done again your way; Tabs and Settings change where they use it.")}}
 	case "fail":
 		return [][2]string{ask, {"assistant", w("「导入别的笔记」试了两种做法都没成：图片一多就卡死。我换成先导文字、图片单独补，大约一小时知道行不行。别的照常在做，不用你管。", "Importing notes failed two ways: it hangs with many pictures. I’m now bringing the text in first and the pictures after, and will know in about an hour. The rest goes on; nothing for you to do.")}}
-	case "stopped":
+	case "stopped", "goeson":
 		return [][2]string{ask, {"user", w("我先睡了，明早看。", "Off to bed, I’ll look in the morning.")}, {"assistant", w("好，今晚接着做「搜索」。", "Good night. Search goes on tonight.")}}
 	case "ask":
 		return [][2]string{ask, {"assistant", w("昨晚做完了「快捷键」和「深色」。", "Shortcuts and Dark mode got done last night.")}}
@@ -200,6 +214,7 @@ func pieceUp(t *testing.T, l i18n.Lang, screen string, w, h int, still bool, set
 	for _, f := range set {
 		f(app, tt, &s)
 	}
+	app.pieces.look.known = false // the tester drew once before the scene was set
 	tt.Frame()
 	if s.Card.List != nil {
 		app.Receive(protocol.ServerFrame{T: "task_list", TaskID: s.Card.TaskID, List: s.List})
@@ -244,7 +259,7 @@ func TestPiecesShots(t *testing.T) {
 	for _, l := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		for _, dark := range []bool{false, true} {
 			for _, w := range []int{1000, 1400} {
-				for _, screen := range []string{"small", "first", "day4", "change", "fail", "stopped", "ask", "end"} {
+				for _, screen := range []string{"small", "first", "day4", "change", "fail", "stopped", "goeson", "ask", "end"} {
 					look := "light"
 					if dark {
 						look = "dark"
@@ -371,4 +386,408 @@ func TestPiecesEdgeShots(t *testing.T) {
 			}
 		}
 	}
+}
+
+func listAsks(sent []any) (n int) {
+	for _, f := range sent {
+		if r, ok := f.(protocol.TaskListReq); ok && r.TaskID == mossID {
+			n++
+		}
+	}
+	return
+}
+
+func listActs(sent []any) (out []protocol.TaskListActReq) {
+	for _, f := range sent {
+		if r, ok := f.(protocol.TaskListActReq); ok {
+			out = append(out, r)
+		}
+	}
+	return
+}
+
+func textRect(t *testing.T, tt *ui.Tester, s string) ui.Rect {
+	t.Helper()
+	r, ok := tt.Find(s)
+	if !ok {
+		t.Fatalf("no %q in %q", s, tt.Texts())
+	}
+	return r
+}
+
+// The list is asked for once a socket, only where the card says there is one, and again after a reconnect.
+func TestPiecesAsked(t *testing.T) {
+	app, tt, sent, s := pieceUp(t, i18n.ZH, "day4", 1400, 900, true)
+	tt.Frame()
+	if n := listAsks(*sent); n != 1 {
+		t.Fatalf("asked %d times", n)
+	}
+	app.Receive(protocol.ServerFrame{T: "welcome", Persona: "default", PersonaName: "Ducter"})
+	app.Welcomed()
+	tt.Frame()
+	if n := listAsks(*sent); n != 2 {
+		t.Errorf("asked %d times after a reconnect, want 2", n)
+	}
+	if !hasText(tt, "正在做") {
+		t.Error("the list went while it is asked again")
+	}
+	// None in the answer: the task has none, whatever its card said a moment ago.
+	app.Receive(protocol.ServerFrame{T: "task_list", TaskID: s.Card.TaskID})
+	tt.Frame()
+	tt.Frame()
+	if hasText(tt, "做完 10，还剩 18") || app.hasList(app.S.Task(mossID)) {
+		t.Error("a task with no list still shows one")
+	}
+
+	_, tt, sent, _ = pieceUp(t, i18n.ZH, "small", 1400, 900, true)
+	tt.Frame()
+	for _, f := range *sent {
+		if _, ok := f.(protocol.TaskListReq); ok {
+			t.Fatal("a task without a list asks for one (an older home doesn't know the frame)")
+		}
+	}
+}
+
+// Beside the talk from 1280, never moving it; a line that opens it where there is no room.
+func TestPiecesGeometry(t *testing.T) {
+	for _, l := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		see := i18n.New(l).T("pieces.show")
+		for _, w := range []int{1000, 1279, 1280, 1400, 1700} {
+			for _, set := range []func(*App, *ui.Tester, *pieceScreen){nil, pieceMany(l, 60)} {
+				sets := []func(*App, *ui.Tester, *pieceScreen){}
+				if set != nil {
+					sets = append(sets, set)
+				}
+				app, tt, _, _ := pieceUp(t, l, "day4", w, 900, true, sets...)
+				task := app.S.Task(mossID)
+				rail, bench, bw := app.taskPanes(float32(w), task)
+				if !rail || bench != (w >= 1280) {
+					t.Fatalf("at %d: sidebar %v, list %v", w, rail, bench)
+				}
+				if hasText(tt, see) == bench {
+					t.Errorf("at %d: the way to the list shows %v while the list stands %v", w, hasText(tt, see), bench)
+				}
+				talk := float32(w) - app.sideW(float32(w))
+				if bench {
+					talk -= bw
+					if bw < benchMin || talk < sbTaskMin {
+						t.Errorf("at %d: the list %v, the talk %v", w, bw, talk)
+					}
+					// Every word of the list stays inside its column.
+					for _, name := range task.List.Items[:4] {
+						if r, ok := tt.Find(name.Name); ok && r.X+r.W > float32(w)-24+0.5 {
+							t.Errorf("at %d: %q runs to %v", w, name.Name, r.X+r.W)
+						}
+					}
+				} else if r := textRect(t, tt, see); r.X+r.W > float32(w)-24 {
+					t.Errorf("at %d: %q runs to %v", w, see, r.X+r.W)
+				}
+			}
+		}
+	}
+}
+
+// One place: the list and the changes are pages of it, and going between them moves nothing else.
+func TestPiecesShareTheirPlace(t *testing.T) {
+	repo := func(app *App, _ *ui.Tester, s *pieceScreen) {
+		s.Card.Place = protocol.Place{Kind: "repo", Device: "local", RepoPath: "/Users/me/moss-notes", Branch: "ducter/native", BaseBranch: "main"}
+		app.S.Task(s.Card.TaskID).Card = &s.Card
+	}
+	app, tt, _, _ := pieceUp(t, i18n.ZH, "day4", 1400, 900, true, repo)
+	task := app.S.Task(mossID)
+	_, _, before := app.taskPanes(1400, task)
+	if err := tt.Click("改动"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if app.bench.tab != "changes" || !hasText(tt, "看清单") {
+		t.Fatalf("at %q, and no way back on the line", app.bench.tab)
+	}
+	if rail, on, bw := app.taskPanes(1400, task); !rail || !on || bw != before {
+		t.Errorf("going to the changes moved the panes: %v %v %v, was %v", rail, on, bw, before)
+	}
+	if err := tt.Click("看清单"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !app.listShown(task) {
+		t.Fatal("the line doesn't open the list")
+	}
+	// Put away, it stays away on this Mac: the next opening too, until they open it again.
+	if err := tt.Click("收起"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if app.benchShown(task) {
+		t.Fatal("收起 leaves it")
+	}
+	app.Route = RouteConversation
+	tt.Frame()
+	app.OpenTask(mossID)
+	tt.Frame()
+	if app.benchShown(task) {
+		t.Fatal("it came back by itself after they put it away")
+	}
+	if err := tt.Click("看清单"); err != nil {
+		t.Fatal(err)
+	}
+	app.Route = RouteConversation
+	tt.Frame()
+	app.OpenTask(mossID)
+	tt.Frame()
+	if !app.listShown(task) {
+		t.Error("opened again, it isn't beside the talk the next time")
+	}
+}
+
+// Where there is no room: the line opens it from the keyboard, Escape puts it away before it can
+// mean "stop" to the task, and the focus goes back to the line.
+func TestPiecesKeyboard(t *testing.T) {
+	app, tt, _, _ := pieceUp(t, i18n.ZH, "day4", 1000, 900, true)
+	line := i18n.New(i18n.ZH).T("pieces.show")
+	at := func(want string) bool {
+		for _, n := range tt.AccessAll() {
+			if n.Focused && strings.Contains(n.Name, want) {
+				return true
+			}
+		}
+		return false
+	}
+	reach := func(want string) bool {
+		for i := 0; i < 80; i++ {
+			tt.Key(0, ui.KeyTab)
+			tt.Frame()
+			if at(want) {
+				return true
+			}
+		}
+		return false
+	}
+	if !reach(line) {
+		t.Fatalf("Tab never reaches the line")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Frame()
+	if !app.listShown(app.S.Task(mossID)) {
+		t.Fatal("Enter on the line doesn't open the list")
+	}
+	if !reach("搜索") {
+		t.Fatal("Tab never reaches a thing on the list")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !hasText(tt, "十万条笔记半秒内出结果") {
+		t.Error("Enter on a thing doesn't open it")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Frame()
+	if app.benchShown(app.S.Task(mossID)) || app.escTask != "" {
+		t.Errorf("Escape: the list shown %v, the task's stop armed for %q", app.benchShown(app.S.Task(mossID)), app.escTask)
+	}
+	if !at(line) {
+		t.Error("the focus didn’t go back to the line")
+	}
+}
+
+// The row's fixed budget: one line, what is left at its end, no second line for it.
+func TestPiecesRow(t *testing.T) {
+	app, _, _ := pieceApp(t, i18n.ZH, "day4", false)
+	task := app.S.Task(mossID)
+	title, right, second, _ := app.sbRowWords(sbItem{task: task})
+	if title == "" || right != "剩 18" || second != "" {
+		t.Errorf("the row says %q %q %q", title, right, second)
+	}
+	if n := len(app.rowSays(task, rowCtx{room: roomBoard}).facts); n > rowFacts {
+		t.Errorf("%d facts on All tasks", n)
+	}
+	app, _, _ = pieceApp(t, i18n.ZH, "end", false)
+	if _, right, _, _ = app.sbRowWords(sbItem{task: app.S.Task(mossID)}); strings.Contains(right, "剩") {
+		t.Errorf("nothing is left, and the row says %q", right)
+	}
+}
+
+// What a person can say about a thing, and about the list.
+func TestPiecesActs(t *testing.T) {
+	app, tt, sent, s := pieceUp(t, i18n.ZH, "fail", 1400, 900, true)
+	var unsure protocol.TaskListItem
+	for _, it := range s.List.Items {
+		if it.Unsure {
+			unsure = it
+		}
+	}
+	app.open["piece:"+mossID+":"+unsure.ID] = true
+	tt.Frame()
+	for range 2 { // a second tap while it is noted sends nothing
+		_ = tt.Click("算做完")
+		tt.Frame()
+	}
+	if got := listActs(*sent); len(got) != 1 || got[0].Op != "good" || got[0].ID != unsure.ID {
+		t.Fatalf("sent %+v", got)
+	}
+	if !hasText(tt, "正在记下…") {
+		t.Error("the tap shows nothing")
+	}
+	app.Receive(protocol.ServerFrame{T: "task_list", TaskID: mossID, List: s.List})
+	tt.Frame()
+	if hasText(tt, "正在记下…") {
+		t.Error("the list came and the tap still waits")
+	}
+
+	app, tt, sent, s = pieceUp(t, i18n.ZH, "first", 1400, 900, true)
+	if err := tt.Click("不要清单"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if got := listActs(*sent); len(got) != 1 || got[0].Op != "off" {
+		t.Fatalf("sent %+v", got)
+	}
+	if hasText(tt, "做完 3，还剩 25") || app.benchShown(app.S.Task(mossID)) {
+		t.Error("the list stays after they put it away")
+	}
+	if err := tt.Click(app.L.T("undo.action")); err != nil {
+		t.Fatal(err)
+	}
+	app.Receive(protocol.ServerFrame{T: "task_list", TaskID: mossID, List: s.List})
+	tt.Frame()
+	tt.Frame()
+	if got := listActs(*sent); len(got) != 2 || got[1].Op != "on" || !hasText(tt, "做完 3，还剩 25") {
+		t.Errorf("undo sent %+v and brought nothing back", got)
+	}
+}
+
+// The list comes while the page is open: the talk's newest words stay where they are, nothing opens.
+func TestPiecesArrive(t *testing.T) {
+	for _, still := range []bool{true, false} {
+		app, tt, _, s := pieceUp(t, i18n.ZH, "day4", 1400, 900, still, func(app *App, _ *ui.Tester, s *pieceScreen) {
+			c := s.Card
+			c.List = nil
+			app.S.Task(mossID).Card = &c
+			s.Card.List = nil
+			for i := 0; i < 40; i++ { // a talk longer than the page
+				app.S.ApplyEvent(protocol.NewEvent(int64(200+i), piecesNow.Add(-time.Minute).UTC().Format(time.RFC3339), "default", protocol.TaskStream(mossID), protocol.OriginTask, protocol.KindTaskEvent,
+					protocol.TaskEvent{TaskID: mossID, Role: "assistant", Text: fmt.Sprintf("第 %d 句", i)}))
+			}
+		})
+		last := textRect(t, tt, "第 39 句")
+		card := piecesScreens(t, i18n.ZH)["day4"].Card
+		app.S.Task(mossID).Card = &card
+		tt.Frame()
+		app.Receive(protocol.ServerFrame{T: "task_list", TaskID: mossID, List: s.List})
+		for i := 0; i < 30; i++ {
+			tt.Frame()
+			if r := textRect(t, tt, "第 39 句"); max(r.X-last.X, last.X-r.X, r.Y-last.Y, last.Y-r.Y, r.W-last.W, last.W-r.W) > 0.1 {
+				t.Fatalf("still %v: the newest words moved from %v to %v", still, last, r)
+			}
+			tt.Advance(16 * time.Millisecond)
+		}
+		if app.benchShown(app.S.Task(mossID)) || !hasText(tt, "看清单") {
+			t.Error("the list opened by itself over what they were reading")
+		}
+	}
+}
+
+// A task without a list has no line, no page and nothing about it anywhere.
+func TestPiecesNone(t *testing.T) {
+	app, tt, _, s := pieceUp(t, i18n.ZH, "small", 1400, 900, true)
+	task := app.S.Task(s.Card.TaskID)
+	if app.hasList(task) || contains(app.benchTabs(task), "list") || app.benchShown(task) {
+		t.Error("a small task has a list")
+	}
+	for _, x := range tt.Texts() {
+		if strings.Contains(x, "清单") {
+			t.Errorf("a small task says %q", x)
+		}
+	}
+	for _, w := range []float32{1000, 1280, 1400, 1700} {
+		r, b, bw := app.taskPanes(w, task)
+		r2, b2 := app.sidePanes(w, false)
+		if r != r2 || b != b2 || bw != app.benchW(w) {
+			t.Errorf("at %v a small task's panes changed", w)
+		}
+	}
+}
+
+// pieceDone closes the first thing under way.
+func pieceDone(s pieceScreen) *protocol.TaskListView {
+	v := *s.List
+	it := v.Items[0]
+	it.At, it.State, it.Note, it.Checking, it.ClosedAt = "done", "closed", "", false, piecesNow.UTC().Format(time.RFC3339)
+	it.Proof = &protocol.TaskListProof{Kind: "check", Who: "Codex"}
+	var out []protocol.TaskListItem
+	put := false
+	for _, x := range v.Items[1:] {
+		if x.At == "done" && !put {
+			out, put = append(out, it), true
+		}
+		out = append(out, x)
+	}
+	v.Items = out
+	v.Done, v.Left = v.Done+1, v.Left-1
+	return &v
+}
+
+// A thing done fills its place in the bar from the left, once; with less motion it is just done.
+func TestPiecesDoneMoves(t *testing.T) {
+	for _, still := range []bool{true, false} {
+		app, tt, _, s := pieceUp(t, i18n.ZH, "day4", 1400, 900, still)
+		app.Receive(protocol.ServerFrame{T: "task_list", TaskID: mossID, List: pieceDone(s)})
+		tt.Frame()
+		first := tt.Image()
+		at := textRect(t, tt, "做完 11，还剩 17")
+		moved := 0
+		for i := 0; i < 60; i++ {
+			tt.Advance(16 * time.Millisecond)
+			tt.Frame()
+			if r := textRect(t, tt, "做完 11，还剩 17"); r != at {
+				t.Fatal("the line moves")
+			}
+			next := tt.Image()
+			// the bar only: under the words, the talk's width
+			for x := int(at.X*2) - 80; x < int(at.X*2)+1160; x++ {
+				if first.At(x, 216) != next.At(x, 216) {
+					moved++
+					break
+				}
+			}
+			first = next
+		}
+		if still && moved > 0 || !still && moved == 0 {
+			t.Errorf("still %v: the bar changed in %d frames", still, moved)
+		}
+	}
+}
+
+// The motions as frames: DUCTER_PIECES_SHOTS=<dir> go test ./internal/views -run PiecesMotionShots
+func TestPiecesMotionShots(t *testing.T) {
+	dir := os.Getenv("DUCTER_PIECES_SHOTS")
+	if dir == "" {
+		t.Skip("DUCTER_PIECES_SHOTS=<dir> to write the shots")
+	}
+	_ = os.MkdirAll(dir, 0o755)
+	frames := func(tt *ui.Tester, name string, r ui.Rect) {
+		for i, ms := range []int{0, 60, 60, 80, 100, 160, 300} {
+			tt.Advance(time.Duration(ms) * time.Millisecond)
+			tt.Frame()
+			goingShot(t, tt, filepath.Join(dir, fmt.Sprintf("motion-%s-%d.png", name, i)), &r)
+		}
+	}
+	app, tt, _, s := pieceUp(t, i18n.ZH, "day4", 1400, 900, false)
+	app.Receive(protocol.ServerFrame{T: "task_list", TaskID: mossID, List: pieceDone(s)})
+	frames(tt, "done", ui.Rect{X: 288, Y: 60, W: 1112, H: 840})
+	app, tt, _, s = pieceUp(t, i18n.ZH, "day4", 1400, 900, false, func(app *App, _ *ui.Tester, s *pieceScreen) {
+		c := s.Card
+		c.List = nil
+		app.S.Task(mossID).Card = &c
+		s.Card.List = nil
+	})
+	card := piecesScreens(t, i18n.ZH)["day4"].Card
+	app.S.Task(mossID).Card = &card
+	tt.Frame()
+	app.Receive(protocol.ServerFrame{T: "task_list", TaskID: mossID, List: s.List})
+	frames(tt, "arrive", ui.Rect{X: 288, Y: 0, W: 1112, H: 460})
+	_ = tt.Click("看清单")
+	frames(tt, "open", ui.Rect{X: 0, Y: 0, W: 1400, H: 460})
 }

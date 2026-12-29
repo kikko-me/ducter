@@ -380,7 +380,7 @@ func (a *App) taskHeadline(c *ui.Context, task *store.Task) {
 	switch {
 	case task.Browsing() != "":
 		line = a.L.T(task.BrowsingKey(), task.Browsing())
-	case task.OwnRun() != "", task.Attention() == protocol.Blocked && !task.Lent() && !task.LeftStopped():
+	case task.OwnRun() != "", task.Attention() == protocol.Blocked && !task.Lent() && !task.LeftStopped() && !a.listStopped(task):
 		// D261: what it waits for, always: its waiter, its reason, what it
 		// last reported, or that it stopped without saying.
 		line = a.storyOf(task).words
