@@ -217,3 +217,30 @@ func benchShot(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatal(err)
 	}
 }
+
+// Work with a list puts its page in the workbench, off (design/one-work.md §13). Nobody else's workbench
+// changes for it: a task with one page draws that page's tab, as before there was any list.
+func TestWorkbenchOnePageKeepsItsTab(t *testing.T) {
+	app, _ := iaApp(t, i18n.EN)
+	app.Status = client.Connected
+	app.LocaleFixed = true
+	f := &ascFixture{app: app}
+	id, ts := "t_page", protocol.TaskStream("t_page")
+	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{
+		f.at(9*time.Minute, ts, protocol.OriginPartner, protocol.KindTaskOpen, protocol.TaskOpen{TaskID: id, Title: "A page to look at", Harness: "claude-code", Place: protocol.Place{Kind: "none"}, Brief: "Make it."}),
+	}})
+	app.OpenTask(id)
+	task := app.S.Task(id)
+	app.benchOf(id).ports = []protocol.WbPort{{Port: 3000, Via: "listening", Title: "The page"}}
+	if got := app.benchTabs(task); len(got) != 1 || got[0] != "preview" {
+		t.Fatalf("pages = %v, want the page it serves alone", got)
+	}
+	app.benchShow(task, "preview")
+	tt := ui.NewTesterWith(app.View, 1440, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, app.L.T("wb.tab.preview")); !ok {
+		t.Fatalf("its one page has no tab: %s", texts(tt))
+	}
+}

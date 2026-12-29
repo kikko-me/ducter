@@ -22,6 +22,8 @@ const BACK_OFF_MAX_MS = 60 * 60_000;
 
 export interface Holds {
   setAsk(a: HoldsAsk | undefined): void;
+  /** Its list appeared: its opening and what came before are read now, however much room there is. */
+  readAll(taskId: string): void;
   /** Resolves once every message there is of this task was read, or given up on. */
   settled(taskId: string): Promise<void>;
   stop(): void;
@@ -142,6 +144,7 @@ export function createHolds(o: {
       // Words that weren't read as they came: under way since before this, and more of them than fit.
       if (a) for (const id of o.live()) if (unread(o.said(id)).reduce((n, w) => n + tokensOf(w.text), 0) > OLDER_ROOM / 2) read(id);
     },
+    readAll: (taskId) => void (ask && read(taskId)),
     settled: (taskId) => (waiting.has(taskId) && !timer ? new Promise((r) => waiting.get(taskId)!.push(r)) : Promise.resolve()),
     stop: () => ((stopped = true), clearTimeout(timer), unsubscribe()),
   };

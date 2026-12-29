@@ -89,6 +89,9 @@ type benchState struct {
 	// go, it shows the launcher), and the width a page has to draw in.
 	had  string
 	colW float32
+	// at is the task tab is a page of: a list that stands by itself is no opened workbench, so the
+	// pages change hands here.
+	at string
 }
 
 func (a *App) benchOf(id string) *benchTask {
@@ -174,6 +177,9 @@ func benchHasFiles(task *store.Task) bool {
 func (a *App) benchTabs(task *store.Task) []string {
 	b := a.benchOf(task.ID)
 	var out []string
+	if a.hasList(task) {
+		out = append(out, "list")
+	}
 	if benchHasFiles(task) {
 		out = append(out, "changes", "files")
 	}
@@ -200,7 +206,18 @@ func (a *App) watchesBrowser(task *store.Task) bool {
 }
 
 func (a *App) benchShown(task *store.Task) bool {
-	return task != nil && a.bench.open && a.bench.owner == task.ID && a.benchOpenable(task)
+	if task != nil && a.bench.tab == "list" && !a.hasList(task) && len(a.benchTabs(task)) == 0 {
+		return false // the list was all there was beside it, and it is put away; with undo it is back
+	}
+	return task != nil && (a.bench.open && a.bench.owner == task.ID || a.listStands(task)) && a.benchOpenable(task)
+}
+
+// benchHide puts it away. A list that stands by itself stays away for this task until it is opened again.
+func (a *App) benchHide(task *store.Task) {
+	a.bench.open = false
+	if task != nil && a.hasList(task) && a.listRoom(a.barW()) {
+		a.Local.SetListShut(task.ID, true)
+	}
 }
 
 // benchShow opens the workbench for this task at a page ("" its own last,
@@ -209,7 +226,10 @@ func (a *App) benchShow(task *store.Task, tab string) {
 	if tab == "" {
 		tab = a.bench.tabs[task.ID]
 	}
-	a.bench.open, a.bench.owner, a.bench.tab = true, task.ID, tab
+	if a.hasList(task) {
+		a.Local.SetListShut(task.ID, false)
+	}
+	a.bench.open, a.bench.owner, a.bench.tab, a.bench.at = true, task.ID, tab, task.ID
 	a.benchLoad(task)
 }
 
@@ -220,7 +240,7 @@ func (a *App) ToggleBench() {
 	}
 	task := a.S.Task(a.TaskID)
 	if task == nil || a.benchShown(task) {
-		a.bench.open = false
+		a.benchHide(task)
 		return
 	}
 	a.benchShow(task, "")
@@ -356,6 +376,10 @@ func (a *App) benchToast(s string) { a.bench.toast = s }
 func (a *App) workbench(c *ui.Context, task *store.Task, width float32) {
 	t := a.T
 	tabs := a.benchTabs(task)
+	if a.bench.at != "" && a.bench.at != task.ID {
+		a.bench.tab = a.bench.tabs[task.ID]
+	}
+	a.bench.at = task.ID
 	if len(tabs) > 0 {
 		a.bench.had = task.ID
 		if !contains(tabs, a.bench.tab) {
@@ -392,13 +416,30 @@ func (a *App) workbench(c *ui.Context, task *store.Task, width float32) {
 			a.benchLauncher(c, task)
 			return
 		}
+		if len(tabs) == 1 && tabs[0] == "list" && a.listRoom(a.barW()) {
+			a.listPage(c, task) // beside its own line, with nothing to choose between: no head over it
+			return
+		}
 		// The strip of pages, on a sunken track; the one shown raised.
 		headY, tabY := t.S3, t.S2
 		if a.compact() {
 			headY, tabY = t.S1+2, t.S1+2 // D457: compact, the header closes up
 		}
-		ui.Row(c.Key("bench-head")).Padding(headY, t.S4).Gap(t.S2).AlignItems(ui.Center).
+		head := ui.Row(c.Key("bench-head"))
+		if a.hasList(task) {
+			head.Height(listStripH) // its rule goes on from the one under the talk's line
+			headY = 0
+		}
+		head.Padding(headY, t.S4).Gap(t.S2).AlignItems(ui.Center).
 			BorderWidth(0, 0, 1, 0).BorderColor(t.Line).Children(func() {
+			if len(tabs) == 1 && tabs[0] == "list" { // the list alone: nothing to choose between, so its name is the head's title
+				uiText(c.Key("bench-title"), a.L.T("wb.tab.list")).FontSize(t.MD).FontWeight(800).TextColor(t.Ink).SingleLine()
+				ui.Spacer(c)
+				if a.button(c, a.L.T("wb.close"), btnText, t.ControlSM, t.BgDeep) {
+					a.benchHide(task)
+				}
+				return
+			}
 			ui.Row(c.Key("bench-tabs")).Gap(t.S1).Padding(t.S1).Radius(t.RadiusMD).Background(t.SurfaceSunken).Children(func() {
 				for _, k := range tabs {
 					on := k == a.bench.tab
@@ -426,9 +467,13 @@ func (a *App) workbench(c *ui.Context, task *store.Task, width float32) {
 			})
 			ui.Spacer(c)
 			if a.button(c, a.L.T("wb.close"), btnText, t.ControlSM, t.BgDeep) {
-				a.bench.open = false
+				a.benchHide(task)
 			}
 		})
+		if a.bench.tab == "list" {
+			a.listPage(c, task)
+			return
+		}
 		ui.Scroll(c.Key("bench-page:" + a.bench.tab)).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).Padding(t.S4).Gap(t.S3).Children(func() {
 				switch a.bench.tab {

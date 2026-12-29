@@ -108,7 +108,7 @@ function changedIn(had: GoalPart[], x: unknown): GoalPart[] {
 }
 
 /** The verdict's JSON: from the first brace to the last, else (words after it) to the first closing one. */
-function verdictJson(text: string): Record<string, unknown> {
+export function verdictJson(text: string): Record<string, unknown> {
   const from = text.indexOf("{");
   const to = text.lastIndexOf("}");
   if (from < 0 || to < from) throw new Error("the judge gave no verdict");

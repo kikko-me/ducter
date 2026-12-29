@@ -68,6 +68,8 @@ type state struct {
 	// time when it was last open here.
 	SeenSince string            `json:"seenSince,omitempty"`
 	Seen      map[string]string `json:"seen,omitempty"`
+	// ListShut: the tasks whose list the person put away where it stands by itself, newest last.
+	ListShut []string `json:"listShut,omitempty"`
 	// Folded are the By project groups folded on this Mac (D244).
 	Folded []string `json:"folded,omitempty"`
 	// BenchWidth is the workbench's width, dragged (D244); 0: 520.

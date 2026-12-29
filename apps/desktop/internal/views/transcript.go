@@ -101,10 +101,14 @@ type Block struct {
 	Yours bool `json:"yours,omitempty"`
 	// Quoted (D1160): you: the lines of its files quoted with the words.
 	Quoted []protocol.SentLine `json:"quoted,omitempty"`
-	Live   bool                `json:"live,omitempty"`
-	Label  *string             `json:"label,omitempty"` // go (D284): the label of the Go relayed ("" its plain Go)
-	State  string              `json:"state,omitempty"` // report
-	Bad    bool                `json:"bad,omitempty"`   // note: something failed
+	// About and Agreed: you: the thing of the list the words are about, by name; and what they did on
+	// the page of what was agreed (Text is the new line, "" when it came off).
+	About  string               `json:"about,omitempty"`
+	Agreed *protocol.AgreedMark `json:"agreed,omitempty"`
+	Live   bool                 `json:"live,omitempty"`
+	Label  *string              `json:"label,omitempty"` // go (D284): the label of the Go relayed ("" its plain Go)
+	State  string               `json:"state,omitempty"` // report
+	Bad    bool                 `json:"bad,omitempty"`   // note: something failed
 	// Cant (D472): an attempt that couldn't start, its why (said as the page says it).
 	Cant *protocol.CantStart `json:"cant,omitempty"`
 	// Tries (D471 round 2): how many starts failed the same way, said as one line.
@@ -141,6 +145,8 @@ type Block struct {
 	// Said is a report's (D680): the agent's last words when the report
 	// follows directly, one tap away on the card (saidOnce).
 	Said *Block `json:"said,omitempty"`
+	// List is a list line's: what a big piece of work's list says in the talk.
+	List *protocol.ListSaid `json:"list,omitempty"`
 }
 
 // RelayNews (D677) is what Ducter's PR watch told a task, as facts: the PR,
@@ -962,6 +968,30 @@ func promptOf(ev *protocol.LogEvent, briefed bool) (Block, bool) {
 		if say, name, ok := toldOf(text, b.From); ok {
 			return Block{K: "told", Seq: ev.Seq, Say: say, Name: redact.Text(name), Text: redact.Text(text)}, true
 		}
+		// What stands above the words for the agent (the thing they are about, the line they replace) is a fact
+		// beside them here: nobody typed that mark.
+		var raw struct {
+			Thing  string               `json:"thing"`
+			Agreed *protocol.AgreedMark `json:"agreed"`
+		}
+		_ = json.Unmarshal(b.Raw, &raw)
+		under := func(above string) string {
+			return strings.TrimPrefix(text, "> "+strings.ReplaceAll(above, "\n", "\n> ")+"\n\n")
+		}
+		if m := raw.Agreed; m != nil {
+			new := text
+			if m.Off {
+				new = ""
+			} else if m.Was != "" && m.Yes == "" {
+				new = under(m.Was)
+			}
+			t, full := clipWords(new)
+			return Block{K: "you", Seq: ev.Seq, Text: t, Full: full, Agreed: &protocol.AgreedMark{Was: redact.Text(m.Was), Off: m.Off, Yes: m.Yes}}, true
+		}
+		if raw.Thing != "" {
+			t, full := clipWords(under(raw.Thing))
+			return Block{K: "you", Seq: ev.Seq, Text: t, Full: full, Media: b.Media, About: redact.Text(raw.Thing)}, true
+		}
 		t, full := clipWords(text)
 		quoted := protocol.SplitLineQuotes(text) // D1160: read before the text is cut
 		for i := range quoted {
@@ -1088,6 +1118,10 @@ func build(harness string, events []protocol.LogEvent, working bool, ctx buildCt
 				out[n-1].Seq = ev.Seq // D349: a run of saves in a row is one, the latest
 			} else {
 				out = append(out, Block{K: "saved", Seq: ev.Seq})
+			}
+		case *protocol.ListEvent:
+			if b.Said != nil {
+				out = append(out, Block{K: "list", Seq: ev.Seq, List: b.Said})
 			}
 		case *protocol.OwnedNews:
 			// D677: what the PR watch just told it, as facts, on the words it was told in.

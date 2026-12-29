@@ -92,10 +92,30 @@ const loop = stream("t679", [
   [181, "report", "task", prog],
 ]);
 
+/** Work with a list: Ducter opens each turn for the next thing on it, and each reports in the same shape. */
+const told = (text: string) => ({ role: "user", from: "ducter", text });
+const listed = stream("t680", [
+  [0, "task_open", "partner", { title: "Rewrite the notes app", harness: "codex", brief: "Everything the old one had." }],
+  [1, "report", "task", prog],
+  [2, "task_event", "system", told("Carry on.")],
+  [3, "report", "task", prog],
+  [4, "pieces", "system", { by: "ducter", changes: [], list: "shown", n: 6 }],
+  [5, "task_event", "system", told("Next is search.")],
+  [9, "report", "task", prog],
+  [10, "task_event", "system", told("Next is printing.")],
+  [15, "report", "task", prog],
+  [16, "pieces", "user", { by: "person", changes: [], list: "off" }],
+  [17, "task_event", "system", told("Look once more.")],
+  [18, "report", "task", prog],
+  [19, "task_event", "system", told("Look once more.")],
+  [20, "report", "task", prog],
+]);
+
 export const cases = [
   { name: "one merge said again after each wake (user-3)", events: merged },
   { name: "the person's words break a run; old news without facts", events: person },
   { name: "a loop's rounds: a changed review is news; the latest round stays", events: loop },
+  { name: "work with a list: each turn is the next thing, never the same again", events: listed },
 ];
 
 const want = (events: LogEvent[]) => {

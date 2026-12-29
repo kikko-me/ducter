@@ -87,7 +87,7 @@ import { AddFolderSheet } from "./addfolder.tsx";
 import { MemoryPage, Notebook, PeersPage, peersPageShown } from "./memory.tsx";
 import { homeThinks, PaneSays, SetBrief, SetFoot, speakerThinks } from "./settings-home.tsx";
 import { memBadge, memUpdate, peerCalled, peerInConversation } from "./mem-view.ts";
-import { benchable, openBenchAt, syncPreviewPoint } from "./workbench.tsx";
+import { benchable, benchShown, openBenchAt, syncPreviewPoint } from "./workbench.tsx";
 import { PointChips } from "./point-chips.tsx";
 import { PhoneMore, ShareButton, taskPr } from "./task-sheet.tsx";
 import { isGoing } from "./going.tsx";
@@ -150,6 +150,7 @@ import { RichBlock } from "./rich.tsx";
 import { splitRich } from "@ducter/protocol/src/rich.ts";
 import { ContextButton, meterOf, warmOf } from "./context-meter.tsx";
 import { ComposerTune } from "./composer-tune.tsx";
+import { ListLine } from "./work-list.tsx";
 import { LoopLine } from "./loop-line.tsx";
 import { Goal, Groove, RoutineFacts, RoutineShelf, TryStrip, untilLine, backWords, heldBeside, heldFor, heldStands, waitStands, WatchCard, type HeldActs } from "./work.tsx";
 import { CantStartView, cantClause } from "./cant.tsx";
@@ -353,6 +354,7 @@ export function defaultInfo(d: DecisionState, now: number): { line: string; frac
   if (sd) return { line: sd.goesAt ? t("standin.default.foot", String(Math.max(1, Math.ceil((Date.parse(sd.goesAt) - now) / 60_000)))) : t("standin.default.foot.here") };
   if (d.deploys) return { line: t("decision.deploys.open") }; // D1227: a question of fact, with nothing to do or not do
   if (!d.reversible) return { line: t("decision.no_default") };
+  if (d.pieces?.tries) return { line: t(`pieces.tries.${d.pieces.tries}`) };
   const at = d.defaultAt ? Date.parse(d.defaultAt) : NaN;
   if (d.defaultOption !== "go" || Number.isNaN(at)) return { line: t("decision.default.hold") };
   // D984: findings still open, or a Go that reaches other people unread: the home never applies it,
@@ -389,6 +391,7 @@ export function goLabel(d: DecisionState): string {
   if (d.finish || d.deploys) return d.goLabel; // D1227: 以后不用问我 / Don't ask me again, whole
   if (d.handFrom) return d.goLabel; // D837: 接下 / Take it, whole
   if (d.stalled) return d.goLabel; // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
+  if (d.pieces) return d.goLabel; // the same for work with a list, whole
   if (d.computer?.kind === "user") return t("computeruse.user.done"); // D235: their own turn in an app
   return shortGo(d.goLabel);
 }
@@ -539,7 +542,7 @@ export function answeredWords(d: DecisionState): string {
   if (opt === "reply" && d.pending && A.formSent.has(d.decisionId)) return t("form.sent");
   // D601: Go, and Always do this.
   if (opt === "go" && d.resolved?.always) return t("always.resolved", goLabel(d));
-  const holds = (d.stalled || d.keep) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
+  const holds = (d.stalled || d.keep || d.pieces) && d.holdLabel; // D1164: 先停着 / Leave it stopped, never 先不用
   const answer = opt === "reply" ? d.resolved?.text ?? "" : opt === "hold" ? holds || t("decision.hold") : goLabel(d);
   if (opt === "reply" || (opt === "hold" && holds)) return t("decision.resolved.reply", answer);
   if (opt === "hold") return d.where ? t("where.ask.waited", d.where.device) : t("decision.resolved.hold");
@@ -631,7 +634,7 @@ export function saidTurn(d: DecisionState): { words: string; typed: boolean; lin
     const words = r ? (r.text ?? "") : (d.pendingText ?? "");
     return { words: words.trim() ? words : "", typed: true, line: "" };
   }
-  if (opt === "hold") return { words: ((d.stalled || d.keep) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
+  if (opt === "hold") return { words: ((d.stalled || d.keep || d.pieces) && d.holdLabel) || t("decision.hold"), typed: false, line: d.where ? t("where.ask.waited", d.where.device) : "" };
   return { words: goLabel(d), typed: false, line: r?.always ? t("always.after") : (d.afterGo ?? "") };
 }
 
@@ -2806,7 +2809,10 @@ export function Composer({ taskId }: { taskId?: string }) {
   // D542: an agent that can't steer says so in the words' place on every screen (no row under the box for it).
   // D547: longest first; the box shows the longest that fits its width, never a cut one.
   const name = A.S.personaName;
-  const place: string[] = !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
+  // Work with a list: Ducter answers here, or the one making the thing they opened (work-engine.md §5a).
+  const about = taskId ? A.about.get(taskId) : undefined;
+  const front = !!taskId && !!A.S.lists.get(taskId)?.front;
+  const place: string[] = about ? [t("piece.place", about.name), t("piece.place.short")] : front ? [t("front.place", A.nameOf(task?.card?.persona))] : !taskId ? (A.replying ? [`${replyLabel(A.replying.from)}…`] : [t("composer.placeholder", name), t("composer.placeholder.short", name), t("composer.placeholder.bare")]) : !busy ? (agent ? [t("composer.task.agent", agentShown), t("composer.task")] : [t("composer.task")]) : !steers ? [t("composer.nosteer.place", agentShown), t("composer.nosteer.place.short")] : coarse() ? [t("composer.task")] : [t("composer.steer.place"), t("composer.steer.place.short")];
   return (
     <div class="composer-wrap" ref={wrap}>
       <LinkLost />
@@ -2838,7 +2844,11 @@ export function Composer({ taskId }: { taskId?: string }) {
         canSend={canSend || quoted}
         label={label}
         placeholder={place}
-        top={<>{!taskId && <QuoteChips onSend={() => submit()} />}{taskId && !!points.length && <PointChips points={points} onRemove={(id) => (A.removePreviewPoint(taskId, id), syncPreviewPoint(taskId, { t: "pointRemove", id }))} onClear={() => (A.removePreviewPoint(taskId), syncPreviewPoint(taskId, { t: "pointClear" }))} />}{task && <LineQuoteChips task={task} />}<Tray where={where} /></>}
+        top={<>{about && (
+          <div class="about-thing">
+            <ChipButton label={t("piece.to", about.name)} close onClick={() => (A.about.delete(taskId!), A.changed())} />
+          </div>
+        )}{!taskId && <QuoteChips onSend={() => submit()} />}{taskId && !!points.length && <PointChips points={points} onRemove={(id) => (A.removePreviewPoint(taskId, id), syncPreviewPoint(taskId, { t: "pointRemove", id }))} onClear={() => (A.removePreviewPoint(taskId), syncPreviewPoint(taskId, { t: "pointClear" }))} />}{task && <LineQuoteChips task={task} />}<Tray where={where} /></>}
         onKeyDownCapture={(ev) => {
           if (busy && ev.key === "Enter" && ev.altKey && !ev.isComposing) ev.preventDefault(), ev.stopPropagation(), submit(true);
         }}
@@ -3839,6 +3849,9 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
     };
   }, [id]);
   useEffect(() => A.history(id), [id, A.S.welcomed]);
+  // The home sends the list again whenever it changes, for the socket that asked last.
+  const listed = !!task?.card?.list;
+  useEffect(() => void (A.S.welcomed && listed && A.send({ t: "task_list", taskId: id })), [id, A.S.welcomed, listed]);
   // D320: an open task's window is kept by what is on screen; one nobody has open keeps its newest.
   useEffect(() => (A.S.open.add(id), () => void A.S.open.delete(id)), [id]);
   // D142: a folder task's list, again whenever its count or an undo / keep moved on.
@@ -3918,7 +3931,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
       )}
       {tabs && <PinTabs />}
       {/* D544: a task in rounds keeps who it is while its transcript is read. */}
-      <LoopLine task={task} scroller={scroller} />
+      {task.card?.list ? <ListLine task={task} onOpen={benchShown.taskId === id ? undefined : () => openBenchAt(task, "list")} /> : <LoopLine task={task} scroller={scroller} />}
       <main class="scroll task-page" data-look={A.lookOf(task.card?.persona)} ref={scroller} onScroll={(e) => {
         const el = e.currentTarget;
         if (!scrollSettled.current && Math.abs(el.scrollTop - lastTop.current) > 4) {
@@ -3978,7 +3991,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
           {headline && <p class="headline">{headline}</p>}
         </div>
         {/* D1153: a task that comes back in rounds: its rhythm, its rounds, and its pause. */}
-        <FollowStrip task={task} />
+        {!task.card?.list && <FollowStrip task={task} />}
         {/* D426: the things of a many-things message this task does, each with its mark. */}
         <TaskAsks id={id} />
         {(detail || watchable || phoning) && (

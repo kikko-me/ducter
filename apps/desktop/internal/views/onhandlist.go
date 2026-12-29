@@ -267,6 +267,9 @@ func (a *App) storyOf(task *store.Task) rowStory {
 			raw := strings.SplitN(strings.TrimSpace(rep.Summary), "\n", 2)[0]
 			return rowStory{words: a.L.T("onhand.said", raw), said: true}
 		}
+		if a.listStopped(task) {
+			return rowStory{words: a.L.T("pieces.stopped")}
+		}
 		return rowStory{words: a.L.T("onhand.wait.unsaid")}
 	case protocol.Working, protocol.Queued:
 		if run := task.OwnRun(); run != "" {

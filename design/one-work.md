@@ -3,7 +3,8 @@
 **Status: agreed 2026-12-27 (D1193), built step by step and revised as it is.** Built: a task's words that still hold
 (D1192); words that go straight to the one doing the work, and its answer (D1194, §3 and §12); what the partner opens a task
 with or passes on, in two marked voices (D1198, §3). Not built: parts, gathering,
-the record over parts, the partner's look, the page. Evidence: research/331 (why the weekend drifted) and research/333
+the record over parts, the partner's look, the page. **§13 to §20 are a draft for the author's yes (2026-12-29,
+D1240)**: how a big piece of work lives here. Where they differ from §2, §4, §6 and §7, they are the newer. Evidence: research/331 (why the weekend drifted) and research/333
 (why it feels in between).
 
 ## 1. What is wrong
@@ -300,3 +301,285 @@ waited for until it closed, 10 s. A scripted agent can't show that, so the live 
 a Chinese message on an English page; the note now names the language of their words. (g) A turn that ends without a word
 to them, or a task let go of first, left the message with nobody: both go back to the partner now. (h) A question asked just as
 the task finished its own work was marked answered with no answer; it gets the task's last words, or the partner's.
+
+## 13. Big work: one task with a list (draft, D1240)
+
+**What it is for.** Work of about thirty things over a week or more. The author said two things about today: *I can't
+make it out*, and *it stops and I don't know how to push it*. Every choice below is held to those two.
+
+**What a person has to know** they know already: *I handed something over, and it has a list of what is done and
+what is left.* No new object, word, mode or kind of task. Nobody is asked whether to make a list, how to split, how
+many at once, who does it, where, or in what order. Three things remain for the person: say something, open
+something, answer the one question.
+
+**The correction to §2.** A part was "a task inside a task", known only to the lead's session. In the measured work
+(research/340) one session had written 660 reports, and what was done, left and next existed only in its words. So:
+
+- **A thing on the list is a record Ducter holds**: its name, what counts as done, how it stands, what proves it,
+  what it waits for. In the code it is a *piece*; a person never meets a word for it.
+- **Who does it is a separate fact.** One session may do ten in turn; another task may take one. Neither changes the list.
+- **The work is the record, not a session.** Any session can be replaced, and nothing depends on what one remembers.
+- **A review is a step of the thing it looks at**, so it has no row of its own in the list, the column or the counts.
+
+### When the list appears
+
+Five or more things that can each be checked by themselves, at least two of them still open, found by two readings in
+a row. Building, testing, reviewing and committing are steps and never count. Work with fewer than six reports is never
+read, so a small task costs nothing and never shows a list. A plan the person gave shows its list at once.
+
+Once there, it stays until the task is over, however few are left, so it can't flicker. One line in the talk says so,
+once: 这件事有 28 样要做，我列了个清单，做完一样勾一样。 with 不要清单 / Don't keep a list, which puts everything back.
+
+### Who may say that something is done
+
+| It stands as | Because |
+|---|---|
+| Made | The one doing it says so. It counts as **left** |
+| Done | A task that made none of it looked and found it good, in a look that began after the last change; or the pull request it is in went in; or the person saw it. For anything of taste, only the person |
+| Changed since the check | Its maker worked on it again: 检查过以后又改了. It is left again and gets checked again. After the third time it stays ticked and says so, or checks and changes would never end |
+| Let go | The person said no to it, or that it can wait. Off the list, with a line in the talk; whoever still speaks of it, only the person brings it back |
+| Not sure | The record leaves it open: 没把握做没做完. It counts as left, never as done |
+
+Code decides this from which lines were named; the reading can't close anything by itself. The total may grow, and when it does
+the list says so and names what came: 加了 2 样：表格、回收站. Past sixty, only what the person asks for comes on it.
+
+A tick can be taken back: when a line newer than its proof finds the thing broken, it goes back among what is left and the talk says
+so. Its maker going on with it changes nothing. A change the person asks for is said in the talk too, with the things it was noted on; what they want done again is said as their wish, never as a fault found.
+
+**Days of work and nothing done yet** is not said as a zero: the line leads with what is begun, 开工了 6 样，一共 12 样. Opened again,
+the list says on top what moved since the last look: 你上次看过以后，做完了 10 样，又开工了 3 样.
+
+**Which task gets the list.** Of two that hand things to each other, the elder. Work that goes on in rounds gets one; a standing job, with no
+end to count to, never does.
+
+**What stands under 正在做 / Now** is only what a line says: the newest words of a task at work name one thing it is on, or Ducter
+started it on that thing and its turn began. Otherwise the line says that it is working and names nothing. The question about a stop names
+what it is held up at by the same rule. What else is begun stands under 开了头的 / Begun, with what is left of it.
+
+### How it is sorted out of work already under way
+
+A cheap model reads the Log, never the session: the person's words that still hold and the reports of the task and of
+those that check it, 24,000 characters at a time, at most ten readings to catch up, oldest first, then at most one
+every ten minutes, and at once when the person says something. Long words of theirs are read in parts, to the end. Only the maker's own lines
+may be left out, past ten readings or when no reading gets through them; what the person or a checking task said never is, however long the reader is away. The running session is told nothing and its context isn't touched. What it costs and where it fails: research/340 §4.
+
+### What else is in the record, and where it lives
+
+| What | Where | Who writes it | How it is corrected |
+|---|---|---|---|
+| What the person said and still holds | The Log (D1220) | Their own words | By saying something newer. The page shows it as 说好的 / What we agreed (`work-engine.md` §5a), where they can change it |
+| The things and how each stands | The Log | Readings, held to proof by code | By saying so, or in the thing's own row |
+| What several of them share: a style, an old-to-new map | Files on the work's branch | Whoever does the first of them | Like any code, in review |
+
+The person's words and the state never go into the repository: they are private, and a file there can be changed by any session. A
+session that takes a thing gets the words that hold, that thing with what counts as done, and the paths of the shared files.
+
+## 14. It always goes on: the check (draft)
+
+*2026-12-29: these rules are the decider of `work-engine.md` §8, behind the one door of its §6. They act only behind a switch of their own
+(`DUCTER_PIECES_CHECK=on`), off, because none of it has run beside real work; it can now, and only write what it would do (`work-engine.md` §8a; §21 says what decides). How the work stands (`state`) is read without it, for the list's line and the row in the
+column. While it is off, work with a list is started again by what starts every task today: D1214's reading, a goal, its own timers.*
+
+A list shows a stop; it doesn't end one. **The check** is code in the home's core, no session and no model. It must find
+one of three for every such work: somebody at work on it; a wait for something that will come, and until when; one
+question in front of the person. None of them is a stop, and it acts.
+
+**Two things come before that:**
+
+- **It never acts on a record it hasn't finished reading.** While something the person or a checking task said is unread, no thing is named and
+  nothing ends. After half an hour the maker goes on with a checker's words as they are. When it is the person's words, whether it should go on
+  isn't known: after an hour they are asked, with those words. Work that is over is read again when somebody speaks, and can come back.
+- **Whether the person wants it to go on is one answer**, by whatever door it came: typed in the task, said to the partner, the Stop button, the
+  card. The newest holds, with until when if they said so. The reading finds it, code keeps it with its line, and the check, the question, the budget, the
+  task's own timers and the reset of a usage limit all go by it. A pause is never written on a thing, so it can't be sent along with "carry on".
+
+What it does:
+
+1. **It names the next thing** to the session doing the work: carry on with this one, start that one, have this one
+   checked. Told twice about the same one, it names another that can go on.
+2. **Something failed**: the session hears what failed and why, and that it should try another way.
+3. **Nobody heard it**, twice: a new session of the same agent on the same computer starts from the record on the same thing, once for each
+   thing. The talk says so in one line. If that one doesn't move either, another thing is tried; while the rest goes on there is nothing to ask.
+4. **The person is asked once**, when nothing moves: what stands still, and what they can change (let another agent take it, by name; see to the sign-in or
+   the usage; turn that computer on; leave that thing out). It is tried again every hour meanwhile, and the card says that. Once a turn begins the question goes away.
+5. **Its maker can't go on** (its AI is out, its computer is away, no session opens): one thing nobody has begun is opened as a task of its own, the way of every new task: who and where by
+   Settings and the person's rules, and nowhere when that would wait too. One at a time. What is under way stays and follows what they set for a limit; Ducter never moves it against "wait". A repository and a folder stay on their
+   computer; a repository's new copy starts from what the work has committed. With the computer away only a thing that builds on no other goes. The maker hears what was made meanwhile, and where, when it is back.
+6. **The last tick is the end.** With everything ticked and nothing said that isn't read, the work is over: no report and no last call is needed. Whoever is at work ends its turn first.
+
+| It looks | Because |
+|---|---|
+| When a turn, a wait, a card or a reading ends, on the work or on a task that helps it | That may have been the last thing moving |
+| Every five minutes | An event can be missed |
+| Over all of it when Ducter starts | Whatever happened while it was down |
+
+**If the check itself dies**, it died with the core, and the system starts that again (launchd on a Mac, systemd on a server). Its
+first act is to look at everything. **Not covered:** the home computer is off. Nothing new starts then, and the phone says so.
+
+**A wait is only a wait while something will end it.** A session's own timer counts for half an hour, and any wait for five minutes while
+another thing on the list could be done: a wait holds what it is about. The same goes for a look: its maker goes on with the rest.
+
+**What is made goes to somebody else, and Ducter asks them.** A task that helps with the work and made none of it is asked by name, one thing at a time, twice at most; one the
+person stopped is asked nothing. A look from which nothing came for an hour and a half is let go. Only when nobody can look does the maker hear that nobody has.
+
+**Busy is not moving.** Six hours at work with nothing done, and the session hears so. After the second time the person is asked.
+
+**One engine, one budget.** In three days the measured work had 463 self-checks, 298 looks by a waiter and 124 nudges.
+A fourth beside them would make it worse. For work with a list the check is the only one that starts it again:
+
+| Today | For work with a list |
+|---|---|
+| D1214's reading at each stop, and its nudge | Doesn't run |
+| A goal's judging, its next try after each report, its sparse looks, its limits (D1175) | None of it runs. The goal is what the whole list works toward, and every start says it |
+| A done report, a failed session, a merged pull request, the end a Keep guessed | None ends the work. It is over when the list is done, or when the person ends it: then it is put down, not done |
+| The session's own timers | Fire within the budget, and wait when it is used up |
+| Waits for a real thing (checks, a review, a file) | Stay: they bring news |
+
+The budget is four starts an hour and twelve in all while nothing gets done, whichever door they came by: the check, a timer of its own, a
+limit that reset. A start nobody heard costs nothing. Then the person is asked. A thing made or done for the first time, or their word that it goes on, starts the
+count again; a longer list or a tick that comes and goes doesn't. Work without a list keeps what it has today.
+
+**A finding belongs to the thing it is about.** While the task that checks goes on looking at others, what it already found is read
+within ten minutes, the thing is ready again, and the one who made it hears it by name, whether or not it had said it was done.
+
+**Everything done**: once the work itself reports done after the last tick, it is over. If it never said so, it is told once to finish up and report;
+if it has nothing to add, or its computer is away, it is over and Ducter reports it.
+
+**Its computer is away**: after two hours the person is told, each time it goes. It goes on by itself when that computer is back, whatever the card says.
+
+**Why what we built wasn't enough** (said plainly): D1214 reads one task when that task stops. It has no clock, takes up
+only stops of the last hour after a restart, leaves out failed and dropped tasks, and can name only steps it finds in that
+task's words. A thing nobody had started was invisible to it. D1217 brought a finding to the maker, D1222 removed questions,
+D1215 said the right sentence. None of them held the whole.
+
+## 15. The page (draft; prototype `design/prototypes/big-work.html`)
+
+**The opened task stays the page it is.** The talk and its box stay where they are in every task. A list adds two things:
+
+- **On top of the talk**, one line and a bar: 做完 10，还剩 18, and what is being done now.
+- **Beside it**, where files and changes open today, the list: the thing as it is now with what changed since the last look; 说好的 / What we agreed (`work-engine.md` §5a); 正在做 / Now; 开了头的 / Begun; 接下来 / Next, with what
+  starts it (会自动开始 / by itself only while that is true); 已经做完的 / Done, with who saw it. Open by itself where there is room. Below 1280 and on the
+  phone the line on top opens it, and the box stays under it.
+
+**One place to speak.** What is said there reaches everything it holds for. Speaking inside a thing works too, and if it holds for
+all it is applied to all; there is no wrong place. A row opens in place: what counts as done, the proof, and who does it.
+
+**The left column** has one row for the work, with 剩 18. The tasks that only check or help have none there, nor in All
+tasks or the counts. Search still finds them. This is the exception to D1137 ("a task at work always has a row").
+
+**Bad moments are said by what happened, in the talk:** a thing that failed twice and what is tried now; a stop of nine
+minutes and who went on; one question with a default while the rest goes on. No forecast of a day unless something measured grounds it.
+
+**Three people.** *The author* sees 28 things and one place. *Someone with a trip* sees 8, in the same words, with no
+word of agents or branches. *A fresh user with one small thing* never meets any of it.
+
+## 16. The ways it could be, on the same moments (draft)
+
+| Moment | A task with a list (this) | A project container with shared instructions and files | Groups that share a record |
+|---|---|---|---|
+| Day 1 | One sentence | Create, name, write instructions, then a first task in it | A sentence; the partner makes several tasks and a group |
+| An evening away | The check starts the next | Nothing in a container starts anything; each task stops by itself | The line goes on, and stops when a member fails |
+| Day 4, ten done | 做完 10，还剩 18 | A list of sessions, finished or not; what is left is in someone's head | Counts tasks, not what they made; at most 12 |
+| A change of direction | Said once, held in the record | Edit the instructions; running tasks don't read them again | Said to each, or to the partner, who passes it on |
+| "Where are we?" | On the page, against proof | Ask, and one session answers for what it knows | The partner reads reports |
+| One fails | Another way, others go on | You notice | The line waits for you |
+| Its computer sleeps | Said, asked after two hours | Each task by itself | Each task by itself |
+| The fifth compaction | The record is the same | The instructions are the same, the state is gone | The brief is the same, the state is in reports |
+| The end | One look at the whole, one yes | Archive it yourself | Each task ends by itself |
+
+A container is right for what has no end: a subject with many unrelated questions, shared files and a tone. That is
+no progress and no next step, which is what was missing. If the author wants that too, it is another need and can come later.
+
+## 17. Size (draft)
+
+- **One level is right.** What looks like a second one is a step of a thing.
+- **One at a time until the first yes, then up to three.** Thirty things are done in turn, mostly by one session. No fourth, because joining
+  up is the narrow place: nothing new is opened while more than two finished ones wait to be joined.
+- **One writer for a set of files.** What everybody touches is made first, by one.
+- **Results come together on the work's own branch.** Each thing is one small pull request into it, checked by itself. The branch goes to
+  the main one in stages, each with one yes. *The other way:* small ones straight to the main branch, with the new thing hidden
+  behind the old. Better where the team ships daily, worse when half of it can't stand alone.
+- **First stretch.** The hardest unknowns are made to run before anything is split; then one thing to look at and one yes. Until that yes code
+  opens nothing side by side; reversible work goes on. Then the session doing the work says what the things are, and the list appears.
+
+## 18. How it starts, and what goes away (draft)
+
+It starts from one sentence; from a plan file ("do this"); from a task that is running, by itself; or from several, by
+saying so or from a layout the person already named after the subject (offered once, never by itself). Nothing moves without a line
+that says what happened, with a way back.
+
+| A person meets today | After |
+|---|---|
+| 分组 / Group, with its card and a menu of ten actions | Gone as something to meet. Existing ones show as a list; their running order stays underneath |
+| A row for each reviewer and helper | Gone: under the thing they look at |
+| 一个做完接下一个 / 同时做 | Gone: decided, and changed by saying so |
+| "Part" and "lead" (D1193, never built) | Never shown |
+| Layout, pin | Stay, and are only ways of looking |
+
+Words added: 清单 / the list, 做完, 还剩, 接下来, 说好的. All are ordinary, none has to be learned. Words that go: group, in line, side by side,
+one after another, move up, take out of the group, skip it, drop the rest, put in a group, the group's name.
+
+## 19. Releases (draft)
+
+| | What it gives | Not in it |
+|---|---|---|
+| **1** | A task that is running gets its list by itself. The line and bar, the list beside the talk, reviews under what they review, the check with 1, 2 and 4. Web, phone and Mac | No splitting, no new sessions |
+| **2** | A stopped session is replaced from the record (3). The thing as it is now, and what changed since the last look. The first look and its yes. A change said once, with who has it | Side by side |
+| **3** | Up to three side by side, on the person's computers, joined on the work's branch | |
+| **4** | Several tasks gathered into one, and the group's card gone | |
+
+**Before any of it** (the author, now): one task for the whole, never six; ask first for the three hardest unknowns, running;
+then for a plan file that lists each thing with what counts as done; say that a thing is done only when another agent has checked it, and that
+it goes on to the next without asking; one standing reviewer, in one task. When it is unclear, ask that one task "which are done, by whose word, what is next".
+
+**What would prove it wrong:** the author still asks "where is it?" of work with a list; more than one thing in twenty that is
+shown as done isn't; or the check starts a session and nothing gets done, more often than not.
+
+## 20. Unproven (draft)
+
+The readers were a small model playing people. The sorting was measured on made-up work and once over a real history, in one go, not day by
+day (research/340 §4). The check has met a fake clock, scripted sessions and random lives of them, no real evening. A new session taking over from the record has been
+tried only with a scripted agent. While Ducter restarts in the moment between closing a session and its next words, the old one is resumed. That a session told the next thing by name
+really finishes it is assumed, not shown. A goal with an exact check of its own (a build is green) isn't tested against it once more when the list
+ends. A Keep whose guessed end has come still tells such work that it is over, until keeps.ts asks whether it has a list. The first
+real use is one watched task.
+
+## 21. Reading the shadow, and what decides (written 2026-12-30, before any number was seen)
+
+The shadow (`work-engine.md` §8a) writes what the check would do for real work. `bun scripts/pieces-shadow.ts <data folder>` puts that beside what happened.
+
+**What happened is never taken from the reading that is being judged.** If it misses a "stop here", the check would start the work, and a comparison by the same reading would find no fault. So a stop is the end of a turn and the next one's beginning (`task_state`), a Stop is the button's own record (D1229),
+who started it is who sent the words (the person's words passed on by the partner are the person's), and pull requests stand where Ducter last saw them. What takes judgment is read by a person.
+
+| By facts | What it says |
+|---|---|
+| `stops`, `stoodMin` | How often the work stood with a minute or more in between, and how long: the median, the longest, how many over 30 minutes. Work that ended is left out |
+| `startedBy` | Who went on with it. `person`: they had to push. This is the number the whole thing is for |
+| `wouldStart`, `soonerMin` | How often the check would have started it, and how much sooner than it really went on |
+| `leftLong` | Stood over 30 minutes and the check would have left it, with its reason |
+| `underStop` | It would have started it under the button's Stop |
+| `afterItsEnd`, `prsOver`, `merging` | It would have started work that was already reported done; whose pull requests were all merged or closed; or were waiting for a merge |
+| `afterTheirWords` | It would have started it, and the person's last words came after its last turn began. **They may say "stop here", and only reading tells** |
+| `sameThing` | How often it then went on with the thing the check would have named, as far as the reading knew. A hint, decides nothing |
+
+**By hand:** `--sample 20 --words` draws 20 of all stops at random, whatever the check made of them, with what was said last. The author reads them on their own screen, and every one of `afterTheirWords` too. Each is right or wrong. Wrong is: it would have started what was right to rest; it would have left what should have gone on; it named a thing that wasn't next.
+
+**When it says anything:** at least 30 stops, five days and two works. Fewer decide nothing, whichever way they point.
+
+**On, first for one watched work, when all of these hold:**
+1. `underStop` and `afterItsEnd` are 0, and none of `afterTheirWords` had told it to stop.
+2. There is something to gain: the person had to push at least five times, or at least a third of the stops lasted over 30 minutes.
+3. At most 3 of the 20 are wrong.
+4. The author reads the list of one work and knows it as theirs: at most one thing in ten missing, twice there or made up.
+
+**Drop it, and take the check out, when one of these holds:**
+1. Little to gain: the median under 5 minutes and the person pushed at most once in the five days. What starts work today (D1214, goals, rounds, news) then does it already.
+2. More than 5 of the 20 wrong, and no fact missing that code could have.
+3. The list isn't the author's work, after one more try at the reading.
+4. It costs more than $1 a day, or the ceiling is used up before evening on most days and a better choice of what to read doesn't change that.
+
+**One start under a Stop, after the end or against their words** decides nothing by itself: it is followed in the Log line by line. A real one is mended with a test, and the count of stops begins again. A second real one after that drops it.
+**In between:** one more week, once. Then it is dropped, since a mechanism nobody can show the use of is one too many.
+
+**What it can't show:** only the first step of each stop, for a second would stand on a day that never was. So **how many cards it would send isn't measured**: it asks only after its own starts weren't heard or changed nothing, and here nothing is started. `wouldAsk` has only the two kinds that need no start (its computer away, words that can't be read); a 0 there
+means nothing. The one watched work counts cards, and more than one a day there sends the check back. Nor does it show whether a started session does good work, and the sessions don't know the list, so it knows less of what they are on than it would switched on.

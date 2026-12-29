@@ -11,6 +11,7 @@ import { prIdentity } from "./owned.ts";
 import { prSaid, type PrPhase } from "./pr-state.ts";
 import { promptOf } from "./transcript.ts";
 import { stepOf } from "./steps.ts";
+import { listSaid } from "./pieces.ts";
 
 /** One PR a result names, where it stood when the task reported. */
 export interface ResultPR {
@@ -71,6 +72,8 @@ export function resultsOf(events: readonly LogEvent[]): TaskResults {
     });
   };
   // The turn under way: whether Ducter opened it, and what makes it more than a restatement.
+  /** The task has a list, or gets one: what Ducter opens a turn for is the next thing on it, never the same result once more. */
+  let listed = events.some((e) => listSaid(e)?.say === "list"); // also before it came: the reports it was sorted from name different things
   let turn: { seq: number; ts: string; ducter: boolean; loud: boolean; reported: boolean } | undefined;
   let run: AgainRun | undefined;
   // The latest turn, and the turn and state of the latest report: the latest turn folds only when
@@ -103,6 +106,12 @@ export function resultsOf(events: readonly LogEvent[]): TaskResults {
       }
       continue;
     }
+    if (ev.kind === "pieces") {
+      const s = listSaid(ev);
+      if (s?.say === "list" || s?.say === "off") listed = s.say === "list";
+      if (listed && turn) turn.loud = true;
+      continue;
+    }
     if (ev.kind === "owned_news") {
       const b = ev.body as Bodies["owned_news"];
       seen.set(prIdentity(b.pr) ?? b.pr, b.seen);
@@ -116,7 +125,7 @@ export function resultsOf(events: readonly LogEvent[]): TaskResults {
       const k = key(f);
       const same = k === lastKey;
       // The same facts after work in its turn (an edit, a review that found a change) are not a restatement.
-      if (same && !turn?.loud) again.add(ev.seq);
+      if (same && !listed && !turn?.loud) again.add(ev.seq);
       if (turn) {
         turn.reported = true;
         if (!same || ASKS.has(r.state) || r.questions?.length) turn.loud = true;
@@ -131,7 +140,7 @@ export function resultsOf(events: readonly LogEvent[]): TaskResults {
     const p = promptOf(ev, briefed);
     if (p) {
       end();
-      turn = { seq: ev.seq, ts: ev.ts, ducter: p.k === "wake" || p.k === "told" || p.k === "partner", loud: false, reported: false };
+      turn = { seq: ev.seq, ts: ev.ts, ducter: p.k === "wake" || p.k === "told" || p.k === "partner", loud: listed, reported: false };
       continue;
     }
     const tool = (ev.body as Bodies["task_event"]).tool;

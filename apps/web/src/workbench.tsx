@@ -43,8 +43,8 @@ wbSender((f) => A.send(f));
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
 
-export type BenchTab = "changes" | "files" | "preview" | "browser" | "phone" | "made";
-const TABS: BenchTab[] = ["changes", "files", "preview", "browser", "phone", "made"];
+export type BenchTab = "list" | "changes" | "files" | "preview" | "browser" | "phone" | "made";
+const TABS: BenchTab[] = ["list", "changes", "files", "preview", "browser", "phone", "made"];
 
 // ---------- state (this device's own: open or not, the page, the width) ----------
 
@@ -163,7 +163,7 @@ function made(task: Task): { media: MediaRef[]; links: EvidenceRef[] } {
 
 export function tabsOf(task: Task): BenchTab[] {
   const d = dataOf(task.id);
-  const out: BenchTab[] = [];
+  const out: BenchTab[] = task.card?.list ? ["list"] : [];
   if (hasFiles(task)) out.push("changes", "files");
   if (d.ports?.length) out.push("preview");
   const live = A.live?.watch && A.live.taskId === task.id;
@@ -194,8 +194,18 @@ export function benchOpen(task: Task | undefined): boolean {
   return !!task && bench.open && bench.kept === task.id;
 }
 
+/** The list's page, handed over by work-list.tsx: app.ts reaches this file while it is still being made, and that
+ *  page's own modules set themselves on A. */
+export const listPage: { draw?: (task: Task) => ComponentChildren } = {};
+/** Lists this device put away beside their task (the panel's mark brings them back). */
+const shut = new Set<string>();
+const listShut = (taskId: string, on: boolean) => void (on ? shut.add(taskId) : shut.delete(taskId));
+/** A task with a list has it beside its talk from the start, at the whole screen of a wide window, until it is closed. */
+export const listBeside = (task: Task | undefined, roomy: boolean) => !!task?.card?.list && roomy && !shut.has(task.id);
+
 /** Opens or closes it. Wide, from the two panes, it takes the whole screen for it (and gives it back). */
 export function toggleBench(taskId: string, on = benchShown.taskId !== taskId) {
+  listShut(taskId, !on);
   const r = A.route;
   bench.open = on;
   bench.kept = on ? taskId : undefined;
@@ -400,7 +410,11 @@ export function Workbench({ task, sheet, over }: { task: Task; sheet?: boolean; 
     };
   }, [sheet, task.id]);
   if (!tab) return <Launcher task={task} sheet={sheet} />;
-  const strip = (
+  // The list alone has nothing to choose between: its name is the head's title. Any other page keeps its tab.
+  const alone = tabs.length === 1 && tab === "list";
+  const strip = alone ? (
+    <span class="bench-title">{t("wb.tab.list")}</span>
+  ) : (
     <div class="bench-tabs" role="tablist" aria-label={t("wb.tabs")}>
       {tabs.map((k) => (
         <button key={k} role="tab" aria-selected={k === tab} class={`bench-tab${k === tab ? " on" : ""}`} onClick={() => showTab(task, k)}>
@@ -411,13 +425,13 @@ export function Workbench({ task, sheet, over }: { task: Task; sheet?: boolean; 
     </div>
   );
   const page = (k: BenchTab) => (
-    <section key={k} class={`bench-page page-${k}`} role="tabpanel" aria-label={t(`wb.tab.${k}`)} hidden={!sheet && k !== tab}>
+    <section key={k} class={`bench-page page-${k}`} role={alone ? "region" : "tabpanel"} aria-label={t(`wb.tab.${k}`)} hidden={!sheet && k !== tab}>
       {(sheet ? Math.abs(tabs.indexOf(k) - tabs.indexOf(tab)) <= 1 : k === tab) && <Page task={task} tab={k} />}
     </section>
   );
   if (sheet)
     return (
-      <div class={`bench as-sheet${over ? " over-col" : ""}`} data-look={A.lookOf(task.card?.persona)} role="dialog" aria-modal="true" aria-label={t("wb.toggle")}>
+      <div class={`bench as-sheet${over ? " over-col" : ""}${tab === "list" ? " by-box" : ""}`} data-look={A.lookOf(task.card?.persona)} role="dialog" aria-modal="true" aria-label={t("wb.toggle")}>
         <header class="bench-head">
           {strip}
           <button class="bench-x" aria-label={t("wb.close")} onClick={() => toggleBench(task.id, false)}>
@@ -572,6 +586,8 @@ function Launcher({ task, sheet }: { task: Task; sheet?: boolean }) {
 
 function Page({ task, tab }: { task: Task; tab: BenchTab }) {
   switch (tab) {
+    case "list":
+      return listPage.draw?.(task) ?? null;
     case "changes":
       return <ChangesPage task={task} />;
     case "files":

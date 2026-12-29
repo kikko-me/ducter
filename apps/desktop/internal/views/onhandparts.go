@@ -23,7 +23,7 @@ const stopAfter = 30 * time.Minute
 
 // stoppedWait: a waiting task nothing will bring back on its own.
 func (a *App) stoppedWait(task *store.Task) bool {
-	if task.Attention() != protocol.Blocked || task.Lent() || task.LeftStopped() {
+	if task.Attention() != protocol.Blocked || task.Lent() || task.LeftStopped() || a.listStopped(task) {
 		return false
 	}
 	// D796 (issue #387): when core has said where the task stands (D661), that is the

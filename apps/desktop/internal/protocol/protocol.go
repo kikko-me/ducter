@@ -509,6 +509,12 @@ type Decision struct {
 	// Stalled (D1164): the task stopped N turns in a row without a report and is paused; Go hands it
 	// to another agent (or lets it try once more), Hold leaves it stopped. Core carries both out.
 	Stalled *StalledAsk `json:"stalled,omitempty"`
+	// Pieces: work with a list that stopped, or closes nothing: Go starts it again.
+	Pieces *struct {
+		TaskID string `json:"taskId"`
+		// Tries: unanswered, Ducter goes on trying: "hour", every hour; "back", once its computer is back.
+		Tries string `json:"tries,omitempty"`
+	} `json:"pieces,omitempty"`
 	// Kinds this app draws no differently, kept so a row knows the card is more than its question and
 	// its Go (D1154): an app's outward ask (D405), files to bring (D1021), a sign-in moved (D505), a
 	// tunnel (D228), an Auto's file (D909), its stop with 改这条规则 (D946) and that rule's PR.
@@ -1454,6 +1460,9 @@ func (e LogEvent) Typed() (any, error) {
 		v = &TodoSet{}
 	case KindAsks:
 		v = &Asks{}
+	case KindPieces, KindPieceCheck:
+		v = &ListEvent{Said: ListSaidOf(e.Kind, e.Body)}
+		return v, nil
 	default:
 		return nil, nil
 	}
@@ -1653,6 +1662,8 @@ type TaskCard struct {
 	// HeldUnder (D661 §3.3 rule 5): its outside thing is shown under
 	// another holder's row; the board leaves this row out.
 	HeldUnder *HeldUnder `json:"heldUnder,omitempty"`
+	// List: it has a list (pieces.ts): how far it is. Its things come in a task_list frame.
+	List *TaskListLine `json:"list,omitempty"`
 	// Holders (D661 §3.3 rule 5): the other holders of the outside thing
 	// this row holds (作者… / 复审…), each its own element.
 	Holders []TruthAttr `json:"holders,omitempty"`
@@ -2212,6 +2223,8 @@ type TaskSend struct {
 	Points []AppPoint `json:"points,omitempty"`
 	// Quotes (D1160): the lines of its files quoted with a note each.
 	Quotes []LineQuote `json:"quotes,omitempty"`
+	// Piece is the thing of the task's list it is about: its maker answers.
+	Piece string `json:"piece,omitempty"`
 }
 
 type TaskAction struct {
@@ -4429,8 +4442,10 @@ type ServerFrame struct {
 	// task_history (D320): the afterSeq a far page was asked with; More
 	// then says newer events remain. task_index: the index, and the
 	// FromSeq it was asked from (its turns from there replace the client's).
-	AfterSeq  *int64        `json:"afterSeq,omitempty"`
-	Index     *SessionIndex `json:"index,omitempty"`
+	AfterSeq *int64        `json:"afterSeq,omitempty"`
+	Index    *SessionIndex `json:"index,omitempty"`
+	// task_list: the list; absent when the task has none.
+	List      *TaskListView `json:"list,omitempty"`
 	FromSeq   int64         `json:"fromSeq,omitempty"`
 	Delivered Delivery      `json:"delivered,omitempty"` // sent: how a task_send was delivered
 	Message   string        `json:"message,omitempty"`
@@ -5151,7 +5166,7 @@ func DecodeServerFrame(data []byte) (ServerFrame, error) {
 		"move_freeze_result", "move_status_result", "move_unfreeze_result", "move_still_result",
 		"first_screen", "folder_changes", "close_result", "live", "live_frame", "live_turn", "live_doing", "phone_terms", "phone_install_result", "phone_erase_result", "phone_view", "phone_frame", "phone_doing", "browser_sites", "browser_exit", "browser_check", "connection_reads", "proactive_day", "media_keys", "saved", "kept_keys", "phone_did",
 		"connection_signin", "phone_voice_result", "own_phone_result", "wb", "file_open", "channels", "channel_result",
-		"handset_dial_result", "ways", "pong", "key_add_result", "partners", "task_index", "pins", "keep_result", "partner_peek",
+		"handset_dial_result", "ways", "pong", "key_add_result", "partners", "task_index", "task_list", "task_list_done", "task_agreed_done", "pins", "keep_result", "partner_peek",
 		// D966: the answer to a sidebar change (ok, or its error in WbError).
 		"sidebar_result",
 		// D1036: the answer to a task_group change that carried its id.

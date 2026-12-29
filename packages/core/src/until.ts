@@ -42,6 +42,8 @@ export interface Untils {
   start(input: { taskId: string; condition: string; check?: CheckSpec; maxTries?: number }): Bodies["until"];
   stop(taskId: string, why?: Bodies["until"]["stop"]): boolean;
   active(taskId: string): boolean;
+  /** Its condition, while it is on. */
+  goal(taskId: string): string | undefined;
   /** D1175: a try of its goal is under way: its own timers would only open a second turn beside it. */
   drives(taskId: string): boolean;
   setJudge(j: Judge | undefined): void;
@@ -160,6 +162,8 @@ export function createUntils(opts: {
   judge?: Judge;
   /** D1225: what outside the task it waits for that hasn't answered yet, in a few words; from facts, never its report. */
   waitsFor?: (taskId: string) => string | undefined;
+  /** Work with a list: its check opens its turns (piece-check.ts). */
+  listed?: (taskId: string) => boolean;
   clock?: Clock;
 }): Untils {
   const clock = opts.clock ?? realClock;
@@ -226,6 +230,7 @@ export function createUntils(opts: {
   const tell = (l: Loop, t: NonNullable<Bodies["until"]["tell"]>) => log.append({ stream: `task:${l.u.taskId}`, origin: "system", kind: "until", body: { ...l.u, tell: t } });
 
   const sendTry = async (l: Loop, text: string, n: number) => {
+    if (opts.listed?.(l.u.taskId)) return; // its check opens its turns; what is judged here stays judged
     const runner = opts.runner();
     if (!runner) return;
     l.sentAt = clock.now();
@@ -248,7 +253,7 @@ export function createUntils(opts: {
       if (loops.get(l.u.taskId) !== l) return;
       const card = tasks.get(l.u.taskId);
       rest(l, parts); // the next look, later still, unless a report comes first
-      if (card?.attention === "working" || card?.attention === "needs_you") return;
+      if (card?.attention === "working" || card?.attention === "needs_you" || opts.listed?.(l.u.taskId)) return;
       const runner = opts.runner();
       const unsaid = (err: Error) => console.warn(`[until] a look for ${l.u.taskId}: ${err.message}`);
       // A look nobody took is let go: the next one comes, or what it waits for does. Under a Stop none is wanted.
@@ -258,7 +263,8 @@ export function createUntils(opts: {
   };
 
   async function judgeTry(l: Loop, report: Bodies["report"]) {
-    if (l.busy) return;
+    // Work with a list: the list says how far it is, and its check alone whether it still gets anywhere. The goal is what the list works toward.
+    if (l.busy || opts.listed?.(l.u.taskId)) return;
     l.busy = true;
     l.sentAt = undefined;
     clock.clearTimeout(l.rest);
@@ -426,10 +432,11 @@ export function createUntils(opts: {
     stop(taskId, why = "user") {
       const l = loops.get(taskId);
       if (!l) return false;
-      end(l, why, "stopped");
+      end(l, why, why === "met" ? "everything on its list is done" : "stopped");
       return true;
     },
     active: (taskId) => loops.has(taskId),
+    goal: (taskId) => loops.get(taskId)?.u.condition,
     drives: (taskId) => {
       const at = loops.get(taskId)?.sentAt;
       return at !== undefined && clock.now() - at < DRIVES_MS;

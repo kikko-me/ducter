@@ -1316,7 +1316,7 @@ func (a *App) goLabel(d *store.DecisionState) string {
 	if d.Handset != nil {
 		return a.L.T("handset.ask.go") // D238: 借给它 / Lend it
 	}
-	if d.Stalled != nil && d.GoLabel != "" {
+	if (d.Stalled != nil || d.Pieces != nil) && d.GoLabel != "" {
 		return d.GoLabel // D1164: 换 {agent} 接着做 / Hand it to {agent}, whole
 	}
 	if d.HandFrom != nil && d.GoLabel != "" {
@@ -1358,6 +1358,9 @@ func (a *App) defaultLine(c *ui.Context, d *store.DecisionState) string {
 	}
 	if !d.Reversible {
 		return a.L.T("decision.no_default") // never claim it can be undone
+	}
+	if d.Pieces != nil && d.Pieces.Tries != "" {
+		return a.L.T("pieces.tries." + d.Pieces.Tries) // it goes on trying, whatever the answer
 	}
 	if d.DefaultOption != "go" {
 		return a.L.T("decision.default.hold")
@@ -1782,6 +1785,19 @@ func (a *App) wordsWell(c *ui.Context, key, label string, v *string, placeholder
 		in.Border(2, t.Accent)
 	}
 	return in
+}
+
+// pageLine is one line of a page the person keeps (说好的 / What we agreed; the web's PageLine): plain
+// words that are a button, for what changes them stands in their place. It says whether it was pressed.
+func (a *App) pageLine(c *ui.Context, key, text, about string) bool {
+	t := a.T
+	row := ui.Row(c.Key("pl:"+key)).Grow(1).Shrink(1).Basis(0).MinWidth(0).MinHeight(36).AlignItems(ui.Center).Padding(6, t.S4).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(spoken(a.L, text, about)).Focusable()
+	a.rowHover(c, row, groundNeutral().in(6, t.S4), false)
+	row.Children(func() {
+		uiText(c, text).FontSize(t.MD).TextColor(t.Ink).LineHeight(a.leading(1.55)).MinWidth(0).AccessHidden(true)
+	})
+	return row.Clicked()
 }
 
 // ---------- the ask cards' kind marks (D642) ----------
