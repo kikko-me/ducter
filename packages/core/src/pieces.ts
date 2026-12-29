@@ -98,6 +98,8 @@ export interface Pieces {
   /** A turn Ducter opened for this thing has begun: under way from now, before any report says so. */
   begun(taskId: string, id: string): void;
   /** Given to that task to look at: what it is on from now, before any report says so. */
+  /** A thing went to a task of its own: it is the one making it now. */
+  hands(taskId: string, id: string, by: string): void;
   looksAt(taskId: string, id: string, by: string): void;
   /** It said itself which thing it is on, by its name on the list. False: no such thing is open there. */
   says(by: string, name: string): boolean;
@@ -164,6 +166,7 @@ export function createPieces(o: {
       const b = e.body as PiecesEvent;
       if (b.seen) return void visits.set(b.taskId, { at: e.ts, ...((v) => (v ? { before: v.at } : {}))(visits.get(b.taskId)) });
       records.set(b.taskId, foldPieces(of(b.taskId), b, e.ts));
+      for (const x of b.on ?? []) pair(b.taskId, x.by); // one it was handed to helps with it, whoever opened it
       for (const c of b.changes) if (c.state === "closed") ticked.set(b.taskId, Math.max(ticked.get(b.taskId) ?? 0, c.proof?.seq ?? e.seq));
     } else if (e.kind === "report") {
       const { taskId } = e.body as Bodies["report"];
@@ -522,6 +525,10 @@ export function createPieces(o: {
       const p = of(taskId).pieces.find((x) => x.id === id);
       const at = new Date(clock.now()).toISOString();
       if (p && isOpen(p)) write({ taskId, by: "ducter", on: [{ by: taskId, id, at }], changes: [{ id, heard: at, makers: [taskId], ...(p.state === "open" || p.state === "failed" ? { state: "doing" } : {}) }] });
+    },
+    hands(taskId, id, by) {
+      const at = new Date(clock.now()).toISOString();
+      write({ taskId, by: "ducter", on: [{ by, id, at }], changes: [{ id, heard: at, makers: [by], state: "doing" }] });
     },
     looksAt: (taskId, id, by) => void write({ taskId, by: "ducter", on: [{ by, id, at: new Date(clock.now()).toISOString() }], changes: [] }),
     says(by, name) {

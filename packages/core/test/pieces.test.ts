@@ -1063,23 +1063,122 @@ test("all of it begun and one review nobody writes: it holds the others for a fe
   expect(h.sent.length).toBe(1);
 });
 
-test("the end: a done from before the last tick doesn't count, words that didn't arrive are said again, and one that heard them and adds nothing is done", async () => {
+test("the last tick is the end: nothing has to be reported or heard for it, and whoever is at work ends its turn first", async () => {
   const h = await boot();
   await listed(h);
-  h.report("t1", "done with it", "done");
+  h.report("t1", "not there yet");
   await h.go(MIN);
+  h.run("t1");
   tickAll(h);
-  h.refuse = true;
+  await h.go(10 * MIN);
+  expect(att(h)).toBe("working");
+  h.refuse = true; // no session could be told anything
   h.rest("t1");
   await h.go(5 * MIN);
-  expect(att(h)).toBe("blocked");
+  expect([att(h), h.sent.length]).toEqual(["done", 0]);
+  await h.go(3 * HOUR, 5 * MIN);
+  expect([att(h), h.sent.length]).toEqual(["done", 0]);
+  person(h, "One more: pictures should open full size");
+  h.read = (f) => (line(f, "full size") ? [{ name: "Full size", state: "open", see: [line(f, "full size")] }] : []);
   h.refuse = false;
-  await h.go(10 * MIN);
-  expect(h.sent.map((s) => s.text.includes("Everything on the list is done"))).toEqual([true]);
-  h.run("t1");
   h.rest("t1");
-  await h.go(10 * MIN);
-  expect([att(h), h.sent.length]).toEqual(["done", 1]);
+  await h.go(20 * MIN);
+  expect(att(h)).not.toBe("done");
+});
+
+/** Two AIs signed in here, and what the runner opens goes the real way of a new task (loadout.choose). */
+async function seats(h: H) {
+  const room = { "claude-code": 0.9, codex: 0.9 } as Record<string, number>;
+  const opened: { id: string; harness: string; brief: string; place: unknown }[] = [];
+  const row = (harness: string) => ({ harness, installed: true, loggedIn: true, billing: "plan", allowance: { left: room[harness]! } });
+  h.core.devicesView.frame = (async () => ({ t: "devices", devices: [{ id: "home", name: "Home", home: true, kind: "laptop", state: "awake", abilities: [], harnesses: ["claude-code", "codex"].map(row) }] })) as never;
+  const runner = {
+    harness: {},
+    async send(taskId: string, text: string) { h.sent.push({ taskId, text, at: h.clock.now() }); h.run(taskId); return { delivered: "prompted" as const }; },
+    async openTask(i: { title: string; brief: string; place: unknown }) {
+      const to = (await h.core.loadout.choose(i as never)) as { harness: string };
+      const id = `n${opened.length + 1}`;
+      opened.push({ id, harness: to.harness, brief: i.brief, place: i.place });
+      h.say("task_open", id, { title: i.title, brief: i.brief, place: { kind: "none", device: "local" }, harness: to.harness }, "partner");
+      h.run(id);
+      return h.core.tasks.get(id)!;
+    },
+    async renew() { return { ok: true }; }, async interrupt() {}, async drop() {},
+  };
+  h.core.setRunner(runner as never);
+  const hit = async (id: string, ms: number) => {
+    h.say("task_event", id, { role: "system", from: "runner", text: "limit", raw: { limit: { harness: "codex", failure: "quota", resetsAt: new Date(h.clock.now() + ms).toISOString() } } }, "system");
+    for (let i = 0; i < 100 && !h.core.work.waiters.views().some((w) => w.limit && w.state === "armed"); i++) await tick();
+  };
+  return { room, opened, hit };
+}
+
+test("its AI is out: a thing nobody has begun goes to the other one, as any new task would; what is under way waits, as the person set it", async () => {
+  const h = await boot();
+  await listed(h);
+  const x = await seats(h);
+  h.pieces.begun("t1", h.piece("t1", "Sidebar").id);
+  x.room.codex = 0;
+  await x.hit("t1", 5 * HOUR);
+  h.rest("t1");
+  await h.go(20 * MIN);
+  expect(x.opened.map((o) => [o.harness, o.brief.includes("“Search”"), o.brief.includes("Search works as before")])).toEqual([["claude-code", true, true]]);
+  expect(h.piece("t1", "Search")).toMatchObject({ state: "doing", makers: ["n1"] });
+  expect(h.core.tasks.get("t1")!.harness).toBe("codex");
+  expect(h.sent.filter((s) => s.taskId === "t1")).toEqual([]);
+  // Made there: the next one goes, and the maker hears about it when its AI is back.
+  h.read = (f) => (line(f, "I made Search") ? [{ n: 2, state: "made", see: [line(f, "I made Search")] }] : []);
+  h.report("n1", "I made Search", "done");
+  h.core.tasks.setState("n1", "done", "warm");
+  await h.go(30 * MIN);
+  expect(x.opened.length).toBe(2);
+  x.room.codex = 0.9;
+  h.rest("n2");
+  await h.go(6 * HOUR, 5 * MIN);
+  const back = h.sent.find((s) => s.taskId === "t1" && s.text.includes("made by another session"));
+  expect(back?.text).toContain("“Search”");
+});
+
+test("nobody else has room: nothing is opened and the work waits for its AI", async () => {
+  const h = await boot();
+  await listed(h);
+  const x = await seats(h);
+  x.room.codex = x.room["claude-code"] = 0;
+  await x.hit("t1", 3 * HOUR);
+  h.rest("t1");
+  await h.go(2 * HOUR, 5 * MIN);
+  expect([x.opened.length, h.sent.length, h.cards().length]).toEqual([0, 0, 0]);
+});
+
+test("its computer is away: only what builds on nothing made there is begun elsewhere, and files or a repository stay where they are", async () => {
+  const h = await boot();
+  await listed(h);
+  let online = false;
+  const asked: string[] = [];
+  await checkWith(h, { online: (id) => id !== "t1" || online, start: async (_id, p) => (asked.push(p.name), undefined) });
+  h.rest("t1");
+  await h.go(30 * MIN);
+  expect(new Set(asked)).toEqual(new Set(["Sidebar"]));
+  online = true;
+});
+
+test("no session opens: a new one of the same AI once, and then that thing goes the way of a new task", async () => {
+  const h = await boot();
+  await listed(h);
+  let renewed = 0;
+  const started: string[] = [];
+  await checkWith(h, {
+    renew: async () => !!++renewed,
+    runner: () => ({ send: async (taskId: string, text: string) => (h.sent.push({ taskId, text, at: h.clock.now() }), { delivered: "prompted" as const }) }) as never,
+    start: async (_id, p) => {
+      started.push(`${p.name} after ${renewed}`);
+      h.open("n1");
+      return "n1";
+    },
+  });
+  h.rest("t1");
+  await h.go(40 * MIN);
+  expect([renewed, started, h.cards().length]).toEqual([1, ["Sidebar after 1"], 0]);
 });
 
 test("the list put away while its question is open: the question goes with it", async () => {

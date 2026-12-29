@@ -3685,6 +3685,21 @@ export function startCore(opts: CoreOptions = {}): Core {
       goal: (id) => work.untils.goal(id),
       finish: (id, say) => void (work.untils.stop(id, "met") || (say && log.append({ stream: `task:${id}`, origin: "system", kind: "report", body: { taskId: id, state: "done", summary: say, questions: [], evidence: [] }, ...((p) => (p ? { persona: p } : {}))(tasks.get(id)?.persona) } as never)), tasks.setState(id, "done", tasks.get(id)!.residency)),
       renew: async (id) => !!(await runner?.renew?.(id))?.ok,
+      // One thing as a task of its own goes the way of every new task (loadout.choose, by Settings), and nowhere when that would wait too.
+      start: async (id, p, brief) => {
+        const c = tasks.get(id)!;
+        // Files and a repository stay on their computer; a repository's new copy starts from what the work has committed.
+        const { place } = c;
+        const at: Place = place.kind === "repo" ? { kind: "repo", device: place.device, repoPath: place.repoPath, ...(place.branch ? { baseBranch: place.branch } : {}) } : place.kind === "folder" ? place : { kind: "none" };
+        const needs = (log.read({ stream: `task:${id}`, kinds: ["task_open"], limit: 1000 }).at(-1)?.body as Bodies["task_open"] | undefined)?.needs;
+        const work = { title: p.name, brief: brief(place.kind === "repo" ? place.branch : undefined), place: at, ...(needs ? { needs } : {}) };
+        const to = await loadout.choose({ ...work, ...(c.persona ? { persona: c.persona } : {}), unattended: true });
+        if (!to || "none" in to || to.waits) return undefined;
+        const dev = to.deviceId && !to.home ? to.deviceId : at.kind === "none" || !at.device ? "local" : at.device;
+        if (agentLimits.now().some((l) => l.state === "used_up" && l.harness === to.harness && canonicalDevice(l.device) === canonicalDevice(dev)) || (dev !== "local" && !workersRef?.link(dev)?.online())) return undefined;
+        return (await runner?.openTask({ persona: c.persona ?? persona.id, ...work, ...(c.project ? { project: c.project } : {}), language: langNow(), unattended: true }))?.taskId;
+      },
+      where: (id) => ((p) => [p?.kind === "repo" && p.branch ? p.branch : "", p?.device && p.device !== "local" ? computers.nameOf(p.device) : computers.homeName()].filter(Boolean).join(", "))(tasks.get(id)?.place),
       other: async (id) => ((to) => to && { name: harnessName(to.harness), take: () => loadout.switchTask(id, to.harness, to.model, runner).then((r) => r.ok) })(await limitWaits.handTo(id, tasks.get(id)?.harness ?? "")),
     });
     pieceCheckRef.onRest(() => onHandChanged());
