@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER (design/box.md "Updating itself at night"): what the updater beside Ducter's container
+// D1232 (design/box.md "Updating itself at night"): what the updater beside Ducter's container
 // (Watchtower) asks through `ducter updater look|ready`, its hooks in the image. Loopback only.
 export const UPDATER_PATH = "/updater";
 /** The exit code Watchtower reads as "skip this container this time". */

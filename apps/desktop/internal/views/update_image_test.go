@@ -48,7 +48,7 @@ func TestImageUpdateSaysTheLine(t *testing.T) {
 	}
 }
 
-// D-PENDING-UPDATER: with an updater beside the container, it says it updates itself at night and when it last
+// D1232: with an updater beside the container, it says it updates itself at night and when it last
 // looked, with nothing owed; the line is behind a tap, and open with why after some nights without.
 func TestImageUpdatesAtNight(t *testing.T) {
 	now := time.Date(2026, 12, 30, 8, 0, 0, 0, time.UTC)

@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER: Ducter said yes to its updater, so for two minutes no turn starts (`core.resting`).
+// D1232: Ducter said yes to its updater, so for two minutes no turn starts (`core.resting`).
 // What the person says, stops or cancels meanwhile stands when it is over.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";

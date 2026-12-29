@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER: a night's update with the real home, runner and worker socket: a turn going on anywhere holds
+// D1232: a night's update with the real home, runner and worker socket: a turn going on anywhere holds
 // it, on another computer or in a session of its own process no less (design/box.md).
 import { afterEach, expect, test } from "bun:test";
 import type { HarnessPort, Partner } from "@ducter/protocol/src/internal.ts";

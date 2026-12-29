@@ -93,7 +93,7 @@ export interface DevicesOptions {
   now?: () => number;
   /** D148: version and update state per device. */
   updates?: () => import("./updates.ts").Updates | undefined;
-  /** D-PENDING-UPDATER: the updater beside the home's container, when it came by in the last days. */
+  /** D1232: the updater beside the home's container, when it came by in the last days. */
   nightUpdater?: () => import("@ducter/protocol/src/updater.ts").NightUpdater | undefined;
   /** The home's own Ducter version and how it updates. */
   self?: { version: string; how: import("@ducter/protocol").UpdateHow; platform: string };

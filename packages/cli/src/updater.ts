@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER (design/box.md "Updating itself at night"): what the updater beside Ducter's container runs in
+// D1232 (design/box.md "Updating itself at night"): what the updater beside Ducter's container runs in
 // it, by the image's labels (docker/Dockerfile). `ready` answers with its exit code: 0, nothing would be cut and
 // nothing new starts now; 75, not this time. Whatever can't be found out is 75. One line for the updater's log.
 import { localHeaders } from "@ducter/protocol/src/local-key.ts";

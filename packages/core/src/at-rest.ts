@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER: what a restart of this Ducter would cut or disturb right now. One definition, for the
+// D1232: what a restart of this Ducter would cut or disturb right now. One definition, for the
 // night's own update (update-all.ts) and for the updater beside a container (updater.ts). A turn holds it wherever
 // it runs. Nothing that can stand for days without being cut is in it: a task that waits (for its start, an
 // answer, a time, a limit) goes on after it as before, and a window left open is nobody's hands.

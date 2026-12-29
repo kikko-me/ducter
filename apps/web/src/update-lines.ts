@@ -28,7 +28,7 @@ export function updatableFromHere(dv: DeviceView): boolean {
   return u.how === "self" || (u.how === "app" && !!u.fromHere);
 }
 
-/** D-PENDING-UPDATER: a Ducter in a container with an updater beside it: it updates itself at night, so
+/** D1232: a Ducter in a container with an updater beside it: it updates itself at night, so
  *  nothing is owed (its own card says when it last looked) until some nights went by without. */
 export const updatesAtNight = (dv: DeviceView): boolean => !!dv.update?.nightly && !dv.update.nightly.missed;
 

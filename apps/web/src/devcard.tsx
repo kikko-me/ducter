@@ -233,7 +233,7 @@ function upToDate(u: DeviceUpdate): string {
  */
 export function nightHelp(devices: DeviceView[], s: NonNullable<typeof A.settings>): string {
   const said = (xs: string[]) => xs.join(t("acct.sep"));
-  // D-PENDING-UPDATER: a container's own updater isn't this switch's.
+  // D1232: a container's own updater isn't this switch's.
   const own = devices.filter((d) => d.update?.nightly).map((d) => d.name);
   const apart = own.length ? t("settings.versions.night.apart", said(own)) : "";
   if (!s.autoUpdate) return t("settings.versions.night.off") + apart;
@@ -983,7 +983,7 @@ function Via({ card, list, computer, only }: { card: string; list: Client[]; com
 
 // ---------- the foot ----------
 
-/** D-PENDING-UPDATER: a Ducter in a container that updates itself at night: when it last looked, and the line to
+/** D1232: a Ducter in a container that updates itself at night: when it last looked, and the line to
  *  run by hand behind a tap; open, with why, once some nights went by without. */
 function NightLine({ dv }: { dv: DeviceView }) {
   const n = dv.update!.nightly!;

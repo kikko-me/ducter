@@ -179,7 +179,7 @@ test("lent once Ducter's own side closed; nothing reaches it meanwhile; taken ba
   expect(b.port.sessions[1]!.sent[0]).toContain("the tests are red");
 });
 
-test("D-PENDING-UPDATER: open here only while something there has it open: lent and left for days, it holds up no update", async () => {
+test("D1232: open here only while something there has it open: lent and left for days, it holds up no update", async () => {
   const b = await boot({ image: true });
   const ready = async () => (await (await fetch(`http://127.0.0.1:${b.core.port}/updater`, { method: "POST", body: JSON.stringify({ ask: "ready" }) })).json()) as { busy?: string[] };
   const open = () => b.core.inTerminal.openHere((a) => sessionLook(join(b.dir, "data"), a, { reader: b.reader }));

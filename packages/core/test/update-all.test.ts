@@ -462,7 +462,7 @@ test("the night: with the switch on, inside quiet hours (else 3–5 at night), n
   expect(ua.plan()!.id).not.toBe(before);
 });
 
-test("D-PENDING-UPDATER: at night something under way is no failure: that computer looks again, and none goes past it, until the night is over", async () => {
+test("D1232: at night something under way is no failure: that computer looks again, and none goes past it, until the night is over", async () => {
   const clock = { t: Date.parse("2026-11-12T03:10:00Z") };
   const w = world([device("local", { home: true }), device("mini")], { now: clock });
   let working = 0;

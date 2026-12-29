@@ -209,7 +209,7 @@ export interface CoreApi {
   dataDir: string; // ~/.ducter
   /** D627: true while this home is frozen for a move (the partner holds its Bridge turns). */
   frozen?(): boolean;
-  /** D-PENDING-UPDATER: this container is about to be replaced: no turn starts until it is over (undefined: it isn't). */
+  /** D1232: this container is about to be replaced: no turn starts until it is over (undefined: it isn't). */
   resting?(): Promise<void> | undefined;
   /** Paired worker machines (system.md "Workers"); absent in tests and stubs. */
   workers?: WorkerLinks;
@@ -1581,7 +1581,7 @@ export interface Runner {
   // archive), as task ids; and, while an update restarts Ducter, a reason new ones are refused
   // with (undefined lets them through again).
   critical?(): string[];
-  // Optional (D-PENDING-UPDATER): the tasks no restart may come between: in a turn (or a moment before one), or
+  // Optional (D1232): the tasks no restart may come between: in a turn (or a moment before one), or
   // resting on a job of their agent's; on any computer, wherever the session is kept. A turn whose session outlives
   // the restart (D1100, D1103) still loses the call to Ducter's tools it is in. asking: not in it any more, a turn that
   // has waited 12 hours for a person's answer to a permission question; its computer ("local": here), one entry each.
@@ -1634,7 +1634,7 @@ export interface Partner {
   // Called by core for: user_msg, report (done/failed/needs_input), decision_resolved, waiter fired.
   /** D1224: the home is stopping: nothing new starts, and a turn cut off from here on is left for the next start. */
   stop?(): void;
-  /** D-PENDING-UPDATER: in a turn, or about to be. */
+  /** D1232: in a turn, or about to be. */
   atWork?(): boolean;
   onTrigger(e: LogEvent): void; // must not block; queues and coalesces (principle 6)
   // Optional (D156): close an idle session running on this harness (or mark a busy one to drop

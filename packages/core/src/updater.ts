@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER (design/box.md "Updating itself at night"): a Ducter in a container is replaced from
+// D1232 (design/box.md "Updating itself at night"): a Ducter in a container is replaced from
 // outside, by an updater the person put beside it. Ducter can't reach or command it. It only answers
 // its two questions, and what it was asked is how it knows that the updater is there.
 //

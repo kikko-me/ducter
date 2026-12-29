@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER: Ducter said yes to its updater: no turn of the partner's starts for two minutes, then what waited is answered.
+// D1232: Ducter said yes to its updater: no turn of the partner's starts for two minutes, then what waited is answered.
 import { expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";

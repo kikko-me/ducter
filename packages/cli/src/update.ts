@@ -128,7 +128,7 @@ export function createWorkerUpdater(o: {
         }
         const grace = sys.now() + TURN_GRACE_MS;
         while (host.turning() > 0 && sys.now() < grace) await sys.sleep(1000);
-        // D-PENDING-UPDATER: at night a turn is never cut, but one that has waited half a day for an answer (`asking`).
+        // D1232: at night a turn is never cut, but one that has waited half a day for an answer (`asking`).
         if (req.args?.night && host.turning() + (host.keptTurning?.() ?? 0) > (Number(req.args.asking) || 0)) return { ok: false, reason: "busy", detail: "a task was in the middle of its work" };
       };
       if (o.how === "app") {

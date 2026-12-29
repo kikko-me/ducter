@@ -106,7 +106,7 @@ export interface InTerminal {
   taskOf(sessionId: string): string | undefined;
   /** Every task that is, but the cancelled ones (they show nothing of it, and nothing opens them): a move waits for these. */
   all(): string[];
-  /** Those with something open now on this computer, as its agents' own records say (D-PENDING-UPDATER). One lent and
+  /** Those with something open now on this computer, as its agents' own records say (D1232). One lent and
    *  closed again, or lent on another computer, isn't. */
   openHere(look: (a: LookAsk) => SessionLook): string[];
   /** Lent, or on its way there or back: the runner opens no session of it (CoreApi.lent). */

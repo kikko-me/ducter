@@ -5648,14 +5648,14 @@ all, Add a folder and Share, and now carry the shared 关闭. Owed: the walk its
 - **The Mac app notices a hole in the conversation too (D1183).** The home already says `events.prev`; the Mac ignores it.
   Trigger: hel's log shows a device "asks again for what it missed", or a Mac shows a hole.
 - **Say a sign-in is about to run out (D1206).** Claude Code's login has an end date (its status command doesn't print it; its credential file does). Trigger: the agent's own status says the date, or a second person loses a morning to it. Then one line a day ahead, only when work depends on it.
-- **自动更新 / Automatic updates on a Ducter in a container** (D1208). With an updater beside it the row says whose it is (D-PENDING-UPDATER); without one it still says a new version waits for 更新. Trigger: the first person who asks why it doesn't.
-- **After D-PENDING-UPDATER.** The backup, when it lands, adds itself to `at-rest.ts` (a copy under way is a no). A container that only does tasks for another Ducter can't answer the updater, so it is never replaced by it: let it ask its home. *Trigger:* somebody runs one.
+- **自动更新 / Automatic updates on a Ducter in a container** (D1208). With an updater beside it the row says whose it is (D1232); without one it still says a new version waits for 更新. Trigger: the first person who asks why it doesn't.
+- **After D1232.** The backup, when it lands, adds itself to `at-rest.ts` (a copy under way is a no). A container that only does tasks for another Ducter can't answer the updater, so it is never replaced by it: let it ask its home. *Trigger:* somebody runs one.
 - **A holder that may end with the service** (D1103). INFERRED from `holdCommands` (`cli/src/hold.ts`), not tried: a worker or home installed as root's
   system service has no user bus, so both `systemd-run --user --scope` lines fail and the plain one begins the holder in the service's own
   control group. The unit sets no `KillMode`, so systemd ends the whole group at a restart, the holder and its sessions with it, while they
-  count as kept. The turns are then resumed as after a crash. Nights no longer lean on it (D-PENDING-UPDATER); an update by hand does. *Fix:*
+  count as kept. The turns are then resumed as after a crash. Nights no longer lean on it (D1232); an update by hand does. *Fix:*
   `systemd-run --scope` without `--user` when it runs as root. *Trigger:* a root server whose turns are cut by an update, or the next work on holders.
-- **Watchtower leaves a container stopped when it is killed between the stop and the rename** (D-PENDING-UPDATER), a second at most. *Trigger:* anyone it happens to; then a fix sent there.
+- **Watchtower leaves a container stopped when it is killed between the stop and the rename** (D1232), a second at most. *Trigger:* anyone it happens to; then a fix sent there.
 
 ## Fewer questions, after D1222
 

@@ -164,7 +164,7 @@ describe("runner (D266)", () => {
   });
 
   for (const kept of [false, true])
-    test(`D-PENDING-UPDATER: what holds a restart: a turn, a job running past it${kept ? "; a session kept outside Ducter's process no less" : ""}`, async () => {
+    test(`D1232: what holds a restart: a turn, a job running past it${kept ? "; a session kept outside Ducter's process no less" : ""}`, async () => {
       const fake = new FakePort();
       const start = fake.start.bind(fake);
       if (kept) fake.start = async (spec) => Object.assign(await start(spec), { linkKey: "k" });

@@ -506,7 +506,7 @@ export function createUpdateAll(d: UpdateAllDeps): UpdateAll {
         mark(i, { state: "failed", reason: "failed", detail: "updates are not available" });
         continue;
       }
-      // D-PENDING-UPDATER: something is under way, wherever: this waits, and all that comes after it, until the night is over.
+      // D1232: something is under way, wherever: this waits, and all that comes after it, until the night is over.
       if (night && !atNight()) {
         stopRemaining(p);
         dirty = true;

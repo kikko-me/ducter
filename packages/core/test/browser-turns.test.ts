@@ -63,7 +63,7 @@ function rig(o: { attention?: string } = {}) {
 }
 
 describe("看它上网 / Watch it browse (D190)", () => {
-  test("D-PENDING-UPDATER: a page is in their hands from their last touch of it in their own turn, not for as long as its window is open", async () => {
+  test("D1232: a page is in their hands from their last touch of it in their own turn, not for as long as its window is open", async () => {
     const r = rig();
     const id = (await r.live.watch(r.sink, "t1", { width: 390, height: 700 }))!;
     const t = Date.now();

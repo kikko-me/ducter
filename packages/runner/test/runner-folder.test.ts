@@ -43,7 +43,7 @@ function start(turn: (t: ScriptedTurn) => void | Promise<void>) {
 const reports = (taskId: string) => core.events.filter((e) => e.kind === "report" && (e.body as Bodies["report"]).taskId === taskId).map((e) => e.body as Bodies["report"]);
 
 describe("a folder Ducter can copy", () => {
-  test("D-PENDING-UPDATER: while its copy is made, before the turn begins, a restart waits for it already", async () => {
+  test("D1232: while its copy is made, before the turn begins, a restart waits for it already", async () => {
     const folder = join(dir, "Invoices");
     invoices(folder, 2);
     const cut: string[][] = [];

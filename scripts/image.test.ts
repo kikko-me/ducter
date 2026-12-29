@@ -235,7 +235,7 @@ describe("the files agree", () => {
   });
 });
 
-describe("the updater beside it (D-PENDING-UPDATER)", () => {
+describe("the updater beside it (D1232)", () => {
   const file = read("docker/Dockerfile");
   const label = (k: string) => new RegExp(`com\\.centurylinklabs\\.watchtower\\.${k.replaceAll(".", "\\.")}="([^"]*)"`).exec(file)?.[1];
   test("the image says who may replace it, and what to ask first", () => {

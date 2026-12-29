@@ -643,7 +643,7 @@ test("D772: an ACP agent's permission request on a worker is held on the home an
   await runner.dispose();
 });
 
-test("D-PENDING-UPDATER: a home that starts again takes the open question up with the session, and its answer goes there", async () => {
+test("D1232: a home that starts again takes the open question up with the session, and its answer goes there", async () => {
   const calls: { op: string; args: { text?: string } }[] = [];
   const perm = { title: "Run npm test?", options: [] };
   const link = {

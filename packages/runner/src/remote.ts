@@ -115,7 +115,7 @@ interface RemoteInit {
   /** D1151. */
   canTune?: boolean;
   asks?: boolean;
-  /** The permission it waits for (D-PENDING-UPDATER): a home that started again takes the question up too. */
+  /** The permission it waits for (D1232): a home that started again takes the question up too. */
   perm?: AcpPermission;
   steps?: unknown;
   busy?: boolean;

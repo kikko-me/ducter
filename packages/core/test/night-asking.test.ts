@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER: a turn that only waits for the person's answer to a permission question holds a night like any
+// D1232: a turn that only waits for the person's answer to a permission question holds a night like any
 // turn, for 12 hours. Its request ends with the agent's process, so after the restart the agent is told that nobody
 // answered, and asks again: one card, never a yes by itself.
 import { afterEach, expect, test } from "bun:test";

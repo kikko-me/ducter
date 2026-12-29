@@ -1,4 +1,4 @@
-// D-PENDING-UPDATER: a Ducter in a container says when the updater beside it may replace it. Yes only when a
+// D1232: a Ducter in a container says when the updater beside it may replace it. Yes only when a
 // restart would cut nothing, and then nothing new starts until the stop, for a time that ends by itself.
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";

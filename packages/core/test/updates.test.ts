@@ -187,7 +187,7 @@ test("the safe point waits for a merge to finish and holds new ones meanwhile; a
   expect(await u.start("local")).toMatchObject({ ok: false, reason: "running" });
 });
 
-test("D-PENDING-UPDATER: at night a turn that began meanwhile isn't cut: nothing restarts, and merges may go on", async () => {
+test("D1232: at night a turn that began meanwhile isn't cut: nothing restarts, and merges may go on", async () => {
   const dataDir = tempDir();
   stops.push(dataDir.cleanup);
   let clock = 0;

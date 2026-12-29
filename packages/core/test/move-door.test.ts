@@ -224,7 +224,7 @@ test("the code renews itself while nobody is on the way, and what is asked in th
   for (const bad of [{}, { do: "wat" }, { do: "wait" }, { do: "wait", address: "ftp://x" }, { do: "copy", name: "../x.ducter", passphrase: "x" }, { do: "let_in", code: 7 }]) expect((await fetch(`${used.address}/move`, { method: "POST", body: JSON.stringify(bad) })).status).toBe(400);
 });
 
-test("D-PENDING-UPDATER: waiting for the old one is under way for the person who just asked, not for the days after", async () => {
+test("D1232: waiting for the old one is under way for the person who just asked, not for the days after", async () => {
   const d = open(home("new", ""));
   expect(d.door.busy()).toBe(false);
   await d.say({ do: "wait", address: d.address, exact: true });

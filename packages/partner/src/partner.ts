@@ -3745,7 +3745,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   function kick() {
     if (running || closed) return;
     const rest = core.resting?.();
-    if (rest) return void rest.then(kick); // D-PENDING-UPDATER: what is in line is on the Log; the next start finds it
+    if (rest) return void rest.then(kick); // D1232: what is in line is on the Log; the next start finds it
     running = drain().finally(() => {
       running = null;
       if (queue.length && !closed) kick();

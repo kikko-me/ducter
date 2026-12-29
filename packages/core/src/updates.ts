@@ -210,7 +210,7 @@ export function createUpdates(d: UpdatesDeps): Updates {
   (watch as any)?.unref?.();
   (watchEnd as any)?.unref?.();
 
-  /** D-PENDING-UPDATER: started by a night. One that found something under way didn't fail: it was not its time, and nothing is said. */
+  /** D1232: started by a night. One that found something under way didn't fail: it was not its time, and nothing is said. */
   const nights = new Set<string>();
   const notNow = (id: string, reason: UpdateReason | undefined): boolean => {
     if (reason !== "busy" || !nights.has(id)) return false;

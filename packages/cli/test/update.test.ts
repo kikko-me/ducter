@@ -213,7 +213,7 @@ test("a Windows worker exits for its restart after the swap", async () => {
   expect(sent[0]).toMatchObject({ t: "res", ok: true, result: { ok: true } });
 });
 
-test("D-PENDING-UPDATER: a turn that is still going holds a worker's restart at night, in a process of its own no less; a tap waits two minutes for it", async () => {
+test("D1232: a turn that is still going holds a worker's restart at night, in a process of its own no less; a tap waits two minutes for it", async () => {
   for (const [night, turning, kept, asking] of [[true, 1, 0, 0], [true, 0, 1, 0], [true, 1, 1, 1], [true, 1, 1, 2], [false, 1, 1, 0]] as const) {
     let t = 0;
     let settled: unknown;

@@ -504,9 +504,9 @@ interface TaskRt {
   opening?: { id: string; text: string };
   /** D1155: what the open session was to hear first, when a Stop or a move came before any words. */
   unsaid?: { seed: string; after: boolean };
-  /** D-PENDING-UPDATER: since when its agent waits for the answer to a permission question. */
+  /** D1232: since when its agent waits for the answer to a permission question. */
   askedAt?: number;
-  /** D-PENDING-UPDATER: its words wait until the update's rest is over. */
+  /** D1232: its words wait until the update's rest is over. */
   rests?: Promise<void>;
   /** D1155: Stops asked for and not yet through, the first one first. */
   stopsAsked?: AskedStop[];
@@ -1377,7 +1377,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   }
 
   /**
-   * D-PENDING-UPDATER: the agent's process went with that question open, so no answer can reach it any more. The card
+   * D1232: the agent's process went with that question open, so no answer can reach it any more. The card
    * closes, and the agent, opened again, hears that nobody answered and asks once more. False: none was open.
    */
   function lostAsk(t: TaskRt): boolean {
@@ -1390,7 +1390,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   }
 
   /**
-   * D-PENDING-UPDATER: a turn of Ducter's own that comes while an update may stop this process waits here (words in the
+   * D1232: a turn of Ducter's own that comes while an update may stop this process waits here (words in the
    * list wait there: notYet's "rests"). False: cancelled or stopped meanwhile, so it isn't sent. What it was to
    * say waits in the list, with its pictures: on the Log, so the next start of Ducter has it too.
    */
@@ -1883,7 +1883,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const not = setAside(t);
     if (not) return not;
     if (core.stalls?.paused(t.id)) return "paused"; // D1164: until the person's word, which ends it as it is logged
-    const rest = core.resting?.(); // D-PENDING-UPDATER
+    const rest = core.resting?.(); // D1232
     if (rest) {
       if (!t.rests) void (t.rests = rest).then(() => ((t.rests = undefined), drain(t)));
       return "rests";

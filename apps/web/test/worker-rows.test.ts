@@ -128,7 +128,7 @@ describe("per-computer agents in New tasks", () => {
     }
   });
 });
-describe("a Ducter in a container that updates itself at night (D-PENDING-UPDATER)", () => {
+describe("a Ducter in a container that updates itself at night (D1232)", () => {
   const nas = (nightly: object, more = {}) => device({ name: "NAS", update: { current: "0.1.340", latest: "0.1.341", available: true, how: "image", nightly: { lookedAt: "2026-12-29T04:17:00Z", ...nightly }, ...more } });
   const missed = { missed: { nights: 3, why: "busy" } };
   test("nothing is owed until nights went by without, and never the shared block's line too", async () => {

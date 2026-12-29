@@ -3904,7 +3904,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // holds its sweeps and doorbells, the chat apps stop polling (their cursors are written), and a
   // new task is refused. Running turns are reported, never killed; the CLI waits for them or asks.
   const runningTasks = () => tasks.list().filter((c) => c.attention === "working" || c.attention === "queued").map((c) => ({ taskId: c.taskId, title: c.title }));
-  // Held for a move, or (D-PENDING-UPDATER) for the moment between "nothing would be cut" and the stop: once, whoever asks.
+  // Held for a move, or (D1232) for the moment between "nothing would be cut" and the stop: once, whoever asks.
   const heldFor = new Set<"move" | "update">();
   const holdWork = (why: "move" | "update") => {
     if (heldFor.size === 0) {
@@ -3964,7 +3964,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return { frozen, running: runningTasks() };
     },
   };
-  // D-PENDING-UPDATER: nothing new starts between the updater's yes and the stop. The words are on the Log all the while.
+  // D1232: nothing new starts between the updater's yes and the stop. The words are on the Log all the while.
   let resting = false;
   let rested: (() => void)[] = [];
   api.resting = () => (resting ? new Promise<void>((r) => rested.push(r)) : undefined);
@@ -4457,7 +4457,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     ...(u.criticalWaitMs !== undefined ? { criticalWaitMs: u.criticalWaitMs } : {}),
   });
   updatesRef = updates;
-  // D-PENDING-UPDATER: only in the image is there anything beside it that asks.
+  // D1232: only in the image is there anything beside it that asks.
   const updater: Updater | undefined =
     selfHow === "image" ? createUpdater({ dataDir, version, clock, busy: () => cutNow(true), rest: setResting, newer: () => compareVersions(release.latest()?.version ?? version, version) > 0 }) : undefined;
   // research/244 rule 6: a held update note is said at the next quiet gap, not only at a hello.

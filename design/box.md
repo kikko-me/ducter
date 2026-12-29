@@ -226,7 +226,7 @@ services:
   is why the Mac stays on as a computer that does tasks. No Docker socket is ever asked for: it would hand a
   task the whole NAS, only to save one line at an update.
 
-## Updating itself at night (D-PENDING-UPDATER)
+## Updating itself at night (D1232)
 
 *Who:* someone who put Ducter on a NAS and doesn't want to go back to a terminal for every version. *What they feel:*
 before, a line to run each time; after, nothing: it was new in the morning, and nothing of theirs was cut. *How it
