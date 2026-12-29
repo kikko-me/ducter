@@ -123,7 +123,7 @@ describe("D598: a hand-off on this home", () => {
     expect(fc.events.filter((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).local && (e.body as Bodies["bridge_msg"]).direction === "out")).toHaveLength(2);
   }, 20_000);
 
-  test("D1217: in one turn with the person's own words, own work passed on has no mark; a marked maker's work keeps it", async () => {
+  test("D1217: in one turn with the person's own words, own work passed on has no mark; a marked maker's work keeps it, in the turn after theirs (D1238)", async () => {
     for (const mark of [undefined, { from: ["web" as const] }]) {
       const inputs: string[] = [];
       let free!: () => void;
@@ -144,7 +144,8 @@ describe("D598: a hand-off on this home", () => {
       free();
       await partner.idle();
       await settle();
-      expect(inputs.some((x) => x.includes("进展如何") && /message local-/.test(x))).toBe(true);
+      const at = [inputs.findIndex((x) => x.includes("进展如何")), inputs.findIndex((x) => /message local-/.test(x))];
+      expect(at).toEqual(mark ? [1, 2] : [1, 1]);
       expect(fr.opened).toHaveLength(1);
       expect(fr.opened[0]!.untrusted).toEqual(mark as never);
     }
