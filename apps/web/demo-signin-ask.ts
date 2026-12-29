@@ -8,12 +8,26 @@
 //   its where line's reason 你说过 taobao.com 都直接用你的 Chrome.
 // The card is put up the way browser_ask_sign_in puts it (the same report); the move is written as
 // the runner writes it. Nothing leaves this machine.
+// DEMO_STAGE=refused | asleep | missing | signedout | alone (D1235): the same card once Taobao
+//   turned hel's browser away: the MacBook awake, asleep, without an agent that has the person's Chrome,
+//   with that agent signed out, or not there. step: a slider, named as what it is; again: it came straight
+//   back; via: refused at Google on the way in; key: asleep, and all the work is after is a key.
+// DEMO_STAGE=sites: the ask, with Signed-in sites holding one of each state.
 //   DUCTER_CHROME=<Chrome for Testing> DUCTER_PORT=7506 DUCTER_DATA_DIR=<scratch> DEMO_LANG=zh [DEMO_STAGE=after] bun apps/web/demo-signin-ask.ts
 import { startCore, stubRunner } from "./demo-core.ts";
+import { whereWords } from "@ducter/core/src/browser/tools.ts";
 import { noOo } from "./demo-oo.ts";
 
 const zh = (process.env.DEMO_LANG ?? "zh") === "zh";
 const after = process.env.DEMO_STAGE === "after";
+const stage = process.env.DEMO_STAGE ?? "ask";
+const way = stage === "asleep" || stage === "missing" || stage === "alone" ? stage : stage === "signedout" ? "missing" : stage === "key" ? "asleep" : "move";
+const why = stage === "again" ? "again" : ["ask", "sites", "step", "key"].includes(stage) ? "needs" : "refused";
+const facts = {
+  ...(stage === "step" || stage === "again" ? { step: zh ? "拖动滑块完成验证" : "Drag the slider to show you're human" } : {}),
+  ...(stage === "via" ? { via: "Google" } : {}),
+  ...(stage === "key" ? { gets: "key" as const } : {}),
+};
 const MAC = "MacBook";
 process.env.DUCTER_BROWSER_DRIVER = "ducter";
 const core = startCore({
@@ -55,6 +69,15 @@ ws.send(
 );
 await Bun.sleep(100);
 
+if (stage === "sites" && core.ducterBrowser) {
+  const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+  core.ducterBrowser.sites.list = async () => [
+    { site: "github.com", signedInAt: ago(2), cookies: 12, state: "seen" },
+    { site: "xiaohongshu.com", signedInAt: ago(5), cookies: 9 },
+    { site: "taobao.com", signedInAt: ago(0.1), cookies: 4, state: "refused" },
+    { site: "appstoreconnect.apple.com", signedInAt: ago(9), cookies: 0 },
+  ];
+}
 const log = core.log;
 const ask = zh ? "查一下这个商品最近三个月的价格，顺便看看评价 https://item.taobao.com/item.htm?id=7316580424" : "Look up this item's price over the last three months, and read its reviews too https://item.taobao.com/item.htm?id=7316580424";
 const u = log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: ask } });
@@ -69,24 +92,16 @@ ev({ role: "assistant", text: zh ? "打开了商品页，价格曲线要登录�
 await Bun.sleep(30);
 
 if (!after) {
-  const W = zh
-    ? { q: "要登录 taobao.com。换到 MacBook 上你已登录的 Chrome 接着做？", go: "换过去", hold: "我在这里登录" }
-    : { q: "This needs you signed in to taobao.com. Continue on MacBook, in your Chrome where you're signed in?", go: "Move it there", hold: "I'll sign in here" };
+  // The very words the tool puts on the card.
+  const said = whereWords(zh ? "zh" : "en", { site: "taobao.com", to: way === "alone" ? "" : MAC, here: "hel", way, why, ...facts, ...(stage === "signedout" ? { agent: "Codex" } : {}) });
+  const W = { q: said.text, go: said.go, hold: said.hold };
   log.append({
     stream: "task:t506",
     origin: "task",
     kind: "report",
-    body: { taskId: "t506", state: "needs_input", summary: W.q, questions: [{ id: "sign_in_where", text: W.q, blocking: true, default: W.go, reversible: false, signInWhere: { site: "taobao.com", url: "https://login.taobao.com/", to: MAC, hold: W.hold } }], evidence: [] },
+    body: { taskId: "t506", state: "needs_input", summary: W.q, questions: [{ id: "sign_in_where", text: W.q, blocking: true, default: W.go, reversible: false, signInWhere: { site: "taobao.com", url: "https://login.taobao.com/", to: way === "alone" ? "" : MAC, ...(way === "move" ? {} : { way }), ...(why === "refused" ? { refused: true as const } : {}), ...facts, hold: W.hold } }], evidence: [] },
   });
   core.tasks.setState("t506", "needs_you", "hot");
-  await Bun.sleep(50);
-  const d = log.read({ stream: "channel", kinds: ["decision"], limit: 5 }).map((e) => e.body as { decisionId: string; signInWhere?: unknown }).find((b) => b.signInWhere)!;
-  log.append({
-    stream: "channel",
-    origin: "partner",
-    kind: "ai_msg",
-    body: { text: zh ? "价格曲线要登录淘宝才看得到。你 MacBook 上的 Chrome 已经登录着，换过去接着做？" : "The price chart needs you signed in to Taobao. Your MacBook's Chrome already is: carry on there?", decisionId: d.decisionId },
-  });
 } else {
   // As the runner's moveTask writes it (D505 and its rev.): the place there, who and why, the move line.
   log.append({ stream: "task:t506", origin: "user", kind: "task_open", body: { ...open, place: { kind: "browser", device: MAC, profile: "default" } } as never });

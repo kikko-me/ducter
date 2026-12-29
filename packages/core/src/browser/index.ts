@@ -85,6 +85,8 @@ export interface DucterBrowserOptions extends HostOptions {
   media?: () => { put(bytes: Uint8Array, o?: { name?: string }): MediaRef } | undefined;
   /** D505: a sign-in the person already has on another awake computer (the loadout's). */
   signInElsewhere?: SignInElsewhere;
+  /** The browser profile a task that isn't running works in, its computer's included. */
+  profileOf?: (taskId: string) => string | undefined;
   /** D505 (rev.): the sites whose sign-ins go straight to the person's own Chrome (Settings' chromeSites). */
   chromeSites?: BrowserToolsDeps["chromeSites"];
   /** D840: a proxy's password kept on the home (Passwords & cards), for the browser's launch only. */
@@ -128,9 +130,9 @@ export function createDucterBrowser(o: DucterBrowserOptions): DucterBrowser {
     return h;
   });
   const notes = createBrowserNotes();
-  const live = createLive({ host, decisions: o.decisions, tasks: o.tasks as LiveDeps["tasks"], persona: o.persona, notes, ...(o.tell ? { tell: o.tell } : {}) });
+  const live = createLive({ host, decisions: o.decisions, tasks: o.tasks as LiveDeps["tasks"], persona: o.persona, notes, ...(o.tell ? { tell: o.tell } : {}), turnedAway: (...a) => tools.turnedAway(...a), ...(o.profileOf ? { profileOf: o.profileOf } : {}) });
   const sites = createSites(host);
-  registerBrowserTools({ ...(o.cantStart ? { cantStart: o.cantStart } : {}), ...(o.works ? { works: o.works } : {}), mcp: o.mcp, host, log: o.log, tasks: o.tasks as any, notes, ...(o.scrub ? { scrub: o.scrub } : {}), ...(o.signInWhy ? { signInWhy: o.signInWhy } : {}), ...(o.mayPay ? { mayPay: o.mayPay } : {}), ...(o.media ? { media: o.media } : {}), ...(o.signInElsewhere ? { signInElsewhere: o.signInElsewhere } : {}), ...(o.chromeSites ? { chromeSites: o.chromeSites } : {}) });
+  const tools = registerBrowserTools({ ...(o.cantStart ? { cantStart: o.cantStart } : {}), ...(o.works ? { works: o.works } : {}), ...(o.tell ? { tell: o.tell } : {}), mcp: o.mcp, host, log: o.log, tasks: o.tasks as any, notes, ...(o.scrub ? { scrub: o.scrub } : {}), ...(o.signInWhy ? { signInWhy: o.signInWhy } : {}), ...(o.mayPay ? { mayPay: o.mayPay } : {}), ...(o.media ? { media: o.media } : {}), ...(o.signInElsewhere ? { signInElsewhere: o.signInElsewhere } : {}), ...(o.chromeSites ? { chromeSites: o.chromeSites } : {}), ...(o.profileOf ? { profileOf: o.profileOf } : {}) });
   const fns = new Set<() => void>();
   const changed = () => fns.forEach((f) => f());
   let installing: Promise<InstallResult> | undefined;

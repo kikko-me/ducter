@@ -182,6 +182,10 @@ export function standInForward(answer: string, quote: string): string {
   return `Ducter answered this for the user from what they already said ("${quote.slice(0, 300)}"): ${answer}\nIt is labeled as answered for them where it shows, and they can take it back; if they do, you'll be told. Go on with it.`;
 }
 
+/** D1235: what a task does with a page the person hands back (model-visible). */
+const SIGN_IN_CHECK =
+  "If it shows them signed in, call browser_sign_in_result {account_shown} with the words on the page that show it, and carry on. If the site turned this browser away, or its check still stands, call browser_sign_in_result {turned_away} with what it says: Ducter takes it from there. Never look for another way round it.";
+
 export function forwardText(d: Bodies["decision"], r: Bodies["decision_resolved"]): string {
   // D780: Ducter takes the step itself on this Go (takeStep); the task hears that now, and what came of it next.
   if (r.option === "go" && d.untrusted?.step) return untrustedGoText(d.goLabel, d.untrusted.step);
@@ -228,9 +232,9 @@ export function forwardText(d: Bodies["decision"], r: Bodies["decision_resolved"
   if (r.option === "hold" && d.checkout)
     return `The user isn't buying now (先不买 / Not now). Leave the cart and the page as they are, press nothing, and report done in one line: it stopped at the checkout on ${d.checkout.site} and the cart is kept.`;
   if (r.option === "go" && d.signIn?.step)
-    return `The user says they did the step on ${d.signIn.site} themselves (${d.signIn.step.slice(0, 120)}); you saw nothing of it. browser_read the page to check, then carry on.`;
+    return `The user says they did the step on ${d.signIn.site} themselves (${d.signIn.step.slice(0, 120)}); you saw nothing of it. browser_read the page to check. ${SIGN_IN_CHECK}`;
   if (r.option === "go" && d.signIn)
-    return `The user says they're signed in to ${d.signIn.site} in Ducter's browser (they did it themselves; you saw nothing of it). browser_read the page to check, then carry on.`;
+    return `The user says they're signed in to ${d.signIn.site} in Ducter's browser (they did it themselves; you saw nothing of it). That is their word: browser_read the page to check. ${SIGN_IN_CHECK}`;
   // D1156: 再用 1Password 试一次 / Try 1Password again, or their own words on that card.
   if (r.option === "reply" && d.signIn?.onePassword)
     return `${r.text ?? ""}\n(Their reply to the sign-in card for ${d.signIn.site}. If they want 1Password tried again, call saved_list, then browser_fill with that site's handle; otherwise do what they say.)`;
@@ -481,7 +485,7 @@ export function createDecisions(opts: {
           // in here); unanswered it waits, no countdown (reversible, a Hold default with no time).
           // D599: a one-time-code sign-in: no default, never on its own; Go is only the new code once it ran out.
           ...(q.deviceSignIn ? { deviceSignIn: q.deviceSignIn, goLabel: "Get a new code", defaultOption: "hold" as const, reversible: false } : {}),
-          ...(q.signInWhere ? { signInWhere: { site: q.signInWhere.site, url: q.signInWhere.url, to: q.signInWhere.to }, goLabel: q.default?.trim() || "Move it there", defaultOption: "hold" as const, reversible: true, ...(q.signInWhere.hold ? { holdLabel: q.signInWhere.hold } : {}) } : {}),
+          ...(q.signInWhere ? { signInWhere: { site: q.signInWhere.site, url: q.signInWhere.url, to: q.signInWhere.to, ...(q.signInWhere.way ? { way: q.signInWhere.way } : {}), ...(q.signInWhere.refused ? { refused: true as const } : {}), ...(q.signInWhere.via ? { via: q.signInWhere.via } : {}), ...(q.signInWhere.step ? { step: q.signInWhere.step } : {}), ...(q.signInWhere.gets ? { gets: q.signInWhere.gets } : {}) }, direct: true as const, goLabel: q.default?.trim() || "Move it there", defaultOption: "hold" as const, reversible: true, ...(q.signInWhere.hold ? { holdLabel: q.signInWhere.hold } : {}) } : {}),
           // D238: may it use the person's own phone now: no default ever (silence never lends a phone).
           ...(q.handset ? { handset: q.handset, goLabel: "Go", defaultOption: "hold" as const } : {}),
           // D437: what another AI found in what this Go sends: still open, said on the card plainly;

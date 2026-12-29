@@ -110,7 +110,7 @@ card must bring you back.
       facts settle goes in place.device; with neither, leave it out and Ducter picks.
       For work on the web (look something up, check a page or site, fill a form), pass
       {kind:"browser", profile:"default"} and needs {browse:true}; when it needs the user's
-      own sign-ins (their orders, their account) add signedIn:true and the site's domain
+      own sign-ins (their orders, their account) or a new account, add signedIn:true and the site
       (淘宝: taobao.com). A Mac app: needs.app; a phone app: place none, needs.phone
       "ducter" (Ducter's: 用你的手机, a fresh one) or "mine" (the user's); long work: needs.long.
       The ack says where

@@ -475,7 +475,12 @@ func (a *App) tableItems(rows []*store.Task) []tableItem {
 		}
 	}
 	for _, ts := range rounds {
-		sort.SliceStable(ts, func(i, j int) bool { return lastChange(ts[i]).After(lastChange(ts[j])) })
+		sort.SliceStable(ts, func(i, j int) bool {
+			if wi, wj := a.atWork(ts[i]), a.atWork(ts[j]); wi != wj {
+				return wi // the round at work speaks for its Auto (D1234)
+			}
+			return lastChange(ts[i]).After(lastChange(ts[j]))
+		})
 	}
 	var out []tableItem
 	for _, x := range rows {
@@ -615,7 +620,7 @@ func (a *App) tableRowMenu(c *ui.Context, task *store.Task) func(m *ui.Menu) {
 	return func(m *ui.Menu) {
 		if m.Item(a.L.T("onhand.keys.open")).Shortcut(0, ui.KeyEnter).Chosen() {
 			a.oh.focus, a.oh.walked = task.ID, task.ID
-			a.OpenTask(task.ID)
+			a.openWork(task.ID)
 		}
 		if m.Item(a.L.T("onhand.keys.pick")).Shortcut(0, ui.KeyX).Chosen() {
 			a.tablePick(task.ID)
@@ -733,7 +738,7 @@ func (a *App) tableLine(c *ui.Context, it tableItem, sh tableShape, at rowAt) {
 		a.tablePick(task.ID)
 	default:
 		a.oh.focus, a.oh.walked = task.ID, task.ID
-		a.OpenTask(task.ID)
+		a.openWork(task.ID)
 	}
 }
 
@@ -805,6 +810,15 @@ func (a *App) tableSections(items []tableItem, full store.Board) []tableSection 
 	return slices.DeleteFunc(out, func(s tableSection) bool { return len(s.items) == 0 })
 }
 
+// withoutResting leaves out an Auto's rounds that only wait: at rest, the Auto is on its page and not among
+// what is on its way (D1234).
+func (a *App) withoutResting(rows []*store.Task) []*store.Task {
+	rounds := a.roundIDs()
+	return slices.DeleteFunc(slices.Clone(rows), func(x *store.Task) bool {
+		return rounds[x.ID] && !a.atWork(x) && !a.waitsForYou(x) && a.signOf(x) != signFailed && !finishedAtt(x.Attention())
+	})
+}
+
 // projectSection is the project a task stands under by project; one whose project has no row of its
 // own (hidden, or never started) still stands under its name.
 func (a *App) projectSection(groups []lensGroup, x *store.Task) (key, name string) {
@@ -845,7 +859,7 @@ func (a *App) onHandProjects(c *ui.Context, full, b store.Board) {
 		a.listSection(c, "needs", a.L.T("lane.needs_you"), cards)
 	}
 	var secs []tableSection
-	for _, it := range a.tableItems(a.tableRows(tableTasks(b), protocol.TaskFilter{}, "", "", "")) {
+	for _, it := range a.tableItems(a.withoutResting(a.tableRows(tableTasks(b), protocol.TaskFilter{}, "", "", ""))) {
 		if it.sub {
 			continue // an Auto's earlier rounds are on its page
 		}
@@ -865,17 +879,20 @@ func (a *App) onHandProjects(c *ui.Context, full, b store.Board) {
 	}
 	sort.SliceStable(secs, func(i, j int) bool { return place(secs[i].key) < place(secs[j].key) })
 	for _, s := range secs {
-		var asks, open, done []*store.Task
+		var asks, open, autos, done []*store.Task
 		for _, it := range s.items {
 			switch x := it.task; {
 			case a.S.PendingDecision(x.ID) != nil:
 				asks = append(asks, x)
 			case a.signOf(x) == signDone:
 				done = append(done, x)
+			case it.keep != nil && a.atWork(x):
+				autos = append(autos, x) // after the tasks (D1234)
 			default:
 				open = append(open, x)
 			}
 		}
+		open = append(open, autos...)
 		folds := len(done) >= foldFrom
 		shown := !folds || a.oh.projDone[s.key]
 		if !folds {
@@ -929,7 +946,11 @@ func (a *App) onHandTable(c *ui.Context, full store.Board, w float32) {
 		filter, src = protocol.TaskFilter{}, "" // D1099: Find looks through every task
 	}
 	rows := a.tableRows(all, filter, tb.sort, strings.TrimSpace(a.oh.find), src)
-	items := a.tableItems(rows)
+	shown := rows
+	if !a.finding() && a.filterCount(true) == 0 && (tb.sort == "" || a.Local.BoardByProject()) {
+		shown = a.withoutResting(rows)
+	}
+	items := a.tableItems(shown)
 	sh := a.tableShape(items, w)
 	if a.Local.BoardByProject() {
 		sh.project = false // its heading says it

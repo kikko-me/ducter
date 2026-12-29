@@ -6,6 +6,7 @@ package views
 
 import (
 	"encoding/json"
+	"fmt"
 	"image"
 	"os"
 	"regexp"
@@ -32,6 +33,7 @@ type wayFixture struct {
 		Elsewhere map[string]string `json:"elsewhere"`
 		Never     []string          `json:"never"`
 		Count     int               `json:"count"`
+		Auto      string            `json:"auto"`
 	} `json:"want"`
 }
 
@@ -81,6 +83,11 @@ func TestInProgressRows(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
 		app, tt, f := wayApp(t, lang, 1400, 900)
 		rows := wayPart(app).rows
+		// D1234: after the tasks, the Auto at work on a round now.
+		if last := rows[len(rows)-1]; last.keep == nil || last.keep.ID != f.Want.Auto {
+			t.Fatalf("the last row is %+v, want the Auto %s", last.ref, f.Want.Auto)
+		}
+		rows = rows[:len(rows)-1]
 		if len(rows) != len(f.Want.Rows) {
 			t.Fatalf("%d rows, want %d", len(rows), len(f.Want.Rows))
 		}
@@ -103,21 +110,21 @@ func TestInProgressRows(t *testing.T) {
 		}
 		b := app.S.Board()
 		// D1152, D1154: the head says them apart, still going too, and the three add up to the count.
-		head := map[i18n.Lang]string{i18n.EN: "5 at work, 6 waiting, 1 still going. One thing needs you.", i18n.ZH: "5 个在做，6 个等结果，1 个还在进行。有一个待你处理。"}[lang]
+		head := map[i18n.Lang]string{i18n.EN: "6 at work, 6 waiting, 1 still going. One thing needs you.", i18n.ZH: "6 个在做，6 个等结果，1 个还在进行。有一个待你处理。"}[lang]
 		if got := app.headLine(b, "", app.stateCounts(b, "")); got != head {
 			t.Errorf("%s head %q, want %q", lang, got, head)
 		}
 		// D1154: the sidebar's part says how many rows it holds; the one pinned stands above it.
-		if n, head := app.wayCount(b, ""), wayPart(app).n; n != f.Want.Count || head != len(rows) || head != n-1 {
+		if n, head := app.wayCount(b, ""), wayPart(app).n; n != f.Want.Count || head != len(rows)+1 || head != n-1 {
 			t.Errorf("%s: %d on the way, %d on the sidebar's head, want %d", lang, n, head, f.Want.Count)
 		}
-		if want := app.L.T("sidebar.way"); !hasText(tt, want) || !hasText(tt, strconv.Itoa(len(rows))) {
-			t.Errorf("%s: the head does not say %s %d", lang, want, len(rows))
+		if want := app.L.T("sidebar.way"); !hasText(tt, want) || !hasText(tt, strconv.Itoa(len(rows)+1)) {
+			t.Errorf("%s: the head does not say %s %d", lang, want, len(rows)+1)
 		}
 	}
 }
 
-// It stands after 置顶 (D1154); a task in it stands nowhere else but in 置顶; an Auto's rounds are no rows.
+// It stands after 置顶 (D1154); a task in it stands nowhere else but in 置顶; an Auto at rest is no row.
 func TestInProgressStandsOnce(t *testing.T) {
 	app, _, f := wayApp(t, i18n.EN, 1400, 900)
 	where := map[string]string{}
@@ -161,7 +168,7 @@ func TestInProgressHoldsStill(t *testing.T) {
 	app, tt, f := wayApp(t, i18n.EN, 1400, 900)
 	ids := func() (out []string) {
 		for _, r := range wayPart(app).rows {
-			out = append(out, r.task.ID)
+			out = append(out, r.ref.ID)
 		}
 		return
 	}
@@ -190,17 +197,31 @@ func TestInProgressHoldsStill(t *testing.T) {
 	}
 }
 
-// Past eight, n more; one task alone has no head; no key or drag reorders the part.
+// Past eight, what waits is n more, and what is at work stays (D1234); one task alone has no head; no key or drag reorders the part.
 func TestInProgressFoldsAndKeepsItsOrder(t *testing.T) {
-	app, tt, _ := wayApp(t, i18n.EN, 1400, 900)
-	if !hasText(tt, "3 more") || hasText(tt, "Update openssl to 3.5.2") {
-		t.Errorf("eleven rows do not fold to eight: %q", tt.Texts())
+	app, tt, f := wayApp(t, i18n.EN, 1400, 2400)
+	if slices.Contains(tt.Texts(), "1 more") || !hasText(tt, "Update Node to 24") {
+		t.Errorf("one wait past eight is a fold of one: %q", tt.Texts())
 	}
-	if err := tt.Click("3 more"); err != nil {
+	oh := f.OnHand
+	i := slices.IndexFunc(oh.Tasks, func(x protocol.TaskCard) bool { return x.TaskID == "search" })
+	j := slices.IndexFunc(oh.Waiters, func(x protocol.Waiter) bool { return x.TaskID == "search" })
+	for n := range 3 { // three more that wait
+		x, w := oh.Tasks[i], oh.Waiters[j]
+		x.TaskID = fmt.Sprintf("more%d", n)
+		w.TaskID, w.WaiterID = x.TaskID, "w-"+x.TaskID
+		oh.Tasks, oh.Waiters = append(oh.Tasks, x), append(oh.Waiters, w)
+	}
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	sbSettle(tt)
+	if !hasText(tt, "4 more") || hasText(tt, "Update Node to 24") || !hasText(tt, "Update openssl to 3.5.2") {
+		t.Errorf("what waits past eight does not fold, or what is at work does: %q", tt.Texts())
+	}
+	if err := tt.Click("4 more"); err != nil {
 		t.Fatal(err)
 	}
 	sbSettle(tt)
-	if !hasText(tt, "Dependency updates") || !hasText(tt, "Update openssl to 3.5.2") {
+	if !hasText(tt, "Dependency updates") || !hasText(tt, "Update Node to 24") {
 		t.Error("n more does not open the rest")
 	}
 	one := []sbPart{{key: "inprogress", rows: make([]sbItem, 1)}}

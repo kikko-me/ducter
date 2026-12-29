@@ -30,6 +30,9 @@ import type { AccountUsage } from "@ducter/protocol";
 import type { AgentLimit } from "./agent-limits.ts";
 import { overReserve, sameModelRoutes } from "./routes.ts";
 
+/** The agents that can have Chrome tools of their own (devices.ts). */
+const CHROME_AGENTS = ["codex", "claude-code"];
+
 /** A hidden channel note of a switch (clients skip job_status ids with this prefix). */
 export const BODY_NOTE_PREFIX = "body_";
 /** The note that wakes the partner to offer a rule (core.ts triggersPartner). */
@@ -83,7 +86,7 @@ export interface Loadout {
    * `asleep`: one could, but it is asleep. Undefined: nowhere else; the sign-in card stays.
    */
   // D505 (rev.): move({ always }): the site (as remembered) is on the person's straight-to-Chrome list; the move line says so.
-  signInElsewhere(taskId: string, site: string, runner: Runner | undefined): Promise<{ to: string; uses: "chrome" | "ducter"; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> } | { asleep: string } | undefined>;
+  signInElsewhere(taskId: string, site: string, runner: Runner | undefined, how?: { refused?: boolean }): Promise<{ to: string; uses: "chrome" | "ducter"; move(o?: { always?: string }): Promise<{ ok: boolean; message?: string }> } | { asleep: string } | { missing: string; signIn?: string } | undefined>;
   /** D372: the built-in default per kind of work on the home (the Partner page's rules list). */
   defaults(): Promise<KindDefault[]>;
   /**
@@ -95,6 +98,8 @@ export interface Loadout {
   stop(): void;
 }
 
+const isHere = (c: Computer, place: Place) => ((d) => (d && d !== "local" ? c.id === d || c.name === d : c.home))("device" in place ? place.device : undefined);
+
 export function createLoadout(o: {
   log: LogStore;
   tasks: CoreRegistry;
@@ -105,6 +110,8 @@ export function createLoadout(o: {
   devices: () => DevicesView | undefined;
   /** D157: the sites Ducter's own browser on a computer is signed in to. */
   sites?: (deviceId: string) => string[];
+  /** D1235: and the ones the person only said so of. */
+  saidSites?: (deviceId: string) => string[];
   /** D202: each agent's models on each computer, to check an effort against the chosen model. */
   models?: ModelCatalog;
   /** D238: the person's own phone is added (用这台手机): work on a phone app can run on any computer. */
@@ -138,7 +145,7 @@ export function createLoadout(o: {
     clients = f.reach?.clients;
     // D538: each computer's heavy tasks at work or starting now, beside its measured memory.
     const heavy = heavyOn();
-    const comps = computersOf(f.devices, o.sites).map((c) => (heavy.get(c.id) ? { ...c, heavyNow: heavy.get(c.id)! } : c));
+    const comps = computersOf(f.devices, o.sites, o.saidSites).map((c) => (heavy.get(c.id) ? { ...c, heavyNow: heavy.get(c.id)! } : c));
     const which = whichPhone(needs);
     // D251: Ducter's own phone only where it is on (用手机); the person's phone never stands in.
     if (which === "ducter") return comps;
@@ -441,22 +448,38 @@ export function createLoadout(o: {
       });
     },
 
-    async signInElsewhere(taskId, site, runner) {
+    async signInElsewhere(taskId, site, runner, how) {
       const card = o.tasks.get(taskId);
       if (!card || !runner?.moveTask || card.place.kind === "folder" || card.place.kind === "repo") return undefined;
       const open = o.log.read({ stream: taskStream(taskId), kinds: ["task_open"], limit: 1000 }).at(-1)?.body as Bodies["task_open"] | undefined;
-      const comps = await computers(open?.needs);
-      if (!comps || comps.length < 2) return undefined;
+      // A computer the person ruled out for this work is never offered.
+      const every = await computers(open?.needs);
+      const comps = every?.filter((c) => allowedBy(open?.bound, c.home ? "local" : c.id) || isHere(c, card.place));
+      if (!comps?.length) return undefined;
       // D1218: not a computer where this work's agents are switched off, so another that may take it
       // is not hidden behind it, and one asleep is never waited for in vain.
       const all = await api.candidates(taskId, { every: true });
       const off = (id: string) => ((there) => there.some((x) => x.blocked === "off") && !there.some((x) => !x.blocked))(all.filter((x) => x.device === id));
-      const r = signInRoute({ computers: comps.filter((c) => !off(c.id)), here: card.place.device || "local", site, ...(open?.needs?.buy ? { buy: true } : {}) });
+      // The person's Chrome is reached only by an agent that has it there: one that can take this work.
+      const can = (c: Computer, harness: string) => !c.web?.agents || c.web.agents.includes(harness);
+      const rowsOf = (c: Computer) => all.filter((x) => x.device === c.id && (c.web?.agents ?? []).includes(x.harness));
+      const inChrome = comps
+        // Agents with their Chrome there, none of which may take this work now (a rule, a limit) and not for want of a sign-in: nothing is missing there to mend.
+        .filter((c) => !off(c.id) && (c.home || !c.web?.agents?.length || rowsOf(c).some((x) => !x.blocked || x.blocked === "signed_out")))
+        .map((c) => (c.web?.where === "chrome" && c.web.agents ? { ...c, web: { ...c.web, agents: c.web.agents.filter((h) => all.some((x) => x.device === c.id && x.harness === h && !x.blocked)) } } : c));
+      const r = signInRoute({ computers: inChrome, here: card.place.device || "local", site, ...(open?.needs?.buy ? { buy: true } : {}), ...(how?.refused ? { refused: true } : {}) });
       if (!r) return undefined;
       if ("asleep" in r) return { asleep: r.asleep.name };
+      if ("missing" in r) {
+        // What is missing there may be only a sign-in: of an agent that has their Chrome, or of all that could.
+        const could = all.filter((x) => x.device === r.missing.id && CHROME_AGENTS.includes(x.harness));
+        const out = could.find((x) => x.blocked === "signed_out");
+        const ready = could.some((x) => !x.blocked);
+        return { missing: r.missing.name, ...(out && !ready ? { signIn: harnessName(out.harness) } : {}) };
+      }
       const to = r.to;
       // The same agent and model there when it can; else the best one there (D157's ranking).
-      const rows = all.filter((x) => x.device === to.id && !x.blocked && !x.waits);
+      const rows = all.filter((x) => x.device === to.id && !x.blocked && !x.waits && (r.uses !== "chrome" || can(to, x.harness)));
       const c = rows.find((x) => x.harness === card.harness && (x.model ?? "") === (card.model ?? "")) ?? rows.find((x) => x.harness === card.harness) ?? rows[0];
       if (!c) return undefined;
       const here = comps.find((x) => (card.place.device && card.place.device !== "local" ? x.id === card.place.device || x.name === card.place.device : x.home));
@@ -477,7 +500,7 @@ export function createLoadout(o: {
               jobId: `${BODY_NOTE_PREFIX}${taskId}_${Date.now().toString(36)}`,
               taskId,
               state: "done",
-              text: `this task needed the user signed in to ${site}; ${here?.name ?? "the home"} has none of their sign-ins, so Ducter moved it to ${to.name}, where ${r.uses === "chrome" ? "their own Chrome is" : "Ducter's own browser is"} signed in already (${harnessName(c.harness)}). Nothing was typed on ${here?.name ?? "the home"}, and their sign-ins stay on ${to.name}.${always ? ` The user said ${always} goes straight to their Chrome (they take it back in Settings, under Web: 移除 / Remove; then the next sign-in there asks again).` : ""} The task's own line already says so: mention it only if the user asks why it moved.`,
+              text: `this task needed the user signed in to ${site}; ${here?.name ?? "the home"} has none of their sign-ins, so Ducter moved it to ${to.name}, ${r.uses === "chrome" ? "to go on in their own Chrome" : "where Ducter's own browser is signed in already"} (${harnessName(c.harness)}). Nothing was typed on ${here?.name ?? "the home"}, and their sign-ins stay on ${to.name}.${always ? ` The user said ${always} goes straight to their Chrome (they take it back in Settings, under Web: 移除 / Remove; then the next sign-in there asks again).` : ""} The task's own line already says so: mention it only if the user asks why it moved.`,
             } as Bodies["job_status"],
           });
           return { ok: true };

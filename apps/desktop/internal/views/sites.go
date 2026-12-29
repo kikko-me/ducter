@@ -246,16 +246,21 @@ func (a *App) chromeSites(c *ui.Context) {
 
 func (a *App) siteRow(c *ui.Context, site protocol.SiteView) {
 	t := a.T
-	line := a.L.T("sites.gone")
-	if site.Cookies > 0 {
-		line = a.L.T("sites.when", a.agoLong(site.SignedInAt))
+	line, act := a.L.T("sites.gone"), "sites.chrome.remove"
+	switch {
+	case site.State == "refused":
+		line = a.L.T("sites.refused")
+	case site.Cookies > 0 && site.State == "seen":
+		line, act = a.L.T("sites.when", a.agoLong(site.SignedInAt)), "sites.signout"
+	case site.Cookies > 0:
+		line, act = a.L.T("sites.unsure", a.agoLong(site.SignedInAt)), "sites.signout"
 	}
 	ui.Row(c.Key("site:"+site.Site)).Gap(t.S3).AlignItems(ui.Center).Padding(t.S2, t.S3).Radius(t.RadiusSM).Background(t.SurfaceSunken).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			uiText(c, site.Site).FontSize(t.SM).FontWeight(700).SingleLine()
-			uiText(c, line).FontSize(t.XS).TextColor(t.InkMuted)
+			uiText(c, line).FontSize(t.XS).TextColor(t.InkMuted).LineHeight(1.4)
 		})
-		if a.buttonFor(c, a.L.T("sites.signout"), site.Site, btnText, t.ControlSM, t.SurfaceSunken) {
+		if a.buttonFor(c, a.L.T(act), site.Site, btnText, t.ControlSM, t.SurfaceSunken) {
 			a.send(protocol.BrowserSitesReq{T: "browser_site_signout", Site: site.Site})
 		}
 	})

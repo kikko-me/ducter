@@ -152,6 +152,12 @@ func (a *App) onHand(c *ui.Context) {
 							if loose(lens) && a.oh.source == "" && (a.oh.filter == 0 || a.oh.filter == 2) {
 								a.callRows(c) // D193: the calls, live and today's
 							}
+							a.oh.autoOf = map[string]string{}
+							if !finding {
+								for _, x := range a.autosAtWork(lb) {
+									a.oh.autoOf[x.task.ID] = x.keep.ID
+								}
+							}
 							if listOn {
 								a.onHandTable(c, full, a.oh.listW)
 								if !column {

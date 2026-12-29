@@ -659,8 +659,9 @@ function projectWords(task: Task): string {
 export type ListItem = { task: Task; keep?: { id: string; title: string; n: number; open: boolean }; /** A round before the latest, opened under it. */ sub?: boolean };
 
 /** D1152: an Auto's rounds are one row, its latest, where the order puts that one; the rest open under
- *  it. A round that waits for the person keeps its own row. */
-export function roundsAsOne(rows: Task[], keeps: KeepSheet[], open: Set<string>): ListItem[] {
+ *  it. A round that waits for the person keeps its own row. now: the rounds at work and their Autos (D1234):
+ *  such a round leads the rest, and stands under the Auto's name even alone. */
+export function roundsAsOne(rows: Task[], keeps: KeepSheet[], open: Set<string>, now: ReadonlyMap<string, string> = new Map()): ListItem[] {
   const rounds = roundIds(keeps);
   const of = new Map<string, KeepSheet>();
   for (const k of keeps) for (const id of k.taskIds) if (rounds.has(id)) of.set(id, k);
@@ -670,11 +671,11 @@ export function roundsAsOne(rows: Task[], keeps: KeepSheet[], open: Set<string>)
     const k = of.get(x.id);
     if (k && !waitsForYou(x)) mine.set(k.id, [...(mine.get(k.id) ?? []), x]);
   }
-  for (const ts of mine.values()) ts.sort((a, b) => at(b) - at(a));
+  for (const ts of mine.values()) ts.sort((a, b) => Number(now.has(b.id)) - Number(now.has(a.id)) || at(b) - at(a));
   return rows.flatMap((task): ListItem[] => {
     const k = of.get(task.id);
     const ts = k && mine.get(k.id);
-    if (!k || !ts?.includes(task) || ts.length < 2) return [{ task }];
+    if (!k || !ts?.includes(task) || (ts.length < 2 && !now.has(task.id))) return [{ task }];
     if (ts[0] !== task) return [];
     const on = open.has(k.id);
     return [{ task, keep: { id: k.id, title: k.title, n: ts.length, open: on } }, ...(on ? ts.slice(1).map((x) => ({ task: x, sub: true })) : [])];
@@ -722,6 +723,7 @@ type RowOp = "open" | "pick" | "end" | "pause" | "move" | "reassign" | "drop";
 
 /** An Auto's one row says how many rounds it stands for, and opens them. */
 function RoundsBtn({ keep, onRounds }: { keep: NonNullable<ListItem["keep"]>; onRounds: (id: string) => void }) {
+  if (keep.n < 2) return null;
   return <Btn kind="text" size="sm" class="rounds-n" chev={!keep.open} menu={keep.open} expanded={keep.open} label={t("onhand.rounds.n", keep.n)} about={keep.title} onClick={() => onRounds(keep.id)} />;
 }
 
@@ -774,6 +776,7 @@ function ListRow(p: {
 }) {
   const task = p.it.task;
   const s = rowSays(task, { room: "list", short: !p.shape.line, headings: [p.heading ?? ""], ...p.usual });
+  if (p.it.keep) s.title = p.it.keep.title; // D1234: the Auto's one row is under the Auto's name
   // D498, D1122: a row at work says its latest step, so its history is asked for once.
   useEffect(() => void (s.mark === "working" && ensureSteps(task)), [task.id, s.mark, A.S.welcomed]);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);

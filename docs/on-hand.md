@@ -114,7 +114,8 @@ Below that, the rest:
   waiting for something (a check to pass, an email, a computer to wake up), and finished ones whose
   pull request is still open. What **you asked** for comes first, then what each Auto carries, the
   newest first. A row stays where it is while its task works, so you can find it by its place. Past
-  eight, the rest are one tap away (**3 more**). A question you put off with **Ask me later** waits
+  eight, what is waiting is one tap away (**3 more**); what is being worked on is always shown, and so is
+  an Auto while it is on a round. A question you put off with **Ask me later** waits
   here too, saying when it will ask you again; **Decide now** brings it back at once.
 - **Done today**: tasks that finished today. A task whose result is a pull request is done only
   once that pull request is merged (see below). A wait that didn't happen is listed there too with its
