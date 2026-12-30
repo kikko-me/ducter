@@ -828,9 +828,10 @@ Try it again**, **不管它，往下做 / Skip it, go on** and **后面的不做
 
 The line (core `task-groups.ts`): a task said to follow another (`task_open` `after`: that one's title or
 id; "后端让 codex 写，前端让 claude 写") is held by the home (no task, no agent), wherever each works, and opens
-when that one is done (its result back), from its unmerged branch when they share a repository, its
-brief led by what that one reported. One that fails or is put down stops what follows it, and the person
-decides. A hand-over's parts (D385) run in line by folder. Everything else runs side by side. Research and words: research/133.
+when that one is really done, from its unmerged branch when they share a repository, its brief led by
+what that one reported. When that one fails, is put down or is gone, the held one asks; when it is
+opened again as another task, the held one follows the new one. The person's words drop a held task,
+start it now or add to it (`task_send` on its id). A hand-over's parts (D385) run in line by folder. Everything else runs side by side. Research and words: research/133.
 
 D426: when one message asks for several things, the same work has three views and one state: the
 lines under the person's message in the conversation (their words, a mark, a note;
