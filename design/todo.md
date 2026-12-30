@@ -5816,6 +5816,15 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
 
+## A wait that ends when nobody can hear it, after D1251
+
+- **Come true in the seconds before the runner is up, a wait's words are lost** and its card says it works, as before D1251; one that
+  ran out then asks the person. *Trigger:* a task found standing after a restart with a wait that had fired; then the end is found again
+  from the Log (ended, and no turn since that carries it), never kept in memory.
+- **Finished again, with rounds added after its last done report:** paused rounds leave it done instead of stopped, and a wait for
+  its agent's limit goes, so the next round may meet the limit again. Rare; when a real one is seen.
+- **The repair at the start can send one done notice for old work,** where done notices are on (off by default).
+
 ## How work starts, after D1250
 
 - **The old split's code** (`GROUP_NOTE`, `groupChain`, the hold in `task_open`) can't be reached from `task_open` any more; hand-overs
