@@ -32,6 +32,8 @@ export interface Holds {
 export function createHolds(o: {
   log: LogStore;
   title: (taskId: string) => string | undefined;
+  /** Work with a list. */
+  page?: (taskId: string) => boolean;
   /** Tasks under way: one from before this whose words no longer fit is read from its start. Any other is never read. */
   live: () => string[];
   /** What was said to it, newest first (said-so-far.ts). */
@@ -77,7 +79,7 @@ export function createHolds(o: {
     const list = [...said].reverse().filter((x) => x !== w && Date.parse(x.at) <= Date.parse(w.at)).flatMap((x) => (x.pieces ?? []).map((p) => ({ word: wordId(x.text), part: p.part, text: p.text, own: x.own })));
     const last = log.read({ stream, kinds: ["report"], beforeSeq: w.seq, limit: 1 }).at(-1)?.body as Bodies["report"] | undefined;
     try {
-      const r = await ask!({ title: o.title(taskId) ?? "", ...(last ? { last: last.summary } : {}), list, message: { text: w.text, own: w.own } });
+      const r = await ask!({ ...(o.page?.(taskId) ? { page: true as const } : {}), title: o.title(taskId) ?? "", ...(last ? { last: last.summary } : {}), list, message: { text: w.text, own: w.own } });
       bad = off = 0;
       good++;
       if (!stopped) log.append({ stream, origin: "system", kind: "said_read", body: { taskId, word, at: w.at, ...r } } as never);

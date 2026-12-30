@@ -291,7 +291,7 @@ export interface WsDeps {
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
-  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean; /** Ducter answers what is said about it as a whole (front.ts). */ front(taskId: string): boolean; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
+  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
   /** D1137: after a group changed: a pin whose group holds one task or none is that task's again. */
@@ -1609,11 +1609,9 @@ export function createWsHandler(deps: WsDeps) {
           const said = (withRefs(f.text ?? "", held) + (points.length ? `\n\n${pagePointFence(points)}` : "")).trim();
           return lineQuotes.length ? `${said}\n\n${lineQuotesFence(lineQuotes, places, points.length + 1)}`.trim() : said;
         };
-        // Work with a list: Ducter answers what is said about the whole; what is said on one thing's page goes to its
-        // maker, who answers it, with the thing's name above it. A command is the builder's agent's own.
+        // Work with a list: what is said on one thing's page goes to its maker with the thing's name above it.
         const thing = typeof f.piece === "string" ? deps.taskList?.of(f.taskId)?.items.find((i) => i.id === f.piece)?.name : undefined;
-        const front = !thing && !f.text?.trimStart().startsWith("/") && !!deps.taskList?.front(f.taskId);
-        const say = (text: string) => r.send(f.taskId, thing ? `> ${thing}\n\n${text}` : text, mode, "user", f.clientId, media.length ? media : undefined, { cause: "person", ...(thing ? { thing } : {}), ...(front ? { front: true as const, asksNothing: true } : {}) });
+        const say = (text: string) => r.send(f.taskId, thing ? `> ${thing}\n\n${text}` : text, mode, "user", f.clientId, media.length ? media : undefined, { cause: "person", ...(thing ? { thing } : {}) });
         const before = taskQueue.get(f.taskId);
         let delivering: Promise<Delivery>;
         if (!before && !wanted.length && !lineQuotes.length) delivering = say(words([])).then((x) => x.delivered);

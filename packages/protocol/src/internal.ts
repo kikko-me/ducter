@@ -235,6 +235,8 @@ export interface CoreApi {
   owedWords?(taskId: string): string | undefined;
   /** Work with a list: that task says which thing it is on now, by its name. False: nothing open there is called that. */
   onThing?(taskId: string, name: string): boolean;
+  /** It has a list, or helps with work that does. */
+  hasList?(taskId: string): boolean;
   readyOnWords?(taskId: string, body: import("./index.ts").Bodies["report"]): Promise<{ said: string; left: import("./index.ts").Bodies["report"]["questions"] } | undefined>;
   /** D1222: the partner's own question, read before it is asked (core's ask-door.ts): what it hears instead, or what is new since it was last asked; undefined: ask. */
   beforeAsking?(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
@@ -1508,8 +1510,6 @@ export interface SendOpts {
   conversation?: boolean | "once";
   logged?: number;
   keep?: true;
-  /** Ducter answers these words of the person's in the work's talk (core/src/front.ts); with asksNothing they start no turn, and go first with the next one. */
-  front?: true;
   /** The thing of the list these words of theirs were said about, by its name (said_so_far's `thing`): a fact beside the words. */
   thing?: string;
 }

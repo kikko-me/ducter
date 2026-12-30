@@ -38,6 +38,8 @@ export interface PieceChange {
   pr?: string;
   /** Its maker changed it at this time, after somebody had looked: that look says nothing of it as it is now. */
   changed?: string;
+  /** Its maker says that it can't go on with it before something comes that it can't bring itself (a file on another computer, an answer, somebody else's work). false: it came. */
+  waits?: boolean;
   /** The person's messages that ask for it, by their place in the Log and which stretch of a long one: its own text is read there, word for word. */
   said?: { seq: number; part: number }[];
   /** What it is and when it is done are the person's: no session's word changes them. */
@@ -58,7 +60,8 @@ export interface PiecesWill {
 
 export interface PiecesEvent {
   taskId: string;
-  by: "read" | "person" | "ducter";
+  /** maker: whoever does it named them itself, once it had looked (`checkpoint`'s things). */
+  by: "read" | "person" | "ducter" | "maker";
   /** Everything up to this line of the Log was read. */
   upTo?: number;
   changes: PieceChange[];
@@ -76,6 +79,8 @@ export interface PiecesEvent {
   changed?: string[];
   /** The names of what the person let go, or put off: off the list until they bring it back. */
   dropped?: string[];
+  /** maker: all of them as it calls them now, in its order. */
+  named?: { id: string; name: string }[];
   will?: PiecesWill;
   /** What each of these tasks says it is on, or was started on by Ducter; no id: it spoke of something else since. */
   on?: { by: string; id?: string; at: string }[];
@@ -102,6 +107,9 @@ export interface Piece {
   pr?: string;
   /** Changed since somebody last looked. */
   changed?: string;
+  waits?: true;
+  /** gone: the person let it go, so only they bring it back. */
+  letGo?: true;
   /** How often it was ticked. */
   ticks: number;
   /** Said to be made once: said again, it is no step on. */
@@ -121,6 +129,7 @@ export interface PiecesRecord {
   pieces: Piece[];
   /** Readings in a row, up to now, that found enough for a list. */
   ripe: number;
+  named?: { id: string; name: string }[];
   will?: PiecesWill;
   /** By task: the one thing it is on, by its own word or as Ducter started it. */
   on: Record<string, { id: string; at: string }>;
@@ -142,7 +151,9 @@ export const LIST_MOST = 60;
 export const TICKS_MOST = 3;
 
 export const isOpen = (p: Pick<Piece, "state">) => p.state !== "closed" && p.state !== "gone";
-export const enough = (ps: readonly Piece[]) => ps.filter((p) => p.state !== "gone").length >= LIST_FROM && ps.filter(isOpen).length >= LIST_LEFT;
+/** When work counts as large, for the list and for how it is gone about (large-work.ts): so many things, so many of them to do. */
+export const isLarge = (things: number, left = things) => things >= LIST_FROM && left >= LIST_LEFT;
+export const enough = (ps: readonly Piece[]) => isLarge(ps.filter((p) => p.state !== "gone").length, ps.filter(isOpen).length);
 export const emptyPieces = (): PiecesRecord => ({ upTo: 0, pieces: [], ripe: 0, grew: [], on: {} });
 
 /** One line taken into the record. The same lines always give the same record. */
@@ -185,9 +196,13 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
       p.state = c.state;
       delete p.note; // said of how it stood before
       delete p.owed;
+      delete p.waits;
+      if (c.state === "gone" && e.by !== "maker") p.letGo = true;
+      else delete p.letGo;
       p.at = at;
     }
     if (c.note !== undefined) p.note = c.note;
+    if (c.waits !== undefined) c.waits ? (p.waits = true) : delete p.waits;
     if (c.owed) p.owed = c.owed;
     if (c.proof && p.state === "closed") p.proof = c.proof;
   }
@@ -197,7 +212,7 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
   const will = e.will && e.will.seq >= (r.will?.seq ?? 0) ? e.will : r.will;
   const on = { ...r.on };
   for (const x of e.on ?? []) x.id ? (on[x.by] = { id: x.id, at: x.at }) : delete on[x.by];
-  return { ...(list ? { list } : {}), ...(will ? { will } : {}), on, upTo: Math.max(r.upTo, e.upTo ?? 0), pieces, ripe, ...(movedAt ? { movedAt } : {}), grew: r.list === "shown" && added.length ? [...r.grew, { at, names: added }] : r.grew };
+  return { ...(list ? { list } : {}), ...(will ? { will } : {}), ...((n) => (n ? { named: n } : {}))(e.named ?? r.named), on, upTo: Math.max(r.upTo, e.upTo ?? 0), pieces, ripe, ...(movedAt ? { movedAt } : {}), grew: r.list === "shown" && added.length ? [...r.grew, { at, names: added }] : r.grew };
 }
 
 /** What can be started now: open, with everything before it closed or fallen away. */
@@ -245,8 +260,6 @@ export interface TaskListView {
   decided?: { at: string; text: string }[];
   /** 说好的 / What we agreed (agreed.ts). */
   agreed?: import("./agreed.ts").AgreedPage;
-  /** Ducter answers in this work's talk (work-engine.md §5a). */
-  front?: true;
 }
 
 /** What a task's row and the line on top of its talk need. */
@@ -260,7 +273,7 @@ export interface TaskListLine {
 }
 
 /** The list as it is shown: what is worked on now, what is begun, what can start, what waits, then done, the newest first. */
-export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; agreed?: import("./agreed.ts").AgreedPage; front?: boolean; who?: (taskId: string) => string | undefined; /** The things that are worked on or looked at this moment, as far as somebody said so. */ now?: readonly { id: string; checking?: boolean }[] }): TaskListView {
+export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; agreed?: import("./agreed.ts").AgreedPage; who?: (taskId: string) => string | undefined; /** The things that are worked on or looked at this moment, as far as somebody said so. */ now?: readonly { id: string; checking?: boolean }[] }): TaskListView {
   const all = r.pieces.filter((p) => p.state !== "gone");
   const name = new Map(all.map((p) => [p.id, p]));
   const now = new Map((o.now ?? []).map((x) => [x.id, x]));
@@ -278,7 +291,7 @@ export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRes
   const added = r.grew.at(-1);
   const begun = all.filter((p) => isOpen(p) && p.state !== "open").length;
   const moved = o.seen ? { at: o.seen, done: all.filter((p) => (p.closedAt ?? "") > o.seen!).length, begun: all.filter((p) => isOpen(p) && p.state !== "open" && (p.begunAt ?? "") > o.seen!).length } : undefined;
-  return { taskId, rest: o.rest, done, left: all.length - done, ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}), ...(o.agreed ? { agreed: o.agreed } : {}), ...(o.front ? { front: true } : {}) };
+  return { taskId, rest: o.rest, done, left: all.length - done, ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}), ...(o.agreed ? { agreed: o.agreed } : {}) };
 }
 /** At most three names: the line has no room for more. Only what is worked on or looked at now. */
 export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "begun" | "items" | "rest">): TaskListLine => ({ done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest });

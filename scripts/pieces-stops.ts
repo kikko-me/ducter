@@ -1,20 +1,9 @@
-// What Ducter would have done for a big piece of work (design/work-engine.md §8a), next to what really happened.
-// How to read it, and which numbers decide: design/one-work.md §21.
+// Each time a big piece of work stood, who went on with it, and what the check (piece-check.ts) would have done
+// about it: for scripts/pieces-replay.ts. How to read it: design/one-work.md §21.
 //
-//   bun scripts/pieces-shadow.ts <data folder> [taskId]          the numbers
-//   bun scripts/pieces-shadow.ts <data folder> --sample 20       that many stops, drawn at random, to be read by hand
-//     --seed <n>  another draw      --words  with the words of each, for the person's own screen only
-//
-// On a server that has the release and no bun: bun build scripts/pieces-shadow.ts --target=bun --outfile=shadow.js here,
-// and there BUN_BE_BUN=1 ducter shadow.js <data folder>, which makes Ducter's own program run it.
-//
-// Reads ducter.db and shadow.db there and changes nothing in them. What happened is taken from the home's own record alone: when
-// a turn began and ended, the button's stops, who sent what, where the pull requests stand. Never from the reading
-// whose worth is in question: a "stop here" it missed would count as no mistake. What only a person can judge is
-// put up for reading instead. Without --words it prints numbers, times and places in the Log, nobody's words.
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { Database } from "bun:sqlite";
+// What happened is taken from the home's own record alone: when a turn began and ended, the button's stops, who sent
+// what, where the pull requests stand. Never from the reading whose worth is in question: a "stop here" it missed
+// would count as no mistake. What only a person can judge is put up for reading instead.
 import type { LogEvent } from "@ducter/protocol";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import { createStands } from "@ducter/protocol/src/stands.ts";
@@ -166,69 +155,3 @@ export const sample = (stops: Stop[], n: number, seed = 1): Stop[] =>
 /** The two files as one: by time, and at the same moment what happened comes before what would be done about it. */
 export const joined = (home: Row[], shadow: Row[]): Row[] =>
   [...home.map((r) => ({ r: { ...r, log: r.seq }, o: 0 })), ...shadow.map((r) => ({ r, o: 1 }))].sort((a, b) => a.r.ts.localeCompare(b.r.ts) || a.o - b.o || a.r.seq - b.r.seq).map(({ r }, i) => ({ ...r, seq: i + 1 }));
-
-/** The readings of each day, and what they used. */
-export function readings(shadow: Row[]) {
-  const days: Record<string, { readings: number; ceiling?: true; tokensIn: number; tokensOut: number }> = {};
-  for (const r of shadow) {
-    const d = () => (days[r.ts.slice(0, 10)] ??= { readings: 0, tokensIn: 0, tokensOut: 0 });
-    if (r.kind === "piece_shadow" && r.body.act === "read") d().readings++;
-    if (r.kind === "piece_shadow" && r.body.act === "ceiling") d().ceiling = true;
-    if (r.kind === "look_used") (d().tokensIn += r.body.turn?.input ?? 0), (d().tokensOut += r.body.turn?.output ?? 0);
-  }
-  return days;
-}
-
-const inOneLine = (s: Stop) =>
-  [
-    s.from.slice(0, 16), `stood ${s.min} min`, s.to ? `started by ${s.by}` : s.over ? "over" : "still standing",
-    s.told ? `would start it after ${s.told.min} min${s.told.piece ? ` with ${s.told.piece}` : ""}${s.told.same === undefined ? "" : s.told.same ? ", as it was" : ", it was another"}` : `would leave it: ${s.rest ?? "nothing written"}`,
-    s.asked ? `would ask: ${s.asked}` : "", s.underStop ? "UNDER THEIR STOP" : "", s.afterEnd ? "AFTER ITS END" : "", s.prs ? `pull requests ${s.prs}` : "", s.spoke ? "after their words" : "",
-    `Log ${s.at[0]} to ${s.at[1] ?? "now"}`,
-  ].filter(Boolean).join("  ");
-
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const opt = (name: string) => ((i) => (i < 0 ? undefined : args.splice(i, 2)[1]))(args.indexOf(name));
-  const [n, seed, words] = [opt("--sample"), opt("--seed"), args.includes("--words")];
-  const [dir, only] = args.filter((a) => a !== "--words");
-  if (!dir) throw new Error("usage: bun scripts/pieces-shadow.ts <data folder> [taskId] [--sample 20 [--seed 1] [--words]]");
-  type Raw = Omit<Row, "body"> & { body: string };
-  const rows = (file: string, where: string, ...a: string[]): Row[] => {
-    const path = join(dir, file);
-    // Nobody has it open (the shadow was switched off): SQLite then has to make its own side files, which read-only it can't.
-    const db = existsSync(`${path}-shm`) ? new Database(path, { readonly: true }) : new Database(path, { readwrite: true, create: false });
-    try {
-      db.exec("PRAGMA query_only = 1");
-      return (db.query(`select seq, ts, stream, origin, kind, body from events where ${where} order by seq`).all(...a) as Raw[]).map((r) => ({ ...r, body: JSON.parse(r.body) as Row["body"] }));
-    } finally {
-      db.close();
-    }
-  };
-  const shadow = rows("shadow.db", "1");
-  const ids = only ? [only] : [...new Set(shadow.flatMap((r) => (r.kind === "piece_shadow" && r.body.taskId ? [String(r.body.taskId)] : [])))];
-  const lives = new Map(ids.map((id) => [id, joined(rows("ducter.db", "stream = ? or (kind in ('waiter', 'decision', 'decision_resolved') and (body like ? or kind = 'decision_resolved'))", `task:${id}`, `%${id}%`), shadow)]));
-  const stops = new Map(ids.map((id) => [id, stopsOf(lives.get(id)!, id)]));
-  if (n) {
-    for (const s of sample([...stops.values()].flat(), Number(n), Number(seed ?? 1))) {
-      console.log(`\n${s.taskId}  ${inOneLine(s)}`);
-      if (!words) continue;
-      const life = lives.get(s.taskId)!;
-      const before = life.filter((r) => r.log !== undefined && r.log <= s.at[0] + 5 && r.stream === `task:${s.taskId}`);
-      const name = (id?: string) => life.flatMap((r) => (r.kind === "pieces" ? ((r.body.changes ?? []) as { id: string; name?: string }[]) : [])).find((c) => c.id === id && c.name)?.name;
-      const say = (what: string, text?: string) => text && console.log(`  ${what}: ${text.replace(/\s+/g, " ").slice(0, 500)}`);
-      say("it said last", before.findLast((r) => r.kind === "report")?.body.summary);
-      say("the person said last", before.findLast((r) => r.kind === "task_event" && r.body.role === "user" && whoOf(r.body) === "person")?.body.text);
-      say("the check would name", name(s.told?.piece));
-      if (s.at[1]) say("it began again with", life.findLast((r) => (r.log ?? 0) >= s.at[0] && r.log! <= s.at[1]! + 3 && r.kind === "task_event" && r.body.role === "user")?.body.text);
-    }
-  } else {
-    console.log(JSON.stringify({ readings: readings(shadow) }, null, 1));
-    for (const [id, list] of stops) {
-      console.log(`\n${id}`);
-      for (const s of list) console.log(inOneLine(s));
-      console.log(JSON.stringify(sum(list), null, 1));
-    }
-    if (stops.size > 1) console.log(`\nall of them\n${JSON.stringify(sum([...stops.values()].flat()), null, 1)}`);
-  }
-}

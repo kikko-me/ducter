@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { listSaid, type Bodies, type TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
-import { createPieceCheck, type PieceCheckDeps, AWAY_MS, EVERY_MS, LOOK_STILL_MS, LOOKS_MOST, OTHER_OK_MS, ROUND_MS, SETTLE_MS, UNHEARD_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
+import { createPieceCheck, type PieceCheckDeps, AWAY_MS, EVERY_MS, LOOK_STILL_MS, LOOKS_MOST, OTHER_OK_MS, ROUND_MS, SETTLE_MS, STOP_MS, UNHEARD_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
 import { parsePieces, type PieceRead, type PiecesFacts, type PiecesRead } from "../src/pieces-ask.ts";
 import { READ_EVERY_MS, READ_FROM, ROOM } from "../src/pieces.ts";
 import { tempDir, tick } from "./helpers.ts";
@@ -59,7 +59,7 @@ async function boot(o: { read?: Read; on?: boolean; dir?: string; clock?: FakeCl
     rest: (id: string) => core.tasks.setState(id, "blocked", "warm"),
     run: (id: string) => core.tasks.setState(id, "working", "hot"),
     pass: (from: string, to: string) => say("bring", to, { bringId: `b_${from}_${to}`, by: { taskId: from, title: from }, ask: { from: { id: "local", name: "a" }, to: { id: "local", name: "a" }, items: [] }, state: "here", got: [], since: new Date(clock.now()).toISOString() }),
-    go: async (ms: number, step = MIN) => {
+    go: async (ms: number, step = ms >= READ_EVERY_MS ? 2 * MIN : MIN) => {
       for (let left = ms; left > 0; left -= step) {
         clock.advance(Math.min(step, left));
         await flush();
@@ -188,7 +188,9 @@ test("it stops: the next thing is named to the one doing it, once", async () => 
   await listed(h);
   h.pieces.say("t1", "p1", true);
   h.rest("t1");
-  await h.go(SETTLE_MS + MIN);
+  await h.go(STOP_MS - MIN);
+  expect(h.sent.length).toBe(0); // what it waited for often comes in between
+  await h.go(2 * MIN);
   expect(h.sent.length).toBe(1);
   expect(h.sent[0]!.text).toContain("Search");
   expect(h.sent[0]!.text).toContain("1 done, 5 left");
@@ -216,7 +218,7 @@ test("somebody looks at one thing: its maker goes on with the others meanwhile",
   h.open("r1");
   h.pass("t1", "r1");
   h.rest("t1");
-  await h.go(SETTLE_MS + 2 * MIN);
+  await h.go(STOP_MS + MIN);
   expect(h.sent.map((s) => s.taskId)).toEqual(["t1"]);
 });
 
@@ -382,7 +384,7 @@ test("work with a list ends when its list does: no report, loop, goal or failure
   h.core.tasks.setState("t1", "failed", "parked", "its session ended");
   expect(at()).toBe("blocked");
   expect(h.core.work.untils.goal("t1")).toBe("it is as fast as the old one");
-  await h.go(MIN);
+  await h.go(STOP_MS + MIN);
   expect(h.sent.map((s) => [s.text.includes("Sidebar"), s.text.includes("as fast as the old one")])).toEqual([[true, true]]);
   h.run("t1");
   for (const p of h.pieces.of("t1").pieces) h.pieces.say("t1", p.id, true);
@@ -426,9 +428,9 @@ test("somebody's look finds two things broken while it still looks at others: th
   await h.go(12 * MIN);
   expect(h.sent.length).toBe(0); // it is being looked at: no reason to call anybody
   h.report("r1", "looking at Settings");
-  await h.go(MIN); // read just now: the next reading by the clock is ten minutes away
+  await h.go(MIN); // read just now: the next reading by the clock is a while away
   h.report("r1", "Search: two fail, still testing the rest");
-  await h.go(READ_EVERY_MS + MIN);
+  await h.go(READ_EVERY_MS - 11 * MIN);
   expect(h.sent.map((s) => [s.taskId, s.text.includes("“Search”"), s.text.includes("two searches still fail")])).toEqual([["t1", true, true]]);
   h.run("t1");
   await h.go(20 * MIN);
@@ -652,6 +654,8 @@ test("work that goes on in rounds gets its list; a standing job, with no end to 
   for (const id of ["t1", "t2"]) for (let i = 0; i < READ_FROM; i++) h.report(id, "round done", "progress");
   await h.go(READ_EVERY_MS);
   expect([h.pieces.isShown("t1"), h.pieces.isShown("t2")]).toEqual([true, false]);
+  h.say("checkpoint", "t2", { text: "Looked.", things: NAMES }); // nor when it names things itself
+  expect(h.pieces.isShown("t2")).toBe(false);
 });
 
 test("two that hand things to each other: the elder is the work, and the younger never gets a list beside it", async () => {
@@ -662,6 +666,7 @@ test("two that hand things to each other: the elder is the work, and the younger
   for (let i = 0; i < READ_FROM; i++) h.report("r1", "looked at one"); // it has enough to be read first
   for (let i = 0; i < READ_FROM; i++) h.report("t1", "going");
   await h.go(READ_EVERY_MS);
+  h.say("checkpoint", "r1", { text: "Looked.", things: NAMES });
   expect([h.pieces.isShown("t1"), h.pieces.isShown("r1"), h.pieces.under("r1")?.taskId]).toEqual([true, false, "t1"]);
 });
 
@@ -1386,4 +1391,47 @@ test("its list is done: the rounds it gave itself end with it, and no timer of i
     await h.go(3 * HOUR, 5 * MIN);
     expect([h.core.tasks.get("t1")!.attention, h.core.work.loops.get("t1")!.state, h.sent.length - n]).toEqual(["done", "ended", 0]);
   }
+});
+
+test("the one who does it names the things once it has looked: the list is there at once, keeps its ids through a new name, and its word ticks nothing", async () => {
+  const h = await boot({ read: (f) => (f.list.some((p) => !p.done) ? f.list.map((_, i) => ({ n: i + 1, done: "it works", see: [] })) : []) });
+  h.open("t1");
+  const name = (...things: string[]) => h.say("checkpoint", "t1", { text: "Looked at all of it.", things });
+  name("Tabs", "Search", "Menu", "Sync"); // four are no list
+  expect(h.pieces.of("t1").list).toBeUndefined();
+  name("Tabs", "Search", "Menu", "Sync", "Print");
+  expect(h.pieces.isShown("t1")).toBe(true);
+  expect(h.pieces.of("t1").pieces.map((p) => [p.id, p.name, p.state])).toEqual([["p1", "Tabs", "open"], ["p2", "Search", "open"], ["p3", "Menu", "open"], ["p4", "Sync", "open"], ["p5", "Print", "open"]]);
+  await h.go(MIN);
+  expect(h.pieces.of("t1").pieces.map((p) => p.done)).toEqual(Array(5).fill("it works")); // the reading after it says when each is done
+  const events = () => h.core.log.read({ kinds: ["pieces"], limit: 100 }).length;
+  const n = events();
+  name("Tabs", "Search", "Menu", "Sync", "Print");
+  expect(events()).toBe(n); // the same again says nothing
+  h.pieces.begun("t1", "p2");
+  name("Tabs", "Find in page", "Menu", "Sync", "Print");
+  expect(h.piece("t1", "Find in page")).toMatchObject({ id: "p2", state: "doing" });
+  h.pieces.say("t1", "p1", true);
+  // Two become one, one is new, and one that is done isn't named any more: it stays done.
+  name("Find in page", "Menu and tabs", "Sync", "Import");
+  expect(h.pieces.of("t1").pieces.map((p) => [p.name, p.state])).toEqual([["Tabs", "closed"], ["Find in page", "doing"], ["Menu", "gone"], ["Sync", "open"], ["Print", "gone"], ["Menu and tabs", "open"], ["Import", "open"]]);
+  name("Find in page", "Menu and tabs", "Sync", "Import", "Print"); // it thought again
+  expect(h.piece("t1", "Print").state).toBe("open");
+});
+
+test("what the person said of a thing goes before the maker's word on it, and a list they put away stays away", async () => {
+  const h = await boot({ read: (f) => [...(line(f, "keep the old shortcuts") ? [{ n: 2, note: "old shortcuts stay", state: "open" as const, see: [line(f, "keep the old shortcuts")] }] : []), ...(line(f, "no printing") ? [{ n: 5, state: "gone" as const, see: [line(f, "no printing")] }] : [])] });
+  h.open("t1");
+  const name = (...things: string[]) => h.say("checkpoint", "t1", { text: "So it stands.", things });
+  name("Tabs", "Search", "Menu", "Sync", "Print");
+  person(h, "In Search keep the old shortcuts.");
+  person(h, "And no printing.");
+  await h.go(12 * MIN);
+  name("Tabs", "Find", "Menu", "Sync", "Print");
+  expect([h.pieces.of("t1").pieces[1]!.name, h.pieces.of("t1").pieces[4]!.state]).toEqual(["Search", "gone"]);
+  name("Tabs", "Menu", "Sync", "Print");
+  expect(h.piece("t1", "Search").state).toBe("open");
+  h.pieces.setList("t1", false);
+  name("Tabs", "Menu", "Sync", "Print", "Fonts", "Colours");
+  expect(h.pieces.isShown("t1")).toBe(false);
 });

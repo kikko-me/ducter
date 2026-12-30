@@ -31,8 +31,6 @@ type TaskListView struct {
 	Decided []TaskListDecided `json:"decided,omitempty"` // newest first; from a home that knows no page
 	// Agreed is the page every AI on the work reads (packages/protocol/src/agreed.ts).
 	Agreed *AgreedPage `json:"agreed,omitempty"`
-	// Front: Ducter answers in the talk of this work.
-	Front bool `json:"front,omitempty"`
 }
 
 // TaskListSince counts what was finished and what was begun since then.
