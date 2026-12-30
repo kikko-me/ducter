@@ -654,7 +654,7 @@ async function stayConnected(
       });
       ws.onopen = () => {
         opened();
-        ws.send(JSON.stringify({ ...hello, link: runnerMod.LINK, parts: PARTS, held: [...new Set([...link.held(hold.held(host.held())), ...(holders?.held() ?? [])])] }));
+        ws.send(JSON.stringify({ ...hello, link: runnerMod.LINK, life: true, parts: PARTS, held: [...new Set([...link.held(hold.held(host.held())), ...(holders?.held() ?? [])])] }));
         pinger.start();
       };
       ws.onmessage = (m) => {

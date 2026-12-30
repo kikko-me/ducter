@@ -33,7 +33,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
 import { describeTrigger, nextFirings } from "./schedule.ts";
 import type { CoreRegistry } from "./registry.ts";
-import { kindOf, type Waiters } from "./waiters.ts";
+import { kindOf, type StuckWait, type Waiters } from "./waiters.ts";
 import { own, roundFacts } from "./round-facts.ts";
 
 const MIN = 60_000;
@@ -41,6 +41,8 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 /** How often the keeper looks over every loop. */
 export const SWEEP_MS = MIN;
+/** D1253: a check that has seen the same for this long (or three rhythms) stands for the next round no more: one round comes and names it. */
+export const STUCK_MS = 3 * HOUR;
 /** After a turn ends, how long the task has to arm its own next round before Ducter does. */
 export const SETTLE_MS = 20_000;
 /** A round can't start (its computer asleep, the runner not up): try again this often. */
@@ -155,6 +157,8 @@ export interface Loops {
   forced(waiterId: string): boolean;
   /** D982: the same, without using it up (a wake someone asked for is never held). */
   isForced(waiterId: string): boolean;
+  /** D1253: the checks a round came because of, which have seen the same for hours (undefined: an ordinary round). */
+  stuckOf(waiterId: string): StuckWait[] | undefined;
   /** Tests: one pass of the keeper and the watchdog now. */
   sweep(): void;
   stop(): void;
@@ -223,6 +227,7 @@ export function createLoops(o: {
   const toldAs = new Map<string, OngoingHealth["state"]>(); // D481: what each open card said (late or failing)
   const firedSeen = new Set<string>(); // tasks whose own wait fired at least once (rounds)
   const forcedWakes = new Set<string>(); // D854: waits armed for a round someone asked for
+  const stuckRounds = new Map<string, StuckWait[]>(); // D1253: the round armed because its checks see nothing new
   let stopped = false;
   // The keeper's own arms (a lost round, a retry, Run now, a new rhythm): not the task's pace.
   // (The Log may deliver the arm after it returns: its id is kept too.)
@@ -280,7 +285,7 @@ export function createLoops(o: {
   const specOf = (w: Bodies["waiter"], at: number): Partial<TaskLoopBody> =>
     kindOf(w) === "timer"
       ? { everyMs: Math.max(MIN, Math.round((Date.parse(w.at ?? "") - at) / MIN) * MIN), look: undefined }
-      : { look: { ...(w.check ? { check: w.check } : {}), ...(w.event ? { event: w.event } : {}), ...(w.judge ? { judge: w.judge } : {}), ...(w.everyMs ? { everyMs: w.everyMs } : {}) } };
+      : { look: { ...(w.check ? { check: w.check } : {}), ...(w.event ? { event: w.event } : {}), ...(w.judge ? { judge: w.judge } : {}), ...(w.everyMs ? { everyMs: w.everyMs } : {}), ...(w.setBy ? { setBy: w.setBy } : {}) } };
 
   function start(taskId: string, w: Bodies["waiter"], at: number, by: TaskLoopBody["by"]): State {
     const brief = briefOf(taskId);
@@ -354,6 +359,29 @@ export function createLoops(o: {
     armNext(s, from);
   }
 
+  /**
+   * D1253: a check of the task's own stands for its next round, but one that can't come true any more would
+   * keep it silent for days. When all it waits on are checks that have seen the same for long, counted from its
+   * last round, one round comes and names them. The checks stay armed. True when it armed one.
+   */
+  function roundForStuck(s: State): boolean {
+    const { taskId } = s.b;
+    const c = tasks.get(taskId);
+    if (!c || GONE.has(c.attention) || s.b.at || s.b.rhythmBy === "user" || s.sent || o.held?.(taskId) || limitWait(taskId)) return false;
+    if (c.residency === "hot" || c.attention === "needs_you" || tasks.pendingDecisions(taskId).length) return false;
+    const after = Math.max(STUCK_MS, 3 * (s.b.everyMs ?? 0));
+    if (clock.now() - (s.lastFire ?? 0) < after) return false;
+    const stuck = waiters.stuck(taskId, after);
+    if (!stuck.length || ownWaits(taskId).some((w) => !stuck.some((x) => x.id === w.waiterId))) return false;
+    try {
+      stuckRounds.set(armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + 1000), wakes: "task" }).waiterId, stuck);
+      return true;
+    } catch (err) {
+      console.warn(`[loops] ${taskId}: could not arm a round about its checks: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
   function end(taskId: string, by: NonNullable<TaskLoopBody["endedBy"]>): boolean {
     const s = loops.get(taskId);
     if (!s || s.b.state === "ended") return false;
@@ -400,6 +428,12 @@ export function createLoops(o: {
       if (w.state === "expired" || (w.state === "cancelled" && w.cantTell)) {
         const s = loops.get(taskId);
         if (s && kindOf(w) !== "timer") s.spent = true;
+        return;
+      }
+      // D1253: the task ended this check itself: it is no promise of its loop any more, after a restart either.
+      if (w.state === "cancelled" && e.origin === "task" && !w.replacedBy) {
+        const s = loops.get(taskId);
+        if (s?.b.look && s.b.state !== "ended" && JSON.stringify(s.b.look) === JSON.stringify(specOf(w, at).look)) write(s, { look: undefined });
         return;
       }
       if (w.state === "fired") {
@@ -635,9 +669,11 @@ export function createLoops(o: {
 
   function sweep() {
     if (stopped) return;
+    let one = false; // D1253: a minute apart, so a start after hours away doesn't wake them all at once
     for (const s of loops.values()) {
       if (s.b.state !== "on") continue;
       ensure(s);
+      one ||= roundForStuck(s);
       catchUp(s);
       const h = healthOf(s);
       if (h && (h.state === "late" || h.state === "failing") && h.why !== "quota") tell(s, h);
@@ -915,7 +951,7 @@ export function createLoops(o: {
       const name = dev?.name ?? o.where?.nameOf(on);
       s.wakeFail = { ...s.wakeFail, at: s.wakeFail?.at ?? clock.now(), error: error.slice(0, 200), asleep: asleep || /asleep|offline|can't be reached|unreachable|not connected|睡着|连不上/i.test(error), ...(name ? { dev: name } : {}) };
       // Try again soon: the one catch-up round when it can start (a single timer, never a burst).
-      const before = ownWaits(taskId);
+      const before = ownWaits(taskId).filter((v) => kindOf(v) === "timer"); // its checks go on beside the retry (D1253)
       rest(taskId, s.b.reason);
       try {
         const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + RETRY_WAKE_MS), wakes: "task", ...(said ? { said } : {}) });
@@ -932,6 +968,7 @@ export function createLoops(o: {
     },
     forced: (waiterId) => forcedWakes.delete(waiterId),
     isForced: (waiterId) => forcedWakes.has(waiterId),
+    stuckOf: (waiterId) => stuckRounds.get(waiterId),
     sweep,
     stop() {
       stopped = true;
