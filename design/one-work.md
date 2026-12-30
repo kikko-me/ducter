@@ -352,7 +352,7 @@ One fact beats two: a compaction as well would come eight minutes sooner for a f
 work; read at the half hour instead, all three had their list on the spot, with 8, 12 and 13 of the 14, 16 and 14 things they had in the end.
 
 Once there, it stays until the task is over, however few are left, so it can't flicker. One line in the talk says so,
-once: 这件事有 28 样要做，我列了个清单，做完一样勾一样。 with 不要清单 / Don't keep a list, which puts everything back.
+once: 要做的有 28 样，我列了个清单，做完一样勾一样。 with 不要清单 / Don't keep a list, which puts everything back.
 
 ### Who may say that something is done
 
