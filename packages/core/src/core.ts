@@ -3056,6 +3056,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   api.stoppedByThem = (id) => !!nextSteps?.stoppedByThem(id);
   api.saidSinceStop = (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true;
   api.turnWords = new Map();
+  api.waitsStuck = (id, ms) => work.waiters.stuck(id, ms);
   api.waitsItself = (id) => work.waiters.views().some((w) => wakesTask(w, id) && w.state === "armed");
   api.endTask = (id, reason) => work.endTask(id, reason);
   api.projectChange = (change) => {

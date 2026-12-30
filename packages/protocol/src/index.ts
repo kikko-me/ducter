@@ -1079,6 +1079,8 @@ export interface Bodies {
     everyMs?: number; // how often it looks (check/event); backs off on errors
     until?: string; // ISO deadline
     observed?: string; // fired/expired: what it saw last (<= 200 chars)
+    /** D1253: the task set it itself, so it may end it (absent: the partner, Ducter, or from before). */
+    setBy?: "task";
     held?: boolean; // a routine's watch re-armed while the condition still holds: fires only once it stops and holds again
     // D144: a wait that ended without its condition says why, in the user's words (有一项检查挂了 /
     // a check failed). unmetSays is given at arm time for failWhen; unmet is set when it ends
@@ -2171,7 +2173,7 @@ export interface TaskLoopBody {
   /** Who set the rhythm last: the task's own waits, or the person ("改成每小时"), which the task's waits then follow. */
   rhythmBy?: "task" | "user";
   /** A condition loop: the wait it re-arms between rounds (a check, an event, a judge, how often to look). */
-  look?: { check?: CheckSpec; event?: EventSpec; judge?: string; everyMs?: number };
+  look?: { check?: CheckSpec; event?: EventSpec; judge?: string; everyMs?: number; /** D1253: the task set it itself */ setBy?: "task" };
   /** An end condition the person gave ("直到 #10473 合并"), in their words: a done report then ends it. */
   until?: string;
   since: string;

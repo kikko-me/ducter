@@ -40,6 +40,8 @@ export interface WorkerHello {
   t: "hello";
   /** D1100: it numbers its sessions' frames and answers a request asked again (2). */
   link?: number;
+  /** D1253: it passes on that a session's background jobs live. */
+  life?: boolean;
   name?: string;
   os?: string;
   arch?: string;
@@ -304,6 +306,7 @@ export function createWorkers(opts: {
     ackTimer?: ReturnType<typeof setTimeout>;
     /** D1100: its last hello spoke the numbered link. */
     numbered?: boolean;
+    life?: boolean;
     onOnline: Set<() => void>;
     link: WorkerLink;
     /** The last hello's boot id and version (D227), kept across reconnects. */
@@ -365,6 +368,7 @@ export function createWorkers(opts: {
         };
       },
       numbered: () => s.numbered === true,
+      life: () => s.life === true,
       ack(key, n) {
         if (!s.numbered) return;
         s.acks.set(key, n);
@@ -567,6 +571,7 @@ export function createWorkers(opts: {
           st.boot = typeof f.boot === "string" ? f.boot : undefined;
           st.version = typeof f.version === "string" ? f.version : undefined;
           st.numbered = f.link === LINK;
+          st.life = f.life === true;
           // D293: back within its grace: the sessions it still holds carry on, the rest end. A
           // worker from before D293 says nothing of them: it closed them all when it dropped.
           if (st.hold || st.sessions.size) {

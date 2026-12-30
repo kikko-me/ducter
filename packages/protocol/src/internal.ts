@@ -543,6 +543,8 @@ export interface CoreApi {
   turnWords?: Map<string, (taskId?: string) => number | undefined>;
   /** D1229: the task has a wait of its own armed (waiters.ts wakesTask). */
   waitsItself?: (taskId: string) => boolean;
+  /** D1253: its own checks that have seen the same answer for at least this long, with what they last saw. */
+  waitsStuck?: (taskId: string, ms: number) => { id: string; reason: string; saw: string; hours: number }[];
   /** D1230: the reason on a task held until its computer's browser can start again (core browser/mend.ts). */
   browserHeld?: (taskId: string) => string | undefined;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */
@@ -1113,6 +1115,8 @@ export interface WorkerLink {
   onSession(key: string, fn: (f: WorkerSessionFrame) => void, from?: number): () => void;
   /** D1100: it keeps a numbered journal of its sessions (false: one from before). */
   numbered?(): boolean;
+  /** D1253: it passes on that background jobs live (false: one from before). */
+  life?(): boolean;
   /** D1100: the home has written down everything up to `n` of that session. */
   ack?(key: string, n: number): void;
   /** Runs fn each time the worker (re)connects and says hello. */
