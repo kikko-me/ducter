@@ -416,13 +416,29 @@ func drawMadeKind(kind string, col ui.Color) func(p *ui.Painter, r ui.Rect) {
 	}
 }
 
+// madePictures is every picture of the list as it is shown, to step through; at least the one tapped.
+func (a *App) madePictures(own protocol.MediaRef) []protocol.MediaRef {
+	var out []protocol.MediaRef
+	if res := a.madeResult(); res != nil {
+		for _, it := range res.Items {
+			if it.App == nil && it.Media != nil && it.Media.IsImage() {
+				out = append(out, *it.Media)
+			}
+		}
+	}
+	if !hasRef(out, own.ID) {
+		return []protocol.MediaRef{own}
+	}
+	return out
+}
+
 // madeOpen opens a thing with what already opens it.
 func (a *App) madeOpen(it *protocol.MadeItem, from ui.Rect) {
 	switch {
 	case it.App != nil:
 		a.openApp(it.App.ID) // D405: its own window
 	case it.Media != nil && it.Media.IsImage():
-		a.med().viewer = &viewerState{open: true, items: []protocol.MediaRef{*it.Media}, from: from}
+		a.openPictures(a.madePictures(*it.Media), it.Media.ID, from)
 	case it.Media != nil:
 		a.OpenFile(*it.Media, from)
 	case it.Path != "":

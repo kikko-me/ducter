@@ -11,6 +11,7 @@ package views
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -499,4 +500,27 @@ func heldIndex(held []groupRow, key string) int {
 		}
 	}
 	return -1
+}
+
+// groupHolding is the group a task stands in: its own, or that of the work it reviews (D1245); nil when none.
+func (a *App) groupHolding(x *store.Task) *protocol.TaskGroup {
+	if a.S.OnHand == nil {
+		return nil
+	}
+	of := func(id string) *protocol.TaskGroup {
+		if id == "" {
+			return nil
+		}
+		for i := range a.S.OnHand.Groups {
+			g := &a.S.OnHand.Groups[i]
+			if !a.S.AwayNow[g.ID] && slices.ContainsFunc(g.Members, func(m protocol.GroupMember) bool { return m.TaskID == id }) {
+				return g
+			}
+		}
+		return nil
+	}
+	if g := of(x.ID); g != nil || x.Card == nil || x.Card.Role == nil {
+		return g
+	}
+	return of(x.Card.Role.Of)
 }

@@ -208,22 +208,28 @@ func (a *App) WalkTask(by int) {
 	}
 }
 
-// slide is a column whose width moves to w (0: gone) on Pebble's ease;
-// under less motion it snaps. Its content is built while it shows.
+// slide is a column that comes in to w wide and goes (0) on Pebble's ease;
+// under less motion it snaps. Its content is built while it shows. A width that changes while it
+// stands (its edge dragged, the window resized) is taken at once, so the edge, what is in it and
+// the page beside it move together (D1244).
 func (a *App) slide(c *ui.Context, key string, w float32, body func(w float32)) ui.Element {
 	box := ui.Column(c.Key(key)).Shrink(0).MinHeight(0).ClipX()
-	cur := box.AnimateTo("w", w, ui.Animation{Duration: slideDur, Ease: ui.EaseInOut})
-	box.Width(cur)
+	in := float32(0)
+	if w > 0 {
+		in = 1
+	}
+	in = box.AnimateTo("in", in, ui.Animation{Duration: slideDur, Ease: ui.EaseInOut})
 	if a.slid == nil {
 		a.slid = map[string]float32{}
 	}
 	if w > 0 {
 		a.slid[key] = w // closing, the content keeps its width and is cut
 	}
-	if cur < 1 {
+	full := a.slid[key]
+	box.Width(full * in)
+	if full*in < 1 {
 		return box
 	}
-	full := a.slid[key]
 	box.Children(func() {
 		ui.Row(c.Key("in")).Width(full).Shrink(0).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() { body(full) })
 	})

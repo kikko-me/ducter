@@ -99,6 +99,7 @@ type sbItem struct {
 	in    *protocol.TaskGroup // and that group
 	nth   int                 // its place among the pinned, from 1: ⌃1…⌃9 (0 none)
 	at    time.Time
+	began time.Time // D1245: on its way in a group: when its work was opened, which orders it there (else zero)
 }
 
 // sbPart is one part of the sidebar.
@@ -108,7 +109,7 @@ type sbPart struct {
 	group *protocol.TaskGroup
 	proj  *lensGroup
 	rows  []sbItem // open, then finished (done)
-	n     int      // 进行中's number: the rows under it
+	n     int      // how many are on their way in it: 进行中's rows, a group's own (D1245)
 }
 
 // sbSlot is a row's place in the last frame.
@@ -186,7 +187,6 @@ func (a *App) sidebarParts(b store.Board) []sbPart {
 	finished := func(x *store.Task) bool { return finishedAtt(x.Attention()) && !a.waitsForYou(x) && !a.onTheWay(x) } // D1099, D1122
 	// Groups, as the home has them (the partner's in their order, then the person's).
 	var groups []*protocol.TaskGroup
-	memberOf := map[string]string{}
 	if a.S.OnHand != nil {
 		for i := range a.S.OnHand.Groups {
 			g := &a.S.OnHand.Groups[i]
@@ -194,11 +194,6 @@ func (a *App) sidebarParts(b store.Board) []sbPart {
 				continue
 			}
 			groups = append(groups, g)
-			for _, mb := range g.Members {
-				if mb.TaskID != "" {
-					memberOf[mb.TaskID] = g.ID
-				}
-			}
 		}
 	}
 	projects := map[string]*lensGroup{}
@@ -294,7 +289,18 @@ func (a *App) sidebarParts(b store.Board) []sbPart {
 		}
 		done := finished(x)
 		at := taskAt(x)
+		// D1245: a group is whole: what is on its way in it stands there, and 进行中 has the rest. A review
+		// goes where the work it reviews is.
+		g := ""
+		if h := a.groupHolding(x); h != nil {
+			g = h.ID
+		}
 		if a.onTheWay(x) {
+			if pt := parts["group:"+g]; g != "" && pt != nil && !used["group:"+g] {
+				pt.n++
+				pt.rows = append(pt.rows, sbItem{ref: ref, task: x, part: pt.key, at: at, began: openedAt(x)})
+				continue
+			}
 			parts["inprogress"].rows = append(parts["inprogress"].rows, sbItem{ref: ref, task: x, part: "inprogress", at: at})
 			continue
 		}
@@ -304,7 +310,7 @@ func (a *App) sidebarParts(b store.Board) []sbPart {
 			continue
 		}
 		part := "recent"
-		if g := memberOf[x.ID]; g != "" && parts["group:"+g] != nil {
+		if g != "" && parts["group:"+g] != nil {
 			part = "group:" + g
 		} else if k := lensKey(x); projects[k] != nil {
 			part = "project:" + k
@@ -339,6 +345,8 @@ func (a *App) sidebarParts(b store.Board) []sbPart {
 		at := store.ParseTime(td.At)
 		parts[part].rows = append(parts[part].rows, sbItem{ref: protocol.SidebarRef{Kind: "todo", ID: td.ID}, todo: td, part: part, done: td.DoneAt != "", at: at})
 	}
+	// D1245: a group with an open task stands over 进行中; one all done stays under 最近.
+	slices.SortStableFunc(order, func(x, y string) int { return sbStands(parts[x]) - sbStands(parts[y]) })
 	var out []sbPart
 	for _, k := range order {
 		p := parts[k]
@@ -364,6 +372,18 @@ func (a *App) sidebarParts(b store.Board) []sbPart {
 		out = append(out, *p)
 	}
 	return out
+}
+
+// sbStands is where a part stands among the parts: 置顶, the groups with a task that is open
+// (on its way, or waiting for the person), then the rest as they come.
+func sbStands(p *sbPart) int {
+	switch {
+	case p.key == "pinned":
+		return 0
+	case p.group != nil && slices.ContainsFunc(p.rows, func(r sbItem) bool { return r.task != nil && !r.done }):
+		return 1
+	}
+	return 2
 }
 
 // sbHas says whether a task has a row in the parts, its own or its pinned group's or project's.
@@ -448,7 +468,8 @@ func (a *App) sbRaisedIn(parts []sbPart) string {
 }
 
 // sbOrder: open rows first, then today's finished. Among the open, what the
-// person never dragged comes first, newest come-back first; then the person's
+// person never dragged comes first: what is on its way in the order it was
+// opened (so a step moves no row), then newest come-back first; then the person's
 // order. The finished, newest first.
 func sbOrder(rows []sbItem, kept []string) []sbItem {
 	pos := map[string]int{}
@@ -465,6 +486,8 @@ func sbOrder(rows []sbItem, kept []string) []sbItem {
 		}
 		px, py := pos[x.ref.ID], pos[y.ref.ID]
 		switch {
+		case px == 0 && py == 0 && !x.began.Equal(y.began):
+			return x.began.After(y.began)
 		case px == 0 && py == 0:
 			return x.at.After(y.at)
 		case px == 0 || py == 0:
@@ -883,7 +906,7 @@ func (a *App) sidebarHead(c *ui.Context, p *sbPart, folded bool) {
 				ink = t.Ink
 			}
 			uiText(c, p.name).FontSize(t.XS).FontWeight(700).TextColor(ink).SingleLine().Shrink(1).MinWidth(0).Tooltip(p.name).Role(ui.RoleHeading)
-			if p.key == "inprogress" {
+			if p.key == "inprogress" || p.group != nil && p.n > 0 {
 				uiText(c.Key("n"), fmt.Sprint(p.n)).FontSize(t.XS).FontWeight(500).TextColor(t.InkMuted).FontFeatures("tnum").SingleLine().Shrink(0)
 			}
 			if p.proj != nil && len(p.proj.where) > 0 {

@@ -220,11 +220,19 @@ again.
   tile's own crop and round corners so it is one continuous picture (the tile stays empty while it
   flies; a fade under reduced motion), onto the theme's paper; the tile's rendition shows under the
   full picture while it loads. The pictures sit on a strip: a swipe shows the next one peeking in
-  and lets go into it (an end gives a little); ←/→, the side buttons on a wide screen
+  and lets go into it by how far or how quick (an end gives a little); ←/→, the side buttons on a wide screen
   (**上一张 / Previous picture**, **下一张 / Next picture**) and a sideways two-finger swipe slide
   too. Pinch, ⌘/Ctrl and the wheel zoom where the fingers or the pointer are (up to max(5×, 2× the
   actual size)); a zoomed picture pans, lets go with its speed and comes back inside its edges; a
-  double tap zooms where it was tapped; zoomed, it stays inside its stage, never under the top
+  double tap zooms where it was tapped.
+  **What a click does (D1243):** with a mouse, a click on the picture zooms in where it was clicked (its
+  own pixels where those are clearly larger, up to 4x, else 2.5x), the next one comes back to the
+  fit, and a double click is one click. A click or tap on the empty part always makes it smaller: zoomed,
+  back to the fit; at the fit, back into its tile. With a pointer the empty parts of the bars count
+  too; one Next too many at the end does not. On touch, pulling past a zoomed picture's edge brings
+  the next one in, pinching under the fit gives and, far enough, closes, and lifting one of two fingers never
+  jumps. The viewer opens on the picture that was tapped or not at all: among its place's pictures,
+  or, when this device doesn't hold that part of the history, among those it was shown with. Zoomed, it stays inside its stage, never under the top
   or foot bar. The tools (D842) are one small clay pill (the surface, its ledge and drop, ink on
   it, in every state and both themes) over the foot of the picture, built only from the shared
   controls, the level at one width so the pill never jumps: **缩小 / Zoom out** (-), the level (**适合窗口 /
@@ -244,9 +252,10 @@ again.
   motion). Swipe down or Esc shrinks it back into its tile. Bottom bar:
   **保存 / Save** (the share sheet on a phone), **分享 / Share** where the device can,
   **拷贝 / Copy**, and **来自「{task}」/ From {task}** to the task that made it. The Mac: Space
-  opens and closes, ←/→ (the next picture comes in from that side), the arrows pan while zoomed,
+  opens and closes, ←/→, the arrows pan while zoomed,
   Esc, ⌘C copies, a pinch, ⌘ and the wheel or a mouse wheel zoom at the pointer, a two-finger
-  scroll pans or steps, a double click zooms, drag out to Finder; it grows from the tile and
+  scroll pans, or pulls the same strip at the fit (its neighbours drawn beside it, the momentum is the
+  fingers letting go), drag out to Finder; it grows from the tile and
   shrinks back into it.
 - **A pose seen large (D867, #374):** the same viewer layer (one history entry, Esc,
   Back, ⌘W, a tap on the scrim) opens from a pose on a partner's figure card (`personas.md`,

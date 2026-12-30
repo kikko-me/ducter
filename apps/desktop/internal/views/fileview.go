@@ -163,7 +163,7 @@ func fileKind(ref protocol.MediaRef) string {
 // card at from (its bounds the frame before).
 func (a *App) OpenFile(ref protocol.MediaRef, from ui.Rect) {
 	if ref.IsImage() {
-		a.OpenViewer("conv", ref.ID)
+		a.OpenViewerFrom("conv", ref.ID, from, []protocol.MediaRef{ref})
 		return
 	}
 	fv := &fileViewState{open: true, ref: ref, from: from}

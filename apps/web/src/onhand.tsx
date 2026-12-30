@@ -1115,6 +1115,20 @@ export function moodOf(n: number[]): "needsyou" | "working" | "waiting" | "done"
   return n[0] ? "needsyou" : n[1] ? "working" : n[2] ? "waiting" : n[3] ? "done" : "idle";
 }
 
+/** Compact's work on its way (D1245): each group's under its name, as in the sidebar, then the rest. A review goes
+ *  where the work it reviews is. */
+export function waySections(way: Task[]): { key: string; name: string; tasks: Task[] }[] {
+  const groups = (A.S.onHand?.groups ?? []).filter((g) => !A.S.awayNow.has(g.id));
+  const of = (id?: string) => (id ? groups.find((g) => g.members.some((m) => "taskId" in m && m.taskId === id)) : undefined);
+  const secs = new Map(groups.map((g) => [g.id, { key: `group:${g.id}`, name: g.name, tasks: [] as Task[] }]));
+  const rest: Task[] = [];
+  for (const x of way) {
+    const g = of(x.id) ?? of(x.card?.role?.of);
+    (g ? secs.get(g.id)!.tasks : rest).push(x);
+  }
+  return [...[...secs.values()].filter((s) => s.tasks.length), { key: "way", name: t("sidebar.way"), tasks: rest }];
+}
+
 /** Done, by its mark: what stands under 今天做完 in Compact and folds by project. */
 const doneSign = (x: Task) => ["new", "done"].includes(signOf(x)) || (signOf(x) === "failed" && attention(x) === "failed");
 
@@ -1925,7 +1939,7 @@ export function OnHandList({ room }: { room: Room }) {
         ? byProject().map(({ g, tasks }) => ({ key: g.key, name: g.name, items: items([...tasks].sort((a, b) => at.get(a.id)! - at.get(b.id)!)) }))
         : [
             { key: "needs", name: t("lane.needs_you"), n: needsN, lead: looseCards || undefined, items: items(found.filter((x) => waitsForYou(x))) },
-            { key: "way", name: t("sidebar.way"), items: items(found.filter((x) => !waitsForYou(x) && !doneSign(x) && !resting(x))) },
+            ...waySections(found.filter((x) => !waitsForYou(x) && !doneSign(x) && !resting(x))).map((s) => ({ ...s, items: items(s.tasks) })),
             { key: "done", name: t("lane.done"), items: items(found.filter((x) => !waitsForYou(x) && doneSign(x))) },
           ];
     if (looseCards && (one || L.by === "project")) secs.unshift({ key: "loose", name: t("lane.needs_you"), n: needsN, lead: looseCards, items: [] });

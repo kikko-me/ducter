@@ -99,7 +99,14 @@ func (l *Local) SetSidebarWidth(w float32) {
 		return
 	}
 	l.st.SidebarWidth = w
-	l.save()
+}
+
+// SaveWidths writes the panes' widths down: setting one doesn't, as an edge being dragged sets it many
+// times a second (D1244).
+func (l *Local) SaveWidths() {
+	if l != nil {
+		l.save()
+	}
 }
 
 // SetBenchWidth keeps the workbench's width.
@@ -108,7 +115,6 @@ func (l *Local) SetBenchWidth(w float32) {
 		return
 	}
 	l.st.BenchWidth = w
-	l.save()
 }
 
 // BoardCompact says whether All tasks shows one line a task on this Mac (D1154). It is kept where

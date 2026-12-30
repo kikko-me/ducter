@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.1.352 - 2026-12-30
+
+<!-- whats-new
+zh: 分组里的任务在做时也留在组里，电脑和手机一样
+en: A group keeps its tasks together while they work, on every device
+-->
+
+**Groups stay together**
+- On a computer, a task used to leave its group as soon as it was working, so a subject you had put together fell apart in
+  the list on the left. A group now stays whole: while anything in it is open, it stands above **In progress** with all its
+  tasks and how many are on their way.
+- **Compact** in All tasks lists each group's work under the group's name too.
+- A review stands beside the work it reviews, in the same group.
+
+**Forgotten means gone from the disk too**
+- When you tell Ducter to forget what it read about you, the words are now overwritten in its files as well. Before, they were
+  gone from every screen and answer but stayed in the database file. Backups and copies made earlier still hold them.
+
+## 0.1.351 - 2026-12-30
+
+<!-- whats-new
+zh: 图片点开就是那一张，左右滑着看，点空白处就缩小
+en: Pictures open right on the one you tapped; swipe through, tap beside to shrink
+-->
+
+**Looking at pictures**
+- On the Mac, tapping a picture in a finished task's report could do nothing, or open a different picture. It now always opens
+  the one you tapped.
+- Click or tap the empty space around a picture to make it smaller: a zoomed picture goes back to fit, and one that fits goes
+  back to where it was.
+- With a mouse, click a picture to zoom in right there, and click again to go back.
+- On the Mac, swipe with two fingers to pull the next picture in, as on the phone. A zoomed picture now stays under the
+  pointer while you drag it.
+- On the phone, keep swiping past the edge of a zoomed picture to reach the next one. Lifting one finger after a pinch no
+  longer makes the picture jump, and pinching it small puts it away.
+- On the web and phone, a picture opened from a link now opens in the same viewer, with zoom and the task's other pictures.
+
+**Resizing side columns on the Mac**
+- Dragging the edge of the Tasks sidebar moved its rows first and the edge a moment later. The rows, the edge and the page
+  beside it now move together, right under the pointer. The same goes for the workbench.
+
 ## 0.1.350 - 2026-12-30
 
 <!-- whats-new

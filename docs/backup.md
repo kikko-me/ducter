@@ -47,6 +47,7 @@ Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and cle
 **delete** stays in older backups for up to 6 months, locked. Only what Ducter had [read in your AI agents' records](#when-you-have-something-forgotten) and you have it forget leaves them sooner.
 
 It clears only what it put there itself and no longer needs. After you start again from a backup, or move, the ones from before stay there, and so does what was in them.
+The first backup in a place you change to with the same passphrase stays there too: that place may not show yet what is already in it.
 If that is 100 MB or more, the Backup page says how much, under **Older backups**. To be rid of it, choose another place with a new passphrase, wait for the first backup there, and delete the old folder yourself.
 
 Every night it also reads back a little of what is there, so that everything has been read again within a month. What went

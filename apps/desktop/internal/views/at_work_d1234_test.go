@@ -31,6 +31,7 @@ type atWorkFixture struct {
 		Auto    string   `json:"auto"`
 		Never   []string `json:"never"`
 		Count   int      `json:"count"`
+		Beside  int      `json:"beside"`
 		Head    string   `json:"head"`
 	} `json:"want"`
 }
@@ -155,7 +156,7 @@ func TestAtWorkOneReading(t *testing.T) {
 			t.Errorf("%s: head %q, want %q", lang, got, f.Want.Head)
 		}
 		p := wayPart(app)
-		if n := app.wayCount(b, ""); n != f.Want.Count || p.n != n || len(p.rows) != n {
+		if n := app.wayCount(b, ""); n != f.Want.Count || p.n != f.Want.Beside || len(p.rows) != p.n {
 			t.Errorf("%s: %d on the way, the sidebar says %d over %d rows, want %d", lang, n, p.n, len(p.rows), f.Want.Count)
 		}
 		if last := p.rows[len(p.rows)-1]; last.ref.Kind != "keep" || last.ref.ID != f.Want.Auto {
@@ -176,11 +177,15 @@ func TestAtWorkOneReading(t *testing.T) {
 		if !slices.Equal(truth, work) {
 			t.Errorf("%s: at work %v, the home says %v", lang, work, truth)
 		}
-		// Eight and what is at work past them; the rest is said: four on the page (its groups hold four), eight beside.
-		for _, n := range []int{4, 8} {
-			if want := app.L.T("sidebar.way.more", n); !hasText(tt, want) {
-				t.Errorf("%s: no %q in %q", lang, want, tt.Texts())
+		// Eight and what is at work past them; the rest is said, on the page and beside it: the groups hold four.
+		more := 0
+		for _, x := range tt.Texts() {
+			if x == app.L.T("sidebar.way.more", 4) {
+				more++
 			}
+		}
+		if more != 4 { // each is read twice: its button's name and its words
+			t.Errorf("%s: %d folds of four, want 2", lang, more/2)
 		}
 	}
 }

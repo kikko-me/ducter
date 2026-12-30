@@ -471,7 +471,7 @@ async function makeLog(path: string, tables: { path: string; upto: number } | un
   const db = new Database(path);
   try {
     // Nothing counts before the last sync, so nothing on the way is waited for.
-    db.exec("PRAGMA synchronous = OFF; PRAGMA cache_size = -131072");
+    db.exec("PRAGMA synchronous = OFF; PRAGMA cache_size = -131072; PRAGMA secure_delete = ON");
     const add = db.prepare("INSERT INTO events (seq, ts, persona, stream, origin, kind, body, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     const held = db.prepare("INSERT OR IGNORE INTO events (seq, ts, persona, stream, origin, kind, body, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     const holes: Stretch[] = [];

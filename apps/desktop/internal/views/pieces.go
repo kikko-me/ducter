@@ -536,7 +536,7 @@ func (a *App) listNew(c *ui.Context, task *store.Task, v *protocol.TaskListView)
 			}
 			ui.Box(c.Key("pic")).Height(h).Shrink(0).Clip().Children(func() {
 				a.mediaTile(c, "list:"+task.ID, mediaItem{ref: &pic.ref}, 0, 0, w, h, 0, func(from ui.Rect) {
-					a.OpenViewerFrom("task:"+task.ID, pic.ref.ID, from)
+					a.OpenViewerFrom("task:"+task.ID, pic.ref.ID, from, []protocol.MediaRef{pic.ref})
 				})
 			})
 		}

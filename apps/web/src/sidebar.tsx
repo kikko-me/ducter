@@ -16,7 +16,7 @@ import { attention, finished, title, type Task } from "./store.ts";
 import { nameOf, nameWords } from "./task-name.tsx";
 import { shortTitle } from "./transcript.tsx";
 import { AutoPlaceMark, K, KeepMark, keepBeatWords, openKeep, prefetchKeep, runOf, runWords } from "./keep.tsx";
-import { atHandCount, autosAtWork, COMPUTERS, doorItems, goAllTasks, L, lensGroups, lensName, lensOf, ongoingCount, onTheWay, OTHER, projectStart, readLens, setLens, staysInSight, waitsForYou, wayCount, workSeen, soon } from "./onhand.tsx";
+import { atHandCount, autosAtWork, COMPUTERS, doorItems, goAllTasks, L, lensGroups, lensName, lensOf, ongoingCount, onTheWay, OTHER, projectStart, readLens, setLens, staysInSight, waitsForYou, workSeen, soon } from "./onhand.tsx";
 import { openPast } from "./past.tsx";
 import { openDid } from "./did.tsx";
 import { PartnerMark } from "./partners.tsx";
@@ -117,7 +117,6 @@ export function currentParts(): SbPart[] {
     autos: autosAtWork("", b.lanes),
     finished: (x) => finished(x) && !waitsForYou(x) && !onTheWay(x), // D1099
     onWay: onTheWay,
-    wayCount: wayCount("", b.lanes),
     going: isGoing,
     began: (x) => Date.parse(x.card?.openedAt ?? "") || 0,
     at: atOf,

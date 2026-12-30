@@ -179,6 +179,9 @@ export function readAhead(path: string, ms = 40_000, now: () => number = Date.no
   }
 }
 
+/** Free pages are overwritten at a forget up to this much, so it never holds the home up; more than this is only what was freed before D1246. */
+const WASH_MAX = 64 << 20;
+
 /** The index as this version means it: made once, made again when the marks change. False: read without it. */
 function ownIndex(db: Database, name: string, sql: string): boolean {
   try {
@@ -208,7 +211,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       }
   };
   if (opts.path !== ":memory:") ownerOnly();
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
   db.exec(`
     CREATE TABLE IF NOT EXISTS events (
       seq INTEGER PRIMARY KEY,
@@ -253,6 +256,42 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     })();
   }
+
+  // D1246: what is forgotten is overwritten, in the search indexes too (they keep the words themselves).
+  for (const t of ["events_fts", "events_bg"])
+    try {
+      if (!(db.query(`SELECT v FROM ${t}_config WHERE k = 'secure-delete'`).get() as { v: number } | null)?.v) db.exec(`INSERT INTO ${t}(${t}, rank) VALUES ('secure-delete', 1)`);
+    } catch (err) {
+      console.warn(`[log] ${t} can't overwrite what is forgotten here: ${(err as Error).message}`); // an SQLite before 3.42
+    }
+  /** Words were forgotten, and the write-ahead file may still hold them. */
+  let toWash = false;
+  /** The files forget too: the pages freed before secure_delete was on, then the write-ahead file. Never waits for another reader. */
+  const wash = () => {
+    try {
+      db.exec("PRAGMA busy_timeout = 0");
+      const free = (db.query("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count * (db.query("PRAGMA page_size").get() as { page_size: number }).page_size;
+      if (free && free <= WASH_MAX) db.transaction(() => db.exec(`CREATE TABLE forget_wash (b); INSERT INTO forget_wash VALUES (zeroblob(${free})); DROP TABLE forget_wash;`))();
+      toWash = !!(db.query("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number }).busy;
+    } catch {
+      /* somebody else is at the Log: tried again in a while, and at the close */
+    } finally {
+      db.exec("PRAGMA busy_timeout = 5000");
+    }
+  };
+
+  let washing: ReturnType<typeof setTimeout> | undefined;
+  /** Once for all that is forgotten together, then every 30 s while somebody is in the way. */
+  const washLater = (ms: number) => {
+    clearTimeout(washing);
+    washing = setTimeout(() => {
+      wash();
+      if (toWash) washLater(30_000);
+    }, ms);
+    washing.unref?.();
+  };
+
+  const washSoon = () => ((toWash = true), washLater(0));
 
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
@@ -519,11 +558,11 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       const now = new Date(clock.now()).toISOString();
       // What Try again found and waits for a start has words of before.
       const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
-      if ("again" in o) return bringWords(db, () => new Map(), o.again), start?.forget(), lies();
+      if ("again" in o) return bringWords(db, () => new Map(), o.again), start?.forget(), lies(), washSoon();
       const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
       db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))();
       start?.forget();
-      lies();
+      lies(), washSoon();
     },
 
     spine,
@@ -540,6 +579,8 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
 
     close() {
       clearTimeout(filling);
+      clearTimeout(washing);
+      if (toWash) wash();
       db.close();
     },
   };

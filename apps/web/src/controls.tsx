@@ -2016,7 +2016,7 @@ export function FindOpener(p: { label: string; keys?: string; class?: string; on
  *  name in the small 700 muted type (a button that narrows the board when it is a group's or a
  *  project's), its own end (a project's ＋, a group's + 待办) and its right-click menu. The Mac's
  *  `sidebarHead`. */
-export function SidebarHead(p: { name: string; /** How many it holds, where the number is the point (进行中). */ n?: number; folded: boolean; foldLabel: string; on?: boolean; drop?: boolean; onFold: () => void; onName?: () => void; onMenu?: (e: MouseEvent) => void; end?: ComponentChildren; more?: ComponentChildren; children?: ComponentChildren }) {
+export function SidebarHead(p: { name: string; /** How many it holds, where the number is the point (进行中, a group at work). */ n?: number; folded: boolean; foldLabel: string; on?: boolean; drop?: boolean; onFold: () => void; onName?: () => void; onMenu?: (e: MouseEvent) => void; end?: ComponentChildren; more?: ComponentChildren; children?: ComponentChildren }) {
   return (
     <div class={`sb-head${p.on ? " on" : ""}${p.drop ? " drop" : ""}`} onContextMenu={p.onMenu && ((e) => (e.preventDefault(), p.onMenu!(e)))}>
       <button type="button" class="sb-chev" aria-label={`${p.foldLabel} ${p.name}`} aria-expanded={!p.folded} onClick={p.onFold}>
@@ -2025,6 +2025,7 @@ export function SidebarHead(p: { name: string; /** How many it holds, where the 
       {p.onName ? (
         <button type="button" class="sb-name" aria-pressed={p.on} title={p.name} onClick={p.onName}>
           {p.name}
+          {!!p.n && <span class="sb-n">{p.n}</span>}
         </button>
       ) : (
         <span class="sb-name" title={p.name}>

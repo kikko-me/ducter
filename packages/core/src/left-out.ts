@@ -232,7 +232,7 @@ export function settleAgain(dir: string): void {
     each(() => {
       const { rows, done } = JSON.parse(readFileSync(join(from, AGAIN_ROWS), "utf8")) as AgainRows;
       using db = new Database(join(dir, "ducter.db"));
-      db.exec("PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL");
+      db.exec("PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL; PRAGMA secure_delete = ON");
       bringWords(db, () => (putRows(db, rows as LogRow[], MISSING), new Map(done)), a.forgets);
       l.missing = stillMissing(l, holesIn(db));
       writeLeft(dir, l);

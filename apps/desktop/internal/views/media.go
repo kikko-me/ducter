@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -773,7 +774,7 @@ func (a *App) mediaGrid(c *ui.Context, key string, items []mediaItem, end bool, 
 			}
 			a.mediaTile(c, fmt.Sprintf("%s:%d", key, tl.I), it, x0, y0, tw, th, tl.More, func(from ui.Rect) {
 				if it.ref != nil {
-					a.OpenViewerFrom(scope, it.ref.ID, from)
+					a.OpenViewerFrom(scope, it.ref.ID, from, picturesOf(items))
 				}
 			})
 		}
@@ -1098,7 +1099,7 @@ type viewerState struct {
 	items []protocol.MediaRef
 	i     int
 	// D286: the tile it grew out of (once), the way it last stepped (the
-	// next picture slides in from that side), when it started closing (it
+	// strip follows, D1243), when it started closing (it
 	// shrinks back into its tile), and the zoom and pan of the picture.
 	from    ui.Rect
 	dir     int
@@ -1123,6 +1124,23 @@ type viewerState struct {
 	navDrag     bool
 	lastX       float32
 	lastY       float32
+	// D1243: the pictures stand on a strip, one pitch apart; slide is how far it is pulled (two
+	// fingers), swiping while they pull, with their speed and when they last moved; give is a
+	// step past an end, which only nudges. A press: where it went down, how far it went, whether
+	// beside the picture; bareClick is a click beside it, answered in the next frame.
+	pitch     float32
+	slide     float32
+	speed     float32
+	swiping   bool
+	scrollAt  time.Time
+	give      bool
+	settleAt  time.Time
+	pressed   bool
+	downX     float32
+	downY     float32
+	moved     float32
+	clicks    int
+	bareClick bool
 	// D867: the viewer holds a figure card's poses instead of
 	// pictures (items is empty; poseview.go).
 	poses *poseSet
@@ -1167,6 +1185,9 @@ func (a *App) mediaOf(scope string) []protocol.MediaRef {
 		}
 		return out
 	}
+	if scope != "conv" {
+		return nil // a card's own picture (co:<id>): only what it shows
+	}
 	for _, e := range a.S.Channel {
 		switch {
 		case e.User != nil:
@@ -1180,39 +1201,85 @@ func (a *App) mediaOf(scope string) []protocol.MediaRef {
 	return out
 }
 
-// OpenViewerFrom opens the viewer on one picture of a scope, growing out
-// of its tile at from (D286).
-func (a *App) OpenViewerFrom(scope, id string, from ui.Rect) {
-	a.OpenViewer(scope, id)
-	if v := a.med().viewer; v != nil {
-		v.from = from
+// picturesOf is the pictures of a message that came from the Log, in order.
+func picturesOf(items []mediaItem) []protocol.MediaRef {
+	var out []protocol.MediaRef
+	for _, it := range items {
+		if it.ref != nil {
+			out = append(out, *it.ref)
+		}
 	}
+	return out
+}
+
+// OpenViewerFrom opens the viewer on one picture of a scope, growing out of its tile at from
+// (D286). own is the pictures it was shown with.
+func (a *App) OpenViewerFrom(scope, id string, from ui.Rect, own []protocol.MediaRef) {
+	items := a.mediaOf(scope)
+	if !hasRef(items, id) {
+		// D1243: this Mac may hold only the latest part of a history, and a report known from the
+		// task's card comes from before it: the pictures it was shown with then stand first.
+		items = append(append([]protocol.MediaRef{}, own...), items...)
+	}
+	a.openPictures(items, id, from)
 }
 
 // OpenViewer opens the viewer on one picture of a scope.
-func (a *App) OpenViewer(scope, id string) {
-	items := a.mediaOf(scope)
-	i := 0
-	for k, r := range items {
-		if r.ID == id {
-			i = k
-		}
-	}
-	if len(items) == 0 {
-		return
-	}
-	a.med().viewer = &viewerState{open: true, items: items, i: i, tools: true, activeAt: a.Now(), minZoom: 1, maxZoom: 5}
+func (a *App) OpenViewer(scope, id string) { a.OpenViewerFrom(scope, id, ui.Rect{}, nil) }
+
+func hasRef(items []protocol.MediaRef, id string) bool {
+	return slices.ContainsFunc(items, func(r protocol.MediaRef) bool { return r.ID == id })
 }
 
-// viewerStep moves through the pictures (no wrap).
+// openPictures opens the viewer on the picture id among items, each picture once. One that isn't
+// among them opens nothing: never another picture in its place.
+func (a *App) openPictures(items []protocol.MediaRef, id string, from ui.Rect) {
+	var once []protocol.MediaRef
+	at := -1
+	for _, r := range items {
+		if hasRef(once, r.ID) {
+			continue
+		}
+		if r.ID == id {
+			at = len(once)
+		}
+		once = append(once, r)
+	}
+	if at < 0 {
+		return
+	}
+	a.med().viewer = &viewerState{open: true, items: once, i: at, from: from, tools: true, activeAt: a.Now(), minZoom: 1, maxZoom: 5}
+}
+
+// step moves through the pictures (no wrap); past an end the strip only gives a little.
 func (v *viewerState) step(d int) {
 	n := max(0, min(v.count()-1, v.i+d))
-	if n != v.i {
-		v.dir = d
+	v.slide, v.swiping = 0, false
+	if n == v.i {
+		if v.count() > 1 {
+			v.slide, v.give = -28*float32(d), true
+		}
+		return
 	}
-	v.i = n
+	v.i, v.dir = n, d
 	v.scale, v.panX, v.panY = 1, 0, 0
 	v.rot = 0
+}
+
+// letGo ends a two-finger swipe: past a fifth of the view, or quick, it goes to the next picture;
+// else the strip comes back.
+func (v *viewerState) letGo() {
+	d := 0
+	switch far := min(v.box.W*0.2, 140); {
+	case v.slide <= -far || v.slide < -20 && v.speed > 0.5:
+		d = 1
+	case v.slide >= far || v.slide > 20 && v.speed < -0.5:
+		d = -1
+	}
+	v.slide, v.speed, v.swiping = 0, 0, false
+	if d != 0 && v.i+d >= 0 && v.i+d < v.count() {
+		v.step(d)
+	}
 }
 
 // viewer is the picture over the dimmed page, fitted; its bar: where it
@@ -1309,7 +1376,38 @@ func (a *App) viewer(c *ui.Context) {
 		if v.tools {
 			c.After(500 * time.Millisecond)
 		}
-		ui.Column(c.Key("viewer")).Fill().Children(func() {
+		v.pitch = w + viewerGap
+		if v.swiping {
+			// The system says no end of a swipe but its momentum: fingers at rest let go too.
+			if now.Sub(v.scrollAt) > 160*time.Millisecond {
+				v.letGo()
+			} else {
+				c.After(60 * time.Millisecond)
+			}
+		}
+		if v.give {
+			v.give, v.settleAt = false, now.Add(110*time.Millisecond)
+		}
+		if !v.settleAt.IsZero() {
+			if now.Before(v.settleAt) {
+				c.After(v.settleAt.Sub(now))
+			} else {
+				v.slide, v.settleAt = 0, time.Time{}
+			}
+		}
+		if v.bareClick {
+			// D1243: a click beside the picture makes it smaller: zoomed, back to the fit; at the
+			// fit, back into its tile.
+			v.bareClick = false
+			if v.pans() {
+				v.scale, v.panX, v.panY = 1, 0, 0
+				v.touch(now)
+			} else {
+				a.closeViewer(c, v)
+			}
+		}
+		page := ui.Column(c.Key("viewer")).Fill()
+		page.Children(func() {
 			// D842: actual size is one picture pixel to one device pixel. The backing scale is
 			// read while painting, so the next frame shows it at its own pixels.
 			ui.Box(c).Size(1, 1).AccessHidden(true).IgnoreInput(true).Draw(func(p *ui.Painter, _ ui.Rect) {
@@ -1322,7 +1420,7 @@ func (a *App) viewer(c *ui.Context) {
 			// The picture, fitted (a double-click shows it at its own size).
 			ui.Row(c.Key("v-stage")).Grow(1).MinHeight(0).Padding(t.S2, t.S5).AlignItems(ui.Center).Gap(t.S3).Children(func() {
 				a.viewerArrow(c, v, -1)
-				a.viewerStage(c, v, ref)
+				a.viewerStage(c, v)
 				a.viewerArrow(c, v, 1)
 			})
 			// D842: the tools, one small clay pill of the shared controls above the foot bar: the
@@ -1341,6 +1439,7 @@ func (a *App) viewer(c *ui.Context) {
 				}
 				tools.AnimatePose(ui.Pose{Fade: fade}, t.Snappy)
 				tools.Children(func() { a.viewerTools(c, v, now) })
+				tools.Clicked() // between its buttons is still the pill, not beside the picture
 				v.hold = tools.Hovered() || toolsRow.Hovered()
 			})
 			// Bottom: where it came from, Copy, Save.
@@ -1365,6 +1464,10 @@ func (a *App) viewer(c *ui.Context) {
 				}
 			})
 		})
+		if page.Clicked() {
+			v.bareClick = true
+			c.Invalidate()
+		}
 	})
 	if !v.open {
 		// Esc or a click outside: shrink back into the tile first.
@@ -1466,6 +1569,20 @@ func (v *viewerState) zoomTo(s, x, y float32) {
 	}
 }
 
+// clickZoom is how far a click zooms in: the picture's own pixels where that is clearly larger, up
+// to four times the fit, else two and a half times (the web's).
+func clickZoom(actual float32) float32 {
+	if actual >= 1.5 {
+		return min(actual, 4)
+	}
+	return 2.5
+}
+
+// onPicture reports whether (x, y) of the stage is on the picture as it stands.
+func (v *viewerState) onPicture(x, y float32) bool {
+	return abs32(x-v.box.W/2-v.panX) <= v.bboxW*v.scale/2 && abs32(y-v.box.H/2-v.panY) <= v.bboxH*v.scale/2
+}
+
 // viewerZoomBy zooms from the buttons or the keys, around the view's centre (D842).
 func (a *App) viewerZoomBy(v *viewerState, factor float32, now time.Time) {
 	v.zoomTo(v.scale*factor, v.box.W/2, v.box.H/2)
@@ -1564,15 +1681,22 @@ func (a *App) viewerButton(c *ui.Context, label string) bool {
 
 func (a *App) viewerArrow(c *ui.Context, v *viewerState, d int) {
 	t := a.T
-	k := "v-prev"
+	k, label := "v-prev", a.L.T("media.prev")
 	if d > 0 {
-		k = "v-next"
+		k, label = "v-next", a.L.T("media.next")
 	}
 	box := ui.Box(c.Key(k)).Size(t.ControlLG, t.ControlLG).Shrink(0)
-	if (d < 0 && v.i == 0) || (d > 0 && v.i == v.count()-1) || v.count() < 2 {
+	if v.count() < 2 {
 		return
 	}
-	box.Radius(t.ControlLG / 2).Role(ui.RoleButton).Cursor(ui.CursorPointer).Focusable().Label(fmt.Sprintf("%d", v.i+1+d)).
+	if (d < 0 && v.i == 0) || (d > 0 && v.i == v.count()-1) {
+		// One click too many at the end gives a nudge; it is no click beside the picture.
+		if box.AccessHidden(true).Clicked() {
+			v.step(d)
+		}
+		return
+	}
+	box.Radius(t.ControlLG / 2).Role(ui.RoleButton).Cursor(ui.CursorPointer).Focusable().Label(label).
 		Draw(drawPicChevron(a.viewerInk(v), d))
 	if box.Hovered() {
 		box.Background(a.viewerInk(v).Alpha(0.12))
@@ -1597,21 +1721,37 @@ func drawPicChevron(col ui.Color, d int) func(p *ui.Painter, r ui.Rect) {
 }
 
 // viewerStage is the box the picture and its navigator sit in.
-func (a *App) viewerStage(c *ui.Context, v *viewerState, ref protocol.MediaRef) {
+func (a *App) viewerStage(c *ui.Context, v *viewerState) {
+	ref := v.items[v.i] // read here: a key, an arrow or a swipe may have stepped since the frame began
 	box := ui.Box(c.Key("v-pic")).Grow(1).MinWidth(0).Fill()
 	// Zoomed, the picture stays inside its stage: never under the bar at the top, the tools or the
 	// foot bar's words (while it flies back to its tile on close it goes free again).
 	if v.scale > 1.001 && v.closing.IsZero() {
 		box.Clip()
 	}
-	box.Children(func() { a.viewerPicture(c, v, ref, box.Bounds()) })
+	box.Children(func() {
+		// D1243: the ones beside it are there already, just out of view, so a swipe or a step shows
+		// the next one coming at once.
+		if v.closing.IsZero() && !c.Preferences().ReduceMotion {
+			for _, d := range []int{-1, 1} {
+				if i := v.i + d; i >= 0 && i < len(v.items) {
+					a.viewerPicture(c, v, v.items[i], box.Bounds(), d)
+				}
+			}
+		}
+		a.viewerPicture(c, v, ref, box.Bounds(), 0)
+	})
 	a.viewerHand(c, v, box)
 }
 
+// viewerGap is the space between one picture and the next on the strip (the web's SLIDE_GAP).
+const viewerGap = 24
+
 // viewerPicture is the picture itself: the full one when it is here, the
 // tile (then the preview) while it comes; it drags out to Finder. D842:
-// sized at its own shape for the quarter turn, at actual size or the fit.
-func (a *App) viewerPicture(c *ui.Context, v *viewerState, ref protocol.MediaRef, box ui.Rect) {
+// sized at its own shape for the quarter turn, at actual size or the fit. beside is where it stands on the
+// strip: 0 the one shown, -1 and 1 the ones next to it, only looked at.
+func (a *App) viewerPicture(c *ui.Context, v *viewerState, ref protocol.MediaRef, box ui.Rect, beside int) {
 	full := a.picture(ref.Path())
 	bmp := full.bmp
 	if bmp == nil {
@@ -1627,6 +1767,13 @@ func (a *App) viewerPicture(c *ui.Context, v *viewerState, ref protocol.MediaRef
 	if box.W <= 1 || box.H <= 1 {
 		w, h := c.Size()
 		box = a.stageGuess(w, h)
+	}
+	if beside != 0 {
+		elW, elH, _, _ := viewerFit(ref, box, 0)
+		img := ui.Image(c.Key("v-img:"+ref.ID), bmp).Size(elW, elH).Fit(ui.Contain).
+			Absolute().Left((box.W - elW) / 2).Top((box.H - elH) / 2).AccessHidden(true).IgnoreInput(true)
+		a.viewerBeside(v, img, beside)
+		return
 	}
 	elW, elH, bboxW, bboxH := viewerFit(ref, box, v.rot)
 	ratio := a.med().pixelRatio
@@ -1663,12 +1810,10 @@ func (a *App) viewerPicture(c *ui.Context, v *viewerState, ref protocol.MediaRef
 			return d
 		})
 	}
-	if img.DoubleClicked() {
-		if v.scale > 1.001 {
-			v.scale, v.panX, v.panY = 1, 0, 0
-		} else {
-			v.zoomTo(2.5, box.W/2, box.H/2)
-		}
+	// D1243: a click zooms in where it is, as the cursor says; the hand's click (viewerHand) comes
+	// back to the fit. A double click is its first click.
+	if img.Clicked() && v.clicks < 2 && !v.pans() {
+		v.zoomTo(clickZoom(v.actualScale), v.downX, v.downY)
 		v.touch(a.Now())
 	}
 	if v.scale > 1.001 {

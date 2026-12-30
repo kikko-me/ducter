@@ -40,7 +40,11 @@ const at = {
   board: () => {
     const name = A.L.t("sidebar.way");
     const secs = [...document.querySelectorAll(".onhand-list .tsec")];
-    return { head: words(document.querySelector(".oh-say")), ...part(secs.find((s) => words(s.querySelector("h2 .nm")) === name), ".task-row, .gpart, .lrow", ".t, .gtitle", ".fold-line"), all: secs.flatMap((s) => [...s.querySelectorAll(".task-row, .gpart, .lrow")].map((r) => words(r.querySelector(".t, .gtitle")))) };
+    // Compact stands each group's work under its own name, beside 进行中's (D1245): both are on their way.
+    const groups = A.S.onHand!.groups!.map((g) => g.name);
+    const under = (n: string) => part(secs.find((s) => words(s.querySelector("h2 .nm")) === n), ".task-row, .gpart, .lrow", ".t, .gtitle", ".fold-line");
+    const way = under(name);
+    return { head: words(document.querySelector(".oh-say")), ...way, titles: [...(L.by === "state" ? groups.flatMap((g) => under(g).titles) : []), ...way.titles], all: secs.flatMap((s) => [...s.querySelectorAll(".task-row, .gpart, .lrow")].map((r) => words(r.querySelector(".t, .gtitle")))) };
   },
   sidebar: () => {
     const sec = document.querySelector('.sb [data-part="inprogress"]') ?? undefined;
