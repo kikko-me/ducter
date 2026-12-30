@@ -9,6 +9,13 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Clearing what tasks built (after D1248)
+
+- [ ] **A copies' pass refused because scratch is a link says nothing.** One line in the home's log. A link that stays inside
+  the data folder is refused too. Trigger: the first person whose copies stop being tidied.
+- [ ] **A container that mounts `/` isn't counted as above a build tree** (`within(path, "/")`); usually a monitor, and counting
+  it would stop all clearing there. The words in `tidy.md` say "above it" without that exception.
+
 ## Slow starts (after D1247)
 
 Found by its last check; none loses work. Trigger: the next change to how a session starts.
@@ -2735,6 +2742,11 @@ SSH-tunnel paths, desktop connect card, worker enrollment, presence and task pla
 
 ## Tidying working copies (D514, `tidy.md`)
 
+- [ ] **The Bazel output of a worktree Ducter archives (D1248).** Its path is on the task's record, so the output base named by
+      its MD5 is provably Ducter's at that moment. Not a few lines there: a merge archives minutes after the last build, with
+      Bazel's server still up, so it would mostly stay, and nothing comes back for it; the archive answers within a minute, and
+      a big one takes longer. It needs a short list of archived paths the hourly pass works through. Trigger: worktrees'
+      output bases over 10 GB on one computer (0.6 GB on 2026-12-30).
 - [ ] **Scratch folders of tasks with no place** (`<data>/scratch/<id>`): never tidied; on hel
       8.8 GB against 1.6 GB of worktrees (a live round task's 4.6 GB, a done one's 3.0 GB of a
       clone and a toolchain). They can hold what the task made for the person (D383), so a rule

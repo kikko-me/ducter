@@ -3,6 +3,7 @@
 // rule reached, since nothing on disk says whether a file can be made again). Reads only.
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { bazelRoots, treeSizes } from "./tree-tidy.ts";
 
 export const BIG_FILE = 50 * 1024 * 1024;
 const TOP = 60;
@@ -18,6 +19,8 @@ export interface BigFile {
 export interface ScratchSize {
   task: string;
   bytes: number;
+  /** Of these, outside the folder: what Bazel built from copies in it (D1248). */
+  outside?: number;
   /** The biggest first, at most sixty. */
   big: BigFile[];
 }
@@ -57,13 +60,18 @@ async function bigFiles(dir: string, now: number): Promise<BigFile[]> {
 }
 
 /** Every task's scratch here of at least `min` bytes, the biggest first. */
-export async function scratchSizes(dataDir: string, min: number, now = Date.now()): Promise<ScratchSize[]> {
+export async function scratchSizes(dataDir: string, min: number, now = Date.now(), roots = bazelRoots()): Promise<ScratchSize[]> {
   if (process.platform === "win32") return []; // no du
   const root = join(dataDir, "scratch");
   const names = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && /^[A-Za-z0-9_-]+$/.test(e.name) && !e.name.startsWith("-")).map((e) => e.name);
-  if (!names.length) return [];
+  const trees = await treeSizes(dataDir, roots);
+  const own = await sizes(root, names);
   const out: ScratchSize[] = [];
-  for (const [task, bytes] of await sizes(root, names)) if (bytes >= min) out.push({ task, bytes, big: await bigFiles(join(root, task), now) });
+  for (const task of new Set([...own.keys(), ...trees.keys()])) {
+    const outside = trees.get(task) ?? 0;
+    const bytes = (own.get(task) ?? 0) + outside;
+    if (bytes >= min) out.push({ task, bytes, ...(outside ? { outside } : {}), big: await bigFiles(join(root, task), now) });
+  }
   return out.sort((a, b) => b.bytes - a.bytes);
 }
 
@@ -71,5 +79,5 @@ const gb = (n: number) => `${(n / 1024 ** 3).toFixed(n < 10 * 1024 ** 3 ? 1 : 0)
 /** What a task hears before its next words, when its scratch has grown big: it alone knows what it still needs. */
 export function scratchNote(s: ScratchSize, on: string, free?: number): string {
   const top = s.big.slice(0, 6).map((f) => `${f.path} ${gb(f.bytes)}, ${Math.round(f.idleMs / 3600_000)} h old`);
-  return `[Ducter] Your scratch folder on ${on} holds ${gb(s.bytes)}${free !== undefined ? `, and that disk has ${gb(free)} left` : ""}.${top.length ? ` The biggest files outside your working copies: ${top.join("; ")}.` : ""} Delete what this work no longer needs (builds and images a newer one replaced, copies you can make again), and from here on reuse or replace one file rather than keep one per round. Keep whatever the user was given or still has to see. This needs no reply and no mention to the user.`;
+  return `[Ducter] Your scratch folder on ${on} holds ${gb(s.bytes)}${s.outside ? `, ${gb(s.outside)} of it Bazel's output for the copies in it (kept outside; \`bazel clean --expunge\` in a copy clears that copy's)` : ""}${free !== undefined ? `, and that disk has ${gb(free)} left` : ""}.${top.length ? ` The biggest files outside your working copies: ${top.join("; ")}.` : ""} Delete what this work no longer needs (builds and images a newer one replaced, copies you can make again), and from here on reuse or replace one file rather than keep one per round. Keep whatever the user was given or still has to see. This needs no reply and no mention to the user.`;
 }

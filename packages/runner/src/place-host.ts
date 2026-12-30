@@ -8,7 +8,7 @@ import { branchRules } from "./branch-name.ts";
 import { browserSidecar, type BrowserOptions } from "./browser.ts";
 import { carryHost, type CarryHostOptions } from "./carry-host.ts";
 import { pushFromClone } from "./clone-push.ts";
-import { copiesBack, madeHere, tidyHere } from "./copy-tidy.ts";
+import { copiesBack, madeHere } from "./copy-tidy.ts";
 import { checkEvidence } from "./evidence.ts";
 import type { FolderStore } from "./folder.ts";
 import { archiveWorktree, branchChanges, copyFacts, mergeTaskBranch, openDraftPr, pushForMove, remoteBranchAt } from "./integrate.ts";
@@ -18,6 +18,7 @@ import type { PlaceOps } from "./remote.ts";
 import { scratchSizes } from "./scratch-size.ts";
 import { tidyScratch } from "./scratch-tidy.ts";
 import { readShown, ShownFail } from "./shown.ts";
+import { tidyHere } from "./tidy-here.ts";
 import { WbFail, wbErrorOf, wbHost } from "./workbench.ts";
 
 export interface PlaceHostOptions {
