@@ -256,11 +256,15 @@ function alone(ends: (job: Job) => unknown) {
     if (r instanceof Error) throw r;
     return { end: Promise.resolve(r), kill() {} };
   }) as StartJob;
-  const d = createBackupDoor({ dataDir, gate: () => undefined, start, frozen: () => false, quiet: () => ({ ...NIGHT }), zone: () => "UTC", clock, places, say: (text) => room && (lines.push(text("en")), true), forget: (x) => void did.forgets.push(x), idle: () => did.idle, restart: () => void did.starts++ });
+  // The door looks every minute: over weeks that is most of a test's time, so `days` may stretch it.
+  let pace = 0;
+  const paced = { now: () => clock.now(), setTimeout: (fn: () => void, ms: number) => clock.setTimeout(fn, Math.max(ms, pace)), clearTimeout: (h: unknown) => clock.clearTimeout(h) };
+  const d = createBackupDoor({ dataDir, gate: () => undefined, start, frozen: () => false, quiet: () => ({ ...NIGHT }), zone: () => "UTC", clock: paced, places, say: (text) => room && (lines.push(text("en")), true), forget: (x) => void did.forgets.push(x), idle: () => did.idle, restart: () => void did.starts++ });
   stops.push(() => d.stop());
   writeConfig(dataDir, { v: 1, on: { place: { kind: "disk", name: "Backup Disk", at: "/x" }, where: { root: "/x" }, mark: "1".repeat(12) }, writer: "0".repeat(12), ways: { lock: LOCK("") }, written: true });
   const view = async (v?: BackupVerb) => (await (await d.handle(new Request("http://127.0.0.1/backup", { headers: { host: "127.0.0.1" }, ...(v ? { method: "POST", body: JSON.stringify(v) } : {}) }), "127.0.0.1")!).json()) as BackupView;
   const days = async (n: number, minutes = 5) => {
+    pace = minutes > 5 ? minutes * 60_000 : 0;
     for (let m = 0; m < (n * 24 * 60) / minutes; m++) clock.advance(minutes * 60_000), await Promise.resolve(), await Promise.resolve(), await Promise.resolve();
   };
   return { dataDir, clock, at, lines, view, days, did, room: (r: boolean) => void (room = r) };
