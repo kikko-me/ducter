@@ -82,7 +82,7 @@ import { jsonArg, jsonText, TAKEN_WITHOUT } from "../../protocol/src/tool-schema
 const PLAN_FIRST_LINE = { zh: "好，我先看一遍，出个方案给你，你点头再做。", en: "OK. I'll read them first and show you a plan; nothing starts until you say so." };
 import { pingOf } from "../../protocol/src/peer-self.ts";
 import { bridgeFor, bridgeKeyFor, createNmemBridge, MEM_TTL_MS, PLAN_LOOK_MS, type BridgeClient, type DocumentRef, type PlanView, type BridgeContact, type BridgeMessage, type BridgeOp, type BridgeResult, type OpRead } from "./bridge.ts";
-import { BOUND_MSG, HELPER_DAILY, HELPER_TAKE_MS, LOCAL_MSG, isHelperWork, type Helper } from "../../protocol/src/helpers.ts";
+import { BOUND_MSG, HELPER_DAILY, HELPER_TAKE_MS, LOCAL_MSG, handBackNote, isHelperWork, peerFrame, relayLocal, type Helper } from "../../protocol/src/helpers.ts";
 import { helperQuestions } from "../../protocol/src/handoff.ts";
 import { paneName } from "../../protocol/src/settings-panes.ts";
 import { CHANNEL_OUT_PREFIX, claimText, fixedOutcome, followCandidates, followGroup, followLine, foldOut, taskWaits, inQuiet, langOfRequest, lostLine, mayHaveGone, namesForUser, overAsks, peerAnswer, pingLine, recipientKey, whoForModel, whoForUser, PING_LATE_MS, PING_SAID_MS, AFTER_SEND_MS, CHECK_EVERY_MS, DAY_MS, FOLLOW_ACTIVE_MS, LIVE_CHECK_MS, LIVE_MS, WAIT_RETRY_MS, WATCH_BACKOFF_MAX_MS, WATCH_BACKOFF_MS, WATCH_TRIES, WAIT_S, WAITING_EVERY_MS, STUCK_EVERY_MS, READ_FAILING_MS, PEER_ASKS_OPEN, PEER_NOT_YET_MS, SENDER_DAILY, TRUST_AFTER, TRUST_WINDOW_MS, TRUSTED_DAILY, type OutKind, type OutOp, type OutState } from "./bridge-out.ts";
@@ -93,7 +93,7 @@ import { buildSystemPrompt } from "./persona.ts";
 import { realFs, resolvePlace, type PlaceFs } from "./place.ts";
 import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folder.ts";
 import { FILE_INLINE_CHARS, helpLine, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
-import { namesAgent, relayAnswer, relayHead, relayLocal, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
+import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
 import { outwardChoice } from "../../protocol/src/outward-ask.ts";
 import { heldWords as writeHeldWords, retryWords, toldLine } from "../../protocol/src/write-told.ts";
@@ -4205,7 +4205,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       let lead = "";
       const led = (text: string) => ((lead = `${text}\n`), `${lead}${raw.brief}`);
       if (raw && raw.brief === undefined) raw = { ...raw, brief: "" };
-      const handBackNote = (helper: string) => `If this is outside what ${helper} takes, or it cannot be done, report_to_main with state "blocked" and handoff {back: "declined" or "returned", why: "..."}: Ducter sends it back to whoever handed it over, with your reason.`;
       if (trustedFor && typeof raw?.brief === "string")
         raw = helperFor
           ? { ...raw, forMessage: trustedFor.messageId, brief: led(`${helperWho(trustedFor, helperFor.name) ?? said(userLang() ?? NO_WORDS_YET, "helperBrief", { agent: trustedFor.agent, helper: helperFor.name })}${fromLine(trustedFor)}\n${helperFor.brief ? `${helperFor.brief}\n\n` : ""}${handBackNote(helperFor.name)}`) }
@@ -4230,7 +4229,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ...(autoAt.device && (!p0 || !p0.kind || p0.kind === "none") ? { place: { kind: "none", device: autoAt.device } } : {}),
         };
       }
-      const goFor = turn?.triggers.map((e) => (e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).option === "go" ? askedFor.get((e.body as Bodies["decision_resolved"]).decisionId) : undefined)).find(Boolean);
+      // D1252: an answer in words, and one given for the person, ties the task to a helper's mail as a tap does:
+      // left out, the hand-off read as taken by nobody beside the very task that had it.
+      const goFor = turn?.triggers
+        .map((e) => {
+          if (e.kind !== "decision_resolved") return undefined;
+          const d = e.body as Bodies["decision_resolved"];
+          const m = d.option === "go" || d.option === "reply" ? askedFor.get(d.decisionId) : undefined;
+          return m && (d.option === "go" || (bridgeIn(m)?.helper && !core.handoffs?.byMessage(m)?.taskId)) ? m : undefined;
+        })
+        .find(Boolean);
       const forMessage = bridge && typeof raw?.forMessage === "string" && raw.forMessage.trim() ? raw.forMessage.trim() : bridge ? goFor : undefined;
       const forOriginal = forMessage ? bridgeIn(forMessage) : undefined;
       if (forMessage && !forOriginal) return { ok: false, error: "No Bridge message with that id. Use forMessage only with a [message from … via Bridge] id you received." };
@@ -4403,7 +4411,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // link (taskId on the claim) makes the outcome reply owed by code, not by prompt.
       const claimFor = async (card: TaskCard) => {
         if (forOriginal && bridge) await deliver({ ...peerOf(forOriginal), text: claimText(forOriginal.text, card.title || args.title), inReplyTo: forOriginal.messageId, taskId: card.taskId }, "reply");
-        if (forOriginal && bridge && !trustedFor) offerTrust(forOriginal); // X2: after the second Go
+        // X2: after the second Go. D1252: never for work at a helper's address: that rule isn't read there, so it would promise nothing.
+        if (forOriginal && bridge && !trustedFor && !forOriginal.helper) offerTrust(forOriginal);
       };
       // D780: by code, from what this turn took in and whose request the call names (D1217).
       const mark = untrustedOfTurn(t, {
@@ -7299,17 +7308,22 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   /** Who an outgoing message to the sender of `m` goes to, as logged on each of its events (D334: in its Space). */
   const peerOf = (m: Bodies["bridge_msg"]) => ({ ...(m.helper ? { helper: m.helper } : {}), to: m.from, ...(m.agent ? { agent: m.agent } : {}), ...(m.selfNamed ? { selfNamed: true } : {}), ...(m.role ? { role: m.role } : {}), ...(m.host ? { host: m.host } : {}), ...(m.mine ? { mine: true } : {}), ...(m.space ? { space: m.space } : {}), ...(m.spaceLabel ? { spaceLabel: m.spaceLabel } : {}) });
   /** The request a task was opened for, while its outcome hasn't been sent back (J-Q7). */
-  function bridgeOwed(taskId: string): Bodies["bridge_msg"] | undefined {
+  const bridgeOwed = (taskId: string): Bodies["bridge_msg"] | undefined => allOwed(taskId)[0];
+  /** D1252: every request the task took, each told what came of it: a second hand-over of its item, or the same item handed again after it was done. */
+  function allOwed(taskId: string): Bodies["bridge_msg"][] {
     const ops = [...foldOut(loggedBridge()).values()];
-    const claim = ops.find((o) => o.last.taskId === taskId && o.last.inReplyTo && o.last.by !== "task");
-    if (!claim) return undefined;
-    // Answered = something went back after the task's first final report (a reply while it ran,
-    // e.g. a second "claimed", is not the outcome: live eval). An unknown outcome counts: it is
-    // recovered, never resent.
-    const final = core.log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 500 }).find((e) => (e.body as Bodies["report"]).state !== "progress" && (e.body as Bodies["report"]).state !== "needs_input");
-    const after = final?.seq ?? Infinity;
-    const answered = ops.some((o) => o.first > claim.first && o.first > after && o.last.inReplyTo === claim.last.inReplyTo && mayHaveGone(o.state));
-    return answered ? undefined : bridgeIn(claim.last.inReplyTo!);
+    const claims = new Map<string, (typeof ops)[number]>();
+    for (const o of ops) if (o.last.taskId === taskId && o.last.inReplyTo && o.last.by !== "task" && !claims.has(o.last.inReplyTo)) claims.set(o.last.inReplyTo, o);
+    if (!claims.size) return [];
+    const finals = core.log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 500 }).filter((e) => (e.body as Bodies["report"]).state !== "progress" && (e.body as Bodies["report"]).state !== "needs_input");
+    return [...claims].flatMap(([messageId, claim]) => {
+      // Answered = something went back after the first final report since the claim (a reply while it ran,
+      // e.g. a second "claimed", is not the outcome: live eval). An unknown outcome counts: it is
+      // recovered, never resent.
+      const after = finals.find((e) => e.seq > claim.first)?.seq ?? Infinity;
+      const m = ops.some((o) => o.first > after && o.last.inReplyTo === messageId && mayHaveGone(o.state)) ? undefined : bridgeIn(messageId);
+      return m ? [m] : [];
+    });
   }
 
   // What the code told the user (not the model), carried into the next turn's input.
@@ -7562,30 +7576,31 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * gets only a fixed done / not-done line until a sharing rule exists.
    */
   async function settleOwed(batch: LogEvent[], from: number) {
-    if (!bridge) return;
     for (const e of batch) {
       if (e.kind !== "report") continue;
       const r = e.body as Bodies["report"];
       if (r.state !== "done" && r.state !== "failed" && r.state !== "blocked") continue;
       // D883: a bound channel's item says its own outcome into the thread (channel-door.ts).
       if (core.channelDoor?.taskOf(r.taskId)) continue;
-      const owed = bridgeOwed(r.taskId);
-      if (!owed) continue;
-      // D494: a helper's work is answered when it is done (or can't be); a wait on CI or a review is not an outcome.
-      if (owed.helper && r.state === "blocked") continue;
-      const said = core.log.read({ stream: "channel", kinds: ["ai_msg"], fromSeq: from + 1, limit: 50 }).filter((x) => x.origin === "partner");
-      const title = core.tasks.get(r.taskId)?.title ?? jobs.get(r.taskId)?.title ?? "";
-      const fixed = fixedOutcome(owed.text, title, r.state === "done");
-      const text = redactSecrets(owed.helper && owed.mine && r.summary ? r.summary : owed.mine && said.length ? (said[said.length - 1]!.body as Bodies["ai_msg"]).text : fixed);
-      // D609: a returned or declined record already said its why back; the auto outcome must not say it twice.
-      const record = core.handoffs?.all().filter((h) => h.taskId === r.taskId).at(-1);
-      if (record && (record.state === "returned" || record.state === "declined")) continue;
-      const went = await deliver({ ...peerOf(owed), text, inReplyTo: owed.messageId, taskId: r.taskId }, "reply");
-      // D609: the outcome is the record's last step; the record is kept even when the reply didn't go.
-      if (owed.helper) await core.handoffs?.finishForTask(r.taskId, r.state === "done" ? "done" : "returned", { why: text, outcome: text, say: false });
-      if (went === "failed") continue;
-      stats.bridgeOwedByCode = (stats.bridgeOwedByCode ?? 0) + 1;
+      // D1252: a hand-off on this home needs no Bridge to be answered.
+      for (const owed of allOwed(r.taskId).filter((m) => bridge || m.local)) await settleOne(r, owed, from);
     }
+  }
+  async function settleOne(r: Bodies["report"], owed: Bodies["bridge_msg"], from: number) {
+    // D494: a helper's work is answered when it is done (or can't be); a wait on CI or a review is not an outcome.
+    if (owed.helper && r.state === "blocked") return;
+    const said = core.log.read({ stream: "channel", kinds: ["ai_msg"], fromSeq: from + 1, limit: 50 }).filter((x) => x.origin === "partner");
+    const title = core.tasks.get(r.taskId)?.title ?? jobs.get(r.taskId)?.title ?? "";
+    const fixed = fixedOutcome(owed.text, title, r.state === "done");
+    const text = redactSecrets(owed.helper && owed.mine && r.summary ? r.summary : owed.mine && said.length ? (said[said.length - 1]!.body as Bodies["ai_msg"]).text : fixed);
+    // D609: a returned or declined record already said its why back; the auto outcome must not say it twice.
+    const record = core.handoffs?.all().filter((h) => h.taskId === r.taskId && (!owed.helper || h.messages?.includes(owed.messageId))).at(-1);
+    if (record && (record.state === "returned" || record.state === "declined")) return;
+    const went = await deliver({ ...peerOf(owed), text, inReplyTo: owed.messageId, taskId: r.taskId }, "reply");
+    // D609: the outcome is the record's last step; the record is kept even when the reply didn't go.
+    if (owed.helper) await core.handoffs?.finishForTask(r.taskId, r.state === "done" ? "done" : "returned", { why: text, outcome: text, say: false });
+    if (went === "failed") return;
+    stats.bridgeOwedByCode = (stats.bridgeOwedByCode ?? 0) + 1;
   }
 
   // S2: a send waits on the user's Go as a "pending" op in the Log (D106), so a restart keeps it.
@@ -7795,16 +7810,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const clean = redactSecrets(text);
     const r = store.giveLocal({ helper: h, text: clean, fromTask: card.taskId, fromTaskTitle: card.title, fromName: card.title || core.persona.name || "Ducter", head: relayHead(core.persona.name || "Ducter", card.title, clean), ...(card.persona ? { persona: card.persona } : {}) });
     const record = r.handoff;
+    // D1252: the helper's task already on this item has the words now.
+    if (r.took) return { ok: true, sent: true, note: `Passed to "${h.name}"'s task ${r.took}, which has this work. You'll hear here what comes of it. Carry on, or end your turn (no report needed).` };
     if (!r.created) {
       const lastTask = record.taskId ? core.tasks.get(record.taskId) : undefined;
       // More words on work it already handed: to the helper's task on it.
       if (record.taskId && lastTask && !FINISHED.has(lastTask.attention) && lastTask.attention !== "dropped") {
-        void toTask(record.taskId, `${relayHead(core.persona.name || "Ducter", card.title, clean)}\n<peer_message>\n${clean.replace(/<\/?\s*peer_message/gi, "‹peer_message")}\n</peer_message>`);
+        void toTask(record.taskId, `${relayHead(core.persona.name || "Ducter", card.title, clean)}\n${peerFrame(clean)}`);
         return { ok: true, sent: true, note: `Passed to "${h.name}"'s task ${record.taskId}, which has your hand-off. Carry on, or end your turn (no report needed).` };
       }
       return { ok: true, handed: true, taken: false, note: `The same item is already handed to "${h.name}" and no task has taken it yet; your new words were added to that one record, nothing new was sent. You'll hear here when one takes it. Until then it is handed, not taken: never report that "${h.name}" is on it.` };
     }
-    if (r.message) api.onTrigger(r.message as LogEvent);
+    // D1252: work the helper takes by itself (its arrival is marked) needs no partner turn.
+    if (r.message && !((r.message as LogEvent).body as Bodies["bridge_msg"]).state) api.onTrigger(r.message as LogEvent);
     return { ok: true, handed: true, taken: false, note: `Handed to "${h.name}" on this home, with no card (the user made it for this work). One of its tasks takes it now; you'll hear here when one has, and its outcome when it's done. Until then it is handed, not taken: never report that "${h.name}" is on it. Carry on, or end your turn (no report needed).` };
   }
   /** D609: once per item, after HELPER_TAKE_MS with no task on it: one line, and the offer to run it directly. */
@@ -7817,7 +7835,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!h) continue;
       const lang = userLang() ?? NO_WORDS_YET;
       const gist = clipLine(x.said.replace(/^.*[：:]\n/, ""), 40);
-      const text = said(lang, "helperStalled", { helper: h.name, gist, min: String(Math.round(HELPER_TAKE_MS / 60_000)) });
+      // D1252: work the helper takes by itself waits for a reason Ducter knows: that is said, and nothing is asked.
+      const waits = store.waiting?.(x.handoffId);
+      const line = waits ? ({ paused: "helperPaused", stopped: "helperStopped", failed: "helperFailed" } as const)[waits.why] : "helperStalled";
+      const text = said(lang, line, { helper: h.name, gist, min: String(Math.round(HELPER_TAKE_MS / 60_000)), why: clipLine(redactSecrets(waits?.detail ?? ""), 120) });
       if (store.unclaim(x.handoffId)) {
         core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text, stalled: x.handoffId } });
         codeSaid.push(text);

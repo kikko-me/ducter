@@ -112,7 +112,7 @@ export interface HandoffBody {
   /** When the person last asked the helper to take it now. */
   wakeAt?: string;
   /** What a resend added while the record was open. */
-  adds?: { at: string; text: string; messageId?: string }[];
+  adds?: { at: string; text: string; messageId?: string; /** D1252: another of the person's tasks handed the same item: it joined this record, and hears what comes of it. */ task?: string }[];
   /** Written from older bridge_msg events at start (D609's migration), never a door. */
   backfilled?: true;
   /** D628: the true world state that made this hand-off pointless: the PR merged or closed.
@@ -120,8 +120,18 @@ export interface HandoffBody {
   settledBy?: HandoffSettle;
   /** D1135: the person's goal this item is part of, carried from the work that gave it; the item narrows it. */
   goal?: string;
+  /** D1252: the person's own work (theirs, or one of their own tasks'): the Auto takes it by code (core's auto-take.ts), with no partner turn and no card. */
+  own?: true;
   /** D1217: where its words came from when they aren't the person's own (untrusted.ts); [] = known to be theirs. */
   outside?: import("./untrusted.ts").UntrustedFrom[];
+}
+
+/** D1252: why an Auto hasn't taken the person's own work yet: a fact of the home, never read from words. */
+export interface HandoffWaits {
+  /** paused, stopped: the Auto is; failed: its task didn't open. */
+  why: "paused" | "stopped" | "failed";
+  /** failed: what the opening said. */
+  detail?: string;
 }
 
 /** What the core's hand-off store answers (core/src/handoffs.ts); absent in tests and stubs. */
@@ -132,7 +142,9 @@ export interface HandoffsApi {
   open(): HandoffBody[];
   ofTask(taskId: string): HandoffBody | undefined;
   ofHelper(helperId: string): HandoffBody[];
-  giveLocal(a: { helper: import("./helpers.ts").Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread (its from, and where the taken line goes back). */ fromChat?: HandoffFromChat; /** D1217: what the turn that hands it took in from outside. */ outside?: readonly import("./untrusted.ts").UntrustedFrom[] }): { handoff: HandoffBody; created: boolean; message?: unknown };
+  giveLocal(a: { helper: import("./helpers.ts").Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread (its from, and where the taken line goes back). */ fromChat?: HandoffFromChat; /** D1217: what the turn that hands it took in from outside. */ outside?: readonly import("./untrusted.ts").UntrustedFrom[] }): { handoff: HandoffBody; created: boolean; message?: unknown; /** D1252: the Auto's task that has it already, told these words. */ took?: string };
+  /** D1252: why the person's own work has not been taken yet, when Ducter knows. */
+  waiting?(handoffId: string): HandoffWaits | undefined;
   givenAgent(a: { body: import("./index.ts").Bodies["bridge_msg"]; at: string; persona?: string }): HandoffBody | undefined;
   claim(messageId: string, taskId: string, at?: string): HandoffBody | undefined;
   finish(handoffId: string, state: "done" | "returned" | "declined" | "withdrawn", o?: { why?: string; outcome?: string; say?: boolean; at?: string }): Promise<HandoffBody | undefined>;

@@ -81,11 +81,25 @@ handoff  { id, from: {task | agent+Space}, to: helper, item: {kind: pr|issue|tas
   question *that helper* asked. That's a fact about our own outbox, not about the thread.
 - **The receiver wakes at once.** The hand-off is the first thing in the round's message, as
   D593's wake format does.
+- **The person's own work is taken by the Auto itself (D1252).** What the person hands over through the
+  partner, or one of their own tasks does, opens the Auto's task by code (`core/src/auto-take.ts`): its
+  words, computer and agent, the words handed over, who gave them and the way back. No partner turn and
+  no card; making the Auto was the go. The task judges, and hands back what isn't its work.
+  - *Whose:* no words from outside on it, and the giving task carries no mark. Anything else (a chat,
+    another agent, a page, a marked task, a partner someone else talks to) keeps its turn and its card.
+  - *One taker:* a second hand-over of an item, by whichever of the person's tasks, joins the record;
+    its words go to the task that has it, and every giver hears who took it and what came of it. An item
+    handed again within three days of being done goes on in the task that did it.
+  - *How many:* the cap the person set asks past it, as before. With none set there is none for their own
+    work, only a guard against a loop (`HELPER_OWN_DAILY`, 60); work from elsewhere keeps its 10.
+  - *Held:* a paused Auto takes it when it goes on. One that didn't open is tried again, never twice at once,
+    and finds the task an opening cut half way had already made.
 - **Answers go back where they came from.** Taken, done and returned are each said to the
   sender: to the task by `task_send`, to a teammate's agent in the same Space with Bridge's
   `reply_args_prefix`.
 - **Unclaimed is said once, after 10 minutes,** to the person. It comes with the choice to run
-  the work directly. A hand-off is never left silent.
+  the work directly. A hand-off is never left silent. The person's own work waits for a reason Ducter
+  knows (the Auto is paused, its task didn't open): that is what is said, with nothing asked (D1252).
 - **One truth for a PR (D628).** A hand-off whose subject is a PR settles by itself when that
   PR merges or closes: `settled`, why `merged` or `closed`, never a reminder to anyone. The fact is
   Ducter's own owned look (`owned_news`), not a phrase in anyone's words. A task whose work was that
@@ -177,6 +191,7 @@ left alone.
 | **One key per item, merging duplicates** | built (D614): a `handoff` record in the Log, `core/src/handoffs.ts`; the four doors all call it, and a resend adds to the open record, never a second one |
 | **Declined and returned as states, said back to the sender in its Space** | built (D614): `report_to_main` `handoff` from a helper's task; a task is told by `task_send`, an agent answered in the Space its message came from (D595's route); done is the record's last step |
 | **The sending task's one line, and 手上的事 grouped by state** | built (D616): the task's one line under its last report follows the record; the helper's page draws one card grouped by state on the web and the Mac, with 让它现在接 / 不用跟了 on a waiting row and the withdrawn state said back |
+| **The person's own work taken by the Auto itself, one taker for an item, a wait said with its reason** | built (D1252), not tried live: `core/src/auto-take.ts`; `core/test/auto-takes-d1252.test.ts` (two days of hand-overs by shape), `partner/test/auto-takes-d1252.test.ts` |
 | **Bridge mail classified by our outbox (did this helper ask?), never by `inReplyTo`** | built (D614), replacing D598's "a reply under the helper's own old message counts as new": `helperQuestions` reads the messages one of the helper's tasks sent |
 | A replay test over hel's real 11-24→26 sequence: every row of §1 ends taken or said | built (D614): `packages/partner/test/handoff-d609-replay.test.ts` (the muted dev-team hand-off, the two 3× resends, the 11-25 one, and the 10-minute line) |
 | **A PR's hand-off settles when the PR merges or closes; the task that gave it is done, its timers cancelled** | built (D628, now the one path in D633's `core/src/holdings.ts`): `core/test/waits-truth.test.ts`, the `settled` state and words on both clients |

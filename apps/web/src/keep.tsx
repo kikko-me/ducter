@@ -1109,7 +1109,7 @@ function HowItRuns({ k }: { k: KeepPage }) {
       editor: () => <Seg label={t("keep.rule.speaks")} value={d.speaks} options={[...SPEAKS.map((s) => ({ v: s as string, label: t(s) })), ...(speaksKey === "custom" ? [{ v: "custom", label: k.speaks ?? "" }] : [])]} onPick={set("speaks")} />,
     }),
     ...(helper
-      ? [row({ field: "cap", label: "keep.rule.limits", values: [t("keep.cap", k.cap ?? 10)], draft: () => ({ cap: String(k.cap ?? 10) }), editor: () => <NumberField value={d.cap ?? ""} label={t("keep.rule.limits")} unit={t("keep.edit.cap.unit")} autoFocus onInput={set("cap")} /> })]
+      ? [row({ field: "cap", label: "keep.rule.limits", values: [t(k.capElsewhere ? "keep.cap.elsewhere" : "keep.cap", k.cap ?? 10)], draft: () => ({ cap: String(k.cap ?? 10) }), editor: () => <NumberField value={d.cap ?? ""} label={t("keep.rule.limits")} unit={t("keep.edit.cap.unit")} autoFocus onInput={set("cap")} /> })]
       : k.limits || ed.has("limits")
         ? [row({ field: "limits", label: "keep.rule.limits", values: [k.limits ?? t("keep.limits.none")], draft: () => ({ limits: k.limits ?? "" }), editor: () => <Field value={d.limits ?? ""} label={t("keep.rule.limits")} placeholder={t("keep.edit.limits.ph")} autoFocus onInput={set("limits")} /> })]
         : []),

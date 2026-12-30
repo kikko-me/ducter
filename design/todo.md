@@ -5815,3 +5815,12 @@ A finished task on a worker left eight phone emulators and their helpers running
   Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
+
+## An Auto that takes the person's own work, after D1252
+
+- **Undoing a first cap leaves 10, not none.** Undo puts back the number the page showed, and a file that says `max-per-day: 10`
+  reads as the default. *Trigger:* someone sets a cap, undoes it, and is asked at the eleventh.
+- **What a paused Auto is handed by name** (`agent_message`) isn't matched to it, so the task hears it isn't there; only what was
+  handed before the pause waits. *Trigger:* a task's work is lost to a pause.
+- **Two of a stranger's items in one turn still ask**, trusted or not: the turn reads one request at a time. *Trigger:* it happens
+  with an agent the person lets start work.

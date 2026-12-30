@@ -200,6 +200,7 @@ import { openApps, type AppsStore } from "./apps.ts";
 import { appIconResponse } from "./app-icon.ts";
 import { APP_DATA_SCHEMA, createAppFill, unreadKeys } from "./app-fill.ts";
 import { autoWhere } from "./auto-where.ts";
+import { createAutoTake } from "./auto-take.ts";
 import { computerBy } from "@ducter/protocol/src/where.ts";
 import { writeGatePin } from "@ducter/protocol/src/gate-pin.ts";
 import { createLoadout, isRuleHint, registerRuleTools, registerSwitchTool, registerBrainSwitchTool, registerNewTasksTool, type Loadout } from "./loadout.ts";
@@ -1664,6 +1665,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // any other old message (its claim, its outcome) is new work.
     if (b.direction === "out" && b.by === "task" && b.taskId && b.messageId && helperIndex.tasks.has(b.taskId)) helperIndex.questions.add(b.messageId);
     // D883: a bound channel's item the home took itself ("auto") is work it took too.
+    // D1252: so is what the person's own hand over.
     if (isHelperWork(b, helperIndex.questions) || (b.direction === "in" && b.state === "auto")) helperIndex.ins.push({ helper: b.helper, at: Date.parse(e.ts) });
   };
   for (const e of log.read({ kinds: ["task_owner"], limit: 5000 })) indexHelper(e);
@@ -2519,8 +2521,24 @@ export function startCore(opts: CoreOptions = {}): Core {
   let askDoorRef: AskDoor | undefined;
   let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
   let finishRef: PrFinish | undefined;
+  // D1252: what the person or their own tasks hand to an Auto of theirs is taken by the Auto itself.
+  const autoTake = createAutoTake({
+    log,
+    clock,
+    lang: () => langNow(),
+    handoffs: () => handoffs,
+    helper: (id) => helpersRef?.get(id),
+    life: (id) => ((k) => (helpersRef?.get(id)?.state === "on" && (!k || k.life === "on") ? "on" : k?.life === "paused" ? "paused" : "stopped"))(keepOfHelper(id)),
+    where: (id) => api.autoWhere?.(id) ?? Promise.resolve(undefined),
+    runner: () => runner ?? undefined,
+    task: (id) => tasks.get(id),
+    shared: (p) => elsesPartner(p) !== false,
+  });
+  /** An inbox Auto as the person keeps it (the live one, when it was ever made again). */
+  const keepOfHelper = (id: string) => ((ks) => ks.find((x) => x.life === "on" || x.life === "paused") ?? ks.at(-1))((keepsRef?.all() ?? []).filter((x) => x.from.kind === "helper" && x.from.helperId === id));
   const handoffs: ReturnType<typeof createHandoffs> = createHandoffs({
     log,
+    take: () => autoTake,
     goalOf: (a) => goals.forHandoff(a),
     helper: (id) => helpersRef?.get(id),
     now: () => clock.now(),
@@ -3882,6 +3900,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   log.subscribe((e) => void ((e.kind === "task_loop" || e.kind === "routine") && syncKeeps()));
   helpers.onChange(syncKeeps);
+  helpers.onChange(() => queueMicrotask(() => autoTake.look())); // D1252: one that takes work again takes what waited
   api.keeps = keeps;
   // D927: an inbox Auto's file decides where its items run (its binding's
   // computer and agent as applied); what can't hold falls back and is said once (auto-where.ts).
@@ -6134,6 +6153,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       runner = r;
       void browserMend.look(); // what waited for a browser that came back meanwhile
       work.runnerUp();
+      autoTake.look(); // D1252: what was handed over while nothing could open it
       inTerminal.start();
       // D1222: a question that was being read when Ducter stopped is with nobody: the task that asked is told, once it is up again.
       // Whatever it was doing then: one with an older card open, or blocked, asked something new all the same. Marked as told once it is.
@@ -6312,6 +6332,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       keepSpecsRef?.stop();
       skillAutosRef?.stop();
       if (skillAutosTimer) clearInterval(skillAutosTimer);
+      autoTake.stop();
       if (channelBindTimer) clearInterval(channelBindTimer);
       pluginDev.close(); // D741: its folder watch ends with the home
       clearInterval(homeLookTimer);

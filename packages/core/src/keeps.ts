@@ -1942,7 +1942,8 @@ export function createKeeps(o: {
         const b = e.body as Bodies["bridge_msg"];
         if (b.helper !== f.helperId) continue;
         if (b.direction === "out" && b.inReplyTo && b.taskId && !claims.has(b.inReplyTo)) claims.set(b.inReplyTo, b.taskId);
-        if (isHelperWork(b, questions)) ins.push(e);
+        // D1252: what it took by itself is an arrival too.
+        if (isHelperWork(b, questions) || (b.direction === "in" && b.local && b.state === "auto")) ins.push(e);
       }
       const seen = new Set<string>();
       for (const e of ins) {
@@ -2559,7 +2560,7 @@ export function createKeeps(o: {
   // ---------- D533: changing a Keep, by the person on its page or the partner (one path) ----------
 
   /** What a Keep's rules are now, as the page shows them and an edit is measured from. */
-  type Now = { said: string; title: string; until?: string; speaks?: string; limits?: string; every?: number; at?: Extract<RoutineTrigger, { kind: "time" }>; atWords?: string; cap?: number; device?: string; agent?: string; address?: string };
+  type Now = { said: string; title: string; until?: string; speaks?: string; limits?: string; every?: number; at?: Extract<RoutineTrigger, { kind: "time" }>; atWords?: string; cap?: number; capElsewhere?: true; device?: string; agent?: string; address?: string };
   function nowOf(k: KeepBody): Now {
     const f = k.from;
     // D892: an inbox Auto's own clock holds its times like a routine's.
@@ -2577,7 +2578,7 @@ export function createKeeps(o: {
       ...(f.kind === "loop" && ev ? { every: Math.round(ev / 60_000) } : {}),
       ...(f.kind === "loop" && lb?.at ? { at: lb.at, atWords: lb.atWords ?? describeTrigger(lb.at, lang()) } : {}),
       ...(r?.trigger.kind === "time" ? { at: r.trigger, atWords: r.triggerWords } : {}),
-      ...(h ? { cap: h.daily ?? HELPER_DAILY, address: h.name } : {}),
+      ...(h ? { cap: h.daily ?? HELPER_DAILY, ...(h.daily === undefined ? { capElsewhere: true as const } : {}), address: h.name } : {}),
       ...(r?.place?.device ? { device: r.place.device } : c ? { device: c.place.device || "local" } : f.kind === "helper" && runtimeOf(k).where ? { device: runtimeOf(k).where } : {}),
       ...(r?.harness ? { agent: r.harness } : c?.harness ? { agent: c.harness } : f.kind === "helper" && runtimeOf(k).agent ? { agent: runtimeOf(k).agent } : {}),
     };
@@ -3390,6 +3391,7 @@ export function createKeeps(o: {
         ...(k.spec ? { spec: { repo: k.spec.repo, path: k.spec.path, ...(k.spec.commit ? { commit: shortSha(k.spec.commit) } : {}), url: specUrl(k.spec), ...(k.spec.wait ? { waits: "go" as const } : k.spec.broken ? { waits: "broken" as const } : {}), standing: standingOf(k.spec) } } : {}),
         ...(n.at ? { at: n.at } : {}),
         ...(n.cap !== undefined ? { cap: n.cap } : {}),
+        ...(n.capElsewhere ? { capElsewhere: true as const } : {}),
         ...(n.device ? { device: n.device } : {}),
         ...(n.agent ? { agent: n.agent } : {}),
         ...(k.speaks ? { speaks: k.speaks } : {}),

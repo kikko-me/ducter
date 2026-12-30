@@ -1315,7 +1315,8 @@ export interface Bodies {
     // posted into that thread, it never wakes the partner.
     // D883, in: "auto" = a bound channel's post the home handed straight to the Auto's
     // task (the binding is the owner's go); "not_work" = a post there the reader found asks the Auto
-    // for nothing (thanks, chit-chat): no item. Neither wakes the partner.
+    // for nothing (thanks, chit-chat): no item. Neither wakes the partner. D1252: "auto" is also
+    // the person's own work, or one of their tasks', that an Auto of theirs takes by itself.
     state?: "pending" | "held" | "sending" | "sent" | "failed" | "unknown" | "unconfirmed" | "followed" | "early" | "set_aside" | "muted" | "ping" | "task" | "bound" | "auto" | "not_work";
     // D448, out: the task `taskId` wrote it (agent_message: a task on an agent with no Bridge of its
     // own) and Ducter carried it, under the partner's identity with the task named. Never a claim or

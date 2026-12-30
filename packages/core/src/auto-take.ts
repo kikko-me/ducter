@@ -1,0 +1,267 @@
+// D1252: what the person, or one of their own tasks, hands to an Auto of theirs is taken by the Auto
+// itself. Making the Auto was the go (D494), so nothing is left to ask: its task opens by code, under
+// the Auto's own words, computer and agent, with no partner turn and no card. Before, every such
+// hand-over woke a turn of the partner, which opened a task or, past a cap nobody had set, asked.
+//
+// What stays with the partner's turn, as it was: work whose words are not the person's (a chat, another
+// agent, a page, a task that carries a mark), and work past the cap the person set. The task judges the
+// work: it can hand it back with why (D609). What a paused Auto was handed waits here and is taken when it
+// goes on; `waiting` names the reason for the one line said after ten minutes.
+//
+// A Ready check that found something missing (D890) doesn't hold it, as it never has at this door: on the
+// author's home such a check listed 40 missing things for an Auto that did its work all that day.
+import { randomUUID } from "node:crypto";
+import type { Bodies, Helper, TaskCard } from "@ducter/protocol";
+import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
+import { words, type LangTag } from "@ducter/protocol/src/lang.ts";
+import { HANDOFF_TERMINAL, type HandoffBody, type HandoffFrom, type HandoffWaits } from "@ducter/protocol/src/handoff.ts";
+import { handBackNote, HELPER_OWN_DAILY, LOCAL_MSG, peerFrame, relayLocal } from "@ducter/protocol/src/helpers.ts";
+import type { UntrustedFrom } from "@ducter/protocol/src/untrusted.ts";
+import type { AutoWhere } from "./auto-where.ts";
+import type { Clock } from "./clock.ts";
+import type { Handoffs } from "./handoffs.ts";
+
+const DAY = 86_400_000;
+/** A finished task takes the same item up again this long after it ended; past it, a new one starts. */
+export const TAKE_AGAIN_MS = 3 * DAY;
+/** Work held, or that didn't open, is looked at again this often; a failed opening waits longer each time. */
+export const TAKE_LOOK_MS = 60_000;
+const RETRY = [1, 2, 5, 15, 30].map((m) => m * 60_000);
+
+const FINISHED = new Set(["done", "done_claimed"]);
+const ENDED = new Set(["failed", "dropped", "superseded"]);
+
+const W = {
+  zh: {
+    you: "（用户交给「{auto}」的。）",
+    task: "（用户的任务 {task}「{title}」交给「{auto}」的。需要它返工的，在 report_to_main 里说清要它改什么，Ducter 会叫醒它。）",
+    title: "接手 {item}",
+    claim: "接了：「{title}」。做完把结果回你。",
+  },
+  en: {
+    you: "(The user handed this to “{auto}”.)",
+    task: "(The user's task {task}, “{title}”, handed this to “{auto}”. If its author should redo something, say what in report_to_main: Ducter wakes it.)",
+    title: "Take {item}",
+    claim: 'Taken: "{title}". I\'ll send you the result when it\'s done.',
+  },
+};
+const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? "");
+
+export interface AutoTake {
+  /** Whether work given like this is the person's own, for the Auto to take by itself. */
+  own(a: { helper: Helper; from: HandoffFrom; outside: readonly UntrustedFrom[]; persona?: string }): boolean;
+  /** Whether it may start one more today: the cap the person set, else the guard against a loop. */
+  room(h: Helper): boolean;
+  /** A task of the Auto's that can go on with an item: at work or finished ("now"); "again": a finished one only lately, and never a marked one. */
+  goesOn(taskId: string, how: "now" | "again"): boolean;
+  /** More words on an item a task has: they go to it, and another of the person's tasks that handed it hears who has it. */
+  joined(h: HandoffBody, text: string, messageId?: string): void;
+  /** Takes what waits. `now`: this one is tried even inside its wait. */
+  look(now?: string): void;
+  waiting(handoffId: string): HandoffWaits | undefined;
+  /** Every opening under way is done (tests). */
+  idle(): Promise<void>;
+  stop(): void;
+}
+
+export function createAutoTake(d: {
+  log: LogStore;
+  clock: Clock;
+  lang: () => LangTag;
+  handoffs: () => Handoffs;
+  helper: (id: string) => Helper | undefined;
+  /** How the Auto stands, beside its address being on. */
+  life: (helperId: string) => "on" | "paused" | "stopped";
+  where: (helperId: string) => Promise<AutoWhere | undefined>;
+  runner: () => Runner | undefined;
+  task: (id: string) => TaskCard | undefined;
+  /** Whether someone else talks to this partner (a shared one): its hand-overs are not known to be the person's. */
+  shared: (persona: string) => boolean;
+}): AutoTake {
+  let stopped = false;
+  let timer: unknown;
+  const opening = new Map<string, Promise<void>>(); // by record
+  const failed = new Map<string, { n: number; at: number; why: string }>();
+  const held = new Map<string, HandoffWaits>();
+  const born = new Date(d.clock.now()).toISOString();
+
+  const mail = () => d.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 5000 });
+  const open = () => d.handoffs().open().filter((h) => h.own && (h.state === "given" || h.state === "unclaimed"));
+
+  const room = (h: Helper) => {
+    const since = d.clock.now() - DAY;
+    const ids = new Set<string>();
+    for (const e of mail()) {
+      const b = e.body as Bodies["bridge_msg"];
+      if (b.direction === "out" && !b.by && b.helper === h.id && b.taskId && b.inReplyTo && Date.parse(e.ts) >= since) ids.add(b.taskId);
+    }
+    // One message is one task: what is on its way counts too, so a burst doesn't pass the cap.
+    const coming = new Set(open().filter((x) => x.to.helper === h.id).map((x) => x.messages?.[0]));
+    return ids.size + coming.size < (h.daily ?? HELPER_OWN_DAILY);
+  };
+
+  const tell = async (taskId: string, text: string) => {
+    const c = d.task(taskId);
+    if (!c || c.attention === "dropped") return;
+    if (FINISHED.has(c.attention) || ENDED.has(c.attention)) {
+      d.log.append({ persona: c.persona, stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", text } });
+      return;
+    }
+    await d.runner()?.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "result" }).catch((err: Error) => console.warn(`[auto-take] ${taskId} couldn't be told: ${err.message}`));
+  };
+
+  /** The claim, as any task of the Auto's makes one (its outcome is owed from it): on every arrival of the item, once each. */
+  const claim = (arrivals: readonly string[], taskId: string) => {
+    const evs = mail().map((e) => e.body as Bodies["bridge_msg"]);
+    for (const id of arrivals) {
+      const m = evs.find((b) => b.direction === "in" && b.messageId === id);
+      if (!m?.helper || evs.some((b) => b.direction === "out" && b.inReplyTo === id && b.taskId && !b.by)) continue;
+      const text = fill(words(W, d.lang()).claim, { title: d.task(taskId)?.title ?? "" });
+      d.log.append({
+        stream: "channel",
+        origin: "partner",
+        kind: "bridge_msg",
+        body: { direction: "out", messageId: `${LOCAL_MSG}${randomUUID()}`, opId: `bo_${randomUUID().slice(0, 10)}`, state: "sent", local: true, mine: true, helper: m.helper, ...(m.from ? { to: m.from } : {}), ...(m.agent ? { agent: m.agent } : {}), ...(m.fromTask ? { fromTask: m.fromTask } : {}), inReplyTo: id, taskId, text },
+      } as never);
+      if (m.fromTask) void tell(m.fromTask, relayLocal(d.helper(m.helper)?.name ?? "helper", m.text, text));
+    }
+  };
+
+  const pass = (r: Runner, taskId: string, text: string) => r.send(taskId, text, undefined, "partner", undefined, undefined, { cause: "handover", keep: true });
+  const wordsOf = (h: HandoffBody) => [h.said, ...(h.adds ?? []).map((x) => x.text)];
+
+  function briefOf(h: Helper, recs: HandoffBody[], said?: string): string {
+    const w = words(W, d.lang());
+    const givers = new Set(recs.flatMap((r) => [r.from.task, ...(r.adds ?? []).map((x) => x.task)]));
+    const who = [...givers].map((id) => (id ? fill(w.task, { auto: h.name, task: id, title: d.task(id)?.title ?? "" }) : fill(w.you, { auto: h.name })));
+    return [
+      ...(said ? [said, ""] : []),
+      ...who.filter((x, i) => x !== who[i - 1]),
+      ...(h.brief ? [h.brief, ""] : []),
+      handBackNote(h.name),
+      "",
+      `What was handed over (${recs.map((r) => r.handoffId).join(", ")}):`,
+      [...new Set(recs.flatMap(wordsOf))].join("\n\n"),
+    ].join("\n");
+  }
+
+  const titleOf = (recs: HandoffBody[]) => {
+    const item = recs.map((r) => r.item.title?.trim() || r.item.ref).join(", ");
+    const t = recs[0]!.item.kind === "text" ? item : fill(words(W, d.lang()).title, { item });
+    return [...t].length > 60 ? `${[...t].slice(0, 59).join("")}…` : t;
+  };
+
+  /** A task opened for these before Ducter stopped, or by an opening that failed half way: never a second one. */
+  const already = (recs: HandoffBody[]) => {
+    if (recs.every((r) => r.givenAt >= born && !failed.has(r.handoffId))) return undefined;
+    const e = d.log.read({ kinds: ["task_open"], text: recs[0]!.handoffId, limit: 5 }).map((x) => x.body as Bodies["task_open"]).find((b) => b.forAuto === recs[0]!.to.helper);
+    return e && d.task(e.taskId) && !ENDED.has(d.task(e.taskId)!.attention) ? e.taskId : undefined;
+  };
+
+  /** Still waiting for a task: another door may have taken it, or it ended, while something was looked up. */
+  const waits = (recs: HandoffBody[]) => recs.every((x) => ((s) => s === "given" || s === "unclaimed")(d.handoffs().get(x.handoffId)?.state));
+
+  async function takeOne(recs: HandoffBody[], r: Runner): Promise<void> {
+    const ids = recs.map((x) => x.handoffId);
+    const hold = (w: HandoffWaits) => ids.forEach((id) => held.set(id, w));
+    const h = d.helper(recs[0]!.to.helper);
+    const life = h ? d.life(h.id) : "stopped";
+    if (!h || life !== "on") return hold({ why: life === "paused" ? "paused" : "stopped" });
+    ids.forEach((id) => held.delete(id));
+    if (stopped || !waits(recs)) return;
+    try {
+      let taskId = already(recs);
+      const before = !taskId && recs.length === 1 ? d.handoffs().before(h.id, recs[0]!.item) : undefined;
+      if (before) {
+        await pass(r, before, `${briefOf(h, recs)}`);
+        taskId = before;
+      }
+      if (!taskId) {
+        const at = await d.where(h.id).catch(() => undefined);
+        if (stopped || !waits(recs)) return;
+        const card = await r.openTask({
+          persona: h.persona,
+          title: titleOf(recs),
+          brief: briefOf(h, recs, at?.said),
+          ...(at?.device ? { place: { kind: "none", device: at.device } } : {}),
+          ...(at?.harness ? { harness: at.harness } : {}),
+          language: d.lang(),
+          forAuto: h.id,
+          goalFrom: { message: recs[0]!.messages![0]! },
+        });
+        taskId = card.taskId;
+      }
+      ids.forEach((id) => failed.delete(id));
+      const now = ids.map((id) => d.handoffs().get(id)).filter((x): x is HandoffBody => !!x);
+      claim([...new Set(now.flatMap((x) => x.messages ?? []))], taskId);
+      // What was added while it opened.
+      const late = now.flatMap((x, i) => (x.adds ?? []).slice(recs[i]!.adds?.length ?? 0).map((y) => y.text));
+      if (late.length) await pass(r, taskId, peerFrame([...new Set(late)].join("\n\n"))).catch((err: Error) => console.warn(`[auto-take] ${taskId}: ${err.message}`));
+    } catch (err) {
+      const why = (err as Error).message.slice(0, 200);
+      const n = (failed.get(ids[0]!)?.n ?? 0) + 1;
+      ids.forEach((id) => failed.set(id, { n, at: d.clock.now() + RETRY[Math.min(n, RETRY.length) - 1]!, why }));
+      console.warn(`[auto-take] ${h.name}: ${why}`);
+    }
+  }
+
+  function look(now?: string) {
+    const r = d.runner();
+    if (stopped || !r) return;
+    if (now) failed.has(now) && (failed.get(now)!.at = 0);
+    const byMessage = new Map<string, HandoffBody[]>();
+    for (const h of open()) {
+      if (opening.has(h.handoffId) || (failed.get(h.handoffId)?.at ?? 0) > d.clock.now() || !h.messages?.[0]) continue;
+      byMessage.set(h.messages[0], [...(byMessage.get(h.messages[0]) ?? []), h]);
+    }
+    for (const recs of byMessage.values()) {
+      const p = takeOne(recs, r).finally(() => {
+        for (const x of recs) opening.delete(x.handoffId);
+        again();
+      });
+      for (const x of recs) opening.set(x.handoffId, p);
+    }
+    again();
+  }
+  /** Looked at again while anything waits. */
+  function again() {
+    if (stopped || timer !== undefined || !open().length) return;
+    timer = d.clock.setTimeout(() => ((timer = undefined), look()), TAKE_LOOK_MS);
+  }
+
+  return {
+    own: ({ helper, from, outside, persona }) => {
+      if (outside.length || from.chat || from.agent || from.binding || helper.state !== "on" || d.shared(persona ?? helper.persona)) return false;
+      if (!from.task) return true;
+      const c = d.task(from.task);
+      return !!c && !c.untrusted?.from.length;
+    },
+    room,
+    goesOn(taskId, how) {
+      const c = d.task(taskId);
+      if (!c || ENDED.has(c.attention)) return false;
+      if (how === "now" || !FINISHED.has(c.attention)) return how === "now" || !c.untrusted?.from.length;
+      return !c.untrusted?.from.length && d.clock.now() - Date.parse(c.updatedAt) <= TAKE_AGAIN_MS;
+    },
+    joined(h, text, messageId) {
+      const r = d.runner();
+      if (!r || !h.taskId) return;
+      void pass(r, h.taskId, peerFrame(text)).catch((err: Error) => console.warn(`[auto-take] ${h.taskId}: ${err.message}`));
+      if (messageId) claim([messageId], h.taskId);
+    },
+    look,
+    waiting(id) {
+      const h = d.handoffs().get(id);
+      if (!h?.own || HANDOFF_TERMINAL.has(h.state) || h.state === "taken") return undefined;
+      const f = failed.get(id);
+      return held.get(id) ?? (f ? { why: "failed", detail: f.why } : undefined);
+    },
+    async idle() {
+      while (opening.size) await Promise.all(opening.values());
+    },
+    stop() {
+      stopped = true;
+      if (timer !== undefined) d.clock.clearTimeout(timer);
+    },
+  };
+}

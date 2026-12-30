@@ -434,6 +434,8 @@ export interface KeepPage extends KeepSheet {
   at?: Extract<RoutineTrigger, { kind: "time" }>;
   /** D533: pieces of work it takes in a day before it asks (a Keep with an address). */
   cap?: number;
+  /** D1252: the person set no cap: `cap` is only for work from elsewhere; what they and their tasks hand it is all taken. */
+  capElsewhere?: true;
   /** D533: the computer its rounds go to ("local": the home) and the agent, when one was named; absent: Ducter picks. */
   device?: string;
   agent?: string;
