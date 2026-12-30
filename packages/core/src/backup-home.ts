@@ -203,7 +203,8 @@ function takeNext(dataDir: string): boolean {
     writeMaster(dataDir, Buffer.from(n.master, "base64"));
     writeBucketKey(dataDir, n.key);
     if (!n.as?.stays) forgetPlaces(dataDir);
-    const config: BackupConfig = n.as?.config ?? { v: 1, on: { place: n.place, where: n.where, mark: n.mark }, writer: was?.writer ?? newWriter(), began: { ...was?.began, [n.mark]: n.began }, ways: { lock: n.lock, ...(n.retired ? { retired: n.retired } : {}) }, written: true, ...formerOf(was, n.mark, readStatus(dataDir)) };
+    const writer = was?.writer ?? newWriter();
+    const config: BackupConfig = n.as?.config ?? { v: 1, on: { place: n.place, where: n.where, mark: n.mark }, writer, began: { ...was?.began, [n.mark]: { ...n.began, by: writer } }, ways: { lock: n.lock, ...(n.retired ? { retired: n.retired } : {}) }, written: true, ...formerOf(was, n.mark, readStatus(dataDir)) };
     writeConfig(dataDir, config); // before the status: that says whether there is something to leave behind
     writeStatus(dataDir, n.as?.status ?? {});
     noNext(dataDir);
@@ -1112,7 +1113,8 @@ async function newPlace(dataDir: string, at: Spots, o: EngineOpts, begins: Forme
     throw e;
   }
   if (begins) {
-    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer: newWriter(), began: { [mark]: next.began }, ways: { lock }, written: false, ...(begins.length ? { former: begins } : {}) };
+    const writer = newWriter();
+    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer, began: { [mark]: { ...next.began, by: writer } }, ways: { lock }, written: false, ...(begins.length ? { former: begins } : {}) };
     writeDurable(join(dataDir, BACKUP_NEXT), { ...next, ready: true, as: { config, status: { mark }, stays: false } } satisfies NextPlace);
     await nowNext(dataDir);
     return { ok: true, place, passphrase };

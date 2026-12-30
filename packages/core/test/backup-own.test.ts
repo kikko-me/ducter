@@ -2,6 +2,7 @@
 // what it has since proven unneeded by reading back. What it doesn't know, it never deletes (the fourteenth outside check).
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -311,3 +312,73 @@ test("what the Log keeps twice for a quick start isn't sent every night", () => 
   using db = new Database(join(dir, "tables.db"));
   expect((db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((x) => x.name).filter((x) => /^(events|task_lines)/.test(x))).toEqual([]);
 });
+
+// ---------- the first night in a place with a key that was in use before (the fifteenth check) ----------
+
+/** A home that moved to a computer whose drive shows none of the older backups for so many days; there a photo it brought is deleted on the second day. */
+async function moved(shows: number, cut = 0) {
+  const S = 30;
+  const d = join(dir, "home");
+  mkdirSync(d);
+  say(d, "blue door", 30);
+  const words = await setUp(d, "a", 0);
+  put(d, "photo.jpg", 1);
+  for (let day = 1; day <= 9; day++) say(d, `day ${day}`, 5), await night(d, day);
+  const had = await whole("a", words);
+  const file = join(dir, "one.ducter");
+  expect((await writeBundle({ dataDir: d, out: file, passphrase: "made-up-passphrase", from: { computer: "a", os: "linux", partner: "P" }, goes: [], redo: [], stays: [], notes: [], includeBrowser: false })).ok).toBe(true);
+  const n = join(dir, "new");
+  expect(await readBundle({ dataDir: n, file, passphrase: "made-up-passphrase", machine: "another" })).toMatchObject({ ok: true });
+  arrive(n, T0 + (S - 1) * DAY), settleMove(n);
+  await setUp(n, "b", S);
+  if (cut) {
+    let puts = 0;
+    const r = await runBackup(n, opts({ now: () => T0 + (S - 0.5) * DAY, over: (s) => ({ ...s, put: (x, b) => (++puts > cut ? Promise.reject(new Error("cut")) : s.put(x, b)) }) }));
+    expect(r.ok).toBe(false);
+    expect(only(root(n), /^p\//).length).toBeGreaterThan(0);
+    expect(only(root(n), /^m\//)).toEqual([]);
+  }
+  const ever = new Set<string>(); // what lay here once and was deleted here is deleted in the cloud too
+  for (let day = S; day <= S + shows; day++) {
+    if (day === S + 1) rmSync(join(n, "media", "photo.jpg"));
+    say(n, `on ${day}`), await night(n, day);
+    for (const f of files(root(n))) ever.add(f);
+  }
+  for (const f of ever) if (!existsSync(join(root(n), f))) rmSync(join(root(d), f), { force: true });
+  bring(root(d), root(n), /./);
+  for (let day = S + 1 + shows; day < S + 7 + shows; day++) say(n, `on ${day}`), await night(n, day);
+  return { had, now: await whole("b", words) };
+}
+for (const [shows, cut] of [[3], [6], [8], [12], [30], [12, 3]] as [number, number?][])
+  test(`moved to a drive that shows the older backups only after ${shows} days${cut ? ", its first night cut off" : ""}: what the first backup there was made of stays, so they are whole`, async () => {
+    const { had, now } = await moved(shows, cut);
+    expect(now).toEqual(expect.arrayContaining(had));
+  }, 60_000);
+
+test("a home whose key was made for this place: what was deleted leaves its first backup's pieces too, in time", async () => {
+  const d = join(dir, "home");
+  mkdirSync(d);
+  say(d, "blue door", 30);
+  await setUp(d, "a", 0);
+  mkdirSync(join(d, "media"), { recursive: true }), writeFileSync(join(d, "media", "photo.jpg"), randomBytes(4000)); // two pieces, the only ones that don't get smaller
+  await night(d, 1);
+  const first = only(root(d), /^p\//).filter((x) => statSync(join(root(d), x)).size >= 2000);
+  expect(first.length).toBe(2);
+  rmSync(join(d, "media", "photo.jpg"));
+  for (let day = 2; day < 300; day += day < 12 ? 1 : 5) say(d, `day ${day}`), await night(d, day);
+  expect(first.filter((x) => existsSync(join(root(d), x)))).toEqual([]);
+  expect(readStatus(d).aside).toBeUndefined();
+}, 60_000);
+
+test("each day's own file arrives wrong: the older backups that have it right stay until newer ones are proven", async () => {
+  const d = join(dir, "home");
+  mkdirSync(join(d, "media"), { recursive: true });
+  say(d, "blue door", 30);
+  const words = await setUp(d, "a", 0);
+  const daily = () => writeFileSync(join(d, "media", "daily.bin"), randomBytes(1990));
+  daily(), await night(d, 1), daily(), await night(d, 2);
+  const bad: EngineOpts["over"] = (s) => ({ ...s, put: (n, b) => s.put(n, n.startsWith("p/") && b.length > 1995 ? Buffer.from(b).map((x, i) => (i === 40 ? x ^ 1 : x)) : b) });
+  for (let day = 3; day <= 20; day++) say(d, `day ${day}`, 1), daily(), await night(d, day, { over: bad });
+  const left = (await look("a", words)).map((b) => Math.round((Date.parse(b.at) - T0) / DAY));
+  expect(left).toContain(2);
+}, 60_000);

@@ -1009,6 +1009,7 @@ export class Life {
       if (got?.equals(bytes)) continue;
       const maybe = t.maybe?.get(path);
       if (maybe && (got ? maybe.some((x) => x?.equals(got)) : maybe.includes(undefined) || said.has(path))) continue;
+      if (got && t.first.files.find((x) => x.path === path)?.torn && t.first.skipped?.includes(path)) continue; // in parts of several moments, and that is said
       // One that hadn't changed isn't read at all, and then is like any other.
       const unread = t.unread.has(path) && said.has(path);
       // There, and it can't be read just now: that it is missing is said by whoever counts them.
@@ -1742,6 +1743,7 @@ export class Life {
   private readonly halves = new Map<string, Omit<Truth, "first">>();
   /** Replaced on the person's word by a home that is gone since. One that somebody has as their own again isn't among them. */
   private readonly retired = new Set<string>();
+  private readonly goneIn = new Set<string>();
 
   async step(s: Step): Promise<void> {
     this.home ??= this.newHome();
@@ -2088,12 +2090,13 @@ export class Life {
         break;
     }
     // Nor does anything but the person's word for the next one take out what was on somebody's paper.
-    const isGone = (x: string) => this.dropped.has(x) || [this.home, this.ghost, this.other].some((h) => h?.replaced?.has(x)) || (this.retired.has(x) && ![this.home, this.ghost, this.other].some((h) => h?.words === x));
+    for (const h of [this.home, this.ghost, this.other]) for (const x of h?.replaced ?? []) for (const g of [h && this.at(h)]) if (g) this.goneIn.add(`${g.id} ${x}`);
+    const isGone = (f: Folder, x: string) => this.dropped.has(x) || this.goneIn.has(`${f.id} ${x}`);
     if (!["hand", "otherdisk", "split", "oldgone"].includes(s.do) && !(s.do === "hurt" && s.of === "key"))
-      for (const f of this.folders.values()) for (const x of f.out ? [] : (f.open ?? [])) must(this.opens(f, x) || isGone(x), 6, `a passphrase that was never replaced opens nothing after "${s.do}": the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
+      for (const f of this.folders.values()) for (const x of f.out ? [] : (f.open ?? [])) must(this.opens(f, x) || isGone(f, x), 6, `a passphrase that was never replaced opens nothing after "${s.do}": the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
     if (s.do === "night" && clean && this.at(h)) {
       const [f, is] = [this.at(h)!, new Set<string>()];
-      for (const x of f.known.get(h.id) ?? []) must(this.opens(f, x) || isGone(x), 6, `a passphrase whose files were spoilt opens nothing after a good night: the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
+      for (const x of f.known.get(h.id) ?? []) must(this.opens(f, x) || isGone(f, x), 6, `a passphrase whose files were spoilt opens nothing after a good night: the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
       this.eyes = "now";
       for (const x of this.shown) if (this.opens(f, x)) is.add(x);
       this.eyes = "all";
@@ -2147,6 +2150,7 @@ export class Life {
     to.out = f.out;
     for (const of of [this.truths, this.halves] as Map<string, unknown>[]) for (const [as, t] of [...of]) if (as.startsWith(`${f.id} m/`)) of.set(`${to.id} ${as.slice(f.id.length + 1)}`, t);
     this.folders.set(root, to);
+    for (const as of [...this.goneIn]) if (as.startsWith(`${f.id} `)) this.goneIn.add(`${to.id} ${as.slice(f.id.length + 1)}`);
     // It calls itself what the other one does.
     for (const x of [this.home, this.ghost, this.home.copy]) if (x?.begun.has(f.id)) x.begun.set(to.id, x.begun.get(f.id)!);
     if (this.passwords.has(f.id)) this.passwords.set(to.id, this.passwords.get(f.id)!);

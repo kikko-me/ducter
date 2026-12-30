@@ -767,6 +767,8 @@ export interface Work {
 export interface Began {
   n: number;
   at: number;
+  /** Who made the folder's key, for this very place: under that name nothing older can turn up there. Whoever arrives has another name. */
+  by?: string;
 }
 /** Another Ducter's newest one, when it was made since this one began there. */
 export async function anotherAt(newestFirst: string[], open: (name: string) => Backup | undefined | Promise<Backup | undefined>, me: { writer: string; began?: Began; now: number }, line: BackupSource["log"]["line"]): Promise<Backup | undefined> {
@@ -885,6 +887,8 @@ export async function writeBackup(o: Work & { writer: string; began?: Began; las
   await shelf.arrived();
   const backup: Backup = { v: 1, n, at: new Date(o.now).toISOString(), writer: o.writer, about: source.about, bytes, tables: small, log: { events: head, ...(source.log.file ? { file: source.log.file } : {}), last: source.log.line(head) ?? "", parts, ...(holes.length ? { holes } : {}) }, files: [...files.values()], ...((x) => (x?.length ? { empty: x } : {}))(source.empty?.()), ...(words.length ? { words } : {}), ...(told.length ? { told } : {}), ...(skipped.length ? { skipped } : {}), ...(source.left ? { left: source.left } : {}) };
   const name = backupName(n, o.writer);
+  // The first one here, with a key that was in use before: the place may not show yet what is there, and any of these pieces may be an older backup's. They stay.
+  if (o.began?.by !== o.writer && !shelf.own.names().some((x) => LIST.test(x))) shelf.own.drop(...shelf.own.names());
   sent += await shelf.putList(name, backup);
   // Good only once the place gives it back by its name.
   if (!(await opened(shelf.store, name, (bytes) => openList(key, name, bytes)).catch((e) => (e instanceof DamagedError ? undefined : Promise.reject(e))))) throw new StoreError("failed", "it didn't keep the backup's own list");
