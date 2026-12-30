@@ -13,7 +13,8 @@ en: AI slow to start on a busy computer? Ducter starts it again by itself
   starts the same one again at once, which is usually much faster the second time, and the conversation says it is still
   starting. This goes for tasks too.
 - If it still doesn't start, Ducter says the computer is slow, not that the AI is broken, and tries again two minutes later.
-- An AI that is too slow to say its version or its sign-in no longer looks uninstalled or signed out.
+- An AI that is too slow to say its version or its sign-in no longer looks uninstalled or signed out, and right after
+  you signed it in, Ducter says it can't tell yet.
 - A message sent right after Ducter starts now waits until it knows which AI agents are on the computer. On a slow disk it could
   answer that Claude Code isn't working, where Claude Code was never installed.
 - Ducter no longer turns to an AI that has a key but isn't installed.

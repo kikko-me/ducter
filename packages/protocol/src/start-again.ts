@@ -55,16 +55,30 @@ export function isSlowStart(err: unknown): boolean {
   return false;
 }
 
-/** The same failure, marked, with its words kept: what a HarnessPort throws. Any other error as it is. */
+/** The same failure, marked, with its words kept: what a start throws. Any other error as it is. */
 export function markSlowStart(err: unknown): unknown {
-  if (!isSlowStart(err) || (err as { code?: unknown }).code === SLOW_START) return err;
+  if (isMarkedSlow(err) || !isSlowStart(err)) return err;
   return Object.assign(new Error(String((err as Error).message ?? err), { cause: err }), { code: SLOW_START });
 }
+/** Marked as it opened. Asked of an error that may come from a turn, whose words can be the same ("Pi RPC prompt did not reply"). */
+export const isMarkedSlow = (err: unknown): boolean => (err as { code?: unknown } | undefined)?.code === SLOW_START;
 
 /** Three starts in all: the second was ready in 23 s where the first was killed at 60 s; the third is for a disk slower still. */
 export const START_TRIES = 3;
-/** No start begins once this long went into them: an agent whose own wait is minutes (a long session read back, D804) isn't waited for twice. */
+/** The same start isn't begun again once this long went into it: an agent whose own wait is minutes (a long session read back, D804) isn't waited for twice. */
 export const START_AGAIN_WITHIN_MS = 150_000;
+
+/** The starts one opening has, whatever ways it takes: a resume, its record as a session, a new session. */
+export interface Opening {
+  left: number;
+  /** How long the ones so far took, in ms. */
+  spent: number;
+  /** Somebody was told that it is started again. */
+  said?: boolean;
+  /** Not wanted any more as the last one failed: no other way of opening it is tried either. */
+  over?: boolean;
+}
+export const anOpening = (): Opening => ({ left: START_TRIES, spent: 0 });
 
 /** The wait a slow start's own words name, in ms: at least that long went by. */
 export function namedWaitMs(message: string): number {
@@ -73,7 +87,7 @@ export function namedWaitMs(message: string): number {
   return Number(m[1]) * (m[2] === "ms" ? 1 : m[2]!.startsWith("s") ? 1000 : 60_000);
 }
 
-/** Nobody wants the start any more (stopped, dropped, another agent chosen): nothing was opened, nothing failed. */
+/** Nobody wants the start any more (closing, another agent chosen), and whoever waited was let go at once (`leave`). */
 export class StartLeftError extends Error {
   readonly startLeft = true;
   constructor() {
@@ -93,43 +107,44 @@ export interface SlowTry {
 
 /**
  * One start, begun again at once when it ran out of time. `start` opens and sends nothing, so nothing is said
- * twice; the one before has been killed by whoever ran it before its error came. A start that lands after it was
- * left goes to `late`, to be closed.
+ * twice; the one before has been killed by whoever ran it before its error came. The first is always begun; no
+ * other is once it isn't `wanted`, and the one under way then ends as any start does. With `leave` whoever waits is
+ * let go at once instead, and a session that opens after that goes there, to be closed.
  */
 export async function startAgain<T>(
   start: () => Promise<T>,
-  o: { tries?: number; now?: () => number; wanted: () => boolean; slow?: (t: SlowTry) => void; late?: (s: T) => void; pollMs?: number },
+  o: { opening?: Opening; /** Starts left for what follows it. */ keep?: number; now?: () => number; wanted: () => boolean; slow?: (t: SlowTry) => void; leave?: (late: T) => void; pollMs?: number },
 ): Promise<T> {
   const now = o.now ?? (() => performance.now());
-  const of = o.tries ?? START_TRIES;
-  let spent = 0;
-  for (let n = 1; ; n++) {
+  const b = o.opening ?? anOpening();
+  for (let first = true; ; first = false) {
     const from = now();
+    const n = START_TRIES - --b.left;
     try {
-      // The first is waited for as any start is; from the second on, whoever leaves is let go at once.
-      return await (n === 1 ? start() : unlessLeft(start(), o));
+      return await (first || !o.leave ? start() : unlessLeft(start(), o.wanted, o.leave, o.pollMs));
     } catch (err) {
-      if (!isSlowStart(err)) throw err;
-      const ms = Math.max(now() - from, namedWaitMs(String((err as Error)?.message ?? "")));
-      spent += ms;
+      const slow = isSlowStart(err);
+      const ms = Math.max(now() - from, slow ? namedWaitMs(String((err as Error)?.message ?? "")) : 0);
+      b.spent += ms;
+      if (!slow) throw err;
       const wanted = o.wanted();
-      const again = n < of && spent < START_AGAIN_WITHIN_MS;
-      o.slow?.({ try: n, of, ms: Math.round(ms), again: again && wanted });
-      if (!wanted) throw new StartLeftError();
-      if (!again) throw err;
+      const again = wanted && b.left > (o.keep ?? 0) && b.spent < START_AGAIN_WITHIN_MS;
+      o.slow?.({ try: n, of: Math.max(n, START_TRIES), ms: Math.round(ms), again });
+      if (again) continue;
+      throw !wanted && o.leave ? new StartLeftError() : markSlowStart(err);
     }
   }
 }
 
-function unlessLeft<T>(opening: Promise<T>, o: { wanted: () => boolean; late?: (s: T) => void; pollMs?: number }): Promise<T> {
+function unlessLeft<T>(opening: Promise<T>, wanted: () => boolean, leave: (late: T) => void, pollMs = 50): Promise<T> {
   let timer: ReturnType<typeof setInterval> | undefined;
   const left = new Promise<never>((_, no) => {
     timer = setInterval(() => {
-      if (o.wanted()) return;
+      if (wanted()) return;
       clearInterval(timer);
-      opening.then((s) => o.late?.(s)).catch(() => {});
+      opening.then(leave).catch(() => {});
       no(new StartLeftError());
-    }, o.pollMs ?? 50);
+    }, pollMs);
   });
   return Promise.race([opening, left]).finally(() => clearInterval(timer));
 }

@@ -1,7 +1,7 @@
 // D1247 (#980): an agent too slow to start on a busy disk is started again at once: the same agent, the
 // same open, its brief said once. The port here fails as OAR does, with its own sentence and nothing else.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies, CantStart } from "@ducter/protocol";
@@ -10,7 +10,6 @@ import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@du
 import { until } from "../../../scripts/test/wait.ts";
 import { createOarHarnessPort, createRunner, registerTaskTools } from "../src/index.ts";
 import { acpStart } from "../src/acp.ts";
-import { startProblem } from "../src/places.ts";
 import { createFakeCore, type FakeCore } from "./fake-core.ts";
 
 const DSH = "DSH did not load the OAR bridge within 60000 ms: [stderr] /home/me/x not connected";
@@ -19,26 +18,35 @@ let dir: string;
 let core: FakeCore;
 let lines: string[];
 let log: ReturnType<typeof spyOn>;
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "ducter-start-again-"));
+const dirs: string[] = [];
+const anew = () => {
+  dirs.push((dir = mkdtempSync(join(tmpdir(), "ducter-start-again-"))));
   core = createFakeCore(join(dir, "data"));
   registerTaskTools(core);
+};
+beforeEach(() => {
+  anew();
   lines = [];
   log = spyOn(console, "log").mockImplementation((s: unknown) => void lines.push(String(s)));
 });
 afterEach(() => {
   log.mockRestore();
-  rmSync(dir, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
 class Session implements HarnessSession {
   sent: string[] = [];
   closed = false;
   canSteer = true;
+  refuses?: string;
   private wake?: () => void;
-  constructor(readonly id: string) {}
+  constructor(
+    readonly id: string,
+    readonly spec: SessionSpec,
+  ) {}
   busy = () => false;
   async send(text: string) {
+    if (this.refuses) throw new Error(this.refuses);
     this.sent.push(text);
   }
   async interrupt() {}
@@ -56,28 +64,55 @@ class Session implements HarnessSession {
   }
 }
 
-/** Each start is answered by the next of `plan`: "slow" (OAR's words), "hang" (until `let go`), else it opens. */
-function port(plan: ("slow" | "hang")[], words = DSH) {
+type Step = "slow" | "hang" | "hang then slow" | { err: string };
+/** Each start is answered by the next of `plan`: "slow" is OAR's words; one that hangs waits for `go()`; with none left it opens. */
+function port(plan: Step[] = []) {
   const specs: SessionSpec[] = [];
   const sessions: Session[] = [];
-  const open: (() => void)[] = [];
-  const p: HarnessPort = {
+  const hung: (() => void)[] = [];
+  let live = 0;
+  const h = { specs, sessions, hung, plan, most: 0, go: () => hung.splice(0).forEach((f) => f()), p: undefined as unknown as HarnessPort };
+  h.p = {
     async start(spec) {
       specs.push(spec);
       const now = plan.shift();
-      if (now === "slow") throw new Error(words);
-      if (now === "hang") await new Promise<void>((r) => open.push(r));
-      const s = new Session(spec.resumeSessionId ?? `s-${sessions.length + 1}`);
+      h.most = Math.max(h.most, ++live);
+      try {
+        if (now === "hang" || now === "hang then slow") await new Promise<void>((r) => hung.push(r));
+        if (now === "slow" || now === "hang then slow") throw new Error(DSH);
+        if (typeof now === "object") throw new Error(now.err);
+      } finally {
+        live--;
+      }
+      const s = new Session(spec.resumeSessionId ?? `s-${sessions.length + 1}`, spec);
       sessions.push(s);
       return s;
     },
     available: async () => [],
   };
-  return { p, specs, sessions, open };
+  return h;
 }
-const events = (id: string) => core.log.read({ stream: `task:${id}`, kinds: ["task_event"] }).map((e) => e.body as Bodies["task_event"]);
-const task = (runner: ReturnType<typeof createRunner>) => runner.openTask({ persona: "p1", title: "Look at it", brief: "Look at it well.", harness: "deepseek-harness" } as never);
-const make = (h: ReturnType<typeof port>) => createRunner(core, { harness: h.p, newId: () => "tsk00001", pressure: () => "io 84.2%" });
+type Port = ReturnType<typeof port>;
+const id = "tsk00001";
+const events = (t = id) => core.log.read({ stream: `task:${t}`, kinds: ["task_event"] }).map((e) => e.body as Bodies["task_event"]);
+const make = (h: Port, o: object = {}) => createRunner(core, { harness: h.p, newId: () => id, pressure: () => "io 84.2%", ...o });
+const task = (runner: ReturnType<typeof createRunner>, o: object = {}) => runner.openTask({ persona: "p1", title: "Look at it", brief: "Look at it well.", harness: "deepseek-harness", ...o } as never);
+const card = () => core.tasks.get(id)!;
+const agents = (h: Port) => h.specs.map((s) => s.harness);
+/** Everything the sessions were told, their instructions with it. */
+const heard = (s: Session) => `${s.spec.appendSystemPrompt ?? ""}\n${s.sent.join("\n")}`;
+const cantNow = () => core.log.read({ stream: `task:${id}`, kinds: ["task_state"] }).map((e) => (e.body as Bodies["task_state"]).cant as CantStart | undefined).at(-1);
+/** It reported, and its session ended: its next words open it again. */
+async function parked(h: Port, o: object = {}) {
+  const runner = make(h, o);
+  await task(runner);
+  await runner.whenStarted(id);
+  await core.call("report_to_main", { state: "done", summary: "Done.", questions: [] }, id);
+  await h.sessions[0]!.close();
+  await until("parked", () => card().residency === "parked");
+  h.specs.splice(0);
+  return runner;
+}
 
 test("a first open that ran out of time twice: the third takes the brief, once; its steps say it, and the log where it was stuck", async () => {
   const h = port(["slow", "slow"]);
@@ -104,84 +139,285 @@ test("three times and still not: the card says it was too slow to start, never t
   const { taskId } = await task(runner);
   await runner.whenStarted(taskId).catch(() => {});
   expect(h.specs).toHaveLength(3);
-  const cant = core.log.read({ stream: `task:${taskId}`, kinds: ["task_state"] }).map((e) => (e.body as Bodies["task_state"]).cant as CantStart | undefined).at(-1);
+  const cant = cantNow();
   expect(cant).toMatchObject({ why: "slow" });
   expect(cant!.detail).toBeUndefined();
   expect(lines.join("\n")).not.toContain("/home/me");
   await runner.dispose();
 });
 
-test("a resume: twice, then one new session, three starts in all", async () => {
-  const h = port([]);
-  const runner = make(h);
-  const { taskId } = await task(runner);
-  await runner.whenStarted(taskId);
-  await core.call("report_to_main", { state: "done", summary: "Done.", questions: [] }, taskId);
-  await h.sessions[0]!.close();
-  await until("parked", () => core.tasks.get(taskId)?.residency === "parked");
-  const from = h.specs.length;
-  const again = port(["slow", "slow"]);
-  h.p.start = (s) => (h.specs.push(s), again.p.start(s));
-  await runner.send(taskId, "And the other one");
-  expect(h.specs.slice(from).map((s) => !!s.resumeSessionId)).toEqual([true, true, false]);
-  expect(again.sessions[0]!.sent.filter((t) => t.includes("And the other one"))).toHaveLength(1);
+test("a resume twice, then one new session: three starts in all, whether the third opens or not", async () => {
+  for (const last of [undefined, "slow"] as const) {
+    const h = port();
+    const runner = await parked(h);
+    h.plan.push("slow", "slow", ...(last ? [last, "slow" as const, "slow" as const] : []));
+    await runner.send(id, "And the other one", "steer", "user").catch(() => {});
+    expect(h.specs.map((s) => !!s.resumeSessionId)).toEqual([true, true, false]);
+    if (last) expect(card()).toMatchObject({ attention: "failed", cant: { why: "slow", resume: true } });
+    else expect(h.sessions.at(-1)!.sent.filter((t) => t.includes("And the other one"))).toHaveLength(1);
+    await runner.dispose();
+    anew();
+  }
+});
+
+test("a resume that waited three minutes by itself isn't waited for again: one new session, and no more", async () => {
+  const h = port();
+  const runner = await parked(h);
+  const long = { err: "claude did not answer get_settings within 180000 ms" };
+  h.plan.push(long, long, long);
+  await runner.send(id, "And the other one", "steer", "user").catch(() => {});
+  expect(h.specs.map((s) => !!s.resumeSessionId)).toEqual([true, false]);
   await runner.dispose();
 });
 
-test("cancelled in the middle of a second start: at once, nothing said failed, and what opens after all is closed", async () => {
-  const h = port(["slow", "hang"]);
-  const runner = make(h);
-  const { taskId } = await task(runner);
-  await until("the second start", () => h.open.length === 1);
-  await runner.drop(taskId);
-  expect(core.tasks.get(taskId)).toMatchObject({ attention: "dropped" });
-  h.open[0]!();
-  await until("the late session closed", () => h.sessions[0]?.closed);
-  expect([h.specs.length, h.sessions[0]!.sent]).toEqual([2, []]);
-  expect(core.tasks.get(taskId)).toMatchObject({ attention: "dropped" });
+test("the record opened as a session is one of the three too", async () => {
+  const h = port();
+  Object.assign(h.p, { nativeSessions: true });
+  const homes = (x: string) => (mkdirSync(join(dir, x), { recursive: true }), join(dir, x));
+  const runner = make(h, { accountHome: (x: string) => homes(x) });
+  await task(runner, { harness: "pi" });
+  await runner.whenStarted(id);
+  core.log.append({ persona: "p1", stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "assistant", text: "Read the file." } as never });
+  h.specs.splice(0);
+  h.plan.push("slow", "slow", "slow", "slow");
+  await runner.switchBody!(id, "codex");
+  expect(h.specs.map((s) => !!s.resumeSessionId)).toEqual([true, true, false]);
   await runner.dispose();
 });
 
-test("stopped in the middle of a second start: it stands stopped, and their next words start it with its brief", async () => {
-  const h = port(["slow", "hang"]);
-  const runner = make(h);
-  const { taskId } = await task(runner);
-  await until("the second start", () => h.open.length === 1);
-  await runner.interrupt(taskId);
-  expect(core.tasks.get(taskId)?.attention).toBe("blocked");
-  h.open[0]!();
-  await until("the late session closed", () => h.sessions[0]?.closed);
-  await runner.send(taskId, "Go on", "steer", "user");
-  const s = h.sessions.at(-1)!;
-  expect(h.specs.at(-1)!.appendSystemPrompt).toContain("Look at it well.");
-  expect(s.sent.join("\n")).toContain("Go on");
-  expect(s.closed).toBe(false);
+test("a start refused for want of Ducter's tools is begun once more, and is never one more slow one after that", async () => {
+  const down = { err: "required MCP servers failed to initialize: ducter: handshake" };
+  for (const [plan, starts] of [[["slow", "slow", down, "slow", "slow"], 4], [["slow", down, "slow", "slow"], 3], [[{ err: "Pi RPC get_state did not reply within 160 seconds" }], 1]] as [Step[], number][]) {
+    const h = port(plan);
+    const runner = make(h, { toolsRetryMs: 1 });
+    await task(runner, { harness: "codex" });
+    await runner.whenStarted(id).catch(() => {});
+    expect(h.specs).toHaveLength(starts);
+    await runner.dispose();
+    anew();
+  }
+});
+
+// What a person does while it is slow. No other start is begun; the one under way ends as a start does, by
+// opening or by running out of time too, and either way nothing they said or chose is lost.
+for (const ends of ["hang", "hang then slow"] as const) {
+  const how = ends === "hang" ? "that start opens after all" : "that start runs out of time too";
+  const slowly = async (h: Port, runner: ReturnType<typeof createRunner>, act: () => Promise<unknown> | undefined) => {
+    await until("the second start", () => h.hung.length === 1);
+    const done = act();
+    await Bun.sleep(5); // asked, and waiting for it
+    h.go();
+    return done;
+  };
+
+  test(`another agent chosen: it goes on there, with the brief, and never reads as failed on the way; ${how}`, async () => {
+    const h = port(["slow", ends]);
+    const runner = make(h);
+    await task(runner);
+    expect(await slowly(h, runner, () => runner.switchBody!(id, "codex"))).toEqual({ ok: true });
+    expect(agents(h)).toEqual(["deepseek-harness", "deepseek-harness", "codex"]);
+    expect(card()).toMatchObject({ attention: "working" });
+    expect(heard(h.sessions.at(-1)!)).toContain("Look at it well.");
+    expect(h.sessions.filter((s) => !s.closed).map((s) => s.spec.harness)).toEqual(["codex"]);
+    expect(core.log.read({ stream: `task:${id}`, kinds: ["task_state"] }).map((e) => (e.body as Bodies["task_state"]).attention)).not.toContain("failed");
+    await runner.dispose();
+  });
+
+  test(`stopped: nothing else is started, and their next words go with the brief; ${how}`, async () => {
+    const h = port(["slow", ends]);
+    const runner = make(h);
+    await task(runner);
+    await slowly(h, runner, () => runner.interrupt(id));
+    expect(h.specs).toHaveLength(2);
+    // Opened: it rests as stopped. Not: its card says it was too slow to start, with Try again.
+    expect(card()).toMatchObject(ends === "hang" ? { attention: "blocked" } : { attention: "failed", cant: { why: "slow" } });
+    await runner.send(id, "Go on", "steer", "user");
+    expect(card()).toMatchObject({ attention: "working" });
+    const s = h.sessions.at(-1)!;
+    expect([heard(s).includes("Look at it well."), s.sent.join().includes("Go on"), s.closed]).toEqual([true, true, false]);
+    await runner.dispose();
+  });
+
+  test(`cancelled, and Undo: cancelled is what it says, then it works with its brief, once; ${how}`, async () => {
+    const h = port(["slow", ends]);
+    const runner = make(h);
+    await task(runner);
+    await slowly(h, runner, () => runner.drop(id));
+    expect(card()).toMatchObject({ attention: "dropped" });
+    expect([h.specs.length, h.sessions.every((s) => s.closed && !s.sent.length)]).toEqual([2, true]);
+    await runner.undrop!(id);
+    await until("it works again", () => h.sessions.at(-1)?.sent.length);
+    expect(card()).toMatchObject({ attention: "working" });
+    expect(heard(h.sessions.at(-1)!)).toContain("Look at it well.");
+    await runner.dispose();
+  });
+
+  test(`opened before its brief was written, another agent chosen, the brief after that: it has it; ${how}`, async () => {
+    for (const when of ["before", "after"]) {
+      const h = port(["slow", ends]);
+      const runner = make(h);
+      let brief!: (s: string) => void;
+      await runner.openTaskEarly!({ persona: "p1", title: "Look at it", harness: "deepseek-harness" } as never, new Promise<string>((r) => (brief = r)));
+      if (when === "before") brief("Look at it well.");
+      const moved = slowly(h, runner, () => runner.switchBody!(id, "codex"));
+      await until("that start to end", () => !h.hung.length && h.specs.length >= 2);
+      await Bun.sleep(5);
+      brief("Look at it well.");
+      expect(await moved).toEqual({ ok: true });
+      const s = h.sessions.at(-1)!;
+      expect([when, s.spec.harness, s.sent.length, heard(s).includes("Look at it well.")]).toEqual([when, "codex", 1, true]);
+      expect(core.log.read({ stream: `task:${id}`, kinds: ["task_open"] }).some((e) => (e.body as Bodies["task_open"]).brief === "Look at it well.")).toBe(true);
+      await runner.dispose();
+      anew();
+    }
+  });
+
+  test(`opened before its brief was written, and stopped: the next words go with it; ${how}`, async () => {
+    const h = port(["slow", ends]);
+    const runner = make(h);
+    let brief!: (s: string) => void;
+    await runner.openTaskEarly!({ persona: "p1", title: "Look at it", harness: "deepseek-harness" } as never, new Promise<string>((r) => (brief = r)));
+    const stopped = slowly(h, runner, () => runner.interrupt(id));
+    brief("Look at it well.");
+    await stopped;
+    await until("its brief kept", () => core.log.read({ stream: `task:${id}`, kinds: ["task_open"] }).length > 1);
+    await runner.send(id, "Go on", "steer", "user");
+    const s = h.sessions.at(-1)!;
+    expect([heard(s).includes("Look at it well."), s.sent.join().includes("Go on")]).toEqual([true, true]);
+    await runner.dispose();
+  });
+
+  test(`a session begun outside Ducter, taken over: stopped or moved, no new session is begun in its place; ${how}`, async () => {
+    for (const act of ["stop", "move"]) {
+      const h = port(["slow", ends]);
+      const runner = make(h);
+      const folder = join(dir, "repo");
+      mkdirSync(folder, { recursive: true });
+      await task(runner, { harness: "claude-code", project: "x", place: { kind: "folder", device: "local", path: folder }, adopt: { agent: "claude-code", sessionId: "own-1", startedAt: "2026-11-12T09:00:00.000Z", turns: [{ role: "user", text: "why flaky?" }] } });
+      await slowly(h, runner, () => (act === "stop" ? runner.interrupt(id) : runner.switchBody!(id, "codex")));
+      expect(h.specs.slice(0, 2).map((s) => s.resumeSessionId)).toEqual(["own-1", "own-1"]);
+      if (act === "move") expect([agents(h)[2], card().attention]).toEqual(["codex", "working"]);
+      else {
+        expect(h.specs).toHaveLength(2);
+        expect(card()).toMatchObject(ends === "hang" ? { attention: "blocked" } : { attention: "failed", cant: { why: "slow" } });
+        await runner.send(id, "Go on", "steer", "user");
+        expect(h.sessions.at(-1)!.sent.join()).toContain("Go on");
+        expect(h.sessions.at(-1)!.id).toBe("own-1");
+      }
+      await runner.dispose();
+      anew();
+    }
+  });
+
+  test(`words to a finished task, and another agent chosen: the words arrive there, once; ${how}`, async () => {
+    const h = port();
+    const runner = await parked(h);
+    h.plan.push("slow", ends);
+    const said = runner.send(id, "More please", "steer", "user").catch(() => {});
+    await slowly(h, runner, () => runner.switchBody!(id, "codex"));
+    await said;
+    await until("the words there", () => h.sessions.some((s) => s.sent.join().includes("More please")));
+    expect(h.sessions.filter((s) => s.sent.join().includes("More please")).map((s) => s.spec.harness)).toEqual(["codex"]);
+    await runner.dispose();
+  });
+
+  test(`a move that came to nothing: it works here, or says it was too slow, never neither; ${how}`, async () => {
+    for (const stop of [false, true]) {
+      const h = port(["slow", ends]);
+      const runner = make(h);
+      await task(runner);
+      await slowly(h, runner, () => Promise.all([runner.switchBody!(id, "no-such-agent"), stop ? runner.interrupt(id) : undefined]));
+      await until("that start to end", () => card().attention !== "queued");
+      // The move was over before that start was: with no Stop, the third start is begun as ever, and opens.
+      expect(card()).toMatchObject(!stop ? { attention: "working" } : ends === "hang" ? { attention: "blocked" } : { attention: "failed", cant: { why: "slow" } });
+      if (stop) await runner.send(id, "Go on", "steer", "user");
+      if (stop) expect(h.sessions.at(-1)!.sent.join()).toContain("Go on");
+      await runner.dispose();
+      anew();
+    }
+  });
+}
+
+test("stopped in a second resume and told to go on: never two processes on one session", async () => {
+  const h = port();
+  const runner = await parked(h);
+  h.most = 0;
+  h.plan.push("slow", "hang", "hang");
+  void runner.send(id, "One", "steer", "user").catch(() => {});
+  await until("the second start", () => h.hung.length === 1);
+  const stop = runner.interrupt(id);
+  const go = runner.send(id, "Go on", "steer", "user").catch(() => {});
+  await Bun.sleep(5);
+  const live = h.most;
+  h.go();
+  await until("the next start or the words", () => (h.go(), h.sessions.some((s) => s.sent.join().includes("Go on"))));
+  await Promise.all([stop, go]);
+  expect([live, h.most]).toEqual([1, 1]);
   await runner.dispose();
 });
 
-test("another agent chosen in the middle of a second start: that one starts, at once, and the first is never told anything", async () => {
-  const h = port(["slow", "hang"]);
+test("moved twice, the first of the two too slow to start: it goes on with the last, and never reads as failed on the way", async () => {
+  for (const ends of ["hang", "hang then slow"] as const) {
+    const h = port();
+    const runner = make(h);
+    await task(runner);
+    await runner.whenStarted(id);
+    h.plan.push("slow", ends);
+    const first = runner.switchBody!(id, "pi");
+    await until("its second start", () => h.hung.length === 1);
+    const last = runner.switchBody!(id, "codex");
+    await Bun.sleep(5);
+    h.go();
+    expect([await last, (await first).ok]).toEqual([{ ok: true }, ends === "hang"]);
+    expect([agents(h), card().attention]).toEqual([["deepseek-harness", "pi", "pi", "codex"], "working"]);
+    expect(heard(h.sessions.at(-1)!)).toContain("Look at it well.");
+    expect(core.log.read({ stream: `task:${id}`, kinds: ["task_state"] }).map((e) => (e.body as Bodies["task_state"]).attention)).not.toContain("failed");
+    await runner.dispose();
+    anew();
+  }
+});
+
+test("moved to an agent that is too slow as well: the card says so, with a way to go on", async () => {
+  const h = port();
   const runner = make(h);
-  const { taskId } = await task(runner);
-  await until("the second start", () => h.open.length === 1);
-  expect(await runner.switchBody!(taskId, "codex")).toEqual({ ok: true });
-  expect(h.specs.map((s) => s.harness)).toEqual(["deepseek-harness", "deepseek-harness", "codex"]);
-  expect(h.sessions.at(-1)!.sent).toHaveLength(1);
-  expect(core.tasks.get(taskId)).toMatchObject({ attention: "working" });
-  h.open[0]!();
-  await until("the late session closed", () => h.sessions.at(-1)?.closed);
-  expect(h.sessions.filter((s) => s.sent.length)).toHaveLength(1);
+  await task(runner);
+  await runner.whenStarted(id);
+  h.plan.push("slow", "slow", "slow");
+  expect(await runner.switchBody!(id, "codex")).toMatchObject({ ok: false });
+  expect(card()).toMatchObject({ attention: "failed", cant: { why: "slow", harness: "codex" } });
   await runner.dispose();
 });
 
-test("a move that came to nothing: the start it had left goes on here", async () => {
-  const h = port(["slow", "hang"]);
+test("a first message that got no answer in time isn't a start too slow: the brief may have arrived", async () => {
+  const h = port();
+  const start = h.p.start;
+  h.p.start = async (spec) => Object.assign(await start(spec), { refuses: "Pi RPC prompt did not reply within 30 seconds: " });
   const runner = make(h);
-  const { taskId } = await task(runner);
-  await until("the second start", () => h.open.length === 1);
-  expect(await runner.switchBody!(taskId, "no-such-agent")).toMatchObject({ ok: false });
-  await until("its brief said here", () => h.sessions.some((s) => s.sent.length));
-  expect(h.specs.at(-1)!.harness).toBe("deepseek-harness");
+  await task(runner, { harness: "pi" });
+  await runner.whenStarted(id).catch(() => {});
+  expect(h.specs).toHaveLength(1);
+  expect(cantNow()?.why).not.toBe("slow");
+  await runner.dispose();
+});
+
+test("a computer that never answered the start: never begun a second time, and the home's log says it", async () => {
+  const h = port([{ err: "hel didn't answer start in 300 s" }]);
+  const runner = make(h);
+  await task(runner);
+  await runner.whenStarted(id).catch(() => {});
+  expect(h.specs).toHaveLength(1);
+  expect(cantNow()).toMatchObject({ why: "slow" });
+  expect(lines.filter((l) => l.includes("session start failed after"))).toHaveLength(1);
+  await runner.dispose();
+});
+
+test("an agent of the person's own, marked by its own client whatever its words: the same card", async () => {
+  const h = port();
+  h.p.start = async (s) => (h.specs.push(s), Promise.reject(Object.assign(new Error("initialize timed out after 30000 ms"), { code: "slow_start" })));
+  const runner = make(h);
+  await task(runner);
+  await runner.whenStarted(id).catch(() => {});
+  expect([h.specs.length, cantNow()?.why]).toEqual([3, "slow"]);
   await runner.dispose();
 });
 
@@ -198,11 +434,7 @@ test("the port marks it, whatever the runtime said, and only it", async () => {
   expect(await failing(new Error("Pi RPC exited with code 1"), "session")).toBeUndefined();
 });
 
-test("its own stderr after the words never makes it another failure", () => {
-  expect(["No space left on device", "not logged in", "is offline", "is not installed"].map((s) => startProblem(`DSH did not load the OAR bridge within 60000 ms: ${s}`).why)).toEqual(["slow", "slow", "slow", "slow"]);
-});
-
-test("Ducter's own ACP agent that never answers session/new is ended, never left running", async () => {
+test("Ducter's own ACP agent that never answers session/new is marked too slow, and ended, never left running", async () => {
   let killed = 0;
   let answer!: (s: string) => void;
   const lines: string[] = [];
@@ -230,5 +462,5 @@ test("Ducter's own ACP agent that never answers session/new is ended, never left
     kill: () => void killed++,
   };
   const err = await acpStart({ command: "x", args: [], cwd: dir, prefer: 1, env: {}, mcp: [], pluginName: "Mine", startTimeoutMs: 20, spawn: () => child as never } as never).catch((e) => e);
-  expect([String(err.message), killed]).toEqual(["session/new timed out after 20 ms", 1]);
+  expect([String(err.message), err.code, killed]).toEqual(["session/new timed out after 20 ms", "slow_start", 1]);
 });

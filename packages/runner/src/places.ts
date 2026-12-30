@@ -18,7 +18,6 @@ import { bringIn, startPoint } from "@ducter/protocol/src/copy.ts";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
 import { cutAtWordEnd } from "@ducter/protocol/src/names.ts";
 import { fallbackBranch } from "./branch-name.ts";
-import { slowOpen } from "./open-wait.ts";
 import { expandTilde, isInside } from "@ducter/protocol/src/os-env.ts";
 
 export function expandHome(p: string): string {
@@ -141,10 +140,6 @@ export type StartWhy = PlaceWhy | "agent" | "not_installed" | "signed_out" | "ol
  * (said plainly, with 再试一次). The card never shows a bare git or stack message.
  */
 export function startProblem(message: string): { why: StartWhy; path: string; download?: true; copy?: true } {
-  // D804, D1247: the agent didn't start, or answer its opening readbacks, in time (OAR: "claude did not
-  // answer get_settings within 30000 ms, so effort high cannot be confirmed"): it was slow to open, not
-  // its model or its settings at fault. Read first: its own stderr may follow, and says anything.
-  if (slowOpen(message)) return { why: "slow", path: "" };
   const p = placeProblem(message);
   if (p) return p;
   // D1230: the browser there, never the agent, whatever words its fix has in it ("sudo", "spawn").

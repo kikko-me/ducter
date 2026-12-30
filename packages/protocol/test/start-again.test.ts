@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { heardError, saidError, UnansweredError } from "../src/internal.ts";
 import { pressureNow } from "../src/pressure.ts";
-import { isSlowStart, isStartLeft, markSlowStart, namedWaitMs, SLOW_START_HEADS, slowStartLine, slowStartWords, startAgain, type SlowTry } from "../src/start-again.ts";
+import { anOpening, isMarkedSlow, isSlowStart, isStartLeft, markSlowStart, namedWaitMs, SLOW_START_HEADS, slowStartLine, slowStartWords, startAgain, type SlowTry } from "../src/start-again.ts";
 
 const OAR = join(import.meta.dir, "../../../node_modules/@botiverse/oar/dist");
 
@@ -32,8 +32,8 @@ test("what else goes wrong as an agent starts is never this", () => {
     "their server said: DSH did not answer start within 5 ms",
   ])
     expect({ m, slow: isSlowStart(new Error(m)) }).toEqual({ m, slow: false });
-  // The computer didn't answer: the start may be running there, so it is never begun a second time.
-  expect(isSlowStart(new UnansweredError("hel didn't answer start in 300 s"))).toBe(false);
+  // The computer didn't answer: the start may be running there, so it is never begun a second time, whatever else its words are.
+  for (const m of ["hel didn't answer start in 300 s", "DSH did not answer start within 60000 ms"]) expect(isSlowStart(new UnansweredError(m))).toBe(false);
   // OAR's own word on what kind it was wins over any other.
   expect(isSlowStart(Object.assign(new Error("ACP process exited"), { name: "AcpError", kind: "process_exited", cause: { timeoutMs: 5 } }))).toBe(false);
 });
@@ -48,6 +48,9 @@ test("structure first: an ACP timeout, a command's own timeout as its cause; mar
   }
   const other = new Error("no");
   expect(markSlowStart(other)).toBe(other);
+  // A turn's own words can be the same as a start's: only the mark is asked there.
+  const turn = new Error("Pi RPC prompt did not reply within 30 seconds: ");
+  expect([isSlowStart(turn), isMarkedSlow(turn), isMarkedSlow(markSlowStart(turn))]).toEqual([true, false, true]);
 });
 
 test("how long its own words say it waited", () => {
@@ -86,7 +89,38 @@ test("one that waits minutes by itself isn't waited for twice; any other failure
   expect(n).toBe(1);
 });
 
-test("no longer wanted: let go at once in the middle of a second start, and what opens after all is closed", async () => {
+test("one opening's starts are shared by every way it takes: three in all, one kept for what follows", async () => {
+  const opening = anOpening();
+  const resume = starts([60_000, 60_000, 60_000]);
+  await expect(startAgain(resume.start, { ...resume.o, opening, keep: 1 })).rejects.toThrow("slow");
+  const fresh = starts([60_000, 60_000]);
+  await expect(startAgain(fresh.start, { ...fresh.o, opening })).rejects.toThrow("slow");
+  expect([resume.count(), fresh.count(), fresh.seen]).toEqual([2, 1, [{ try: 3, of: 3, ms: 60_000, again: false }]]);
+  // A resume that waited minutes by itself: what follows it is begun, once.
+  const long = anOpening();
+  const read = starts([180_000, 180_000]);
+  await expect(startAgain(read.start, { ...read.o, opening: long, keep: 1 })).rejects.toThrow("slow");
+  const next = starts([60_000, 60_000]);
+  await expect(startAgain(next.start, { ...next.o, opening: long })).rejects.toThrow("slow");
+  expect([read.count(), next.count()]).toEqual([1, 1]);
+});
+
+test("no longer wanted: no other start is begun, and the one under way ends as a start does", async () => {
+  for (const opens of [true, false]) {
+    let wanted = true;
+    let n = 0;
+    let go!: () => void;
+    const slow = () => Object.assign(new Error("slow"), { code: "slow_start" });
+    const going = startAgain(() => (++n === 1 ? Promise.reject(slow()) : new Promise<string>((ok, no) => (go = () => (opens ? ok("it") : no(slow()))))), { wanted: () => wanted }).catch((e) => e);
+    while (!go) await Bun.sleep(0);
+    wanted = false;
+    go();
+    const end = await going;
+    expect([n, opens ? end : [isMarkedSlow(end), isStartLeft(end)]]).toEqual([2, opens ? "it" : [true, false]]);
+  }
+});
+
+test("with somewhere for a late session to go: let go at once in the middle of a second start, and what opens after all goes there", async () => {
   let wanted = true;
   let n = 0;
   let open!: (s: string) => void;
@@ -94,8 +128,7 @@ test("no longer wanted: let go at once in the middle of a second start, and what
   const going = startAgain(() => (++n === 1 ? Promise.reject(Object.assign(new Error("slow"), { code: "slow_start" })) : new Promise<string>((r) => (open = r))), {
     wanted: () => wanted,
     pollMs: 1,
-    slow: () => {},
-    late: (s) => void late.push(s),
+    leave: (s) => void late.push(s),
   }).catch((e) => e);
   while (!open) await Bun.sleep(0);
   wanted = false;

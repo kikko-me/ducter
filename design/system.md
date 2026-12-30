@@ -142,6 +142,11 @@ One table (`packages/protocol/src/harnesses.ts`), one adapter (`packages/runner/
   **还在启动 {agent}… / Still starting {agent}…** (activity `thinking` with the agent as `about`). After
   that the agent is held as above for 2 min, not 10, with trouble `slow`: the computer is slow, never the AI.
   Another agent or model chosen meanwhile is started at once.
+- **Before the first reading (D1247).** With no agent chosen, the partner's own is decided by who is signed in on
+  the home. Before it starts one, never with a session live, it waits for `core.agentsKnown`: undefined once Claude
+  Code is found signed in (or last answered so) or each agent that may be the partner was read (`thinkersNow`),
+  whatever else that probe still looks at; once per run, 60 s at most. Closing or a choice ends it, and whether
+  anybody here can think is asked again after it.
 - **Why it failed (D1224, #980).** `protocol/src/ai-trouble.ts` reads a failed turn's status and error
   type into one `trouble` (auth, balance, model, refused, unreachable, silent), kept on the hold, in the Log
   and on the line said; the sentence is shown behind See why, never matched. The type comes first, then OAR's

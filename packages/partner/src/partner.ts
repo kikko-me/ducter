@@ -118,7 +118,7 @@ import { detect, inYourLanguages, langName, languageOfTexts, normalizeTag, words
 import { clockWords, NO_WORDS_YET, said } from "./words.ts";
 import { limitHit, mergeLimits } from "../../protocol/src/limit-hit.ts";
 import { isConnectCode, redactWith } from "../../protocol/src/redact.ts";
-import { isSlowStart, isStartLeft, slowStartLine, startAgain, START_TRIES } from "../../protocol/src/start-again.ts";
+import { isSlowStart, isStartLeft, slowStartLine, startAgain, StartLeftError, anOpening, type Opening } from "../../protocol/src/start-again.ts";
 import { pressureNow } from "../../protocol/src/pressure.ts";
 import type { SpineStore } from "../../protocol/src/internal.ts";
 import { autoRecall, renderRecall } from "./spine/recall.ts";
@@ -1124,6 +1124,11 @@ function newId(prefix: string): string {
   idCounter = (idCounter + 1) % 1e6;
   return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
+
+/** D1247: nothing on the home can think, found out as its agents were read. */
+class BlindError extends Error {}
+/** How soon a close, or a choice of what it thinks with, ends the wait for that reading. */
+const AGENTS_KNOWN_POLL_MS = 100;
 
 export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOptions = {}): PartnerHandle {
   const now = opts.now ?? (() => Date.now());
@@ -2623,8 +2628,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   /** D1247: the agent being started again now, by name: its first start ran out of time. */
   let startingAgain: string | undefined;
-  /** `tries`: how often it is started when it runs out of time (D1247). */
-  async function startSession(resumeSessionId?: string, tries = START_TRIES): Promise<void> {
+  /** `opening`: the starts a resume shares with the new session that follows it when it fails (D1247). */
+  async function startSession(resumeSessionId?: string, opening?: Opening): Promise<void> {
+    if (closed) throw new StartLeftError();
     const run = partnerRun();
     const key = JSON.stringify(run);
     const open = () => runner.harness.start({
@@ -2652,14 +2658,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       ...(resumeSessionId ? { resumeSessionId } : {}),
     });
     const s = await startAgain(open, {
-      tries,
+      ...(opening ? { opening } : {}),
+      ...(resumeSessionId ? { keep: 1 } : {}),
       ...(opts.startNow ? { now: opts.startNow } : {}),
       wanted: () => !closed && JSON.stringify(partnerRun()) === key, // another agent or model chosen meanwhile is started instead, at once
       slow: (t) => {
         console.log(`[partner] ${slowStartLine(harnessName(run.harness), t, (opts.pressure ?? pressureNow)())}`);
         if (t.again) (startingAgain = harnessName(run.harness)), showStarting();
       },
-      late: (late) => void late.close().catch(() => {}),
+      leave: (late) => void late.close().catch(() => {}),
     }).finally(() => {
       if (startingAgain) (startingAgain = undefined), showStarting();
     });
@@ -2727,13 +2734,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   async function sessionNow(): Promise<boolean> {
     if (opts.ready) await opts.ready.catch(() => {});
-    await core.agentsKnown?.(); // D1247: on a busy disk a message can come before this computer's agents were read
     if (warming) {
       const waited = Bun.peek.status(warming) === "pending";
       const slow = await warming;
       warming = null;
       if (slow && waited) throw slow; // D1247: this turn waited through all its tries: never as many again
     }
+    if (!session) await agentsRead();
     if (session && liveHarness && staleHarnesses.delete(liveHarness)) {
       const wasUnseeded = unseeded;
       unseeded = false;
@@ -2770,21 +2777,33 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       await recut();
       return true;
     }
-    let left = START_TRIES;
-    if (!session && warm && canResume()) {
+    return !(await resumeOrFresh(warm));
+  }
+  /** Resumed (true), or a new session. */
+  async function resumeOrFresh(warm: boolean): Promise<boolean> {
+    const opening = anOpening();
+    if (warm && canResume())
       try {
-        await startSession(lastSessionId, START_TRIES - 1);
+        await startSession(lastSessionId, opening);
         stats.resumes++;
-        return false;
+        return true;
       } catch (err) {
         if (isStartLeft(err)) throw err;
         onError(err);
-        if (isSlowStart(err)) left = 1;
       }
-    }
-    await startSession(undefined, left);
+    await startSession(undefined, opening);
     stats.freshStarts++;
-    return true;
+    return false;
+  }
+  /**
+   * D1247: on a busy disk a message can come before this computer's agents were read, and an unread home is taken for
+   * one with Claude Code. Waited for before a start, never when a session is there; closing or a choice made meanwhile
+   * ends it.
+   */
+  async function agentsRead(): Promise<void> {
+    for (let known, read = false; !closed && !read && (known = core.agentsKnown?.()); ) read = await Promise.race([known.then(() => true), Bun.sleep(AGENTS_KNOWN_POLL_MS).then(() => false)]);
+    if (closed) throw new StartLeftError();
+    if (blindNow()) throw new BlindError();
   }
 
   const userActions: LogEvent[] = [];
@@ -3156,7 +3175,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * gone: its agent's process ended under it: once more right away. timed: it ran out of time, seen thinking or not. partway: something was already said or done.
    * spoke: the person heard the partner in it. again: the same triggers are to run once more.
    */
-  interface Unanswered { hit?: HoldHit; worked?: boolean; timed?: boolean; gone?: boolean; partway: boolean; spoke?: boolean; again: boolean }
+  interface Unanswered { hit?: HoldHit; worked?: boolean; timed?: boolean; gone?: boolean; partway: boolean; spoke?: boolean; again: boolean; /** It reached no agent, and none failed: as if it had not begun (D1247). */ unread?: true }
   // D478: how the home browses (Ducter's own browser, or the user's own Chrome with their sign-ins),
   // a fact for [devices] (the OWN_ACCOUNT words are no longer read): read at a turn's start, briefly.
   let homeWeb: "chrome" | "ducter" | undefined;
@@ -3281,7 +3300,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       fresh = await ensureSession();
     } catch (err) {
       // D435: the agent wouldn't even start (signed out under us, gone): held like a failed turn.
-      if (isStartLeft(err)) return endWaiting(), undefined; // D1247: Ducter is closing: the next one answers it
+      if (isStartLeft(err) || err instanceof BlindError) return endWaiting(), { partway: false, again: true, unread: true }; // D1247: Ducter is closing, or nothing here can think
       if (!holdable()) throw err;
       onError(err);
       endWaiting();
@@ -3809,12 +3828,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       queue.splice(0, queue.length, ...first, ...then);
       behind = !marked && then.length > 0;
       try {
-        const end = await runTurn(batch, behind && batch[0]!.seq > 0 ? then : []).catch(async (err) => {
+        const end: Unanswered | undefined = await runTurn(batch, behind && batch[0]!.seq > 0 ? then : []).catch(async (err) => {
           if (!holdable()) throw err;
           onError(err); // its agent went away under the turn: nobody knows how far it came
           await dropSession();
           return { partway: true, again: false } satisfies Unanswered;
         });
+        if (end?.unread) {
+          queue.unshift(...batch);
+          continue;
+        }
         // D1236: what a task said meanwhile waited for this turn, however it ended.
         for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, !end);
         if (end) await heldTurn(batch, end, tries);
@@ -9340,33 +9363,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // start-up and the MCP handshake (measured live: ~5-7 s of a 15 s first ack).
   if (opts.prewarm ?? true) {
     warming = (async (): Promise<unknown> => {
-      let left = START_TRIES;
       try {
         await opts.ready?.catch(() => {});
-        await core.agentsKnown?.();
+        await agentsRead();
         const warm = lastActivity > 0 && now() - lastActivity <= idleColdMs();
         if (warm && canResume() && contextTokens > recutTokens) {
           await recut();
           unseeded = true;
           return;
         }
-        if (warm && canResume()) {
-          try {
-            await startSession(lastSessionId, START_TRIES - 1);
-            stats.resumes++;
-            return;
-          } catch (err) {
-            if (isStartLeft(err)) throw err;
-            onError(err);
-            if (isSlowStart(err)) left = 1;
-          }
-        }
-        await startSession(undefined, left);
-        stats.freshStarts++;
-        unseeded = true;
+        unseeded = !(await resumeOrFresh(warm));
       } catch (err) {
         session = null;
-        if (isStartLeft(err)) return; // closed, or another agent chosen: the next turn starts that one
+        if (isStartLeft(err) || err instanceof BlindError) return; // closed, or another agent chosen: the next turn starts that one
         onError(err);
         if (isSlowStart(err)) return err;
       }

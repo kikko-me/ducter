@@ -211,7 +211,7 @@ export function createAgentSetup(o: {
    * a cached reading)? A sign-in that ended well says 登录好了 only once this says yes. Absent
    * (older callers, tests of the rest): the sign-in's own exit is taken at its word.
    */
-  signedIn?: (h: string) => Promise<boolean | "unknown">;
+  signedIn?: (h: string) => Promise<import("./harness-probe.ts").SignedIn>;
   /** D523: a line for this computer's log at each step of a sign-in (default console.log). */
   note?: (line: string) => void;
   /** Tests: how long a sign-in waits (LOGIN_WAIT_MS), how long a pasted code may go unanswered (LOGIN_CHECK_MS). */
@@ -667,11 +667,12 @@ export function createAgentSetup(o: {
           o.changed();
           const ok = await o.signedIn(h).catch(() => false as const);
           if (logins.get(h) !== entry) return;
-          note(h, `ended 0; its own check says ${ok === true ? "signed in" : ok === "unknown" ? "it can't tell (no answer from its service)" : "signed out"}`);
+          note(h, `ended 0; its own check says ${ok === true ? "signed in" : ok === "unknown" ? "it can't tell (no answer from its service)" : ok === "slow" ? "it can't tell yet (it didn't answer in time)" : "signed out"}`);
           if (ok !== true) {
             // D523: "can't tell" is not "signed out": agy's check needs Google, and a computer
             // that can't reach it (no network, a proxy the service isn't given) says so.
-            endLogin(h, { state: "failed", reason: ok === "unknown" ? "offline" : "not_seen" });
+            endLogin(h, { state: "failed", reason: ok === "unknown" ? "offline" : ok === "slow" ? "slow" : "not_seen" }); // slow (D1247): nothing says the sign-in went wrong
+            if (ok === "slow") void o.probe().catch(() => {}); // and the next look shows it
             return o.changed();
           }
         }

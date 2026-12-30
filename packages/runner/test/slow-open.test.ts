@@ -18,7 +18,8 @@ import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@du
 import { renderMend } from "@ducter/partner/src/render.ts";
 import { createRunner, registerTaskTools } from "../src/index.ts";
 import { adaptSpec } from "../src/oar.ts";
-import { RESUME_OPEN_MS, remoteStartMs, slowOpen } from "../src/open-wait.ts";
+import { RESUME_OPEN_MS, remoteStartMs } from "../src/open-wait.ts";
+import { isSlowStart } from "@ducter/protocol/src/start-again.ts";
 import { startProblem } from "../src/places.ts";
 import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
 
@@ -55,8 +56,7 @@ describe("OAR's claude adapter keeps the wait Ducter asks for (the patch)", () =
     expect(s).toBeInstanceOf(Error);
     const msg = (s as Error).message;
     expect(msg).toMatch(/^claude did not answer initialize within 800 ms/);
-    expect(slowOpen(msg)).toBe(true);
-    expect(startProblem(msg).why).toBe("slow");
+    expect(isSlowStart(s)).toBe(true);
   }, 20_000);
 
   test("the same resume opens when it may wait longer: the wait covers every readback (initialize, get_settings, get_status, get_usage)", async () => {

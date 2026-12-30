@@ -18,6 +18,7 @@
 // Trust: the child's env is the allowlist the person granted plus a fixed base (HOME, TMPDIR and
 // the folders the command can come from) — nothing of Ducter's own env is inherited, by design
 // (packages/core/src/plugins/agent.ts builds the values from Ducter's key store).
+import { markSlowStart } from "@ducter/protocol/src/start-again.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -299,7 +300,10 @@ const isStop = (v: unknown): boolean => typeof v === "string" && STOP.has(v);
  * a plain reason when the command can't start, the agent never answers, or the versions don't
  * meet.
  */
-export async function acpStart(o: AcpStartOptions): Promise<AcpSession> {
+export function acpStart(o: AcpStartOptions): Promise<AcpSession> {
+  return acpOpen(o).catch((err) => Promise.reject(markSlowStart(err))); // D1247
+}
+async function acpOpen(o: AcpStartOptions): Promise<AcpSession> {
   const spawn = o.spawn ?? bunSpawn;
   const startTimeoutMs = o.startTimeoutMs ?? ACP_INIT_TIMEOUT_MS;
   const env = childBaseEnv(o.env, o.command);

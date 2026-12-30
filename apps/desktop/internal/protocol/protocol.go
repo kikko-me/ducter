@@ -3811,7 +3811,8 @@ type AgentSetupNode struct {
 // key pasted here (URL: where one is made); App, the app Ducter just opened on
 // that Mac to sign in with the DeepSeek account. D518: done only once the
 // agent's own check says signed in; Reason not_seen (its sign-in ended, the
-// agent still says signed out) and no_answer (a pasted code got no answer);
+// agent still says signed out), slow (D1247: that check didn't answer in time)
+// and no_answer (a pasted code got no answer);
 // Until, when a waiting sign-in stops by itself (ms since the epoch).
 type AgentLoginState struct {
 	State   string `json:"state"`

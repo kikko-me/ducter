@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentSetup, realAgentSetupSys } from "../src/agent-setup.ts";
-import { signedInNow } from "../src/harness-probe.ts";
+import { signedInNow, type SignedIn } from "../src/harness-probe.ts";
 
 // Placeholder values only: nothing here looks like a real provider's sign-in.
 const AGY = `#!/bin/sh
@@ -58,7 +58,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const put = (p: string, text: string) => (mkdirSync(join(p, ".."), { recursive: true }), writeFileSync(p, text), chmodSync(p, 0o755));
 
-function rig(o: { platform?: "darwin" | "linux"; version?: string; offline?: boolean; lie?: boolean; ide?: boolean; geminiHome?: boolean } = {}) {
+function rig(o: { platform?: "darwin" | "linux"; version?: string; offline?: boolean; lie?: boolean; ide?: boolean; geminiHome?: boolean; says?: SignedIn } = {}) {
   const home = mkdtempSync(join(dir, "home-"));
   const official = join(home, ".local", "bin", "agy");
   put(official, AGY);
@@ -81,7 +81,7 @@ function rig(o: { platform?: "darwin" | "linux"; version?: string; offline?: boo
     changed: () => {},
     note: (l) => void lines.push(l),
     // The agent's own check, as the home runs it (core.ts): agy's `agy models`, fresh.
-    signedIn: (h) => signedInNow(h, { exec: async (argv, ms) => sys.run(argv, { env, timeoutMs: ms ?? 10_000 }), which: sys.which, env, home }),
+    signedIn: async (h) => o.says ?? signedInNow(h, { exec: async (argv, ms) => sys.run(argv, { env, timeoutMs: ms ?? 10_000 }), which: sys.which, env, home }),
   });
   const st = () => s.state("antigravity").login;
   const until = async (pred: () => boolean, ms = 6000) => {
@@ -159,6 +159,16 @@ test("its sign-in ends well but agy's own check can't reach Google: it says so, 
   r.s.code("antigravity", "good");
   await r.until(() => r.st()?.state === "failed");
   expect(r.st()).toEqual({ state: "failed", reason: "offline" });
+  r.done();
+});
+
+test("D1247: its sign-in ends well but its own check runs out of time: slow, never that it can't reach its service", async () => {
+  const r = rig({ says: "slow" });
+  r.s.login("antigravity");
+  await r.until(() => r.st()?.state === "waiting");
+  r.s.code("antigravity", "good");
+  await r.until(() => r.st()?.state === "failed");
+  expect(r.st()).toEqual({ state: "failed", reason: "slow" });
   r.done();
 });
 

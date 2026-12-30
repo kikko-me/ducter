@@ -3,7 +3,6 @@
 // Claude Code on a worker Mac didn't answer get_settings within OAR's fixed 30 s, seven times, on
 // a session whose transcript was 68 MB. The wait is a guard against an agent that is truly stuck,
 // not a measure of how fast it should be, so an open that loads history waits longer.
-import { slowStartWords } from "@ducter/protocol/src/start-again.ts";
 
 /**
  * A fresh open keeps the runtime's own wait (OAR: 30 s per readback). A resume waits this long per
@@ -11,14 +10,8 @@ import { slowStartWords } from "@ducter/protocol/src/start-again.ts";
  */
 export const RESUME_OPEN_MS = 180_000;
 
-/**
- * The open ran past its wait: OAR's own words ("claude did not answer get_settings within 30000 ms, so
- * effort high cannot be confirmed"), from the one table of them (D1247, protocol/src/start-again.ts), or a
- * computer that didn't answer the start. A machine message read by code, never the person's words.
- */
-export function slowOpen(message: string): boolean {
-  return slowStartWords(message) || /\bdidn't answer start in \d+ s\b/.test(message);
-}
+/** Its computer didn't answer the start in time (remote.ts's own words): it may be running there, so it is never begun a second time. */
+export const startUnanswered = (message: string): boolean => /\bdidn't answer start in \d+ s\b/.test(message);
 
 /** How long a worker's start may take before the home gives up on it: every readback at its wait, and room to launch. */
 export function remoteStartMs(openWaitMs: number | undefined): number {
@@ -37,7 +30,7 @@ export function startDeadlineMs(spec: { openWaitMs?: number }): number {
 }
 
 /**
- * The start, or a slow open past `ms`: its error reads as OAR's own slow readback (slowOpen), so
+ * The start, or a slow open past `ms`: its error reads as OAR's own slow readback (start-again.ts), so
  * the runner's ladder treats it the same. A start that lands after is handed to `late`.
  */
 export function startBefore<T>(start: Promise<T>, ms: number, who: string, late: (s: T) => void): Promise<T> {
