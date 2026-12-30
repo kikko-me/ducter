@@ -40,7 +40,8 @@ function setup(script: Script, opts: Partial<Parameters<typeof createPartner>[2]
 test("the task starts from the call's head, before its brief; the ack ends the waiting line", async () => {
   let result: any;
   let openedBeforeCall = false;
-  const { fc, fr, partner, user, early, acts } = setup(async (_i, s) => {
+  const { fc, fr, partner, user, early, acts } = setup(async (i, s) => {
+    if (i.includes("so it wasn't shown")) return s.say("OK"), s.end(); // D1250: asked once what of it was owed
     s.say("好，我去看看 foo 里那个不稳定的测试，弄清楚了告诉你。");
     s.emit({ role: "tool", tool: { name: T }, raw: { kind: "tool_call_started", callId: "c1" } });
     s.emit({ role: "tool", tool: { name: T, input: { title: "foo: 不稳定的测试" } }, raw: { kind: "tool_call_title", callId: "c1" } });

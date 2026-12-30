@@ -5827,9 +5827,14 @@ A finished task on a worker left eight phone emulators and their helpers running
 
 ## How work starts, after D1250
 
-- **The old split's code** (`GROUP_NOTE`, `groupChain`, the hold in `task_open`) can't be reached from `task_open` any more; hand-overs
-  (D385) keep a line of their own. *Trigger:* the next change to groups; then it goes.
+- **A task held behind one on another computer** starts from the repository's base there: that one's unmerged branch isn't carried over,
+  only what it reported. *Trigger:* the first one seen; then its branch is pushed or carried as a moved task's is.
+- **The lines under a message that asks several things of one place** (`asks`, D426) come less often since rule 2e was reworded:
+  filled in 5 of 11 runs of `many-asks-calendar-zh` on Haiku, nearly always before. The work is whole, its checklist is missing.
+  *Trigger:* now, with the next change to `task_open` (the item on the partner's text below); 6 runs of that scenario first.
+- **What is owed after `task_send`** is only covered by the hidden mark: the one unseen question (was any of that owed?) is asked when a task was opened.
+  *Trigger:* an answer lost after words to a running task; then it is asked there too.
 - **A person who writes English sometimes gets a Chinese task title** now and then. *Trigger:* someone
   reports it, or the openings show it in more than one run in ten.
-- **The partner's text is 37.3K characters.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
+- **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
   the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.

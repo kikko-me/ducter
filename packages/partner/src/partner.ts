@@ -146,6 +146,8 @@ export interface PartnerOptions {
   ackWaitMs?: number; // how long the task_open handler waits for the streamed ack text, default 250
   settleMs?: number; // a turn woken only by reports/timers waits this long for more, default 1500
   onError?: (err: unknown) => void;
+  /** D1250: free text after the ack that nobody was shown (the eval keeps it, to see what was lost). */
+  unsaid?: (text: string) => void;
   /** D1247: the clock a start's own time is told by, and what the computer is short of (tests). */
   startNow?: () => number;
   pressure?: () => string | undefined;
@@ -270,8 +272,18 @@ interface TurnState {
   acked?: boolean; // an ack went out this turn
   /** #268: task_open's own answer said "write nothing more": after the ack, no line (a question still gets out, D120). */
   silentAfterAck?: boolean;
-  /** D1250: the turn's only task_open named exactly one thing of the message as its own (`asks`): there may be others, so a line of an answer's length after the ack is never dropped. */
-  several?: boolean;
+  /** D1250: task_open's `also` was said this turn: what their message asked besides, so free text after it is filler, a question too. */
+  alsoSaid?: boolean;
+  /** D1250: `also` of an open that was refused or asked back: said with the one that opens, or at the turn's end. */
+  owed?: string;
+  /** D1250: free text after this turn's ack, not shown: the partner is asked once what of it was owed. */
+  unshown?: string[];
+  /** D1250: the held line carries the partner's own [[also]]: what it still owes them, never dropped as filler. */
+  pendingAlso?: boolean;
+  /** D1250: what this turn opened or held, by title and name, for a later task_open's `after`. */
+  opened?: { names: string[]; id: string }[];
+  /** D1250: this turn's task_opens in the order they were called: one with `after` waits for those before it. */
+  openChain?: Promise<unknown>;
   openAcked?: boolean; // D512: a task_open's ack went out this turn (a later open says nothing of its own)
   looked?: boolean; // D380: a quick web look went out this turn (a short line after it is filler)
   handed?: boolean; // D385: to-dos were handed over after a line was said this turn (a short line after it repeats it)
@@ -338,7 +350,6 @@ interface TurnState {
   appAnswered?: boolean; // D405: this turn's words already answered the app that asked
   carried?: Carried; // this turn redoes one a restart cut off
   early: EarlyOpen[]; // tasks opened from the streamed head of a task_open call (D120)
-  groupsSeen?: Set<string>; // D360: groups a task_open of this turn named (one ack for a whole split)
   lined?: Set<string>; // D426: tasks of this turn that have lines under the message
   openedIds?: string[]; // D360: tasks this turn opened (a split whose first part forgot its group takes them in)
   /** D462: the agent called a tool this turn (any but a tool search). */
@@ -874,6 +885,19 @@ export function takeLaterMark(text: string): { text: string; later: boolean } {
   return out === text ? { text, later: false } : { text: out.replace(/[ \t]+$/gm, "").trimEnd(), later: true };
 }
 
+/**
+ * D1250: after the ack, free text is filler and is dropped ("it's running"). What the person is still owed of their
+ * message (an answer, a question) the partner marks [[also]], or gives as task_open's `also`: code reads the mark, never
+ * the words or their shape. What stands before the mark is not part of it.
+ */
+const ALSO_MARK = /\[\[\s*also\s*\]\][ \t]*/gi;
+export function takeAlsoMark(text: string): { text: string; also?: string } {
+  const at = text.search(ALSO_MARK);
+  if (at < 0) return { text };
+  const clean = (x: string) => x.replace(ALSO_MARK, "").trim();
+  return { text: clean(text), also: clean(text.slice(at)) || clean(text) };
+}
+
 /** D490: words compared for memory_add's `said`: width, case and spacing aside, quotes and end stops trimmed. */
 const normSaid = (s: string) =>
   s
@@ -1056,11 +1080,12 @@ function carriedTask(c: Carried, title: unknown, take: boolean): Carried["tasks"
 
 /** D1198: what the partner added, a line each. */
 const factsText = (x: unknown) => (typeof x === "string" ? [x] : Array.isArray(x) ? x.filter((f): f is string => typeof f === "string") : []).map((f) => f.trim()).filter(Boolean).join("\n");
-const REST_NOTE = "Read their message once more: each other thing it asks that has no task, answer or question from you yet gets one now (a question as a question), and only that is written.";
-const OPENED_NOTE = `Task opened. It reports back on its own: nothing more about it and no checking on it (no wait_until). ${REST_NOTE} Nothing left: write nothing more, not that it is running, and call nothing else, except keep_going on it when the user asked to keep at it until something holds ("一直修到 CI 绿").`;
-/** D360: a part of a split, opened or held: the other parts are opened in the same turn. */
+const REST_NOTE = "Read their message once more: each other thing it asks that has no task, answer or question from you yet (your ack counts) gets one now. Write that answer or question, and only that, starting with [[also]] (the app hides the mark); other text now isn't shown.";
+/** D1250: in its place when this call's `also` went out: what they have read already is a fact it is told. */
+const ALSO_SENT_NOTE = "They have read your ack and your `also`. Only a thing they asked that neither covers and no task does is still written, starting with [[also]] (the app hides the mark); other text now isn't shown.";
+const OPENED_NOTE = `Task opened. It reports back on its own: nothing more about it and no checking on it (no wait_until). ${REST_NOTE} Nothing left: write nothing more and call nothing else, except keep_going on it when the user asked to keep at it until something holds ("一直修到 CI 绿").`;
 /** D395: the clone line went out by code under the ack. */
-const CLONE_NOTE = `Task opened. No computer had this repository, so Ducter clones it first and already told the user so in one line under your ack. ${REST_NOTE} Nothing left: write nothing more, not that it is running, and call nothing else.`;
+const CLONE_NOTE = `Task opened. No computer had this repository, so Ducter clones it first and already told the user so in one line under your ack. ${REST_NOTE} Nothing left: write nothing more and call nothing else.`;
 /** D395: the person asked for care ("仔细", "carefully"): the brief asks the task to check its work. */
 const CAREFUL_BRIEF =
   "\n\nThe user asked for this to be done carefully: before you report, check the work (build it, run the tests that cover what you changed, look at the result the way the user would) and say in the report what you checked and what you couldn't.";
@@ -1078,22 +1103,21 @@ const whereOf = (w: unknown): { where?: { on?: string; only?: boolean; not?: str
   if (!on && !not.length) return {};
   return { where: { ...(on ? { on } : {}), ...(on && x.only === true ? { only: true } : {}), ...(not.length ? { not } : {}) } };
 };
-const GROUP_NOTE = "Task opened as a part of its group. Open the group's remaining parts now (task_open, the same group), then your turn is done: one short line at most, no checking on them.";
 /**
  * D581: task_send's note, by whether the turn's line went out before the call. After the call haiku
  * wrote a report of the hand-off ("The running task has the change, and I'll tell you when it's
  * done") and often never retitled a task the follow-up widened.
  */
-const SENT_SAID = "Sent. Your line before this call was the reply: no words about the hand-off after it (no \"I've sent it\", no \"I'll tell you when it's done\"). A follow-up that widens what the task is about: task_retitle it.";
+const SENT_SAID = "Sent. Your line before this call was the reply: no words about the hand-off after it (no \"I've sent it\", no \"I'll tell you when it's done\"); the answer to something else they asked starts with [[also]]. A follow-up that widens what the task is about: task_retitle it.";
 const SENT_UNSAID = "Sent. A line you still owe names the change itself in the user's terms (\"I'll also …\" / \"我接着…\"), never the task, the hand-off or when it's done. A follow-up that widens what the task is about: task_retitle it.";
-const HELD_NOTE = "Held in line: Ducter opens it when the part before it in the same place is done, from that part's branch. Open any remaining parts the same way, then end your turn; say at most one short line that they go one after another.";
+const heldNote = (after: string) => `Held in line: Ducter starts it by itself when "${after}" is done, from that one's branch. Nothing to do or say about it. ${REST_NOTE}`;
 /** D360: what the partner reaches of core's groups (core/src/task-groups.ts). */
 type TaskGroupsPort = {
   named(persona: string, name: string): TaskGroupView | undefined;
-  wouldHold(persona: string, name: string, place: Place | undefined): boolean;
-  open(persona: string, name: string, input: Parameters<Runner["openTask"]>[0]): Promise<{ card: TaskCard; group: TaskGroupView } | { held: true; key: string; after: string; group: TaskGroupView }>;
+  follow(persona: string, after: string, input: Parameters<Runner["openTask"]>[0]): { held: true; key: string; after: string; group: TaskGroupView } | { now: Parameters<Runner["openTask"]>[0] };
   join(persona: string, name: string, taskIds: string[], by: "partner" | "you"): TaskGroupView | { error: string };
   of(taskId: string): TaskGroupView | undefined;
+  list(): TaskGroupView[];
   frame(f: TaskGroupFrame): Promise<{ ok: true; group?: TaskGroupView } | { ok: false; error: string }>;
 };
 /** D426: what the partner reaches of core's lines under a message (core/src/asks.ts). */
@@ -2035,6 +2059,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   /** Experiment (research/277): keep_example offered once more after this turn, and that offer's seq. */
   let exampleOffer: { id: string; title: string; line: string } | undefined;
   let exampleOfferSeq = 0;
+  /** D1250: what a turn wrote after its ack without saying that it was owed, asked about once; and that question's seq. */
+  let unmarked: { text: string; replyTo?: number } | undefined;
+  let unmarkedSeq = 0;
   // First in the queue, right behind its own turn: what it holds back goes out before anything newer is answered.
   const synthetic = (text: string, replyTo?: number) =>
     queue.splice(queue.filter((e) => e.seq < 0).length, 0, {
@@ -2059,6 +2086,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         p.replyTo,
       );
       roundHolds.set(syntheticSeq, { text: p.said ? "" : p.text, ...(p.replyTo !== undefined ? { replyTo: p.replyTo } : {}), ...(p.mark ? { mark: p.mark } : {}), ...(p.list ? { list: p.list } : {}) });
+    }
+    if (unmarked) {
+      // D1250: an answer written without its mark is lost ("四个事…": three answers in one unmarked text). Only the partner knows
+      // whether it was one, so it is asked; no code reads it for an answer.
+      const u = unmarked;
+      unmarked = undefined;
+      synthetic(`This text of yours came after your ack, so it wasn't shown: "${u.text.slice(0, 2000)}". Does any of it answer, or ask about, something in their message that no task does and that they haven't read from you yet (your ack, your \`also\` and any [[also]] line reached them)? Then write that part now as they will read it, and nothing else (no word on what is running, nothing twice). If not, reply with just: OK`, u.replyTo);
+      unmarkedSeq = syntheticSeq;
     }
     if (relang.length) {
       // D154: a result in a language the user doesn't read was held back; say it once more.
@@ -2231,14 +2266,20 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const f = u ? ctx.follows?.(u.seq) : undefined;
     return f && FINISHED.has(f.attention) && !f.merged ? f : undefined;
   };
+  const notShown = (t: TurnState, text: string) => {
+    (t.unshown ??= []).push(text);
+    opts.unsaid?.(text);
+  };
   const flushPending = () => {
     if (!turn || turn.pending === null) return;
     const rawPending = turn.pending;
     const mark = turn.pendingMark;
     const list = turn.pendingList;
+    const also = turn.pendingAlso;
     turn.pending = null;
     turn.pendingMark = undefined;
     turn.pendingList = undefined;
+    turn.pendingAlso = undefined;
     const p = dedupeUtterance(rawPending, turn.quiet ? undefined : turn.saidLines);
     // D304: a mark said on its own after the answer belongs to the words just said.
     if (!p.trim()) {
@@ -2255,18 +2296,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       continueJob(turn, late, appendAck(turn, p).jobId);
       return;
     }
-    // D1250: a line after the ack is taken for filler only when it is one paragraph and asks nothing: an answer to the
-    // rest of their message was dropped here ("好，我去看…\n\nBrompton 的店我需要知道你在哪"). OPENED_NOTE says how to write one.
-    // Where the one task named a single thing as its own, a longer line is an answer too ("it's running" is short; Han counts double).
-    const wide = p.trim().length + (p.match(/\p{Script=Han}/gu)?.length ?? 0) >= 120;
-    const filler = !(turn.several && wide) && !/\n\s*\n/.test(p.trim()) && !/[?？]/.test(p);
+    // D1250: what the partner marked as owed to them is said, whatever its length or shape; the rest after an ack is filler.
+    if (also && turn.acked) return (turn.alsoSaid = true), appendAiMsg(p, undefined, mark, list);
+    if (turn.acked && turn.alsoSaid && turn.userTexts.length <= 1 && !turn.lastOpenFailed) return notShown(turn, p);
     // Silence after the ack (live: "Task opened.", "任务已开。" right after it). With a
     // single ask in the turn, a short line after the ack that asks nothing is dropped.
-    if (turn.acked && filler && turn.userTexts.length <= 1 && !turn.lastOpenFailed && p.trim().length < 200) return;
+    if (turn.acked && turn.userTexts.length <= 1 && !turn.lastOpenFailed && p.trim().length < 200 && !/[?？]/.test(p)) return notShown(turn, p);
     // #268: task_open's answer said "write nothing more": after the ack, drop the line whatever its
     // length (a 218-character English line got out under a Chinese ack). A question still gets out:
     // D120 lets one ask stand when the partner can't act without guessing.
-    if (turn.acked && filler && turn.silentAfterAck && turn.userTexts.length <= 1 && !turn.lastOpenFailed) return;
+    if (turn.acked && turn.silentAfterAck && turn.userTexts.length <= 1 && !turn.lastOpenFailed && !/[?？]/.test(p)) return notShown(turn, p);
     // D380: the same after a quick web look (live, haiku: "I'm still checking…"): its answer comes.
     if (turn.looked && turn.userTexts.length <= 1 && p.trim().length < 200 && !/[?？]/.test(p)) return;
     // D385: the same after a hand-over that already had its line (eval, haiku: "好，#366 也加进去了" then "已加进去了").
@@ -2415,9 +2454,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (ev.role === "assistant" && ev.text !== undefined && !ev.tool) {
       // D490: the partner's own [[later]] (this line promises to come back) never reaches the person.
       const lm = takeLaterMark(ev.text);
-      const said = lm.text;
+      const am = takeAlsoMark(lm.text);
+      // After the ack only what it marked is owed; before one (it wrote the mark early) the whole line is its line.
+      const said = am.also && turn.acked ? am.also : am.text;
       // D462: the correction's "OK" (its held line needed no tool): the line goes out as it was.
       if (turn.heldPromise && /^\s*(OK|好)[.。!！]?\s*$/i.test(said)) return;
+      if (unmarkedSeq && turn.triggers.some((e) => e.seq === unmarkedSeq) && /^\s*(OK|好)[.。!！]?\s*$/i.test(said)) return;
       // Experiment (research/277): keep_example's second offer answered "not a correction".
       if (exampleOfferSeq && turn.triggers.some((e) => e.seq === exampleOfferSeq) && /^\s*(OK|好)[.。!！]?\s*$/i.test(said)) return;
       // D462: a block written as a message of its own (Codex: the line, then the checklist alone)
@@ -2445,6 +2487,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       turn.pending = words;
       turn.pendingMark = mark;
       turn.pendingList = list;
+      turn.pendingAlso = am.also !== undefined;
       return;
     }
     if (ev.tool) {
@@ -2495,16 +2538,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             // No line before the call: ack by the title as soon as it streams in, instead of
             // after the whole brief is written (live: 5 s).
             const title = (ev.tool.input as { title?: unknown } | undefined)?.title;
-            // D360: a later part of a split this turn already acked says nothing of its own.
-            const grp = (ev.tool.input as { group?: unknown } | undefined)?.group;
-            const gk = typeof grp === "string" && grp.trim() ? grp.trim().toLowerCase() : "";
-            // A title written before its group, in a turn that already opened a split: wait for the head to say.
-            const laterPart = gk ? !!turn.groupsSeen?.has(gk) : kind === "tool_call_title" && !!turn.groupsSeen?.size;
-            if (gk) (turn.groupsSeen ??= new Set()).add(gk);
             // D462: the same task_open again this turn (a duplicate call) says nothing of its own.
             const again = typeof title === "string" && !!turn.ackedTitles?.has(title.trim());
             if (ack) turn.openAcked = true;
-            else if (!laterPart && !again && !turn.openAcked && typeof title === "string" && title.trim()) (turn.unboundAck = appendAck(turn, ackFor(turn, title.trim(), mine()))), (turn.openAcked = true);
+            else if (!again && !turn.openAcked && typeof title === "string" && title.trim()) (turn.unboundAck = appendAck(turn, ackFor(turn, title.trim(), mine()))), (turn.openAcked = true);
             if (typeof title === "string" && title.trim()) (turn.ackedTitles ??= new Set()).add(title.trim());
             // #304: the title names no place or kind yet. The head does: one open, no speculative one
             // to replace when the title's guess differs from the call's own fields.
@@ -2570,7 +2607,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const title = typeof head.title === "string" ? head.title.trim() : "";
     if (!title) return;
     // #304: D373 will ask this turn's first open back; starting it now would leave a dropped task.
-    if (!(typeof head.group === "string" && head.group.trim()) && followsFinished(t)) return;
+    if (followsFinished(t)) return;
     // D939 (D): the same while an Auto's run is on hand: the call is refused or weighed first.
     if (autoRunHeld(t, [title])) return;
     const s = (k: string) => (typeof head[k] === "string" && (head[k] as string).trim() ? { [k]: (head[k] as string).trim() } : {});
@@ -2591,15 +2628,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (place.kind === "repo" ? !core.places.quick(place, remote) : !!remote && place.kind === "none") return;
       if (head.effort === "high" || head.effort === "low") return;
     }
-    // D360: a part of a split opens at its call, in order: a later one in the same folder is held.
-    if (typeof head.group === "string" && head.group.trim()) return;
+    // D1250: one that follows another opens at its call, where it is held.
+    if (typeof head.after === "string" && head.after.trim()) return;
     const prev = t.early.find((e) => !e.used && e.callId === callId);
     if (prev && samePlace(prev.place, place) && JSON.stringify(prev.who) === JSON.stringify(who)) return;
     if (prev) {
       prev.used = true;
       prev.brief.reject(new Error("the call names another place"));
     }
-    const jobId = prev?.jobId ?? reclaimFailedOpen(t, title, !(typeof head.group === "string" && head.group.trim()) && !(Array.isArray(head.asks) && head.asks.length > 0))?.jobId ?? openLine(t, title).jobId;
+    const jobId = prev?.jobId ?? reclaimFailedOpen(t, title, !(Array.isArray(head.asks) && head.asks.length > 0))?.jobId ?? openLine(t, title).jobId;
     t.unboundAck = null; // this open's line, taken: the next open never shares its job
     let settle!: EarlyOpen["brief"];
     const brief = new Promise<string>((resolve, reject) => (settle = { resolve, reject }));
@@ -3462,6 +3499,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (tasks.length) keepPromise({ at: new Date(now()).toISOString(), text: turn.later.slice(0, 200), tasks });
       }
       flushPending();
+      // D1250: its open never came (sent to a task instead): the answer that rode on it is still owed.
+      if (turn.owed && turn.acked && !turn.alsoSaid && !turn.failed) sayAlso(turn, turn.owed);
+      if (turn.unshown?.length && turn.opened?.length && !turn.failed && turn.userTexts.length) unmarked = { text: turn.unshown.join("\n\n"), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}) };
       // D774 (#353): the writes done without asking this turn, and a go it stopped: one line, at its end.
       // #408: after a go's first use, a turn where the partner already answered says no separate
       // line (the write is in Done for you); the line stays the fallback when the partner said
@@ -3538,9 +3578,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!end) for (const e of batch) roundHolds.delete(e.seq);
       if (end) end.spoke = !!turn.asked || saidBefore || core.log.read({ stream: "channel", fromSeq: turnFrom + 1, limit: 50, kinds: ["ai_msg", "ack", "decision"] }).some((e) => e.origin === "partner");
       // No correction round on an AI that just failed: what it held back counts as not said.
-      if (end) (corrections.length = 0), (relang.length = 0), (exampleOffer = undefined);
+      if (end) (corrections.length = 0), (relang.length = 0), (exampleOffer = undefined), (unmarked = undefined);
       else if (!batch.some((e) => e.seq < 0)) queueCorrections(); // one correction round, never a loop
-      else (corrections.length = 0), (relang.length = 0);
+      else (corrections.length = 0), (relang.length = 0), (unmarked = undefined);
       return end;
     } finally {
       // An early task whose call never came (the turn was cut off or changed course).
@@ -3991,7 +4031,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         : core.mcp.register(role, name, description, schema, acted(name, h)),
     ...(core.mcp.registerWhen ? { registerWhen: (role, name, description, schema, h, visible) => core.mcp.registerWhen!(role, name, description, schema, acted(name, h), (ctx) => !another(ctx) && visible(ctx)) } : {}),
   };
-  let groupChain: Promise<void> = Promise.resolve(); // D360: grouped task_opens, one at a time
+
   /**
    * D372: the first errand Ducter's default put on a faster model: the partner says so once, in
    * one line after its ack (who took it, who is kept for harder work, and that it can change).
@@ -4007,7 +4047,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // Said by the code, once, in the user's language (eval: haiku ended its turn on the tool's
     // note 1 of 1 times instead of writing the line it asked for).
     tellUser(said(userLang() ?? NO_WORDS_YET, "kindFirst", { fast, smart }));
-    return `Task opened. Ducter already told the user in one line that errands like this go to ${fast} by default (faster, keeping ${smart} and its limit for harder work) and that they can say to change it. ${REST_NOTE} Nothing left: write nothing more, not that it is running, and call nothing else.`;
+    return `Task opened. Ducter already told the user in one line that errands like this go to ${fast} by default (faster, keeping ${smart} and its limit for harder work) and that they can say to change it. ${REST_NOTE} Nothing left: write nothing more and call nothing else.`;
   };
   /**
    * D379: what the person said earlier and never saved decided who does this task. Ducter asks once,
@@ -4037,7 +4077,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       };
       core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
     }
-    return `Task opened. It went to ${agent}, not ${harnessName(w.said.harness)}, because the user said earlier "${quote}" (never saved as a rule). ${asked ? "They were asked about keeping it before" : "Ducter already asked them once, with a card under your ack, whether to keep it as a rule"}. ${REST_NOTE} Nothing left: write nothing more, not that it is running, and call nothing else (no rule_save: their answer on the card keeps it).`;
+    return `Task opened. It went to ${agent}, not ${harnessName(w.said.harness)}, because the user said earlier "${quote}" (never saved as a rule). ${asked ? "They were asked about keeping it before" : "Ducter already asked them once, with a card under your ack, whether to keep it as a rule"}. ${REST_NOTE} Nothing left: write nothing more and call nothing else (no rule_save: their answer on the card keeps it).`;
   };
   // D1198: what a task is told has two voices. The person's words come from the Log, whole; the
   // partner's own go beside them as a note marked as its own (protocol/src/marked-note.ts).
@@ -4078,10 +4118,34 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     return `on ${name}, in ${path}${cloning ? `, cloning ${cloning} there first` : ""}`;
   };
 
+  /** D1250: task_open's `also`, said once the task is open: what their message asked besides, as the partner wrote it. */
+  const sayAlso = (t: TurnState, also: unknown) => {
+    if (typeof also !== "string" || !t.userTexts.length) return;
+    const { text, mark } = takeRecallMark(takeAlsoMark(takeLaterMark(also).text).text);
+    if (!/[\p{L}\p{N}]/u.test(text)) return; // empty, or quotes written for "nothing"
+    if ([...(t.saidLines ?? [])].some((l) => l.includes(text.trim()))) return void (t.alsoSaid = true); // their ack holds these very words
+    t.alsoSaid = true;
+    appendAiMsg(text, undefined, mark);
+  };
+  /** D1250: the one task_open's `after` names: opened or held this turn by its title, or by id, or by title among what is at work or in line. */
+  const followed = (name: string, t: TurnState | null): { id: string } | { error: string } => {
+    const key = (x: string) => x.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+    const want = key(name);
+    const now = t?.opened ?? [];
+    const near = now.filter((o) => o.id === name || o.names.some((n) => key(n) === want));
+    if (near.length === 1) return { id: near[0]!.id };
+    if (!near.length && core.tasks.get(name)?.persona === core.persona.id) return { id: name };
+    if (!near.length) {
+      const held = ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.list() ?? []).filter((g) => g.persona === core.persona.id).flatMap((g) => g.members).flatMap((m) => ("key" in m && key(m.title) === want ? [m.key] : []));
+      const open = myTasks().filter((c) => !FINISHED.has(c.attention) && [c.title, c.name ?? ""].some((n) => key(n) === want)).map((c) => c.taskId);
+      if (held.length + open.length === 1) return { id: (held[0] ?? open[0])! };
+    }
+    return { error: `Not opened: \`after\` names no one task "${clipLine(name, 80)}". ${now.length ? `Opened this turn: ${now.map((o) => `"${o.names[0]}"`).join(", ")}. ` : ""}Open the one it follows first, then this one with that title; or leave \`after\` out if it needn't wait.` };
+  };
   tools.register(
     "partner",
     "task_open",
-    "Open a task: a separate working session in its own place (repo, folder, browser) for anything that needs a place, writes, or takes more than ~10s. A follow-up on a task's work (the same errand or goal, builds on what it found or changed, needs its sign-ins or its unmerged branch) is NOT a new task: task_send it to that task, even when done; it keeps its session, place and agent. Open a new task only for separate work, or when the user asks for a new one; if it must build on an unmerged task branch, set place.baseBranch to that branch. Write the one-sentence ack BEFORE calling this. Fill the fields in this order: title, name, checks (only for a review or test of another task), kind, needs (only when it needs something of a computer), place ({\"kind\":\"none\"} when it has none), then facts last: the task starts as soon as its title and place are written. The user's words of this turn go to it by themselves. " +
+    "Open a task: a separate working session in its own place (repo, folder, browser) for anything that needs a place, writes, or takes more than ~10s. A follow-up on a task's work (the same errand or goal, builds on what it found or changed, needs its sign-ins or its unmerged branch) is NOT a new task: task_send it to that task, even when done; it keeps its session, place and agent. Open a new task only for separate work, or when the user asks for a new one; if it must build on an unmerged task branch, set place.baseBranch to that branch. Write the one-sentence ack BEFORE calling this. Fill the fields in this order: title, name, after (only for one that waits for another), checks (only for a review or test of another task), kind, needs (only when it needs something of a computer), place ({\"kind\":\"none\"} when it has none), then facts: the task starts as soon as its title and place are written. The user's words of this turn go to it by themselves. " +
       'Choose place {"kind":"browser"} when the work happens on the web: looking something up, checking or reading a page or site, comparing products, filling a form. Codex and Claude Code tasks work in the user\'s own Chrome with their own browser tools (signed in as the user, in a window of their own) and never sign in, submit, post or pay without the user\'s Go; otherwise the task uses Ducter\'s own browser, which keeps its sign-ins between tasks. Any Codex task can also operate apps on this Mac with its Computer Use; say so when a task will. ' +
       "A browser task never signs in, submits, posts, buys, or pays by itself (it knows; don't tell it): it stops and asks. To buy or book (a ticket, a cart): one task with needs.buy (what a task found: task_send it); it stops at the checkout with one card and the user pays with their own tap." +
       "Returns at once; the task reports back on its own. Never wait on it.",
@@ -4092,6 +4156,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         group: { type: "string", description: "Only the exact name of one of the user's own groups (under <tasks>), when this new task is plainly more of its subject, not just the same repo." },
         title: { type: "string", description: "A whole short title in the user's language (about 24 Han characters or 48 letters), naming the work; never a sentence cut off mid-clause" },
         name: { type: "string", description: TASK_NAME_FIELD },
+        after: { type: "string", description: "Only when they gave separate tasks and this one builds on another's work (the pages on the new API) or was asked for after it: that task's title in this message, or its id. Open both now, that one first; Ducter holds this one and starts it when that one is done, from its branch." },
         checks: {
           type: "object",
           description: "Only when its whole job is to review or test another task's work: that task. Lists then show it under that task, by that task's name and 'Review' or 'Test'.",
@@ -4151,6 +4216,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         model: { type: "string", description: "Only with harness, and only when the user names a model; written the way that harness names its models." },
         earlier: EARLIER_FIELD,
         facts: { type: "array", items: { type: "string" }, default: [], description: "Last. What you know that they didn't say and the task can't find out: a path, a link, a thing settled before, one each. Nothing they said, no steps, no limits. Usually []. Only when no words of theirs led here (a hand-off, a to-do): what the task is to do" },
+        also: { type: "string", description: "What their message asks that no task does and your ack didn't say: the whole answer, or the question about it, as they will read it. Ducter sends it to them right after your ack. Most messages have none: then leave it out. Never the plan, that work is running, or a word to the task." },
         media: {
           type: "array",
           items: { type: "string" },
@@ -4160,12 +4226,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       required: ["title", "name", "earlier", "facts"],
       [TAKEN_WITHOUT]: ["name"], // core names it then (task-names.ts); a name is no reason to refuse the work
     }),
-    async (raw0: { title?: unknown; facts?: unknown; note?: unknown; brief?: unknown; place?: Place; project?: string; harness?: TaskAgentId; model?: string; forMessage?: unknown; needs?: unknown; media?: unknown; group?: unknown; kind?: unknown; asks?: unknown; where?: unknown; replaces?: unknown; effort?: unknown; earlier?: unknown; name?: unknown; checks?: unknown }) => {
+    async (raw0: { title?: unknown; facts?: unknown; note?: unknown; brief?: unknown; place?: Place; project?: string; harness?: TaskAgentId; model?: string; forMessage?: unknown; needs?: unknown; media?: unknown; group?: unknown; kind?: unknown; asks?: unknown; where?: unknown; replaces?: unknown; effort?: unknown; earlier?: unknown; name?: unknown; checks?: unknown; after?: unknown; also?: unknown }) => {
       // D462: the same call twice in one turn (Codex, live in the eval: two identical task_opens,
       // two tasks on one branch) opens one task; the second gets the first's answer.
       // D1198: `facts`, never a brief to write: as a field of prose, it drew the words retold with limits added.
-      // D1250: one goal is one task: a group is only ever one the user made. Any other name would split work in line, and is dropped.
-      if (raw0?.group !== undefined && (core as { taskGroups?: TaskGroupsPort }).taskGroups?.named(core.persona.id, String(raw0.group).trim().slice(0, 40))?.by !== "you") raw0 = { ...raw0, group: undefined };
+      // D1250: one goal is one task: a group is only ever one that stands already. Any other name would split work, and is dropped.
+      if (raw0?.group !== undefined && !(core as { taskGroups?: TaskGroupsPort }).taskGroups?.named(core.persona.id, String(raw0.group).trim().slice(0, 40))) raw0 = { ...raw0, group: undefined };
       if (raw0 && raw0.brief === undefined) raw0 = { ...raw0, brief: factsText(raw0.facts) || (typeof raw0.note === "string" ? raw0.note : "") };
       const t0 = turn;
       let handledCounted = false;
@@ -4189,14 +4255,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       let out: unknown = { ok: false, error: "task_open failed" };
       try {
         out = await (async () => {
-      // D360: the parts of a split open one at a time, in the order they were called, so a later
-      // part sees the one before it in its group (parallel calls would all open at once).
-      const grouped = typeof raw0?.group === "string" && raw0.group.trim() !== "";
-      const before = grouped ? groupChain : undefined;
+      // D1250: one that follows another opens after every open called before it, so it finds that one (parallel calls).
+      const follows = typeof raw0?.after === "string" ? raw0.after.trim() : "";
+      const before = t0?.openChain;
       let release = () => {};
-      if (grouped) groupChain = new Promise<void>((r) => (release = r));
+      if (t0) t0.openChain = Promise.all([before, new Promise<void>((r) => (release = r))]);
       try {
-        if (before) await before;
+        if (follows && before) await before;
+        const following = follows ? followed(follows, t0) : undefined;
+        if (following && "error" in following) return { ok: false, error: following.error };
         return await (async (raw: typeof raw0) => {
       // Validate before any channel side effect (live: a call without `title` crashed after
       // "On it: undefined" and a failed job_status were already on the channel).
@@ -4269,9 +4336,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D373: continuity first. The first task_open of a turn whose message follows a finished task is
       // asked back once (the author's trip opened four tasks for one errand, losing its sign-ins
       // each time): carry that task on with task_send, or call again for separate work (the user
-      // asking for a new one included: the partner reads their words, D478). Not for a split or a
-      // cut-off turn redone.
-      if (t && !grouped && !t.openWeighed) {
+      // asking for a new one included: the partner reads their words, D478). Not for a cut-off turn redone.
+      if (t && !t.openWeighed) {
         const f = followsFinished(t);
         if (f) {
           t.openWeighed = true;
@@ -4363,7 +4429,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const effort = raw.effort === "high" || raw.effort === "low" ? raw.effort : undefined;
       // D426: the things this task does of what the message asked, listed in its brief and under the message.
       const askWords = askList(raw.asks);
-      if (t0) t0.several = t0.several === undefined && askWords.length === 1;
       const noted = redactSecrets(lead && args.brief.startsWith(lead.trimEnd()) ? args.brief.slice(lead.trimEnd().length).trim() : args.brief, userTexts);
       // Another agent's request with no word of the person's in the turn: the text passes on that request (D609).
       const marked = forOriginal && !told.words.length ? noMarks(noted) : markWords({ words: told.words, came: told.came, note: noted, who: partnerName() });
@@ -4386,30 +4451,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (named.unknown.length && !named.media.length) return { ok: false, error: `No picture or file with id ${named.unknown.join(", ")}. Use the ids from [with … picture <id>] or [with … file <id>].` };
       const sentNow = (t?.triggers ?? []).flatMap((e) => (e.kind === "user_msg" ? ((e.body as Bodies["user_msg"]).media ?? []) : []));
       const handed = named.media.length ? named.media : sentNow;
-      // D360: one part of a split: joined to its group; a later part in the same folder is held in line.
+      // D966 (3): a group that stands in Tasks: this task is filed into it (one quiet line with 撤销 there).
       const groupName = typeof raw.group === "string" ? raw.group.trim().slice(0, 40) : "";
       const groups = (core as { taskGroups?: TaskGroupsPort }).taskGroups;
-      // D966 (3): a group the user made in Tasks: this one task is filed into it (one quiet line with 撤销
-      // there), never a split's part: it opens and acks like any task.
-      const mine = !!groupName && groups?.named(core.persona.id, groupName)?.by === "you";
       const note = forOriginal
         ? `Task opened. Ducter already told ${forOriginal.agent ?? forOriginal.from ?? "the agent that asked"} it is taken; don't reply to it now. When the task reports, you'll be told to send the outcome.`
-        : groupName && groups && !mine
-          ? GROUP_NOTE
-          : OPENED_NOTE;
+        : OPENED_NOTE;
       const notFound = told.missing.length ? { notPassedOn: told.missing.map((x) => clipLine(x, 80)), why: NOT_FOUND } : {};
+      const openedNow = (at: TurnState, id: string) => (at.opened ??= []).push({ names: [args.title, typeof raw.name === "string" ? raw.name : ""].filter(Boolean), id });
       const joinGroup = (taskId: string) => {
-        if (t) (t.openedIds ??= []).push(taskId), (t.wordsTo ??= new Set()).add(taskId);
+        if (t) (t.openedIds ??= []).push(taskId), (t.wordsTo ??= new Set()).add(taskId), openedNow(t, taskId);
         if (groupName && groups) groups.join(core.persona.id, groupName, [taskId], "partner");
       };
-      // A split whose first part was opened without its group (eval: haiku named it from part 2 on):
-      // what this turn already opened in the same place is that first part.
-      if (groupName && groups && t?.openedIds?.length && !groups.named(core.persona.id, groupName)) {
-        const lineOf = (p: Place | undefined) => (p?.kind === "repo" ? `${p.device || "local"}:${p.repoPath}` : p?.kind === "folder" ? `${p.device || "local"}:${p.path}` : "");
-        const here = lineOf(place);
-        const same = here ? t.openedIds.filter((id) => lineOf(core.tasks.get(id)?.place) === here) : [];
-        if (same.length) groups.join(core.persona.id, groupName, same, "partner");
-      }
       // Spike (J-Q7, J-Q8): the user's Go plus this claim is the work agreement, and the
       // link (taskId on the claim) makes the outcome reply owed by code, not by prompt.
       const claimFor = async (card: TaskCard) => {
@@ -4426,13 +4479,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // A head already opened by this call holds its name for it: dropped and opened again, the name is still its own.
       const headed = t?.early.find((e) => !e.used)?.named;
       const nm = headed?.name && sameName(headed.name, String(raw.name ?? "")) ? headed : namedBy(raw, args.title);
-      const early0 = t?.early.find((e) => !e.used);
-      // D360: opened from the title before the group was known, but its turn hasn't come: dropped, held below.
-      if (early0 && groupName && groups?.wouldHold(core.persona.id, groupName, place)) {
-        early0.used = true;
-        early0.brief.reject(new Error("a later part of its group: held in line"));
+      // D1250: opened from its head before `after` was written: dropped, held below. Another's early open isn't its own.
+      const ahead = following ? t?.early.find((e) => !e.used && e.title === args.title) : undefined;
+      if (ahead) {
+        ahead.used = true;
+        ahead.brief.reject(new Error("it follows another task: held in line"));
       }
-      const early = early0 && !early0.used ? early0 : undefined;
+      const early = following ? undefined : t?.early.find((e) => !e.used);
       if (t && early) {
         // Opened from the streamed head already (D120): this call only brings its brief.
         early.used = true;
@@ -4466,7 +4519,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
         early.brief.reject(new Error("the call names another place, agent or needs, or someone else's request")); // dropped; opened below instead
       } else if (t) {
-        const isolated = !askWords.length && (!groupName || mine);
+        const isolated = !askWords.length;
         let ack = reclaimFailedOpen(t, args.title, false) ?? claimAck(t);
         if (!ack && !t.openAcked) {
           // The MCP call can overtake the streamed text; give the stream a moment.
@@ -4477,8 +4530,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           }
         }
         if (!ack) ack = reclaimFailedOpen(t, args.title, isolated);
-        const later = !!groupName && !mine && !!groups?.named(core.persona.id, groupName);
-        if (!ack && later) ack = { jobId: newId("job") } as NonNullable<typeof ack>;
         // D512: the turn's ack is out (a parallel open): this one says nothing of its own.
         if (!ack) ack = openLine(t, args.title);
         t.openAcked = true;
@@ -4514,17 +4565,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ...(autoOf ? { forAuto: autoOf } : {}),
           ...(t ? { goalFrom: { turn: t.triggers.map((e) => e.seq) } } : {}),
         };
-        // D360: a later part in the same folder waits for the one before it: held, no task yet.
-        if (groupName && groups && groups.wouldHold(core.persona.id, groupName, place)) {
-          const r = await groups.open(core.persona.id, groupName, input);
-          if ("held" in r) {
-            // No job line: nothing runs yet (a "running" line would say it does); it shows on On hand as 排着.
-            void jobId;
-            lineUp("", r.key);
-            return { ok: true, held: true, group: r.group.name, after: r.after, note: HELD_NOTE };
-          }
+        // D1250: it follows another: held until that one is done, no task yet. One that has ended already holds nothing.
+        const wait = following && groups ? groups.follow(core.persona.id, following.id, input) : undefined;
+        if (wait && "held" in wait) {
+          // No job line: nothing runs yet (a "running" line would say it does); it shows in Tasks as 排着.
+          if (t) (t.lastOpenFailed = false), (t.silentAfterAck = true), openedNow(t, wait.key);
+          lineUp("", wait.key);
+          return { ok: true, held: true, after: wait.after, note: heldNote(wait.after) };
         }
-        const card = await runner.openTask(input);
+        const card = await runner.openTask(wait && "now" in wait ? wait.now : input);
         // D927: what of the Auto's file couldn't hold, said once on the item.
         if (autoAt?.said) core.log.append({ stream: `task:${card.taskId}`, origin: "system", kind: "task_event", body: { taskId: card.taskId, role: "system", from: "ducter", text: autoAt.said } });
         t?.failedOpens?.delete(jobId);
@@ -4562,7 +4611,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const text = said ? refusalTitled(t?.lang ?? userLang(), args.title, said) : `${args.title}: ${reason}`;
         if (t) {
           t.lastOpenFailed = true;
-          (t.failedOpens ??= new Map()).set(jobId, { jobId, title: args.title, reason, text, atSeq: core.log.head(), isolated: !askWords.length && !groupName });
+          (t.failedOpens ??= new Map()).set(jobId, { jobId, title: args.title, reason, text, atSeq: core.log.head(), isolated: !askWords.length });
         } else {
           core.log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId, text, state: "failed" } });
         }
@@ -4573,6 +4622,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         release();
       }
         })();
+        if (t0 && turn === t0) {
+          const also = typeof raw0?.also === "string" && raw0.also.trim() ? raw0.also : undefined;
+          if ((out as { ok?: unknown } | undefined)?.ok !== true) t0.owed = also ?? t0.owed;
+          else {
+            sayAlso(t0, also ?? t0.owed), (t0.owed = undefined);
+            const o = out as { note?: unknown };
+            if (t0.alsoSaid && typeof o.note === "string") o.note = o.note.replace(REST_NOTE, ALSO_SENT_NOTE);
+          }
+        }
         return out;
       } finally {
         markHandled();

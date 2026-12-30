@@ -45,14 +45,29 @@ function rig() {
     return e;
   };
   const input = (title: string, place?: Place): HeldOpen => ({ persona: "p", title, brief: `do ${title}`, ...(place ? { place } : {}) });
-  return { g, make, cards, opened, set, input, changes: () => changes };
+  /** A group laid by hand: the first of a folder opens, a later one follows the one before it there. */
+  const open = async (persona: string, name: string, i: HeldOpen, on = g) => {
+    const line = lineOf(i.place);
+    const members = on.named(persona, name)?.members ?? [];
+    const at = (m: (typeof members)[number]) => ("taskId" in m ? lineOf(cards.get(m.taskId)?.place) : heldAt.get(m.key));
+    const before = line ? [...members].reverse().find((m) => at(m) === line) : undefined;
+    if (before) {
+      const f = on.follow(persona, "taskId" in before ? before.taskId : before.key, i);
+      if ("held" in f) return heldAt.set(f.key, line), f;
+    }
+    const card = await runner.openTask(i);
+    on.join(persona, name, [card.taskId], "partner");
+    return { card };
+  };
+  const heldAt = new Map<string, string | undefined>();
+  return { g, make, cards, opened, set, input, open, runner, changes: () => changes };
 }
 
 test("a split in one repo runs one after another: the later parts are held, not opened", async () => {
   const r = rig();
-  const a = await r.g.open("p", "登录页重做", r.input("换表单", repo()));
-  const b = await r.g.open("p", "登录页重做", r.input("短信验证码", repo()));
-  const c = await r.g.open("p", "登录页重做", r.input("端到端测试", repo()));
+  const a = await r.open("p", "登录页重做", r.input("换表单", repo()));
+  const b = await r.open("p", "登录页重做", r.input("短信验证码", repo()));
+  const c = await r.open("p", "登录页重做", r.input("端到端测试", repo()));
   expect("card" in a).toBe(true);
   expect("held" in b && b.after).toBe("换表单");
   expect("held" in c && c.after).toBe("短信验证码");
@@ -64,9 +79,9 @@ test("a split in one repo runs one after another: the later parts are held, not 
 
 test("when a part is done the next opens from its branch, with a line saying which part it is", async () => {
   const r = rig();
-  await r.g.open("p", "登录页重做", r.input("换表单", repo()));
-  await r.g.open("p", "登录页重做", r.input("短信验证码", repo()));
-  await r.g.open("p", "登录页重做", r.input("端到端测试", repo()));
+  await r.open("p", "登录页重做", r.input("换表单", repo()));
+  await r.open("p", "登录页重做", r.input("短信验证码", repo()));
+  await r.open("p", "登录页重做", r.input("端到端测试", repo()));
   r.g.onEvent(r.set("t1", "working"));
   await r.g.pump();
   expect(r.opened.length).toBe(1); // still working: nothing moves
@@ -79,7 +94,7 @@ test("when a part is done the next opens from its branch, with a line saying whi
   expect(r.opened.length).toBe(2);
   const second = r.opened[1]!;
   expect(second.place).toMatchObject({ kind: "repo", baseBranch: "ducter/t1" });
-  expect(second.brief).toContain('part 2 of 3 of "登录页重做"');
+  expect(second.brief).toContain("held until another one was done");
   expect(second.brief).toContain("the form uses the new component");
   expect(second.brief.endsWith("do 短信验证码")).toBe(true);
   expect(r.opened.length).toBe(2); // the third waits for the second
@@ -87,8 +102,8 @@ test("when a part is done the next opens from its branch, with a line saying whi
 
 test("a merged part hands on no branch: the next starts from the repo's base", async () => {
   const r = rig();
-  await r.g.open("p", "x", r.input("a", repo()));
-  await r.g.open("p", "x", r.input("b", repo()));
+  await r.open("p", "x", r.input("a", repo()));
+  await r.open("p", "x", r.input("b", repo()));
   r.set("t1", "done", { integrated: { act: "merge", at: "" } });
   await r.g.pump();
   expect((r.opened[1]!.place as { baseBranch?: string }).baseBranch).toBeUndefined();
@@ -97,10 +112,10 @@ test("a merged part hands on no branch: the next starts from the repo's base", a
 
 test("parts in other folders, on other computers or with no place run side by side", async () => {
   const r = rig();
-  await r.g.open("p", "发布", r.input("app", repo("~/dev/app")));
-  const web = await r.g.open("p", "发布", r.input("site", repo("~/dev/site")));
-  const other = await r.g.open("p", "发布", r.input("app on the server", repo("~/dev/app", "hel")));
-  const none = await r.g.open("p", "发布", r.input("write the note"));
+  await r.open("p", "发布", r.input("app", repo("~/dev/app")));
+  const web = await r.open("p", "发布", r.input("site", repo("~/dev/site")));
+  const other = await r.open("p", "发布", r.input("app on the server", repo("~/dev/app", "hel")));
+  const none = await r.open("p", "发布", r.input("write the note"));
   expect(["card" in web, "card" in other, "card" in none]).toEqual([true, true, true]);
   expect(r.opened.length).toBe(4);
   expect(lineOf(repo("~/dev/app/"))).toBe(lineOf(repo("~/dev/app")));
@@ -108,9 +123,9 @@ test("parts in other folders, on other computers or with no place run side by si
 
 test("a part that fails stops its line: the rest wait for the person, who can go on or drop them", async () => {
   const r = rig();
-  await r.g.open("p", "g", r.input("a", repo()));
-  await r.g.open("p", "g", r.input("b", repo()));
-  await r.g.open("p", "g", r.input("c", repo()));
+  await r.open("p", "g", r.input("a", repo()));
+  await r.open("p", "g", r.input("b", repo()));
+  await r.open("p", "g", r.input("c", repo()));
   r.set("t1", "failed");
   await r.g.pump();
   let v = r.g.list()[0]!;
@@ -134,8 +149,8 @@ test("a part that fails stops its line: the rest wait for the person, who can go
 
 test("a stopped part continued until it is done moves the line on by itself", async () => {
   const r = rig();
-  await r.g.open("p", "g", r.input("a", repo()));
-  await r.g.open("p", "g", r.input("b", repo()));
+  await r.open("p", "g", r.input("a", repo()));
+  await r.open("p", "g", r.input("b", repo()));
   r.set("t1", "dropped");
   await r.g.pump();
   expect(r.g.list()[0]!.stopped?.why).toBe("dropped");
@@ -149,9 +164,9 @@ test("a stopped part continued until it is done moves the line on by itself", as
 
 test("the person reorders what is held, switches to side by side, and takes a group apart without losing work", async () => {
   const r = rig();
-  await r.g.open("p", "g", r.input("a", repo()));
-  await r.g.open("p", "g", r.input("b", repo()));
-  await r.g.open("p", "g", r.input("c", repo()));
+  await r.open("p", "g", r.input("a", repo()));
+  await r.open("p", "g", r.input("b", repo()));
+  await r.open("p", "g", r.input("c", repo()));
   const v = r.g.list()[0]!;
   const c = v.members[2]!;
   await r.g.frame({ t: "task_group", op: "move", groupId: v.id, member: "key" in c ? c.key : "", to: 0 });
@@ -166,8 +181,8 @@ test("the person reorders what is held, switches to side by side, and takes a gr
 
 test("dissolving a group opens what was still held, on its own", async () => {
   const r = rig();
-  await r.g.open("p", "g", r.input("a", repo()));
-  await r.g.open("p", "g", r.input("b", repo()));
+  await r.open("p", "g", r.input("a", repo()));
+  await r.open("p", "g", r.input("b", repo()));
   await r.g.frame({ t: "task_group", op: "dissolve", groupId: r.g.list()[0]!.id });
   expect(r.opened.map((x) => x.title)).toEqual(["a", "b"]);
   expect(r.opened[1]!.brief).toBe("do b"); // no group line: it is on its own now
@@ -175,9 +190,9 @@ test("dissolving a group opens what was still held, on its own", async () => {
 
 test("made by hand (D966): from two tasks, one, or a name alone; it stays until taken apart; rename and remove", async () => {
   const r = rig();
-  const a = await r.g.open("p", "solo", r.input("a"));
+  const a = await r.open("p", "solo", r.input("a"));
   expect(r.g.list()).toEqual([]); // the partner's one-member group: not shown
-  const b = (await r.make().open("p", "other", r.input("b"))) as { card: TaskCard };
+  const b = (await r.open("p", "other", r.input("b", r.make()))) as { card: TaskCard };
   void b;
   expect((await r.g.frame({ t: "task_group", op: "make" })).ok).toBe(false); // no task, no name
   const one = await r.g.frame({ t: "task_group", op: "make", taskIds: ["t1"], name: "Wrapped" });
@@ -199,11 +214,10 @@ test("made by hand (D966): from two tasks, one, or a name alone; it stays until 
 
 test("the partner's name finds its live group; join takes an early-opened part in", async () => {
   const r = rig();
-  await r.g.open("p", "Redo sign-in", r.input("a", repo()));
-  expect(r.g.wouldHold("p", "redo sign-in", repo())).toBe(true); // names match without case
-  expect(r.g.wouldHold("p", "redo sign-in", repo("~/dev/other"))).toBe(false);
-  expect(r.g.wouldHold("q", "redo sign-in", repo())).toBe(false); // another partner's
-  const solo = await r.make().open("p", "nothing", r.input("early", repo("~/dev/x")));
+  await r.open("p", "Redo sign-in", r.input("a", repo()));
+  expect(r.g.named("p", "redo sign-in")?.name).toBe("Redo sign-in"); // names match without case
+  expect(r.g.named("q", "redo sign-in")).toBeUndefined(); // another partner's
+  const solo = await r.open("p", "nothing", r.input("early", repo("~/dev/x", r.make())));
   void solo;
   const j = r.g.join("p", "Redo sign-in", ["t2"], "partner");
   expect("error" in j).toBe(false);
@@ -212,8 +226,8 @@ test("the partner's name finds its live group; join takes an early-opened part i
 
 test("groups and what is held survive a restart, and the line moves after it", async () => {
   const r = rig();
-  await r.g.open("p", "g", r.input("a", repo()));
-  await r.g.open("p", "g", r.input("b", repo()));
+  await r.open("p", "g", r.input("a", repo()));
+  await r.open("p", "g", r.input("b", repo()));
   const again = r.make();
   expect(again.list()[0]!.members.length).toBe(2);
   r.set("t1", "done");
@@ -238,4 +252,52 @@ test("a held part that couldn't open is reported, never left waiting in silence 
   expect(failed).toEqual(["现在没有 AI agent 能接这个任务。"]);
   // It stays held (and its line stopped by pump's break), but never silently: the card is told.
   expect(g.get(grp.id)!.members.length).toBe(1);
+});
+
+test("D1250: one that follows another waits for it wherever each works, and opens from its branch only in one repository", async () => {
+  const r = rig();
+  const api = await r.runner.openTask(r.input("会员接口", repo()));
+  const ui = r.g.follow("p", api.taskId, r.input("会员页面", repo()));
+  const note = r.g.follow("p", api.taskId, r.input("写说明"));
+  expect(["held" in ui, "held" in note]).toEqual([true, true]);
+  const last = r.g.follow("p", (ui as { key: string }).key, r.input("端到端测试", repo()));
+  expect((last as { after: string }).after).toBe("会员页面");
+  await Bun.sleep(5); // the look each hold ends with is over: a pump asked for meanwhile would only join it
+  expect(r.opened.map((x) => x.title)).toEqual(["会员接口"]);
+  r.set(api.taskId, "done_claimed", { lastReport: { state: "done", summary: "GET /members is there" } as never });
+  await r.g.pump();
+  expect(r.opened.map((x) => x.title)).toEqual(["会员接口", "会员页面", "写说明"]);
+  expect((r.opened[1]!.place as { baseBranch?: string }).baseBranch).toBe(`ducter/${api.taskId}`);
+  expect(r.opened[1]!.brief).toContain("GET /members is there");
+  expect(r.opened[2]!.place).toBeUndefined();
+  r.set("t2", "done_claimed");
+  await r.g.pump();
+  expect(r.opened.at(-1)!.title).toBe("端到端测试"); // its line followed the held one when that became a task
+  expect((r.opened.at(-1)!.place as { baseBranch?: string }).baseBranch).toBe("ducter/t2");
+});
+
+test("D1250: following one that has ended holds nothing; one that failed meanwhile asks the person", async () => {
+  const r = rig();
+  const a = await r.runner.openTask(r.input("a", repo()));
+  r.set(a.taskId, "done_claimed");
+  const f = r.g.follow("p", a.taskId, r.input("b", repo()));
+  expect("now" in f && (f.now.place as { baseBranch?: string }).baseBranch).toBe("ducter/t1");
+  expect(r.g.list()).toEqual([]);
+  const c = await r.runner.openTask(r.input("c"));
+  r.g.follow("p", c.taskId, r.input("d"));
+  r.set(c.taskId, "failed");
+  await r.g.pump();
+  const v = r.g.list()[0]!;
+  expect(v.stopped).toEqual({ taskId: c.taskId, why: "failed" });
+  await r.g.frame({ t: "task_group", op: "next", groupId: v.id });
+  expect(r.opened.at(-1)!.title).toBe("d");
+});
+
+test("D1250: a group Ducter made is the person's once they name it", async () => {
+  const r = rig();
+  await r.open("p", "x", r.input("a"));
+  await r.open("p", "x", r.input("b"));
+  const id = r.g.list()[0]!.id;
+  await r.g.frame({ t: "task_group", op: "rename", groupId: id, name: "Kitchen" });
+  expect(r.g.get(id)!.by).toBe("you");
 });

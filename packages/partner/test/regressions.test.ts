@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSystemPrompt, createPartner, redactSecrets } from "../src/index.ts";
+import { createTaskGroups } from "../../core/src/task-groups.ts";
 import { FakeClock, fakeCore, fakeRunner, type Script } from "./fakes.ts";
 
 function setup(script: Script, extra: Parameters<typeof createPartner>[2] = {}) {
@@ -218,7 +219,10 @@ describe("live-run regressions", () => {
   });
 
   test("silence after the ack: a short follow-up line is dropped, a question is kept", async () => {
-    const { fc, partner, user } = setup(async (_i, s, n) => {
+    let n = -1;
+    const { fc, partner, user } = setup(async (i, s) => {
+      if (i.includes("so it wasn't shown")) return s.say("OK"), s.end(); // D1250: asked once what of it was owed
+      n++;
       s.say(n === 0 ? "I'll add values() in foo." : "我去改。");
       await fc.callTool("task_open", { title: "t", brief: "b" });
       s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
@@ -245,44 +249,94 @@ describe("live-run regressions", () => {
     expect(fc.events.filter((e) => e.kind === "ai_msg")).toEqual([]);
   });
 
-  test("D1250: a message of several things: what is said after opening one of them is never dropped", async () => {
-    const { fc, partner, user } = setup(async (_i, s) => {
-      s.say("I'll update the docs.");
-      await fc.callTool("task_open", { title: "t", brief: "b", asks: ["docs to Node 22"] });
+  /** One open after its line, then what the model wrote last: what the person reads beside the ack. */
+  const besideTheAck = async (open: Record<string, unknown>, after: string, before = "I'll fix CI.", asked = "OK") => {
+    const { fc, partner, user } = setup(async (i, s) => {
+      if (i.includes("so it wasn't shown")) return s.say(asked), s.end();
+      s.say(before);
+      await fc.callTool("task_open", { title: "t", brief: "b", ...open });
       s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
-      s.say("For the wine: blot what you can with a dry cloth, then dab with cold water and a little dish soap, never rub, and let it dry flat.");
+      if (after) s.say(after);
       s.end();
     });
-    user("the docs should say node 22, and how do I get wine out of wool");
+    user("fix CI, and what is the capital of Slovenia");
     await partner.idle();
-    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["For the wine: blot what you can with a dry cloth, then dab with cold water and a little dish soap, never rub, and let it dry flat."]);
+    return fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text);
+  };
+
+  test("D1250: what the message asked besides is said once, after the ack, whatever its length or shape", async () => {
+    for (const also of ["卢布尔雅那。", "- a star projector\n- a rocket kit", "```\ngit reset --soft HEAD~1\n```", "Which part of town are you in", "One.\n\nTwo."]) {
+      expect(await besideTheAck({ also }, "")).toEqual([also]);
+      expect(await besideTheAck({}, `[[also]] ${also}`)).toEqual([also]);
+      expect(await besideTheAck({ also }, also)).toEqual([also]);
+      expect(await besideTheAck({ also }, "It's running. Anything else?")).toEqual([also]);
+    }
   });
 
-  test("D1250: a short line that only says it is running is still dropped when the open named its one thing", async () => {
+  test("D1250: free text after the ack is filler, whatever its length or shape", async () => {
+    for (const line of ["Task opened.\n\nI'll let you know when it's done.", "好，修好了我告诉你。", "The task is running now in its own worktree and will look at the failing jobs first, then the cache, and it reports back here on its own once CI is green again, so there is nothing for you to do until then."])
+      expect(await besideTheAck({ asks: ["fix CI"] }, line)).toEqual([]);
+    expect(await besideTheAck({}, "It's running now.\n\n[[also]] Ljubljana.")).toEqual(["Ljubljana."]);
+  });
+
+  test("D1250: an answer written without its mark is asked about once, and only what the partner then says is shown", async () => {
+    expect(await besideTheAck({ also: "" }, "It's running. The capital is Ljubljana.", undefined, "Ljubljana.")).toEqual(["Ljubljana."]);
+    expect(await besideTheAck({ also: '""' }, "It's running.")).toEqual([]);
+    expect(await besideTheAck({ also: "Nothing else." }, "It's Ljubljana.", undefined, "Ljubljana.")).toEqual(["Nothing else.", "Ljubljana."]);
+    expect(await besideTheAck({ also: "Ljubljana." }, "", "I'll fix CI.\nLjubljana.")).toEqual([]); // the ack holds it
+  });
+
+  test("D1250: an open that was refused says nothing of `also`: the one that opens does, once", async () => {
     const { fc, partner, user } = setup(async (_i, s) => {
-      s.say("我去修登录页。");
-      await fc.callTool("task_open", { title: "t", brief: "b", asks: ["修登录页"] });
-      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
-      s.say("好，修好了我告诉你。");
+      s.say("I'll fix CI.");
+      await fc.callTool("task_open", { title: "t", brief: "b", media: ["nope"], also: "Ljubljana." });
+      await fc.callTool("task_open", { title: "t", brief: "b", also: "Ljubljana." });
       s.end();
     });
-    user("登录页修一下");
+    user("fix CI, and what is the capital of Slovenia");
     await partner.idle();
-    expect(fc.events.filter((e) => e.kind === "ai_msg")).toEqual([]);
+    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["Ljubljana."]);
   });
 
-  test("D1250: an answer to the rest of the message is said even when the open named no share", async () => {
-    const rest = "好，我去看导出按钮。\n\nBrompton 的店我得先知道你在哪一片，告诉我就去查。";
+  test("D1250: `also` of an open that was refused is owed still when the next one leaves it out", async () => {
     const { fc, partner, user } = setup(async (_i, s) => {
-      s.say("我去看导出按钮。");
+      s.say("I'll fix CI.");
+      await fc.callTool("task_open", { title: "t", brief: "b", media: ["nope"], also: "Ljubljana." });
       await fc.callTool("task_open", { title: "t", brief: "b" });
-      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
-      s.say(rest);
       s.end();
     });
-    user("导出按钮没反应看一下，再查查哪家店能修 Brompton");
+    user("fix CI, and what is the capital of Slovenia");
     await partner.idle();
-    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text).join()).toContain("Brompton 的店我得先知道你在哪一片");
+    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["Ljubljana."]);
+  });
+
+  test("D1250: a task that follows another is held until that one is done, called together or not; a name nobody has is refused", async () => {
+    const clock = new FakeClock();
+    const dir = mkdtempSync(join(tmpdir(), "ducter-after-"));
+    const fc = fakeCore(clock, dir);
+    const out: any[] = [];
+    const fr = fakeRunner(async (_i, s) => {
+      s.say("后端给 Codex，前端给 Claude。");
+      out.push(...(await Promise.all([
+        fc.callTool("task_open", { title: "会员接口", name: "会员接口", facts: [], earlier: [], brief: "b" }),
+        fc.callTool("task_open", { title: "会员页面", name: "会员页面", facts: [], earlier: [], brief: "b", after: "会员接口", also: "先接口后页面。" }),
+        fc.callTool("task_open", { title: "别的", name: "别的", facts: [], earlier: [], brief: "b", after: "没有这个" }),
+      ])));
+      s.end();
+    });
+    fr.bindCards(fc.cards);
+    const groups = createTaskGroups({ dataDir: dir, tasks: fc.core.tasks as any, runner: () => fr.runner as any });
+    (fc.core as any).taskGroups = groups;
+    const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
+    partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "接口让 codex 写，页面让 claude 写" } } as never));
+    await partner.idle();
+    expect(out[0].ok).toBe(true);
+    expect(out[1]).toMatchObject({ ok: true, held: true, after: "会员接口" });
+    expect(out[2].ok).toBe(false);
+    expect(out[2].error).toContain('Opened this turn: "会员接口", "会员页面"');
+    expect(fr.opened.length).toBe(1);
+    expect(groups.list()[0]!.members.map((m) => ("key" in m ? m.title : m.taskId))).toEqual([out[0].taskId, "会员页面"]);
+    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["先接口后页面。"]);
   });
 
   test("handing work to an existing task: the line before task_send is the ack, filler after it is dropped", async () => {
