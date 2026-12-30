@@ -38,11 +38,19 @@ func cardWorld(h *harness) {
 		reach.Clients = []protocol.ReachClient{{ID: "c1", Name: "Wey 的 iPhone", Platform: "ios-safari", Connected: false, LastSeen: time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)}}
 		return []protocol.DeviceView{home, mini}
 	})
+	// Set again later in the test: the world as it is here, never the one before it still standing.
 	h.until("world", func() bool {
 		d := h.app.S.Device("local")
-		return d != nil && d.Update != nil && len(h.app.S.Reach.Clients) == 1
+		return d != nil && d.Name == "vps-1" && d.Update != nil && d.Update.Available && d.Update.Phase == "" && len(h.app.S.Reach.Clients) == 1
 	})
 	h.settle(300 * time.Millisecond)
+}
+
+// clickOnce clicks what shows s, or is labeled s, as soon as it is there.
+func (h *harness) clickOnce(s string) {
+	h.t.Helper()
+	h.until(s, func() bool { _, ok := h.tt.Find(s); return ok })
+	h.click(s)
 }
 
 func TestDeviceCards(t *testing.T) {
@@ -103,7 +111,7 @@ func TestDeviceCards(t *testing.T) {
 			cardWorld(h)
 			d.sel = "local"
 			h.settle(100 * time.Millisecond)
-			h.click(spoken(L, L.T("devup.button"), "vps-1"))
+			h.clickOnce(spoken(L, L.T("devup.button"), "vps-1"))
 			h.until("back", func() bool { return hasText(h.tt, L.T("devup.phase.done", "0.0.4")) })
 			shot("home-done")
 
@@ -116,13 +124,13 @@ func TestDeviceCards(t *testing.T) {
 			shot("mac-worker")
 
 			// Rename in place: click the name, type, Enter (here: the keep button).
-			h.click(spoken(L, L.T("device.rename"), "Mac mini"))
+			h.clickOnce(spoken(L, L.T("device.rename"), "Mac mini"))
 			h.settle(100 * time.Millisecond)
 			d.rename.draft = "Studio"
-			h.click(L.T("device.rename.ok"))
+			h.clickOnce(L.T("device.rename.ok"))
 			h.until("renamed", func() bool { x := h.app.S.Device("a3f9c2d1e0"); return x != nil && x.Name == "Studio" })
 			// Esc cancels an edit instead of leaving the page.
-			h.click(spoken(L, L.T("device.rename"), "Studio"))
+			h.clickOnce(spoken(L, L.T("device.rename"), "Studio"))
 			if !h.app.escDevice() || d.rename.device != "" || h.app.Route != RouteDevices {
 				t.Fatalf("esc: %+v route %v", d.rename, h.app.Route)
 			}
@@ -136,13 +144,13 @@ func TestDeviceCards(t *testing.T) {
 			shot("phone")
 			d.card.sheet.fold = "cl:c1" // D398: its one 断开 waits in the fold at the foot
 			h.settle(100 * time.Millisecond)
-			h.click(L.T("card.disconnect.device", "Wey 的 iPhone"))
+			h.clickOnce(L.T("card.disconnect.device", "Wey 的 iPhone"))
 			h.settle(100 * time.Millisecond)
 			if !hasText(h.tt, L.T("device.disconnect.ask", "Wey 的 iPhone")) {
 				t.Fatalf("confirm: %q", h.tt.Texts())
 			}
 			shot("phone-disconnect")
-			h.click(spoken(L, L.T("device.disconnect.ok"), "Wey 的 iPhone"))
+			h.clickOnce(spoken(L, L.T("device.disconnect.ok"), "Wey 的 iPhone"))
 			h.until("gone", func() bool { return len(h.app.S.Reach.Clients) == 0 })
 			for _, s := range h.tt.Texts() {
 				if s == L.T("ability.remote.how") {
