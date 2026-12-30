@@ -7206,7 +7206,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (what === "block") return phone.block(s(a.to), s(a.goal) || undefined);
       // A call is asked for by the user or a task's report, never by what a mail or page says.
       const t = turn;
-      if (t && !t.triggers.some((e) => e.kind === "user_msg" || e.kind === "report" || e.kind === "decision_resolved"))
+      if (t && !t.triggers.some((e) => e.kind === "user_msg" || e.kind === "report" || (e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).by === "user")))
         return { ok: false, error: "Only the user (or a task's report) asks for a call. Tell the user what you saw and let them ask." };
       await Bun.sleep(5);
       flushPending();

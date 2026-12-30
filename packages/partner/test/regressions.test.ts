@@ -1,4 +1,5 @@
 // Regressions from the live runs (2026-11-09): language, ack latency (prewarm).
+import { renderTrigger } from "../src/render.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -182,6 +183,19 @@ describe("live-run regressions", () => {
     expect(Date.parse(a!.defaultAt!) - Date.parse("2026-11-08T14:00:00Z")).toBe(10 * 60_000);
     expect(b).toMatchObject({ defaultOption: "hold", reversible: true });
     expect(b!.defaultAt).toBeUndefined();
+  });
+
+  test("D1254: a default, and the stand-in's, are told to the partner as nobody's yes", () => {
+    const d = { decisionId: "d1", question: "Show it?", goLabel: "Show it", defaultOption: "go", reversible: true };
+    const say = (r: object, card: object = d) => renderTrigger({ seq: 1, ts: "2026-12-31T00:00:00Z", persona: "default", stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: "d1", ...r } } as never, { decision: () => card } as never);
+    for (const card of [d, { ...d, taskId: "t1" }]) {
+      const s = say({ option: "go", by: "default" }, card);
+      expect(s).toContain("no answer came");
+      expect(s).toContain("Nobody confirmed it");
+      expect(say({ option: "go", by: "user" }, card)).not.toContain("Nobody confirmed");
+    }
+    expect(say({ option: "reply", by: "standin", text: "Use pnpm.", standin: { quote: "" } })).toContain("Nobody confirmed it");
+    expect(say({ option: "reply", by: "standin", text: "Use pnpm.", standin: { quote: "pnpm please" } })).toContain("no permission of theirs for anything further");
   });
 
   // D1254: the model's word that it can be undone is no proof that nothing goes out.

@@ -5901,7 +5901,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // them again. A command of theirs isn't words, and is refused then.
     const words = (from !== "user" || cause === "answer" || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
     const wanted = opts?.wanted === true;
-    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(opts?.thing ? { thing: opts.thing } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
+    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(opts?.thing ? { thing: opts.thing } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" || opts?.answer ? { answer: true } : {}) };
     const logged = opts?.logged ?? (keep && words && !opts?.asksNothing ? logAccepted(t, { ...w, text }, clientId) : undefined);
     const on = { ...(clientId ? { clientId } : {}), ...(logged !== undefined ? { logged } : {}) };
     const asked: AtDoor = {};

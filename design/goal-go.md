@@ -67,7 +67,8 @@ yes sets going nothing but the asker's own work. The long read says so in its ac
 reads), a short one made beside it does: the question, what a yes does and the report, for the acts alone, in 18 seconds of its own. Both are
 `ask_read` records, and the card names the one it goes by (`askRead`; `inside: true`). No such record, one act that goes out, or a reason that
 holds it (their own words, a limit, somebody else's words, a finding, no way back): the card waits, with no time. The words that name an outward
-act (`outward-ask.ts`, one fixture with the Mac) are a second lock on top, for a go on what they handed over as well.
+act (`outward-ask.ts`, one fixture with the Mac) are a second lock on top, for a go on what they handed over as well. A default that was taken is told to the task and the partner as one (`by-default.ts`):
+no answer came, nobody confirmed it, and it is no permission for anything further.
 
 **The model judges meaning, and is read again before it keeps anything from the person:** one reading can't say how sure it is, and
 one in six of those that let a question go came out as a card when read again. The first that says ask is enough. One that would keep the

@@ -15,6 +15,7 @@ import { laterable, laterRefusal } from "@ducter/protocol/src/later.ts";
 import { settlesByDefault as settlesAlone } from "@ducter/protocol/src/open-asks.ts";
 import { conversationOf, createReadPositions } from "./read-positions.ts";
 import { createSilentReads } from "./silent-go.ts";
+import { defaultText, standInDefaultText } from "@ducter/protocol/src/by-default.ts";
 import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { alwaysForward } from "./always.ts";
 import { codeExpired, deviceNewCodeText, deviceSaidInText, deviceSignedInText } from "@ducter/protocol/src/device-signin.ts";
@@ -182,14 +183,28 @@ export function scopedForAuto(text: string): string {
 
 /** D965: what a task hears of an answer the stand-in gave (model-visible). */
 export function standInForward(answer: string, quote: string): string {
-  return `Ducter answered this for the user from what they already said ("${quote.slice(0, 300)}"): ${answer}\nIt is labeled as answered for them where it shows, and they can take it back; if they do, you'll be told. Go on with it.`;
+  if (!quote.trim()) return standInDefaultText(answer); // D1254: a default of its own rests on no words of theirs
+  return `Ducter answered this for the user from what they already said ("${quote.slice(0, 300)}"): ${answer}\nIt answers only this question and is no permission of theirs for anything further. It is labeled as answered for them where it shows, and they can take it back; if they do, you'll be told. Go on with it.`;
 }
 
 /** D1235: what a task does with a page the person hands back (model-visible). */
 const SIGN_IN_CHECK =
   "If it shows them signed in, call browser_sign_in_result {account_shown} with the words on the page that show it, and carry on. If the site turned this browser away, or its check still stands, call browser_sign_in_result {turned_away} with what it says: Ducter takes it from there. Never look for another way round it.";
 
+/** What a home before D1254 said of a default: what it already told a task is not said again. */
+const toldBefore = (d: Bodies["decision"], r: Bodies["decision_resolved"]): string[] =>
+  r.by === "default" && r.option === "go"
+    ? [answerText(d, r)]
+    : r.by === "standin" && r.text && !r.standin?.quote
+      ? [`Ducter answered this for the user from what they already said (""): ${r.text}\nIt is labeled as answered for them where it shows, and they can take it back; if they do, you'll be told. Go on with it.`]
+      : [];
+
+/** What a task hears of an answer. D1254: a default is said as one, whatever kind of card it was; nobody said Go. */
 export function forwardText(d: Bodies["decision"], r: Bodies["decision_resolved"]): string {
+  const text = answerText(d, r);
+  return text && r.option === "go" && r.by === "default" ? defaultText(d.goLabel) : text;
+}
+function answerText(d: Bodies["decision"], r: Bodies["decision_resolved"]): string {
   // D780: Ducter takes the step itself on this Go (takeStep); the task hears that now, and what came of it next.
   if (r.option === "go" && d.untrusted?.step) return untrustedGoText(d.goLabel, d.untrusted.step);
   // D601: Go with Always do this: the task goes, and hears that this kind goes without asking from now on.
@@ -842,10 +857,10 @@ export function createDecisions(opts: {
     const after = askedAt.get(d.decisionId) ?? 0;
     const evs = log.read({ stream: `task:${taskId}`, fromSeq: after + 1, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_event"], lines: true });
     // D939 (H): at a restart the Auto's door may not know its runs yet: the scoped text counts as the same input.
-    const plain = forwardText(d, e.body);
+    const plain = [forwardText(d, e.body), ...toldBefore(d, e.body)];
     // The partner's own message to the task answered it (answeredByMessage): that message is the runner's to deliver.
     if (e.origin === "partner" && e.body.option === "reply") continue;
-    const isInput = (b: Bodies["task_event"]) => b.role === "user" && (b.text === text || b.text === plain || b.text === scopedForAuto(plain) || (e.body.option === "reply" && b.text === e.body.text));
+    const isInput = (b: Bodies["task_event"]) => b.role === "user" && (b.text === text || plain.some((x) => b.text === x || b.text === scopedForAuto(x)) || (e.body.option === "reply" && b.text === e.body.text));
     const input = evs.findLast((x) => isInput(x.body as Bodies["task_event"]));
     if (!input) {
       unforwarded.push({ taskId, text, decisionId: d.decisionId, from: forwardFrom(e.body) });

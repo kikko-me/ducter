@@ -10,6 +10,7 @@ import { createLiving } from "../src/living.ts";
 import { openLog } from "../src/log.ts";
 import { createWhose } from "../src/partner-view.ts";
 import { createRegistry } from "../src/registry.ts";
+import { defaultText } from "@ducter/protocol/src/by-default.ts";
 import { openTask, quietRead, report, tempDir, tick } from "./helpers.ts";
 
 let cleanup = () => {};
@@ -97,7 +98,7 @@ test("put off: out of Needs you, no default while away; back at its time, no def
   s.clock.advance(MIN);
   expect(kinds(s.log, "decision_resolved").at(-1)!.body).toMatchObject({ decisionId: d.decisionId, option: "go", by: "default" });
   await tick();
-  expect(s.forwarded).toEqual([["t1", "User says Go: Run it."]]);
+  expect(s.forwarded).toEqual([["t1", defaultText("Run it")]]);
 });
 
 test("answered while away: the answer stands and it never comes back", async () => {

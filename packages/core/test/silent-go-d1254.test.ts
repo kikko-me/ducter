@@ -6,7 +6,12 @@ import { join } from "node:path";
 import type { Bodies, Runner } from "@ducter/protocol";
 import { silenceIsGo, type AskReadBody } from "@ducter/protocol/src/ask-read.ts";
 import type { CoreApi } from "@ducter/protocol/src/internal.ts";
+import { defaultText, defaultTold } from "@ducter/protocol/src/by-default.ts";
+import { goRelay, toldOf } from "@ducter/protocol/src/transcript.ts";
+import { noCopyAnswer } from "../../runner/src/brief.ts";
 import { registerTaskTools } from "../../runner/src/tools.ts";
+import { forwardText, standInForward } from "../src/decisions.ts";
+import { theirWords } from "../src/pieces.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { readAsk, type AskFacts, type AskPacket } from "../src/ask-gate.ts";
@@ -28,6 +33,7 @@ function boot(o: { short?: () => Promise<string>; long?: () => Promise<string>; 
   const t = tempDir();
   const clock = new FakeClock(Date.now());
   const read: string[] = [];
+  const sent: unknown[][] = [];
   const start = () => {
     const core = startCore({
       dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, defaultDelayMs: HALF_HOUR,
@@ -36,7 +42,7 @@ function boot(o: { short?: () => Promise<string>; long?: () => Promise<string>; 
     } as never);
     registerTaskTools(core as unknown as CoreApi);
     core.setPartner({ onTrigger: () => {} });
-    core.setRunner({ harness: { start: async () => ({}), available: async () => [] }, send: async () => ({ delivered: "prompted" as const }), interrupt: async () => {}, drop: async () => {} } as unknown as Runner);
+    core.setRunner({ harness: { start: async () => ({}), available: async () => [] }, send: async (...a: unknown[]) => (sent.push(a), { delivered: "prompted" as const }), interrupt: async () => {}, drop: async () => {} } as unknown as Runner);
     return core;
   };
   let core = start();
@@ -46,6 +52,7 @@ function boot(o: { short?: () => Promise<string>; long?: () => Promise<string>; 
   return {
     clock,
     read,
+    sent,
     core: () => core,
     async ask(text: string, does: string, more: object = {}, report: object = {}) {
       await core.mcp.call({ role: "task", taskId: "t1" }, "report_to_main", { state: "needs_input", summary: "The page is fixed.", evidence: [], questions: [{ text, blocking: true, default: does, reversible: true, ...more }], ...report });
@@ -227,4 +234,50 @@ test("the read is on the record, by itself, and the card goes by it", async () =
   const d = await h.ask("继续修第二个吗？", "修第二个");
   const b = h.core().log.read({ stream: "asks", kinds: ["ask_read"], limit: 50 }).map((e) => e.body as AskReadBody).find((x) => x.id === d.askRead)!;
   expect(b).toMatchObject({ taskId: "t1", would: "ask", why: "silence", acts: ["own_work"], inside: true });
+});
+
+test("a default taken is told as one: nobody answered, nobody confirmed, and it lets nothing further go", async () => {
+  const h = boot();
+  await h.ask("继续修第二个吗？", "修第二个");
+  h.clock.advance(HALF_HOUR);
+  await settle();
+  const [, text, , from, , , opts] = h.sent.at(-1)! as [string, string, unknown, string, unknown, unknown, { cause: "result"; answer?: true }];
+  expect(text).toBe(defaultText("修第二个"));
+  expect(text).not.toMatch(/User says|says Go|said Go/);
+  for (const w of ["No answer came", "Nobody confirmed", "no permission", "never say the user agreed"]) expect(text).toContain(w);
+  // None of the gates that go by the person's words take it for theirs; kept as their answer would be.
+  expect({ from, opts }).toEqual({ from: "ducter", opts: { cause: "result", answer: true } });
+  expect(theirWords({ taskId: "t1", role: "user", from: "ducter", text, raw: opts } as never)).toBe(false);
+  // In the task's own page: went with the default, never "you pressed Go".
+  expect(goRelay(text)).toBeUndefined();
+  expect(toldOf(text, "ducter")).toEqual({ say: "standin_default", name: "修第二个" });
+  // Their own Go is as before.
+  const d = await h.ask("继续修第三个吗？", "修第三个");
+  h.core().decisions.decide(d.decisionId, "go");
+  await settle();
+  expect(h.sent.at(-1)![1]).toBe("User says Go: 修第三个.");
+  expect(h.sent.at(-1)![6]).toEqual({ cause: "answer" });
+});
+
+test("no kind of card says a default was the person's Go, and the stand-in's own default rests on no words of theirs", () => {
+  const card = { decisionId: "d", taskId: "t1", question: "q", goLabel: "Go on", defaultOption: "go", reversible: true };
+  for (const kind of [{}, { signIn: { site: "a.test" } }, { fill: { handle: "me.name", site: "a.test" } }, { untrusted: { step: "branch_push" } }, { phone: { kind: "user" } }])
+    expect(forwardText({ ...card, ...kind } as never, { decisionId: "d", option: "go", by: "default" })).toBe(defaultText("Go on"));
+  expect(standInForward("Use pnpm.", "")).toContain("Nobody confirmed");
+  expect(standInForward("Use pnpm.", "")).not.toContain("already said");
+  expect(standInForward("Use pnpm.", "pnpm please")).toContain("no permission of theirs for anything further");
+  expect(defaultTold("User says Go: Go on.")).toBeUndefined();
+  expect(noCopyAnswer(defaultText("Continue"))).toContain("change nothing in the folder");
+  expect(noCopyAnswer("User says Go: Continue.")).toContain("may change it anyway");
+});
+
+test("a default an older home already told its task is not told again after the update", async () => {
+  const h = boot();
+  const d = await h.ask("继续修第二个吗？", "修第二个");
+  h.core().log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: d.decisionId, option: "go", by: "default" } });
+  await settle();
+  h.core().log.append({ stream: "task:t1", origin: "task", kind: "task_event", body: { taskId: "t1", role: "user", from: "ducter", text: "User says Go: 修第二个." } });
+  h.sent.length = 0;
+  await h.again();
+  expect(h.sent).toEqual([]);
 });

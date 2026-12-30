@@ -11,6 +11,7 @@ import { blocksOf } from "@ducter/protocol/src/transcript.ts";
 import { createRunner } from "../../runner/src/index.ts";
 import { startCore } from "../src/core.ts";
 import { undelivered } from "../src/decisions.ts";
+import { defaultText } from "@ducter/protocol/src/by-default.ts";
 import { quietRead, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -91,7 +92,7 @@ const until = async (fn: () => unknown, label: string, ms = 10_000) => {
 };
 
 const steps = (core: ReturnType<typeof startCore>, taskId: string) => core.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], limit: 10_000 }) as LogEvent<"task_event">[];
-const GO = "User says Go: Save the notes to NOTES.md.";
+const GO = defaultText("Save the notes to NOTES.md");
 
 /** The reporter's moment: a task that ran, asked a reversible question with Go as its default, and parked.
  *  D984: a Go that would reach other people has no default any more ("Publish the release notes?" now waits

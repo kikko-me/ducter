@@ -1,4 +1,5 @@
 // Every model-visible string the runner produces lives in this file (snapshot-tested).
+import { defaultTold } from "@ducter/protocol/src/by-default.ts";
 import { SKILL_AUTO_METHOD_URL } from "@ducter/protocol/src/skill-auto.ts";
 import type { DocAsk, FreshBase, Place, RecalledMemory, StandingAction } from "@ducter/protocol";
 import type { ComputerLoad, TaskMemoryNote } from "@ducter/protocol/src/internal.ts";
@@ -563,6 +564,7 @@ export const afterClear = (brief: string) => `Your conversation was cleared. The
 export function noCopyAnswer(answer: string): string {
   if (/^User says Go\b/.test(answer.trim()))
     return "Ducter couldn't keep a copy of this folder, so nothing you change here can be undone. The user said you may change it anyway. Change only what the brief asks.";
+  if (defaultTold(answer)) return "Ducter couldn't keep a copy of this folder, so nothing you change here can be undone. Nobody answered whether you may change it: change nothing in the folder; only read, and report."; // D1254
   return `Ducter couldn't keep a copy of this folder, so nothing you change here can be undone. Asked whether you may change it anyway, the user said: "${answer.trim()}". Change nothing in the folder unless that clearly means yes; otherwise only read, and report.`;
 }
 

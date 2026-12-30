@@ -7,6 +7,7 @@ import { createDecisions, forwardFrom } from "../src/decisions.ts";
 import { createLiving } from "../src/living.ts";
 import { openLog } from "../src/log.ts";
 import { createRegistry } from "../src/registry.ts";
+import { defaultText } from "@ducter/protocol/src/by-default.ts";
 import { openTask, quietRead, report, tempDir, tick } from "./helpers.ts";
 
 let cleanup = () => {};
@@ -96,7 +97,7 @@ test("blocking question -> decision + needs_you; reversible default auto-resolve
   expect(tasks.get("t1")).toMatchObject({ attention: "working" });
   expect(tasks.get("t1")!.pendingDecisionId).toBeUndefined();
   await tick();
-  expect(forwarded).toEqual([["t1", "User says Go: Rebase."]]);
+  expect(forwarded).toEqual([["t1", defaultText("Rebase")]]);
   // D284: a Go is relayed in Ducter's words (the page draws a chip); a reply is the person's own.
   expect(forwardFrom(r!.body)).toBe("ducter");
   expect(forwardFrom({ decisionId: body.decisionId, option: "reply", text: "rebase onto main first", by: "user" })).toBe("user");

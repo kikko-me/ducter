@@ -1508,6 +1508,8 @@ export interface SendOpts {
   asksNothing?: boolean;
   wanted?: boolean;
   conversation?: boolean | "once";
+  /** What an open question waits for, though the person gave none (a default, D1254): kept and accounted for as their answer is, its turn none of theirs. */
+  answer?: true;
   logged?: number;
   keep?: true;
   /** The thing of the list these words of theirs were said about, by its name (said_so_far's `thing`): a fact beside the words. */

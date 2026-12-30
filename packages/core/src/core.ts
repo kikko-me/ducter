@@ -1108,7 +1108,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
       // throw here, so the runner never loses it (held for the next words, or for its computer) and
       // makes the card true when it can't carry on; the throw that still comes is only logged.
-      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, { cause: "answer" });
+      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, r.by === "default" || r.by === "standin" ? { cause: "result", answer: true } : { cause: "answer" }); // D1254: nobody answered: its turn is not the person's
     },
   });
   // D815: 说一声就改: what the partner can set by talk, and the floor card's Go, through settings.set.

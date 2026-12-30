@@ -5832,6 +5832,9 @@ A finished task on a worker left eight phone emulators and their helpers running
   `ask-door.ts`: a budget by the asker's own agent, and a faster `askPacket`.
 - **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
   out. *Trigger:* one is seen to go by itself.
+- **No gate at the act itself.** A task's shell can dispatch a workflow or run a deploy command with nothing of Ducter's in the way: the push gate
+  (D780) is only for tasks with outside words, and lets both through there too. `outward.ts` already reads a deploy from a command, for display, after it ran.
+  *Trigger:* now worth a design of its own: the author decides whether an act on a live system needs a Go on record when it runs.
 - **How many wait now.** 19 of 30 past defaults would have. *Trigger:* a week after the release: cards that waited, by the act read, and which
   of them the person only ever tapped Go on.
 
