@@ -19,6 +19,10 @@ en: Pictures open right on the one you tapped; swipe through, tap beside to shri
   longer makes the picture jump, and pinching it small puts it away.
 - On the web and phone, a picture opened from a link now opens in the same viewer, with zoom and the task's other pictures.
 
+**Resizing side columns on the Mac**
+- Dragging the edge of the Tasks sidebar moved its rows first and the edge a moment later. The rows, the edge and the page
+  beside it now move together, right under the pointer. The same goes for the workbench.
+
 ## 0.1.350 - 2026-12-30
 
 <!-- whats-new
