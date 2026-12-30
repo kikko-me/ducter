@@ -62,8 +62,9 @@ export interface PiecesWill {
 
 export interface PiecesEvent {
   taskId: string;
-  /** maker: whoever does it named them itself, once it had looked (`checkpoint`'s things). */
-  by: "read" | "person" | "ducter" | "maker";
+  by: "read" | "person" | "ducter";
+  /** read: it didn't work. Kept so that tries are counted, and nothing else of it. */
+  failed?: true;
   /** Everything up to this line of the Log was read. */
   upTo?: number;
   changes: PieceChange[];
@@ -81,8 +82,6 @@ export interface PiecesEvent {
   changed?: string[];
   /** The names of what the person let go, or put off: off the list until they bring it back. */
   dropped?: string[];
-  /** maker: all of them as it calls them now, in its order. */
-  named?: { id: string; name: string }[];
   will?: PiecesWill;
   /** What each of these tasks says it is on, or was started on by Ducter; no id: it spoke of something else since. */
   on?: { by: string; id?: string; at: string }[];
@@ -133,7 +132,6 @@ export interface PiecesRecord {
   pieces: Piece[];
   /** Readings in a row, up to now, that found enough for a list. */
   ripe: number;
-  named?: { id: string; name: string }[];
   will?: PiecesWill;
   /** By task: the one thing it is on, by its own word or as Ducter started it. */
   on: Record<string, { id: string; at: string }>;
@@ -202,7 +200,7 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
       delete p.note; // said of how it stood before
       delete p.owed;
       delete p.waits;
-      if (c.state === "gone" && e.by !== "maker") p.letGo = true;
+      if (c.state === "gone") p.letGo = true;
       else delete p.letGo;
       p.at = at;
     }
@@ -217,7 +215,7 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
   const will = e.will && e.will.seq >= (r.will?.seq ?? 0) ? e.will : r.will;
   const on = { ...r.on };
   for (const x of e.on ?? []) x.id ? (on[x.by] = { id: x.id, at: x.at }) : delete on[x.by];
-  return { ...(list ? { list } : {}), ...(will ? { will } : {}), ...((n) => (n ? { named: n } : {}))(e.named ?? r.named), on, upTo: Math.max(r.upTo, e.upTo ?? 0), pieces, ripe, ...(movedAt ? { movedAt } : {}), grew: r.list === "shown" && added.length ? [...r.grew, { at, names: added }] : r.grew };
+  return { ...(list ? { list } : {}), ...(will ? { will } : {}), on, upTo: Math.max(r.upTo, e.upTo ?? 0), pieces, ripe, ...(movedAt ? { movedAt } : {}), grew: r.list === "shown" && added.length ? [...r.grew, { at, names: added }] : r.grew };
 }
 
 /** What can be started now: open, with everything before it closed or fallen away. */
@@ -310,16 +308,12 @@ export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRes
 /** At most three names: the line has no room for more. Only what is worked on or looked at now. */
 export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "made" | "begun" | "items" | "rest" | "given">): TaskListLine => ({ done: v.done, left: v.left, ...(v.made ? { made: v.made } : {}), ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now" && i.state !== "made").map((i) => i.name).slice(0, 3), rest: v.rest, ...(v.given ? { given: true } : {}) });
 
-/** A stop shorter than this is nothing to tell. */
-export const STILL_SAID_MS = 5 * 60_000;
 /** What one of the list's Log lines says in the talk; most say nothing. */
-export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[]; yours?: true } | { say: "changed"; names: string[] } | { say: "dropped"; names: string[] } | { say: "renewed"; name?: string } | { say: "theirs"; names: string[] } | { say: "again"; ms: number; name?: string };
+export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[]; yours?: true } | { say: "changed"; names: string[] } | { say: "dropped"; names: string[] } | { say: "theirs"; names: string[] };
 export function listSaid(e: { kind: string; body: unknown }): ListSaid | undefined {
   if (e.kind === "pieces") {
     const b = e.body as PiecesEvent;
     return b.list === "shown" ? { say: "list", n: b.n ?? 0 } : b.list === "off" ? { say: "off" } : b.grew?.length ? { say: "grew", names: b.grew, ...(b.back?.length ? { back: b.back } : {}) } : b.back?.length ? { say: "back", names: b.back, ...(b.yours ? { yours: true } : {}) } : b.changed?.length ? { say: "changed", names: b.changed } : b.dropped?.length ? { say: "dropped", names: b.dropped } : b.theirs?.length ? { say: "theirs", names: b.theirs } : undefined;
   }
-  const c = e.body as { act?: string; why?: string; still?: number; name?: string };
-  if (e.kind === "piece_check" && c.act === "renewed") return { say: "renewed", ...(c.name ? { name: c.name } : {}) };
-  return e.kind === "piece_check" && c.act === "again" && (c.still ?? 0) >= STILL_SAID_MS ? { say: "again", ms: c.still!, ...(c.name ? { name: c.name } : {}) } : undefined;
+  return undefined;
 }

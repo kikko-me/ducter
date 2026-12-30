@@ -274,7 +274,7 @@ test("of two that may be one, keeping the later takes the earlier off, and nothi
 });
 
 const HOW = LARGE_WORK.split("\n")[1]!;
-test("a list Ducter found brings how to go about large work, once, to the one who does it, and again where it was lost; a maker that named the things was told then", async () => {
+test("a list Ducter found brings how to go about large work, once, to the one who does it, and again where it was lost", async () => {
   const { h, w, s } = await start({ harness: "claude-code" });
   const times = (x: Sess) => x.read.join("\n").split(HOW).length - 1;
   expect(times(s())).toBe(1);
@@ -285,13 +285,6 @@ test("a list Ducter found brings how to go about large work, once, to the one wh
   expect(times(await helper(h, w))).toBe(0);
   await compact(h, s());
   expect(times(s())).toBe(3); // it lost it twice
-  const own = await start({ list: false });
-  own.h.say("checkpoint", T, { text: "Looked at it.", things: NAMES });
-  own.h.clock.advance(31 * 60_000);
-  await settle(own.h);
-  expect(own.h.list().items.map((i) => i.name)).toEqual(NAMES);
-  expect(own.s().read.join("\n")).toContain(`- ${WANT}`);
-  expect(times(own.s())).toBe(0);
 });
 
 test("a list found while its maker rests wakes nobody: the page and how to go about it come with its next turn", async () => {

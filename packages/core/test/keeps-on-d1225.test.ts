@@ -31,7 +31,7 @@ const PR = "acme/app#42";
 const HEAD = "a".repeat(40);
 const ENDED = /结束条件|has reached its end|stops the rounds of/;
 
-interface O { dir?: string; at?: string; end?: (w: { said: string }) => KeepEndAnswer | Promise<KeepEndAnswer>; look?: () => "open" | "merged"; listed?: (taskId: string) => boolean; judge?: Judge; next?: (f: NextFacts) => NextRead }
+interface O { dir?: string; at?: string; end?: (w: { said: string }) => KeepEndAnswer | Promise<KeepEndAnswer>; look?: () => "open" | "merged"; judge?: Judge; next?: (f: NextFacts) => NextRead }
 function boot(o: O = {}) {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
   const clock = new FakeClock(Date.parse(o.at ?? "2026-12-28T20:00:00Z"));
@@ -54,7 +54,7 @@ function boot(o: O = {}) {
     clock,
     bringAgainMs: 5,
     work: { exec, ownedEveryMs: 5 * MIN, ...(o.judge ? { judge: o.judge } : {}) },
-    keeps: { endAsk: async (w) => (read.push(w.said), (await o.end?.(w)) ?? { none: true, work: "the app is polished" }), endLook: async () => o.look?.() ?? "open", ...(o.listed ? { listed: o.listed } : {}) },
+    keeps: { endAsk: async (w) => (read.push(w.said), (await o.end?.(w)) ?? { none: true, work: "the app is polished" }), endLook: async () => o.look?.() ?? "open" },
     ...(o.next ? { nextAsk: async (f: NextFacts) => o.next!(f) } : {}),
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
   });
@@ -308,25 +308,6 @@ test("findings past the fourth answer in a row still reach the owner soon, at re
 }, 30_000);
 
 const merged = { sentence: "#42 is merged", look: { kind: "pr" as const, ref: PR, what: "merged" as const }, work: "the change is in" };
-
-test("work with a list of its own is left alone by its end's look and by a done report read as over", async () => {
-  const h = boot({ listed: (id) => id !== "plain", end: (w) => (w.said.includes("pull request") ? merged : { none: true, work: "all is in" }), look: () => "merged", next: () => ({ steps: [], over: true }) });
-  h.open("looked", "Keep looking at the pull request until it is merged.");
-  await h.nextRound("looked", 20);
-  h.core.keeps.endByLook(PR, "merged");
-  await h.minutes(2);
-  expect(h.keep("looked").life).toBe("on");
-  for (const id of ["maker", "plain"]) {
-    h.open(id, "Keep checking every screen of the app.");
-    await h.nextRound(id, 20);
-    await h.report(id, "done", "All in.");
-    await h.rest(id);
-  }
-  await h.minutes(1);
-  expect(h.keep("maker").life).toBe("on");
-  expect(h.keep("plain").life).toBe("done"); // the same report, read the same way
-  expect([...h.ends("looked"), ...h.ends("maker")]).toEqual([]);
-});
 
 test("rounds that go on after all are not marked done, and the task is told nothing", async () => {
   let state: "open" | "merged" = "open";

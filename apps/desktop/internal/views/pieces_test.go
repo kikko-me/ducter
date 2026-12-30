@@ -46,7 +46,7 @@ var piecesEN = map[string]string{
 	"每个窗口都跟着系统变": "Every window follows the system", "没有密码打不开": "It won’t open without the password", "用拼音打一整篇不丢字": "A whole page in pinyin with nothing lost",
 	"能加行加列": "Rows and columns can be added", "能导出成 PDF 和网页": "Exports as PDF and as a web page", "能拖动排序": "They can be sorted by dragging", "能看能恢复": "Old versions can be read and restored",
 	"能读选中的一段": "It reads the part selected", "贴进来的图片能看能放大": "Pasted pictures show and zoom",
-	"「苔藓笔记换成原生界面」停住了：叫了它几次，也换过新的会话，都没有动。\n\n要不要换 Codex 接着做？也可以回一句先不做「搜索」，它就做别的。\n\n卡在「搜索」。做完的 10 样都还在。": "“Moss Notes, native” has stopped: calling it a few times changed nothing, and neither did a new session.\n\nLet Codex carry on with it? Or answer that “Search” can wait, and it does the rest.\n\nIt is held up at “Search”. What is done so far (10) is safe.",
+	"搜索要不要连附件里的字一起搜？会慢一点。": "Should search look inside attachments too? It gets a little slower.", "一起搜": "Attachments too", "只搜笔记": "Notes only",
 	"换 Codex 接着做": "Go on with Codex",
 }
 
@@ -86,14 +86,6 @@ func piecesScreens(t *testing.T, l i18n.Lang) map[string]pieceScreen {
 	if err := json.Unmarshal(b, &out); err != nil {
 		t.Fatal(err)
 	}
-	// The fixture's "stopped" is the moment after: going again. Standing still comes before it.
-	stop := out["stopped"]
-	on := stop
-	stop.Events, stop.Card.Attention = nil, protocol.Blocked
-	line, list := *stop.Card.List, *stop.List
-	line.Rest, list.Rest = "stopped", "stopped"
-	stop.Card.List, stop.List = &line, &list
-	out["stopped"], out["goeson"] = stop, on
 	return out
 }
 
@@ -123,7 +115,7 @@ func pieceTalk(l i18n.Lang, screen string) [][2]string {
 		return [][2]string{ask, {"user", w("侧边栏别分栏了，都放在一个列表里。", "No columns in the sidebar. One list.")}, {"assistant", w("好。「侧边栏」已经做完了，照你说的重做；标签页和设置里用到它的地方一起改。", "Right. Sidebar was done, so it gets done again your way; Tabs and Settings change where they use it.")}}
 	case "fail":
 		return [][2]string{ask, {"assistant", w("「导入别的笔记」试了两种做法都没成：图片一多就卡死。我换成先导文字、图片单独补，大约一小时知道行不行。别的照常在做，不用你管。", "Importing notes failed two ways: it hangs with many pictures. I’m now bringing the text in first and the pictures after, and will know in about an hour. The rest goes on; nothing for you to do.")}}
-	case "stopped", "goeson":
+	case "stopped":
 		return [][2]string{ask, {"user", w("我先睡了，明早看。", "Off to bed, I’ll look in the morning.")}, {"assistant", w("好，今晚接着做「搜索」。", "Good night. Search goes on tonight.")}}
 	case "ask":
 		return [][2]string{ask, {"assistant", w("昨晚做完了「快捷键」和「深色」。", "Shortcuts and Dark mode got done last night.")}}
@@ -254,7 +246,7 @@ func TestPiecesShots(t *testing.T) {
 	for _, l := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		for _, dark := range []bool{false, true} {
 			for _, w := range []int{1000, 1400} {
-				for _, screen := range []string{"small", "first", "begun", "day4", "change", "fail", "stopped", "goeson", "ask", "end"} {
+				for _, screen := range []string{"small", "first", "begun", "day4", "change", "fail", "stopped", "ask", "end"} {
 					look := "light"
 					if dark {
 						look = "dark"

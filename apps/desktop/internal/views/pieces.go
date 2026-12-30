@@ -90,13 +90,6 @@ func (a *App) listLeft(task *store.Task) int {
 	return 0
 }
 
-// listStopped: big work stands still and Ducter is about to get it going itself, so it waits on
-// nobody; when it can't, it asks and the task needs them.
-func (a *App) listStopped(task *store.Task) bool {
-	l := a.listLine(task)
-	return l != nil && l.Rest == "stopped"
-}
-
 // listReachable: the home would hear a tap on the list.
 func (a *App) listReachable() bool { return a.S.Welcomed && a.Status == client.Connected }
 
@@ -321,7 +314,7 @@ func (a *App) listStrip(c *ui.Context, task *store.Task) {
 						a.listBar(c, task, l)
 					})
 				})
-				if l.Given { // the one place that asks, once for all of it
+				if l.Given || l.Rest == "stopped" && l.ToMake() > 0 { // the one place that asks, once for all of it: handed over, or at rest with nothing that brings it on
 					a.listForAll(c, task, l.ToMake() > 0)
 				}
 				if pressed {
@@ -474,11 +467,7 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 				if len(items) == 0 {
 					return
 				}
-				head := "pieces.sec." + name
-				if name == "next" && a.listReachable() && (v.Rest == "working" || v.Rest == "waiting") {
-					head += ".auto" // only while it is true
-				}
-				a.listHead(c, a.L.T(head), first)
+				a.listHead(c, a.L.T("pieces.sec."+name), first)
 				first = false
 				a.listCard(c, name, func() {
 					if len(items) <= show+1 {
@@ -888,20 +877,8 @@ func (a *App) listSaid(c *ui.Context, task *store.Task, b *Block) {
 		}
 	case "changed", "dropped":
 		words = a.L.T("pieces.said."+s.Say, strings.Join(s.Names, a.L.T("list.sep")))
-	case "renewed":
-		if words = a.L.T("pieces.said.renewed.bare"); s.Name != "" {
-			words = a.L.T("pieces.said.renewed", s.Name)
-		}
 	case "theirs":
 		words = a.L.T("pieces.said.theirs", strings.Join(s.Names, a.L.T("list.sep")))
-	case "again":
-		d := a.L.T("pieces.min", max(1, int((s.Ms+30_000)/60_000)))
-		if s.Ms >= 3_600_000 {
-			d = a.shortDur(time.Duration(s.Ms) * time.Millisecond)
-		}
-		if words = a.L.T("pieces.said.again.bare", d); s.Name != "" {
-			words = a.L.T("pieces.said.again", d, s.Name)
-		}
 	default:
 		return
 	}
@@ -940,13 +917,4 @@ func (a *App) lastListLine(task *store.Task) int64 {
 		}
 	}
 	return 0
-}
-
-// piecesAsk is the question of big work that stopped: the question, and where it is stuck under it.
-func piecesAsk(d *store.DecisionState) (ask string, under []string, ok bool) {
-	if d.Pieces == nil {
-		return "", nil, false
-	}
-	ps := strings.Split(d.Question, "\n\n")
-	return ps[0], ps[1:], true
 }

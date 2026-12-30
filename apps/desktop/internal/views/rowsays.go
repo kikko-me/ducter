@@ -353,8 +353,6 @@ func (a *App) rowSentence(task *store.Task, mark rowSign, room rowRoom) (words, 
 			if d := a.S.PendingDecision(task.ID); d != nil {
 				if d.Stalled != nil && d.Stalled.What != "" {
 					q = d.Stalled.What // D1164
-				} else if ask, _, ok := piecesAsk(d); ok {
-					q = firstSentence(ask, 200) // the row says it stopped; the card asks
 				} else if d.CopyKey == nil {
 					q = firstNonEmpty(a.handsetAskLine(d), a.questionOf(d))
 				}

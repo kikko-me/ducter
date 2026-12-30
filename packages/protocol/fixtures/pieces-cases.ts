@@ -23,11 +23,11 @@ type Seen = { rest: ListRest; seen?: string; /** What is said to be worked on, a
 const card = (title: string, attention: string, line?: object, ask?: Seen["ask"]) => ({
   taskId: title === TITLE ? "t_moss" : "t_bill", persona: "default", title, project: "", place: { kind: "none" }, harness: "claude-code", attention, residency: attention === "blocked" ? "warm" : "hot", openedAt: at(25, "01:12"), updatedAt: at(28, "10:05"),
   ...(line ? { list: line } : {}),
-  ...(ask ? { pendingDecisionId: "d_1", pendingDecision: { decisionId: "d_1", taskId: "t_moss", question: ask.question, goLabel: ask.go, holdLabel: ask.hold, defaultOption: "hold", reversible: true, direct: true, pieces: { taskId: "t_moss", tries: "hour" }, askedAt: at(28, "23:30") } } : {}),
+  ...(ask ? { pendingDecisionId: "d_1", pendingDecision: { decisionId: "d_1", taskId: "t_moss", question: ask.question, goLabel: ask.go, holdLabel: ask.hold, defaultOption: "hold", reversible: true, direct: true, askedAt: at(28, "23:30") } } : {}),
 });
-const screen = (steps: [string, Omit<PiecesEvent, "taskId" | "by">][], o: Seen, events: { ts: string; kind: "pieces" | "piece_check"; body: object }[] = []) => {
+const screen = (steps: [string, Omit<PiecesEvent, "taskId" | "by">][], o: Seen, events: { ts: string; kind: "pieces"; body: object }[] = []) => {
   const view = taskListView("t_moss", run(steps), { rest: o.rest, ...(o.seen ? { seen: o.seen } : {}), decided: DECIDED, who: () => "Codex", now: [...(o.on === undefined ? [] : [{ id: id(o.on) }]), ...(o.looked === undefined ? [] : [{ id: id(o.looked), checking: true }])] });
-  return { card: card(TITLE, o.ask ? "needs_you" : o.rest === "over" ? "done" : "working", taskListLine(view), o.ask), list: view, events: events.map((e, i) => ({ seq: 9001 + i, ts: e.ts, stream: "task:t_moss", origin: "system", kind: e.kind, body: { taskId: "t_moss", ...e.body } })) };
+  return { card: card(TITLE, o.ask ? "needs_you" : o.rest === "over" ? "done" : o.rest === "stopped" ? "blocked" : "working", taskListLine(view), o.ask), list: view, events: events.map((e, i) => ({ seq: 9001 + i, ts: e.ts, stream: "task:t_moss", origin: "system", kind: e.kind, body: { taskId: "t_moss", ...e.body } })) };
 };
 
 export const screens = {
@@ -40,8 +40,8 @@ export const screens = {
   // Changed after somebody checked it, and nobody says what is worked on this moment.
   changed: screen([...day4, [at(29, "03:10"), { changes: [{ id: id(1), state: "made", changed: at(29, "03:05") }, { id: id(4), changed: at(29, "03:05") }] }]], { rest: "working" }, [{ ts: at(29, "03:10"), kind: "pieces", body: { by: "read", changes: [], changed: ["编辑器"] } }]),
   fail: screen([...day4, [at(29, "07:40"), { changes: [...closed([10, 12]), { id: id(15), state: "failed", note: "图片一多就卡死" }] }], [at(29, "07:41"), { changes: [{ id: id(15), state: "doing", note: "先导文字，图片单独补" }, { id: id(16), state: "made", unsure: true }] }]], { rest: "working", on: 15 }),
-  stopped: screen(day4, { rest: "working", on: 11 }, [{ ts: at(28, "19:21"), kind: "piece_check", body: { act: "again", why: "stopped", piece: "p12", name: "搜索", still: 9 * 60_000, moved: "x" } }]),
-  ask: screen(day4, { rest: "asked", ask: { question: "「苔藓笔记换成原生界面」停住了：叫了它几次，也换过新的会话，都没有动。\n\n要不要换 Codex 接着做？也可以回一句先不做「搜索」，它就做别的。\n\n卡在「搜索」。做完的 10 样都还在。", go: "换 Codex 接着做", hold: "先停着" } }),
+  stopped: screen(day4, { rest: "stopped" }),
+  ask: screen(day4, { rest: "asked", ask: { question: "搜索要不要连附件里的字一起搜？会慢一点。", go: "一起搜", hold: "只搜笔记" } }),
   end: screen([...day4, [at(31, "08:48"), { changes: closed(range(28).slice(10)) }]], { rest: "over" }),
 };
 
@@ -54,13 +54,8 @@ export const said = [
   { kind: "pieces", body: { changes: [{ id: "p12", state: "open" }], back: ["搜索"], yours: true }, want: { say: "back", names: ["搜索"], yours: true } },
   { kind: "pieces", body: { changes: [{ id: "p2", state: "made" }], changed: ["编辑器"] }, want: { say: "changed", names: ["编辑器"] } },
   { kind: "pieces", body: { changes: [], dropped: ["打印"] }, want: { say: "dropped", names: ["打印"] } },
-  { kind: "piece_check", body: { act: "renewed", why: "stopped", name: "搜索" }, want: { say: "renewed", name: "搜索" } },
   { kind: "pieces", body: { changes: [], theirs: ["侧边栏"] }, want: { say: "theirs", names: ["侧边栏"] } },
   { kind: "pieces", body: { changes: [{ id: "p1", state: "closed" }] } },
-  { kind: "piece_check", body: { act: "again", why: "stopped", still: 540_000, name: "搜索" }, want: { say: "again", ms: 540_000, name: "搜索" } },
-  { kind: "piece_check", body: { act: "again", why: "stopped", still: 60_000, name: "搜索" } },
-  { kind: "piece_check", body: { act: "told", why: "stopped", still: 540_000, name: "搜索" } },
-  { kind: "piece_check", body: { act: "asked", why: "stopped" } },
 ];
 export const text = () => `${JSON.stringify({ screens, said }, null, 1)}\n`;
 if (import.meta.main) await Bun.write(new URL("./pieces.json", import.meta.url), text());

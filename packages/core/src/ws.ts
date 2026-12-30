@@ -845,7 +845,7 @@ export function createWsHandler(deps: WsDeps) {
   const listDue = new Set<string>();
   const offRest = deps.taskList?.onRest(() => stopped || [...sockets].forEach(sendList));
   const offLists = log.subscribe((e) => {
-    if (!deps.taskList || stopped || !["pieces", "piece_check", "task_state", "decision", "decision_resolved", "waiter", "said_read", "agreed"].includes(e.kind) && !(e.kind === "task_event" && typeof ((e.body as Bodies["task_event"]).raw as { readPage?: unknown } | undefined)?.readPage === "string")) return;
+    if (!deps.taskList || stopped || !["pieces", "task_state", "decision", "decision_resolved", "waiter", "said_read", "agreed"].includes(e.kind) && !(e.kind === "task_event" && typeof ((e.body as Bodies["task_event"]).raw as { readPage?: unknown } | undefined)?.readPage === "string")) return;
     const taskId = (e.body as { taskId?: string }).taskId;
     const shows = [...sockets].some((ws) => ws.data.list && (!taskId || ws.data.list.taskId === taskId || ws.data.list.taskId === deps.taskList!.whole(taskId)));
     if (!shows || listDue.size) return;

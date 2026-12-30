@@ -282,8 +282,6 @@ const COPY = {
     defaultGo: (inText: string, label: string) => `${inText}后你没回，我就按「${label}」办，之后还能改回来。`,
     defaultGoOn: (inText: string) => `${inText}后你没回，我就接着做，之后还能改回来。`,
     defaultHold: "你没回之前，我先放着。",
-    triesHour: "你没回的时候，我每小时再试一次，试满一天。",
-    triesBack: "不回也行，那台电脑一连上就接着做。",
     noDefault: "你说好，我再做。",
     min: (n: number) => `${n} 分钟`,
     hour: (n: number) => `${n} 小时`,
@@ -309,8 +307,6 @@ const COPY = {
     defaultGo: (inText: string, label: string) => `If you don't answer, in ${inText} I'll go with “${label}”. It can be undone.`,
     defaultGoOn: (inText: string) => `If you don't answer, I'll go ahead in ${inText}. It can be undone.`,
     defaultHold: "I'll leave it until you answer.",
-    triesHour: "Until you answer, I try again every hour, for a day.",
-    triesBack: "No need to answer: the work goes on once that computer is back.",
     noDefault: "I'll do it once you say so.",
     min: (n: number) => `${n} min`,
     hour: (n: number) => `${n} h`,
@@ -361,7 +357,6 @@ function inWords(ms: number, c: (typeof COPY)["zh"]) {
 export function defaultLine(d: Bodies["decision"], locale: LangTag, now: number, shown?: string): string {
   const c = copy(locale);
   if (!d.reversible) return c.noDefault;
-  if (d.pieces?.tries) return d.pieces.tries === "hour" ? c.triesHour : c.triesBack;
   // D984: a Go default the home will never apply (findings open, or outward and unread, on a card an
   // older home wrote) says it waits for the person, in a chat app and a notification as on the cards.
   if (d.defaultOption === "go" && d.defaultAt && !settlesByDefault(d)) return c.defaultHold;

@@ -210,7 +210,7 @@ func (l *live) wrong() string {
 		}
 		return ""
 	}
-	sub := map[string]string{"asked": "有一处要你定", "stopped": "停住了，马上让它接着做", "held": "先停着，你说继续就接着做", "waiting": "在等，等到了就接着做"}[v.Rest]
+	sub := map[string]string{"asked": "有一处要你定", "stopped": "停住了", "held": "先停着，你说继续就接着做", "waiting": "在等，等到了就接着做"}[v.Rest]
 	now, begun, next, done := v.names("now"), v.names("begun"), v.names("next"), v.names("done")
 	if !up {
 		sub = "连不上家里，这是刚才的样子"
@@ -234,9 +234,6 @@ func (l *live) wrong() string {
 	}
 	// The list's own three parts, in the order they are drawn.
 	heads := []string{"正在做", "开了头的", "接下来", "做好的"}
-	if up && (v.Rest == "working" || v.Rest == "waiting") {
-		heads[2] = "接下来，会自动开始"
-	}
 	for i, names := range [][]string{now, begun, next, done} {
 		if has(heads[i]) != (len(names) > 0) {
 			return fmt.Sprintf("%q drawn %v, the core has %q there", heads[i], has(heads[i]), names)
@@ -269,12 +266,12 @@ func (l *live) wrong() string {
 			case x.State == "failed":
 				after = "没做成"
 			case x.State == "open" && len(x.After) == 1:
-				after = "「" + x.After[0] + "」做完就自动开始"
+				after = "要等「" + x.After[0] + "」先做完"
 			case x.State == "made" && slices.Contains(v.On, x.Name):
 				after = "另一个 AI 正在检查"
 			case x.State == "made":
 				after = "等另一个 AI 检查"
-			case slices.Contains([]string{"正在做", "做到一半", "前面的做完就自动开始"}, line):
+			case slices.Contains([]string{"正在做", "做到一半"}, line):
 				return fmt.Sprintf("%s says its heading again: %q", s, line)
 			}
 			if after != "" && line != after {
@@ -462,12 +459,15 @@ func TestPiecesLive(t *testing.T) {
 	step("a tick taken back", "advance", min(21))
 
 	step("it stops", "rests", nil)
-	step("Ducter gets it going", "advance", min(3))
+	step("Ducter gets it going", "advance", min(5))
 	if l.last.Sent == 0 {
 		t.Error("the core never told it to go on")
 	}
 
-	// It stops, and the home is away for a while in the middle.
+	// One more is made and it stops, and the home is away for a while in the middle.
+	called := l.last.Sent
+	l.do("made", name("导入别的笔记"))
+	step("made one more", "advance", min(21))
 	l.do("rests", nil)
 	step("the home goes away", "down", min(9))
 	if app.listReachable() {
@@ -475,16 +475,8 @@ func TestPiecesLive(t *testing.T) {
 	}
 	step("the home is back", "up", nil)
 	step("it goes on after", "advance", min(21))
-	again := func() (n int) {
-		for _, x := range l.drawn().all {
-			if strings.HasPrefix(x, "停了 ") {
-				n++
-			}
-		}
-		return
-	}
-	if again() != 1 {
-		t.Errorf("the talk says %d times that it stopped and went on", again())
+	if l.last.Sent != called+1 {
+		t.Errorf("called %d times after it stopped a second time", l.last.Sent-called)
 	}
 
 	// A new socket with nothing else changed, and a change while there is none.
@@ -497,24 +489,13 @@ func TestPiecesLive(t *testing.T) {
 
 	l.do("dead", map[string]any{"on": true})
 	step("the session is dead", "rests", nil)
-	for i := 0; i < 30 && len(l.last.Truth.Asks) == 0; i++ {
-		l.do("advance", min(5))
-		l.settle("nobody answers")
-	}
-	if len(l.last.Truth.Asks) == 0 {
-		t.Fatal("the core never asked")
-	}
-	l.settle("it asks")
-	if again() != 1 {
-		t.Error("the talk says it went on while nothing could start it")
+	step("nobody answers", "advance", min(60))
+	if len(l.last.Truth.Asks) != 0 || l.last.Truth.Rest != "stopped" {
+		t.Errorf("it is %q and asks %v", l.last.Truth.Rest, l.last.Truth.Asks)
 	}
 	l.do("dead", map[string]any{"on": false})
-	go_ := "好，再试一次"
-	if _, ok := l.tt.Find(go_); !ok {
-		go_ = "再试一次"
-	}
-	l.tap(go_)
-	l.until("answered", func(v liveTruth) bool { return len(v.Asks) == 0 && v.Rest == "working" })
+	l.tap("把剩下的做了")
+	l.until("their tap", func(v liveTruth) bool { return v.Rest == "working" })
 
 	l.do("made", name("搜索"))
 	l.do("begin", name("标签页"))

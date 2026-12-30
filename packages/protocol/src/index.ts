@@ -676,8 +676,6 @@ export interface Bodies {
     // happened, for a row that has the task's title; `ask`: the question with no title, for its own page and
     // under a notification's title; `leave`: what leaving it stopped does to the Auto whose round it is; `said`: its last words, the question's last paragraph.
     stalled?: { n: number; to?: { harness: string; model?: string }; what: string; ask: string; leave?: string; said?: string };
-    /** Work with a list that stopped, or closes nothing, though it was told to go on: Go starts it again. */
-    pieces?: { taskId: string; /** Unanswered, Ducter doesn't rest: it tries again every hour, or goes on once its computer is back. */ tries?: "hour" | "back" };
     rulePr?: import("./auto-stop.ts").AutoRuleChange & { pr: number; url: string; title: string };
     // D650 (B11): a routine paused by Ducter because the month's budget is used: Go raises the cap,
     // Hold leaves it paused. `monthTokens` is the cap the question asks about.
@@ -979,7 +977,7 @@ export interface Bodies {
     ui?: import("./rich.ts").RichUi[];
   };
   /** D483: owns: what the task declared it owns outside ("owner/repo#123"), so news about it wakes it (core/src/owned.ts). */
-  checkpoint: { taskId: string; text: string; gitRef?: string; owns?: string[]; /** D1250: the things its work is made of, as the task sees them now (the whole list each time). Never says that one is done. */ things?: string[] };
+  checkpoint: { taskId: string; text: string; gitRef?: string; owns?: string[]; };
   /**
    * D483: news about a PR a task owns, as told to it (its comments, reviews, CI's end, a push, merged
    * or closed, another task's report naming it), and what was told up to then (`seen`: the cursor a
@@ -1169,7 +1167,7 @@ export interface Bodies {
     stuck?: true;
     /** With stuck (D1237): it said done, and its report names a step nobody has; it was told nothing. */
     left?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number>; /** D1237: a step its done report names was told: seq, that report's; at, the person's last own words then (ms). */ done?: { at: number; seq: number } };
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number>; /** D1237: a step its done report names was told: seq, that report's; at, the person's last own words then (ms). */ done?: { at: number; seq: number }; /** D1249: where the Log was at the one call for what a done report left open on its list. */ last?: number };
   };
   /**
    * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
@@ -1181,17 +1179,6 @@ export interface Bodies {
   pieces: import("./pieces.ts").PiecesEvent;
   /** 说好的 / What we agreed: a line Ducter suggests for the page, or the person's no to it (agreed.ts). */
   agreed: import("./agreed.ts").AgreedEvent;
-  /**
-   * The check on such work (core/src/piece-check.ts) did something about it. told: words to the task doing it,
-   * about `piece`; asked: the one card. moved: what stood closed then, so a restart counts on from here.
-   */
-  piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again" | /** Its session never moved: a new one of the same agent takes over. */ "renewed" | /** Nor did that one move on this thing. */ "stuck" | /** Somebody who made none of it was asked to look at a thing: `by`. */ "look" | /** A thing its maker can't begin now was opened as a task of its own: `by`. */ "opened"; by?: string; why: "stopped" | "round" | "away" | /** All that is left waits for something nobody brings. */ "waits" | /** Their last words to it can't be read. */ "unread"; piece?: string; /** told: the one call after its done report, naming all that is open. */ last?: true; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
-  /**
-   * What the check on big work would do at this moment when a history is replayed (scripts/pieces-replay.ts):
-   * only ever in its own file, never in the Log. rest: it would leave it as it is, and why. read: one reading ran.
-   * ceiling: the day's readings are used up, `until`.
-   */
-  piece_shadow: { taskId: string; act: "told" | "asked" | "look" | "opened" | "over" | "rest" | "read" | "ceiling"; why?: "stopped" | "round" | "away" | "waits" | "unread"; rest?: string; piece?: string; by?: string; until?: string; moved: string; /** Which stop it is said of: once each, also after a restart. */ once?: string };
   // A firing: "started" opens a run task; "skipped" records a firing that could not run (with how
   // many were coalesced into it); "done"/"failed" close a run from its task's final report.
   // D245: lateMin: it started that many minutes after its time (>= 15; its brief said so).

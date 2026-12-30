@@ -15,14 +15,13 @@ import {
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
 import { causeOf, isTheirs, isTurnCause } from "@ducter/protocol/src/turn-door.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
-import { isLarge, lastThings } from "@ducter/protocol/src/large-work.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { PieceLine, PiecesAsk, PiecesRead } from "./pieces-ask.ts";
 import type { CoreRegistry } from "./registry.ts";
 
 /**
  * What makes work large is that it lasts, with things of it still open. This long at work in all, whatever number of
- * turns it took, is more than one sitting: from then on it is read, or what its maker named becomes the list. Nearly
+ * turns it took, is more than one sitting: from then on it is read. Nearly
  * every task stays below, is never read and costs nothing (one-work.md §13 has the measured alternatives).
  */
 export const LASTS_MS = 30 * 60_000;
@@ -41,8 +40,11 @@ export const CATCH_UP = 4;
 export const READ_EVERY_MS = 20 * 60_000;
 /** Somebody's words are read this long after the last reading, not each by itself: whoever is at work has them already. */
 export const WORDS_EVERY_MS = 10 * 60_000;
-/** Readings by the clock in a day, all work together: past it only what the check needs before it acts is read. */
-export const READS_DAY = 200;
+/** Readings in a day, by the clock or at a stop, those that failed too: of the whole home, and of one work. Past it everything is as without a list. */
+export const READS_DAY = 120;
+export const READS_WORK = 40;
+/** So many failed in a row, whichever work they were of: none is tried before another cheap reading of this home worked. */
+export const READS_FAIL = 3;
 /** Work without a list is read again when as much came as was read before, and after this many lines at the latest: a task that never gets one costs a few readings. */
 export const READ_AGAIN = 30;
 const SETTLE_MS = 20_000;
@@ -76,6 +78,8 @@ interface Line extends PieceLine {
   by?: string;
   /** Another task's done report: the only one of its lines that can close a thing. */
   good?: boolean;
+  /** Its maker's own. */
+  done?: boolean;
   /** A maker's "still going": the first left out. */
   going?: boolean;
   pr?: string;
@@ -99,11 +103,11 @@ export interface Pieces {
   /** Reads what is new now, when there is any, and answers with what the person and others said that is still unread. */
   fresh(taskId: string): Promise<{ seq: number; at: string; text: string; theirs: boolean }[]>;
   /** Whether the person or a checking task said something nobody has read yet. */
-  unread(taskId: string, /** the person only */ own?: true): boolean;
-  /** Whether the person wants it to go on now: the newest of their words, their answer to a card and the Stop button. */
+  unread(taskId: string): boolean;
+  /** Whether it can be read at all now: there is a reader that works, and readings are left for it today. */
+  reads(taskId: string): boolean;
+  /** Whether the person wants it to go on now: the newest of their words, their tap and the Stop button. */
   wants(taskId: string): PiecesWill;
-  /** Their answer to its card, at that line of the Log. */
-  answer(taskId: string, will: PiecesWill): void;
   /** What is worked on or looked at this moment, as far as somebody said so. */
   now(taskId: string): { id: string; checking?: boolean }[];
   /** Up to this line of the Log somebody ticked something. */
@@ -116,12 +120,6 @@ export interface Pieces {
   allGood(taskId: string): boolean;
   /** The person wants what was not done to be done after all: how many that are. */
   wantRest(taskId: string): number;
-  /** A turn Ducter opened for this thing has begun: under way from now, before any report says so. */
-  begun(taskId: string, id: string): void;
-  /** Given to that task to look at: what it is on from now, before any report says so. */
-  /** A thing went to a task of its own: it is the one making it now. */
-  hands(taskId: string, id: string, by: string): void;
-  looksAt(taskId: string, id: string, by: string): void;
   /** It said itself which thing it is on, by its name on the list. False: no such thing is open there. */
   says(by: string, name: string): boolean;
   /** The person opens it. */
@@ -179,6 +177,12 @@ export function eachOf(ids: string[], each: (id: string) => void, giveWay?: Give
   })().catch((err) => console.warn(`[pieces] ${(err as Error).message}`));
 }
 
+/** A turn the person set going: typed, passed on by the partner, or their answer. */
+export function theirWords(b: Bodies["task_event"]): boolean {
+  const raw = b.raw as { cause?: unknown; answer?: unknown } | undefined;
+  return b.role === "user" && isTheirs(causeOf({ from: b.from, ...(isTurnCause(raw?.cause) ? { cause: raw.cause } : {}), ...(raw?.answer ? { answer: true } : {}), ...(b.conversation ? { conversation: b.once ? "once" : true } : {}) }));
+}
+
 export function createPieces(o: {
   log: LogStore;
   tasks: Pick<CoreRegistry, "get" | "list">;
@@ -218,31 +222,48 @@ export function createPieces(o: {
   const isShown = (taskId: string) => of(taskId).list === "shown" && live(taskId);
 
   /** How long it was at work, and since when it is now. Of a task, from its own events, the first time somebody asks. */
-  const work = new Map<string, { ms: number; since?: number }>();
-  const step = (w: { ms: number; since?: number }, e: LogEvent) => {
+  type Work = { ms: number; since?: number; over?: number };
+  const work = new Map<string, Work>();
+  const step = (w: Work, e: LogEvent) => {
     const at = Date.parse(e.ts);
-    const is = working(e.body as Bodies["task_state"]);
-    if (is) w.since ??= at;
-    else if (w.since !== undefined) (w.ms += Math.max(0, at - w.since)), delete w.since;
+    const b = e.body as Bodies["task_state"];
+    if (working(b)) {
+      // Finished for more than a day: a question about it is no part of the work it was.
+      if (w.over !== undefined && at - w.over >= DAY_MS) w.ms = 0;
+      delete w.over;
+      w.since ??= at;
+      return w;
+    }
+    if (w.since !== undefined) (w.ms += Math.max(0, at - w.since)), delete w.since;
+    if (b.attention === "done" || OVER.has(b.attention)) w.over ??= at;
     return w;
   };
   const workOfTask = (taskId: string) => {
     let w = work.get(taskId);
-    if (!w) work.set(taskId, (w = log.read({ stream: `task:${taskId}`, kinds: ["task_state"], limit: ALL }).reduce(step, { ms: 0 } as { ms: number; since?: number })));
+    if (!w) work.set(taskId, (w = log.read({ stream: `task:${taskId}`, kinds: ["task_state"], limit: ALL }).reduce(step, { ms: 0 } as Work)));
     return w;
   };
   const workedMs = (taskId: string) => ((w) => w.ms + (w.since === undefined ? 0 : clock.now() - w.since))(workOfTask(taskId));
   const lasts = (taskId: string) => workedMs(taskId) >= LASTS_MS;
-  /** Its own names for its things, as it last gave them. */
-  const namesOf = (taskId: string) => lastThings(log.read({ stream: `task:${taskId}`, kinds: ["checkpoint"], limit: ALL }));
   /** At work without a list: when it will have lasted. */
   const half = new Map<string, unknown>();
 
   /** When the person had it open: this time, and the time before. */
   const visits = new Map<string, { at: string; before?: string }>();
+  /** This last day's readings, and how many failed since one worked: from the Log, so a start of Ducter gives no new ones. */
+  let reads: { at: number; taskId: string }[] = [];
+  let bad = 0;
+  const can = (taskId: string) => {
+    reads = reads.filter((r) => r.at > clock.now() - DAY_MS);
+    return !!ask && !stopped && bad < READS_FAIL && reads.length < READS_DAY && reads.filter((r) => r.taskId === taskId).length < READS_WORK;
+  };
   const take = (e: LogEvent) => {
-    if (e.kind === "pieces") {
+    if (e.kind === "look_used") {
+      if ((e.body as Bodies["look_used"]).what !== "pieces") bad = 0;
+    } else if (e.kind === "pieces") {
       const b = e.body as PiecesEvent;
+      if (b.failed || (b.by === "read" && b.upTo !== undefined)) reads.push({ at: Date.parse(e.ts), taskId: b.taskId }), (bad = b.failed ? bad + 1 : 0);
+      if (b.failed) return;
       if (b.seen) return void visits.set(b.taskId, { at: e.ts, ...((v) => (v ? { before: v.at } : {}))(visits.get(b.taskId)) });
       records.set(b.taskId, foldPieces(of(b.taskId), b, e.ts));
       for (const x of b.on ?? []) pair(known, b.taskId, x.by); // one it was handed to helps with it, whoever opened it
@@ -279,7 +300,7 @@ export function createPieces(o: {
       log.read({ stream: `task:${id}`, fromSeq: from + 1, kinds: ["report"], limit: ALL }).flatMap((e): Line[] => {
         const b = e.body as Bodies["report"];
         const mine = id === taskId;
-        return (mine ? [b.summary.slice(0, LINE)] : parts(b.summary)).map((text) => ({ seq: e.seq, at: e.ts, by: id, who: mine ? "maker" : "other", text: `${b.state}: ${text}`, ...(!mine && b.state === "done" ? { good: true } : {}), ...(mine && b.state === "progress" ? { going: true } : {}) }));
+        return (mine ? [b.summary.slice(0, LINE)] : parts(b.summary)).map((text) => ({ seq: e.seq, at: e.ts, by: id, who: mine ? "maker" : "other", text: `${b.state}: ${text}`, ...(!mine && b.state === "done" ? { good: true } : {}), ...(mine && b.state === "progress" ? { going: true } : {}), ...(mine && b.state === "done" ? { done: true } : {}) }));
       }),
     );
     const merged = log.read({ stream: `task:${taskId}`, fromSeq: from + 1, kinds: ["pr_merge"], limit: ALL }).flatMap((e): Line[] => {
@@ -323,14 +344,18 @@ export function createPieces(o: {
     const spoke = new Map<string, { l: Line; ids: Set<string> }>();
     const saidGo = go && lines[go.see - 1];
     const will = saidGo && theirs(saidGo) ? { go: go.on, ...(go.until && !go.on ? { until: go.until } : {}), seq: saidGo.seq, at: saidGo.spoke! } : undefined;
-    // Said good along with what was made ("all fine"), a thing nobody made is not in it.
-    const yes = new Set(things.filter((x) => x.state === "checked" && x.n && r.pieces[x.n - 1]?.state === "made").flatMap((x) => x.see.map((i) => lines[i - 1]!).filter((l) => l.who === "person")));
+    // The person's yes takes what was made and nothing else, whatever the reading says: by the record, or by a done report before it that this reading holds.
+    const yes = (x: PiecesRead["things"][number], l: Line) => l.who === "person" && ((x.n && r.pieces[x.n - 1]?.state === "made") || x.see.some((i) => lines[i - 1]!.done && lines[i - 1]!.seq < l.seq));
+    // One that would close all that is open is an answer to a done report, or it was about something else.
+    const open = r.pieces.filter(isOpen).length;
+    const whole = lines.filter((l) => l.who === "person" && open > 1 && things.filter((x) => x.state === "checked" && x.see.some((i) => lines[i - 1] === l) && yes(x, l)).length >= open && lastReport(taskId, l.seq)?.state !== "done");
     for (const x of things) {
       const had: Piece | undefined = x.n ? r.pieces[x.n - 1] : r.pieces.find((p) => flat(p.name) === flat(x.name!));
       if (!had && named.has(flat(x.name!))) continue; // twice in one answer
       const see = x.see.map((i) => lines[i - 1]!);
       const wished = see.some(theirs);
-      if (x.state === "checked" && had && isOpen(had) && had.state !== "made" && see.length > 0 && see.every((l) => yes.has(l))) continue;
+      const said = see.filter((l) => l.who !== "person" || (yes(x, l) && !whole.includes(l)));
+      if (x.state === "checked" && see.length > 0 && !said.length) continue;
       if (had?.state === "gone" && !wished) continue; // they let it go: only they bring it back
       if (!had && !wished && room-- <= 0) continue;
       // Words to stop say how the whole work stands, never how a thing does: what they became would be told to it later.
@@ -361,7 +386,7 @@ export function createPieces(o: {
       if (edit && had?.state === "closed") {
         if (had.ticks < TICKS_MOST) c.state = x.state === "doing" ? "doing" : "made";
       } else if (x.state === "checked" || x.state === "made") {
-        const proof = proofOf(taskId, see, made, c.pr ?? had?.pr, edit ? edit.seq : 0, c.changed ?? had?.changed);
+        const proof = proofOf(taskId, said, made, c.pr ?? had?.pr, edit ? edit.seq : 0, c.changed ?? had?.changed);
         // Said to be checked by nobody a line names: it is made, and nobody has looked.
         if (x.state === "checked" && proof && had?.state !== "closed") (Object.assign(c, { state: "closed", proof }), delete c.changed);
         else if (had?.state !== "closed") c.state = "made";
@@ -415,6 +440,8 @@ export function createPieces(o: {
     const person = see.findLast((l) => l.who === "person" && l.seq > after);
     return person && { kind: "person", seq: person.seq };
   };
+  /** The last report of its maker before that line. */
+  const lastReport = (taskId: string, before: number) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: ALL }).findLast((e) => e.seq < before)?.body as Bodies["report"] | undefined;
   /** When the look that ended with this report began: its turn, or the last it was given meanwhile. */
   const lookBegan = (l: Line): number => {
     let at = 0;
@@ -446,47 +473,6 @@ export function createPieces(o: {
     return b;
   };
 
-  /**
-   * The one who does the work says what it consists of, once it has looked: the list is there at once. Its word
-   * opens things and calls them otherwise; it ticks none. What it leaves out later falls away while nothing of it is
-   * made and the person never asked for it. Nothing here reads what a name means: as many as before, and one in the same
-   * place under another name, is that thing renamed; a merge is one that came and those that went.
-   */
-  function named(taskId: string, names: string[]): void {
-    const r = of(taskId);
-    if (r.list === "off" || !live(taskId) || o.endless?.(taskId) || under(taskId) || (r.list !== "shown" && !isLarge(names))) return;
-    const all = [...new Map(names.map((x) => x.replace(/\s+/g, " ").trim().slice(0, 60).trim()).filter((x) => flat(x)).map((x) => [flat(x), x])).values()];
-    const had = r.named ?? [];
-    const has = new Set(all.map(flat));
-    const there = (id: string) => r.pieces.find((p) => p.id === id)!;
-    let n = r.pieces.length;
-    let room = LIST_MOST - r.pieces.filter((p) => p.state !== "gone").length;
-    const changes: PieceChange[] = [];
-    const taken = new Set<string>();
-    const now = all.flatMap((name, i): { id: string; name: string }[] => {
-      const same = had.find((x) => flat(x.name) === flat(name))?.id ?? r.pieces.find((p) => flat(p.name) === flat(name))?.id;
-      const other = !same && had.length === all.length && !has.has(flat(had[i]!.name)) ? had[i]!.id : undefined;
-      const id = same ?? other;
-      if (id && !taken.has(id)) {
-        taken.add(id);
-        const p = there(id);
-        const back = p.state === "gone" && !p.letGo;
-        if (back || (other && !p.theirs)) changes.push({ id, name: p.theirs ? p.name : name, ...(back ? { state: "open" as const } : {}) });
-        return [{ id, name }];
-      }
-      if (id || room-- <= 0) return [];
-      changes.push({ id: `p${++n}`, name });
-      return [{ id: `p${n}`, name }];
-    });
-    const old = r.list === "shown" ? new Set(had.map((x) => x.id)) : new Set(r.pieces.map((p) => p.id)); // before there is a list, its word goes before a reading's
-    const gone = r.pieces.filter((p) => old.has(p.id) && !taken.has(p.id) && !p.theirs && (p.state === "open" || p.state === "doing"));
-    for (const p of gone) changes.push({ id: p.id, state: "gone" });
-    if (!changes.length && r.list === "shown" && JSON.stringify(now) === JSON.stringify(had)) return;
-    write({ taskId, by: "maker", changes, named: now, ...(r.list ? {} : { list: "shown" as const }) });
-    if (r.list && gone.length) write({ taskId, by: "maker", changes: [], dropped: gone.map((p) => p.name) });
-    plan(taskId, SETTLE_MS); // what the person said of each, and when each counts as done
-  }
-
   const worth = (taskId: string) => {
     const r = of(taskId);
     return (live(taskId) || (finished(taskId) && unread(taskId).length > 0)) && r.list !== "off" && !o.endless?.(taskId) && !under(taskId) && !waitsFor(taskId) && (r.list === "shown" || lasts(taskId));
@@ -497,7 +483,7 @@ export function createPieces(o: {
     let left = fit([...linesOf(taskId, of(taskId).upTo), ...(of(taskId).list ? [] : wrote(taskId, of(taskId).upTo))].sort((a, b) => a.seq - b.seq));
     /** Read once and there is enough for a list: the same lines once more, or work that has stopped would never get one. */
     let twice = false;
-    while (left.length && ask && !stopped && worth(taskId)) {
+    while (left.length && can(taskId) && worth(taskId)) {
       const r = of(taskId);
       let lines = some(left);
       const read = (ls: Line[]) => ask!({ title: tasks.get(taskId)?.title ?? "", list: r.pieces.map((p) => ({ name: p.name, done: p.done, state: p.state, ...(p.unsure ? { unsure: true as const } : {}), ...(p.waits ? { waits: true as const } : {}) })), lines: ls });
@@ -514,6 +500,7 @@ export function createPieces(o: {
         });
       } catch (err) {
         failed.set(taskId, { n, off: clock.now() + BACK_OFF_MS });
+        write({ taskId, by: "read", changes: [], failed: true });
         console.warn(`[pieces] ${taskId}: could not be read (${n}): ${(err as Error).message}`);
         return void plan(taskId, BACK_OFF_MS);
       }
@@ -538,7 +525,7 @@ export function createPieces(o: {
   let line: Promise<unknown> = Promise.resolve();
   const leftOf = (taskId: string) => unread(taskId).map((l) => ({ seq: l.seq, at: (l.spoke ?? l.at)!, text: l.text, theirs: theirs(l) }));
   async function fresh(taskId: string) {
-    if (!running.has(taskId) && ask && clock.now() >= (failed.get(taskId)?.off ?? 0) && worth(taskId)) {
+    if (!running.has(taskId) && can(taskId) && clock.now() >= (failed.get(taskId)?.off ?? 0) && worth(taskId)) {
       clock.clearTimeout(timers.get(taskId)?.t);
       timers.delete(taskId);
       readAt.set(taskId, clock.now());
@@ -551,8 +538,6 @@ export function createPieces(o: {
   }
   /** With giveWay: one after another, for all of them come due in the same moment. */
   let turn: Promise<unknown> = Promise.resolve();
-  /** When readings were begun by the clock, this last day. */
-  const byClock: number[] = [];
   function plan(taskId: string, ms: number) {
     const at = Math.max(clock.now() + ms, failed.get(taskId)?.off ?? 0);
     const had = timers.get(taskId);
@@ -560,9 +545,7 @@ export function createPieces(o: {
     clock.clearTimeout(had?.t);
     const t = clock.setTimeout(() => {
       timers.delete(taskId);
-      while (byClock[0]! < clock.now() - DAY_MS) byClock.shift();
-      if (byClock.length >= READS_DAY) return plan(taskId, READ_EVERY_MS);
-      byClock.push(clock.now());
+      if (!can(taskId)) return plan(taskId, READ_EVERY_MS);
       if (o.giveWay) turn = turn.then(o.giveWay).then(() => void fresh(taskId));
       else void fresh(taskId);
     }, at - clock.now());
@@ -585,9 +568,6 @@ export function createPieces(o: {
     if (e.kind === "report") {
       const { taskId } = e.body as Bodies["report"];
       soon(workOf(taskId, true) ?? taskId);
-    } else if (e.kind === "checkpoint") {
-      const b = e.body as Bodies["checkpoint"];
-      if (b.things?.length && (of(b.taskId).list || lasts(b.taskId))) named(b.taskId, b.things);
     } else if (e.kind === "pr_merge") ((id) => of(id).list && soon(id))((e.body as { taskId: string }).taskId);
     else if (e.kind === "task_state") {
       const b = e.body as Bodies["task_state"];
@@ -602,19 +582,15 @@ export function createPieces(o: {
         if (left <= 0) return;
         const t = clock.setTimeout(() => {
           half.delete(b.taskId);
-          if (stopped || of(b.taskId).list) return;
-          // What its maker named is the list; otherwise it is read what it consists of.
-          named(b.taskId, namesOf(b.taskId));
-          if (!of(b.taskId).list) soon(b.taskId);
+          if (!stopped && !of(b.taskId).list) soon(b.taskId);
         }, left);
         (t as { unref?: () => void } | undefined)?.unref?.();
         half.set(b.taskId, t);
-      } else if (!OVER.has(b.attention) && b.attention !== "done_claimed") named(b.taskId, namesOf(b.taskId)); // it stopped with things of its own naming left: one sitting wasn't enough
+      }
     } else if (e.kind === "task_event") {
       // Their words, by whatever door. Whether they want it to stop is read again before the check does anything.
       const b = e.body as Bodies["task_event"];
-      const raw = b.raw as { cause?: unknown; answer?: unknown } | undefined;
-      if (b.role === "user" && isTheirs(causeOf({ from: b.from, ...(isTurnCause(raw?.cause) ? { cause: raw.cause } : {}), ...(raw?.answer ? { answer: true } : {}), ...(b.conversation ? { conversation: b.once ? "once" : true } : {}) }))) soon(b.taskId, WORDS_EVERY_MS);
+      if (theirWords(b)) soon(b.taskId, WORDS_EVERY_MS);
     }
   });
 
@@ -633,14 +609,14 @@ export function createPieces(o: {
     helpers,
     under,
     fresh,
-    unread: (taskId, own) => unread(taskId).some((l) => !own || theirs(l)),
+    unread: (taskId) => unread(taskId).length > 0,
+    reads: can,
     wants(taskId) {
       const said = of(taskId).will;
       const stop = o.stopped?.(taskId) ?? 0;
       if (stop > (said?.seq ?? 0)) return { go: false, seq: stop, at: "" };
       return said && !said.go && said.until && Date.parse(said.until) <= clock.now() ? { go: true, seq: said.seq, at: said.until } : said ?? { go: true, seq: 0, at: "" };
     },
-    answer: (taskId, will) => void write({ taskId, by: "person", changes: [], will }, "user"),
     now(taskId) {
       const r = of(taskId);
       const restedAt = (id: string) => {
@@ -678,7 +654,7 @@ export function createPieces(o: {
     say(taskId, id, good, note) {
       const p = of(taskId).pieces.find((x) => x.id === id);
       if (!p || (good ? p.state === "closed" : p.state === "open")) return false;
-      write({ taskId, by: "person", changes: [{ id, state: good ? "closed" : "open", ...(good ? { proof: { kind: "person" } } : {}), ...(note ? { note } : {}) }] }, "user");
+      write({ taskId, by: "person", changes: [{ id, state: good ? "closed" : "open", ...(good ? { proof: { kind: "person" } } : {}), ...(note ? { note } : {}) }], ...(good ? {} : { will: { go: true, seq: log.head(), at: new Date(clock.now()).toISOString() } }) }, "user");
       return true;
     },
     allGood(taskId) {
@@ -700,23 +676,14 @@ export function createPieces(o: {
       const c = tasks.get(taskId);
       log.append({ stream: `task:${taskId}`, origin: "user", kind: "pieces", body: { taskId, by: "person", changes: [], seen: true }, ...(c?.persona ? { persona: c.persona } : {}) } as never);
     },
-    begun(taskId, id) {
-      const p = of(taskId).pieces.find((x) => x.id === id);
-      const at = new Date(clock.now()).toISOString();
-      if (p && isOpen(p)) write({ taskId, by: "ducter", on: [{ by: taskId, id, at }], changes: [{ id, heard: at, makers: [taskId], ...(p.state === "open" || p.state === "failed" ? { state: "doing" } : {}) }] });
-    },
-    hands(taskId, id, by) {
-      const at = new Date(clock.now()).toISOString();
-      write({ taskId, by: "ducter", on: [{ by, id, at }], changes: [{ id, heard: at, makers: [by], state: "doing" }] });
-    },
-    looksAt: (taskId, id, by) => void write({ taskId, by: "ducter", on: [{ by, id, at: new Date(clock.now()).toISOString() }], changes: [] }),
     says(by, name) {
       const taskId = isShown(by) ? by : workOf(by);
       const p = taskId && of(taskId).pieces.find((x) => isOpen(x) && flat(x.name) === flat(name));
       if (!p) return false;
       if (of(taskId).on[by]?.id === p.id) return true;
-      if (by === taskId && p.state !== "made") this.begun(taskId, p.id);
-      else this.looksAt(taskId, p.id, by);
+      const at = new Date(clock.now()).toISOString();
+      const makes = by === taskId && p.state !== "made";
+      write({ taskId, by: "ducter", on: [{ by, id: p.id, at }], changes: makes ? [{ id: p.id, heard: at, makers: [taskId], ...(p.state === "open" || p.state === "failed" ? { state: "doing" } : {}) }] : [] });
       return true;
     },
     give(taskId, things) {

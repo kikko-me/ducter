@@ -107,8 +107,8 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **A replaced line that stays on the page** (D1239): mended in the list's own reading (`pieces-holds-ask.ts`), but the made-up cases held back never showed the fault, so only real work can say that it is gone.
   Trigger: a line the author took back stands beside the new one with no question. Add it to `packages/core/eval/ends`. Whether that reading is better for every task too is a decision of its own, with its own measurement: it asks a small model more often and ends more.
 - [ ] **A thing that goes against one of the person's rules** (`work-engine.md` §5): short sessions ask first (16 of 16, made up); one compacted many times isn't measured. Trigger: a session does it its own way on real work.
-- [ ] **Read the check's own lines on real work** (D1249, `one-work.md` §21): `piece_check` in the Log of a home where it started something. Trigger: a week after it is out. How many questions a day, how many starts after which something was done, any "stop" to a thing it started.
-- [ ] **A late-round question for work with a list whose computer is away** comes beside the check's own (`work-engine.md` §8, C).
+- [ ] **Read the calls to work with a list on real work** (D1249, `one-work.md` §21): `next_step` in the Log of a home, for tasks with `pieces`. Trigger: a week after it is out. How many calls, after how many something was done, any "stop" to one.
+- [ ] **A late-round question for work with a list whose computer is away** (`work-engine.md` §8, C).
 - [ ] **Count again in January how often a done report is followed by another wake** (`work-engine.md` §6): the last stretch measured was two days.
 - [ ] **What was made on a computer that is away** (`work-engine.md` §8, C): a thing that builds on it can't be begun elsewhere unless the work was pushed or copied out before. No setting covers whether Ducter may do that by itself. A question for the author.
 - [ ] **What is said to a helper and holds for the whole work** doesn't reach the page: with the decider, which knows whose session it is.

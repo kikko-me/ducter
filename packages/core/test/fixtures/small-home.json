@@ -258,9 +258,11 @@
   "partner wait_for 2dh9vtdsuynxr",
   "task ask_for_key 32229e7jjngu0",
   "task bring_files 2rbgkijkfj1nb",
+  "task checkpoint 3khd1g6p24e6l",
   "task log_read vhs8pt8fntv5",
   "task log_search h170861hexhn",
   "task pass_on 38akonlde9680",
+  "task report_to_main vqf9v0i6tat0",
   "task sign_in_with_code 2l5y1yds4ycx2",
   "task wait_for 3jhaqw1ggdgxb"
  ],

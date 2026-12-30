@@ -7,7 +7,7 @@ import { A } from "./app.ts";
 import { Btn, Fold, ListLineRow, MarkRow, MoreButton, PageLine, SectionHead, TextBox } from "./controls.tsx";
 import { spoken } from "./format.ts";
 import { Menu, MenuItem } from "./menu.tsx";
-import { dur, goToTurn } from "./transcript.tsx";
+import { goToTurn } from "./transcript.tsx";
 import { RowMark } from "./row.tsx";
 import { type RowSign } from "./row-says.ts";
 import { type Task } from "./store.ts";
@@ -35,7 +35,7 @@ export function listNow(l: TaskListLine): string {
   if (l.rest !== "working" && l.rest !== "waiting") return t(`pieces.${l.rest}`);
   return l.now.length ? t("pieces.now", named(l.now)) : t(l.rest === "waiting" ? "pieces.waiting" : "pieces.working");
 }
-const signOf = (l: TaskListLine): RowSign => (l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "working" || l.rest === "stopped" ? "working" : "waiting");
+const signOf = (l: TaskListLine): RowSign | "held" => (l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "stopped" ? "held" : l.rest === "working" ? "working" : "waiting");
 
 /** The line on top of the talk. `open`: the list isn't beside it, so a tap opens it. */
 export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) {
@@ -49,9 +49,11 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
   const made = madeOf(at);
   // Begun, on the wire, holds what is made and not checked too.
   const under = at.rest === "over" ? 0 : Math.max(0, at.done + (at.begun ?? 0) - made);
-  return <ListLineRow mark={<RowMark k={at.given && leftOf(at) ? "held" : signOf(at)} />} lead={lead} sub={sub} done={made} now={under} total={at.done + at.left} act={at.given && <ForAll taskId={task.id} l={at} />} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
+  return <ListLineRow mark={<RowMark k={at.given && leftOf(at) ? "held" : signOf(at)} />} lead={lead} sub={sub} done={made} now={under} total={at.done + at.left} act={asksAll(at) && <ForAll taskId={task.id} l={at} />} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
 }
 
+/** Handed over, or at rest with things left and nothing that brings it on: their one tap. */
+const asksAll = (l: Pick<TaskListLine, "rest" | "given" | "done" | "left" | "made">) => !!l.given || (l.rest === "stopped" && leftOf(l) > 0);
 /** The one place that asks for all of it: what was made is good; or, with some of it not done, those are to be done. */
 const ForAll = ({ taskId, l }: { taskId: string; l: Pick<TaskListLine, "done" | "left" | "made"> }) => ((op) => <Btn kind="primary" size="sm" label={t(op === "rest" ? "pieces.rest" : "pieces.all.good")} disabled={A.status === "offline"} onClick={() => A.send({ t: "task_list_act", taskId, op })} />)(leftOf(l) ? "rest" as const : "good" as const);
 
@@ -130,7 +132,7 @@ export function ListPage({ task }: { task: Task }) {
         </Part>
       )}
       {next.length > 0 && (
-        <Part label={t(A.status !== "offline" && ["working", "waiting"].includes(v.rest) ? "pieces.sec.next.auto" : "pieces.sec.next")}>
+        <Part label={t("pieces.sec.next")}>
           {rows(next, true)}
           {later.length > 0 && <Fold title={t("pieces.next.more", later.length)}>{rows(later, true)}</Fold>}
         </Part>
@@ -299,9 +301,7 @@ export function listSaidWords(s: ListSaid): string {
   }
   if (s.say === "back") return s.yours ? t("pieces.said.yours", named(s.names)) : back(s.names);
   if (s.say === "changed" || s.say === "dropped") return t(`pieces.said.${s.say}`, named(s.names));
-  if (s.say === "renewed") return s.name ? t("pieces.said.renewed", s.name) : t("pieces.said.renewed.bare");
-  if (s.say === "theirs") return t("pieces.said.theirs", named(s.names));
-  return s.name ? t("pieces.said.again", dur(s.ms), s.name) : t("pieces.said.again.bare", dur(s.ms));
+  return t("pieces.said.theirs", named(s.names));
 }
 export function ListSays({ task, s, at }: { task: Task; s: ListSaid; at: string }) {
   // The way back stands beside what happened, while it still can be taken back.

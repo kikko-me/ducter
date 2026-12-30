@@ -1,8 +1,8 @@
 # The work, not the session: what carries a big piece of work
 
-**Status: agreed 2026-12-29 (the door, §6: D1229; the page, §5a: D1239), built, and on for everybody since D1249:** the door, the agreed page (§5a), the three rules of §5 on a thing's text and the person's rules, and the check, which is plain rules (§8). Nobody
+**Status: agreed 2026-12-29 (the door, §6: D1229; the page, §5a: D1239), built, and on for everybody since D1249:** the door, the agreed page (§5a), the three rules of §5 on a thing's text and the person's rules, and one call at a stop by plain conditions (`one-work.md` §14). Nobody
 turns anything on. Proved on replayed history (`one-work.md` §21), not yet on a session it started itself. It keeps the page and the words of
-`one-work.md` §13 and §15 and replaces its first §14, the check. Trial A (§8) took away half of the first idea; trial B took away "one session for each thing".
+`one-work.md` §13 and §15. Trial A (§8) took away half of the first idea; trial B took away "one session for each thing".
 
 ## 1. What the record shows
 
@@ -339,7 +339,7 @@ And three outside that count:
 | Acted on a pull request whose state flips | among the five unclear | How long a state has held | No: wait until it has stood for a while |
 
 **Decided: the decider is plain rules, and no model** (2026-12-29). In 5 of the 14 a model might have helped, and with things on a list the rule sees those too; the rest lacked a fact, and a model without the fact is wrong as well.
-The rules are `piece-check.ts` (`one-work.md` §14). **What would change it:** on real work with a list, one wrong choice in five or more where every fact was at hand and somebody reading it would have chosen otherwise.
+**What was built of it is gone** (2026-12-31): an engine of its own started work for want of a reason not to. What starts work with a list now is the reading at a stop every task has, behind conditions from facts (`one-work.md` §14); the rows below are what the engine did. **What would change it:** on real work with a list, one wrong choice in five or more where every fact was at hand and somebody reading it would have chosen otherwise.
 
 **What C said: past half of what is possible, and only with the door's rule on ends** (VERIFIED as counts of a scripted world, no model; ten lives of four days a row, research/340 §6). *Hurts* adds to each life an end date that a nearer one replaces, a night with the
 computer away, a restart in a turn, a usage limit, a review that says no twice, and a change of mind. *Two AIs* is the author's shape: two AIs signed in, three computers, the work on a laptop that goes away, half of the first things building on another.
@@ -358,24 +358,24 @@ two shapes with two AIs before this round, on the rules as they were: 1 and 0 of
 - **The standstill of 425 minutes** in the round before (plain life 2, traced): at 86.3 h the last of 19 things was ticked and the check said the work was over. In the same second the task's own timer took that back, and again every five minutes, until its computer was back at 95.6 h.
   No work stood and nobody had a next step, because there was none; it even asked the person about a late round of finished work.
 - **The last tick is the end.** A report or a last call is no longer needed for it (`one-work.md` §14).
-- **A second seat needs no new permission.** The person has already set who does new work and what happens at a limit; the big-work path went past both. Now a thing nobody has begun is opened as a task of its own through the same choosing as every new task, when the
+- **A second seat needs no new permission** (built, and gone with the engine). The person has already set who does new work and what happens at a limit; the big-work path went past both. Now a thing nobody has begun is opened as a task of its own through the same choosing as every new task, when the
   work's own session can't go on. What is under way follows their limit setting. In the two rows with two AIs 144 things were opened so, and 103 of them made there.
 - **What no setting covers, and is left alone:** what was made on a computer that is now away. Nothing that builds on it can begin elsewhere unless it was pushed or copied out before.
 - **What still holds the work** with two AIs: the laptop away (226 of about 1,600 hours), and limits (163), because what is under way waits for its AI unless they chose otherwise.
-- **The late-round question** ("was due for a round at …") still comes for work with a list whose computer is away, beside the check's own. It is the same misreading of a timer as rounds, and still open: §6 ends rounds only when the list is done.
+- **The late-round question** ("was due for a round at …") still comes for work with a list whose computer is away. It is the same misreading of a timer as rounds, and still open: §6 ends rounds only when the list is done.
 - **Starts counted after a stop: eight, in two lives, and none was one** (VERIFIED, each followed in the Log). Two came at 17:00 of the date the person had named ("go on from …"), in the minute it came. Six came after the Stop button and then words of the person's to the same work; the door wrote
   down at those words that the stop no longer stands, before the first start. Any words of theirs end the button's stop, whatever they say (D1229); a stop said in words is read. The script's count didn't know either rule. With both in it, the same ten lives again: no start after a stop.
 
 ### 8a. Replayed over real history
 
-The check was to run beside real work and only write. That is gone (D1249): the same list and the same check are run over a copy of a Log instead, with `scripts/pieces-replay.ts`, and what they found is `one-work.md` §21. No home has a mode for it.
+What the list and its rules would have done was looked at on a copy of a Log, and what came of it is `one-work.md` §21. No home has a mode for it.
 
 **A home with only small tasks lives as before.** One scripted life is held to a record made by code that had none of this (`small-home.test.ts`): Log, what each session is given and told, records, tools, frames, each question to a small model, byte for byte. Whoever changes something for everybody writes the record anew, and the difference is there to read.
 
 ## 9. How we get there
 
 1. **The door, with causes. Built** (D1229). All tasks. Holds only the kinds above.
-2. **The agreed page** (§5a) **and the three rules of §5: built**, and the rules that decide; the last tick is the end, and things not begun go the way of a new task (§8, C). On for everybody (D1249).
+2. **The agreed page** (§5a) **and the three rules of §5: built**, and the rules that decide; the last tick is the end. On for everybody (D1249).
 3. **Work under way when a home updates** gets its list when something next happens to it (`one-work.md` §14), never in a burst.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to
    remove them all: a rhythm the person asked for is their will, and Keeps stay.

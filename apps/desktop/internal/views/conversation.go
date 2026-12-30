@@ -1191,9 +1191,6 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 		// D1164: only the question is strong.
 		question, under = stalledWords(d, a.Route == RouteTask && a.TaskID == firstNonEmpty(taskID, d.TaskID))
 	}
-	if _, why, ok := piecesAsk(d); ok {
-		under = why
-	}
 	a.askWords(c, d, question, 0)
 	if a.autoAskLead(d) != "" {
 		ui.Column(c.Key("chg")).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.Surface).MinWidth(0).Children(func() { a.autoAskBox(c, d) }) // D1221

@@ -697,8 +697,7 @@ export function build(harness: string, events: LogEvent[], working: boolean, ctx
         else out.push({ k: "saved", seq: ev.seq });
         break;
       }
-      case "pieces":
-      case "piece_check": {
+      case "pieces": {
         const said = listSaid(ev);
         if (said) out.push({ k: "list", seq: ev.seq, said });
         break;

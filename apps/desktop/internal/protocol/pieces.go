@@ -177,18 +177,12 @@ type TaskListActReq struct {
 }
 
 // The Log lines of a task's list (stream task:<id>).
-const (
-	KindPieces     = "pieces"
-	KindPieceCheck = "piece_check"
-)
+const KindPieces = "pieces"
 
-// ListEvent is a pieces or piece_check event as the talk reads it.
+// ListEvent is a pieces event as the talk reads it.
 type ListEvent struct {
 	Said *ListSaid // nil: nothing to say
 }
-
-// StillSaidMs: a stop shorter than this is nothing to tell.
-const StillSaidMs = 5 * 60_000
 
 // TaskListDone answers a TaskListActReq, after the fresh list. OK also when it was so already; not OK: that thing or list isn't there any more.
 type TaskListDone struct {
@@ -201,18 +195,16 @@ type TaskListDone struct {
 
 // ListSaid is what one of the list's Log lines says in the talk.
 type ListSaid struct {
-	Say   string   `json:"say"` // list, off, grew, back, changed, dropped, theirs, again, renewed
+	Say   string   `json:"say"` // list, off, grew, back, changed, dropped, theirs
 	N     int      `json:"n,omitempty"`
 	Names []string `json:"names,omitempty"`
 	// Back: what is among what is left again, said with what grew when one line did both.
 	Back []string `json:"back,omitempty"`
 	// Yours: back because the person asked for it, not because something was found.
-	Yours bool   `json:"yours,omitempty"`
-	Ms    int64  `json:"ms,omitempty"`
-	Name  string `json:"name,omitempty"`
+	Yours bool `json:"yours,omitempty"`
 }
 
-// ListSaidOf reads a pieces or piece_check event; nil: it says nothing (most don't).
+// ListSaidOf reads a pieces event; nil: it says nothing (most don't).
 func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 	var b struct {
 		List    string   `json:"list"`
@@ -223,22 +215,11 @@ func ListSaidOf(kind string, body json.RawMessage) *ListSaid {
 		Theirs  []string `json:"theirs"`
 		Changed []string `json:"changed"`
 		Dropped []string `json:"dropped"`
-		Act     string   `json:"act"`
-		Still   int64    `json:"still"`
-		Name    string   `json:"name"`
 	}
-	if (kind != "pieces" && kind != "piece_check") || json.Unmarshal(body, &b) != nil {
+	if kind != KindPieces || json.Unmarshal(body, &b) != nil {
 		return nil
 	}
 	switch {
-	case kind == "piece_check":
-		if b.Act == "again" && b.Still >= StillSaidMs {
-			return &ListSaid{Say: "again", Ms: b.Still, Name: b.Name}
-		}
-		if b.Act == "renewed" {
-			return &ListSaid{Say: "renewed", Name: b.Name}
-		}
-		return nil
 	case b.List == "shown":
 		return &ListSaid{Say: "list", N: b.N}
 	case b.List == "off":

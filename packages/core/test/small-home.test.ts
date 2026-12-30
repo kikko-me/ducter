@@ -13,7 +13,7 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
-import { createRunner } from "../../runner/src/index.ts";
+import { createRunner, registerTaskTools } from "../../runner/src/index.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { holdsAsk } from "../src/holds-ask.ts";
@@ -103,6 +103,7 @@ async function life(): Promise<Record<string, string[]>> {
     } as never);
     core.settings.set({ language: "en" });
     core.setPartner({ onTrigger: () => {} });
+    registerTaskTools(core as never); // what a task can call is in its context from the first turn on
     const runner = createRunner(core, { harness: agent as never, newId: () => ["t_a", "t_b", "t_c"][opened++]!, parkIdleMs: 0 } as never);
     core.setRunner(runner);
     own.push(core.token, `127.0.0.1:${core.port}`, `localhost:${core.port}`);

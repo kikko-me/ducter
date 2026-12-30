@@ -27,6 +27,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { langOfText } from "./lang.ts";
 import { refsIn } from "./ask-gate.ts";
 import { prStands, type NextAsk, type NextFacts, type NextRead, type NextStep, type StepAct } from "./next-ask.ts";
+import type { PieceCheck } from "./piece-check.ts";
 import type { CoreRegistry } from "./registry.ts";
 
 /** Most stops go on by themselves within seconds (words that waited, a check that came): those are never read. */
@@ -97,6 +98,8 @@ export interface NextStepDeps {
   looksOnly?: (taskId: string) => boolean;
   /** The routine whose round it is: whether that goes on is its clock's (D1115). */
   round?: (taskId: string) => string | undefined;
+  /** Work with a list (one-work.md §14): a step of its own is called for only with every reason on record, and once until something moved. */
+  list?: Pick<PieceCheck, "has" | "recent" | "read" | "due" | "closing" | "left" | "moved" | "words">;
 }
 
 export interface NextSteps {
@@ -144,7 +147,7 @@ const W = {
 };
 
 /** What the task hears, or undefined when nothing is left to say to it. */
-export function nextWords(r: NextRead, may: { own: boolean; ready: boolean; person: boolean; wait?: boolean }, lang: LangTag): string | undefined {
+export function nextWords(r: NextRead, may: { own: boolean; ready: boolean; person: boolean; wait?: boolean; /** What its list says is left. */ list?: string }, lang: LangTag): string | undefined {
   const w = words(W, lang);
   const now = r.steps.filter((s) => s.who === "own" && !s.after);
   const ready = may.ready ? now.find((s) => s.ready) : undefined;
@@ -152,7 +155,7 @@ export function nextWords(r: NextRead, may: { own: boolean; ready: boolean; pers
   const person = may.person ? r.steps.find((s) => s.who === "person") : undefined;
   const wait = may.wait ? (r.steps.find((s) => !s.pr) ?? r.steps[0]) : undefined; // the one no pull request's news will bring
   if (!ready && !own && !person && !wait) return undefined;
-  return [w.head, ...(ready ? [fill(w.ready, { what: ready.what })] : []), ...(own ? [fill(ready ? w.then : w.own, { what: own.what })] : []), ...(person ? [fill(w.person, { what: person.what })] : []), ...(wait ? [fill(w.wait, { what: wait.what })] : []), w.tail].join("\n");
+  return [w.head, ...(ready ? [fill(w.ready, { what: ready.what })] : []), ...(own ? [fill(ready ? w.then : w.own, { what: own.what })] : []), ...(person ? [fill(w.person, { what: person.what })] : []), ...(wait ? [fill(w.wait, { what: wait.what })] : []), ...(may.list && (ready || own) ? [may.list] : []), w.tail].join("\n");
 }
 
 /** D1222: how a task goes on from a question that was kept from the person. */
@@ -195,6 +198,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const acts = new Map<string, Act>();
   const reading = new Map<string, { key: string; over: boolean; got: Promise<NextRead | undefined> }>();
   const tries = new Map<string, { key: string; n: number }>();
+  /** Calls of work with a list that couldn't be sent, in a row. */
+  const unsent = new Map<string, number>();
   /** When each task was read in the last hour. */
   const lately = new Map<string, number[]>();
   const timers = new Map<string, unknown>();
@@ -372,6 +377,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     return line ? (line.left ? { maybe: line.left } : undefined) : report.seq <= before && clock.now() - Date.parse(report.ts) < LEFT_MS ? {} : undefined;
   };
 
+  const listOf = (taskId: string) => (o.list?.has(taskId) ? o.list : undefined);
   const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
   /** Every fact a reading rests on, its waits by their ids: any of them new, and an old reading says nothing. */
   const keyOf = (taskId: string) => {
@@ -379,6 +385,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const k = keptOf(taskId);
     if (k.length) more.push(`k:${k.at(-1)!.seq}`);
     for (const [id] of autoCards(taskId)) more.push(`w:${id}`);
+    const l = listOf(taskId);
+    if (l) more.push(`l:${l.moved(taskId)}:${l.closing(taskId)?.seq ?? 0}:${short(l.left(taskId))}`);
     return short([
       o.prs(taskId).map(({ ref, standing: s }) => [ref, s?.head, !!s?.draft, s?.merge === "dirty", s?.changes?.length ?? 0, s?.approvedBy ?? [], s?.checks?.failed ?? [], (s?.checks?.pending ?? []).length > 0]).sort(),
       lastWord(taskId),
@@ -429,6 +437,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       ...(local ? { local } : {}),
       ...(others.length ? { others } : {}),
       waits: o.waits(taskId).map((w) => `${w.kind}: ${w.reason}`),
+      ...((l) => (l ? { left: l.left(taskId), ...((c) => (c ? { closing: c.text } : {}))(l.closing(taskId)) } : {}))(listOf(taskId)),
     };
   }
 
@@ -495,6 +504,13 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if (o.busy?.(taskId)) return plan(taskId, SETTLE_MS);
     if (!rests(taskId)) return;
     const act = acts.get(taskId);
+    const list = listOf(taskId);
+    // With a list, only what is on record asks for a call, and never before its time; a pull request of its may need the person all the same.
+    if (list) {
+      const at = await list.read(taskId, act?.last);
+      if (stopped || !rests(taskId) || (!at && at !== 0 && !o.prs(taskId).length)) return;
+      if (at && !o.prs(taskId).length) return plan(taskId, at);
+    }
     const key = keyOf(taskId);
     const report = lastReport(taskId).at(-1);
     if (!report || act?.key === key) return;
@@ -504,7 +520,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const waits = o.waits(taskId);
     const f = await facts(taskId);
     // Open work, from facts: a pull request, a wait, commits nobody has, or a report that isn't done.
-    const open = !!f && !!(f.prs.length || waits.length || f.local?.unpushed || (report.body as Bodies["report"]).state !== "done");
+    const open = !!f && !!(list || f.prs.length || waits.length || f.local?.unpushed || (report.body as Bodies["report"]).state !== "done");
     // Nothing is open, and it said done: only a step its report names is left to look at (D1237).
     const named = open ? undefined : names(taskId, report);
     const over = !!named;
@@ -523,30 +539,36 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     }
     tries.delete(taskId);
     if (keyOf(taskId) !== key) return plan(taskId, AGAIN_MS); // what is new is read, not what it was
-    const moved = movedOf(taskId);
+    // Only steps it can take now, each of them: one that waits for something is a reason to leave it alone.
+    const mine = !!list && r.steps.length > 0 && r.steps.every((s) => s.who === "own" && !s.after);
+    const at = mine ? list.due(taskId, act?.last) : undefined;
+    if (at) return plan(taskId, at);
+    const moved = list ? list.moved(taskId) : movedOf(taskId);
+    const most = list ? 1 : HEARD_MAX;
     const now = clock.now();
     const still = act?.moved === moved;
-    const same = still && now - act.since < quietFor(act.times ?? 0);
+    const same = still && (!!list || now - act.since < quietFor(act.times ?? 0));
     const times = !still ? 0 : same ? (act.times ?? 0) : (act.times ?? 0) + 1;
     const out = outOf(taskId);
     const day = act?.day?.out === out && now - act.day.since < DAY_MS ? act.day : { out, told: 0, since: now };
     const full = day.told >= DAY_TOLD_MAX;
     const handed = Object.fromEntries(Object.entries(act?.handed ?? {}).filter(([, at]) => now - at < DAY_MS)); // the same is said to the partner once a day
-    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), ...(act?.pr ? { pr: act.pr } : {}), ...(act?.done ? { done: act.done } : {}), day: { ...day }, handed };
+    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), ...(act?.pr ? { pr: act.pr } : {}), ...(act?.done ? { done: act.done } : {}), ...(act?.last !== undefined ? { last: act.last } : {}), day: { ...day }, handed };
     acts.set(taskId, next);
     const soon = waits.some((w) => w.kind === "timer" && !!w.at && Date.parse(w.at) - now <= SOON_MS);
     const round = !!o.round?.(taskId);
     const step = askOf(taskId);
-    const person = r.steps.some((s) => s.who === "person");
+    const person = r.steps.some((s) => s.who === "person" && (!list || !!s.pr));
     const again = person && next.asked === step; // told to ask, and it stopped without asking
-    const alone = !over && !waits.length && !round && !r.standing && r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
+    const alone = !over && !list && !waits.length && !round && !r.standing && r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
     // Done, and what is left is no step of its own: whoever comes first has it, and nobody may (D1237). The partner finds who.
     const nobodys = over && r.steps.some((s) => s.who === "agent");
-    const text = nextWords(r, { own: !soon && (over || !r.standing) && !round, ready: !soon, person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
+    const text = nextWords(r, { ...(list ? { own: at === 0 && !round, ready: at === 0 && !round, list: list.words(taskId) } : { own: !soon && (over || !r.standing) && !round, ready: !soon }), person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
     const heard = () => !!handed[moved] || (again && !!handed[step]) || (full && !!handed[out]);
     const hand = () => ((handed[moved] = now), again && (handed[step] = now), full && (handed[out] = now));
-    const tell = (nobodys || (text ? next.told >= HEARD_MAX || full : again)) && !heard();
-    const said = text && next.told < HEARD_MAX && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
+    // A call that moved nothing on a list has no second one, and nobody else is sent after it: its line says how it stands.
+    const tell = (nobodys || (text ? !list && (next.told >= most || full) : again)) && !heard();
+    const said = text && next.told < most && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
     if (said) next.told++, next.day!.told++;
     if (said === "person") {
       next.asked = step;
@@ -554,17 +576,27 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (pr) next.pr = `${pr}@${o.prs(taskId).find((p) => p.ref === pr)?.standing?.head ?? ""}`;
       else delete next.pr;
     }
+    if (list && said === "own" && (report.body as Bodies["report"]).state === "done") next.last = log.head();
     if (tell) hand();
     if (over && (said || tell)) next.done = { at: Math.max(...ownOf(taskId).map((x) => x.at)), seq: report.seq };
     const note = (more: Partial<Bodies["next_step"]>) => {
       const c = tasks.get(taskId);
       log.append({ stream: `task:${taskId}`, origin: "system", kind: "next_step", body: { taskId, key, steps: r.steps, ...(r.standing ? { standing: true } : {}), act: next, ...more }, ...(c?.persona ? { persona: c.persona } : {}) } as never);
     };
-    note({ ...(said ? { said } : {}), ...(tell ? { stuck: true, ...(nobodys ? { left: true } : {}) } : {}) });
+    // Of a list, a call is on record once it was taken: one that failed is tried again, and then somebody is told.
+    if (!list || !said) note({ ...(said ? { said } : {}), ...(tell ? { stuck: true, ...(nobodys ? { left: true } : {}) } : {}) });
     if (!said) return;
     try {
       await o.runner()?.send(taskId, text!, "queue", "ducter", undefined, undefined, { cause: "next" });
+      if (list) unsent.delete(taskId), note({ said });
     } catch (err) {
+      const n = (unsent.get(taskId) ?? 0) + 1;
+      if (list && n < TRIES_MAX && !stopped) {
+        unsent.set(taskId, n);
+        act ? acts.set(taskId, act) : acts.delete(taskId);
+        return plan(taskId, AGAIN_MS);
+      }
+      unsent.delete(taskId);
       // It can't hear it: the partner has it, once.
       console.warn(`[next] could not tell ${taskId}: ${(err as Error).message}`);
       if (stopped || heard() || !rests(taskId)) return;
@@ -587,6 +619,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     // Its line came after the look at that stop: looked at again.
     if (e.kind === "task_gist") return void ((e.body as Bodies["task_gist"]).left && again((e.body as Bodies["task_gist"]).taskId));
     if ((FOLDED as readonly string[]).includes(e.kind) || e.kind === "waiter" || e.kind === "task_event") return fold(e);
+    // What was read of it, or ticked, may be the reason that was missing.
+    if (e.kind === "pieces") return again((e.body as Bodies["pieces"]).taskId);
     if (e.kind !== "task_state") return;
     const b = e.body as Bodies["task_state"];
     // It was the one to ask: another on the same pull request may have to now.
@@ -617,6 +651,8 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (e.kind === "report" && Date.parse(e.ts) > since) owed.add(taskId);
     }
     for (const [id, a] of acts) if (clock.now() - a.at < LEFT_MS && a.key !== keyOf(id)) owed.add(id);
+    // Work with a list that rests, its last line less than a day old: a wait for its time was cut off, or it stopped while this home was down.
+    for (const id of o.list?.recent() ?? []) if (acts.get(id)?.key !== keyOf(id)) owed.add(id);
     let n = 0;
     for (const id of owed) if (!timers.has(id)) plan(id, SETTLE_MS + n++ * APART_MS);
   };

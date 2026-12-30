@@ -14,11 +14,17 @@ let dead = false;
 let cur = "";
 /** What its last words said it is on: it named something else since, and nobody can tell. */
 let says = "";
+/** The same as of the last reading: the core knows no more than what it has read. */
+let heardOn = "";
+/** The one thing Ducter just called it on: it stands under Now before anybody says it is begun. */
+let calledOn = "";
 let eyed = "";
 const sent: string[] = [];
 const seen: unknown[] = [];
 
 const read = async (f: { list: { name: string }[]; lines: { text: string }[] }) => {
+  heardOn = says;
+  calledOn = "";
   const out: Record<string, unknown>[] = [];
   if (!f.list.length) for (const name of NAMES) out.push({ name, done: `「${name}」跟旧版一样能用`, state: "open", see: [1], ...(AFTER[name] ? { after: AFTER[name] } : {}) });
   f.lines.forEach((l, i) => {
@@ -49,14 +55,14 @@ const truth = () => {
   const r = core.pieces!.of("w");
   const c = core.tasks.get("w")!;
   const shown = core.pieces!.isShown("w");
-  const rest = core.pieceCheck!.state("w").rest;
+  const rest = core.pieceCheck!.state("w");
   const is = (name: string, state: string) => r.pieces.some((p) => p.name === name && p.state === state);
   return {
     shown,
-    rest: rest === "round" ? "working" : rest === "limit" ? "waiting" : rest,
+    rest,
     attention: c.attention,
     things: r.pieces.filter((p) => p.state !== "gone").map((p) => ({ id: p.id, name: p.name, state: p.state, after: p.after.map((id) => r.pieces.find((x) => x.id === id)!).filter((x) => x.state !== "closed" && x.state !== "gone").map((x) => x.name), heard: p.heard ?? "", proof: p.proof?.kind ?? "" })),
-    on: [...(c.attention === "working" && is(says, "doing") ? [says] : []), ...(eyed && is(eyed, "made") ? [eyed] : [])],
+    on: [...(c.attention === "working" && (is(heardOn, "doing") || (heardOn && heardOn === calledOn)) ? [heardOn] : []), ...(eyed && is(eyed, "made") ? [eyed] : [])],
     asks: core.tasks.pendingDecisions("w").map((d) => (d as { question: string }).question),
   };
 };
@@ -66,7 +72,7 @@ const note = () => {
 };
 const boot = () => {
   core = startCore({
-    dataDir: process.env.DUCTER_DATA_DIR!, port, batchMs: 1, push: false, clock, pieces: { ask: read },
+    dataDir: process.env.DUCTER_DATA_DIR!, port, batchMs: 1, push: false, clock, pieces: { ask: read }, nextAsk: async () => ({ steps: [{ who: "own", what: "接着做" }] }),
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
   } as never);
   core.settings.set({ language: "zh" } as never);
@@ -76,11 +82,13 @@ const boot = () => {
       if (id !== "w") return { delivered: "queued" };
       if (dead) throw new Error("no session");
       sent.push(text);
+      const on = NAMES.filter((n) => text.includes(`「${n}」`));
+      heardOn = calledOn = on.length === 1 ? on[0]! : ""; // called for all that is left, nobody knows which it is on
       log("w", "task_event", { role: "user", from: "ducter", text }, "system");
       begin(NAMES.find((n) => text.includes(`「${n}」`) || text.includes(n)) ?? cur);
       return { delivered: "prompted" };
     },
-    async renew() { return { ok: true }; }, async openTask() { return {}; }, async interrupt() {}, async drop() {},
+    async openTask() { return {}; }, async interrupt() {}, async drop() {},
   } as never);
   core.log.subscribe(() => queueMicrotask(note));
 };

@@ -236,7 +236,7 @@ func (a *App) answeredWords(d *store.DecisionState) string {
 		answer = text
 	} else if opt == "hold" {
 		answer = a.L.T("decision.hold")
-		if (d.Stalled != nil || d.Keep != nil || d.Pieces != nil) && d.HoldLabel != "" {
+		if (d.Stalled != nil || d.Keep != nil) && d.HoldLabel != "" {
 			answer = d.HoldLabel // D1164: 先停着 / Leave it stopped, never 先不用
 		}
 	}
