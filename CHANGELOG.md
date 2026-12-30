@@ -14,6 +14,10 @@ en: A group keeps its tasks together while they work, on every device
 - **Compact** in All tasks lists each group's work under the group's name too.
 - A review stands beside the work it reviews, in the same group.
 
+**Forgotten means gone from the disk too**
+- When you tell Ducter to forget what it read about you, the words are now overwritten in its files as well. Before, they were
+  gone from every screen and answer but stayed in the database file. Backups and copies made earlier still hold them.
+
 ## 0.1.351 - 2026-12-30
 
 <!-- whats-new
