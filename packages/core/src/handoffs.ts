@@ -243,8 +243,8 @@ export function createHandoffs(o: {
     };
     const made = put(body);
     if (made.item.kind === "issue") void settleIssues(made.item.ref.split("#")[0]);
-    // D1252: what the person hands over about a pull request already merged is work on what came after: taken all the same.
-    return { handoff: a.own ? made : settleIfOver(made), created: true };
+    // D1252: what the person themself hands over about a pull request already merged is work on what came after: taken all the same.
+    return { handoff: a.own && !a.from.task ? made : settleIfOver(made), created: true };
   };
 
   // ---------- D1252: the person's own work, taken by the Auto itself ----------

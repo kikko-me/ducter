@@ -3998,13 +3998,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.stallNoted = false;
       setState(t, "done_claimed", t.session ? "warm" : "parked");
     }
-    // D1251: its agent couldn't start on it (its plan ran out, its sign-in did), and the work was finished before
-    // Ducter spoke: it is finished again, and waits for no limit and no sign-in.
+    // D1251: its agent's plan or sign-in had run out, and the work was finished before Ducter spoke: finished again
+    // at once, and it waits for neither. Any other failure is told to it once first (failedTurn).
     const failure = outcome === "failed" ? (ev.raw as FailedOutcome).failure : undefined;
-    if (!busy && !t.dropped && !compactTurn && !asked && !stopped && !reported && !rests && bg === 0 && (failure === "quota" || failure === "auth")) {
-      const stood = finishedStill(t, true);
-      if (stood) setState(t, stood, t.session ? "warm" : "parked");
-    }
+    if (!busy && !stopped && (failure === "quota" || failure === "auth")) finishAgain(t);
     // D645 (private research, 2026-11-27 §3.7, B4): every turn end, not once at start. A task told to wait for
     // the person is needs-you (with the question) until the answer reaches it; a turn that ended with
     // nothing running is stopped, never 在做. A live waiter or background job keeps it at work.
@@ -4147,21 +4144,20 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     stalled(t);
   }
 
-  /** D1251: where it stood when its report said done, if only Ducter spoke to it since. */
-  const finishedStill = (t: TaskRt, nothingDone = false) => {
+  /** D1251: finished work that Ducter woke for a turn that failed before it did anything stands where it stood. */
+  function finishAgain(t: TaskRt): boolean {
     const card = core.tasks.get(t.id);
-    return card && !t.waits?.size ? finishedAgain((q) => core.log.read(q), card, { nothingDone }) : undefined;
-  };
+    const stood = card && !t.waits?.size ? finishedAgain((q) => core.log.read(q), card) : undefined;
+    if (stood) setState(t, stood, t.session ? "warm" : "parked");
+    return !!stood;
+  }
 
   /** It stopped and nothing more is tried here: the facts go to the partner, once. */
   function stalled(t: TaskRt, error?: string) {
     if (t.stallNoted) return;
-    // D1251: finished work that only Ducter woke, and the turn brought nothing: finished again, and nobody is asked.
-    const stood = finishedStill(t);
-    if (stood) {
+    if (finishAgain(t)) {
       t.nudged = false;
-      logEvent(t, { role: "system", from: "runner", text: error ? `its turn failed twice; the work was finished before it: ${error}` : "no report after one nudge; the work was finished before it" });
-      return setState(t, stood, t.session ? "warm" : "parked");
+      return logEvent(t, { role: "system", from: "runner", text: `its turn failed twice; the work was finished before it: ${error}` });
     }
     t.stallNoted = true;
     // D477: no threshold decides what this was (it ended at once, it gave up, it answered in words):

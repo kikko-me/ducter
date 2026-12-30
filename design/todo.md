@@ -5824,3 +5824,9 @@ A finished task on a worker left eight phone emulators and their helpers running
   handed before the pause waits. *Trigger:* a task's work is lost to a pause.
 - **Two of a stranger's items in one turn still ask**, trusted or not: the turn reads one request at a time. *Trigger:* it happens
   with an agent the person lets start work.
+
+## A wait that ends when nobody can hear it, after D1251
+
+- **Come true in the seconds before the runner is up, a wait's words are lost** and its card says it works, as before D1251; one that
+  ran out then asks the person. *Trigger:* a task found standing after a restart with a wait that had fired; then the end is found again
+  from the Log (ended, and no turn since that carries it), never kept in memory.

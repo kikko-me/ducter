@@ -104,6 +104,19 @@ describe("D1252: the person's own work is taken by the Auto itself", () => {
     expect(t.wakes()).toBe(0);
   });
 
+  test("a pull request merged by then: a task's hand-over of it is over (D628); the person's own is work on what came after", async () => {
+    const t = boot();
+    t.task("dev1", "Fix the sign-in page");
+    t.core.log.append({ stream: "task:dev1", origin: "system", kind: "owned_news", body: { taskId: "dev1", pr: `${REPO}#7`, news: [], seen: { since: "2026-11-27T01:00:00.000Z", state: "merged", head: "abcdef1234" } } } as never);
+    expect(t.give("dev1", `Take ${REPO}#7`).handoff).toMatchObject({ state: "settled", settledBy: "merged" });
+    await t.settle();
+    expect(t.opened).toHaveLength(0);
+    expect(t.wakes()).toBe(0);
+    t.give(undefined, `Answer the late comments on ${REPO}#7`);
+    await t.settle();
+    expect(t.opened).toHaveLength(1);
+  });
+
   test("the eleventh of a day is taken like the first; a cap the person set still asks", async () => {
     const t = boot();
     for (let i = 1; i <= 24; i++) {
