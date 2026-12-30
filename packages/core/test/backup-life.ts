@@ -2057,8 +2057,11 @@ export class Life {
       f.known.set(h.id, is);
     }
     // Nobody's night lets a passphrase in that opened nothing before it.
+    // But where the old computer still goes on, as the new one has made no backup there, the place is its own: its passphrase opens it.
+    const old = this.ghost;
+    const owns = (f: Folder, x: string) => Boolean(old && f === this.at(old) && f.turns.at(-1) === old.id && old.words === x) && s.do === "ghost";
     if ((s.do === "night" && !s.busy && this.at(this.home)?.root === stood) || (s.do === "ghost" && !s.picks))
-      for (const f of this.folders.values()) for (const x of this.shown) must(!f.open || f.open.has(x) || before.has(`${f.id} ${x}`) || this.home.words === x || this.passwords.get(f.id) === x || !this.opens(f, x) || !f.open.size, 6, `a passphrase that was taken out opens it again: the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
+      for (const f of this.folders.values()) for (const x of this.shown) must(!f.open || f.open.has(x) || before.has(`${f.id} ${x}`) || this.home.words === x || owns(f, x) || this.passwords.get(f.id) === x || !this.opens(f, x) || !f.open.size, 6, `a passphrase that was taken out opens it again: the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
     this.check(clean);
     if (s.do === "night" && clean && s.look !== undefined) await this.offered(s.look);
   }

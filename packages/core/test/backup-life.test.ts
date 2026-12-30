@@ -276,6 +276,7 @@ Object.assign(ONCE, {
   "the words that something forgotten changed go bad before the ones from before it went": [{ do: "file", r: 0.746996111003682, size: 7002 }, { do: "say", n: 53 }, { do: "say", n: 1 }, { do: "night", hours: 21, busy: 21 }, { do: "night", hours: 23, fault: { kind: "yes", at: 25 } }, { do: "hurt", what: "flip", of: "f", r: 0.9185974427964538, days: 5 }, { do: "night", hours: 20, busy: 2, look: 0.825052379630506 }, ...quiet(3)],
   "a copy of the home asks for a new passphrase while another waits, and the one that waited is written down here after all": [...quiet(1), { do: "relock", keeps: true }, { do: "twin" }, { do: "relock", ghost: true }, { do: "written" }, ...quiet(3)],
   "the same, and nothing is written down here": [...quiet(1), { do: "relock", keeps: true }, { do: "twin" }, { do: "relock", ghost: true }, ...quiet(3)],
+  "a new passphrase on the new computer before its first backup, and the old one still goes on there": [...quiet(1), { do: "restore", r: 0.569 }, { do: "relock" }, { do: "ghost", picks: false }, ...quiet(3), { do: "ghost", picks: false }, ...quiet(1)],
   "the power goes right after it came back": [{ do: "say", n: 27 }, ...quiet(1), { do: "file", r: 0.58, size: 1503 }, ...quiet(1), { do: "file", r: 0.47, size: 300 }, { do: "shut", of: "p", r: 0.0943, days: 8 }, { do: "restore", r: 0.35 }, { do: "powercut", n: 10 }, ...quiet(2)],
 } satisfies Record<string, Step[]>);
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
