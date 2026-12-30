@@ -34,7 +34,7 @@
 // are tab-scoped by construction; for Codex Computer Use, which is not, a tripwire (guard)
 // steers the task the moment it sends keys before opening its own window.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { HARNESSES, isHarnessId, type Place } from "@ducter/protocol";
@@ -44,7 +44,7 @@ import { profileName, profileRoot } from "@ducter/protocol/src/browser-profile.t
 import { CLAUDE_CHROME_NOT_CONNECTED, claudeInChromeConnected, codexNative } from "@ducter/protocol/src/native-browser.ts";
 import { applyBrowserIdentity, closeBrowserGracefully } from "./cdp.ts";
 import { createFocusGuard, macFocusProbe, type FocusGuard, type FocusProbe } from "./focus-guard.ts";
-import { whichNow } from "@ducter/protocol/src/which.ts";
+import { cuaDriverBin, whichNow } from "@ducter/protocol/src/which.ts";
 import { killTree } from "@ducter/protocol/src/which.ts";
 
 export { closeBrowserGracefully } from "./cdp.ts";
@@ -52,7 +52,6 @@ export { closeBrowserGracefully } from "./cdp.ts";
 export const BROWSER_MCP_NAME = "browser";
 /** Typed browser tools arrived in cua-driver-rs 2026-07; 0.6.x has only the legacy `page` tool. */
 const REQUIRED_TOOLS = ["browser_prepare", "get_browser_state", "browser_navigate"];
-const DEFAULT_APP_BIN = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
 const DOCK_IMAGE = new URL("../assets/ducter-dock.png", import.meta.url).pathname;
 
 /**
@@ -437,11 +436,11 @@ const probed = new Map<string, CuaDriverInfo>();
  * Find a cua-driver that has the typed browser tools. Returns a reason string when there is
  * none; that reason is what the partner tells the user, so it says what to do.
  */
-export async function detectCuaDriver(opts: BrowserOptions = {}): Promise<CuaDriverInfo | { missing: string }> {
+export async function detectCuaDriver(opts: BrowserOptions = {}, dataDir?: string): Promise<CuaDriverInfo | { missing: string }> {
   const env = opts.env ?? process.env;
   const exec = opts.exec ?? defaultExec;
   const which = opts.which ?? ((c: string) => whichNow(c));
-  const bin = env.DUCTER_CUA_DRIVER || which("cua-driver") || (existsSync(DEFAULT_APP_BIN) ? DEFAULT_APP_BIN : "");
+  const bin = cuaDriverBin(env, which, opts.exec ? undefined : (dataDir ?? env.DUCTER_DATA_DIR)); // a made-up `exec` starts nothing
   if (!bin) return { missing: "cua-driver is not installed (https://github.com/trycua/cua, cua-driver-rs)" };
   const hit = probed.get(bin);
   if (hit) return hit;
@@ -539,7 +538,7 @@ export async function browserSidecar(input: SidecarInput, opts: BrowserOptions =
     if (!st.ok) throw new Error(`browser tasks are unavailable: ${st.why}`);
     return ducterSidecar(input, opts.ducter);
   }
-  const probe = await detectCuaDriver(opts);
+  const probe = await detectCuaDriver(opts, input.dataDir);
   if ("missing" in probe) {
     // Say what would have worked instead: the harness's own browser, when it has one.
     const hint =

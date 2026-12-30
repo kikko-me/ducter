@@ -2,11 +2,12 @@
 // Log's own events do: over random lives, with everything that can happen to them on the way.
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import { fileURLToPath } from "node:url";
 import { FROM_LINES, LINES } from "../src/log-lines.ts";
 import { openLog, readAhead, type SqliteLog } from "../src/log.ts";
 import { rng } from "./fixtures/big-log.ts";
@@ -143,7 +144,7 @@ test("the tasks' own lines come back whole from the Log: missing, half made, cut
   for (const [name, sql] of faults) {
     const path = at();
     const { event, query } = life(7);
-    const first = openLog({ path, persona: "p" });
+    const first = openLog({ path, persona: "p", starting: true });
     for (let i = 0; i < 300; i++) first.append(event());
     first.close();
     const db = new Database(path);
@@ -172,7 +173,7 @@ test("the tasks' own lines come back whole from the Log: missing, half made, cut
 test("an older Ducter that knows nothing of the lines keeps them right all the same", async () => {
   const path = at();
   const { event } = life(3);
-  const log = openLog({ path, persona: "p" });
+  const log = openLog({ path, persona: "p", starting: true });
   for (let i = 0; i < 100; i++) log.append(event());
   log.close();
   const old = new Database(path);
@@ -187,9 +188,93 @@ test("an older Ducter that knows nothing of the lines keeps them right all the s
 test("the read before an update takes the lines in", async () => {
   const path = at();
   const { event } = life(5);
-  const log = openIt(path);
+  const log = openIt(path, true);
   for (let i = 0; i < 100; i++) log.append(event());
   log.started();
   expect(await settle(path)).toBe(true);
   expect(readAhead(path)).toMatchObject({ all: true });
+});
+
+const childSrc = `import { openLog } from ${JSON.stringify(fileURLToPath(new URL("../src/log.ts", import.meta.url)))};
+const [path, what, n] = process.argv.slice(2);
+if (what === "open") for (let i = 0; i < Number(n); i++) openLog({ path, persona: "p", starting: i % 2 === 1 }).close();
+else { const l = openLog({ path, persona: "p" }); console.log("on"); for (let i = 0; ; i++) { l.append({ stream: "task:a", origin: "task", kind: "task_event", body: { taskId: "a", role: i % 3 ? "user" : "tool", text: "n" + i } }); if (i % 4 === 0) await Bun.sleep(1); } }`;
+const line = (i: number) => ({ stream: "task:a", origin: "task", kind: "task_event", body: { taskId: "a", role: i % 3 ? "user" : "tool", text: `n${i}` } }) as never;
+const LINE_Q: Q = { stream: "task:a", kinds: ["task_event" as EventKind], lines: true, fromSeq: 0, limit: ALL };
+const child = (...args: string[]) => {
+  const file = join(at(), "..", "child.ts");
+  writeFileSync(file, childSrc);
+  return Bun.spawn([process.execPath, file, ...args], { stdout: "pipe", stderr: "inherit" });
+};
+
+test("whoever else opens the Log while Ducter runs, no line goes missing", async () => {
+  const path = at();
+  const home = openIt(path, true);
+  for (let i = 0; i < 6000; i++) home.append(line(i));
+  home.started();
+  expect(await settle(path)).toBe(true);
+  // Another writer, so that opens meet writes: a program that only imports, and a second start, by turns.
+  const writer = child(path, "write");
+  await writer.stdout.getReader().read();
+  const db = new Database(path);
+  const left = db.query("SELECT left FROM task_lines_fill");
+  try {
+    for (let i = 0; i < 400; i++) {
+      openLog({ path, persona: "p", starting: i % 2 === 1 }).close();
+      if ((left.get() as { left: number }).left) throw new Error(`the ${i + 1}th open emptied the lines of the Ducter that runs`);
+    }
+  } finally {
+    writer.kill();
+    await writer.exited;
+    db.close();
+  }
+  linesRight(path);
+  const opener = child(path, "open", "300");
+  for (let i = 0, over = false; !over; i++) {
+    void opener.exited.then(() => (over = true));
+    home.append(line(i));
+    if (i % 5 === 0) await Bun.sleep(1);
+    if (i % 50 === 0) expect(home.read(LINE_Q).length).toBe(home.read({ ...LINE_Q, lines: false }).filter((e) => (e.body as { role: string }).role === "user").length);
+  }
+  linesRight(path);
+}, 60_000);
+
+test("opened by another program before and while its lines are first made, a Ducter still gets them all", async () => {
+  for (const second of [false, true])
+    for (const meanwhile of [0, 30]) {
+      const path = at();
+      const before = openLog({ path, persona: "p" });
+      for (let i = 0; i < 3000; i++) before.append(line(i));
+      before.close();
+      const old = new Database(path); // as the version before the lines left it
+      for (const t of ["add", "change", "drop"]) old.exec(`DROP TRIGGER IF EXISTS task_lines_${t}`);
+      old.exec("DROP TABLE IF EXISTS task_lines; DROP TABLE IF EXISTS task_lines_fill");
+      old.close();
+      const home = openIt(path, true);
+      for (let i = 0; i < 30; i++) home.append(line(i));
+      openLog({ path, persona: "p", starting: second }).close();
+      home.started();
+      for (let i = 0; i < meanwhile; i++) {
+        home.append(line(i));
+        openLog({ path, persona: "p", starting: second }).close();
+        await Bun.sleep(5);
+      }
+      expect(await settle(path)).toBe(true);
+      linesRight(path);
+      expect(home.read(LINE_Q).length).toBe(2000 + 20 + (meanwhile * 2) / 3);
+    }
+}, 60_000);
+
+test("a table another version makes while Ducter runs is not read", () => {
+  const path = at();
+  const home = openIt(path, true); // an empty Log: whole at once
+  for (let i = 0; i < 30; i++) home.append(line(i));
+  expect(home.read(LINE_Q).length).toBe(20);
+  const db = new Database(path);
+  db.exec("DROP TRIGGER task_lines_add; DROP TABLE task_lines; CREATE TABLE task_lines (seq INTEGER PRIMARY KEY, other TEXT)");
+  expect(home.read(LINE_Q).length).toBe(20);
+  db.exec("DROP TABLE task_lines");
+  home.append(line(1));
+  expect(home.read(LINE_Q).length).toBe(21);
+  db.close();
 });

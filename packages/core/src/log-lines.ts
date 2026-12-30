@@ -30,52 +30,78 @@ export const FROM_LINES = `(SELECT seq, ts, persona, stream, origin, 'task_event
 const LOOK = 200;
 
 export interface TaskLines {
-  /** It is whole, and may be read. */
+  /** `read` over the lines, if they are whole at that very moment, else undefined: both in one view of the database. */
+  read<T>(read: () => T): T | undefined;
+  /** It is whole now. By the time of the next statement another program may have changed that: `read` is for reading. */
   whole(): boolean;
   /** One step of filling it, about `ms` long. True: there is more to do. */
   fill(ms?: number): boolean;
 }
 
-export function openTaskLines(db: Database): TaskLines | undefined {
+/**
+ * `home`: the Ducter that runs on this Log. Only it makes the table, fills it or makes it again. Any other program that opens
+ * the Log (`ducter partner import`, `ducter plugin remove`) leaves it alone: the triggers keep it right for them too.
+ * What is known of it is read from the database each time, never remembered: two homes can meet on one Log for a moment.
+ */
+export function openTaskLines(db: Database, home: boolean): TaskLines {
   const leftNow = () => (db.query("SELECT left FROM task_lines_fill").get() as { left: number } | null)?.left;
-  const asMeant = (): boolean => {
-    const now = new Map((db.query("SELECT name, sql FROM sqlite_master WHERE name LIKE 'task_lines%'").all() as { name: string; sql: string }[]).map((r) => [r.name, r.sql]));
-    if (!Object.entries(SCHEMA).every(([name, sql]) => now.get(name) === sql) || leftNow() === undefined) return false;
-    // Written past while its triggers were away, or cut: the newest lines tell.
-    const newest = (from: string, where = "") => JSON.stringify(db.query(`SELECT seq, length(body) AS n FROM ${from} ${where} ORDER BY seq DESC LIMIT ${LOOK}`).all());
-    return newest("events", `WHERE ${LINES} AND seq > (SELECT MAX(seq) FROM events) - 5000`) === newest("task_lines", "WHERE seq > (SELECT MAX(seq) FROM events) - 5000");
+  const schemaNow = () => (db.query("PRAGMA schema_version").get() as { schema_version: number }).schema_version;
+  let looked: number | undefined; // the schema last compared
+  let meant = false;
+  /** Its tables and triggers are the ones this version makes. Compared again only when somebody changed the schema. */
+  const ours = (): boolean => {
+    const v = schemaNow();
+    if (v !== looked) {
+      const now = new Map((db.query("SELECT name, sql FROM sqlite_master WHERE name LIKE 'task_lines%'").all() as { name: string; sql: string }[]).map((r) => [r.name, r.sql]));
+      meant = Object.entries(SCHEMA).every(([name, sql]) => now.get(name) === sql);
+      looked = v;
+    }
+    return meant;
   };
-  let left: number;
+  const whole = () => ours() && leftNow() === 0;
+  const asMeant = (): boolean => {
+    const left = ours() ? leftNow() : undefined;
+    if (left === undefined) return false;
+    // Written past while its triggers were away, or cut: the newest lines tell.
+    // While it is being filled, only what is above `left` is there.
+    const recent = `seq > MAX(${left}, (SELECT MAX(seq) FROM events) - 5000)`;
+    const newest = (from: string, where: string) => JSON.stringify(db.query(`SELECT seq, length(body) AS n FROM ${from} WHERE ${where} ORDER BY seq DESC LIMIT ${LOOK}`).all());
+    return newest("events", `${LINES} AND ${recent}`) === newest("task_lines", recent);
+  };
   try {
-    if (!asMeant())
+    // Looked at in one view of the database: between two, an event written meanwhile looks like one that is missing.
+    if (home && !db.transaction(asMeant)())
       db.transaction(() => {
+        if (asMeant()) return; // another start was first
         for (const name of Object.keys(SCHEMA).reverse()) {
           const type = (db.query("SELECT type FROM sqlite_master WHERE name = ?").get(name) as { type: string } | null)?.type;
           if (type) db.exec(`DROP ${type} ${name}`);
         }
         for (const sql of Object.values(SCHEMA)) db.exec(sql);
         db.exec("INSERT INTO task_lines_fill (one, left) SELECT 1, COALESCE(MAX(seq), 0) FROM events");
-      })();
-    left = leftNow()!;
+      }).immediate();
   } catch (err) {
     console.warn(`[log] the tasks' own lines couldn't be kept together, so a start reads slower: ${(err as Error).message}`);
-    return undefined;
   }
-  const copy = db.query(`INSERT OR REPLACE INTO task_lines (${COLUMNS}) SELECT ${COLUMNS} FROM events WHERE seq > ? AND seq <= ? AND ${LINES}`);
-  const mark = db.query("UPDATE task_lines_fill SET left = ?");
-  const step = db.transaction((from: number, to: number) => {
-    copy.run(from, to);
-    mark.run(from);
+  const copy = () => db.query(`INSERT OR REPLACE INTO task_lines (${COLUMNS}) SELECT ${COLUMNS} FROM events WHERE seq > ? AND seq <= ? AND ${LINES}`);
+  /** The next events, from where the database says it stands. What is left after it. */
+  const step = db.transaction((by: number): number => {
+    const left = ours() ? (leftNow() ?? 0) : 0; // no longer this version's: whoever made it so fills it
+    if (!left) return 0;
+    const from = Math.max(0, left - by);
+    copy().run(from, left);
+    db.query("UPDATE task_lines_fill SET left = ?").run(from);
+    return from;
   });
+  const seen = db.transaction((read: () => unknown) => (whole() ? read() : undefined));
   let by = 200;
   return {
-    whole: () => left === 0,
+    whole,
+    read: <T>(read: () => T) => seen(read) as T | undefined,
     fill(ms = 25) {
-      if (left === 0) return false;
+      if (!home) return false;
       const t = performance.now();
-      const from = Math.max(0, left - by);
-      step(from, left);
-      left = from;
+      const left = step.immediate(by);
       const took = performance.now() - t;
       by = took > ms ? Math.max(50, by >> 1) : took < ms / 2 ? Math.min(5000, by * 2) : by;
       return left > 0;

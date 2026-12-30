@@ -23,7 +23,7 @@ import { pairFragment, type DeviceVia, type HomeKey, type ReachWay } from "@duct
 import { dimRuntimeAvailable, probeHarnesses } from "./harness-probe.ts";
 import { probeAccounts, realEnvExec, withAccounts, type EnvExec } from "./accounts.ts";
 import type { BrowserSetup } from "./browser/index.ts";
-import { spawnNow, whichNow } from "@ducter/protocol/src/which.ts";
+import { cuaDriverBin, spawnNow, whichNow } from "@ducter/protocol/src/which.ts";
 import type { CuaSetup } from "./cua-setup.ts";
 
 export type DevicesFrame = Extract<ServerFrame, { t: "devices" }>;
@@ -184,7 +184,6 @@ export const defaultExec: Exec = async (argv, timeoutMs = 15_000) => {
 
 /** Typed browser tools arrived in cua-driver-rs 2026-07 (runner/src/browser.ts). */
 const REQUIRED_TOOLS = ["browser_prepare", "get_browser_state", "browser_navigate"];
-const CUA_APP_BIN = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
 
 /** A Mac with an internal battery is a laptop; other Macs are desktops; Linux is a server. */
 export async function localDeviceKind(exec: Exec = defaultExec, platform: string = osPlatform()): Promise<DeviceKind> {
@@ -244,9 +243,9 @@ function parseJson(s: string): any {
 }
 
 /** cua-driver on this machine, with the typed browser tools (the home's probe, and a worker's). */
-export function defaultCuaProbe(env: Record<string, string | undefined>, exec: Exec = defaultExec, which: (c: string) => string | null = (c) => whichNow(c)): CuaProbe {
+export function defaultCuaProbe(env: Record<string, string | undefined>, exec: Exec = defaultExec, which: (c: string) => string | null = (c) => whichNow(c), dataDir = env.DUCTER_DATA_DIR): CuaProbe {
   return async () => {
-    const bin = env.DUCTER_CUA_DRIVER || which("cua-driver") || (existsSync(CUA_APP_BIN) ? CUA_APP_BIN : "");
+    const bin = cuaDriverBin(env, which, exec === defaultExec ? dataDir : undefined); // a made-up `exec` starts nothing
     if (!bin) return { missing: "cua-driver is not installed" };
     const v = await exec([bin, "--version"], 10_000);
     if (v.code !== 0) return { missing: `cua-driver at ${bin} does not run` };
@@ -365,7 +364,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
   const hostAlias = thisHost(o.hostname);
 
   const probes: DeviceProbes = {
-    cua: o.probes?.cua ?? defaultCuaProbe(env, exec, which),
+    cua: o.probes?.cua ?? defaultCuaProbe(env, exec, which, o.dataDir),
     native: o.probes?.native ?? defaultNativeProbe(env, which),
     // The four first-wave harnesses (D85, harness-probe.ts).
     // Claude Code, Codex and (D371) DeepSeek Harness always show (each can be installed from here;

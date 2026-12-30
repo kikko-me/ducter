@@ -5,9 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ComputerPerms } from "@ducter/protocol";
-import { spawnNow, whichNow } from "@ducter/protocol/src/which.ts";
-
-export const CUA_APP_BIN = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
+import { cuaDriverBin, spawnNow, whichNow } from "@ducter/protocol/src/which.ts";
 
 export type Exec = (argv: string[], timeoutMs?: number) => Promise<{ code: number; out: string }>;
 
@@ -24,7 +22,7 @@ export const execOut: Exec = async (argv, timeoutMs = 15_000) => {
 };
 
 export function cuaBin(env: Record<string, string | undefined> = process.env, which: (c: string) => string | null = (c) => whichNow(c, env)): string | undefined {
-  return env.DUCTER_CUA_DRIVER || which("cua-driver") || (existsSync(CUA_APP_BIN) ? CUA_APP_BIN : undefined);
+  return cuaDriverBin(env, which);
 }
 
 /** macOS's two switches for cua-driver, as cua-driver's own daemon says them; undefined when it can't tell. */

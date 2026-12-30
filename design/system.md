@@ -582,9 +582,9 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
   together decides how long an update is felt. Three rules for a part that reads at the start:
   - *Read a kind whole* (`fromSeq: 0, limit: Number.MAX_SAFE_INTEGER`). The first such read holds the kind
     (`packages/core/src/log-start.ts`), and every other part is answered from it until three seconds after Ducter is up. An event handed out
-    is shared: never change one (in tests it is frozen).
+    is shared: never change one (in tests it is frozen). A kind no part read before is added to the test's list, or read later.
   - *Ask for `task_event` with `lines: true`* and the keys you need. It answers with what was said to a task or noted about it, from
-    `task_lines` (`packages/core/src/log-lines.ts`), never the agent's own steps, which are nine tenths of the Log. Marks in
+    `task_lines` (`packages/core/src/log-lines.ts`), never the agent's own steps, which are nine tenths of the Log. Only the running Ducter (`openLog({ starting: true })`) makes or fills that table. Marks in
     `MARKED_KEYS` still go by their own index.
   - *One task's history* is read when somebody asks for that task, never for every task at the start.
   - `packages/cli/test/start-reads.test.ts` starts a whole home on a made-up Log and fails with the name of the part that reads too

@@ -49,7 +49,9 @@ export interface StartReads {
   forget(): void;
 }
 
-/** What is held is one event for every reader. In tests nobody can change one: a part that would, throws there. */
+/** What is held is one event for every reader. In tests nobody can change one: a part that would, throws there.
+ * Not outside tests: the throw would come in the middle of a start, where it ends Ducter, and at every start after it; changed in place,
+ * the event is wrong in memory until the next start and right in the Log. */
 const inTests = process.env.NODE_ENV === "test";
 function still<T>(x: T): T {
   if (!inTests || typeof x !== "object" || x === null) return x;

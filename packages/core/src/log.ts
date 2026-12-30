@@ -122,7 +122,7 @@ function ownIndex(db: Database, name: string, sql: string): boolean {
 }
 
 /** For tests: every read of a Log in this process, its answer, and whether it came from what the start holds. */
-export const watchReads: { fn?: (q: Parameters<LogStore["read"]>[0], got: LogEvent[], held: boolean) => void } = {};
+export const watchReads: { fn?: (q: Parameters<LogStore["read"]>[0], got: LogEvent[], held: boolean, path: string) => void } = {};
 
 export function openLog(opts: { path: string; persona: string; clock?: Clock; /** D1242: a start goes on: what it reads whole is read once, until `started()`. */ starting?: boolean }): SqliteLog {
   const clock = opts.clock ?? realClock;
@@ -187,13 +187,13 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
   const hasWords = ownIndex(db, "events_words", WORDS_INDEX);
-  const lines = openTaskLines(db);
+  const lines = openTaskLines(db, !!opts.starting);
   let filling: ReturnType<typeof setTimeout> | undefined;
   /** A step at a time, with most of the time left to everything else. */
   const fillLines = () => {
     filling = undefined;
     try {
-      if (!lines?.fill()) return;
+      if (!lines.fill()) return;
     } catch (err) {
       return console.warn(`[log] the tasks' own lines wait for the next start: ${(err as Error).message}`);
     }
@@ -285,9 +285,9 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
 
   const read: LogStore["read"] = (q = {}) => {
     const held = start?.read(q);
-    if (held) return watchReads.fn?.(q, held, true), held;
+    if (held) return watchReads.fn?.(q, held, true, opts.path), held;
     // The one start that comes before the lines are whole: its marks by their index, its newest mark where it can be.
-    const late = q.lines && !q.stream && q.has?.length && q.fromSeq === 0 && q.limit === Number.MAX_SAFE_INTEGER && !lines?.whole() ? q.has.filter((k) => SINCE[k]) : [];
+    const late = q.lines && !q.stream && q.has?.length && q.fromSeq === 0 && q.limit === Number.MAX_SAFE_INTEGER && !lines.whole() ? q.has.filter((k) => SINCE[k]) : [];
     if (late?.length && hasMarked) {
       const rest = q.has!.filter((k) => !SINCE[k]);
       const found = new Map<number, LogEvent>();
@@ -313,25 +313,28 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     const ofLines = !!own && kinds?.length === 1 && kinds[0] === "task_event";
     // D1178: every task's events at once, for marks the index holds (fewer still than the lines). One task's own go by its stream.
     const marked = hasMarked && !stream && kinds?.length === 1 && kinds[0] === "task_event" && (has?.length ? has.every((k) => markedKeys.has(k)) : text === MARKED_TEXT);
-    const together = ofLines && !marked && !!lines?.whole();
-    if (ofLines && !together) where.push(LINES);
     if (marked) where.push(MARKED);
     // D1205: the channel's whole history of a kind too (a start's reads): nearly all of such a kind is the channel's,
     // and by the stream's own index each row is its own trip to the disk.
     const whole = stream === "channel" && fromSeq === 0 && limit === Number.MAX_SAFE_INTEGER;
     const facts = hasFacts && (!stream || whole) && !!kinds?.length && !kinds.includes("task_event");
     if (facts) where.push(FACTS);
-    const said = !together && hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
-    if (said) where.push(WORDS);
-    const from = together ? FROM_LINES : said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events";
-    const cond = where.length ? `WHERE ${where.join(" AND ")}` : "";
-    // With a start point read forward; otherwise return the latest `limit` events, oldest first.
-    const sql =
-      fromSeq != null
-        ? `SELECT * FROM ${from} ${cond} ORDER BY seq ASC LIMIT ?`
-        : `SELECT * FROM (SELECT * FROM ${from} ${cond} ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
-    const got = (db.query(sql).all(...args, limit) as Row[]).map(toEvent);
-    watchReads.fn?.(q, got, false);
+    const ask = (from: string, more: string[]): Row[] => {
+      const all = [...where, ...more];
+      const cond = all.length ? `WHERE ${all.join(" AND ")}` : "";
+      // With a start point read forward; otherwise return the latest `limit` events, oldest first.
+      const sql =
+        fromSeq != null
+          ? `SELECT * FROM ${from} ${cond} ORDER BY seq ASC LIMIT ?`
+          : `SELECT * FROM (SELECT * FROM ${from} ${cond} ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
+      return db.query(sql).all(...args, limit) as Row[];
+    };
+    const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
+    const rows =
+      (ofLines && !marked ? lines.read(() => ask(FROM_LINES, [])) : undefined) ??
+      ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);
+    const got = rows.map(toEvent);
+    watchReads.fn?.(q, got, false, opts.path);
     return got;
   };
 
@@ -348,7 +351,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       };
       if (input.supersedes != null) e.supersedes = input.supersedes;
       const json = JSON.stringify(e.body);
-      write(e as LogEvent, json);
+      write.immediate(e as LogEvent, json); // another program writing just now is waited for, never an error
       headSeq = e.seq;
       start?.wrote({ seq: e.seq, ts: e.ts, persona: e.persona, stream: e.stream, origin: e.origin, kind: e.kind, body: json, supersedes: e.supersedes ?? null });
       dispatch(e as LogEvent);
@@ -425,7 +428,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
             fn?.();
             const s = state();
             db.prepare("UPDATE session_links SET n = ?, state = ? WHERE task = ? AND key = ?").run(n, s === undefined ? null : JSON.stringify(s), taskId, key);
-          })();
+          }).immediate();
         } catch (err) {
           start?.forget(); // its events are undone with the number: what was held of them goes too
           throw err;
@@ -465,7 +468,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
 
     started() {
       start = undefined;
-      if (!filling && lines && !lines.whole()) fillLines();
+      if (!filling) fillLines();
     },
 
     close() {
