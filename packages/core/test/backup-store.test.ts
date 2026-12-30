@@ -166,14 +166,11 @@ test("a folder that isn't there is not made, and one that takes nothing says so"
     expect((await s.list("m/")).map((x) => [x.name, x.size])).toEqual([["m/1", undefined]]);
     chmodSync(join(root, "m"), 0o700);
   }
-  // What a kill left half written is no piece, and goes after a day.
-  writeFileSync(join(root, ".sending-abc"), "half");
+  // What a kill left half written is no piece. Whoever sent it takes it away, and nobody else, however old it is.
+  for (const n of [".sending-me-abc", ".sending-abc"]) writeFileSync(join(root, n), "half"), utimesSync(join(root, n), new Date(0), new Date(0));
   expect((await s.list("")).map((x) => x.name)).toEqual([]);
-  sweepFolder(root, Date.now() - 1000);
-  expect(readdirSync(root)).toContain(".sending-abc");
-  utimesSync(join(root, ".sending-abc"), new Date(0), new Date(0));
-  sweepFolder(root, Date.now());
-  expect(readdirSync(root)).toEqual(["m"]);
+  sweepFolder(root, "me");
+  expect(readdirSync(root).sort()).toEqual([".sending-abc", "m"]);
 });
 
 test("a drive that took the content out of this computer: the names are enough, and one that is needed is asked for", async () => {

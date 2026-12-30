@@ -82,7 +82,7 @@ const WORDS = {
     clockFirst: "这台电脑的时间不对，所以我没有备份：时间不对的时候，我怕删错东西。把时间调对，我就开始备份。",
     kept: "让我忘掉的那些 AI 记录里的内容，还留在 {place} 的旧备份里，我在那里删不掉。",
     note: "{place} 里有一条“忘掉”的记录坏了，我查不出忘的是什么。要是你在别的电脑上让我忘掉过 AI 记录里的内容，在这台上再忘一次。",
-    newer: "{place} 里出现了一份 {at} 的备份，比我恢复时用的 {of} 那份新。这里要是少了什么，可以在设置的“备份”里把那份打开成一个文件夹看看。我会留它半年。",
+    newer: "{place} 里出现了一份 {at} 的备份，比我恢复时用的 {of} 那份新。这里要是少了什么，可以在设置的“备份”里把那份打开成一个文件夹看看。它会一直留着，我不清理。",
   },
   en: {
     line: "I haven't managed a backup for {n} days: {why}.",
@@ -121,7 +121,7 @@ const WORDS = {
     clockFirst: "This computer's clock is wrong, so I'm not backing up: nothing should be deleted by a wrong date. Set the clock right and I'll begin.",
     kept: "What you had me forget of your agents' records is still in older backups in {place}. I can't delete it there.",
     note: "A note in {place} of something you had me forget went bad, and I can't tell what it was about. If you had me forget any of your agents' records on another computer, have me forget it on this one too.",
-    newer: "A backup of {at} has turned up in {place}. I came back from an older one, of {of}. If something is missing here, open that one in a folder and look: in Settings, under Backup. I keep it for half a year.",
+    newer: "A backup of {at} has turned up in {place}. I came back from an older one, of {of}. If something is missing here, open that one in a folder and look: in Settings, under Backup. It stays there: I won't clear it.",
   },
 };
 export function troubleWords(why: BackupWhy, place: BackupPlace, days: number, lang: LangTag): string {
@@ -314,6 +314,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     const more = { ...(running ? { going: running.going ?? { done: 0, size: 0 } } : {}), ...(wrong ? { trouble: { why: "clock_here" as const, since: s.last?.at ?? new Date(BUILT).toISOString() } } : s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : {}) };
     const offers = await places.offers();
     const flaws = flawsOf(s, clock.now());
+    if (s.aside) Object.assign(said, { aside: s.aside });
     return { backup: s.last ? { at: "on", place, last: { at: s.last.at, sent: s.last.sent }, ...more, offers, ...(flaws ? { flaws } : {}) } : { at: "first", place, ...more, offers }, ...said };
   }
 

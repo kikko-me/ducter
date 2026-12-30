@@ -9,7 +9,7 @@ import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { bringBack, lookBack, openBackup, tryAgain } from "../src/backup-back.ts";
 import { type EngineOpts, flawsOf, forgetHere, openWhere, readConfig, readMaster, readStatus, runBackup, setUpBackup } from "../src/backup-home.ts";
 import { keyFrom } from "../src/backup-keys.ts";
-import { readPiece, Shelf } from "../src/backup-pieces.ts";
+import { DamagedError, readPiece, Shelf } from "../src/backup-pieces.ts";
 import { forgetFirstWordsIn } from "../src/first-words.ts";
 import { leftView, settleAgain } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
@@ -76,7 +76,7 @@ const root = (data: string) => (readConfig(data)!.on!.where as { root: string })
 async function holds(data: string, word: string): Promise<string[]> {
   const sh = await new Shelf(store(data), keyFrom(readMaster(data)!)).open();
   const out: string[] = [];
-  for (const x of sh.pieces.keys()) if ((await readPiece(sh.store, sh.key, x)).includes(word)) out.push(x);
+  for (const x of sh.pieces.keys()) if ((await readPiece(sh.store, sh.key, x).catch((e) => (e instanceof DamagedError ? "" : Promise.reject(e)))).includes(word)) out.push(x);
   return out;
 }
 async function back(name: string, words: string, at = 0, pick = folder(), day = 50, o: EngineOpts = {}) {
@@ -479,4 +479,18 @@ test("an older copy put back hears in a night of what was forgotten: what is sai
   forgetAgain(data);
   const said = log(data, (l) => l.read({ limit: 99 }).filter((e) => e.kind === "ai_msg").map((e) => (e.body as unknown as { first: { starts: { id: string }[] } }).first.starts.map((s) => s.id)));
   expect([r.ok, said]).toEqual([true, [[], ["delta"]]]);
+});
+
+test("the new words arrive wrong at their full size: the older good ones stay until the new ones were read back", async () => {
+  const data = home();
+  const words = await setUp(data);
+  await nightOf(data, 0);
+  forget(data, "alpha");
+  const bad: NonNullable<EngineOpts["over"]> = (s) => ({ ...s, put: (n, b) => s.put(n, n.startsWith("f/") && !n.startsWith("f/000000") ? Buffer.from(b).map((x, i) => (i === 40 ? x ^ 1 : x)) : b) });
+  await nightOf(data, 1, { over: bad });
+  expect(leftView((await back("other", words, 0, folder(), 2)).data).missing).toBeUndefined();
+  expect(ids((await back("another", words, 0, folder(), 2)).data)).toEqual(["beta", "gamma"]);
+  for (const day of [2, 3]) await nightOf(data, day); // read, found wrong and made again; then the older ones go
+  expect(await holds(data, "go on with alpha")).toEqual([]);
+  expect(ids((await back("third", words, 0, folder(), 4)).data)).toEqual(["beta", "gamma"]);
 });

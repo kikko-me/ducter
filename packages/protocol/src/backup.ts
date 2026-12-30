@@ -209,6 +209,8 @@ export interface BackupView {
   left?: Left;
   /** Where backups went before, the latest last. What is there stays as it is: it opens only with the passphrase from then, and it isn't thinned out. */
   former?: { name: string; at: string }[];
+  /** Bytes in the place of now that no backup of its own needs, and that it can't tell are of no use to anybody: left there. Only when it is a lot. */
+  aside?: number;
   look?: Look;
   /** What this Ducter came back without is being asked for (`again`), or how that ended, until the next verb. */
   again?: { at: "asking" } | { at: "asked"; files: number; entries: number };

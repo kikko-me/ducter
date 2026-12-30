@@ -484,10 +484,15 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
           <GoRow tile={null} title={t("bk.stop")} line={t("bk.stop.line", b.place.name)} onClick={() => put({ sure: "stop" })} />
         )}
       </Group>
-      {client?.view?.former && (
+      {(client?.view?.former || client?.view?.aside) && (
         <Fold title={t("bk.former")}>
           <div class="bkp-what in">
-            {client.view.former.map((x) => (
+            {client.view.aside && (
+              <p>
+                <Kept s={t("bk.aside", b.place.name, tidySize(client.view.aside)).replace("」 ", "」")} />
+              </p>
+            )}
+            {client.view.former?.map((x) => (
               <p key={x.at}>
                 <Kept s={t("bk.former.how", formerName(A.L, x, b.place)).replace("」 ", "」")} />
                 <br />

@@ -280,6 +280,17 @@ Object.assign(ONCE, {
   "the power goes after it came back without the end of the Log": [{ do: "say", n: 22 }, ...quiet(1), { do: "shut", of: "log", r: 0.9587996336631477, days: 6 }, { do: "restore", r: 0.15292696049436927 }, { do: "powercut", n: 3 }, ...quiet(1)],
   "the power goes right after it came back": [{ do: "say", n: 27 }, ...quiet(1), { do: "file", r: 0.58, size: 1503 }, ...quiet(1), { do: "file", r: 0.47, size: 300 }, { do: "shut", of: "p", r: 0.0943, days: 8 }, { do: "restore", r: 0.35 }, { do: "powercut", n: 10 }, ...quiet(2)],
 } satisfies Record<string, Step[]>);
+/** The fourteenth's: a home deletes only what it wrote itself, whatever the rest looks like. */
+const months = (n: number): Step[] => Array.from({ length: n }, (_, i): Step[] => [{ do: "say", n: 3 }, { do: "file", r: (i * 0.17) % 1, size: 900 }, ...quiet(1)]).flat();
+const lost = (of: "log" | "f"): Step[] => [{ do: "say", n: 40 }, ...quiet(2), { do: "hurt", what: "lose", of, r: 0.4 }, ...[1, 2, 3, 4, 5].flatMap((): Step[] => [{ do: "restore", r: 0.05 }, { do: "say", n: 2 }, ...quiet(1)])];
+Object.assign(ONCE, {
+  "a drive that brings the pieces weeks before the lists that name them, each with its old time": [{ do: "place", r: 0.1 }, ...months(12), { do: "restore", r: 0.05 }, { do: "lag", r: 0.3, days: 45, first: true }, ...months(50), { do: "restore", r: 0.9 }, ...quiet(3)],
+  "the same as it comes, and the home goes to another computer meanwhile": [{ do: "place", r: 0.1 }, ...months(9), { do: "restore", r: 0.05 }, { do: "lag", r: 0.8, days: 40 }, ...months(15), { do: "move" }, { do: "lag", r: 0.6, days: 20, first: true }, ...months(25), { do: "restore", r: 0.8 }, ...quiet(2)],
+  "a drive that takes weeks for each change": [{ do: "drive", slow: true }, { do: "place", r: 0.1 }, ...months(14), { do: "restore", r: 0.05 }, { do: "lag", r: 0.2, days: 30, first: true }, ...months(35)],
+  "words of another's newer backup, which can't be seen yet, are changed for one that forgets": [{ do: "night", hours: 20 }, { do: "night", hours: 27 }, { do: "say", n: 5 }, { do: "night", hours: 21 }, { do: "restore", r: 0.46731993777211756, hides: 5, newest: true }, { do: "forget", r: 0.1724681663326919 }, { do: "night", hours: 23, busy: 21, look: 0.5625869568902999 }, ...quiet(8, 0.2)],
+  "back again and again from a backup with a hole": lost("log"),
+  "back again and again without some of the words": lost("f"),
+} satisfies Record<string, Step[]>);
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
 
 // Not to be had with fewer steps.

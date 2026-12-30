@@ -328,7 +328,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       const open = Boolean(next || (on && !readConfig(dataDir)!.written));
       const g = going && (going.backup.at === "first" || going.backup.at === "on") ? going.backup.going : undefined;
       if (c.json) {
-        print(JSON.stringify({ ok: true, on: Boolean(on), ...(isShut(dataDir) ? { shut: true } : {}), ...(on ? { place: on.place } : {}), ...(open ? { unconfirmed: true } : {}), ...(next ? { next: next.place } : {}), ...((x) => (x ? { former: x.map(({ place: { name, at } }) => ({ name, at })) } : {}))(readConfig(dataDir)?.former), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}), ...(lacks ? { left: lacks } : {}) }, null, 2));
+        print(JSON.stringify({ ok: true, on: Boolean(on), ...(isShut(dataDir) ? { shut: true } : {}), ...(on ? { place: on.place } : {}), ...(open ? { unconfirmed: true } : {}), ...(next ? { next: next.place } : {}), ...((x) => (x ? { former: x.map(({ place: { name, at } }) => ({ name, at })) } : {}))(readConfig(dataDir)?.former), ...(s.aside ? { aside: s.aside } : {}), ...(s.last ? { last: { at: s.last.at, sent: s.last.sent } } : {}), ...(s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since } } : {}), ...(g ? { going: g } : {}), ...(flaws ? { flaws } : {}), ...(lacks ? { left: lacks } : {}) }, null, 2));
         return s.trouble || open || isShut(dataDir) ? 1 : 0;
       }
       if (!on) {
@@ -358,6 +358,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       if (flaws?.kept) print(t("backup.flaw.kept", { place: on.place.name }));
       if (flaws?.opens) print(t("backup.flaw.opens", { place: on.place.name }));
       for (const x of formerly()) print(x);
+      if (s.aside) print(t("backup.aside", { size: human(s.aside), place: on.place.name }));
       if (!running) print(t("backup.notRunning"));
       return s.trouble || open ? 1 : 0;
     }

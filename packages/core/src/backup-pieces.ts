@@ -7,8 +7,9 @@
 //   f/000…/…      each time something was forgotten: what it holds for, never taken back
 //   m/<n>-<who>   one backup: which pieces make it up. Written last, so what a kill leaves is only spare pieces
 //
-// A piece's name is a keyed hash, and everything is sealed together with its own name. The place is the truth (`Shelf`):
-// nothing is deleted on the word of anything else, and only time takes a backup away, never damage (`clear`).
+// A piece's name is a keyed hash, and everything is sealed together with its own name. The place is the truth (`Shelf`). A home
+// deletes there only what its own record says it wrote there (`Own`) and what it has since proven unneeded by reading back; what it
+// doesn't know, it never deletes. The one other ground is the person's own word: what they forgot, once what stands for it was read.
 import { createHmac, randomBytes } from "node:crypto";
 import type { BackupPlace } from "@ducter/protocol/src/backup.ts";
 import { type BackupKey, decrypt, encrypt } from "./backup-keys.ts";
@@ -265,7 +266,25 @@ export interface ListCache {
   get(e: Entry): Uint8Array | undefined;
   keep(e: Entry, bytes: Uint8Array): void;
   names(): string[];
+  /** As it was when it was last read, whatever the place says now: what a list named never changes. */
+  last(name: string): Uint8Array | undefined;
   drop(name: string): void;
+}
+/** What this home wrote into a place where nothing of that name was, and that has been there ever since. Lost, it begins again empty, and what was there by then stays. */
+export interface Own {
+  has(name: string): boolean;
+  names(): string[];
+  add(name: string): void;
+  drop(...names: string[]): void;
+}
+export function ownOf(had: Iterable<string> = [], say: (how: "+" | "-", names: string[]) => void = () => {}): Own {
+  const all = new Set(had);
+  return {
+    has: (name) => all.has(name),
+    names: () => [...all],
+    add: (name) => void (all.has(name) || (all.add(name), say("+", [name]))),
+    drop: (...names) => ((is) => void (is.length && (is.forEach((x) => all.delete(x)), say("-", is))))(names.filter((x) => all.has(x))),
+  };
 }
 export interface Listed {
   name: string;
@@ -278,9 +297,13 @@ export class Shelf {
   lists: Listed[] = [];
   /** Lists that don't open, or can't be read. */
   damaged: (Entry & { how: Wrong })[] = [];
+  /** Those of them, and of the lists that are out of sight, that were read here once: what they name is still known. */
+  remembered: Listed[] = [];
   readonly pieces = new Map<string, Entry>();
-  /** What was put or read in this run: good. */
+  /** What was put or read in this run. */
   readonly fresh = new Set<string>();
+  /** What was read back in this run, and is right: only this is proof. */
+  readonly read = new Set<string>();
   /** Pieces put in this run and not yet seen to be there. */
   private sent = new Set<string>();
   private readonly sizes = new Map<string, Set<number>>();
@@ -294,6 +317,7 @@ export class Shelf {
     readonly key: BackupKey,
     readonly now: () => number = Date.now,
     private readonly cache?: ListCache,
+    readonly own: Own = ownOf(),
   ) {
     // Gone is only what the place doesn't name. One it names and then has nothing of is there and can't be read, whatever the reason.
     const get = async (name: string) => (await store.get(name)) ?? (this.named.has(name) ? Promise.reject(Object.assign(new StoreError("unreachable", "it names it, and has nothing of it"), { one: true as const })) : undefined);
@@ -305,6 +329,8 @@ export class Shelf {
     this.pieces.clear();
     this.puts++;
     for (const x of await this.listed()) this.pieces.set(x.name, x), this.named.add(x.name);
+    // Gone, and not by this home's hand: what comes under that name later is somebody else's.
+    this.own.drop(...this.own.names().filter((x) => !LIST.test(x) && !this.pieces.has(x)));
     return this;
   }
   private async listed(): Promise<Entry[]> {
@@ -357,6 +383,18 @@ export class Shelf {
     for (const name of [...known, ...(this.cache?.names() ?? []), ...this.lists.map((x) => x.name)]) if (LIST.test(name) && !there.has(name)) late.add(name), there.set(name, { name, at: this.now() });
     this.lists = [];
     this.damaged = [];
+    this.remembered = [];
+    const remember = (name: string) => {
+      const bytes = this.cache?.last(name);
+      try {
+        if (!bytes) return;
+        const b = openList(this.key, name, bytes);
+        this.remembered.push({ name, b });
+        this.names(b);
+      } catch {
+        this.cache?.drop(name);
+      }
+    };
     for (const e of [...there.values()].sort((a, b) => (a.name < b.name ? 1 : -1))) {
       let b: Backup | undefined;
       const had = late.has(e.name) ? undefined : this.cache?.get(e);
@@ -371,7 +409,7 @@ export class Shelf {
           let raw: Uint8Array | undefined;
           b = await opened(this.store, e.name, (bytes) => ((raw = bytes), openList(this.key, e.name, bytes)));
           if (!b) {
-            this.cache?.drop(e.name);
+            remember(e.name);
             continue;
           }
           this.fresh.add(e.name);
@@ -382,6 +420,7 @@ export class Shelf {
           b = this.written.get(e.name);
           if (!b) {
             this.damaged.push({ ...e, how: x.how });
+            remember(e.name);
             continue;
           }
           await this.putList(e.name, b);
@@ -419,6 +458,9 @@ export class Shelf {
   private add(name: string, b: Backup): void {
     this.lists.push({ name, b });
     this.lists.sort((x, y) => (x.name < y.name ? 1 : -1));
+    this.names(b);
+  }
+  private names(b: Backup): void {
     for (const p of [...b.log.parts, ...[b.tables, ...b.files].flatMap((f) => f.pieces.map((piece, i) => ({ piece, sealed: f.sealed[i]! })))]) this.size(p.piece, p.sealed);
   }
   private size(name: string, n: number): void {
@@ -426,6 +468,8 @@ export class Shelf {
     if (had) had.add(n);
     else this.sizes.set(name, new Set([n]));
   }
+  /** How much room it takes there, as far as anything says. */
+  sizeOf = (name: string): number => this.pieces.get(name)?.size ?? [...(this.sizes.get(name) ?? [])][0] ?? 0;
   /** There, and as long as it was when it was sent. */
   fits(name: string): boolean {
     const e = this.pieces.get(name);
@@ -441,8 +485,12 @@ export class Shelf {
     return sizes?.has(e.size) || sealed() === e.size ? e.size : undefined;
   }
   async put(name: string, bytes: Uint8Array): Promise<void> {
+    // One that a list there names already is only sent again: the first was somebody's, and may be on its way still.
+    const anew = !this.pieces.has(name) && !this.sizes.has(name);
     await this.store.put(name, bytes);
+    if (anew) this.own.add(name);
     this.named.delete(name); // from here on what is there is what we sent
+    this.read.delete(name);
     this.pieces.set(name, { name, at: this.now(), size: bytes.length });
     this.puts++;
     this.size(name, bytes.length);
@@ -454,6 +502,7 @@ export class Shelf {
     await this.put(name, bytes);
     const how = await wrongWith(readPiece(this.store, this.key, name));
     if (how) this.fresh.delete(name), this.sent.delete(name);
+    else this.read.add(name);
     return how;
   }
   /** These bytes as a piece there: one that is there and good, or sent now (`sent`). `bad`: known not to be good. */
@@ -482,7 +531,9 @@ export class Shelf {
   }
   async putList(name: string, b: Backup): Promise<number> {
     const bytes = seal(this.key, name, Buffer.from(JSON.stringify(b)));
+    const anew = !this.lists.some((x) => x.name === name) && !this.damaged.some((x) => x.name === name) && !this.written.has(name);
     await this.store.put(name, bytes);
+    if (anew) this.own.add(name);
     this.named.delete(name);
     this.lists = this.lists.filter((x) => x.name !== name);
     this.damaged = this.damaged.filter((x) => x.name !== name);
@@ -497,6 +548,7 @@ export class Shelf {
     this.pieces.delete(name);
     this.puts++;
     this.sent.delete(name);
+    this.own.drop(name);
     this.lists = this.lists.filter((x) => x.name !== name);
     this.damaged = this.damaged.filter((x) => x.name !== name);
     this.cache?.drop(name);
@@ -573,42 +625,46 @@ export async function forget(o: Work & { later?: Later }): Promise<boolean> {
   const now = new Date(shelf.now()).toISOString();
   const own = new Map(apartOf(key, c).map(([x]) => [x.split("/")[1]!, namesOf(key, x)]));
   const after = afterOf(key, c.forgets.map((f) => f.id));
-  // What goes is maybe the last good one: the other counts once it was read, or sent, tonight. Its size alone says nothing.
+  // What goes is maybe the last good one: the other counts once it was read back tonight. That it was sent, or its size, says nothing.
   const isThere = async (names: string[]) => {
     for (const y of names) {
       if (!shelf.fits(y) || seen.bad[y]) continue;
-      const how = shelf.fresh.has(y) ? undefined : await wrongWith(readPiece(shelf.store, key, y));
-      if (!how) return shelf.fresh.add(y), true;
+      const how = shelf.read.has(y) ? undefined : await wrongWith(readPiece(shelf.store, key, y));
+      if (!how) return shelf.fresh.add(y), shelf.read.add(y), true;
       note(seen, y, how, o.now);
     }
     return false;
   };
   let all = !shelf.unsure;
-  const drop = async (x: string) => void ((all = (await gone(shelf, x, o.later)) && all), await o.rest?.());
+  // What stands for another's words is another's as well: a list that isn't to be seen here may need it.
+  const drop = async (x: string, ...by: string[]) => {
+    if (!shelf.own.has(x)) shelf.own.drop(...by);
+    all = (await gone(shelf, x, o.later)) && all;
+    await o.rest?.();
+  };
   for (const x of [...shelf.pieces.keys()].filter((x) => x.startsWith("f/"))) {
     const [, entry, name] = x.split("/") as [string, string, string];
-    if (entry === FORGETS) {
-      const as = c.forgets.find((f) => f.until === UNREAD && f.id === name);
-      if (as && (await isThere(namesOf(key, forgetName(key, as))))) await drop(x); // it couldn't be read, and lies there as such now
-      continue;
-    }
+    if (entry === FORGETS) continue; // it holds for as long as the place is there, also one that can't be read
     const mine = own.get(entry);
     if (mine) {
       if (mine.includes(x)) continue;
-      if (await isThere(mine)) await drop(x);
+      if (await isThere(mine)) await drop(x, ...mine);
       else all = false;
     } else if (!name.startsWith(after))
       try {
         const is = leftOf(await apartIn(shelf, x), c.forgets, now);
         const to = is && apartName(key, is);
         if (to === x) continue;
-        if (is && !(await isGood(shelf.store, key, (await shelf.keep(bytesOf(is), seen.bad, to)).piece))) all = false;
-        else await drop(x);
+        if (is && !(await isGood(shelf.store, key, (await shelf.keep(bytesOf(is), seen.bad, to)).piece))) {
+          all = false;
+          continue;
+        }
+        await drop(x, ...(to ? [to] : []));
       } catch (e) {
         if (!(e instanceof DamagedError)) throw e;
         note(seen, x, e.how, o.now);
-        if (lostFor(seen, x)) await drop(x);
-        else all = false;
+        // Whose words, and which, nobody can tell: it stays. Spoilt for good it says nothing to anybody; read again one day, it is changed that night.
+        if (e.how === "shut" || !lostFor(seen, x)) all = false;
       }
   }
   return all;
@@ -869,6 +925,7 @@ const ASK = 50_000;
 export interface Seen {
   /** The last time a night's share was read to its end. */
   at?: number;
+  /** When each was last read back and was right. Below zero: it was only sent, then, and nobody has read it since. */
   read: Record<string, number>;
   /** Damaged in the place or not there, and not to be mended from here so far: for how long by now. */
   bad: Record<string, Wait>;
@@ -876,12 +933,12 @@ export interface Seen {
   shut?: Record<string, Wait>;
   /** Locks that were replaced, in a drive's folder: how long they stay. */
   going?: Record<string, Wait>;
-  /** The backups here that this Ducter didn't write: for how long it has seen each. */
-  others?: Record<string, Wait>;
   /** The time for whatever deletes (`clockOf`): the last night's, its day, and the latest it can be on that day. */
   clock?: { at: number; day: string; most: number };
-  /** What this Ducter knows to be there, and since when nothing of it has gone from sight but by its own hand (`sureOf`). */
-  sure?: { since: number; /** The last look. */ at?: number; nights: number; day: string; lists: string[]; gone: string[] };
+  /** The backups that were there at the last look. */
+  lists?: string[];
+  /** Backups there that nobody could ever read, and that are taken for lost by now: what was written before that may be theirs. */
+  blind?: string[];
   /** When each of the lists there was made that this Ducter has opened once: its file's own time is when it was last written. */
   made?: Record<string, string>;
   /** Lists that went from sight and not by this Ducter's hand: the days it was seen so. `told`: since when they are said to be gone. */
@@ -917,29 +974,16 @@ export const firstSeen = (now: number): Wait => waited(undefined, now);
 const well = (seen: Seen, name: string) => (delete seen.bad[name], delete seen.shut?.[name]);
 /** A name that isn't right counts as lost: what was read and is wrong, after three days; what couldn't be read at all, after a month (HIDDEN). */
 export const lostFor = (seen: Seen, name: string): boolean => (seen.bad[name]?.nights ?? 0) >= BAD_DAYS || ((w) => Boolean(w && w.nights >= HIDDEN.nights && w.went >= HIDDEN.days * DAY))(seen.shut?.[name]);
-/** Half a year: so long stays what this Ducter didn't write itself, and what a list that can't be read may need. */
-export const LONG = 183 * DAY;
-/** Nothing went from sight for so long, seen on so many nights: what the place doesn't show isn't there. */
-export const isSure = (s: Seen, now: number) => Boolean(s.sure && s.sure.nights >= HIDDEN.nights && now - s.sure.since >= HIDDEN.days * DAY);
-/** A place this Ducter made itself, empty: nothing can be hidden in it. */
-export const madeHere = (): Seen => ({ ...newSeen(), sure: { since: 0, nights: HIDDEN.nights, day: "", lists: [], gone: [] } });
-/** Tonight's look at the place: what is out of sight for the first time begins the count anew. */
+/** Tonight's look at the place: which backups went from sight, and not by this home's hand. */
 function look(seen: Seen, shelf: Shelf, now: number): void {
   const there = new Set([...shelf.lists, ...shelf.damaged].map((x) => x.name));
-  const named = new Set(shelf.lists.flatMap(({ b }) => piecesOf(b)));
-  const gone = [...(seen.sure?.lists ?? []), ...(seen.sure?.gone ?? []).filter((x) => LIST.test(x))].filter((x) => !there.has(x)).concat([...named].filter((p) => !shelf.pieces.has(p) && !shelf.fresh.has(p)));
-  const was = seen.sure;
   const away = { ...seen.away };
-  for (const x of was?.lists ?? []) if (!there.has(x) && seen.made?.[x]) away[x] ??= { at: seen.made[x], days: [] };
+  for (const x of seen.lists ?? []) if (!there.has(x) && seen.made?.[x]) away[x] ??= { at: seen.made[x], days: [] };
   for (const x of Object.keys(away)) if (there.has(x)) delete away[x];
     else if (!away[x]!.days.includes(dayOf(now))) away[x] = { ...away[x]!, days: [...away[x]!.days, dayOf(now)].slice(-BAD_DAYS) };
   seen.away = away;
   seen.made = Object.fromEntries([...shelf.lists.map((x) => [x.name, x.b.at]), ...shelf.damaged.flatMap((x) => (seen.made?.[x.name] ? [[x.name, seen.made[x.name]]] : []))]);
-  const calm = was && gone.every((x) => was.gone.includes(x));
-  // Counted from look to look and never more than some days at once: a clock that jumps isn't time that went by.
-  const went = was?.at === undefined ? undefined : was.at - was.since + Math.min(Math.max(0, now - was.at), HIDDEN.step * DAY);
-  const day = dayOf(now);
-  seen.sure = { since: !calm ? now : went === undefined ? Math.min(was.since, now) : now - went, at: now, nights: calm ? was.nights + Number(was.day !== day) : 0, day, lists: Object.keys(seen.made ?? {}), gone: [...new Set(gone)] };
+  seen.lists = Object.keys(seen.made ?? {});
 }
 export const newSeen = (): Seen => ({ read: {}, bad: {} });
 
@@ -972,7 +1016,8 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
   for (const name of Object.keys(seen.read)) if (!items.has(name)) delete seen.read[name];
   // One that no list names now may be needed again: then it is sent, not trusted.
   for (const name of Object.keys({ ...seen.bad, ...seen.shut })) if (!items.has(name) && !shelf.pieces.has(name) && !shelf.damaged.some((x) => x.name === name)) well(seen, name);
-  for (const name of shelf.fresh) if (items.has(name)) (seen.read[name] = now), well(seen, name);
+  // Sent isn't read: what this night put there is read back before what was read once already.
+  for (const name of shelf.fresh) if (items.has(name)) shelf.read.has(name) || LIST.test(name) /* read to be here at all */ ? ((seen.read[name] = now), well(seen, name)) : (seen.read[name] = -now);
 
   let sources: Map<string, SourceFile> | undefined;
   const remake = async (it: Item): Promise<Uint8Array | undefined> => {
@@ -994,9 +1039,10 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
     return undefined;
   };
 
-  const last = (it: Item) => ((t) => (t > now ? 0 : t))(seen.read[it.name] ?? 0);
+  const last = (it: Item) => ((t) => (t > now ? 0 : t))(Math.abs(seen.read[it.name] ?? 0));
+  const wasRead = (it: Item) => (seen.read[it.name] ?? 0) > 0;
   const must = (it: Item) => Boolean(seen.bad[it.name] || (!LIST.test(it.name) && !shelf.fits(it.name)));
-  const all = [...items.values()].filter((it) => !shelf.fresh.has(it.name) || must(it));
+  const all = [...items.values()].filter((it) => !(LIST.test(it.name) ? shelf.fresh : shelf.read).has(it.name) || must(it));
   const due = all.filter((it) => !seen.shut?.[it.name]).sort((a, b) => Number(must(b)) - Number(must(a)) || last(a) - last(b) || Number(Boolean(b.log)) - Number(Boolean(a.log)));
   const closed = all.filter((it) => seen.shut?.[it.name]).sort((a, b) => seen.shut![a.name]!.at - seen.shut![b.name]!.at);
   let read = 0;
@@ -1019,12 +1065,12 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
         if (!isLocked(e) && !(e instanceof StoreError && e.one)) throw e;
         return note(seen, it.name, how, now);
       }
-    shelf.fresh.add(it.name);
+    shelf.fresh.add(it.name), shelf.read.add(it.name);
     seen.read[it.name] = now;
     well(seen, it.name);
   };
   const days = seen.at === undefined || seen.at > now ? 1 : (now - seen.at) / DAY;
-  let left = [...items.values()].reduce((n, x) => n + x.cost, 0) * Math.min(1, days / READ_DAYS);
+  const share = [...items.values()].reduce((n, x) => n + x.cost, 0) * Math.min(1, days / READ_DAYS);
   const next = async (it: Item) => {
     try {
       await readBack(it);
@@ -1033,9 +1079,14 @@ export async function check(o: Work & { save?: () => void }): Promise<{ read: nu
     }
     await o.rest?.();
   };
-  for (const it of due) {
-    if (!must(it) && (left -= it.cost) < -it.cost) break; // the one that goes over is still read
-    await next(it);
+  // What was never read back has a share of its own, so what is new each night doesn't keep the rest from its turn; and as much more as a usual night sends, so it doesn't pile up.
+  const anew = Math.min(4 * (most + ASK), all.reduce((n, it) => n + (shelf.fresh.has(it.name) ? it.cost : 0), 0));
+  for (const [some, much] of [[due.filter(must), 0], [due.filter((it) => !must(it) && !wasRead(it)), share + anew], [due.filter((it) => !must(it) && wasRead(it)), share]] as const) {
+    let left = much;
+    for (const it of some) {
+      if (!must(it) && (left -= it.cost) < -it.cost) break; // the one that goes over is still read
+      await next(it);
+    }
   }
   const from = performance.now();
   for (const it of closed) {
@@ -1118,23 +1169,21 @@ export function kept(at: { name: string; at: number }[], many = { days: 7, weeks
   return out;
 }
 
-/** An unnamed piece younger than this stays, by a clock that can be some days ahead: a backup being written, or one that was killed, may count on it. Older ones only when the place is known to show all it has (isSure). */
-export const SPARE = (7 + HIDDEN.step) * DAY;
-
 /**
- * Old backups, then the pieces no backup left names, all by what the place itself says now. Three things keep a backup:
- * - it is this Ducter's own and one of `kept`. One that isn't whole takes no better one's place, and isn't gone for it either;
- * - another writer made it, which is also this home before it came back or moved: for LONG, in nights this Ducter saw go by. What didn't come back is held by
- *   its pieces, which every backup of this home names until it is here (`left`);
- * - it can't be opened: for LONG as well, and as nobody knows what it names, no spare piece goes meanwhile.
+ * Old backups, then the pieces no backup needs. Both only of what this home's own record says it wrote there (`Own`): everything else stays,
+ * whatever its age or its name says, as a drive can bring an old piece before the list that names it. And of its own only what was proven unneeded:
+ * - a backup, when newer ones of it take its days, those that are there and those of which every piece was read back and is right;
+ * - a piece, when none of the lists there names it, nor any that was read once and is out of sight or spoilt now, nor what this home still waits for
+ *   (`left`). A list nobody could ever read may name anything that was there before it: that is this home's own no more (`seen.blind`).
  * Nothing goes for being damaged: what is lost is said (`out`, `lost`), and what may only be on its way still, too (`again`).
+ * `aside`: how much there is of no use to this home's own backups, and stays.
  */
-export async function clear(o: Work & { writer: string; later?: Later; save?: () => void; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; gone: string[]; out: string[]; lost: string[]; again: { files: string[]; backups: string[] } }> {
+export async function clear(o: Work & { later?: Later; save?: () => void; many?: Parameters<typeof kept>[1] }): Promise<{ backups: number; pieces: number; aside: number; gone: string[]; out: string[]; lost: string[]; again: { files: string[]; backups: string[] } }> {
   const { shelf, seen, now } = o;
-  await shelf.look(seen.sure?.lists); // another may have written since, and this night's own is read from the place too
+  const { own } = shelf;
+  await shelf.look(seen.lists); // another may have written since, and this night's own is read from the place too
   look(seen, shelf, now);
   const time = clockOf(seen, now);
-  seen.others = Object.fromEntries(shelf.lists.filter((x) => writerOf(x.name) !== o.writer).map((x) => [x.name, waited(seen.others?.[x.name], now)]));
   const said = (name: string) => lostFor(seen, name);
   /** Bad, and not for long enough yet to say so. */
   const looks = (name: string) => Boolean((seen.bad[name] || seen.shut?.[name]) && !said(name));
@@ -1148,28 +1197,39 @@ export async function clear(o: Work & { writer: string; later?: Later; save?: ()
   const out = lists(said);
   const again = { files: files(looks), backups: [...new Set([...away.filter((x) => x.days.length < BAD_DAYS).map((x) => x.at), ...lists(looks)])].filter((x) => !out.includes(x)).sort() };
 
-  const mine = shelf.lists.filter((x) => writerOf(x.name) === o.writer).map((x) => ({ name: x.name, at: Date.parse(x.b.at) }));
-  const holed = new Set(shelf.lists.filter(({ b }) => logOf(b).some((p) => looks(p) || said(p))).map((x) => x.name));
-  // By this computer's time and by that clock: one goes only when both say so.
-  const stay = new Set([time, now].flatMap((t) => [mine, mine.filter((x) => !holed.has(x.name))].flatMap((x) => [...kept(x, o.many, t)])));
-  if (shelf.lists[0]) stay.add(shelf.lists[0].name); // whatever the clock said
-  for (const [x, w] of Object.entries(seen.others)) if (w.went < LONG) stay.add(x);
-  const old = shelf.damaged.filter((e) => ((w) => w && w.went >= LONG)(seen.bad[e.name] ?? seen.shut?.[e.name]));
+  const dated = (x: Listed) => ({ name: x.name, at: Date.parse(x.b.at) });
+  const mine = [...shelf.lists, ...shelf.remembered.filter((x) => shelf.damaged.some((e) => e.name === x.name))].filter((x) => own.has(x.name)).map(dated);
+  const good = (p: string) => shelf.pieces.has(p) && (seen.read[p] ?? 0) > 0 && !seen.bad[p] && !seen.shut?.[p];
+  const there = shelf.lists.filter((x) => own.has(x.name));
+  const proven = there.filter(({ b }) => piecesOf(b).every(good) && namedIn(b).every((e) => shelf.words(e).some(good)));
+  // By this computer's time and by that clock: one goes only when both say so, for those that are there and for those that are proven alike.
+  const isKept = (x: (typeof mine)[number]) => [there, proven].some((by) => [time, now].some((t) => kept([...by.filter((y) => y.name !== x.name).map(dated), x], o.many, t).has(x.name)));
   // The backups first: a kill in between leaves spare pieces, never a backup without its own. Written down before that, so that it doesn't make one look lost.
   let backups = 0;
-  const go = [...shelf.lists.filter((x) => !stay.has(x.name)), ...old].map((x) => x.name);
-  seen.sure!.lists = seen.sure!.lists.filter((x) => !go.includes(x));
+  const go = mine.filter((x) => x.name !== shelf.lists[0]?.name && !isKept(x)).map((x) => x.name);
+  seen.lists = seen.lists!.filter((x) => !go.includes(x));
   if (go.length) o.save?.();
-  for (const name of go) (await gone(shelf, name, o.later)) ? backups++ : seen.sure!.lists.push(name), await o.rest?.();
+  for (const name of go) (await gone(shelf, name, o.later)) ? backups++ : seen.lists.push(name), await o.rest?.();
+
+  // What a list names that nobody here ever read, nobody can say.
+  const known = new Set([...shelf.lists, ...shelf.remembered].map((x) => x.name));
+  const away_ = own.names().filter((x) => LIST.test(x) && !known.has(x) && !shelf.damaged.some((y) => y.name === x));
+  const closed = shelf.damaged.map((x) => x.name).filter((x) => !known.has(x));
+  const blind = closed.filter(said);
+  if (away_.length || blind.some((x) => !seen.blind?.includes(x))) own.drop(...away_, ...own.names().filter((x) => !LIST.test(x)));
+  seen.blind = blind;
 
   let n = 0;
-  const used = new Set([...shelf.words(FORGETS), ...shelf.lists.flatMap(({ b }) => [b, waitsFor(b.left)].flatMap((x) => [...piecesOf(x), ...namedIn(x).flatMap((e) => shelf.words(e))]))]);
-  const spare = isSure(seen, now) && !shelf.damaged.length;
-  for (const x of [...shelf.pieces.values()]) {
-    if (used.has(x.name) || !spare || !(x.at < time - SPARE || seen.bad[x.name])) continue;
-    if (await gone(shelf, x.name, o.later)) n++;
-    await o.rest?.();
+  let aside = 0;
+  const all = [...shelf.lists, ...shelf.remembered];
+  const needs = (of: Listed[]) => new Set([...shelf.words(FORGETS), ...of.flatMap(({ b }) => [b, waitsFor(b.left)].flatMap((x) => [...piecesOf(x), ...namedIn(x).flatMap((e) => shelf.words(e))]))]);
+  const [used, ours] = [needs(all), needs(all.filter((x) => own.has(x.name)))];
+  for (const x of [...shelf.pieces.keys()]) {
+    if (!used.has(x) && own.has(x) && closed.length === blind.length) {
+      if (await gone(shelf, x, o.later)) n++;
+      await o.rest?.();
+    } else if (!ours.has(x) && !own.has(x)) aside += shelf.sizeOf(x);
   }
   o.save?.();
-  return { backups, pieces: n, gone: gone_, out: [...new Set(out)], lost: files(said), again };
+  return { backups, pieces: n, aside, gone: gone_, out: [...new Set(out)], lost: files(said), again };
 }

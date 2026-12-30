@@ -43,8 +43,11 @@ Your AI agents' sign-ins stay out too: you sign in to them again on the new comp
 
 A folder you moved to another disk and linked back, such as your media, goes along. Other links don't, and Ducter names them.
 
-Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest by itself. After you start again from a backup or move, it leaves the ones from before for six months. So a file, a saved sign-in or a card you
+Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest by itself. So a file, a saved sign-in or a card you
 **delete** stays in older backups for up to 6 months, locked. Only what Ducter had [read in your AI agents' records](#when-you-have-something-forgotten) and you have it forget leaves them sooner.
+
+It clears only what it put there itself and no longer needs. After you start again from a backup, or move, the ones from before stay there, and so does what was in them.
+If that is 100 MB or more, the Backup page says how much, under **Older backups**. To be rid of it, choose another place with a new passphrase, wait for the first backup there, and delete the old folder yourself.
 
 Every night it also reads back a little of what is there, so that everything has been read again within a month. What went
 bad is sent again from this computer. If it isn't here any more either, Ducter looks again for three days, as a drive may only be late, and then tells you what is missing.
@@ -127,7 +130,7 @@ chats, every Auto runs twice, and the two drift apart.
 - **If it couldn't be put in**, because the disk is full for example, the page says so. Make room and press **Try again** once more.
 
 If a newer backup turns up only later, because the drive was still fetching it, the Backup page says so once. It can't be joined with what has happened since. If something is missing,
-[open that one](#look-into-one) and look. It stays for half a year.
+[open that one](#look-into-one) and look. It stays there: Ducter doesn't clear it.
 
 **The same Ducter on two computers?** If one of them already goes on with these backups, the other writes nothing there and says so. It can start its own, in a folder of its own, with a new passphrase.
 

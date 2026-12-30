@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { bringBack, lookBack, openBackup, tryAgain } from "../src/backup-back.ts";
 import { type EngineOpts, flawsOf, openWhere, readConfig, readMaster, readStatus, runBackup, setUpBackup } from "../src/backup-home.ts";
 import { keyFrom } from "../src/backup-keys.ts";
-import { type Backup, clockOf, newSeen, openList, type PieceStore, readPiece, seal, Shelf } from "../src/backup-pieces.ts";
+import { type Backup, clockOf, kept, newSeen, openList, type PieceStore, readPiece, seal, Shelf } from "../src/backup-pieces.ts";
 import { leftView, readLeft, settleAgain } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
 import { arrive, settleMove } from "../src/move-state.ts";
@@ -192,7 +192,7 @@ test("a key file that is named and can't be had isn't a damaged one", async () =
   expect([await look(/^key-.*-1\.json$/), await look(/^key-/)]).toEqual(["opens", "unreachable"]);
 }, 30_000);
 
-test("a clock that jumps for a night takes nothing: not what another name of this home wrote, not its own of the last weeks, not a spare piece", async () => {
+test("a clock that jumps for a night takes nothing but what the nights themselves do, and never a piece it didn't write", async () => {
   const d = home();
   await setUp(d);
   for (let i = 1; i <= 200; i += 3) say(d, T0 + i * DAY, 1), await night(d, i);
@@ -207,17 +207,19 @@ test("a clock that jumps for a night takes nothing: not what another name of thi
   mkdirSync(dirname(spare), { recursive: true });
   writeFileSync(spare, "made up");
   utimesSync(spare, (T0 + 203 * DAY) / 1000, (T0 + 203 * DAY) / 1000);
-  const before = lists();
+  const { lists: were } = await new Shelf(openWhere(readConfig(d)!.on!.where, undefined, fast), keyFrom(readMaster(d)!)).open();
   for (const [i, jump] of [[204, 365], [205, 0], [206, 3650], [207, 0]] as const) {
     say(d, T0 + i * DAY, 1);
     // Back before the last one: nothing is done, and nobody else can tell here. The person says that it is right now.
     if (!jump) expect(await runBackup(d, { ...fast, now: () => T0 + i * DAY })).toEqual({ ok: false, why: "clock_here" });
     await night(d, i + jump, jump ? {} : { sure: true });
   }
-  expect(before.filter((x) => !lists().includes(x))).toEqual([]);
+  // As if the four nights had been the next four: which stay of those there were.
+  const stay = kept([...were.map((x) => ({ name: x.name, at: Date.parse(x.b.at) })), ...[204, 205, 206, 207].map((i) => ({ name: `${i}`, at: T0 + i * DAY }))]);
+  expect(were.map((x) => x.name).filter((x) => stay.has(x) && !lists().includes(x.slice(2)))).toEqual([]);
   expect(existsSync(spare)).toBe(true);
   for (let i = 208; i < 220; i++) await night(d, i);
-  expect(existsSync(spare)).toBe(false);
+  expect(existsSync(spare)).toBe(true);
 }, 60_000);
 
 test("the clock of what deletes: never later than now, some days at most from one night to the next, and as far as the nights of one day may go once", () => {

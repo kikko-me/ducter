@@ -510,13 +510,16 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 			b.sure = "stop"
 		}
 	})
-	if former := st.View.Former; len(former) > 0 {
+	if former := st.View.Former; len(former) > 0 || st.View.Aside > 0 {
 		ui.Column(c.Key("bk-former")).Children(func() {
 			ui.Row(c).Padding(0, t.S5).Children(func() { a.lendFold(c, "bk-former", a.L.T("bk.former"), &b.former) })
 			if b.former {
 				box := ui.Column(c.Key("in")).Gap(t.S3).Padding(t.S1, t.S5)
 				a.enter(c, box)
 				box.Children(func() {
+					if n := st.View.Aside; n > 0 {
+						uiText(c, keepClauses(a.bkT("bk.aside", place.Name, tidySize(n)))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+					}
 					for _, x := range former {
 						ui.Column(c.Key(x.At)).Children(func() {
 							uiText(c, keepClauses(a.bkT("bk.former.how", a.formerName(x, place)))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)

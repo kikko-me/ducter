@@ -48,13 +48,22 @@ export interface LeftOut {
   /** It is there and says nothing, and nor does the copy of it; or the backup's own was so: nobody knows what came along. */
   damaged?: true;
 }
+/** Each thing once. Every restore adds what the backup says to what its home had said before, and one part holds many entries: said again each time, it grew by itself. */
+const once = <T>(all: T[]): T[] => [...new Map(all.map((x) => [JSON.stringify(x), x])).values()];
+export const collapsed = (l: LeftOut): LeftOut => ({
+  ...l,
+  files: once(l.files),
+  ...(l.missing ? { missing: once(l.missing.map((m) => ({ ...m, ...(m.parts ? { parts: once(m.parts) } : {}), ...(m.words ? { words: once(m.words) } : {}) }))) } : {}),
+  ...(l.older ? { older: once(l.older) } : {}),
+  ...(l.came ? { came: once(l.came) } : {}),
+});
 const copyOf = (dir: string) => join(dir, "backup-work", LEFT_OUT);
 export function readLeft(dir: string): LeftOut | undefined {
   const there = [join(dir, LEFT_OUT), copyOf(dir)].filter((x) => existsSync(x));
   for (const x of there)
     try {
       const l = JSON.parse(readFileSync(x, "utf8")) as LeftOut;
-      if (Array.isArray(l.files)) return l;
+      if (Array.isArray(l.files)) return collapsed(l);
     } catch {}
   return there.length ? { v: 1, files: [], damaged: true } : undefined;
 }
@@ -62,7 +71,8 @@ export function readLeft(dir: string): LeftOut | undefined {
 export function writeLeft(dir: string, l: LeftOut): void {
   const used = new Set([...l.files.map((x) => x.in), ...(l.missing ?? []).flatMap((m) => m.parts?.map((p) => p.in))]);
   const places = Object.entries(l.places ?? {}).filter(([mark]) => used.has(mark));
-  const is = { ...l, missing: l.missing?.length ? l.missing : undefined, places: places.length ? Object.fromEntries(places) : undefined, stuck: places.length ? l.stuck : undefined } satisfies LeftOut;
+  const o = collapsed(l);
+  const is = { ...o, missing: o.missing?.length ? o.missing : undefined, places: places.length ? Object.fromEntries(places) : undefined, stuck: places.length ? l.stuck : undefined } satisfies LeftOut;
   mkdirSync(dirname(copyOf(dir)), { recursive: true, mode: 0o700 });
   for (const x of [copyOf(dir), join(dir, LEFT_OUT)]) writeDurable(x, is);
 }

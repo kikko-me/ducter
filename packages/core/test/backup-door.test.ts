@@ -90,6 +90,11 @@ test("from off to on: checked, the passphrase once and only to who asked, the fi
   j.all[1]!.go();
   await until(async () => (await door()).backup.at === "on");
   expect(j.names()).toEqual(["use", "run"]);
+  // How much is left there from earlier backups, once it is a lot.
+  expect(await door()).not.toHaveProperty("aside");
+  const stands = join(root, "home", "backup-status.json");
+  writeFileSync(stands, JSON.stringify({ ...JSON.parse(readFileSync(stands, "utf8")), aside: 3e8 }));
+  expect((await door()).aside).toBe(3e8);
   // Nowhere in the Log, and in no file here but as what it opens.
   expect(JSON.stringify(c.log.read({}))).not.toContain(got.passphrase!);
   expect(readFileSync(join(root, "home", "backup.json"), "utf8")).not.toContain(got.passphrase!);

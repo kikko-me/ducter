@@ -21,7 +21,7 @@ import { apartThere, type Backup, DamagedError, entryOf, type FilePart, firstSee
 import { type BucketKey, StoreError } from "./backup-store.ts";
 import { foundOf } from "./conv-find.ts";
 import { againOf, fillDigests, type Forget, forgetAgain, forgetsIn } from "./forget.ts";
-import { holesIn, type LeftFile, type LeftHole, type LeftOut, leftView, readLeft, readyAgain, stillMissing, writePieces } from "./left-out.ts";
+import { collapsed, holesIn, type LeftFile, type LeftHole, type LeftOut, leftView, readLeft, readyAgain, stillMissing, writePieces } from "./left-out.ts";
 import { bringWords, indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
 import { type BundleReadInput, encryptSaved, finishReceived, freeBytes, isSafeRel, logFacts, noSuchName, RECEIVE_HEADROOM, SAVED_LATE, someOf } from "./move-bundle.ts";
 import { comingLock, comingOf, incomingOf, incomingStand, isNewHome, NOT_CARRIED, moveStand, sendLock, sweepComing, writeDurable, pidAlive, putDurable, syncFile, whatIs } from "./move-state.ts";
@@ -316,7 +316,10 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     // Those there now are of the one that is gone, newer than this one or not: they are nobody at work.
     const n = Math.max(...shelf.lists.map((x) => numberOf(x.name)), numberOf(id));
     const now = (o.now ?? Date.now)();
-    const missing = got.missing.map((m) => ({ ...m, parts: [...b.log.parts.map((p) => ({ ...p, in: mark })), ...(b.left?.missing ?? []).flatMap((x) => x.parts ?? [])].filter((p) => p.from <= m.at.to && p.to >= m.at.from), words: [...(b.words ?? []), ...(b.left?.missing ?? []).flatMap((x) => x.words ?? [])].filter(([seq]) => seq >= m.at.from && seq <= m.at.to) }));
+    // What its home had lost already isn't in its own pieces: only the record it had says where that is.
+    const [its, before] = [b.log.parts.map((p) => ({ ...p, in: mark })), (b.left ? (collapsed(b.left).missing ?? []) : [])];
+    const has = (p: Stretch, at: Stretch) => ((x) => x.from <= x.to && within(b.log.holes, x.from, x.to).reduce((n, h) => n + h.to - h.from + 1, 0) < x.to - x.from + 1)({ from: Math.max(p.from, at.from), to: Math.min(p.to, at.to) });
+    const missing = got.missing.map((m) => ({ ...m, parts: [...its.filter((p) => has(p, m.at)), ...before.flatMap((x) => x.parts ?? []).filter((p) => p.from <= m.at.to && p.to >= m.at.from)], words: [...(b.words ?? []), ...before.flatMap((x) => x.words ?? [])].filter(([seq]) => seq >= m.at.from && seq <= m.at.to) }));
     const came = { mark, n: numberOf(id), at: b.at, when: now, seen: shelf.lists.map((x) => x.name).filter((x) => numberOf(x) > numberOf(id)) };
     writeDurable(join(staging, BACKUP_FILE), { v: 1, on: { place: o.at.place, where: o.at.where, mark }, writer: newWriter(), began: { [mark]: { n, at: now } }, ways: { lock: lock!, ...(others.length ? { others } : {}) }, written: true, ...(b.about.former ? { former: b.about.former.filter((x) => x.mark !== mark) } : {}), came } satisfies BackupConfig);
     writeDurable(join(staging, BACKUP_STATUS), { mark, last: { at: b.at, sent: 0, name: id } } satisfies BackupStatus);

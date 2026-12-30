@@ -557,7 +557,7 @@ test("the conversation as text has what the person answered, by a button or in w
 const opened = async (at: string, words: string) => ((l) => (l.ok ? l.backups.length : l.why))(await lookBack(join(dir, "nobody"), { folder: at }, words, fast));
 const anew = async (d: string, o: EngineOpts = {}) => ((r) => (r.ok ? (handOver(d), r.passphrase) : Promise.reject(new Error(r.why))))(await newLock(d, { ...fast, ...o }));
 
-test("after a change of place, a new passphrase leaves the former one as it is: that place is known, also to a home that came back, until its folder is gone", async () => {
+test("after a change of place, a new passphrase leaves the former one as it is: that place is known, also to a home that came back, and when its folder isn't there", async () => {
   const d = home();
   const first = await setUp(d);
   confirmLock(d);
@@ -579,13 +579,13 @@ test("after a change of place, a new passphrase leaves the former one as it is: 
   arrive(n, T0 + 3 * DAY), settleMove(n);
   await night(n, 3);
   expect(readConfig(n)!.former?.map((x) => x.place.at)).toEqual([old]);
-  // The disk is in a drawer, and then its folder was deleted.
+  // The disk is in a drawer; then only its folder isn't there: deleted, or an app has yet to bring it. Nobody here can tell.
   renameSync(join(dir, "disk"), join(dir, "drawer"));
   await night(n, 4);
   expect(readConfig(n)!.former).toHaveLength(1);
   renameSync(join(dir, "drawer"), join(dir, "disk")), rmSync(old, { recursive: true });
   await night(n, 5);
-  expect(readConfig(n)!.former).toBeUndefined();
+  expect(readConfig(n)!.former).toHaveLength(1);
 }, 30_000);
 
 test("the folder left behind by a damaged backup.json is known as one that only the earlier passphrase opens", async () => {

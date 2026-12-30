@@ -43,7 +43,8 @@ const AWAY = /^\.(.+)\.icloud$/;
 const TMP = ".sending-";
 
 /** `root`: our own folder, there already. It is never made here: an empty place where a disk was is not that disk. */
-export function folderStore(root: string, o: { waitMs?: number } = {}): PieceStore {
+export function folderStore(root: string, o: { waitMs?: number; /** Whose night this is (sweepFolder). */ who?: string } = {}): PieceStore {
+  const half = () => join(root, `${TMP}${o.who ? `${o.who}-` : ""}${randomBytes(6).toString("hex")}`);
   const safe = async <T>(f: () => Promise<T>): Promise<T> => {
     try {
       return await f();
@@ -71,7 +72,7 @@ export function folderStore(root: string, o: { waitMs?: number } = {}): PieceSto
     put: (name, bytes) =>
       safe(async () => {
         if (!inside(name)) await mkdir(join(root, name.slice(0, name.lastIndexOf("/"))), { recursive: true });
-        const tmp = join(root, `${TMP}${randomBytes(6).toString("hex")}`);
+        const tmp = half();
         try {
           const f = await open(tmp, "wx", 0o600);
           try {
@@ -126,7 +127,7 @@ export function folderStore(root: string, o: { waitMs?: number } = {}): PieceSto
     time: () =>
       safe(async () => {
         there();
-        const tmp = join(root, `${TMP}${randomBytes(6).toString("hex")}`);
+        const tmp = half();
         try {
           await (await open(tmp, "wx", 0o600)).close();
           return statSync(tmp).mtimeMs;
@@ -209,10 +210,10 @@ export function heard(store: PieceStore, o: { now?: () => number; again?: Pick<B
   };
 }
 
-/** What a kill left half written in the folder. */
-export function sweepFolder(root: string, before: number): void {
+/** What a kill left half written in the folder: `who`'s own, by whoever has the lock of its nights now, so nobody is at it. */
+export function sweepFolder(root: string, who: string): void {
   try {
-    for (const n of readdirSync(root)) if (n.startsWith(TMP) && lstatSync(join(root, n)).mtimeMs < before) rmSync(join(root, n), { force: true });
+    for (const n of readdirSync(root)) if (n.startsWith(`${TMP}${who}-`)) rmSync(join(root, n), { force: true });
   } catch {}
 }
 

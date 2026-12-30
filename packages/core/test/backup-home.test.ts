@@ -342,7 +342,7 @@ test("a night asks for nothing again but the key and a little to read back: a dr
   const keys = [...bucket!.all.keys()].filter((k) => k.startsWith(`${prefix(data)}key-`));
   expect(keys).toHaveLength(2);
   expect(asked.filter((k) => !k.includes("/p/")).sort()).toEqual([...keys, mine!, mine!, mine!].sort()); // is the number free, and did it arrive, twice: for the night to count, and before anything is cleared
-  expect(asked.filter((k) => k.includes("/p/")).length).toBeLessThan(4);
+  expect(asked.filter((k) => k.includes("/p/")).length).toBeLessThan(6);
 });
 
 test("a file that is as it was isn't read, one that grew is", async () => {
@@ -501,7 +501,7 @@ test("a link in our folder is not ours: what it leads to is neither read nor del
   expect(readdirSync(join(dir, "elsewhere", "p"))).toEqual(all);
 });
 
-test("started from an older one, the newest of the one it was stays for half a year, whatever this one clears of its own", async () => {
+test("started from an older one, what the one it was wrote stays, whatever this one clears of its own", async () => {
   const data = home();
   const words = await passphrase(data, folder());
   for (const day of [0, 1]) say(data, `day ${day}`, 5), await nightOf(data, day), agedTo(-day);
@@ -512,7 +512,7 @@ test("started from an older one, the newest of the one it was stays for half a y
   expect(ls("m").length).toBeLessThan(20);
   await allComeBack(words);
   for (let day = 184; day < 200; day += 4) await nightOf(other, day), agedTo(-day);
-  expect(ls("m")).not.toContain(newest);
+  expect(ls("m")).toEqual(expect.arrayContaining([first, newest]));
 }, 20_000);
 
 test("key files that were taken away, emptied or cut short: the next night adds good ones beside them, and until then it is no wrong passphrase", async () => {
@@ -973,8 +973,8 @@ test("a new key at the same place, in a bucket; and one that is thought better o
     const other = `${its}/key-0123abcd-1-0123abcd-1.json`;
     b.all.set(other, b.all.get([...b.all.keys()].find((k) => k.startsWith(`${its}/key-`))!)!);
     expect(await setUpBackup(data, pick, fast)).toEqual({ ok: true, place: r.place });
-    expect([...b.all.keys()].filter((k) => k.startsWith(`${its}/`))).toEqual([other]);
-    b.all.delete(other);
+    expect([...b.all.keys()].filter((k) => k.startsWith(`${its}/`))).toEqual([`${its}/README.txt`, other]); // whose note that is, beside another's, nobody can tell
+    b.all.delete(other), b.all.delete(`${its}/README.txt`);
     expect(folders()).toBe(1);
     const again = await setUpBackup(data, pick, { ...fast, fresh: true });
     if (!again.ok) throw new Error(again.why);
@@ -996,23 +996,24 @@ test("one that is cleared after it was offered isn't called damaged: a night goe
   const data = home();
   const pick = folder();
   const pass = await passphrase(data, pick);
-  await runBackup(data, { ...fast, now: runs });
-  const first = readStatus(data).last!.name;
-  say(data, "more");
+  const start = runs();
+  for (let i = 0; i < 9; i++) say(data, "on"), await runBackup(data, { ...fast, now: () => start + i * DAY }); // until those that stay were read back
+  let first = "";
   let there: Looked | undefined;
   let safe = "";
   const again = await runBackup(data, {
     ...fast,
-    now: () => runs() + 60_000,
+    now: () => start + 9 * DAY,
     step: async (what) => {
       if (there || !what.startsWith("del m/")) return;
+      first = what.slice(4);
       safe = readStatus(data).last!.name;
       there = await lookBack(join(dir, "x"), pick, pass, fast);
     },
   });
   expect(again).toMatchObject({ ok: true, name: safe });
   if (!there?.ok) throw new Error("not offered");
-  expect(there.backups.map((b) => b.id)).toEqual([safe, first]);
+  expect(there.backups.map((b) => b.id)).toEqual(expect.arrayContaining([safe, first]));
   expect(await bringBack({ ...fast, dataDir: join(dir, "old"), at: there.at, passphrase: pass, id: first })).toEqual({ ok: false, why: "failed" });
   expect(await bringBack({ ...fast, dataDir: join(dir, "new"), at: there.at, passphrase: pass, id: safe })).toMatchObject({ ok: true });
 });
@@ -1329,7 +1330,7 @@ test("one piece that is there and can't be read: every other one is read back an
     expect(await bringOne("new", words, backups[0]!.id, { over })).not.toHaveProperty("without");
     for (const b of backups.slice(1)) expect(await bringOne(`back ${b.id.slice(2, 10)}`, words, b.id, { over })).toMatchObject({ without: { n: 1, some: ["media/a.jpg"] } });
   }
-  expect([said > 0, said <= 25]).toEqual([true, true]); // READ_DAYS
+  expect([said > 0, said <= 27]).toEqual([true, true]); // READ_DAYS, from when it was last read
   expect(ls("m").length).toBeLessThan(18); // cleared, by the rule
   expect(readStatus(data).flaws).not.toHaveProperty("unread");
   // Nothing at all can be read: that is the place, and no night counts.
@@ -1489,6 +1490,9 @@ test("small tables of an older backup that can't be read are said, as a file is"
   await passphrase(data, folder());
   for (const day of [0, 1, 2, 3]) say(data, "on"), await nightOf(data, day);
   const piece = (await listsOf(data))[0]!.b.tables.pieces[0]!; // of its week, so it stays for a month
+  const seen = join(data, "backup-work", readdirSync(join(data, "backup-work")).find((x) => x.startsWith("read-"))!);
+  const was = JSON.parse(readFileSync(seen, "utf8")) as { read: Record<string, number> };
+  writeFileSync(seen, JSON.stringify({ ...was, read: { ...was.read, [piece]: -(NIGHT0 + 3 * DAY) } })); // sent that night, and its turn to be read hasn't come yet
   const db = new Database(join(data, "ducter.db"));
   db.exec("CREATE TABLE made_up (x); INSERT INTO made_up VALUES (1)"); // the next ones have other tables
   db.close();

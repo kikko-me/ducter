@@ -92,6 +92,8 @@ export function backupDemo(o: { zh: boolean; step: number; still: () => boolean;
     passphrase_fresh: () => ({ backup: { at: "passphrase", place: bucket, passphrase: words[1]!, fresh: true, was: drive } }),
     // Backups went elsewhere before: that opens only with the passphrase from then.
     on_former: () => ({ ...on(), former: FORMER }),
+    on_aside: () => ({ ...on(), aside: 1.4 * GB }),
+    on_former_aside: () => ({ ...on(), former: FORMER, aside: 1.4 * GB }),
     on_former_same: () => ({ ...on(), former: [{ name: drive.name, at: `${drive.at.slice(0, drive.at.lastIndexOf("/"))}/Ducter Backup quiet-heron-meadow` }] }),
     passphrase_anew_former: () => ({ backup: { at: "passphrase", place: drive, passphrase: words[1]!, anew: true }, former: FORMER }),
     passphrase_after_shut: () => ({ backup: { at: "passphrase", place: drive, passphrase: words[1]! }, former: [{ name: drive.name, at: `${drive.at.slice(0, drive.at.lastIndexOf("/"))}/Ducter Backup quiet-heron-meadow` }] }),

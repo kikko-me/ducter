@@ -14,8 +14,8 @@
 //      Until then nothing it is made of goes. Opened into a folder, it is the same, and the place is as it was.
 //   2. What can't come back is known within SAID_DAYS of nights, and then mended, gone or said: of that very thing. Also what a
 //      person deleted. One thing in trouble stops no reading back.
-//   3. Nothing that isn't ours is touched, and no good backup is deleted unless the keeping rule says so: a Ducter thins only what it
-//      wrote itself under the name it has now. Everything else stays for half a year, also what can't be read.
+//   3. Nothing that isn't ours is touched, and no good backup is deleted unless the keeping rule says so: a home deletes only what it
+//      put there itself when it wasn't there, and nothing that any backup needs, seen or not. Everything else stays, also what can't be read.
 //   4. What can be forgotten is in no piece of the Log. Under each such entry the place has only the words it has now after the next
 //      good night, and nothing of what was forgotten, a part of it or all, once or often, on this computer or an older copy of it;
 //      with something damaged there within a week, or it is said. Nobody who comes back has it either, nor by Try again, whenever it was said.
@@ -39,7 +39,7 @@ import { bringBack, type FoundAt, lookBack, openBackup, tryAgain } from "../src/
 import { BUILT } from "../src/backup-clock.ts";
 import { confirmLock, type EngineOpts, flawsOf, forgetHere, newLock, readConfig, readNext, readKey, readMaster, readStatus, runBackup, PlaceError, settlePlace, setUpBackup, stopBackups, type Where } from "../src/backup-home.ts";
 import { type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, openLock, packKey, readKeyFile, tagOf, wordsOf } from "../src/backup-keys.ts";
-import { type Backup, type Entry, entryOf, lineOf, type LogPart, LONG, MISSING, openList, type PieceStore, seal, TABLES, unseal } from "../src/backup-pieces.ts";
+import { type Backup, type Entry, entryOf, lineOf, type LogPart, MISSING, openList, type PieceStore, seal, TABLES, unseal } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
 import { FROM, leftView, readAgain, readLeft, settleAgain } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
@@ -141,7 +141,10 @@ export type Step =
   /** The bucket keeps everything but its key files for 90 days. */
   | { do: "lock" }
   /** From here on the first disk is a drive's folder: its app takes days to bring each change to the cloud, in any order. Only before anything else. */
-  | { do: "drive" }
+  /** `slow`: it takes weeks for what isn't a key file. */
+  | { do: "drive"; slow?: true }
+  /** This computer is new to the place, and its drive's app brings what isn't there yet over so many days, each file in its own time and with the time it had; `first`: the pieces long before the lists that name them. */
+  | { do: "lag"; r: number; days: number; first?: true }
   /** What opens the backups goes from this home, is empty or another's, or can't be read for so many nights. */
   | { do: "nokey"; how: "gone" | "empty" | "other" | "shut"; nights: number }
   /** Where its backups go can't be read any more, or that file is gone; the person chooses a place, the same one or another (`r`). */
@@ -168,6 +171,8 @@ export function lifeOf(seed: number, nights = 60, plain = false): Step[] {
   const q = dice(seed ^ 0x71c9a3d);
   const w = dice(seed ^ 0x3c6ef372);
   const k = dice(seed ^ 0x1b873593);
+  const u = dice(seed ^ 0x4cf5ad43);
+  const lag = (): Step[] => (plain || u() < 0.5 ? [] : [{ do: "lag", r: u(), days: 2 + Math.floor(u() ** 2 * 60), ...(u() < 0.5 ? { first: true as const } : {}) }]);
   const late = plain ? 0 : [0, 0.04, 0.1][Math.floor(g() * 3)]!; // what comes back late, and what goes wrong meanwhile
   const some = plain ? 0 : [0, 0.03, 0.08][Math.floor(e() * 3)]!;
   const n = (max: number) => Math.floor(d() * max);
@@ -185,7 +190,7 @@ export function lifeOf(seed: number, nights = 60, plain = false): Step[] {
     if (kind === "lie") return { fault: { kind: LIES[n(LIES.length)]!, at: 1 + Math.floor(d() ** 2 * 60) } };
     return { fault: kind === "late" || kind === "full" ? { kind } : { kind, at: 1 + Math.floor(d() ** 2 * 60) } };
   };
-  const out: Step[] = [...(!plain && g() < 0.3 ? [{ do: "drive" } as const] : []), { do: "say", n: 5 + n(30) }];
+  const out: Step[] = [...(!plain && g() < 0.3 ? [{ do: "drive", ...(u() < 0.4 ? { slow: true as const } : {}) } as const] : []), { do: "say", n: 5 + n(30) }];
   if (d() < 0.5) out.push({ do: "place", r: 0.9 }); // the bucket, where a lie can be told
   for (let i = 0; i < nights; i++) {
     if (d() < 0.8) out.push({ do: "say", n: 1 + n(d() < 0.1 ? 60 : 8) });
@@ -203,8 +208,10 @@ export function lifeOf(seed: number, nights = 60, plain = false): Step[] {
     if (d() < big / 6) out.push({ do: "hurt", what: (["cut", "flip", "lose"] as const)[n(3)]!, of: "log", r: d() }, { do: "restore", r: d() }, { do: "night", hours: 24 }, { do: "look", r: d() });
     if (d() < odd / 2) out.push({ do: "relock", ...(d() < 0.3 ? { keeps: true } : {}), ...fault() });
     if (d() < big / 3) out.push({ do: "place", r: d(), ...(d() < 0.3 ? { fresh: true, ...(d() < 0.3 ? { keeps: true } : {}) } : {}), ...fault() });
-    if (d() < big / 3) out.push({ do: "move", stale: d() < 0.5 });
-    if (d() < big / 3) out.push({ do: "restore", r: d(), ...(d() < 0.5 ? { hides: 1 + n(25) } : {}), ...fault() });
+    if (d() < big / 3) out.push({ do: "move", stale: d() < 0.5 }, ...lag());
+    if (d() < big / 3) out.push({ do: "restore", r: d(), ...(d() < 0.5 ? { hides: 1 + n(25) } : {}), ...fault() }, ...lag());
+    // Something of the Log is lost, and one comes back from what the last one made of that, again and again.
+    if (!plain && !stays && u() < 0.01) out.push({ do: "hurt", what: "lose", of: u() < 0.5 ? "log" : "f", r: u() }, ...Array.from({ length: 3 + Math.floor(u() * 4) }, (): Step[] => [{ do: "restore", r: u() / 2 }, { do: "say", n: 2 }, { do: "night", hours: 24 }]).flat());
     if (d() < odd / 3) out.push({ do: "ghost", picks: d() < 0.5 });
     if (d() < odd / 4) out.push({ do: "neighbour" });
     if (clocks && d() < (off ? 0.3 : 0.06)) out.push({ do: "clock", hours: (off = !off) ? [24 * 365, 24 * 40, 30, -30, -24 * 40, -24 * 900][n(6)]! : 0 });
@@ -271,6 +278,10 @@ class Folder {
   readonly strangers = new Map<string, Uint8Array>();
   /** There, and not shown until then. */
   hidden = { names: new Set<string>(), until: 0 };
+  /** On its way to this computer, and there then. */
+  readonly coming = new Map<string, number>();
+  /** Who put it there when it wasn't to be seen there. */
+  readonly by = new Map<string, Set<number>>();
   /** Can't be read until then, and since when. */
   readonly shut = new Map<string, { until: number; since: number; stays?: boolean }>();
   /** Damage that passes: what is there again then, and `v`, while nobody put anything else there. `empty`: it was never bad. */
@@ -296,7 +307,7 @@ class Folder {
   readonly bucket: boolean;
   /** Over the real folder store: what is on the disk is all there is, and this says what should be. */
   readonly real: boolean;
-  constructor(public root: string, drive = false) {
+  constructor(public root: string, drive = false, private readonly slow = false) {
     this.id = `${++Folder.n}`;
     if (drive) this.cloud = { all: new Map(), way: [], had: new Set() };
     this.bucket = basename(dirname(root)) === "bucket";
@@ -306,7 +317,7 @@ class Folder {
   }
   /** `there`: the store wrote it itself. */
   set(name: string, bytes: Uint8Array, at: number, there = false) {
-    this.hidden.names.delete(name);
+    this.hidden.names.delete(name), this.coming.delete(name);
     if (!this.shut.get(name)?.stays) this.shut.delete(name);
     this.all.set(name, { bytes, at, v: ++Folder.n });
     this.send(name, bytes);
@@ -322,7 +333,7 @@ class Folder {
   private send(name: string, bytes?: Uint8Array) {
     if (!this.cloud) return;
     const last = this.cloud.way.findLast((x) => x.name === name)?.due ?? 0;
-    this.cloud.way.push({ name, due: Math.max(last, this.time + dice(++Folder.n)() * 5 * DAY), ...(bytes ? { bytes } : {}) });
+    this.cloud.way.push({ name, due: Math.max(last, this.time + dice(++Folder.n)() * (this.slow && !name.startsWith("key") ? 25 : 5) * DAY), ...(bytes ? { bytes } : {}) });
   }
   time = 0;
   close(name: string, until: number, since: number, stays?: boolean) {
@@ -343,7 +354,7 @@ class Folder {
       else if (now > x.until) this.heals.delete(name), this.set(name, x.bytes, this.all.get(name)?.at ?? x.since);
   }
   del(name: string) {
-    this.all.delete(name);
+    this.all.delete(name), this.by.delete(name);
     this.send(name);
     this.shut.delete(name);
     if (!this.bucket) rmSync(join(this.root, name), { force: true });
@@ -391,6 +402,8 @@ interface Owed {
 }
 interface Home {
   id: number;
+  /** Those whose folder this one is a copy of: what they knew by then it knows. */
+  line?: number[];
   dir: string;
   rows: Row[];
   files: Map<string, Buffer>;
@@ -508,7 +521,7 @@ export class Life {
   private readonly checked = new Map<string, string>();
   private deleting?: { home: Home; key: BackupKey };
   /** As who looks sees it: `now`, without what can't be read just now; `long`, with what only can't be read, for as long as that is no loss. */
-  private eyes: "all" | "now" | "long" = "all";
+  private eyes: "all" | "now" | "known" = "all";
   /** Every entry ever said, by its number: what may fill a hole. */
   private readonly ever = new Map<number, Map<string, string>>();
   /** Everything a home was told of a place: `day <when>`, `file <path>`. */
@@ -520,6 +533,7 @@ export class Life {
   /** Every night there was, by when its backup was made. */
   private readonly nights = new Map<string, Omit<Truth, "first">[]>();
   private drive = false;
+  private slowly = false;
   /** Nights a passphrase that was replaced still opens the place. */
   private readonly stale = new Map<string, number>();
   /** The computer that was given up may have done something since. */
@@ -540,7 +554,7 @@ export class Life {
   /** What a config calls the folder. */
   private readonly wheres = new Map<string, Where>();
   private newFolder(root: string): Folder {
-    const f = new Folder(root, this.drive && basename(dirname(root)) === "disk0");
+    const f = new Folder(root, this.drive && basename(dirname(root)) === "disk0", this.slowly);
     f.time = this.now;
     return f;
   }
@@ -601,6 +615,8 @@ export class Life {
       act(f, [name, bytes], async (f) => {
         if (fault?.kind === "full" && !name.startsWith("key")) throw new StoreError("full", "made up");
         await bare?.put(name, bytes);
+        const anew = !(fault?.kind === "late" ? f.old.some((x) => x.name === name) : f.all.has(name)) || f.hidden.names.has(name);
+        if (anew && this.deleting) f.by.set(name, new Set([...(f.by.get(name) ?? []), this.deleting.home.id]));
         f.set(name, new Uint8Array(bytes), this.now, Boolean(bare));
       });
     const del = (f: Folder | undefined, name: string, bare?: PieceStore) =>
@@ -690,10 +706,10 @@ export class Life {
   private open(f: Folder, name: string, key: BackupKey): { plain?: Buffer; list?: Backup } | undefined {
     let x = f.all.get(name);
     const shut = f.shut.get(name);
-    if (shut && (this.eyes === "now" || (this.eyes === "long" && this.now - shut.since > LONG))) return undefined;
-    if (this.eyes === "long" && x && !x.bytes.length) {
+    if (shut && this.eyes === "now") return undefined;
+    if (this.eyes === "known" && x && !x.bytes.length) {
       const was = f.heals.get(name);
-      if (was?.empty && was.v === x.v && this.now - was.since < LONG) x = { ...x, bytes: was.bytes, v: -x.v };
+      if (was?.empty && was.v === x.v) x = { ...x, bytes: was.bytes, v: -x.v };
     }
     if (!x) return undefined;
     const as = `${x.v < 0 ? "was " : ""}${key.name.toString("base64")} ${f.id} ${name}`;
@@ -732,9 +748,8 @@ export class Life {
     return Boolean(t && t.rows.length <= h.rows.length && t.rows.every((r, i) => (i < t.rows.length - 1 && (r.hole || h.rows[i]!.hole)) || is(h.rows[i]!) === is(r)));
   }
   /** The keeping rule, said once more in other words. */
-  /** Half a year, in nights this one really made: one that isn't its own goes for no clock, right or wrong. */
-  private longSeen = (name: string) => (this.seen.nights ?? 0) - (this.met.get(name) ?? Infinity) >= LONG / (5 * DAY) - 1;
-  private readonly met = new Map<string, number>();
+  /** It put this there itself, or one did whose folder it is a copy of. */
+  private isBy = (f: Folder, name: string, h: Home) => [h.id, ...(h.line ?? [])].some((id) => f.by.get(name)?.has(id));
   private mustStay(lists: { name: string; b: Backup }[]): Set<string> {
     const at = (x: { b: Backup }) => Date.parse(x.b.at);
     const stay = new Set<string>(lists[0] ? [lists[0].name] : []);
@@ -751,7 +766,7 @@ export class Life {
   /** Said when the job ends: what is thrown here would be taken for the place's own trouble. */
   private mayGo(f: Folder, name: string): void {
     const eyes = this.eyes;
-    this.eyes = "long";
+    this.eyes = "known";
     try {
       this.shouldGo(f, name);
     } catch (e) {
@@ -770,12 +785,10 @@ export class Life {
     const { home, key } = this.deleting!;
     const lists = this.lists(f, key);
     if (name.startsWith("m/")) {
-      const wrote = this.truths.get(`${f.id} ${name}`)?.first; // what it kept of its own tells it as well
-      const x = lists.find((l) => l.name === name) ?? (wrote?.writer === readConfig(home.dir)!.writer ? { name, b: wrote } : undefined);
+      must(this.isBy(f, name, home), 3, `deleted ${name}, which it didn't write itself`);
+      const x = lists.find((l) => l.name === name) ?? { name, b: this.truths.get(`${f.id} ${name}`)!.first }; // what it kept of its own tells it as well
       f.thinned.add(name);
-      if (!x) return must(this.longSeen(name), 3, `deleted ${name}, and all that is known is that it can't be read`);
-      if (x.b.writer !== readConfig(home.dir)!.writer) return must(this.longSeen(name), 3, `deleted ${name}, which it didn't write itself`);
-      const own = (l: { b: Backup }) => l.b.writer === x.b.writer;
+      const own = (l: { name: string }) => this.isBy(f, l.name, home) || this.went.includes(l as (typeof this.went)[number]);
       // Which ones go was decided before the first of them went.
       const newest = (a: { name: string }, b: { name: string }) => (a.name < b.name ? 1 : -1);
       const all = [...lists, ...(lists.includes(x) ? [] : [x]), ...this.went].filter(own).sort(newest);
@@ -787,7 +800,8 @@ export class Life {
       this.count("cleared");
       return;
     }
-    if (!this.good(f, name, key)) return;
+    must(name.startsWith("f/") || this.isBy(f, name, home), 3, `deleted ${name.slice(0, 12)}, which it didn't write itself`);
+    if (!this.good(f, name, key)) return must(!name.startsWith("f/") || this.isBy(f, name, home) || this.under(f, name.split("/")[1]!).some((n) => n !== name && this.good(f, n, key)), 3, `deleted words that can't be read, and nothing stands for them`);
     if (name.startsWith("f/")) {
       must(!name.startsWith(FORGETS) || !this.good(f, name, key), 3, "deleted what was forgotten: it holds for as long as the place is there");
       const entry = name.split("/")[1]!;
@@ -802,11 +816,14 @@ export class Life {
     const of = lists.find(({ name: l, b }) => allOf(b).includes(name) && !this.unput.has(l)); // the place said it had the new one
     must(!of, 3, `deleted a piece that ${of?.name} needs`);
     if (this.unput.size) f.touched.add(name);
-    // One that doesn't show yet named it: whatever becomes of the others, it has to be made whole again (rule 2).
-    // So for one that is gone for some days.
-    if ([...f.heals].some(([n, x]) => LIST.test(n) && !f.all.has(n) && this.truths.get(`${f.id} ${n}`)?.first.log.parts.some((p) => p.piece === name) && x.bytes)) f.touched.add(name);
-    // And for one that can't be read these days: a night can't write it again before it can.
-    if ([...f.hidden.names, ...f.shut.keys()].some((n) => LIST.test(n) && this.open(f, n, key)?.list?.log.parts.some((p) => p.piece === name))) f.touched.add(name), this.count("needed unseen");
+    // One that can't be seen or read these days needs it. Its own it knows by heart; of another's it can know nothing, and one way is left for it to go:
+    // it put the very same there itself while the first was still on its way (backup.md "Known limits").
+    for (const n of [...[...f.heals.keys()].filter((n) => !f.all.has(n)), ...f.hidden.names, ...f.shut.keys()]) {
+      const b = LIST.test(n) ? (this.open(f, n, key)?.list ?? this.truths.get(`${f.id} ${n}`)?.first) : undefined;
+      if (!b || !allOf(b).includes(name)) continue;
+      must(!this.isBy(f, n, home), 3, `deleted a piece that ${n} needs, which it wrote itself and can't see just now`);
+      f.touched.add(name), this.count("needed unseen");
+    }
   }
 
   /** The place this home's backups go to gives all it is made of, just now. */
@@ -1697,7 +1714,6 @@ export class Life {
     must(made && allOf(made).every((p) => this.good(f, p, key) || (f.touched.has(p) && (had.has(p) || this.late))), 5, "a night is called good, and it isn't in the place");
     h.refused = 0;
     this.count("nights");
-    for (const n of f.all.keys()) if (LIST.test(n) && !this.met.has(n)) this.met.set(n, this.seen.nights!);
     const s = readStatus(h.dir);
     must(s.last?.name === r.name && !s.trouble, 5, "a night that worked isn't the last one");
     const skipped = this.truths.get(`${f.id} ${r.name}`)?.first.skipped?.length ?? 0;
@@ -1719,7 +1735,8 @@ export class Life {
     this.home ??= this.newHome();
     const h = this.home;
     this.now += 60_000;
-    for (const f of this.folders.values()) if (f.hidden.names.size && this.now > f.hidden.until) f.hidden.names.clear(), (this.wasHurt = true);
+    for (const f of this.folders.values()) if (f.hidden.names.size && this.now > f.hidden.until) [...f.hidden.names].forEach((n) => f.coming.has(n) || f.hidden.names.delete(n)), (this.wasHurt = true);
+    for (const f of this.folders.values()) for (const [n, at] of [...f.coming]) if (this.now > at) f.coming.delete(n), f.hidden.names.delete(n), (this.wasHurt = true), this.count("arrived later");
     for (const f of this.folders.values()) f.pass(this.now), (f.open = new Set([...this.shown].filter((x) => this.opens(f, x) || (f.out && f.open?.has(x))))); // what was spoilt for a moment was in before
     const before = new Set([...this.folders.values()].flatMap((f) => [...(f.known.get(h.id) ?? [])].map((x) => `${f.id} ${x}`)));
     let clean = false;
@@ -1884,7 +1901,7 @@ export class Life {
         renameSync(h.copy.dir, h.dir);
         Object.assign(h, { ...h.copy, dir: h.dir, copy: undefined, linked: false, soon: [] });
         // Without its key it is a new one to what it had there.
-        if (!readConfig(h.dir)) h.id = ++this.n;
+        if (!readConfig(h.dir)) (h.line = [h.id, ...(h.line ?? [])]), (h.id = ++this.n);
         h.unread.clear();
         for (const f of this.folders.values()) f.known.delete(h.id);
         this.say(h, 2);
@@ -1958,6 +1975,19 @@ export class Life {
         this.count("moves");
         break;
       }
+      case "lag": {
+        const [f, key] = [this.at(h), this.keyOf(h)];
+        if (!f || f.bucket || !key || this.ghost && this.woke || existsSync(join(h.dir, "backup-work", `wrote-${readConfig(h.dir)!.on!.mark}`))) break;
+        const e = dice(1 + Math.floor(s.r * 1e9));
+        const last = readStatus(h.dir).last?.name;
+        const shown = this.lists(f, key).filter((x) => x.name === last || !last).flatMap(({ name, b }) => [name, ...allOf(b)]);
+        for (const n of [...f.all.keys()].sort()) {
+          if (!/^[mp]\//.test(n) || !OURS.test(n) || shown.includes(n) || f.hidden.names.has(n) || e() < 0.3) continue;
+          f.hidden.names.add(n), f.coming.set(n, this.now + (s.first ? (n.startsWith("m/") ? 0.6 + 0.4 * e() : 0.5 * e()) : e()) * s.days * DAY);
+        }
+        this.count("lagging drives");
+        break;
+      }
       case "restore":
         await this.restore(s.r, s.hides, s.fault, s.newest, s.holds, s.late);
         break;
@@ -2006,6 +2036,7 @@ export class Life {
       case "drive":
         if (this.folders.size) break;
         this.drive = true;
+        this.slowly = Boolean(s.slow);
         mkdirSync(join(this.root, "person"));
         symlinkSync(this.disk(0), join(this.root, "person", "Dropbox"));
         break;
@@ -2098,6 +2129,7 @@ export class Life {
     const as = (r * 1000) % 1 < 0.5 ? this.t : undefined;
     for (const [n, x] of f.all) if (!f.strangers.has(n)) to.set(n, x.bytes, as ?? x.at);
     for (const n of f.touched) to.touched.add(n);
+    for (const [n, x] of f.by) to.by.set(n, new Set(x));
     to.split = f.split;
     for (const n of f.thinned) to.thinned.add(n);
     to.out = f.out;
@@ -2111,7 +2143,7 @@ export class Life {
   /** The lists this home knows to be in its place. */
   private known(h: Home): Set<string> {
     const work = join(h.dir, "backup-work");
-    const of = (x: string) => (JSON.parse(readFileSync(join(work, x), "utf8")) as { sure?: { lists: string[] } }).sure?.lists ?? [];
+    const of = (x: string) => (JSON.parse(readFileSync(join(work, x), "utf8")) as { lists?: string[] }).lists ?? [];
     return new Set(existsSync(work) ? readdirSync(work).filter((x) => x.startsWith("read-")).flatMap(of) : []);
   }
   /** One bundle, by hand, to another computer: a new Ducter there while the old one goes on. */
@@ -2124,7 +2156,7 @@ export class Life {
     const files = new Map([...h.files].filter(([p]) => existsSync(join(dir, p))));
     if (copied) (h.copied = this.at(h)?.id ?? ""), (this.named = true);
     this.woke = true;
-    this.ghost = { id: ++this.n, dir, ...(copied ? { copied: h.copied! } : {}), rows: h.rows.map((x) => ({ ...x })), files, before: new Map(h.before), unread: new Set(), forgot: new Set([...h.forgot, ...(h.soon ?? [])]), linked: false, owed: new Map([...h.owed, ...(h.linked && !copied ? [[LINK, [{ bytes: Buffer.alloc(0), in: "" }]] as const] : [])]), told: new Map(h.told), unseen: new Set(), links: new Map(), begun: copied ? new Map([...h.begun].map(([id, x]) => [id, new Set(x)])) : new Map([...this.folders.values()].map((f) => [f.id, new Set([...f.all.keys()].filter((n) => LIST.test(n)))])), refused: 0, off: 0, stuck: 0, ...(h.words ? { words: h.words } : {}) };
+    this.ghost = { id: ++this.n, dir, ...(copied ? { copied: h.copied!, line: [h.id, ...(h.line ?? [])] } : {}), rows: h.rows.map((x) => ({ ...x })), files, before: new Map(h.before), unread: new Set(), forgot: new Set([...h.forgot, ...(h.soon ?? [])]), linked: false, owed: new Map([...h.owed, ...(h.linked && !copied ? [[LINK, [{ bytes: Buffer.alloc(0), in: "" }]] as const] : [])]), told: new Map(h.told), unseen: new Set(), links: new Map(), begun: copied ? new Map([...h.begun].map(([id, x]) => [id, new Set(x)])) : new Map([...this.folders.values()].map((f) => [f.id, new Set([...f.all.keys()].filter((n) => LIST.test(n)))])), refused: 0, off: 0, stuck: 0, ...(h.words ? { words: h.words } : {}) };
     // The one that waits to be written down went along, unless it is for a place only the other one chose.
     const next = readConfig(dir)?.ways.fresh;
     if (h.waits && next && openLock({ id: "", lock: next }, h.waits)) this.ghost.waits = h.waits;
@@ -2160,6 +2192,7 @@ export class Life {
     there.id = f.id;
     for (const [n, x] of f.all) if (!f.strangers.has(n)) there.set(n, x.bytes, x.at);
     for (const n of f.touched) there.touched.add(n);
+    for (const [n, x] of f.by) there.by.set(n, new Set(x));
     there.turns = [...f.turns];
     this.folders.set(f.root, there);
     this.say(g, 2);
@@ -2167,7 +2200,7 @@ export class Life {
     rmSync(f.root, { recursive: true, force: true });
     renameSync(aside, f.root);
     this.folders.set(f.root, f);
-    for (const [n, x] of there.all) if (!there.strangers.has(n) && !f.all.has(n)) f.set(n, x.bytes, x.at);
+    for (const [n, x] of there.all) if (!there.strangers.has(n) && !f.all.has(n)) f.set(n, x.bytes, x.at), f.by.set(n, there.by.get(n) ?? new Set());
     for (const n of base) if (!there.all.has(n)) f.touched.add(n), f.del(n);
     for (const n of there.touched) f.touched.add(n);
     for (const n of there.thinned) f.thinned.add(n);

@@ -176,6 +176,9 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 			d.st.View.Former = []protocol.OldPlace{x}
 		}
 	}
+	aside := func(over scene) scene {
+		return func(a *App, d *fakeBackup, now time.Time) { over(a, d, now); d.st.View.Aside = 1.4 * (1 << 30) }
+	}
 	at := func(b protocol.Backing) scene {
 		return func(a *App, d *fakeBackup, now time.Time) { d.put(b, nil) }
 	}
@@ -212,6 +215,8 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 		"passphrase_fresh_off":       at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Fresh: true}),
 		"passphrase_fresh_elsewhere": at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Fresh: true, Was: bkPlace("")}),
 		"on_former":                  former(on(bkPlace(""), nil), false),
+		"on_aside":                   aside(on(bkPlace(""), nil)),
+		"on_former_aside":            aside(former(on(bkPlace(""), nil), false)),
 		"on_former_same":             former(on(bkPlace(""), nil), true),
 		"places_former":              former(func(a *App, d *fakeBackup, now time.Time) { on(bkPlace(""), nil)(a, d, now); a.bk.open = "places" }, false),
 		"passphrase_anew_former":     former(at(protocol.Backing{At: "passphrase", Place: bkPlace(""), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Anew: true}), false),
@@ -729,7 +734,16 @@ func TestBackupFlawUnread(t *testing.T) {
 	scene(h, d, now, "flaws_left")
 	h.says("5 files are still missing here", "1,300 entries of your conversation and tasks couldn't come back", "If Google Drive can give them by now, Try again brings them back.")
 	scene(h, d, now, "flaws_newer")
-	h.says("A newer backup has turned up", "In Backup Disk there's one from", "It stays for half a year.")
+	h.says("A newer backup has turned up", "In Backup Disk there's one from", "It stays there: I won't clear it.")
+	// What is left there from earlier backups, and where they went before: under one fold.
+	scene(h, d, now, "on_former_aside")
+	h.says("Older backups")
+	h.lacks("is left from earlier backups")
+	h.app.bk.former = true
+	h.tt.Frame()
+	h.says("In Google Drive, 1.4 GB is left from earlier backups.", "Backups went to Backup Disk before.")
+	h.app.bk.former = false
+	scene(h, d, now, "flaws_newer")
 	if f, bad := h.app.backupFacts(d.st.View); bad || f[1] != "Backup Disk" {
 		t.Errorf("the row says %q, %v", f, bad)
 	}

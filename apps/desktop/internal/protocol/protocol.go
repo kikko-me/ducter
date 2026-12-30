@@ -5764,6 +5764,7 @@ type BackupView struct {
 	Backup Backing      `json:"backup"`
 	Left   *Left        `json:"left,omitempty"`   // whatever becomes of its backups
 	Former []OldPlace   `json:"former,omitempty"` // where they went before: only the passphrase from then opens those
+	Aside  float64      `json:"aside,omitempty"`  // bytes left there from earlier backups; only when it is a lot
 	Look   *BackupLook  `json:"look,omitempty"`
 	Broke  *BackupBroke `json:"broke,omitempty"`
 	Again  *BackupTried `json:"again,omitempty"`

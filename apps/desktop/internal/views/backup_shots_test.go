@@ -57,7 +57,7 @@ func TestBackupShots(t *testing.T) {
 			h.tt.Frame()
 		}
 		w, tall := 1000, 760
-		if p[0] == "set/flaws_all" || strings.HasPrefix(p[0], "setnames/") {
+		if p[0] == "set/flaws_all" || strings.HasPrefix(p[0], "setnames/") || strings.HasPrefix(p[0], "setformer/") {
 			tall = 1240
 		} else if name == "places_change" || strings.HasPrefix(name, "found-more") {
 			tall = 1000

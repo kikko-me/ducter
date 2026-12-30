@@ -14,15 +14,15 @@
 //                       and only shortcuts: it can go at any moment
 import { constants, Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { closeSync, constants as fsConstants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmdirSync, rmSync, statSync, type Stats } from "node:fs";
-import { access } from "node:fs/promises";
+import { appendFileSync, closeSync, constants as fsConstants, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmdirSync, rmSync, statSync, type Stats } from "node:fs";
+import { readdir } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { BackupPlace, BackupWhy, Flaws, Left, PlacePick, Some } from "@ducter/protocol/src/backup.ts";
 import { dropKey, readKeys, writeKey } from "@ducter/protocol/src/keys.ts";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import { describe, findPlaces, insides, isOurs, OUR_FOLDER, placeOf, type Found, type PlacesInput } from "./backup-places.ts";
 import { BACKUP_KEY, type BackupKey, idOf, isKeyOf, isLockOf, keyFrom, keyName, type Lock, makeLock, newMaster, readKey, readMaster, settleWays, tagOf, type Ways, wordsOf } from "./backup-keys.ts";
-import { type About, anotherAt, askAbsent, type Backup, BAD_DAYS, type Began, type BackupSource, check, clear, backAgain, clockOf, DamagedError, type Entry, forget, GoneError, isPast, lineOf, type ListCache, type Listed, type LogRow, lostFor, madeHere, NewerError, newSeen, numberOf, ours, type PieceStore, readBackup, type Seen, Shelf, type SourceFile, SPARE, UnreadError, waited, type Work, writeBackup, writerOf } from "./backup-pieces.ts";
+import { type About, anotherAt, askAbsent, type Backup, BAD_DAYS, type Began, type BackupSource, check, clear, backAgain, clockOf, DamagedError, type Entry, forget, GoneError, isPast, lineOf, type ListCache, type Listed, type LogRow, lostFor, NewerError, newSeen, numberOf, type Own, ownOf, ours, type PieceStore, readBackup, type Seen, Shelf, type SourceFile, UnreadError, waited, type Work, writeBackup, writerOf } from "./backup-pieces.ts";
 import { anewWriter, newWriter } from "./backup-writer.ts";
 import { type Bucket, bucketAt, type BucketKey, type BucketOpts, bucketStore, findBucket, folderStore, heard, StoreError, sweepFolder } from "./backup-store.ts";
 import { isClockRight, isDoubt } from "./backup-clock.ts";
@@ -31,7 +31,7 @@ import { holesIn, LEFT_OUT, leftView, type Now, readLeft } from "./left-out.ts";
 import { SCHEMA_VERSION } from "./log.ts";
 import { machineId } from "./machine.ts";
 import { type BundleItem, carried, newPassphrase, snapshotDb, someOf } from "./move-bundle.ts";
-import { moveStand, putDurable, sendLock, writeDurable } from "./move-state.ts";
+import { syncFile, moveStand, putDurable, sendLock, writeDurable } from "./move-state.ts";
 import { thisComputer } from "./this-computer.ts";
 
 export const BACKUP_FILE = "backup.json";
@@ -82,6 +82,8 @@ export interface BackupStatus {
   /** `days`: each with a try that failed. `tries`: how many in a row. */
   trouble?: { why: BackupWhy; since: string; days: string[]; tries: number };
   tried?: string;
+  /** So many bytes there are of no use to this home's own backups, and stay (`clear`). */
+  aside?: number;
   /** Of which place all this is. */
   mark?: string;
   /** What the last one had to leave out or found. `lost` and `gone` are of the place, `kept` since when something forgotten is still there. */
@@ -153,8 +155,6 @@ export interface NextPlace {
   /** Made for it before that one, and never written down. */
   retired?: string[];
   key?: BucketKey;
-  /** This Ducter made it, empty. */
-  made?: true;
   handed?: true;
   /** Written down: it is the one from here on, whatever cuts the change off. */
   ready?: true;
@@ -181,7 +181,9 @@ async function sweepNext(dataDir: string, o: EngineOpts): Promise<void> {
     const store = openWhere(n.where, n.key, o);
     const id = idOf(Buffer.from(n.master, "base64"));
     if (!(await store.list("m/")).some((x) => ours(x.name))) {
-      for (const { name } of await store.list("")) if (isKeyOf(id, name) || name === `place-${n.mark}` || name === NOTE_FILE) await store.del(name);
+      // Under a key made for it that nothing else has, and a mark of its own. The note goes with the last of them: beside anything else it may be another's.
+      for (const { name } of await store.list("")) if (isKeyOf(id, name) || name === `place-${n.mark}`) await store.del(name);
+      if ((await store.list("")).every((x) => x.name === NOTE_FILE)) await store.del(NOTE_FILE);
       if ("root" in n.where) rmdirSync(n.where.root);
     }
     noNext(dataDir);
@@ -201,7 +203,6 @@ function takeNext(dataDir: string): boolean {
     writeMaster(dataDir, Buffer.from(n.master, "base64"));
     writeBucketKey(dataDir, n.key);
     if (!n.as?.stays) forgetPlaces(dataDir);
-    if (n.made) rememberPlace(dataDir, n.mark, madeHere());
     const config: BackupConfig = n.as?.config ?? { v: 1, on: { place: n.place, where: n.where, mark: n.mark }, writer: was?.writer ?? newWriter(), began: { ...was?.began, [n.mark]: n.began }, ways: { lock: n.lock, ...(n.retired ? { retired: n.retired } : {}) }, written: true, ...formerOf(was, n.mark, readStatus(dataDir)) };
     writeConfig(dataDir, config); // before the status: that says whether there is something to leave behind
     writeStatus(dataDir, n.as?.status ?? {});
@@ -219,10 +220,10 @@ function formerOf(was: BackupConfig | undefined, mark: string, s: BackupStatus):
   const former = [...new Map(all.map((x) => [x.mark, x])).values()];
   return former.length ? { former } : {};
 }
-/** Without those whose folder somebody deleted. One on a disk that isn't here now, or that doesn't answer, is still there. */
+/** Without those that somebody emptied: the folder is there, on a disk or a share, and nothing of a backup is in it. One that isn't there says nothing, nor does one that an app may still be bringing: any folder can be such an app's. */
 async function stillThere(all: Former[]): Promise<Former[]> {
-  const is = (path: string) => access(path).then(() => true, (e: { code?: string }) => e.code !== "ENOENT");
-  const gone = await Promise.all(all.map(({ place: { kind, at } }) => kind !== "bucket" && Promise.race([is(at).then(async (there) => !there && (await is(dirname(at)))), Bun.sleep(3000).then(() => false)])));
+  const isEmpty = (at: string) => readdir(at).then((names) => !names.some((n) => /^(m|p|f|place-.*|key.*)$/.test(n)), () => false);
+  const gone = await Promise.all(all.map(({ place: { kind, at } }) => (kind === "disk" || kind === "share") && Promise.race([isEmpty(at), Bun.sleep(3000).then(() => false)])));
   return all.filter((_, i) => !gone[i]);
 }
 
@@ -244,6 +245,8 @@ export interface EngineOpts {
   redo?: () => Promise<BundleItem[]>;
   /** Said before each thing asked of the place, each try and each list too: it gets on. */
   alive?: () => void;
+  /** Whose half-written files these are: the night's that has the lock, so only it can say that one was left behind. */
+  who?: string;
   /** Test seams: before each thing asked of the place (not a list), and the place itself. */
   step?: (what: string) => Promise<void> | void;
   over?: (store: PieceStore, where: Where) => PieceStore;
@@ -273,7 +276,7 @@ export function openWhere(w: Where, key: BucketKey | undefined, o: EngineOpts = 
   let news = true;
   const alive = () => void (news && o.alive?.());
   const opts = { ...o.store, alive };
-  const bare = "root" in w ? folderStore(w.root) : key ? bucketStore(w.bucket, key, opts) : undefined;
+  const bare = "root" in w ? folderStore(w.root, o.who ? { who: o.who } : {}) : key ? bucketStore(w.bucket, key, opts) : undefined;
   if (!bare) throw new StoreError("key_refused", "no key here");
   const store = o.over?.(bare, w) ?? bare;
   const ask = (what: string) => {
@@ -340,11 +343,21 @@ function listCache(dir: string): ListCache {
       putDurable(at(e), bytes);
     },
     names: () => [...new Set(readdirSync(dir).map((f) => `m/${f.split(".")[0]}`))],
+    last: (name) => ((f) => (f ? get(join(dir, f)) : undefined))(of(name)[0]),
     drop: (name) => of(name).forEach((f) => rmSync(join(dir, f), { force: true })),
   };
 }
 export { newWriter };
-/** What this computer remembers of a place, each a shortcut that can go at any time. */
+/** What this home wrote there: a line for each, as it happens. One that was cut short in the middle is no name. */
+function wroteIn(path: string): Own {
+  const all = new Set<string>();
+  let n = 0;
+  for (const x of existsSync(path) ? readFileSync(path, "utf8").split("\n") : []) if (ours(x.slice(1))) n++, x[0] === "+" ? all.add(x.slice(1)) : all.delete(x.slice(1));
+  if (n > 2 * all.size + 1000) putDurable(path, Buffer.from([...all].map((x) => `+${x}\n`).join("")));
+  // One that is lost costs room; one taken back must hold.
+  return ownOf(all, (how, names) => (appendFileSync(path, names.map((x) => `\n${how}${x}`).join(""), { mode: 0o600 }), how === "-" && syncFile(path)));
+}
+/** What this computer remembers of a place, each a shortcut that can go at any time. What it wrote there it goes on knowing (`wroteIn`). */
 const forgetPlaces = (dataDir: string) => {
   const work = join(dataDir, BACKUP_WORK);
   if (existsSync(work)) for (const f of readdirSync(work)) if (/^(lists|read)-/.test(f)) rmSync(join(work, f), { recursive: true, force: true });
@@ -366,10 +379,12 @@ async function settleKeys(dataDir: string, mark: string, store: PieceStore, may?
   return await overKeys(dataDir, async () => {
     const c = readConfig(dataDir);
     if (!c || !isAt(c, mark)) return false; // another place has another key
-    const { opens, others } = await settleWays(store, keyOf(dataDir, c), c.ways, c.written ? may : undefined);
+    // The one they have is written down: the first one, or the one before a new one that waits for that.
+    const has = c.written || Boolean(c.ways.fresh);
+    const { opens, others } = await settleWays(store, keyOf(dataDir, c), c.ways, has ? may : undefined);
     if (others.map(tagOf).join() !== (c.ways.others ?? []).map(tagOf).join()) writeConfig(dataDir, { ...c, ways: { ...c.ways, others } });
     await leaveNote(store);
-    return opens && c.written;
+    return opens && has;
   });
 }
 /** A drive's app sends what is new, and takes away what is gone, in its own time and order. So long what was replaced stays there: in nights that made a backup. */
@@ -654,6 +669,8 @@ export type RunResult =
 class Stopped extends Error {}
 /** A night was missed. */
 export const OVERDUE = 36 * 3_600_000;
+/** So much that is left behind in a place is worth a word. */
+const ASIDE = 100_000_000;
 /** So many of the files that were there, and more than half of them, not here any more: worth a word. */
 const MANY = 10;
 
@@ -698,7 +715,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     mkdirSync(work, { recursive: true, mode: 0o700 });
     const master = keyOf(dataDir, c);
     const { where } = c.on;
-    const place = openWhere(where, bucketKey(dataDir), o);
+    const place = openWhere(where, bucketKey(dataDir), { ...o, who: c.writer });
     // A folder on this computer's own disk, or a drive's, has its time from this very clock.
     const theirs = ["bucket", "share"].includes(c.on.place.kind) && place.time ? () => place.time!() : undefined;
     if (!(await isClockRight(now, readStatus(dataDir).last?.at, { ...(o.built ? { built: o.built } : {}), ...(o.sure ? { sure: true } : {}), ...(theirs ? { other: theirs } : {}) }))) throw new PlaceError("clock_here");
@@ -708,7 +725,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     if (mark !== inUse && still()) writeConfig(dataDir, { ...c, on: { ...c.on, mark: (inUse = mark) } });
     // What is said of one disk says nothing of the other.
     const status = ((s) => (!s.mark || s.mark === mark ? s : {}))(readStatus(dataDir));
-    const shelf = await new Shelf(place, keyFrom(master), o.now, listCache(join(work, `lists-${mark}`))).open(status.last ? [status.last.name] : []);
+    const shelf = await new Shelf(place, keyFrom(master), o.now, listCache(join(work, `lists-${mark}`)), wroteIn(join(work, `wrote-${mark}`))).open(status.last ? [status.last.name] : []);
     // The same for every name, or bytes for one nobody gave: it is no place at all just now.
     if (shelf.damaged.some((x) => x.how === "damaged")) await askAbsent(place, `key-${newMark()}`);
 
@@ -751,7 +768,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     if (!r.ok) throw new PlaceError("another", r.backup.at);
     const last = { at: r.backup.at, sent: r.sent, name: r.name };
     const at = last.at;
-    const is: BackupStatus = { last, mark, tried: at, flaws: { ...status.flaws } };
+    const is: BackupStatus = { last, mark, tried: at, ...(status.aside ? { aside: status.aside } : {}), flaws: { ...status.flaws } };
     const flaws = is.flaws!;
     // Since a time that hasn't come yet, by a clock that ran ahead: nobody would hear of it until then.
     for (const k of ["since", "kept", "opens", "unread", "note"] as const) if (flaws[k] && Date.parse(flaws[k]!) > now) flaws[k] = at;
@@ -790,8 +807,10 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
       [
         "clearing",
         async () => {
-          if ("root" in where) sweepFolder(where.root, clockOf(seen, now) - SPARE);
-          const { gone, out, lost, again } = await clear({ ...w, writer: mine.writer, later, save });
+          if ("root" in where) sweepFolder(where.root, c.writer);
+          const { gone, out, lost, again, aside } = await clear({ ...w, later, save });
+          if (aside >= ASIDE) is.aside = aside;
+          else delete is.aside;
           delete flaws.again;
           if (again.files.length || again.backups.length) flaws.again = { ...(again.files.length ? { files: someOf(again.files) } : {}), ...(again.backups.length ? { backups: again.backups } : {}) };
           if (lost.length) flaws.lost = someOf(lost);
@@ -869,8 +888,6 @@ export interface Picked {
 export interface Spot {
   where: Where;
   store: PieceStore;
-  /** Made just now, so nothing can be in it that doesn't show. */
-  made?: boolean;
 }
 
 /** The folder or bucket a pick means. Nothing is made there. */
@@ -938,8 +955,7 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
     const spot = (prefix: string): Spot => ((where) => ({ where, store: openWhere(where, m.key, o) }))({ bucket: { ...m.bucket, prefix } });
     const all = (await bucketStore({ ...m.bucket, prefix: "" }, m.key, { ...o.store, ...(o.alive ? { alive: o.alive } : {}) }).folders("ducter-backup")).filter((f) => /^ducter-backup[^/]*\/$/.test(f));
     const own = async (id: string, had?: Lock): Promise<Spot> => {
-      const x = spot(PREFIX(id));
-      return { ...x, made: !all.includes(PREFIX(id)) && !(had && (await x.store.get(keyName(id, had, 1)))) };
+      return spot(PREFIX(id));
     };
     return { place: m.place, spots: all.map(spot), own, key: m.key, at: () => m.place.at };
   }
@@ -951,10 +967,8 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
     for (const dir of m.dirs)
       try {
         const root = join(dir, FOLDER(id));
-        const made = !existsSync(root);
-        if (made) mkdirSync(root, { mode: 0o700 });
-        // In a drive's folder it can be there all the same, and come down later.
-        return { where: { root }, store: openWhere({ root }, undefined, o), made: made && m.place.kind !== "drive" };
+        if (!existsSync(root)) mkdirSync(root, { mode: 0o700 });
+        return { where: { root }, store: openWhere({ root }, undefined, o) };
       } catch (e) {
         last = e; // Google's own top levels take nothing: the next one
       }
@@ -1047,20 +1061,21 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     // When it began there before still counts. Its number only as far as there is one: in a folder made anew they start again.
     const top = newest ? numberOf(newest.name) : 0;
     const then = was.began?.[mark];
-    const began: Began = { n: Math.min(top, then?.n ?? top), at: then?.at ?? now };
-    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer: me, began: { ...was.began, [mark]: began }, ways, written: !passphrase, ...(was.came ? { came: was.came } : {}), ...formerOf(was, mark, readStatus(dataDir)) };
-    const made = !mine && Boolean(spot.made);
     const had = readStatus(dataDir);
+    // It goes on under its name only where its own last one is. Anywhere else numbers begin again, or some of its own are still on their way: two of one name would be one file.
+    const goes = stays && newest && had.last && numberOf(newest.name) >= numberOf(had.last.name);
+    const as = goes ? was : anewWriter(was, now);
+    const began: Began = goes ? { n: Math.min(top, then?.n ?? top), at: then?.at ?? now } : { n: top, at: now };
+    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer: as.writer, began: { ...as.began, [mark]: began }, ways, written: !passphrase, ...(was.came ? { came: was.came } : {}), ...formerOf(was, mark, had) };
     const status: BackupStatus = { mark, ...(newest ? { last: { at: newest.b.at, sent: 0, name: newest.name } } : {}), ...(stays && had.flaws ? { flaws: had.flaws } : {}) };
     await sweepNext(dataDir, o);
     if (at.key) {
       // Killed between the two, a night would go to one bucket with the other's key.
-      writeDurable(join(dataDir, BACKUP_NEXT), { place, where, mark, began, master: key.toString("base64"), lock: ways.lock, key: at.key, ready: true, ...(made ? { made } : {}), as: { config, status, stays } } satisfies NextPlace);
+      writeDurable(join(dataDir, BACKUP_NEXT), { place, where, mark, began, master: key.toString("base64"), lock: ways.lock, key: at.key, ready: true, as: { config, status, stays } } satisfies NextPlace);
       await nowNext(dataDir);
     } else {
       if (!stays) forgetPlaces(dataDir);
       writeConfig(dataDir, config);
-      if (made) rememberPlace(dataDir, mark, madeHere());
       writeBucketKey(dataDir, undefined);
       noNext(dataDir);
       writeStatus(dataDir, status);
@@ -1084,8 +1099,8 @@ async function newPlace(dataDir: string, at: Spots, o: EngineOpts, begins: Forme
   const [master, passphrase, mark] = [newMaster(), newPassphrase(), newMark()];
   const lock = makeLock(master, passphrase, 1);
   await sweepNext(dataDir, o);
-  const { where, store, made } = await at.own(idOf(master));
-  const next: NextPlace = { place: { ...at.place, at: at.at(where) }, where, mark, began: { n: 0, at: (o.now ?? Date.now)() }, master: master.toString("base64"), lock, ...(at.key ? { key: at.key } : {}), ...(made ? { made } : {}) };
+  const { where, store } = await at.own(idOf(master));
+  const next: NextPlace = { place: { ...at.place, at: at.at(where) }, where, mark, began: { n: 0, at: (o.now ?? Date.now)() }, master: master.toString("base64"), lock, ...(at.key ? { key: at.key } : {}) };
   const { place } = next;
   writeDurable(join(dataDir, BACKUP_NEXT), { ...next, dropped: true } satisfies NextPlace);
   try {
