@@ -64,6 +64,8 @@ export interface ArmInput {
   wakes?: "task";
   /** Where in the Log the person asked for it (D1229). */
   said?: number;
+  /** D1253: the task set it itself: it may end it. */
+  setBy?: "task";
   /** D297: the timer is a wait on the agent's usage limit (core/src/limits.ts). */
   limit?: Bodies["waiter"]["limit"];
   check?: CheckSpec;
@@ -617,6 +619,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       if (input.limit && body.wakes === "task") body.limit = input.limit;
       if (input.held) body.held = true;
       if (input.said) body.said = input.said;
+      if (input.setBy) body.setBy = input.setBy;
       if (input.unmetSays?.trim()) body.unmetSays = clip(input.unmetSays.trim(), 160);
       log.append({ stream: "channel", origin: "waiter", kind: "waiter", body });
       return body;

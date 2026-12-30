@@ -883,7 +883,7 @@ export function createWork(o: WorkOptions): Work {
       // nudge, a compaction, a restart's re-run) re-arms it instead of starting a second cadence
       // (seen live: three timers 3 and 12 min apart, so a "45 min" review ran every few minutes).
       const before = waiters.views().filter((v) => v.taskId === taskId && v.wakes === "task" && !v.limit && kindOf(v) === "timer");
-      const w = waiters.arm({ reason, taskId, at: new Date(at).toISOString(), wakes: "task" });
+      const w = waiters.arm({ reason, taskId, at: new Date(at).toISOString(), wakes: "task", setBy: "task" });
       for (const v of before) waiters.cancel(v.waiterId, { by: "task", replacedBy: w.waiterId });
       return {
         ok: true,
@@ -962,6 +962,7 @@ export function createWork(o: WorkOptions): Work {
         ...(a.untilISO ? { until: a.untilISO } : {}),
         ...(a.unmetSays && a.check?.failWhen ? { unmetSays: String(a.unmetSays) } : {}),
         ...(said ? { said } : {}),
+        ...(ctx.role === "task" ? { setBy: "task" as const } : {}),
       });
       // The Log says whether it stands: one nobody asked for since the person's Stop is held as it is set (D1229).
       const on = waiters.views().some((v) => v.waiterId === w.waiterId);
@@ -1037,11 +1038,17 @@ export function createWork(o: WorkOptions): Work {
   mcp.register(
     "task",
     "wait_cancel",
-    "End a wait of your own that can't come true any more, or that you no longer need.",
+    "End a wait you set yourself that can't come true any more, or that you no longer need.",
     { type: "object", properties: { waiterId: { type: "string" } }, required: ["waiterId"] },
     async (a: { waiterId: string }, ctx) => {
-      const own = waiters.views().some((v) => v.waiterId === a.waiterId && v.state === "armed" && !!ctx.taskId && wakesTask(v, ctx.taskId));
-      return own ? { ok: waiters.cancel(a.waiterId, { by: "task" }) } : { ok: false, error: "No wait of yours with that id is waiting." };
+      const w = waiters.views().find((v) => v.waiterId === a.waiterId && v.state === "armed" && !!ctx.taskId && v.taskId === ctx.taskId);
+      const no = (error: string) => ({ ok: false, error: `${error} Nothing was ended.` });
+      if (!w) return no("No wait of this task with that id is waiting.");
+      if (w.limit) return no("That wait is for your usage limit to come back, not one you set.");
+      if (w.decisionId) return no("That wait belongs to a question the user was asked.");
+      if (w.setBy !== "task" || w.routineId) return no("You didn't set that wait yourself. If it can't come true any more, say so in your report.");
+      waiters.cancel(w.waiterId, { by: "task" });
+      return { ok: true, note: `Ended: "${w.reason}". Nothing looks at it any more.` };
     },
   );
   mcp.register(

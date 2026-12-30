@@ -815,7 +815,7 @@ async function onACheck(b: Boot, taskId = "swj3zc4w", brief = BRIEF) {
   await flush();
   turnEnd(b, taskId);
   await go(b, 46);
-  const c = b.core.work.waiters.arm({ reason: "构建结束", taskId, check: { argv: ["cat", "/tmp/build.output"], succeedWhen: { contains: "server=" } }, everyMs: 3 * MIN });
+  const c = b.core.work.waiters.arm({ reason: "构建结束", taskId, check: { argv: ["cat", "/tmp/build.output"], succeedWhen: { contains: "server=" } }, everyMs: 3 * MIN, setBy: "task" });
   await round(b, taskId, { rearm: false });
   return c.waiterId;
 }
@@ -870,12 +870,69 @@ test("the task ends the check its round named: its rhythm comes back, and anothe
   const end = (taskId: string) => b.core.mcp.call({ role: "task", taskId } as never, "wait_cancel", { waiterId: id });
   open(b, "tother01");
   expect(await end("tother01")).toMatchObject({ ok: false });
-  expect(await end("swj3zc4w")).toEqual({ ok: true });
+  expect(await end("swj3zc4w")).toEqual({ ok: true, note: expect.stringContaining("构建结束") });
   await round(b, "swj3zc4w", { rearm: false });
   await go(b, 1);
   expect(armed(b, "swj3zc4w").map((w) => !!w.at)).toEqual([true]); // a timer, never that look again
   await go(b, 50);
   expect(b.woke.length).toBe(3);
+});
+
+test("a check the task ended stays ended after a restart, with rounds on its rhythm since", async () => {
+  const first = boot({ core: looks({ saw: "no" }) });
+  const id = await onACheck(first);
+  await first.core.mcp.call({ role: "task", taskId: "swj3zc4w" } as never, "wait_cancel", { waiterId: id });
+  await go(first, 1);
+  await go(first, 50);
+  expect(first.woke.length).toBe(2); // a round on its timer
+  first.core.tasks.setState("swj3zc4w", "working", "hot");
+  await first.core.stop();
+  const b = boot({ dir: first.dir, clock: new FakeClock(first.clock.now()), core: looks({ saw: "no" }) });
+  await round(b, "swj3zc4w", { rearm: false });
+  await go(b, 1);
+  expect(armed(b, "swj3zc4w").map((w) => !!w.at)).toEqual([true]);
+  await go(b, 50);
+  expect(b.woke.length).toBe(1);
+});
+
+test("a task ends only a wait it set itself, and hears why not", async () => {
+  const b = boot({ core: looks({ saw: "no" }) });
+  open(b);
+  const w = b.core.work.waiters;
+  const taskId = "swj3zc4w";
+  const at = new Date(START + 60 * MIN).toISOString();
+  const end = (waiterId: string) => b.core.mcp.call({ role: "task", taskId } as never, "wait_cancel", { waiterId }) as Promise<{ ok: boolean; error?: string }>;
+  const check = { argv: ["cat", "x"], succeedWhen: { contains: "y" } };
+  const theirs = (await b.core.mcp.call({ role: "partner" } as never, "wait_for", { reason: "等构建结束", taskId, check })) as { waiterId: string };
+  const refused: [string, string][] = [
+    [w.arm({ reason: "Codex", taskId, at, wakes: "task", limit: { harness: "codex" } as never, setBy: "task" }).waiterId, "usage limit"],
+    [w.arm({ reason: "等回答", taskId, at, decisionId: "d_1", setBy: "task" }).waiterId, "question"],
+    [theirs.waiterId, "didn't set"],
+    ["w_nothing", "No wait"],
+  ];
+  for (const [id, why] of refused) {
+    const r = await end(id);
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain(why);
+    expect(r.error).toContain("Nothing was ended.");
+  }
+  expect(armed(b, taskId).length).toBe(3);
+  const own = (await b.core.mcp.call({ role: "task", taskId } as never, "wait_for", { reason: "等检查跑完", check: { ...check, argv: ["cat", "z"] } })) as { waiterId: string };
+  expect(await end(own.waiterId)).toMatchObject({ ok: true });
+  expect(armed(b, taskId).length).toBe(3);
+});
+
+test("while it asks the person no round comes about its check", async () => {
+  const b = boot({ core: looks({ saw: "no" }) });
+  await onACheck(b);
+  await onACheck(b, "tcard001");
+  const n = b.woke.length;
+  b.core.tasks.setState("swj3zc4w", "needs_you", "warm");
+  b.core.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: "d_ask1", taskId: "tcard001", question: "A or B?", goLabel: "Go", defaultOption: "hold", reversible: true } as never });
+  await go(b, 200);
+  expect(b.core.tasks.pendingDecisions("tcard001").length).toBe(1);
+  expect(b.woke.length).toBe(n);
+  for (const id of ["swj3zc4w", "tcard001"]) expect(armed(b, id).filter((w) => w.at)).toEqual([]); // nor is one waiting for their answer
 });
 
 test("the same check set again in place of the first is still its promise: after a round it comes back", async () => {

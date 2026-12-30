@@ -188,7 +188,7 @@ interface State {
   looked?: { round: number; at: number }; // D481: the round last handed to the partner to look at, and when
   endedAt?: number;
   settle?: unknown; // the timer after a turn's end
-  /** D483: its own look ended without its condition (ran out, its look can't be read, or the task ended it, D1253): the task was told and decides; Ducter never arms that look again by itself. */
+  /** D483: its own look ended without its condition (ran out, or its look can't be read): the task was told and decides; Ducter never arms that look again by itself. */
   spent?: boolean;
 }
 
@@ -285,7 +285,7 @@ export function createLoops(o: {
   const specOf = (w: Bodies["waiter"], at: number): Partial<TaskLoopBody> =>
     kindOf(w) === "timer"
       ? { everyMs: Math.max(MIN, Math.round((Date.parse(w.at ?? "") - at) / MIN) * MIN), look: undefined }
-      : { look: { ...(w.check ? { check: w.check } : {}), ...(w.event ? { event: w.event } : {}), ...(w.judge ? { judge: w.judge } : {}), ...(w.everyMs ? { everyMs: w.everyMs } : {}) } };
+      : { look: { ...(w.check ? { check: w.check } : {}), ...(w.event ? { event: w.event } : {}), ...(w.judge ? { judge: w.judge } : {}), ...(w.everyMs ? { everyMs: w.everyMs } : {}), ...(w.setBy ? { setBy: w.setBy } : {}) } };
 
   function start(taskId: string, w: Bodies["waiter"], at: number, by: TaskLoopBody["by"]): State {
     const brief = briefOf(taskId);
@@ -425,9 +425,15 @@ export function createLoops(o: {
       if (!own(w)) return;
       const taskId = w.taskId!;
       const at = Date.parse(e.ts);
-      if (w.state === "expired" || (w.state === "cancelled" && (w.cantTell || (e.origin === "task" && !w.replacedBy)))) {
+      if (w.state === "expired" || (w.state === "cancelled" && w.cantTell)) {
         const s = loops.get(taskId);
         if (s && kindOf(w) !== "timer") s.spent = true;
+        return;
+      }
+      // D1253: the task ended this check itself: it is no promise of its loop any more, after a restart either.
+      if (w.state === "cancelled" && e.origin === "task" && !w.replacedBy) {
+        const s = loops.get(taskId);
+        if (s?.b.look && s.b.state !== "ended" && JSON.stringify(s.b.look) === JSON.stringify(specOf(w, at).look)) write(s, { look: undefined });
         return;
       }
       if (w.state === "fired") {
@@ -748,7 +754,7 @@ export function createLoops(o: {
   }
   for (const [taskId, s] of loops) {
     const end = lastOwnEnd.get(taskId);
-    if (end && kindOf(end.w) !== "timer" && (end.state === "expired" || (end.state === "cancelled" && (end.w.cantTell || (end.origin === "task" && !end.w.replacedBy))))) s.spent = true;
+    if (end && kindOf(end.w) !== "timer" && (end.state === "expired" || (end.state === "cancelled" && end.w.cantTell))) s.spent = true;
     s.lastFire = firedAt.get(taskId);
     s.lastHot = hotAt.get(taskId);
     if (failsOf.has(taskId)) (s.fails = failsOf.get(taskId)!.n), (s.failWhy = failsOf.get(taskId)!.why);
