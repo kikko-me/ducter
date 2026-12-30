@@ -27,7 +27,7 @@ function home(lang: "zh" | "en" = "en", change: (b: Board) => void = () => {}) {
   A.S.welcomed = true;
   A.route = { name: "conv" };
   Object.assign(L, { group: "", find: "", source: "", tfilter: {} });
-  const f = stamped(raw, lang) as { onHand: Board; want: { working: string[]; auto: string; never: string[]; count: number; head: string } };
+  const f = stamped(raw, lang) as { onHand: Board; want: { working: string[]; auto: string; never: string[]; count: number; beside: number; head: string } };
   change(f.onHand);
   A.receive({ t: "on_hand", onHand: f.onHand } as never);
   return f.want;
@@ -42,7 +42,7 @@ describe("one reading of at work", () => {
       expect(drawn.sort()).toEqual([...want.working].sort());
       expect(drawn.sort()).toEqual(A.S.onHand!.truth!.working.map((x) => x.taskId!).sort());
       expect(headLine("")).toBe(want.head);
-      expect([wayCount(""), way().n, way().rows.length]).toEqual([want.count, want.count, want.count]);
+      expect([wayCount(""), way().n, way().rows.length]).toEqual([want.count, want.beside, want.beside]);
       expect(atHandCount()).toBe(want.count + 1); // and the one that asks
     });
 
@@ -79,7 +79,7 @@ describe("one reading of at work", () => {
     expect(autosAtWork("github.com/acme/site").map((x) => x.keep.id)).toEqual(["k01"]);
     expect(autosAtWork("github.com/acme/api")).toEqual([]);
     L.group = "g1";
-    expect([wayCount(""), way().n, way().rows.length]).toEqual([2, want.count, want.count]);
+    expect([wayCount(""), way().n, way().rows.length]).toEqual([2, want.beside, want.beside]);
     L.group = "";
   });
 

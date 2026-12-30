@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.352 - 2026-12-30
+
+<!-- whats-new
+zh: 分组里的任务在做时也留在组里，电脑和手机一样
+en: A group keeps its tasks together while they work, on every device
+-->
+
+**Groups stay together**
+- On a computer, a task used to leave its group as soon as it was working, so a subject you had put together fell apart in
+  the list on the left. A group now stays whole: while anything in it is open, it stands above **In progress** with all its
+  tasks and how many are on their way.
+- **Compact** in All tasks lists each group's work under the group's name too.
+- A review stands beside the work it reviews, in the same group.
+
 ## 0.1.351 - 2026-12-30
 
 <!-- whats-new

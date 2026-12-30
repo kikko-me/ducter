@@ -763,7 +763,7 @@ type tableSection struct {
 }
 
 // tableSections are the lines as the page is arranged (D1154): by project, or by state under the
-// overview's own three names. Sorted by change or age, or found, they are one run.
+// overview's own three names, with the groups at work between the first two (D1245). Sorted by change or age, or found, they are one run.
 func (a *App) tableSections(items []tableItem, full store.Board) []tableSection {
 	if len(items) == 0 {
 		return nil
@@ -780,9 +780,17 @@ func (a *App) tableSections(items []tableItem, full store.Board) []tableSection 
 		case rank >= signRank[signNew]:
 			return "done", a.L.T("lane.done")
 		}
+		if g := a.groupHolding(x); g != nil { // D1245: a group's work stands under its name, as in the sidebar
+			return "group:" + g.ID, g.Name
+		}
 		return "inprogress", a.L.T("sidebar.way")
 	}
-	order := map[string]int{"needs": 0, "inprogress": 1, "done": 2}
+	order := map[string]int{"needs": 0, "inprogress": 1 << 20, "done": 1<<20 + 1} // and the groups between, in the sidebar's order
+	if a.S.OnHand != nil {
+		for i, g := range a.S.OnHand.Groups {
+			order["group:"+g.ID] = 1 + i
+		}
+	}
 	var out []tableSection
 	if a.Local.BoardByProject() {
 		groups := a.lensGroups(full)

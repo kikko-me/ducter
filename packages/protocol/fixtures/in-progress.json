@@ -620,8 +620,8 @@
  "want": {
   "parts": [
    "pinned",
-   "inprogress",
    "group:g1",
+   "inprogress",
    "project:github.com/acme/api"
   ],
   "rows": [
@@ -633,15 +633,6 @@
     "tone": "failed",
     "en": "CI failed",
     "zh": "CI 未通过"
-   },
-   {
-    "id": "limits",
-    "carrier": "",
-    "project": "api",
-    "mark": "working",
-    "tone": "",
-    "en": "Tests first, then the limiter.",
-    "zh": "Tests first, then the limiter."
    },
    {
     "id": "checkout",
@@ -669,15 +660,6 @@
     "tone": "failed",
     "en": "Conflicts with main",
     "zh": "和 main 有冲突"
-   },
-   {
-    "id": "csv",
-    "carrier": "",
-    "project": "webshop",
-    "mark": "failed",
-    "tone": "failed",
-    "en": "lin asked for changes",
-    "zh": "lin 要求修改"
    },
    {
     "id": "refunds",
@@ -727,6 +709,8 @@
   ],
   "elsewhere": {
    "pinned": "pinned",
+   "limits": "group:g1",
+   "csv": "group:g1",
    "retries": "project:github.com/acme/api",
    "cache": "project:github.com/acme/api"
   },
@@ -734,6 +718,7 @@
    "round"
   ],
   "count": 13,
+  "beside": 10,
   "auto": "k_rev",
   "head": {
    "en": "12 on the way, one needs you.",
