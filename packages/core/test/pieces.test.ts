@@ -1435,3 +1435,45 @@ test("what the person said of a thing goes before the maker's word on it, and a 
   name("Tabs", "Menu", "Sync", "Print", "Fonts", "Colours");
   expect(h.pieces.isShown("t1")).toBe(false);
 });
+
+test("a home updated with long work under way: nothing is read, shown or started until something happens to a work, and then only there", async () => {
+  const t = tempDir();
+  const clock = new FakeClock(Date.parse("2026-12-20T08:00:00Z"));
+  stops.unshift(t.cleanup);
+  const ids = ["t1", "t2", "t3", "t4", "t5", "t6"];
+  const old = await boot({ dir: t.dir, clock, on: false });
+  for (const id of ids) {
+    old.open(id);
+    for (let i = 0; i < 30; i++) old.report(id, `step ${i} is in`);
+    old.rest(id);
+  }
+  await old.go(3 * 24 * HOUR, HOUR);
+  await old.core.stop();
+  const h = await boot({ dir: t.dir, clock, read: (f) => (f.list.length ? [] : all()) });
+  await h.go(24 * HOUR, 10 * MIN);
+  expect([h.facts.length, h.sent.length, h.pieces.shown()]).toEqual([0, 0, []]);
+  h.report("t2", "one more is in");
+  h.rest("t2");
+  await h.go(STOP_MS + MIN);
+  expect([h.pieces.shown(), h.facts.length, h.sent.map((s) => s.taskId)]).toEqual([["t2"], 2, ["t2"]]);
+  await h.go(10 * HOUR, 10 * MIN);
+  expect(new Set(h.sent.map((s) => s.taskId))).toEqual(new Set(["t2"]));
+});
+
+test("a home that comes back to many works that stand starts them one after the other, not all at once", async () => {
+  const t = tempDir();
+  const clock = new FakeClock(Date.parse("2026-12-20T08:00:00Z"));
+  stops.unshift(t.cleanup);
+  const ids = ["t1", "t2", "t3", "t4"];
+  const old = await boot({ dir: t.dir, clock });
+  for (const id of ids) await listed(old, id), old.rest(id);
+  await old.core.stop();
+  clock.advance(2 * 24 * HOUR);
+  const h = await boot({ dir: t.dir, clock });
+  await h.go(MIN);
+  expect(h.sent.length).toBe(1);
+  await h.go(2 * MIN);
+  expect(h.sent.length).toBe(2);
+  await h.go(6 * MIN);
+  expect(new Set(h.sent.map((s) => s.taskId))).toEqual(new Set(ids));
+});

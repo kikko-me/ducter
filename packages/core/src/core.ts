@@ -3811,8 +3811,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       telling.add(id);
       void holds.settled(id).then(() => {
         telling.delete(id);
-        if (!pieces.isShown(id) || (!agreed.lines(id).length && pieces.of(id).named)) return;
-        for (const t of works(id)) if (!agreed.hasRead(t, id)) void runner?.send(t, agreed.lines(id).length ? "(What was agreed for this work has changed: see above. Go on with what you are doing, by the page as it stands now. Nothing to answer.)" : "(This work is large: how to go about it is above. Go on with what you are doing. Nothing to answer.)", "steer", "ducter", undefined, undefined, { cause: "news", asksNothing: true }).catch((err) => console.warn(`[agreed] ${t}: ${(err as Error).message}`));
+        if (!pieces.isShown(id) || !agreed.lines(id).length) return; // how to go about large work alone comes with its next turn (api.record)
+        for (const t of works(id)) if (!agreed.hasRead(t, id)) void runner?.send(t, "(What was agreed for this work has changed: see above. Go on with what you are doing, by the page as it stands now. Nothing to answer.)", "steer", "ducter", undefined, undefined, { cause: "news", asksNothing: true }).catch((err) => console.warn(`[agreed] ${t}: ${(err as Error).message}`));
       });
     };
     /** A session is on a thing whose text it no longer has, or spoke of one without it or without the page: it gets them with this (work-engine.md §5). */

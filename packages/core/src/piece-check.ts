@@ -40,6 +40,8 @@ export const OTHER_OK_MS = 5 * MIN;
 /** Starts in an hour, and altogether, while nothing gets closed. */
 export const WAKES_HOUR = 4;
 export const WAKES_ALL = 12;
+/** Between two works started again: a home that comes back to many that stand gets them going one after the other. */
+export const APART_MS = 2 * MIN;
 /** Asked because its session couldn't be reached: it is tried again this often while the question stands. */
 export const AGAIN_MS = 60 * MIN;
 /** At rest this long over words of theirs that can't be read: only they can say whether it goes on. */
@@ -473,6 +475,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     }
     const wait = budget(taskId);
     if (wait !== undefined) return plan(taskId, wait);
+    const other = lastTold && lastTold.taskId !== taskId ? lastTold.at + APART_MS - clock.now() : 0;
+    if (other > 0) return plan(taskId, other);
     await tell(taskId, why, p, { unread, ...(why === "stopped" ? { still: rested.get(taskId) } : {}) });
   }
 
@@ -589,11 +593,13 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     await tell(taskId, "stopped", unread.length ? undefined : nextPiece(taskId), { unread, still: rested.get(taskId) });
   }
 
+  let lastTold: { taskId: string; at: number } | undefined;
   /** Handed over and not yet seen to begin. */
   const handed = new Map<string, { at: number; p?: Piece; still?: number }>();
   async function tell(taskId: string, why: "stopped" | "round", p: Piece | undefined, x: { unread: Unread; still?: number | undefined; lead?: string }) {
     if (would) return foretell(taskId, { act: "told", why, ...(p ? { piece: p.id } : {}) });
     note({ taskId, act: "told", why, moved: movedOf(taskId), ...(p ? { piece: p.id } : {}) });
+    lastTold = { taskId, at: clock.now() };
     handed.set(taskId, { at: clock.now(), ...(p ? { p } : {}), ...(x.still ? { still: x.still } : {}) });
     try {
       await o.runner()?.send(taskId, said(taskId, why, p, x.unread, x.lead), "queue", "ducter", undefined, undefined, { cause: "next" });
