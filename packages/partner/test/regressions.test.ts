@@ -245,6 +245,33 @@ describe("live-run regressions", () => {
     expect(fc.events.filter((e) => e.kind === "ai_msg")).toEqual([]);
   });
 
+  test("D1250: a message of several things: what is said after opening one of them is never dropped", async () => {
+    const { fc, partner, user } = setup(async (_i, s) => {
+      s.say("I'll update the docs.");
+      await fc.callTool("task_open", { title: "t", brief: "b", asks: ["docs to Node 22"] });
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+      s.say("For the wine: cold water and a little dish soap, blot, never rub.");
+      s.end();
+    });
+    user("the docs should say node 22, and how do I get wine out of wool");
+    await partner.idle();
+    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["For the wine: cold water and a little dish soap, blot, never rub."]);
+  });
+
+  test("D1250: an answer to the rest of the message is said even when the open named no share", async () => {
+    const rest = "好，我去看导出按钮。\n\nBrompton 的店我得先知道你在哪一片，告诉我就去查。";
+    const { fc, partner, user } = setup(async (_i, s) => {
+      s.say("我去看导出按钮。");
+      await fc.callTool("task_open", { title: "t", brief: "b" });
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+      s.say(rest);
+      s.end();
+    });
+    user("导出按钮没反应看一下，再查查哪家店能修 Brompton");
+    await partner.idle();
+    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text).join()).toContain("Brompton 的店我得先知道你在哪一片");
+  });
+
   test("handing work to an existing task: the line before task_send is the ack, filler after it is dropped", async () => {
     const { fc, partner, user } = setup(async (_i, s) => {
       s.say("我给 slugify 加上可选的分隔符参数。");

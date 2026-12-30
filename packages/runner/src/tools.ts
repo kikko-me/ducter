@@ -1,5 +1,6 @@
 // Task-role Ducter MCP tools: report_to_main and checkpoint. Core serves them at /mcp; this
 // registers the handlers. Call once at wiring time (main.ts) unless core registers its own.
+import { isLarge, LARGE_WORK, thingsOf, toldLarge } from "@ducter/protocol/src/large-work.ts";
 import { ASK_NOTE_MAX, ASKS_MAX, MEDIA_LIMITS, TASK_STEP_ACTIONS, type AskReport, type Attention, type Bodies, type BranchChanges, type EvidenceRef, type FolderSummary, type MediaRef, type Question, type RememberNote } from "@ducter/protocol";
 import type { CoreApi } from "@ducter/protocol/src/internal.ts";
 import { validateForm } from "@ducter/protocol/src/form.ts";
@@ -37,7 +38,7 @@ export const reportToMainSchema = {
     },
     handoff: {
       type: "object",
-      description: "Only when this task was opened for work a helper (a Keep with an address) was handed, and the work is outside what it takes or cannot be done: Ducter sends it back to whoever handed it over, with why. returned = it tried and sends it back; declined = out of its scope. Leave it out for a normal report.",
+      description: "Only when this task was opened for work a helper (a Keep with an address) was handed, and the work is outside what it takes or cannot be done: Ducter sends it back to whoever handed it over, with why. returned = it tried and sends it back; declined = out of its scope.",
       properties: {
         back: { type: "string", enum: ["returned", "declined"] },
         why: { type: "string", description: "Why, in one or two plain sentences, for whoever handed the work over." },
@@ -139,7 +140,7 @@ export const reportToMainSchema = {
     remember: {
       type: "array",
       maxItems: 3,
-      description: "Final reports only, and only when you learned something durable about the user (a stated preference, a convention they keep, a lasting fact about their work or people). Your partner decides what to keep; you never write to their memory. Never secrets or task plumbing.",
+      description: "Final reports only, and only when you learned something durable about the user (a stated preference, a convention they keep, a lasting fact about their work or people). Your partner decides what to keep. Never secrets or task plumbing.",
       items: {
         type: "object",
         properties: {
@@ -169,9 +170,10 @@ export function normalizeRemember(v: unknown): RememberNote[] {
 export const checkpointSchema = {
   type: "object",
   properties: {
-    text: { type: "string", description: "Your own note: where the work stands, what comes next, open questions." },
+    text: { type: "string", description: "Where the work stands, what comes next, open questions." },
     gitRef: { type: "string" },
     owns: { type: "array", items: { type: "string" }, description: "A pull request you opened or took over (owner/repo#123): its reviews, CI and pushes then wake you" },
+    things: { type: "array", items: { type: "string" }, description: "All the things large work is made of, by name" },
   },
   required: ["text"],
 } as const;
@@ -630,15 +632,19 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
     const persona = core.tasks.get(ctx.taskId)?.persona;
     // D483: what it owns, as identities (owner/repo#123); anything else isn't a PR and is left out.
     const owns = [...new Set((Array.isArray(args?.owns) ? args.owns : []).map((r: unknown) => prIdentity(String(r))).filter((r: string | undefined): r is string => !!r))].slice(0, 10) as string[];
+    // D1250: the first time what a task names is large work, it is told how to go about it. Fewer things are only kept.
+    const things = thingsOf(args?.things);
+    const first = isLarge(things) && !toldLarge(core.log.read({ stream: `task:${ctx.taskId}`, kinds: ["checkpoint"], limit: 10_000 }));
+    const how = first ? `\n\n${LARGE_WORK}` : "";
     core.log.append({
       persona,
       stream: `task:${ctx.taskId}`,
       origin: "task",
       kind: "checkpoint",
-      body: { taskId: ctx.taskId, text: String(args?.text ?? "").slice(0, 4000), gitRef: args?.gitRef ? String(args.gitRef) : undefined, ...(owns.length ? { owns } : {}) },
+      body: { taskId: ctx.taskId, text: String(args?.text ?? "").slice(0, 4000), gitRef: args?.gitRef ? String(args.gitRef) : undefined, ...(owns.length ? { owns } : {}), ...(things.length ? { things } : {}) },
     });
     const thing = typeof args?.thing === "string" ? args.thing.trim() : "";
-    if (thing && core.onThing && !core.onThing(ctx.taskId, thing)) return `Checkpoint saved, but nothing open on the list is called “${thing.slice(0, 80)}”: give its name as the list has it.`;
-    return owns.length ? `Checkpoint saved. Ducter watches ${owns.join(", ")} for you: new reviews and comments, CI finishing and pushes wake you with the news.` : "Checkpoint saved.";
+    if (thing && core.onThing && !core.onThing(ctx.taskId, thing)) return `Checkpoint saved, but nothing open on the list is called “${thing.slice(0, 80)}”: give its name as the list has it.${how}`;
+    return (owns.length ? `Checkpoint saved. Ducter watches ${owns.join(", ")} for you: new reviews and comments, CI finishing and pushes wake you with the news.` : "Checkpoint saved.") + how;
   });
 }

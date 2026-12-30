@@ -497,10 +497,12 @@ button with nine dots). A question from one also stands under **Needs you** in T
 
 ## Groups
 
-When you ask for one piece of work in several parts ("redo the sign-in page: first the form, then
-the SMS code, then the tests, one after another"), your partner opens a task for each part and keeps
-them together as a **group**: one card with the group's name, how far along it is ("1 of 3 done"),
-and the parts in order.
+One piece of work is one task, however large it is and however many steps you name ("redo the sign-in
+page: first the form, then the SMS code, then the tests"): it takes them in your order. If you would
+rather have separate tasks, say so.
+
+Tasks you want to see together go in a **group**: one card with the group's name, how far along it is
+("1 of 3 done"), and its tasks in order.
 
 Parts that work in the same folder run **one after another**: the next one waits **In line** and
 starts by itself when the one before it is done, carrying on from its work. Parts that don't share

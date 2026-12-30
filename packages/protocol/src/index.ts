@@ -979,7 +979,7 @@ export interface Bodies {
     ui?: import("./rich.ts").RichUi[];
   };
   /** D483: owns: what the task declared it owns outside ("owner/repo#123"), so news about it wakes it (core/src/owned.ts). */
-  checkpoint: { taskId: string; text: string; gitRef?: string; owns?: string[] };
+  checkpoint: { taskId: string; text: string; gitRef?: string; owns?: string[]; /** D1250: the things its work is made of, as the task sees them now (the whole list each time). Never says that one is done. */ things?: string[] };
   /**
    * D483: news about a PR a task owns, as told to it (its comments, reviews, CI's end, a push, merged
    * or closed, another task's report naming it), and what was told up to then (`seen`: the cursor a

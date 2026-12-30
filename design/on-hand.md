@@ -805,8 +805,8 @@ each part saying where it waits; with nothing on the board and nothing in line, 
 
 Several tasks that are one piece of work (登录页重做 in three tasks) stand as **one card** in the state
 section of their most urgent part; a stopped line stands in 待你处理 and counts as one thing that needs
-you. The partner makes a group when it splits a request (`task_open` `group`) or when the person says
-"把这几件放一起" (`task_group`); on the web the selection bar offers **放进一个分组 / Put in a group**.
+you. The partner makes a group when the person says "把这几件放一起" (`task_group`), never by itself: one
+goal told in steps is one task (D1250; before, it opened a task per part in line); on the web the selection bar offers **放进一个分组 / Put in a group**.
 Nothing is filed by hand first. A group shows from two parts; counts stay per task; while finding,
 and in the rail beside an opened task, its tasks are rows of their own.
 

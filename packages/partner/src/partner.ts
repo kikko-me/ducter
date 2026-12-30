@@ -270,6 +270,8 @@ interface TurnState {
   acked?: boolean; // an ack went out this turn
   /** #268: task_open's own answer said "write nothing more": after the ack, no line (a question still gets out, D120). */
   silentAfterAck?: boolean;
+  /** D1250: the turn's only task_open named exactly one thing of the message as its own (`asks`): there are others, so no line after the ack is dropped. */
+  several?: boolean;
   openAcked?: boolean; // D512: a task_open's ack went out this turn (a later open says nothing of its own)
   looked?: boolean; // D380: a quick web look went out this turn (a short line after it is filler)
   handed?: boolean; // D385: to-dos were handed over after a line was said this turn (a short line after it repeats it)
@@ -1054,10 +1056,11 @@ function carriedTask(c: Carried, title: unknown, take: boolean): Carried["tasks"
 
 /** D1198: what the partner added, a line each. */
 const factsText = (x: unknown) => (typeof x === "string" ? [x] : Array.isArray(x) ? x.filter((f): f is string => typeof f === "string") : []).map((f) => f.trim()).filter(Boolean).join("\n");
-const OPENED_NOTE = "Task opened. It reports back on its own. Your turn is done: write nothing more and call nothing else (no wait_until for it, no checking on it), except keep_going on it when the user asked to keep at it until something holds (\"一直修到 CI 绿\").";
+const REST_NOTE = "Read their message once more: each other thing it asks that has no task, answer or question from you yet gets one now (a question as a question), and only that is written.";
+const OPENED_NOTE = `Task opened. It reports back on its own: nothing more about it and no checking on it (no wait_until). ${REST_NOTE} Nothing left: write nothing more, not that it is running, and call nothing else, except keep_going on it when the user asked to keep at it until something holds ("一直修到 CI 绿").`;
 /** D360: a part of a split, opened or held: the other parts are opened in the same turn. */
 /** D395: the clone line went out by code under the ack. */
-const CLONE_NOTE = "Task opened. No computer had this repository, so Ducter clones it first and already told the user so in one line under your ack. Your turn is done: write nothing more and call nothing else.";
+const CLONE_NOTE = `Task opened. No computer had this repository, so Ducter clones it first and already told the user so in one line under your ack. ${REST_NOTE} Nothing left: write nothing more, not that it is running, and call nothing else.`;
 /** D395: the person asked for care ("仔细", "carefully"): the brief asks the task to check its work. */
 const CAREFUL_BRIEF =
   "\n\nThe user asked for this to be done carefully: before you report, check the work (build it, run the tests that cover what you changed, look at the result the way the user would) and say in the report what you checked and what you couldn't.";
@@ -1103,7 +1106,7 @@ const askList = (v: unknown): string[] =>
 const asksBrief = (words: string[]): string =>
   words.length < 1
     ? ""
-    : `\n\nThe things asked (the user sees each under their message, each ticking off on its own):\n${words.map((w, i) => `${i + 1}. ${w}`).join("\n")}\nIn report_to_main, give each one's state in \`asks\`, in this order, with a short note of what came of it (the answer, "added", "PR opened"). A progress report with \`asks\` ticks off the ones already done while you go on.`;
+    : `\n\nWhat is yours of their message (the user sees each under it, each ticking off on its own; anything else in it is taken care of elsewhere):\n${words.map((w, i) => `${i + 1}. ${w}`).join("\n")}\nIn report_to_main, give each one's state in \`asks\`, in this order, with a short note of what came of it (the answer, "added", "PR opened"). A progress report with \`asks\` ticks off the ones already done while you go on.`;
 /** D67 (2): when a reversible ask's default applies if the model names no time. */
 const ASK_DEFAULT_MINUTES = 10;
 const generatedAck = (lang: LangTag | undefined, title: string) => said(lang, "ack", { title });
@@ -2252,13 +2255,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       continueJob(turn, late, appendAck(turn, p).jobId);
       return;
     }
+    // D1250: a line after the ack is taken for filler only when it is one paragraph and asks nothing: an answer to the
+    // rest of their message was dropped here ("好，我去看…\n\nBrompton 的店我需要知道你在哪"). OPENED_NOTE says how to write one.
+    const filler = !turn.several && !/\n\s*\n/.test(p.trim()) && !/[?？]/.test(p);
     // Silence after the ack (live: "Task opened.", "任务已开。" right after it). With a
     // single ask in the turn, a short line after the ack that asks nothing is dropped.
-    if (turn.acked && turn.userTexts.length <= 1 && !turn.lastOpenFailed && p.trim().length < 200 && !/[?？]/.test(p)) return;
+    if (turn.acked && filler && turn.userTexts.length <= 1 && !turn.lastOpenFailed && p.trim().length < 200) return;
     // #268: task_open's answer said "write nothing more": after the ack, drop the line whatever its
     // length (a 218-character English line got out under a Chinese ack). A question still gets out:
     // D120 lets one ask stand when the partner can't act without guessing.
-    if (turn.acked && turn.silentAfterAck && turn.userTexts.length <= 1 && !turn.lastOpenFailed && !/[?？]/.test(p)) return;
+    if (turn.acked && filler && turn.silentAfterAck && turn.userTexts.length <= 1 && !turn.lastOpenFailed) return;
     // D380: the same after a quick web look (live, haiku: "I'm still checking…"): its answer comes.
     if (turn.looked && turn.userTexts.length <= 1 && p.trim().length < 200 && !/[?？]/.test(p)) return;
     // D385: the same after a hand-over that already had its line (eval, haiku: "好，#366 也加进去了" then "已加进去了").
@@ -3999,7 +4005,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // Said by the code, once, in the user's language (eval: haiku ended its turn on the tool's
     // note 1 of 1 times instead of writing the line it asked for).
     tellUser(said(userLang() ?? NO_WORDS_YET, "kindFirst", { fast, smart }));
-    return `Task opened. Ducter already told the user in one line that errands like this go to ${fast} by default (faster, keeping ${smart} and its limit for harder work) and that they can say to change it. Your turn is done: write nothing more and call nothing else.`;
+    return `Task opened. Ducter already told the user in one line that errands like this go to ${fast} by default (faster, keeping ${smart} and its limit for harder work) and that they can say to change it. ${REST_NOTE} Nothing left: write nothing more, not that it is running, and call nothing else.`;
   };
   /**
    * D379: what the person said earlier and never saved decided who does this task. Ducter asks once,
@@ -4029,7 +4035,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       };
       core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
     }
-    return `Task opened. It went to ${agent}, not ${harnessName(w.said.harness)}, because the user said earlier "${quote}" (never saved as a rule). ${asked ? "They were asked about keeping it before" : "Ducter already asked them once, with a card under your ack, whether to keep it as a rule"}. Your turn is done: write nothing more and call nothing else (no rule_save: their answer on the card keeps it).`;
+    return `Task opened. It went to ${agent}, not ${harnessName(w.said.harness)}, because the user said earlier "${quote}" (never saved as a rule). ${asked ? "They were asked about keeping it before" : "Ducter already asked them once, with a card under your ack, whether to keep it as a rule"}. ${REST_NOTE} Nothing left: write nothing more, not that it is running, and call nothing else (no rule_save: their answer on the card keeps it).`;
   };
   // D1198: what a task is told has two voices. The person's words come from the Log, whole; the
   // partner's own go beside them as a note marked as its own (protocol/src/marked-note.ts).
@@ -4073,7 +4079,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   tools.register(
     "partner",
     "task_open",
-    "Open a task: a separate working session in its own place (repo, folder, browser) for anything that needs a place, writes, or takes more than ~10s. A follow-up on a task's work (the same errand or goal, builds on what it found or changed, needs its sign-ins, files or branch) is NOT a new task: task_send it to that task, even when done; it keeps its session, place and agent. Open a new task only for separate work, or when the user asks for a new one; if it must build on an unmerged task branch, set place.baseBranch to that branch. Write the one-sentence ack BEFORE calling this. Fill the fields in this order: title, name, checks (only for a review or test of another task), kind, needs (only when it needs something of a computer), place ({\"kind\":\"none\"} when it has none), then facts last: the task starts as soon as its title and place are written. The user's words of this turn go to it by themselves. " +
+    "Open a task: a separate working session in its own place (repo, folder, browser) for anything that needs a place, writes, or takes more than ~10s. A follow-up on a task's work (the same errand or goal, builds on what it found or changed, needs its sign-ins or its unmerged branch) is NOT a new task: task_send it to that task, even when done; it keeps its session, place and agent. Open a new task only for separate work, or when the user asks for a new one; if it must build on an unmerged task branch, set place.baseBranch to that branch. Write the one-sentence ack BEFORE calling this. Fill the fields in this order: title, name, checks (only for a review or test of another task), kind, needs (only when it needs something of a computer), place ({\"kind\":\"none\"} when it has none), then facts last: the task starts as soon as its title and place are written. The user's words of this turn go to it by themselves. " +
       'Choose place {"kind":"browser"} when the work happens on the web: looking something up, checking or reading a page or site, comparing products, filling a form. Codex and Claude Code tasks work in the user\'s own Chrome with their own browser tools (signed in as the user, in a window of their own) and never sign in, submit, post or pay without the user\'s Go; otherwise the task uses Ducter\'s own browser, which keeps its sign-ins between tasks. Any Codex task can also operate apps on this Mac with its Computer Use; say so when a task will. ' +
       "A browser task never signs in, submits, posts, buys, or pays by itself (it knows; don't tell it): it stops and asks. To buy or book (a ticket, a cart): one task with needs.buy (what a task found: task_send it); it stops at the checkout with one card and the user pays with their own tap." +
       "Returns at once; the task reports back on its own. Never wait on it.",
@@ -4081,7 +4087,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       type: "object",
       properties: {
         asks: { type: "array", items: { type: "string" }, description: "Set it whenever the message asks for two or more separate things (even when each gets its own task): the ones THIS task does, each in the user's own short words; the app lists them under the message and ticks each off. One goal told in several clauses is not several things." },
-        group: { type: "string", description: "When the user lists separate parts to do in turn (\"先…然后…最后…\", \"一件做完再做下一件\"): one task per part, one short name on every part, written first. Parts in the same repo or folder run one after another, each from the one before's branch (Ducter holds the later ones): open every part now, in order. Or the exact name of one of the user's own groups (under <tasks>) when this new task is plainly more of its subject, not just the same repo." },
+        group: { type: "string", description: "Only the exact name of one of the user's own groups (under <tasks>), when this new task is plainly more of its subject, not just the same repo." },
         title: { type: "string", description: "A whole short title in the user's language (about 24 Han characters or 48 letters), naming the work; never a sentence cut off mid-clause" },
         name: { type: "string", description: TASK_NAME_FIELD },
         checks: {
@@ -4156,6 +4162,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D462: the same call twice in one turn (Codex, live in the eval: two identical task_opens,
       // two tasks on one branch) opens one task; the second gets the first's answer.
       // D1198: `facts`, never a brief to write: as a field of prose, it drew the words retold with limits added.
+      // D1250: one goal is one task: a group is only ever one the user made. Any other name would split work in line, and is dropped.
+      if (raw0?.group !== undefined && (core as { taskGroups?: TaskGroupsPort }).taskGroups?.named(core.persona.id, String(raw0.group).trim().slice(0, 40))?.by !== "you") raw0 = { ...raw0, group: undefined };
       if (raw0 && raw0.brief === undefined) raw0 = { ...raw0, brief: factsText(raw0.facts) || (typeof raw0.note === "string" ? raw0.note : "") };
       const t0 = turn;
       let handledCounted = false;
@@ -4274,7 +4282,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           t.redirectJob = early?.jobId ?? claimAck(t)?.jobId;
           return {
             ok: false,
-            error: `Not opened: this message follows task ${f.taskId} "${f.title}" (finished; a follow-up takes it up again). If it carries that work on (the same errand or goal, builds on what it found, needs its sign-ins, files or branch), task_send it there instead: it keeps its session, place and agent, and your line already said what you are doing. Only if it is separate work (or the user asked for a new one), call task_open again as it was. Say nothing about this.`,
+            error: `Not opened: this message follows task ${f.taskId} "${f.title}" (finished; a follow-up takes it up again). If it carries that work on (the same errand or goal, builds on what it found, needs its sign-ins or its unmerged branch), task_send it there instead: it keeps its session, place and agent, and your line already said what you are doing. If it is something else, even in the same repo (another bug, another small fix), or the user asked for a new one, call task_open again as it was. Say nothing about this.`,
           };
         }
       }
@@ -4353,6 +4361,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const effort = raw.effort === "high" || raw.effort === "low" ? raw.effort : undefined;
       // D426: the things this task does of what the message asked, listed in its brief and under the message.
       const askWords = askList(raw.asks);
+      if (t0) t0.several = t0.several === undefined && askWords.length === 1;
       const noted = redactSecrets(lead && args.brief.startsWith(lead.trimEnd()) ? args.brief.slice(lead.trimEnd().length).trim() : args.brief, userTexts);
       // Another agent's request with no word of the person's in the turn: the text passes on that request (D609).
       const marked = forOriginal && !told.words.length ? noMarks(noted) : markWords({ words: told.words, came: told.came, note: noted, who: partnerName() });
@@ -4573,12 +4582,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   tools.register(
     "partner",
     "task_send",
-    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when that helps. Running or finished (finished: back to work in its own session, worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). mode 'pause' is their stop: it rests until they say go on. Separate work (another bug or errand), anything after they merged its work, or a new one they ask for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
+    "Pass the user's message of this turn to a task (Ducter adds it whole), with your note beside it when that helps. Running or finished (finished: back to work in its own session, worktree, browser and sign-ins): the user's follow-up or correction, the next step of the same errand or goal, a question that needs the task's own judgment, or their ask to close or end it (it ends itself and lets go of PRs it no longer needs). mode 'end' puts it down without waking its agent (text: their reason): when they say to drop it, or it can't take a message (couldn't carry on, its agent or computer gone). mode 'pause' is their stop: it rests until their next word on it. Separate work (another bug, fix or errand, in the same repo too), anything after they merged its work, or a new one they ask for, is a new task (task_open). mode 'steer' (default) interrupts at the next safe point; 'queue' waits for its current turn.",
     {
       type: "object",
       properties: {
         taskId: { type: "string" },
-        text: { type: "string", description: "Your note, as in task_open (which part of the message is this task's, a fact); leave out when nothing to add" },
+        text: { type: "string", description: "Your note, as in task_open (which part of the message is this task's, a fact); leave out when it would only say their message again" },
         earlier: { ...EARLIER_FIELD, description: "As task_open's" },
         mode: { type: "string", enum: ["steer", "queue", "pause", "end"] },
         media: { type: "array", items: { type: "string" }, description: "Pictures to pass on with the text, by id (see task_open)." },
@@ -5671,7 +5680,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   tools.register(
     "partner",
     "task_group",
-    "Group tasks the user says belong together (\"把这几件放一起\"): one card in Tasks. rename: a new name; ungroup: take it apart (the tasks stay). Parts opened with task_open's group join by themselves.",
+    "Group tasks the user says belong together (\"把这几件放一起\"): one card in Tasks. rename: a new name; ungroup: take it apart (the tasks stay).",
     {
       type: "object",
       properties: {

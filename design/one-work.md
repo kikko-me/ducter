@@ -502,7 +502,31 @@ no progress and no next step, which is what was missing. If the author wants tha
 - **First stretch.** The hardest unknowns are made to run before anything is split; then one thing to look at and one yes. Until that yes code
   opens nothing side by side; reversible work goes on. Then the session doing the work says what the things are, and the list appears.
 
-## 18. How it starts, and what goes away (draft)
+## 18. How it starts, and what goes away (the start built, D1250; the rest draft)
+
+**Who and what they feel.** Somebody says one ordinary sentence, on a phone or between two other things. It may be a typo or a
+month of work. They shouldn't have to know which, name a mode, or say how to organise it, and they should be able to put the phone away.
+
+**One rule for every size: one goal is one task.** Nothing at the start decides how large it is.
+
+| Where | What happens |
+|---|---|
+| The partner | One goal opens one task with the person's words whole (D1198), at work or at home, "先…然后…最后…" included. It asks only for a fact the work can't begin without. It never splits a goal, never asks how to go about it, never gives it back as a list to do |
+| | Things with nothing to do with each other stay apart, by place. Each ends in the same turn as a task, an answer or a question |
+| | Asked for separate tasks, or told who does which, it does that |
+| The task | It looks at the work. If that is five or more things that can each be checked by themselves, it names them all (`checkpoint` `things`) before making the first. From five (§13's rule, one test for both: `isLarge`), the answer to that call, and nothing else, says how to go about large work (`packages/protocol/src/large-work.ts`): what could sink the plan first, one thing far enough to look at, then one after another with fresh eyes on each. Fewer are kept and answered like any checkpoint. The five guards when a list helps the person; it doesn't say how hard work is |
+| | The list is only its own look. A later one adds, merges or drops; the person's words win over it; it never says that anything is done (§13 does). A session that lost it, after a compaction or in a new one, is told again, with the things as last named |
+| The person | Later words go to the same task. "这个先停一下" stops it; "我先睡了" is the end of their day, and the work goes on. One line says which of the two happened and how to turn it round |
+
+**If a task never names its things:** this is the common case today, not the odd one. On a made-up program, none of four live runs with
+eight to ten features (three on Haiku, one on Sonnet) named them or wrote a checkpoint at all; each built everything in one sitting,
+one to five minutes, correctly as far as its own tests go. So the how-to has never yet been read in a live run. No sterner words in every brief. §13's reading of its reports makes the list, and the task is then
+given the same text, once, with the page (`LARGE_WORK`, `toldLarge`: the core's part, D1249).
+
+**Which of the person's words were lost, and why.** In a message of several unlike things one was dropped in about a quarter of the runs.
+Two causes were Ducter's own: `task_open` answered "your turn is done, call nothing else", and a rule of ours threw away a short line
+after the ack, a real answer among them. The open's answer now asks what else the message wanted, and a line is taken for filler only when
+it is one paragraph, asks nothing, and the turn's one task didn't name a single thing of the message as its own (that says there are others).
 
 It starts from one sentence; from a plan file ("do this"); from a task that is running, by itself; or from several, by
 saying so or from a layout the person already named after the subject (offered once, never by itself). Nothing moves without a line
