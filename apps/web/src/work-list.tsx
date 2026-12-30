@@ -36,18 +36,19 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
   const at = v ? { done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest, ...(v.given ? { given: true as const } : {}) } : l;
   // Beside its open list the line is short while the work goes on: the list says what is worked on.
   const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && at.now.length > 0 && A.status !== "offline" ? "" : listNow(at)];
-  return <ListLineRow mark={<RowMark k={signOf(at)} />} lead={lead} sub={sub} done={at.done} now={at.begun ?? 0} total={at.done + at.left} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
+  return <ListLineRow mark={<RowMark k={signOf(at)} />} lead={lead} sub={sub} done={at.done + (at.given ? (at.begun ?? 0) : 0)} now={at.given ? 0 : (at.begun ?? 0)} total={at.done + at.left} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
 }
 
 const proofWords = (i: TaskListItem) => (i.proof?.kind === "merged" ? t("pieces.proof.merged") : i.proof?.kind !== "check" ? t("pieces.proof.person") : i.proof.who ? t("pieces.proof.by", i.proof.who) : t("pieces.proof.check"));
 /** Its one line: who saw it, what is tried now, or what it waits for. Not begun, the heading over it has said it all. */
-export function itemLine(i: TaskListItem, alone?: boolean): string {
+export function itemLine(i: TaskListItem, v?: { alone?: true; given?: true }): string {
   if (i.at === "done") return i.changed ? t("pieces.changed.done") : proofWords(i);
   if (i.state === "failed") return i.note ? t("pieces.failed.why", i.note) : t("pieces.failed");
   if (i.note) return i.note;
   if (i.unsure) return t("pieces.unsure");
   if (i.changed && !i.checking) return t("pieces.changed");
-  if (i.state === "made") return t(i.checking ? "pieces.checking" : alone ? "pieces.made.alone" : "pieces.made");
+  if (i.state === "made" && v?.given && !i.checking) return ""; // the heading over them has said it
+  if (i.state === "made") return t(i.checking ? "pieces.checking" : v?.alone ? "pieces.made.alone" : "pieces.made");
   if (i.state === "open") return i.after?.length ? t("pieces.after", i.after.join(t("list.sep"))) : "";
   return ""; // under way: its heading has said it
 }
@@ -60,7 +61,7 @@ function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: 
   const theirs = i.at !== "done" && !i.checking && (i.state === "made" || !!i.unsure);
   const by = i.proof?.by && A.S.tasks.has(i.proof.by) ? i.proof.by : undefined;
   return (
-    <MarkRow mark={<RowMark k={markOf(i)} still={i.at === "begun"} />} title={i.name} line={itemLine(i, A.S.lists.get(taskId)?.alone)} quiet={quiet} open={open} onClick={() => setOpen(!open)}>
+    <MarkRow mark={<RowMark k={markOf(i)} still={i.at === "begun"} />} title={i.name} line={itemLine(i, A.S.lists.get(taskId))} quiet={quiet} open={open} onClick={() => setOpen(!open)}>
       {i.done && (
         <p>
           <small>{t("pieces.need")}</small>
@@ -95,7 +96,7 @@ export function ListPage({ task }: { task: Task }) {
       {v.since && <p class="bench-note quiet">{sinceWords(v.since)}</p>}
       {v.agreed && <Agreed taskId={task.id} page={v.agreed} />}
       {now.length > 0 && <Part label={t("pieces.sec.now")}>{rows(now)}</Part>}
-      {begun.length > 0 && <Part label={t("pieces.sec.begun")}>{rows(begun)}</Part>}
+      {begun.length > 0 && <Part label={t(v.given ? "pieces.sec.given" : "pieces.sec.begun")}>{rows(begun)}</Part>}
       {next.length > 0 && (
         <Part label={t(A.status !== "offline" && ["working", "waiting"].includes(v.rest) ? "pieces.sec.next.auto" : "pieces.sec.next")}>
           {rows(next, true)}

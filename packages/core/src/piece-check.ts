@@ -44,6 +44,8 @@ export const WAKES_ALL = 12;
 export const APART_MS = 2 * MIN;
 /** Asked because its session couldn't be reached: it is tried again this often while the question stands. */
 export const AGAIN_MS = 60 * MIN;
+/** Its starts used up, it must have stood this long before anybody is asked: news may start it any minute, and then there is nothing to ask. */
+export const ASK_STOOD_MS = 60 * MIN;
 /** At rest this long over words of theirs that can't be read: only they can say whether it goes on. */
 export const UNREAD_MS = 60 * MIN;
 /** At work all the time and nothing closed: said to it once each, then asked. */
@@ -491,7 +493,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     // All that is left is being looked at, or about to be: its maker has nothing to do.
     if (why === "stopped" && !unread.length && p && (lookedAfter(taskId, p) || elsewhere(taskId, p))) return plan(taskId, UNHEARD_MS);
     const done = since(taskId);
-    if (why === "round" ? done.filter((a) => a.why === "round").length >= 2 : starts(taskId).length >= WAKES_ALL) return ask(taskId, "round", p);
+    if (why === "round" ? done.filter((a) => a.why === "round").length >= 2 : starts(taskId).length >= WAKES_ALL) return why === "stopped" && stood < ASK_STOOD_MS ? plan(taskId, ASK_STOOD_MS - stood) : ask(taskId, "round", p);
     const last = done.findLast((a) => a.act === "told");
     // Told once that everything waits, and it neither asked nor set a wait: only the person can bring it.
     if (why === "stopped" && !unread.length && last?.heard && last.piece && allWait(taskId) && pieces.of(taskId).pieces.some((x) => x.id === last.piece && x.waits)) return ask(taskId, "waits", p);

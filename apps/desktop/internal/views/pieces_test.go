@@ -304,6 +304,35 @@ func pieceMany(l i18n.Lang, n int) func(*App, *ui.Tester, *pieceScreen) {
 	}
 }
 
+// pieceGiven is work reported done, all of it made and nobody but the person to look at it.
+func pieceGiven(app *App, _ *ui.Tester, s *pieceScreen) {
+	for i := range s.List.Items {
+		it := &s.List.Items[i]
+		it.Note, it.Checking, it.Unsure, it.Changed, it.After = "", false, false, false, nil
+		if it.At != "done" {
+			it.At, it.State = "begun", "made"
+		}
+	}
+	s.List.Rest, s.List.Given, s.List.Alone, s.List.Begun = "over", true, true, s.List.Left
+	s.Card.Attention = "done"
+	s.Card.List = &protocol.TaskListLine{Done: s.List.Done, Left: s.List.Left, Begun: s.List.Left, Rest: "over", Given: true}
+	app.S.Task(s.Card.TaskID).Card = &s.Card
+}
+
+func TestPiecesGiven(t *testing.T) {
+	_, tt, _, _ := pieceUp(t, i18n.ZH, "day4", 1400, 900, true, pieceGiven)
+	for _, want := range []string{"都做好了，等你看", "做好的，看过就打勾"} {
+		if !hasText(tt, want) {
+			t.Errorf("delivered work doesn't say %q", want)
+		}
+	}
+	for _, not := range []string{"开了头的", "做好了，等另一个 AI 检查"} {
+		if hasText(tt, not) {
+			t.Errorf("delivered work says %q", not)
+		}
+	}
+}
+
 func dayPiece(it, want string) string { return "piece:" + mossID + ":" + it + want }
 
 // The states the fixture doesn't have. DUCTER_PIECES_SHOTS=<dir> go test ./internal/views -run PiecesEdgeShots
@@ -335,6 +364,8 @@ func TestPiecesEdgeShots(t *testing.T) {
 		scenes := []scene{
 			{name: "picture", screen: "day4", w: 1400, set: piecePic},
 			{name: "opened", screen: "day4", w: 1400, then: open("p11", "p12")},
+			{name: "given", screen: "day4", w: 1400, set: pieceGiven},
+			{name: "given_narrow", screen: "day4", w: 1000, set: pieceGiven},
 			{name: "opened_done", screen: "end", w: 1400, then: open("p11", "p12")},
 			{name: "unsure_open", screen: "fail", w: 1400, then: open("p17", "p18", "p19", "p16")},
 			{name: "pages", screen: "day4", w: 1400, set: repo},

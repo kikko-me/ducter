@@ -343,9 +343,12 @@ func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine
 // from the left, the one motion of it.
 func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine) {
 	t := a.T
-	n, now := l.Done+l.Left, l.Begun
+	n, now, made := l.Done+l.Left, l.Begun, l.Done
+	if l.Given { // made, all of it: nothing is under way
+		now, made = 0, l.Done+l.Begun
+	}
 	bar := ui.Box(c.Key("listbar")).Height(8).MinWidth(0).AccessHidden(true)
-	done := float32(l.Done)
+	done := float32(made)
 	if !c.Preferences().ReduceMotion {
 		done = bar.AnimateTo("done", done, ui.Animation{Duration: 2 * t.EnterDur, Ease: ui.EaseInOut})
 	}
@@ -357,7 +360,7 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 	case !a.listReachable(), listRests(l.Rest):
 		doing = doing.Alpha(0.45) // not under way right now
 	}
-	green, rest, floor := t.Done.Dot, t.Line, l.Done
+	green, rest, floor := t.Done.Dot, t.Line, made
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		if n <= 0 {
 			return
@@ -440,6 +443,9 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 					return
 				}
 				head := "pieces.sec." + name
+				if name == "begun" && v.Given {
+					head = "pieces.sec.given"
+				}
 				if name == "next" && a.listReachable() && (v.Rest == "working" || v.Rest == "waiting") {
 					head += ".auto" // only while it is true
 				}
@@ -605,6 +611,9 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 	case it.Changed:
 		return L("pieces.changed"), false
 	case it.State == "made":
+		if v.Given {
+			return "", true // the heading over them has said it
+		}
 		if v.Alone {
 			return L("pieces.made.alone"), false
 		}
