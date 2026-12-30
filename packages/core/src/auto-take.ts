@@ -102,7 +102,7 @@ export function createAutoTake(d: {
 
   const tell = async (taskId: string, text: string) => {
     const c = d.task(taskId);
-    if (!c || c.attention === "dropped") return;
+    if (!c) return;
     if (FINISHED.has(c.attention) || ENDED.has(c.attention)) {
       d.log.append({ persona: c.persona, stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", text } });
       return;
@@ -110,12 +110,12 @@ export function createAutoTake(d: {
     await d.runner()?.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "result" }).catch((err: Error) => console.warn(`[auto-take] ${taskId} couldn't be told: ${err.message}`));
   };
 
-  /** The claim, as any task of the Auto's makes one (its outcome is owed from it): on every arrival of the item, once each. */
+  /** The claim, as any task of the Auto's makes one (its outcome is owed from it): on every arrival of the item. */
   const claim = (arrivals: readonly string[], taskId: string) => {
     const evs = mail().map((e) => e.body as Bodies["bridge_msg"]);
     for (const id of arrivals) {
       const m = evs.find((b) => b.direction === "in" && b.messageId === id);
-      if (!m?.helper || evs.some((b) => b.direction === "out" && b.inReplyTo === id && b.taskId && !b.by)) continue;
+      if (!m?.helper) continue;
       const text = fill(words(W, d.lang()).claim, { title: d.task(taskId)?.title ?? "" });
       d.log.append({
         stream: "channel",
@@ -168,7 +168,6 @@ export function createAutoTake(d: {
     const life = h ? d.life(h.id) : "stopped";
     if (!h || life !== "on") return hold({ why: life === "paused" ? "paused" : "stopped" });
     ids.forEach((id) => held.delete(id));
-    if (stopped || !waits(recs)) return;
     try {
       let taskId = already(recs);
       const before = !taskId && recs.length === 1 ? d.handoffs().before(h.id, recs[0]!.item) : undefined;

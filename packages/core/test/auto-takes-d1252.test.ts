@@ -6,6 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Bodies, Helper, TaskCard } from "@ducter/protocol";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { HELPER_TAKE_MS } from "@ducter/protocol/src/helpers.ts";
+import { createAutoTake } from "../src/auto-take.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { seedOld } from "./fixtures/keeps-old.ts";
@@ -277,6 +278,80 @@ describe("D1252: the person's own work is taken by the Auto itself", () => {
 
 // The author's home over two days, by shape only: when each came, whether a task or the person gave it, which
 // item, which hand-overs were the same item again (by the same task, or another), and the few from outside.
+describe("D1252: what is the person's own, and which task goes on", () => {
+  const NOW = Date.parse("2026-12-30T07:00:00Z");
+  const unit = (o: { task?: Partial<TaskCard>; shared?: boolean } = {}) =>
+    createAutoTake({
+      clock: new FakeClock(NOW),
+      shared: () => !!o.shared,
+      task: (id: string) => (id === "t1" && o.task ? ({ taskId: "t1", attention: "working", updatedAt: new Date(NOW).toISOString(), ...o.task } as TaskCard) : undefined),
+    } as never);
+  const on = { id: "h1", state: "on", persona: "p1" } as Helper;
+  const marked = { untrusted: { from: ["web"] } } as unknown as Partial<TaskCard>;
+
+  test("own: the person, or an unmarked task of theirs; nothing said or passed on by anybody else", () => {
+    const own = (from: object, x: { helper?: Helper; outside?: string[] } = {}, o: Parameters<typeof unit>[0] = {}) => unit(o).own({ helper: x.helper ?? on, from: from as never, outside: (x.outside ?? []) as never });
+    expect(own({})).toBe(true);
+    expect(own({ task: "t1" }, {}, { task: {} })).toBe(true);
+    expect(own({ task: "t1" }, {}, { task: marked })).toBe(false);
+    expect(own({ task: "gone" })).toBe(false);
+    expect(own({}, { outside: ["web"] })).toBe(false);
+    expect(own({ chat: { app: "slack" } })).toBe(false);
+    expect(own({ agent: "reviewer" })).toBe(false);
+    expect(own({ binding: "b1" })).toBe(false);
+    expect(own({}, { helper: { ...on, state: "stopped" } as Helper })).toBe(false);
+    expect(own({}, {}, { shared: true })).toBe(false);
+  });
+
+  test("goes on: a task at work, or finished within three days; never a failed one, and an item isn't handed again to a marked one", () => {
+    const ago = (days: number) => new Date(NOW - days * 86_400_000).toISOString();
+    const goes = (task: Partial<TaskCard>, how: "now" | "again") => unit({ task }).goesOn("t1", how);
+    expect(goes({}, "again")).toBe(true);
+    expect(goes(marked, "now")).toBe(true);
+    expect(goes(marked, "again")).toBe(false);
+    expect(goes({ attention: "done", updatedAt: ago(2) }, "again")).toBe(true);
+    expect(goes({ ...marked, attention: "done", updatedAt: ago(2) }, "again")).toBe(false);
+    expect(goes({ attention: "done", updatedAt: ago(4) }, "again")).toBe(false);
+    expect(goes({ attention: "failed" }, "now")).toBe(false);
+  });
+});
+
+describe("D1252: what moves while the Auto takes it", () => {
+  test("the task that handed it finished meanwhile: it is told on its page, not woken", async () => {
+    const t = boot();
+    t.task("dev1", "Fix the sign-in page");
+    t.give("dev1", `Take ${REPO}#7`);
+    t.report("dev1", "done");
+    await t.settle();
+    expect(t.opened).toHaveLength(1);
+    expect(t.sent).toHaveLength(0);
+    expect(t.core.log.read({ stream: "task:dev1", kinds: ["task_event"], limit: 9 }).map((e) => (e.body as Bodies["task_event"]).text).join()).toContain(`Take ${REPO}#7`);
+  });
+
+  test("called off while its computer is looked up: no task opens", async () => {
+    const t = boot();
+    const h = t.give(undefined, `Take ${REPO}#7`).handoff;
+    await t.core.handoffs.withdraw(h.handoffId);
+    await t.settle();
+    expect(t.opened).toHaveLength(0);
+  });
+
+  test("a failed opening waits before the next try, whatever else is handed over; the task it left, ended since, isn't gone on with", async () => {
+    const t = boot();
+    Object.assign(t.fail, { next: 1, after: true });
+    t.give(undefined, `Take ${REPO}#7`);
+    await t.settle();
+    expect(t.opened).toHaveLength(1);
+    t.core.tasks.setState(t.opened[0]!.taskId, "failed", "parked");
+    t.give(undefined, `Take ${REPO}#8`);
+    await t.settle();
+    expect(t.opened).toHaveLength(2); // #8 only
+    t.clock.advance(61_000);
+    await t.settle();
+    expect(t.opened).toHaveLength(3);
+  });
+});
+
 describe("D1252: two days of hand-overs replayed", () => {
   test("every own item is taken once, with no card and no turn; nothing lost, nothing twice; outside ones still go to the partner", async () => {
     const t = boot();
