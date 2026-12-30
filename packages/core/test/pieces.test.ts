@@ -781,7 +781,7 @@ test("everything is ticked and they want one more thing: not over before that wa
   expect([att(h) === "done", h.sent.at(-1)!.text.includes("Printing")]).toEqual([false, true]);
 });
 
-test("all ticked just after a reading, one more wish, and half of it reported as done: not over", async () => {
+test("all ticked just after a reading, one more wish, said to be made and reported done: it is theirs to look at, and not ticked", async () => {
   const h = await boot({ read: (f) => (line(f, "dark mode") ? [{ name: "Dark mode", state: "made", see: [line(f, "dark mode")] }] : []) });
   await listed(h);
   h.report("t1", "something");
@@ -794,7 +794,7 @@ test("all ticked just after a reading, one more wish, and half of it reported as
   h.report("t1", "first half of dark mode done", "done");
   h.rest("t1");
   await h.go(20 * MIN);
-  expect([att(h) === "done", h.pieces.of("t1").pieces.length]).toEqual([false, 7]);
+  expect([h.check.state("t1").rest, h.pieces.of("t1").pieces.length, h.core.taskListOf!("t1")!.left]).toEqual(["given", 7, 1]);
 });
 
 test("a reviewer's finding not read yet and the last tick by the person: not over; and a finding after the end brings it back", async () => {
@@ -1516,7 +1516,8 @@ test("all of it made and reported done: it lies with the person and nobody start
   h.rest("t1");
   await h.go(24 * HOUR, 10 * MIN);
   expect([h.pieces.of("t1").pieces.every((p) => p.state === "made"), h.check.state("t1").rest, h.core.taskListOf?.("t1")?.rest]).toEqual([true, "given", "over"]);
-  expect([h.sent.length, h.cards().length]).toEqual([0, 0]);
+  expect([h.sent.length, h.cards().length, h.core.tasks.get("t1")!.attention]).toEqual([0, 0, "done"]);
+  expect(h.core.taskListOf!("t1")).toMatchObject({ given: true, alone: true, left: 6 });
   // The same after Ducter starts again.
   await h.core.stop();
   const again = await boot({ dir: h.dir, clock: h.clock });
@@ -1562,7 +1563,7 @@ test("a trip of eight: the list is there once it has looked, a card and a wait h
   h.report("t1", "everything is planned", "done");
   h.rest("t1");
   await h.go(3 * 24 * HOUR, 30 * MIN);
-  expect([h.sent.length, h.cards().length, h.check.state("t1").rest]).toEqual([1, 0, "given"]);
+  expect([h.sent.length, h.cards().length, h.check.state("t1").rest, h.core.tasks.get("t1")!.attention]).toEqual([1, 0, "given", "done"]);
   // The person comes back a few days later with one more wish.
   h.run("t1");
   person(h, "Add a day in Nara.");

@@ -144,7 +144,7 @@ A.taskOrder = () => sidebarOrder();
 export function rowWords(it: SbItem): { title: string; full: string; right: string; second: string; role?: string; tone?: "needs" | "failed"; partner?: string } {
   if (it.task) {
     const s = rowSays(it.task, { room: "sidebar" });
-    return { title: shortTitle(s.title), role: s.role, full: rowTip(s), right: it.task.card?.list && it.task.card.list.left ? t("pieces.left", it.task.card.list.left) : s.time, second: s.sentence, tone: s.ink === "needs" || s.ink === "failed" ? s.ink : undefined, partner: s.partner };
+    return { title: shortTitle(s.title), role: s.role, full: rowTip(s), right: it.task.card?.list?.left && !it.task.card.list.given ? t("pieces.left", it.task.card.list.left) : s.time, second: s.sentence, tone: s.ink === "needs" || s.ink === "failed" ? s.ink : undefined, partner: s.partner };
   }
   if (it.keep) {
     const k = it.keep;

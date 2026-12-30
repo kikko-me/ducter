@@ -10,6 +10,7 @@ var zhPieces = Table{
 	"pieces.begun":             "开工了 %d 样，一共 %d 样",
 	"pieces.over":              "%d 样都做完了",
 	"pieces.over.one":          "做完了",
+	"pieces.given":             "都做好了，等你看",
 	"pieces.now":               "在做：%s",
 	"pieces.asked":             "有一处要你定",
 	"pieces.stopped":           "停住了，马上让它接着做",
@@ -77,6 +78,7 @@ var zhPieces = Table{
 
 	"pieces.after":        "「%s」做完就自动开始",
 	"pieces.made":         "做好了，等另一个 AI 检查",
+	"pieces.made.alone":   "做好了，你看过没问题就打勾",
 	"pieces.checking":     "做好了，另一个 AI 正在检查",
 	"pieces.unsure":       "没把握做没做完，要再核对",
 	"pieces.failed":       "没做成",
@@ -121,6 +123,7 @@ var enPieces = Table{
 	"pieces.line":              "%d done, %d left",
 	"pieces.over":              "All %d are done",
 	"pieces.over.one":          "Done",
+	"pieces.given":             "All made, ready for you to look at",
 	"pieces.now":               "Now: %s",
 	"pieces.asked":             "One thing is yours to decide",
 	"pieces.stopped":           "It stopped. Getting it going again",
@@ -188,6 +191,7 @@ var enPieces = Table{
 
 	"pieces.after":        "Starts by itself when %s is done",
 	"pieces.made":         "Built, waiting for a check by another AI",
+	"pieces.made.alone":   "Made. Tick it once you’ve looked",
 	"pieces.checking":     "Built, another AI is checking it",
 	"pieces.unsure":       "Not sure it’s done. It gets checked again",
 	"pieces.failed":       "Didn’t work",

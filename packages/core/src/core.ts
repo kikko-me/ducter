@@ -1306,6 +1306,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     return taskListView(id, pieceListsRef.of(id), {
       ...(seen ? { seen } : {}),
       rest: rest === "round" ? "working" : rest === "limit" ? "waiting" : rest === "given" ? "over" : rest,
+      given: rest === "given",
+      alone: !pieceListsRef.helpers(id).length,
       now: rest === "away" || rest === "given" ? [] : pieceListsRef.now(id),
       who: (t) => ((c) => c && (c.harnessName ?? harnessName(c.harness)))(tasks.get(t)),
       ...(agreedRef ? { agreed: agreedRef.view(id) } : {}),

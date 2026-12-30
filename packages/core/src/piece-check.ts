@@ -444,7 +444,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const c = tasks.get(taskId);
     if (!c || !pieces.isShown(taskId)) return;
     // It was over, and somebody's words opened something on its list again.
-    if (c.attention === "done" && !would) tasks.setState(taskId, "blocked", c.residency);
+    if (c.attention === "done" && !would && stand(taskId).rest !== "given") tasks.setState(taskId, "blocked", c.residency);
     // However it stands meanwhile: told to go on, they hear at once that its computer has long been gone.
     if (o.online(taskId)) awaySince.delete(taskId);
     else if (!awaySince.has(taskId)) awaySince.set(taskId, clock.now());
@@ -460,18 +460,23 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     // It rests because of what they said, and they said something since that nobody could read: it may be "go on".
     const mute = s.rest === "held" && !pieces.wants(taskId).go;
     if (s.rest !== "held") await askLook(taskId);
+    if (s.rest === "given") return give(taskId);
     if (mute && pieces.unread(taskId)) {
       // read below
     } else if (s.rest !== "stopped" && s.rest !== "round") return (s.rest === "waiting" || s.rest === "held") && s.until ? plan(taskId, Math.max(MIN, s.until - clock.now())) : undefined;
     const stood = clock.now() - Math.max(rested.get(taskId) ?? 0, spoke.get(taskId) ?? 0);
-    if (s.rest === "stopped" && stood < STOP_MS) return plan(taskId, STOP_MS - stood);
+    // It says it is done: whether that is all of it is read at once, so that a finished work is seen to be one.
+    const early = s.rest === "stopped" && stood < STOP_MS;
+    if (early && !claimed.has(taskId)) return plan(taskId, STOP_MS - stood);
     // The record first: what it said when it stopped may close a thing, or name the next.
     const unread = await pieces.fresh(taskId);
     if (stopped) return;
     settle(taskId);
     s = stand(taskId);
     if (mute && s.rest === "held" && !unread.some((u) => u.theirs && u.seq > pieces.wants(taskId).seq)) return;
+    if (s.rest === "given") return give(taskId);
     if (s.rest !== "stopped" && s.rest !== "round" && !(mute && s.rest === "held")) return;
+    if (early) return plan(taskId, STOP_MS - stood);
     const why = s.rest === "round" ? "round" : "stopped";
     if (unread.length) {
       // Whether they want it to go on can't be told, or somebody's words aren't on the list: a while for the reading to work.
@@ -554,6 +559,9 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       await o.runner()?.send(by, fill(w.look, { name: p.name, what: p.done || p.name }), "queue", "ducter", undefined, undefined, { cause: "handover" }).catch((err) => console.warn(`[pieces] could not ask ${by} to look: ${(err as Error).message}`));
     }
   }
+
+  /** It ends as any task that reports done does; what is made and not ticked waits for whoever looks, and holds nothing. */
+  const give = (taskId: string) => void (would || tasks.get(taskId)!.attention === "done" || pieces.unread(taskId) || tasks.setState(taskId, "done", tasks.get(taskId)!.residency));
 
   /** All of it is ticked, and nothing was said that isn't read: over, by that fact. Whoever is at work ends its turn first. */
   async function over(taskId: string): Promise<boolean> {
@@ -751,7 +759,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   return {
     state,
     drives,
-    unfinished: (taskId) => drives(taskId) && (open(taskId).length > 0 || pieces.unread(taskId)),
+    unfinished: (taskId) => drives(taskId) && ((open(taskId).length > 0 && stand(taskId).rest !== "given") || pieces.unread(taskId)),
     spent(taskId) {
       // One thing opened as a task of its own rests with the work: they stopped all of it, or let that thing go.
       const [whole, one] = [...acts].flatMap(([id, l]) => l.flatMap((x) => (x.act === "opened" && x.by === taskId ? [[id, x.piece] as const] : []))).at(-1) ?? [];

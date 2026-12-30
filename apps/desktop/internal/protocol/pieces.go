@@ -14,16 +14,21 @@ type TaskListLine struct {
 	Begun int      `json:"begun,omitempty"`
 	Now   []string `json:"now"`  // at most three names
 	Rest  string   `json:"rest"` // as TaskListView.Rest
+	Given bool     `json:"given,omitempty"`
 }
 
 // TaskListView is the list whole. A fresh one comes whenever it changes.
 type TaskListView struct {
 	TaskID string `json:"taskId"`
 	// Rest: working, waiting, asked, away, stopped (the check is about to act), held or over.
-	Rest  string `json:"rest"`
-	Done  int    `json:"done"`
-	Left  int    `json:"left"`
-	Begun int    `json:"begun,omitempty"`
+	Rest string `json:"rest"`
+	// Given: reported done with nothing left to make; it is the person's to look at.
+	Given bool `json:"given,omitempty"`
+	// Alone: no other task helps, so nobody but the person looks at what is made.
+	Alone bool `json:"alone,omitempty"`
+	Done  int  `json:"done"`
+	Left  int  `json:"left"`
+	Begun int  `json:"begun,omitempty"`
 	// Since: what moved since the person last had it open.
 	Since   *TaskListSince    `json:"since,omitempty"`
 	Items   []TaskListItem    `json:"items"` // in the order they are shown

@@ -65,7 +65,7 @@ func (a *App) listLine(task *store.Task) *protocol.TaskListLine {
 		return nil // put away with a tap: gone at once
 	}
 	if v := task.List; v != nil && a.pieces.asked == task.ID {
-		l := &protocol.TaskListLine{Done: v.Done, Left: v.Left, Begun: v.Begun, Rest: v.Rest}
+		l := &protocol.TaskListLine{Done: v.Done, Left: v.Left, Begun: v.Begun, Rest: v.Rest, Given: v.Given}
 		for _, it := range v.Items {
 			if it.At == "now" && len(l.Now) < 3 {
 				l.Now = append(l.Now, it.Name)
@@ -83,7 +83,7 @@ func (a *App) hasList(task *store.Task) bool { return a.listLine(task) != nil }
 
 // listLeft is what is left, for a row; 0 when that says nothing.
 func (a *App) listLeft(task *store.Task) int {
-	if l := a.listLine(task); l != nil {
+	if l := a.listLine(task); l != nil && !l.Given {
 		return l.Left
 	}
 	return 0
@@ -239,6 +239,8 @@ func (a *App) listOff(c *ui.Context, task *store.Task) {
 // listLineWords is what the line says: how far, then where it is now.
 func (a *App) listLineWords(l *protocol.TaskListLine) (lead, sub string) {
 	switch n := l.Done + l.Left; {
+	case l.Given && l.Left > 0:
+		lead = a.L.T("pieces.given")
 	case l.Left == 0 && n == 1:
 		lead = a.L.T("pieces.over.one")
 	case l.Left == 0:
@@ -603,6 +605,9 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 	case it.Changed:
 		return L("pieces.changed"), false
 	case it.State == "made":
+		if v.Alone {
+			return L("pieces.made.alone"), false
+		}
 		return L("pieces.made"), false
 	case it.At == "next" && len(it.After) == 1:
 		return L("pieces.after", it.After[0]), true
