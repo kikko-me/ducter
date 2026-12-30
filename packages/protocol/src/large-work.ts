@@ -27,7 +27,7 @@ export function thingsOf(v: unknown): string[] {
 }
 
 /** The task's own list as it last gave it (oldest event first), from its checkpoints: its look at the work, never a word on what is done. */
-export const lastThings = (checkpoints: readonly LogEvent[]): string[] => checkpoints.map((e) => (e.body as Bodies["checkpoint"]).things ?? []).findLast((x) => x.length) ?? [];
+export const lastThings = (checkpoints: readonly LogEvent[]): string[] => checkpoints.map((e) => (e.body as Bodies["checkpoint"]).things ?? []).filter((x) => x.length).at(-1) ?? [];
 
 /** Whether it was already told how to go about large work: a list of its own was large once. */
 export const toldLarge = (checkpoints: readonly LogEvent[]): boolean => checkpoints.some((e) => isLarge((e.body as Bodies["checkpoint"]).things ?? []));
