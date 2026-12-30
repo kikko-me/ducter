@@ -1,10 +1,10 @@
 // The regular pass over what tasks leave on this computer, as the home and every worker run it for themselves.
-import { statfs } from "node:fs/promises";
+import { lstat, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { ducterFolder, worktreesRoots } from "@ducter/protocol/src/ducter-folder.ts";
 import { diskKeep } from "@ducter/protocol/src/room.ts";
 import { type CopiesTidied, tidyCopies } from "./copy-tidy.ts";
-import { bazelRoots, tidyTrees } from "./tree-tidy.ts";
+import { bazelRoots, ownScratch, tidyTrees } from "./tree-tidy.ts";
 
 /** Room on the disk that holds a folder: how much more is wanted before it stops being tight (0: none). */
 export async function roomWanted(dir: string): Promise<number> {
@@ -23,6 +23,8 @@ const running = new Set<string>();
  */
 export async function tidyHere(dataDir: string, o: { busy: string[]; plan: boolean }, roots = bazelRoots()): Promise<CopiesTidied> {
   if (running.has(dataDir)) return { looked: 0, gone: [], kept: {}, bytes: 0 };
+  // A scratch folder that is a link to somewhere else holds copies nobody said are a task's: a person's clean clones would go.
+  if (!(await ownScratch(dataDir)) && (await lstat(join(dataDir, "scratch")).catch(() => undefined))) return { looked: 0, gone: [], kept: {}, bytes: 0 };
   running.add(dataDir);
   try {
     const want = await roomWanted(dataDir);

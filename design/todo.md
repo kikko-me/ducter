@@ -2735,6 +2735,11 @@ SSH-tunnel paths, desktop connect card, worker enrollment, presence and task pla
 
 ## Tidying working copies (D514, `tidy.md`)
 
+- [ ] **The Bazel output of a worktree Ducter archives (D1248).** Its path is on the task's record, so the output base named by
+      its MD5 is provably Ducter's at that moment. Not a few lines there: a merge archives minutes after the last build, with
+      Bazel's server still up, so it would mostly stay, and nothing comes back for it; the archive answers within a minute, and
+      a big one takes longer. It needs a short list of archived paths the hourly pass works through. Trigger: worktrees'
+      output bases over 10 GB on one computer (0.6 GB on 2026-12-30).
 - [ ] **Scratch folders of tasks with no place** (`<data>/scratch/<id>`): never tidied; on hel
       8.8 GB against 1.6 GB of worktrees (a live round task's 4.6 GB, a done one's 3.0 GB of a
       clone and a toolchain). They can hold what the task made for the person (D383), so a rule

@@ -1,7 +1,7 @@
 // D1248: Bazel's output bases of copies this Ducter made go with them; anybody else's never. Made-up folders only.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, lutimesSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FOLDER_MARKER } from "@ducter/protocol/src/ducter-folder.ts";
@@ -32,7 +32,10 @@ const copy = (rel: string) => {
   mkdirSync(p, { recursive: true });
   return p;
 };
-const go = (o: TidyTreesOpts = {}) => tidyTrees(data, { roots: [root], used: async () => [], programs: async () => new Map([[1, "init"]]), ...o });
+const none = async () => ({ held: [] as string[], mounts: [] as string[] });
+const held = (...ps: string[]) => async () => ({ held: ps, mounts: [] });
+const mounted = (...ps: string[]) => async () => ({ held: [], mounts: ps });
+const go = (o: TidyTreesOpts = {}) => tidyTrees(data, { roots: [root], used: none, programs: async () => new Map([[1, "init"]]), ...o });
 beforeEach(() => {
   d = realpathSync(mkdtempSync(join(tmpdir(), "treetidy-")));
   data = join(d, "data");
@@ -41,7 +44,7 @@ beforeEach(() => {
   mkdirSync(root, { recursive: true });
 });
 afterEach(() => {
-  Bun.spawnSync(["chmod", "-R", "u+w", d]);
+  Bun.spawnSync(["chmod", "-R", "u+rwX", d]);
   rmSync(d, { recursive: true, force: true });
 });
 const posix = process.platform === "win32" ? test.skip : test;
@@ -68,7 +71,7 @@ posix("only one that proves it is of this Ducter's copies: the person's, a link 
   mkdirSync(mine);
   copy("scratch/t1");
   symlinkSync(mine, join(data, "scratch/t1/link"));
-  symlinkSync(mine, join(copy("worktrees/repo"), "link"));
+  symlinkSync(mine, join(data, "scratch/t9"));
   symlinkSync(join(d, "nowhere"), join(data, "scratch/t1/dead"));
   const s = join(data, "scratch");
   const stay = [
@@ -77,7 +80,7 @@ posix("only one that proves it is of this Ducter's copies: the person's, a link 
     base(join(d, "data/scratch-other/t1/x"), 999),
     base(join(s, "t1/link"), 999), // a link to the person's folder
     base(join(s, "t1/link/sub"), 999),
-    base(join(data, "worktrees/repo/link/sub"), 999),
+    base(join(s, "t9/sub"), 999),
     base(join(s, "t1/dead/x"), 999),
     base(`${s}/../../mine`, 999),
     base(join(data, "other/x"), 999),
@@ -93,15 +96,71 @@ posix("only one that proves it is of this Ducter's copies: the person's, a link 
   expect(readdirSync(root).length).toBe(stay.length + 3);
 });
 
-posix("Ducter's worktrees count, in its marked folder; somebody at work in one keeps it", async () => {
-  const wt = copy("ducter/worktrees/repo/fix");
-  mkdirSync(join(wt, "native"));
-  const p = base(join(wt, "native"), 30);
-  expect((await go()).gone).toEqual([]);
+posix("nothing outside scratch counts: a clone or a linked worktree a person put under a worktrees folder, there or gone", async () => {
+  const mine = join(d, "mine");
+  mkdirSync(mine);
+  const g = (dir: string, ...a: string[]) => expect(Bun.spawnSync(["git", "-C", dir, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a]).exitCode).toBe(0);
+  g(mine, "init", "-q");
+  g(mine, "commit", "-q", "--allow-empty", "-m", "one");
+  copy("ducter/worktrees/repo");
   writeFileSync(join(data, "ducter", FOLDER_MARKER), "");
-  expect((await go({ used: async () => [wt] })).kept).toEqual({ in_use: 1 }); // an agent stands in the worktree, above the workspace
-  expect((await go({ used: async () => undefined })).kept).toEqual({ in_use: 1 });
-  expect((await go()).gone.map((t) => t.path)).toEqual([p]);
+  g(d, "clone", "-q", mine, join(data, "ducter/worktrees/repo/clone"));
+  g(mine, "worktree", "add", "-q", join(data, "worktrees/repo/linked"));
+  const stay = ["ducter/worktrees/repo/clone", "worktrees/repo/linked", "worktrees/repo/gone"].map((x) => base(join(data, x), 999));
+  expect(await go({ tight: true })).toMatchObject({ gone: [], kept: { not_ours: 3 } });
+  expect(stay.every((p) => existsSync(p))).toBe(true);
+});
+
+posix("scratch that is a link into somebody's projects holds nothing of Ducter's: no tree goes, and no copy", async () => {
+  const theirs = join(d, "projects");
+  const at = join(theirs, "app/repo");
+  mkdirSync(at, { recursive: true });
+  for (const a of [["init", "-q"], ["remote", "add", "origin", "https://example.com/acme/site.git"]]) Bun.spawnSync(["git", "-C", at, ...a]);
+  age(at, 999);
+  rmSync(join(data, "scratch"), { recursive: true });
+  symlinkSync(theirs, join(data, "scratch"));
+  const trees = [base(at, 999), base(join(data, "scratch/app/repo"), 999)];
+  expect((await go({ tight: true })).kept).toEqual({ not_ours: 2 });
+  expect(await tidyHere(data, { busy: [], plan: false }, [root])).toMatchObject({ looked: 0, gone: [] });
+  expect([at, ...trees].every((p) => existsSync(p))).toBe(true);
+}, 60_000);
+
+posix("one whose copy a program names, or a container could reach by a mount above it or in it, stays", async () => {
+  const ws = join(data, "scratch/t1/app");
+  const p = base(ws, 999);
+  expect((await go({ programs: async () => new Map([[7, `python3 ${ws}/bazel-bin/x.py`]]) })).kept).toEqual({ in_use: 1 });
+  for (const m of [join(d, "cache/bazel"), root, p, join(p, "external")]) expect((await go({ used: mounted(m) })).kept).toEqual({ in_use: 1 });
+  // A shell standing in the cache's own folder, or a mount beside the tree, uses nothing of it.
+  expect((await go({ plan: true, used: held(root, d) })).gone.length).toBe(1);
+  expect((await go({ used: mounted(join(d, "cache/bazel/local-disk"), join(root, "install")) })).gone.length).toBe(1);
+});
+
+posix("it is looked at again right before it goes: a program started, a build written, a use that can't be read", async () => {
+  const p = base(join(data, "scratch/t1/app"), 999);
+  const then = <T,>(a: T, b: () => T) => {
+    let n = 0;
+    return async () => (n++ ? b() : a);
+  };
+  const free = { held: [], mounts: [] };
+  expect((await go({ used: then({ ...free }, () => ({ held: [join(p, "execroot/_main/bazel-out/lib.a")], mounts: [] })) })).kept).toEqual({ in_use: 1 });
+  expect((await go({ used: then<Awaited<ReturnType<NonNullable<TidyTreesOpts["used"]>>>>(free, () => undefined) })).kept).toEqual({ in_use: 1 });
+  expect((await go({ programs: then(new Map([[1, "init"]]), () => new Map([[2, `bazel --output_base=${p}`]])) })).kept).toEqual({ in_use: 1 });
+  const wrote = then({ ...free }, () => (writeFileSync(join(p, "command.profile.gz"), "x"), { ...free }));
+  expect((await go({ used: wrote })).kept).toEqual({ recent: 1 });
+  expect(existsSync(p)).toBe(true);
+});
+
+(process.getuid?.() ? posix : test.skip)("one that can't be read all through stays", async () => {
+  const p = base(join(data, "scratch/t1/app"), 999);
+  chmodSync(join(p, "action_cache"), 0);
+  expect((await go()).kept).toEqual({ in_use: 1 });
+  expect(existsSync(p)).toBe(true);
+});
+
+posix("a root that is another user's is never read", async () => {
+  const p = base(join(data, "scratch/t1/app"), 999);
+  expect((await go({ uid: process.getuid!() + 1 })).looked).toBe(0);
+  expect(existsSync(p)).toBe(true);
 });
 
 posix("one with a live server stays, by the program's own words; a number another program got since doesn't count", async () => {
@@ -111,7 +170,7 @@ posix("one with a live server stays, by the program's own words; a number anothe
   expect((await go({ programs: async () => new Map([[77, `java /elsewhere/${md5(join(data, "scratch/t1/app"))}/x`]]) })).kept).toEqual({ in_use: 1 }); // a container's, by another path
   expect((await go(progs(""))).kept).toEqual({ in_use: 1 }); // it lives, and can't be read
   expect((await go({ programs: async () => undefined })).kept).toEqual({ in_use: 1 });
-  expect((await go({ used: async () => [join(p, "java.log")] })).kept).toEqual({ in_use: 1 });
+  expect((await go({ used: held(join(p, "java.log")) })).kept).toEqual({ in_use: 1 });
   expect((await go(progs("vim notes"))).gone.length).toBe(1);
 });
 
@@ -121,12 +180,12 @@ posix("a real program named after the tree is seen by this computer's own list",
   const child = Bun.spawn([process.execPath, "-e", "console.log(1); setTimeout(() => {}, 60000)", `--output_base=${p}`], { stdout: "pipe", env: { ...process.env, BUN_BE_BUN: "1" } });
   try {
     await child.stdout.getReader().read();
-    expect((await tidyTrees(data, { roots: [root], used: async () => [] })).kept).toEqual({ in_use: 1 });
+    expect((await tidyTrees(data, { roots: [root], used: none })).kept).toEqual({ in_use: 1 });
   } finally {
     child.kill();
     await child.exited;
   }
-  expect((await tidyTrees(data, { roots: [root], used: async () => [] })).gone.length).toBe(1);
+  expect((await tidyTrees(data, { roots: [root], used: none })).gone.length).toBe(1);
 });
 
 posix("links are never followed: out of a tree, a read-only one too, nor to a tree or a root's neighbour", async () => {
@@ -147,14 +206,24 @@ posix("links are never followed: out of a tree, a read-only one too, nor to a tr
   expect([existsSync(p), existsSync(join(keep, "a")), lstatSync(keep).mode & 0o777, existsSync(real)]).toEqual([false, true, 0o555, true]);
 });
 
-posix("a removal cut short is finished by the next pass, never by a plan", async () => {
-  const p = base(join(data, "scratch/t1/app"), 1);
-  renameSync(p, `${p}.ducter-gone`);
-  mkdirSync(join(root, "notes.ducter-gone"));
-  await go({ plan: true });
-  expect(existsSync(`${p}.ducter-gone`)).toBe(true);
-  await go();
-  expect(readdirSync(root)).toEqual(["notes.ducter-gone"]);
+posix("it is renamed before it is removed; one that can't be removed is in nobody's way, and is tried again a day later", async () => {
+  const ws = join(data, "scratch/t1/app");
+  const p = base(ws, 999);
+  const asked: string[] = [];
+  const stuck = async (x: string) => (asked.push(x), false);
+  expect((await go({ remove: stuck })).kept).toEqual({ not_removed: 1 });
+  expect(asked[0]).toStartWith(`${p}.ducter-gone-`);
+  expect([existsSync(p), existsSync(asked[0]!)]).toEqual([false, true]);
+  base(ws, 999); // built again
+  expect((await go({ remove: stuck })).kept).toEqual({ not_removed: 1 });
+  expect([asked.length, new Set(asked).size]).toEqual([2, 2]); // the first wasn't read again within the hour
+  base(ws, 999);
+  mkdirSync(join(root, "notes.ducter-gone-1"));
+  const later = Date.now() + 25 * HOUR;
+  await go({ plan: true, now: later });
+  expect(readdirSync(root).length).toBe(4);
+  expect((await go({ now: later })).gone.length).toBe(1);
+  expect(readdirSync(root)).toEqual(["notes.ducter-gone-1"]);
 });
 
 posix("the regular pass takes a copy and its tree together, and a task's size counts its trees", async () => {

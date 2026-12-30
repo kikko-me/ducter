@@ -3,29 +3,32 @@
 // ever: 28 of 33 on one worker, some 95 GB, for copies the tidy had long removed.
 //
 // Ours is only one that proves it: it names its workspace (DO_NOT_BUILD_HERE), its own name is the MD5 of that very
-// path, and that path, links resolved, lies in this Ducter's scratch or worktrees folder. Everything else stays: a
-// person's own checkouts, what can't be read, and what all workspaces share (`cache`, `install`, the disk cache).
+// path, and that path, links resolved, lies in a task's scratch folder. Everything else stays: what can't be read, what
+// all workspaces share (`cache`, `install`, the disk cache), and every copy outside scratch. Ducter's worktrees are
+// outside: a person can put a checkout of their own there by hand, and the path alone can't tell the two apart.
 //
 //   - its workspace is gone: it goes an hour after the last write;
 //   - its workspace is there: after a day, as a waiting task's build folder does; on a nearly full disk, after an hour.
 //
-// One a program names or holds open (a Bazel server, a container's too) stays, and nothing is ever stopped for it:
+// One a program names (the tree or its workspace) or holds open, or a container could reach by a mount, stays, and nothing is ever stopped for it:
 // Bazel's server ends by itself after three idle hours. Not looked for: an output base put elsewhere by a .bazelrc,
 // and Windows. Xcode's DerivedData has the same shape; it was 1 GB where this was 139, so it is left alone.
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { lstat, readFile, readdir, realpath, rename, stat } from "node:fs/promises";
+import { lstat, readFile, readdir, realpath, rename, stat, utimes } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { FOLDER_MARKER, ducterFolder, worktreesRoots } from "@ducter/protocol/src/ducter-folder.ts";
-import { each, removeTree, sh, usedPaths, within } from "./copy-tidy.ts";
+import { type InUse, each, inUse, removeTree, sh, within } from "./copy-tidy.ts";
 
 const HOUR = 3600_000;
 export const TREE_GONE_MS = HOUR;
 export const TREE_IDLE_MS = 24 * HOUR;
 export const TREE_TIGHT_MS = HOUR;
-/** Renamed to this before it is removed: a removal cut short is still known as ours, and a build that starts meanwhile gets a new one. */
-const GOING = ".ducter-gone";
+/** Renamed to this and a number of its own before it is removed: a removal cut short is still known as ours, a build that
+ *  starts meanwhile gets a new one, and one that can't be removed is in nobody's way. */
+const GOING = ".ducter-gone-";
+const LEFT = /^[0-9a-f]{32}\.ducter-gone-[0-9a-z]+$/;
+/** A removal that failed is tried again this much later: it reads all of it each time. */
+const LEFT_AGAIN_MS = 24 * HOUR;
 
 export type TreeKeep = "not_ours" | "in_use" | "recent" | "not_removed";
 export interface TreeLook {
@@ -75,50 +78,35 @@ async function truePath(p: string): Promise<{ path: string; there: boolean } | u
   }
 }
 
-interface Ground {
-  dir: string;
-  real: string;
-  scratch: boolean;
-}
-/** The folders whose copies are this Ducter's own: its tasks' scratch, and its worktrees. */
-async function ownGround(dataDir: string): Promise<Ground[]> {
-  const folder = ducterFolder({ dataDir }).path;
-  const dirs = [join(dataDir, "scratch"), join(dataDir, "worktrees"), ...(existsSync(join(folder, FOLDER_MARKER)) ? worktreesRoots(folder) : [])];
-  const out: Ground[] = [];
-  for (const [i, dir] of dirs.entries()) {
-    const real = await realpath(dir).catch(() => undefined);
-    if (real) out.push({ dir: resolve(dir), real, scratch: i === 0 });
-  }
-  return out;
+/** The tasks' scratch folder, when it really is in this data folder. A link to anywhere else holds nothing of ours. */
+export async function ownScratch(dataDir: string): Promise<string | undefined> {
+  const [data, real] = await Promise.all([dataDir, join(dataDir, "scratch")].map((p) => realpath(p).catch(() => undefined)));
+  return data && real === join(data, "scratch") ? real : undefined;
 }
 
 interface Tree {
   path: string;
+  /** As Bazel wrote it, and with every link resolved. */
   workspace: string;
+  real: string;
   orphan: boolean;
   /** The task whose scratch it was built in. */
-  task?: string;
-  /** Where somebody at work on it would be: the workspace, or the whole worktree it is in. */
-  at: string;
+  task: string;
 }
 
-/** The workspace an output base is for, when it is proven to be in a copy of this Ducter's. */
-async function ourTree(path: string, ground: Ground[]): Promise<Tree | undefined> {
+/** The workspace an output base is for, when it is proven to be in a task's scratch here. */
+async function ourTree(path: string, scratch: string): Promise<Tree | undefined> {
   const ws = await readFile(join(path, "DO_NOT_BUILD_HERE"), "utf8").catch(() => "");
   if (!isAbsolute(ws) || resolve(ws) !== ws || createHash("md5").update(ws).digest("hex") !== basename(path)) return undefined;
   const real = await truePath(ws);
-  if (!real) return undefined;
-  const g = ground.find((g) => (within(ws, g.dir) || within(ws, g.real)) && real.path !== g.real && within(real.path, g.real));
-  if (!g) return undefined;
-  const [first = "", second = ""] = relative(g.real, real.path).split(sep);
-  if (g.scratch && !/^[A-Za-z0-9_-]+$/.test(first)) return undefined;
-  return { path, workspace: ws, orphan: !real.there, ...(g.scratch ? { task: first } : {}), at: g.scratch ? real.path : join(g.real, first, second) };
+  if (!real || real.path === scratch || !within(real.path, scratch)) return undefined;
+  const task = relative(scratch, real.path).split(sep)[0]!;
+  return /^[A-Za-z0-9_-]+$/.test(task) ? { path, workspace: ws, real: real.path, orphan: !real.there, task } : undefined;
 }
 
 const NAME = /^[0-9a-f]{32}$/;
 /** The folders in Bazel's roots that carry `name`'s shape: real ones of this user's, never a link. */
-async function foldersIn(roots: string[], name: (n: string) => boolean): Promise<string[]> {
-  const uid = process.getuid?.();
+async function foldersIn(roots: string[], name: (n: string) => boolean, uid = process.getuid?.()): Promise<string[]> {
   const out = new Set<string>();
   for (const r of roots) {
     const root = await realpath(r).catch(() => undefined);
@@ -151,10 +139,11 @@ const alive = (pid: number) => {
     return (e as NodeJS.ErrnoException).code !== "ESRCH";
   }
 };
-/** A program was started with this tree's own name in its words, as Bazel's server is; or the server it wrote down lives and can't be read. */
-async function served(path: string, progs: Map<number, string>): Promise<boolean> {
+/** A program was started with this tree's own name in its words, as Bazel's server is, or with its workspace's (a built
+ *  program run through `bazel-bin`); or the server it wrote down lives and can't be read. */
+async function served({ path, workspace, real }: Tree, progs: Map<number, string>): Promise<boolean> {
   const name = basename(path);
-  for (const cmd of progs.values()) if (cmd.includes(name)) return true;
+  for (const cmd of progs.values()) if (cmd.includes(name) || cmd.includes(workspace) || cmd.includes(real)) return true;
   const pid = Number((await readFile(join(path, "server/server.pid.txt"), "utf8").catch(() => "")).trim());
   // Read, and it names no such tree: the number is another program's by now.
   return pid > 0 && alive(pid) && !progs.get(pid);
@@ -190,41 +179,47 @@ export interface TidyTreesOpts {
   going?: string[];
   now?: number;
   roots?: string[];
-  /** Tests: what is in use, and what runs, here. */
-  used?: () => Promise<string[] | undefined>;
+  /** Tests: whose the roots must be, what is in use and what runs here, and how a tree is removed. */
+  uid?: number;
+  used?: () => Promise<InUse | undefined>;
   programs?: () => Promise<Map<number, string> | undefined>;
+  remove?: (path: string) => Promise<boolean>;
 }
 
-/** One pass over this computer's build trees that belong to copies of this Ducter's. */
+/** One pass over this computer's build trees of the copies in tasks' scratch. */
 export async function tidyTrees(dataDir: string, o: TidyTreesOpts = {}): Promise<TreesTidied> {
   const now = o.now ?? Date.now();
   const res: TreesTidied = { looked: 0, gone: [], kept: {}, bytes: 0 };
   const roots = o.roots ?? bazelRoots();
-  // What a removal cut short left.
-  if (!o.plan) for (const p of await foldersIn(roots, (n) => n.endsWith(GOING) && NAME.test(n.slice(0, -GOING.length)))) await removeTree(p);
-  const all = await foldersIn(roots, (n) => NAME.test(n));
-  const ground = await ownGround(dataDir);
-  const ours = (await each(all, 8, (p) => ourTree(p, ground))).filter((t) => t !== undefined);
+  const clear = async (p: string) => (await (o.remove ?? removeTree)(p)) || (await utimes(p, new Date(now), new Date(now)).catch(() => {}), false);
+  // What a removal cut short left, or couldn't take the last time.
+  if (!o.plan) for (const p of await foldersIn(roots, (n) => LEFT.test(n), o.uid)) if (now - ((await lstat(p).catch(() => undefined))?.mtimeMs ?? now) >= LEFT_AGAIN_MS) await clear(p);
+  const all = await foldersIn(roots, (n) => NAME.test(n), o.uid);
+  const scratch = await ownScratch(dataDir);
+  const ours = scratch ? (await each(all, 8, (p) => ourTree(p, scratch))).filter((t) => t !== undefined) : [];
   res.looked = all.length;
   const keep = (k: TreeKeep, n = 1) => n && (res.kept[k] = (res.kept[k] ?? 0) + n);
   keep("not_ours", all.length - ours.length);
   if (!ours.length) return res;
-  const used = await (o.used ?? usedPaths)();
-  if (!used) return keep("in_use", ours.length), res;
+  const usedNow = async () => {
+    const u = await (o.used ?? inUse)();
+    return u && { held: u.held, mounts: [...u.mounts, ...(await Promise.all(u.mounts.map((m) => realpath(m).catch(() => m))))] };
+  };
+  const first = await usedNow();
   const orphaned = (t: Tree) => t.orphan || !!o.going?.some((c) => within(t.workspace, c));
   /** Why it stays; else how long nothing was written in it. */
-  const judge = async (t: Tree): Promise<TreeKeep | number> => {
-    const progs = await (o.programs ?? programs)();
-    if (!progs || used.some((u) => within(u, t.path)) || (await served(t.path, progs))) return "in_use";
+  const judge = async (t: Tree, used: InUse | undefined): Promise<TreeKeep | number> => {
+    const progs = used && (await (o.programs ?? programs)());
+    if (!progs || used.held.some((u) => within(u, t.path)) || used.mounts.some((m) => within(m, t.path) || within(t.path, m)) || (await served(t, progs))) return "in_use";
     const orphan = orphaned(t);
-    if (!orphan && ((t.task !== undefined && o.busy?.includes(t.task)) || used.some((u) => within(u, t.at)))) return "in_use";
+    if (!orphan && (o.busy?.includes(t.task) || [...used.held, ...used.mounts].some((u) => within(u, t.real)))) return "in_use";
     const last = await lastWrite(t.path);
     if (last === undefined) return "in_use";
     const idle = now - last;
     return idle < (orphan ? TREE_GONE_MS : o.tight ? TREE_TIGHT_MS : TREE_IDLE_MS) ? "recent" : idle;
   };
   for (const t of ours) {
-    const idle = await judge(t);
+    const idle = await judge(t, first);
     if (typeof idle === "string") {
       keep(idle);
       continue;
@@ -232,14 +227,14 @@ export async function tidyTrees(dataDir: string, o: TidyTreesOpts = {}): Promise
     const bytes = await sizeOf(t.path);
     if (!o.plan) {
       // Measuring took time: whose it is and who uses it are read again right before it goes.
-      const again = await ourTree(t.path, ground);
-      const still = again ? await judge(again) : "not_ours";
+      const again = scratch && (await ourTree(t.path, scratch));
+      const still = again ? await judge(again, await usedNow()) : "not_ours";
       if (typeof still === "string") {
         keep(still);
         continue;
       }
-      const to = t.path + GOING;
-      if (!(await rename(t.path, to).then(() => true, () => false)) || !(await removeTree(to))) {
+      const to = `${t.path}${GOING}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+      if (!(await rename(t.path, to).then(() => true, () => false)) || !(await clear(to))) {
         keep("not_removed");
         continue;
       }
@@ -255,9 +250,9 @@ export async function treeSizes(dataDir: string, roots = bazelRoots()): Promise<
   const out = new Map<string, number>();
   const all = await foldersIn(roots, (n) => NAME.test(n));
   if (!all.length) return out;
-  const ground = await ownGround(dataDir);
-  for (const p of all) {
-    const task = (await ourTree(p, ground))?.task;
+  const scratch = await ownScratch(dataDir);
+  for (const p of scratch ? all : []) {
+    const task = (await ourTree(p, scratch!))?.task;
     if (task) out.set(task, (out.get(task) ?? 0) + (await sizeOf(p)));
   }
   return out;

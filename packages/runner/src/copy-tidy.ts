@@ -80,9 +80,16 @@ export async function each<T, R>(items: T[], n: number, f: (x: T) => Promise<R>)
 
 export const within = (p: string, dir: string) => p === dir || p.startsWith(dir + sep);
 
-/** Every folder and open file a program here holds, and what containers mount; undefined when it can't be known. */
-export async function usedPaths(): Promise<string[] | undefined> {
+export interface InUse {
+  /** Every folder and open file a program here holds. */
+  held: string[];
+  /** What containers mount: a program inside may use anything under it, unseen from here. */
+  mounts: string[];
+}
+/** What is in use on this computer; undefined when it can't be known. */
+export async function inUse(): Promise<InUse | undefined> {
   const used: string[] = [];
+  const mounts: string[] = [];
   if (process.platform === "linux") {
     const pids = (await readdir("/proc").catch(() => [] as string[])).filter((x) => /^\d+$/.test(x));
     if (!pids.length) return undefined;
@@ -100,10 +107,15 @@ export async function usedPaths(): Promise<string[] | undefined> {
     if (ids.ok && ids.out.trim()) {
       const m = await sh(["docker", "inspect", "--format", "{{range .Mounts}}{{println .Source}}{{end}}", ...ids.out.trim().split(/\s+/)], { ms: 20_000 });
       if (!m.ok) return undefined;
-      used.push(...m.out.split("\n"));
+      mounts.push(...m.out.split("\n"));
     } else if (!ids.ok && !/daemon|connect|no such file/i.test(ids.err)) return undefined;
   }
-  return used.filter((p) => p.startsWith("/"));
+  const abs = (ps: string[]) => ps.filter((p) => p.startsWith("/"));
+  return { held: abs(used), mounts: abs(mounts) };
+}
+async function usedPaths(): Promise<string[] | undefined> {
+  const u = await inUse();
+  return u && [...u.held, ...u.mounts];
 }
 
 const SKIP = new Set([".git", "node_modules", "target", ".next"]);
