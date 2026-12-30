@@ -1,14 +1,18 @@
 package views
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/hints"
 )
 
 // sbGrip finds the sidebar's resizable edge.
@@ -145,5 +149,52 @@ func TestSidebarD1026Shots(t *testing.T) {
 		sbSettle(tt2)
 		write(tt2, "820-sheet-"+sfx)
 		_ = image.Rectangle{}
+	}
+}
+
+// D1244: while the edge is dragged, the sidebar's rows, its edge and the page beside it are one: at every
+// step the grip is under the pointer and the page starts where the sidebar ends. (The column's width used to
+// glide after its content: the rows moved first and the edge a quarter of a second later.)
+func TestTheSidebarAndItsEdgeMoveTogether(t *testing.T) {
+	app, tt := authorSidebar(t, 1400, false)
+	tt.SetPreferences(ui.Preferences{})
+	app.Local.Dir = t.TempDir()
+	app.OpenTask("m1")
+	sbSettle(tt)
+	tt.Advance(time.Second)
+	sbSettle(tt)
+	g := sbGrip(t, tt)
+	x, y := g.X+g.W/2, g.Y+g.H/2
+	from := app.sideW(1400)
+	tt.Press(x, y)
+	tt.Frame()
+	step := func(to float32) {
+		t.Helper()
+		tt.Move(to, y)
+		tt.Advance(8 * time.Millisecond)
+		tt.Frame()
+		w := app.sideW(1400)
+		if off := w - max(sbMinW, min(sbMaxW, from+to-x)); off > 1 || off < -1 {
+			t.Errorf("the hand %v along: the sidebar is %v wide (was %v)", to-x, w, from)
+		}
+		if g := sbGrip(t, tt); g.X+g.W < w-2 || g.X+g.W > w+1 {
+			t.Errorf("the hand %v along: the edge is at %v, its rows are %v wide", to-x, g.X+g.W, w)
+		}
+		if s := app.dsk.row; s.X < w-1 || s.X > w+1 {
+			t.Errorf("the hand %v along: the task starts at %v, the sidebar ends at %v", to-x, s.X, w)
+		}
+	}
+	for i := 1; i <= 6; i++ {
+		step(x + float32(i*15))
+	}
+	step(x + 400) // past its room, and back: the edge waits for the hand
+	step(x + 300)
+	step(x + 40)
+	step(x - 30)
+	tt.Release(x-30, y)
+	tt.Frame()
+	tt.Frame()
+	if b, err := os.ReadFile(filepath.Join(app.Local.Dir, hints.StateFile)); err != nil || !strings.Contains(string(b), fmt.Sprintf(`"sidebarWidth": %v`, app.Local.SidebarWidth())) {
+		t.Errorf("letting go didn't keep the width on this Mac: %v", err)
 	}
 }

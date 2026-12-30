@@ -1,6 +1,8 @@
 package views
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -8,8 +10,8 @@ import (
 
 // D286: the picture viewer's motion on the Mac (the web's Viewer, the same
 // rules): the picture grows out of the tile it was opened from and shrinks
-// back into it on closing; stepping, the next picture comes in from the
-// side it was stepped to; a pinch, ⌘ and the wheel, or a mouse's wheel
+// back into it on closing; the pictures stand on a strip (D1243), the next one just
+// out of view; a pinch, ⌘ and the wheel, or a mouse's wheel
 // zoom it where the pointer is, and a two-finger scroll pans it when it is
 // zoomed or steps through the pictures when it isn't. Under reduced motion
 // it simply shows, and only fades.
@@ -66,7 +68,6 @@ func tilePoseFor(tile, box ui.Rect, ref protocol.MediaRef) ui.Pose {
 // fit a press is left to the picture, which carries the file out to Finder and zooms on a double
 // click; the navigator, inside the stage, keeps its own drags.
 func (a *App) viewerHand(c *ui.Context, v *viewerState, box ui.Element) {
-	swipe := ui.Local(box, "swipe", func() float32 { return 0 })
 	box.HandleInput(func(ev ui.InputEvent) bool {
 		now := a.Now()
 		switch ev.Kind {
@@ -89,34 +90,43 @@ func (a *App) viewerHand(c *ui.Context, v *viewerState, box ui.Element) {
 				v.panBy(-ev.DX, -ev.DY)
 				return true
 			}
-			// At fit, a sideways two-finger swipe steps once per swipe.
+			// At the fit a sideways two-finger swipe pulls the strip under the fingers (D1243); its
+			// momentum is them letting go.
 			if ev.Momentum {
+				if v.swiping {
+					v.letGo()
+				}
 				return true
 			}
-			*swipe += ev.DX
-			if *swipe > 80 {
-				*swipe = -1e6
-				v.step(1)
-			} else if *swipe < -80 && *swipe > -1e5 {
-				*swipe = 1e6
-				v.step(-1)
+			if v.count() < 2 || !v.swiping && abs32(ev.DY) >= abs32(ev.DX) {
+				return true
 			}
+			if ms := float32(now.Sub(v.scrollAt).Milliseconds()); v.swiping && ms > 0 {
+				v.speed = v.speed*0.6 + ev.DX/ms*0.4
+			} else if !v.swiping {
+				v.speed = 0
+			}
+			v.swiping, v.scrollAt, v.settleAt = true, now, time.Time{}
+			dx := ev.DX
+			if v.i == 0 && v.slide-dx > 0 || v.i == v.count()-1 && v.slide-dx < 0 {
+				dx *= 0.3 // an end gives a little
+			}
+			v.slide -= dx
 			return true
 		case ui.InputPointerDown:
 			v.touch(now)
 			v.lastX, v.lastY = ev.X, ev.Y
-			if ev.Button != 0 || !v.pans() {
+			v.downX, v.downY, v.moved, v.clicks = ev.X, ev.Y, 0, ev.Clicks
+			if ev.Button != 0 || !v.pans() && v.onPicture(ev.X, ev.Y) {
 				return false
 			}
-			if ev.Clicks == 2 {
-				// A double click on a zoomed picture goes back to the fit.
-				v.scale, v.panX, v.panY = 1, 0, 0
-				return true
-			}
-			v.dragging = true
+			v.pressed, v.dragging = true, v.pans()
 			return true
 		case ui.InputPointerMove:
 			v.touch(now)
+			if v.pressed {
+				v.moved = max(v.moved, abs32(ev.X-v.downX)+abs32(ev.Y-v.downY))
+			}
 			if v.dragging {
 				v.panBy(ev.X-v.lastX, ev.Y-v.lastY)
 				v.lastX, v.lastY = ev.X, ev.Y
@@ -124,8 +134,12 @@ func (a *App) viewerHand(c *ui.Context, v *viewerState, box ui.Element) {
 			}
 			v.lastX, v.lastY = ev.X, ev.Y
 		case ui.InputPointerUp:
-			taken := v.dragging
-			v.dragging = false
+			taken := v.pressed
+			v.pressed, v.dragging = false, false
+			// A click, not a drag, with the picture larger than the view or beside it: smaller.
+			if taken && !ev.Canceled && v.moved < 4 && v.clicks < 2 {
+				v.bareClick = true
+			}
 			return taken
 		}
 		return false
@@ -151,7 +165,7 @@ func (a *App) viewerPose(c *ui.Context, v *viewerState, ref protocol.MediaRef, i
 	} else {
 		img.Cursor(ui.CursorZoomIn)
 	}
-	p := ui.Pose{Scale: v.scale, X: v.panX, Y: v.panY, Rotate: v.rot}
+	p := ui.Pose{Scale: v.scale, X: v.panX + v.slide, Y: v.panY, Rotate: v.rot}
 	if !v.closing.IsZero() {
 		if r, ok := a.med().tileAt[ref.ID]; ok && r.W > 0 && !still {
 			p = tilePoseFor(r, box, ref)
@@ -171,8 +185,6 @@ func (a *App) viewerPose(c *ui.Context, v *viewerState, ref protocol.MediaRef, i
 		switch {
 		case v.from.W > 0:
 			img.AnimatePose(tilePoseFor(v.from, box, ref), t.Snappy)
-		case v.dir != 0:
-			img.AnimatePose(ui.Pose{X: float32(v.dir) * 72, Fade: 1}, t.Snappy)
 		default:
 			img.AnimatePose(ui.Pose{Scale: 0.96, Fade: 1}, t.Snappy)
 		}
@@ -180,10 +192,27 @@ func (a *App) viewerPose(c *ui.Context, v *viewerState, ref protocol.MediaRef, i
 		c.Invalidate()
 		return
 	}
-	if v.dragging {
+	if v.dragging || v.swiping {
 		// Under the hand the picture follows the pointer at once; it glides only for the tools.
-		img.AnimatePose(p, ui.Animation{})
+		img.AnimatePose(p, underHand)
 		return
 	}
 	img.AnimatePose(p, t.Snappy)
+}
+
+// underHand moves at once. (The zero ui.Animation is a spring: a picture dragged with it trailed the
+// pointer.)
+var underHand = ui.Animation{Duration: 1}
+
+// viewerBeside poses a picture next to the one shown: a pitch away on the strip, under the fingers
+// while they pull it.
+func (a *App) viewerBeside(v *viewerState, img ui.Element, d int) {
+	p := ui.Pose{X: float32(d)*v.pitch + v.slide}
+	entered := ui.Local(img, "entered", func() bool { return false })
+	if !*entered || v.swiping {
+		*entered = true
+		img.AnimatePose(p, underHand)
+		return
+	}
+	img.AnimatePose(p, a.T.Snappy)
 }

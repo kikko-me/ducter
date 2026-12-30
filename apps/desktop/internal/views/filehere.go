@@ -11,6 +11,7 @@ package views
 
 import (
 	"context"
+	"github.com/egoist/mygo/ui"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -184,7 +185,7 @@ func (a *App) showLinked(fv *fileViewState, ref protocol.MediaRef) {
 // openPicture opens the viewer on this one picture (a link's, never one of
 // the conversation's own: OpenViewer opened the first of those instead).
 func (a *App) openPicture(ref protocol.MediaRef) {
-	a.med().viewer = &viewerState{open: true, items: []protocol.MediaRef{ref}, tools: true, activeAt: a.Now(), minZoom: 1, maxZoom: 5}
+	a.openPictures([]protocol.MediaRef{ref}, ref.ID, ui.Rect{})
 }
 
 // fetchRef is how a file's bytes are read, made on the UI thread and called

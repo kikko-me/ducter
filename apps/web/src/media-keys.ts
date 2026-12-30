@@ -132,13 +132,32 @@ export function stagePress(scale: number, button: number): "pan" | "strip" | "no
 }
 
 /**
- * Whether a click on the stage closes the viewer: only a press that went down on the bare stage
- * beside the picture (never on the picture), barely moved, at the fit. The stage holds the
- * pointer while pressed, so the click lands on it whatever was pressed: where the press went
- * down is what counts.
+ * What a click on the stage beside the picture does (D1243): it makes the picture smaller. Zoomed,
+ * back to the fit; at the fit, back into its tile. Only a press that went down on the bare stage
+ * and barely moved: the stage holds the pointer while pressed, so the click lands on it whatever
+ * was pressed, and where the press went down is what counts.
  */
-export function stageClickCloses(downOnBare: boolean, moved: number, scale: number): boolean {
-  return downOnBare && moved < 4 && scale <= 1.01;
+export function stageClick(downOnBare: boolean, moved: number, scale: number): "fit" | "close" | undefined {
+  if (!downOnBare || moved >= 4) return undefined;
+  return scale > 1.01 ? "fit" : "close";
+}
+
+/** How far a click on the picture zooms in: its own pixels where that is clearly larger, up to
+ *  four times the fit, else two and a half times (D1243). */
+export function clickZoom(actual: number): number {
+  return actual >= 1.5 ? Math.min(actual, 4) : 2.5;
+}
+
+/**
+ * Where a sideways pull lets go (D1243): 1 the next picture, -1 the previous, 0 back. Past a fifth
+ * of the view (at most 140), or quick in the same direction. `x` is how far the strip is pulled (left is
+ * negative), `v` the finger's speed in px/ms.
+ */
+export function pullLetsGo(x: number, v: number, w: number, at: { index: number; count: number }): -1 | 0 | 1 {
+  const far = Math.min(w * 0.2, 140);
+  if ((x <= -far && v < 0.3) || (x < -16 && v < -0.35)) return at.index < at.count - 1 ? 1 : 0;
+  if ((x >= far && v > -0.3) || (x > 16 && v > 0.35)) return at.index > 0 ? -1 : 0;
+  return 0;
 }
 
 // ---------- D867: a pose seen large, on a light and a dark ground ----------

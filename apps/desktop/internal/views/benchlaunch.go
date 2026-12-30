@@ -36,16 +36,30 @@ func (a *App) edgeGrip(c *ui.Context, key, label string, left bool, w, lo, hi fl
 		sign = -1
 	}
 	dx, _, dragging := g.Dragged()
-	if dragging && dx != 0 {
-		set(max(lo, min(hi, w+sign*dx)))
+	// Where the hand is, past the room the pane has too: coming back, the edge waits for it.
+	at := ui.Local(g, "at", func() float32 { return w })
+	held := ui.Local(g, "held", func() bool { return false })
+	if *held && !dragging {
+		a.Local.SaveWidths() // once, as the hand lets go
+	}
+	*held = dragging
+	if !dragging {
+		*at = w
+	} else if dx != 0 {
+		*at += sign * dx
+		set(max(lo, min(hi, *at)))
+		c.Invalidate()
 	}
 	switch {
 	case g.DoubleClicked():
 		reset()
+		a.Local.SaveWidths()
 	case g.Focused() && c.Shortcut(0, ui.KeyLeft):
 		set(max(lo, min(hi, w-sign*24)))
+		a.Local.SaveWidths()
 	case g.Focused() && c.Shortcut(0, ui.KeyRight):
 		set(max(lo, min(hi, w+sign*24)))
+		a.Local.SaveWidths()
 	}
 	var ink ui.Color
 	shown := true

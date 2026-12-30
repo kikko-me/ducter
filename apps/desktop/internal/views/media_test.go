@@ -663,7 +663,7 @@ func TestMediaShots(t *testing.T) {
 		vt.Advance(time.Second)
 		vt.Frame()
 		from := app.med().tileAt[trip[1].ID]
-		app.OpenViewerFrom("conv", trip[1].ID, from)
+		app.OpenViewerFrom("conv", trip[1].ID, from, nil)
 		frames := func(name string, n int) {
 			for i := 0; i < n; i++ {
 				vt.Advance(40 * time.Millisecond)
