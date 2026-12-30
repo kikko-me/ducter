@@ -85,6 +85,7 @@ const boot = () => {
       const on = NAMES.filter((n) => text.includes(`「${n}」`));
       heardOn = calledOn = on.length === 1 ? on[0]! : ""; // called for all that is left, nobody knows which it is on
       log("w", "task_event", { role: "user", from: "ducter", text }, "system");
+      log("w", "task_event", { role: "system", from: "runner", raw: { read: [core.log.head()] } }, "system"); // as the runner notes that its session has them
       begin(NAMES.find((n) => text.includes(`「${n}」`) || text.includes(n)) ?? cur);
       return { delivered: "prompted" };
     },

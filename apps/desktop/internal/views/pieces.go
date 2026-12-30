@@ -353,7 +353,7 @@ func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine
 	case l.Left == 0, l.Given:
 		ui.Box(c.Key("m")).Size(markSize, markSize).Shrink(0).AccessHidden(true).Draw(drawGroupMark("done", a.T.Done.Dot, a.T.Surface))
 	case !a.listReachable(), l.Rest == "stopped":
-		a.pieceMark(c, "half", time.Time{}) // it stands still this moment, or nothing says it moves
+		a.pieceMark(c, "next", time.Time{}) // it stands still this moment, or nothing says it moves
 	case l.Rest == "working":
 		a.pieceMark(c, "doing", time.Time{}) // one with the bar under it, however long since its last step
 	default:
@@ -367,8 +367,8 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 	t := a.T
 	n, made := l.Done+l.Left, l.Finished()
 	now := max(0, l.Done+l.Begun-made) // begun, on the wire, holds what is made and not checked too
-	if l.Rest == "over" {
-		now = 0
+	if l.Rest == "over" || !a.listReachable() || listRests(l.Rest) {
+		now = 0 // only what somebody is at wears the color of work
 	}
 	bar := ui.Box(c.Key("listbar")).Height(8).MinWidth(0).AccessHidden(true)
 	done := float32(made)
@@ -378,10 +378,6 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 	doing := t.Working.Dot
 	if t.Dark {
 		doing = t.Working.Ink
-	}
-	switch {
-	case !a.listReachable(), listRests(l.Rest):
-		doing = doing.Alpha(0.45) // not under way right now
 	}
 	green, rest, floor := t.Done.Dot, t.Line, made
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -690,12 +686,12 @@ func (a *App) pieceMark(c *ui.Context, kind string, landed time.Time) {
 		box.Draw(drawGroupMark("failed", t.Failed.Dot, t.Surface))
 	case "wait":
 		box.Draw(drawClock(t.Waiting.Ink))
-	case "doing", "half":
+	case "doing":
 		dot := t.Working.Dot
 		if t.Dark {
 			dot = t.Working.Ink
 		}
-		box.Draw(drawPebble(dot, time.Time{}, kind == "half"))
+		box.Draw(drawPebble(dot, time.Time{}, false))
 	default:
 		box.Draw(drawDashedRing(t.InkMuted))
 	}
@@ -727,12 +723,10 @@ func (a *App) pieceKind(v *protocol.TaskListView, it *protocol.TaskListItem) str
 		return "done"
 	case it.State == "failed":
 		return "failed"
-	case it.At == "next", v.Given:
-		return "next"
-	case a.listAt(v, it) == "now":
+	case !v.Given && a.listAt(v, it) == "now":
 		return "doing"
 	}
-	return "half"
+	return "next"
 }
 
 // listThing is one thing; it opens to what it needs to count as done, who checked it, and what the

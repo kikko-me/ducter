@@ -301,6 +301,30 @@ test("a list found while its maker rests wakes nobody: the page and how to go ab
   expect([last(s(), n).includes(HOW), last(s(), n).includes(`- ${WANT}`)]).toEqual([true, true]);
 });
 
+test("what its last words say counts only once it had heard what was said to it: the runner's own record of that, for the brief, words that open a turn, and words said into one", async () => {
+  const { h, s } = await start();
+  const due = () => h.core.pieceCheck!.due(T);
+  const quiet = async () => {
+    s().end();
+    await settle(h);
+    h.core.tasks.setState(T, "blocked", "warm");
+    await h.core.pieces!.fresh(T);
+    return due() !== undefined;
+  };
+  expect(await quiet()).toBe(true); // the brief, and "On it."
+  await h.person("Off to bed, go on without me.");
+  await settle(h);
+  expect(await quiet()).toBe(true);
+  // Said into a turn that never showed it had read them: what it writes there answers something else.
+  await h.runner.send(T, "Next, the basket.", undefined, "partner");
+  await settle(h);
+  s().deaf = true;
+  await h.person("Leave Search alone.");
+  s().emit({ role: "assistant", text: "The basket is next." });
+  await settle(h);
+  expect(await quiet()).toBe(false);
+});
+
 const LARGE = "Search has to find words inside pictures too, and show the picture beside the hit.";
 /** Work whose reader takes each line by who wrote it: what a thing is asked for in, what its maker or a checker says of it. */
 const reading = (say: (l: PiecesFacts["lines"][number], i: number) => PieceRead[]) => (f: PiecesFacts) => f.lines.flatMap((l, i) => say(l, i + 1));

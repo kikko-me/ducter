@@ -1331,14 +1331,14 @@ export function startCore(opts: CoreOptions = {}): Core {
     const of = whose.ofTask(id);
     const first = new Map<string, number>(); // the same words passed on with no time of theirs count from the first time
     const out: OwnSaid[] = [];
-    const add = (text: string, at: number) => ((t) => t && out.push({ at, text: t }))(unquoted(text));
+    const add = (text: string, at: number, seq?: number) => ((t) => t && out.push({ at, text: t, ...(seq ? { seq } : {}) }))(unquoted(text));
     const passed = (e: LogEvent, text: string) => {
       if (personsLines.other(e, of)) return;
       for (const w of readMarks(text)?.words ?? []) {
         if (w.tap) continue; // a press on a card of the partner's, in its words
         const at = (w.at && Date.parse(w.at)) || (first.get(w.text) ?? Date.parse(e.ts));
         first.set(w.text, Math.min(at, first.get(w.text) ?? at));
-        add(w.text, at);
+        add(w.text, at, e.seq);
       }
     };
     const stream = `task:${id}`;
@@ -1356,7 +1356,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       const text = (b.raw as { whole?: string } | undefined)?.whole ?? b.text ?? "";
       if (b.role !== "user" || (b.clientId && notHere.has(b.clientId)) || /^\/\S+$/.test(text.trim())) continue;
       if (b.from === "partner" && b.conversation) passed(e, text);
-      else if (personsLines.line(e, of)) add(text, Date.parse(e.ts));
+      else if (personsLines.line(e, of)) add(text, Date.parse(e.ts), e.seq);
     }
     return out;
   };
@@ -3729,7 +3729,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // A question in its chat thread (D982) has no card, and is a question all the same.
     held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
     list: {
-      has: (id) => !!pieceCheckRef?.has(id), recent: () => pieceCheckRef?.recent() ?? [], read: async (id, asked) => pieceCheckRef?.read(id, asked), due: (id, asked) => pieceCheckRef?.due(id, asked),
+      has: (id) => !!pieceCheckRef?.has(id), recent: () => pieceCheckRef?.recent() ?? [], read: async (id, by) => pieceCheckRef?.read(id, by), due: (id, by) => pieceCheckRef?.due(id, by), free: (id) => !!pieceCheckRef?.free(id), theirs: (id) => pieceCheckRef?.theirs(id),
       closing: (id) => pieceCheckRef?.closing(id), left: (id) => pieceCheckRef?.left(id) ?? [], moved: (id) => pieceCheckRef?.moved(id) ?? "", words: (id) => pieceCheckRef?.words(id) ?? "",
     },
     busy: (id) => freshLook.busy(id),

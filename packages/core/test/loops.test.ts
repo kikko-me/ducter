@@ -763,7 +763,7 @@ test("a link that blinks makes a task hot and cold: that is no round made up for
 test("a wake already on its way to a computer that is back isn't sent a second time", async () => {
   const { b, s } = await missed();
   s.up = false;
-  await step(b, 31 * MIN, 5000);
+  await step(b, 31 * MIN, MIN / 2);
   let sent = 0;
   b.core.setRunner({
     send: () => {
@@ -775,7 +775,7 @@ test("a wake already on its way to a computer that is back isn't sent a second t
     drop: async () => {},
   } as unknown as Runner);
   // Back 3 s before the ordinary retry fires, between two sweeps.
-  await step(b, Date.parse(armed(b, "pr").find((w) => w.at)!.at!) - b.clock.now() - 3000, 1000);
+  await step(b, Date.parse(armed(b, "pr").find((w) => w.at)!.at!) - b.clock.now() - 3000, MIN / 2);
   s.up = true;
   await step(b, 80_000, 1000);
   expect(sent).toBe(1);

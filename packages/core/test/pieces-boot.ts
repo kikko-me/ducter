@@ -51,6 +51,7 @@ export async function boot(o: { read?: Read; on?: boolean; dir?: string; clock?:
       if (h.refuse) throw new Error("no session");
       sent.push({ taskId, text, at: clock.now() });
       say("task_event", taskId, { role: "user", from: from ?? "partner", text, raw: { delivered: "turn", ...(more?.cause ? { cause: more.cause } : {}) } }, "system"); // as the runner notes it
+      heard(taskId);
       o.send?.(taskId, text);
       return { delivered: "prompted" as const };
     },
@@ -58,7 +59,10 @@ export async function boot(o: { read?: Read; on?: boolean; dir?: string; clock?:
   } as never);
   stops.push(t.cleanup, () => core.stop());
   const say = (kind: string, taskId: string, body: object, origin = "task") => core.log.append({ stream: `task:${taskId}`, origin, kind, body: { taskId, ...body } } as never);
+  /** Its session has read what was last said to it: the runner's own line of that. */
+  const heard = (taskId: string) => say("task_event", taskId, { role: "system", from: "runner", raw: { settled: [core.log.head()] } }, "system");
   return Object.assign(h, {
+    heard,
     core, clock, facts, nexts, sent, say, dir: t.dir,
     pieces: core.pieces!, check: core.pieceCheck!,
     open: (id: string, title = `work ${id}`) => {
@@ -88,7 +92,7 @@ export async function listed(h: H, id = "t1") {
 
 export const HOUR = 60 * MIN;
 export const line = (f: PiecesFacts, text: string) => f.lines.findIndex((l) => l.text.includes(text)) + 1;
-export const person = (h: H, text: string, id = "t1") => h.say("task_event", id, { role: "user", from: "user", text }, "user");
-export const partner = (h: H, text: string) => h.say("task_event", "t1", { role: "user", from: "partner", conversation: true, text }, "partner");
+export const person = (h: H, text: string, id = "t1") => h.say("task_event", id, { role: "user", from: "user", text }, "user") && h.heard(id);
+export const partner = (h: H, text: string) => h.say("task_event", "t1", { role: "user", from: "partner", conversation: true, text }, "partner") && h.heard("t1");
 export const att = (h: H) => h.core.tasks.get("t1")!.attention;
 export const tickAll = (h: H) => h.pieces.of("t1").pieces.forEach((p) => h.pieces.say("t1", p.id, true));

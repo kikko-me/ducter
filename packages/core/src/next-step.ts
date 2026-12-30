@@ -64,6 +64,8 @@ const APART_MS = 20_000;
 export interface OwnSaid {
   at: number;
   text: string;
+  /** The words to the task that brought it, by their place in the Log. */
+  seq?: number;
 }
 
 export interface NextStepDeps {
@@ -99,7 +101,7 @@ export interface NextStepDeps {
   /** The routine whose round it is: whether that goes on is its clock's (D1115). */
   round?: (taskId: string) => string | undefined;
   /** Work with a list (one-work.md §14): a step of its own is called for only with every reason on record, and once until something moved. */
-  list?: Pick<PieceCheck, "has" | "recent" | "read" | "due" | "closing" | "left" | "moved" | "words">;
+  list?: Pick<PieceCheck, "has" | "recent" | "read" | "due" | "free" | "theirs" | "closing" | "left" | "moved" | "words">;
 }
 
 export interface NextSteps {
@@ -437,7 +439,13 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       ...(local ? { local } : {}),
       ...(others.length ? { others } : {}),
       waits: o.waits(taskId).map((w) => `${w.kind}: ${w.reason}`),
-      ...((l) => (l ? { left: l.left(taskId), ...((c) => (c ? { closing: c.text } : {}))(l.closing(taskId)) } : {}))(listOf(taskId)),
+      ...((l) => {
+        if (!l) return {};
+        const by = l.theirs(taskId);
+        const own = by === undefined ? "" : ownOf(taskId).filter((x) => x.seq === by).map((x) => x.text).join("\n");
+        const c = l.closing(taskId);
+        return { left: l.left(taskId), ...(c ? { closing: c.text } : {}), ...(own ? { theirLast: own } : {}) };
+      })(listOf(taskId)),
     };
   }
 
@@ -469,7 +477,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if (!ask) return Promise.resolve(undefined);
     const got = (async () => {
       const f = had ?? (await facts(taskId));
-      if (!f?.reports.length) return undefined;
+      if (!f?.reports.length && !f?.closing) return undefined;
       const r = await limited(f);
       reads.set(taskId, { key, read: r, over });
       return r;
@@ -505,27 +513,29 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if (!rests(taskId)) return;
     const act = acts.get(taskId);
     const list = listOf(taskId);
+    /** Told only to set a wait since they spoke: whose turn it was before that still counts. */
+    const by = list ? { ...(act?.last !== undefined ? { last: act.last } : {}), ...(act?.waited?.theirs && act.waited.moved === list.moved(taskId) ? { theirs: true } : {}) } : {};
     // With a list, only what is on record asks for a call, and never before its time; a pull request of its may need the person all the same.
     if (list) {
-      const at = await list.read(taskId, act?.last);
+      const at = await list.read(taskId, by);
       if (stopped || !rests(taskId) || (!at && at !== 0 && !o.prs(taskId).length)) return;
       if (at && !o.prs(taskId).length) return plan(taskId, at);
     }
     const key = keyOf(taskId);
     const report = lastReport(taskId).at(-1);
-    if (!report || act?.key === key) return;
+    if ((!report && !list) || act?.key === key) return;
     const read1h = (lately.get(taskId) ?? []).filter((at) => clock.now() - at < HOUR_MS);
-    const due = Math.max(act && report.seq <= (act.report ?? 0) ? act.at + AGAIN_MS - clock.now() : 0, read1h.length >= HOUR_MAX ? read1h[0]! + HOUR_MS - clock.now() : 0);
+    const due = Math.max(act && (report?.seq ?? 0) <= (act.report ?? 0) ? act.at + AGAIN_MS - clock.now() : 0, read1h.length >= HOUR_MAX ? read1h[0]! + HOUR_MS - clock.now() : 0);
     if (due > 0) return plan(taskId, due);
     const waits = o.waits(taskId);
     const f = await facts(taskId);
     // Open work, from facts: a pull request, a wait, commits nobody has, or a report that isn't done.
-    const open = !!f && !!(list || f.prs.length || waits.length || f.local?.unpushed || (report.body as Bodies["report"]).state !== "done");
+    const open = !!f && !!(list || f.prs.length || waits.length || f.local?.unpushed || (report!.body as Bodies["report"]).state !== "done");
     // Nothing is open, and it said done: only a step its report names is left to look at (D1237).
-    const named = open ? undefined : names(taskId, report);
+    const named = open ? undefined : names(taskId, report!);
     const over = !!named;
     if (!f || !(open || over)) return;
-    if (over) Object.assign(f, { when: "done", own: ownOf(taskId).sort((a, b) => a.at - b.at).map((x) => x.text) }, named, o.since?.(taskId, report.seq));
+    if (over) Object.assign(f, { when: "done", own: ownOf(taskId).sort((a, b) => a.at - b.at).map((x) => x.text) }, named, o.since?.(taskId, report!.seq));
     const chat = over ? o.chatAt?.(taskId) : undefined;
     lately.set(taskId, [...read1h, clock.now()]);
     const raw = await read(taskId, f);
@@ -540,8 +550,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     tries.delete(taskId);
     if (keyOf(taskId) !== key) return plan(taskId, AGAIN_MS); // what is new is read, not what it was
     // Only steps it can take now, each of them: one that waits for something is a reason to leave it alone.
-    const mine = !!list && r.steps.length > 0 && r.steps.every((s) => s.who === "own" && !s.after);
-    const at = mine ? list.due(taskId, act?.last) : undefined;
+    const mine = !!list && r.steps.length > 0 && r.steps.every((s) => s.who === "own" && !s.after) && list.free(taskId);
+    const done = (report?.body as Bodies["report"] | undefined)?.state === "done";
+    // All that is left is someone else's: it may have to set a wait. That starts no work, so whose turn it was holds nothing.
+    const theirsNow = r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
+    const at = !list ? undefined : mine ? list.due(taskId, { ...by, alone: !!r.alone }) : theirsNow && !done && !waits.length ? list.due(taskId, by) : undefined;
     if (at) return plan(taskId, at);
     const moved = list ? list.moved(taskId) : movedOf(taskId);
     const most = list ? 1 : HEARD_MAX;
@@ -553,32 +566,34 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const day = act?.day?.out === out && now - act.day.since < DAY_MS ? act.day : { out, told: 0, since: now };
     const full = day.told >= DAY_TOLD_MAX;
     const handed = Object.fromEntries(Object.entries(act?.handed ?? {}).filter(([, at]) => now - at < DAY_MS)); // the same is said to the partner once a day
-    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report.seq, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), ...(act?.pr ? { pr: act.pr } : {}), ...(act?.done ? { done: act.done } : {}), ...(act?.last !== undefined ? { last: act.last } : {}), day: { ...day }, handed };
+    const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report?.seq ?? 0, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), ...(act?.pr ? { pr: act.pr } : {}), ...(act?.done ? { done: act.done } : {}), ...(act?.last !== undefined ? { last: act.last } : {}), ...(act?.waited ? { waited: act.waited } : {}), day: { ...day }, handed };
     acts.set(taskId, next);
     const soon = waits.some((w) => w.kind === "timer" && !!w.at && Date.parse(w.at) - now <= SOON_MS);
     const round = !!o.round?.(taskId);
     const step = askOf(taskId);
     const person = r.steps.some((s) => s.who === "person" && (!list || !!s.pr));
     const again = person && next.asked === step; // told to ask, and it stopped without asking
-    const alone = !over && !list && !waits.length && !round && !r.standing && r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
+    const alone = theirsNow && !over && (!list || (at === 0 && act?.waited?.moved !== moved)) && !waits.length && !round && !r.standing;
     // Done, and what is left is no step of its own: whoever comes first has it, and nobody may (D1237). The partner finds who.
     const nobodys = over && r.steps.some((s) => s.who === "agent");
-    const text = nextWords(r, { ...(list ? { own: at === 0 && !round, ready: at === 0 && !round, list: list.words(taskId) } : { own: !soon && (over || !r.standing) && !round, ready: !soon }), person: person && !again, wait: alone }, langOfText((report.body as Bodies["report"]).summary));
+    const text = nextWords(r, { ...(list ? { own: mine && at === 0 && !round, ready: mine && at === 0 && !round, list: list.words(taskId) } : { own: !soon && (over || !r.standing) && !round, ready: !soon }), person: person && !again, wait: alone }, langOfText((report?.body as Bodies["report"] | undefined)?.summary ?? f.closing ?? ""));
     const heard = () => !!handed[moved] || (again && !!handed[step]) || (full && !!handed[out]);
     const hand = () => ((handed[moved] = now), again && (handed[step] = now), full && (handed[out] = now));
     // A call that moved nothing on a list has no second one, and nobody else is sent after it: its line says how it stands.
     const tell = (nobodys || (text ? !list && (next.told >= most || full) : again)) && !heard();
-    const said = text && next.told < most && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
-    if (said) next.told++, next.day!.told++;
+    const said = text && (next.told < most || (list && alone)) && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
+    if (said) next.day!.told++;
+    if (list && said === "wait") next.waited = { moved, ...(by.theirs || list.theirs(taskId) !== undefined ? { theirs: true as const } : {}) };
+    else if (said) next.told++;
     if (said === "person") {
       next.asked = step;
       const pr = r.steps.find((s) => s.who === "person")?.pr;
       if (pr) next.pr = `${pr}@${o.prs(taskId).find((p) => p.ref === pr)?.standing?.head ?? ""}`;
       else delete next.pr;
     }
-    if (list && said === "own" && (report.body as Bodies["report"]).state === "done") next.last = log.head();
+    if (list && said === "own" && done) next.last = log.head();
     if (tell) hand();
-    if (over && (said || tell)) next.done = { at: Math.max(...ownOf(taskId).map((x) => x.at)), seq: report.seq };
+    if (over && (said || tell)) next.done = { at: Math.max(...ownOf(taskId).map((x) => x.at)), seq: report!.seq };
     const note = (more: Partial<Bodies["next_step"]>) => {
       const c = tasks.get(taskId);
       log.append({ stream: `task:${taskId}`, origin: "system", kind: "next_step", body: { taskId, key, steps: r.steps, ...(r.standing ? { standing: true } : {}), act: next, ...more }, ...(c?.persona ? { persona: c.persona } : {}) } as never);

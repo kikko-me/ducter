@@ -35,7 +35,9 @@ export function listNow(l: TaskListLine): string {
   if (l.rest !== "working" && l.rest !== "waiting") return t(`pieces.${l.rest}`);
   return l.now.length ? t("pieces.now", named(l.now)) : t(l.rest === "waiting" ? "pieces.waiting" : "pieces.working");
 }
-const signOf = (l: TaskListLine): RowSign | "held" => (l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "stopped" ? "held" : l.rest === "working" ? "working" : "waiting");
+/** Somebody is at it this moment, as far as anybody can tell: only then does anything wear the color of work. */
+const moves = (l: Pick<TaskListLine, "rest">) => A.status !== "offline" && (l.rest === "working" || l.rest === "waiting");
+const signOf = (l: TaskListLine): RowSign | "held" => (A.status === "offline" && ["working", "waiting"].includes(l.rest) ? "held" : l.rest === "asked" ? "needs" : l.rest === "over" ? "done" : l.rest === "held" ? "stopped" : l.rest === "stopped" ? "held" : l.rest === "working" ? "working" : "waiting");
 
 /** The line on top of the talk. `open`: the list isn't beside it, so a tap opens it. */
 export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) {
@@ -48,7 +50,7 @@ export function ListLine({ task, onOpen }: { task: Task; onOpen?: () => void }) 
   const [lead, sub] = [listLead(at), !onOpen && at.rest === "working" && at.now.length > 0 && A.status !== "offline" ? "" : listNow(at)];
   const made = madeOf(at);
   // Begun, on the wire, holds what is made and not checked too.
-  const under = at.rest === "over" ? 0 : Math.max(0, at.done + (at.begun ?? 0) - made);
+  const under = !moves(at) ? 0 : Math.max(0, at.done + (at.begun ?? 0) - made);
   return <ListLineRow mark={<RowMark k={at.given && leftOf(at) ? "held" : signOf(at)} />} lead={lead} sub={sub} done={made} now={under} total={at.done + at.left} act={asksAll(at) && <ForAll taskId={task.id} l={at} />} open={onOpen && { label: t("pieces.show"), about: spoken(A.L, lead, sub, t("pieces.show")), go: onOpen }} />;
 }
 
@@ -71,7 +73,7 @@ export function itemLine(i: TaskListItem, v?: { alone?: true; given?: true }): s
   if (i.state === "open") return i.after?.length ? t("pieces.after", i.after.join(t("list.sep"))) : "";
   return ""; // under way: its heading has said it
 }
-const markOf = (i: TaskListItem, given?: true): RowSign | "held" => (isMade(i) ? "done" : i.state === "failed" ? "failed" : i.at === "next" || given ? "held" : "working");
+const markOf = (i: TaskListItem, given?: true): RowSign | "held" => (isMade(i) ? "done" : i.state === "failed" ? "failed" : i.at !== "now" || given || A.status === "offline" ? "held" : "working");
 
 function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -80,7 +82,7 @@ function Thing({ taskId, i, quiet }: { taskId: string; i: TaskListItem; quiet?: 
   const theirs = i.at !== "done" && !i.checking && (i.state === "made" || !!i.unsure);
   const by = i.proof?.by && A.S.tasks.has(i.proof.by) ? i.proof.by : undefined;
   return (
-    <MarkRow mark={<RowMark k={markOf(i, A.S.lists.get(taskId)?.given)} still={i.at === "begun"} />} title={i.name} line={itemLine(i, A.S.lists.get(taskId))} quiet={quiet} open={open} onClick={() => setOpen(!open)}>
+    <MarkRow mark={<RowMark k={markOf(i, A.S.lists.get(taskId)?.given)} />} title={i.name} line={itemLine(i, A.S.lists.get(taskId))} quiet={quiet} open={open} onClick={() => setOpen(!open)}>
       {i.done && (
         <p>
           <small>{t("pieces.need")}</small>

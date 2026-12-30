@@ -6,6 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Bodies } from "@ducter/protocol";
 import { OLD_MS, STOP_MS, THEIRS_MS } from "../src/piece-check.ts";
+import { nextAsk, parseAlone, type NextFacts, type NextRead } from "../src/next-ask.ts";
 import type { PieceRead, PiecesFacts } from "../src/pieces-ask.ts";
 import { LASTS_MS, READS_DAY, READS_FAIL, READS_WORK } from "../src/pieces.ts";
 import { att, boot, flush, HOUR, line, listed, MIN, NAMES, outside, own, partner, person, stops, type H } from "./pieces-boot.ts";
@@ -111,6 +112,8 @@ test("ten pauses of somebody steering it: none is started; what it leaves after 
   for (let i = 0; i < 10; i++) {
     h.run("t1");
     person(h, `Like this rather, ${i}`);
+    // The runner's reminder and Ducter's news ask for no work: it is as much theirs as before.
+    h.say("task_event", "t1", { role: "user", from: i % 3 ? "runner" : "ducter", text: "Report status", raw: { cause: i % 3 ? "nudge" : "news" } }, "system"), h.heard("t1");
     if (i % 2) h.report("t1", `changed ${i}`);
     else h.say("task_event", "t1", { role: "assistant", text: `Changed ${i}.` });
     h.rest("t1");
@@ -119,13 +122,108 @@ test("ten pauses of somebody steering it: none is started; what it leaves after 
   expect(h.sent.length).toBe(0);
   await h.go(THEIRS_MS - 3 * HOUR, 5 * MIN);
   expect(h.sent.length).toBe(1);
-  // Without a report since their words it is theirs, however long.
+  // The words its turn ended with count as a report does; before the four hours it is still theirs.
   h.run("t1");
   partner(h, "They want it blue");
-  h.say("task_event", "t1", { role: "assistant", text: "It is blue." });
+  h.say("task_event", "t1", { role: "assistant", text: "It is blue. The search is next." });
   h.rest("t1");
-  await h.go(20 * HOUR, 10 * MIN);
+  await h.go(THEIRS_MS - 10 * MIN, 10 * MIN);
   expect(h.sent.length).toBe(1);
+  await h.go(20 * HOUR, 10 * MIN);
+  expect(h.sent.length).toBe(2);
+});
+
+const closing = (h: H, text: string) => (h.say("task_event", "t1", { role: "assistant", text }), h.rest("t1"));
+/** The reading at a stop, with their words taken for leaving it to go on when they hold these. */
+const left = (words: string) => (f: NextFacts): NextRead => ({ ...own("the search"), ...(f.theirLast?.includes(words) ? { alone: words } : {}) });
+
+test("they left it to go on without them, in their own words: three minutes after what it said last; a later word of theirs, a question or a Stop ends that", async () => {
+  const bed = "off to bed";
+  const leave = async (then?: (h: H) => unknown) => {
+    const h = await stopped({ next: left(bed) });
+    h.run("t1");
+    person(h, "I'm off to bed, I'll look in the morning.");
+    closing(h, "Good night. The search goes on tonight.");
+    await h.go(MIN);
+    await then?.(h);
+    await h.go(3 * HOUR, 5 * MIN);
+    return h;
+  };
+  const h = await leave();
+  expect([h.sent.length, h.nexts.length, h.nexts[0]!.theirLast]).toEqual([1, 1, "I'm off to bed, I'll look in the morning."]);
+  expect((await leave((h) => (h.run("t1"), person(h, "Wait, make it blue"), closing(h, "Blue."))) ).sent.length).toBe(0);
+  expect((await leave((h) => h.say("report", "t1", { state: "needs_input", summary: "Blue or red?", questions: [{ text: "Blue?", reversible: true }], evidence: [] }))).sent.length).toBe(0);
+  expect((await leave((h) => h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_event", body: { taskId: "t1", role: "system", from: "runner", raw: { stands: true } } } as never))).sent.length).toBe(0);
+});
+
+test("after a done report only their leaving words ask for more; thanks don't", async () => {
+  for (const [words, sent] of [["I'm off to bed, do the search too.", 1], ["Thanks, looks good.", 0]] as const) {
+    const h = await stopped({ next: left("off to bed") });
+    turn(h, "The first is in.", "done");
+    h.run("t1");
+    person(h, words);
+    closing(h, "All right. The search is next.");
+    await h.go(12 * HOUR, 10 * MIN);
+    expect([words, h.sent.length]).toEqual([words, sent]);
+  }
+});
+
+test("words it had not heard, or a turn that did not get through, are no line of its own", async () => {
+  for (const how of ["unheard", "failed"]) {
+    const h = await stopped({ next: left("off to bed") });
+    h.run("t1");
+    const text = "I'm off to bed, go on.";
+    how === "failed" ? person(h, text) : h.say("task_event", "t1", { role: "user", from: "user", text }, "user");
+    h.say("task_event", "t1", { role: "assistant", text: how === "failed" ? "You've hit your limit" : "The first is in." });
+    h.say("task_event", "t1", { role: "system", raw: { kind: "turn_ended", outcome: how === "failed" ? "failed" : "completed" } });
+    h.rest("t1");
+    await h.go(12 * HOUR, 10 * MIN);
+    expect([how, h.sent.length]).toEqual([how, 0]);
+  }
+});
+
+test("all that is left is someone else's and nothing would wake it: told once to set a wait, and whose turn it was stays so", async () => {
+  let next = outside("the reviewer's answer");
+  const h = await stopped({ next: () => next });
+  h.run("t1");
+  person(h, "Like this rather");
+  closing(h, "Done so. It is with the reviewer.");
+  await h.go(12 * HOUR, 10 * MIN);
+  expect([h.sent.length, h.sent[0]!.text.includes("wait_for")]).toEqual([1, true]);
+  // It names a step of its own after that: still theirs, for four hours.
+  h.run("t1");
+  next = own("the search");
+  closing(h, "No wait to set. The search is next.");
+  await h.go(THEIRS_MS - 10 * MIN, 10 * MIN);
+  expect(h.sent.length).toBe(1);
+  await h.go(HOUR, 10 * MIN);
+  expect(h.sent.length).toBe(2);
+  // With a wait set there is nothing to say.
+  const w = await stopped({ next: () => outside("the reviewer's answer") });
+  w.core.work.waiters.arm({ reason: "the review", taskId: "t1", wakes: "task", at: new Date(w.clock.now() + 20 * HOUR).toISOString() } as never);
+  await w.go(12 * HOUR, 10 * MIN);
+  expect(w.sent.length).toBe(0);
+});
+
+test("words quoted as theirs are looked up in what they said last; somebody else's, or beside any that hold something back, they leave nothing; asked only when it would start something", async () => {
+  const said = "我先睡了，明早看。";
+  const yes = { who: "self", holds: "", leaves: "我先睡了", alone: true };
+  const got = (more: object) => parseAlone(JSON.stringify({ ...yes, ...more }), said);
+  expect(got({})).toBe("我先睡了");
+  for (const x of [{ leaves: "你先做着" }, { leaves: "" }, { leaves: true }, { who: "other" }, { who: undefined }, { holds: "先别做" }, { holds: undefined }, { alone: false }]) expect([x, got(x)]).toEqual([x, undefined]);
+  const passed = (leaves: string, text: string) => parseAlone(JSON.stringify({ ...yes, leaves }), text);
+  expect(passed("off to bed, do it all", 'Ana wrote: "off to bed, do it all". What does she mean?')).toBeUndefined();
+  expect(passed("别等我", "> 别等我\n这句什么意思")).toBeUndefined();
+  expect(passed("把「搜索」做完，别等我", "把「搜索」做完，别等我。")).toBe("把「搜索」做完，别等我"); // a name in marks, in words of their own
+  const f: NextFacts = { title: "x", asked: "x", said: [], reports: [], prs: [], waits: [], left: ["a"], theirLast: said };
+  const read = async (who: string, second: () => string) => {
+    let n = 0;
+    const r = await nextAsk(async () => ({ text: n++ ? second() : JSON.stringify({ steps: [{ who, what: "the search" }] }) }))(f);
+    return [n, r.steps.length, r.alone];
+  };
+  expect(await read("own", () => JSON.stringify(yes))).toEqual([2, 1, "我先睡了"]);
+  expect(await read("outside", () => JSON.stringify(yes))).toEqual([1, 1, undefined]);
+  expect(await read("own", () => "no idea")).toEqual([2, 1, undefined]);
 });
 
 test("a line older than a day starts nothing, whenever it is read: a home that was down for two or ten days starts no old work", async () => {

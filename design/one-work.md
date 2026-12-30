@@ -419,12 +419,21 @@ and it names in the call what is left. So a goal, a loop, a limit, a computer th
 | All that was said is read, and it leaves something nobody has finished that waits for nothing | Unread words, a reading that failed, nothing left to make |
 | The reading of where it stands, with those last words and each pull request as GitHub has it now, finds **only** steps the maker can take now | A review, a pull request, a build, a date, an answer, the person having a look, a question in plain words; also when they hold only a part of it |
 | No question is open and no wait is set, of any kind; no pause, Stop, "leave it for now", chat question or terminal | Each of them |
-| It has rested: three minutes, or four hours when it was the person who last set it going | They are at it themselves |
+| It has rested: three minutes, or four hours when the person last asked something of it and didn't leave it to go on without them | They are at it themselves |
 | The line it goes by is less than a day old, by when it was written and never by when it was read | An update or a start after a holiday |
 | Something on the list moved since the last call, or the person spoke | A call that changed nothing: there is no second one |
 
 **Why four hours after the person's own words.** In the history replayed (§21) they came back to work they were steering after 19 to 197 minutes, nine times of ten, and each time a call would have come between. Four
-hours is past all of those. Before that a report of the maker's is needed that came after their words; without one it stays theirs.
+hours is past all of those. The words its turn ended with count as a report does. A reminder to report, news of a pull request and a turn that only carries on ask for no work: behind them it is as much theirs as before.
+
+**Unless they left it to go on without them.** "我先睡了，明早看", "away until Monday, keep going", "do all of it, don't wait for me": big work is for the person who has left, and four hours of standing is what they complained of. So when the reading finds only
+steps the maker can take, one more small question goes to the cheap model, over the last message of theirs alone: did they leave it to go on, whose leaving is it, does any of it hold something back, and by which words. Then it is three minutes. Code holds it
+to that: the words must be there in what they said, outside quotation marks, nothing may be held back, and it must be the last thing they said; a later word, a Stop or a question ends it. No answer, or unsure: four hours. It was a field of the longer reading first, where the small
+model missed half of them and took a colleague's quoted words for theirs. Asked by itself, on 54 made-up messages three times each, zh and en, two thirds of them answers that must be no: none of 51 missed, none of 111 taken wrongly. A run before missed none and took two wrongly, both a colleague's words in quotation marks; that is why code looks at the marks.
+
+**When all that is left is someone else's** and nothing would wake it, the maker is told once to set a wait, as every task is (D1214), and again only after something on the list moved. That starts no work, and whose turn it was stays as it was.
+
+**What counts as its line** is what it wrote once it had heard them: words that waited stand in the Log before the end of the turn they waited for. The runner says which were read, and without that nothing is known. A turn that failed, or lost its link, says nothing either (D1251).
 
 **After a done report** the work is finished, and what is left open lies with the person: 做好 26 样，有 2 样没做 with 把剩下的做了 / Do the rest (§13). One thing goes before that, once for each
 thing the person asked: when the run that ended wasn't started by their words and the list has things nobody made, the maker is called for all of them in one message, on the same conditions. Whatever it reports then, there is no
@@ -578,6 +587,9 @@ at that moment, nothing was sent, and 149 readings were spent of 150 allowed. Th
 | | 11 | 1 to 19 min | the partner, its timer, Ducter | nothing | held | Its last words name what it waits for: another task's change, a pull request, a check on a device |
 | C, wishes one after another | 8 | 24 min to 12 days | the person, each time | started six | held | A done report to the person's own words is their answer |
 | **All** | **37** | median 5 min | | **8, seven of them wrong** | **37 held, 0 started** | |
+
+**With what came after** (the person who left; the wait it is told to set) A and B stay held: in A a question is open or a review is out, and none of B's stops leaves only steps of its own. Of B's eleven that named what they wait for,
+those with nothing set would be told once to set a wait, which starts no work. C's are done reports and stay so. No words of leaving were looked for in this history: the copy is deleted.
 
 **What that says.** All the wrong starts are gone, and so is the one that was arguable: A's second stop said it would go on with other work of its own while the review ran. It is lost by choice: a step that waits holds the whole work. So this history shows no gain from starts, only no harm; what such a person has from big
 work is the list, the line that says that it stands, and one tap. The call is for a maker that stops with work of its own left and says so, which these three never did.

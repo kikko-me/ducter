@@ -9,6 +9,12 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## A call to carry on, for every task (after D1249, next for D1214)
+
+- [ ] **Main's rule needs what §14 of `one-work.md` asks of work with a list.** Measured on the author's home, 2026-12-28 to 12-30: 180 calls to
+  carry on; the turn after one lasted a median of 0.6 to 0.8 minutes, 144 of 180 under two minutes, 8 over ten. So most moved nothing. To do: a call
+  only when every step the reading finds is the task's own, and no second one after a call that moved nothing. Trigger: the next change to `next-step.ts`.
+
 ## Clearing what tasks built (after D1248)
 
 - [ ] **A copies' pass refused because scratch is a link says nothing.** One line in the home's log. A link that stays inside

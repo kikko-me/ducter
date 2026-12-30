@@ -1167,7 +1167,7 @@ export interface Bodies {
     stuck?: true;
     /** With stuck (D1237): it said done, and its report names a step nobody has; it was told nothing. */
     left?: true;
-    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number>; /** D1237: a step its done report names was told: seq, that report's; at, the person's last own words then (ms). */ done?: { at: number; seq: number }; /** D1249: where the Log was at the one call for what a done report left open on its list. */ last?: number };
+    act: { key: string; at: number; moved: string; told: number; since: number; report?: number; times?: number; asked?: string; /** The pull request it was told to ask the person about, owner/repo#n@head (D1222). */ pr?: string; day?: { out: string; told: number; since: number }; handed?: Record<string, number>; /** D1237: a step its done report names was told: seq, that report's; at, the person's last own words then (ms). */ done?: { at: number; seq: number }; /** D1249: where the Log was at the one call for what a done report left open on its list. */ last?: number; /** D1249: told to set a wait, when its list stood so; theirs: the person had spoken last before that. */ waited?: { moved: string; theirs?: true } };
   };
   /**
    * D1220: one message of theirs to a task, read once as it came (core/src/holds.ts): which pieces of it
