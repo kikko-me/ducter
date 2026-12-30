@@ -100,6 +100,8 @@ export interface Waiters {
    * before that took it), with its place in the Log. Read once, at the start.
    */
   cutShort(): { w: Bodies["waiter"]; seq: number }[];
+  /** D1253: a task's checks that have seen the same for at least `ms`: maybe they can't come true any more. */
+  stuck(taskId: string, ms: number): { id: string; reason: string; saw: string; hours: number }[];
   setJudge(j: Judge | undefined): void;
   stop(): void;
 }
@@ -143,6 +145,7 @@ interface Entry {
   lastSummary?: string;
   lastReadable?: string; // D483: what the last look that could be evaluated saw
   lastKey?: string; // ok|met|summary of the last logged look
+  keyAt?: number; // D1253: since when a look sees that
   looks: number;
   changes: number;
   nextLookAt?: number;
@@ -251,6 +254,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   const record = (a: Entry, look: Omit<Bodies["waiter_look"], "waiterId" | "taskId">) => {
     const key = `${look.ok}|${look.met}|${look.summary}`;
     if (key === a.lastKey && look.checkpoint === undefined) return;
+    if (key !== a.lastKey) a.keyAt = clock.now();
     a.lastKey = key;
     a.changes++;
     const body: Bodies["waiter_look"] = { waiterId: a.w.waiterId, ...look };
@@ -540,7 +544,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   for (const w of open.values()) {
     const a = w.taskId ? finished.get(w.taskId) : undefined;
     const l = lastLook.get(w.waiterId);
-    const seen: Partial<Entry> = l ? { lastLookAt: l.at, lastOk: l.ok, lastSummary: l.summary, checkpoint: l.checkpoint, lastKey: l.key, changes: l.changes } : {};
+    const seen: Partial<Entry> = l ? { lastLookAt: l.at, lastOk: l.ok, lastSummary: l.summary, checkpoint: l.checkpoint, lastKey: l.key, keyAt: l.at, changes: l.changes } : {};
     // D245: a change watch picks up from what it saw last, across a restart.
     if (kindOf(w) === "change" && l?.checkpoint) seen.baseline = l.checkpoint as WatchBaseline;
     schedule(w, (opts.restartLookMs ?? 2000) * ++stagger, { ...seen, armedAt: armedTs.get(w.waiterId) });
@@ -548,6 +552,12 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   }
 
   return {
+    stuck: (taskId, ms) =>
+      [...armed.values()].flatMap((a) =>
+        a.w.taskId === taskId && kindOf(a.w) === "check" && a.lastOk && a.keyAt !== undefined && clock.now() - a.keyAt >= ms
+          ? [{ id: a.w.waiterId, reason: a.w.reason, saw: a.lastSummary ?? "", hours: Math.round((clock.now() - a.keyAt) / 3_600_000) }]
+          : [],
+      ),
     cutShort: () => [...lastWait.values()].filter(({ w }) => LINK_WORDS.test(w.cantTell ?? "")),
     arm(input) {
       const reason = input.reason?.trim();

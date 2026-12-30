@@ -47,7 +47,14 @@ interface HarnessTask {
   call?: boolean;
   /** D521: the tool that started it (Claude Code's Monitor names a watch). */
   tool?: string;
+  /** D1253: the `agentPath` its own steps carry (a background subagent), once the harness said it. */
+  path?: readonly string[];
+  /** D1253: when a sign of life of it was last passed on. */
+  beat?: number;
 }
+
+/** D1253: a background job's steps are passed on as one sign of life, at most this often: never a line each. */
+export const LIFE_EVERY_MS = 5 * 60_000;
 
 /** D515: how much of a background job's own output its end carries to the task (the tail: where results are). */
 export const BG_OUTPUT_TAIL = 1500;
@@ -185,8 +192,8 @@ export class Normalizer {
 
   push(ev: OarEventLike): HarnessEvent[] {
     const out: HarnessEvent[] = [];
-    // Root agent only: subagent chatter stays in the native transcript.
-    if (ev.agentPath && ev.agentPath.length > 0) return out;
+    // Root agent only: subagent chatter stays in the native transcript. That it took a step is passed on (D1253).
+    if (ev.agentPath && ev.agentPath.length > 0) return this.life(ev.agentPath);
     if (ev.kind === "text_delta") {
       // D462: two messages of one turn stay two lines (Codex writes a line, then another, with no
       // tool between: joined, "…告诉你。我去帮你找…" read as one two-sentence ack).
@@ -243,8 +250,8 @@ export class Normalizer {
       }
       return out;
     }
-    if (ev.kind === "tool_call_progress") return out;
-    if (ev.kind === "task_updated" && !this.taskUpdated(ev)) return out;
+    if (ev.kind === "tool_call_progress") return this.alive([String(ev.callId)]); // a Codex terminal still printing after its turn
+    if (ev.kind === "task_updated" && !this.taskUpdated(ev)) return this.alive([String(ev.taskId)]);
     // D1024: only what stands in order with the words ends them: a lifecycle report arriving
     // mid-message (an MCP server's startup, model, turn_started, …) never cuts one message in two
     // (live: a reply cut at "[" when Ducter's own server reported ready while it streamed).
@@ -297,7 +304,7 @@ export class Normalizer {
       case "task_started": {
         const id = String(ev.taskId ?? "");
         if (!id) break;
-        const task: HarnessTask = { type: String(ev.taskType ?? "other"), description: ev.description, background: ev.background === true, ambient: ev.ambient === true, shown: false, ended: false };
+        const task: HarnessTask = { type: String(ev.taskType ?? "other"), description: ev.description, background: ev.background === true, ambient: ev.ambient === true, shown: false, ended: false, ...(ev.childAgentPath?.length ? { path: ev.childAgentPath } : {}) };
         const by = typeof ev.toolCallId === "string" ? this.tools.get(ev.toolCallId)?.name : undefined;
         if (by && /^monitor$/i.test(by)) task.tool = by;
         this.tasks.set(id, task);
@@ -382,12 +389,32 @@ export class Normalizer {
     return n;
   }
 
+  /**
+   * D1253: a subagent took a step: the job whose steps carry that path is alive. A step that belongs to none
+   * known speaks for every subagent whose path the harness didn't say (all of them, when it said each): one
+   * of them moves, and which can't be told.
+   */
+  private life(path: readonly string[]): HarnessEvent[] {
+    const agents = [...this.tasks].filter(([, t]) => t.type === "agent");
+    const its = agents.filter(([, t]) => t.path && t.path.every((p, i) => p === path[i]));
+    const unsaid = agents.filter(([, t]) => !t.path);
+    return this.alive((its.length ? its : unsaid.length ? unsaid : agents).map(([id]) => id));
+  }
+
+  private alive(ids: string[]): HarnessEvent[] {
+    const now = Date.now();
+    const jobs = ids.filter((id) => ((t) => t?.shown && !t.ended && now - (t.beat ?? 0) >= LIFE_EVERY_MS)(this.tasks.get(id)));
+    for (const id of jobs) this.tasks.get(id)!.beat = now;
+    return jobs.length ? [{ role: "system", raw: { kind: "job_alive", jobs } }] : [];
+  }
+
   /** A task_updated patch applied; true when the task is to be shown now. */
   private taskUpdated(ev: OarEventLike): boolean {
     const task = this.tasks.get(String(ev.taskId ?? ""));
     if (!task) return false;
     if (typeof ev.description === "string" && ev.description) task.description ??= ev.description;
     if (ev.background === true) task.background = true;
+    if (ev.childAgentPath?.length) task.path = ev.childAgentPath;
     // A Codex subagent given more work after it completed (OAR: a later task_updated says so).
     if (task.ended && ev.status === "running") {
       task.ended = false;

@@ -274,6 +274,10 @@ export function createLoops(o: {
   const hm = (ms: number) => new Date(ms).toLocaleTimeString(intlLocale(lang()), { hour: "2-digit", minute: "2-digit", hour12: false, ...(o.zone?.() ? { timeZone: o.zone() } : {}) });
 
   const ownWaits = (taskId: string): WaiterView[] => waiters.views().filter((v) => v.state === "armed" && own(v, taskId));
+  /** Its promise is a look, not a rhythm: one that never had a rhythm, or whose task moved from its timer to a wait (onlyAWait). */
+  const byLook = (b: TaskLoopBody): boolean => !!b.look && ((!b.everyMs && !b.at) || onlyAWait(b));
+  /** D1253: what brings the next round. For a rhythm that is a timer: a check beside it waits for something else, and may never come true. */
+  const nextWaits = (b: TaskLoopBody): WaiterView[] => ownWaits(b.taskId).filter((w) => byLook(b) || kindOf(w) === "timer");
   const limitWait = (taskId: string) => waiters.views().find((v) => v.state === "armed" && v.taskId === taskId && v.limit);
 
   /** What the loop re-arms: its rhythm (a timer) or the condition it looks at. */
@@ -311,7 +315,7 @@ export function createLoops(o: {
     rest(b.taskId, b.reason);
     let at: string | undefined;
     try {
-      if (b.look && !s.spent) {
+      if (byLook(b) && !s.spent) {
         armOwn({ reason: b.reason, taskId: b.taskId, ...b.look, ...said });
       } else if (b.at) {
         // D831 brief f: a file-driven `when` (days, window, clock, zone): the next firing after the
@@ -347,7 +351,7 @@ export function createLoops(o: {
     const c = tasks.get(s.b.taskId);
     if (!c) return;
     if (GONE.has(c.attention)) return void end(s.b.taskId, "user");
-    if (ownWaits(s.b.taskId).length || limitWait(s.b.taskId)) return;
+    if (nextWaits(s.b).length || limitWait(s.b.taskId)) return;
     if (s.sent) return; // its wake is still on its way: whoever sends it says how it went (`woke`, `wakeFailed`), however long that takes
     if (c.residency === "hot" && (c.attention === "working" || c.attention === "queued")) return; // a round is going
     if (c.attention === "needs_you" && tasks.pendingDecisions(s.b.taskId).length) return; // it asks the person
@@ -408,6 +412,9 @@ export function createLoops(o: {
         // A retry of a round that couldn't start keeps the round's own time (how late it is counts from it).
         if (s && !s.wakeFail) s.lastFire = at;
         if (s) s.sent = at;
+        // D1253: what came true wakes it now: the round Ducter armed gives way, and the next is counted from here (ensure).
+        if (s && !byLook(s.b) && !s.b.at && kindOf(w) !== "timer")
+          for (const v of ownWaits(taskId)) if (mine.has(v.waiterId) && !forcedWakes.has(v.waiterId)) waiters.cancel(v.waiterId, { by: "system", replacedBy: w.waiterId });
         return;
       }
       if (w.state !== "armed" || arming || mine.has(w.waiterId)) return;
@@ -436,7 +443,9 @@ export function createLoops(o: {
         s = was;
         // D831 brief f: a file-driven schedule loop's `when` is the promise; the task's own waits
         // never re-pace it (an extra wake of its own is its doing, never a new rhythm).
-        if (!s.b.at) {
+        // D1253: nor does a look set beside a promised rhythm: it is one more thing the task waits for.
+        const beside = kindOf(w) !== "timer" && !!s.b.everyMs && !onlyAWait({ ...s.b, ...specOf(w, at) } as TaskLoopBody);
+        if (!s.b.at && !beside) {
           const spec = specOf(w, at);
           // The task's own pace, unless the person set one (its timers follow theirs, work.ts).
           const keepRhythm = s.b.rhythmBy === "user" && spec.everyMs !== undefined;
@@ -465,7 +474,7 @@ export function createLoops(o: {
         // waiters cancel its waits on this same event; the next round comes back right after.
         const failed = b.attention === "failed";
         if (failed) (s.fails++, (s.failWhy = b.reason || s.failWhy));
-        queueMicrotask(() => s.b.state === "on" && (ownWaits(b.taskId).length ? rest(b.taskId, s.b.reason) : (failed ? armNext(s, "failed") : armNext(s, "done", e.ts))));
+        queueMicrotask(() => s.b.state === "on" && (nextWaits(s.b).length ? rest(b.taskId, s.b.reason) : (failed ? armNext(s, "failed") : armNext(s, "done", e.ts))));
         return;
       }
       // A turn is over: give the task a moment to arm its own next round, then make sure there is one.

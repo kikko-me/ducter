@@ -803,3 +803,70 @@ test("a round missed on a task they then stopped isn't caught up because its com
   await step(b, 60_000, 1000);
   expect([b.woke.length, armed(b, "pr").length <= n]).toEqual([0, true]);
 }, 30_000);
+
+// D1253: two checks for a program that had failed kept a task's 45-minute rounds from coming for ten hours.
+const check = (b: Boot, taskId = "swj3zc4w") => b.core.work.waiters.arm({ reason: "构建结束", taskId, check: { argv: ["cat", "/tmp/build.output"], succeedWhen: { contains: "server=" } }, everyMs: 3 * MIN });
+
+test("a check that never comes true stops no round, and changes nothing of the rhythm", async () => {
+  let saw = "[exited with code 144]";
+  const b = boot({ core: { work: { exec: async () => ({ exitCode: 0, stdout: saw }) } } });
+  open(b);
+  await waitFor(b, "swj3zc4w");
+  await flush();
+  turnEnd(b, "swj3zc4w");
+  const c = check(b);
+  await flush();
+  expect(loop(b)).toMatchObject({ state: "on", everyMs: 45 * MIN, reason: "约 45 分钟后继续检查 nowledge-co 的审查请求与提及" });
+  for (let i = 1; i <= 3; i++) {
+    await b.clock.advance(45 * MIN + SETTLE_MS);
+    await flush();
+    expect(b.woke.length).toBe(i);
+    await round(b, "swj3zc4w", { rearm: false });
+    await b.clock.advance(SETTLE_MS);
+    await flush();
+    expect(armed(b, "swj3zc4w").filter((w) => w.at).length).toBe(1); // the next round, beside the check
+    expect(armed(b, "swj3zc4w").length).toBe(2);
+  }
+  // It has seen the same all that time.
+  expect(b.core.work.waiters.stuck("swj3zc4w", 60 * MIN)).toEqual([{ id: c.waiterId, reason: "构建结束", saw, hours: 2 }]);
+  expect(b.core.work.waiters.stuck("swj3zc4w", 24 * 60 * MIN)).toEqual([]);
+
+  // Ten minutes before a round it comes true: that wakes it, and the round counts from there.
+  await b.clock.advance(34 * MIN);
+  await flush();
+  const n = b.woke.length;
+  saw = "server=101";
+  await b.clock.advance(4 * MIN);
+  await flush();
+  expect(b.woke.length).toBe(n + 1);
+  await round(b, "swj3zc4w", { rearm: false });
+  await b.clock.advance(30 * MIN);
+  await flush();
+  expect(b.woke.length).toBe(n + 1);
+  await b.clock.advance(16 * MIN);
+  await flush();
+  expect(b.woke.length).toBe(n + 2);
+});
+
+test("rounds that were only the task's own habit, moved to a wait for something outside, stay that wait", async () => {
+  const b = boot({ core: { work: { exec: async () => ({ exitCode: 0, stdout: "open" }) } } });
+  open(b, "tplain01", "修好登录页", "登录页");
+  await waitFor(b, "tplain01");
+  await flush();
+  turnEnd(b, "tplain01");
+  await b.clock.advance(45 * MIN + SETTLE_MS);
+  await flush();
+  await round(b, "tplain01"); // its second timer: rounds
+  expect(loop(b, "tplain01")).toMatchObject({ state: "on", by: "rounds" });
+  await b.clock.advance(45 * MIN + SETTLE_MS);
+  await flush();
+  const n = b.woke.length;
+  b.core.tasks.setState("tplain01", "working", "hot");
+  check(b, "tplain01");
+  report(b, "tplain01", "progress");
+  turnEnd(b, "tplain01");
+  await flush();
+  await b.clock.advance(3 * 60 * MIN);
+  await flush();
+  expect(b.woke.length).toBe(n);
+});

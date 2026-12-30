@@ -53,7 +53,7 @@ describe("normalize (D266)", () => {
     // Moved to the background after it started (Claude Code's patch is_backgrounded).
     expect(n.push({ kind: "task_started", taskId: "m1", taskType: "shell", description: "bun run dev" })).toEqual([]);
     expect(bg(n.push({ kind: "task_updated", taskId: "m1", background: true }))).toEqual([{ id: "m1", act: "started", type: "shell", what: "bun run dev" }]);
-    expect(n.push({ kind: "task_updated", taskId: "m1", description: "still going" })).toEqual([]);
+    expect(bg(n.push({ kind: "task_updated", taskId: "m1", description: "still going" }))).toEqual([]);
     // Unflagged but still running when its turn ended: in the background all the same.
     expect(n.push({ kind: "task_started", taskId: "w1", taskType: "agent" })).toEqual([]);
     const end = n.push({ kind: "turn_ended", outcome: { kind: "completed" } });

@@ -543,6 +543,8 @@ export interface CoreApi {
   turnWords?: Map<string, (taskId?: string) => number | undefined>;
   /** D1229: the task has a wait of its own armed (waiters.ts wakesTask). */
   waitsItself?: (taskId: string) => boolean;
+  /** D1253: its own checks that have seen the same answer for at least this long, with what they last saw. */
+  waitsStuck?: (taskId: string, ms: number) => { id: string; reason: string; saw: string; hours: number }[];
   /** D1230: the reason on a task held until its computer's browser can start again (core browser/mend.ts). */
   browserHeld?: (taskId: string) => string | undefined;
   /** D566: keeps a file Ducter made (by its media id) in the person's Nowledge Mem (core/src/mem-files.ts); absent in stubs. */

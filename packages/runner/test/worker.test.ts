@@ -631,6 +631,54 @@ test("D521: a task on a worker stops one background job through its agent there;
   }
 });
 
+test("D1253: while its computer is away nobody is asked about a quiet job; back, its hour starts again", async () => {
+  type Ev = import("@ducter/protocol/src/internal.ts").HarnessEvent;
+  const buf: Ev[] = [];
+  const sent: string[] = [];
+  let wake: (() => void) | undefined;
+  let done = false;
+  const push = (...e: Ev[]) => (buf.push(...e), wake?.());
+  const session = {
+    id: "w-s1",
+    canSteer: true,
+    busy: () => false,
+    send: async (text: string) => void sent.push(text),
+    interrupt: async () => {},
+    close: async () => ((done = true), wake?.()),
+    events: () => ({
+      async *[Symbol.asyncIterator]() {
+        for (;;) {
+          while (!buf.length && !done) await new Promise<void>((r) => (wake = r));
+          const v = buf.shift();
+          if (!v) return;
+          yield v;
+        }
+      },
+    }),
+  };
+  const w = fakeWorker(async () => {}, { options: [] }, { harness: { start: async () => session as any, available: async () => [] } });
+  core.workers = { link: (d) => (d === "vps-2" ? w.link : undefined), list: () => [] };
+  let at = Date.parse("2027-01-01T08:00:00Z");
+  const runner = createRunner(core, { newId: () => "tsk00053", offlineGraceMs: 60_000, backgroundQuietMs: 150, now: () => new Date((at += 1)) });
+  const card = await runner.openTask({ persona: "p1", title: "Bench", brief: "b", place: { kind: "none", device: "vps-2" } });
+  await runner.whenStarted(card.taskId);
+  const asked = () => sent.filter((x) => x.includes("has gone quiet")).length;
+  push({ role: "system", text: "bench", raw: { kind: "background", background: { id: "b1", act: "started", type: "shell", what: "bench" } } }, { role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+  await waitFor(() => core.events.some((e) => e.kind === "task_event" && (e.body as any).raw?.turnEnd), "turn end");
+  w.blip();
+  await waitFor(() => core.tasks.get(card.taskId)?.residency === "offline", "offline");
+  at += 10_000; // long past its time
+  await Bun.sleep(250); // the look that was due comes and finds the computer away
+  expect(asked()).toBe(0);
+  w.reattach();
+  await waitFor(() => core.tasks.get(card.taskId)?.residency === "hot", "back");
+  await Bun.sleep(250); // a look comes, and finds its hour has just begun
+  expect(asked()).toBe(0); // counted from now, not from before it left
+  at += 10_000;
+  await waitFor(() => asked() === 1, "asked once it is back and quiet");
+  await runner.dispose();
+});
+
 // D772: an ACP agent on a worker asks for permission: the question reaches the person on the
 // home like any other (needs you), and their words go down to the session there as its answer,
 // never as a new prompt.

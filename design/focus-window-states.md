@@ -129,6 +129,11 @@ not known to, after `backgroundSettleMs` (60 s). Harness-facts `background.ownTu
 A Codex background terminal is a tool call still open when its turn completed (D515).
 Each start and end is a step of the opened task. A background task the harness has said
 nothing of for 12 h (`DUCTER_BACKGROUND_CEILING_MS`) stops counting, said once in the task.
+A job holds the task at `working` and `hot` only while it shows life (D1253): a subagent's steps, passed
+on at most every five minutes and never logged. An hour with none of any job (`DUCTER_BACKGROUND_QUIET_MS`,
+from the last sign or the last turn's end) gives the task one turn naming the quiet jobs and the checks
+that have seen the same for as long; another hour, and the window goes to `blocked` and `warm` with what
+it waits for. The process stays open until the 12 h, and a later step or end still counts.
 Jobs under way when the process went (a restart, a death) went unheard: the next process's first turn
 names them, once, and the Log closes them (D1203).
 
@@ -139,7 +144,7 @@ names them, once, and the Log closes them (D1203).
 | (none) | `provisioning` | C | the window enters `queued`: wake or pick a machine, prepare the environment, take the write lease |
 | `provisioning` | `hot` | C | the process is up and the session has started |
 | `provisioning` | `offline` | C | the machine is unreachable after backoff |
-| `hot` | `warm` | C | the turn ended and the process is alive and idle: no turn and no background work (D266; with background work the window stays `hot` until its last task ends) |
+| `hot` | `warm` | C | the turn ended and the process is alive and idle: no turn and no background work (D266; with background work the window stays `hot` until its last task ends, or has shown no life for two hours, D1253) |
 | `warm` | `hot` | C | input arrives: steer, queue, answer, follow-up |
 | `warm` | `parked` | C | idle ≥ max(cache TTL, 15 min) and no background work inside the window (D266: counted from the harness's task events; the park timer re-arms while any runs). Kill the process; keep the session ref and environment |
 | `parked` | `hot` | C | input arrives. Resume by session ref. If the harness rejects the resume, start a new session in the *same* window from brief + checkpoint |

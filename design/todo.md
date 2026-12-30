@@ -9,6 +9,13 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Background jobs that show life, after D1253
+
+- [ ] **A check that can't come true, with no background job beside it**, is named to nobody: only the turn about quiet jobs names one. Trigger: the first task
+  found resting on such a check alone.
+- [ ] **How often the turn about quiet jobs was needless.** Count, a week after it is out, the turns whose job ended by itself within the next hour. Trigger: that week; more than one in four, and the hour is too short.
+- [ ] **A silent command inside a subagent sends nothing until it ends**, so one over an hour is asked about once. Trigger: a harness that says a job still runs.
+
 ## A call to carry on, for every task (after D1249, next for D1214)
 
 - [ ] **Main's rule needs what §14 of `one-work.md` asks of work with a list.** Measured on the author's home, 2026-12-28 to 12-30: 180 calls to
