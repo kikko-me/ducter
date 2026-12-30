@@ -287,6 +287,7 @@ test("a list Ducter found brings how to go about large work, once, to the one wh
   expect(times(s())).toBe(3); // it lost it twice
   const own = await start({ list: false });
   own.h.say("checkpoint", T, { text: "Looked at it.", things: NAMES });
+  own.h.clock.advance(31 * 60_000);
   await settle(own.h);
   expect(own.h.list().items.map((i) => i.name)).toEqual(NAMES);
   expect(own.s().read.join("\n")).toContain(`- ${WANT}`);

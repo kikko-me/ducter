@@ -145,7 +145,7 @@ import { createGeminiDecision, GEMINI_DECISION_TIMEOUT_MS } from "./gemini-decis
 import { createJev, JEV_TIMEOUT_MS } from "./jev.ts";
 import { createMentionRead } from "./mention-read.ts";
 import { createStraight } from "./straight.ts";
-import { LARGE_WORK } from "@ducter/protocol/src/large-work.ts";
+import { LARGE_WORK, toldLarge } from "@ducter/protocol/src/large-work.ts";
 import { createAgreed, onPage, pageNews, pageOf, pageRules, pageText, withThings, type Agreed } from "./agreed.ts";
 import { createRouteRead } from "./route-read.ts";
 import { createHoldings, HOLDINGS_EVERY_MS, type Holdings } from "./holdings.ts";
@@ -4367,7 +4367,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const things = whole ? pieceListsRef!.texts(whole, taskId, langNow()) : [];
     // Ducter found that it is large, and its maker never said so: how to go about it comes with the page, once for each
     // session, and again where one lost it. A maker that named the things itself was told then (checkpoint).
-    const large = whole === taskId && !pieceListsRef!.of(whole).named;
+    const large = whole === taskId && !toldLarge(log.read({ stream: `task:${taskId}`, kinds: ["checkpoint"], limit: Number.MAX_SAFE_INTEGER }));
     const how = large && !agreedRef?.heldAt(taskId, Number.MAX_SAFE_INTEGER).things.has("how") ? LARGE_WORK : "";
     const page = whole && (lines.length || things.length || large) ? { text: [pageText(lines, whole, langNow()), ...things.map((t) => t.text), how].filter(Boolean).join("\n\n"), rules: [...pageRules(lines, langNow()), ...things.map((t) => ({ key: `page:thing:${t.id}`, text: t.text })), ...(how ? [{ key: "page:how", text: how }] : [])], news: pageNews(langNow()), has: whole === taskId ? onPage(saidOf(whole)) : new Set<number>() } : undefined;
     const got = keeps.recordFor(taskId, { ...((also) => (also ? { also } : {}))(work.routines.standingOf(taskId)), ...(r?.without ? { without: r.without } : {}), ...(r?.since ? { since: r.since as RecordMark } : {}), ...(r?.saying ? { saying: r.saying } : {}), ...(page ? { page } : {}) });

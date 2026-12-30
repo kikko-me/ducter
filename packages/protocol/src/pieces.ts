@@ -1,6 +1,8 @@
 // The list a big piece of work is held to (design/one-work.md §13). A piece is a record Ducter holds; who does
 // it is a separate fact. Kept as `pieces` lines in the task's own Log, folded by foldPieces.
 
+import { isLarge } from "./large-work.ts";
+
 /** made: whoever does it says so, and nobody else has looked. closed: somebody else has (its proof). */
 export type PieceState = "open" | "doing" | "made" | "closed" | "failed" | "gone";
 
@@ -139,9 +141,7 @@ export interface PiecesRecord {
   grew: { at: string; names: string[] }[];
 }
 
-/** A list appears from this many things that can each be checked by itself, */
-export const LIST_FROM = 5;
-/** with at least this many still to do, */
+/** A list appears for large work (large-work.ts) with at least this many of its things still to do, */
 export const LIST_LEFT = 2;
 /** in this many readings in a row. */
 export const LIST_READS = 2;
@@ -151,9 +151,8 @@ export const LIST_MOST = 60;
 export const TICKS_MOST = 3;
 
 export const isOpen = (p: Pick<Piece, "state">) => p.state !== "closed" && p.state !== "gone";
-/** When work counts as large, for the list and for how it is gone about (large-work.ts): so many things, so many of them to do. */
-export const isLarge = (things: number, left = things) => things >= LIST_FROM && left >= LIST_LEFT;
-export const enough = (ps: readonly Piece[]) => isLarge(ps.filter((p) => p.state !== "gone").length, ps.filter(isOpen).length);
+/** Enough for a list: large by the one test there is (large-work.ts), with so many of its things still to do. */
+export const enough = (ps: readonly Piece[]) => isLarge(ps.filter((p) => p.state !== "gone").map((p) => p.name)) && ps.filter(isOpen).length >= LIST_LEFT;
 export const emptyPieces = (): PiecesRecord => ({ upTo: 0, pieces: [], ripe: 0, grew: [], on: {} });
 
 /** One line taken into the record. The same lines always give the same record. */

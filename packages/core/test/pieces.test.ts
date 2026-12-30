@@ -8,7 +8,7 @@ import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { createPieceCheck, type PieceCheckDeps, AWAY_MS, EVERY_MS, LOOK_STILL_MS, LOOKS_MOST, OTHER_OK_MS, ROUND_MS, SETTLE_MS, STOP_MS, UNHEARD_MS, WAKES_ALL, WAKES_HOUR } from "../src/piece-check.ts";
 import { parsePieces, type PieceRead, type PiecesFacts, type PiecesRead } from "../src/pieces-ask.ts";
-import { READ_EVERY_MS, READ_FROM, ROOM } from "../src/pieces.ts";
+import { LASTS_MS, READ_EVERY_MS, ROOM } from "../src/pieces.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 const stops: (() => unknown)[] = [];
@@ -80,21 +80,27 @@ const good = (id: string, name: string, see: number[]): PieceRead => ({ n: NAMES
 test("off: no record, no reading, nothing sent, and what wakes a task is as it was", async () => {
   const h = await boot({ on: false });
   h.open("t1");
-  for (let i = 0; i < READ_FROM + 2; i++) h.report("t1", "still going");
+  h.report("t1", "still going");
+  await h.go(LASTS_MS + 20 * MIN);
   h.rest("t1");
   await h.go(20 * MIN);
   expect([h.core.pieces, h.core.pieceCheck, h.facts.length, h.sent.length]).toEqual([undefined, undefined, 0, 0]);
 });
 
-test("a small task is never read; one with many things gets its list once, by itself, also when it has stopped", async () => {
+test("work of less than half an hour is never read, however much it reports; once it lasts, its list is there once, by itself, also when it has hardly reported", async () => {
   const h = await boot({ read: (f) => (f.list.length ? [] : all()) });
   h.open("t1");
-  for (let i = 0; i < READ_FROM - 1; i++) h.report("t1", "still going");
+  for (let i = 0; i < 12; i++) h.report("t1", "still going");
   await h.go(15 * MIN);
-  expect(h.facts.length).toBe(0);
-  h.report("t1", "here is the plan");
   h.rest("t1");
+  await h.go(5 * 60 * MIN); // at rest is not at work
+  h.report("t1", "one word more");
   await h.go(MIN);
+  expect(h.facts.length).toBe(0);
+  h.run("t1");
+  h.say("task_event", "t1", { role: "assistant", text: "Next is the sidebar." });
+  await h.go(16 * MIN);
+  expect(h.facts[0]!.lines.at(-1)).toMatchObject({ who: "maker", text: "progress: Next is the sidebar." });
   expect(h.pieces.isShown("t1")).toBe(true);
   expect(h.facts.length).toBe(2); // the second is the same lines once more: two readings in a row must find enough
   expect(h.core.log.read({ kinds: ["pieces"], limit: 50 }).filter((e) => (e.body as Bodies["pieces"]).list).length).toBe(1);
@@ -104,9 +110,8 @@ test("four things are no list; five with one left are none either; and a list st
   let give: PieceRead[] = all().slice(0, 4);
   const h = await boot({ read: (f) => (f.list.length ? [] : give) });
   h.open("t1");
-  for (let i = 0; i < READ_FROM; i++) h.report("t1", "going");
-  await h.go(MIN);
-  expect(h.pieces.of("t1").list).toBeUndefined();
+  await h.go(LASTS_MS + MIN);
+  expect([h.facts.length, h.pieces.of("t1").list]).toEqual([1, undefined]);
   give = [];
   await listed(h, "t2");
   for (const p of h.pieces.of("t2").pieces.slice(0, 5)) h.pieces.say("t2", p.id, true);
@@ -171,6 +176,7 @@ test("long work is caught up in readings of a bounded size, their words kept, an
   const h = await boot({ read: () => [] });
   h.open("t1");
   h.say("task_event", "t1", { role: "user", from: "user", text: "Never drop the old shortcuts." }, "user");
+  h.clock.advance(LASTS_MS);
   for (let i = 0; i < 420; i++) h.report("t1", `round ${i} ${"x".repeat(700)}`);
   await h.pieces.fresh("t1");
   const size = (f: PiecesFacts) => f.lines.reduce((n, l) => n + l.text.length + 30, 0);
@@ -655,7 +661,8 @@ test("work that goes on in rounds gets its list; a standing job, with no end to 
   }
   await a.core.stop();
   const h = await boot({ dir: t.dir, clock, read: (f) => (f.list.length ? [] : all()) });
-  for (const id of ["t1", "t2"]) for (let i = 0; i < READ_FROM; i++) h.report(id, "round done", "progress");
+  await h.go(LASTS_MS + READ_EVERY_MS);
+  for (const id of ["t1", "t2"]) h.report(id, "round done", "progress");
   await h.go(READ_EVERY_MS);
   expect([h.pieces.isShown("t1"), h.pieces.isShown("t2")]).toEqual([true, false]);
   h.say("checkpoint", "t2", { text: "Looked.", things: NAMES }); // nor when it names things itself
@@ -667,9 +674,7 @@ test("two that hand things to each other: the elder is the work, and the younger
   h.open("t1");
   h.open("r1");
   h.pass("t1", "r1");
-  for (let i = 0; i < READ_FROM; i++) h.report("r1", "looked at one"); // it has enough to be read first
-  for (let i = 0; i < READ_FROM; i++) h.report("t1", "going");
-  await h.go(READ_EVERY_MS);
+  await h.go(LASTS_MS + READ_EVERY_MS);
   h.say("checkpoint", "r1", { text: "Looked.", things: NAMES });
   expect([h.pieces.isShown("t1"), h.pieces.isShown("r1"), h.pieces.under("r1")?.taskId]).toEqual([true, false, "t1"]);
 });
@@ -1399,16 +1404,21 @@ test("its list is done: the rounds it gave itself end with it, and no timer of i
   }
 });
 
-test("the one who does it names the things once it has looked: the list is there at once, keeps its ids through a new name, and its word ticks nothing", async () => {
+test("the one who does it names its things: they are the list once the work lasts, and at once from then on; it keeps its ids through a new name, and its word ticks nothing", async () => {
   const h = await boot({ read: (f) => (f.list.some((p) => !p.done) ? f.list.map((_, i) => ({ n: i + 1, done: "it works", see: [] })) : []) });
   h.open("t1");
   const name = (...things: string[]) => h.say("checkpoint", "t1", { text: "Looked at all of it.", things });
+  name("Tabs", "Search", "Menu", "Sync", "Paper", "Ink");
+  expect(h.pieces.isShown("t1")).toBe(false); // it may all be there in five minutes
+  name("Tabs", "Search", "Menu", "Sync"); // the newest holds
+  await h.go(LASTS_MS + MIN);
   name("Tabs", "Search", "Menu", "Sync"); // four are no list
   expect(h.pieces.of("t1").list).toBeUndefined();
   name("Tabs", "Search", "Menu", "Sync", "Print");
   expect(h.pieces.isShown("t1")).toBe(true);
   expect(h.pieces.of("t1").pieces.map((p) => [p.id, p.name, p.state])).toEqual([["p1", "Tabs", "open"], ["p2", "Search", "open"], ["p3", "Menu", "open"], ["p4", "Sync", "open"], ["p5", "Print", "open"]]);
-  await h.go(MIN);
+  h.report("t1", "Tabs first");
+  await h.go(READ_EVERY_MS + MIN);
   expect(h.pieces.of("t1").pieces.map((p) => p.done)).toEqual(Array(5).fill("it works")); // the reading after it says when each is done
   const events = () => h.core.log.read({ kinds: ["pieces"], limit: 100 }).length;
   const n = events();
@@ -1428,6 +1438,7 @@ test("the one who does it names the things once it has looked: the list is there
 test("what the person said of a thing goes before the maker's word on it, and a list they put away stays away", async () => {
   const h = await boot({ read: (f) => [...(line(f, "keep the old shortcuts") ? [{ n: 2, note: "old shortcuts stay", state: "open" as const, see: [line(f, "keep the old shortcuts")] }] : []), ...(line(f, "no printing") ? [{ n: 5, state: "gone" as const, see: [line(f, "no printing")] }] : [])] });
   h.open("t1");
+  await h.go(LASTS_MS);
   const name = (...things: string[]) => h.say("checkpoint", "t1", { text: "So it stands.", things });
   name("Tabs", "Search", "Menu", "Sync", "Print");
   person(h, "In Search keep the old shortcuts.");
@@ -1448,8 +1459,9 @@ test("a home updated with long work under way: nothing is read, shown or started
   stops.unshift(t.cleanup);
   const ids = ["t1", "t2", "t3", "t4", "t5", "t6"];
   const old = await boot({ dir: t.dir, clock, on: false });
+  for (const id of ids) old.open(id);
+  await old.go(2 * HOUR);
   for (const id of ids) {
-    old.open(id);
     for (let i = 0; i < 30; i++) old.report(id, `step ${i} is in`);
     old.rest(id);
   }
@@ -1533,7 +1545,7 @@ test("all of it made and reported done: it lies with the person and nobody start
   expect(again.sent[0]!.text).toContain("Print");
 });
 
-test("a trip of eight: the list is there once it has looked, a card and a wait hold it, the person's no takes one off, and at the end it is theirs", async () => {
+test("a trip of eight: the list is there once it stops with things left, a card and a wait hold it, the person's no takes one off, and at the end it is theirs", async () => {
   const things = ["Flights", "Hotel in Kyoto", "Hotel in Osaka", "Rail pass", "Museum tickets", "Dinner with Ana", "Travel insurance", "A plan for rain"];
   const h = await boot({
     read: (f) => {
@@ -1544,10 +1556,11 @@ test("a trip of eight: the list is there once it has looked, a card and a wait h
   });
   h.open("t1", "Ten days in Japan");
   h.say("checkpoint", "t1", { text: "Eight things to arrange.", things });
-  expect([h.pieces.isShown("t1"), h.core.taskListOf!("t1")!.left]).toEqual([true, 8]);
+  expect(h.pieces.isShown("t1")).toBe(false);
   // It asks which flight: nobody starts it over that, however long the answer takes.
   h.core.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: "The morning flight or the evening one?", reversible: true } } as never);
   h.core.tasks.setState("t1", "needs_you", "warm");
+  expect([h.pieces.isShown("t1"), h.core.taskListOf!("t1")!.left]).toEqual([true, 8]);
   await h.go(10 * HOUR, 10 * MIN);
   expect([h.sent.length, h.core.taskListOf!("t1")!.rest]).toEqual([0, "asked"]);
   h.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "The morning one" } } as never);
@@ -1568,6 +1581,30 @@ test("a trip of eight: the list is there once it has looked, a card and a wait h
   h.run("t1");
   person(h, "Add a day in Nara.");
   expect(h.check.state("t1").rest).toBe("working");
+});
+
+test("eight things that are done in one sitting never meet a list, a reading or a word of it", async () => {
+  const h = await boot();
+  h.open("t1");
+  h.say("checkpoint", "t1", { text: "Eight things.", things: [...NAMES, "Print", "Fonts"] });
+  await h.go(5 * MIN);
+  h.report("t1", "all eight are there", "done");
+  h.core.tasks.setState("t1", "done", "warm");
+  await h.go(24 * HOUR, 30 * MIN);
+  expect([h.facts.length, h.sent.length, h.core.log.read({ kinds: ["pieces"], limit: 5 }).length]).toEqual([0, 0, 0]);
+});
+
+test("its starts used up, it is asked about only after it has stood for an hour: news may start it before", async () => {
+  const h = await boot();
+  await listed(h);
+  h.report("t1", "going");
+  for (let i = 0; i < 60 && h.sent.length < 12; i++) h.rest("t1"), await h.go(5 * MIN), h.run("t1"), await h.go(15 * MIN);
+  expect(h.sent.length).toBe(12);
+  h.rest("t1");
+  await h.go(50 * MIN);
+  expect(asks(h).map((c) => c.question)).toEqual([]);
+  await h.go(15 * MIN);
+  expect([asks(h).length, h.sent.length]).toEqual([1, 12]);
 });
 
 test("a done report covers what was made once and opened again before it, and what it was asked about twice; never a thing nobody made, nor what came after it", async () => {
