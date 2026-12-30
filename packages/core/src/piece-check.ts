@@ -175,7 +175,7 @@ export interface PieceCheckDeps {
 }
 
 /** Why it is all right that nobody acts. "stopped" and "round" are not. */
-export type PieceRest = "over" | "held" | "asked" | "working" | "waiting" | "limit" | "away" | "stopped" | "round";
+export type PieceRest = "over" | "given" | "held" | "asked" | "working" | "waiting" | "limit" | "away" | "stopped" | "round";
 
 export interface PieceCheck {
   /** How it stands now: the one line a page says. */
@@ -217,6 +217,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   const began = new Map<string, number>();
   const wasAtWork = new Map<string, boolean>();
   const rested = new Map<string, number>();
+  /** Its maker reported all of it done, and no turn has begun since. */
+  const claimed = new Set<string>();
   /** When anything last came from a session: how it is known to move. Unknown after a start: from then on. */
   const sign = new Map<string, number>();
   const upSince = clock.now();
@@ -252,11 +254,16 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       const b = e.body as Bodies["task_state"];
       if (atWork(b) && !wasAtWork.get(b.taskId)) {
         began.set(b.taskId, Date.parse(e.ts));
+        claimed.delete(b.taskId);
         const told = acts.get(b.taskId)?.findLast((a) => a.act === "told");
         if (told) told.heard = true;
       }
       if (!atWork(b) && wasAtWork.get(b.taskId) !== false) rested.set(b.taskId, Date.parse(e.ts));
       wasAtWork.set(b.taskId, atWork(b));
+    } else if (e.kind === "report") {
+      const b = e.body as Bodies["report"];
+      if (b.state === "done") claimed.add(b.taskId);
+      else claimed.delete(b.taskId);
     } else if (e.kind === "pieces") {
       const b = e.body as Bodies["pieces"];
       for (const c of b.changes) if (c.state === "made") madeAt.set(`${b.taskId}:${c.id}`, Date.parse(e.ts));
@@ -267,8 +274,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   };
   // Only what such work needs of the Log, at a start or when a list appears.
   const load = (taskId: string) => {
-    for (const m of [acts, rang, wasAtWork]) m.delete(taskId);
-    for (const e of log.read({ stream: `task:${taskId}`, kinds: ["piece_check", "task_state", "pieces"], limit: ALL })) take(e);
+    for (const m of [acts, rang, wasAtWork, claimed]) m.delete(taskId);
+    for (const e of log.read({ stream: `task:${taskId}`, kinds: ["piece_check", "task_state", "pieces", "report"], limit: ALL })) take(e);
     for (const e of log.read({ kinds: ["waiter"], text: taskId, limit: 200 })) if ((e.body as Bodies["waiter"]).taskId === taskId) take(e);
   };
 
@@ -352,6 +359,9 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       return Math.min(end, most) + MIN > now ? [Math.min(end, most) + MIN] : [];
     });
     if (ends.length) return { rest: "waiting", ...p, until: Math.min(...ends) };
+    // It said all of it is done, and nothing on the list is left to do: it lies with the person, looked at by somebody
+    // else or not. Eight of eight such stops were theirs when this was replayed on real work (one-work.md §21).
+    if (claimed.has(taskId) && all.every((x) => x.state === "made" || !isOpen(x))) return { rest: "given", ...p };
     return { rest: "stopped", ...p };
   }
   const state = (taskId: string) => ((s) => (s.rest === "asked" || open(taskId).length ? s : { rest: "over" as const }))(stand(taskId));
@@ -616,7 +626,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const h = handed.get(taskId);
     if (!h || (began.get(taskId) ?? 0) < h.at) return;
     handed.delete(taskId);
-    if (h.p) pieces.begun(taskId, h.p.id);
+    if (h.p && !h.p.waits) pieces.begun(taskId, h.p.id); // told what one is missing, it hasn't begun that one
     const card = pending(taskId);
     if (card && card.asked.why === "stopped") decisions.close(card.id);
     if (h.still) note({ taskId, act: "again", why: "stopped", moved: movedOf(taskId), ...(h.p ? { name: h.p.name } : {}), still: h.at - h.still });

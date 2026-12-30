@@ -1477,3 +1477,51 @@ test("a home that comes back to many works that stand starts them one after the 
   await h.go(6 * MIN);
   expect(new Set(h.sent.map((s) => s.taskId))).toEqual(new Set(ids));
 });
+
+const OUT = "the prices from the supplier";
+test("what is left waits for something from outside: its maker is told so once, then the person is asked for it, and what can go on goes first", async () => {
+  const h = await boot({ read: (f) => (line(f, "need the prices") ? f.list.flatMap((p, i) => (p.done && i < 4 ? [{ n: i + 1, waits: true, note: OUT, see: [line(f, "need the prices")] }] : [])) : []) });
+  await listed(h);
+  h.report("t1", "I need the prices for the first four.");
+  h.rest("t1");
+  await h.go(STOP_MS + MIN);
+  // Two are left that wait for nothing: one of these is named, not one that waits.
+  expect(h.pieces.of("t1").pieces.filter((p) => p.waits).length).toBe(4);
+  expect([h.sent.length, NAMES.slice(4).some((n) => h.sent[0]!.text.includes(`“${n}”`))]).toEqual([1, true]);
+  h.run("t1");
+  for (const p of h.pieces.of("t1").pieces.slice(4)) h.pieces.say("t1", p.id, true);
+  h.rest("t1");
+  await h.go(STOP_MS + 2 * MIN);
+  expect([h.sent.length, h.sent[1]?.text.includes("Everything left waits for what"), h.cards().length]).toEqual([2, true, 0]);
+  h.run("t1");
+  await h.go(MIN);
+  h.rest("t1");
+  await h.go(STOP_MS + 2 * MIN);
+  expect([h.sent.length, h.cards().length]).toEqual([2, 1]);
+  expect(h.cards()[0]!.question).toContain(OUT);
+  await h.go(6 * HOUR, 10 * MIN);
+  expect([h.sent.length, h.cards().length]).toEqual([2, 1]); // asked once, and nobody is called for nothing
+});
+
+test("all of it made and reported done: it lies with the person and nobody starts it, whoever looked at it; with one thing left it is a stop", async () => {
+  const h = await boot({ read: (f) => (line(f, "all six are there") ? NAMES.map((_, i) => ({ n: i + 1, state: "made" as const, see: [line(f, "all six are there")] })) : line(f, "the menu is wrong") ? [{ n: 3, state: "open" as const, see: [line(f, "the menu is wrong")] }] : []) });
+  await listed(h);
+  h.report("t1", "all six are there", "done");
+  h.rest("t1");
+  await h.go(24 * HOUR, 10 * MIN);
+  expect([h.pieces.of("t1").pieces.every((p) => p.state === "made"), h.check.state("t1").rest, h.core.taskListOf?.("t1")?.rest]).toEqual([true, "given", "over"]);
+  expect([h.sent.length, h.cards().length]).toEqual([0, 0]);
+  // The same after Ducter starts again.
+  await h.core.stop();
+  const again = await boot({ dir: h.dir, clock: h.clock });
+  await again.go(HOUR, 10 * MIN);
+  expect([again.check.state("t1").rest, again.sent.length]).toEqual(["given", 0]);
+  // It is taken up again and ends without a word: that is a stop.
+  again.pieces.give("t1", [{ name: "Print" }]);
+  again.run("t1");
+  again.report("t1", "all of it is there", "done");
+  again.rest("t1");
+  await again.go(STOP_MS + 2 * MIN);
+  expect(again.sent.length).toBe(1);
+  expect(again.sent[0]!.text).toContain("Print");
+});
