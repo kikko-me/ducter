@@ -425,7 +425,7 @@ export function createLoops(o: {
       if (!own(w)) return;
       const taskId = w.taskId!;
       const at = Date.parse(e.ts);
-      if (w.state === "expired" || (w.state === "cancelled" && (w.cantTell || e.origin === "task"))) {
+      if (w.state === "expired" || (w.state === "cancelled" && (w.cantTell || (e.origin === "task" && !w.replacedBy)))) {
         const s = loops.get(taskId);
         if (s && kindOf(w) !== "timer") s.spent = true;
         return;
@@ -748,7 +748,7 @@ export function createLoops(o: {
   }
   for (const [taskId, s] of loops) {
     const end = lastOwnEnd.get(taskId);
-    if (end && kindOf(end.w) !== "timer" && (end.state === "expired" || (end.state === "cancelled" && (end.w.cantTell || end.origin === "task")))) s.spent = true;
+    if (end && kindOf(end.w) !== "timer" && (end.state === "expired" || (end.state === "cancelled" && (end.w.cantTell || (end.origin === "task" && !end.w.replacedBy))))) s.spent = true;
     s.lastFire = firedAt.get(taskId);
     s.lastHot = hotAt.get(taskId);
     if (failsOf.has(taskId)) (s.fails = failsOf.get(taskId)!.n), (s.failWhy = failsOf.get(taskId)!.why);

@@ -878,6 +878,24 @@ test("the task ends the check its round named: its rhythm comes back, and anothe
   expect(b.woke.length).toBe(3);
 });
 
+test("the same check set again in place of the first is still its promise: after a round it comes back", async () => {
+  const b = boot({ core: looks({ saw: "no" }) });
+  open(b);
+  await waitFor(b, "swj3zc4w");
+  await flush();
+  const set = () => b.core.mcp.call({ role: "task", taskId: "swj3zc4w" } as never, "wait_for", { reason: "构建结束", check: { argv: ["cat", "/tmp/build.output"], succeedWhen: { contains: "server=" } } });
+  await set();
+  await set();
+  turnEnd(b, "swj3zc4w");
+  await flush();
+  expect(armed(b, "swj3zc4w").filter((w) => w.check).length).toBe(1);
+  b.core.work.loops.runNow("swj3zc4w");
+  await go(b, 1);
+  await round(b, "swj3zc4w", { rearm: false });
+  await go(b, 1);
+  expect(armed(b, "swj3zc4w").filter((w) => w.check).length).toBe(1);
+});
+
 test("a look whose computer is away has seen nothing: that is not the same answer for long", async () => {
   const t = tempDir();
   stops.push(t.cleanup);
