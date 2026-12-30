@@ -1009,7 +1009,9 @@ export class Life {
       if (got?.equals(bytes)) continue;
       const maybe = t.maybe?.get(path);
       if (maybe && (got ? maybe.some((x) => x?.equals(got)) : maybe.includes(undefined) || said.has(path))) continue;
-      if (got && t.first.files.find((x) => x.path === path)?.torn && t.first.skipped?.includes(path)) continue; // in parts of several moments, and that is said
+      const its = got && t.first.skipped?.includes(path) ? t.first.files.find((x) => x.path === path) : undefined;
+      if (its?.torn) continue; // in parts of several moments, and that is said
+      if (its?.asOf && t.before.get(path)?.some((x) => x.equals(got!))) continue; // written to all the while: as it last was, and that is said
       // One that hadn't changed isn't read at all, and then is like any other.
       const unread = t.unread.has(path) && said.has(path);
       // There, and it can't be read just now: that it is missing is said by whoever counts them.
