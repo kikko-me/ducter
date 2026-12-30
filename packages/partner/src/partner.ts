@@ -2297,7 +2297,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D1250: in the unseen question only `say` reaches them. Once their words went to a task, free text isn't shown either
     // ("it's running"): what of it they are owed is the partner's to say, never code's to read from its shape.
     if (turn.owes) return;
-    if (turn.acked && personSaidOf(turn) && !turn.lastOpenFailed) return notShown(turn, p);
+    // A turn no message began owes no answer either; one that passed something on is shown as written: nobody may be asked about it.
+    if (turn.acked && (personSaidOf(turn) || !turn.userTexts.length) && !turn.lastOpenFailed) return notShown(turn, p);
     // D380: the same after a quick web look (live, haiku: "I'm still checking…"): its answer comes.
     if (turn.looked && turn.userTexts.length <= 1 && p.trim().length < 200 && !/[?？]/.test(p)) return;
     // D385: the same after a hand-over that already had its line (eval, haiku: "好，#366 也加进去了" then "已加进去了").
@@ -3494,7 +3495,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (tasks.length) keepPromise({ at: new Date(now()).toISOString(), text: turn.later.slice(0, 200), tasks });
       }
       flushPending();
-      if (turn.unshown?.length && !end?.again) {
+      if (turn.unshown?.length && personSaidOf(turn) && !end?.again) {
         const o: Owes = { text: turn.unshown.join("\n\n"), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}) };
         if (turn.failed) sayHeldLine(o); // nobody to ask: as it was written
         else unsaid = o;

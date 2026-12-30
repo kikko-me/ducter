@@ -316,6 +316,22 @@ describe("live-run regressions", () => {
     expect(gone.asked.length).toBe(2);
   });
 
+  test("D1250: a turn no message began: what follows its line is filler, not shown and not asked about", async () => {
+    let turns = 0;
+    const { fc, partner } = setup(async (_i, s) => {
+      turns++;
+      s.say("I'll take the fix.");
+      await fc.callTool("task_open", { title: "t", brief: "b" });
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+      s.say("It's running; I'll tell you when it's done.");
+      s.end();
+    });
+    partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", choice: "go", by: "user" } } as never));
+    await partner.idle();
+    expect(turns).toBe(1);
+    expect(fc.events.filter((e) => e.kind === "ai_msg" || e.kind === "ack").map((e) => (e.body as any).text)).toEqual(["I'll take the fix."]);
+  });
+
   test("D1250: the turn failed after it wrote: nobody is asked, the text goes out as it was written", async () => {
     let turns = 0;
     const { fc, partner, user } = setup(async (_i, s) => {
