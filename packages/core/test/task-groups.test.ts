@@ -14,7 +14,7 @@ afterEach(() => {
 
 const repo = (path = "~/dev/app", device = "local"): Place => ({ kind: "repo", device, repoPath: path });
 
-function rig() {
+function rig(remoteOf?: (p: Place) => string | undefined) {
   const dir = mkdtempSync(join(tmpdir(), "ducter-groups-"));
   dirs.push(dir);
   const cards = new Map<string, TaskCard>();
@@ -37,7 +37,7 @@ function rig() {
     },
   };
   let changes = 0;
-  const make = () => createTaskGroups({ dataDir: dir, tasks, runner: () => runner, now: () => 1_700_000_000_000, changed: () => changes++ });
+  const make = () => createTaskGroups({ dataDir: dir, tasks, runner: () => runner, ...(remoteOf ? { remoteOf } : {}), now: () => 1_700_000_000_000, changed: () => changes++ });
   const g = make();
   const set = (id: string, attention: Attention, extra: Partial<TaskCard> = {}) => {
     Object.assign(cards.get(id)!, { attention, ...extra });
@@ -274,6 +274,23 @@ test("D1250: one that follows another waits for it wherever each works, and open
   await r.g.pump();
   expect(r.opened.at(-1)!.title).toBe("端到端测试"); // its line followed the held one when that became a task
   expect((r.opened.at(-1)!.place as { baseBranch?: string }).baseBranch).toBe("ducter/t2");
+});
+
+test("D1250: one repository on two computers: the computer that has the first one's work is named, unless it is merged", async () => {
+  const r = rig((p) => (p.kind === "repo" ? (p.repoPath.endsWith("site") ? "github.com/a/site" : "github.com/a/app") : undefined));
+  const one = await r.runner.openTask(r.input("接口", repo("~/dev/app", "hel")));
+  expect(r.g.apart(one.taskId, repo("/Users/w/app", "local"))).toBe("hel");
+  expect(r.g.apart(one.taskId, repo("~/dev/app", "hel"))).toBeUndefined();
+  expect(r.g.apart(one.taskId, repo("~/dev/site", "local"))).toBeUndefined(); // another repository: what it reported is all there is
+  expect(r.g.apart(one.taskId, { kind: "browser", profile: "default" } as Place)).toBeUndefined();
+  const held = r.g.follow("p", one.taskId, r.input("页面", repo("~/dev/app", "hel")));
+  expect("held" in held && held.branch).toBe(true);
+  expect("held" in held && r.g.apart(held.key, repo("~/dev/app", "local"))).toBe("hel"); // behind a held one too
+  const far = r.g.follow("p", one.taskId, r.input("网站", repo("~/dev/site", "local")));
+  expect("held" in far && far.branch).toBe(false);
+  r.set(one.taskId, "done_integrated" as Attention, { integrated: { act: "merge" } as TaskCard["integrated"] });
+  expect(r.g.apart(one.taskId, repo("~/dev/app", "local"))).toBeUndefined();
+  expect(rig().g.apart("nope", repo())).toBeUndefined();
 });
 
 test("D1250: following one that has ended holds nothing; one that failed meanwhile asks the person", async () => {

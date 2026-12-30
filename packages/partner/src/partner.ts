@@ -1110,11 +1110,12 @@ const whereOf = (w: unknown): { where?: { on?: string; only?: boolean; not?: str
  */
 const SENT_SAID = "Sent. Your line before this call was the reply: no words about the hand-off after it (no \"I've sent it\", no \"I'll tell you when it's done\"); the answer to something else they asked starts with [[also]]. A follow-up that widens what the task is about: task_retitle it.";
 const SENT_UNSAID = "Sent. A line you still owe names the change itself in the user's terms (\"I'll also …\" / \"我接着…\"), never the task, the hand-off or when it's done. A follow-up that widens what the task is about: task_retitle it.";
-const heldNote = (after: string) => `Held in line: Ducter starts it by itself when "${after}" is done, from that one's branch. Nothing to do or say about it. ${REST_NOTE}`;
+const heldNote = (after: string, branch: boolean) => `Held in line: Ducter starts it by itself when "${after}" is done, ${branch ? "from that one's branch" : "with what that one reported"}. Nothing to do or say about it. ${REST_NOTE}`;
 /** D360: what the partner reaches of core's groups (core/src/task-groups.ts). */
 type TaskGroupsPort = {
   named(persona: string, name: string): TaskGroupView | undefined;
-  follow(persona: string, after: string, input: Parameters<Runner["openTask"]>[0]): { held: true; key: string; after: string; group: TaskGroupView } | { now: Parameters<Runner["openTask"]>[0] };
+  follow(persona: string, after: string, input: Parameters<Runner["openTask"]>[0]): { held: true; key: string; after: string; branch: boolean; group: TaskGroupView } | { now: Parameters<Runner["openTask"]>[0] };
+  apart(after: string, place: Place | undefined): string | undefined;
   join(persona: string, name: string, taskIds: string[], by: "partner" | "you"): TaskGroupView | { error: string };
   of(taskId: string): TaskGroupView | undefined;
   list(): TaskGroupView[];
@@ -4155,11 +4156,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     () => ({
       type: "object",
       properties: {
-        asks: { type: "array", items: { type: "string" }, description: "Set it whenever the message asks for two or more separate things (even when each gets its own task): the ones THIS task does, each in the user's own short words; the app lists them under the message and ticks each off. One goal told in several clauses is not several things." },
+        asks: { type: "array", items: { type: "string" }, default: [], description: "When the message asks for two or more separate things (even when each gets its own task): the ones THIS task does, each in the user's own short words; the app lists them under the message and ticks each off. [] for one thing, or one goal told in several clauses." },
         group: { type: "string", description: "Only the exact name of one of the user's own groups (under <tasks>), when this new task is plainly more of its subject, not just the same repo." },
         title: { type: "string", description: "A whole short title in the user's language (about 24 Han characters or 48 letters), naming the work; never a sentence cut off mid-clause" },
         name: { type: "string", description: TASK_NAME_FIELD },
-        after: { type: "string", description: "Only when they gave separate tasks and this one builds on another's work (the pages on the new API) or was asked for after it: that task's title in this message, or its id. Open both now, that one first; Ducter holds this one and starts it when that one is done, from its branch." },
+        after: { type: "string", description: "Only when they gave separate tasks and this one builds on another's work (the pages on the new API) or was asked for after it: that task's title in this message, or its id. Open both now, that one first; Ducter holds this one and starts it when that one is done." },
         checks: {
           type: "object",
           description: "Only when its whole job is to review or test another task's work: that task. Lists then show it under that task, by that task's name and 'Review' or 'Test'.",
@@ -4226,7 +4227,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           description: `Pictures the task needs, by the id in [with … picture <id>] (the user's or a task's). It sees them at its start. ${HARNESS_IDS.filter((h) => !HARNESSES[h].images).map((h) => HARNESSES[h].name).join(", ")} can't see pictures: leave harness out or name one that can.`,
         },
       },
-      required: ["title", "name", "earlier", "facts"],
+      required: ["title", "name", "earlier", "asks", "facts"],
+      // D1250: `asks` is required (its default stands in): left out of half the calls that had several things, whatever the words.
       [TAKEN_WITHOUT]: ["name"], // core names it then (task-names.ts); a name is no reason to refuse the work
     }),
     async (raw0: { title?: unknown; facts?: unknown; note?: unknown; brief?: unknown; place?: Place; project?: string; harness?: TaskAgentId; model?: string; forMessage?: unknown; needs?: unknown; media?: unknown; group?: unknown; kind?: unknown; asks?: unknown; where?: unknown; replaces?: unknown; effort?: unknown; earlier?: unknown; name?: unknown; checks?: unknown; after?: unknown; also?: unknown }) => {
@@ -4478,6 +4480,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D966 (3): a group that stands in Tasks: this task is filed into it (one quiet line with 撤销 there).
       const groupName = typeof raw.group === "string" ? raw.group.trim().slice(0, 40) : "";
       const groups = (core as { taskGroups?: TaskGroupsPort }).taskGroups;
+      // D1250: the same repository on another computer hasn't that one's unmerged work: said, never held as if it had.
+      const apart = following && groups?.apart(following.id, place);
+      if (apart) {
+        const early = t?.early.find((e) => !e.used && e.title === args.title);
+        if (early) (early.used = true), early.brief.reject(new Error("the work it follows is on another computer"));
+        const has = core.places?.nameOf?.(apart) ?? apart;
+        return { ok: false, error: `Not opened: the work it builds on is on ${has} and not merged, so on another computer this task would start without it. Open it again with place.device "${apart}" (${has}). Only if the user wants it on the other computer: tell them that, and ask which they'd rather have.` };
+      }
       const note = forOriginal
         ? `Task opened. Ducter already told ${forOriginal.agent ?? forOriginal.from ?? "the agent that asked"} it is taken; don't reply to it now. When the task reports, you'll be told to send the outcome.`
         : OPENED_NOTE;
@@ -4596,7 +4606,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           // No job line: nothing runs yet (a "running" line would say it does); it shows in Tasks as 排着.
           if (t) (t.lastOpenFailed = false), (t.silentAfterAck = true), openedNow(t, wait.key);
           lineUp("", wait.key);
-          return { ok: true, held: true, after: wait.after, note: heldNote(wait.after) };
+          return { ok: true, held: true, after: wait.after, note: heldNote(wait.after, wait.branch) };
         }
         const card = await runner.openTask(wait && "now" in wait ? wait.now : input);
         // D927: what of the Auto's file couldn't hold, said once on the item.

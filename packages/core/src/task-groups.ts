@@ -36,7 +36,12 @@ export interface TaskGroups {
    * branch when they share a repository. Held in that one's group, or in one made for the two. `now`: that one has
    * ended already, so there is nothing to wait for: what to open it with.
    */
-  follow(persona: string, after: string, input: HeldOpen): { held: true; key: string; after: string; group: TaskGroupView } | { now: HeldOpen };
+  follow(persona: string, after: string, input: HeldOpen): { held: true; key: string; after: string; /** it opens from that one's branch, not only with what it reported. */ branch: boolean; group: TaskGroupView } | { now: HeldOpen };
+  /**
+   * The computer that has the unmerged work of `after`, when `place` is the same repository on another one: a task there
+   * would start without it (D1250), so it is not held that way.
+   */
+  apart(after: string, place: Place | undefined): string | undefined;
   /** Puts an existing task into a group by name (an early-opened first member, the person's words). */
   join(persona: string, name: string, taskIds: string[], by: "partner" | "you"): TaskGroupView | { error: string };
   /** A client's frame (On hand's hand path). */
@@ -66,6 +71,8 @@ export interface TaskGroupsDeps {
   dataDir: string;
   tasks: TaskRegistry;
   runner: () => Pick<Runner, "openTask"> | undefined;
+  /** D654: a place's repository origin as Ducter knows it. */
+  remoteOf?: (place: Place) => string | undefined;
   now?: () => number;
   changed?: () => void;
   newId?: () => string;
@@ -77,6 +84,7 @@ export interface TaskGroupsDeps {
   heldOpened?: (key: string, taskId: string) => void;
 }
 
+const devOf = (p: Place | undefined) => (p && "device" in p && p.device) || "local";
 const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, GROUP_NAME_MAX);
 const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 const expand = (p: string) => p.replace(/\/+$/, "");
@@ -366,15 +374,23 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
       if (!g) (g = make(persona, prev!.title, "partner")), g.members.push({ taskId: after });
       if (g.members.length >= GROUP_MEMBERS_MAX) throw new Error(`a group holds at most ${GROUP_MEMBERS_MAX} tasks`);
       const before = g.members.find((m) => ("key" in m ? m.key : m.taskId) === after)!;
-      const devOf = (p: Place | undefined) => (p && "device" in p && p.device) || "local";
       const dev = devOf(input.place);
+      const at = placeOfMember(before);
       const key = `h${newId()}`;
-      g.members.push({ key, title: input.title, at: iso(), open: input, after, ...(dev !== devOf(placeOfMember(before)) ? { device: dev } : {}) });
+      g.members.push({ key, title: input.title, at: iso(), open: input, after, ...(dev !== devOf(at) ? { device: dev } : {}) });
       delete g.doneAt;
       save();
       // It may have ended while this was being written.
       void pump();
-      return { held: true, key, after: "key" in before ? before.title : prev!.title, group: view(g) };
+      return { held: true, key, after: "key" in before ? before.title : prev!.title, branch: at?.kind === "repo" && input.place?.kind === "repo" && lineOf(at) === lineOf(input.place), group: view(g) };
+    },
+    apart(after, place) {
+      const held = groups.flatMap((g) => g.members).find((m) => "key" in m && m.key === after);
+      const c = held ? undefined : card(after);
+      const at = held ? placeOfMember(held) : c?.place;
+      if (at?.kind !== "repo" || place?.kind !== "repo" || devOf(at) === devOf(place) || c?.integrated?.act === "merge") return undefined;
+      const one = d.remoteOf?.(at);
+      return one && one === d.remoteOf?.(place) ? devOf(at) : undefined;
     },
     join(persona, name, taskIds, by) {
       const ids = taskIds.filter((id) => card(id));

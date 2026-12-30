@@ -332,11 +332,35 @@ describe("live-run regressions", () => {
     await partner.idle();
     expect(out[0].ok).toBe(true);
     expect(out[1]).toMatchObject({ ok: true, held: true, after: "会员接口" });
+    expect(out[1].note).toContain("with what that one reported"); // no repository, so no branch is promised
     expect(out[2].ok).toBe(false);
     expect(out[2].error).toContain('Opened this turn: "会员接口", "会员页面"');
     expect(fr.opened.length).toBe(1);
     expect(groups.list()[0]!.members.map((m) => ("key" in m ? m.title : m.taskId))).toEqual([out[0].taskId, "会员页面"]);
     expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["先接口后页面。"]);
+  });
+
+  test("D1250: work it builds on that is on another computer: refused with that computer's name, nothing opened or held", async () => {
+    const clock = new FakeClock();
+    const dir = mkdtempSync(join(tmpdir(), "ducter-apart-"));
+    const fc = fakeCore(clock, dir);
+    const out: any[] = [];
+    const fr = fakeRunner(async (_i, s) => {
+      s.say("先接口，后页面。");
+      out.push(await fc.callTool("task_open", { title: "会员接口", brief: "b" }));
+      out.push(await fc.callTool("task_open", { title: "会员页面", brief: "b", after: "会员接口" }));
+      s.end();
+    });
+    fr.bindCards(fc.cards);
+    const groups = createTaskGroups({ dataDir: dir, tasks: fc.core.tasks as any, runner: () => fr.runner as any });
+    (fc.core as any).taskGroups = { ...groups, apart: () => "hel" };
+    const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
+    partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "接口让 codex 写，页面让 claude 写" } } as never));
+    await partner.idle();
+    expect(out[1].ok).toBe(false);
+    expect(out[1].error).toContain('place.device "hel"');
+    expect(fr.opened.length).toBe(1);
+    expect(groups.list()).toEqual([]);
   });
 
   test("handing work to an existing task: the line before task_send is the ack, filler after it is dropped", async () => {
