@@ -277,6 +277,7 @@ Object.assign(ONCE, {
   "a copy of the home asks for a new passphrase while another waits, and the one that waited is written down here after all": [...quiet(1), { do: "relock", keeps: true }, { do: "twin" }, { do: "relock", ghost: true }, { do: "written" }, ...quiet(3)],
   "the same, and nothing is written down here": [...quiet(1), { do: "relock", keeps: true }, { do: "twin" }, { do: "relock", ghost: true }, ...quiet(3)],
   "a new passphrase on the new computer before its first backup, and the old one still goes on there": [...quiet(1), { do: "restore", r: 0.569 }, { do: "relock" }, { do: "ghost", picks: false }, ...quiet(3), { do: "ghost", picks: false }, ...quiet(1)],
+  "the power goes after it came back without the end of the Log": [{ do: "say", n: 22 }, ...quiet(1), { do: "shut", of: "log", r: 0.9587996336631477, days: 6 }, { do: "restore", r: 0.15292696049436927 }, { do: "powercut", n: 3 }, ...quiet(1)],
   "the power goes right after it came back": [{ do: "say", n: 27 }, ...quiet(1), { do: "file", r: 0.58, size: 1503 }, ...quiet(1), { do: "file", r: 0.47, size: 300 }, { do: "shut", of: "p", r: 0.0943, days: 8 }, { do: "restore", r: 0.35 }, { do: "powercut", n: 10 }, ...quiet(2)],
 } satisfies Record<string, Step[]>);
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);

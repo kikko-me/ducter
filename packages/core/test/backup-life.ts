@@ -1862,7 +1862,7 @@ export class Life {
         const last = Math.max(1, ...h.rows.flatMap((r, i) => (r.starts ? [i + 1] : [])));
         let to = Math.max(last, h.base ?? 0, h.rows.length - s.n);
         const db = new Database(join(h.dir, "ducter.db"));
-        while (to && h.rows[to - 1]!.hole) to--;
+        while (to > (h.base ?? 0) && h.rows[to - 1]!.hole) to--;
         for (const [t, n] of [["events", "seq"], ["events_fts", "rowid"], ["events_bg", "rowid"]]) db.query(`DELETE FROM ${t} WHERE ${n} > ?`).run(to);
         db.exec("DROP TRIGGER IF EXISTS spine_frozen_delete"); // one file, so a digest over them is lost with them
         db.query("DELETE FROM spine WHERE to_seq > ?").run(to);
