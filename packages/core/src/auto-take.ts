@@ -4,7 +4,8 @@
 // hand-over woke a turn of the partner, which opened a task or, past a cap nobody had set, asked.
 //
 // What stays with the partner's turn, as it was: work whose words are not the person's (a chat, another
-// agent, a page, a task that carries a mark), and work past the cap the person set. The task judges the
+// agent, a page, a task that carries a mark). Work past the cap the person set waits here too and asks its
+// one question by code: Go takes it, anything else leaves it waiting until there is room. The task judges the
 // work: it can hand it back with why (D609). What a paused Auto was handed waits here and is taken when it
 // goes on; `waiting` names the reason for the one line said after ten minutes.
 //
@@ -38,6 +39,12 @@ const W = {
     task: "（用户的任务 {task}「{title}」交给「{auto}」的。需要它返工的，在 report_to_main 里说清要它改什么，Ducter 会叫醒它。）",
     title: "接手 {item}",
     claim: "接了：「{title}」。做完把结果回你。",
+    ended: "接手它的任务被停掉了。除非用户要求，不要再交一次。",
+    broke: "接手它的任务没做完就停了，也没说原因。",
+    capAsk: "「{auto}」今天到了你设的上限：{n} 个。这个也接吗？",
+    loopAsk: "「{auto}」24 小时里已经接了 {n} 个，多得不寻常。还在等的也接吗？",
+    capGo: "接",
+    capHold: "等有空位再接",
     stopped: "手上有这件事的「{title}」被用户停下了：你的话在它那儿等着，用户让它继续之前不会动。",
   },
   en: {
@@ -45,6 +52,12 @@ const W = {
     task: "(The user's task {task}, “{title}”, handed this to “{auto}”. If its author should redo something, say what in report_to_main: Ducter wakes it.)",
     title: "Take {item}",
     claim: 'Taken: "{title}". I\'ll send you the result when it\'s done.',
+    ended: "The task that had it was ended. Don't hand this over again unless the user asks for it.",
+    broke: "The task that had it couldn't finish: it stopped without saying why.",
+    capAsk: "“{auto}” is at your limit of {n} for today. Take this one too?",
+    loopAsk: "“{auto}” has taken {n} in 24 hours, which is unusually many. Take what still waits too?",
+    capGo: "Take it",
+    capHold: "Wait for room",
     stopped: 'The user stopped "{title}", the task that has this: your words wait there and nothing runs until the user goes on.',
   },
 };
@@ -53,8 +66,6 @@ const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (
 export interface AutoTake {
   /** Whether work given like this is the person's own, for the Auto to take by itself. */
   own(a: { helper: Helper; from: HandoffFrom; outside: readonly UntrustedFrom[]; persona?: string }): boolean;
-  /** Whether it may start one more today: the cap the person set, else the guard against a loop. */
-  room(h: Helper): boolean;
   /** A task of the Auto's that can go on with an item: at work or finished ("now"); "again": a finished one only lately, and never a marked one. */
   goesOn(taskId: string, how: "now" | "again"): boolean;
   /** More words on an item a task has: they go to it, and another of the person's tasks that handed it hears who has it. */
@@ -83,6 +94,8 @@ export function createAutoTake(d: {
   runner: () => Runner | undefined;
   task: (id: string) => TaskCard | undefined;
   over: (taskId: string) => "ended" | "stopped" | undefined;
+  /** The Auto's page, for the card that asks over its cap. */
+  keep?: (helperId: string) => { id: string; title: string } | undefined;
   /** Whether someone else talks to this partner (a shared one): its hand-overs are not known to be the person's. */
   shared: (persona: string) => boolean;
 }): AutoTake {
@@ -114,11 +127,32 @@ export function createAutoTake(d: {
     }
     return ids.size;
   };
-  const room = (h: Helper) => {
-    // One message is one task: what is on its way counts too, so a burst doesn't pass the cap.
-    const coming = new Set(open().filter((x) => x.to.helper === h.id).map((x) => x.messages?.[0]));
-    return today(h) + coming.size < cap(h);
-  };
+
+  /** Over its cap: the one question, once for each hand-over; a number nobody set asks once for all that waits. */
+  function askOver(h: Helper, recs: HandoffBody[]) {
+    if (recs.some((x) => x.capAsked)) return;
+    const ids = recs.map((x) => x.handoffId);
+    const same = h.daily === undefined && open().find((x) => x.to.helper === h.id && x.capAsked && !answered(x.capAsked))?.capAsked;
+    if (same) return d.handoffs().capAsked(ids, same);
+    const w = words(W, d.lang());
+    const k = d.keep?.(h.id);
+    const decisionId = `d_${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+    const items = recs.map((x) => ((t, no) => (no && t && !t.includes(no) ? `${no} ${t}` : t || x.item.ref))(x.item.title?.trim(), x.item.kind === "pr" ? /#\d+$/.exec(x.item.ref)?.[0] : undefined)).join("\n");
+    d.handoffs().capAsked(ids, decisionId);
+    d.log.append({
+      ...(h.persona ? { persona: h.persona } : {}),
+      stream: "channel",
+      origin: "system",
+      kind: "decision",
+      body: { decisionId, question: `${fill(h.daily === undefined ? w.loopAsk : w.capAsk, { auto: h.name, n: String(cap(h)) })}\n\n${items}`, goLabel: w.capGo, holdLabel: w.capHold, defaultOption: "hold", reversible: true, keep: { id: k?.id ?? "", title: k?.title ?? h.name, ask: "cap", handoffs: ids } },
+    } as never);
+  }
+  const answered = (decisionId: string) => d.log.read({ stream: "channel", kinds: ["decision_resolved"], text: decisionId, limit: 1 }).length > 0;
+  /** Nothing it asks about waits any more (there was room, it was called off, the Auto ended): the card goes. */
+  function closeAsk(decisionId: string, gone = false) {
+    if (stopped || (!gone && open().some((x) => x.capAsked === decisionId)) || answered(decisionId)) return;
+    d.log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId, option: "hold", by: "ended", settled: true } } as never);
+  }
   const mayJoin = (h: Helper) => {
     const since = d.clock.now() - DAY;
     return d.handoffs().ofHelper(h.id).flatMap((x) => (x.own ? (x.adds ?? []) : [])).filter((x) => Date.parse(x.at) >= since).length < HELPER_OWN_DAILY;
@@ -156,6 +190,27 @@ export function createAutoTake(d: {
    * and how many of its words), so one that went just before Ducter stopped is found on the task's own Log
    * and never said twice. One that doesn't go (its computer is away) is tried again.
    */
+  const markOf = (id: string, from: number, to: number) => `${id}/${from ? `${from + 1}-` : ""}${to}`;
+  /**
+   * Of a record's words, how many its task's own Log shows it was given, from the first on, and where: its brief
+   * or words sent since. `lost`: some that were let go of there before its agent heard them.
+   */
+  function given(taskId: string, id: string): { n: number; seq: number; lost: boolean } {
+    const got: { from: number; to: number; seq: number }[] = [];
+    const gone = new Set<unknown>();
+    const re = new RegExp(`\\b${id}/(?:(\\d+)-)?(\\d+)`);
+    for (const e of d.log.read({ stream: `task:${taskId}`, kinds: ["task_open", "task_event"], text: id, limit: 500 })) {
+      const b = e.body as { brief?: string; role?: string; text?: string };
+      const m = re.exec((e.kind === "task_open" ? b.brief : b.role === "user" ? b.text : "") ?? "");
+      if (m) got.push({ from: m[1] ? Number(m[1]) - 1 : 0, to: Number(m[2]), seq: e.seq });
+    }
+    if (got.length) for (const e of d.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], has: ["letGo"], fromSeq: got[0]!.seq, limit: 500 })) for (const s of (e.body as { raw?: { letGo?: unknown[] } }).raw?.letGo ?? []) gone.add(s);
+    let [n, seq] = [0, 0];
+    const heard = got.filter((x) => !gone.has(x.seq));
+    for (let x; (x = heard.find((y) => y.from <= n && y.to > n)); ) (n = x.to), (seq = Math.max(seq, x.seq));
+    return { n, seq, lost: got.some((x) => gone.has(x.seq) && x.to > n) };
+  }
+
   const line = new Map<string, Promise<void>>();
   const deliver = (id: string): Promise<void> => {
     const p = (line.get(id) ?? Promise.resolve()).then(() => deliverNow(id));
@@ -167,24 +222,21 @@ export function createAutoTake(d: {
   async function deliverNow(id: string): Promise<void> {
     const h = d.handoffs().get(id);
     if (stopped || !h?.taskId || h.state !== "taken" || !behind(h)) return;
-    const from = h.reached ?? 0;
     const said = wordsOf(h);
+    const had = given(h.taskId, id);
+    const from = Math.min(said.length, Math.max(h.reached ?? 0, had.n));
+    if (from === said.length) return d.handoffs().reached(id, from, Math.max(h.after ?? 0, had.seq));
     const asked = (h.adds ?? []).slice(Math.max(0, from - 1)).some((x) => x.asked);
     try {
-      const after = await pass(h.taskId, h, `(hand-off ${id}/${said.length})\n${peerFrame(said.slice(from).join("\n\n"))}`, asked);
+      const after = await pass(h.taskId, `(hand-off ${markOf(id, from, said.length)})\n${peerFrame(said.slice(from).join("\n\n"))}`, asked);
       failed.delete(id);
       d.handoffs().reached(id, said.length, after);
     } catch (err) {
       fail([id], (err as Error).message);
     }
   }
-  /** To a task that has the item already, unless its Log shows it did hear exactly this. Returned: where the Log was. */
-  async function pass(taskId: string, h: HandoffBody, text: string, asked: boolean): Promise<number> {
-    const mark = `${h.handoffId}/${wordsOf(h).length})`;
-    const had = d.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: mark, limit: 50 }).filter((e) => (e.body as Bodies["task_event"]).text?.includes(mark)).at(-1);
-    // Unless they were let go of there since (its session couldn't be opened): then it never heard them.
-    const letGo = had && d.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], has: ["letGo"], fromSeq: had.seq + 1, limit: 500 }).some((e) => ((e.body as { raw?: { letGo?: unknown[] } }).raw?.letGo ?? []).includes(had.seq));
-    if (had && !letGo) return had.seq;
+  /** To a task that has the item already. Returned: where the Log was. */
+  async function pass(taskId: string, text: string, asked: boolean): Promise<number> {
     const after = d.log.head();
     const r = d.runner();
     if (!r) throw new Error("not up yet");
@@ -207,24 +259,47 @@ export function createAutoTake(d: {
     const recs = own().filter((h) => h.state === "taken" && h.taskId === taskId);
     if (!c || !recs.length || stopped) return;
     if (d.over(taskId) === "ended" && !FINISHED.has(c.attention)) {
-      for (const h of recs) await d.handoffs().finish(h.handoffId, "returned", { why: "The task that had it was ended. Don't hand this over again unless the user asks for it." });
+      for (const h of recs) await d.handoffs().finish(h.handoffId, "returned", { why: words(W, d.lang()).ended });
       return;
     }
     if (!FINISHED.has(c.attention) && c.attention !== "failed") return;
-    if (d.runner()?.waiting?.(taskId)) return;
     const last = d.log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 500 }).at(-1);
     const b = last?.body as Bodies["report"] | undefined;
-    if (b?.state !== "done" && b?.state !== "failed") return;
+    const final = b?.state === "done" || b?.state === "failed";
     for (const h of recs) {
-      if (behind(h) || line.has(h.handoffId) || last!.seq <= (h.after ?? 0)) continue;
+      if (!final || last!.seq <= (h.after ?? 0)) {
+        // It stopped with nothing to say. Not at once: another agent may be taking it on.
+        if (c.attention === "failed" && d.clock.now() - Date.parse(c.updatedAt) >= TAKE_LOOK_MS) await d.handoffs().finish(h.handoffId, "returned", { why: words(W, d.lang()).broke });
+        continue;
+      }
+      if (d.runner()?.waiting?.(taskId) || behind(h) || line.has(h.handoffId)) continue;
+      // Confirmed done before its agent heard the last words: they are said again there, and answered by what comes after.
+      const g = given(taskId, h.handoffId);
+      if (g.lost && g.n < (h.reached ?? 0)) {
+        d.handoffs().reached(h.handoffId, g.n, h.after ?? 0);
+        void deliver(h.handoffId);
+        continue;
+      }
       const said = redactWith(b.summary ?? "", () => HIDDEN, { strict: true }).slice(0, 2000);
       await d.handoffs().finish(h.handoffId, b.state === "done" ? "done" : "returned", { why: said, outcome: said });
     }
   }
   const unhear = d.log.subscribe((e) => {
+    if (e.kind === "handoff") {
+      const h = e.body as HandoffBody;
+      if (h.capAsked && !untaken(h)) queueMicrotask(() => closeAsk(h.capAsked!));
+      return;
+    }
+    if (e.kind === "decision_resolved") {
+      const b = e.body as Bodies["decision_resolved"];
+      if (b.option !== "go" || b.by !== "user") return;
+      const ids = open().filter((h) => h.capAsked === b.decisionId).map((h) => h.handoffId);
+      if (ids.length) queueMicrotask(() => (d.handoffs().overCap(ids), look()));
+      return;
+    }
     if (e.kind !== "report" && e.kind !== "task_state") return;
     const { taskId } = e.body as { taskId: string };
-    if (own().some((h) => h.taskId === taskId)) queueMicrotask(() => void settle(taskId).catch((err: Error) => console.warn(`[auto-take] ${taskId}: ${err.message}`)));
+    if (own().some((h) => h.taskId === taskId)) queueMicrotask(() => void settle(taskId).catch((err: Error) => console.warn(`[auto-take] ${taskId}: ${err.message}`)).then(again));
   });
 
   function briefOf(h: Helper, recs: HandoffBody[], said?: string): string {
@@ -236,7 +311,7 @@ export function createAutoTake(d: {
       ...(h.brief ? [h.brief, ""] : []),
       handBackNote(h.name),
       "",
-      `What was handed over (${recs.map((r) => `${r.handoffId}/${wordsOf(r).length}`).join(", ")}):`,
+      `What was handed over (${recs.map((r) => markOf(r.handoffId, 0, wordsOf(r).length)).join(", ")}):`,
       [...new Set(recs.flatMap(wordsOf))].join("\n\n"),
     ].join("\n");
   }
@@ -254,9 +329,6 @@ export function createAutoTake(d: {
     return e && d.task(e.taskId) && !ENDED.has(d.task(e.taskId)!.attention) ? e.taskId : undefined;
   };
 
-  /** That task was opened with these very words (already), rather than one that did the item before. */
-  const openedFor = (taskId: string, recs: HandoffBody[]) => !!d.log.read({ stream: `task:${taskId}`, kinds: ["task_open"], text: recs[0]!.handoffId, limit: 50 }).filter((e) => (e.body as Bodies["task_open"]).brief?.includes(recs[0]!.handoffId)).length;
-
   /** Still waiting for a task: another door may have taken it, or it ended, while something was looked up. */
   const waits = (recs: HandoffBody[]) => recs.some(untaken);
 
@@ -267,7 +339,7 @@ export function createAutoTake(d: {
     try {
       let taskId = has;
       let after = 0;
-      if (taskId && recs[0]!.handoffId && !openedFor(taskId, recs)) after = await pass(taskId, recs[0]!, briefOf(h, recs), recs.some((x) => x.asked));
+      if (taskId && !given(taskId, ids[0]!).n) after = await pass(taskId, briefOf(h, recs), recs.some((x) => x.asked));
       if (!taskId) {
         const at = await d.where(h.id).catch(() => undefined);
         recs = fresh(); // with what was added meanwhile
@@ -290,7 +362,9 @@ export function createAutoTake(d: {
       if (!now.length) return void (has ? undefined : await r.drop(taskId));
       claim([...new Set(now.flatMap((x) => x.messages ?? []))], taskId);
       for (const x of now) {
-        d.handoffs().reached(x.handoffId, wordsOf(recs.find((y) => y.handoffId === x.handoffId)!).length, after);
+        // Of a task made before, what its brief carries; words given since go after it.
+        const g = has ? given(taskId, x.handoffId) : undefined;
+        d.handoffs().reached(x.handoffId, g?.n || wordsOf(recs.find((y) => y.handoffId === x.handoffId)!).length, g?.seq ?? after);
         void deliver(x.handoffId); // what was added while it opened
       }
     } catch (err) {
@@ -306,7 +380,7 @@ export function createAutoTake(d: {
     const byMessage = new Map<string, HandoffBody[]>();
     for (const h of own()) {
       if (h.state === "taken") {
-        if (behind(h) && due(h.handoffId) && !line.has(h.handoffId)) void deliver(h.handoffId);
+        if (behind(h) && due(h.handoffId) && !line.has(h.handoffId) && d.task(h.taskId!)?.attention !== "failed") void deliver(h.handoffId);
         else void settle(h.taskId!).catch(() => {});
         continue;
       }
@@ -319,7 +393,7 @@ export function createAutoTake(d: {
       const h = d.helper(recs[0]!.to.helper);
       const life = h ? d.life(h.id) : "stopped";
       if (!h || life !== "on") {
-        for (const x of recs) held.set(x.handoffId, { why: life === "paused" ? "paused" : "stopped" });
+        for (const x of recs) held.set(x.handoffId, { why: life === "paused" ? "paused" : "stopped" }), life !== "paused" && x.capAsked && closeAsk(x.capAsked, true);
         continue;
       }
       // Ended by the person after it was given: it stays ended, unless these were their words.
@@ -329,9 +403,10 @@ export function createAutoTake(d: {
         continue;
       }
       const has = already(recs) ?? (recs.length === 1 ? d.handoffs().before(h.id, recs[0]!.item) : undefined);
-      // A cap the person set while it waited holds for it too.
-      if (!has && today(h) + (starting.get(h.id) ?? 0) >= cap(h)) {
-        for (const x of recs) d.handoffs().toPartner(x.handoffId);
+      // Its cap, one set while it waited too, unless the person said yes to this one.
+      if (!has && !recs.some((x) => x.overCap) && today(h) + (starting.get(h.id) ?? 0) >= cap(h)) {
+        for (const x of recs) held.set(x.handoffId, { why: "cap", n: cap(h) });
+        askOver(h, recs);
         continue;
       }
       if (!has) starting.set(h.id, (starting.get(h.id) ?? 0) + 1);
@@ -359,7 +434,6 @@ export function createAutoTake(d: {
       const c = d.task(from.task);
       return !!c && !c.untrusted?.from.length;
     },
-    room,
     mayJoin,
     over: d.over,
     goesOn(taskId, how) {

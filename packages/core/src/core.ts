@@ -153,7 +153,7 @@ import { createRouteRead } from "./route-read.ts";
 import { createHoldings, HOLDINGS_EVERY_MS, type Holdings } from "./holdings.ts";
 import { createCloseLoopRepair } from "./close-loop-repair.ts";
 import { isHelperWork } from "@ducter/protocol/src/helpers.ts";
-import { helperQuestions } from "@ducter/protocol/src/handoff.ts";
+import { HANDOFF_TERMINAL, helperQuestions } from "@ducter/protocol/src/handoff.ts";
 import { keepWordsAsk } from "./auto-words.ts";
 import { createKeeps, dutyOf, keepBriefAsk, keepEndAsk, keepMovingAsk, keepRoundAsk, keepRulesAsk, nextRoundLine, registerKeepTools, type Keeps } from "./keeps.ts";
 import { keepExampleJudge, keepExamplePicker } from "./keep-examples.ts";
@@ -2533,6 +2533,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     runner: () => runner ?? undefined,
     task: (id) => tasks.get(id),
     shared: (p) => elsesPartner(p) !== false,
+    keep: (id) => ((k) => (k ? { id: k.keepId, title: k.title } : undefined))(keepOfHelper(id)),
     over: (id) => {
       const c = tasks.get(id);
       if (!c) return undefined;
@@ -2547,12 +2548,13 @@ export function startCore(opts: CoreOptions = {}): Core {
   const handoffs: ReturnType<typeof createHandoffs> = createHandoffs({
     log,
     take: () => autoTake,
-    // D1252: a question about a hand-over that the person's own now covers asks nothing any more.
+    // D1252: a question about hand-overs asks nothing any more once every one of them is settled: about three,
+    // it stays for the two the person's own didn't cover.
     onCovered: (h) => {
       const over = new Set(log.read({ stream: "channel", kinds: ["decision_resolved"], limit: 5000 }).map((e) => (e.body as Bodies["decision_resolved"]).decisionId));
       for (const e of log.read({ stream: "channel", kinds: ["decision"], has: ["askedOf"], limit: 500 })) {
         const b = e.body as Bodies["decision"];
-        if (!over.has(b.decisionId) && b.askedOf?.length && b.askedOf.every((m) => h.messages?.includes(m)))
+        if (!over.has(b.decisionId) && b.askedOf?.length && b.askedOf.some((m) => h.messages?.includes(m)) && b.askedOf.every((m) => ((rs) => rs.length > 0 && rs.every((r) => HANDOFF_TERMINAL.has(r.state)))(handoffs.ofMessage(m))))
           log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: b.decisionId, option: "hold", by: "ended", settled: true } });
       }
     },

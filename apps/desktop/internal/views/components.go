@@ -1362,6 +1362,9 @@ func (a *App) defaultLine(c *ui.Context, d *store.DecisionState) string {
 	if d.Pieces != nil && d.Pieces.Tries != "" {
 		return a.L.T("pieces.tries." + d.Pieces.Tries) // it goes on trying, whatever the answer
 	}
+	if d.Keep != nil && d.Keep.Ask == "cap" {
+		return a.L.T("keep.ask.capDefault") // D1252
+	}
 	if d.DefaultOption != "go" {
 		return a.L.T("decision.default.hold")
 	}

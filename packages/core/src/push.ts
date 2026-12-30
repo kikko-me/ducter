@@ -283,6 +283,7 @@ const COPY = {
     defaultGoOn: (inText: string) => `${inText}后你没回，我就接着做，之后还能改回来。`,
     defaultHold: "你没回之前，我先放着。",
     triesHour: "你没回的时候，我每小时再试一次。",
+    capWaits: "不回的话，等有空位再接。",
     triesBack: "不回也行，那台电脑一连上就接着做。",
     noDefault: "你说好，我再做。",
     min: (n: number) => `${n} 分钟`,
@@ -310,6 +311,7 @@ const COPY = {
     defaultGoOn: (inText: string) => `If you don't answer, I'll go ahead in ${inText}. It can be undone.`,
     defaultHold: "I'll leave it until you answer.",
     triesHour: "Until you answer, I try again every hour.",
+    capWaits: "If you don't answer, it is taken once there is room.",
     triesBack: "No need to answer: the work goes on once that computer is back.",
     noDefault: "I'll do it once you say so.",
     min: (n: number) => `${n} min`,
@@ -362,6 +364,7 @@ export function defaultLine(d: Bodies["decision"], locale: LangTag, now: number,
   const c = copy(locale);
   if (!d.reversible) return c.noDefault;
   if (d.pieces?.tries) return d.pieces.tries === "hour" ? c.triesHour : c.triesBack;
+  if (d.keep?.ask === "cap") return c.capWaits; // D1252
   // D984: a Go default the home will never apply (findings open, or outward and unread, on a card an
   // older home wrote) says it waits for the person, in a chat app and a notification as on the cards.
   if (d.defaultOption === "go" && d.defaultAt && !settlesByDefault(d)) return c.defaultHold;

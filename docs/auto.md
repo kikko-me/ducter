@@ -95,7 +95,8 @@ waiting to be taken, taken, then what came of it. The Auto's page shows everythi
 If nothing takes the work within ten minutes, your partner says so once and offers to do it directly.
 Handing the same thing over again adds what's new to that one piece of work; it never becomes two. If
 the Auto can't take it, the reason goes back to whoever handed it over. What you or your own tasks hand
-it is taken at once, without asking you, unless you set how many it may take in a day.
+it is taken at once, without asking you, unless you set how many it may take in a day. Past
+that number it asks you once about each. If you say no, or nothing, it takes it when there is room again.
 
 One that takes work and also has times of its own shows both: **Also on time** with its times, and
 **Then it** with what it does then.

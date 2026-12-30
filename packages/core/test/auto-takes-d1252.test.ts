@@ -7,7 +7,9 @@ import type { Bodies, Helper, TaskCard } from "@ducter/protocol";
 import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { HELPER_TAKE_MS } from "@ducter/protocol/src/helpers.ts";
 import { createAutoTake } from "../src/auto-take.ts";
+import { answerWakesPartner } from "@ducter/protocol/src/answer-wake.ts";
 import { FakeClock } from "../src/clock.ts";
+import { plainShape } from "../src/decisions.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { seedOld } from "./fixtures/keeps-old.ts";
 import { tempDir } from "./helpers.ts";
@@ -78,6 +80,10 @@ function boot(o: { dir?: string; clock?: FakeClock; daily?: number; noRunner?: b
   // (An old routine in the records asks whether to go on: not this.)
   const cards = () => core.log.read({ stream: "channel", kinds: ["decision"], limit: 999 }).filter((e) => !(e.body as Bodies["decision"]).routineId).length;
   const wakes = () => core.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 9999 }).filter((e) => (e.body as Bodies["bridge_msg"]).local && triggersPartner(e)).length;
+  const caps = () => core.log.read({ stream: "channel", kinds: ["decision"], limit: 999 }).map((e) => e.body as Bodies["decision"]).filter((b) => b.keep?.ask === "cap");
+  const resolved = () => core.log.read({ stream: "channel", kinds: ["decision_resolved"], limit: 999 }).map((e) => e.body as Bodies["decision_resolved"]);
+  const answer = (id: string, option: "go" | "hold" | "reply", text?: string) => core.decisions.decide(id, option, text);
+  const of = (n: number) => core.handoffs.all().find((h) => h.own && h.item.ref === `${REPO}#${n}`)!;
   const report = (taskId: string, state: "done" | "failed") => {
     core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state, summary: state, evidence: [], questions: [] } } as never);
     core.tasks.setState(taskId, state, "cold");
@@ -86,7 +92,7 @@ function boot(o: { dir?: string; clock?: FakeClock; daily?: number; noRunner?: b
     await core.stop();
     return boot({ dir, clock, ...o });
   };
-  return { core, dir, clock, opened, sent, away, unread, dropped, restart, fail, woke, task, run, helper, keep, give, settle, cards, wakes, report };
+  return { core, dir, clock, opened, sent, away, unread, dropped, restart, fail, woke, task, run, helper, keep, give, settle, cards, wakes, report, caps, resolved, answer, of };
 }
 
 describe("D1252: the person's own work is taken by the Auto itself", () => {
@@ -151,7 +157,20 @@ describe("D1252: the person's own work is taken by the Auto itself", () => {
     }
     await s.settle();
     expect(s.opened).toHaveLength(2);
-    expect(s.wakes()).toBe(1); // the third is the partner's to ask about
+    // The third waits as what it is and asks its one question, by code.
+    expect([s.wakes(), s.cards()]).toEqual([0, 1]);
+    expect(s.caps()[0]).toMatchObject({ defaultOption: "hold", keep: { ask: "cap", id: s.keep().keepId } });
+    expect(s.caps()[0]!.question).toContain(`${REPO}#3`);
+    const h = s.of(3);
+    expect(h).toMatchObject({ own: true, state: "given" });
+    expect(s.core.handoffs.waiting(h.handoffId)).toEqual({ why: "cap", n: 2 });
+    for (let i = 0; i < 20; i++) s.clock.advance(61_000), await s.settle();
+    expect([s.opened.length, s.cards()]).toEqual([2, 1]);
+    // Go takes it, by code.
+    s.answer(s.caps()[0]!.decisionId, "go");
+    await s.settle();
+    expect(s.opened).toHaveLength(3);
+    expect(s.wakes()).toBe(0);
   });
 
   test("two in one breath are two tasks; three in one message are one", async () => {
@@ -433,12 +452,13 @@ describe("D1252: own words and anybody else's never share a record", () => {
     s.give("dev1", `take ${REPO}#1`);
     await s.settle();
     const past = s.give("dev1", `take ${REPO}#2`);
-    expect(past.handoff.own).toBeUndefined();
+    await s.settle();
+    expect(past.handoff.own).toBe(true);
     s.clock.advance(25 * 3_600_000);
-    s.give("dev1", `take ${REPO}#2 now`);
     await s.settle();
     expect(s.opened).toHaveLength(2);
-    expect(s.core.handoffs.get(past.handoff.handoffId)).toMatchObject({ settledBy: "covered" });
+    expect(s.core.handoffs.get(past.handoff.handoffId)).toMatchObject({ state: "taken" });
+    expect(s.resolved().filter((b) => b.decisionId === s.caps()[0]!.decisionId)).toMatchObject([{ option: "hold", by: "ended", settled: true }]);
     // Written by an older version.
     s.core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: { handoffId: "ho_old1", key: `task:dev1|helper:${HELPER}|${REPO}#9`, from: { task: "dev1" }, to: { helper: HELPER, name: "x" }, item: { kind: "pr", ref: `${REPO}#9` }, said: "take it", state: "unclaimed", at: new Date(s.clock.now()).toISOString(), givenAt: new Date(s.clock.now()).toISOString() } } as never);
     await s.core.keeps!.change(s.keep().keepId, { cap: 9 }, { by: "you" });
@@ -548,12 +568,15 @@ describe("D1252: own words and anybody else's never share a record", () => {
     expect(t.sent).toHaveLength(0);
     // Another item is new work, whoever gives it.
     expect(t.give(B, `take ${REPO}#2`).created).toBe(true);
-    // Words that keep joining stop at the guard, and the partner asks once.
+    // Words that keep joining stop at the guard, and the giver is told so; the person's own don't.
     t.task("dev2", "b");
-    for (let i = 0; i < 70; i++) t.give("dev2", `${REPO}#1 and ${i}`);
+    let last: ReturnType<typeof t.give> | undefined;
+    for (let i = 0; i < 70; i++) last = t.give("dev2", `${REPO}#1 and ${i}`);
     await t.settle();
+    expect(last).toMatchObject({ refused: "loop", created: false, notTaken: [{ why: "loop" }] });
+    expect(t.give(undefined, `${REPO}#1 mine`, { asked: true }).refused).toBeUndefined();
     expect(t.sent.filter((x) => x.taskId === A && x.text.includes(" and ")).length).toBeLessThanOrEqual(60);
-    expect(t.wakes()).toBe(1);
+    expect([t.wakes(), t.cards()]).toEqual([0, 0]);
     expect(t.opened).toHaveLength(3);
   });
 
@@ -705,14 +728,272 @@ describe("D1252: own words and anybody else's never share a record", () => {
     await t.core.keeps!.change(t.keep().keepId, { cap: 2 }, { by: "you" });
     t.core.setRunner(t.run);
     await t.settle();
-    expect(t.wakes()).toBe(0); // paused: nothing is asked
+    expect([t.wakes(), t.cards()]).toEqual([0, 0]); // paused: nothing is asked
     await t.core.keeps!.act(t.keep().keepId, { action: "resume" });
     await t.settle();
     expect(t.opened).toHaveLength(2); // at once as it goes on, with no clock
-    expect(t.wakes()).toBe(4);
+    expect([t.wakes(), t.caps().length]).toEqual([0, 4]);
     t.clock.advance(61_000);
     await t.settle();
-    expect([t.opened.length, t.wakes()]).toEqual([2, 4]);
+    expect([t.opened.length, t.caps().length]).toEqual([2, 4]);
+  });
+});
+
+describe("D1252: over the cap the person set", () => {
+  const over = async (n = 1) => {
+    const t = boot();
+    await t.core.keeps!.change(t.keep().keepId, { cap: n }, { by: "you" });
+    t.task("dev1", "a");
+    t.task("dev2", "b");
+    for (let i = 1; i <= n; i++) t.give("dev1", `take ${REPO}#${900 + i}`);
+    await t.settle();
+    return t;
+  };
+
+  test("no, or silence, leaves it waiting until there is room; it is asked about once, across a restart too", async () => {
+    for (const say of ["hold", undefined] as const) {
+      const t = await over();
+      t.give("dev1", `take ${REPO}#1`);
+      await t.settle();
+      if (say) t.answer(t.caps()[0]!.decisionId, say);
+      const a = await t.restart();
+      await a.settle();
+      for (let i = 0; i < 5; i++) a.clock.advance(61_000), await a.settle();
+      expect([a.opened.length, a.caps().length, a.wakes()]).toEqual([0, 1, 0]);
+      expect(a.core.handoffs.waiting(a.of(1).handoffId)).toEqual({ why: "cap", n: 1 });
+      a.clock.advance(25 * 3_600_000);
+      await a.settle();
+      expect(a.opened).toHaveLength(1);
+      expect(a.of(1).state).toBe("taken");
+      expect(a.resolved().filter((b) => b.decisionId === a.caps()[0]!.decisionId)).toHaveLength(1);
+    }
+  });
+
+  test("a Go outlives a restart, and is for what it asked about only", async () => {
+    const t = await over();
+    t.give("dev1", `take ${REPO}#1`);
+    t.give("dev1", `take ${REPO}#2`);
+    await t.settle();
+    expect(t.caps()).toHaveLength(2);
+    t.away.add("nobody");
+    t.fail.next = 1;
+    t.answer(t.caps()[0]!.decisionId, "go");
+    await t.settle();
+    const a = await t.restart();
+    await a.settle();
+    expect(a.opened.map((o) => o.title).join()).toContain("#1");
+    expect(a.opened).toHaveLength(1);
+    expect(a.of(2)).toMatchObject({ state: "given", own: true });
+  });
+
+  test("two givers: both hear what came of it", async () => {
+    const t = await over();
+    t.give("dev1", `take ${REPO}#1`);
+    t.give("dev2", `take ${REPO}#1 too`);
+    await t.settle();
+    expect(t.caps()).toHaveLength(1);
+    t.answer(t.caps()[0]!.decisionId, "go");
+    await t.settle();
+    t.sent.length = 0;
+    t.report(t.of(1).taskId!, "done");
+    await t.settle();
+    expect(t.sent.map((x) => x.taskId).sort()).toEqual(["dev1", "dev2"]);
+  });
+
+  test("the page's Take, the person's own words, and their yes by its id are a Go; another task's words are not", async () => {
+    for (const how of ["page", "words", "id", "task", "task id"] as const) {
+      const t = await over();
+      t.give("dev1", `take ${REPO}#1`);
+      await t.settle();
+      const id = t.of(1).handoffId;
+      if (how === "page") t.core.handoffs.wake(id);
+      if (how === "words") t.give(undefined, `take ${REPO}#1`, { asked: true });
+      if (how === "id") t.give(undefined, id, { asked: true });
+      if (how === "task") t.give("dev2", `take ${REPO}#1 now`);
+      if (how === "task id") t.give("dev2", id);
+      await t.settle();
+      expect({ how, state: t.of(1).state }).toEqual({ how, state: how.startsWith("task") ? "given" : "taken" });
+      if (!how.startsWith("task")) expect(t.resolved().at(-1)).toMatchObject({ decisionId: t.caps()[0]!.decisionId, settled: true });
+    }
+  });
+
+  test("several in one message are one question, and one task on Go; one called off leaves the card for the rest", async () => {
+    const t = await over();
+    t.give("dev1", [1, 2, 3].map((n) => `https://github.com/${REPO}/pull/${n}`).join("\n"));
+    await t.settle();
+    expect(t.caps()).toHaveLength(1);
+    await t.core.handoffs.withdraw(t.of(1).handoffId);
+    await t.settle();
+    expect(t.resolved()).toHaveLength(0);
+    t.answer(t.caps()[0]!.decisionId, "go");
+    await t.settle();
+    expect(t.opened).toHaveLength(2);
+    expect([1, 2, 3].map((n) => t.of(n).state)).toEqual(["withdrawn", "taken", "taken"]);
+    // All called off: nothing is asked any more.
+    const s = await over();
+    s.give("dev1", `take ${REPO}#1`);
+    await s.settle();
+    await s.core.handoffs.withdraw(s.of(1).handoffId);
+    await s.settle();
+    expect(s.resolved()).toMatchObject([{ settled: true }]);
+  });
+
+  test("the card is the person's to answer: no program and no stand-in says yes, and only their typed words wake the partner", async () => {
+    const t = await over();
+    t.give("dev1", `take ${REPO}#1`);
+    await t.settle();
+    const d = t.caps()[0]!;
+    expect(() => t.core.decisions.decide(d.decisionId, "go", undefined, { relayed: "x" } as never)).toThrow("only the user's own tap");
+    expect(plainShape(d)).toBe(false);
+    expect((["go", "hold", "reply"] as const).map((option) => answerWakesPartner(d, { decisionId: d.decisionId, option, by: "user" } as never))).toEqual([false, false, true]);
+  });
+
+  test("the Auto ended while it asks: the card goes", async () => {
+    const t = await over();
+    t.give("dev1", `take ${REPO}#1`);
+    await t.settle();
+    t.core.helpers!.stop(HELPER);
+    for (let i = 0; i < 3; i++) t.clock.advance(61_000), await t.settle();
+    expect(t.opened).toHaveLength(1);
+    expect(t.resolved().filter((b) => b.decisionId === t.caps()[0]!.decisionId)).toHaveLength(1);
+  });
+
+  test("a number nobody set asks once for all that waits", async () => {
+    const t = boot();
+    for (let i = 1; i <= 64; i++) t.give(undefined, `take ${REPO}#${i}`);
+    await t.settle();
+    for (let i = 0; i < 8; i++) await t.settle();
+    expect([t.opened.length, t.caps().length]).toEqual([60, 1]);
+    t.answer(t.caps()[0]!.decisionId, "go");
+    for (let i = 0; i < 8; i++) await t.settle();
+    expect(t.opened).toHaveLength(64);
+  });
+
+  test("the page says it waits for room, and the partner is told so in the call that handed it", async () => {
+    const t = await over();
+    expect(await t.core.keeps!.change(t.keep().keepId, { hand: `take ${REPO}#1` }, { by: "partner" })).toMatchObject({ ok: true, handed: expect.stringContaining("a card asks") });
+    const page = t.core.keeps!.page(t.keep().keepId) as { handoffs?: { title?: string; overCap?: number }[] };
+    expect(page.handoffs?.filter((h) => h.overCap)).toMatchObject([{ overCap: 1 }]);
+  });
+
+  test("an older plain record and an own one of the same item: the newest word on each holds after a restart, whatever the order of keys", async () => {
+    const t = boot({ noRunner: true });
+    const at = new Date(t.clock.now()).toISOString();
+    t.core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: { handoffId: "ho_old1", key: `you|helper:${HELPER}|${REPO}#2`, from: {}, to: { helper: HELPER, name: "x" }, item: { kind: "pr", ref: `${REPO}#2` }, said: "older", state: "settled", settledBy: "covered", at, givenAt: at } } as never);
+    const h = t.give(undefined, `take ${REPO}#2`).handoff;
+    // As the version before wrote it: the own record turned into the partner's, under the plain key.
+    const { own: _o, ...plain } = h;
+    t.core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: { ...plain, key: h.key.replace(/^own\|/, ""), state: "taken", taskId: "rev1" } } as never);
+    const a = await t.restart();
+    await a.settle();
+    expect(a.core.handoffs.get(h.handoffId)).toMatchObject({ state: "taken", taskId: "rev1" });
+    expect(a.opened).toHaveLength(0);
+  });
+});
+
+describe("D1252: nothing a giver said is lost, and every giver hears", () => {
+  test("a card about three lives until each is settled; Go on it takes the rest", async () => {
+    const t = boot();
+    t.task("web1", "p", { untrusted: { from: ["web"] } });
+    t.task("dev1", "a");
+    const r = t.give("web1", [1, 2, 3].map((n) => `https://github.com/${REPO}/pull/${n}`).join("\n"));
+    t.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", question: "?", options: [], askedOf: r.handoff.messages } } as never);
+    t.give("dev1", `Take ${REPO}#1`);
+    await t.settle();
+    expect(t.resolved()).toHaveLength(0);
+    const theirs = () => t.core.handoffs.ofMessage(r.handoff.messages![0]!).map((h) => [h.item.ref, h.state, h.settledBy]);
+    expect(theirs()).toEqual([[`${REPO}#1`, "settled", "covered"], [`${REPO}#2`, "given", undefined], [`${REPO}#3`, "given", undefined]]);
+    t.give("dev1", [2, 3].map((n) => `https://github.com/${REPO}/pull/${n}`).join("\n"));
+    await t.settle();
+    expect(t.resolved()).toMatchObject([{ decisionId: "d1" }]);
+  });
+
+  test("an opening cut half way: what was added since goes to that task, and only that", async () => {
+    for (const cut of ["retry", "restart"] as const) {
+      const t = boot();
+      t.task("dev1", "a");
+      t.task("dev2", "b");
+      if (cut === "retry") Object.assign(t.fail, { next: 1, after: true });
+      else {
+        const inner = t.run.openTask.bind(t.run);
+        (t.run as { openTask: unknown }).openTask = async (i: Open) => (await inner(i), new Promise(() => {}));
+      }
+      t.give("dev1", `Take ${REPO}#7`);
+      await t.settle();
+      t.give("dev2", `${REPO}#7 mind the MIGRATION`);
+      await t.settle();
+      const a = cut === "restart" ? await t.restart() : t;
+      for (let i = 0; i < 5; i++) a.clock.advance(61_000), await a.settle();
+      const id = t.opened[0]!.taskId;
+      expect(a.of(7)).toMatchObject({ state: "taken", taskId: id, reached: 2 });
+      expect(a.sent.filter((s) => s.taskId === id && s.text.includes("MIGRATION"))).toHaveLength(1);
+      expect(a.sent.filter((s) => s.taskId === id && s.text.includes(`Take ${REPO}#7`))).toHaveLength(0);
+      expect(t.opened.length + (a === t ? 0 : a.opened.length)).toBe(1);
+    }
+  });
+
+  test("partly refused: each part with its reason, and the rest taken", async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    t.give("dev1", `Take ${REPO}#1`);
+    await t.settle();
+    await t.core.work.endTask(t.opened[0]!.taskId, "x");
+    await t.settle();
+    const r = t.give("dev1", [1, 2].map((n) => `https://github.com/${REPO}/pull/${n}`).join("\n"));
+    expect(r).toMatchObject({ created: true, handoff: { item: { ref: `${REPO}#2` } }, notTaken: [{ why: "ended" }] });
+    expect(r.notTaken).toHaveLength(1);
+    expect(r.notTaken![0]!.item).toContain("#1");
+    await t.settle();
+    expect(t.opened).toHaveLength(2);
+  });
+
+  test("a task that fails without a report: every giver hears so, once, and not while another agent may take it on", async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    t.task("dev2", "b");
+    t.give("dev1", `Take ${REPO}#1`);
+    await t.settle();
+    t.give("dev2", `Take ${REPO}#1 too`);
+    await t.settle();
+    const id = t.of(1).taskId!;
+    t.sent.length = 0;
+    t.core.tasks.setState(id, "failed", "cold");
+    await t.settle();
+    t.core.tasks.setState(id, "working", "hot");
+    t.clock.advance(61_000);
+    await t.settle();
+    expect(t.sent).toHaveLength(0);
+    t.core.tasks.setState(id, "failed", "cold");
+    await t.settle();
+    expect(t.sent).toHaveLength(0);
+    for (let i = 0; i < 4; i++) t.clock.advance(61_000), await t.settle();
+    expect(t.sent.map((x) => x.taskId).sort()).toEqual(["dev1", "dev2"]);
+    expect(t.sent[0]!.text).toMatch(/couldn't finish|没做完/);
+    expect(t.of(1).state).toBe("returned");
+  });
+
+  test("words let go of before its agent heard them are said again in the same task when it is confirmed done", async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    t.give("dev1", `Take ${REPO}#1`);
+    await t.settle();
+    const id = t.of(1).taskId!;
+    t.give("dev1", `${REPO}#1 LATE`);
+    await t.settle();
+    const said = () => t.sent.filter((s) => s.taskId === id && s.text.includes("LATE")).length;
+    expect(said()).toBe(1);
+    const seq = t.core.log.read({ stream: `task:${id}`, kinds: ["task_event"], limit: 99 }).at(-1)!.seq;
+    t.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_event", body: { taskId: id, role: "system", from: "ducter", text: "x", raw: { letGo: [seq] } } } as never);
+    t.sent.length = 0;
+    t.report(id, "done");
+    await t.settle();
+    expect(said()).toBe(1);
+    expect(t.of(1).state).toBe("taken");
+    expect(t.sent.filter((s) => s.taskId === "dev1")).toHaveLength(0);
+    t.report(id, "done");
+    await t.settle();
+    expect(t.of(1).state).toBe("done");
+    expect(said()).toBe(1);
   });
 });
 

@@ -891,7 +891,10 @@ function HandoffRow({ h, k }: { h: HandoffLine; k: KeepPage }) {
           <span>{noOrphan(title)}</span>
         </span>
         {waiting ? (
-          <Facts items={[h.sender, when(A.L, h.givenAt)]} class="kp-handoff-facts" />
+          <>
+            <Facts items={[h.sender, when(A.L, h.givenAt)]} class="kp-handoff-facts" />
+            {h.overCap && <span class="st">{noOrphan(t("keep.handoff.overCap", h.overCap))}</span>}
+          </>
         ) : (
           why && <span class="st">{why}</span>
         )}

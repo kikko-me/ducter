@@ -129,14 +129,19 @@ export interface HandoffBody {
    *  only a report after it answers them. */
   reached?: number;
   after?: number;
+  /** D1252: over the Auto's cap: the card that asks whether to take it all the same, and that the person said yes. */
+  capAsked?: string;
+  overCap?: true;
   /** D1217: where its words came from when they aren't the person's own (untrusted.ts); [] = known to be theirs. */
   outside?: import("./untrusted.ts").UntrustedFrom[];
 }
 
 /** D1252: why an Auto hasn't taken the person's own work yet: a fact of the home, never read from words. */
 export interface HandoffWaits {
-  /** paused, stopped: the Auto is; failed: its task didn't open. */
-  why: "paused" | "stopped" | "failed";
+  /** paused, stopped: the Auto is; failed: its task didn't open; cap: it took its number for the day, and a card asks. */
+  why: "paused" | "stopped" | "failed" | "cap";
+  /** cap: the number. */
+  n?: number;
   /** failed: what the opening said. */
   detail?: string;
 }
@@ -146,8 +151,30 @@ export interface HandoffWaits {
  *   ended  the person ended this item at the Auto: only their own words open it again
  *   self   the Auto's own task gave it the item that task has
  *   round  the item came to the giving task through this very Auto
+ *   loop   tasks added words to what this Auto has so often in a day that it looks like a loop
  */
-export type HandRefused = "ended" | "self" | "round";
+export type HandRefused = "ended" | "self" | "round" | "loop";
+/** One part of a hand-over that wasn't taken; merged and closed: the pull request is over (D628). */
+export type HandPart = { item: string; why: HandRefused | "merged" | "closed" };
+/** Each part that wasn't handed over, with its reason (model-visible). */
+export function partsNotTaken(parts: readonly HandPart[], auto: string): string {
+  const why: Record<HandPart["why"], string> = {
+    ended: `the user ended it at "${auto}". Only the user's own words open it again: don't hand it over again; say in your report that it is ended there and what is left.`,
+    self: `you are "${auto}"'s own task on this. The work is yours: do it, or say in your report what is in the way.`,
+    round: `it came to you through "${auto}", so it doesn't go back there as a new hand-off. Finish your part and report: "${auto}"'s task hears what came of it from Ducter.`,
+    loop: `tasks have added to what "${auto}" has so many times today that this looks like a loop. Your words went nowhere: say them in your report.`,
+    merged: "it is already merged, so there is nothing to take and nothing comes back.",
+    closed: "it is already closed, so there is nothing to take and nothing comes back.",
+  };
+  return `Not handed over: ${parts.map((p) => `${p.item}: ${why[p.why]}`).join(" ")}`;
+}
+
+/** Handed over, and why nothing has begun (model-visible). */
+export function waitsNote(w: HandoffWaits, auto: string): string | undefined {
+  if (w.why === "cap") return `It waits there: "${auto}" has taken ${w.n} today, the most it may, and a card asks the user whether it takes this one too; without a yes it is taken once there is room. Never say it is under way, and don't ask the user about it.`;
+  if (w.why === "paused") return `It waits there: "${auto}" is paused, and takes it once the user lets it go on. Never say it is under way.`;
+  return undefined;
+}
 
 /** What the core's hand-off store answers (core/src/handoffs.ts); absent in tests and stubs. */
 export interface HandoffsApi {
@@ -157,9 +184,11 @@ export interface HandoffsApi {
   open(): HandoffBody[];
   ofTask(taskId: string): HandoffBody | undefined;
   ofHelper(helperId: string): HandoffBody[];
-  giveLocal(a: { helper: import("./helpers.ts").Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread (its from, and where the taken line goes back). */ fromChat?: HandoffFromChat; /** D1217: what the turn that hands it took in from outside. */ outside?: readonly import("./untrusted.ts").UntrustedFrom[]; /** D1252: the person's own words this turn ask for it. */ asked?: boolean }): { handoff: HandoffBody; created: boolean; message?: unknown; /** D1252: the Auto's task that has it already, told these words. */ took?: string; /** D1252: the person stopped that task: the words wait there. */ stopped?: true; refused?: HandRefused };
+  giveLocal(a: { helper: import("./helpers.ts").Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread (its from, and where the taken line goes back). */ fromChat?: HandoffFromChat; /** D1217: what the turn that hands it took in from outside. */ outside?: readonly import("./untrusted.ts").UntrustedFrom[]; /** D1252: the person's own words this turn ask for it. */ asked?: boolean }): { handoff: HandoffBody; created: boolean; message?: unknown; /** D1252: the Auto's task that has it already, told these words. */ took?: string; /** D1252: the person stopped that task: the words wait there. */ stopped?: true; refused?: HandRefused; /** D1252: the parts that weren't handed over, each with why. */ notTaken?: HandPart[]; /** D1252: handed, and waiting for this. */ waits?: HandoffWaits };
   /** D1252: why the person's own work has not been taken yet, when Ducter knows. */
   waiting?(handoffId: string): HandoffWaits | undefined;
+  /** D924: every record one message is the arrival of. */
+  ofMessage?(messageId: string): HandoffBody[];
   givenAgent(a: { body: import("./index.ts").Bodies["bridge_msg"]; at: string; persona?: string }): HandoffBody | undefined;
   claim(messageId: string, taskId: string, at?: string): HandoffBody | undefined;
   finish(handoffId: string, state: "done" | "returned" | "declined" | "withdrawn", o?: { why?: string; outcome?: string; say?: boolean; at?: string }): Promise<HandoffBody | undefined>;
@@ -190,6 +219,8 @@ export interface HandoffLine {
   why?: string;
   outcome?: string;
   settledBy?: HandoffSettle;
+  /** D1252: it waits for room under the Auto's cap, this number a day. */
+  overCap?: number;
 }
 
 export function handoffLine(h: HandoffBody): HandoffLine {

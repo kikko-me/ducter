@@ -28,7 +28,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from "node:path";
 import { HELPER_DAILY, isHelperWork } from "@ducter/protocol/src/helpers.ts";
 import { helperQuestions } from "@ducter/protocol/src/handoff.ts";
-import { handoffItem, handoffLine, type HandoffBody, type HandoffsApi } from "@ducter/protocol/src/handoff.ts";
+import { handoffItem, handoffLine, partsNotTaken, waitsNote, type HandoffBody, type HandoffsApi } from "@ducter/protocol/src/handoff.ts";
 import { zonedMs } from "./calendar.ts";
 import { describeTrigger, validateTimeTrigger } from "./schedule.ts";
 import { prOf, prSaid } from "@ducter/protocol/src/pr-state.ts";
@@ -667,7 +667,7 @@ export function createKeeps(o: {
   /** D1221: Ducter's own word to any task (one whose text no longer fits). */
   tellTask?: (taskId: string, text: string) => Promise<boolean>;
   /** D609: the one door a piece of work for a helper goes through (core's hand-off store). */
-  hand?: (a: { keep: KeepBody; helper: Helper; text: string; /** D1217 */ outside?: readonly UntrustedFrom[]; /** D1252: the person asked for it just now. */ asked?: boolean; /** D1135: handed in the partner's own turn. */ partner?: true; at?: string; /** D837: the work came from a teammate in a chat-app thread (code guards: rule, else the person's card). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string } }) => { handoff: HandoffBody; refused?: import("@ducter/protocol/src/handoff.ts").HandRefused } | { asked: string; handed?: never } | { error: string } | undefined;
+  hand?: (a: { keep: KeepBody; helper: Helper; text: string; /** D1217 */ outside?: readonly UntrustedFrom[]; /** D1252: the person asked for it just now. */ asked?: boolean; /** D1135: handed in the partner's own turn. */ partner?: true; at?: string; /** D837: the work came from a teammate in a chat-app thread (code guards: rule, else the person's card). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string } }) => Partial<ReturnType<HandoffsApi["giveLocal"]>> & { handoff: HandoffBody } | { asked: string; handed?: never } | { error: string } | undefined;
   /** D609: every hand-off record (a helper's page groups them by state). */
   handoffs?: () => HandoffsApi | undefined;
   /** D837: the Quiet rules that take what one teammate in one chat app hands this Auto, for its page. */
@@ -2747,9 +2747,11 @@ export function createKeeps(o: {
       const r = o.hand?.({ keep: k, helper: h, text, ...(opt.by === "partner" ? { partner: true as const } : {}), ...(opt.from ? { from: opt.from } : {}), ...(opt.outside?.length ? { outside: opt.outside } : {}), ...(opt.asked || opt.by === "you" ? { asked: true } : {}) });
       o.onChange?.();
       if (r && "error" in r) return { ok: false, error: r.error };
-      if (r && "refused" in r && r.refused) return { ok: false, error: `The user ended this at "${k.title}": nothing was handed over. Only their own words in a message open it again.` };
+      const parts = r && "notTaken" in r && r.notTaken?.length ? partsNotTaken(r.notTaken, k.title) : undefined;
+      if (r && "refused" in r && r.refused) return { ok: false, error: parts ?? "Nothing was handed over." };
       if (r && "asked" in r && r.asked) return { ok: true, keep: k, edits: [], asked: r.asked };
-      return { ok: true, keep: k, edits: [] };
+      const handed = [parts, r && "waits" in r && r.waits && waitsNote(r.waits, k.title)].filter(Boolean).join(" ");
+      return { ok: true, keep: k, edits: [], ...(handed ? { handed } : {}) };
     }
     // D1027: whether its rounds change code. Narrowing applies at once; a widening is the person's
     // Go on a card, so the answer says asked (never that it changed).
@@ -3402,7 +3404,7 @@ export function createKeeps(o: {
         ...(og?.where ? { where: { ...(og.where.deviceName ? { deviceName: og.where.deviceName } : {}), ...(og.where.harness ? { harness: og.where.harness } : {}) } } : {}),
         decisions,
         ...(og?.app ? { app: og.app } : {}),
-        ...(k.from.kind === "helper" && k.life !== "done" && k.life !== "stopped" ? { handoffs: (o.handoffs?.()?.ofHelper(k.from.helperId) ?? []).filter((h) => h.settledBy !== "covered").map(handoffLine) } : {}),
+        ...(k.from.kind === "helper" && k.life !== "done" && k.life !== "stopped" ? { handoffs: (o.handoffs?.()?.ofHelper(k.from.helperId) ?? []).filter((h) => h.settledBy !== "covered").map((h) => ({ ...handoffLine(h), ...((w) => (w?.why === "cap" && w.n ? { overCap: w.n } : {}))(o.handoffs?.()?.waiting?.(h.handoffId)) })) } : {}),
         // D837: the quiet rules that take what one teammate in one chat app hands it (its page line, removable there).
         ...(o.takesFrom ? { takesFrom: o.takesFrom(k.keepId) } : {}),
         // D890: 准备好了吗 / Ready check, as its last check said it.
@@ -3786,7 +3788,7 @@ export function registerKeepTools(
         // this answer named the buttons; the card is the whole message, so the answer names none.
         if (r.asked) return { ok: true, handed: false, asked: true, cardShown: true, requestedBy: from?.who ?? "", note: "The user already sees the card: who asked, in which chat, their words and its buttons. End your turn now without a word: any line repeats the card, and nothing goes to the teammate (code tells them once the Auto's task takes it)." };
         if (from) return { ok: true, handed: true, taken: false, byRule: true, note: `The user's own rule takes what ${from.who} hands "${k.title}": it is handed, with no card and no go to wait for. End your turn now without a word.` };
-        return { ok: true, handed: true, taken: false, tell: `Say in one line that you handed it to "${k.title}" and it is waiting to be taken (交给了，等它接手), never that it is on it yet: [helpers] says when one of its tasks took it.` };
+        return { ok: true, handed: true, taken: false, tell: `Say in one line that you handed it to "${k.title}" and it is waiting to be taken (交给了，等它接手), never that it is on it yet: [helpers] says when one of its tasks took it.${r.handed ? ` Not all as asked, say it too: ${r.handed}` : ""}` };
       }
       const action = String(a.action ?? "");
       // D890: 准备好了吗 / Is it ready: a Ready check starts (or runs already); its card says each need.

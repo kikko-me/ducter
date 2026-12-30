@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 /** An agent that hears; each turn runs until it is ended by hand or interrupted. */
-function agent() {
+function agent(steer = true) {
   const heard: string[] = [];
   const live: { end(outcome?: string): void }[] = [];
   const port: HarnessPort = {
@@ -36,7 +36,7 @@ function agent() {
       live.push({ end });
       return {
         id: `s${live.length}`,
-        canSteer: true,
+        canSteer: steer,
         busy: () => turn,
         send: async (text) => void (heard.push(typeof text === "string" ? text : JSON.stringify(text)), (turn = true)),
         interrupt: async () => end("interrupted"),
@@ -55,14 +55,14 @@ function agent() {
   return { port, heard, end: () => live.forEach((x) => x.end()) };
 }
 
-async function boot(o: { away?: boolean } = {}) {
+async function boot(o: { away?: boolean; steer?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ducter-auto-takes-"));
   stops.push(() => rmSync(dir, { recursive: true, force: true }));
   const clock = new FakeClock(Date.parse("2026-12-31T08:00:00Z"));
   const core = startCore({ dataDir: join(dir, "home"), port: 0, batchMs: 5, clock, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true }], kind: async () => "laptop" } } as never);
   core.setPartner({ onTrigger: () => {} });
   registerTaskTools(core);
-  const auto = agent();
+  const auto = agent(o.steer);
   let online = true;
   let back: (() => void)[] = [];
   const sessions = new Map<string, (f: never) => void>();
@@ -140,4 +140,25 @@ test("its computer is away: the words are kept, and heard once when it is back; 
   await waitFor(() => (t.clock.advance(61_000), t.heard("mind the migration") >= 1), "heard with it back");
   await quiet();
   expect(t.heard("mind the migration")).toBe(1);
+});
+
+test("words that came while it finished, confirmed done before its agent heard them: said there again, and only then answered", async () => {
+  const t = await boot({ steer: false });
+  t.give("take acme/site#7");
+  await waitFor(() => t.id() !== "" && t.heard("acme/site#7") === 1, "taken and begun");
+  t.give("acme/site#7: MIDWAY");
+  await quiet();
+  await t.report("done");
+  await quiet();
+  t.core.tasks.setState(t.id(), "done", "hot"); // the person confirms it
+  await quiet();
+  t.auto.end();
+  await waitFor(() => (t.clock.advance(61_000), t.heard("MIDWAY") >= 1), "heard after all");
+  expect(t.core.handoffs.open().filter((h) => h.own)).toHaveLength(1);
+  await quiet();
+  expect(t.heard("MIDWAY")).toBe(1);
+  await t.report("done");
+  t.auto.end();
+  await waitFor(() => (t.clock.advance(61_000), t.core.handoffs.open().filter((h) => h.own).length === 0), "answered");
+  expect(t.heard("MIDWAY")).toBe(1);
 });

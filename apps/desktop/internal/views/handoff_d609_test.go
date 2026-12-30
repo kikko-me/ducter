@@ -39,6 +39,7 @@ func TestD609HandoffUI(t *testing.T) {
 		long := strings.Repeat("很长的标题，", 12) + "结束"
 		given := handoffLine("ho_given", "given", "", "")
 		given.Item.Title = long
+		given.OverCap = 3 // D1252
 		page := &protocol.KeepPage{KeepSheet: keep, Said: "接手 nowledge-co/mem 的 PR，跟到能合并。", Handoffs: []protocol.HandoffLine{
 			given,
 			handoffLine("ho_taken", "taken", "", "t-taken"),
@@ -59,7 +60,7 @@ func TestD609HandoffUI(t *testing.T) {
 				t.Errorf("%s: %q is not drawn (%q)", lang, key, all)
 			}
 		}
-		for _, want := range []string{"Ducter 的任务「官网」", app.L.T("keep.handoff.take"), app.L.T("keep.item.task"), app.L.T("keep.item.release")} {
+		for _, want := range []string{"Ducter 的任务「官网」", app.L.T("keep.handoff.take"), app.L.T("keep.handoff.overCap", 3), app.L.T("keep.item.task"), app.L.T("keep.item.release")} {
 			if !strings.Contains(all, want) {
 				t.Errorf("%s: %q is not drawn", lang, want)
 			}

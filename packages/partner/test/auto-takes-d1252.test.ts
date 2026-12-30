@@ -132,80 +132,104 @@ describe("D1252: what the partner does about hand-overs", () => {
     }
   }, 20_000);
 
-  test("past a cap the person set it still asks; an answer in words ties the task to the hand-over; no standing go is offered", async () => {
+  // Marked work is still the partner's to ask about: one question, the hand-overs it was asked of.
+  const asking = async (items: number[], then: (t: Awaited<ReturnType<typeof setup>>, ids: string[]) => Promise<unknown>) => {
+    const inputs: string[] = [];
     let asked: any;
     let answered = false;
-    const t = await setup(async (_i, s) => {
-      if (!asked) asked = await t.fc.callTool("ask", { question: "接手 acme/site#2 吗？", goLabel: "接手", defaultOption: "hold", reversible: false });
-      else if (answered && t.fr.opened.length === 1) await t.fc.callTool("task_open", { title: "看 #2", brief: "Review acme/site#2." });
+    let done = false;
+    let result: any;
+    const t = await setup(async (input, s) => {
+      inputs.push(input);
+      if (!asked) asked = await t.fc.callTool("ask", { question: "接手这些吗？", goLabel: "接手", defaultOption: "hold", reversible: false });
+      else if (answered && !done) (done = true), (result = await then(t, t.handoffs().ofMessage!(m()).map((h) => h.handoffId)));
       s.end();
-    }, { daily: 1 });
-    await t.give("dev1", "take acme/site#1");
-    await t.take.idle();
-    await t.give("dev1", "take acme/site#2");
+    });
+    const m = () => t.handoffs().all().find((h) => h.from.task === "web1")!.messages![0]!;
+    t.card("web1", "Read a page", { untrusted: { from: ["web"] } } as never);
+    await t.give("web1", items.map((n) => `https://github.com/acme/site/pull/${n}`).join("\n"));
     await t.partner.idle();
     expect(asked).toMatchObject({ ok: true });
-    expect(t.fr.opened).toHaveLength(1);
-    answered = true;
-    t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: asked.decisionId, option: "reply", text: "可以，直接做", by: "standin" } } as never));
-    await t.partner.idle();
-    await settle();
-    expect(t.fr.opened).toHaveLength(2);
-    expect(t.handoffs().all().find((h) => h.item.ref === "acme/site#2")).toMatchObject({ state: "taken" });
-    expect(t.cards().filter((d) => d.trust)).toHaveLength(0);
-    t.clock.advance(11 * 60_000);
-    await settle(60);
-    expect(t.said().filter((x) => x.includes("没有任务接手") || x.includes("还没有任务"))).toHaveLength(0);
-  }, 20_000);
-
-  test("an answer in words ties nothing by itself: a task about something else doesn't become the taker", async () => {
-    for (const [words, brief, takes] of [["不要，改成帮我查一下明天的航班", "Look up flights for tomorrow.", false], ["可以", "Take https://github.com/acme/site/pull/2 to the end.", true]] as const) {
-      let asked: any;
-      let answered = false;
-      let opened = false;
-      const t = await setup(async (_i, s) => {
-        if (!asked) asked = await t.fc.callTool("ask", { question: "接手 acme/site#2 吗？", goLabel: "接手", defaultOption: "hold", reversible: false });
-        else if (answered && !opened) (opened = true), await t.fc.callTool("task_open", { title: "t", brief }), await t.fc.callTool("task_open", { title: "t", brief }); // asked once whether it is that run's work
-        s.end();
-      }, { daily: 1 });
-      await t.give("dev1", "take acme/site#1");
-      await t.take.idle();
-      await t.give("dev1", "take acme/site#2");
-      await t.partner.idle();
-      t.fr.sent.length = 0;
+    const answer = async (option: "go" | "reply", text?: string) => {
       answered = true;
-      t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: asked.decisionId, option: "reply", text: words, by: "user" } } as never));
+      inputs.length = 0;
+      t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: asked.decisionId, option, ...(text ? { text } : {}), by: "user" } } as never));
       await t.partner.idle();
       await settle();
-      expect(t.fr.opened).toHaveLength(2);
-      expect(t.handoffs().all().find((h) => h.item.ref === "acme/site#2")?.state).toBe(takes ? "taken" : "given");
-      expect(t.fr.sent.filter((x) => x.taskId === "dev1")).toHaveLength(takes ? 1 : 0);
+      return result;
+    };
+    const theirs = (n: number) => t.handoffs().all().find((h) => h.from.task === "web1" && h.item.ref === `acme/site#${n}`)!;
+    return { t, answer, inputs, theirs, m };
+  };
+  /** Weighed once against the Auto's own rounds (D1229), then opened. */
+  const open = async (t: Awaited<ReturnType<typeof setup>>, x: Record<string, unknown>) => {
+    const r = (await t.fc.callTool("task_open", x)) as any;
+    return r.ok ? r : ((await t.fc.callTool("task_open", x)) as any);
+  };
+
+  test("an answer in words: the turn shows the hand-off's id, and only a task that names it is its taker", async () => {
+    for (const [words, x, takes] of [
+      ["可以", (id: string) => ({ title: "看 #2", brief: "Take acme/site#2.", forMessage: id }), true],
+      ["不要做 #2，把它关掉", () => ({ title: "关掉 #2", brief: "Close https://github.com/acme/site/pull/2, don't work on it." }), false],
+      ["不要，帮我查一下明天的航班", () => ({ title: "航班", brief: "Look up flights for tomorrow." }), false],
+    ] as const) {
+      const k = await asking([2], (t, ids) => open(t, x(ids[0]!)));
+      const r = await k.answer("reply", words);
+      expect(k.inputs.join()).toContain(k.theirs(2).handoffId);
+      expect(r).toMatchObject({ ok: true });
+      expect(k.theirs(2).state).toBe(takes ? "taken" : "given");
+      expect(k.t.fr.sent.filter((s) => s.taskId === "web1")).toHaveLength(takes ? 1 : 0);
     }
   }, 20_000);
 
-  test("an answer in words ties nothing that a task has already", async () => {
-    let asked: any;
-    let answered = false;
-    let opened = false;
-    const t = await setup(async (_i, s) => {
-      if (!asked) asked = await t.fc.callTool("ask", { question: "接手 acme/site#2 吗？", goLabel: "接手", defaultOption: "hold", reversible: false });
-      else if (answered && !opened) (opened = true), await t.fc.callTool("task_open", { title: "t", brief: "Look at acme/site#2 again." }), await t.fc.callTool("task_open", { title: "t", brief: "Look at acme/site#2 again." });
-      s.end();
-    }, { daily: 1 });
+  test("a Go shows no id and ties as before; an id that waits for nothing opens nothing", async () => {
+    const k = await asking([2], (t) => open(t, { title: "看 #2", brief: "Take it." }));
+    await k.answer("go");
+    expect(k.inputs.join()).not.toContain(k.theirs(2).handoffId);
+    expect(k.theirs(2).state).toBe("taken");
+    const n = await asking([2], (t) => open(t, { title: "x", brief: "y", forMessage: "ho_000000000000" }));
+    expect(await n.answer("reply", "可以")).toMatchObject({ ok: false, error: expect.stringContaining("doesn't wait") });
+    expect(n.t.fr.opened).toHaveLength(0);
+    // Another task has it already.
+    const h = await asking([2], (t, ids) => open(t, { title: "x", brief: "y", forMessage: ids[0]! }));
+    h.t.card("rev1", "Review");
+    h.t.handoffs().claim(h.m(), "rev1");
+    expect(await h.answer("reply", "可以")).toMatchObject({ ok: false, error: expect.stringContaining("rev1") });
+    expect(h.theirs(2).taskId).toBe("rev1");
+  }, 20_000);
+
+  test("a question about three, one covered since: Go takes the other two, and the task is told which isn't its", async () => {
+    const k = await asking([1, 2, 3], (t) => open(t, { title: "三个", brief: "Take all three." }));
+    await k.t.give("dev1", "take acme/site#1");
+    await k.t.take.idle();
+    expect(k.theirs(1).settledBy).toBe("covered");
+    const has = k.t.fr.opened.length;
+    expect(await k.answer("go")).toMatchObject({ ok: true });
+    expect(k.t.fr.opened).toHaveLength(has + 1);
+    expect(k.t.fr.opened.at(-1)!.brief).toMatch(/has acme\/site#1 already: that is not part/);
+    expect([k.theirs(1).settledBy, k.theirs(2).state, k.theirs(3).state]).toEqual(["covered", "taken", "taken"]);
+    k.t.clock.advance(11 * 60_000);
+    await settle(60);
+    expect(k.t.said().filter((x) => x.includes("没有任务接手") || x.includes("还没有任务"))).toHaveLength(0);
+  }, 20_000);
+
+  test("past the cap: a card by code, no partner turn, no second word about it; words on the card are the partner's, by id", async () => {
+    const inputs: string[] = [];
+    const t = await setup(async (input, s) => (inputs.push(input), s.end()), { daily: 1 });
     await t.give("dev1", "take acme/site#1");
     await t.take.idle();
-    const h = (await t.give("dev1", "take acme/site#2"), t.handoffs().all().find((x) => x.item.ref === "acme/site#2")!);
+    expect(await t.give("dev1", "take acme/site#2")).toMatchObject({ ok: true, handed: true, note: expect.stringContaining("a card asks") });
+    await t.take.idle();
+    t.clock.advance(11 * 60_000);
+    await settle(60);
+    expect(inputs).toHaveLength(0);
+    expect(t.said()).toHaveLength(0);
+    expect(t.cards()).toHaveLength(1);
+    const h = t.handoffs().all().find((x) => x.item.ref === "acme/site#2")!;
+    t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: t.cards()[0]!.decisionId, option: "reply", text: "这个先接", by: "user" } } as never));
     await t.partner.idle();
-    t.card("rev1", "Review");
-    t.handoffs().claim(h.messages![0]!, "rev1");
-    t.fr.sent.length = 0;
-    answered = true;
-    t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: asked.decisionId, option: "reply", text: "再看看", by: "user" } } as never));
-    await t.partner.idle();
-    await settle();
-    expect(t.fr.opened).toHaveLength(2);
-    expect(t.fr.sent.filter((x) => x.taskId === "dev1")).toHaveLength(0);
-    expect(t.handoffs().get(h.handoffId)?.taskId).toBe("rev1");
+    expect(inputs.join()).toContain(h.handoffId);
+    expect(inputs.join()).toContain("keep_change");
   }, 20_000);
 
   test("what a giver is told when nothing is taken: merged, ended by the person, stopped, its own", async () => {
@@ -221,7 +245,7 @@ describe("D1252: what the partner does about hand-overs", () => {
     expect((await t.give("dev2", "take acme/site#2")).note).toContain("stopped");
     expect(await t.give(id, "take acme/site#2")).toMatchObject({ ok: false, error: expect.stringContaining("own task") });
     t.over.set(id, "ended");
-    expect(await t.give("dev2", "take acme/site#2")).toMatchObject({ ok: false, error: expect.stringContaining("the user ended this") });
+    expect(await t.give("dev2", "take acme/site#2")).toMatchObject({ ok: false, error: expect.stringContaining("the user ended it") });
     expect(t.fr.opened).toHaveLength(1);
     await t.partner.idle();
     expect(t.said()).toHaveLength(0);

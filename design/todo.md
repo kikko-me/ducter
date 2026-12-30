@@ -5822,7 +5822,8 @@ A finished task on a worker left eight phone emulators and their helpers running
   reads as the default. *Trigger:* someone sets a cap, undoes it, and is asked at the eleventh.
 - **What a paused Auto is handed by name** (`agent_message`) isn't matched to it, so the task hears it isn't there; only what was
   handed before the pause waits. *Trigger:* a task's work is lost to a pause.
-- **A task that fails without a report tells no giver**, as before: the person sees it on the card. *Trigger:* a giver waits on one.
+- **A task that failed, was said so to its givers, and is then picked up again** tells them nothing more unless the item is
+  handed over again. *Trigger:* a giver goes on beside a task that came back.
 - **A dropped task reads as ended by the person**, also when the partner dropped it. *Trigger:* a hand-over is refused as ended that
   the person never ended.
 - **Records and cards from before D1252** stay with the partner until the item is handed over again. *Trigger:* one lingers.
