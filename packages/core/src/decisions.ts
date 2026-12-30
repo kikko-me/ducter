@@ -147,13 +147,13 @@ export function plainAsk(d: Bodies["decision"]): boolean {
  * send, start or hand over; no device step; no outward step a marked task asked for; no destructive choice.
  */
 export function plainShape(d: Bodies["decision"]): boolean {
-  if (d.pay || d.checkout || d.key || d.copyKey || d.bring || d.signIn || d.deviceSignIn || d.signInWhere || d.fill || d.phone || d.computer || d.handset || d.where || d.relay || d.call || d.anywhere || d.stalled || d.pieces) return false;
+  if (d.pay || d.checkout || d.key || d.copyKey || d.bring || d.signIn || d.deviceSignIn || d.signInWhere || d.fill || d.phone || d.computer || d.handset || d.where || d.relay || d.call || d.anywhere || d.stalled) return false;
   if (d.routineId || d.forApp || d.loop || d.memPlugin || d.src || d.saying || d.findId || d.cal || d.write || d.closing || d.offer || d.draft || d.asker || d.trust || d.sender) return false;
   // D780: a task that started from untrusted content asking for an outward step: the floor.
   if (d.untrusted) return false;
   if (d.look?.left.length) return false;
   // D1221: what an Auto is told or may do is the person's own Go, always: nothing answers it, withholds it or lets it go for them.
-  if (d.keep?.ask === "words" || d.keep?.ask === "set" || d.finish || d.deploys) return false;
+  if (d.keep?.ask === "words" || d.keep?.ask === "set" || d.keep?.ask === "cap" || d.finish || d.deploys) return false;
   return !destructiveChoice(d.question, d.goLabel);
 }
 
@@ -203,7 +203,7 @@ export function forwardText(d: Bodies["decision"], r: Bodies["decision_resolved"
   // sign-in card up where it is; either way the next thing the task hears comes from that.
   if (d.signInWhere) return "";
   // D1164: its Go is Ducter's to carry out (stalls.ts).
-  if ((d.stalled || d.pieces) && r.option !== "reply") return "";
+  if (d.stalled && r.option !== "reply") return "";
   // D448: a task's message to another agent: the partner tells the task what came of it.
   if (d.relay) return "";
   // D233: the task got the answer in the call it was waiting in; nothing to send again.
@@ -978,7 +978,7 @@ export function createDecisions(opts: {
       if (option === "go" && form) throw new Error("a form is answered with its own Send, or in words");
       if (option === "reply" && !text?.trim()) throw new Error("reply needs text");
       // D1221: what an Auto may do by itself is said by the person, never by a program that answers for them.
-      if (option === "go" && extra?.relayed && ["words", "set"].includes(all.get(decisionId)!.keep?.ask ?? "")) throw new Error("This changes what an Auto may do, so only the user's own tap on the card counts. Nothing changed; the card is still open in Ducter.");
+      if (option === "go" && extra?.relayed && ["words", "set", "cap"].includes(all.get(decisionId)!.keep?.ask ?? "")) throw new Error("This changes what an Auto may do, so only the user's own tap on the card counts. Nothing changed; the card is still open in Ducter.");
       // D1227: so is what Ducter may merge without asking.
       if (option === "go" && extra?.relayed && (all.get(decisionId)!.finish || all.get(decisionId)!.deploys)) throw new Error("This lets Ducter merge the user's pull requests without asking, so only the user's own tap on the card counts. Nothing changed; the card is still open in Ducter.");
       if (dropped(all.get(decisionId)!.taskId)) throw new Error("That task was dropped. Undo the drop first, then answer.");

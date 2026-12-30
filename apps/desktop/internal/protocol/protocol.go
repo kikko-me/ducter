@@ -509,12 +509,6 @@ type Decision struct {
 	// Stalled (D1164): the task stopped N turns in a row without a report and is paused; Go hands it
 	// to another agent (or lets it try once more), Hold leaves it stopped. Core carries both out.
 	Stalled *StalledAsk `json:"stalled,omitempty"`
-	// Pieces: work with a list that stopped, or closes nothing: Go starts it again.
-	Pieces *struct {
-		TaskID string `json:"taskId"`
-		// Tries: unanswered, Ducter goes on trying: "hour", every hour; "back", once its computer is back.
-		Tries string `json:"tries,omitempty"`
-	} `json:"pieces,omitempty"`
 	// Kinds this app draws no differently, kept so a row knows the card is more than its question and
 	// its Go (D1154): an app's outward ask (D405), files to bring (D1021), a sign-in moved (D505), a
 	// tunnel (D228), an Auto's file (D909), its stop with 改这条规则 (D946) and that rule's PR.
@@ -1460,7 +1454,7 @@ func (e LogEvent) Typed() (any, error) {
 		v = &TodoSet{}
 	case KindAsks:
 		v = &Asks{}
-	case KindPieces, KindPieceCheck:
+	case KindPieces:
 		v = &ListEvent{Said: ListSaidOf(e.Kind, e.Body)}
 		return v, nil
 	default:

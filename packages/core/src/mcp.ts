@@ -20,7 +20,7 @@ type OpenRole = "partner" | "task";
 type OpenCtx = Ctx & { role: OpenRole };
 interface Tool {
   description: string;
-  inputSchema: object | (() => object);
+  inputSchema: object | ((ctx?: Ctx) => object);
   handler: ToolHandler;
   /** Listed only when this says so (checked on each tools/list); calls are checked by the handler. */
   visible?: (ctx: OpenCtx) => boolean;
@@ -36,6 +36,8 @@ export interface Ctx {
    * only, never words (principle 21); absent for a task's call or a turn nobody's words opened.
    */
   personSaid?: boolean;
+  /** D1252: work handed to an Auto in this turn: where its words may come from, and whether the person asked just now. */
+  hands?: { outside?: UntrustedFrom[]; asked: boolean };
   /** D1217: what this turn has taken in from outside so far (a page, a mail, another agent's words); absent: nothing. */
   outside?: UntrustedFrom[];
   /**
@@ -60,7 +62,7 @@ export interface CoreMcpHub extends McpHub {
    */
   schemas(): { role: Role; name: string; inputSchema: object }[];
   /** A tool listed only while `visible` holds for the caller (e.g. connection tools for tasks). */
-  registerWhen(role: OpenRole, name: string, description: string, inputSchema: object | (() => object), handler: ToolHandler, visible: (ctx: OpenCtx) => boolean): void;
+  registerWhen(role: OpenRole, name: string, description: string, inputSchema: object | ((ctx?: Ctx) => object), handler: ToolHandler, visible: (ctx: OpenCtx) => boolean): void;
   /** Calls a tool in-process, exactly as an MCP client would (tests, stubs). */
   call(ctx: Ctx, name: string, args: unknown): Promise<unknown>;
   /**
@@ -70,7 +72,7 @@ export interface CoreMcpHub extends McpHub {
    */
   forPersona(persona: string): McpHub;
   /** D967: a tool only the stand-in agent sees (its read-only tools and its verdict). */
-  registerStandIn(name: string, description: string, inputSchema: object | (() => object), handler: (args: any, ctx: Ctx) => Promise<unknown>): void;
+  registerStandIn(name: string, description: string, inputSchema: object | ((ctx?: Ctx) => object), handler: (args: any, ctx: Ctx) => Promise<unknown>): void;
   /** D967: the MCP config for one stand-in session, its token bound to the question it decides. */
   configForStandIn(questionId: string): { name: string; url: string; headers: Record<string, string> };
   /** D312: whose a task is (another partner's id; undefined for the default's). */
@@ -82,6 +84,8 @@ export interface CoreMcpHub extends McpHub {
   setTurnPersonSaid(persona: string, personSaid: boolean): void;
   /** D1217: the partner runner's reading of what the turn under way took in from outside, asked at each call. */
   setTurnOutside(persona: string, of: () => UntrustedFrom[] | undefined): void;
+  /** D1252: the same for a piece of work handed to an Auto in this turn: read as for a task opened in it, and whether the person asked in this turn. */
+  setTurnHands(persona: string, of: () => { outside?: UntrustedFrom[]; asked: boolean }): void;
   /**
    * D846 §5 (research/278): the partner runner says, per turn, whether only another
    * person's agent woke it (a teammate's Bridge message, no word or tap of the person's own). Every
@@ -126,7 +130,7 @@ export function checkArgs(tool: string, schema: object, args: unknown) {
 }
 
 /** A tool's schema now (D205: one that is a function is read on every list and call). */
-const schemaOf = (t: Tool): object => (typeof t.inputSchema === "function" ? t.inputSchema() : t.inputSchema);
+const schemaOf = (t: Tool, ctx?: Ctx): object => (typeof t.inputSchema === "function" ? t.inputSchema(ctx) : t.inputSchema);
 
 const b64 = (s: string) => Buffer.from(s).toString("base64url");
 
@@ -197,6 +201,8 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
   const turnOutside = new Map<string, () => UntrustedFrom[] | undefined>();
   const setTurnOutside = (persona: string, of: () => UntrustedFrom[] | undefined) => void turnOutside.set(persona || DEFAULT_PARTNER, of);
   // D846 §5: turns woken only by another person's agent, per partner.
+  const turnHands = new Map<string, () => { outside?: UntrustedFrom[]; asked: boolean }>();
+  const setTurnHands = (persona: string, of: () => { outside?: UntrustedFrom[]; asked: boolean }) => void turnHands.set(persona || DEFAULT_PARTNER, of);
   const turnTeammate = new Map<string, boolean>();
   const teammateCalls: { persona: string; tool: string; refused: boolean; args: string }[] = [];
   const turnRead = new Map<string, boolean>(); // the shared knowledge was read this turn
@@ -212,7 +218,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     if (ctx.role !== "partner") return ctx;
     const said = turnSaid.get(ctx.persona ?? DEFAULT_PARTNER);
     const outside = turnOutside.get(ctx.persona ?? DEFAULT_PARTNER)?.();
-    return { ...ctx, ...(said === undefined ? {} : { personSaid: said }), ...(outside?.length ? { outside } : {}) };
+    return { ...ctx, ...(said === undefined ? {} : { personSaid: said }), ...(outside?.length ? { outside } : {}), ...((of) => (of ? { hands: of() } : {}))(turnHands.get(ctx.persona ?? DEFAULT_PARTNER)) };
   };
   const call = async (raw: Ctx, name: string, args: unknown) => {
     const ctx = withTurn(withPersona(raw));
@@ -251,7 +257,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
       return {
         tools: [...toolsFor(ctx)]
           .filter(([, t]) => !t.visible || t.visible(ctx as OpenCtx))
-          .map(([name, t]) => ({ name, description: t.description, inputSchema: schemaOf(t) as any, _meta: ALWAYS_LOAD, ...hint })),
+          .map(([name, t]) => ({ name, description: t.description, inputSchema: schemaOf(t, ctx as Ctx) as any, _meta: ALWAYS_LOAD, ...hint })),
       };
     });
     server.setRequestHandler(CallToolRequestSchema, async (req) => {
@@ -310,6 +316,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     setTaskFence: (fn) => void (taskFence = fn),
     setTurnPersonSaid,
     setTurnOutside,
+    setTurnHands,
     setTurnTeammate,
     teammateCalls: () => [...teammateCalls],
     forPersona(persona) {
@@ -322,7 +329,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         },
         // D1217: what a turn says of itself holds for every partner (these were the default partner's only, so
         // a second one's teammate turns weren't held to D846, nor its person's own words known as theirs).
-        ...{ setTurnPersonSaid, setTurnOutside, setTurnTeammate },
+        ...{ setTurnPersonSaid, setTurnOutside, setTurnHands, setTurnTeammate },
         configFor(role) {
           const payload = role === "partner" ? `partner:${persona}` : taskPayload(role);
           return { name: "ducter", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${tokenFor(payload)}` } };

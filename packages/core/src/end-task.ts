@@ -17,8 +17,6 @@ export interface EndTaskDeps {
   tasks: CoreRegistry;
   waiters: Waiters;
   loops?: Loops;
-  /** Things are left on its list: the person ending it puts it down, it isn't done. */
-  unfinished?: (taskId: string) => boolean;
   /** Put its agent down (the runner's drop); absent in a home without one. */
   drop?: (taskId: string) => Promise<void>;
 }
@@ -33,7 +31,7 @@ export async function endTaskByPerson(d: EndTaskDeps, taskId: string, reason = "
   // A turn that really runs is still work (its follow-up may be in flight): ending it puts it down.
   // A stale working/parked card (nothing running) is read from its work: finished → done.
   const atWork = (c.attention === "working" || c.attention === "queued") && c.residency === "hot";
-  if (!atWork && !d.unfinished?.(taskId) && (c.attention === "done" || c.attention === "done_claimed" || workFinished(c))) {
+  if (!atWork && (c.attention === "done" || c.attention === "done_claimed" || workFinished(c))) {
     // D602: it is done as it is; every open PR it carries is let go, never closed on GitHub.
     const at = new Date().toISOString();
     for (const p of prsCarried(c.prs)) letGoPr(d.log, taskId, p.pr, "ended", at, c.persona);

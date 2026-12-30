@@ -127,9 +127,6 @@ func (a *App) questionOf(d *store.DecisionState) string {
 	if d.Handset != nil && d.Handset.Kind == "record" {
 		return a.L.T("handset.record.title", phoneShort(d.Handset.Name)) // D280
 	}
-	if q, _, ok := piecesAsk(d); ok {
-		return q
-	}
 	return d.Question
 }
 

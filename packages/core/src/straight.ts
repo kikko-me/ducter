@@ -56,8 +56,6 @@ export interface Straight {
   /** The task said something: a whole piece of its own words. `end`: its turn is over, one the person's
    *  words opened ("theirs") or one it was in already ("own"). */
   said(taskId: string, text: string, end?: "theirs" | "own"): void;
-  /** Work with a list: Ducter answered these words of the conversation (front.ts). `open`: the task still will. */
-  answered(clientId: string, text: string, open: boolean): void;
   /** What the task should know of the conversation before it reads their words. */
   shown(taskId: string): string | undefined;
   /** The person says it was meant for other work, or for Ducter. */
@@ -551,13 +549,6 @@ export function createStraight(d: StraightDeps): Straight {
       const e: Ended | undefined = end && { opened, since, turn, had: new Set(read.map((h) => h.id)), newest, from: read.findLast((h) => h.opens) ?? newest };
       if (e) ending.set(e, taskId);
       inTurn(taskId, () => step(taskId, e));
-    },
-
-    answered(clientId, text, open) {
-      const h = [...holds.values()].find((x) => x.id === clientId);
-      if (!h) return;
-      d.log.append({ stream: h.stream, origin: "partner", kind: "ai_msg", body: { text, replyTo: h.msgSeq, ...(h.taskId ? { aboutTask: h.taskId } : {}) } });
-      if (!open && !h.answered) close(h);
     },
 
     shown(taskId) {

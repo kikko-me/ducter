@@ -625,7 +625,7 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
         : `Reported.${notShown}${notLetGo}${backNote}${ruleNote} End your turn now; any answer will arrive as a new message.`;
     },
   );
-  core.mcp.register("task", "checkpoint", "Record where the work stands after a meaningful step.", core.onThing ? checkpointOnList : checkpointSchema, async (args, ctx) => {
+  core.mcp.register("task", "checkpoint", "Record where the work stands after a meaningful step.", (ctx?: { taskId?: string }) => (ctx?.taskId && core.hasList?.(ctx.taskId) ? checkpointOnList : checkpointSchema), async (args, ctx) => {
     if (!ctx.taskId) throw new Error("checkpoint requires a task token");
     const persona = core.tasks.get(ctx.taskId)?.persona;
     // D483: what it owns, as identities (owner/repo#123); anything else isn't a PR and is left out.

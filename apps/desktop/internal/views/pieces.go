@@ -22,8 +22,9 @@ const (
 	// a talk of 560 and a list of 380 or more.
 	listStandsFrom = 1280
 	listStandsW    = 480
-	// listAhead and listBehind are how many of what is next and what is done show before a fold.
-	listAhead, listBehind = 2, 2
+	// listAhead and listBehind are how many of what is next and what is finished show before a fold;
+	// listHanded is how many are when all of it was handed over.
+	listAhead, listBehind, listHanded = 2, 3, 8
 	// listActWait is how long a tap on the list waits for the list that answers it.
 	listActWait = 20 * time.Second
 )
@@ -65,9 +66,9 @@ func (a *App) listLine(task *store.Task) *protocol.TaskListLine {
 		return nil // put away with a tap: gone at once
 	}
 	if v := task.List; v != nil && a.pieces.asked == task.ID {
-		l := &protocol.TaskListLine{Done: v.Done, Left: v.Left, Begun: v.Begun, Rest: v.Rest}
+		l := &protocol.TaskListLine{Done: v.Done, Left: v.Left, Made: v.Made, Begun: v.Begun, Rest: v.Rest, Given: v.Given}
 		for _, it := range v.Items {
-			if it.At == "now" && len(l.Now) < 3 {
+			if it.At == "now" && !it.Finished() && len(l.Now) < 3 {
 				l.Now = append(l.Now, it.Name)
 			}
 		}
@@ -83,17 +84,10 @@ func (a *App) hasList(task *store.Task) bool { return a.listLine(task) != nil }
 
 // listLeft is what is left, for a row; 0 when that says nothing.
 func (a *App) listLeft(task *store.Task) int {
-	if l := a.listLine(task); l != nil {
-		return l.Left
+	if l := a.listLine(task); l != nil && !l.Given {
+		return l.ToMake()
 	}
 	return 0
-}
-
-// listStopped: big work stands still and Ducter is about to get it going itself, so it waits on
-// nobody; when it can't, it asks and the task needs them.
-func (a *App) listStopped(task *store.Task) bool {
-	l := a.listLine(task)
-	return l != nil && l.Rest == "stopped"
 }
 
 // listReachable: the home would hear a tap on the list.
@@ -137,12 +131,13 @@ func (a *App) listCame(id string) {
 		a.pieces.held = map[string]*protocol.TaskListView{}
 	}
 	if old, k := a.pieces.held[id], &a.pieces.look; old != nil && task.List != nil && k.task == id {
-		was := map[string]string{}
-		for _, it := range old.Items {
-			was[it.ID] = it.At
+		was := map[string]bool{}
+		for i := range old.Items {
+			was[old.Items[i].ID] = old.Items[i].Finished()
 		}
-		for _, it := range task.List.Items {
-			if w, ok := was[it.ID]; ok && w != "done" && it.At == "done" {
+		for i := range task.List.Items {
+			it := &task.List.Items[i]
+			if w, ok := was[it.ID]; ok && !w && it.Finished() {
 				if k.done == nil {
 					k.done = map[string]time.Time{}
 				}
@@ -239,14 +234,18 @@ func (a *App) listOff(c *ui.Context, task *store.Task) {
 // listLineWords is what the line says: how far, then where it is now.
 func (a *App) listLineWords(l *protocol.TaskListLine) (lead, sub string) {
 	switch n := l.Done + l.Left; {
-	case l.Left == 0 && n == 1:
+	case l.Given && l.ToMake() > 0: // its maker is through, and some of it was not done
+		lead = a.L.T("pieces.part", l.Finished(), l.ToMake())
+	case l.ToMake() > 0 && l.Finished() == 0 && l.Begun > 0: // "0 done" would say that nothing happens
+		lead = a.L.T("pieces.begun", l.Begun, n)
+	case l.ToMake() > 0:
+		lead = a.L.T("pieces.line", l.Finished(), l.ToMake())
+	case l.Given && l.Left > 0:
+		lead = a.L.T("pieces.given")
+	case n == 1:
 		lead = a.L.T("pieces.over.one")
-	case l.Left == 0:
-		lead = a.L.T("pieces.over", n)
-	case l.Done == 0 && l.Begun > 0: // "0 done" would say that nothing happens
-		lead = a.L.T("pieces.begun", l.Begun, l.Left)
 	default:
-		lead = a.L.T("pieces.line", l.Done, l.Left)
+		lead = a.L.T("pieces.over", n)
 	}
 	if !a.listReachable() {
 		return lead, a.L.T("pieces.offline")
@@ -297,19 +296,28 @@ func (a *App) listStrip(c *ui.Context, task *store.Task) {
 	}
 	box.Children(func() {
 		ui.Row(c).Height(listStripH).Shrink(0).Justify(ui.Center).Padding(0, padX).BorderWidth(0, 0, 1, 0).BorderColor(t.Line).Children(func() {
-			ui.Column(c).Grow(1).MaxWidth(readMeasure).MinWidth(0).Justify(ui.Center).Children(func() {
-				if a.listLineRow(c, goes, spoken(a.L, lead, sub), func() {
-					ui.Row(c).Gap(10).AlignItems(ui.Center).MinWidth(0).Height(24).AccessHidden(goes != "").Children(func() {
-						a.listMark(c, task, l)
-						uiText(c, lead).FontSize(t.MD).FontWeight(700).TextColor(t.Ink).SingleLine().Shrink(0).FontFeatures("tnum")
-						uiText(c, sub).FontSize(t.MD).TextColor(t.InkSoft).SingleLine().Grow(1).Shrink(1).Basis(0).MinWidth(0)
-						if goes != "" {
-							uiText(c, goes).FontSize(t.SM).FontWeight(600).TextColor(t.InkSoft).SingleLine().Shrink(0)
-							ui.Box(c).Margin(0, 0, 0, -6).Children(func() { a.glyph(c, 12, drawChevron(t.InkMuted, false)) })
-						}
+			ui.Row(c).Grow(1).MaxWidth(readMeasure).MinWidth(0).AlignItems(ui.Center).Gap(t.S4).Children(func() {
+				pressed := false
+				ui.Column(c.Key("line")).Grow(1).Shrink(1).Basis(0).MinWidth(0).Children(func() {
+					pressed = a.listLineRow(c, goes, spoken(a.L, lead, sub), func() {
+						ui.Row(c).Gap(10).AlignItems(ui.Center).MinWidth(0).Height(24).AccessHidden(goes != "").Children(func() {
+							a.listMark(c, task, l)
+							uiText(c, lead).FontSize(t.MD).FontWeight(700).TextColor(t.Ink).SingleLine().Shrink(0).FontFeatures("tnum")
+							uiText(c, sub).FontSize(t.MD).TextColor(t.InkSoft).SingleLine().Grow(1).Shrink(1).Basis(0).MinWidth(0)
+							if goes != "" && !l.Given {
+								uiText(c, goes).FontSize(t.SM).FontWeight(600).TextColor(t.InkSoft).SingleLine().Shrink(0)
+							}
+							if goes != "" {
+								ui.Box(c).Margin(0, 0, 0, -6).Children(func() { a.glyph(c, 12, drawChevron(t.InkMuted, false)) })
+							}
+						})
+						a.listBar(c, task, l)
 					})
-					a.listBar(c, task, l)
-				}) {
+				})
+				if l.Given || l.Rest == "stopped" && l.ToMake() > 0 { // the one place that asks, once for all of it: handed over, or at rest with nothing that brings it on
+					a.listForAll(c, task, l.ToMake() > 0)
+				}
+				if pressed {
 					a.benchShow(task, "list")
 				}
 			})
@@ -323,13 +331,29 @@ const (
 	listSegMin = 14
 )
 
+// listForAll is their one word for all that was handed over: it is good, or, with some of it not
+// done, those are to be done.
+func (a *App) listForAll(c *ui.Context, task *store.Task, part bool) {
+	op, label := "good", "pieces.all.good"
+	if part {
+		op, label = "rest", "pieces.rest"
+	}
+	if a.listBusy(task, op, "") {
+		a.busyButton(c, a.L.T("pieces."+op+".busy"), "", a.T.ControlSM, a.T.Bg)
+	} else if a.buttonForState(c, a.L.T(label), "", btnPrimary, a.T.ControlSM, a.T.Bg, !a.listReachable()) {
+		a.listAct(task, op, "")
+	}
+}
+
 // listMark is the state of the whole, the mark its row in the sidebar wears.
 func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine) {
 	switch {
-	case l.Left == 0:
+	case l.Given && l.ToMake() > 0:
+		a.pieceMark(c, "next", time.Time{}) // no tick: some of it was not done
+	case l.Left == 0, l.Given:
 		ui.Box(c.Key("m")).Size(markSize, markSize).Shrink(0).AccessHidden(true).Draw(drawGroupMark("done", a.T.Done.Dot, a.T.Surface))
 	case !a.listReachable(), l.Rest == "stopped":
-		a.pieceMark(c, "half", time.Time{}) // it stands still this moment, or nothing says it moves
+		a.pieceMark(c, "next", time.Time{}) // it stands still this moment, or nothing says it moves
 	case l.Rest == "working":
 		a.pieceMark(c, "doing", time.Time{}) // one with the bar under it, however long since its last step
 	default:
@@ -341,9 +365,13 @@ func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine
 // from the left, the one motion of it.
 func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine) {
 	t := a.T
-	n, now := l.Done+l.Left, l.Begun
+	n, made := l.Done+l.Left, l.Finished()
+	now := max(0, l.Done+l.Begun-made) // begun, on the wire, holds what is made and not checked too
+	if l.Rest == "over" || !a.listReachable() || listRests(l.Rest) {
+		now = 0 // only what somebody is at wears the color of work
+	}
 	bar := ui.Box(c.Key("listbar")).Height(8).MinWidth(0).AccessHidden(true)
-	done := float32(l.Done)
+	done := float32(made)
 	if !c.Preferences().ReduceMotion {
 		done = bar.AnimateTo("done", done, ui.Animation{Duration: 2 * t.EnterDur, Ease: ui.EaseInOut})
 	}
@@ -351,11 +379,7 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 	if t.Dark {
 		doing = t.Working.Ink
 	}
-	switch {
-	case !a.listReachable(), listRests(l.Rest):
-		doing = doing.Alpha(0.45) // not under way right now
-	}
-	green, rest, floor := t.Done.Dot, t.Line, l.Done
+	green, rest, floor := t.Done.Dot, t.Line, made
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		if n <= 0 {
 			return
@@ -404,7 +428,7 @@ func (a *App) listBar(c *ui.Context, task *store.Task, l *protocol.TaskListLine)
 
 // ---------- the list ----------
 
-// listPage is 清单 / List: what is new, what was agreed, what is under way, next and done.
+// listPage is 清单 / List: what is new, what was agreed, what is under way, finished and next.
 func (a *App) listPage(c *ui.Context, task *store.Task) {
 	t := a.T
 	ui.Scroll(c.Key("bench-page:list")).Grow(1).MinHeight(0).Label(a.L.T("wb.tab.list")).Children(func() {
@@ -418,15 +442,17 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 				}
 				return
 			}
-			var now, begun, next, done []*protocol.TaskListItem
+			var now, begun, made, next, not []*protocol.TaskListItem
 			for i := range v.Items {
 				switch it := &v.Items[i]; a.listAt(v, it) {
 				case "now":
 					now = append(now, it)
 				case "begun":
 					begun = append(begun, it)
-				case "done":
-					done = append(done, it)
+				case "made":
+					made = append(made, it)
+				case "not":
+					not = append(not, it)
 				default:
 					next = append(next, it)
 				}
@@ -437,11 +463,7 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 				if len(items) == 0 {
 					return
 				}
-				head := "pieces.sec." + name
-				if name == "next" && a.listReachable() && (v.Rest == "working" || v.Rest == "waiting") {
-					head += ".auto" // only while it is true
-				}
-				a.listHead(c, a.L.T(head), first)
+				a.listHead(c, a.L.T("pieces.sec."+name), first)
 				first = false
 				a.listCard(c, name, func() {
 					if len(items) <= show+1 {
@@ -465,8 +487,13 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 			}
 			sec("now", now, len(now), "", "")
 			sec("begun", begun, len(begun), "", "")
+			behind := listBehind
+			if v.Rest == "over" {
+				behind = listHanded
+			}
+			sec("not", not, behind, "pieces.done.more", "")
+			sec("made", made, behind, "pieces.done.more", "")
 			sec("next", next, listAhead, "pieces.next.more", a.listAdded(v))
-			sec("done", done, listBehind, "pieces.done.more", "")
 		})
 	})
 }
@@ -588,8 +615,26 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 	switch {
 	case it.At == "done" && it.Changed:
 		return L("pieces.changed.done"), true
+	case it.At == "done" && it.Proof != nil && it.Proof.Kind == "person":
+		return "", true // their own yes needs no telling; the row says it opened
 	case it.At == "done":
 		return a.listProof(it), true
+	case it.Finished(): // it asks for nothing; whether somebody still looks is a fact beside it
+		switch {
+		case it.Checking:
+			return L("pieces.checking"), true
+		case it.Changed:
+			return L("pieces.changed"), true
+		case v.Alone || v.Given:
+			return "", true
+		}
+		return L("pieces.made"), true
+	case v.Given && it.Note != "": // its maker is through: why it was not done, when it said so
+		return it.Note, true
+	case v.Given && it.Unsure:
+		return L("pieces.unsure"), true
+	case v.Given:
+		return "", true
 	case it.State == "failed" && it.Note != "":
 		return L("pieces.failed.why", it.Note), false
 	case it.State == "failed":
@@ -602,8 +647,6 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 		return L("pieces.checking"), false
 	case it.Changed:
 		return L("pieces.changed"), false
-	case it.State == "made":
-		return L("pieces.made"), false
 	case it.At == "next" && len(it.After) == 1:
 		return L("pieces.after", it.After[0]), true
 	}
@@ -643,20 +686,26 @@ func (a *App) pieceMark(c *ui.Context, kind string, landed time.Time) {
 		box.Draw(drawGroupMark("failed", t.Failed.Dot, t.Surface))
 	case "wait":
 		box.Draw(drawClock(t.Waiting.Ink))
-	case "doing", "half":
+	case "doing":
 		dot := t.Working.Dot
 		if t.Dark {
 			dot = t.Working.Ink
 		}
-		box.Draw(drawPebble(dot, time.Time{}, kind == "half"))
+		box.Draw(drawPebble(dot, time.Time{}, false))
 	default:
 		box.Draw(drawDashedRing(t.InkMuted))
 	}
 }
 
 // listAt is where a thing stands: now (worked on or looked at this moment), begun (and it rests), next
-// or done. The home says which; with the home out of reach nobody can say that a thing is worked on.
+// made (finished, looked at or not) or not (its maker is through and it was not done). The home says which; with the home out of reach nobody can say that a thing is worked on.
 func (a *App) listAt(v *protocol.TaskListView, it *protocol.TaskListItem) string {
+	if it.Finished() {
+		return "made"
+	}
+	if v.Given {
+		return "not"
+	}
 	if it.At == "now" && (!a.listReachable() || listRests(v.Rest)) {
 		return "begun"
 	}
@@ -670,18 +719,14 @@ func listRests(rest string) bool {
 
 func (a *App) pieceKind(v *protocol.TaskListView, it *protocol.TaskListItem) string {
 	switch {
-	case it.At == "done":
+	case it.Finished():
 		return "done"
 	case it.State == "failed":
 		return "failed"
-	case it.At == "next":
-		return "next"
-	case a.listAt(v, it) == "now":
+	case !v.Given && a.listAt(v, it) == "now":
 		return "doing"
-	case it.State == "made":
-		return "wait"
 	}
-	return "half"
+	return "next"
 }
 
 // listThing is one thing; it opens to what it needs to count as done, who checked it, and what the
@@ -726,7 +771,9 @@ func (a *App) listThing(c *ui.Context, task *store.Task, v *protocol.TaskListVie
 				need("done", a.listProof(it), a.whenOf(it.ClosedAt))
 			case kind == "doing" && it.Checking:
 				need("doing", a.L.T("pieces.need.check"), "")
-			default:
+			case kind == "done" && it.Checking:
+				need("doing", a.L.T("pieces.need.check"), "")
+			case !v.Alone && !v.Given:
 				need("next", a.L.T("pieces.need.check"), "")
 			}
 			a.listThingActs(c, task, it)
@@ -824,20 +871,8 @@ func (a *App) listSaid(c *ui.Context, task *store.Task, b *Block) {
 		}
 	case "changed", "dropped":
 		words = a.L.T("pieces.said."+s.Say, strings.Join(s.Names, a.L.T("list.sep")))
-	case "renewed":
-		if words = a.L.T("pieces.said.renewed.bare"); s.Name != "" {
-			words = a.L.T("pieces.said.renewed", s.Name)
-		}
 	case "theirs":
 		words = a.L.T("pieces.said.theirs", strings.Join(s.Names, a.L.T("list.sep")))
-	case "again":
-		d := a.L.T("pieces.min", max(1, int((s.Ms+30_000)/60_000)))
-		if s.Ms >= 3_600_000 {
-			d = a.shortDur(time.Duration(s.Ms) * time.Millisecond)
-		}
-		if words = a.L.T("pieces.said.again.bare", d); s.Name != "" {
-			words = a.L.T("pieces.said.again", d, s.Name)
-		}
 	default:
 		return
 	}
@@ -876,13 +911,4 @@ func (a *App) lastListLine(task *store.Task) int64 {
 		}
 	}
 	return 0
-}
-
-// piecesAsk is the question of big work that stopped: the question, and where it is stuck under it.
-func piecesAsk(d *store.DecisionState) (ask string, under []string, ok bool) {
-	if d.Pieces == nil {
-		return "", nil, false
-	}
-	ps := strings.Split(d.Question, "\n\n")
-	return ps[0], ps[1:], true
 }

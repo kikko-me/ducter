@@ -350,6 +350,8 @@ export interface RenderCtx {
   bridgeOut?(messageId: string | undefined): Bodies["bridge_msg"] | undefined;
   /** D494: a helper's name by its id. */
   helperName?(id: string): string | undefined;
+  /** D1252: the hand-offs a question was asked about that nobody has taken. */
+  handoffsAsked?(messages: readonly string[]): { id: string; item: string }[];
   /** X2 (D170): the user lets this own agent's work start without asking. */
   trusted?(agent: string): boolean;
   /** D236: where a task stands now, so a reply about it can say whether more work goes to it. */
@@ -767,6 +769,9 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         return `[the user answered in words the card about what the Auto "${clip(d.keep.title, 80)}" (${d.keep.id}) is told] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing has changed, and the card is closed. Do what they say now: keep_change with words (find and text for a piece)${d.keep.words?.task ? `, or task_send task ${d.keep.words.task} when its text needs more than a small change` : ""}.`;
       if (d?.keep?.ask === "set" && b.option === "reply")
         return `[the user answered in words the card about how the Auto "${clip(d.keep.title, 80)}" (${d.keep.id}) runs] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing has changed, and the card is closed. Do what they say now, with keep_change.`;
+      // D1252: words typed on the card about work over an Auto's cap.
+      if (d?.keep?.ask === "cap" && b.option === "reply")
+        return `[the user answered in words the card about work over the cap of the Auto "${clip(d.keep.title, 80)}" (${d.keep.id})] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing was taken, and it still waits there. If they say to take it: keep_change with id ${d.keep.id} and hand exactly "${(d.keep.handoffs ?? []).join(" ")}", nothing else in it: their words above go along by themselves, and its own task takes it (never task_open). If they said something else, do that.`;
       // D427: the keeper's word about a late or failing loop: Go ran a round now; Ducter did it.
       if (d?.loop) return `[loop card answered: ${b.option}${by}] "${d.question}": ${b.option === "go" ? "a round is starting now; say nothing" : b.option === "hold" ? "it keeps its rhythm; say nothing" : `the user replied instead · user: ${b.text ?? ""}`}`;
       if (d?.call) {
@@ -802,7 +807,10 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         if (b.by === "standin") return `[your question answered for the user by their stand-in, from their own words "${clip(b.standin?.quote ?? "", 200)}"] "${d.question}" · answer: ${b.text ?? ""}. Act on it as their answer; don't ask them again. They can take it back.`;
         // D1007: they took back the stand-in's answer and answered themselves.
         if (d.again) return `[your question answered by the user themselves: ${b.option}${by}] "${d.question}"${what}${b.text ? ` · user: ${b.text}` : ""}. This replaces the answer given for them earlier, which they took back: go by this one, undo what you did on the earlier one if you can, and say in one line what changed.`;
-        return `[your question answered: ${b.option}${by}] "${d.question}"${what}${b.text ? ` · user: ${b.text}` : ""}`;
+        // D1252: their words may take the hand-over it asked about, or say something else: the model reads which, and names it by id.
+        const about = b.option === "reply" && d.askedOf?.length ? (ctx.handoffsAsked?.(d.askedOf) ?? []) : [];
+        const tie = about.length ? ` · It asked about ${about.map((x) => `${clip(x.item, 80)} (hand-off ${x.id})`).join(", ")}. Only if their words say to take that on: task_open with forMessage ${about[0]!.id}. If they say no, or ask for something else about it or not, never pass that id.` : "";
+        return `[your question answered: ${b.option}${by}] "${d.question}"${what}${b.text ? ` · user: ${b.text}` : ""}${tie}`;
       }
       const about = d ? ` (task ${d.taskId}: "${d.question}")` : ` (decision ${b.decisionId})`;
       const fwd = b.option === "hold" ? " (the task keeps waiting)" : " (already forwarded to the task)";

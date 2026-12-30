@@ -1,5 +1,5 @@
-// What a new word of the person's ends, as work with a list reads it (one-work.md §13): with the list's switch on
-// this stands in for holdsAsk's own second half; with it off nothing here runs. Two things differ. What a message
+// What a new word of the person's ends, as work with a list reads it (one-work.md §13): there this stands in for
+// holdsAsk's own second half, and in no other task. Two things differ. What a message
 // ends is asked whether or not something of it holds: "put her old photos in" is over once done and still ends
 // "no photos". And of each line named, what is LEFT of it is asked, by two readings: both say gone, it is ended;
 // only one does, or both say it was changed in part, it is `maybe`: a question on the page of what was agreed

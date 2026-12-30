@@ -1518,7 +1518,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   // that may answer the person's open decision; a wake, a watcher's news and Ducter's notes do not.
   /** answer (#363): the person's answer Ducter carries (a Go, a reply on the card): not the person at work in the task. */
   /** kept (D974): words nobody hears a throw for (a word in an Auto's thread): held, never lost. */
-  const logInput = (t: TaskRt, text: string, from: From, mode: string, cause?: TurnCause, clientId?: string, media?: MediaRef[], conversation: boolean | "once" = false, answer = false, kept = false, owed = false, more: { held?: HeldWhy; wanted?: boolean; opening?: boolean; front?: boolean; thing?: string } = {}) =>
+  const logInput = (t: TaskRt, text: string, from: From, mode: string, cause?: TurnCause, clientId?: string, media?: MediaRef[], conversation: boolean | "once" = false, answer = false, kept = false, owed = false, more: { held?: HeldWhy; wanted?: boolean; opening?: boolean; thing?: string } = {}) =>
     logEvent(t, { role: "user", from, text: preview(text, SAID_MAX), ...(clientId ? { clientId } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation: true as const } : {}), ...(conversation === "once" ? { once: true as const } : {}), raw: { delivered: mode, ...(cause ? { cause } : {}), ...more, ...(answer ? { answer: true } : {}), ...(kept ? { kept: true } : {}), ...(owed ? { owed: true, ...(text.length > SAID_MAX ? { whole: text } : {}) } : {}) } });
 
   /**
@@ -1583,7 +1583,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // has to stay the message's first word to be a command; it waits for the words after.
     // D585: the person's own words, exactly as typed, then one line saying who wrote them and where
     // they read the reply (the agent's input only: the Log keeps their words alone).
-    const said = from === "user" ? withDirectNote(text, owed.some((o) => o.front) && owed.every((o) => o.front || o.from !== "user") ? { front: true } : conversation ? { shown: core.taskShown?.(t.id) } : undefined) : text;
+    const said = from === "user" ? withDirectNote(text, conversation ? { shown: core.taskShown?.(t.id) } : undefined) : text;
     // `lead`: what Ducter said before these words, on the Log already as its own lines (D1229).
     let sent = lead ? slashKeepsFirst(said, lead, "\n\n---\n\n") : said;
     // D1220: what the person has said that still holds comes first of all, where the session lacks it.
@@ -1720,7 +1720,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
 
   function logAccepted(t: TaskRt, w: Omit<Owed, "seq">, clientId?: string, held?: HeldWhy): number {
     const mode = !isBusy(t) || t.stopping ? "turn" : w.queue || !t.session?.canSteer ? "queue" : "steer";
-    return logInput(t, w.text, w.from as From, mode, causeOf(w), clientId, w.media, w.conversation, w.answer, w.keep && w.from === "partner", true, { ...(held ? { held } : {}), ...(w.wanted ? { wanted: true } : {}), ...(w.opening ? { opening: true } : {}), ...(w.front ? { front: true } : {}), ...(w.thing ? { thing: w.thing } : {}) }).seq;
+    return logInput(t, w.text, w.from as From, mode, causeOf(w), clientId, w.media, w.conversation, w.answer, w.keep && w.from === "partner", true, { ...(held ? { held } : {}), ...(w.wanted ? { wanted: true } : {}), ...(w.opening ? { opening: true } : {}), ...(w.thing ? { thing: w.thing } : {}) }).seq;
   }
   /** On the Log before anything is tried with them. */
   function accept(t: TaskRt, w: Omit<Owed, "seq">, o: { clientId?: string; logged?: number } = {}): Owed {
@@ -3238,7 +3238,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     for (let i = evs.length - 1; i >= 0; i--) {
       const b = evs[i]!.body as Bodies["task_event"];
-      if (evs[i]!.kind === "task_event" && b.role === "assistant" && b.text?.trim() && !(b.raw as { front?: unknown } | undefined)?.front) {
+      if (evs[i]!.kind === "task_event" && b.role === "assistant" && b.text?.trim()) {
         out.lastWords = clip(b.text.trim(), 600);
         break;
       }
@@ -5901,8 +5901,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // them again. A command of theirs isn't words, and is refused then.
     const words = (from !== "user" || cause === "answer" || (Bun.peek.status(t.started) === "pending" && !(!media?.length && (slashOf(text, t.base.harness) || compacts(t, text)))));
     const wanted = opts?.wanted === true;
-    const front = from === "user" && opts?.front === true;
-    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(front ? { front: true as const } : {}), ...(opts?.thing ? { thing: opts.thing } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
+    const w = { from, cause, keep, ...(wanted ? { wanted } : {}), ...(opts?.thing ? { thing: opts.thing } : {}), ...(mode === "queue" ? { queue: true } : {}), ...(media?.length ? { media } : {}), ...(conversation ? { conversation } : {}), ...(cause === "answer" ? { answer: true } : {}) };
     const logged = opts?.logged ?? (keep && words && !opts?.asksNothing ? logAccepted(t, { ...w, text }, clientId) : undefined);
     const on = { ...(clientId ? { clientId } : {}), ...(logged !== undefined ? { logged } : {}) };
     const asked: AtDoor = {};
@@ -5910,7 +5909,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // D325: the person's After this, or a steer its agent can't take mid-turn: Ducter holds
     // it (never the agent's own queue), so it can be changed, taken back or said now.
     // D1194: said in the conversation, they wait in Ducter's line like anything passed on from there.
-    const holds = () => from === "user" && !conversation && !front && !!t.session && isBusy(t) && !t.stopping && !t.gated && !openPermission(t) && (mode === "queue" || !t.session.canSteer);
+    const holds = () => from === "user" && !conversation && !!t.session && isBusy(t) && !t.stopping && !t.gated && !openPermission(t) && (mode === "queue" || !t.session.canSteer);
     const ready = async () => {
       await t.started.catch(() => {});
       if (holds() && (await isOver(t))) await t.started.catch(() => {}); // nothing would end that turn (D1155)
@@ -5928,12 +5927,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       throw it.err;
     }
     const slash = from === "user" && !media?.length ? slashOf(text, t.base.harness) : undefined;
-    // Ducter answers them: they are on the record now, and start nothing until it says that they ask for work (core/src/front.ts).
-    const why = front && opts?.asksNothing && !isBusy(t) ? "asks_nothing" : atDoor(t, cause, opts?.asksNothing, wanted);
+    const why = atDoor(t, cause, opts?.asksNothing, wanted);
     if (!asked.stopped) {
       // Another model or effort isn't something to do: what a Stop holds stays held.
-      if (front && why === "asks_nothing") mayOpen(t);
-      else if (!slash && why !== "stop") askedToRun(t);
+      if (!slash && why !== "stop") askedToRun(t);
       else mayOpen(t);
     }
     const held = !!asked.stopped || why === "stop"; // it waits with what the person stopped
