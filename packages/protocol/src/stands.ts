@@ -112,7 +112,7 @@ export function createStands(): Stands {
  * Log's order, so a restart believes what was true before it. Only which streams to open is worked out first: a
  * task whose marks alone leave nothing standing has nothing standing (what the rest adds only ends or counts).
  */
-export function readStands(s: Stands, read: (o: { stream?: string; kinds: ("decision" | "decision_resolved" | "report" | "task_event")[]; has?: string[]; fromSeq: number; limit: number }) => LogEvent[]): void {
+export function readStands(s: Stands, read: (o: { stream?: string; kinds: ("decision" | "decision_resolved" | "report" | "task_event")[]; has?: string[]; lines?: boolean; fromSeq: number; limit: number }) => LogEvent[]): void {
   const all = { fromSeq: 0, limit: Number.MAX_SAFE_INTEGER };
   const cards = read({ ...all, kinds: ["decision"], has: ["stalled"] });
   const about = new Set(cards.map((e) => (e.body as Bodies["decision"]).decisionId));
@@ -120,12 +120,12 @@ export function readStands(s: Stands, read: (o: { stream?: string; kinds: ("deci
   const events = new Map<number, LogEvent>();
   const add = (es: LogEvent[]) => es.forEach((e) => events.set(e.seq, e));
   const inOrder = () => [...events.values()].sort((a, b) => a.seq - b.seq);
-  add([...cards, ...answers, ...read({ ...all, kinds: ["task_event"], has: ["stands", "endedByPerson"] })]);
+  add([...cards, ...answers, ...read({ ...all, kinds: ["task_event"], has: ["stands", "endedByPerson"], lines: true })]);
   const marks = createStands();
   for (const e of inOrder()) marks.fold(e);
   for (const taskId of marks.tasks()) {
     const o = { stream: `task:${taskId}`, fromSeq: marks.since(taskId), limit: Number.MAX_SAFE_INTEGER };
-    add([...read({ ...o, kinds: ["report"] }), ...read({ ...o, kinds: ["task_event"], has: ["owed", "letGo", "carried", "stalls"] })]);
+    add([...read({ ...o, kinds: ["report"] }), ...read({ ...o, kinds: ["task_event"], has: ["owed", "letGo", "carried", "stalls"], lines: true })]);
   }
   for (const e of inOrder()) s.fold(e);
 }

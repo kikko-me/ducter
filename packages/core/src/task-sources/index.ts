@@ -459,7 +459,7 @@ export function createTaskSources(d: TaskSourcesDeps): TaskSources {
 
   const decision = (body: Bodies["decision"]) => d.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
   const srcCard = (decisionId: string): Bodies["decision"] | undefined => {
-    const e = d.log.read({ kinds: ["decision"], beforeSeq: d.log.head() + 1, limit: 2000 }).find((x) => (x.body as Bodies["decision"]).decisionId === decisionId);
+    const e = d.log.read({ kinds: ["decision"], text: decisionId, beforeSeq: d.log.head() + 1, limit: 2000 }).find((x) => (x.body as Bodies["decision"]).decisionId === decisionId);
     const b = e?.body as Bodies["decision"] | undefined;
     return b?.src ? b : undefined;
   };

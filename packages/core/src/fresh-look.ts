@@ -373,7 +373,9 @@ export function createFreshLook(d: LookDeps): FreshLookApi {
 
   /** The Log's word on each task's look (a restart keeps a round): resume or let it go on. */
   const restore = () => {
-    const evs = d.log.read({ kinds: ["task_event", "report"], beforeSeq: d.log.head() + 1, limit: 20_000 });
+    // The last 40,000 events: a look is over within the hour. Its own steps name it (`note`, above).
+    const recent = { fromSeq: Math.max(0, d.log.head() - 40_000), limit: 40_000 };
+    const evs = [...d.log.read({ ...recent, kinds: ["report"] }), ...d.log.read({ ...recent, kinds: ["task_event"], has: ["freshLook", "secondLook"], lines: true })].sort((a, b) => a.seq - b.seq);
     const last = new Map<string, { raw: LookRaw; at: number }>();
     for (const e of evs) {
       const b = e.body as { taskId?: string; raw?: unknown };

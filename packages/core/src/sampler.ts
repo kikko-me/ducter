@@ -37,7 +37,7 @@ function load(): Jsc | undefined {
 }
 
 /** Samples while `until` is pending (one window at a time); undefined when this runtime has no sampler. */
-async function sampleWhile(until: Promise<unknown>): Promise<Traces | undefined> {
+export async function sampleWhile(until: Promise<unknown>): Promise<Traces | undefined> {
   const j = load();
   if (!j || busy) return undefined;
   busy = true;

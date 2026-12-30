@@ -54,7 +54,7 @@ export interface ComputerUseOptions {
 const ACTIVE = new Set(["queued", "working", "needs_you", "blocked"]);
 
 export function createComputerUse(o: ComputerUseOptions): ComputerUse {
-  const env = o.env ?? process.env;
+  const env = o.env ?? { ...process.env, DUCTER_DATA_DIR: o.dataDir }; // a trial home has no driver (which.ts)
   const platform = o.platform ?? process.platform;
   const call = o.call ?? localCuaCall(env);
   const perms = o.perms ?? defaultPermsProbe(env);

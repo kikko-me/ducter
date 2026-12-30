@@ -11,27 +11,20 @@ import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/int
 import { realClock, type Clock } from "./clock.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
+import { FROM_LINES, LINES, openTaskLines } from "./log-lines.ts";
+import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
 export interface SqliteLog extends LogStore {
   /** Frozen digests of the channel, in this database. */
   spine: SpineStore;
+  /** D1242: Ducter is up: what its start held of the Log (`log-start.ts`) is let go. */
+  started(): void;
   close(): void;
 }
 
 const SCHEMA_VERSION = 2;
 const CANDIDATES = 50; // per ranked list, before fusion
-
-interface Row {
-  seq: number;
-  ts: string;
-  persona: string;
-  stream: string;
-  origin: string;
-  kind: string;
-  body: string;
-  supersedes: number | null;
-}
 
 const MAX_INDEXED_CHARS = 16_000;
 
@@ -66,6 +59,8 @@ export const MARKED_TEXT = "review_report";
 const MARKED = `kind = 'task_event' AND (${[...MARKED_KEYS.map((k) => JSON.stringify(k)), MARKED_TEXT].map((x) => `instr(body, '${x}') > 0`).join(" OR ")})`;
 const MARKED_INDEX = `CREATE INDEX events_marked ON events(seq) WHERE ${MARKED}`;
 const markedKeys: ReadonlySet<string> = new Set(MARKED_KEYS);
+/** Marks no Ducter wrote before a day: until the tasks' own lines are whole, nothing older is walked for one. */
+const SINCE: Record<string, string> = { endedByPerson: "2026-12-26" }; // D1214, 2026-12-28
 
 /**
  * D1190: everything that isn't a task event, whole, kept together by kind. A start rebuilds its state from these, and
@@ -99,7 +94,9 @@ export function readAhead(path: string, ms = 40_000, now: () => number = Date.no
     const step = (sql: string, ...args: (string | number)[]) => (db!.query(sql).get(...args), steps++, now() < end);
     const kinds = (db.query(`SELECT DISTINCT kind FROM events INDEXED BY events_facts WHERE ${FACTS}`).all() as { kind: string }[]).map((r) => r.kind);
     for (const k of kinds) if (!step(`SELECT sum(length(body)) FROM events INDEXED BY events_facts WHERE ${FACTS} AND kind = ?`, k)) return { steps, all: false };
-    if (!step(`SELECT sum(length(body)) FROM events INDEXED BY events_marked WHERE ${MARKED}`)) return { steps, all: false };
+    // D1242: the tasks' own lines, together; a Log that has none yet has only their marks.
+    const lines = db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_lines_fill'").get() && (db.query("SELECT left FROM task_lines_fill").get() as { left: number } | null)?.left === 0;
+    if (!step(lines ? "SELECT sum(length(body)) FROM task_lines" : `SELECT sum(length(body)) FROM events INDEXED BY events_marked WHERE ${MARKED}`)) return { steps, all: false };
     // One task's own reads go row by row: the rows themselves, newest first.
     const by = 5000;
     for (let h = (db.query("SELECT COALESCE(MAX(seq), 0) AS h FROM events").get() as { h: number }).h; h > 0; h -= by)
@@ -124,7 +121,10 @@ function ownIndex(db: Database, name: string, sql: string): boolean {
   }
 }
 
-export function openLog(opts: { path: string; persona: string; clock?: Clock }): SqliteLog {
+/** For tests: every read of a Log in this process, its answer, and whether it came from what the start holds. */
+export const watchReads: { fn?: (q: Parameters<LogStore["read"]>[0], got: LogEvent[], held: boolean, path: string) => void } = {};
+
+export function openLog(opts: { path: string; persona: string; clock?: Clock; /** D1242: a start goes on: what it reads whole is read once, until `started()`. */ starting?: boolean }): SqliteLog {
   const clock = opts.clock ?? realClock;
   const db = new Database(opts.path, { create: true });
   // The Log is every conversation: owner-only, like devices.db and mcp.secret. SQLite creates
@@ -187,6 +187,19 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
   const hasWords = ownIndex(db, "events_words", WORDS_INDEX);
+  const lines = openTaskLines(db, !!opts.starting);
+  let filling: ReturnType<typeof setTimeout> | undefined;
+  /** A step at a time, with most of the time left to everything else. */
+  const fillLines = () => {
+    filling = undefined;
+    try {
+      if (!lines.fill()) return;
+    } catch (err) {
+      return console.warn(`[log] the tasks' own lines wait for the next start: ${(err as Error).message}`);
+    }
+    filling = setTimeout(fillLines, 75);
+    filling.unref?.();
+  };
 
   const insert = db.prepare(
     "INSERT INTO events (seq, ts, persona, stream, origin, kind, body, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -237,16 +250,93 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
     return e;
   };
 
-  const write = db.transaction((e: LogEvent) => {
+  /** The first event of a day or later, by its place. */
+  const firstOn = (day: string): number => {
+    const tsAt = db.query("SELECT ts FROM events WHERE seq >= ? ORDER BY seq LIMIT 1");
+    let lo = 1;
+    let hi = headSeq + 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((tsAt.get(mid) as { ts: string } | null)?.ts! < day) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+
+  const dataVersion = db.query("PRAGMA data_version");
+  let start: StartReads | undefined = opts.starting
+    ? createStartReads({
+        load: (kind) => db.query(`SELECT * FROM ${hasFacts ? "events INDEXED BY events_facts" : "events"} WHERE ${FACTS} AND kind = ? ORDER BY seq`).all(kind) as Row[],
+        version: () => (dataVersion.get() as { data_version: number }).data_version,
+        toEvent: (r) => toEvent(r),
+      })
+    : undefined;
+
+  const write = db.transaction((e: LogEvent, json: string) => {
     // Seq is taken inside the write transaction, so it stays gapless and unique.
     e.seq = (maxSeq.get() as { h: number }).h + 1;
-    insert.run(e.seq, e.ts, e.persona, e.stream, e.origin, e.kind, JSON.stringify(e.body), e.supersedes ?? null);
+    insert.run(e.seq, e.ts, e.persona, e.stream, e.origin, e.kind, json, e.supersedes ?? null);
     const text = DERIVED_KINDS.has(e.kind) ? "" : textOf(e.body);
     if (text) {
       insertFts.run(e.seq, text);
       insertBg.run(e.seq, indexText(text));
     }
   });
+
+  const read: LogStore["read"] = (q = {}) => {
+    const held = start?.read(q);
+    if (held) return watchReads.fn?.(q, held, true, opts.path), held;
+    // The one start that comes before the lines are whole: its marks by their index, its newest mark where it can be.
+    const late = q.lines && !q.stream && q.has?.length && q.fromSeq === 0 && q.limit === Number.MAX_SAFE_INTEGER && !lines.whole() ? q.has.filter((k) => SINCE[k]) : [];
+    if (late?.length && hasMarked) {
+      const rest = q.has!.filter((k) => !SINCE[k]);
+      const found = new Map<number, LogEvent>();
+      if (rest.length) for (const e of read({ ...q, has: rest })) found.set(e.seq, e);
+      for (const k of late) for (const e of read({ ...q, has: [k], fromSeq: Math.max(1, firstOn(SINCE[k]!)) })) found.set(e.seq, e);
+      return [...found.values()].sort((a, b) => a.seq - b.seq);
+    }
+    const { stream, fromSeq, beforeSeq, limit = 1000, kinds, origin, has, text, lines: own } = q;
+    const where: string[] = [];
+    const args: (string | number)[] = [];
+    if (stream) (where.push("stream = ?"), args.push(stream));
+    if (fromSeq != null) (where.push("seq >= ?"), args.push(fromSeq));
+    if (beforeSeq != null) (where.push("seq < ?"), args.push(beforeSeq));
+    if (origin) (where.push("origin = ?"), args.push(origin));
+    // D1079 (after D1060): a stream with kinds seeks events_stream_kind, so neither every event of
+    // the kind (hel: 132k task events walked per task) nor every event of a huge stream (hel: 71k in
+    // "channel" for its 587 questions, 64-88 ms a read) is walked.
+    if (kinds?.length) (where.push(`kind IN (${kinds.map(() => "?").join(",")})`), args.push(...kinds));
+    // D1055: a key the caller needs, matched in SQLite so the rows without it are never parsed.
+    if (has?.length) (where.push(`(${has.map(() => "instr(body, ?) > 0").join(" OR ")})`), args.push(...has.map((k) => JSON.stringify(k))));
+    if (text) (where.push("instr(body, ?) > 0"), args.push(text));
+    // D1242: only what was said to a task or noted about it, never its agent's own steps.
+    const ofLines = !!own && kinds?.length === 1 && kinds[0] === "task_event";
+    // D1178: every task's events at once, for marks the index holds (fewer still than the lines). One task's own go by its stream.
+    const marked = hasMarked && !stream && kinds?.length === 1 && kinds[0] === "task_event" && (has?.length ? has.every((k) => markedKeys.has(k)) : text === MARKED_TEXT);
+    if (marked) where.push(MARKED);
+    // D1205: the channel's whole history of a kind too (a start's reads): nearly all of such a kind is the channel's,
+    // and by the stream's own index each row is its own trip to the disk.
+    const whole = stream === "channel" && fromSeq === 0 && limit === Number.MAX_SAFE_INTEGER;
+    const facts = hasFacts && (!stream || whole) && !!kinds?.length && !kinds.includes("task_event");
+    if (facts) where.push(FACTS);
+    const ask = (from: string, more: string[]): Row[] => {
+      const all = [...where, ...more];
+      const cond = all.length ? `WHERE ${all.join(" AND ")}` : "";
+      // With a start point read forward; otherwise return the latest `limit` events, oldest first.
+      const sql =
+        fromSeq != null
+          ? `SELECT * FROM ${from} ${cond} ORDER BY seq ASC LIMIT ?`
+          : `SELECT * FROM (SELECT * FROM ${from} ${cond} ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
+      return db.query(sql).all(...args, limit) as Row[];
+    };
+    const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
+    const rows =
+      (ofLines && !marked ? lines.read(() => ask(FROM_LINES, [])) : undefined) ??
+      ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);
+    const got = rows.map(toEvent);
+    watchReads.fn?.(q, got, false, opts.path);
+    return got;
+  };
 
   return {
     append<K extends EventKind>(input: AppendInput<K>): LogEvent<K> {
@@ -260,45 +350,15 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
         body: input.body,
       };
       if (input.supersedes != null) e.supersedes = input.supersedes;
-      write(e as LogEvent);
+      const json = JSON.stringify(e.body);
+      write.immediate(e as LogEvent, json); // another program writing just now is waited for, never an error
       headSeq = e.seq;
+      start?.wrote({ seq: e.seq, ts: e.ts, persona: e.persona, stream: e.stream, origin: e.origin, kind: e.kind, body: json, supersedes: e.supersedes ?? null });
       dispatch(e as LogEvent);
       return e;
     },
 
-    read({ stream, fromSeq, beforeSeq, limit = 1000, kinds, origin, has, text } = {}) {
-      const where: string[] = [];
-      const args: (string | number)[] = [];
-      if (stream) (where.push("stream = ?"), args.push(stream));
-      if (fromSeq != null) (where.push("seq >= ?"), args.push(fromSeq));
-      if (beforeSeq != null) (where.push("seq < ?"), args.push(beforeSeq));
-      if (origin) (where.push("origin = ?"), args.push(origin));
-      // D1079 (after D1060): a stream with kinds seeks events_stream_kind, so neither every event of
-      // the kind (hel: 132k task events walked per task) nor every event of a huge stream (hel: 71k in
-      // "channel" for its 587 questions, 64-88 ms a read) is walked.
-      if (kinds?.length) (where.push(`kind IN (${kinds.map(() => "?").join(",")})`), args.push(...kinds));
-      // D1055: a key the caller needs, matched in SQLite so the rows without it are never parsed.
-      if (has?.length) (where.push(`(${has.map(() => "instr(body, ?) > 0").join(" OR ")})`), args.push(...has.map((k) => JSON.stringify(k))));
-      if (text) (where.push("instr(body, ?) > 0"), args.push(text));
-      // D1178: every task's events at once, for marks the index holds. One task's own go by its stream.
-      const marked = hasMarked && !stream && kinds?.length === 1 && kinds[0] === "task_event" && (has?.length ? has.every((k) => markedKeys.has(k)) : text === MARKED_TEXT);
-      if (marked) where.push(MARKED);
-      // D1205: the channel's whole history of a kind too (a start's reads): nearly all of such a kind is the channel's,
-      // and by the stream's own index each row is its own trip to the disk.
-      const whole = stream === "channel" && fromSeq === 0 && limit === Number.MAX_SAFE_INTEGER;
-      const facts = hasFacts && (!stream || whole) && !!kinds?.length && !kinds.includes("task_event");
-      if (facts) where.push(FACTS);
-      const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
-      if (said) where.push(WORDS);
-      const from = said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events";
-      const cond = where.length ? `WHERE ${where.join(" AND ")}` : "";
-      // With a start point read forward; otherwise return the latest `limit` events, oldest first.
-      const sql =
-        fromSeq != null
-          ? `SELECT * FROM ${from} ${cond} ORDER BY seq ASC LIMIT ?`
-          : `SELECT * FROM (SELECT * FROM ${from} ${cond} ORDER BY seq DESC LIMIT ?) ORDER BY seq ASC`;
-      return (db.query(sql).all(...args, limit) as Row[]).map(toEvent);
-    },
+    read,
 
     search(query, { stream, limit = 20, beforeSeq } = {}) {
       const terms = query.trim().split(/\s+/).filter(Boolean);
@@ -363,12 +423,18 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       },
       put: (r) => void db.prepare("INSERT OR REPLACE INTO session_links (task, device, key, n, state) VALUES (?, ?, ?, ?, ?)").run(r.taskId, r.device, r.key, r.n, r.state === undefined ? null : JSON.stringify(r.state)),
       advance(taskId, key, n, state, fn) {
-        db.transaction(() => {
-          fn?.();
-          const s = state();
-          db.prepare("UPDATE session_links SET n = ?, state = ? WHERE task = ? AND key = ?").run(n, s === undefined ? null : JSON.stringify(s), taskId, key);
-        })();
-        headSeq = (maxSeq.get() as { h: number }).h;
+        try {
+          db.transaction(() => {
+            fn?.();
+            const s = state();
+            db.prepare("UPDATE session_links SET n = ?, state = ? WHERE task = ? AND key = ?").run(n, s === undefined ? null : JSON.stringify(s), taskId, key);
+          }).immediate();
+        } catch (err) {
+          start?.forget(); // its events are undone with the number: what was held of them goes too
+          throw err;
+        } finally {
+          headSeq = (maxSeq.get() as { h: number }).h;
+        }
       },
       drop: (taskId, key) => void db.prepare("DELETE FROM session_links WHERE task = ? AND key = ?").run(taskId, key),
     },
@@ -390,6 +456,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
           insertBg.run(seq, indexText(text));
         }
       })();
+      start?.forget();
     },
 
     spine,
@@ -399,6 +466,14 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock }):
       return () => listeners.delete(fn);
     },
 
-    close: () => db.close(),
+    started() {
+      start = undefined;
+      if (!filling) fillLines();
+    },
+
+    close() {
+      clearTimeout(filling);
+      db.close();
+    },
   };
 }

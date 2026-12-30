@@ -252,7 +252,7 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
   // never its words), read in the Log's order beside what the task held then. `reviewed()` keeps it
   // current.
   const reviews: { seq: number; taskId: string; refs: string[] }[] = [];
-  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_event"], text: "review_report" })) {
+  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_event"], text: "review_report", lines: true })) {
     const b = e.body as Bodies["task_event"];
     const prs = b.tool && /(^|__)review_report$/.test(b.tool.name) ? (b.tool.input as { prs?: { ref?: unknown }[] } | undefined)?.prs : undefined;
     if (Array.isArray(prs)) reviews.push({ seq: e.seq, taskId: b.taskId, refs: prs.map((x) => String(x?.ref ?? "")) });

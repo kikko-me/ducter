@@ -35,7 +35,7 @@ export function createBackgroundIndex(log: Pick<LogStore, "read">): BackgroundIn
     // Read forward in pages; only the background acts are kept.
     for (let from = 0; ; ) {
       // D1058: only events naming a background key are read and parsed (isAct still decides).
-      const evs = log.read({ stream: `task:${taskId}`, kinds: ["task_event"], fromSeq: from, limit: page, has: ["background", "backgroundCeiling", "sessionId"] });
+      const evs = log.read({ stream: `task:${taskId}`, kinds: ["task_event"], fromSeq: from, limit: page, has: ["background", "backgroundCeiling", "sessionId"], lines: true });
       for (const e of evs) if (isAct(e)) a.push({ ts: e.ts, kind: e.kind, body: e.body });
       if (evs.length < page) break;
       from = evs.at(-1)!.seq + 1;

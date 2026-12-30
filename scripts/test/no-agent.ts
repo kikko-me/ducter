@@ -1,4 +1,4 @@
-// Preloaded by every `bun test` run (bunfig.toml): no test starts a real agent.
+// Preloaded by every `bun test` run (bunfig.toml): no test starts a real agent, or the real computer-use driver.
 //
 // A runner given no `harness` uses the real one (OAR), which starts the developer's own Claude Code,
 // Codex, ... with their account: a test that opened, or moved, a fake task without a fake harness did
@@ -10,7 +10,7 @@ import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename } from "node:path";
 
-const AGENTS = new Set(["claude", "codex", "pi", "dsh", "agy", "bub", "cursor-agent"]);
+const AGENTS = new Set(["claude", "codex", "pi", "dsh", "agy", "bub", "cursor-agent", "cua-driver"]);
 const real = (p: string) => {
   try {
     return realpathSync(p);
@@ -29,6 +29,9 @@ const which = Bun.which;
 /** The program a command line starts: an agent's script run by node or bun is the agent. */
 function agentIn(argv: unknown, env: Record<string, string | undefined> | undefined): string | undefined {
   if (!Array.isArray(argv)) return undefined;
+  // The computer-use driver is a Mac app: `open … CuaDriver.app --args serve` starts it, and it outlives the test.
+  const app = basename(String(argv[0] ?? "")) === "open" && argv.map(String).find((a) => /CuaDriver\.app\/?$/.test(a) && !TEMP.some((t) => a.startsWith(t)));
+  if (app && process.env.DUCTER_LIVE !== "1") return app;
   const runs = /^(node|bun)$/.test(basename(String(argv[0] ?? ""))) ? argv.slice(0, 2) : argv.slice(0, 1);
   return runs.map(String).find((cmd) => realAgent(cmd.includes("/") ? cmd : (which(cmd, { PATH: env?.PATH ?? process.env.PATH ?? "" }) ?? cmd)));
 }

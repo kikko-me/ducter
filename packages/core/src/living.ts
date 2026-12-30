@@ -96,18 +96,18 @@ export function createLiving(opts: { log: LogStore; tasks: CoreRegistry; decisio
     return false;
   };
 
-  const compute = (stream: string): LivingItem[] => {
+  const compute = (stream: string, cards: TaskCard[]): LivingItem[] => {
     const now = clock.now();
     const items: LivingItem[] = [];
     // D584: one routine's rounds that didn't work are one line, its newest: three mornings of
     // "Gmail needs signing in again" are one thing to fix.
     const newestRound = new Map<string, TaskCard>();
-    for (const c of tasks.list()) {
+    for (const c of cards) {
       if (!c.fromRoutine || c.attention !== "failed") continue;
       const was = newestRound.get(c.fromRoutine.routineId);
       if (!was || Date.parse(c.updatedAt) >= Date.parse(was.updatedAt)) newestRound.set(c.fromRoutine.routineId, c);
     }
-    for (const c of tasks.list()) {
+    for (const c of cards) {
       if (c.fromRoutine && c.attention === "failed" && newestRound.get(c.fromRoutine.routineId)?.taskId !== c.taskId) continue;
       if (c.attention === "dropped" || c.attention === "superseded") continue;
       if (streamOf(c) !== stream) continue;
@@ -149,9 +149,9 @@ export function createLiving(opts: { log: LogStore; tasks: CoreRegistry; decisio
     return out;
   };
 
-  const renderIn = (stream: string) => {
+  const renderIn = (stream: string, cards: TaskCard[]) => {
     const open = opens.get(stream);
-    const items = compute(stream);
+    const items = compute(stream, cards);
     const key = JSON.stringify(items);
     if (open ? open.key === key : !items.length) return undefined;
     const e = log.append({
@@ -168,10 +168,11 @@ export function createLiving(opts: { log: LogStore; tasks: CoreRegistry; decisio
   };
   /** Every conversation that has a task or an open message; the default's result is returned. */
   const render = () => {
-    const streams = new Set(["channel", ...opens.keys(), ...tasks.list().map(streamOf)]);
+    const cards = tasks.list(); // read once: each reading copies every card
+    const streams = new Set(["channel", ...opens.keys(), ...cards.map(streamOf)]);
     let out: LogEvent<"living_msg"> | undefined;
     for (const s of streams) {
-      const e = renderIn(s);
+      const e = renderIn(s, cards);
       if (s === "channel" || !out) out = e ?? out;
     }
     return out;

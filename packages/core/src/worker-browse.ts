@@ -65,7 +65,7 @@ export function createWorkerBrowse(o: {
 }): WorkerBrowse {
   const env = o.env ?? process.env;
   const platform = o.platform ?? osPlatform();
-  const cua = o.cua ?? defaultCuaProbe(env);
+  const cua = o.cua ?? defaultCuaProbe(env, undefined, undefined, o.dataDir);
   const native = o.native ?? defaultNativeProbe(env);
   const find = o.find ?? (() => findChrome(o.dataDir, { env, platform }));
   let installing: Promise<InstallResult> | undefined;

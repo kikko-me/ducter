@@ -147,9 +147,11 @@ export function createSubjects(d: SubjectsDeps): Subjects {
   /** The message that started the work: the person's latest, else the partner's own start line. */
   const startMsg = (openSeq: number, persona?: string): number => {
     // D312: in the conversation of the partner the task belongs to, never the default's.
-    const msgs = log.read({ stream: channelOf(persona), beforeSeq: openSeq, limit: 200, kinds: ["user_msg", "ai_msg", "ack"] });
-    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i]!.kind === "user_msg") return msgs[i]!.seq;
-    return msgs.at(-1)?.seq ?? 0;
+    const before = { stream: channelOf(persona), beforeSeq: openSeq };
+    const theirs = log.read({ ...before, limit: 1, kinds: ["user_msg"] })[0]?.seq;
+    // Two hundred lines of the partner's later, what the person said is not what started it.
+    if (theirs && log.read({ ...before, limit: 200, kinds: ["ai_msg", "ack"], fromSeq: theirs }).length < 200) return theirs;
+    return log.read({ ...before, limit: 1, kinds: ["ai_msg", "ack"] })[0]?.seq ?? 0;
   };
 
   const handoffOf = (taskId: string): HandoffBody | undefined => {

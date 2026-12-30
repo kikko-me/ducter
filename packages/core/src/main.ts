@@ -258,7 +258,10 @@ export async function main(mods: BootModules = {}) {
   console.log(`[ducter] ${persona.name} is up at ${core.url} (identity: ${source}, data: ${core.dataDir})`);
   void identity.then((src) => src !== "default" && console.log(`[ducter] identity loaded from ${src}`));
   // What the start queued runs now; the window closes once the loop has had a few seconds to itself.
-  setTimeout(() => void startWatch.done(), 3000).unref?.();
+  setTimeout(() => {
+    core.started();
+    void startWatch.done();
+  }, 3000).unref?.();
 
   // D524: on Linux, a task's heavy child goes before the home when memory runs out, and why is on record.
   const memoryWatch = startMemoryWatch({ dataDir: core.dataDir, shed: () => core.shedCaches() });

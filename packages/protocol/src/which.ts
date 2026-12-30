@@ -1,11 +1,37 @@
 // D363: a command on PATH as it is now. Bun.which reads the PATH the process started with and
 // never sees a later `process.env.PATH = …` (Bun 1.4.4, research/132), so a worker that widens its
 // PATH to the person's own agent folders (core agent-path.ts) must ask with it.
+import { existsSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { envGet } from "./os-env.ts";
 
 export function whichNow(cmd: string, env: Record<string, string | undefined> = process.env): string | null {
   // Windows spells it Path: env.PATH alone is undefined, and every command Ducter looks up fails.
   return Bun.which(cmd, { PATH: envGet(env, "PATH") ?? "" });
+}
+
+const CUA_APP_BIN = "/Applications/CuaDriver.app/Contents/MacOS/cua-driver";
+const real = (p: string) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+/** A home whose data is in a temporary folder is somebody's trial or test. */
+export function trialHome(dataDir: string | undefined): boolean {
+  if (!dataDir) return false;
+  const temps = [tmpdir(), "/tmp", "/private/tmp"].flatMap((d) => [d, real(d)]).map((d) => `${d.replace(/\/+$/, "")}/`);
+  return [dataDir, real(dataDir)].some((p) => temps.some((t) => p.startsWith(t)));
+}
+/**
+ * The computer-use driver on this computer: named, on PATH, or its Mac app. A home in a temporary folder has none unless it is
+ * named (DUCTER_CUA_DRIVER): each such home started a driver of its own that stayed after it (137 of them on 2026-12-30).
+ */
+export function cuaDriverBin(env: Record<string, string | undefined> = process.env, which: (c: string) => string | null = (c) => whichNow(c, env), dataDir = env.DUCTER_DATA_DIR): string | undefined {
+  if (env.DUCTER_CUA_DRIVER) return env.DUCTER_CUA_DRIVER;
+  if (trialHome(dataDir)) return undefined;
+  return which("cua-driver") || (existsSync(CUA_APP_BIN) ? CUA_APP_BIN : undefined);
 }
 
 /**
