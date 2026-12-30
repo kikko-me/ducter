@@ -22,7 +22,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { spoken } from "./format.ts";
 import { title } from "./store.ts";
-import { actualScaleOf, levelNext, navigatorEye, nextRotation, rotatedSize, showNavigator, stageClickCloses, stagePress, viewerCommand, viewerKey, viewerLevel, zoomLimit, picturesIn } from "./media-keys.ts";
+import { actualScaleOf, levelNext, navigatorEye, nextRotation, rotatedSize, showNavigator, clickZoom, pullLetsGo, stageClick, stagePress, viewerCommand, viewerKey, viewerLevel, zoomLimit, picturesIn } from "./media-keys.ts";
 import { decode, draw, flights, localOf, type Pic, type ViewCtx } from "./media-up.ts";
 import { aliasGlimpse, FileBadge, FileCard, fileGroups, FileSet } from "./filecard.tsx";
 import { MemKeep } from "./mem-keep.tsx";
@@ -227,7 +227,7 @@ export function MediaBlock({ media, pics, side, ctx }: { media?: MediaRef[]; pic
   if (!shown.length && !files.length && !sending.length) return null;
   return (
     <div class={`media on-${side}`}>
-      <Pictures items={shown} side={side} onOpen={(s, el) => s.ref && openViewer(ctx, s.ref, el)} />
+      <Pictures items={shown} side={side} onOpen={(s, el) => s.ref && openViewer(ctx, s.ref, el, media)} />
       {fileGroups(files).map((set) => {
         const m = set[0]!;
         const card = set.length > 1 ? <FileSet files={set} /> : <FileCard m={m} />;
@@ -428,12 +428,21 @@ function picturesOf(ctx: ViewCtx): MediaRef[] {
   return out;
 }
 
-export function openViewer(ctx: ViewCtx, m: MediaRef, el?: HTMLElement) {
+/** Opens the viewer on m among the pictures of its place. `own` is what it was shown with. */
+export function openViewer(ctx: ViewCtx, m: MediaRef, el?: HTMLElement, own: MediaRef[] = [m]) {
   let items = picturesOf(ctx);
-  if (!items.some((x) => x.id === m.id)) items = [m];
+  // D1243: this device may hold only the latest part of a history: what m was shown with then stands first.
+  if (!items.some((x) => x.id === m.id)) {
+    const ids = new Set(own.map((x) => x.id));
+    items = [...own.filter(isImage), ...items.filter((x) => !ids.has(x.id))];
+  }
   A.viewer = { items, index: Math.max(0, items.findIndex((x) => x.id === m.id)), ctx, ...(el ? { from: el.getBoundingClientRect() } : {}) };
   A.changed();
 }
+
+/** The size of a picture that came without one (a file a link named), once it is drawn. */
+const measured = new Map<string, { w: number; h: number }>();
+const sizeKnown = (m: MediaRef) => (m.w && m.h ? { w: m.w, h: m.h } : measured.get(m.id));
 
 /** The rect a picture of w × h takes when it fits the stage. */
 function fitRect(w: number, h: number, stage: DOMRect): { x: number; y: number; w: number; h: number } {
@@ -466,8 +475,9 @@ function taskTitle(id: string): string {
 const SLIDE_GAP = 24;
 
 /** A picture of the strip: the full one over its tile rendition (or the preview) while it comes. */
-function Slide({ m, stage, k, current, imgRef, z, pull, still, rot }: { m: MediaRef; stage?: DOMRect; k: number; current: boolean; imgRef?: { current: HTMLImageElement | null }; z: { s: number; x: number; y: number }; pull: number; still: boolean; rot: number }) {
-  const f = stage ? fitRect(m.w ?? 1, m.h ?? 1, stage) : undefined;
+function Slide({ m, stage, k, current, imgRef, z, pull, still, rot, onSize }: { onSize: () => void; m: MediaRef; stage?: DOMRect; k: number; current: boolean; imgRef?: { current: HTMLImageElement | null }; z: { s: number; x: number; y: number }; pull: number; still: boolean; rot: number }) {
+  const size = sizeKnown(m);
+  const f = stage && size ? fitRect(size.w, size.h, stage) : undefined;
   const under = localOf.get(m.id) ?? (m.thumb ? mediaUrl(m.thumb) : undefined);
   const bg = [under && `url("${under}")`, m.preview && `url("${m.preview}")`].filter(Boolean).join(", ");
   const W = stage?.width ?? innerWidth;
@@ -481,8 +491,12 @@ function Slide({ m, stage, k, current, imgRef, z, pull, still, rot }: { m: Media
         alt={m.name ?? t("media.image")}
         draggable={false}
         decoding="async"
+        onLoad={(e) => {
+          const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+          if (!size && w && h) measured.set(m.id, { w, h }), onSize();
+        }}
         style={{
-          ...(f ? { width: `${f.w}px`, height: `${f.h}px` } : {}),
+          ...(f ? { width: `${f.w}px`, height: `${f.h}px` } : { maxWidth: "100%", maxHeight: "100%" }),
           ...(bg ? { backgroundImage: bg } : {}),
           ...(current ? { transform: `translate(${z.x}px, ${z.y + pull}px) rotate(${rot}deg) scale(${z.s * (pull > 0 ? Math.max(0.72, 1 - pull / 900) : 1)})` } : {}),
           transition: still ? "none" : undefined,
@@ -549,9 +563,14 @@ export function Viewer() {
   const v = A.viewer;
   const stage = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
-  const [z, setZ] = useState({ s: 1, x: 0, y: 0 });
+  const [z, putZ] = useState({ s: 1, x: 0, y: 0 });
   // The strip's sideways pull (a swipe, or the slide to the next) and the pull down to close.
-  const [drag, setDrag] = useState({ x: 0, y: 0 });
+  const [drag, putDrag] = useState({ x: 0, y: 0 });
+  // Both as they are now: fingers come faster than the frames they are drawn in.
+  const zNow = useRef(z);
+  const dragNow = useRef(drag);
+  const setZ = (n: typeof z) => putZ((zNow.current = n));
+  const setDrag = (n: typeof drag) => putDrag((dragNow.current = n));
   const [anim, setAnim] = useState(false);
   const [closing, setClosing] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -563,7 +582,7 @@ export function Viewer() {
   const [, setTick] = useState(0);
   const index = v?.index ?? 0;
   const m = v?.items[index];
-  const sliding = useRef(false);
+  const sliding = useRef<{ timer: number; to: number } | undefined>(undefined);
   const inertia = useRef(0);
   const fadeTimer = useRef<number | undefined>(undefined);
   const overTools = useRef(false);
@@ -609,7 +628,7 @@ export function Viewer() {
     setClosing(true);
     if (!el || reduced() || !to || !st || to.bottom < 0 || to.top > innerHeight || !m) return void setTimeout(done, reduced() ? 0 : ms("--t-fast", 120) + 60);
     // Back into its tile: the picture as it is now (zoomed, pulled) to the tile's crop.
-    const f = fitRect(m.w ?? 1, m.h ?? 1, st);
+    const f = fitRect(sizeKnown(m)?.w ?? 1, sizeKnown(m)?.h ?? 1, st);
     const now = getComputedStyle(el).transform;
     const pose = tilePose(to, f, 18);
     // The tile waits empty while its picture comes home (one picture, never two).
@@ -631,26 +650,31 @@ export function Viewer() {
   };
   /** D286: slide to the next (d = 1) or the previous picture: the strip moves, then the index. */
   const slide = (d: number) => {
-    if (!v || sliding.current) return;
-    const to = index + d;
+    if (!v) return;
+    landed(); // a step while the last one still slides: that one is there, this one goes on
+    const to = v.index + d;
     if (to < 0 || to >= v.items.length) {
       // At an end: a small give, and back.
-      if (reduced()) return;
+      if (reduced()) return setDrag({ x: 0, y: 0 });
       setAnim(true);
       setDrag({ x: -d * 28, y: 0 });
-      setTimeout(() => setDrag({ x: 0, y: 0 }), ms("--t-fast", 120) + 30);
+      setTimeout(() => !start.current && setDrag({ x: 0, y: 0 }), ms("--t-fast", 120) + 30);
       return;
     }
     if (reduced()) return go(to);
     const W = stageRect()?.width ?? innerWidth;
-    sliding.current = true;
     setAnim(true);
     setDrag({ x: -d * (W + SLIDE_GAP), y: 0 });
-    setTimeout(() => {
-      sliding.current = false;
-      setAnim(false);
-      go(to);
-    }, ms("--t-med", 320) - 40);
+    sliding.current = { to, timer: window.setTimeout(landed, ms("--t-med", 320) - 40) };
+  };
+  /** The strip has come to the picture it slides to (at once, when a finger or a key comes first). */
+  const landed = () => {
+    const s = sliding.current;
+    if (!s) return;
+    clearTimeout(s.timer);
+    sliding.current = undefined;
+    setAnim(false);
+    go(s.to);
   };
 
   // Grows out of the tile it was opened from (a shared element, clipped to the tile's crop and
@@ -673,7 +697,7 @@ export function Viewer() {
     setTick((n) => n + 1);
     const r = () => setTick((n) => n + 1);
     addEventListener("resize", r);
-    return () => (removeEventListener("resize", r), cancelAnimationFrame(inertia.current));
+    return () => (removeEventListener("resize", r), cancelAnimationFrame(inertia.current), clearTimeout(sliding.current?.timer), clearTimeout(tapTimer.current), clearTimeout(wheelX.current.back));
   }, []);
 
   // D842: the tools are there when it opens, and go quiet after a moment.
@@ -704,20 +728,24 @@ export function Viewer() {
     return () => removeEventListener("keydown", k);
   });
 
-  // Pinch, double-tap, swipe sideways, swipe down, pan with a fling: one set of pointers.
+  // Pinch, double-tap, swipe sideways, swipe down, pan with a fling: one set of pointers. `start` is where
+  // the fingers that are down now began (again when one is added or lifted, so nothing jumps); `press` the
+  // whole press, from the first finger to the last.
   const pts = useRef(new Map<number, { x: number; y: number }>());
-  const start = useRef<{ d: number; s: number; cx: number; cy: number; x: number; y: number; px: number; py: number; t: number } | null>(null);
+  const start = useRef<{ d: number; cx: number; cy: number; s: number; x: number; y: number } | null>(null);
+  const press = useRef({ px: 0, py: 0, t: 0, moved: 0, axis: "" as "" | "x" | "y" | "none", pinched: false });
   const vel = useRef({ x: 0, y: 0, t: 0, lx: 0, ly: 0 });
   const lastTap = useRef(0);
-  const wheelX = useRef({ sum: 0, t: 0 });
+  const wheelX = useRef<{ sum: number; t: number; back?: number }>({ sum: 0, t: 0 });
   if (!v || !m) return null;
   const st = stage.current?.getBoundingClientRect();
   const W = st?.width ?? innerWidth;
   const H = st?.height ?? innerHeight;
-  const fitted = st ? fitRect(m.w ?? 1, m.h ?? 1, st) : undefined;
+  const size = sizeKnown(m) ?? { w: 1, h: 1 };
+  const fitted = st ? fitRect(size.w, size.h, st) : undefined;
   // D842: actual size is 1 picture pixel to 1 device pixel; a quarter turn swaps the box.
   const dpr = typeof devicePixelRatio !== "undefined" ? devicePixelRatio : 1;
-  const pic = rotatedSize(m.w ?? 1, m.h ?? 1, rot);
+  const pic = rotatedSize(size.w, size.h, rot);
   const bbox = fitted ? (rot === 90 || rot === 270 ? { w: fitted.h, h: fitted.w } : { w: fitted.w, h: fitted.h }) : undefined;
   const actual = bbox ? actualScaleOf(pic.w, bbox.w, dpr) : 1;
   const maxZoom = zoomLimit(actual);
@@ -784,12 +812,11 @@ export function Viewer() {
       x *= 0.92;
       y *= 0.92;
       let stop = Math.abs(x) < 0.4 && Math.abs(y) < 0.4;
-      setZ((o) => {
-        const n = clamp({ s: o.s, x: o.x + x, y: o.y + y });
-        if (n.x !== o.x + x) x = 0;
-        if (n.y !== o.y + y) y = 0;
-        return n;
-      });
+      const o = zNow.current;
+      const n = clamp({ s: o.s, x: o.x + x, y: o.y + y });
+      if (n.x !== o.x + x) x = 0;
+      if (n.y !== o.y + y) y = 0;
+      setZ(n);
       if (!stop) inertia.current = requestAnimationFrame(step);
     };
     inertia.current = requestAnimationFrame(step);
@@ -822,21 +849,33 @@ export function Viewer() {
     e.stopPropagation();
   };
 
+  /** The fingers down now, from here on. */
+  const begin = () => {
+    const p = [...pts.current.values()];
+    const z0 = zNow.current;
+    start.current = {
+      cx: p.reduce((a, b) => a + b.x, 0) / p.length,
+      cy: p.reduce((a, b) => a + b.y, 0) / p.length,
+      d: p.length > 1 ? Math.hypot(p[0]!.x - p[1]!.x, p[0]!.y - p[1]!.y) : 0,
+      ...z0,
+    };
+  };
+  const toFit = () => (setAnim(true), setDrag({ x: 0, y: 0 }), setZ({ s: 1, x: 0, y: 0 }));
   const onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
     cancelAnimationFrame(inertia.current);
-    if (sliding.current) return;
+    landed();
     if (e.pointerType !== "touch") showTools();
     setAnim(false);
-    if (stagePress(z.s, e.button) === "pan") setDragging(true);
-    const target = e.target as HTMLElement;
-    bare.current = { on: target === e.currentTarget || target.classList.contains("v-slide"), moved: 0 };
+    if (stagePress(zNow.current.s, e.button) === "pan") setDragging(true);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (!pts.current.size) {
+      const target = e.target as HTMLElement;
+      bare.current = { on: target === e.currentTarget || target.classList.contains("v-slide"), moved: 0 };
+      press.current = { px: e.clientX, py: e.clientY, t: Date.now(), moved: 0, axis: "", pinched: false };
+    }
     pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const p = [...pts.current.values()];
-    const cx = p.reduce((a, b) => a + b.x, 0) / p.length;
-    const cy = p.reduce((a, b) => a + b.y, 0) / p.length;
-    const d = p.length > 1 ? Math.hypot(p[0]!.x - p[1]!.x, p[0]!.y - p[1]!.y) : 0;
-    start.current = { d, s: z.s, cx, cy, x: z.x, y: z.y, px: e.clientX, py: e.clientY, t: Date.now() };
+    begin();
     vel.current = { x: 0, y: 0, t: performance.now(), lx: e.clientX, ly: e.clientY };
   };
   const onMove = (e: PointerEvent) => {
@@ -845,88 +884,118 @@ export function Viewer() {
     pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const p = [...pts.current.values()];
     const s0 = start.current;
+    const g = press.current;
     const now = performance.now();
-    const dt = Math.max(1, now - vel.current.t);
-    vel.current = { x: (e.clientX - vel.current.lx) / dt, y: (e.clientY - vel.current.ly) / dt, t: now, lx: e.clientX, ly: e.clientY };
+    const dt = now - vel.current.t;
+    if (dt >= 4) vel.current = { x: (e.clientX - vel.current.lx) / dt, y: (e.clientY - vel.current.ly) / dt, t: now, lx: e.clientX, ly: e.clientY };
+    g.moved = bare.current.moved = Math.max(g.moved, Math.hypot(e.clientX - g.px, e.clientY - g.py));
     if (p.length > 1 && s0.d) {
-      const d = Math.hypot(p[0]!.x - p[1]!.x, p[0]!.y - p[1]!.y);
-      const s = Math.max(1, Math.min(maxZoom, (s0.s * d) / s0.d));
-      setZ(clamp(zoomAt({ s: s0.s, x: s0.x, y: s0.y }, s, s0.cx, s0.cy)));
-      return;
+      // Two fingers hold the picture: it grows, shrinks and moves with them. Under the fit it gives.
+      g.pinched = true;
+      const mx = (p[0]!.x + p[1]!.x) / 2 - s0.cx;
+      const my = (p[0]!.y + p[1]!.y) / 2 - s0.cy;
+      const s = (s0.s * Math.hypot(p[0]!.x - p[1]!.x, p[0]!.y - p[1]!.y)) / s0.d;
+      setDrag({ x: 0, y: 0 });
+      if (s < 1) return setZ({ s: Math.max(0.4, s), x: mx, y: my });
+      const at = zoomAt(s0, s, s0.cx, s0.cy);
+      return setZ(clamp({ s: at.s, x: at.x + mx, y: at.y + my }));
     }
-    const dx = e.clientX - s0.px;
-    const dy = e.clientY - s0.py;
-    if (z.s > 1.01) {
+    const dx = e.clientX - s0.cx;
+    const dy = e.clientY - s0.cy;
+    const neighbour = (x: number) => (x > 0 ? v.index > 0 : v.index < v.items.length - 1);
+    const s = zNow.current.s;
+    if (s > 1.01) {
       setDragging(true);
-      const b = bounds(z.s);
-      return setZ({ s: z.s, x: give(s0.x + dx, b.x), y: give(s0.y + dy, b.y) });
+      const b = bounds(s);
+      const x = s0.x + dx;
+      const y = give(s0.y + dy, b.y);
+      const over = x > b.x ? x - b.x : x < -b.x ? x + b.x : 0;
+      // On touch, past the picture's own edge the next one comes in, as it does at the fit.
+      const on = over && e.pointerType === "touch" && !g.pinched && neighbour(over);
+      setDrag({ x: on ? over : 0, y: 0 });
+      return setZ({ s, x: on ? x - over : give(x, b.x), y });
     }
-    // At fit: sideways pulls the strip (the next picture peeks in; an end gives a little), down closes.
-    if (Math.abs(dy) > Math.abs(dx) && dy > 0) return setDrag({ x: 0, y: dy });
-    const end = (dx > 0 && index === 0) || (dx < 0 && index === v.items.length - 1);
-    setDrag({ x: end ? dx * 0.3 : dx, y: 0 });
+    if (g.pinched) return;
+    // At fit: sideways pulls the strip (the next picture peeks in; an end gives a little), down closes. A
+    // press keeps the way it set out on.
+    if (!g.axis && g.moved > 6) g.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : dy > 0 ? "y" : "none";
+    if (g.axis === "y") setDrag({ x: 0, y: Math.max(0, dy) });
+    else if (g.axis === "x") setDrag({ x: neighbour(dx) ? dx : dx * 0.3, y: 0 });
   };
   const onUp = (e: PointerEvent) => {
-    const s0 = start.current;
+    if (!pts.current.delete(e.pointerId)) return;
+    if (pts.current.size) return begin(); // one finger lifted: the others go on from here
     setDragging(false);
-    pts.current.delete(e.pointerId);
-    if (pts.current.size) return;
     start.current = null;
-    if (!s0) return;
-    const moved = Math.hypot(e.clientX - s0.px, e.clientY - s0.py);
-    bare.current.moved = moved;
-    const quick = Date.now() - s0.t < 250;
-    if (moved < 8 && quick) {
-      // A double tap zooms in where it was tapped, or back to fit.
+    const g = press.current;
+    const at = { index: v.index, count: v.items.length };
+    const o = zNow.current;
+    const pulled = dragNow.current;
+    // A finger that came to rest before it lifted has no speed left.
+    const speed = performance.now() - vel.current.t < 80 ? vel.current : { x: 0, y: 0 };
+    if (e.type === "pointercancel") return setAnim(true), setDrag({ x: 0, y: 0 }), setZ(o.s < 1 ? { s: 1, x: 0, y: 0 } : clamp(o));
+    if (g.pinched && o.s < 1) return o.s < 0.75 ? close() : toFit();
+    if (g.moved < 8 && !g.pinched) {
+      if (bare.current.on) return setDrag({ x: 0, y: 0 }); // onClick answers it
       const double = Date.now() - lastTap.current < 300;
-      if (double) {
-        lastTap.current = 0;
-        clearTimeout(tapTimer.current);
-        setAnim(true);
-        setZ(z.s > 1.01 ? { s: 1, x: 0, y: 0 } : clamp(zoomAt(z, 2.5, e.clientX, e.clientY)));
+      lastTap.current = double ? 0 : Date.now();
+      if (e.pointerType === "mouse") {
+        // D1243: a click zooms in where it is, as the cursor says, and back; a double click is its first click.
+        if (!double) o.s > 1.01 ? toFit() : applyZoom(clickZoom(actual), e.clientX, e.clientY);
         return;
       }
-      lastTap.current = Date.now();
+      if (Date.now() - g.t > 250) return;
+      if (double) {
+        // A double tap zooms in where it was tapped, or back to fit.
+        clearTimeout(tapTimer.current);
+        return o.s > 1.01 ? toFit() : applyZoom(2.5, e.clientX, e.clientY);
+      }
       // D842: on touch a tap on the picture shows or hides the tools and the foot bar together
       // (after the double tap's window, so a second tap still zooms instead).
-      if (e.pointerType === "touch") tapTimer.current = window.setTimeout(() => (setTools(true), setChrome((c) => !c)), 260);
+      tapTimer.current = window.setTimeout(() => (setTools(true), setChrome((c) => !c)), 260);
       return;
     }
-    if (z.s > 1.01) {
+    const d = pullLetsGo(pulled.x, speed.x, W, at);
+    if (d && (o.s > 1.01 || g.axis === "x")) return slide(d);
+    if (o.s > 1.01) {
       // A pan lets go with its speed, and comes back inside the edges.
-      const c = clamp(z);
-      if (c.x !== z.x || c.y !== z.y) return setAnim(true), setZ(c);
-      if (!reduced() && performance.now() - vel.current.t < 80) fling(vel.current.x, vel.current.y);
+      const c = clamp(o);
+      if (c.x !== o.x || c.y !== o.y || pulled.x) return setAnim(true), setDrag({ x: 0, y: 0 }), setZ(c);
+      if (!reduced() && !g.pinched && (speed.x || speed.y)) fling(speed.x, speed.y);
       return;
     }
-    const fast = quick && moved > 40;
-    if (drag.y > 110 || (fast && drag.y > 40)) return close();
+    if (g.axis === "y" && (pulled.y > 110 || (pulled.y > 30 && speed.y > 0.4))) return close();
     setAnim(true);
-    if ((drag.x < -W * 0.18 || (fast && drag.x < -40)) && index < v.items.length - 1) return slide(1);
-    if ((drag.x > W * 0.18 || (fast && drag.x > 40)) && index > 0) return slide(-1);
     setDrag({ x: 0, y: 0 });
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     cancelAnimationFrame(inertia.current);
-    setAnim(false);
     showTools();
+    const o = zNow.current;
     if (e.ctrlKey || e.metaKey) {
       // A trackpad pinch (or ⌘ and the wheel): zoom where the pointer is.
-      const s = Math.max(1, Math.min(maxZoom, z.s * Math.exp(-e.deltaY / 100)));
-      return setZ(clamp(zoomAt(z, s, e.clientX, e.clientY)));
+      setAnim(false);
+      return setZ(clamp(zoomAt(o, Math.max(1, o.s * Math.exp(-e.deltaY / 100)), e.clientX, e.clientY)));
     }
-    if (z.s > 1.01) return setZ(clamp({ s: z.s, x: z.x - e.deltaX, y: z.y - e.deltaY }));
-    // At fit, a sideways two-finger swipe steps through the pictures.
+    if (o.s > 1.01) return setAnim(false), setZ(clamp({ s: o.s, x: o.x - e.deltaX, y: o.y - e.deltaY }));
+    // At fit, a sideways two-finger swipe pulls the strip and steps, once per swipe.
+    const w = wheelX.current;
     const now = Date.now();
-    if (now - wheelX.current.t > 400) wheelX.current.sum = 0;
-    wheelX.current.t = now;
-    wheelX.current.sum += e.deltaX;
-    if (Math.abs(wheelX.current.sum) > 80 && !sliding.current) {
-      const d = wheelX.current.sum > 0 ? 1 : -1;
-      wheelX.current.sum = -1e6 * d; // one step per swipe
-      slide(d);
+    if (now - w.t > 400) w.sum = 0;
+    w.t = now;
+    if (v.items.length < 2 || sliding.current || Math.abs(w.sum) > 1e5) return;
+    w.sum += e.deltaX;
+    clearTimeout(w.back);
+    if (Math.abs(w.sum) > 80) {
+      const d = w.sum > 0 ? 1 : -1;
+      w.sum = -1e6 * d;
+      return slide(d);
     }
+    if (reduced()) return;
+    setAnim(false);
+    setDrag({ x: -w.sum, y: 0 });
+    w.back = window.setTimeout(() => ((w.sum = 0), setAnim(true), setDrag({ x: 0, y: 0 })), 140);
   };
 
   const full = mediaUrl(m);
@@ -995,7 +1064,7 @@ export function Viewer() {
       aria-label={t("media.viewer", index + 1, v.items.length)}
       onPointerMove={(e) => e.pointerType !== "touch" && showTools()}
     >
-      <div class="scrim" style={{ opacity: dim }} onClick={close} />
+      <div class="scrim" style={{ opacity: dim }} onClick={() => (zoomed ? toFit() : close())} />
       <ViewerTop dim={dim} index={index} count={v.items.length} close={close} />
       <div
         class={`stage${zoomed ? " can-pan" : ""}${zoomed && dragging ? " panning" : ""}`}
@@ -1005,11 +1074,15 @@ export function Viewer() {
         onPointerUp={onUp as any}
         onPointerCancel={onUp as any}
         onWheel={onWheel as any}
-        onClick={() => stageClickCloses(bare.current.on, bare.current.moved, z.s) && Math.abs(drag.x) < 4 && close()}
+        onClick={() => {
+          const to = stageClick(bare.current.on, bare.current.moved, z.s);
+          if (to === "fit") toFit();
+          else if (to === "close") close();
+        }}
       >
         <div class={`v-strip${still ? " still" : ""}`} style={{ transform: `translateX(${drag.x}px)` }}>
           {near.map(({ k, r }) => (
-            <Slide key={r.id} m={r} k={k} stage={st} current={k === 0} {...(k === 0 ? { imgRef: img } : {})} z={z} pull={k === 0 ? drag.y : 0} still={still} rot={k === 0 ? rot : 0} />
+            <Slide key={r.id} m={r} k={k} stage={st} current={k === 0} {...(k === 0 ? { imgRef: img } : {})} z={z} pull={k === 0 ? drag.y : 0} still={still} rot={k === 0 ? rot : 0} onSize={() => setTick((n) => n + 1)} />
           ))}
         </div>
       </div>

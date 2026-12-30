@@ -11,7 +11,9 @@ import {
   nextRotation,
   rotatedSize,
   showNavigator,
-  stageClickCloses,
+  clickZoom,
+  pullLetsGo,
+  stageClick,
   stagePress,
   viewerCommand,
   viewerLevel,
@@ -144,20 +146,31 @@ describe("the hand: which press pans, and which click closes", () => {
     expect(stagePress(0.6, 0)).toBe("strip");
     expect(stagePress(2.5, 2)).toBe("none");
   });
-  test("a click closes only from the bare stage beside the picture, unmoved, at the fit", () => {
+  test("a click beside the picture makes it smaller: back to the fit, then away; a drag is no click", () => {
     // The stage holds the pointer, so a click on the picture lands on the stage too: it must not close.
-    expect(stageClickCloses(false, 0, 1)).toBe(false);
-    expect(stageClickCloses(true, 0, 1)).toBe(true);
-    // A drag at the fit never closes, wherever it started.
-    expect(stageClickCloses(true, 40, 1)).toBe(false);
-    expect(stageClickCloses(false, 40, 1)).toBe(false);
-    // Zoomed, a click is the hand's.
-    expect(stageClickCloses(true, 0, 2)).toBe(false);
+    expect(stageClick(false, 0, 1)).toBeUndefined();
+    expect(stageClick(true, 0, 1)).toBe("close");
+    expect(stageClick(true, 0, 2)).toBe("fit");
+    expect(stageClick(true, 40, 1)).toBeUndefined();
+    expect(stageClick(true, 40, 2)).toBeUndefined();
+  });
+  test("a click zooms to the picture's own pixels where those are larger, never past four times", () => {
+    expect([clickZoom(0.8), clickZoom(1.2), clickZoom(2), clickZoom(9)]).toEqual([2.5, 2.5, 2, 4]);
+  });
+  test("a pull lets go by how far or how quick, never past an end or against its way", () => {
+    const mid = { index: 1, count: 3 };
+    expect(pullLetsGo(-100, 0, 390, mid)).toBe(1);
+    expect(pullLetsGo(100, 0, 390, mid)).toBe(-1);
+    expect(pullLetsGo(-40, 0, 390, mid)).toBe(0);
+    expect(pullLetsGo(-40, -0.8, 390, mid)).toBe(1);
+    expect(pullLetsGo(-100, 0.8, 390, mid)).toBe(0); // turned back
+    expect(pullLetsGo(-200, -1, 390, { index: 2, count: 3 })).toBe(0);
+    expect(pullLetsGo(200, 1, 390, { index: 0, count: 3 })).toBe(0);
   });
   test("the stage routes its presses through them, and the navigator keeps its own", () => {
     const media = src("media.tsx");
-    expect(media).toContain("stagePress(z.s, e.button)");
-    expect(media).toContain("stageClickCloses(bare.current.on, bare.current.moved, z.s)");
+    expect(media).toContain("stagePress(zNow.current.s, e.button)");
+    expect(media).toContain("stageClick(bare.current.on, bare.current.moved, z.s)");
     expect(media).toMatch(/navDown = \(e: PointerEvent\) => \{\s*e\.stopPropagation\(\)/);
   });
 });

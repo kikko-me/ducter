@@ -9,7 +9,7 @@
 // client's own fetch (the same keyed path the pictures use), the first FILE_VIEW_BYTES of a text,
 // cut at a whole line; Save a copy takes the whole file to this device (the share sheet on a
 // phone, a download elsewhere), never by sending the person to the home's address.
-import { ANY_FILE, EXT_OF, FILE_VIEW_BYTES, FILE_VIEW_ROWS, fileLinkName, fileView, lookKind, pageReachesOut, pagesRef, parseTable, sizeWords, tableSep, viewText, type FileLook, type FileOpenError, type MediaRef } from "@ducter/protocol";
+import { ANY_FILE, EXT_OF, FILE_VIEW_BYTES, FILE_VIEW_ROWS, fileLinkName, fileView, isImage, lookKind, pageReachesOut, pagesRef, parseTable, sizeWords, tableSep, viewText, type FileLook, type FileOpenError, type MediaRef } from "@ducter/protocol";
 import { askFile, fileLinkSender } from "./filelink-ask.ts";
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -21,6 +21,7 @@ import { findAll, rangeOf, textMap } from "./fileview-find.ts";
 import { PdfBody } from "./fileview-pdf.tsx";
 import { PageBody, textWaits } from "./page-frame.tsx";
 import { fileLook, mediaFetch } from "./media-fresh.ts";
+import { openViewer } from "./media.tsx";
 import { Player, primePlay } from "./player.tsx";
 import { title } from "./store.ts";
 import { Facts, IconBtn } from "./controls.tsx";
@@ -47,6 +48,16 @@ let linkSeq = 0;
 /** D1093: the file each link opened last, by the task it was tapped in and its path. */
 const linkedLast = new Map<string, MediaRef>();
 
+/** D1243: a linked picture opens where every picture does, among its task's own (the Mac's too). */
+function showFile(ref: MediaRef, taskId?: string) {
+  A.fileView = undefined;
+  A.viewer = undefined;
+  if (isImage(ref)) return openViewer(taskId ? { kind: "task", taskId } : { kind: "conv" }, ref);
+  A.fileView = { ref };
+  A.changed();
+}
+const shows = (id: string) => A.fileView?.ref.id === id || A.viewer?.items[A.viewer.index]?.id === id;
+
 /**
  * Opens the file a link names: the home reads it from the task's own folders on the computer it
  * works on and keeps a copy, and the viewer opens on that. Until it answers the sheet says
@@ -62,21 +73,18 @@ export function openFileLink(path: string, taskId?: string) {
     // a newer copy replaces it (a file's id is its contents). A computer away leaves the copy shown;
     // a file gone or no longer Ducter's to open says so.
     A.fileLink = undefined;
-    A.fileView = { ref: last };
-    A.changed();
+    showFile(last, taskId);
     askFile(path, taskId).then(
       (ref) => {
         linkedLast.set(key, ref);
-        if (linkSeq === n && ref.id !== last.id && A.fileView?.ref.id === last.id) {
-          A.fileView = { ref };
-          A.changed();
-        }
+        if (linkSeq === n && ref.id !== last.id && shows(last.id)) showFile(ref, taskId);
       },
       (e: { error?: FileOpenError; message?: string }) => {
         if (e?.error !== "missing" && e?.error !== "outside" && e?.error !== "too_big") return;
         linkedLast.delete(key);
-        if (linkSeq !== n || A.fileView?.ref.id !== last.id) return;
+        if (linkSeq !== n || !shows(last.id)) return;
         A.fileView = undefined;
+        A.viewer = undefined;
         A.fileLink = { path, n, ...(taskId ? { taskId } : {}), error: e.error };
         A.changed();
       },
@@ -91,8 +99,7 @@ export function openFileLink(path: string, taskId?: string) {
       linkedLast.set(key, ref);
       if (A.fileLink?.n !== n) return;
       A.fileLink = undefined;
-      A.fileView = { ref };
-      A.changed();
+      showFile(ref, taskId);
     },
     (e: { error?: FileOpenError; message?: string }) => {
       if (A.fileLink?.n !== n) return;

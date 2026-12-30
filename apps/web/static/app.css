@@ -9434,9 +9434,19 @@ dl.call-summary dd { margin: 0; }
 .viewer .v-step:active {
   transform: translateY(2px);
 }
+/* Gone at an end, but still there for one click too many: that is no click beside the picture (D1243). */
 .viewer .v-step:disabled {
   opacity: 0 !important;
-  pointer-events: none;
+  cursor: default;
+}
+/* With a pointer, the empty part of the bars is beside the picture too. */
+@media (hover: hover) and (pointer: fine) {
+  .viewer :is(.v-top, .v-bar) {
+    pointer-events: none;
+  }
+  .viewer :is(.v-top, .v-bar) > :is(button, .btn) {
+    pointer-events: auto;
+  }
 }
 @media (hover: hover) and (min-width: 700px) {
   .viewer .v-step {

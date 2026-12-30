@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.351 - 2026-12-30
+
+<!-- whats-new
+zh: 图片点开就是那一张，左右滑着看，点空白处就缩小
+en: Pictures open right on the one you tapped; swipe through, tap beside to shrink
+-->
+
+**Looking at pictures**
+- On the Mac, tapping a picture in a finished task's report could do nothing, or open a different picture. It now always opens
+  the one you tapped.
+- Click or tap the empty space around a picture to make it smaller: a zoomed picture goes back to fit, and one that fits goes
+  back to where it was.
+- With a mouse, click a picture to zoom in right there, and click again to go back.
+- On the Mac, swipe with two fingers to pull the next picture in, as on the phone. A zoomed picture now stays under the
+  pointer while you drag it.
+- On the phone, keep swiping past the edge of a zoomed picture to reach the next one. Lifting one finger after a pinch no
+  longer makes the picture jump, and pinching it small puts it away.
+- On the web and phone, a picture opened from a link now opens in the same viewer, with zoom and the task's other pictures.
+
 ## 0.1.350 - 2026-12-30
 
 <!-- whats-new
