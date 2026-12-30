@@ -23,6 +23,8 @@ type HandoffLine struct {
 	Outcome string      `json:"outcome,omitempty"`
 	// D628: the true world state that ended it (merged | closed); never a reminder to anyone.
 	SettledBy string `json:"settledBy,omitempty"`
+	// D1252: it waits for room under the Auto's cap, this number a day.
+	OverCap int `json:"overCap,omitempty"`
 }
 
 // HandoffReq is D616's two actions on a hand-off nobody took: take it now, or stop following it.

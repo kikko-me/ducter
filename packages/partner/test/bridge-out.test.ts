@@ -200,6 +200,42 @@ describe("S1: the result goes back to the agent that asked (J-Q7, D107)", () => 
     expect(w.replies.map((x) => x.text)).toEqual(["接了：「修 runner 测试」。做完把结果回你。", "runner 测试修好了。"]);
   }, 20_000);
 
+  test("a reply that did go while the task ran isn't the outcome either: only what went after its final report is", async () => {
+    const r: any[] = [];
+    const { partner, fc, w, tap, report } = setup(async (_i, s, n) => {
+      if (n === 0) r.push(await fc.callTool("ask", { question: "你的 terminal-claude 请我修 runner 测试。开个任务吗？", goLabel: "开任务" }));
+      if (n === 1) r.push(await fc.callTool("task_open", { title: "修 runner 测试", brief: "只动 runner 测试" }));
+      if (n === 2) s.say("runner 测试修好了。");
+      s.end();
+    });
+    await partner.checkBridge();
+    await partner.idle();
+    tap(r[0].decisionId);
+    await partner.idle();
+    fc.core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "bm-half", opId: "bo_half", state: "sent", mine: true, inReplyTo: "bm-1", text: "一半了。" } } as never);
+    report("t1");
+    await partner.idle();
+    expect(w.replies.map((x) => x.text)).toEqual(["接了：「修 runner 测试」。做完把结果回你。", "runner 测试修好了。"]);
+  }, 20_000);
+
+  test("work of the person's own that the same task had, and handed back, silences nothing owed to the agent that asked", async () => {
+    const r: any[] = [];
+    const { partner, fc, w, tap, report } = setup(async (_i, s, n) => {
+      if (n === 0) r.push(await fc.callTool("ask", { question: "你的 terminal-claude 请我修 runner 测试。开个任务吗？", goLabel: "开任务" }));
+      if (n === 1) r.push(await fc.callTool("task_open", { title: "修 runner 测试", brief: "只动 runner 测试" }));
+      if (n === 2) s.say("runner 测试修好了。");
+      s.end();
+    });
+    await partner.checkBridge();
+    await partner.idle();
+    tap(r[0].decisionId);
+    await partner.idle();
+    (fc.core as any).handoffs = { all: () => [{ handoffId: "ho_1", own: true, state: "returned", taskId: "t1", to: { helper: "x", name: "x" }, item: { kind: "text", ref: "a" }, from: {} }], open: () => [], get: () => undefined, byMessage: () => undefined, finishForTask: async () => undefined, dueUnclaimed: () => [] };
+    report("t1");
+    await partner.idle();
+    expect(w.replies.map((x) => x.text)).toEqual(["接了：「修 runner 测试」。做完把结果回你。", "runner 测试修好了。"]);
+  }, 20_000);
+
   test("the same reply twice goes out once", async () => {
     const r: any[] = [];
     const { partner, fc, w } = setup(async (_i, s) => {

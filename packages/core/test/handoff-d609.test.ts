@@ -73,6 +73,7 @@ describe("D609: one record per item", () => {
 
     // A claim by one of its tasks makes it taken; the arrival is not a second record.
     clock.advance(60_000);
+    SEED_TASK(core, "t-a", "接手 mem#11393");
     claim(core, h.id, (mail[0]!.body as Bodies["bridge_msg"]).messageId, "t-a");
     expect(core.handoffs.ofHelper(h.id)[0]).toMatchObject({ state: "taken", taskId: "t-a" });
     // D609: the helper's page carries the facts the views group; the task's card carries its line.
@@ -94,7 +95,7 @@ describe("D609: one record per item", () => {
     stops.push(() => core.stop());
     const { helper: h, keep } = helper(core);
     SEED_TASK(core, "t-wait", "等接手的任务");
-    const r = core.handoffs.giveLocal({ helper: h, text: "请接手 nowledge-co/mem#11441", fromTask: "t-wait", fromTaskTitle: "修 Plus 年额卡", fromName: "Ducter" });
+    const r = core.handoffs.giveLocal({ helper: h, text: "请接手 nowledge-co/mem#11441", fromTask: "t-wait", fromTaskTitle: "修 Plus 年额卡", fromName: "Ducter", outside: ["web"] }); // not the person's words: the partner's turn takes it (D1252)
     const id = r.handoff.handoffId;
     const before = core.log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 99 }).length;
     const woke = core.handoffs.wake(id)!;

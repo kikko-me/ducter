@@ -45,7 +45,7 @@ import { openLog, type SqliteLog } from "./log.ts";
 import { createMcpHub, type CoreMcpHub } from "./mcp.ts";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
 import { DEFAULT_IDENTITY, otherIdentity, type Persona } from "./persona.ts";
-import { createRegistry, isActive, type CoreRegistry } from "./registry.ts";
+import { createRegistry, isActive, neverStarted, type CoreRegistry } from "./registry.ts";
 import { createMarks, createPast } from "./past.ts";
 import { importInto } from "./imports/service.ts";
 import { createImportSources } from "./imports/sources.ts";
@@ -153,7 +153,7 @@ import { createRouteRead } from "./route-read.ts";
 import { createHoldings, HOLDINGS_EVERY_MS, type Holdings } from "./holdings.ts";
 import { createCloseLoopRepair } from "./close-loop-repair.ts";
 import { isHelperWork } from "@ducter/protocol/src/helpers.ts";
-import { helperQuestions } from "@ducter/protocol/src/handoff.ts";
+import { HANDOFF_TERMINAL, helperQuestions } from "@ducter/protocol/src/handoff.ts";
 import { keepWordsAsk } from "./auto-words.ts";
 import { createKeeps, dutyOf, keepBriefAsk, keepEndAsk, keepMovingAsk, keepRoundAsk, keepRulesAsk, nextRoundLine, registerKeepTools, type Keeps } from "./keeps.ts";
 import { keepExampleJudge, keepExamplePicker } from "./keep-examples.ts";
@@ -200,6 +200,7 @@ import { openApps, type AppsStore } from "./apps.ts";
 import { appIconResponse } from "./app-icon.ts";
 import { APP_DATA_SCHEMA, createAppFill, unreadKeys } from "./app-fill.ts";
 import { autoWhere } from "./auto-where.ts";
+import { createAutoTake } from "./auto-take.ts";
 import { computerBy } from "@ducter/protocol/src/where.ts";
 import { writeGatePin } from "@ducter/protocol/src/gate-pin.ts";
 import { createLoadout, isRuleHint, registerRuleTools, registerSwitchTool, registerBrainSwitchTool, registerNewTasksTool, type Loadout } from "./loadout.ts";
@@ -1664,6 +1665,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // any other old message (its claim, its outcome) is new work.
     if (b.direction === "out" && b.by === "task" && b.taskId && b.messageId && helperIndex.tasks.has(b.taskId)) helperIndex.questions.add(b.messageId);
     // D883: a bound channel's item the home took itself ("auto") is work it took too.
+    // D1252: so is what the person's own hand over.
     if (isHelperWork(b, helperIndex.questions) || (b.direction === "in" && b.state === "auto")) helperIndex.ins.push({ helper: b.helper, at: Date.parse(e.ts) });
   };
   for (const e of log.read({ kinds: ["task_owner"], limit: 5000 })) indexHelper(e);
@@ -2519,8 +2521,43 @@ export function startCore(opts: CoreOptions = {}): Core {
   let askDoorRef: AskDoor | undefined;
   let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
   let finishRef: PrFinish | undefined;
+  // D1252: what the person or their own tasks hand to an Auto of theirs is taken by the Auto itself.
+  const autoTake = createAutoTake({
+    log,
+    clock,
+    lang: () => langNow(),
+    handoffs: () => handoffs,
+    helper: (id) => helpersRef?.get(id),
+    life: (id) => ((k) => (helpersRef?.get(id)?.state === "on" && (!k || k.life === "on") ? "on" : k?.life === "paused" ? "paused" : "stopped"))(keepOfHelper(id)),
+    where: (id) => api.autoWhere?.(id) ?? Promise.resolve(undefined),
+    runner: () => runner ?? undefined,
+    task: (id) => tasks.get(id),
+    shared: (p) => elsesPartner(p) !== false,
+    keep: (id) => ((k) => (k ? { id: k.keepId, title: k.title } : undefined))(keepOfHelper(id)),
+    over: (id) => {
+      const c = tasks.get(id);
+      if (!c) return undefined;
+      if (c.attention === "dropped") return neverStarted(c) ? undefined : "ended";
+      const s = tasks.stopOf(id);
+      if (s) return s.ended ? "ended" : "stopped";
+      return tasks.stoppedAt(id) > 0 && nextSteps?.stoppedByThem(id) ? "ended" : undefined;
+    },
+  });
+  /** An inbox Auto as the person keeps it (the live one, when it was ever made again). */
+  const keepOfHelper = (id: string) => ((ks) => ks.find((x) => x.life === "on" || x.life === "paused") ?? ks.at(-1))((keepsRef?.all() ?? []).filter((x) => x.from.kind === "helper" && x.from.helperId === id));
   const handoffs: ReturnType<typeof createHandoffs> = createHandoffs({
     log,
+    take: () => autoTake,
+    // D1252: a question about hand-overs asks nothing any more once every one of them is settled: about three,
+    // it stays for the two the person's own didn't cover.
+    onCovered: (h) => {
+      const over = new Set(log.read({ stream: "channel", kinds: ["decision_resolved"], limit: 5000 }).map((e) => (e.body as Bodies["decision_resolved"]).decisionId));
+      for (const e of log.read({ stream: "channel", kinds: ["decision"], has: ["askedOf"], limit: 500 })) {
+        const b = e.body as Bodies["decision"];
+        if (!over.has(b.decisionId) && b.askedOf?.length && b.askedOf.some((m) => h.messages?.includes(m)) && b.askedOf.every((m) => ((rs) => rs.length > 0 && rs.every((r) => HANDOFF_TERMINAL.has(r.state)))(handoffs.ofMessage(m))))
+          log.append({ stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: b.decisionId, option: "hold", by: "ended", settled: true } });
+      }
+    },
     goalOf: (a) => goals.forHandoff(a),
     helper: (id) => helpersRef?.get(id),
     now: () => clock.now(),
@@ -3696,7 +3733,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     tell: (taskId, text) => (runner ? runner.send(taskId, text, undefined, "partner", undefined, undefined, { cause: "rhythm", keep: true }).then(() => true) : Promise.resolve(false)),
     tellTask,
     // D609: keep_change hand is one door, through the one record (never a second arrival for the same item).
-    hand: ({ keep, helper, text, from, partner, outside }) => {
+    hand: ({ keep, helper, text, from, partner, outside, asked }) => {
       // D837: a teammate's ask in a chat-app thread is never a Go: code guards it (a rule for
       // that teammate and that Auto hands at once; otherwise the person gets the card).
       if (from) {
@@ -3708,7 +3745,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       }
       // D609: keep_change hand is one door, through the one record (never a second arrival for the same item).
       const goal = partner ? goals.ofEvents(goalTurns.get(keep.persona ?? persona.id) ?? []) : undefined; // D1135
-      return handoffs.giveLocal({ helper, text, ...(goal ? { goal } : {}), ...(outside ? { outside } : {}), fromName: persona.name, ...(persona.id ? { persona: persona.id } : {}) });
+      return handoffs.giveLocal({ helper, text, ...(goal ? { goal } : {}), ...(outside ? { outside } : {}), ...(asked ? { asked } : {}), fromName: persona.name, ...(persona.id ? { persona: persona.id } : {}) });
     },
     // D837: the quiet rules that take what one teammate in one chat app hands an Auto, for its page.
     takesFrom: (keepId) => teamHandsRef?.rulesOf(keepId) ?? [],
@@ -3882,6 +3919,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   log.subscribe((e) => void ((e.kind === "task_loop" || e.kind === "routine") && syncKeeps()));
   helpers.onChange(syncKeeps);
+  helpers.onChange(() => queueMicrotask(() => autoTake.look())); // D1252: one that takes work again takes what waited
   api.keeps = keeps;
   // D927: an inbox Auto's file decides where its items run (its binding's
   // computer and agent as applied); what can't hold falls back and is said once (auto-where.ts).
@@ -5583,7 +5621,7 @@ export function startCore(opts: CoreOptions = {}): Core {
    * only once a task of the helper's has it (its claim logged): never at the moment it is handed, so
    * the task and the partner say 交给了，等它接手 until the claim comes into the task.
    */
-  const handToKeep = (keepId: string, item: { taskId: string; pr: string; said: string }): { taken: boolean; handed: boolean } => {
+  const handToKeep = (keepId: string, item: { taskId: string; pr: string; said: string }): { taken: boolean; handed: boolean; over?: true } => {
     const k = keepsRef?.get(keepId);
     if (!k || k.life !== "on") return { taken: false, handed: false };
     const w = words(HAND_WORDS, langNow());
@@ -5594,6 +5632,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!helper) return { taken: false, handed: false };
       const head = fill(w.head, { name: persona.name, title });
       const r = handoffs.giveLocal({ helper, text, fromTask: item.taskId, fromTaskTitle: title, fromName: title || persona.name, head, item: { kind: "pr", ref: item.pr, title: item.pr }, ...(k.persona ? { persona: k.persona } : {}) });
+      if (r.refused || r.handoff.state === "settled") return { taken: false, handed: false, over: true };
       const taken = r.handoff.state === "taken" || r.handoff.state === "done";
       return { taken, handed: true };
     }
@@ -5648,7 +5687,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       const handTo = typeof args?.hand_to === "string" ? args.hand_to.trim().slice(0, 80) : "";
       log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `pr_${taskId}`, taskId, state: "done", text: `Ducter opened this task's PR under the user's word: ${prRef}`, act: "open_pr", ref: prRef, by: "rule", standing: s.id, said: s.text, checks } });
       const keep = handTo ? keepNamed(card.persona ?? persona.id, handTo) : undefined;
-      const hand = keep ? handToKeep(keep.id, { taskId, pr: prRef, said: s.text }) : { taken: false, handed: false };
+      const hand: ReturnType<typeof handToKeep> = keep ? handToKeep(keep.id, { taskId, pr: prRef, said: s.text }) : { taken: false, handed: false };
       const handed = hand.taken;
       if (standing.firstUse(s.id)) {
         const n = prRef.match(/\/pull\/(\d+)/)?.[1];
@@ -5664,6 +5703,8 @@ export function startCore(opts: CoreOptions = {}): Core {
           ? `${r.message} It is in Done for you with the user's words, and ${keep!.title} has taken it. Report done with the PR in evidence. Never merge it.`
           : hand.handed
             ? `${r.message} It is in Done for you with the user's words. Ducter handed it to ${keep!.title} on this home: it is handed, not taken, until ${keep!.title}'s answer comes here saying one of its tasks took it; if nothing takes it in ten minutes the user hears so once, with the offer to do it directly. Don't message it again and never say it is taken over before. Report done with the PR in evidence (say it is handed over and waiting to be taken). Never merge it.`
+            : hand.over
+              ? `${r.message} It is in Done for you with the user's words. ${keep!.title} was not handed it: it is over there, or it came to you through it. Don't hand it over again; report done with the PR in evidence. Never merge it.`
             : `${r.message} It is in Done for you with the user's words. Now hand it to ${handTo || "the helper or person the user named"} with its link and what it is (agent_message, or your own Bridge tool): it goes without a card. Don't say it is handed over until it answers. Then report done with the PR in evidence. Never merge it.`,
       };
     },
@@ -6134,6 +6175,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       runner = r;
       void browserMend.look(); // what waited for a browser that came back meanwhile
       work.runnerUp();
+      autoTake.look(); // D1252: what was handed over while nothing could open it
       inTerminal.start();
       // D1222: a question that was being read when Ducter stopped is with nobody: the task that asked is told, once it is up again.
       // Whatever it was doing then: one with an older card open, or blocked, asked something new all the same. Marked as told once it is.
@@ -6312,6 +6354,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       keepSpecsRef?.stop();
       skillAutosRef?.stop();
       if (skillAutosTimer) clearInterval(skillAutosTimer);
+      autoTake.stop();
       if (channelBindTimer) clearInterval(channelBindTimer);
       pluginDev.close(); // D741: its folder watch ends with the home
       clearInterval(homeLookTimer);

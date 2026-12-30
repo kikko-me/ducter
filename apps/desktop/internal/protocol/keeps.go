@@ -245,8 +245,10 @@ type KeepPage struct {
 	Editable []string        `json:"editable,omitempty"`
 	At       *RoutineTrigger `json:"at,omitempty"`
 	Cap      int             `json:"cap,omitempty"`
-	Device   string          `json:"device,omitempty"`
-	Agent    string          `json:"agent,omitempty"`
+	// CapElsewhere: the person set no cap; Cap is only for work from elsewhere (D1252).
+	CapElsewhere bool   `json:"capElsewhere,omitempty"`
+	Device       string `json:"device,omitempty"`
+	Agent        string `json:"agent,omitempty"`
 	// D609: every hand-off this helper has held, its states included (手上的事 grouped by state).
 	Handoffs []HandoffLine `json:"handoffs"`
 	// D829: where its rules live (a file in a repository) and at which commit.

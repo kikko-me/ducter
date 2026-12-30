@@ -1758,7 +1758,7 @@ done or failed ─▶ the answer goes back from the helper's address (a wait is 
   and mail to it in the last 7 days that wasn't read (不理, or a card waiting), with why. The Keep's
   别的 agent 怎么找到它 row lists them. A reply goes back in the Space the message came from (D595).
 - **Limits in code.** At most 6 helpers; a unique name; 10 pieces of work a day each without asking (the next
-  asks); a teammate's agent writing to a helper gets its card as anywhere else; stopping ends its connection, so
+  asks; the person's own work has no such cap unless they set one, D1252); a teammate's agent writing to a helper gets its card as anywhere else; stopping ends its connection, so
   Mem tells senders its mailbox is closed, and work on hand finishes; a reply from a helper is recovered with its
   own client by its operation, never resent.
 - **Shown** in Settings › Agent 通信 under **你的帮手 / Your helpers**, while there are any (words in the

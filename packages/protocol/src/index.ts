@@ -662,7 +662,7 @@ export interface Bodies {
     // (a budget, a sign-in). Go is the first choice, Hold the second; the Keep's page is the third.
     // D788 (#379): a stall ask carries the round it is about (`round`): what that round did in
     // one line, its report and evidence behind Details, and its task, so End is never chosen blind.
-    keep?: { id: string; title: string; ask: "stall" | "paused" | "file" | "fileBroken" | "writes" | "rule" | "words" | "set"; /** D1221 ("words"): what its Go puts in. */ words?: import("./keeps.ts").KeepWordsWait; /** D1221 ("set"): how its Go has it run, and each setting from and to. */ set?: { change: import("./keeps.ts").KeepChange; edits: import("./keeps.ts").KeepEdit[] }; /** D1114 ("rule"): the one line its Go adds to the words. */ rule?: string; /** D1130 ("rule"): the words in force `rule` takes the place of, verbatim. */ old?: string; /** D1130 ("rule"): no rule would free it: its Go pauses it. */ pause?: true; round?: KeepAskRound };
+    keep?: { id: string; title: string; ask: "stall" | "paused" | "file" | "fileBroken" | "writes" | "rule" | "words" | "set" | "cap"; /** D1252 ("cap"): the hand-offs over its cap that its Go takes all the same (auto-take.ts). */ handoffs?: string[]; /** D1221 ("words"): what its Go puts in. */ words?: import("./keeps.ts").KeepWordsWait; /** D1221 ("set"): how its Go has it run, and each setting from and to. */ set?: { change: import("./keeps.ts").KeepChange; edits: import("./keeps.ts").KeepEdit[] }; /** D1114 ("rule"): the one line its Go adds to the words. */ rule?: string; /** D1130 ("rule"): the words in force `rule` takes the place of, verbatim. */ old?: string; /** D1130 ("rule"): no rule would free it: its Go pauses it. */ pause?: true; round?: KeepAskRound };
     // D831: an Auto file's ask (keep-specs.ts): what its Go means, carried out by code where the file
     // is read (D891: it wakes no partner turn).
     auto?: { kind: string; [k: string]: unknown };
@@ -1315,7 +1315,8 @@ export interface Bodies {
     // posted into that thread, it never wakes the partner.
     // D883, in: "auto" = a bound channel's post the home handed straight to the Auto's
     // task (the binding is the owner's go); "not_work" = a post there the reader found asks the Auto
-    // for nothing (thanks, chit-chat): no item. Neither wakes the partner.
+    // for nothing (thanks, chit-chat): no item. Neither wakes the partner. D1252: "auto" is also
+    // the person's own work, or one of their tasks', that an Auto of theirs takes by itself.
     state?: "pending" | "held" | "sending" | "sent" | "failed" | "unknown" | "unconfirmed" | "followed" | "early" | "set_aside" | "muted" | "ping" | "task" | "bound" | "auto" | "not_work";
     // D448, out: the task `taskId` wrote it (agent_message: a task on an agent with no Bridge of its
     // own) and Ducter carried it, under the partner's identity with the task named. Never a claim or

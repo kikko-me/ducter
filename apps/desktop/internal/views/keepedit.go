@@ -492,7 +492,11 @@ func (a *App) keepRules(c *ui.Context, k *protocol.KeepPage) {
 				if cp == 0 {
 					cp = 10
 				}
-				r := rule{key: "cap", label: a.L.T("keep.rule.limits"), values: []string{a.L.T("keep.cap", cp)}, can: k.CanEdit("cap")}
+				capKey := "keep.cap"
+				if k.CapElsewhere {
+					capKey = "keep.cap.elsewhere"
+				}
+				r := rule{key: "cap", label: a.L.T("keep.rule.limits"), values: []string{a.L.T(capKey, cp)}, can: k.CanEdit("cap")}
 				r.openIt = func() { e.draft = strconv.Itoa(cp) }
 				r.save = func() {
 					n, err := strconv.Atoi(e.draft)

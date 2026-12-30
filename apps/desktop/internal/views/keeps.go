@@ -728,6 +728,9 @@ func (a *App) keepHandoffRow(c *ui.Context, k *protocol.KeepPage, h protocol.Han
 			})
 			if waiting {
 				a.facts(c, t.SM, t.InkMuted, h.Sender, a.when(store.ParseTime(h.GivenAt)))
+				if h.OverCap > 0 {
+					uiText(c.Key("cap"), keepWords(a.L.T("keep.handoff.overCap", h.OverCap))).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(a.leading(1.5))
+				}
 			} else {
 				why := strings.TrimSpace(h.Why)
 				if why == "" {

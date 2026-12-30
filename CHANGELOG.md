@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.356 - 2026-12-31
+
+<!-- whats-new
+zh: 你和你的任务交给 Auto 的活，它直接接，不再来问
+en: An Auto takes what you and your tasks hand it, without asking
+-->
+
+**An Auto gets on with what is handed to it**
+- Past ten hand-overs a day, or with two at once, an Auto stopped to ask you whether it should take the work, and said
+  that nobody had. What you or your own tasks hand it is taken straight away now, one task for each thing.
+- If you set a limit for a day yourself, it asks once when it is reached. Say nothing and it takes the work when there is
+  room; its page says what waits and why.
+- What comes from a chat, a web page or somebody else's agent still asks you first, and never mixes with your own.
+- What you ended stays ended until you say something about it yourself.
+- Whoever handed the work over hears what came of it, also when it couldn't be finished.
+
 ## 0.1.355 - 2026-12-31
 
 <!-- whats-new

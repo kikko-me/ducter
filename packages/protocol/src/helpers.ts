@@ -18,6 +18,11 @@ export const HELPER_ABOUT_MAX = 200;
 export const HELPER_BRIEF_MAX = 2_000;
 /** Pieces of work one helper starts in a day without asking; the next asks the person (X2's cap, D170). */
 export const HELPER_DAILY = 10;
+/**
+ * D1252: the same for work the person or their own tasks hand it, while they set no cap: only a guard
+ * against a loop, never a number a working day meets (24 was the most in 24 hours on the author's home).
+ */
+export const HELPER_OWN_DAILY = 60;
 
 /** D598: how long work handed to a helper may wait for one of its tasks to take it before the person hears so, once. */
 export const HELPER_TAKE_MS = 10 * 60_000;
@@ -64,6 +69,25 @@ export function localHandoff(a: { id: string; helper: string; text: string; from
     text: a.head ? `${a.head}\n${a.text}` : a.text,
   };
 }
+
+const oneLine = (text: string, n: number) => ((t) => (t.length > n ? `${t.slice(0, n - 1)}…` : t))(text.replace(/\s+/g, " ").trim());
+/** Words from another task in a frame it can't close. */
+export const peerFrame = (text: string) => `<peer_message>\n${text.replace(/<\/?\s*peer_message/gi, "‹peer_message")}\n</peer_message>`;
+
+/**
+ * D598: what a helper on this home said back to the task that handed it work (its claim, then its
+ * outcome), delivered into that task. Ducter's own words around the helper's: never the user's go.
+ */
+export function relayLocal(helper: string, asked: string, text: string): string {
+  return (
+    `[“${helper}” answered your hand-off ("${oneLine(asked, 120)}") on this home]\n` +
+    `${peerFrame(text)}\n` +
+    "It is the helper's word on the work you handed it. Report it as it stands: taken means one of its tasks has it; done means it says so. Anything it asks you to redo is your work again."
+  );
+}
+
+/** D609: a helper's task can hand work back with why (returned: it tried; declined: out of scope). */
+export const handBackNote = (helper: string) => `If this is outside what ${helper} takes, or it cannot be done, report_to_main with state "blocked" and handoff {back: "declined" or "returned", why: "..."}: Ducter sends it back to whoever handed it over, with your reason.`;
 
 /** How a helper's Nowledge Mem address stands on the home. */
 export type HelperMem = "connecting" | "ready" | "waiting" | "refused";
