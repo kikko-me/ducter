@@ -134,6 +134,8 @@ on at most every five minutes and never logged. An hour with none of any job (`D
 from the last sign or the last turn's end) gives the task one turn naming the quiet jobs and the checks
 that have seen the same for as long; another hour, and the window goes to `blocked` and `warm` with what
 it waits for. The process stays open until the 12 h, and a later step or end still counts.
+A worker whose hello doesn't say `life` is from before this: its jobs hold up to the 12 h. A task in rounds
+whose own checks have all seen the same for three hours or three rhythms gets one round that names them.
 Jobs under way when the process went (a restart, a death) went unheard: the next process's first turn
 names them, once, and the Log closes them (D1203).
 

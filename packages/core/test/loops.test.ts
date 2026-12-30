@@ -8,8 +8,10 @@ import type { Bodies, OngoingItem, Runner, TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { repeatsIn, saysStop, SETTLE_MS, SWEEP_MS, untilIn } from "../src/loops.ts";
+import { wakeOf } from "@ducter/protocol/src/transcript.ts";
 import { join } from "node:path";
 import { openLog } from "../src/log.ts";
+import { createWaiters } from "../src/waiters.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 const MIN = 60_000;
@@ -25,7 +27,7 @@ const flush = async () => {
   for (let i = 0; i < 30; i++) await tick();
 };
 
-function boot(o: { dir?: string; clock?: FakeClock; sendFails?: () => string | undefined; core?: Partial<Parameters<typeof startCore>[0]> } = {}) {
+function boot(o: { dir?: string; clock?: FakeClock; sendFails?: () => string | undefined; door?: "stop"; core?: Partial<Parameters<typeof startCore>[0]> } = {}) {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
   const clock = o.clock ?? new FakeClock(START);
   const core: Core = startCore({ dataDir: t.dir, port: 0, push: false, clock, defaultDelayMs: 60_000, ...o.core });
@@ -46,6 +48,7 @@ function boot(o: { dir?: string; clock?: FakeClock; sendFails?: () => string | u
       return { delivered: "prompted" as const };
     },
     interrupt: async () => {},
+    ...(o.door ? { atDoor: () => o.door } : {}),
     drop: async () => {},
   };
   core.setRunner(runner as unknown as Runner);
@@ -804,69 +807,167 @@ test("a round missed on a task they then stopped isn't caught up because its com
   expect([b.woke.length, armed(b, "pr").length <= n]).toEqual([0, true]);
 }, 30_000);
 
-// D1253: two checks for a program that had failed kept a task's 45-minute rounds from coming for ten hours.
-const check = (b: Boot, taskId = "swj3zc4w") => b.core.work.waiters.arm({ reason: "构建结束", taskId, check: { argv: ["cat", "/tmp/build.output"], succeedWhen: { contains: "server=" } }, everyMs: 3 * MIN });
-
-test("a check that never comes true stops no round, and changes nothing of the rhythm", async () => {
-  let saw = "[exited with code 144]";
-  const b = boot({ core: { work: { exec: async () => ({ exitCode: 0, stdout: saw }) } } });
-  open(b);
-  await waitFor(b, "swj3zc4w");
+// D1253: two checks for a program that had failed kept a task's rounds from coming for ten hours.
+/** On its rhythm, then resting on a check of its own at the end of a round. `ex.saw`: what each look sees. */
+async function onACheck(b: Boot, taskId = "swj3zc4w", brief = BRIEF) {
+  open(b, taskId, brief);
+  await waitFor(b, taskId);
   await flush();
-  turnEnd(b, "swj3zc4w");
-  const c = check(b);
-  await flush();
-  expect(loop(b)).toMatchObject({ state: "on", everyMs: 45 * MIN, reason: "约 45 分钟后继续检查 nowledge-co 的审查请求与提及" });
-  for (let i = 1; i <= 3; i++) {
-    await b.clock.advance(45 * MIN + SETTLE_MS);
-    await flush();
-    expect(b.woke.length).toBe(i);
-    await round(b, "swj3zc4w", { rearm: false });
-    await b.clock.advance(SETTLE_MS);
-    await flush();
-    expect(armed(b, "swj3zc4w").filter((w) => w.at).length).toBe(1); // the next round, beside the check
-    expect(armed(b, "swj3zc4w").length).toBe(2);
+  turnEnd(b, taskId);
+  await go(b, 46);
+  const c = b.core.work.waiters.arm({ reason: "构建结束", taskId, check: { argv: ["cat", "/tmp/build.output"], succeedWhen: { contains: "server=" } }, everyMs: 3 * MIN });
+  await round(b, taskId, { rearm: false });
+  return c.waiterId;
+}
+const go = async (b: Boot, minutes: number) => {
+  for (let left = minutes; left > 0; left -= 5) {
+    await b.clock.advance(Math.min(left, 5) * MIN);
+    for (let i = 0; i < 4; i++) await tick();
   }
-  // It has seen the same all that time.
-  expect(b.core.work.waiters.stuck("swj3zc4w", 60 * MIN)).toEqual([{ id: c.waiterId, reason: "构建结束", saw, hours: 2 }]);
-  expect(b.core.work.waiters.stuck("swj3zc4w", 24 * 60 * MIN)).toEqual([]);
+};
+const looks = (ex: { saw: string }) => ({ work: { exec: async () => ({ exitCode: 0, stdout: ex.saw }) } });
+const stillThere = (b: Boot, id: string, taskId = "swj3zc4w") => armed(b, taskId).some((w) => w.waiterId === id);
 
-  // Ten minutes before a round it comes true: that wakes it, and the round counts from there.
-  await b.clock.advance(34 * MIN);
-  await flush();
-  const n = b.woke.length;
-  saw = "server=101";
-  await b.clock.advance(4 * MIN);
-  await flush();
-  expect(b.woke.length).toBe(n + 1);
+test("a check stands for the next round; one that has seen the same for three hours gets one round that names it, and goes on", async () => {
+  const ex = { saw: "[exited with code 144]" };
+  const b = boot({ core: looks(ex) });
+  const id = await onACheck(b);
+  await go(b, 175);
+  expect(b.woke.length).toBe(1);
+  await go(b, 15);
+  expect(b.woke.length).toBe(2);
+  const said = b.woke[1]!.text;
+  expect(said).toContain(`- 构建结束（${id}）：3 小时里看到的都一样，最后一次是「[exited with code 144]」`);
+  expect(wakeOf(said)).toMatchObject({ timer: true });
+  expect(stillThere(b, id)).toBe(true);
+  // It leaves it: counted again from this round, however long the check has seen the same.
   await round(b, "swj3zc4w", { rearm: false });
-  await b.clock.advance(30 * MIN);
-  await flush();
-  expect(b.woke.length).toBe(n + 1);
-  await b.clock.advance(16 * MIN);
-  await flush();
-  expect(b.woke.length).toBe(n + 2);
+  await go(b, 170);
+  expect(b.woke.length).toBe(2);
+  await go(b, 15);
+  expect(b.woke.length).toBe(3);
+  await round(b, "swj3zc4w", { rearm: false });
+  // And when it does come true, that wakes it.
+  ex.saw = "server=101";
+  await go(b, 4);
+  expect(b.woke.length).toBe(4);
+  expect(b.woke[3]!.text).toStartWith("等到了：「构建结束」");
 });
 
-test("rounds that were only the task's own habit, moved to a wait for something outside, stay that wait", async () => {
-  const b = boot({ core: { work: { exec: async () => ({ exitCode: 0, stdout: "open" }) } } });
-  open(b, "tplain01", "修好登录页", "登录页");
-  await waitFor(b, "tplain01");
-  await flush();
-  turnEnd(b, "tplain01");
-  await b.clock.advance(45 * MIN + SETTLE_MS);
-  await flush();
-  await round(b, "tplain01"); // its second timer: rounds
-  expect(loop(b, "tplain01")).toMatchObject({ state: "on", by: "rounds" });
-  await b.clock.advance(45 * MIN + SETTLE_MS);
-  await flush();
+test("a check that sees something new now and then stands for its rounds all night", async () => {
+  const ex = { saw: "0 of 9" };
+  const b = boot({ core: looks(ex) });
+  await onACheck(b);
+  for (let i = 1; i <= 6; i++) (ex.saw = `${i} of 9`), await go(b, 120);
+  expect(b.woke.length).toBe(1);
+});
+
+test("the task ends the check its round named: its rhythm comes back, and another task's wait isn't its to end", async () => {
+  const b = boot({ core: looks({ saw: "no" }) });
+  const id = await onACheck(b);
+  await go(b, 190);
+  expect(b.woke.length).toBe(2);
+  const end = (taskId: string) => b.core.mcp.call({ role: "task", taskId } as never, "wait_cancel", { waiterId: id });
+  open(b, "tother01");
+  expect(await end("tother01")).toMatchObject({ ok: false });
+  expect(await end("swj3zc4w")).toEqual({ ok: true });
+  await round(b, "swj3zc4w", { rearm: false });
+  await go(b, 1);
+  expect(armed(b, "swj3zc4w").map((w) => !!w.at)).toEqual([true]); // a timer, never that look again
+  await go(b, 50);
+  expect(b.woke.length).toBe(3);
+});
+
+test("a look whose computer is away has seen nothing: that is not the same answer for long", async () => {
+  const t = tempDir();
+  stops.push(t.cleanup);
+  const clock = new FakeClock(START);
+  const log = openLog({ path: join(t.dir, "x.db"), persona: "default", clock });
+  let away = true;
+  const w = createWaiters({ log, clock, check: async () => (away ? { ok: false, met: false, away: true, summary: "studio is not connected" } : { ok: true, met: false, summary: "no" }) });
+  stops.push(() => w.stop());
+  const { waiterId } = w.arm({ reason: "构建结束", taskId: "t1", check: { argv: ["cat", "x"], succeedWhen: { contains: "y" } }, everyMs: 3 * MIN });
+  const hours = async (n: number) => {
+    for (let i = 0; i < n * 4; i++) await clock.advance(15 * MIN), await tick();
+  };
+  await hours(4);
+  expect(w.views().find((v) => v.waiterId === waiterId)?.state).toBe("armed");
+  expect(w.stuck("t1", 180 * MIN)).toEqual([]);
+  away = false;
+  await hours(4);
+  expect(w.stuck("t1", 180 * MIN).map((x) => x.id)).toEqual([waiterId]);
+});
+
+test("a task they stopped gets no round about its check", async () => {
+  const b = boot({ core: looks({ saw: "no" }), door: "stop" });
+  await onACheck(b);
+  const armedIn = () => b.core.log.read({ stream: "channel", kinds: ["waiter"], limit: 500 }).length;
+  const n = armedIn();
+  await go(b, 200);
+  expect(armedIn()).toBe(n);
+});
+
+test("a round about a check that can't start is tried again, and the check goes on beside it", async () => {
+  let asleep = false;
+  const ex = { saw: "no" };
+  const b = boot({ sendFails: () => (asleep ? "studio is asleep" : undefined), core: looks(ex) });
+  const id = await onACheck(b);
+  asleep = true;
+  await go(b, 200);
+  expect(b.woke.length).toBe(1);
+  expect(stillThere(b, id)).toBe(true);
+  asleep = false;
+  await go(b, 11);
+  expect(b.woke.length).toBe(2);
+  await round(b, "swj3zc4w", { rearm: false });
+  ex.saw = "server=1";
+  await go(b, 4);
+  expect(b.woke.length).toBe(3);
+});
+
+test("Run now beside a check: what it waits for still wakes it", async () => {
+  const ex = { saw: "no" };
+  const b = boot({ core: looks(ex) });
+  await onACheck(b);
+  b.core.work.loops.runNow("swj3zc4w");
+  await go(b, 1);
+  expect(b.woke.length).toBe(2);
+  await round(b, "swj3zc4w", { rearm: false });
+  await go(b, 5);
+  ex.saw = "server=1";
+  await go(b, 4);
+  expect(b.woke.length).toBe(3);
+});
+
+test("a home that was away for a night: the rounds about their checks come one after another", async () => {
+  const ex = { saw: "no" };
+  const first = boot({ core: looks(ex) });
+  const ids = ["tstuck01", "tstuck02", "tstuck03", "tstuck04"];
+  for (const id of ids) await onACheck(first, id);
+  await go(first, 5);
+  const { dir, clock } = first;
+  await first.core.stop();
+  clock.now = ((from) => () => from() + 600 * MIN)(clock.now.bind(clock));
+  const b = boot({ dir, clock: new FakeClock(clock.now()), core: looks(ex) });
+  for (let i = 1; i <= 5; i++) {
+    const n = b.woke.length;
+    await go(b, 1);
+    expect(b.woke.length - n).toBeLessThanOrEqual(1);
+  }
+  await go(b, 1);
+  expect(new Set(b.woke.map((w) => w.taskId)).size).toBe(4);
+});
+
+test("a rhythm the person set, and a schedule from a file, are left as they are beside such a check", async () => {
+  const ex = { saw: "no" };
+  const b = boot({ core: looks(ex) });
+  await onACheck(b);
+  await onACheck(b, "tuser001");
   const n = b.woke.length;
-  b.core.tasks.setState("tplain01", "working", "hot");
-  check(b, "tplain01");
-  report(b, "tplain01", "progress");
-  turnEnd(b, "tplain01");
-  await flush();
-  await b.clock.advance(3 * 60 * MIN);
-  await flush();
+  const own = b.core.work.loops.get("tuser001")!;
+  b.core.log.append({ stream: "task:tuser001", origin: "system", kind: "task_loop", body: { ...own, rhythmBy: "user" } });
+  Object.assign(own, { rhythmBy: "user" });
+  Object.assign(b.core.work.loops.get("swj3zc4w")!, { at: { kind: "time", every: "day", time: "09:00", zone: "fixed", tz: "UTC" } });
+  await go(b, 400);
   expect(b.woke.length).toBe(n);
 });

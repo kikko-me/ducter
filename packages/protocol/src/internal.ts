@@ -1115,6 +1115,8 @@ export interface WorkerLink {
   onSession(key: string, fn: (f: WorkerSessionFrame) => void, from?: number): () => void;
   /** D1100: it keeps a numbered journal of its sessions (false: one from before). */
   numbered?(): boolean;
+  /** D1253: it passes on that background jobs live (false: one from before). */
+  life?(): boolean;
   /** D1100: the home has written down everything up to `n` of that session. */
   ack?(key: string, n: number): void;
   /** Runs fn each time the worker (re)connects and says hello. */

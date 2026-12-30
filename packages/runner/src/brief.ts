@@ -613,7 +613,7 @@ export function backgroundEnded(ends: BackgroundEnd[]): string {
 export function jobsQuiet(jobs: readonly { what?: string; minutes: number }[], waits: readonly { id: string; reason: string; saw: string; hours: number }[] = []): string {
   const one = (j: { what?: string; minutes: number }) => `- ${j.what ? `\`${j.what.split("\n")[0]!.slice(0, 200)}\`` : "a background job"}: nothing for ${j.minutes} min`;
   const stale = waits.length
-    ? `\n\nThese waits have seen the same answer for a long time:\n${waits.map((w) => `- ${w.reason} (${w.id}): the same for ${w.hours} h, last saw \`${w.saw.replace(/\s+/g, " ").slice(0, 120)}\``).join("\n")}\nCancel one that can't come true any more.`
+    ? `\n\nThese waits have seen the same answer for a long time:\n${waits.map((w) => `- ${w.reason} (${w.id}): the same for ${w.hours} h, last saw \`${w.saw.replace(/\s+/g, " ").slice(0, 120)}\``).join("\n")}\nEnd one that can't come true any more with wait_cancel.`
     : "";
   return `Background work you started in this task has gone quiet:\n${jobs.map(one).join("\n")}\nIt may still be running: Ducter stopped nothing. Look at it. If it still runs, let it, and say in your report what you wait for. If it is gone or no longer needed, stop it and carry on without it.${stale}\n\nReport via report_to_main when done, blocked, or needing a decision.`;
 }

@@ -33,7 +33,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { intlLocale } from "./lang.ts";
 import { describeTrigger, nextFirings } from "./schedule.ts";
 import type { CoreRegistry } from "./registry.ts";
-import { kindOf, type Waiters } from "./waiters.ts";
+import { kindOf, type StuckWait, type Waiters } from "./waiters.ts";
 import { own, roundFacts } from "./round-facts.ts";
 
 const MIN = 60_000;
@@ -41,6 +41,8 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 /** How often the keeper looks over every loop. */
 export const SWEEP_MS = MIN;
+/** D1253: a check that has seen the same for this long (or three rhythms) stands for the next round no more: one round comes and names it. */
+export const STUCK_MS = 3 * HOUR;
 /** After a turn ends, how long the task has to arm its own next round before Ducter does. */
 export const SETTLE_MS = 20_000;
 /** A round can't start (its computer asleep, the runner not up): try again this often. */
@@ -155,6 +157,8 @@ export interface Loops {
   forced(waiterId: string): boolean;
   /** D982: the same, without using it up (a wake someone asked for is never held). */
   isForced(waiterId: string): boolean;
+  /** D1253: the checks a round came because of, which have seen the same for hours (undefined: an ordinary round). */
+  stuckOf(waiterId: string): StuckWait[] | undefined;
   /** Tests: one pass of the keeper and the watchdog now. */
   sweep(): void;
   stop(): void;
@@ -184,7 +188,7 @@ interface State {
   looked?: { round: number; at: number }; // D481: the round last handed to the partner to look at, and when
   endedAt?: number;
   settle?: unknown; // the timer after a turn's end
-  /** D483: its own look ended without its condition (ran out, or its look can't be read): the task was told and decides; Ducter never arms that look again by itself. */
+  /** D483: its own look ended without its condition (ran out, its look can't be read, or the task ended it, D1253): the task was told and decides; Ducter never arms that look again by itself. */
   spent?: boolean;
 }
 
@@ -223,6 +227,7 @@ export function createLoops(o: {
   const toldAs = new Map<string, OngoingHealth["state"]>(); // D481: what each open card said (late or failing)
   const firedSeen = new Set<string>(); // tasks whose own wait fired at least once (rounds)
   const forcedWakes = new Set<string>(); // D854: waits armed for a round someone asked for
+  const stuckRounds = new Map<string, StuckWait[]>(); // D1253: the round armed because its checks see nothing new
   let stopped = false;
   // The keeper's own arms (a lost round, a retry, Run now, a new rhythm): not the task's pace.
   // (The Log may deliver the arm after it returns: its id is kept too.)
@@ -274,10 +279,6 @@ export function createLoops(o: {
   const hm = (ms: number) => new Date(ms).toLocaleTimeString(intlLocale(lang()), { hour: "2-digit", minute: "2-digit", hour12: false, ...(o.zone?.() ? { timeZone: o.zone() } : {}) });
 
   const ownWaits = (taskId: string): WaiterView[] => waiters.views().filter((v) => v.state === "armed" && own(v, taskId));
-  /** Its promise is a look, not a rhythm: one that never had a rhythm, or whose task moved from its timer to a wait (onlyAWait). */
-  const byLook = (b: TaskLoopBody): boolean => !!b.look && ((!b.everyMs && !b.at) || onlyAWait(b));
-  /** D1253: what brings the next round. For a rhythm that is a timer: a check beside it waits for something else, and may never come true. */
-  const nextWaits = (b: TaskLoopBody): WaiterView[] => ownWaits(b.taskId).filter((w) => byLook(b) || kindOf(w) === "timer");
   const limitWait = (taskId: string) => waiters.views().find((v) => v.state === "armed" && v.taskId === taskId && v.limit);
 
   /** What the loop re-arms: its rhythm (a timer) or the condition it looks at. */
@@ -315,7 +316,7 @@ export function createLoops(o: {
     rest(b.taskId, b.reason);
     let at: string | undefined;
     try {
-      if (byLook(b) && !s.spent) {
+      if (b.look && !s.spent) {
         armOwn({ reason: b.reason, taskId: b.taskId, ...b.look, ...said });
       } else if (b.at) {
         // D831 brief f: a file-driven `when` (days, window, clock, zone): the next firing after the
@@ -351,11 +352,34 @@ export function createLoops(o: {
     const c = tasks.get(s.b.taskId);
     if (!c) return;
     if (GONE.has(c.attention)) return void end(s.b.taskId, "user");
-    if (nextWaits(s.b).length || limitWait(s.b.taskId)) return;
+    if (ownWaits(s.b.taskId).length || limitWait(s.b.taskId)) return;
     if (s.sent) return; // its wake is still on its way: whoever sends it says how it went (`woke`, `wakeFailed`), however long that takes
     if (c.residency === "hot" && (c.attention === "working" || c.attention === "queued")) return; // a round is going
     if (c.attention === "needs_you" && tasks.pendingDecisions(s.b.taskId).length) return; // it asks the person
     armNext(s, from);
+  }
+
+  /**
+   * D1253: a check of the task's own stands for its next round, but one that can't come true any more would
+   * keep it silent for days. When all it waits on are checks that have seen the same for long, counted from its
+   * last round, one round comes and names them. The checks stay armed. True when it armed one.
+   */
+  function roundForStuck(s: State): boolean {
+    const { taskId } = s.b;
+    const c = tasks.get(taskId);
+    if (!c || GONE.has(c.attention) || s.b.at || s.b.rhythmBy === "user" || s.sent || o.held?.(taskId) || limitWait(taskId)) return false;
+    if (c.residency === "hot" || c.attention === "needs_you" || tasks.pendingDecisions(taskId).length) return false;
+    const after = Math.max(STUCK_MS, 3 * (s.b.everyMs ?? 0));
+    if (clock.now() - (s.lastFire ?? 0) < after) return false;
+    const stuck = waiters.stuck(taskId, after);
+    if (!stuck.length || ownWaits(taskId).some((w) => !stuck.some((x) => x.id === w.waiterId))) return false;
+    try {
+      stuckRounds.set(armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + 1000), wakes: "task" }).waiterId, stuck);
+      return true;
+    } catch (err) {
+      console.warn(`[loops] ${taskId}: could not arm a round about its checks: ${(err as Error).message}`);
+      return false;
+    }
   }
 
   function end(taskId: string, by: NonNullable<TaskLoopBody["endedBy"]>): boolean {
@@ -401,7 +425,7 @@ export function createLoops(o: {
       if (!own(w)) return;
       const taskId = w.taskId!;
       const at = Date.parse(e.ts);
-      if (w.state === "expired" || (w.state === "cancelled" && w.cantTell)) {
+      if (w.state === "expired" || (w.state === "cancelled" && (w.cantTell || e.origin === "task"))) {
         const s = loops.get(taskId);
         if (s && kindOf(w) !== "timer") s.spent = true;
         return;
@@ -412,9 +436,6 @@ export function createLoops(o: {
         // A retry of a round that couldn't start keeps the round's own time (how late it is counts from it).
         if (s && !s.wakeFail) s.lastFire = at;
         if (s) s.sent = at;
-        // D1253: what came true wakes it now: the round Ducter armed gives way, and the next is counted from here (ensure).
-        if (s && !byLook(s.b) && !s.b.at && kindOf(w) !== "timer")
-          for (const v of ownWaits(taskId)) if (mine.has(v.waiterId) && !forcedWakes.has(v.waiterId)) waiters.cancel(v.waiterId, { by: "system", replacedBy: w.waiterId });
         return;
       }
       if (w.state !== "armed" || arming || mine.has(w.waiterId)) return;
@@ -443,9 +464,7 @@ export function createLoops(o: {
         s = was;
         // D831 brief f: a file-driven schedule loop's `when` is the promise; the task's own waits
         // never re-pace it (an extra wake of its own is its doing, never a new rhythm).
-        // D1253: nor does a look set beside a promised rhythm: it is one more thing the task waits for.
-        const beside = kindOf(w) !== "timer" && !!s.b.everyMs && !onlyAWait({ ...s.b, ...specOf(w, at) } as TaskLoopBody);
-        if (!s.b.at && !beside) {
+        if (!s.b.at) {
           const spec = specOf(w, at);
           // The task's own pace, unless the person set one (its timers follow theirs, work.ts).
           const keepRhythm = s.b.rhythmBy === "user" && spec.everyMs !== undefined;
@@ -474,7 +493,7 @@ export function createLoops(o: {
         // waiters cancel its waits on this same event; the next round comes back right after.
         const failed = b.attention === "failed";
         if (failed) (s.fails++, (s.failWhy = b.reason || s.failWhy));
-        queueMicrotask(() => s.b.state === "on" && (nextWaits(s.b).length ? rest(b.taskId, s.b.reason) : (failed ? armNext(s, "failed") : armNext(s, "done", e.ts))));
+        queueMicrotask(() => s.b.state === "on" && (ownWaits(b.taskId).length ? rest(b.taskId, s.b.reason) : (failed ? armNext(s, "failed") : armNext(s, "done", e.ts))));
         return;
       }
       // A turn is over: give the task a moment to arm its own next round, then make sure there is one.
@@ -644,9 +663,11 @@ export function createLoops(o: {
 
   function sweep() {
     if (stopped) return;
+    let one = false; // D1253: a minute apart, so a start after hours away doesn't wake them all at once
     for (const s of loops.values()) {
       if (s.b.state !== "on") continue;
       ensure(s);
+      one ||= roundForStuck(s);
       catchUp(s);
       const h = healthOf(s);
       if (h && (h.state === "late" || h.state === "failing") && h.why !== "quota") tell(s, h);
@@ -727,7 +748,7 @@ export function createLoops(o: {
   }
   for (const [taskId, s] of loops) {
     const end = lastOwnEnd.get(taskId);
-    if (end && kindOf(end.w) !== "timer" && (end.state === "expired" || (end.state === "cancelled" && end.w.cantTell))) s.spent = true;
+    if (end && kindOf(end.w) !== "timer" && (end.state === "expired" || (end.state === "cancelled" && (end.w.cantTell || end.origin === "task")))) s.spent = true;
     s.lastFire = firedAt.get(taskId);
     s.lastHot = hotAt.get(taskId);
     if (failsOf.has(taskId)) (s.fails = failsOf.get(taskId)!.n), (s.failWhy = failsOf.get(taskId)!.why);
@@ -924,7 +945,7 @@ export function createLoops(o: {
       const name = dev?.name ?? o.where?.nameOf(on);
       s.wakeFail = { ...s.wakeFail, at: s.wakeFail?.at ?? clock.now(), error: error.slice(0, 200), asleep: asleep || /asleep|offline|can't be reached|unreachable|not connected|睡着|连不上/i.test(error), ...(name ? { dev: name } : {}) };
       // Try again soon: the one catch-up round when it can start (a single timer, never a burst).
-      const before = ownWaits(taskId);
+      const before = ownWaits(taskId).filter((v) => kindOf(v) === "timer"); // its checks go on beside the retry (D1253)
       rest(taskId, s.b.reason);
       try {
         const w = armOwn({ reason: s.b.reason, taskId, at: iso(clock.now() + RETRY_WAKE_MS), wakes: "task", ...(said ? { said } : {}) });
@@ -941,6 +962,7 @@ export function createLoops(o: {
     },
     forced: (waiterId) => forcedWakes.delete(waiterId),
     isForced: (waiterId) => forcedWakes.has(waiterId),
+    stuckOf: (waiterId) => stuckRounds.get(waiterId),
     sweep,
     stop() {
       stopped = true;

@@ -985,7 +985,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       // D437: the report went to another AI's look first (core logs it after): it was reported.
       const look = lookStepOf((e.body as { taskId: string; raw?: unknown }).raw);
       const t = look && (look.phase === "looking" || look.phase === "checking") ? tasks.get((e.body as { taskId: string }).taskId) : undefined;
-      if (t) t.reportedThisTurn = true;
+      if (t) wasReported(t);
       return;
     }
     if (e.kind === "task_state") {
@@ -1001,7 +1001,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const body = e.body as Bodies["report"];
     const t = tasks.get(body.taskId);
     if (!t) return;
-    t.reportedThisTurn = true;
+    wasReported(t);
     if (t.dropped || currentAttention(t) === "dropped") return; // it stays put down
     t.attention = body.state === "done" && core.askedAside?.(body.taskId) ? "needs_you" : (REPORT_ATTENTION[body.state] ?? t.attention);
   });
@@ -1250,6 +1250,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   function watchQuiet(t: TaskRt) {
     clearTimeout(t.bgQuiet);
     t.bgQuiet = undefined;
+    // A computer whose Ducter is from before D1253 says nothing of life: its jobs hold as they did.
+    if (t.ops.device && !t.ops.device.life?.()) return;
     const jobs = holding(t);
     if (!(bgQuietMs > 0) || !jobs.length || t.dropped || disposed) return;
     const due = Math.max(...jobs.map(quietFrom)) + bgQuietMs - now().getTime();
@@ -1299,9 +1301,15 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       delete b.quiet;
       delete b.wasWork;
     }
-    if (isBusy(t) || t.dropped || !bgHolds(t)) return;
-    if (!held && core.tasks.get(t.id)?.residency === "warm") setState(t, back && currentAttention(t) === "blocked" && !stood(t) ? "working" : currentAttention(t), "hot");
+    if (isBusy(t) || t.dropped || stood(t) || !bgHolds(t)) return; // after their Stop it stays stopped
+    if (!held && core.tasks.get(t.id)?.residency === "warm") setState(t, back && currentAttention(t) === "blocked" ? "working" : currentAttention(t), "hot");
     if (!t.bgQuiet) watchQuiet(t);
+  }
+
+  /** It said itself where it stands: a step of a job that had gone quiet doesn't put it back to work. */
+  function wasReported(t: TaskRt) {
+    t.reportedThisTurn = true;
+    for (const b of t.bg?.values() ?? []) delete b.wasWork;
   }
 
   /** What is kept beside the session's number, written now: no event of it says so (D1100). */

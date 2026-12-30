@@ -238,13 +238,14 @@ test("D1100: the numbered link: a frame that comes twice is taken once, sessions
   const w = core.devices.redeem(core.devices.createCode({ kind: "worker" }).code, { name: "vps-3" }) as { token: string; device: { id: string } };
   const connect = async (held: string[]) => {
     const s = await open(`ws://127.0.0.1:${core.port}/worker`, { ...REMOTE, authorization: `Bearer ${w.token}` });
-    s.ws!.send(JSON.stringify({ t: "hello", name: "vps-3", link: 2, held }));
+    s.ws!.send(JSON.stringify({ t: "hello", name: "vps-3", link: 2, held, ...(held.length ? { life: true } : {}) }));
     return s;
   };
   const link = core.workers.link("vps-3")!;
   let s = await connect([]);
   await until(() => link.online());
   expect(link.numbered!()).toBe(true);
+  expect(link.life!()).toBe(false); // D1253: one that doesn't say so passes no life on
   const got: any[] = [];
   link.onSession("k1", (f) => got.push(f), 4);
   await until(() => s.frames.some((f) => f.t === "from"));

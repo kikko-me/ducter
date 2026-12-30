@@ -210,6 +210,9 @@ const W = {
     // D650: a round may report done with evidence the whole thing is over; the Keep then asks the person once.
     roundKeep: "这是循环里的一轮：这一轮做完，用 report_to_main 报 progress；整件事确实已经做完时，报 done，并在第一句写明凭什么（看到了什么）。只是这一轮做完、整件事还没完，就报 progress。下一轮到时 Ducter 会叫你。",
     memo: "上一轮你给自己记下要查的：「{reason}」。那是你的笔记，只做其中上面要求的部分。",
+    // D1253: the round that comes because its own checks have seen nothing new for hours.
+    stuck: "这一轮是因为你在等的查看很久没有变化才来的：\n{waits}\n它还在看，Ducter 没有停下它。看一眼它还会不会成立：不会了就用 wait_cancel 停下，接着往下做；还会就留着。",
+    stuckOne: "- {reason}（{id}）：{hours} 小时里看到的都一样，最后一次是「{saw}」",
     slow: "「{reason}」这件已经这样等了 {n} 次，我把叫醒它的间隔放长了；要是不用再等，跟我说一声，我先停下它。",
     slowNote: "这个等已经这样回来 {n} 次了，什么都没变，所以下一次叫醒放到 {every} 以后。要是没什么可等的了，就跟我说，把它停下。",
   },
@@ -229,6 +232,8 @@ const W = {
     roundNow: 'It is {now} where the person is. Write every time they read in their time zone, or as "in 45 minutes"; never UTC.',
     roundKeep: 'This is one round of your rounds: when it is done, report_to_main with state progress. If the whole thing is really over, report done and say in your first line what shows it; report done only once the "ends when" line above holds. Ducter wakes you for the next one.',
     memo: 'Last round you noted to check: "{reason}". That is your note: do only the part of it the above asks for.',
+    stuck: "This round came because what you wait for has seen the same for a long time:\n{waits}\nIt is still being looked at: Ducter stopped nothing. See whether it can still come true: if not, end it with wait_cancel and carry on; if so, leave it.",
+    stuckOne: "- {reason} ({id}): the same for {hours} h, last saw “{saw}”",
     slow: "“{reason}” has come back {n} times with nothing new, so I've spaced out how often it wakes; say the word if you'd rather stop waiting.",
     slowNote: "This same wait has come back {n} times with nothing new, so its next wake is {every} away instead of the usual. If there is nothing left to wait for, say so and stop it.",
   },
@@ -597,7 +602,9 @@ export function createWork(o: WorkOptions): Work {
     const app = w.limit ? "" : appNote?.(w.taskId);
     // D854: what its check printed is why this round started: data, never instructions.
     const found = checked ? `\n\n${c.checked}\n<check-output>${checked.replaceAll("</check-output>", "<\\/check-output>")}</check-output>` : "";
-    const text = w.limit ? said : withPRs(w.taskId, `${said}${found}${app ? `\n\n${app}` : ""}`);
+    const dead = loops.stuckOf(w.waiterId)?.map((x) => fill(c.stuckOne, { ...x, hours: String(x.hours), saw: x.saw.replace(/\s+/g, " ").slice(0, 120) })).join("\n");
+    const stuck = dead ? `\n\n${fill(c.stuck, { waits: dead })}` : "";
+    const text = w.limit ? said : withPRs(w.taskId, `${said}${stuck}${found}${app ? `\n\n${app}` : ""}`);
     const r = o.runner();
     // D427: a round that can't start (its computer asleep, the runner not up yet) is tried again by the keeper.
     // Anything else it waited for has nobody to try it again: it is kept, and said when it can be (D1229).
@@ -630,7 +637,7 @@ export function createWork(o: WorkOptions): Work {
     } else if (w.state === "fired") {
       // D854: a timed round of an Auto with a check starts only when its check says so;
       // otherwise it rests on its next wake and nothing is spent. A round someone asked for skips it.
-      const gate = kindOf(w) === "timer" && !w.limit && loops.get(w.taskId)?.state === "on" && !loops.forced(w.waiterId) ? o.checkGate?.(w.taskId) : undefined;
+      const gate = kindOf(w) === "timer" && !w.limit && loops.get(w.taskId)?.state === "on" && !loops.forced(w.waiterId) && !loops.stuckOf(w.waiterId) ? o.checkGate?.(w.taskId) : undefined;
       if (gate) {
         const taskId = w.taskId;
         void gate()
@@ -1025,6 +1032,17 @@ export function createWork(o: WorkOptions): Work {
     "Stop a wait you set: the user said never mind, or you can see it can no longer come true (a check failed, the PR was closed); then give unmet, so Tasks keeps it for the day with Keep waiting.",
     { type: "object", properties: { waiterId: { type: "string" }, unmet: { type: "string", description: "Only when it can't come true: why, plain, in the user's language (有一项检查挂了 / a check failed)" } }, required: ["waiterId"] },
     async (a: { waiterId: string; unmet?: string }) => ({ ok: waiters.cancel(String(a.waiterId), { by: "partner", ...(a.unmet ? { unmet: String(a.unmet) } : {}) }) }),
+  );
+  // D1253: a round that names a wait which can't come true any more: the task ends its own, and only its own.
+  mcp.register(
+    "task",
+    "wait_cancel",
+    "End a wait of your own that can't come true any more, or that you no longer need.",
+    { type: "object", properties: { waiterId: { type: "string" } }, required: ["waiterId"] },
+    async (a: { waiterId: string }, ctx) => {
+      const own = waiters.views().some((v) => v.waiterId === a.waiterId && v.state === "armed" && !!ctx.taskId && wakesTask(v, ctx.taskId));
+      return own ? { ok: waiters.cancel(a.waiterId, { by: "task" }) } : { ok: false, error: "No wait of yours with that id is waiting." };
+    },
   );
   mcp.register(
     "partner",

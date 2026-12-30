@@ -657,6 +657,8 @@ test("D1253: while its computer is away nobody is asked about a quiet job; back,
     }),
   };
   const w = fakeWorker(async () => {}, { options: [] }, { harness: { start: async () => session as any, available: async () => [] } });
+  let life = false; // a Ducter there from before D1253, till it is back
+  w.link.life = () => life;
   core.workers = { link: (d) => (d === "vps-2" ? w.link : undefined), list: () => [] };
   let at = Date.parse("2027-01-01T08:00:00Z");
   const runner = createRunner(core, { newId: () => "tsk00053", offlineGraceMs: 60_000, backgroundQuietMs: 150, now: () => new Date((at += 1)) });
@@ -665,6 +667,13 @@ test("D1253: while its computer is away nobody is asked about a quiet job; back,
   const asked = () => sent.filter((x) => x.includes("has gone quiet")).length;
   push({ role: "system", text: "bench", raw: { kind: "background", background: { id: "b1", act: "started", type: "shell", what: "bench" } } }, { role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
   await waitFor(() => core.events.some((e) => e.kind === "task_event" && (e.body as any).raw?.turnEnd), "turn end");
+  at += 10_000;
+  await Bun.sleep(200);
+  expect(asked()).toBe(0); // it can't say that they live: they hold as they did
+  expect(core.tasks.get(card.taskId)?.residency).toBe("hot");
+  life = true;
+  w.blip(), w.reattach();
+  await Bun.sleep(20);
   w.blip();
   await waitFor(() => core.tasks.get(card.taskId)?.residency === "offline", "offline");
   at += 10_000; // long past its time

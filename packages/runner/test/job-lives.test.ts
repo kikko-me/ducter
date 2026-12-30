@@ -167,6 +167,43 @@ test("one that had gone quiet and takes a step again: its task is at work again"
   await runner.dispose();
 });
 
+test("it said itself that it is blocked: a late step doesn't put it back to work", async () => {
+  const { runner, s } = await open();
+  await found(s);
+  await pass(61 * MIN);
+  s.emit(turnEnd);
+  await settle();
+  await pass(61 * MIN);
+  await runner.send(ID, "How is it?", undefined, "user");
+  await report("blocked");
+  s.emit(turnEnd);
+  await settle();
+  s.emit(alive("a3"));
+  await settle();
+  expect(card().attention).toBe("blocked");
+  await runner.dispose();
+});
+
+test("after their Stop a late step changes nothing", async () => {
+  const { runner, s, asks } = await open();
+  await found(s);
+  await pass(61 * MIN);
+  s.emit(turnEnd);
+  await settle();
+  await pass(61 * MIN);
+  expect(stands()).toBe("blocked/warm");
+  await runner.interrupt(ID);
+  await settle();
+  core.tasks.stopOf = () => ({ why: "stop" }) as never;
+  s.emit(alive("a3"));
+  await settle();
+  expect(stands()).toBe("blocked/warm");
+  await pass(3 * HOUR);
+  expect(stands()).toBe("blocked/warm");
+  expect(asks().length).toBe(1);
+  await runner.dispose();
+});
+
 test("while another job shows life nobody is asked about the quiet one", async () => {
   const { runner, s, asks } = await open();
   s.emit(job("a1", "started"), job("a2", "started"), turnEnd);

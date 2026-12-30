@@ -11,8 +11,7 @@ line.
 
 ## Background jobs that show life, after D1253
 
-- [ ] **A check that can't come true, with no background job beside it**, is named to nobody: only the turn about quiet jobs names one. Trigger: the first task
-  found resting on such a check alone.
+- [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.
 - [ ] **How often the turn about quiet jobs was needless.** Count, a week after it is out, the turns whose job ended by itself within the next hour. Trigger: that week; more than one in four, and the hour is too short.
 - [ ] **A silent command inside a subagent sends nothing until it ends**, so one over an hour is asked about once. Trigger: a harness that says a job still runs.
 

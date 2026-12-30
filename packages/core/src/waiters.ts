@@ -81,6 +81,9 @@ export interface ArmInput {
   unmetSays?: string;
 }
 
+/** D1253: a check that has seen the same for `hours`. */
+export type StuckWait = { id: string; reason: string; saw: string; hours: number };
+
 export interface Waiters {
   /** Appends an armed waiter; core schedules it. Throws with a plain reason when it can't. */
   arm(input: ArmInput): Bodies["waiter"];
@@ -101,7 +104,7 @@ export interface Waiters {
    */
   cutShort(): { w: Bodies["waiter"]; seq: number }[];
   /** D1253: a task's checks that have seen the same for at least `ms`: maybe they can't come true any more. */
-  stuck(taskId: string, ms: number): { id: string; reason: string; saw: string; hours: number }[];
+  stuck(taskId: string, ms: number): StuckWait[];
   setJudge(j: Judge | undefined): void;
   stop(): void;
 }
