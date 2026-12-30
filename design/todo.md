@@ -5822,3 +5822,5 @@ A finished task on a worker left eight phone emulators and their helpers running
   (D385) keep a line of their own. *Trigger:* the next change to groups; then it goes.
 - **A person who writes English sometimes gets a Chinese task title** now and then. *Trigger:* someone
   reports it, or the openings show it in more than one run in ten.
+- **The partner's text is 37.3K characters.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
+  the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
