@@ -129,7 +129,7 @@ async function life(): Promise<Record<string, string[]>> {
     const list = frames.findLast((f) => f.startsWith('{"t":"on_hand"'));
     if (!list) return;
     const { onHand, ...f } = JSON.parse(list) as { onHand?: { tasks?: object[] } };
-    cards.push(...(onHand?.tasks ?? []).map((c) => `card ${JSON.stringify(c)}`), JSON.stringify({ ...f, onHand: { ...onHand, tasks: onHand?.tasks?.length } }));
+    cards.push(...(onHand?.tasks ?? []).map((c) => `card ${JSON.stringify(c)}`), JSON.stringify({ ...f, onHand: { ...onHand, tasks: onHand?.tasks?.length } }).replace(/"asOf":\d+/g, '"asOf":0')); // how far the Log was then: a look at the commits comes back before or after it
   };
   const go = async (min: number) => {
     for (; min > 0; min -= 10) clock.advance(Math.min(min, 10) * MIN), setSystemTime(new Date(clock.now())), await still();
