@@ -212,6 +212,33 @@ stops both. A file the copy had deleted is saved as its name (`deleted.txt`), ne
 *Not taken:* a size to set per computer. It asks the person to choose a number for something they never made, and full is
 the only size that matters.
 
+## What Bazel keeps outside a copy (D1248)
+
+Bazel writes a workspace's output not in the copy but in `<cache>/_bazel_<user>/<MD5 of the workspace's path>`, so nothing
+above reached it. On one worker 34 such folders held 133 GB, 23 of them for copies long gone. The copies' pass
+(`tidy-here.ts`, hourly and on a low disk, on the home and every worker) looks at them first (`tree-tidy.ts`):
+
+| Its workspace | Goes after its last write |
+|---|---|
+| gone, or going in this same pass | an hour |
+| there | a day; an hour on a nearly full disk |
+
+**Whose it is must be proven:** `DO_NOT_BUILD_HERE` names the workspace, the folder's own name is that path's MD5, and the
+path, every link resolved, lies in a task's scratch or in Ducter's worktrees. What can't be told stays, as do the person's own
+checkouts and the parts all workspaces share (`cache`, `install`, a disk or repository cache).
+
+**In use, it stays:** a program has the folder's name in its command line (the server does, seen from outside a container
+too), holds a file in it, or the server it wrote down lives and can't be read. While the workspace is there, so does one whose
+task is at work, or with a program standing in the copy. No server is stopped: Bazel's ends after three idle hours.
+
+It is renamed (`….ducter-gone`) before it is removed: a build that starts meanwhile gets a new one, and a removal cut short
+is finished by the next pass. The home's log says how many went and their size; `DUCTER_TIDY_COPIES` covers it too. A
+task's scratch size counts its folders. A worker from before says none.
+
+**Where:** `$XDG_CACHE_HOME/bazel`, else `~/.cache/bazel` (Linux) or `~/Library/Caches/bazel` (macOS), and
+`/private/var/tmp` for Bazel 8 and earlier on a Mac; `$TEST_TMPDIR` when set
+([Bazel's docs](https://bazel.build/remote/output-directories)). Not one put elsewhere by a `.bazelrc`, nor Windows.
+
 ## 11. The disk itself (D1174, 2026-12-27)
 
 Every rule above clears one kind of thing by its age. This one answers for the disk: on every computer that runs tasks
@@ -219,7 +246,7 @@ a tenth of it stays free, 10 GB at least and 100 GB at most (`diskKeep`, one lin
 
 | When | What happens |
 |---|---|
-| A computer falls under its room (its own reading, every 15 s; looked at every minute) | Builds idle an hour go, then copies idle six hours, the longest untouched first, until there is half as much again. At most every half hour |
+| A computer falls under its room (its own reading, every 15 s; looked at every minute) | Builds idle an hour go, Bazel's outside the copies too, then copies idle six hours, the longest untouched first, until there is half as much again. At most every half hour |
 | A task still going has 20 GB or more in its scratch (5 GB on a low disk; measured four times a day and at a clear-out) | It hears so before its next words, with its six biggest files, and clears what it doesn't need. Again only when it is half as big again |
 | A task finished three days ago has files of 50 MB or more, as old, named in none of its reports | Counted in the home's log. Nothing is removed (`todo.md`) |
 | A task is to be placed | A low computer comes after the others, under what the work needs and what the person said |

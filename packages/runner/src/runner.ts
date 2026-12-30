@@ -4320,7 +4320,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   async function sweepCopies(only?: string) {
     const on = process.env.DUCTER_TIDY_COPIES ?? "on";
     if (on === "off") return;
-    const at = new Map<string, { ops: PlaceOps; busy: string[] }>();
+    const at = new Map<string, { ops: PlaceOps; busy: string[] }>([["local", { ops: localOps, busy: [] }]]);
     for (const t of tasks.values()) {
       const id = t.ops.device?.id ?? "local";
       const c = at.get(id) ?? { ops: t.ops, busy: [] };
@@ -4331,8 +4331,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (only !== undefined && id !== only) continue;
       if (ops.device && !ops.device.online()) continue;
       const r = await ops.copiesTidy({ busy, plan: on !== "on" }).catch(() => undefined);
-      if (!r || !r.looked) continue;
-      const kept = Object.entries(r.kept).map(([k, n]) => `${k} ${n}`).join(", ");
+      if (!r) continue;
+      const by = (kept: Record<string, number>) => Object.entries(kept).map(([k, n]) => `${k} ${n}`).join(", ");
+      const b = r.trees;
+      // D1248: said when something went, and whenever only a plan is asked for.
+      if (b && (b.gone.length || on !== "on")) console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${b.looked} Bazel output folders; ${b.gone.length} of copies of tasks' own ${on === "on" ? "went" : "would go"} (${(b.bytes / 1024 ** 3).toFixed(1)} GB, ${b.gone.filter((x) => x.orphan).length} whose copy is gone)${by(b.kept) ? `; stay: ${by(b.kept)}` : ""}`);
+      if (!r.looked) continue;
+      const kept = by(r.kept);
       console.warn(`[tidy] ${ops.device?.name ?? "this computer"}: ${r.looked} copies of tasks' own; ${r.unknown ? "can't tell what is in use, so none" : r.gone.length} ${on === "on" ? "went" : "would go"} (${(r.bytes / 1024 ** 3).toFixed(1)} GB, ${r.gone.filter((c) => c.commits || c.files).length} with work to save)${kept ? `; stay: ${kept}` : ""}`);
       if (on !== "on") continue;
       for (const c of r.gone) {

@@ -12,13 +12,12 @@
 //
 // Saved work is one bare repository per computer (`<data>/saved-work/copies.git`, so ten copies of one
 // project cost one) with refs/keep/<id>/…, and `<data>/saved-work/<id>/`: copy.json, changes.diff, deleted.txt, files.tgz.
-import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { ducterFolder, worktreesRoots } from "@ducter/protocol/src/ducter-folder.ts";
 import { remoteKey } from "@ducter/protocol/src/clones.ts";
-import { diskKeep } from "@ducter/protocol/src/room.ts";
+import type { TreesTidied } from "./tree-tidy.ts";
 
 const HOUR = 3600_000;
 export const COPY_CLEAN_MS = 24 * HOUR;
@@ -47,12 +46,14 @@ export interface CopiesTidied {
   gone: CopyLook[];
   kept: Partial<Record<CopyKeep, number>>;
   bytes: number;
+  /** D1248: the build trees Bazel keeps elsewhere for copies here (tree-tidy.ts); an older worker says none. */
+  trees?: TreesTidied;
   /** This computer can't say what is in use, so nothing goes on it. */
   unknown?: true;
 }
 
 type Ran = { ok: boolean; out: string; err: string };
-async function sh(cmd: string[], o: { ms?: number; input?: string; cwd?: string } = {}): Promise<Ran> {
+export async function sh(cmd: string[], o: { ms?: number; input?: string; cwd?: string } = {}): Promise<Ran> {
   try {
     const p = Bun.spawn(cmd, { cwd: o.cwd, stdin: o.input === undefined ? "ignore" : new Blob([o.input]), stdout: "pipe", stderr: "pipe", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" } });
     const timer = setTimeout(() => p.kill(), o.ms ?? 60_000);
@@ -65,7 +66,7 @@ async function sh(cmd: string[], o: { ms?: number; input?: string; cwd?: string 
 }
 const git = (dir: string, args: string[], ms?: number, input?: string) => sh(["git", "-C", dir, ...args], { ms, input });
 
-async function each<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
+export async function each<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let i = 0;
   await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
@@ -77,10 +78,10 @@ async function each<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promi
   return out;
 }
 
-const within = (p: string, dir: string) => p === dir || p.startsWith(dir + sep);
+export const within = (p: string, dir: string) => p === dir || p.startsWith(dir + sep);
 
 /** Every folder and open file a program here holds, and what containers mount; undefined when it can't be known. */
-async function usedPaths(): Promise<string[] | undefined> {
+export async function usedPaths(): Promise<string[] | undefined> {
   const used: string[] = [];
   if (process.platform === "linux") {
     const pids = (await readdir("/proc").catch(() => [] as string[])).filter((x) => /^\d+$/.test(x));
@@ -395,20 +396,21 @@ async function save(dataDir: string, c: Facts, now: number): Promise<boolean> {
   return true;
 }
 
-/** Removes one copy: a linked worktree by git, so its record goes too; a clone whole. Never follows a link. */
-async function remove(c: Facts): Promise<boolean> {
-  if (c.linked) return (await git(c.path, ["worktree", "remove", "--force", c.path], 5 * 60_000)).ok;
+/** Removes one copy: a linked worktree by git, so its record goes too; a clone whole. */
+const remove = async (c: Facts): Promise<boolean> => (c.linked ? (await git(c.path, ["worktree", "remove", "--force", c.path], 5 * 60_000)).ok : removeTree(c.path));
+/** Removes a folder whole, a read-only one too. Never follows a link. */
+export async function removeTree(path: string): Promise<boolean> {
   const loosen = async (d: string): Promise<void> => {
     await chmod(d, 0o755).catch(() => {});
     for (const e of await readdir(d, { withFileTypes: true }).catch(() => [])) if (e.isDirectory()) await loosen(join(d, e.name));
   };
   try {
-    await rm(c.path, { recursive: true, force: true });
+    await rm(path, { recursive: true, force: true });
   } catch {
-    await loosen(c.path); // Bazel leaves its trees read-only
-    await rm(c.path, { recursive: true, force: true }).catch(() => {});
+    await loosen(path); // Bazel leaves its trees read-only
+    await rm(path, { recursive: true, force: true }).catch(() => {});
   }
-  return !(await stat(c.path).catch(() => undefined));
+  return !(await stat(path).catch(() => undefined));
 }
 
 /** Saved work past its month goes; the shared repository then sheds what nothing names. */
@@ -588,28 +590,6 @@ export async function restoreCopies(dataDir: string, task: string): Promise<Copi
   }
   return res;
 }
-
-/** Room on the disk that holds a folder: how much more is wanted before it stops being tight (0: none). */
-export async function roomWanted(dir: string): Promise<number> {
-  const s = await statfs(dir).catch(() => undefined);
-  if (!s) return 0;
-  const total = s.blocks * s.bsize;
-  const low = diskKeep(total);
-  const free = s.bavail * s.bsize;
-  return free < low ? low * 1.5 - free : 0;
-}
-
-/** The pass as this computer runs it: how much room it wants, and its own worktrees counted as leaning. */
-export async function tidyHere(dataDir: string, o: { busy: string[]; plan: boolean }): Promise<CopiesTidied> {
-  if (running.has(dataDir)) return { looked: 0, gone: [], kept: {}, bytes: 0 };
-  running.add(dataDir);
-  try {
-    return await tidyCopies(dataDir, { ...o, need: await roomWanted(dataDir), others: [join(dataDir, "worktrees"), ...worktreesRoots(ducterFolder({ dataDir }).path)] });
-  } finally {
-    running.delete(dataDir);
-  }
-}
-const running = new Set<string>();
 
 const back = new Map<string, Promise<CopiesBack>>();
 /** One at a time per task: two messages at once put a copy back once. */
