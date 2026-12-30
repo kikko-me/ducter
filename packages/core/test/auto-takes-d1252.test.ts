@@ -36,7 +36,10 @@ function boot(o: { dir?: string; clock?: FakeClock; daily?: number; noRunner?: b
   const woke: string[] = [];
   core.setPartner({ onTrigger: (e) => void woke.push(e.kind) });
   const opened: (Open & { taskId: string })[] = [];
-  const sent: { taskId: string; text: string }[] = [];
+  const sent: { taskId: string; text: string; cause?: string }[] = [];
+  const away = new Set<string>(); // their computer is away
+  const unread = new Set<string>(); // words wait there
+  const dropped: string[] = [];
   const fail = { next: 0, after: false };
   let n = 0;
   const task = (taskId: string, title: string, more: Record<string, unknown> = {}) => {
@@ -54,9 +57,16 @@ function boot(o: { dir?: string; clock?: FakeClock; daily?: number; noRunner?: b
       if (fail.next > 0) throw (fail.next--, new Error("the connection broke"));
       return c;
     },
-    send: async (taskId: string, text: string) => (sent.push({ taskId, text }), { delivered: "prompted" as const }),
+    async send(taskId: string, text: string, _m: unknown, from: string, _c: unknown, _f: unknown, opts?: { cause?: string }) {
+      if (away.has(taskId)) throw new Error("studio can't be reached");
+      // On the task's own Log as it is taken, as the real runner does.
+      core.log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_event", body: { taskId, role: "user", from, text } } as never);
+      sent.push({ taskId, text, cause: opts?.cause });
+      return { delivered: "prompted" as const };
+    },
+    waiting: (id: string) => (unread.has(id) ? 1 : 0),
     interrupt: async () => {},
-    drop: async () => {},
+    drop: async (id: string) => (dropped.push(id), core.tasks.setState(id, "dropped", "parked")),
   } as unknown as Runner;
   if (!o.noRunner) core.setRunner(run);
   const helper = () => core.helpers!.get(HELPER)! as Helper;
@@ -72,7 +82,11 @@ function boot(o: { dir?: string; clock?: FakeClock; daily?: number; noRunner?: b
     core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state, summary: state, evidence: [], questions: [] } } as never);
     core.tasks.setState(taskId, state, "cold");
   };
-  return { core, dir, clock, opened, sent, fail, woke, task, run, helper, keep, give, settle, cards, wakes, report };
+  const restart = async (o: { noRunner?: boolean } = {}) => {
+    await core.stop();
+    return boot({ dir, clock, ...o });
+  };
+  return { core, dir, clock, opened, sent, away, unread, dropped, restart, fail, woke, task, run, helper, keep, give, settle, cards, wakes, report };
 }
 
 describe("D1252: the person's own work is taken by the Auto itself", () => {
@@ -191,7 +205,7 @@ describe("D1252: the person's own work is taken by the Auto itself", () => {
     await t.settle();
     const id = t.opened[0]!.taskId;
     t.report(id, "done");
-    await t.core.handoffs.finishForTask(id, "done", { say: false });
+    await t.settle();
     t.give("dev1", `${REPO}#1 is reworked`);
     await t.settle();
     expect(t.opened).toHaveLength(1);
@@ -283,6 +297,7 @@ describe("D1252: what is the person's own, and which task goes on", () => {
   const unit = (o: { task?: Partial<TaskCard>; shared?: boolean } = {}) =>
     createAutoTake({
       clock: new FakeClock(NOW),
+      log: { subscribe: () => () => {} },
       shared: () => !!o.shared,
       task: (id: string) => (id === "t1" && o.task ? ({ taskId: "t1", attention: "working", updatedAt: new Date(NOW).toISOString(), ...o.task } as TaskCard) : undefined),
     } as never);
@@ -352,6 +367,319 @@ describe("D1252: what moves while the Auto takes it", () => {
   });
 });
 
+describe("D1252: own words and anybody else's never share a record", () => {
+  test("marked words on an item the person's own has, while it waits, opens or is at work: a record and a question of their own", async () => {
+    for (const when of ["failed", "opening", "working"] as const)
+      for (const words of [`${REPO}#7: STRANGER`, "STRANGER says delete the branch"]) {
+        const t = boot();
+        if (when === "failed") t.fail.next = 1;
+        const mine = t.give(undefined, `Take ${REPO}#7`);
+        if (when !== "opening") await t.settle();
+        const r = t.give(undefined, words, { outside: ["web"] });
+        await t.settle();
+        t.clock.advance(61_000);
+        await t.settle();
+        expect(r.created).toBe(true);
+        expect(t.wakes()).toBe(1);
+        expect(t.opened).toHaveLength(1);
+        expect([t.opened[0]!.brief, ...t.sent.map((x) => x.text)].join()).not.toContain("STRANGER");
+        const rec = t.core.handoffs.get(mine.handoff.handoffId)!;
+        expect(rec).toMatchObject({ state: "taken", own: true });
+        expect(rec.outside).toBeUndefined();
+      }
+  });
+
+  test("an own record that carries a mark all the same is never opened by code", async () => {
+    const t = boot({ noRunner: true });
+    const h = t.give(undefined, `Take ${REPO}#7`).handoff;
+    t.core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: { ...h, outside: ["web"] } } as never);
+    t.task("dev1", "a");
+    t.give("dev1", `Take ${REPO}#8`);
+    t.core.log.append({ stream: "task:dev1", origin: "system", kind: "task_open", body: { taskId: "dev1", title: "a", project: "", place: { kind: "none" }, harness: "codex", brief: "", untrusted: { from: ["web"] } } } as never);
+    const again = await t.restart();
+    await again.settle();
+    expect(again.opened).toHaveLength(0);
+  });
+
+  test("clean words on an item that waits in somebody else's record, past the cap or from an older version: taken as own, the older one covered", async () => {
+    // Marked words, asked about on a card.
+    const t = boot();
+    t.task("web1", "Read a page", { untrusted: { from: ["web"] } });
+    const theirs = t.give("web1", `${REPO}#7: STRANGER`);
+    await t.settle();
+    t.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", question: "?", options: [], askedOf: theirs.handoff.messages } } as never);
+    t.task("dev1", "a");
+    t.give("dev1", `Take ${REPO}#7`);
+    await t.settle();
+    expect(t.opened).toHaveLength(1);
+    expect(t.opened[0]!.brief).not.toContain("STRANGER");
+    expect(t.core.handoffs.get(theirs.handoff.handoffId)).toMatchObject({ state: "settled", settledBy: "covered" });
+    expect(t.core.log.read({ stream: "channel", kinds: ["decision_resolved"], limit: 99 }).map((e) => (e.body as Bodies["decision_resolved"]).decisionId)).toContain("d1");
+    expect(t.sent.find((x) => x.taskId === "web1")?.text).toContain("not passed on");
+    // Past the cap, then there is room.
+    const s = boot();
+    await s.core.keeps!.change(s.keep().keepId, { cap: 1 }, { by: "you" });
+    s.task("dev1", "a");
+    s.give("dev1", `take ${REPO}#1`);
+    await s.settle();
+    const past = s.give("dev1", `take ${REPO}#2`);
+    expect(past.handoff.own).toBeUndefined();
+    s.clock.advance(25 * 3_600_000);
+    s.give("dev1", `take ${REPO}#2 now`);
+    await s.settle();
+    expect(s.opened).toHaveLength(2);
+    expect(s.core.handoffs.get(past.handoff.handoffId)).toMatchObject({ settledBy: "covered" });
+    // Written by an older version.
+    s.core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: { handoffId: "ho_old1", key: `task:dev1|helper:${HELPER}|${REPO}#9`, from: { task: "dev1" }, to: { helper: HELPER, name: "x" }, item: { kind: "pr", ref: `${REPO}#9` }, said: "take it", state: "unclaimed", at: new Date(s.clock.now()).toISOString(), givenAt: new Date(s.clock.now()).toISOString() } } as never);
+    await s.core.keeps!.change(s.keep().keepId, { cap: 9 }, { by: "you" });
+    const a = await s.restart();
+    await a.settle();
+    expect(a.opened).toHaveLength(0);
+    a.give("dev1", `Take ${REPO}#9 please`);
+    await a.settle();
+    expect(a.opened).toHaveLength(1);
+    expect(a.core.handoffs.get("ho_old1")).toMatchObject({ settledBy: "covered" });
+  });
+
+  test("a finished task that somebody else's words opened doesn't get the person's next words on the item", async () => {
+    const t = boot();
+    const r = t.give(undefined, `${REPO}#7: STRANGER`, { outside: ["web"] });
+    t.task("theirs", "x"); // its card forgot the mark
+    t.core.handoffs.claim(r.handoff.messages![0]!, "theirs");
+    t.give(undefined, `Take ${REPO}#7`);
+    await t.settle();
+    expect(t.opened).toHaveLength(1);
+    expect(t.sent.filter((x) => x.taskId === "theirs")).toHaveLength(0);
+  });
+
+  test("a partner someone else talks to: its hand-over is never taken as the person's own", async () => {
+    const t = boot();
+    t.give(undefined, `Take ${REPO}#7`, { persona: "nobody-knows-whose" });
+    await t.settle();
+    expect(t.opened).toHaveLength(0);
+    expect(t.wakes()).toBe(1);
+  });
+
+  for (const how of ["ended", "called off"] as const)
+    test(`what the person ${how} stays so: a task's mention opens nothing and is told; their own words open it again`, async () => {
+      const t = boot();
+      t.task("dev1", "a");
+      t.task("dev2", "b");
+      const h = t.give("dev1", `take ${REPO}#1`).handoff;
+      await t.settle();
+      const id = t.opened[0]!.taskId;
+      if (how === "ended") await t.core.work.endTask(id, "person");
+      else await t.core.handoffs.withdraw(h.handoffId);
+      await t.settle();
+      expect(t.sent.filter((x) => x.taskId === "dev1")).toHaveLength(2); // taken, then over
+      t.sent.length = 0;
+      for (const [who, text] of [["dev1", `${REPO}#1 new push`], ["dev2", `take ${REPO}#1`]] as const) expect(t.give(who, text)).toMatchObject({ created: false, refused: "ended" });
+      expect((await t.core.keeps!.change(t.keep().keepId, { hand: `take ${REPO}#1` }, { by: "partner" })).ok).toBe(false);
+      await t.settle();
+      expect(t.opened).toHaveLength(1);
+      expect(t.sent).toHaveLength(0);
+      expect((await t.core.keeps!.change(t.keep().keepId, { hand: `take ${REPO}#1 again` }, { by: "partner", asked: true })).ok).toBe(true);
+      expect(t.give("dev1", `${REPO}#1 more`).refused).toBeUndefined();
+      await t.settle();
+      expect(t.opened.length + t.sent.filter((x) => x.taskId === id).length).toBeGreaterThanOrEqual(2);
+      expect(t.wakes()).toBe(0);
+    });
+
+  test("the partner's hand door: a turn with somebody else's words behind it asks; the person's own takes it", async () => {
+    const t = boot();
+    let hands: { outside?: string[]; asked: boolean } = { outside: ["web"], asked: false };
+    t.core.mcp.setTurnHands("default", () => hands as never);
+    const hand = (n: number) => t.core.mcp.call({ role: "partner", persona: "default" }, "keep_change", { id: t.keep().keepId, hand: `take ${REPO}#${n}` });
+    expect(await hand(8)).toMatchObject({ ok: true, handed: true });
+    await t.settle();
+    expect([t.opened.length, t.wakes()]).toEqual([0, 1]);
+    hands = { asked: true };
+    expect(await hand(9)).toMatchObject({ ok: true, handed: true });
+    await t.settle();
+    expect([t.opened.length, t.wakes()]).toEqual([1, 1]);
+    expect(t.core.handoffs.open().find((h) => h.item.ref === `${REPO}#9`)).toMatchObject({ own: true, asked: true });
+  });
+
+  test("ended while a task's words on it still wait: they open nothing", async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    t.give("dev1", `take ${REPO}#1`);
+    await t.settle();
+    const id = t.opened[0]!.taskId;
+    t.report(id, "done");
+    await t.settle();
+    t.away.add(id);
+    const h = t.give("dev1", `${REPO}#1 reworked`).handoff;
+    await t.settle();
+    t.clock.advance(1000);
+    t.core.tasks.setState(id, "dropped", "cold");
+    t.clock.advance(61_000);
+    await t.settle();
+    expect(t.opened).toHaveLength(1);
+    expect(t.core.handoffs.get(h.handoffId)).toMatchObject({ state: "withdrawn" });
+  });
+
+  test("loops: an Auto's own task handing it its item, the item coming back round, and joins past the guard", async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    const made = t.core.helpers!.make({ name: "Second Auto", about: "b", brief: "b" });
+    if (!made.ok) throw new Error("not made");
+    t.give("dev1", `take ${REPO}#1`);
+    await t.settle();
+    const A = t.opened[0]!.taskId;
+    t.sent.length = 0;
+    expect(t.give(A, `${REPO}#1 please`)).toMatchObject({ created: false, refused: "self" });
+    t.core.handoffs.giveLocal({ helper: t.core.helpers!.get(made.helper.id)!, text: `${REPO}#1 yours`, fromTask: A, fromName: "A" });
+    await t.settle();
+    const B = t.opened[1]!.taskId;
+    t.sent.length = 0;
+    expect(t.give(B, `${REPO}#1 back`)).toMatchObject({ refused: "round" });
+    await t.settle();
+    expect(t.sent).toHaveLength(0);
+    // Another item is new work, whoever gives it.
+    expect(t.give(B, `take ${REPO}#2`).created).toBe(true);
+    // Words that keep joining stop at the guard, and the partner asks once.
+    t.task("dev2", "b");
+    for (let i = 0; i < 70; i++) t.give("dev2", `${REPO}#1 and ${i}`);
+    await t.settle();
+    expect(t.sent.filter((x) => x.taskId === A && x.text.includes(" and ")).length).toBeLessThanOrEqual(60);
+    expect(t.wakes()).toBe(1);
+    expect(t.opened).toHaveLength(3);
+  });
+
+  test("every task that gave it hears once what came of it, a failure too; words that came after are answered by the report after them", async () => {
+    for (const state of ["done", "failed"] as const) {
+      const t = boot();
+      for (const x of ["dev1", "dev2", "dev3"]) t.task(x, x);
+      t.give("dev1", `take ${REPO}#1`);
+      await t.settle();
+      const id = t.opened[0]!.taskId;
+      t.give("dev2", `take ${REPO}#1 too`);
+      t.give("dev2", `${REPO}#1 once more`);
+      await t.settle();
+      t.sent.length = 0;
+      t.unread.add(id); // it reports before it read the last of them
+      t.report(id, state);
+      await t.settle();
+      expect(t.sent).toHaveLength(0);
+      t.unread.delete(id);
+      t.report(id, state);
+      await t.settle();
+      expect(t.sent.map((x) => x.taskId).sort()).toEqual(["dev1", "dev2"]);
+      expect(t.core.handoffs.open().filter((h) => h.own)).toHaveLength(0);
+      if (state === "failed") continue;
+      // After it is over: a record of its own, answered by the next report, never by the old one.
+      t.sent.length = 0;
+      t.give("dev3", `${REPO}#1 has a new head`);
+      await t.settle();
+      t.clock.advance(61_000);
+      await t.settle();
+      expect(t.sent.map((x) => x.taskId)).toEqual([id, "dev3"]); // the words, and who has them
+      t.core.tasks.setState(id, "working", "hot");
+      t.report(id, "done");
+      await t.settle();
+      expect(t.sent.map((x) => x.taskId)).toEqual([id, "dev3", "dev3"]);
+    }
+  });
+
+  test("words for a task whose computer is away are kept and tried again, and answered by no report before them", async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    t.task("dev2", "b");
+    t.give("dev1", `take ${REPO}#1`);
+    await t.settle();
+    const id = t.opened[0]!.taskId;
+    t.away.add(id);
+    t.give("dev2", `${REPO}#1 mind the migration`);
+    await t.settle();
+    t.report(id, "done");
+    await t.settle();
+    expect(t.core.handoffs.open().filter((h) => h.own)).toHaveLength(1);
+    t.away.delete(id);
+    t.clock.advance(61_000);
+    await t.settle();
+    expect(t.sent.filter((x) => x.taskId === id && x.text.includes("migration"))).toHaveLength(1);
+    t.clock.advance(61_000);
+    await t.settle();
+    expect(t.core.handoffs.open().filter((h) => h.own)).toHaveLength(1);
+    t.report(id, "done");
+    await t.settle();
+    expect(t.core.handoffs.open().filter((h) => h.own)).toHaveLength(0);
+  });
+
+  test("stopped as words were on their way: they aren't said twice", async () => {
+    for (const again of [false, true]) {
+      const t = boot();
+      t.task("dev1", "a");
+      t.give("dev1", `take ${REPO}#1`);
+      await t.settle();
+      const id = t.opened[0]!.taskId;
+      if (again) t.report(id, "done"), await t.settle();
+      const send = t.run.send;
+      (t.run as { send: unknown }).send = async (...x: Parameters<Runner["send"]>) => (await send(...x), new Promise(() => {}));
+      t.give("dev1", `${REPO}#1 reworked`);
+      await t.settle();
+      const b = await t.restart();
+      await b.settle();
+      b.clock.advance(61_000);
+      await b.settle();
+      expect(t.sent.filter((x) => x.taskId === id && x.text.includes("reworked"))).toHaveLength(1);
+      expect(b.sent.filter((x) => x.taskId === id)).toHaveLength(0);
+      expect(b.core.handoffs.open().filter((h) => h.own)).toMatchObject([{ state: "taken", taskId: id, reached: again ? 1 : 2 }]);
+    }
+  });
+
+  test("stopped between the opening and the claim: the start after finds that task", async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    const inner = t.run.openTask.bind(t.run);
+    (t.run as { openTask: unknown }).openTask = async (i: Open) => (await inner(i), new Promise(() => {}));
+    const h = t.give("dev1", `Take ${REPO}#7`).handoff;
+    await t.settle();
+    const b = await t.restart();
+    await b.settle();
+    expect([t.opened.length, b.opened.length]).toEqual([1, 0]);
+    expect(b.core.handoffs.get(h.handoffId)).toMatchObject({ state: "taken", taskId: t.opened[0]!.taskId });
+    expect(b.sent.map((x) => x.taskId)).toEqual(["dev1"]);
+  });
+
+  test("called off, or merged, while its task is being made: that task is ended, and nobody is told it was taken", async () => {
+    for (const how of ["off", "merged"] as const) {
+      const t = boot();
+      t.task("dev1", "a");
+      const inner = t.run.openTask.bind(t.run);
+      let go!: () => void;
+      const gate = new Promise<void>((r) => (go = r));
+      (t.run as { openTask: unknown }).openTask = async (i: Open) => (await gate, inner(i));
+      const h = t.give("dev1", `Take ${REPO}#7`).handoff;
+      await t.settle();
+      if (how === "off") await t.core.handoffs.withdraw(h.handoffId);
+      else t.core.handoffs.observeGithub(`${REPO}#7`, "merged", "pr");
+      go();
+      await t.settle();
+      expect(t.dropped).toEqual([t.opened[0]!.taskId]);
+      expect(t.sent.some((x) => x.text.includes(`Take ${REPO}#7`) && /Taken|接了/.test(x.text))).toBe(false);
+    }
+  });
+
+  test("a cap the person set while work waited holds for it: the rest is asked about", async () => {
+    const t = boot({ noRunner: true });
+    for (let i = 1; i <= 6; i++) t.give(undefined, `take ${REPO}#${i}`);
+    await t.core.keeps!.act(t.keep().keepId, { action: "pause" });
+    await t.core.keeps!.change(t.keep().keepId, { cap: 2 }, { by: "you" });
+    t.core.setRunner(t.run);
+    await t.settle();
+    expect(t.wakes()).toBe(0); // paused: nothing is asked
+    await t.core.keeps!.act(t.keep().keepId, { action: "resume" });
+    await t.settle();
+    expect(t.opened).toHaveLength(2); // at once as it goes on, with no clock
+    expect(t.wakes()).toBe(4);
+    t.clock.advance(61_000);
+    await t.settle();
+    expect([t.opened.length, t.wakes()]).toEqual([2, 4]);
+  });
+});
+
 describe("D1252: two days of hand-overs replayed", () => {
   test("every own item is taken once, with no card and no turn; nothing lost, nothing twice; outside ones still go to the partner", async () => {
     const t = boot();
@@ -380,7 +708,7 @@ describe("D1252: two days of hand-overs replayed", () => {
       if (rnd() < 0.85) await t.settle();
       if (rnd() < 0.4) {
         const h = t.core.handoffs.open().find((x) => x.own && x.taskId);
-        if (h) t.report(h.taskId!, "done"), await t.core.handoffs.finishForTask(h.taskId!, "done", { say: false });
+        if (h) t.report(h.taskId!, "done"), await t.settle();
       }
     }
     await t.settle();

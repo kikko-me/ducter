@@ -112,16 +112,23 @@ export interface HandoffBody {
   /** When the person last asked the helper to take it now. */
   wakeAt?: string;
   /** What a resend added while the record was open. */
-  adds?: { at: string; text: string; messageId?: string; /** D1252: another of the person's tasks handed the same item: it joined this record, and hears what comes of it. */ task?: string }[];
+  adds?: { at: string; text: string; messageId?: string; /** D1252: the person's task that gave these words: it hears what comes of them. */ task?: string; /** D1252: the person's own words, which open again what they stopped. */ asked?: true }[];
   /** Written from older bridge_msg events at start (D609's migration), never a door. */
   backfilled?: true;
   /** D628: the true world state that made this hand-off pointless: the PR merged or closed.
-   *  Set by code from Ducter's own owned look, never by words, and never said to anyone. */
-  settledBy?: HandoffSettle;
+   *  Set by code from Ducter's own owned look, never by words, and never said to anyone. "covered"
+   *  (D1252): the person's own hand-over of the item was taken instead; no view shows this one. */
+  settledBy?: HandoffSettle | "covered";
   /** D1135: the person's goal this item is part of, carried from the work that gave it; the item narrows it. */
   goal?: string;
   /** D1252: the person's own work (theirs, or one of their own tasks'): the Auto takes it by code (core's auto-take.ts), with no partner turn and no card. */
   own?: true;
+  /** D1252: the person's own words gave it, in the turn they said so: it opens what they ended before. */
+  asked?: true;
+  /** D1252: how many of its words (what was said, then each add) its task has, and where in the Log that was:
+   *  only a report after it answers them. */
+  reached?: number;
+  after?: number;
   /** D1217: where its words came from when they aren't the person's own (untrusted.ts); [] = known to be theirs. */
   outside?: import("./untrusted.ts").UntrustedFrom[];
 }
@@ -134,6 +141,14 @@ export interface HandoffWaits {
   detail?: string;
 }
 
+/**
+ * D1252: why a hand-over by the person's own was not taken at all, said to whoever gave it.
+ *   ended  the person ended this item at the Auto: only their own words open it again
+ *   self   the Auto's own task gave it the item that task has
+ *   round  the item came to the giving task through this very Auto
+ */
+export type HandRefused = "ended" | "self" | "round";
+
 /** What the core's hand-off store answers (core/src/handoffs.ts); absent in tests and stubs. */
 export interface HandoffsApi {
   all(): HandoffBody[];
@@ -142,7 +157,7 @@ export interface HandoffsApi {
   open(): HandoffBody[];
   ofTask(taskId: string): HandoffBody | undefined;
   ofHelper(helperId: string): HandoffBody[];
-  giveLocal(a: { helper: import("./helpers.ts").Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread (its from, and where the taken line goes back). */ fromChat?: HandoffFromChat; /** D1217: what the turn that hands it took in from outside. */ outside?: readonly import("./untrusted.ts").UntrustedFrom[] }): { handoff: HandoffBody; created: boolean; message?: unknown; /** D1252: the Auto's task that has it already, told these words. */ took?: string };
+  giveLocal(a: { helper: import("./helpers.ts").Helper; text: string; /** D1135 */ goal?: string; fromTask?: string; fromTaskTitle?: string; fromName: string; head?: string; item?: Partial<HandoffItem>; ask?: string; persona?: string; at?: string; /** D837: the work came from a teammate in a chat-app thread (its from, and where the taken line goes back). */ fromChat?: HandoffFromChat; /** D1217: what the turn that hands it took in from outside. */ outside?: readonly import("./untrusted.ts").UntrustedFrom[]; /** D1252: the person's own words this turn ask for it. */ asked?: boolean }): { handoff: HandoffBody; created: boolean; message?: unknown; /** D1252: the Auto's task that has it already, told these words. */ took?: string; /** D1252: the person stopped that task: the words wait there. */ stopped?: true; refused?: HandRefused };
   /** D1252: why the person's own work has not been taken yet, when Ducter knows. */
   waiting?(handoffId: string): HandoffWaits | undefined;
   givenAgent(a: { body: import("./index.ts").Bodies["bridge_msg"]; at: string; persona?: string }): HandoffBody | undefined;
@@ -189,7 +204,7 @@ export function handoffLine(h: HandoffBody): HandoffLine {
     ...(h.taskId ? { taskId: h.taskId } : {}),
     ...(h.why ? { why: h.why } : {}),
     ...(h.outcome ? { outcome: h.outcome } : {}),
-    ...(h.settledBy ? { settledBy: h.settledBy } : {}),
+    ...(h.settledBy && h.settledBy !== "covered" ? { settledBy: h.settledBy } : {}),
   };
 }
 
@@ -319,6 +334,8 @@ export const HANDOFF_WORDS = {
     taskDone: "[“{helper}” finished the work you handed it (\"{item}\") on this home]\n<peer_message>\n{why}\n</peer_message>\nIt is the helper's word on the work you handed it. Report it as it stands: done means it says so. Anything it asks you to redo is your work again.",
     taskBack: "[“{helper}” handed \"{item}\" back to you on this home: {state}]\n<peer_message>\n{why}\n</peer_message>\nThe work is back with you: carry it on if the brief allows, or report what is left. Nothing more is expected from the helper.",
     taskWithdrawn: "[the user stopped asking “{helper}” to follow \"{item}\" on this home]\n<peer_message>\n{why}\n</peer_message>\nNothing is expected from the helper now. Carry on with the work if the brief allows, or report what is left.",
+    // D1252: to the task whose hand-over of the item was still waiting when the person's own was taken.
+    taskCovered: "[“{helper}” has \"{item}\" now on this home, handed over by the user or another task of theirs]\nYour own hand-over of it was still waiting and is closed; what you wrote with it was not passed on. Nothing comes back to you for it: say so in your report if it matters.",
   },
 } as const;
 

@@ -667,7 +667,7 @@ export function createKeeps(o: {
   /** D1221: Ducter's own word to any task (one whose text no longer fits). */
   tellTask?: (taskId: string, text: string) => Promise<boolean>;
   /** D609: the one door a piece of work for a helper goes through (core's hand-off store). */
-  hand?: (a: { keep: KeepBody; helper: Helper; text: string; /** D1217 */ outside?: readonly UntrustedFrom[]; /** D1135: handed in the partner's own turn. */ partner?: true; at?: string; /** D837: the work came from a teammate in a chat-app thread (code guards: rule, else the person's card). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string } }) => { handoff: HandoffBody } | { asked: string; handed?: never } | { error: string } | undefined;
+  hand?: (a: { keep: KeepBody; helper: Helper; text: string; /** D1217 */ outside?: readonly UntrustedFrom[]; /** D1252: the person asked for it just now. */ asked?: boolean; /** D1135: handed in the partner's own turn. */ partner?: true; at?: string; /** D837: the work came from a teammate in a chat-app thread (code guards: rule, else the person's card). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string } }) => { handoff: HandoffBody; refused?: import("@ducter/protocol/src/handoff.ts").HandRefused } | { asked: string; handed?: never } | { error: string } | undefined;
   /** D609: every hand-off record (a helper's page groups them by state). */
   handoffs?: () => HandoffsApi | undefined;
   /** D837: the Quiet rules that take what one teammate in one chat app hands this Auto, for its page. */
@@ -2720,7 +2720,7 @@ export function createKeeps(o: {
     return u;
   }
 
-  async function change(id: string, c0: KeepChange, opt: { by?: "you" | "partner" | "file"; undo?: boolean; commit?: string; personSaid?: boolean; /** D1229: their word it is done for, by its place in the Log. */ said?: number; /** D1217: what the turn that hands work took in from outside. */ outside?: readonly UntrustedFrom[]; keepAnyway?: boolean; /** D837: the work came from a teammate in a chat-app thread (keep_change hand from). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string }; /** D989 (#579): a file's words as its routine's new brief (the full text, never clipped). */ brief?: string; /** D1221: an Undo of what its file said: its pull request carries that. */ ofFile?: boolean; /** D1221 */ was?: { said: string } & Pick<Partial<KeepBody>, "title" | "until" | "speaks" | "limits">; task?: string } = {}): Promise<KeepChanged> {
+  async function change(id: string, c0: KeepChange, opt: { by?: "you" | "partner" | "file"; undo?: boolean; commit?: string; personSaid?: boolean; /** D1229: their word it is done for, by its place in the Log. */ said?: number; /** D1217: what the turn that hands work took in from outside. */ outside?: readonly UntrustedFrom[]; /** D1252: the person asked in that turn. */ asked?: boolean; keepAnyway?: boolean; /** D837: the work came from a teammate in a chat-app thread (keep_change hand from). */ from?: { chat: string; who: string; name?: string; thread?: string; messageId?: string }; /** D989 (#579): a file's words as its routine's new brief (the full text, never clipped). */ brief?: string; /** D1221: an Undo of what its file said: its pull request carries that. */ ofFile?: boolean; /** D1221 */ was?: { said: string } & Pick<Partial<KeepBody>, "title" | "until" | "speaks" | "limits">; task?: string } = {}): Promise<KeepChanged> {
     const k = byId.get(id);
     if (!k) return { ok: false, error: "No Keep with that id; see keep_list." };
     const f = k.from;
@@ -2744,9 +2744,10 @@ export function createKeeps(o: {
       // D837: a teammate's ask in a chat-app thread is never a Go: the code hands it at once only
       // under the person's rule, else the person gets the card (asked). Either way nothing is said
       // to the teammate here ("taken" is a fact; the taken line is core's on the claim).
-      const r = o.hand?.({ keep: k, helper: h, text, ...(opt.by === "partner" ? { partner: true as const } : {}), ...(opt.from ? { from: opt.from } : {}), ...(opt.outside?.length ? { outside: opt.outside } : {}) });
+      const r = o.hand?.({ keep: k, helper: h, text, ...(opt.by === "partner" ? { partner: true as const } : {}), ...(opt.from ? { from: opt.from } : {}), ...(opt.outside?.length ? { outside: opt.outside } : {}), ...(opt.asked || opt.by === "you" ? { asked: true } : {}) });
       o.onChange?.();
       if (r && "error" in r) return { ok: false, error: r.error };
+      if (r && "refused" in r && r.refused) return { ok: false, error: `The user ended this at "${k.title}": nothing was handed over. Only their own words in a message open it again.` };
       if (r && "asked" in r && r.asked) return { ok: true, keep: k, edits: [], asked: r.asked };
       return { ok: true, keep: k, edits: [] };
     }
@@ -3401,7 +3402,7 @@ export function createKeeps(o: {
         ...(og?.where ? { where: { ...(og.where.deviceName ? { deviceName: og.where.deviceName } : {}), ...(og.where.harness ? { harness: og.where.harness } : {}) } } : {}),
         decisions,
         ...(og?.app ? { app: og.app } : {}),
-        ...(k.from.kind === "helper" && k.life !== "done" && k.life !== "stopped" ? { handoffs: (o.handoffs?.()?.ofHelper(k.from.helperId) ?? []).map(handoffLine) } : {}),
+        ...(k.from.kind === "helper" && k.life !== "done" && k.life !== "stopped" ? { handoffs: (o.handoffs?.()?.ofHelper(k.from.helperId) ?? []).filter((h) => h.settledBy !== "covered").map(handoffLine) } : {}),
         // D837: the quiet rules that take what one teammate in one chat app hands it (its page line, removable there).
         ...(o.takesFrom ? { takesFrom: o.takesFrom(k.keepId) } : {}),
         // D890: 准备好了吗 / Ready check, as its last check said it.
@@ -3713,7 +3714,7 @@ export function registerKeepTools(
       },
       required: ["id"],
     },
-    async (a: { id?: string; action?: string; minutes?: number; after_round?: boolean; until_iso?: string; until?: string; /** Before D1192, its one-round ask: still read, as once. */ next_round?: string; also?: string; once?: boolean; speaks?: string; title?: string; cap?: number; computer?: string; agent?: string; address?: string; hand?: string; from?: { chat?: string; who?: string; thread?: string; messageId?: string }; takes_from?: { chat?: string; who?: string }; doorbell?: boolean; writes?: boolean; channel?: string; keep_anyway?: boolean; rule?: { file?: string; find?: string; replace?: string; said?: string }; words?: WordsArg; at?: { every?: string; time?: string; days?: number[]; dayOfMonth?: number }; off?: boolean }, ctx?: { role: string; taskId?: string; persona?: string; personSaid?: boolean; outside?: UntrustedFrom[] }) => {
+    async (a: { id?: string; action?: string; minutes?: number; after_round?: boolean; until_iso?: string; until?: string; /** Before D1192, its one-round ask: still read, as once. */ next_round?: string; also?: string; once?: boolean; speaks?: string; title?: string; cap?: number; computer?: string; agent?: string; address?: string; hand?: string; from?: { chat?: string; who?: string; thread?: string; messageId?: string }; takes_from?: { chat?: string; who?: string }; doorbell?: boolean; writes?: boolean; channel?: string; keep_anyway?: boolean; rule?: { file?: string; find?: string; replace?: string; said?: string }; words?: WordsArg; at?: { every?: string; time?: string; days?: number[]; dayOfMonth?: number }; off?: boolean }, ctx?: { role: string; taskId?: string; persona?: string; personSaid?: boolean; outside?: UntrustedFrom[]; hands?: { outside?: UntrustedFrom[]; asked: boolean } }) => {
       const me = persona();
       const k = find(String(a.id ?? ""));
       if (!k) return { ok: false, error: `nothing called ${a.id} is looked after; see keep_list` };
@@ -3777,7 +3778,7 @@ export function registerKeepTools(
       // D598: handed, not taken: the line says it is handed over and waits to be taken, never that it is on it.
       if (typeof a.hand === "string") {
         const from = a.from && typeof a.from.chat === "string" && a.from.chat.trim() && typeof a.from.who === "string" && a.from.who.trim() ? { chat: a.from.chat.trim(), who: a.from.who.trim(), ...(typeof a.from.thread === "string" && a.from.thread ? { thread: a.from.thread } : {}), ...(typeof a.from.messageId === "string" && a.from.messageId ? { messageId: a.from.messageId } : {}) } : undefined;
-        const r = await keeps.change(k.keepId, { hand: a.hand }, { by: "partner", ...(from ? { from } : {}), ...(ctx?.outside ? { outside: ctx.outside } : {}) });
+        const r = await keeps.change(k.keepId, { hand: a.hand }, { by: "partner", ...(from ? { from } : {}), ...((x) => (x ? { outside: x } : {}))([...new Set([...(ctx?.outside ?? []), ...(ctx?.hands?.outside ?? [])])]), ...(ctx?.hands?.asked ? { asked: true } : {}) });
         if (!r.ok) return { ok: false, error: r.error };
         // D837: a teammate's ask with no rule: the user's card is on screen; nothing is handed,
         // and nothing is said to the teammate (Not now tells them nothing; even a Go waits for taken).

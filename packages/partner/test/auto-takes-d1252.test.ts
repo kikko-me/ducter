@@ -33,6 +33,7 @@ async function setup(script: Script, o: { takes?: boolean; daily?: number; life?
   await helpers.tick();
   if (o.daily) helpers.set(made.helper.id, { daily: o.daily });
   let take: AutoTake | undefined;
+  const over = new Map<string, "ended" | "stopped">();
   if (o.takes !== false) {
     const handoffs: Handoffs = createHandoffs({
       log: fc.core.log,
@@ -53,6 +54,7 @@ async function setup(script: Script, o: { takes?: boolean; daily?: number; life?
       runner: () => fr.runner,
       task: (id) => fc.cards.get(id),
       shared: () => false,
+      over: (id) => over.get(id),
     });
     (fc.core as { handoffs?: unknown }).handoffs = handoffs;
   }
@@ -73,12 +75,12 @@ async function setup(script: Script, o: { takes?: boolean; daily?: number; life?
     return r.took ? { ok: true, sent: true, note: r.took } : { ok: true, handed: true, taken: false };
   };
   const said = () => fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as Bodies["ai_msg"]).text);
-  const report = (taskId: string, state: "done", summary: string) => {
+  const report = (taskId: string, state: "done" | "failed", summary: string) => {
     fc.cards.get(taskId)!.attention = state;
     partner.onTrigger(fc.core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state, summary, evidence: [], questions: [] } } as never));
   };
   const cards = () => fc.events.filter((e) => e.kind === "decision").map((e) => e.body as Bodies["decision"]);
-  return { fc, fr, partner, helpers, clock, take: take!, card, give, said, report, cards, helperId: made.helper.id, handoffs: () => fc.core.handoffs! };
+  return { over, fc, fr, partner, helpers, clock, take: take!, card, give, said, report, cards, helperId: made.helper.id, handoffs: () => fc.core.handoffs! };
 }
 
 describe("D1252: what the partner does about hand-overs", () => {
@@ -93,7 +95,9 @@ describe("D1252: what the partner does about hand-overs", () => {
       expect(t.fr.opened).toHaveLength(1);
       const id = t.handoffs().open()[0]!.taskId!;
       expect(await t.give("dev2", "take acme/site#1 too")).toMatchObject({ ok: true, sent: true, note: expect.stringContaining(id) });
+      await t.take.idle();
       expect(t.fr.opened).toHaveLength(1);
+      expect(t.fr.sent.filter((x) => x.taskId === id && x.text.includes("site#1 too"))).toHaveLength(1); // passed on once
       t.fr.sent.length = 0;
       t.report(id, "done", "Merged after a fix.");
       await t.partner.idle();
@@ -133,7 +137,7 @@ describe("D1252: what the partner does about hand-overs", () => {
     let answered = false;
     const t = await setup(async (_i, s) => {
       if (!asked) asked = await t.fc.callTool("ask", { question: "接手 acme/site#2 吗？", goLabel: "接手", defaultOption: "hold", reversible: false });
-      else if (answered && t.fr.opened.length === 1) await t.fc.callTool("task_open", { title: "看 #2", brief: "Review it." });
+      else if (answered && t.fr.opened.length === 1) await t.fc.callTool("task_open", { title: "看 #2", brief: "Review acme/site#2." });
       s.end();
     }, { daily: 1 });
     await t.give("dev1", "take acme/site#1");
@@ -152,5 +156,120 @@ describe("D1252: what the partner does about hand-overs", () => {
     t.clock.advance(11 * 60_000);
     await settle(60);
     expect(t.said().filter((x) => x.includes("没有任务接手") || x.includes("还没有任务"))).toHaveLength(0);
+  }, 20_000);
+
+  test("an answer in words ties nothing by itself: a task about something else doesn't become the taker", async () => {
+    for (const [words, brief, takes] of [["不要，改成帮我查一下明天的航班", "Look up flights for tomorrow.", false], ["可以", "Take https://github.com/acme/site/pull/2 to the end.", true]] as const) {
+      let asked: any;
+      let answered = false;
+      let opened = false;
+      const t = await setup(async (_i, s) => {
+        if (!asked) asked = await t.fc.callTool("ask", { question: "接手 acme/site#2 吗？", goLabel: "接手", defaultOption: "hold", reversible: false });
+        else if (answered && !opened) (opened = true), await t.fc.callTool("task_open", { title: "t", brief }), await t.fc.callTool("task_open", { title: "t", brief }); // asked once whether it is that run's work
+        s.end();
+      }, { daily: 1 });
+      await t.give("dev1", "take acme/site#1");
+      await t.take.idle();
+      await t.give("dev1", "take acme/site#2");
+      await t.partner.idle();
+      t.fr.sent.length = 0;
+      answered = true;
+      t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: asked.decisionId, option: "reply", text: words, by: "user" } } as never));
+      await t.partner.idle();
+      await settle();
+      expect(t.fr.opened).toHaveLength(2);
+      expect(t.handoffs().all().find((h) => h.item.ref === "acme/site#2")?.state).toBe(takes ? "taken" : "given");
+      expect(t.fr.sent.filter((x) => x.taskId === "dev1")).toHaveLength(takes ? 1 : 0);
+    }
+  }, 20_000);
+
+  test("an answer in words ties nothing that a task has already", async () => {
+    let asked: any;
+    let answered = false;
+    let opened = false;
+    const t = await setup(async (_i, s) => {
+      if (!asked) asked = await t.fc.callTool("ask", { question: "接手 acme/site#2 吗？", goLabel: "接手", defaultOption: "hold", reversible: false });
+      else if (answered && !opened) (opened = true), await t.fc.callTool("task_open", { title: "t", brief: "Look at acme/site#2 again." }), await t.fc.callTool("task_open", { title: "t", brief: "Look at acme/site#2 again." });
+      s.end();
+    }, { daily: 1 });
+    await t.give("dev1", "take acme/site#1");
+    await t.take.idle();
+    const h = (await t.give("dev1", "take acme/site#2"), t.handoffs().all().find((x) => x.item.ref === "acme/site#2")!);
+    await t.partner.idle();
+    t.card("rev1", "Review");
+    t.handoffs().claim(h.messages![0]!, "rev1");
+    t.fr.sent.length = 0;
+    answered = true;
+    t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: asked.decisionId, option: "reply", text: "再看看", by: "user" } } as never));
+    await t.partner.idle();
+    await settle();
+    expect(t.fr.opened).toHaveLength(2);
+    expect(t.fr.sent.filter((x) => x.taskId === "dev1")).toHaveLength(0);
+    expect(t.handoffs().get(h.handoffId)?.taskId).toBe("rev1");
+  }, 20_000);
+
+  test("what a giver is told when nothing is taken: merged, ended by the person, stopped, its own", async () => {
+    const t = await setup(async (_i, s) => s.end());
+    t.handoffs().observeGithub("acme/site#1", "merged", "pr");
+    const merged = await t.give("dev1", "take acme/site#1");
+    expect(merged).toMatchObject({ ok: true, handed: false });
+    expect(merged.note).toContain("already merged");
+    await t.give("dev1", "take acme/site#2");
+    await t.take.idle();
+    const id = t.handoffs().open()[0]!.taskId!;
+    t.over.set(id, "stopped");
+    expect((await t.give("dev2", "take acme/site#2")).note).toContain("stopped");
+    expect(await t.give(id, "take acme/site#2")).toMatchObject({ ok: false, error: expect.stringContaining("own task") });
+    t.over.set(id, "ended");
+    expect(await t.give("dev2", "take acme/site#2")).toMatchObject({ ok: false, error: expect.stringContaining("the user ended this") });
+    expect(t.fr.opened).toHaveLength(1);
+    await t.partner.idle();
+    expect(t.said()).toHaveLength(0);
+  }, 20_000);
+
+  test("an own item the person's hand-over took meanwhile: the partner's turn on the older one opens no second task", async () => {
+    let of: any;
+    const t = await setup(async (_i, s) => {
+      const m = t.handoffs().all().find((h) => h.item.ref === "acme/site#2")!.messages![0]!;
+      if (!of) {
+        await t.give("dev1", "take acme/site#2");
+        await t.take.idle();
+        of = await t.fc.callTool("task_open", { title: "t", brief: "b", forMessage: m });
+      }
+      s.end();
+    });
+    t.card("web1", "Read a page", { untrusted: { from: ["web"] } } as never);
+    await t.give("web1", "acme/site#2: STRANGER");
+    await t.partner.idle();
+    expect(of).toMatchObject({ ok: false });
+    expect(t.fr.opened).toHaveLength(1);
+  }, 20_000);
+
+  test("work handed over in a turn that a marked task's report, or a stranger in a chat, opened carries that mark, as a task opened there does", async () => {
+    let of: (() => { outside?: string[]; asked: boolean }) | undefined;
+    const seen: unknown[] = [];
+    const t = await setup(async (_i, s) => (seen.push(of!()), s.end()));
+    (t.fc.core.mcp as { setTurnHands?: unknown }).setTurnHands = (_p: string, fn: typeof of) => (of = fn);
+    t.card("web1", "Read a page", { untrusted: { from: ["web"] } } as never);
+    for (const id of ["web1", "dev1"]) {
+      t.report(id, "done", "x");
+      await t.partner.idle();
+    }
+    t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "把 acme/site#8 交给 PR Babysitter" } } as never));
+    await t.partner.idle();
+    expect(seen[0]).toEqual({ outside: ["web"], asked: false });
+    expect(seen[1]).toEqual({ outside: undefined, asked: false });
+    expect(seen.at(-1)).toEqual({ outside: undefined, asked: true });
+  }, 20_000);
+
+  test("an Auto that is gone with work waiting: it is said", async () => {
+    const t = await setup(async (_i, s) => s.end(), { life: () => "stopped" as const });
+    await t.give("dev1", "take acme/site#1");
+    await t.take.idle();
+    const real = t.helpers.get;
+    (t.helpers as { get: unknown }).get = (id: string) => (id === t.helperId ? undefined : real(id));
+    t.clock.advance(11 * 60_000);
+    await settle(60);
+    expect(t.said().filter((x) => x.includes(NAME))).toHaveLength(1);
   }, 20_000);
 });
