@@ -5815,3 +5815,9 @@ A finished task on a worker left eight phone emulators and their helpers running
   Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
+
+## A wait that ends when nobody can hear it, after D1251
+
+- **Come true in the seconds before the runner is up, a wait's words are lost** and its card says it works, as before D1251; one that
+  ran out then asks the person. *Trigger:* a task found standing after a restart with a wait that had fired; then the end is found again
+  from the Log (ended, and no turn since that carries it), never kept in memory.

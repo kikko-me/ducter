@@ -170,6 +170,73 @@ for (const [who, from, cause] of [["the person's own words", "user", "person"], 
     await o.runner.dispose();
   });
 
+const stays = async (o: Awaited<ReturnType<typeof finished>>) => {
+  await Bun.sleep(20); // nothing more comes: what would put it away is done at the turn's end
+  expect(core.tasks.get(o.id)!.attention).not.toBe("done");
+  await o.runner.dispose();
+};
+
+test("finished work whose pull request is open isn't put away: twice failed, it is a stop like any other", async () => {
+  const o = await finished("tskfin-pr");
+  core.tasks.get(o.id)!.prs = [{ pr: "o/r#7", url: "https://github.com/o/r/pull/7", state: "open", at: "" }];
+  await hears(o, "ducter", "news");
+  o.s.emit(fails("unknown", "stream disconnected"));
+  await waitFor(() => o.s.sent.length === 3);
+  o.s.emit(fails("unknown", "stream disconnected"));
+  await waitFor(() => !!stall(o.id));
+  await stays(o);
+});
+
+test("finished work, and a turn that ended in a question in words: the partner hears it, as of any task", async () => {
+  const o = await finished("tskfin-ask");
+  await hears(o, "ducter", "news");
+  for (const n of [3, 4]) {
+    o.s.emit({ role: "assistant", text: "It needs a port. Shall I take 8080?" });
+    o.s.emit({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+    if (n === 3) await waitFor(() => o.s.sent.length === 3); // reminded once to report
+  }
+  await waitFor(() => !!stall(o.id));
+  await stays(o);
+});
+
+test("finished work with a wait of its own set since: that wait is what it rests on", async () => {
+  const o = await finished("tskfin-wait");
+  core.log.append({ stream: "channel", origin: "waiter", kind: "waiter", body: { waiterId: "w_1", reason: "the build is out", state: "armed", taskId: o.id, check: { argv: ["true"], succeedWhen: { exitCode: 0 } } } });
+  await hears(o, "ducter", "news");
+  o.s.emit(fails("quota", PLAN_OUT));
+  await ended(o.id, 2);
+  await stays(o);
+});
+
+test("finished work, and the person stopped that turn: it stands as they stopped it", async () => {
+  const o = await finished("tskfin-stop");
+  await hears(o, "ducter", "news");
+  await o.runner.interrupt(o.id);
+  o.s.emit(fails("quota", PLAN_OUT));
+  await ended(o.id, 2);
+  await waitFor(() => core.tasks.get(o.id)!.attention === "blocked");
+  await stays(o);
+});
+
+test("finished work, and another turn of it runs when that one fails: it is at work", async () => {
+  const o = await finished("tskfin-busy");
+  await hears(o, "ducter", "news");
+  o.s.busy = () => true;
+  o.s.emit(fails("quota", PLAN_OUT));
+  await ended(o.id, 2);
+  await stays(o);
+});
+
+test("finished work the person cancelled while that turn ran stays cancelled", async () => {
+  const o = await finished("tskfin-drop");
+  await hears(o, "ducter", "news");
+  o.s.emit(fails("quota", PLAN_OUT));
+  await o.runner.drop(o.id);
+  await Bun.sleep(20);
+  expect(core.tasks.get(o.id)!.attention).toBe("dropped");
+  await o.runner.dispose();
+});
+
 test("the agents' own words for a sign-in that ran out", () => {
   for (const words of [EXPIRED, "Login expired. Please log in again", "Not logged in"]) expect(startProblem(words).why).toBe("signed_out");
 });

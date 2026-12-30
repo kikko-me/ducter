@@ -56,7 +56,7 @@ export interface Work {
   setKeepGoOn(f: ((routineId: string, reports: string[]) => Promise<boolean>) | undefined): void;
   /** D533: a Keep's rules as they are now, told to each round of a task in rounds (or a routine's run) once the person changed them. */
   setKeepRules(f: ((of: { taskId: string } | { routineId: string }, part?: "ring" | "standing", lang?: LangTag) => string | undefined) | undefined): void;
-  /** D1251: the runner is there now: tasks hear of the waits that ended before it was, and waits a dropped link ended look on. */
+  /** D1251: the runner is there now: what an older Ducter left wrong is put right, with no turn. */
   runnerUp(): void;
   /** D612: the small app a round of this task should fill (its own or its Keep's), or "". */
   setAppNote(f: ((taskId: string) => string | undefined) | undefined): void;
@@ -324,8 +324,8 @@ export function createWork(o: WorkOptions): Work {
     if (blind.delete(taskId)) saveBlind();
   };
 
-  /** D1251: its computer wasn't reached, or didn't answer: nothing is known, whatever the words. */
-  const linkFailed = (err: unknown): boolean => (err as { offline?: unknown } | undefined)?.offline === true || isUnanswered(err);
+  /** D1251: its computer isn't connected, or dropped out midway: nothing is known, whatever the words. */
+  const linkFailed = (err: unknown): boolean => (err as { offline?: unknown } | undefined)?.offline === true;
 
   /** Whether a signed-in gh is on this device now (cached; a worker that is away is not a reader). "away": it couldn't be asked. */
   const ghReady = async (device: string): Promise<boolean | "away"> => {
@@ -338,8 +338,7 @@ export function createWork(o: WorkOptions): Work {
       if (device === "local") ok = !!(await runCheck(spec, { exec: o.exec, timeoutMs: 15_000 })).met;
       else {
         const link = o.workers?.()?.link(device);
-        if (!link?.online()) return "away";
-        ok = !!(await link.call<CheckResult>("check", { spec }, 15_000)).met;
+        if (link) ok = !!(await link.call<CheckResult>("check", { spec }, 15_000)).met;
       }
     } catch (err) {
       if (linkFailed(err)) return "away"; // asked again at the next look
@@ -402,7 +401,9 @@ export function createWork(o: WorkOptions): Work {
       else if (!link.online()) result = { ok: false, met: false, summary: `${link.name} can't be reached`, error: "offline", away: true };
       else {
         try {
-          result = await link.call<CheckResult>("check", { spec: { ...specHere, ...(cwd ? { cwd } : {}) }, ...(outputMax ? { outputMax } : {}) }, 30_000);
+          const ask = () => link.call<CheckResult>("check", { spec: { ...specHere, ...(cwd ? { cwd } : {}) }, ...(outputMax ? { outputMax } : {}) }, 30_000);
+          // D1251: connected and no answer: once more, and then that is what is known.
+          result = await ask().catch((err) => (isUnanswered(err) ? ask() : Promise.reject(err)));
         } catch (err) {
           result = { ok: false, met: false, summary: (err as Error).message, error: (err as Error).message, ...(linkFailed(err) ? { away: true } : {}) };
         }
@@ -621,17 +622,13 @@ export function createWork(o: WorkOptions): Work {
     }
   }
 
-  /** D1251: waits that ended before the runner was up (a start takes a while, and looks begin at once): their tasks hear it once it is. */
-  const untold: LogEvent[] = [];
   // A task's own wait: it rests on Waiting while armed, and carries on when the wait is over.
-  const onWait = (e: LogEvent) => {
+  const unsubscribe = log.subscribe((e) => {
     if (e.kind !== "waiter") return;
     const w = e.body as Bodies["waiter"];
     if (!w.taskId || !wakesTask(w)) return;
     const card = tasks.get(w.taskId);
     if (!card || !isActive(card.attention)) return;
-    // A task in rounds has its keeper, which tries again by itself.
-    if (!o.runner() && w.state !== "armed" && (w.state !== "cancelled" || w.cantTell || (w.unmet && e.origin === "waiter")) && loops.get(w.taskId)?.state !== "on") return void untold.push(e);
     if (w.state === "armed") {
       // Brought back by the words that started it again: it is at work, and rests on it after (D1229).
       if (card.attention !== "blocked" && !(w.again && card.attention === "working")) tasks.setState(w.taskId, "blocked", card.residency, w.reason);
@@ -671,8 +668,7 @@ export function createWork(o: WorkOptions): Work {
           console.warn(`[work] could not tell ${taskId} its wait ended: ${err.message}`);
           deadline();
         };
-        // D1251: its computer away is no answer: the words wait here and go with it back, and the card says that computer is away.
-        void (paused ? keep() : offer<unknown>(r, { taskId, text, from: "partner", cause: "result" }, { stopped: keep, gone: asks, away: keep, failed: asks })).catch(asks);
+        void (paused ? keep() : offer(r, { taskId, text, from: "partner", cause: "result" }, { stopped: keep, gone: asks, away: asks, failed: asks })).catch(asks);
       }
       if (r && paused && goesOn(w)) deadline(); // they wait for it, and nothing starts: their card says so
     } else if (w.state === "cancelled" && card.attention === "blocked" && !w.replacedBy) {
@@ -691,30 +687,24 @@ export function createWork(o: WorkOptions): Work {
         if (asks) tasks.setState(w.taskId, "needs_you", card.residency, wont);
       } else restAfterWait(w.taskId!);
     }
-  };
-  const unsubscribe = log.subscribe(onWait);
+  });
 
   /**
-   * D1251: finished work left standing as stopped by a later turn of Ducter's own that brought nothing (before the
-   * runner settled that itself): it stands as finished again. No turn starts.
+   * D1251: finished work that a failed turn of Ducter's own left standing as stopped (before the runner settled that
+   * itself): it stands as finished again. No turn starts.
    */
   const settleFinished = () => {
     for (const card of tasks.list()) {
-      if (card.attention !== "blocked" || card.left || card.residency === "hot" || card.lastReport?.state !== "done" || loops.get(card.taskId)?.state === "on") continue;
-      const { taskId } = card;
-      const waits = waiters.views().filter((v) => v.state === "armed" && v.taskId === taskId && wakesTask(v));
-      if (waits.some((v) => !v.limit)) continue;
-      const over = log
-        .read({ stream: `task:${taskId}`, kinds: ["task_event"], has: ["outcome", "stall"], limit: 50 })
-        .map((e) => (e.body as Bodies["task_event"]).raw as { kind?: string; outcome?: string; stall?: boolean } | undefined)
-        .findLast((r) => r?.stall || r?.kind === "turn_ended");
-      if (!over?.stall && over?.outcome !== "failed") continue;
-      const stood = finishedAgain((q) => log.read(q), card, { nothingDone: waits.length > 0 });
-      if (!stood) continue;
-      tasks.setState(taskId, stood, card.residency);
-      for (const v of waits) waiters.cancel(v.waiterId, { by: "system" });
+      if (card.attention !== "blocked" || held(card.taskId)) continue;
+      // One of its own waits; what waits for its agent's limit goes as the task finishes (waiters.ts).
+      if (waiters.views().some((v) => v.state === "armed" && wakesTask(v, card.taskId) && !v.limit)) continue;
+      const stood = finishedAgain((q) => log.read(q), card);
+      if (stood) tasks.setState(card.taskId, stood, card.residency);
     }
   };
+
+  /** The person stopped it, or left it paused: it stands as they left it. */
+  const held = (taskId: string) => !!o.runner()?.atDoor?.(taskId, "result");
 
   /**
    * D1251: a wait that ended only because its computer dropped out for seconds looks on, once, after the update: no
@@ -724,14 +714,12 @@ export function createWork(o: WorkOptions): Work {
   const lookOn = () => {
     const now = (o.clock ?? realClock).now();
     for (const { w, seq } of waiters.cutShort()) {
-      const card = tasks.get(w.taskId!);
-      if (!card || card.left || !["blocked", "needs_you"].includes(card.attention) || !wakesTask(w)) continue;
-      if (w.until && Date.parse(w.until) <= now) continue;
-      if (loops.get(w.taskId!)?.state === "on" || o.stalls?.paused(w.taskId!) || tasks.pendingDecisions(w.taskId!).length) continue;
-      if (waiters.views().some((v) => v.state === "armed" && v.taskId === w.taskId)) continue;
-      const stream = `task:${w.taskId}`;
-      if (log.read({ stream, kinds: ["report"], fromSeq: seq + 1, limit: 1 }).length) continue;
-      if (log.read({ stream, kinds: ["task_event"], fromSeq: seq + 1, text: '"role":"user"', limit: 1 }).length) continue;
+      const taskId = w.taskId!;
+      const card = tasks.get(taskId);
+      if (!card || !["blocked", "needs_you"].includes(card.attention) || (w.until && Date.parse(w.until) <= now)) continue;
+      if (held(taskId) || tasks.pendingDecisions(taskId).length) continue;
+      const since = { stream: `task:${taskId}`, fromSeq: seq + 1, limit: 1 };
+      if (log.read({ ...since, kinds: ["report"] }).length || log.read({ ...since, kinds: ["task_event"], text: '"role":"user"' }).length) continue;
       const { cantTell: _c, observed: _o, unmet: _u, ...rest } = w;
       log.append({ stream: "channel", origin: "system", kind: "waiter", body: { ...rest, state: "armed", again: true } });
     }
@@ -1171,7 +1159,6 @@ export function createWork(o: WorkOptions): Work {
     setAppNote: (f) => void (appNote = f),
     runnerUp: () => {
       settleFinished();
-      for (const e of untold.splice(0)) onWait(e);
       lookOn();
     },
     setSettledNote: (f) => void (settledNote = f),

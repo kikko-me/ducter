@@ -468,13 +468,14 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     return kindOf(w) === "change" ? { baseline: seen.checkpoint as WatchBaseline } : { checkpoint: seen.checkpoint };
   };
 
+  let stagger = 0; // what a start brings back looks one after the other
   const onEvent = (e: LogEvent) => {
     if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
       if (w.state === "armed") {
         // Its first look is one period out: whoever armed it has just looked (wait_for's first
         // look, a routine's dry run or the run that just fired).
-        if (!armed.has(w.waiterId)) schedule(w, w.again ? (opts.restartLookMs ?? 2000) : every(w), { ...(w.again ? sawLast(w) : {}), armedAt: e.ts });
+        if (!armed.has(w.waiterId)) schedule(w, w.again ? (opts.restartLookMs ?? 2000) * (e.origin === "system" ? ++stagger : 1) : every(w), { ...(w.again ? sawLast(w) : {}), armedAt: e.ts });
       } else {
         const a = armed.get(w.waiterId);
         if (a) clear(a);
@@ -510,7 +511,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     if (e.kind === "decision_resolved") answered.add((e.body as Bodies["decision_resolved"]).decisionId);
     else if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
-      if (w.taskId) lastWait.set(w.taskId, { w, seq: e.seq });
+      if (w.taskId && wakesTask(w)) lastWait.set(w.taskId, { w, seq: e.seq }); // a reminder about it says nothing of its wait
       if (w.state === "armed") (w.taskId && FINISHED.includes(finished.get(w.taskId)!) ? late.add(w.waiterId) : late.delete(w.waiterId)), open.set(w.waiterId, w), armedTs.set(w.waiterId, e.ts), ended.delete(w.waiterId);
       else {
         open.delete(w.waiterId);
@@ -536,7 +537,6 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     }
   }
   const unsubscribe = log.subscribe(onEvent);
-  let stagger = 0;
   for (const w of open.values()) {
     const a = w.taskId ? finished.get(w.taskId) : undefined;
     const l = lastLook.get(w.waiterId);
@@ -548,7 +548,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   }
 
   return {
-    cutShort: () => [...lastWait.values()].filter(({ w }) => w.state === "cancelled" && LINK_WORDS.test(w.cantTell ?? "")),
+    cutShort: () => [...lastWait.values()].filter(({ w }) => LINK_WORDS.test(w.cantTell ?? "")),
     arm(input) {
       const reason = input.reason?.trim();
       if (!reason) throw new Error("a wait needs its reason, in the user's words");
