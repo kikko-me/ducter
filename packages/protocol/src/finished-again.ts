@@ -10,14 +10,14 @@ type Raw = { kind?: string; outcome?: string; reason?: string; cause?: unknown; 
 
 /**
  * Where a task stood once its last report said done; undefined unless all of this holds: that report asked nothing
- * and was taken as done, no pull request of it is open, only Ducter spoke to it since, and what that started ended
- * by a failure, with no tool used and nothing said but the failure itself.
+ * and was taken as done, no pull request of it is open, no words of the person wait for its next turn, only Ducter
+ * spoke to it since, and what that started ended by a failure, with no tool used and nothing said but the failure itself.
  */
-export function finishedAgain(read: Read, card: Pick<TaskCard, "taskId" | "prs" | "pendingDecision">): Extract<Attention, "done" | "done_claimed"> | undefined {
+export function finishedAgain(read: Read, card: Pick<TaskCard, "taskId" | "prs" | "pendingDecision" | "held">): Extract<Attention, "done" | "done_claimed"> | undefined {
   const stream = `task:${card.taskId}`;
   const last = read({ stream, kinds: ["report"], limit: 1 }).at(-1);
   const said = last?.body as Bodies["report"] | undefined;
-  if (!last || said!.state !== "done" || said!.questions?.length || card.pendingDecision || prsCarried(card.prs).length) return undefined;
+  if (!last || said!.state !== "done" || said!.questions?.length || card.pendingDecision || card.held?.length || prsCarried(card.prs).length) return undefined;
   const since = { stream, fromSeq: last.seq + 1, limit: 5000 };
   // A report held back for a look, or for a card of its own, was never taken as done.
   const stood = read({ ...since, kinds: ["task_state"] }).map((e) => (e.body as Bodies["task_state"]).attention).findLast((a) => a === "done" || a === "done_claimed");

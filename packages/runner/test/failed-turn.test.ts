@@ -227,6 +227,18 @@ test("finished work, and another turn of it runs when that one fails: it is at w
   await stays(o);
 });
 
+test("finished work, and the person's words wait for after that turn: they are still to be done", async () => {
+  const o = await finished("tskfin-held");
+  await hears(o, "ducter", "news");
+  o.s.busy = () => true;
+  await o.runner.send(o.id, "Also do B after this", "queue", "user", "c1");
+  expect(core.tasks.get(o.id)!.held).toHaveLength(1);
+  o.s.busy = () => false;
+  o.s.emit(fails("quota", PLAN_OUT));
+  await ended(o.id, 2);
+  await stays(o);
+});
+
 test("finished work the person cancelled while that turn ran stays cancelled", async () => {
   const o = await finished("tskfin-drop");
   await hears(o, "ducter", "news");
