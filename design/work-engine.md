@@ -1,8 +1,8 @@
 # The work, not the session: what carries a big piece of work
 
-**Status: agreed 2026-12-29 (the door, §6: D1229; the page, §5a: D1239), built step by step and revised as it is. The door (§6) is built (D1229). Behind `DUCTER_PIECES`, off: the agreed page (§5a), and of §5 the
-three rules on a thing's text, the person's rules and the check. Ducter answering in the work's talk is built, didn't earn its place, and has a switch of its own, off. None of it has been tried on a real home. The decider is plain rules (§8), with a switch of its own, off: **in the simulation it finishes more than half of what is possible, but only once the door ends a task's own rounds with the task (§6, §8 C), so it isn't ready to be switched on.** It keeps the page and the words of
-`one-work.md` §13 and §15 (branch `ducter/big-work`) and replaces its §14, the check. Trial A (§8) took away half of the first idea; trial B took away "one session for each thing".
+**Status: agreed 2026-12-29 (the door, §6: D1229; the page, §5a: D1239), built, and on for everybody since D1249:** the door, the agreed page (§5a), the three rules of §5 on a thing's text and the person's rules, and the check, which is plain rules (§8). Nobody
+turns anything on. Proved on replayed history (`one-work.md` §21), not yet on a session it started itself. It keeps the page and the words of
+`one-work.md` §13 and §15 and replaces its first §14, the check. Trial A (§8) took away half of the first idea; trial B took away "one session for each thing".
 
 ## 1. What the record shows
 
@@ -84,7 +84,7 @@ rewrote one of the person's rules in the repository's notes, because a new thing
 To the person nothing changes: one task, one talk. **Results come together one at a time.** Each thing is one small change onto the work's own branch, checked by itself. After each stage somebody
 looks at the whole, because twenty-eight good things can make one bad app.
 
-**As built** (behind `DUCTER_PIECES`; no store, tool or watcher was added):
+**As built** (no store, tool or watcher was added):
 
 - **A thing's own text** is its name, when it is done, and the person's messages that asked for it. The reading that puts a thing on the list names those messages; code
   keeps their places in the Log and cuts the words out there. A sentence that later words replaced stays in, marked as replaced.
@@ -101,7 +101,7 @@ looks at the whole, because twenty-eight good things can make one bad app.
 
 ## 5a. Who talks, and the one page that is agreed
 
-**Agreed by the author 2026-12-29 (D1239). Built 2026-12-29 behind `DUCTER_PIECES`, off; not tried on real work. Ducter answering is off by itself (below).** Only for work with a list. A small task stays as it is: the one who does it answers.
+**Agreed by the author 2026-12-29 (D1239). Built 2026-12-29, on for everybody since D1249.** Only for work with a list. A small task stays as it is: the one who does it answers.
 
 **What was missing.** Several sessions may do one work, and nothing said who the person is then talking to. The one that builds seemed a poor choice: the
 largest task was compacted 231 times in a week, so what it answered from was its own summary of its own summary. And what the person had decided stood in
@@ -115,9 +115,9 @@ everybody at work has read it. **How it starts:** by itself, when the list appea
 
 **The maker, by the same rule as in every task** (`one-work.md` §3a, D1236), with the page in its hand. Work with a list has no way of answering of its own.
 
-The first idea was that Ducter answers, from a session of its own that reads the record and builds nothing. It is built and off (`DUCTER_PIECES_FRONT`, `front.ts`), and it is measured:
+The first idea was that Ducter answers, from a session of its own that reads the record and builds nothing. It was built, measured and **taken out (D1249)**:
 
-`packages/partner/eval/front`: made-up work of 12 things on Haiku, twenty questions and changes, put to (a) the maker's session compacted twice and (b) Ducter from the record. Three runs. Between
+Made-up work of 12 things on Haiku, twenty questions and changes, put to (a) the maker's session compacted twice and (b) Ducter from the record. Three runs. Between
 them the judge was given the whole story and (b)'s faults were fixed, so only the last is the code as it stands.
 
 | | (a) the maker | (b) Ducter |
@@ -129,7 +129,7 @@ them the judge was given the whole story and (b)'s faults were fixed, so only th
 
 - **No better than the maker, and later.** Of 40 answers 7 were judged wrong (read by hand, about 3 are, the rest are the judge's); our own limit was one in twenty.
 - **Both are flattered.** (a): its history was small, two compactions aren't 231, and its wait for the step in hand isn't counted. (b): its faults were found and fixed on these same twenty questions.
-- **What would change our mind:** one real piece of work of several days, the same questions put to both, and Ducter clearly better there. Until then the switch stays off.
+- **What would change our mind:** one real piece of work of several days, the same questions put to both, and Ducter clearly better there. The code is in the history before D1249.
 
 What holds whoever answers: the person's words go whole, at once, to the record and to the sessions they are about, never through a retelling (D1193, D1194). Opening a thing talks to its maker.
 The main conversation answers from the same record.
@@ -174,7 +174,7 @@ so the count is small and bad: of four real replacements three stayed (run 3), a
 **The cause was in D1220's reading**, which every task uses (`holds-ask.ts`), and which stays as it is for them. It always found the right line. Then two readings had to agree that both can't be kept; in the
 eval's home they agreed on a plain replacement only every other time, and a split was dropped without a word. And a message that is over once done ("put her old photos in") was never asked what it ends ("no photos").
 
-**Work with a list has a reading of its own** (`pieces-holds-ask.ts`, only with `DUCTER_PIECES` on). Whether it should be everybody's is a question for later, with a decision of its own: it asks more often, and it ends more. Each line named is asked about by itself: what does it ask for, what do the later words say on that very matter, and is it gone, changed in part, or standing. Two say
+**Work with a list has a reading of its own** (`pieces-holds-ask.ts`). Whether it should be everybody's is a question for later, with a decision of its own: it asks more often, and it ends more. Each line named is asked about by itself: what does it ask for, what do the later words say on that very matter, and is it gone, changed in part, or standing. Two say
 gone: it goes. One says gone, or both say changed: a question on the page. Whatever changes a line that holds, holds itself.
 
 Made-up cases, Haiku, three runs each (`packages/core/eval/ends`). Not the twelve of the eval above. *Tuned on* and *held back* are apart; the last step of the rule ("both say changed") came after a look at the held-back ones, so its row isn't blind any more.
@@ -339,7 +339,7 @@ And three outside that count:
 | Acted on a pull request whose state flips | among the five unclear | How long a state has held | No: wait until it has stood for a while |
 
 **Decided: the decider is plain rules, and no model** (2026-12-29). In 5 of the 14 a model might have helped, and with things on a list the rule sees those too; the rest lacked a fact, and a model without the fact is wrong as well.
-The rules are `piece-check.ts` (`one-work.md` §14), behind `DUCTER_PIECES_CHECK`. **What would change it:** on real work with a list, one wrong choice in five or more where every fact was at hand and somebody reading it would have chosen otherwise.
+The rules are `piece-check.ts` (`one-work.md` §14). **What would change it:** on real work with a list, one wrong choice in five or more where every fact was at hand and somebody reading it would have chosen otherwise.
 
 **What C said: past half of what is possible, and only with the door's rule on ends** (VERIFIED as counts of a scripted world, no model; ten lives of four days a row, research/340 §6). *Hurts* adds to each life an end date that a nearer one replaces, a night with the
 computer away, a restart in a turn, a usage limit, a review that says no twice, and a change of mind. *Two AIs* is the author's shape: two AIs signed in, three computers, the work on a laptop that goes away, half of the first things building on another.
@@ -366,31 +366,17 @@ two shapes with two AIs before this round, on the rules as they were: 1 and 0 of
 - **Starts counted after a stop: eight, in two lives, and none was one** (VERIFIED, each followed in the Log). Two came at 17:00 of the date the person had named ("go on from …"), in the minute it came. Six came after the Stop button and then words of the person's to the same work; the door wrote
   down at those words that the stop no longer stands, before the first start. Any words of theirs end the button's stop, whatever they say (D1229); a stop said in words is read. The script's count didn't know either rule. With both in it, the same ten lives again: no start after a stop.
 
-### 8a. Beside real work, and only writing
+### 8a. Replayed over real history
 
-`DUCTER_PIECES_SHADOW=on`, alone, off by default. With `DUCTER_PIECES` on it does nothing. The same list and the same check (`pieces.ts`, `piece-check.ts`), not a copy, run over a view of the Log that can't be written through (`pieces-shadow.ts`). Where the check would send words, ask, open a task, have something
-looked at or end the work, it writes one line and stops there; where it would leave the work alone, it writes why and until when. Each line comes once for a stop, however long that lasts and however often Ducter starts again meanwhile.
+The check was to run beside real work and only write. That is gone (D1249): the same list and the same check are run over a copy of a Log instead, with `scripts/pieces-replay.ts`, and what they found is `one-work.md` §21. No home has a mode for it.
 
-- **A file of its own, `shadow.db`, not a stream of the Log.** Every line in the Log moves the number of each later one, which every client gets, and its words are found by a search. Nobody else is given this list or this check: no screen, brief, record or tool list can show it. VERIFIED with a day lived twice, with the switch
-  and without: Log, search index, frames to a client, each session's record, tool lists and everything sent are the same byte for byte. Deleting the file loses nothing else. A move leaves it behind, and so does a backup (`NOT_CARRIED`).
-- **The home never waits for it.** What it has to know of all tasks at once (who hands things to whom, how often each reported) is read in pages of 200 lines, giving way after 10 ms, and kept in `shadow.db` with the line it got to: the next start reads only what is new. Work that comes due in the same moment takes turns too. VERIFIED on a
-  made-up Log of 850,000 lines, on a Mac: before, it held the home for 1.9 s at the start and 1.1 s once more; now 54 ms at most alone, 80 ms with 84 lists and 18,700 lines of its own, and the longest hold of a whole home is the same with and without it (about 100 ms, the home's own). NOT KNOWN: a slower disk.
-- **What is read:** work with at least six reports that other tasks help with, or whose goal is in more than one part, and work that has got its list so. A long task on its own costs nothing.
-- **At most 60 readings a day** by the cheap model, the whole home together. Used up, it writes that once and tells nothing more until the person's next day, since it would be guessing. ESTIMATED from a cent a reading (11 for $0.10, research/340 §4): a day with 30 done reports about $0.30, up to $0.60 with
-  the progress reports between them; the ceiling is about $0.60. What each reading used is in the file. It counts toward the person's plan like any other small reading, and isn't on the Usage page.
-
-- **With every switch off, nothing is different for anybody.** Two homes of the same code can't show that, so one scripted life is held to a record made by code that had none of it: Log, what each session is given and told, records, tools, frames, each question to a small model
-  (`off-is-base.test.ts`); and a workbench with one page keeps its tab, on the web and the Mac. Whoever changes something for everybody writes the record anew, and the difference is there to read.
-
-On a server: a line `DUCTER_PIECES_SHADOW=on` in `~/.ducter/env` (the unit's settings file) and `systemctl --user restart ducter`; off again without it. The script runs there with the release alone (`BUN_BE_BUN=1 ducter shadow.js`, its first lines say how).
-
-`bun scripts/pieces-shadow.ts <data folder> [taskId]` puts each line beside what happened. How to read it, and which numbers decide: `one-work.md` §21.
+**A home with only small tasks lives as before.** One scripted life is held to a record made by code that had none of this (`small-home.test.ts`): Log, what each session is given and told, records, tools, frames, each question to a small model, byte for byte. Whoever changes something for everybody writes the record anew, and the difference is there to read.
 
 ## 9. How we get there
 
 1. **The door, with causes. Built** (D1229). All tasks. Holds only the kinds above.
-2. **The agreed page** (§5a) **and the three rules of §5: built**, behind the switch. The rules that decide are built and off; the last tick is the end, and things not begun go the way of a new task (§8, C). **Next: they run beside real work and only write (§8a, built, off).**
-3. **New big work**, behind the switch, one real piece watched. Work under way isn't converted.
+2. **The agreed page** (§5a) **and the three rules of §5: built**, and the rules that decide; the last tick is the end, and things not begun go the way of a new task (§8, C). On for everybody (D1249).
+3. **Work under way when a home updates** gets its list when something next happens to it (`one-work.md` §14), never in a burst.
 4. **Then, where the door's own log shows two mechanisms at odds, one goes.** Limits can go alone; pull request news, next steps and the reminder go together. No plan to
    remove them all: a rhythm the person asked for is their will, and Keeps stay.
 

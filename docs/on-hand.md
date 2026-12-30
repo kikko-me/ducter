@@ -250,6 +250,22 @@ you've answered a task's result twice, it stays last under **In progress** betwe
 - Say so yourself with **Keep it going** in any task's **⋯** menu.
 - **Mark as finished** ends it. If you don't write to it for three days, it ends by itself.
 
+### Big work: a list that keeps itself
+
+Hand over something large the way you'd say it: *"redo the whole site"*, *"plan our ten days in Japan"*. When the
+work turns out to have many things in it and goes on for a while, the task says so in one line and shows
+**The list**: what is done, what is under way, what comes next. You turn nothing on, and a small task never gets one.
+
+- **It goes on by itself.** If the work stops with things left, Ducter starts the next one. You hear from it when
+  something needs you: one question, not one for each thing.
+- **Say anything, any time.** Add a thing, drop one, or change how one should be, in the task or to your partner. The
+  list follows. **Stop** stops it, and it stays stopped until you say go on.
+- **What we agreed**, on top of the list, holds what you said that counts for all of it, in your words. Every AI on the work
+  reads it first. Change a line right there.
+- **A tick means somebody looked:** another AI that didn't make it, a merged pull request, or you. When it says **All made, ready for you to look
+  at**, open what was made and tick each one, or say what should be different.
+- **Don't keep a list**, beside the line that brought it, puts everything back.
+
 ### Pinned: the work you keep coming back to
 
 **Pin** is in every task's **⋯** menu. What you pin stands at the top of the list on the left, in your order, and

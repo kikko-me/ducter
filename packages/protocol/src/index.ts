@@ -1187,7 +1187,7 @@ export interface Bodies {
    */
   piece_check: { taskId: string; act: "told" | "asked" | "unheard" | "again" | /** Its session never moved: a new one of the same agent takes over. */ "renewed" | /** Nor did that one move on this thing. */ "stuck" | /** Somebody who made none of it was asked to look at a thing: `by`. */ "look" | /** A thing its maker can't begin now was opened as a task of its own: `by`. */ "opened"; by?: string; why: "stopped" | "round" | "away" | /** All that is left waits for something nobody brings. */ "waits" | /** Their last words to it can't be read. */ "unread"; piece?: string; /** again: it was told and has begun. The name, and how long the work had stood still (ms): what the talk says of it. */ name?: string; still?: number; moved: string; decisionId?: string };
   /**
-   * What the check on big work would do at this moment while nothing of it is switched on (core/src/pieces-shadow.ts):
+   * What the check on big work would do at this moment when a history is replayed (scripts/pieces-replay.ts):
    * only ever in its own file, never in the Log. rest: it would leave it as it is, and why. read: one reading ran.
    * ceiling: the day's readings are used up, `until`.
    */
