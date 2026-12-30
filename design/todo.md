@@ -3550,9 +3550,13 @@ SQLite until HawDB has persistent WASM. See `research/09-hawdb-evaluation.md`.
 
 - [x] HawDB Bun binding: `@nowledge/hawdb-bun` (0.34.0 on npm, 2026-11-16; Bun FFI over the C ABI,
       Cypher and SQL, transactions). The switch waits (the author, 2026-11-16: "等 hawdb 稳定再切"):
-      HawDB's on-disk format carries no compatibility promise yet, so a Log could need recreating
-      after an upgrade. Trigger: HawDB declares format stability, or Ducter can export and re-import
-      a home. Then: a `DUCTER_STORE=hawdb` spike running the whole suite, and the items below checked
+      HawDB's on-disk format carried no compatibility promise then. It does since; measured on
+      0.58 (research/342, 2026-12-30) it is still not yet: 11 s and 2 GB to open, a core kept busy on a
+      trickle of events, deletes refused. Trigger: the gates in research/342's Implications (three
+      fixes released, then a month of writing the agents' steps to both). Then: a `DUCTER_STORE=hawdb` spike running the whole suite, and the items below checked
+- [ ] Before that, what SQLite gives now (research/342): search tables that keep no second copy of the
+      words, and words indexed in groups. Half the disk and half the bytes written, measured. Matching
+      inside a Latin word is what most of the rest costs: the author's call.
 - [ ] Declarative FTS index on SQL / append tables
 - [ ] Multi-key reads on append tables (per-window and per-persona-since-cursor without a dual
       write)

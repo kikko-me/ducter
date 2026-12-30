@@ -14,7 +14,7 @@ import { SB_WAY_MAX, sbHeads, sbShown, type SbItem, type SbPart } from "../src/s
 
 const raw = readFileSync(join(import.meta.dir, "../../../packages/protocol/fixtures/in-progress.json"), "utf8");
 type Row = { id: string; carrier: string; project: string; mark: string; tone: string; en: string; zh: string };
-type Fx = { onHand: never; want: { parts: string[]; rows: Row[]; elsewhere: Record<string, string>; never: string[]; count: number; auto: string; head: Record<string, string> } };
+type Fx = { onHand: never; want: { parts: string[]; rows: Row[]; elsewhere: Record<string, string>; never: string[]; count: number; beside: number; auto: string; head: Record<string, string> } };
 /** The fixture with its times stamped: "-N" is N minutes ago. */
 const fixture = (): Fx => JSON.parse(raw, (_, v) => (typeof v === "string" && /^-\d+$/.test(v) ? new Date(Date.now() + Number(v) * 60_000).toISOString() : v));
 
@@ -47,11 +47,12 @@ describe("进行中 / In progress, one fixture on both clients", () => {
       const says = (r: Row) => r.tone === "failed" && r.mark !== "working";
       expect(rows).toEqual(want.rows.map((r) => ({ id: r.id, carrier: r.carrier, project: r.project, words: says(r) ? r[lang] : "", tone: says(r) ? r.tone : "" })));
       expect(o.headLine("")).toBe({ en: "6 at work, 6 waiting, 1 still going. One thing needs you.", zh: "6 个在做，6 个等结果，1 个还在进行。有一个待你处理。" }[lang]);
-      // One number for one fact: the overview's line and the sidebar's head, pinned tasks included.
-      expect([way().n, o.wayCount("")]).toEqual([want.count, want.count]);
+      // The overview counts all of it; the sidebar's part counts its own rows (D1245), the pinned and the groups' above it.
+      expect([way().n, way().rows.length, o.wayCount("")]).toEqual([want.beside, want.beside, want.count]);
+      expect(currentParts().find((p) => p.key === "group:g1")!.n).toBe(2);
     });
 
-  test("it follows what is pinned; a task in it stands nowhere else but in 置顶", () => {
+  test("it follows what is pinned; a task in it stands nowhere else but in 置顶 or its group", () => {
     const want = home();
     const parts = currentParts();
     expect(parts.map((p) => p.key)).toEqual(want.parts);
@@ -60,6 +61,18 @@ describe("进行中 / In progress, one fixture on both clients", () => {
     for (const [id, part] of Object.entries(want.elsewhere)) expect([id, parts.find((p) => p.rows.some((r) => r.id === id))?.key]).toEqual([id, part]);
     for (const id of want.never) expect(ids).not.toContain(id);
     expect(o.wayCount("")).toBe(want.count);
+  });
+
+  test("D1245: a group is whole, over 进行中 while something in it is on its way; Compact says the same", () => {
+    home();
+    const p = currentParts().find((x) => x.key === "group:g1")!;
+    expect(p.rows.map((r) => r.id)).toEqual(["limits", "csv"]);
+    expect(o.waySections(o.onTheWayIn("")).map((x) => [x.key, x.tasks.length])).toEqual([["group:g1", 2], ["way", 10]]);
+    const f = fixture() as unknown as { onHand: { tasks: { taskId: string; attention: string; prs?: unknown }[] } };
+    for (const x of f.onHand.tasks) if (["csv", "limits"].includes(x.taskId)) (x.attention = "done"), delete x.prs;
+    A.receive({ t: "on_hand", onHand: f.onHand } as never);
+    const keys = currentParts().map((x) => x.key);
+    expect(keys.indexOf("group:g1")).toBeGreaterThan(keys.indexOf("inprogress"));
   });
 
   test("a step landing never moves a row, and a kept order never applies", () => {

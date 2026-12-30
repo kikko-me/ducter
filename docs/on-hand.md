@@ -220,10 +220,14 @@ Settings › Partner, under **Without asking**.
 
 ### In progress, always in sight
 
-On a computer the list on the left starts with **In progress** too, also while you're inside a task.
+On a computer the list on the left keeps **In progress** near the top, also while you're inside a task.
 Each row says in a few words where its task stands, and its project where there is room. A pull request
 in trouble turns red there (**CI failed**, **Conflicts with main**), so you see it without opening
 anything. A task is listed once: when it finishes, it goes back to its project.
+
+A **group** stays whole. While any of its tasks is still open, the group stands above **In progress** under its own
+name, with all its tasks and how many are on their way. **Compact** lists them under the same names. When everything
+in it is done, it moves further down.
 
 On a phone, **Tasks** shows the same rows under what needs you. Back from a task returns you to the
 same place in the list, or to the conversation if you opened it there.

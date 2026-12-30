@@ -41,6 +41,8 @@ export interface SbItem {
   done: boolean;
   /** When it last came back to the person (ms). */
   at: number;
+  /** D1245: on its way in a group: when its work was opened (ms), which orders it there. */
+  began?: number;
 }
 export interface SbPart {
   /** "inprogress", "pinned", "recent", "group:<id>", "project:<key>", "auto". */
@@ -49,13 +51,11 @@ export interface SbPart {
   group?: TaskGroupView;
   proj?: SbProject;
   rows: SbItem[];
-  /** 进行中's number, the overview's own: what is on its way, pinned ones too (D1122). */
+  /** How many are on their way in it: 进行中's rows, a group's own (D1245). */
   n?: number;
 }
 
 export interface SbInput {
-  /** How many are on their way, as the overview's line counts them. */
-  wayCount?: number;
   /** On hand's tasks (every lane but the hidden one), each once. */
   tasks: Task[];
   /** A task not on the board (a pinned one long finished), by id. */
@@ -178,7 +178,7 @@ export function sidebarParts(i: SbInput): SbPart[] {
   const parts = new Map<string, SbPart>();
   const order = ["pinned", "inprogress", "recent"];
   parts.set("pinned", { key: "pinned", name: i.names.pinned, rows: [] });
-  parts.set("inprogress", { key: "inprogress", name: i.names.inprogress, rows: [], n: i.wayCount });
+  parts.set("inprogress", { key: "inprogress", name: i.names.inprogress, rows: [] });
   parts.set("recent", { key: "recent", name: i.names.recent, rows: [] });
   for (const g of groups) {
     const k = `group:${g.id}`;
@@ -235,16 +235,24 @@ export function sidebarParts(i: SbInput): SbPart[] {
     if (used.has(`task:${x.id}`)) continue;
     const done = i.finished(x);
     const at = i.at(x);
+    // D1245: a group is whole: what is on its way in it stands there, and 进行中 has the rest. A review goes
+    // where the work it reviews is.
+    const g = memberOf.get(x.id) ?? memberOf.get(x.card?.role?.of ?? "");
+    const own = g ? parts.get(`group:${g}`) : undefined;
     if (i.onWay(x)) {
+      if (own && !used.has(own.key)) {
+        own.n = (own.n ?? 0) + 1;
+        own.rows.push({ kind: "task", id: x.id, task: x, part: own.key, done: false, at, began: i.began(x) });
+        continue;
+      }
       parts.get("inprogress")!.rows.push({ kind: "task", id: x.id, task: x, part: "inprogress", carrier: carrierOf(i.keeps, x.id), done: false, at });
       continue;
     }
     // D1082: yesterday's finished stay too; before that it is in 做过的事, found by ⌘K.
     if (done && at < i.today - 24 * 3_600_000) continue;
     let part = "recent";
-    const g = memberOf.get(x.id);
     const pk = i.projectOf(x);
-    if (g && parts.has(`group:${g}`)) part = `group:${g}`;
+    if (own) part = own.key;
     else if (pk && parts.has(`project:${pk}`)) part = `project:${pk}`;
     // A pinned group or project: its one row in 置顶 stands for its tasks.
     if (part.startsWith("group:") && used.has(`group:${part.slice(6)}`)) continue;
@@ -261,6 +269,10 @@ export function sidebarParts(i: SbInput): SbPart[] {
     else if (td.projectKey && parts.has(`project:${td.projectKey}`)) part = `project:${td.projectKey}`;
     parts.get(part)!.rows.push(todoRow(td, part));
   }
+  // D1245: a group with an open task (on its way, or waiting for the person) stands over 进行中; one all done
+  // stays under 最近.
+  const stands = (k: string) => (k === "pinned" ? 0 : parts.get(k)!.group && parts.get(k)!.rows.some((r) => r.task && !r.done) ? 1 : 2);
+  order.sort((x, y) => stands(x) - stands(y));
   const out: SbPart[] = [];
   for (const k of order) {
     const p = parts.get(k)!;
@@ -268,6 +280,7 @@ export function sidebarParts(i: SbInput): SbPart[] {
       p.rows = wayOrder(p.rows, i);
       // D1234: after the tasks, unless the Auto is pinned or the round opened now has its own row.
       for (const { keep, task } of i.autos ?? []) if (!used.has(`keep:${keep.id}`) && !used.has(`task:${task.id}`) && !p.rows.some((r) => r.id === task.id)) p.rows.push({ kind: "keep", id: keep.id, keep, round: task, part: k, done: false, at: 0 });
+      p.n = p.rows.length;
     }
     else if (k !== "pinned") p.rows = standUnder(sbOrder(p.rows, sv.order[k] ?? []), i.began);
     // A group the person made stays with nothing in it, unless its row in 置顶 stands for it.
@@ -278,8 +291,8 @@ export function sidebarParts(i: SbInput): SbPart[] {
   return out;
 }
 
-/** Open rows first, then today's finished. Among the open, what the person never dragged comes first,
- *  newest come-back first, then the person's order; the finished newest first. */
+/** Open rows first, then today's finished. Among the open, what the person never dragged comes first: what is on
+ *  its way in the order it was opened (so a step moves no row), then newest come-back first, then the person's order; the finished newest first. */
 export function sbOrder(rows: SbItem[], kept: string[]): SbItem[] {
   const pos = new Map(kept.map((id, n) => [id, n + 1]));
   return [...rows].sort((x, y) => {
@@ -287,7 +300,7 @@ export function sbOrder(rows: SbItem[], kept: string[]): SbItem[] {
     if (x.done) return y.at - x.at;
     const px = pos.get(x.id) ?? 0;
     const py = pos.get(y.id) ?? 0;
-    if (!px && !py) return y.at - x.at;
+    if (!px && !py) return (y.began ?? 0) - (x.began ?? 0) || y.at - x.at;
     if (!px || !py) return px ? 1 : -1;
     return px - py;
   });

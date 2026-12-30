@@ -124,7 +124,7 @@ such line, folded until pressed; a thought, a failure, the live step and a lone 
 beside the board and, since D1154, beside an opened task too; ⌃⌘S or the bar's **任务栏** button folds it. The
 phone: 待你处理's cards, then the same tree, each item said once.
 
-**Since D1154 (the Mac first)** the order is 全部任务 and Auto, then 置顶, 进行中, 最近, groups, projects; Auto is no part of its own.
+**Since D1154 (the Mac first)** the order is 全部任务 and Auto, then 置顶, the groups with an open task (D1245), 进行中, 最近, the other groups, projects; Auto is no part of its own.
 
 **Keys.** ↑↓ or j k, ⏎, → ← fold, ⌥↑ ⌥↓ move, ⇧P pin, ⇧G group, ⇧T to-do, ⌘J the next that needs you,
 ⌃⌘S the sidebar, ⌘⇧] ⌘⇧[ in the sidebar's order, ⌘K. Listed in the keys sheet under **在任务栏里 / In
@@ -141,11 +141,15 @@ Pinned (on the Mac since D1154: under Pinned, and its **n** counts its own rows)
 still going, across projects and Autos. **你交代的 / You asked** first, then each Auto by name (no names
 when one carries it all); in each, the newest started first, and a step landing never moves a row.
 
-- *A task stands once.* While it is here it leaves its project or group, and its second line ends with the
+- *A task stands once.* While it is here it leaves its project, and its second line ends with the
   project's name where the words leave room (whole, or not at all). Finished, it goes back. A pinned task
   stays in 置顶, and 专注 keeps its order: both are the person's own.
-- *One number for one fact:* the head's **n** is the overview line's own count over every project, so it
-  counts what is on its way in 置顶 too. **还有 n 个** counts only the rows folded here.
+- *A group is whole* (D1245). What is on its way in a group stands under the group's name, with the rest of
+  it, and never here; a review stands where the work it reviews is. A group with an open task stands between
+  置顶 and 进行中, in the home's order, its head saying how many are on their way; when all of it is done it
+  goes under 最近. Compact by state stands the same work under the same names, between 待你处理 and 进行中.
+- *One number for one fact:* the head's **n** counts the rows under it, the folded ones too; the overview's
+  line counts everything on its way, in 置顶 and in groups as well.
 - *A row uses its whole width:* the time stands on the row's right text edge, with the project under it on
   the same edge; nothing moves when the ⋯ takes the time's place.
 - *The second line says where it stands:* a pull request in trouble first, in the failed ink with a cross
@@ -399,10 +403,10 @@ write the same `sidebar.json`.
 
 - *An opened task is the route.* With two tasks or more in its group, pinned or not, it draws the group's layout with that tab in front; else it stands alone.
   Back and Esc leave the layout, never walk its tabs.
-- *The sidebar:* 全部任务 and Auto as two rows of one shape; 置顶, 进行中, 最近, the groups, the projects. A pinned group's row has the two-column mark and its
+- *The sidebar:* 全部任务 and Auto as two rows of one shape; 置顶, the groups with an open task, 进行中, 最近, the other groups, the projects (D1245). A pinned group's row has the two-column mark and its
   ⌃n, its tasks indented under it; its mark becomes the fold's chevron under the pointer, and folded it wears its most urgent task's mark. Auto is one row, not a part of
   the list, and the foot says only 做过的事 and 替你做过的. It stands beside a task from 960, as beside All tasks, and holds still while the page moves.
-- *全部任务:* 按状态 / 按项目 and 紧凑 show from eight tasks, or once a choice is kept, so a person with a few sees neither. Compact keeps the three sections
+- *全部任务:* 按状态 / 按项目 and 紧凑 show from eight tasks, or once a choice is kept, so a person with a few sees neither. Compact keeps the three sections (and each group at work, D1245)
   at the usual order; another sort, or words in Find, is one run. By project never says the project again on a row, and folds three finished or more. A pinned
   group's **在全部任务里看** narrows the page to it; the crumb 全部任务 is the way back.
 - *Side by side:* ⌘-click, **并排打开 / Open side by side** in a task's menu, a drag to the right edge or among the tabs, or ⌘\ and the bar's two-column

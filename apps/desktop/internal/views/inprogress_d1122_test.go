@@ -33,6 +33,7 @@ type wayFixture struct {
 		Elsewhere map[string]string `json:"elsewhere"`
 		Never     []string          `json:"never"`
 		Count     int               `json:"count"`
+		Beside    int               `json:"beside"`
 		Auto      string            `json:"auto"`
 	} `json:"want"`
 }
@@ -114,8 +115,8 @@ func TestInProgressRows(t *testing.T) {
 		if got := app.headLine(b, "", app.stateCounts(b, "")); got != head {
 			t.Errorf("%s head %q, want %q", lang, got, head)
 		}
-		// D1154: the sidebar's part says how many rows it holds; the one pinned stands above it.
-		if n, head := app.wayCount(b, ""), wayPart(app).n; n != f.Want.Count || head != len(rows)+1 || head != n-1 {
+		// D1154: the sidebar's part says how many rows it holds; the pinned one and the groups' (D1245) stand above it.
+		if n, head := app.wayCount(b, ""), wayPart(app).n; n != f.Want.Count || head != len(rows)+1 || head != f.Want.Beside {
 			t.Errorf("%s: %d on the way, %d on the sidebar's head, want %d", lang, n, head, f.Want.Count)
 		}
 		if want := app.L.T("sidebar.way"); !hasText(tt, want) || !hasText(tt, strconv.Itoa(len(rows)+1)) {
@@ -124,7 +125,7 @@ func TestInProgressRows(t *testing.T) {
 	}
 }
 
-// It stands after 置顶 (D1154); a task in it stands nowhere else but in 置顶; an Auto at rest is no row.
+// It stands after 置顶 (D1154); a task in it stands nowhere else but in 置顶 or its group; an Auto at rest is no row.
 func TestInProgressStandsOnce(t *testing.T) {
 	app, _, f := wayApp(t, i18n.EN, 1400, 900)
 	where := map[string]string{}
@@ -141,15 +142,8 @@ func TestInProgressStandsOnce(t *testing.T) {
 			where[r.task.ID] = p.key
 		}
 	}
-	// The fixture's order is the web's until it has D1154 too: there the part is first and Auto is one.
-	want := []string{"pinned", "inprogress"}
-	for _, k := range f.Want.Parts {
-		if !slices.Contains(want, k) && k != "auto" {
-			want = append(want, k)
-		}
-	}
-	if !slices.Equal(keys, want) {
-		t.Errorf("parts %v, want %v", keys, want)
+	if !slices.Equal(keys, f.Want.Parts) {
+		t.Errorf("parts %v, want %v", keys, f.Want.Parts)
 	}
 	for id, want := range f.Want.Elsewhere {
 		if where[id] != want {
@@ -160,6 +154,50 @@ func TestInProgressStandsOnce(t *testing.T) {
 		if where[id] != "" {
 			t.Errorf("an Auto's round %s is a row", id)
 		}
+	}
+}
+
+// D1245: a group is whole and says how many are on their way; Compact stands its work under the same name.
+func TestAGroupIsWhole(t *testing.T) {
+	app, _, _ := wayApp(t, i18n.EN, 1400, 900)
+	b := app.S.Board()
+	var ids []string
+	for _, p := range app.sidebarParts(b) {
+		if p.key == "group:g1" {
+			for _, r := range p.rows {
+				ids = append(ids, r.ref.ID)
+			}
+			if p.n != 2 {
+				t.Errorf("%d on their way in the group, want 2", p.n)
+			}
+		}
+	}
+	if !slices.Equal(ids, []string{"limits", "csv"}) {
+		t.Errorf("the group holds %v", ids)
+	}
+	var items []tableItem
+	for _, x := range app.onTheWayIn(b) {
+		items = append(items, tableItem{task: x})
+	}
+	secs := app.tableSections(items, b)
+	if len(secs) != 2 || secs[0].name != "Orders" || len(secs[0].items) != 2 || secs[1].key != "inprogress" {
+		t.Errorf("Compact's parts: %+v", secs)
+	}
+	// Done, it goes back under 进行中.
+	oh := *app.S.OnHand
+	oh.Tasks = slices.Clone(oh.Tasks)
+	for i := range oh.Tasks {
+		if id := oh.Tasks[i].TaskID; id == "limits" || id == "csv" {
+			oh.Tasks[i].Attention, oh.Tasks[i].PRs = protocol.Done, nil
+		}
+	}
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
+	var keys []string
+	for _, p := range app.sidebarParts(app.S.Board()) {
+		keys = append(keys, p.key)
+	}
+	if slices.Index(keys, "group:g1") < slices.Index(keys, "inprogress") {
+		t.Errorf("a group at rest stands over what is on its way: %v", keys)
 	}
 }
 
@@ -214,10 +252,10 @@ func TestInProgressFoldsAndKeepsItsOrder(t *testing.T) {
 	}
 	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
 	sbSettle(tt)
-	if !hasText(tt, "4 more") || hasText(tt, "Update Node to 24") || !hasText(tt, "Update openssl to 3.5.2") {
+	if !hasText(tt, "2 more") || hasText(tt, "Update Node to 24") || !hasText(tt, "Update openssl to 3.5.2") {
 		t.Errorf("what waits past eight does not fold, or what is at work does: %q", tt.Texts())
 	}
-	if err := tt.Click("4 more"); err != nil {
+	if err := tt.Click("2 more"); err != nil {
 		t.Fatal(err)
 	}
 	sbSettle(tt)
@@ -231,7 +269,7 @@ func TestInProgressFoldsAndKeepsItsOrder(t *testing.T) {
 	var sent []any
 	app.Send = func(f any) error { sent = append(sent, f); return nil }
 	parts := app.sidebarParts(app.S.Board())
-	way := parts[1]
+	way := parts[slices.IndexFunc(parts, func(p sbPart) bool { return p.key == "inprogress" })]
 	app.sbStep(parts, way.rows[0], 1)
 	app.oh.sb.drag = sbDrag{item: way.rows[0], on: true}
 	app.sbDropAt(nil, sbSlot{item: way.rows[3], part: "inprogress"})
