@@ -23,6 +23,9 @@ async function seen(tab: Tab, ok: (s: Seen) => boolean): Promise<Seen> {
   return s;
 }
 
+/** A mouse, said to Chrome: a computer with none (CI's) reads "hover: none", and the arrows are not drawn there. */
+const MOUSE = "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4";
+
 async function withViewer(w: number, h: number, touch: boolean, fn: (tab: Tab) => Promise<void>) {
   const demo = await startDemo("demo-viewer.ts", { DEMO_LANG: "en", DUCTER_MEMORY: "off", DUCTER_SAVED_KEY: "file" });
   try {
@@ -34,7 +37,7 @@ async function withViewer(w: number, h: number, touch: boolean, fn: (tab: Tab) =
       await seen(tab, (s) => s.open && s.i === 2);
       await sleep(450); // it has grown out of its tile
       await fn(tab);
-    });
+    }, touch ? {} : { args: [MOUSE] });
   } finally {
     demo.stop();
   }
