@@ -628,7 +628,7 @@ A new control is added to the set (and to this table) before it is used.
 | A name renamed in place | `cardName` (`devupdate.go`) | `RenameTitle` |
 | An agent's coin in a tray, and the socket | `coinTile`, `socketTile` (`devicecard.go`); `trayToken` (`loadout.go`) | `CoinButton`, `SocketButton` |
 | An ability chip with its ⓘ | `abilityChip` (`devicecard.go`) | `Chip` |
-| One thing on a task's list (one-work.md §13): its state's mark, its name, its one line; open, what counts as done and the person's own word on it (算做完 / 再做一遍) | `markRow` (`shared.go`) | `MarkRow` |
+| One thing on a task's list (one-work.md §13): its state's mark, its name, its one line; open, what counts as done and the person's own word on it (没问题 / 再做一遍); a line with one button beside it, never inside the line's own press (都没问题 / All good) | `markRow` (`shared.go`) | `MarkRow`; `ListLineRow` with `act` |
 | One line of a page the person keeps (说好的 / What we agreed, work-engine.md §5a): plain words that are a button; pressed, what changes them (the words box, Save, Cancel, Where you said it, Take off) stands in their place; a note under it only for what they must see without opening | `pageLine` (`components.go`) | `PageLine` |
 | How far a task with a list is, on top of its talk: the count, what is worked on, one bead a thing (one bar in three lengths past 40); a button only where the list isn't beside the talk | `listLineRow` (`shared.go`) | `ListLineRow` |
 | A card's foot that folds what can wait: how it's connected, its addresses (D398); 移除 stands under it, in sight (D1139) | `sheetFold` (`devguard.go`) | `Fold` |

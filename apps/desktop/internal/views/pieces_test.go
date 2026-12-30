@@ -35,7 +35,7 @@ var piecesEN = map[string]string{
 	"设置": "Settings", "迁移旧数据": "Moving old data", "附件预览": "Attachment preview",
 	"PDF 不用离开就能看": "PDFs open without leaving the note", "三十天内能找回来": "Anything can come back within thirty days", "三种格式都能带图片进来": "All three formats come in with their pictures",
 	"不开主窗口也能记一条": "A note can be taken without the main window", "两千多条一条不少": "All two thousand notes are there", "两篇笔记能并排开": "Two notes can stand side by side",
-	"侧边栏别分栏了，都放在一个列表里。": "No columns in the sidebar. One list.", "做好了，另一个 AI 正在检查": "Built, another AI is checking it", "先停着": "Leave it for now",
+	"侧边栏别分栏了，都放在一个列表里。": "No columns in the sidebar. One list.", "另一个 AI 正在检查": "Another AI is checking it", "先停着": "Leave it for now",
 	"先导文字，图片单独补": "Two ways failed; now the text first, pictures after", "分页不切断图片": "Page breaks never cut a picture", "到点会响": "It rings on time",
 	"十万字的一篇打字不卡": "Typing stays smooth in a note of 100,000 words", "十万条笔记半秒内出结果": "Results within half a second over 100,000 notes",
 	"在做拖动排序": "On sorting by dragging", "在新编辑器里用拼音打一整篇试": "Typing a whole page in the new editor", "在让十万条笔记也不卡": "Making it smooth with 100,000 notes", "十万条笔记时还有点卡": "Still a little slow with 100,000 notes", "拖动排序还没有": "No sorting by dragging yet",
@@ -313,24 +313,79 @@ func pieceGiven(app *App, _ *ui.Tester, s *pieceScreen) {
 			it.At, it.State = "begun", "made"
 		}
 	}
-	s.List.Rest, s.List.Given, s.List.Alone, s.List.Begun = "over", true, true, s.List.Left
-	s.Card.Attention = "done"
-	s.Card.List = &protocol.TaskListLine{Done: s.List.Done, Left: s.List.Left, Begun: s.List.Left, Rest: "over", Given: true}
+	all := len(s.List.Items)
+	s.List.Rest, s.List.Given, s.List.Alone, s.List.Begun, s.List.Made, s.List.Since = "over", true, true, s.List.Left, &all, nil
+	s.Card.Attention, s.Card.Residency = "done", "warm" // its turn ended with that report: nobody is at work
+	s.Card.List = &protocol.TaskListLine{Done: s.List.Done, Left: s.List.Left, Made: &all, Begun: s.List.Left, Rest: "over", Given: true}
+	pieceEnds(app, s)
+}
+
+// piecePart is work reported done with two things on its list that nobody made.
+func piecePart(app *App, tt *ui.Tester, s *pieceScreen) {
+	pieceGiven(app, tt, s)
+	for i := range s.List.Items[:2] {
+		s.List.Items[i].At, s.List.Items[i].State = "next", "open"
+	}
+	made := len(s.List.Items) - 2
+	s.List.Made, s.List.Begun = &made, s.List.Begun-2
+	s.Card.List.Made, s.Card.List.Begun = &made, s.List.Begun
+}
+
+// pieceTaken is the moment after their one word for all of it.
+func pieceTaken(app *App, tt *ui.Tester, s *pieceScreen) {
+	pieceGiven(app, tt, s)
+	for i := range s.List.Items {
+		if it := &s.List.Items[i]; it.At != "done" {
+			it.At, it.State, it.ClosedAt = "done", "closed", piecesNow.UTC().Format(time.RFC3339)
+			it.Proof = &protocol.TaskListProof{Kind: "person"}
+		}
+	}
+	all := len(s.List.Items)
+	s.List.Given, s.List.Done, s.List.Left, s.List.Begun = false, all, 0, 0
+	s.Card.List = &protocol.TaskListLine{Done: all, Made: &all, Rest: "over"}
 	app.S.Task(s.Card.TaskID).Card = &s.Card
 }
 
+// All of it handed over: one place asks, once, and no row does; one tap says it for all of them.
 func TestPiecesGiven(t *testing.T) {
-	_, tt, _, _ := pieceUp(t, i18n.ZH, "day4", 1400, 900, true, pieceGiven)
-	for _, want := range []string{"都做好了，等你看", "做好的，看过就打勾"} {
+	_, tt, sent, _ := pieceUp(t, i18n.ZH, "day4", 1400, 900, true, pieceGiven)
+	for _, want := range []string{"都做好了，等你看", "都没问题", "做好的"} {
 		if !hasText(tt, want) {
 			t.Errorf("delivered work doesn't say %q", want)
 		}
 	}
-	for _, not := range []string{"开了头的", "做好了，等另一个 AI 检查"} {
+	for _, not := range []string{"开了头的", "等另一个 AI 检查", "剩 18"} {
 		if hasText(tt, not) {
 			t.Errorf("delivered work says %q", not)
 		}
 	}
+	for range 2 { // tapped again while it is noted: one word
+		_ = tt.Click("都没问题")
+		tt.Frame()
+	}
+	if got := listActs(*sent); len(got) != 1 || got[0].Op != "good" || got[0].ID != "" {
+		t.Errorf("sent %+v", got)
+	}
+}
+
+// pieceEnds ends the turn on the talk of a scene: the last thing said is that all of it is there.
+func pieceEnds(app *App, s *pieceScreen) {
+	said := "二十八样都好了，合在一起跑过一整天。打开用 0.4 秒，旧笔记全都能打开。"
+	if app.L.Lang == i18n.EN {
+		said = "All twenty-eight are there and have run together for a day. It opens in 0.4 s, and every old note opens."
+	}
+	now, id := piecesNow.UTC().Format(time.RFC3339), s.Card.TaskID
+	task := app.S.Task(id)
+	task.Events = nil
+	for i, x := range [][2]string{{"user", pieceTalk(app.L.Lang, "end")[0][1]}, {"assistant", said}} {
+		from := ""
+		if x[0] == "user" {
+			from = "user"
+		}
+		app.S.ApplyEvent(protocol.NewEvent(int64(200+i), now, "default", protocol.TaskStream(id), protocol.OriginTask, protocol.KindTaskEvent, protocol.TaskEvent{TaskID: id, Role: x[0], From: from, Text: x[1]}))
+	}
+	app.S.ApplyEvent(protocol.NewEvent(210, now, "default", protocol.TaskStream(id), protocol.OriginTask, protocol.KindTaskState, protocol.TaskState{TaskID: id, Attention: "done", Residency: "warm"}))
+	task.Card = &s.Card
 }
 
 func dayPiece(it, want string) string { return "piece:" + mossID + ":" + it + want }
@@ -365,7 +420,15 @@ func TestPiecesEdgeShots(t *testing.T) {
 			{name: "picture", screen: "day4", w: 1400, set: piecePic},
 			{name: "opened", screen: "day4", w: 1400, then: open("p11", "p12")},
 			{name: "given", screen: "day4", w: 1400, set: pieceGiven},
-			{name: "given_narrow", screen: "day4", w: 1000, set: pieceGiven},
+			{name: "given_1150", screen: "day4", w: 1150, set: pieceGiven},
+			{name: "given_1000", screen: "day4", w: 1000, set: pieceGiven},
+			{name: "part", screen: "day4", w: 1400, set: piecePart},
+			{name: "part_1000", screen: "day4", w: 1000, set: piecePart},
+			{name: "taken", screen: "day4", w: 1400, set: pieceTaken},
+			{name: "taken_1000", screen: "day4", w: 1000, set: pieceTaken},
+			{name: "way", screen: "day4", w: 1400},
+			{name: "way_1150", screen: "day4", w: 1150},
+			{name: "way_1000", screen: "day4", w: 1000},
 			{name: "opened_done", screen: "end", w: 1400, then: open("p11", "p12")},
 			{name: "unsure_open", screen: "fail", w: 1400, then: open("p17", "p18", "p19", "p16")},
 			{name: "pages", screen: "day4", w: 1400, set: repo},
@@ -461,7 +524,7 @@ func TestPiecesAsked(t *testing.T) {
 	app.Receive(protocol.ServerFrame{T: "task_list", TaskID: s.Card.TaskID})
 	tt.Frame()
 	tt.Frame()
-	if hasText(tt, "做完 10，还剩 18") || app.hasList(app.S.Task(mossID)) {
+	if hasText(tt, "做好 11 样，还剩 17 样") || app.hasList(app.S.Task(mossID)) {
 		t.Error("a task with no list still shows one")
 	}
 
@@ -622,7 +685,7 @@ func TestPiecesRow(t *testing.T) {
 	app, _, _ := pieceApp(t, i18n.ZH, "day4", false)
 	task := app.S.Task(mossID)
 	title, _, right, second, _ := app.sbRowWords(sbItem{task: task})
-	if title == "" || right != "剩 18" || second != "" {
+	if title == "" || right != "剩 17" || second != "" {
 		t.Errorf("the row says %q %q %q", title, right, second)
 	}
 	if n := len(app.rowSays(task, rowCtx{room: roomBoard}).facts); n > rowFacts {
@@ -646,7 +709,7 @@ func TestPiecesActs(t *testing.T) {
 	app.open["piece:"+mossID+":"+unsure.ID] = true
 	tt.Frame()
 	for range 2 { // a second tap while it is noted sends nothing
-		_ = tt.Click("算做完")
+		_ = tt.Click("没问题")
 		tt.Frame()
 	}
 	if got := listActs(*sent); len(got) != 1 || got[0].Op != "good" || got[0].ID != unsure.ID {
@@ -670,7 +733,7 @@ func TestPiecesActs(t *testing.T) {
 	if got := listActs(*sent); len(got) != 1 || got[0].Op != "off" {
 		t.Fatalf("sent %+v", got)
 	}
-	if hasText(tt, "做完 3，还剩 25") || app.benchShown(app.S.Task(mossID)) {
+	if hasText(tt, "做好 3 样，还剩 25 样") || app.benchShown(app.S.Task(mossID)) {
 		t.Error("the list stays after they put it away")
 	}
 	if err := tt.Click(app.L.T("undo.action")); err != nil {
@@ -679,7 +742,7 @@ func TestPiecesActs(t *testing.T) {
 	app.Receive(protocol.ServerFrame{T: "task_list", TaskID: mossID, List: s.List})
 	tt.Frame()
 	tt.Frame()
-	if got := listActs(*sent); len(got) != 2 || got[1].Op != "on" || !hasText(tt, "做完 3，还剩 25") {
+	if got := listActs(*sent); len(got) != 2 || got[1].Op != "on" || !hasText(tt, "做好 3 样，还剩 25 样") {
 		t.Errorf("undo sent %+v and brought nothing back", got)
 	}
 }
@@ -739,19 +802,23 @@ func TestPiecesNone(t *testing.T) {
 // pieceDone closes the first thing under way.
 func pieceDone(s pieceScreen) *protocol.TaskListView {
 	v := *s.List
-	it := v.Items[0]
+	it := v.Items[1]
 	it.At, it.State, it.Note, it.Checking, it.ClosedAt = "done", "closed", "", false, piecesNow.UTC().Format(time.RFC3339)
 	it.Proof = &protocol.TaskListProof{Kind: "check", Who: "Codex"}
 	var out []protocol.TaskListItem
 	put := false
-	for _, x := range v.Items[1:] {
+	for i, x := range v.Items {
+		if i == 1 {
+			continue
+		}
 		if x.At == "done" && !put {
 			out, put = append(out, it), true
 		}
 		out = append(out, x)
 	}
 	v.Items = out
-	v.Done, v.Left = v.Done+1, v.Left-1
+	made := *v.Made + 1
+	v.Done, v.Left, v.Made, v.Begun = v.Done+1, v.Left-1, &made, v.Begun-1
 	return &v
 }
 
@@ -762,12 +829,12 @@ func TestPiecesDoneMoves(t *testing.T) {
 		app.Receive(protocol.ServerFrame{T: "task_list", TaskID: mossID, List: pieceDone(s)})
 		tt.Frame()
 		first := tt.Image()
-		at := textRect(t, tt, "做完 11，还剩 17")
+		at := textRect(t, tt, "做好 12 样，还剩 16 样")
 		moved := 0
 		for i := 0; i < 60; i++ {
 			tt.Advance(16 * time.Millisecond)
 			tt.Frame()
-			if r := textRect(t, tt, "做完 11，还剩 17"); r != at {
+			if r := textRect(t, tt, "做好 12 样，还剩 16 样"); r != at {
 				t.Fatal("the line moves")
 			}
 			next := tt.Image()
@@ -843,17 +910,17 @@ func TestPiecesBack(t *testing.T) {
 	}
 }
 
-// Nothing done yet: what is begun leads. What moved since they last looked is one quiet line, only
+// What is finished leads, checked or not. What moved since they last looked is one quiet line, only
 // when something did. Their own change is said in the talk. A tap is waited on until it is answered.
 func TestPiecesSays(t *testing.T) {
 	_, tt, _, _ := pieceUp(t, i18n.ZH, "begun", 1400, 900, true)
-	for _, want := range []string{"开工了 6 样，一共 12 样", "你上次看过以后，开工了 2 样", "剩 12"} {
+	for _, want := range []string{"做好 1 样，还剩 11 样", "你上次看过以后，做好了 1 样，又开工了 2 样", "剩 11"} {
 		if !hasText(tt, want) {
 			t.Errorf("begun: nothing says %q in %q", want, tt.Texts())
 		}
 	}
 	_, tt, _, _ = pieceUp(t, i18n.EN, "day4", 1400, 900, true)
-	if !hasText(tt, "2 finished and 3 begun since you last looked") {
+	if !hasText(tt, "3 finished and 2 begun since you last looked") {
 		t.Errorf("day4: %q", tt.Texts())
 	}
 	app, tt, sent, s := pieceUp(t, i18n.ZH, "fail", 1400, 900, true, func(app *App, _ *ui.Tester, _ *pieceScreen) {

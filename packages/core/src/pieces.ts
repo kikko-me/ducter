@@ -90,6 +90,8 @@ export interface Pieces {
   /** The work a person sees a list for, and that isn't over. */
   shown(): string[];
   isShown(taskId: string): boolean;
+  /** It has a list to look at: also when the work is over, until it is put away or taken up again. */
+  kept(taskId: string): boolean;
   /** The other tasks that do or check something of it: no work of their own to a person. */
   helpers(taskId: string): string[];
   /** The work this task only helps with, and the things of it that it looked at. */
@@ -110,6 +112,8 @@ export interface Pieces {
   setList(taskId: string, on: boolean): void;
   /** The person looked at a thing and it is good, or it is to be done again. */
   say(taskId: string, id: string, good: boolean, note?: string): boolean;
+  /** The person takes all that was handed over, in one word. */
+  allGood(taskId: string): boolean;
   /** A turn Ducter opened for this thing has begun: under way from now, before any report says so. */
   begun(taskId: string, id: string): void;
   /** Given to that task to look at: what it is on from now, before any report says so. */
@@ -620,6 +624,7 @@ export function createPieces(o: {
     of,
     shown: () => [...records.keys()].filter(isShown),
     isShown,
+    kept: (taskId) => isShown(taskId) || finished(taskId),
     helpers,
     under,
     fresh,
@@ -670,6 +675,12 @@ export function createPieces(o: {
       if (!p || (good ? p.state === "closed" : p.state === "open")) return false;
       write({ taskId, by: "person", changes: [{ id, state: good ? "closed" : "open", ...(good ? { proof: { kind: "person" } } : {}), ...(note ? { note } : {}) }] }, "user");
       return true;
+    },
+    allGood(taskId) {
+      const open = of(taskId).pieces.filter(isOpen);
+      // What was left out of it is taken as it is: their word is for all of it.
+      if (open.length) write({ taskId, by: "person", changes: open.map((p) => (p.state === "made" ? { id: p.id, state: "closed", proof: { kind: "person" } } : { id: p.id, state: "gone" })) }, "user");
+      return open.length > 0;
     },
     seen: (taskId) => visits.get(taskId)?.before,
     visit(taskId) {

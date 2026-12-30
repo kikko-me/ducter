@@ -455,6 +455,21 @@ test("a maker replaced by a new session has the page before its first word", asy
   expect(fresh.read.join("\n").split(`- ${DARK}`).length - 1).toBe(1);
 });
 
+test("the work is over and all of it is good: what was agreed is still there to read", async () => {
+  const { h, s } = await start();
+  await h.person(DARK);
+  await settle(h);
+  const before = h.lines();
+  expect(before).toContain(DARK);
+  h.say("pieces", T, { by: "read", changes: h.core.pieces!.of(T).pieces.map((p) => ({ id: p.id, state: "made" })) }, "system");
+  h.say("report", T, { state: "done", summary: "All of it is there.", questions: [], evidence: [] });
+  s().end();
+  await settle(h);
+  h.core.pieces!.allGood(T);
+  for (let i = 0; i < 6; i++) h.clock.advance(3 * 60_000), await settle(h);
+  expect([h.core.pieces!.isShown(T), h.lines(), h.list().agreed!.lines.length]).toEqual([false, before, before.length]);
+});
+
 test("the list put away: the page goes with it", async () => {
   const { h, w, s } = await start();
   h.core.pieces!.setList(T, false);

@@ -47,7 +47,7 @@ type liveTruth struct {
 // at is where a thing stands, from its state and from what the script knows is being done.
 func (v liveTruth) at(x liveThing) string {
 	switch {
-	case x.State == "closed":
+	case x.State == "closed", x.State == "made":
 		return "done"
 	case slices.Contains(v.On, x.Name):
 		return "now"
@@ -73,7 +73,7 @@ func (v liveTruth) lead() string {
 	}
 	d := len(v.names("done"))
 	if d == len(v.Things) {
-		return fmt.Sprintf("%d 样都做完了", d)
+		return fmt.Sprintf("%d 样都做好了", d)
 	}
 	begun := 0
 	for _, x := range v.Things {
@@ -84,7 +84,7 @@ func (v liveTruth) lead() string {
 	if d == 0 && begun > 0 {
 		return fmt.Sprintf("开工了 %d 样，一共 %d 样", begun, len(v.Things))
 	}
-	return fmt.Sprintf("做完 %d，还剩 %d", d, len(v.Things)-d)
+	return fmt.Sprintf("做好 %d 样，还剩 %d 样", d, len(v.Things)-d)
 }
 
 type liveReply struct {
@@ -143,7 +143,7 @@ func (l *live) hear(op string) liveReply {
 }
 
 var (
-	liveLead = regexp.MustCompile(`^(做完 \d+，还剩 \d+|开工了 \d+ 样，一共 \d+ 样|\d+ 样都做完了)$`)
+	liveLead = regexp.MustCompile(`^(做好 \d+ 样，还剩 \d+ 样|开工了 \d+ 样，一共 \d+ 样|\d+ 样都做好了)$`)
 	liveLeft = regexp.MustCompile(`^剩 (\d+)$`)
 )
 
@@ -187,7 +187,7 @@ func (l *live) frame(why string) {
 		l.t.Errorf("%s: a frame drew %q %q, which the core never held (from %d of %d)", why, d.lead, d.sub, l.from, len(l.hist))
 	}
 	if n, _ := strconv.Atoi(d.left); d.left != "" {
-		if lead := l.drawn().lead; !strings.HasSuffix(lead, "还剩 "+strconv.Itoa(n)) && !strings.HasSuffix(lead, "一共 "+strconv.Itoa(n)+" 样") {
+		if lead := l.drawn().lead; !strings.HasSuffix(lead, "还剩 "+strconv.Itoa(n)+" 样") && !strings.HasSuffix(lead, "一共 "+strconv.Itoa(n)+" 样") {
 			l.t.Errorf("%s: the row says %s left, the line %q", why, d.left, lead)
 		}
 	}
@@ -205,7 +205,7 @@ func (l *live) wrong() string {
 		v.On = nil
 	}
 	if !v.Shown {
-		if d.left != "" || has("开了头的") || has("已经做完的") || has("这里会出现什么") {
+		if d.left != "" || has("开了头的") || has("做好的") || has("这里会出现什么") {
 			return "something of a list is drawn"
 		}
 		return ""
@@ -233,7 +233,7 @@ func (l *live) wrong() string {
 		return ""
 	}
 	// The list's own three parts, in the order they are drawn.
-	heads := []string{"正在做", "开了头的", "接下来", "已经做完的"}
+	heads := []string{"正在做", "开了头的", "接下来", "做好的"}
 	if up && (v.Rest == "working" || v.Rest == "waiting") {
 		heads[2] = "接下来，会自动开始"
 	}
@@ -264,17 +264,16 @@ func (l *live) wrong() string {
 			line, after := d.all[i+1], ""
 			switch {
 			case x.State == "closed" && x.Proof == "person":
-				after = "你看过"
 			case x.State == "closed":
 				after = "Codex 检查过"
 			case x.State == "failed":
 				after = "没做成"
 			case x.State == "open" && len(x.After) == 1:
 				after = "「" + x.After[0] + "」做完就自动开始"
-			case x.State == "made" && v.at(x) == "now":
-				after = "做好了，另一个 AI 正在检查"
+			case x.State == "made" && slices.Contains(v.On, x.Name):
+				after = "另一个 AI 正在检查"
 			case x.State == "made":
-				after = "做好了，等另一个 AI 检查"
+				after = "等另一个 AI 检查"
 			case slices.Contains([]string{"正在做", "做到一半", "前面的做完就自动开始"}, line):
 				return fmt.Sprintf("%s says its heading again: %q", s, line)
 			}
@@ -286,7 +285,16 @@ func (l *live) wrong() string {
 	for i, names := range [][]string{now, begun, next, done} {
 		most := len(names)
 		if i > 1 && most > 3 {
-			most = 2 // the rest is one fold
+			most = 2 // the rest is one fold; of what is finished three show, or eight once all is handed over
+			if up && i == 3 {
+				most = 3
+				if v.Rest == "over" || v.Rest == "given" {
+					most = 8
+				}
+				if len(names) <= most+1 {
+					most = len(names)
+				}
+			}
 		}
 		if drew[heads[i]] != most {
 			return fmt.Sprintf("%d things under %q, want %d of %q", drew[heads[i]], heads[i], most, names)
@@ -435,7 +443,7 @@ func TestPiecesLive(t *testing.T) {
 	if l.last.Truth.Shown {
 		t.Fatal("it has a list already")
 	}
-	step("the list comes", "advance", min(12))
+	step("the list comes", "advance", min(31))
 	if !l.last.Truth.Shown {
 		t.Fatal("the core kept no list")
 	}
@@ -444,14 +452,14 @@ func TestPiecesLive(t *testing.T) {
 	l.do("made", name("笔记列表"))
 	l.do("looks", name("笔记列表"))
 	l.do("begin", name("编辑器"))
-	step("made, being looked at", "advance", min(12))
+	step("made, being looked at", "advance", min(21))
 	l.do("looks", nil)
 	l.do("checked", name("笔记列表"))
-	step("one is done", "advance", min(12))
+	step("one is done", "advance", min(21))
 	l.do("add", name("字数统计"))
-	step("one is added", "advance", min(12))
+	step("one is added", "advance", min(21))
 	l.do("broken", name("笔记列表"))
-	step("a tick taken back", "advance", min(12))
+	step("a tick taken back", "advance", min(21))
 
 	step("it stops", "rests", nil)
 	step("Ducter gets it going", "advance", min(3))
@@ -466,7 +474,7 @@ func TestPiecesLive(t *testing.T) {
 		t.Error("the app never saw the home go")
 	}
 	step("the home is back", "up", nil)
-	step("it goes on after", "advance", min(12))
+	step("it goes on after", "advance", min(21))
 	again := func() (n int) {
 		for _, x := range l.drawn().all {
 			if strings.HasPrefix(x, "停了 ") {
@@ -485,7 +493,7 @@ func TestPiecesLive(t *testing.T) {
 	c.Redial()
 	l.do("failed", name("编辑器"))
 	l.do("begin", name("搜索"))
-	step("changed across a new socket", "advance", min(12))
+	step("changed across a new socket", "advance", min(21))
 
 	l.do("dead", map[string]any{"on": true})
 	step("the session is dead", "rests", nil)
@@ -510,9 +518,9 @@ func TestPiecesLive(t *testing.T) {
 
 	l.do("made", name("搜索"))
 	l.do("begin", name("标签页"))
-	step("made", "advance", min(12))
+	step("made", "advance", min(21))
 	l.tap("搜索")
-	l.tap("算做完")
+	l.tap("没问题")
 	l.until("they say it is done", func(v liveTruth) bool { return slices.Contains(v.names("done"), "搜索") })
 	l.tap("再做一遍")
 	l.until("and once more", func(v liveTruth) bool { return !slices.Contains(v.names("done"), "搜索") })
@@ -540,7 +548,7 @@ func TestPiecesLive(t *testing.T) {
 		l.do("made", name(x.Name)) // a check counts only of what somebody made
 		l.do("checked", name(x.Name))
 	}
-	step("all done", "advance", min(12))
+	step("all done", "advance", min(21))
 	step("over", "over", nil)
 	t.Logf("%d frames held against %d states of the core", l.n, len(l.hist))
 }

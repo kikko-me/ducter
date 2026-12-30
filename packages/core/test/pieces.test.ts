@@ -555,9 +555,9 @@ async function life(seed: number) {
     await flush();
     const s = h.check.state("t1");
     for (const c of h.cards()) if (h.core.decisions.isPending(c.decisionId) && rnd() < 0.3) (dead = false), h.core.decisions.decide(c.decisionId, "go");
-    // It said it is done: right only when somebody made each thing that is left, now or once, or it was asked about it twice.
-    const told = (id: string) => h.core.log.read({ kinds: ["piece_check"], limit: 500 }).filter((e) => ((b) => b.act === "told" && b.piece === id)(e.body as Bodies["piece_check"])).length;
-    if (s.rest === "given") expect(h.pieces.of("t1").pieces.filter((p) => p.state !== "closed" && !p.once && told(p.id) < 2)).toEqual([]);
+    // It said it is done: right only when somebody made each thing that is left, now or once, or it was called about what is open.
+    const called = h.core.log.read({ kinds: ["piece_check"], limit: 500 }).some((e) => !!(e.body as Bodies["piece_check"]).last);
+    if (s.rest === "given" && !called) expect(h.pieces.of("t1").pieces.filter((p) => p.state !== "closed" && !p.once)).toEqual([]);
     if (s.rest === "given" && x > 0.8) break; // the person takes it from here
     still = turn || s.rest === "asked" || s.rest === "given" || h.pieces.of("t1").pieces.every((p) => p.state === "closed") ? 0 : still + step;
     worst = Math.max(worst, still);
@@ -1486,7 +1486,7 @@ test("a home that comes back to many works that stand starts them one after the 
   const old = await boot({ dir: t.dir, clock });
   for (const id of ids) await listed(old, id), old.rest(id);
   await old.core.stop();
-  clock.advance(2 * 24 * HOUR);
+  clock.advance(3 * HOUR);
   const h = await boot({ dir: t.dir, clock });
   await h.go(MIN);
   expect(h.sent.length).toBe(1);
@@ -1607,29 +1607,115 @@ test("its starts used up, it is asked about only after it has stood for an hour:
   expect([asks(h).length, h.sent.length]).toEqual([1, 12]);
 });
 
-test("a done report covers what was made once and opened again before it, and what it was asked about twice; never a thing nobody made, nor what came after it", async () => {
+test("after a done report its maker is called once, about all that is open; what it says then holds, also over a restart; only what somebody else opens is called for again", async () => {
   const h = await boot();
   await listed(h);
-  const set = (n: number, state: "open" | "made") => h.say("pieces", "t1", { by: "read", changes: [{ id: `p${n}`, state }] }, "system");
-  const done = async () => (h.report("t1", "all of it is there", "done"), h.rest("t1"), await h.go(STOP_MS + 2 * MIN));
-  for (let n = 1; n <= 6; n++) set(n, "made");
-  await h.go(MIN);
-  set(2, "open"); // the person wants it another way; the report says done and doesn't name it
+  const set = (n: number, state: "open" | "made", more: object = {}, x = h) => x.say("pieces", "t1", { by: "read", changes: [{ id: `p${n}`, state, ...more }] }, "system");
+  const done = async (x = h) => (x.report("t1", "all of it is there", "done"), x.rest("t1"), await x.go(STOP_MS + 2 * MIN));
+  for (let n = 1; n <= 4; n++) set(n, "made");
+  set(2, "open"); // made once, and opened again before its done report
   await h.go(MIN);
   await done();
-  expect([h.check.state("t1").rest, h.sent.length]).toEqual(["given", 0]);
-  set(3, "open"); // somebody finds it broken after that
+  expect(h.sent.length).toBe(1);
+  expect(["Shortcuts", "Tabs", "Search", "Sidebar"].map((n) => h.sent[0]!.text.includes(`“${n}”`))).toEqual([true, true, true, false]);
+  h.run("t1");
+  h.report("t1", "Tabs is optional, I left it out"); // no done report, and nothing begun
+  set(6, "open", { heard: new Date(h.clock.now()).toISOString() }); // the reading puts that on the list as open
+  h.rest("t1");
+  await h.go(20 * HOUR, 20 * MIN);
+  expect([h.sent.length, h.cards().length, h.check.state("t1").rest]).toEqual([1, 0, "given"]);
+  h.run("t1");
+  await done();
+  await h.core.stop();
+  const again = await boot({ dir: h.dir, clock: h.clock });
+  await again.go(5 * HOUR, 20 * MIN);
+  expect([again.sent.length, again.check.state("t1").rest]).toEqual([0, "given"]);
+  again.open("r1");
+  again.pass("t1", "r1");
+  again.core.tasks.setState("r1", "done", "warm");
+  set(3, "open", { looked: ["r1"] }, again); // another task found it broken
+  await again.go(STOP_MS + 2 * MIN);
+  const to = again.sent.filter((x) => x.taskId === "t1");
+  expect([to.length, to[0]?.text.includes(NAMES[2]!), to[0]?.text.includes("Tabs")]).toEqual([1, true, false]);
+});
+
+test("their one yes takes all that was handed over, what was left out of it too, and nothing starts after it", async () => {
+  const h = await boot();
+  await listed(h);
+  const act = () => h.pieces.allGood("t1");
+  for (let n = 1; n <= 5; n++) h.say("pieces", "t1", { by: "read", changes: [{ id: `p${n}`, state: "made" }] }, "system");
+  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, done: 0, left: 6, begun: 5 });
+  h.report("t1", "all of it is there", "done");
+  h.rest("t1");
+  await h.go(STOP_MS + 2 * MIN); // called once about Tabs
+  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, given: true, rest: "over" });
+  expect(act()).toBe(true);
+  expect(h.pieces.of("t1").pieces.map((p) => p.state)).toEqual([...Array(5).fill("closed"), "gone"]);
+  await h.go(HOUR);
+  expect(h.core.tasks.get("t1")!.attention).toBe("done");
+  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, done: 5, left: 0, rest: "over" }); // still there to look at
+  expect([h.sent.length, act()]).toEqual([1, false]);
+});
+
+test("work that stood for more than a day is started by no clock and no start of the home, and asks nothing; a word or news is what starts it", async () => {
+  const t = tempDir();
+  const clock = new FakeClock(Date.parse("2026-12-20T08:00:00Z"));
+  stops.unshift(t.cleanup);
+  const old = await boot({ dir: t.dir, clock });
+  for (const id of ["t1", "t2", "t3"]) await listed(old, id), old.rest(id);
+  await old.core.stop();
+  clock.advance(10 * 24 * HOUR);
+  const h = await boot({ dir: t.dir, clock });
+  h.online = false; // and its computer comes after the home
+  await h.go(10 * MIN);
+  h.online = true;
+  await h.go(3 * 24 * HOUR, 30 * MIN);
+  expect([h.sent.length, h.cards().length, h.check.state("t1").rest, h.core.taskListOf!("t1")!.rest]).toEqual([0, 0, "held", "held"]);
+  h.report("t2", "the file came");
   await h.go(STOP_MS + 2 * MIN);
-  expect([h.sent.length, h.sent[0]?.text.includes(NAMES[2]!)]).toEqual([1, true]);
+  h.run("t3");
+  person(h, "go on", "t3");
+  h.rest("t3");
+  await h.go(STOP_MS + 4 * MIN);
+  expect(new Set(h.sent.map((x) => x.taskId))).toEqual(new Set(["t2", "t3"]));
+});
+
+test("research with several questions: answers are its things, what it couldn't find is said in its done report, and that is the end of it", async () => {
+  const questions = ["Which one is cheapest", "Who runs it today", "What moving over costs", "What breaks without it", "How long support lasts", "What others chose"];
+  const h = await boot({ read: (f) => {
+    if (!f.list.length) return questions.map((name) => ({ name, done: "an answer with its source", state: "open" as const, see: [1] }));
+    return f.lines.flatMap((l, i) => ((m) => (m ? [{ n: Number(m[1]), state: "made" as const, see: [i + 1] }] : []))(/answered (\d)/.exec(l.text)));
+  } });
+  h.open("t1", "Which store to move to");
+  await h.go(LASTS_MS + MIN);
+  expect(h.core.taskListOf!("t1")).toMatchObject({ left: 6, rest: "working" });
+  for (let n = 1; n <= 5; n++) h.report("t1", `answered ${n}`), await h.go(READ_EVERY_MS);
+  h.report("t1", "All of it is in the note. How long support lasts and what others chose is as far as anybody has written.", "done");
+  h.rest("t1");
+  await h.go(STOP_MS + 2 * MIN);
+  expect([h.sent.length, h.sent[0]?.text.includes("What others chose")]).toEqual([1, true]);
   h.run("t1");
-  set(3, "made");
-  h.pieces.give("t1", [{ name: "Print" }, { name: "Fonts" }]);
-  await done();
-  expect([h.sent.length, h.sent[1]?.text.includes("Print")]).toEqual([2, true]); // nobody ever made it
+  h.report("t1", "Nobody has written what others chose. That is all there is to find.", "done");
+  h.rest("t1");
+  await h.go(5 * 24 * HOUR, HOUR);
+  expect([h.sent.length, h.cards().length, h.core.tasks.get("t1")!.attention]).toEqual([1, 0, "done"]);
+  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, left: 6, given: true });
+});
+
+test("an errand never gets a list, however long it waits at the checkout for the person", async () => {
+  const h = await boot();
+  h.open("t1", "Order the filter for the coffee machine");
+  h.report("t1", "Found it, it is in the basket.");
+  await h.go(6 * MIN);
+  h.core.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: "Pay 24 euros?", reversible: false } } as never);
+  h.core.tasks.setState("t1", "needs_you", "warm");
+  await h.go(26 * HOUR, 30 * MIN);
+  h.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "go" } } as never);
   h.run("t1");
-  await done();
-  expect([h.sent.length, h.sent[2]?.text.includes("Fonts")]).toEqual([3, true]); // the next one, not Print again
-  for (let i = 0; i < 30 && h.check.state("t1").rest !== "given"; i++) h.run("t1"), await done(); // four an hour at most
-  const about = (name: string) => h.sent.filter((s) => s.text.includes(`“${name}”`)).length;
-  expect([about("Print"), about("Fonts"), h.check.state("t1").rest]).toEqual([2, 2, "given"]); // asked twice about each, it says done
+  await h.go(4 * MIN);
+  h.report("t1", "Paid. It comes on Friday.", "done");
+  h.core.tasks.setState("t1", "done", "warm");
+  await h.go(24 * HOUR, 30 * MIN);
+  expect(h.sent.map((x) => x.text.startsWith("User says Go"))).toEqual([true]); // their own Go, and nothing after it
+  expect([h.facts.length, h.core.taskListOf!("t1"), h.core.log.read({ kinds: ["pieces", "piece_check"], limit: 5 }).length]).toEqual([0, undefined, 0]);
 });

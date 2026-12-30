@@ -117,6 +117,8 @@ export interface Piece {
   /** Said to be made once: said again, it is no step on. */
   once?: true;
   closedAt?: string;
+  /** Said to be finished, by its maker or a tick, and nothing said otherwise since. */
+  madeAt?: string;
   /** First worked on. */
   begunAt?: string;
   tries: number;
@@ -150,6 +152,8 @@ export const LIST_MOST = 60;
 /** Ticked this often and changed again, a thing stays ticked and says so: checks and changes must come to an end. */
 export const TICKS_MOST = 3;
 
+/** Finished, as whoever made it says: whether somebody looked is a fact beside it. Not sure is not finished. */
+export const isMade = (p: { state: PieceState; unsure?: boolean }) => p.state === "closed" || (p.state === "made" && !p.unsure);
 export const isOpen = (p: Pick<Piece, "state">) => p.state !== "closed" && p.state !== "gone";
 /** Enough for a list: large by the one test there is (large-work.ts), with so many of its things still to do. */
 export const enough = (ps: readonly Piece[]) => isLarge(ps.filter((p) => p.state !== "gone").map((p) => p.name)) && ps.filter(isOpen).length >= LIST_LEFT;
@@ -192,6 +196,8 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
         delete p.proof;
       }
       if (c.state === "made" && !p.once && !p.ticks) (p.once = true), (movedAt = at);
+      if (c.state === "made" || c.state === "closed") p.madeAt ??= at;
+      else delete p.madeAt;
       p.state = c.state;
       delete p.note; // said of how it stood before
       delete p.owed;
@@ -250,8 +256,11 @@ export interface TaskListView {
   given?: true;
   /** No other task helps with it: nobody but the person looks at what is made. */
   alone?: true;
+  /** Checked, by whoever `proof` names; `left` is all the rest. */
   done: number;
   left: number;
+  /** Finished as a person says it: made, whether or not somebody looked. What a screen counts. */
+  made?: number;
   items: TaskListItem[];
   /** Of what is left, how many are begun. */
   begun?: number;
@@ -269,6 +278,7 @@ export interface TaskListView {
 export interface TaskListLine {
   done: number;
   left: number;
+  made?: number;
   /** Of what is left, how many are begun: said while nothing is done yet. */
   begun?: number;
   now: string[];
@@ -294,11 +304,11 @@ export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRes
   const done = all.filter((p) => p.state === "closed").length;
   const added = r.grew.at(-1);
   const begun = all.filter((p) => isOpen(p) && p.state !== "open").length;
-  const moved = o.seen ? { at: o.seen, done: all.filter((p) => (p.closedAt ?? "") > o.seen!).length, begun: all.filter((p) => isOpen(p) && p.state !== "open" && (p.begunAt ?? "") > o.seen!).length } : undefined;
-  return { taskId, rest: o.rest, ...(o.given ? { given: true } : {}), ...(o.alone ? { alone: true } : {}), done, left: all.length - done, ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}), ...(o.agreed ? { agreed: o.agreed } : {}) };
+  const moved = o.seen ? { at: o.seen, done: all.filter((p) => isMade(p) && (p.madeAt ?? "") > o.seen!).length, begun: all.filter((p) => isOpen(p) && !isMade(p) && p.state !== "open" && (p.begunAt ?? "") > o.seen!).length } : undefined;
+  return { taskId, rest: o.rest, ...(o.given ? { given: true } : {}), ...(o.alone ? { alone: true } : {}), done, left: all.length - done, ...((n) => (n ? { made: n } : {}))(all.filter(isMade).length), ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}), ...(o.agreed ? { agreed: o.agreed } : {}) };
 }
 /** At most three names: the line has no room for more. Only what is worked on or looked at now. */
-export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "begun" | "items" | "rest" | "given">): TaskListLine => ({ done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest, ...(v.given ? { given: true } : {}) });
+export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "made" | "begun" | "items" | "rest" | "given">): TaskListLine => ({ done: v.done, left: v.left, ...(v.made ? { made: v.made } : {}), ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now" && i.state !== "made").map((i) => i.name).slice(0, 3), rest: v.rest, ...(v.given ? { given: true } : {}) });
 
 /** A stop shorter than this is nothing to tell. */
 export const STILL_SAID_MS = 5 * 60_000;

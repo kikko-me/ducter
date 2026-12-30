@@ -262,8 +262,10 @@ work turns out to have many things in it and goes on for a while, the task says 
   list follows. **Stop** stops it, and it stays stopped until you say go on.
 - **What we agreed**, on top of the list, holds what you said that counts for all of it, in your words. Every AI on the work
   reads it first. Change a line right there.
-- **A tick means somebody looked:** another AI that didn't make it, a merged pull request, or you. When it says **All made, ready for you to look
-  at**, open what was made and tick each one, or say what should be different.
+- **It asks you once, at the end.** While work goes on, finished things just stand under **Done**. When the list says **All done,
+  ready for you to look at**, open what you want to see, then press **All good**, or just say "looks fine". Say what should be
+  different, and it goes back to work. If you say nothing, nothing chases you.
+- **Who looked at it** is said on a thing when somebody did: another AI that didn't make it, or a merged pull request.
 - **Don't keep a list**, beside the line that brought it, puts everything back.
 
 ### Pinned: the work you keep coming back to

@@ -34,6 +34,7 @@
     "list": {
      "done": 3,
      "left": 25,
+     "made": 3,
      "begun": 1,
      "now": [
       "中文输入"
@@ -46,6 +47,7 @@
     "rest": "working",
     "done": 3,
     "left": 25,
+    "made": 3,
     "begun": 1,
     "items": [
      {
@@ -318,6 +320,7 @@
     "list": {
      "done": 0,
      "left": 12,
+     "made": 1,
      "begun": 6,
      "now": [
       "深色"
@@ -330,6 +333,7 @@
     "rest": "working",
     "done": 0,
     "left": 12,
+    "made": 1,
     "begun": 6,
     "items": [
      {
@@ -419,7 +423,7 @@
     ],
     "since": {
      "at": "2026-12-26T09:00:00.000Z",
-     "done": 0,
+     "done": 1,
      "begun": 2
     },
     "decided": [
@@ -456,9 +460,9 @@
     "list": {
      "done": 10,
      "left": 18,
+     "made": 11,
      "begun": 3,
      "now": [
-      "编辑器工具栏",
       "搜索"
      ],
      "rest": "working"
@@ -469,6 +473,7 @@
     "rest": "working",
     "done": 10,
     "left": 18,
+    "made": 11,
     "begun": 3,
     "items": [
      {
@@ -741,8 +746,8 @@
     ],
     "since": {
      "at": "2026-12-27T22:00:00.000Z",
-     "done": 2,
-     "begun": 3
+     "done": 3,
+     "begun": 2
     },
     "added": {
      "at": "2026-12-28T09:40:00.000Z",
@@ -802,9 +807,9 @@
     "list": {
      "done": 9,
      "left": 19,
+     "made": 10,
      "begun": 3,
      "now": [
-      "编辑器工具栏",
       "搜索"
      ],
      "rest": "working"
@@ -815,6 +820,7 @@
     "rest": "working",
     "done": 9,
     "left": 19,
+    "made": 10,
     "begun": 3,
     "items": [
      {
@@ -1122,6 +1128,7 @@
     "list": {
      "done": 9,
      "left": 19,
+     "made": 11,
      "begun": 4,
      "now": [],
      "rest": "working"
@@ -1132,6 +1139,7 @@
     "rest": "working",
     "done": 9,
     "left": 19,
+    "made": 11,
     "begun": 4,
     "items": [
      {
@@ -1453,6 +1461,7 @@
     "list": {
      "done": 12,
      "left": 16,
+     "made": 12,
      "begun": 3,
      "now": [
       "导入别的笔记"
@@ -1465,6 +1474,7 @@
     "rest": "working",
     "done": 12,
     "left": 16,
+    "made": 12,
     "begun": 3,
     "items": [
      {
@@ -1785,6 +1795,7 @@
     "list": {
      "done": 10,
      "left": 18,
+     "made": 11,
      "begun": 3,
      "now": [
       "搜索"
@@ -1797,6 +1808,7 @@
     "rest": "working",
     "done": 10,
     "left": 18,
+    "made": 11,
     "begun": 3,
     "items": [
      {
@@ -2124,6 +2136,7 @@
     "list": {
      "done": 10,
      "left": 18,
+     "made": 11,
      "begun": 3,
      "now": [],
      "rest": "asked"
@@ -2150,6 +2163,7 @@
     "rest": "asked",
     "done": 10,
     "left": 18,
+    "made": 11,
     "begun": 3,
     "items": [
      {
@@ -2460,6 +2474,7 @@
     "list": {
      "done": 28,
      "left": 0,
+     "made": 28,
      "now": [],
      "rest": "over"
     }
@@ -2469,6 +2484,7 @@
     "rest": "over",
     "done": 28,
     "left": 0,
+    "made": 28,
     "items": [
      {
       "id": "p11",

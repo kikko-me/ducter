@@ -579,7 +579,7 @@ export function PageLine({ id, text, note, about, open, onClick, children, end }
 
 /** How far a task with a list is, on top of its talk: its mark, the count, what is worked on, one bead a thing. A
  *  button where the list isn't beside it. The Mac's listLineRow. */
-export function ListLineRow(p: { mark: ComponentChildren; lead: string; sub?: string; done: number; now: number; total: number; open?: { label: string; about: string; go: () => void } }) {
+export function ListLineRow(p: { mark: ComponentChildren; lead: string; sub?: string; done: number; now: number; total: number; /** Beside it, never inside the button it may be. */ act?: ComponentChildren; open?: { label: string; about: string; go: () => void } }) {
   const inner = (
     <>
       <span class="wbar-l">
@@ -590,7 +590,7 @@ export function ListLineRow(p: { mark: ComponentChildren; lead: string; sub?: st
         </span>
         {p.open && (
           <span class="wbar-see">
-            {p.open.label}
+            {!p.act && p.open.label}
             <Chev />
           </span>
         )}
@@ -610,12 +610,20 @@ export function ListLineRow(p: { mark: ComponentChildren; lead: string; sub?: st
       )}
     </>
   );
-  return p.open ? (
-    <button type="button" class="work-bar" aria-label={p.open.about} onClick={p.open.go}>
+  const line = p.open ? (
+    <button type="button" class={p.act ? "wbar-open" : "work-bar"} aria-label={p.open.about} onClick={p.open.go}>
       {inner}
     </button>
   ) : (
-    <div class="work-bar">{inner}</div>
+    <div class={p.act ? "wbar-open" : "work-bar"}>{inner}</div>
+  );
+  return p.act ? (
+    <div class="work-bar with-act">
+      {line}
+      {p.act}
+    </div>
+  ) : (
+    line
   );
 }
 /** Past this many a bead is too thin to see on a phone: one bar in three lengths. */

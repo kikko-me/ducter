@@ -4,6 +4,7 @@
 // groups and each project as an automatic group. Opening anything changes only which row is lit. The
 // parts come from sidebar-model.ts; the Mac draws the same (apps/desktop/internal/views/sidebar.go).
 // design/on-hand.md "One place, laid out by the person".
+import { leftOf } from "./work-list.tsx";
 import { Fragment, type ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
@@ -144,7 +145,7 @@ A.taskOrder = () => sidebarOrder();
 export function rowWords(it: SbItem): { title: string; full: string; right: string; second: string; role?: string; tone?: "needs" | "failed"; partner?: string } {
   if (it.task) {
     const s = rowSays(it.task, { room: "sidebar" });
-    return { title: shortTitle(s.title), role: s.role, full: rowTip(s), right: it.task.card?.list?.left && !it.task.card.list.given ? t("pieces.left", it.task.card.list.left) : s.time, second: s.sentence, tone: s.ink === "needs" || s.ink === "failed" ? s.ink : undefined, partner: s.partner };
+    return { title: shortTitle(s.title), role: s.role, full: rowTip(s), right: it.task.card?.list && leftOf(it.task.card.list) && !it.task.card.list.given ? t("pieces.left", leftOf(it.task.card.list)) : s.time, second: s.sentence, tone: s.ink === "needs" || s.ink === "failed" ? s.ink : undefined, partner: s.partner };
   }
   if (it.keep) {
     const k = it.keep;

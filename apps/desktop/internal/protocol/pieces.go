@@ -8,8 +8,10 @@ import "encoding/json"
 
 // TaskListLine is what a task's row and the line on top of its talk need.
 type TaskListLine struct {
-	Done int `json:"done"`
+	Done int `json:"done"` // checked by somebody; Left is all the rest
 	Left int `json:"left"`
+	// Made is what is finished as a person says it, looked at or not; nil from a home that doesn't say.
+	Made *int `json:"made,omitempty"`
 	// Begun: of what is left, how many are begun; the lead while nothing is done yet.
 	Begun int      `json:"begun,omitempty"`
 	Now   []string `json:"now"`  // at most three names
@@ -28,6 +30,7 @@ type TaskListView struct {
 	Alone bool `json:"alone,omitempty"`
 	Done  int  `json:"done"`
 	Left  int  `json:"left"`
+	Made  *int `json:"made,omitempty"` // as TaskListLine.Made
 	Begun int  `json:"begun,omitempty"`
 	// Since: what moved since the person last had it open.
 	Since   *TaskListSince    `json:"since,omitempty"`
@@ -72,6 +75,22 @@ type TaskListItem struct {
 	Checking bool           `json:"checking,omitempty"` // another task looks at it now
 	Changed  bool           `json:"changed,omitempty"`  // changed since it was last checked
 	Makers   []string       `json:"makers,omitempty"`   // the tasks making it, when that isn't the one with the list
+}
+
+// Finished is what a screen counts as done: made or checked.
+func (l *TaskListLine) Finished() int {
+	if l.Made != nil {
+		return *l.Made
+	}
+	return l.Done
+}
+
+// ToMake is what nobody has finished yet.
+func (l *TaskListLine) ToMake() int { return l.Done + l.Left - l.Finished() }
+
+// Finished: whoever made it says so and nothing says otherwise; whether somebody looked is a fact beside it.
+func (it *TaskListItem) Finished() bool {
+	return it.State == "closed" || it.At == "done" || it.State == "made" && !it.Unsure
 }
 
 // AgreedPage is what was agreed about the work, in the person's own words.

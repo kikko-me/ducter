@@ -42,6 +42,8 @@ export const WAKES_HOUR = 4;
 export const WAKES_ALL = 12;
 /** Between two works started again: a home that comes back to many that stand gets them going one after the other. */
 export const APART_MS = 2 * MIN;
+/** Work that stood this long is started by nobody's clock: an update after a holiday wakes nothing. */
+export const OLD_MS = 24 * 60 * MIN;
 /** Asked because its session couldn't be reached: it is tried again this often while the question stands. */
 export const AGAIN_MS = 60 * MIN;
 /** Its starts used up, it must have stood this long before anybody is asked: news may start it any minute, and then there is nothing to ask. */
@@ -61,6 +63,9 @@ const ALL = Number.MAX_SAFE_INTEGER;
 const W = {
   zh: {
     head: "这件事还没做完：做完 {done}，还剩 {left}。",
+    quote: "「」",
+    sep: "、",
+    last: "你报告说都做完了，可是清单上这些还开着：{names}。还没做的现在一样一样做完，全部做完了再报告 done。不用做的、本来就不归这件事的，在 done 报告里说一句就行；这件事只会这样问你一次。",
     doing: "接着把「{name}」做完。",
     made: "「{name}」你说做完了，还没有别人看过。交给另一个 AI 检查，或者让用户看一眼；同时可以往下做。",
     open: "接下来做「{name}」。",
@@ -100,6 +105,9 @@ const W = {
   },
   en: {
     head: "This work isn't finished: {done} done, {left} left.",
+    quote: "“”",
+    sep: ", ",
+    last: "You reported all of it done, but these are still open on the list: {names}. Do the ones that aren't done now, one after another, and report done when all of them are. If one needn't be done or isn't part of this, say so in that report; you are asked about this only once.",
     doing: "Carry on with “{name}” until it is done.",
     made: "You said “{name}” is done, and nobody else has looked at it. Have another agent check it, or show the user; you can go on with the next thing meanwhile.",
     open: "Next is “{name}”.",
@@ -206,7 +214,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   type Why = Bodies["piece_check"]["why"];
   type Unread = Awaited<ReturnType<Pieces["fresh"]>>;
   /** heard: a turn of it began after it was told. */
-  type Act = { at: number; act: Bodies["piece_check"]["act"]; why: Why; moved: string; piece?: string; heard?: true; /** look: who was asked. */ by?: string };
+  type Act = { at: number; act: Bodies["piece_check"]["act"]; why: Why; moved: string; piece?: string; heard?: true; last?: true; /** look: who was asked. */ by?: string };
   const acts = new Map<string, Act[]>();
   /** Its one question, and what it was asked for. */
   const cards = new Map<string, { id: string; asked: Act }>();
@@ -223,6 +231,10 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   const turns = new Map<string, { from: number; to?: number }[]>();
   /** When its maker reported all of it done, with no turn begun since. */
   const claimed = new Map<string, number>();
+  /** When its maker last reported all of it done, whatever turns came since. */
+  const doneAt = new Map<string, number>();
+  /** When anything last happened to it that isn't Ducter's own doing: a report, a change on its list, a wait that ended. */
+  const happened = new Map<string, number>();
   /** When anything last came from a session: how it is known to move. Unknown after a start: from then on. */
   const sign = new Map<string, number>();
   const upSince = clock.now();
@@ -230,7 +242,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   const spoke = new Map<string, number>();
   /** When a thing was last said to be made. */
   const madeAt = new Map<string, number>();
-  /** When a thing was last said to be left, or under way. Ducter naming it says neither. */
+  /** When a thing was last opened by somebody other than its maker, or its maker went on with it. Ducter naming it is neither, nor is its maker saying that it is open. */
   const openAt = new Map<string, number>();
 
   /** The count starts over when a thing is made or finished that never was before, or the person says whether it goes on. */
@@ -257,7 +269,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   const take = (e: LogEvent) => {
     if (e.kind === "piece_check") {
       const b = e.body as Bodies["piece_check"];
-      const a: Act = { at: Date.parse(e.ts), act: b.act, why: b.why, moved: b.moved, ...(b.piece ? { piece: b.piece } : {}), ...(b.by ? { by: b.by } : {}), ...(b.act === "opened" ? { heard: true as const } : {}) };
+      const a: Act = { at: Date.parse(e.ts), act: b.act, why: b.why, moved: b.moved, ...(b.piece ? { piece: b.piece } : {}), ...(b.by ? { by: b.by } : {}), ...(b.last ? { last: true as const } : {}), ...(b.act === "opened" ? { heard: true as const } : {}) };
       acts.set(b.taskId, [...(acts.get(b.taskId) ?? []).slice(-60), a]);
       if (b.decisionId) cards.set(b.taskId, { id: b.decisionId, asked: a });
     } else if (e.kind === "task_state") {
@@ -277,22 +289,29 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       wasAtWork.set(b.taskId, atWork(b));
     } else if (e.kind === "report") {
       const b = e.body as Bodies["report"];
-      if (b.state === "done") claimed.set(b.taskId, Date.parse(e.ts));
+      happened.set(b.taskId, Date.parse(e.ts));
+      if (b.state === "done") claimed.set(b.taskId, Date.parse(e.ts)), doneAt.set(b.taskId, Date.parse(e.ts));
       else claimed.delete(b.taskId);
     } else if (e.kind === "pieces") {
       const b = e.body as Bodies["pieces"];
       for (const c of b.changes) {
-        const at = c.state === "made" ? madeAt : c.state === "open" || (c.state === "doing" && b.by !== "ducter") ? openAt : undefined;
-        at?.set(`${b.taskId}:${c.id}`, Date.parse(e.ts));
+        const key = `${b.taskId}:${c.id}`;
+        if (c.state === "made") madeAt.set(key, Date.parse(e.ts));
+        if (b.by === "ducter" || (c.state && !["open", "doing", "failed"].includes(c.state))) continue;
+        const others = b.by === "person" || e.origin === "user" || !!c.said?.length || (!!c.state && !!c.looked?.length);
+        // Its maker's word is as old as the line that says it, not as its reading: a done report never opens anything.
+        if (others || c.state === "doing") openAt.set(key, others ? Date.parse(e.ts) : Date.parse(c.heard ?? e.ts));
       }
+      if (b.changes.length && b.by !== "ducter") happened.set(b.taskId, Date.parse(e.ts));
     } else if (e.kind === "waiter") {
       const b = e.body as Bodies["waiter"];
+      if (b.state === "fired" && b.taskId) happened.set(b.taskId, Date.parse(e.ts));
       if (b.state === "fired" && b.taskId && b.wakes === "task" && !b.check && !b.event) rang.set(b.taskId, [...(rang.get(b.taskId) ?? []).slice(-20), Date.parse(e.ts)]);
     }
   };
   // Only what such work needs of the Log, at a start or when a list appears.
   const load = (taskId: string) => {
-    for (const m of [acts, rang, wasAtWork, claimed, turns]) m.delete(taskId);
+    for (const m of [acts, rang, wasAtWork, claimed, doneAt, happened, turns]) m.delete(taskId);
     for (const e of log.read({ stream: `task:${taskId}`, kinds: ["piece_check", "task_state", "pieces", "report"], limit: ALL })) take(e);
     for (const e of log.read({ kinds: ["waiter"], text: taskId, limit: 200 })) if ((e.body as Bodies["waiter"]).taskId === taskId) take(e);
   };
@@ -323,8 +342,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const all = pieces.of(taskId).pieces;
     const by = (s: Piece["state"]) => all.filter((p) => p.state === s);
     const list = [...by("doing").filter((p) => !elsewhere(taskId, p)).sort((a, b) => (b.heard ?? "").localeCompare(a.heard ?? "")), ...readyPieces(all), ...by("made").filter((p) => !lookedAfter(taskId, p)), ...by("failed").sort((a, b) => a.tries - b.tries)];
-    // One that waits for something from outside comes after all that don't, and what "done" covers after what it doesn't.
-    for (const last of [(p: Piece) => !!p.waits, (p: Piece) => covers(taskId, p)]) list.sort((a, b) => Number(last(a)) - Number(last(b)));
+    // One that waits for something from outside comes after all that don't, and what nobody has to be started for after what somebody has.
+    for (const last of [(p: Piece) => !!p.waits, (p: Piece) => doneAt.has(taskId) && !owes(taskId, p)]) list.sort((a, b) => Number(last(a)) - Number(last(b)));
     // Told once already and still there: another one that can go on comes first. What nothing could start comes last.
     const { told, stuck } = tried(taskId);
     // It waits for something: what it was on is what waits.
@@ -341,14 +360,25 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     };
   };
 
-  /** What its maker's "done" covers though the report doesn't name it: a thing made once and opened again before that
-   *  report, or one it was asked about twice and still says done (once isn't enough: many report each thing as done). Not one nobody ever made, and not one that failed or that
-   *  somebody's look found wanting since. */
-  const covers = (taskId: string, p: Piece, at = claimed.get(taskId)) => {
+  /**
+   * Whether anybody has to be started for a thing. Its maker reported all of it done: then only for what was opened by
+   * somebody else since, what the maker itself went on with, or what no call has named yet. After a done report there is
+   * one call that names all that is open; what stays open after it lies with the person, whatever the maker says of it
+   * (done, optional, not mine). What was made once before that report is covered by it.
+   */
+  const owes = (taskId: string, p: Piece) => {
+    if (!isOpen(p) || p.state === "made") return false;
+    const done = doneAt.get(taskId);
     const key = `${taskId}:${p.id}`;
-    if (at === undefined || p.state === "failed" || (openAt.get(key) ?? 0) >= at) return false;
-    return (p.state === "open" && madeAt.has(key)) || (acts.get(taskId) ?? []).filter((a) => a.act === "told" && a.heard && a.piece === p.id && a.at > (openAt.get(key) ?? 0) && a.at < at).length >= 2;
+    const left = openAt.get(key) ?? 0;
+    if (done === undefined || left > done) return true;
+    if (p.state === "open" && madeAt.has(key)) return false;
+    return !(acts.get(taskId) ?? []).some((a) => a.last && a.at >= left);
   };
+  /** Reported done, and nobody has to be started for anything: it lies with the person. */
+  const given = (taskId: string) => doneAt.has(taskId) && !open(taskId).some((p) => owes(taskId, p));
+  /** It stood for so long that only somebody's word or something that comes starts it again: neither the clock nor a start of this home. */
+  const old = (taskId: string) => clock.now() - Math.max(rested.get(taskId) ?? 0, spoke.get(taskId) ?? 0, happened.get(taskId) ?? 0, Date.parse(pieces.wants(taskId).at) || 0) >= OLD_MS;
 
   function stand(taskId: string): ReturnType<PieceCheck["state"]> {
     const c = tasks.get(taskId);
@@ -365,6 +395,10 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const waits = o.waits(taskId);
     const piece = nextPiece(taskId);
     const p = piece ? { piece } : {};
+    // It said all of it is done, and nobody has to be started for anything: it lies with the person, looked at by somebody
+    // else or not, its computer there or not. Eight of eight such stops were theirs when this was replayed on real work (one-work.md §21).
+    if (!busy && !waits.length && given(taskId)) return { rest: "given", ...p };
+    if (!busy && !waits.length && old(taskId)) return { rest: "held", ...p };
     if (!o.online(taskId)) return { rest: "away", ...p };
     if (busy) {
       const from = Math.max(movedAt(taskId), ...since(taskId).filter((a) => a.why === "round").map((a) => a.at));
@@ -387,9 +421,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       return Math.min(end, most) + MIN > now ? [Math.min(end, most) + MIN] : [];
     });
     if (ends.length) return { rest: "waiting", ...p, until: Math.min(...ends) };
-    // It said all of it is done, and nothing on the list is left to do: it lies with the person, looked at by somebody
-    // else or not. Eight of eight such stops were theirs when this was replayed on real work (one-work.md §21).
-    if (claimed.has(taskId) && all.every((x) => x.state === "made" || !isOpen(x) || covers(taskId, x))) return { rest: "given", ...p };
+    if (given(taskId)) return { rest: "given", ...p };
+    if (old(taskId)) return { rest: "held", ...p };
     return { rest: "stopped", ...p };
   }
   const state = (taskId: string) => ((s) => (s.rest === "asked" || open(taskId).length ? s : { rest: "over" as const }))(stand(taskId));
@@ -452,6 +485,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     else if (!awaySince.has(taskId)) awaySince.set(taskId, clock.now());
     let s = stand(taskId);
     if (s.rest !== "asked" && (await over(taskId))) return;
+    // It isn't standing, it waits for this: when that ends, something happened to it.
+    if (["asked", "waiting", "limit"].includes(s.rest)) happened.set(taskId, clock.now());
     if (would && s.rest !== "stopped" && s.rest !== "working" && s.rest !== "round") foretell(taskId, { act: "rest", rest: s.rest, ...(s.piece ? { piece: s.piece.id } : {}), ...(s.until && Number.isFinite(s.until) ? { until: new Date(s.until).toISOString() } : {}) });
     if (s.rest === "limit" || s.rest === "away") {
       if (await seat(taskId, s.rest === "away")) return plan(taskId, UNHEARD_MS);
@@ -615,12 +650,14 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   }
   const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: ALL }).at(-1);
 
-  function said(taskId: string, why: Why, p: Piece | undefined, unread: Unread, lead?: string): string {
+  function said(taskId: string, why: Why, p: Piece | undefined, unread: Unread, lead?: string, last?: boolean): string {
     const all = pieces.of(taskId).pieces;
     const w = words(W, langOfText(all.map((x) => x.name).join(" ")));
     const done = all.filter((x) => x.state === "closed").length;
     const stuck = p?.state === "open" && !readyPieces(all).includes(p);
     const line = !p ? "" : why === "stopped" && allWait(taskId) ? fill(w.waits, { name: p.name }) : why === "round" ? fill(w.round, { hours: hours(workedSince(taskId, movedAt(taskId))), name: p.name }) : stuck ? fill(w.blocked, { names: open(taskId).map((x) => x.name).slice(0, 5).join(", ") }) : fill(p.state === "failed" ? w.failed : p.state === "made" ? (p.ticks ? w.changed : w.made) : p.state === "doing" ? w.doing : w.open, { name: p.name, why: p.note ?? "" }).replace(/ ?(\(\)|（）)/, "");
+    const whole = ((g) => (g ? [fill(w.whole, { goal: g })] : []))(o.goal?.(taskId));
+    if (last) return [fill(w.head, { done: String(all.filter((x) => x.state === "closed" || x.state === "made").length), left: String(all.filter((x) => isOpen(x) && x.state !== "made").length) }), fill(w.last, { names: all.filter((x) => isOpen(x) && x.state !== "made").map((x) => `${w.quote[0]}${x.name}${w.quote[1]}`).join(w.sep) }), ...whole].join("\n");
     const news = unread.length ? [fill(w.unread, { text: unread.map((u) => `“${u.text}”`).join("\n").slice(-6_000) })] : [];
     // What others made while it stood, since it was last told anything.
     const told = (acts.get(taskId) ?? []).filter((a) => a.act === "told" && a.heard).at(-1)?.at ?? 0;
@@ -633,6 +670,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const asked = pending(taskId)?.asked;
     if (asked?.why !== "stopped" || !o.online(taskId)) return;
     const due = Math.max(asked.at, acts.get(taskId)!.findLast((a) => a.act === "told")?.at ?? 0) + AGAIN_MS;
+    if (clock.now() - asked.at >= OLD_MS) return;
     if (due > clock.now()) return plan(taskId, due - clock.now());
     const unread = await pieces.fresh(taskId);
     if (stopped || !pending(taskId) || stand(taskId).rest !== "asked" || unread.some((u) => u.theirs && u.seq > pieces.wants(taskId).seq)) return;
@@ -644,11 +682,14 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   const handed = new Map<string, { at: number; p?: Piece; still?: number }>();
   async function tell(taskId: string, why: "stopped" | "round", p: Piece | undefined, x: { unread: Unread; still?: number | undefined; lead?: string }) {
     if (would) return foretell(taskId, { act: "told", why, ...(p ? { piece: p.id } : {}) });
-    note({ taskId, act: "told", why, moved: movedOf(taskId), ...(p ? { piece: p.id } : {}) });
+    // The one call after its done report: it names all that is open, and nothing counts as begun by it.
+    const last = why === "stopped" && !!p && !x.unread.length && !x.lead && doneAt.has(taskId) && p.state !== "made" && !((openAt.get(`${taskId}:${p.id}`) ?? 0) > doneAt.get(taskId)!);
+    const text = said(taskId, why, p, x.unread, x.lead, last);
+    note({ taskId, act: "told", why, moved: movedOf(taskId), ...(p ? { piece: p.id } : {}), ...(last ? { last } : {}) });
     lastTold = { taskId, at: clock.now() };
-    handed.set(taskId, { at: clock.now(), ...(p ? { p } : {}), ...(x.still ? { still: x.still } : {}) });
+    handed.set(taskId, { at: clock.now(), ...(p && !last ? { p } : {}), ...(x.still ? { still: x.still } : {}) });
     try {
-      await o.runner()?.send(taskId, said(taskId, why, p, x.unread, x.lead), "queue", "ducter", undefined, undefined, { cause: "next" });
+      await o.runner()?.send(taskId, text, "queue", "ducter", undefined, undefined, { cause: "next" });
       moving(taskId);
     } catch (err) {
       handed.delete(taskId);
