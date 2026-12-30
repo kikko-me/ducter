@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.350 - 2026-12-30
+
+<!-- whats-new
+zh: 手机上「按状态」的菜单不再被任务卡片挡住
+en: On the phone, the By state menu is no longer hidden behind task cards
+-->
+
+**Menus stay on top**
+- In Tasks on the phone, the menu under **By state** opened behind the card of a group at work, so you couldn't read or tap most
+  of it. It now opens over the cards.
+
 ## 0.1.349 - 2026-12-30
 
 <!-- whats-new

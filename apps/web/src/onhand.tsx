@@ -2305,7 +2305,7 @@ function GroupCard({ b, room }: { b: BoardGroup; room: Room }) {
     }
   }, [atWork.join(","), A.S.welcomed]);
   return (
-    <div ref={ref} class={`tgroup${live ? " live" : ""}${b.stopped ? " stopped" : ""}${fin ? " fin" : ""}`} data-group={b.g.id} data-look={A.lookOf(b.g.persona)} role="group" aria-label={countWords ? spoken(A.L, b.g.name, countWords) : b.g.name}>
+    <div ref={ref} class={`tgroup${live ? " at-work" : ""}${b.stopped ? " stopped" : ""}${fin ? " fin" : ""}`} data-group={b.g.id} data-look={A.lookOf(b.g.persona)} role="group" aria-label={countWords ? spoken(A.L, b.g.name, countWords) : b.g.name}>
       <div class="ghead">
         {/* D546: whose line of work it is, once there is more than one partner (a part's own row says it again only when another's). */}
         <PartnerMark persona={b.g.persona} />

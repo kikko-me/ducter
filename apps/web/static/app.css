@@ -14668,7 +14668,7 @@ button.chip-file {
 .pdiff .del { color: var(--failed-ink); }
 .pint { font-weight: 700; color: var(--ink-soft); }
 .pend { font-weight: 700; color: var(--ink-soft); }
-.pend.live { color: var(--working-ink); }
+.pend.at-work { color: var(--working-ink); }
 .pacts {
   flex: none;
   display: flex;
@@ -18164,7 +18164,7 @@ svg .wave.w2.on {
   background: var(--surface);
   box-shadow: 0 2px 0 var(--line), var(--drop);
 }
-.tgroup.live::before {
+.tgroup.at-work::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
@@ -21609,7 +21609,7 @@ html[data-text-size="large"] .brand-mark > svg {
   margin: 2px 0 8px;
   border-radius: 16px;
 }
-.onhand-list .tgroup.live::before {
+.onhand-list .tgroup.at-work::before {
   content: none;
 }
 .onhand-list .src-all .todo-card {
