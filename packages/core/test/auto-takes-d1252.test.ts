@@ -123,7 +123,7 @@ describe("D1252: the person's own work is taken by the Auto itself", () => {
     const t = boot();
     t.task("dev1", "Fix the sign-in page");
     t.core.log.append({ stream: "task:dev1", origin: "system", kind: "owned_news", body: { taskId: "dev1", pr: `${REPO}#7`, news: [], seen: { since: "2026-11-27T01:00:00.000Z", state: "merged", head: "abcdef1234" } } } as never);
-    expect(t.give("dev1", `Take ${REPO}#7`).handoff).toMatchObject({ state: "settled", settledBy: "merged" });
+    expect(t.give("dev1", `Take ${REPO}#7`)).toMatchObject({ created: false, handoff: { state: "settled", settledBy: "merged" } });
     await t.settle();
     expect(t.opened).toHaveLength(0);
     expect(t.wakes()).toBe(0);
@@ -389,6 +389,16 @@ describe("D1252: own words and anybody else's never share a record", () => {
       }
   });
 
+  test("the partner's marked words and its clean ones on one item: two records, and more marked words join the marked one", async () => {
+    const t = boot();
+    const own = t.give(undefined, `take ${REPO}#7`).handoff;
+    const marked = t.give(undefined, `${REPO}#7: STRANGER 1`, { outside: ["web"] }).handoff;
+    await t.settle();
+    expect(t.give(undefined, `${REPO}#7: STRANGER 2`, { outside: ["web"] }).handoff.handoffId).toBe(marked.handoffId);
+    expect(t.core.handoffs.open().filter((h) => h.item.ref === `${REPO}#7`).map((h) => h.handoffId).sort()).toEqual([own.handoffId, marked.handoffId].sort());
+    expect(t.sent.some((x) => x.text.includes("STRANGER"))).toBe(false);
+  });
+
   test("an own record that carries a mark all the same is never opened by code", async () => {
     const t = boot({ noRunner: true });
     const h = t.give(undefined, `Take ${REPO}#7`).handoff;
@@ -627,6 +637,32 @@ describe("D1252: own words and anybody else's never share a record", () => {
       expect(b.sent.filter((x) => x.taskId === id)).toHaveLength(0);
       expect(b.core.handoffs.open().filter((h) => h.own)).toMatchObject([{ state: "taken", taskId: id, reached: again ? 1 : 2 }]);
     }
+  });
+
+  test("words its task let go of (its session couldn't be opened) go again: being on its Log isn't having been heard", async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    t.give("dev1", `Take ${REPO}#7`);
+    await t.settle();
+    const id = t.opened[0]!.taskId;
+    const inner = t.run.send.bind(t.run);
+    let broke = false;
+    t.run.send = (async (...a: Parameters<Runner["send"]>) => {
+      const r = await inner(...a);
+      if (a[0] !== id || broke) return r;
+      broke = true;
+      const seq = t.core.log.read({ stream: `task:${id}`, kinds: ["task_event"], limit: 99 }).at(-1)!.seq;
+      t.core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_event", body: { taskId: id, role: "system", from: "runner", raw: { letGo: [seq] } } } as never);
+      throw new Error("its session couldn't be opened");
+    }) as Runner["send"];
+    t.give("dev1", `${REPO}#7 mind the migration`);
+    await t.settle();
+    t.clock.advance(61_000);
+    await t.settle();
+    expect(t.sent.filter((x) => x.taskId === id && x.text.includes("mind the migration"))).toHaveLength(2);
+    t.clock.advance(3 * 61_000);
+    await t.settle();
+    expect(t.sent.filter((x) => x.taskId === id && x.text.includes("mind the migration"))).toHaveLength(2);
   });
 
   test("stopped between the opening and the claim: the start after finds that task", async () => {
