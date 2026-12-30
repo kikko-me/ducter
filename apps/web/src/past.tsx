@@ -389,7 +389,7 @@ function Card({ it, wide }: { it: PastItem; wide: boolean }) {
             {it.imported?.app && <span class="pint">{t("past.imp.from", it.imported.app)}</span>}
             {it.imported?.gone && <span class="pint">{t("past.out.gone")}</span>}
             {it.from?.step && <span class="pfrom">{t("past.from.step", it.from.title, it.from.step)}</span>}
-            {end && <span class={`pend${active ? " live" : ""}`}>{end}</span>}
+            {end && <span class={`pend${active ? " at-work" : ""}`}>{end}</span>}
           </span>
         </span>
       </button>
