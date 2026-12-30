@@ -948,6 +948,8 @@ class AppState {
    *  conversation gone, is an empty shell. */
   private shellAlive(): boolean {
     if (typeof document !== "object") return true;
+    // D1211: the page of a move or a backup has the whole screen, and no bar.
+    if (document.querySelector("#app > .mv")?.textContent?.trim()) return true;
     const top = document.querySelector("#app .top");
     if (!top || !top.textContent?.trim()) return false;
     const wantsList = this.route.name === "conv" && this.manyPartners() && this.railMode !== "hidden" && !this.partnersOpen && !currentSplit() && typeof innerWidth === "number" && innerWidth >= 700;
