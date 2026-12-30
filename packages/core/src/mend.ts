@@ -92,7 +92,7 @@ export interface Mender {
 
 export function createMender(o: {
   log: LogStore;
-  tasks: { get(id: string): TaskCard | undefined; setState(id: string, a: TaskCard["attention"], r: TaskCard["residency"], reason?: string): unknown };
+  tasks: { get(id: string): TaskCard | undefined; stopOf?(id: string): { why: string } | undefined; setState(id: string, a: TaskCard["attention"], r: TaskCard["residency"], reason?: string): unknown };
   places: () => PlacesPort | undefined;
   runner: () => Pick<Runner, "restartAt"> | undefined;
   clock?: Clock;
@@ -125,8 +125,11 @@ export function createMender(o: {
       .filter((e) => e.ts >= since(HOUR_MS) && (e.body as MendBody).rung !== "rethink" && (e.body as MendBody).state === "going").length;
   /** An input that is the person's answer on a card, carried by Ducter (#363): not the person working on the task. */
   const answer = (b: Bodies["task_event"]) => (b.raw as { answer?: boolean } | undefined)?.answer === true;
+  /** D1247: they stopped it as its agent was starting, and the start failed: the card says so, with a way to go on; nobody else starts it. */
+  const stoppedByThem = (taskId: string) => o.tasks.stopOf?.(taskId)?.why === "stop";
   /** The person wrote to this task, or opened it again by hand, in the last minutes. */
   const personOn = (taskId: string) =>
+    stoppedByThem(taskId) ||
     o.log
       .read({ stream: taskStream(taskId), kinds: ["task_event", "job_status"], limit: 50 })
       .some((e) => e.ts >= since(PERSON_MS) && ((e.kind === "task_event" && (e.body as Bodies["task_event"]).role === "user" && ((e.body as Bodies["task_event"]).from ?? "user") === "user" && !answer(e.body as Bodies["task_event"])) || (e.kind === "job_status" && e.origin === "user")));
@@ -206,7 +209,7 @@ export function createMender(o: {
   const run = async (taskId: string, s: MendStep, cant: CantStart, tried: MendTry[], attempt: number) => {
     const card = o.tasks.get(taskId);
     // Someone else moved first (the person tapped a fix, the partner sent it words): nothing to do.
-    if (!card || card.attention !== "failed" || !card.cant) return;
+    if (!card || card.attention !== "failed" || !card.cant || stoppedByThem(taskId)) return;
     const places = o.places();
     const runner = o.runner();
     let error: string | undefined;

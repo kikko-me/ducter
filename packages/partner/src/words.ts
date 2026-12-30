@@ -42,6 +42,9 @@ const W = {
     whySilent: "{waited}，没有等到{provider}的回答。可以去设置 › 伙伴换一个 AI。",
     whyWait: "{why}好了我就接着回你。",
     whyOnce: "{why}过几分钟我再试一次。",
+    // D1247 (#980): the computer was too slow to start it, three times in a row.
+    whySlow: "运行 Ducter 的电脑这会儿太慢，{provider}还没启动起来。",
+    whySoon: "{why}过两分钟我再试，起来了就接着回你。",
     waited: "等了 {n} 分钟",
     waitedOne: "等了一分钟",
     waitedLong: "等了一阵",
@@ -136,6 +139,8 @@ const W = {
     whySilent: "No answer came from {provider} {waited}. You can pick another AI in Settings › Partner.",
     whyWait: "{why} I'll answer as soon as it works.",
     whyOnce: "{why} I'll try once more in a few minutes.",
+    whySlow: "The computer running Ducter is slow right now, so {provider} hasn't started yet.",
+    whySoon: "{why} I'll try again in two minutes and answer once it's up.",
     waited: "within {n} minutes",
     waitedOne: "within a minute",
     waitedLong: "in time",

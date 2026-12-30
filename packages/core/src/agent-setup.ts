@@ -101,7 +101,7 @@ export interface AgentSetupSys {
   platform: string;
   arch: string;
   download(url: string, onProgress?: (pct: number) => void): Promise<Uint8Array>;
-  run(argv: string[], o: { env: Record<string, string>; timeoutMs: number }): Promise<{ code: number; out: string }>;
+  run(argv: string[], o: { env: Record<string, string>; timeoutMs: number }): Promise<{ code: number; out: string; timedOut?: boolean }>;
   spawn(argv: string[], env: Record<string, string>): LoginProc;
   which(cmd: string): string | null;
   /** The environment an agent's command runs with (the doctor's probeEnv: allowlisted, never Ducter's keys). */
@@ -211,7 +211,7 @@ export function createAgentSetup(o: {
    * a cached reading)? A sign-in that ended well says 登录好了 only once this says yes. Absent
    * (older callers, tests of the rest): the sign-in's own exit is taken at its word.
    */
-  signedIn?: (h: string) => Promise<boolean | "unknown">;
+  signedIn?: (h: string) => Promise<import("./harness-probe.ts").SignedIn>;
   /** D523: a line for this computer's log at each step of a sign-in (default console.log). */
   note?: (line: string) => void;
   /** Tests: how long a sign-in waits (LOGIN_WAIT_MS), how long a pasted code may go unanswered (LOGIN_CHECK_MS). */
@@ -436,8 +436,11 @@ export function createAgentSetup(o: {
     // D1015: pi is started with the tools Node named in its command (no launcher).
     const own = h === "pi" && sys.platform !== "win32";
     const bin = launched ? dshLauncher(o.dataDir) : join(nodeBin, cmd);
-    const v = await sys.run([...(own ? [join(nodeBin, "node")] : []), bin, "--version"], { env, timeoutMs: 15_000 }).catch(() => ({ code: -1, out: "" }));
-    if (v.code === 0 && versionIn(v.out)) return undefined;
+    const ask = (timeoutMs: number) => sys.run([...(own ? [join(nodeBin, "node")] : []), bin, "--version"], { env, timeoutMs }).catch(() => ({ code: -1, out: "", timedOut: false as boolean | undefined }));
+    // D1247: too slow to say its version, twice: it is there, and nothing says it is broken.
+    let v = await ask(15_000);
+    if (v.timedOut) v = await ask(60_000);
+    if (v.timedOut || (v.code === 0 && versionIn(v.out))) return undefined;
     // Its entry is `#!/usr/bin/env node`: the first `node` on that PATH (the launcher, and pi: Ducter's own).
     const need = nodeFloor(read(join(nodeDir, "lib", "node_modules", ...pkg.split("/"), "package.json")));
     const node = launched || own ? join(nodeBin, "node") : dirs.map((d) => join(d, "node")).find((p) => exists(p));
@@ -664,11 +667,12 @@ export function createAgentSetup(o: {
           o.changed();
           const ok = await o.signedIn(h).catch(() => false as const);
           if (logins.get(h) !== entry) return;
-          note(h, `ended 0; its own check says ${ok === true ? "signed in" : ok === "unknown" ? "it can't tell (no answer from its service)" : "signed out"}`);
+          note(h, `ended 0; its own check says ${ok === true ? "signed in" : ok === "unknown" ? "it can't tell (no answer from its service)" : ok === "slow" ? "it can't tell yet (it didn't answer in time)" : "signed out"}`);
           if (ok !== true) {
             // D523: "can't tell" is not "signed out": agy's check needs Google, and a computer
             // that can't reach it (no network, a proxy the service isn't given) says so.
-            endLogin(h, { state: "failed", reason: ok === "unknown" ? "offline" : "not_seen" });
+            endLogin(h, { state: "failed", reason: ok === "unknown" ? "offline" : ok === "slow" ? "slow" : "not_seen" }); // slow (D1247): nothing says the sign-in went wrong
+            if (ok === "slow") void o.probe().catch(() => {}); // and the next look shows it
             return o.changed();
           }
         }
@@ -912,11 +916,12 @@ export function realAgentSetupSys(o: { platform: string; arch: string; which: (c
     async run(argv, { env, timeoutMs }) {
       try {
         const p = spawnNow(argv, { env, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-        const timer = setTimeout(() => p.kill(), timeoutMs);
+        let timedOut = false;
+        const timer = setTimeout(() => ((timedOut = true), p.kill()), timeoutMs);
         const [a, b] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
         const code = await p.exited;
         clearTimeout(timer);
-        return { code: p.signalCode ? -1 : code, out: `${a}\n${b}` };
+        return { code: p.signalCode ? -1 : code, out: `${a}\n${b}`, ...(timedOut ? { timedOut } : {}) };
       } catch (e) {
         return { code: -1, out: String((e as Error)?.message ?? e) };
       }

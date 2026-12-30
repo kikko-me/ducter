@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.353 - 2026-12-30
+
+<!-- whats-new
+zh: 电脑一时太慢，AI 没启动起来？Ducter 会接着再启动
+en: AI slow to start on a busy computer? Ducter starts it again by itself
+-->
+
+**When the computer is too slow to start an AI**
+- On a NAS or an old hard disk that is busy with something else, an AI agent can take longer to start than it is given.
+  Ducter took that for the AI's own fault, tried others on the same slow disk, and then went quiet for ten minutes. Now it
+  starts the same one again at once, which is usually much faster the second time, and the conversation says it is still
+  starting. This goes for tasks too.
+- If it still doesn't start, Ducter says the computer is slow, not that the AI is broken, and tries again two minutes later.
+- An AI that is too slow to say its version or its sign-in no longer looks uninstalled or signed out, and right after
+  you signed it in, Ducter says it can't tell yet.
+- A message sent right after Ducter starts now waits until it knows which AI agents are on the computer. On a slow disk it could
+  answer that Claude Code isn't working, where Claude Code was never installed.
+- Ducter no longer turns to an AI that has a key but isn't installed.
+
 ## 0.1.352 - 2026-12-30
 
 <!-- whats-new

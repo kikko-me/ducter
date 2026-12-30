@@ -204,6 +204,8 @@ export function noteOf(text: string, raw: unknown): { say: NoteSay; name?: strin
   // D473: Ducter's own repair, one quiet line (never an error): what it does, and where.
   const md = o("mend");
   if (md && ["reopen", "clone_here", "start_at", "clear_lock", "rethink", "stall"].includes(String(md.how))) return { say: `mend_${String(md.how)}` as NoteSay, ...(str(md.name) ? { name: str(md.name) } : {}) };
+  // D1247: it was slow to start and was started again at once: the same line as Ducter's own second start.
+  if (r.startAgain) return { say: "mend_reopen" };
   if (r.stall) return { say: "stalled" };
   // D908: more words after the work was merged: from the latest base, or the copy kept as it was.
   const fb = o("freshBase");

@@ -189,6 +189,7 @@ export const CONTAINER_YES = "browser-in-container.json";
 export const NOT_CARRIED = new Set([
   "accounts",
   "agents-seen.json",
+  "agents-answered.json",
   "alive.json",
   "bin",
   "browser",

@@ -13,14 +13,14 @@ import { thisComputer, thisHost } from "./this-computer.ts";
 import { join } from "node:path";
 import QRCode from "qrcode";
 import type { AnywhereCtl } from "./anywhere.ts";
-import { accountKey, deviceHarness, sameComputer, type AbilityId, type ClientShape, type AgentHow, type AbilityReason, type DeviceAbility, type DeviceHarness, type DeviceKind, type DeviceView, type Reach, type ServerFrame } from "@ducter/protocol";
+import { accountKey, deviceHarness, PARTNER_FALLBACK, sameComputer, type AbilityId, type ClientShape, type AgentHow, type AbilityReason, type DeviceAbility, type DeviceHarness, type DeviceKind, type DeviceView, type Reach, type ServerFrame } from "@ducter/protocol";
 import { readAbilitySettings, writeAbilitySettings } from "@ducter/protocol/src/abilities.ts";
 import type { ExitView } from "@ducter/protocol/src/browser-exit.ts";
 import { claudeBridgeSockets, claudeInChromeConnected, claudeInChromeInstalled, codexNative } from "@ducter/protocol/src/native-browser.ts";
 import { deviceForm, type DeviceAuth } from "./auth.ts";
 import type { Workers } from "./workers.ts";
 import { pairFragment, type DeviceVia, type HomeKey, type ReachWay } from "@ducter/protocol/src/reach.ts";
-import { dimRuntimeAvailable, probeHarnesses } from "./harness-probe.ts";
+import { agentsLast, dimRuntimeAvailable, probeHarnesses } from "./harness-probe.ts";
 import { probeAccounts, realEnvExec, withAccounts, type EnvExec } from "./accounts.ts";
 import type { BrowserSetup } from "./browser/index.ts";
 import { cuaDriverBin, spawnNow, whichNow } from "@ducter/protocol/src/which.ts";
@@ -32,7 +32,7 @@ export type PairCodeFrame = Extract<ServerFrame, { t: "pair_code" }>;
 export type RenameResult = Extract<ServerFrame, { t: "rename_result" }>;
 export type DisconnectResult = Extract<ServerFrame, { t: "disconnect_result" }>;
 
-export type Exec = (argv: string[], timeoutMs?: number) => Promise<{ code: number; out: string }>;
+export type Exec = (argv: string[], timeoutMs?: number) => Promise<{ code: number; out: string; timedOut?: boolean }>;
 
 /** The browser driver on this machine: its version, or why there is none. */
 export type CuaProbe = () => Promise<{ version: string } | { missing: string }>;
@@ -44,7 +44,8 @@ export interface DeviceProbes {
   cua: CuaProbe;
   native: NativeBrowserProbe;
   /** Harness logins on this machine (as `ducter doctor` checks them); canBePartner is filled in. */
-  harnesses(): Promise<(Omit<DeviceHarness, "canBePartner"> & { canBePartner?: boolean })[]>;
+  /** `found`: each agent as soon as it is known whether it is here and signed in (D1247). */
+  harnesses(found?: (row: Omit<DeviceHarness, "canBePartner">) => void): Promise<(Omit<DeviceHarness, "canBePartner"> & { canBePartner?: boolean })[]>;
   /** laptop | mini | server for this machine. */
   kind(): Promise<DeviceKind>;
   /** D538: this computer's own look (memory, cores, disk); tests and demos give a fixed one. */
@@ -161,10 +162,19 @@ export interface DevicesView {
   /** This machine's AI agents as last probed (undefined before the first probe); a stale
    *  result starts a fresh probe in the background. */
   harnessesNow(): { harness: string; loggedIn: boolean; installed?: boolean; version?: string; billing?: "plan" | "usage"; trouble?: { kind: string } }[] | undefined;
+  /** D1247: this machine's agents as far as the partner's own is chosen by them: before the whole first reading,
+   *  those that may be the partner, once they were read. */
+  thinkersNow(): ReturnType<DevicesView["harnessesNow"]>;
+  /** D1247: undefined once thinkersNow can be believed: Claude Code signed in (now, or as it last answered), or each
+   *  that may be the partner read. Until then resolves at that; waited for once, AGENTS_KNOWN_MS at most. */
+  agentsKnown(): Promise<void> | undefined;
   /** D692: 装 cua-driver on the home, when there is an installer to run (cua-setup.ts). */
   cuaSetup?: CuaSetup;
   stop(): void;
 }
+
+/** Longer than one patient sign-in check (15 s, then 30 s); past this, the partner goes on without it. */
+const AGENTS_KNOWN_MS = 60_000;
 
 export const defaultExec: Exec = async (argv, timeoutMs = 15_000) => {
   try {
@@ -173,10 +183,11 @@ export const defaultExec: Exec = async (argv, timeoutMs = 15_000) => {
     // process started with (research/132), so an agent Ducter put in its own tools folder while a
     // service ran (hel's Claude Code) read as installed (whichNow) and never answered: 未登录 forever.
     const p = spawnNow(argv, { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: process.env });
-    const timer = setTimeout(() => p.kill(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => ((timedOut = true), p.kill()), timeoutMs);
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     clearTimeout(timer);
-    return { code, out: [out.trim(), err.trim()].filter(Boolean).join("\n") };
+    return { code, out: [out.trim(), err.trim()].filter(Boolean).join("\n"), ...(timedOut ? { timedOut } : {}) };
   } catch {
     return { code: -1, out: "" };
   }
@@ -363,6 +374,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
   const host = thisComputer(o.hostname);
   const hostAlias = thisHost(o.hostname);
 
+  const last = agentsLast(o.dataDir);
   const probes: DeviceProbes = {
     cua: o.probes?.cua ?? defaultCuaProbe(env, exec, which, o.dataDir),
     native: o.probes?.native ?? defaultNativeProbe(env, which),
@@ -371,9 +383,9 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
     // one not there waits in the socket); pi only once signed in, so a Mac without it reads as before.
     harnesses:
       o.probes?.harnesses ??
-      (async () => {
+      (async (found) => {
         // D820: who is signed in (the home's own rows), and each agent's extra accounts after it.
-        const rows = (await probeHarnesses({ exec, which, env, dataDir: o.dataDir, who: true, ...(o.piBundled ? { piBundled: o.piBundled } : {}), dimRuntime: dimRuntimeAvailable })).filter((h) => (h.harness === "pi" ? h.loggedIn : true));
+        const rows = (await probeHarnesses({ exec, which, env, dataDir: o.dataDir, who: true, last, ...(found ? { found } : {}), ...(o.piBundled ? { piBundled: o.piBundled } : {}), dimRuntime: dimRuntimeAvailable })).filter((h) => (h.harness === "pi" ? h.loggedIn : true));
         return withAccounts(rows, await probeAccounts({ dataDir: o.dataDir, rows, exec: o.envExec ?? realEnvExec, env }).catch(() => []));
       }),
     kind: o.probes?.kind ?? (() => localDeviceKind(exec)),
@@ -391,6 +403,34 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
   // D518: a refresh while a probe runs makes that probe stale (it may have read before the change):
   // its reading is not kept, and the next ask probes again after it instead of sharing it.
   let gen = 0;
+  // D1247: the agents that may be the partner, known before the rest of the first reading is.
+  let thinkers: Cached["harnesses"] | undefined;
+  let known = false;
+  let knownNow!: () => void;
+  const firstKnown = new Promise<void>((r) => (knownNow = () => ((known = true), r())));
+  let knownTimer: ReturnType<typeof setTimeout> | undefined;
+  const readAgents = async (): Promise<Cached["harnesses"] | undefined> => {
+    const rows = new Map<string, Cached["harnesses"][number]>();
+    try {
+      const read = await probes.harnesses(
+        known
+          ? undefined
+          : (row) => {
+              rows.set(row.harness, row);
+              const claude = rows.get("claude-code");
+              if (known || !((claude?.installed && claude.loggedIn) || PARTNER_FALLBACK.every((h) => rows.has(h)))) return;
+              thinkers = [...rows.values()];
+              knownNow();
+            },
+      );
+      thinkers = read;
+      return read;
+    } catch {
+      return undefined;
+    } finally {
+      knownNow();
+    }
+  };
   let inflightGen = -1;
   const local = async (): Promise<Cached> => {
     if (cached && now() - cached.at < cacheMs) return cached;
@@ -418,7 +458,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
       const [cua, native, read, kind] = await Promise.all([
         probes.cua().catch((e) => ({ missing: String((e as Error).message ?? e) })),
         probes.native().catch(() => undefined),
-        probes.harnesses().catch(() => undefined),
+        readAgents(),
         probes.kind().catch(() => "laptop" as DeviceKind),
       ]);
       const before = logins(readHarnesses);
@@ -804,7 +844,18 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
       // able to think and let a blind home's kept messages go before any agent is there (D440).
       return readHarnesses ? (cached?.harnesses ?? readHarnesses) : undefined;
     },
+    thinkersNow() {
+      return this.harnessesNow() ?? thinkers;
+    },
+    agentsKnown() {
+      const before = last.get("claude-code");
+      if (known || (before?.installed && before.loggedIn)) return undefined;
+      if (!inflight) void local().catch(() => {});
+      knownTimer ??= setTimeout(knownNow, AGENTS_KNOWN_MS);
+      return firstKnown;
+    },
     stop() {
+      clearTimeout(knownTimer);
       offWorkers();
       offBrowser?.();
       offPhone?.();

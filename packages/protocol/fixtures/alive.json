@@ -2,6 +2,7 @@
   "_": "D425: the waiting line, alive (an object is clipped to 34 columns, a wide character two). The same cases for the web (packages/protocol/src/alive.ts) and the Mac (apps/desktop/internal/views/alive.go). words: the line's i18n key and argument for a step; motion: the figure's loop at stepMs (still wins); face: the pose a step wears; sub: the reassurance; cadence: what the line shows at now, given what it shows since shownAt and the line wanted.",
   "words": [
     { "in": { "step": "thinking" }, "key": "activity.thinking" },
+    { "in": { "step": "thinking", "about": "Claude Code" }, "key": "activity.starting", "arg": "Claude Code" },
     { "in": { "step": "recalling", "about": "ignored" }, "key": "activity.recalling" },
     { "in": { "step": "checking_task", "about": "查 ITIN 的申请材料" }, "key": "activity.checking_task.about", "arg": "查 ITIN 的申请材料" },
     { "in": { "step": "checking_task" }, "key": "activity.checking_task" },

@@ -122,6 +122,10 @@ func aliveWords(step, about, source string) (key, arg string) {
 		if about != "" {
 			return "activity." + step + ".about", clipAbout(about)
 		}
+	case "thinking": // D1247: about is the agent still starting
+		if about != "" {
+			return "activity.starting", clipAbout(about)
+		}
 	case "looking":
 		if source != "" {
 			return "activity.looking." + source, ""

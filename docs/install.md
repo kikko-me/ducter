@@ -401,6 +401,8 @@ services:
 **Everything of yours is in the one folder** next to the file, `ducter`: your conversation, your projects,
 the AI agents and their sign-ins. To keep a copy, stop the container and copy the folder. Ducter runs as
 whoever owns that folder. If it can't write there, the log says so in one line, with the line that fixes it.
+If your NAS has a solid-state disk, keep the folder there: an AI agent is tens of thousands of small files, and
+on a busy hard disk it can take minutes to start.
 
 **To update**, run this in the folder with `compose.yaml`, or use your NAS's own update button. **Your devices**
 shows when a new version is out, and this same line:
@@ -443,7 +445,8 @@ It looks for a new version every night, and asks Ducter before it changes anythi
 under way, or you were just talking, Ducter says no and it tries again the next night. A task that only waits
 doesn't hold it up. **Your devices** then says
 that it updates itself, and when it last looked. If a new version hasn't come in for three nights, it says that
-too, with the line to run yourself. Good to know:
+too, with the line to run yourself. If the Ducter app on your computer or phone doesn't show this, update the
+app first. Good to know:
 
 - **It changes only Ducter**, with the lines above. Ducter can't give it orders, and never gets control of Docker
   itself.

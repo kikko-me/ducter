@@ -3424,6 +3424,7 @@ export interface PartnerActivity {
    * D425: the step's object in the person's own words, when they already know it: the task's
    * title (checking_task, messaging_task, opening_task), the question of a quick web look (web).
    * Never a tool's name, a path, or what was read. Older clients ignore it.
+   * D1247: with `thinking`, the agent's name: its first start ran out of time and it is still starting.
    */
   about?: string;
   /** D425: where a `looking` step looks, named without what it finds. */
@@ -3627,8 +3628,8 @@ export interface AgentLoginState {
   key?: boolean;
   app?: string;
   /** wrong_key: DeepSeek didn't take the key; no_balance: it did, with nothing left; offline: DeepSeek couldn't be reached from there. */
-  /** D416: signout_failed: its own sign-out ran and it still reads signed in. */
-  reason?: "device_off" | "wrong_code" | "wrong_key" | "no_balance" | "offline" | "failed" | "signout_failed" | "not_seen" | "no_answer";
+  /** D416: signout_failed: its own sign-out ran and it still reads signed in. D1247: slow: its own check didn't answer in time. */
+  reason?: "device_off" | "wrong_code" | "wrong_key" | "no_balance" | "offline" | "failed" | "signout_failed" | "not_seen" | "slow" | "no_answer";
   command?: string;
   until?: number;
 }

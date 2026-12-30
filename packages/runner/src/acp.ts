@@ -18,6 +18,7 @@
 // Trust: the child's env is the allowlist the person granted plus a fixed base (HOME, TMPDIR and
 // the folders the command can come from) — nothing of Ducter's own env is inherited, by design
 // (packages/core/src/plugins/agent.ts builds the values from Ducter's key store).
+import { markSlowStart } from "@ducter/protocol/src/start-again.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -226,7 +227,7 @@ class AcpConn {
       const timer = timeoutMs
         ? setTimeout(() => {
             this.pending.delete(id);
-            reject(new Error(`${method} timed out after ${timeoutMs} ms`));
+            reject(Object.assign(new Error(`${method} timed out after ${timeoutMs} ms`), { timeoutMs }));
           }, timeoutMs)
         : undefined;
       this.pending.set(id, { resolve: resolvePromise, reject, timer });
@@ -299,7 +300,10 @@ const isStop = (v: unknown): boolean => typeof v === "string" && STOP.has(v);
  * a plain reason when the command can't start, the agent never answers, or the versions don't
  * meet.
  */
-export async function acpStart(o: AcpStartOptions): Promise<AcpSession> {
+export function acpStart(o: AcpStartOptions): Promise<AcpSession> {
+  return acpOpen(o).catch((err) => Promise.reject(markSlowStart(err))); // D1247
+}
+async function acpOpen(o: AcpStartOptions): Promise<AcpSession> {
   const spawn = o.spawn ?? bunSpawn;
   const startTimeoutMs = o.startTimeoutMs ?? ACP_INIT_TIMEOUT_MS;
   const env = childBaseEnv(o.env, o.command);
@@ -399,7 +403,10 @@ export async function acpStart(o: AcpStartOptions): Promise<AcpSession> {
     // Log keeps the history; the card will say "no replay").
     const params: Record<string, unknown> = { cwd };
     if (mcpServers.length || v1) params.mcpServers = mcpServers;
-    const res = (await conn.request("session/new", params, startTimeoutMs)) as Record<string, unknown> | undefined;
+    const res = (await conn.request("session/new", params, startTimeoutMs).catch((err) => {
+      conn.kill(); // D1247: nobody has it, so nothing would ever end it
+      throw err;
+    })) as Record<string, unknown> | undefined;
     if (!res || typeof res.sessionId !== "string" || !res.sessionId) {
       conn.kill();
       throw new Error(`${o.pluginName} answered session/new without a session id`);

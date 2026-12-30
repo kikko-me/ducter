@@ -9,6 +9,18 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Slow starts (after D1247)
+
+Found by its last check; none loses work. Trigger: the next change to how a session starts.
+
+- [ ] **A move that already waits when a task's first start begins doesn't stop that start's further tries** (`moves` in
+  `startSession`): up to three slow starts before the new agent opens. The move's own start should say it is the move's.
+- [ ] **A home that stops during a task's first start can leave the card failed** ("Ducter is stopping"), and the next home
+  doesn't take it up: `startFailed` and `cantCarryOn` should write nothing once disposed. On main before D1247 too.
+- [ ] **A task opened early, cancelled before its brief came, then put back** has no brief in its session. On main before too.
+- [ ] **Three guards have no test that fails without them:** `slowLeft` said when a move is refused, `opening.over` in
+  `startOnRecord`, a Stop during the repair ladder's delay.
+
 ## Names for tasks (D1226)
 
 - [ ] **Seen live:** the first start on a real home names what is under way and pinned, 18 at a time; read the names, how often two

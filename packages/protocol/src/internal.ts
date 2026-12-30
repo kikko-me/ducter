@@ -250,6 +250,9 @@ export interface CoreApi {
    *  isn't signed in here: the first signed-in agent of PARTNER_FALLBACK, so a Codex-only (D143)
    *  or DeepSeek-only (D177) server just works. */
   partnerFallback?(): { harness: HarnessId; model?: string } | undefined;
+  /** D1247: undefined when partnerFallback can be believed (they chose, or this computer's agents were read:
+   *  devices.ts), else resolves when it can. Asked again while it is waited for: a choice ends the wait. */
+  agentsKnown?(): Promise<void> | undefined;
   /** D435: the partner's own agent held after a turn failed on it (core/src/brain-hold.ts); absent in tests and stubs (then: as before). */
   brainHold?: BrainHoldPort;
   /** D449: a free key's day (core/src/free-budget.ts): a partner turn's requests on its agent are counted. Absent in tests and stubs. */

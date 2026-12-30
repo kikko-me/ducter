@@ -14,9 +14,10 @@ import { HARNESS_FACTS } from "./harness-facts.ts";
 /**
  * auth: the key or sign-in isn't accepted; balance: the account has no money left; model: that
  * model isn't offered (any more, or to this account); refused: it answered no for a reason of its
- * own (403); unreachable: no connection; silent: it took the question and no answer came in time.
+ * own (403); unreachable: no connection; silent: it took the question and no answer came in time;
+ * slow: the computer was too slow to start the agent (D1247), and nothing was asked of any AI.
  */
-export type AiTroubleKind = "auth" | "balance" | "model" | "refused" | "unreachable" | "silent";
+export type AiTroubleKind = "auth" | "balance" | "model" | "refused" | "unreachable" | "silent" | "slow";
 
 export interface AiTrouble {
   kind: AiTroubleKind;
@@ -70,8 +71,8 @@ const TYPES: Record<string, AiTroubleKind | "busy"> = {
   RESOURCE_EXHAUSTED: "busy",
   UNAVAILABLE: "busy",
 };
-/** OAR's own classes, when it had the status or the type; `silent` is Ducter's (the partner's turn that heard nothing at all). */
-const CLASSES: Record<string, AiTroubleKind | "busy"> = { auth: "auth", billing: "balance", model_unavailable: "model", rate_limited: "busy", overloaded: "busy", provider: "busy", silent: "silent" };
+/** OAR's own classes, when it had the status or the type; `silent` is Ducter's (the partner's turn that heard nothing at all), and so is `slow` (a start that ran out of time). */
+const CLASSES: Record<string, AiTroubleKind | "busy"> = { auth: "auth", billing: "balance", model_unavailable: "model", rate_limited: "busy", overloaded: "busy", provider: "busy", silent: "silent", slow: "slow" };
 /** The status alone, last. A 404 counts only in a provider's own error: a proxy or a wrong address answers it too. */
 const STATUS: Record<number, AiTroubleKind | "busy"> = { 401: "auth", 402: "balance", 403: "refused", 404: "model", 429: "busy", 500: "busy", 502: "busy", 503: "busy", 504: "busy", 529: "busy" };
 /** No status, because nothing answered: the OpenAI SDK's own fixed head (its APIConnectionError) or a system error code. */
@@ -170,6 +171,7 @@ export function readTrouble(harness: string, f: FailedTurn, model?: string): { k
     types.map((t) => TYPES[t]).find(Boolean) ??
     (bare ? undefined : CLASSES[f.failure ?? ""]) ??
     (status !== undefined ? (bare ? undefined : STATUS[status]) : TIMED_OUT.test(f.reason ?? "") ? "silent" : NO_CONNECTION.test(f.reason ?? "") ? "unreachable" : undefined);
+  if (kind === "slow") return { kind, trouble: { kind } }; // no key, no model, no provider had a part in it
   const detail = p.said ?? STATUS_WORDS[status ?? 0];
   if (!kind || kind === "busy") return { ...(kind ? { kind } : {}), ...(detail ? { detail } : {}) };
   const provider = harness === "pi" ? keyProviderOf(model) : undefined;
@@ -206,6 +208,7 @@ export function troubleHere(t: AiTrouble, from: string, to?: string): { zh: stri
     refused: [`${zh}拒绝了这次请求。换一个 AI 试试。`, `${en} refused the request. Try another AI.`],
     unreachable: [`连不上${zh}。看看运行 Ducter 的电脑能不能上网。`, `Can't reach ${en}. Check that the computer running Ducter is online.`],
     silent: [`${t.minutes ? `等了 ${t.minutes} 分钟，` : ""}没有等到${zh}的回答。`, `No answer came from ${en}${t.minutes ? ` within ${t.minutes} minutes` : ""}.`],
+    slow: [`运行 Ducter 的电脑这会儿太慢，${zh}还没启动起来。`, `The computer running Ducter is slow right now, so ${en} hasn't started yet.`],
   };
   const [z, e] = why[t.kind];
   return to ? { zh: spaced(`${z}\n这会儿先用${to}答你。`), en: `${e}\n${to} is answering for now.` } : { zh: spaced(`${z}\n好了就按顺序回你。`), en: `${e}\nMessages are answered in order once it works.` };
@@ -216,4 +219,4 @@ export const troubleWay = (t: AiTrouble): "thinks" | "devices" | undefined =>
   t.next ? undefined : t.kind === "auth" ? (t.provider ? "thinks" : "devices") : t.kind === "model" || t.kind === "refused" || t.kind === "silent" ? "thinks" : undefined;
 
 /** Something only the person can mend (a key, a balance, a model); else it may pass by itself. */
-export const troubleIsYours = (t: AiTrouble) => t.kind !== "unreachable" && t.kind !== "silent";
+export const troubleIsYours = (t: AiTrouble) => t.kind !== "unreachable" && t.kind !== "silent" && t.kind !== "slow";

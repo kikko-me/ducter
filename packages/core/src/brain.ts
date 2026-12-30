@@ -12,8 +12,8 @@ import { defaultModelOf, ROW_MAX, shortModels } from "./models.ts";
  * is signed in there and may be the partner (D143: a Codex-only server works as it is; D177: so
  * does a DeepSeek-only or pi-only one). "only_codex" stays Codex's reason, for older clients.
  */
-export function effectiveBrain(set: Brain, chosen: boolean, home: Pick<DeviceHarness, "harness" | "loggedIn">[] | undefined): Omit<BrainNow, "models"> {
-  const signedIn = (id: string) => Boolean(home?.find((h) => h.harness === id)?.loggedIn);
+export function effectiveBrain(set: Brain, chosen: boolean, home: (Pick<DeviceHarness, "harness" | "loggedIn"> & { installed?: boolean })[] | undefined): Omit<BrainNow, "models"> {
+  const signedIn = (id: string) => Boolean(home?.find((h) => h.harness === id && h.installed !== false)?.loggedIn);
   if (!chosen && home && !signedIn("claude-code")) {
     const next = PARTNER_FALLBACK.find((id) => id !== "claude-code" && HARNESSES[id].partner && signedIn(id));
     if (next) return { harness: next, auto: true, why: next === "codex" ? "only_codex" : "only_signed_in" };
