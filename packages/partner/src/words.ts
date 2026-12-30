@@ -19,6 +19,10 @@ const W = {
     helperBriefYou: "（你交给「{helper}」的；你开「{helper}」时就说好，交来的活直接接。）",
     helperFromTask: "（是任务 {task}「{title}」交过来的。需要它返工的，在 report_to_main 里说清要它改什么，Ducter 会叫醒它。）",
     // D598: work handed to a helper that none of its tasks took in time, said once, with the offer.
+    // D1252: work an Auto takes by itself, not taken yet for a reason Ducter knows: said once, nothing asked.
+    helperPaused: "交给「{helper}」的「{gist}」先放着：「{helper}」现在停着，等它接着收，会自己接手。",
+    helperStopped: "交给「{helper}」的「{gist}」没有任务接手：「{helper}」已经停掉了。要我直接开一个任务来做吗？",
+    helperFailed: "交给「{helper}」的「{gist}」还没开起来：{why}。Ducter 会接着试。",
     helperStalled: "交给「{helper}」的「{gist}」过了 {min} 分钟还没有任务接手。要我直接开一个任务来做吗？",
     // D372: the first errand Ducter's default put on a faster model, said once.
     kindFirst: "这类跑腿的事我先交给 {fast}：更快，也给 {smart} 留着额度。想换就说。",
@@ -119,6 +123,9 @@ const W = {
     helperBrief: "(Your {agent} handed this to \"{helper}\"; making \"{helper}\" was your go for the work it takes.)",
     helperBriefYou: "(You handed this to \"{helper}\"; making \"{helper}\" was your go for the work it takes.)",
     helperFromTask: "(Task {task} \"{title}\" handed this over. If it needs rework only that task should do, say exactly what in report_to_main and Ducter wakes it.)",
+    helperPaused: "“{gist}”, handed to “{helper}”, waits: “{helper}” is paused, and takes it by itself once it takes work again.",
+    helperStopped: "“{gist}”, handed to “{helper}”, wasn't taken by any task: “{helper}” has been stopped. Shall I open a task and do it directly?",
+    helperFailed: "“{gist}”, handed to “{helper}”, hasn't opened yet: {why}. Ducter keeps trying.",
     helperStalled: "“{gist}”, handed to “{helper}”, hasn't been taken by any of its tasks in {min} minutes. Shall I open a task and do it directly?",
     kindFirst: "Errands like this go to {fast} first: it's faster, and {smart}'s limit is kept for harder work. Say if you'd rather not.",
     heldQuota: "{from} is out of credit, so {to} is answering you for now. Back to {from} at {at}.",

@@ -80,6 +80,26 @@ for (const [i, s] of states.entries()) {
   core.handoffs.finish(rec.handoffId, end as "done" | "returned" | "declined", { why: s.why, outcome: s.outcome, say: false });
 }
 
+// D1252: the person's own, over the cap they set: it waits, the row says for what, and a card asks once.
+if (process.env.DEMO_CAP) {
+  for (const x of core.handoffs.open().filter((x) => x.own)) await core.handoffs.withdraw(x.handoffId, { say: false });
+  // An agent that takes what the Auto opens (the stub runs nothing).
+  core.setRunner({
+    ...stubRunner(core),
+    async openTask(i: { title: string; brief: string; forAuto?: string }) {
+      const id = "t_auto";
+      log.append({ stream: `task:${id}`, origin: "partner", kind: "task_open", body: { taskId: id, title: i.title, project: "mem", place: { kind: "none" }, harness: "codex", brief: i.brief, ...(i.forAuto ? { forAuto: i.forAuto } : {}) } });
+      core.tasks.setState(id, "working", "hot");
+      return core.tasks.get(id)!;
+    },
+  } as never);
+  await core.keeps.change(keepId, { cap: 1 }, { by: "you" });
+  for (const [ref, title] of [["nowledge-co/mem#11502", w("给导出加上进度", "Show progress while exporting")], ["nowledge-co/mem#11517", w("登录过期后回到原来的页面", "Back to the same page after signing in again")]] as const) {
+    core.handoffs.giveLocal({ helper: h, text: w(`请接手 ${ref}。`, `Please take ${ref}.`), fromTask: "t_taken", fromName: "Ducter", item: { kind: "pr", ref, title } });
+    await Bun.sleep(300);
+  }
+}
+
 console.log(`[demo] D609 at http://127.0.0.1:${core.port}/app (data: ${dataDir})`);
 console.log(`[demo] keep ${keepId}`);
 for (const s of states) console.log(`[demo] task ${s.id} ${s.title}`);

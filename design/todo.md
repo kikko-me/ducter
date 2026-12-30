@@ -14,6 +14,10 @@ line.
 - [ ] **Main's rule needs what §14 of `one-work.md` asks of work with a list.** Measured on the author's home, 2026-12-28 to 12-30: 180 calls to
   carry on; the turn after one lasted a median of 0.6 to 0.8 minutes, 144 of 180 under two minutes, 8 over ten. So most moved nothing. To do: a call
   only when every step the reading finds is the task's own, and no second one after a call that moved nothing. Trigger: the next change to `next-step.ts`.
+- [ ] **A review out with work of its own after it.** With a list, one step that is somebody else's holds all of it, so other things that could go on beside a review stand until the
+  person taps. Trigger: the first work seen standing so for hours.
+- [ ] **What the person told it to leave alone** is read from their last ten messages at a stop; one said before those isn't looked at. The small model missed one case in 1 of 3 tries
+  ("not the printing yet", two messages back, then "go on"); the call tells the maker to go by such words itself. Trigger: one call that names a thing they had held.
 
 ## Clearing what tasks built (after D1248)
 
@@ -5818,6 +5822,27 @@ A finished task on a worker left eight phone emulators and their helpers running
   Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
+
+## An Auto that takes the person's own work, after D1252
+
+- **Undoing a first cap leaves 10, not none.** Undo puts back the number the page showed, and a file that says `max-per-day: 10`
+  reads as the default. *Trigger:* someone sets a cap, undoes it, and is asked at the eleventh.
+- **What a paused Auto is handed by name** (`agent_message`) isn't matched to it, so the task hears it isn't there; only what was
+  handed before the pause waits. *Trigger:* a task's work is lost to a pause.
+- **A task that failed, was said so to its givers, and is then picked up again** tells them nothing more unless the item is
+  handed over again. *Trigger:* a giver goes on beside a task that came back.
+- **Ducter stopped between marking a hand-over as asked about and writing its card** leaves it waiting for room with no card; Take it now
+  on the page works. *Trigger:* one waits with no question.
+- **After "wait for room", the item handed again in a turn that another card opened** counts as the person's yes. *Trigger:* one is taken over
+  the cap that they had told to wait.
+- **With no cap set, a second card can come** for what is handed over after the first was answered. *Trigger:* it asks twice in a day.
+- **The guard of 60 on words added is for the whole Auto**, not each item: one chatty item can use it up. *Trigger:* a giver is refused as a loop on
+  an item of few words.
+- **A dropped task reads as ended by the person**, also when the partner dropped it. *Trigger:* a hand-over is refused as ended that
+  the person never ended.
+- **Records and cards from before D1252** stay with the partner until the item is handed over again. *Trigger:* one lingers.
+- **Two of a stranger's items in one turn still ask**, trusted or not: the turn reads one request at a time. *Trigger:* it happens
+  with an agent the person lets start work.
 
 ## A wait that ends when nobody can hear it, after D1251
 

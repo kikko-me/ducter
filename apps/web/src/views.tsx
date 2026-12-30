@@ -354,6 +354,7 @@ export function defaultInfo(d: DecisionState, now: number): { line: string; frac
   if (sd) return { line: sd.goesAt ? t("standin.default.foot", String(Math.max(1, Math.ceil((Date.parse(sd.goesAt) - now) / 60_000)))) : t("standin.default.foot.here") };
   if (d.deploys) return { line: t("decision.deploys.open") }; // D1227: a question of fact, with nothing to do or not do
   if (!d.reversible) return { line: t("decision.no_default") };
+  if (d.keep?.ask === "cap") return { line: t("keep.ask.capDefault") }; // D1252
   const at = d.defaultAt ? Date.parse(d.defaultAt) : NaN;
   if (d.defaultOption !== "go" || Number.isNaN(at)) return { line: t("decision.default.hold") };
   // D984: findings still open, or a Go that reaches other people unread: the home never applies it,

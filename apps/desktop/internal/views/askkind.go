@@ -111,7 +111,7 @@ func askKind(d *store.DecisionState) string {
 		return "reminder"
 	case d.Offer:
 		return "offer"
-	case d.Keep != nil && (d.Keep.Ask == "words" || d.Keep.Ask == "set"):
+	case d.Keep != nil && (d.Keep.Ask == "words" || d.Keep.Ask == "set" || d.Keep.Ask == "cap"):
 		return "ask" // D1221: the lines of a change are not what the card is for
 	case d.FindID != "":
 		return askedKind(d)

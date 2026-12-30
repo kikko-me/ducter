@@ -96,7 +96,7 @@ describe("D598: what counts as work handed to a helper", () => {
     // research/244 §5.2: the giver is the partner by name, never 你 / you.
     expect(hand.from).toBe(core.persona.name);
     expect(["你", "you"]).not.toContain(hand.from);
-    expect(triggersPartner(mail[mail.length - 1]!)).toBe(true); // an original: it wakes the partner to open it
+    expect(triggersPartner(mail[mail.length - 1]!)).toBe(false); // D1252: the person's own: the Auto takes it by itself
     expect(arrivals()).toHaveLength(3);
     expect(core.log.read({ stream: `keep:${h.keepId}`, kinds: ["keep_edit"], limit: 99 }).some((e) => JSON.stringify(e.body).includes("11393"))).toBe(false);
 

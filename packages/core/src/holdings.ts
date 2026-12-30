@@ -544,7 +544,7 @@ export function createHoldings(o: {
     sweep,
     started,
     noteFor(taskId, lang) {
-      const h = [...o.handoffs.all()].reverse().find((x) => x.from.task === taskId && x.state === "settled" && x.settledBy);
+      const h = [...o.handoffs.all()].reverse().find((x) => x.from.task === taskId && x.state === "settled" && x.settledBy && x.settledBy !== "covered");
       if (!h) return undefined;
       const w = words(NOTE, lang);
       return (h.settledBy === "merged" ? w.merged : w.closed).replaceAll("{item}", h.item.title?.trim() || h.item.ref).replaceAll("{helper}", h.to.name);

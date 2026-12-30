@@ -36,6 +36,8 @@ export interface Ctx {
    * only, never words (principle 21); absent for a task's call or a turn nobody's words opened.
    */
   personSaid?: boolean;
+  /** D1252: work handed to an Auto in this turn: where its words may come from, and whether the person asked just now. */
+  hands?: { outside?: UntrustedFrom[]; asked: boolean };
   /** D1217: what this turn has taken in from outside so far (a page, a mail, another agent's words); absent: nothing. */
   outside?: UntrustedFrom[];
   /**
@@ -82,6 +84,8 @@ export interface CoreMcpHub extends McpHub {
   setTurnPersonSaid(persona: string, personSaid: boolean): void;
   /** D1217: the partner runner's reading of what the turn under way took in from outside, asked at each call. */
   setTurnOutside(persona: string, of: () => UntrustedFrom[] | undefined): void;
+  /** D1252: the same for a piece of work handed to an Auto in this turn: read as for a task opened in it, and whether the person asked in this turn. */
+  setTurnHands(persona: string, of: () => { outside?: UntrustedFrom[]; asked: boolean }): void;
   /**
    * D846 §5 (research/278): the partner runner says, per turn, whether only another
    * person's agent woke it (a teammate's Bridge message, no word or tap of the person's own). Every
@@ -197,6 +201,8 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
   const turnOutside = new Map<string, () => UntrustedFrom[] | undefined>();
   const setTurnOutside = (persona: string, of: () => UntrustedFrom[] | undefined) => void turnOutside.set(persona || DEFAULT_PARTNER, of);
   // D846 §5: turns woken only by another person's agent, per partner.
+  const turnHands = new Map<string, () => { outside?: UntrustedFrom[]; asked: boolean }>();
+  const setTurnHands = (persona: string, of: () => { outside?: UntrustedFrom[]; asked: boolean }) => void turnHands.set(persona || DEFAULT_PARTNER, of);
   const turnTeammate = new Map<string, boolean>();
   const teammateCalls: { persona: string; tool: string; refused: boolean; args: string }[] = [];
   const turnRead = new Map<string, boolean>(); // the shared knowledge was read this turn
@@ -212,7 +218,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     if (ctx.role !== "partner") return ctx;
     const said = turnSaid.get(ctx.persona ?? DEFAULT_PARTNER);
     const outside = turnOutside.get(ctx.persona ?? DEFAULT_PARTNER)?.();
-    return { ...ctx, ...(said === undefined ? {} : { personSaid: said }), ...(outside?.length ? { outside } : {}) };
+    return { ...ctx, ...(said === undefined ? {} : { personSaid: said }), ...(outside?.length ? { outside } : {}), ...((of) => (of ? { hands: of() } : {}))(turnHands.get(ctx.persona ?? DEFAULT_PARTNER)) };
   };
   const call = async (raw: Ctx, name: string, args: unknown) => {
     const ctx = withTurn(withPersona(raw));
@@ -310,6 +316,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     setTaskFence: (fn) => void (taskFence = fn),
     setTurnPersonSaid,
     setTurnOutside,
+    setTurnHands,
     setTurnTeammate,
     teammateCalls: () => [...teammateCalls],
     forPersona(persona) {
@@ -322,7 +329,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         },
         // D1217: what a turn says of itself holds for every partner (these were the default partner's only, so
         // a second one's teammate turns weren't held to D846, nor its person's own words known as theirs).
-        ...{ setTurnPersonSaid, setTurnOutside, setTurnTeammate },
+        ...{ setTurnPersonSaid, setTurnOutside, setTurnHands, setTurnTeammate },
         configFor(role) {
           const payload = role === "partner" ? `partner:${persona}` : taskPayload(role);
           return { name: "ducter", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${tokenFor(payload)}` } };

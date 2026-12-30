@@ -26,7 +26,7 @@ import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { langOfText } from "./lang.ts";
 import { refsIn } from "./ask-gate.ts";
-import { prStands, type NextAsk, type NextFacts, type NextRead, type NextStep, type StepAct } from "./next-ask.ts";
+import { prStands, SAID_LIST, type NextAsk, type NextFacts, type NextRead, type NextStep, type StepAct } from "./next-ask.ts";
 import type { PieceCheck } from "./piece-check.ts";
 import type { CoreRegistry } from "./registry.ts";
 
@@ -64,8 +64,6 @@ const APART_MS = 20_000;
 export interface OwnSaid {
   at: number;
   text: string;
-  /** The words to the task that brought it, by their place in the Log. */
-  seq?: number;
 }
 
 export interface NextStepDeps {
@@ -101,7 +99,7 @@ export interface NextStepDeps {
   /** The routine whose round it is: whether that goes on is its clock's (D1115). */
   round?: (taskId: string) => string | undefined;
   /** Work with a list (one-work.md §14): a step of its own is called for only with every reason on record, and once until something moved. */
-  list?: Pick<PieceCheck, "has" | "recent" | "read" | "due" | "free" | "theirs" | "closing" | "left" | "moved" | "words">;
+  list?: Pick<PieceCheck, "has" | "recent" | "read" | "due" | "closing" | "left" | "moved" | "words">;
 }
 
 export interface NextSteps {
@@ -430,7 +428,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     return {
       title: c.title,
       asked: open?.brief ?? c.title,
-      said: o.said(taskId).slice(-4).map(({ at, text }) => ({ at: at.slice(0, 16), text })),
+      said: o.said(taskId).slice(listOf(taskId) ? -SAID_LIST : -4).map(({ at, text }) => ({ at: at.slice(0, 16), text })),
       ...(answers.length ? { answers: answers.map(({ at, asked, answer }) => ({ at, asked, answer })) } : {}),
       ...(asking.length ? { asking } : {}),
       reports: reports.map((e) => ({ at: e.ts.slice(0, 16), state: (e.body as Bodies["report"]).state, text: (e.body as Bodies["report"]).summary })),
@@ -439,13 +437,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       ...(local ? { local } : {}),
       ...(others.length ? { others } : {}),
       waits: o.waits(taskId).map((w) => `${w.kind}: ${w.reason}`),
-      ...((l) => {
-        if (!l) return {};
-        const by = l.theirs(taskId);
-        const own = by === undefined ? "" : ownOf(taskId).filter((x) => x.seq === by).map((x) => x.text).join("\n");
-        const c = l.closing(taskId);
-        return { left: l.left(taskId), ...(c ? { closing: c.text } : {}), ...(own ? { theirLast: own } : {}) };
-      })(listOf(taskId)),
+      ...((l) => (l ? { left: l.left(taskId), ...((c) => (c ? { closing: c.text } : {}))(l.closing(taskId)) } : {}))(listOf(taskId)),
     };
   }
 
@@ -513,11 +505,9 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     if (!rests(taskId)) return;
     const act = acts.get(taskId);
     const list = listOf(taskId);
-    /** Told only to set a wait since they spoke: whose turn it was before that still counts. */
-    const by = list ? { ...(act?.last !== undefined ? { last: act.last } : {}), ...(act?.waited?.theirs && act.waited.moved === list.moved(taskId) ? { theirs: true } : {}) } : {};
     // With a list, only what is on record asks for a call, and never before its time; a pull request of its may need the person all the same.
     if (list) {
-      const at = await list.read(taskId, by);
+      const at = await list.read(taskId, act?.last);
       if (stopped || !rests(taskId) || (!at && at !== 0 && !o.prs(taskId).length)) return;
       if (at && !o.prs(taskId).length) return plan(taskId, at);
     }
@@ -550,11 +540,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     tries.delete(taskId);
     if (keyOf(taskId) !== key) return plan(taskId, AGAIN_MS); // what is new is read, not what it was
     // Only steps it can take now, each of them: one that waits for something is a reason to leave it alone.
-    const mine = !!list && r.steps.length > 0 && r.steps.every((s) => s.who === "own" && !s.after) && list.free(taskId);
+    const mine = !!list && r.steps.length > 0 && r.steps.every((s) => s.who === "own" && !s.after);
     const done = (report?.body as Bodies["report"] | undefined)?.state === "done";
     // All that is left is someone else's: it may have to set a wait. That starts no work, so whose turn it was holds nothing.
     const theirsNow = r.steps.length > 0 && r.steps.every((s) => s.who === "agent" || s.who === "outside") && !watched(taskId, r);
-    const at = !list ? undefined : mine ? list.due(taskId, { ...by, alone: !!r.alone }) : theirsNow && !done && !waits.length ? list.due(taskId, by) : undefined;
+    const at = !list ? undefined : mine ? list.due(taskId, act?.last) : theirsNow && !done && !waits.length ? list.due(taskId, act?.last, false) : undefined;
     if (at) return plan(taskId, at);
     const moved = list ? list.moved(taskId) : movedOf(taskId);
     const most = list ? 1 : HEARD_MAX;
@@ -573,7 +563,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const step = askOf(taskId);
     const person = r.steps.some((s) => s.who === "person" && (!list || !!s.pr));
     const again = person && next.asked === step; // told to ask, and it stopped without asking
-    const alone = theirsNow && !over && (!list || (at === 0 && act?.waited?.moved !== moved)) && !waits.length && !round && !r.standing;
+    const alone = theirsNow && !over && (!list || (at === 0 && act?.waited !== moved)) && !waits.length && !round && !r.standing;
     // Done, and what is left is no step of its own: whoever comes first has it, and nobody may (D1237). The partner finds who.
     const nobodys = over && r.steps.some((s) => s.who === "agent");
     const text = nextWords(r, { ...(list ? { own: mine && at === 0 && !round, ready: mine && at === 0 && !round, list: list.words(taskId) } : { own: !soon && (over || !r.standing) && !round, ready: !soon }), person: person && !again, wait: alone }, langOfText((report?.body as Bodies["report"] | undefined)?.summary ?? f.closing ?? ""));
@@ -583,7 +573,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const tell = (nobodys || (text ? !list && (next.told >= most || full) : again)) && !heard();
     const said = text && (next.told < most || (list && alone)) && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
     if (said) next.day!.told++;
-    if (list && said === "wait") next.waited = { moved, ...(by.theirs || list.theirs(taskId) !== undefined ? { theirs: true as const } : {}) };
+    if (list && said === "wait") next.waited = moved;
     else if (said) next.told++;
     if (said === "person") {
       next.asked = step;

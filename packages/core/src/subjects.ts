@@ -157,7 +157,7 @@ export function createSubjects(d: SubjectsDeps): Subjects {
   const handoffOf = (taskId: string): HandoffBody | undefined => {
     const all = d.handoffs?.()?.all() ?? [];
     // The helper's task (it took the work) or the giver's task: both read the one item's card.
-    const mine = all.filter((h) => h.taskId === taskId || h.from.task === taskId);
+    const mine = all.filter((h) => (h.taskId === taskId || h.from.task === taskId) && h.settledBy !== "covered");
     return mine.sort((a, b) => b.at.localeCompare(a.at))[0];
   };
 

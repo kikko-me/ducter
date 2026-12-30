@@ -1359,6 +1359,9 @@ func (a *App) defaultLine(c *ui.Context, d *store.DecisionState) string {
 	if !d.Reversible {
 		return a.L.T("decision.no_default") // never claim it can be undone
 	}
+	if d.Keep != nil && d.Keep.Ask == "cap" {
+		return a.L.T("keep.ask.capDefault") // D1252
+	}
 	if d.DefaultOption != "go" {
 		return a.L.T("decision.default.hold")
 	}

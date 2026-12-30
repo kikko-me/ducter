@@ -89,7 +89,8 @@
 - **D598, work handed to a helper is held, or said as not taken.** A task on this home hands a helper work with
   `agent_message` to its name, or the partner with `keep_change` `hand`: either writes the arrival at the helper's
   address here (`bridge_msg` in, `local`, `fromTask`), never through Nowledge Mem and never behind a card (making the
-  helper was the go). It wakes the partner at once, which opens the helper's task for it (`task_open` forMessage, the
+  helper was the go). The person's own work opens the helper's task by code, with no partner turn (D1252, `handoff.md`
+  §3). Any other wakes the partner at once, which opens the helper's task for it (`task_open` forMessage, the
   helper's words first in its brief, with the task that handed it) or joins the helper's task already on the same
   work; that is when the helper has it: the item is under 手上的事, its arrival a round, and the claim and later the
   outcome go into the task that handed it. Until then the partner's facts say handed, not taken, and it says
@@ -272,7 +273,7 @@
 - **D533, changed in place.** Each rule in 怎么做 is itself the button (D592: the whole row, the drawn chevron at its name's right, never a lone 改) and opens its own control (`EditRow`
   with D536's `Field`, `NumberField`, `Seg` and D510's pickers; Mac `editRow`, `lineField`, `numberField`): a
   rhythm in minutes, a clock (every day or weekdays, a time), the goal in words, when it speaks as three
-  choices, a helper's cap a day (1–30, `Helper.daily`, read by the partner's start-without-asking count), where and
+  choices, a helper's cap a day (1–30, `Helper.daily`, read by the partner's start-without-asking count; with none set, 10 for work from elsewhere and none for the person's own, D1252), where and
   who, the name in Bridge. A change applies at once with **撤销 / Undo** under the card, and stands among the
   rounds in words, **你把每 45 分钟一轮改成了每小时一轮** (`keep_edit`; an undone change leaves no line, changes
   within ten minutes are one line with the net change). **你的原话** is editable words (D592: the whole well is the button): saving them
