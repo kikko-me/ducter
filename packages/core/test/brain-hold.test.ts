@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { RuleView } from "@ducter/protocol";
 import type { AccountUsageBook } from "../src/account-usage.ts";
 import { brainNow } from "../src/brain.ts";
-import { createBrainHold, ERROR_RETRY_MS } from "../src/brain-hold.ts";
+import { createBrainHold, ERROR_RETRY_MS, SLOW_START_RETRY_MS } from "../src/brain-hold.ts";
 import { FakeClock } from "../src/clock.ts";
 import { RESET_GRACE_MS, THROTTLE_RETRY_MS } from "../src/limits.ts";
 import { openLog } from "../src/log.ts";
@@ -193,4 +193,12 @@ test("D1224 (#980): a hold is owed until it was said or an answer got through, o
   expect((await hit()).tell).toBe(false); // told, and nothing answered since
   hold.ok("claude-code");
   expect((await hit()).tell).toBe(true);
+});
+
+test("D1247 (#980): too slow to start is held two minutes, not ten, and is nothing the person must mend", async () => {
+  const s = setup({ home: ["claude-code"] });
+  const r = await s.mk().hit({ harness: "claude-code", failure: "error", said: "slow", trouble: { kind: "slow" } });
+  expect(r.now).toMatchObject({ until: new Date(START + SLOW_START_RETRY_MS).toISOString(), waits: true, trouble: { kind: "slow" } });
+  expect([SLOW_START_RETRY_MS, r.now!.yours]).toEqual([120_000, undefined]);
+  expect(r.now!.say!.zh).toBe("运行 Ducter 的电脑这会儿太慢，Claude Code 还没启动起来。\n好了就按顺序回你。");
 });

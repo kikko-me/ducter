@@ -16,6 +16,8 @@ import { RESET_GRACE_MS, THROTTLE_RETRY_MS, UNKNOWN_RETRY_MS } from "./limits.ts
 
 /** Turns that fail for another reason (not a limit): tried again this soon. */
 export const ERROR_RETRY_MS = 10 * 60_000;
+/** D1247: its computer was too slow to start it: what it read is still in memory for a while, so soon. */
+export const SLOW_START_RETRY_MS = 2 * 60_000;
 /** A hit this soon after the last hold's time counts as the same time out (said once, not again). */
 const AGAIN_MS = 30 * 60_000;
 
@@ -339,7 +341,7 @@ export function createBrainHold(o: BrainHoldDeps): BrainHold {
       const r = usageReset(u?.usage?.windows, now);
       if (r) (until = r), (known = true);
     }
-    if (!known) until = now + (hit.failure === "rate_limited" ? THROTTLE_RETRY_MS : hit.failure === "quota" ? UNKNOWN_RETRY_MS : ERROR_RETRY_MS);
+    if (!known) until = now + (hit.failure === "rate_limited" ? THROTTLE_RETRY_MS : hit.failure === "quota" ? UNKNOWN_RETRY_MS : hit.trouble?.kind === "slow" ? SLOW_START_RETRY_MS : ERROR_RETRY_MS);
     const prev = holds.get(harness);
     const same = !!prev && now - tryAt(prev) < AGAIN_MS;
     // What was said stays said until an answer gets through; only a new time, long after the one promised, is news.

@@ -137,6 +137,11 @@ One table (`packages/protocol/src/harnesses.ts`), one adapter (`packages/runner/
   them) and runs them in order when the hold's time comes; a turn on the held agent that goes
   through ends it. The person hears one line by code (`words.ts` held*/wait*) when a time out
   starts and when nobody can answer any more; the eval's own harness (`opts.harness`) is never held.
+- **Too slow to start (D1247, #980).** A start that ran out of time (`protocol/src/start-again.ts`,
+  `self-repair.md`) is tried again at once, three in all, on the same agent, while the waiting line says
+  **还在启动 {agent}… / Still starting {agent}…** (activity `thinking` with the agent as `about`). After
+  that the agent is held as above for 2 min, not 10, with trouble `slow`: the computer is slow, never the AI.
+  Another agent or model chosen meanwhile is started at once.
 - **Why it failed (D1224, #980).** `protocol/src/ai-trouble.ts` reads a failed turn's status and error
   type into one `trouble` (auth, balance, model, refused, unreachable, silent), kept on the hold, in the Log
   and on the line said; the sentence is shown behind See why, never matched. The type comes first, then OAR's

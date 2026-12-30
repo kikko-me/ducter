@@ -117,6 +117,29 @@ a start up 20 s before the home's own wait runs out, in the same slow-open words
 carries on in a new session instead of the home failing the start and the mend ladder starting the
 same slow resume again; a session that opens after that is closed there.
 
+**An agent too slow to start at all (D1247, #980).** On a busy hard disk an agent's first start can run
+out of time only because its files were never read before: DSH is 44,000 small files, about 2,600 reads
+cold; at 30 reads a second it was killed at OAR's 60 s, and an immediate second start was ready in 23 s,
+from the page cache. So the answer is the same start again, at once, before any rung above:
+
+- *What counts* is told in one place, `protocol/src/start-again.ts`: OAR's structure where there is some
+  (an ACP `timeout`, a command's own `timeoutMs`), else the fixed head of OAR's sentence, from one table
+  each of whose rows is held to the installed OAR by a test. A missing program, a refused sign-in, a process
+  that exited, a computer that didn't answer and a turn gone silent are none of it. The port marks it with
+  the code `slow_start`, which crosses the link to a worker or a holder.
+- *How often:* three starts in all, and none begun once 150 s went into them, so D804's 3 min wait is never
+  waited twice. A resume gets two, then the new session gets the third (D804's rung).
+- *Who does it:* the caller (the runner, the partner), not the port: only it knows that the start is no
+  longer wanted, and a worker of an older version gets it too. A Stop, a cancel, a move, or another agent
+  chosen lets go of a second start at once; a session that opens after that is closed. Nothing is sent
+  before a session is open, so nothing is said twice.
+- *What is seen:* **第一次没开起来，我又开了一次 / It didn't start the first time, so I started it again** in the
+  task's steps; still not started, **没能开始：{agent} 在 {computer} 上启动太慢**. The home's log has one line
+  per slow start: which try, how long, and on Linux what processes waited for (`/proc/pressure`, avg60).
+- *Looking at the agents* (`harness-probe.ts`): `--version` or a sign-in check that runs out of time is
+  asked once more, and then says nothing: what the agent last answered stands (`agents-answered.json`), so a
+  busy disk never makes it not installed or signed out, nor changes what the partner thinks with.
+
 **Moving it or putting it down (#371, D785).** A code task moves to another computer like
 any other (its branch pushed behind the person's Go; the Switch sheet offers the other computers,
 and only a folder stays, D142). The computer it leaves may be unable to push (away, its disk gone):

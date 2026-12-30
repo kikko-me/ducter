@@ -226,7 +226,7 @@ class AcpConn {
       const timer = timeoutMs
         ? setTimeout(() => {
             this.pending.delete(id);
-            reject(new Error(`${method} timed out after ${timeoutMs} ms`));
+            reject(Object.assign(new Error(`${method} timed out after ${timeoutMs} ms`), { timeoutMs }));
           }, timeoutMs)
         : undefined;
       this.pending.set(id, { resolve: resolvePromise, reject, timer });
@@ -399,7 +399,10 @@ export async function acpStart(o: AcpStartOptions): Promise<AcpSession> {
     // Log keeps the history; the card will say "no replay").
     const params: Record<string, unknown> = { cwd };
     if (mcpServers.length || v1) params.mcpServers = mcpServers;
-    const res = (await conn.request("session/new", params, startTimeoutMs)) as Record<string, unknown> | undefined;
+    const res = (await conn.request("session/new", params, startTimeoutMs).catch((err) => {
+      conn.kill(); // D1247: nobody has it, so nothing would ever end it
+      throw err;
+    })) as Record<string, unknown> | undefined;
     if (!res || typeof res.sessionId !== "string" || !res.sessionId) {
       conn.kill();
       throw new Error(`${o.pluginName} answered session/new without a session id`);

@@ -260,7 +260,7 @@ import { UPDATER_PATH, type RestWhy, type UpdaterAsk } from "@ducter/protocol/sr
 import { createUpdater, PERSON_MS, type Updater } from "./updater.ts";
 import { createAgentLatest, createAgentUpdates, inVerified, type AgentUpdates, type AgentUpdatesDeps } from "./agents.ts";
 import { createUpdateAll, type UpdateAll } from "./update-all.ts";
-import { bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
+import { agentsLast, bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
 import { createMemPlugins, type MemPlugins } from "./mem-plugins.ts";
 import { checkMemPluginUpdates, inspectMemPlugins, nmemInspectExec } from "@ducter/protocol/src/mem-plugins.ts";
 import { realSys, saidHow, updateHow, writeAlive, type UpdateSys } from "./update.ts";
@@ -4823,7 +4823,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const agentTesting = process.env.NODE_ENV === "test";
   const agentSys = a.sys ?? u.sys ?? realSys;
   const agentLatest = createAgentLatest({ dataDir, ...(a.fetch ? { fetch: a.fetch } : agentTesting ? {} : { fetch: (x, i) => fetch(x, i) }), env: process.env });
-  const agentProbe = { exec: (argv: string[], ms?: number) => agentSys.run(argv, { timeoutMs: ms ?? 15_000 }), which: a.which ?? ((c: string) => whichNow(c)), env: process.env, dataDir, ...(agentTesting ? {} : { piBundled: bundledPiVersion }), dimRuntime: dimRuntimeAvailable };
+  const agentProbe = { exec: (argv: string[], ms?: number) => agentSys.run(argv, { timeoutMs: ms ?? 15_000 }), which: a.which ?? ((c: string) => whichNow(c)), env: process.env, dataDir, ...(agentTesting ? {} : { piBundled: bundledPiVersion }), dimRuntime: dimRuntimeAvailable, last: agentsLast(dataDir) };
   const isWorker = (dev: string) => devices.list().some((x) => x.kind === "worker" && (x.id === dev || x.name === dev));
   const recycleHarness = async (h: HarnessId, device?: string) => {
     if (device) return void (await runner?.parkHarness?.(h, device).catch(() => {}));

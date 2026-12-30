@@ -3604,7 +3604,8 @@ type BrainHeld struct {
 }
 
 // AiTrouble is why an AI couldn't answer (#980): Kind "auth", "balance",
-// "model", "refused", "unreachable" or "silent"; Detail the provider's own
+// "model", "refused", "unreachable", "silent" or "slow" (its computer was
+// too slow to start it, D1247); Detail the provider's own
 // short words, shown behind See why; Status its HTTP status, never shown.
 type AiTrouble struct {
 	Kind     string `json:"kind"`
@@ -5069,6 +5070,7 @@ type PartnerActivity struct {
 	// About is the step's object in the person's own words, when they
 	// know it already (a task's title, a web look's question); Source is
 	// where a looking step looks: calendar | todos | accounts (D425).
+	// With thinking, About is the agent still starting (D1247).
 	About  string `json:"about,omitempty"`
 	Source string `json:"source,omitempty"`
 }

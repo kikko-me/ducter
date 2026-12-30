@@ -5,6 +5,7 @@
 // record is launched through packages/runner/src/acp.ts; everything else is OAR.
 import type { HarnessPort, SessionSpec } from "@ducter/protocol/src/internal.ts";
 import type { AgentEntry, AgentLaunch } from "@ducter/core/src/plugins/agent.ts";
+import { markSlowStart } from "@ducter/protocol/src/start-again.ts";
 import { acpStart, type AcpSession } from "./acp.ts";
 
 /** What the composite port needs from the plugin runtime (packages/core/src/plugins/agent.ts). */
@@ -46,7 +47,7 @@ export function compositeHarnessPort(oar: HarnessPort, agents: AcpAgentsPort): H
         pluginName: launch.name.en,
         ...(instructions ? { instructions } : {}),
         ...(spec.resumeSessionId ? { resumeSessionId: spec.resumeSessionId } : {}),
-      });
+      }).catch((err) => Promise.reject(markSlowStart(err)));
       return session as AcpSession;
     },
     async available() {

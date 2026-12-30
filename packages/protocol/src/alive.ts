@@ -107,6 +107,8 @@ export function aliveWords(a: Pick<PartnerActivity, "step"> & { about?: string; 
       return about ? { key: `activity.${a.step}.about`, arg: about } : { key: `activity.${a.step}` };
     case "looking":
       return a.source ? { key: `activity.looking.${a.source}` } : { key: "activity.looking" };
+    case "thinking":
+      return about ? { key: "activity.starting", arg: about } : { key: "activity.thinking" }; // D1247: about is the agent still starting
     default:
       return { key: `activity.${a.step}` };
   }

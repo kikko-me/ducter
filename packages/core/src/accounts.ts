@@ -13,20 +13,21 @@ import { readFileSync } from "node:fs";
 import { ACCOUNT_HOME_ENV, HARNESS_KEYS, moreAccounts, type DeviceHarness, type HarnessId } from "@ducter/protocol";
 import { accountDir, accountSlots } from "@ducter/protocol/src/accounts.ts";
 import { spawnNow } from "@ducter/protocol/src/which.ts";
-import { accountPrint, codexWho } from "./harness-probe.ts";
+import { accountPrint, codexWho, patient } from "./harness-probe.ts";
 
 /** A command run with an environment of its own (the account's folder named in it). */
-export type EnvExec = (argv: string[], env: Record<string, string>, timeoutMs?: number) => Promise<{ code: number; out: string }>;
+export type EnvExec = (argv: string[], env: Record<string, string>, timeoutMs?: number) => Promise<{ code: number; out: string; timedOut?: boolean }>;
 
 export type AccountRow = Omit<DeviceHarness, "canBePartner">;
 
 export const realEnvExec: EnvExec = async (argv, env, timeoutMs = 15_000) => {
   try {
     const p = spawnNow(argv, { stdout: "pipe", stderr: "pipe", stdin: "ignore", env });
-    const timer = setTimeout(() => p.kill(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => ((timedOut = true), p.kill()), timeoutMs);
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     clearTimeout(timer);
-    return { code, out: [out.trim(), err.trim()].filter(Boolean).join("\n") };
+    return { code, out: [out.trim(), err.trim()].filter(Boolean).join("\n"), ...(timedOut ? { timedOut } : {}) };
   } catch {
     return { code: -1, out: "" };
   }
@@ -61,18 +62,24 @@ export function accountRunEnv(harness: string, dir: string, base: Record<string,
   return out;
 }
 
+/** D1247: each account's folder as it last answered in time: it stands while its agent is too slow to say. */
+const answered = new Map<string, AccountRow>();
+
 /** One extra account's row: signed in or not, a fingerprint (D503) and who it is. */
 export async function probeAccount(o: { harness: string; slot: number; dataDir: string; exec: EnvExec; read?: (p: string) => string | undefined; env?: Record<string, string | undefined> }): Promise<AccountRow> {
   const dir = accountDir(o.dataDir, o.harness, o.slot);
   const read = o.read ?? readSafe;
   const base = { harness: o.harness, slot: o.slot, installed: true };
   if (o.harness === "claude-code") {
-    const r = await o.exec(["claude", "auth", "status"], accountRunEnv(o.harness, dir, o.env), 15_000);
+    const r = await patient((argv, ms) => o.exec(argv, accountRunEnv(o.harness, dir, o.env), ms))(["claude", "auth", "status"], 15_000);
+    if (r.timedOut && answered.has(dir)) return answered.get(dir)!;
     const json = r.code === 0 ? parseJson(r.out.slice(r.out.indexOf("{"), r.out.lastIndexOf("}") + 1)) : undefined;
     const loggedIn = json?.loggedIn === true;
     const account = loggedIn ? accountPrint("claude-code", [json.email, json.orgId]) : undefined;
     const who = loggedIn && typeof json.email === "string" && json.email.trim() ? json.email.trim() : undefined;
-    return { ...base, loggedIn, ...(account ? { account } : {}), ...(who ? { who } : {}) };
+    const row = { ...base, loggedIn, ...(account ? { account } : {}), ...(who ? { who } : {}) };
+    if (!r.timedOut) answered.set(dir, row);
+    return row;
   }
   if (o.harness === "codex") {
     const auth = parseJson(read(join(dir, "auth.json")));

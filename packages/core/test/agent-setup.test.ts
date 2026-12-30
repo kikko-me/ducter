@@ -193,6 +193,16 @@ test("D1015: pi, once installed, is asked under the tools Node, as it is started
   r.done();
 });
 
+test("D1247: installed on a slow disk, its first answer out of time: asked once more, and never called broken for that", async () => {
+  const launcher = (p: string) => p.endsWith(join("tools", "launch", "dsh"));
+  const r = rig({ nodeThere: true, exists: launcher, answer: (argv) => (launcher(argv[0]!) ? { code: -1, out: "", timedOut: true } : undefined) });
+  r.s.install(["deepseek-harness"]);
+  await settle(r.s);
+  expect(r.runs.filter((x) => launcher(x.argv[0]!)).length).toBeGreaterThanOrEqual(2);
+  expect(r.s.state("deepseek-harness").setup).toBeUndefined();
+  r.done();
+});
+
 test("#368: installed, but it runs under a Node older than its package needs: no_answer with both versions, read from that computer", async () => {
   const files: Record<string, string> = {};
   const r = rig({

@@ -39,4 +39,8 @@ func TestSlowOpenWords(t *testing.T) {
 			t.Errorf("%s note: %q", c.lang, got)
 		}
 	}
+	// D1247: slow to start, and started again at once.
+	if b, ok := noteOf("DeepSeek Harness was slow to start; starting it again", json.RawMessage(`{"startAgain":{"harness":"deepseek-harness","ms":60000}}`)); !ok || b.Say != "mend_reopen" {
+		t.Errorf("started again: %+v %v", b, ok)
+	}
 }

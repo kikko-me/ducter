@@ -141,6 +141,10 @@ export type StartWhy = PlaceWhy | "agent" | "not_installed" | "signed_out" | "ol
  * (said plainly, with 再试一次). The card never shows a bare git or stack message.
  */
 export function startProblem(message: string): { why: StartWhy; path: string; download?: true; copy?: true } {
+  // D804, D1247: the agent didn't start, or answer its opening readbacks, in time (OAR: "claude did not
+  // answer get_settings within 30000 ms, so effort high cannot be confirmed"): it was slow to open, not
+  // its model or its settings at fault. Read first: its own stderr may follow, and says anything.
+  if (slowOpen(message)) return { why: "slow", path: "" };
   const p = placeProblem(message);
   if (p) return p;
   // D1230: the browser there, never the agent, whatever words its fix has in it ("sudo", "spawn").
@@ -153,10 +157,6 @@ export function startProblem(message: string): { why: StartWhy; path: string; do
   // D1127: git couldn't make the working copy for any other reason: this copy's trouble, never the agent's.
   if (/^(?:Error: )?git worktree add failed: /.test(message)) return { why: "other", path: "", copy: true };
   if (/can't be reached|is offline|not connected|went away|disconnected/i.test(message)) return { why: "away", path: "" };
-  // D804: the agent didn't answer its opening readbacks in time (OAR: "claude did not answer
-  // get_settings within 30000 ms, so effort high cannot be confirmed"): it was slow to open, not
-  // its model or its settings at fault.
-  if (slowOpen(message)) return { why: "slow", path: "" };
   // D472: the common agent failures have their own word and their own fix (install it there, sign
   // in there, update that computer's Ducter), so "other" is what is truly unknown.
   if (/\bis not installed\b|command not found|spawn \S+ ENOENT|not found on PATH|needs node or the \S+ command on PATH/i.test(message)) return { why: "not_installed", path: "" };

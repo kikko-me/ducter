@@ -18,7 +18,7 @@
 // D156: each installed agent also gets its version (its own --version) and how it was installed
 // (`how`, from where its binary really lives; research/42).
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CLAUDE_TOKEN_ENV, DSH_KEY_ENV, HARNESS_KEYS, deviceHarness, type AgentHow, type DeviceHarness } from "@ducter/protocol";
@@ -34,7 +34,51 @@ import { readInstalledLedger } from "./plugins/ledger.ts";
 type RawHarness = Omit<DeviceHarness, "canBePartner">;
 
 /** `out`: what it printed (both streams, or stdout alone with `err` beside it: a worker's run). */
-export type ProbeExec = (argv: string[], timeoutMs?: number) => Promise<{ code: number; out: string; err?: string }>;
+export type ProbeExec = (argv: string[], timeoutMs?: number) => Promise<ProbeRun>;
+/** `timedOut`: killed at its limit, so it said nothing of itself (D1247). */
+export type ProbeRun = { code: number; out: string; err?: string; timedOut?: boolean };
+
+/**
+ * D1247 (#980): a command that ran out of time is asked once more at once (the disk has read it by now), and
+ * still nothing is no answer: `late` hears it. It never means the agent isn't there or is signed out.
+ */
+const AGAIN_LIMIT_MS = 30_000;
+export const patient =
+  (exec: ProbeExec, late?: () => void): ProbeExec =>
+  async (argv, ms = 15_000) => {
+    const first = await exec(argv, ms);
+    if (!first.timedOut) return first;
+    const again = await exec(argv, Math.max(ms, AGAIN_LIMIT_MS));
+    if (again.timedOut) late?.();
+    return again;
+  };
+
+/** D1247: each agent as it last answered in time, kept through a restart. Nothing secret: no email in it. */
+export interface AgentsLast {
+  get(harness: string): RawHarness | undefined;
+  put(row: RawHarness): void;
+}
+const lasts = new Map<string, AgentsLast>();
+export function agentsLast(dataDir: string): AgentsLast {
+  const file = join(dataDir, "agents-answered.json");
+  if (!lasts.has(file)) lasts.set(file, readLast(file)); // one per folder: the devices, the updates and the sign-ins all ask
+  return lasts.get(file)!;
+}
+function readLast(file: string): AgentsLast {
+  const rows: Record<string, RawHarness> = parseJson(readSafe(file)) ?? {};
+  return {
+    get: (h) => rows[h],
+    put({ who: _who, ...row }) {
+      if (JSON.stringify(rows[row.harness]) === JSON.stringify(row)) return;
+      rows[row.harness] = row;
+      try {
+        writeFileSync(file, JSON.stringify(rows), { mode: 0o600 });
+      } catch {
+        /* this run still has it */
+      }
+    },
+  };
+}
 
 export interface HarnessProbeEnv {
   exec: ProbeExec;
@@ -66,6 +110,10 @@ export interface HarnessProbeEnv {
   uid?: () => number | undefined;
   /** D416: where a Mac's apps are (default /Applications and ~/Applications). */
   apps?: string[];
+  /** D1247: what each agent last answered in time: it stands while an agent is too slow to answer. */
+  last?: AgentsLast;
+  /** D1247: this agent didn't answer in time, twice. */
+  late?: (harness: string) => void;
 }
 
 // ---------- versions and how each copy was installed (D156) ----------
@@ -273,7 +321,7 @@ export async function detectAgent(h: HarnessId, o: Pick<HarnessProbeEnv, "exec" 
   const run = h === "deepseek-harness" && o.dataDir ? dshOwnBin({ dataDir: o.dataDir, env: o.env ?? {}, which: o.which, ...(o.exists ? { exists: o.exists } : {}) }) : undefined;
   // D1015: and Ducter's own pi under Ducter's Node, as the runner starts it.
   const pi = h === "pi" && o.dataDir ? piOwnCommand({ dataDir: o.dataDir, which: o.which, ...(o.exists ? { exists: o.exists } : {}) }) : undefined;
-  const r = await o.exec([...(pi ?? [run ?? path]), ...HARNESS_FACTS[h].version.command.slice(1)], 15_000);
+  const r = await patient(o.exec)([...(pi ?? [run ?? path]), ...HARNESS_FACTS[h].version.command.slice(1)], 15_000);
   const version = r.code === 0 ? versionIn(r.out) : undefined;
   const real = (o.realpath ?? realpathSafe)(path);
   return { ...(version ? { version } : {}), ...agentHow(h, real, o.exists), path };
@@ -312,10 +360,15 @@ export async function pickAgy(o: { exec: ProbeExec; which: (cmd: string) => stri
   let trouble: { kind: "too_old"; need: string } | { kind: "broken" } | undefined;
   let old: string | undefined;
   let oldBin: string | undefined;
+  let slow: string | undefined; // D1247: there, and too slow to say its version
   const floor = o.floor ?? ANTIGRAVITY.minVersion;
   for (const bin of agyPaths(o)) {
     const v = await o.exec([bin, "--version"], 30_000);
     const version = v.code === 0 ? agyVersion(v.out) : undefined;
+    if (v.timedOut) {
+      slow ??= bin;
+      continue;
+    }
     if (!version) {
       trouble ??= { kind: "broken" };
       continue;
@@ -328,6 +381,7 @@ export async function pickAgy(o: { exec: ProbeExec; which: (cmd: string) => stri
     }
     return { bin, version };
   }
+  if (slow) return { bin: slow };
   return { ...(trouble ? { trouble } : {}), ...(old ? { old } : {}), ...(oldBin ? { oldBin } : {}) };
 }
 
@@ -425,7 +479,7 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
   const keys = readKeys(dataDir, read);
   const has = (k: string) => !!env[k] || !!keys[k];
 
-  const claude = async (): Promise<RawHarness> => {
+  const claude = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     if (!o.which("claude")) return { harness: "claude-code", installed: false, loggedIn: false };
     const r = await o.exec(["claude", "auth", "status"], 15_000);
     const json = r.code === 0 ? parseJson(r.out.slice(r.out.indexOf("{"), r.out.lastIndexOf("}") + 1)) : undefined;
@@ -439,7 +493,7 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
     const who = o.who && status && typeof json.email === "string" && json.email.trim() ? (json.email as string).trim() : undefined;
     return { harness: "claude-code", installed: true, loggedIn: status || !!key, ...(byUse ? { billing: "usage" as const } : {}), ...(account ? { account } : {}), ...(who ? { who } : {}) };
   };
-  const codex = async (): Promise<RawHarness> => {
+  const codex = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     if (!o.which("codex")) return { harness: "codex", installed: false, loggedIn: false };
     const r = await o.exec(["codex", "login", "status"], 15_000);
     const loggedIn = r.code === 0 && /logged in/i.test(r.out) && !/not logged in/i.test(r.out);
@@ -449,7 +503,7 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
     const who = o.who ? codexWho(auth) : undefined;
     return { harness: "codex", installed: true, loggedIn, ...(account ? { account } : {}), ...(who ? { who } : {}) };
   };
-  const pi = async (): Promise<RawHarness> => {
+  const pi = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     const agentDir = env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent");
     const auth = parseJson(read(join(agentDir, "auth.json")));
     const models = parseJson(read(join(agentDir, "models.json")));
@@ -460,13 +514,13 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
     // alone on a server is not pi (it showed a pi that couldn't run).
     return { harness: "pi", installed: !!(o.which("pi") || (o.which("node") && o.piBundled?.() !== undefined)), loggedIn: !!loggedIn };
   };
-  const dsh = async (): Promise<RawHarness> => {
+  const dsh = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     // D783: Ducter's own copy through its launcher, so it runs under Ducter's Node.
     const bin = dshOwnBin({ dataDir, env, which: o.which, ...(o.exists ? { exists: o.exists } : {}) }) || o.which("dsh");
     if (!bin) return { harness: "deepseek-harness", installed: false, loggedIn: false };
     const v = await o.exec([bin, "--version"], 15_000);
     const version = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/.exec(v.out)?.[0];
-    const ok = v.code === 0 && !!version && (compareVersions(version, DSH_MIN) ?? -1) >= 0;
+    const ok = !!v.timedOut || (v.code === 0 && !!version && (compareVersions(version, DSH_MIN) ?? -1) >= 0);
     // D371: its own credential file (the CLI and the desktop app share it): a key, or the app's
     // DeepSeek account sign-in, which runs on the account route (dsh.ts).
     const own = dshSignIns(read(dshCredentialsFile(env, home)));
@@ -474,7 +528,7 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
     return { harness: "deepseek-harness", installed: ok, loggedIn: ok && loggedIn };
   };
   // D416: agy, as OAR would pick it: the first copy that answers at or above OAR's floor.
-  const agy = async (): Promise<RawHarness> => {
+  const agy = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     const exists = o.exists ?? existsSync;
     const pick = await pickAgy({ exec: o.exec, which: o.which, env, home, exists });
     if (pick.bin) {
@@ -496,7 +550,7 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
   };
   // D600: Cursor's SDK is what Ducter runs; its CLI is a different product with its own sign-in.
   // No SDK in this build: not installed, never a row that offers a sign-in Ducter can't keep.
-  const cursor = async (): Promise<RawHarness> => {
+  const cursor = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     // D630: the pinned SDK lives in Ducter's tools folder, installed on demand. A copy with
     // another version is not handed to OAR (it pins exactly 1.4.1), so it is not "installed" here.
     const version = (o.cursorBundled ?? (() => bundledCursorVersion(dataDir)))();
@@ -515,11 +569,11 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
     return { harness: "cursor", installed: true, loggedIn: own || has("CURSOR_API_KEY"), version, how: "ducter" };
   };
   // D600: Devin's own auth status; WINDSURF_API_KEY is the one env key it reads (unvalidated there).
-  const devin = async (): Promise<RawHarness> => {
+  const devin = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     const bin = agentPaths("devin", { which: o.which, env, home, ...(o.exists ? { exists: o.exists } : {}) })[0];
     if (!bin) return { harness: "devin", installed: false, loggedIn: false };
     const v = await o.exec([bin, "--version"], 15_000);
-    const installed = v.code === 0 && !!versionIn(v.out);
+    const installed = !!v.timedOut || (v.code === 0 && !!versionIn(v.out));
     if (!installed) return { harness: "devin", installed: false, loggedIn: false };
     if (has("WINDSURF_API_KEY")) return { harness: "devin", installed: true, loggedIn: true };
     const r = await o.exec([bin, "auth", "status"], 20_000);
@@ -530,22 +584,22 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
   };
   // D600: Kimi has no command-line status Ducter can read (OAR asks ACP); its own OAuth file is
   // checked for presence only, never read, and an OAuth sign-in has no env key.
-  const kimi = async (): Promise<RawHarness> => {
+  const kimi = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     const bin = agentPaths("kimi", { which: o.which, env, home, ...(o.exists ? { exists: o.exists } : {}) })[0];
     if (!bin) return { harness: "kimi", installed: false, loggedIn: false };
     const v = await o.exec([bin, "--version"], 15_000);
-    if (v.code !== 0 || !versionIn(v.out)) return { harness: "kimi", installed: false, loggedIn: false };
+    if (!v.timedOut && (v.code !== 0 || !versionIn(v.out))) return { harness: "kimi", installed: false, loggedIn: false };
     const codeHome = env.KIMI_CODE_HOME || join(home, ".kimi-code");
     const own = (o.exists ?? existsSync)(join(codeHome, "credentials", "kimi-code.json"));
     return { harness: "kimi", installed: true, loggedIn: own };
   };
   // D600: OpenCode reads stored provider credentials; `auth list --format json` names the providers
   // without a secret, and a presence-only look at its auth file is the fallback when that fails.
-  const opencode = async (): Promise<RawHarness> => {
+  const opencode = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     const bin = agentPaths("opencode", { which: o.which, env, home, ...(o.exists ? { exists: o.exists } : {}) })[0];
     if (!bin) return { harness: "opencode", installed: false, loggedIn: false };
     const v = await o.exec([bin, "--version"], 15_000);
-    if (v.code !== 0 || !versionIn(v.out)) return { harness: "opencode", installed: false, loggedIn: false };
+    if (!v.timedOut && (v.code !== 0 || !versionIn(v.out))) return { harness: "opencode", installed: false, loggedIn: false };
     let loggedIn = has("OPENCODE_API_KEY");
     if (!loggedIn) {
       const r = await o.exec([bin, "auth", "list", "--format", "json"], 20_000);
@@ -562,30 +616,30 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
   // enough to offer it. OAR has no auth status for Dim (its home's sign-in is Dim's), and its own
   // auth failure ends a turn with credential missing/rejected: presence is all this can say. A
   // build with no export still says 即将支持 / Coming soon (trouble "coming"), for an older home.
-  const dim = async (): Promise<RawHarness> => {
+  const dim = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     const ready = await (o.dimRuntime ?? dimRuntimeAvailable)().catch(() => false);
     if (!ready) return { harness: "dim", installed: false, loggedIn: false, trouble: { kind: "coming" } };
     const bin = agentPaths("dim", { which: o.which, env, home, ...(o.exists ? { exists: o.exists } : {}) })[0];
     if (!bin) return { harness: "dim", installed: false, loggedIn: false };
     const v = await o.exec([bin, "--version"], 15_000);
-    if (v.code !== 0 || !HARNESS_FACTS.dim.version.pattern.test(v.out)) return { harness: "dim", installed: false, loggedIn: false };
+    if (!v.timedOut && (v.code !== 0 || !HARNESS_FACTS.dim.version.pattern.test(v.out))) return { harness: "dim", installed: false, loggedIn: false };
     return { harness: "dim", installed: true, loggedIn: true };
   };
   // D996: Bub, the same way. OAR needs its ACP plugin (`bub acp --help` describes the server), so a
   // Bub without bub-acp-server isn't offered. Bub reads its keys from its own settings, which OAR
   // can't ask about: presence is all this can say, and a missing key ends the first turn as auth.
-  const bub = async (): Promise<RawHarness> => {
+  const bub = async (o: HarnessProbeEnv): Promise<RawHarness> => {
     const ready = await (o.bubRuntime ?? bubRuntimeAvailable)().catch(() => false);
     if (!ready) return { harness: "bub", installed: false, loggedIn: false, trouble: { kind: "coming" } };
     const bin = agentPaths("bub", { which: o.which, env, home, ...(o.exists ? { exists: o.exists } : {}) })[0];
     if (!bin) return { harness: "bub", installed: false, loggedIn: false };
     const v = await o.exec([bin, "--version"], 15_000);
-    if (v.code !== 0 || !HARNESS_FACTS.bub.version.pattern.test(v.out.trim())) return { harness: "bub", installed: false, loggedIn: false };
+    if (!v.timedOut && (v.code !== 0 || !HARNESS_FACTS.bub.version.pattern.test(v.out.trim()))) return { harness: "bub", installed: false, loggedIn: false };
     const acp = await o.exec([bin, "acp", "--help"], 15_000);
-    if (acp.code !== 0 || !/ACP agent/i.test(acp.out)) return { harness: "bub", installed: false, loggedIn: false };
+    if (!acp.timedOut && (acp.code !== 0 || !/ACP agent/i.test(acp.out))) return { harness: "bub", installed: false, loggedIn: false };
     return { harness: "bub", installed: true, loggedIn: true };
   };
-  const probes: [string, () => Promise<RawHarness>][] = [
+  const probes: [string, (o: HarnessProbeEnv) => Promise<RawHarness>][] = [
     ["claude-code", claude],
     ["codex", codex],
     ["pi", pi],
@@ -603,18 +657,28 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
   const root = (o.uid ?? (() => process.getuid?.()))() === 0;
   const refusesRoot = (h: RawHarness): RawHarness => (root && h.installed && (HARNESS_FACTS as Record<string, { root?: { value: { as: string } } }>)[h.harness]?.root?.value.as === "refuses" ? { ...h, trouble: { kind: "root" } } : h);
   // D156: an installed copy that answers --version says which version it is and how it updates.
-  const withVersion = async (h: RawHarness): Promise<RawHarness> => {
+  const withVersion = async (h: RawHarness, o: HarnessProbeEnv): Promise<RawHarness> => {
     if (!h.installed) return h;
     const a = await detectAgent(h.harness as HarnessId, { ...o, env }).catch(() => undefined);
     return a?.version ? { ...h, version: a.version, how: a.how } : h;
+  };
+  // D1247: a reading that ran out of time says nothing new: what the agent last answered stands. With no
+  // earlier answer it is there (its program is), signed in as far as its files and keys say.
+  const settled = async (harness: string, run: (o: HarnessProbeEnv) => Promise<RawHarness>): Promise<RawHarness> => {
+    let late = false;
+    const mine = { ...o, exec: patient(o.exec, () => (late = true)) };
+    const h = await withVersion(await run(mine).catch((): RawHarness => ({ harness, installed: false, loggedIn: false })), { ...mine, exec: (argv, ms) => (late ? Promise.resolve({ code: -1, out: "", timedOut: true }) : mine.exec(argv, ms)) });
+    if (!late) return o.last?.put(h), h;
+    o.late?.(harness);
+    const was = o.last?.get(harness);
+    if (!was) return h;
+    return h.installed && h.loggedIn ? { ...(was.version ? { version: was.version } : {}), ...(was.how ? { how: was.how } : {}), ...h } : was;
   };
   const builtin = await Promise.all(
     probes
       .filter(([id]) => !o.only || o.only.includes(id))
       .map(([harness, run]) =>
-        run()
-          .catch((): RawHarness => ({ harness, installed: false, loggedIn: false }))
-          .then(withVersion)
+        settled(harness, run)
           .then(refusesRoot)
           .then((h) => deviceHarness(h)),
       ),
@@ -635,7 +699,7 @@ export async function probeHarnesses(o: HarnessProbeEnv): Promise<DeviceHarness[
 /**
  * D518, D523: is this agent signed in here now, by its own check run fresh: what a sign-in that
  * ended well is confirmed with. Antigravity can also say it can't tell ("unknown": `agy models`
- * got no answer from Google), which is not "signed out".
+ * got no answer from Google), which is not "signed out"; so can any that ran out of time (D1247).
  */
 export async function signedInNow(h: string, o: HarnessProbeEnv): Promise<boolean | "unknown"> {
   if (h === "antigravity") {
@@ -646,5 +710,7 @@ export async function signedInNow(h: string, o: HarnessProbeEnv): Promise<boolea
     const a = await agyAuth({ exec: o.exec, bin: pick.bin });
     return a.state === "in" ? true : a.state === "out" ? false : "unknown";
   }
-  return (await probeHarnesses({ ...o, only: [h] }))[0]?.loggedIn ?? false;
+  let late = false;
+  const now = (await probeHarnesses({ ...o, last: undefined, only: [h], late: () => (late = true) }))[0]?.loggedIn ?? false;
+  return now || (late ? "unknown" : false);
 }

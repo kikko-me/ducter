@@ -16,6 +16,8 @@ import { warmWords } from "./warm-copy.ts";
 import { wordId } from "./word-id.ts";
 import { keepAwake } from "./awake.ts";
 import { RESUME_OPEN_MS, slowOpen } from "./open-wait.ts";
+import { isSlowStart, isStartLeft, slowStartLine, startAgain, StartLeftError, type SlowTry } from "@ducter/protocol/src/start-again.ts";
+import { pressureNow } from "@ducter/protocol/src/pressure.ts";
 import { TIDY_DROPPED_MS, TIDY_FINISHED_MS, copyVerdict, taskVerdict, type CopyFacts, type TaskTidyFacts, type TidyPlan, type TidyRow, type TidyVerdict, type TidyWhy, type TidyWindows } from "@ducter/protocol/src/tidy.ts";
 import { codexComputerBrief, computerUseGuard, type BrowserGuardHit, type BrowserOptions, type BrowserSidecar, type BrowserTool, type SidecarInput } from "./browser.ts";
 import { PREVIEW_MAX, preview } from "./normalize.ts";
@@ -140,6 +142,9 @@ export interface RunnerOptions {
   heldWaitMs?: number;
   /** D1161: how long a start waits for the task's last session to close before it lets go and goes on later (tests). */
   closeWaitMs?: number;
+  /** D1247: the clock a start's own time is told by, and what the computer is short of (tests). */
+  startNow?: () => number;
+  pressure?: () => string | undefined;
   /** Between two questions to a computer that didn't say whether a session there has ended (tests). */
   closeAskMs?: number;
   /** The same for a cancelled task (tests). */
@@ -303,11 +308,15 @@ class UnshutError extends Error {
   }
 }
 /** The session itself is all there: never a new one from its record beside it. */
-const isKept = (err: unknown): boolean => isLentError(err) || isClosing(err) || (err as { unshut?: unknown } | undefined)?.unshut === true;
+const isKept = (err: unknown): boolean => isLentError(err) || isClosing(err) || isStartLeft(err) || (err as { unshut?: unknown } | undefined)?.unshut === true;
 
 interface TaskRt {
   /** D1161: session starts asked for and not answered; sessions on their way out; those whose computer hasn't said they ended. */
   starting?: number;
+  /** D1247: how often it was asked to go to another agent or computer: a slow start of the one before is left. */
+  away?: number;
+  /** D1247: a start left for a move, with what it was to go on with: gone on with here when nothing moves. */
+  leftStart?: { words?: string };
   shutting?: Set<Promise<void>>;
   unshut?: Set<Pick<HarnessSession, "shut" | "linkKey">>;
   /** Asks now, rather than at the next look, whether its last session has ended. */
@@ -1095,6 +1104,12 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   /** Kept back rather than failed: lent, or its last session still closing. cut: work of its own was to go on (with these words). */
   function keptBack(t: TaskRt, err: unknown, cut?: { words?: string }): boolean {
     if (isLentError(err)) return stayLent(t, !!cut), true;
+    // D1247: its agent was slow to start and they stopped it, cancelled it or moved it meanwhile: whoever did says where it stands.
+    if (isStartLeft(err)) {
+      if (disposed || t.dropped) return true;
+      if (t.moving) return cut && (t.leftStart = cut), true;
+      return restsHeld(t, !cut), true;
+    }
     if (!isClosing(err)) return false;
     if (cut) t.goesOn = cut.words ?? "";
     setState(t, currentAttention(t), "parked");
@@ -2188,9 +2203,12 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
    * A move to another agent, account or computer, whole: what is on its way ends first, what is
    * accepted meanwhile waits, and only then is it said, there. `own`: Ducter's own idea, or only
    * another model of the same agent: nobody asked it to run again, so a Stop's hold stays.
+   * `elsewhere`: to another agent, account or computer.
    */
-  async function moved<T extends { ok: boolean }>(t: TaskRt, own: boolean, move: (goOn: (att: Attention, words?: string) => Promise<void>) => Promise<T>): Promise<T> {
+  async function moved<T extends { ok: boolean }>(t: TaskRt, own: boolean, elsewhere: boolean, move: (goOn: (att: Attention, words?: string) => Promise<void>) => Promise<T>): Promise<T> {
     if (setAside(t) === "lent") return { ok: false, message: LENT } as unknown as T;
+    // D1247: a slow start isn't waited out for a move to another agent or computer.
+    if (elsewhere) t.away = (t.away ?? 0) + 1;
     const stops = t.stops;
     // Something left to do: it carries on there now. Not when a Stop came since the move was asked:
     // it waits there, and hears what it was to hear with the next words.
@@ -2207,6 +2225,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       setState(t, "working", "hot");
       await sendTurn(t, seed || words, "runner", cause, false, undefined, false, [], "", seed ? { whole: true } : undefined);
     };
+    let gone = false;
     t.moving = (t.moving ?? 0) + 1;
     // Asked twice at once, one after the other: two at once opened two agents.
     const before = t.move ?? Promise.resolve();
@@ -2214,17 +2233,22 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     t.move = new Promise((r) => (over = r));
     try {
       await before;
+      if (elsewhere) await opened(t);
       await t.line;
       while (t.integrating) await t.integrating; // D1159: what is being committed goes along
       const was = { stuck: t.stuck, starts: t.starts };
       mayOpen(t);
       const r = await move(goOn);
+      gone = r.ok;
       if (!r.ok) t.stuck ||= was.stuck;
       else if (!own) askedToRun(t, t.stops !== stops);
       return r;
     } finally {
       over();
       t.moving = t.moving > 1 ? t.moving - 1 : undefined;
+      const left = t.leftStart;
+      if (!t.moving) t.leftStart = undefined;
+      if (left && !t.moving && !gone && !t.session && !disposed && !t.dropped && t.stops === stops) void resumeHere(t, true, left.words);
       // It waits there with no session yet: what the last one hadn't read is back in line.
       if (!t.session && !t.moving) takeBack(t);
       if (t.owed.length || t.steers.length) void drain(t);
@@ -2539,8 +2563,14 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (now < ROOM_MIN) throw new Error(`the disk is full on ${t.ops.device?.name ?? "this computer"}: ${(now / 1024 ** 3).toFixed(1)} GB free`);
   }
 
-  /** `waitMs`: how long each of the open's readbacks may take (D804); a resume waits RESUME_OPEN_MS unless told. */
-  async function startSession(t: TaskRt, resume: boolean, waitMs?: number) {
+  /**
+   * `waitMs`: how long each of the open's readbacks may take (D804); a resume waits RESUME_OPEN_MS unless told.
+   * `tries`: how often it is started when it runs out of time (D1247): three in all, two of them the resume's own
+   * when there is one, the third a new session's.
+   */
+  async function startSession(t: TaskRt, resume: boolean, waitMs?: number, tries = resume ? 2 : undefined) {
+    const stops = t.stops;
+    const away = t.away;
     // D994: each step of the start timed here, and the worker's (or this runtime's) own
     // steps beside them, in one Log line; a slow one also in the home's own log (research/316).
     const t0 = performance.now();
@@ -2584,14 +2614,24 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       }
       const over = () => void t.starting!--;
       opening.then(over, over);
-      return orLeft(t, opening, (s) => onWhich.set(s, standsOn(t)) && shutting(t, s.close(), async () => void (await isShut(t, s))));
+      return orLeft(t, opening, (s) => closeLate(t, s));
     };
     let session: HarnessSession;
     if (disposed) throw new Error("Ducter is stopping"); // the next home opens it
     const asked = performance.now();
+    // D1247: an agent that ran out of time as it started is started again at once, on what its computer has read by now.
+    const goAgain = () =>
+      startAgain(go, {
+        ...(tries ? { tries } : {}),
+        ...(opts.startNow ? { now: opts.startNow } : {}),
+        wanted: () => !disposed && !t.dropped && t.stops === stops && t.away === away && !lent(t),
+        slow: (s) => startWasSlow(t, s),
+        late: (s) => closeLate(t, s),
+      });
     try {
-      session = await go();
+      session = await goAgain();
     } catch (err) {
+      if (isStartLeft(err)) throw err;
       openSlow(t, { resume: !!spec.resumeSessionId, prepare: prepared - t0, wait: asked - prepared, start: performance.now() - asked, error: String((err as Error)?.message ?? err) });
       // D985: its agent refused a session without Ducter's own tools (Codex's required
       // server didn't come up: a computer just restarted, its link to the home still settling). Once
@@ -2600,7 +2640,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       logEvent(t, { role: "system", from: "runner", text: `Ducter's tools didn't come up in the session; starting it once more`, raw: { toolsDown: 1 } });
       await Bun.sleep(toolsRetryMs);
       if (t.dropped || disposed) throw err;
-      session = await go();
+      session = await goAgain();
     }
     if (disposed && !session.linkKey) {
       void session.close().catch(() => {}); // it would end with this home, unheard
@@ -2756,6 +2796,19 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     session.onLink?.((s) => (t.session === session ? (s === "away" ? linkAway(t) : linkBack(t)) : undefined));
   }
 
+  /** A session that opened after nobody waited for it. */
+  function closeLate(t: TaskRt, s: HarnessSession) {
+    onWhich.set(s, standsOn(t));
+    shutting(t, s.close(), async () => void (await isShut(t, s)));
+  }
+
+  /** D1247: one line in the home's log for each start that ran out of time, and one in the task's steps the first time. */
+  function startWasSlow(t: TaskRt, s: SlowTry) {
+    const d = t.ops.device;
+    console.log(`[runner] ${t.id} ${slowStartLine(harnessName(t.spec.harness), s, d ? undefined : (opts.pressure ?? pressureNow)())}`);
+    if (s.try === 1 && s.again) logEvent(t, { role: "system", from: "runner", text: `${harnessName(t.spec.harness)} was slow to start; starting it again`, raw: { startAgain: { harness: t.spec.harness, ms: s.ms } } });
+  }
+
   /**
    * D994: how a session start went, step by step: always in the task's Log (a raw line no
    * transcript shows), and in the home's own log when it took OPEN_SLOW_MS or more or failed.
@@ -2766,7 +2819,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const here: OpenStep[] = [{ step: "prepare", ms: Math.round(o.prepare) }, ...(o.wait >= 1 ? [{ step: "agent update", ms: Math.round(o.wait) }] : []), { step: t.ops.device ? `start on ${t.ops.device.name}` : "start", ms: Math.round(o.start) }];
     const device = t.ops.device ? { device: t.ops.device.id } : {};
     logEvent(t, { role: "system", from: "runner", raw: { open: { ms, resume: o.resume, harness: t.spec.harness, steps: here, ...(o.steps?.length ? { inside: o.steps } : {}), ...device, ...(o.error ? { failed: preview(o.error, 300) } : {}) } } });
-    if (ms < OPEN_SLOW_MS && !o.error) return;
+    if ((ms < OPEN_SLOW_MS && !o.error) || (o.error && slowOpen(o.error))) return; // out of time: said already, try by try (startWasSlow)
     const inside = o.steps?.length ? ` (${stepsText(o.steps)})` : "";
     console.log(`[runner] ${t.id} ${t.spec.harness}${o.resume ? " resume" : ""} session start ${o.error ? "failed after" : "took"} ${spanText(ms)}: ${stepsText(here)}${inside}${o.error ? `: ${preview(o.error, 200)}` : ""}`);
   }
@@ -2857,7 +2910,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         if (WRITTEN_ELSEWHERE.test(why ?? "")) throw err; // it is all there, in someone's hands: never a new one beside it
         // D804: the agent took too long to answer as it loaded the session. Nothing was sent
         // yet (the readbacks come before any turn); no second wait on the same session: a new one carries on.
-        rejected = { why, sessionId: t.sessionId, backFrom: t.backFrom, slow: slowOpen(why ?? "") };
+        rejected = { why, sessionId: t.sessionId, backFrom: t.backFrom, slow: slowOpen(why ?? "") || isSlowStart(err) };
         t.sessionId = undefined;
         t.backFrom = undefined;
         t.carried = undefined; // the record from the Log goes instead
@@ -2868,7 +2921,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         // D804: after an open that took too long, a new session of the same agent and model
         // (the brief, every checkpoint, the last report) gets the resume's wait too: the slowness
         // may be that computer's (its load) or that folder's, not only the session's.
-        const seed = await seedFresh(t, rejected.slow ? RESUME_OPEN_MS : undefined);
+        const seed = await seedFresh(t, rejected.slow ? RESUME_OPEN_MS : undefined, rejected.slow ? 1 : undefined);
         // #363: said only once the new session is really there; before, the line read "started a
         // new one" even when the new one failed the same way (its agent not on that computer).
         logEvent(t, rejected.slow
@@ -2887,14 +2940,14 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /** A new session in the same task, seeded from the brief (in the system prompt) and its saved progress. */
-  async function seedFresh(t: TaskRt, waitMs?: number): Promise<string> {
+  async function seedFresh(t: TaskRt, waitMs?: number, tries?: number): Promise<string> {
     // D1146: the whole record from the Log, as this agent's own session where Ducter can write one,
     // else as text under the hand-over. A round that starts fresh on purpose (D394) stays small.
     const whole = !t.roundSeed && !t.outsideOver;
     const steps = whole ? stepsOf(core.log.read({ stream: stream(t.id), kinds: ["task_event"], limit: 200_000 })) : [];
     // An agent that was already slow to load a session isn't handed another one to load.
     if (steps.length && waitMs === undefined) {
-      const first = await startOnRecord(t, steps);
+      const first = await startOnRecord(t, steps, () => (tries = 1));
       if (first !== undefined) return first;
     }
     const record = recordText(fit(steps, CARRY_TEXT_TOKENS), t.id);
@@ -2917,7 +2970,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.was = undefined;
     t.outsideOver = undefined;
     try {
-      await startSession(t, false, waitMs);
+      await startSession(t, false, waitMs, tries);
     } catch (err) {
       Object.assign(t, kept);
       throw err;
@@ -2992,7 +3045,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * D1146: the record of the task written as this agent's own session, on the computer it runs on,
    * and resumed there. Returns its first message; undefined when it can't be (the text goes instead).
    */
-  async function startOnRecord(t: TaskRt, steps: ReturnType<typeof stepsOf>): Promise<string | undefined> {
+  async function startOnRecord(t: TaskRt, steps: ReturnType<typeof stepsOf>, slow: () => void): Promise<string | undefined> {
     const h = t.spec.harness;
     if (!CARRIES.has(h) || !t.ops.carry) return undefined;
     const can = await t.ops.carry("can", {}).catch((err) => (isOffline(err) ? Promise.reject(err) : undefined));
@@ -3016,6 +3069,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     } catch (err) {
       t.sessionId = undefined;
       if (isOffline(err) || isKept(err)) throw err;
+      if (isSlowStart(err)) slow();
       logEvent(t, { role: "system", from: "runner", text: `couldn't open the record as a session (${preview((err as Error).message, 200)}); it goes as text`, raw: { carried: { how: "text" } } });
       return undefined;
     }
@@ -5333,6 +5387,12 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       await sendTurn(t, first, "runner", "brief", false, all.length ? all : undefined, false, said, "", open);
     } catch (err) {
       if (isOffline(err)) return deviceLost(t, true);
+      if (isStartLeft(err)) {
+        // D1247: stopped, cancelled or moved while its agent was slow to start: nothing failed, and its brief is still to be said.
+        if (!briefed) void keepBrief(t, c);
+        if (keptBack(t, err, {}) && (disposed || t.dropped || t.moving)) return;
+        return keepOpening(t, { text: kickoff(c.title, t.noReportTool), from: "runner", cause: "brief" }, true);
+      }
       await startFailed(t, err);
       // D472: opened early (D120) and failed before its brief came: the brief is still kept, so
       // 再试一次 or 选一个文件夹 starts it with its brief, never with its title alone.
@@ -6052,6 +6112,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       try {
         await t.started;
       } catch (err) {
+        if (isStartLeft(err)) return keptBack(t, err, {}), { delivered: "queued" as const };
         if (neverStarted(t)) await startFailed(t, err); // D472: why, with its fix
         else setState(t, "failed", "parked", preview(err instanceof Error ? err.message : String(err), 500));
         throw err;
@@ -6103,7 +6164,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
     moveTask(taskId, to, harness, model) {
       const t = get(taskId);
-      return moved(t, !!to.signIn, async (goOn) => {
+      return moved(t, !!to.signIn, true, async (goOn) => {
         if (t.dropped) return { ok: false, message: "That task was dropped. Undo the drop first." };
         await t.started.catch(() => {});
         const place = core.tasks.get(taskId)?.place ?? t.card.place;
@@ -6257,7 +6318,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
     switchBody(taskId, harness, model, effort, o) {
       const t = get(taskId);
-      return moved(t, !!o?.own || harness === t.spec.harness, async (goOn) => {
+      return moved(t, !!o?.own || harness === t.spec.harness, harness !== t.spec.harness, async (goOn) => {
         if (!HARNESSES.includes(harness as HarnessId)) return { ok: false, message: `${harness} can't do tasks here yet.` };
         if (t.dropped) return { ok: false, message: "That task was dropped. Undo the drop first." };
         await t.started.catch(() => {});
@@ -6322,7 +6383,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
     renew(taskId) {
       const t = get(taskId);
-      return moved(t, true, async () => {
+      return moved(t, true, false, async () => {
         if (t.dropped) return { ok: false, message: "That task was dropped." };
         await t.started.catch(() => {});
         const old = t.session;
@@ -6342,7 +6403,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // session file goes into that account's folder first, so the next turn resumes it in place.
     switchAccount(taskId, slot, who) {
       const t = get(taskId);
-      return moved(t, true, async (goOn) => {
+      return moved(t, true, true, async (goOn) => {
         if (t.dropped) return { ok: false, message: "That task was dropped. Undo the drop first." };
         const h = t.base.harness;
         if (!moreAccounts(h)) return { ok: false, message: `${harnessName(h)} has one account per computer here.` };

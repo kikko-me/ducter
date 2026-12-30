@@ -1,9 +1,9 @@
 // D85: detecting the four first-wave harnesses on a machine, from presence only.
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bubRuntimeAvailable, compareVersions, detectAgent, dimRuntimeAvailable, probeHarnesses } from "../src/harness-probe.ts";
+import { agentsLast, bubRuntimeAvailable, compareVersions, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "../src/harness-probe.ts";
 
 const files = (m: Record<string, string>) => (p: string) => m[p];
 
@@ -260,4 +260,56 @@ test("D996: OAR 0.148.0 exports Bub; the row is ready when `bub` answers and has
   expect(noAcp).toEqual([{ harness: "bub", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false }]);
   const coming = await probeHarnesses({ ...base, bubRuntime: async () => false });
   expect(coming).toEqual([{ harness: "bub", installed: false, noWebTasks: true, loggedIn: false, canBePartner: false, trouble: { kind: "coming" } }]);
+});
+
+// ---------- D1247 (#980): an agent too slow to answer is not one that isn't there ----------
+const SLOW = { code: -1, out: "", timedOut: true };
+const slowHost = (out: Record<string, string>, slow: () => boolean) => {
+  const asked: string[] = [];
+  return {
+    asked,
+    env: {
+      which: (c: string) => (out[c] !== undefined ? `/bin/${c}` : null),
+      exec: async (argv: string[]) => (asked.push(argv.join(" ")), slow() ? SLOW : { code: 0, out: out[argv[0]!.split("/").at(-1)!] ?? "" }),
+      env: { DEEPSEEK_API_KEY: "x" },
+      home: "/h",
+      read: () => undefined,
+      exists: () => false,
+      dangling: () => false,
+      uid: () => 1000,
+    },
+  };
+};
+
+test("D1247: too slow once is asked again at once; the second answer is the answer", async () => {
+  let n = 0;
+  const h = slowHost({ dsh: "0.2.2-rc.1" }, () => n++ === 0);
+  expect(await probeHarnesses({ ...h.env, dataDir: "/d", only: ["deepseek-harness"] })).toMatchObject([{ installed: true, loggedIn: true, version: "0.2.2-rc.1" }]);
+});
+
+test("D1247: too slow twice: what it last answered stands, through a restart too, and is never kept over", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "ducter-probe-slow-"));
+  let slow = false;
+  const h = slowHost({ claude: '{"loggedIn": true, "email": "a@b.c"}', codex: "Logged in using ChatGPT", dsh: "0.2.2-rc.1" }, () => slow);
+  const only = ["claude-code", "codex", "deepseek-harness"];
+  const good = await probeHarnesses({ ...h.env, dataDir, only, last: agentsLast(dataDir) });
+  expect(good.map((x) => [x.installed, x.loggedIn])).toEqual([[true, true], [true, true], [true, true]]);
+  slow = true;
+  for (let i = 0; i < 2; i++) expect(await probeHarnesses({ ...h.env, dataDir, only, last: agentsLast(dataDir) })).toEqual(good);
+  expect(JSON.parse(readFileSync(join(dataDir, "agents-answered.json"), "utf8"))["claude-code"]).toMatchObject({ installed: true, loggedIn: true });
+  // Signed out, said in time: that is the answer now.
+  slow = false;
+  const out = slowHost({ claude: '{"loggedIn": false}' }, () => false);
+  expect(await probeHarnesses({ ...out.env, dataDir, only: ["claude-code"], last: agentsLast(dataDir) })).toMatchObject([{ installed: true, loggedIn: false }]);
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+test("D1247: too slow with nothing known before: it is there, signed in as far as its files and keys say", async () => {
+  const h = slowHost({ claude: "", dsh: "", kimi: "" }, () => true);
+  expect(await probeHarnesses({ ...h.env, dataDir: "/d", only: ["claude-code", "deepseek-harness", "kimi"] })).toMatchObject([
+    { harness: "claude-code", installed: true, loggedIn: false },
+    { harness: "deepseek-harness", installed: true, loggedIn: true },
+    { harness: "kimi", installed: true, loggedIn: false },
+  ]);
+  expect(await signedInNow("claude-code", { ...h.env, dataDir: "/d" })).toBe("unknown");
 });

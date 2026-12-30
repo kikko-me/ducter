@@ -44,6 +44,7 @@ import { envGet } from "@ducter/protocol/src/os-env.ts";
 import { piOwnCommand } from "@ducter/protocol/src/pi.ts";
 import { dshCredentialKey as ownDshKey, dshCredentialsFile, dshModel, dshOwnBin, dshOwnSignIns } from "@ducter/protocol/src/dsh.ts";
 import { killTree } from "@ducter/protocol/src/which.ts";
+import { markSlowStart } from "@ducter/protocol/src/start-again.ts";
 
 export type { HarnessId };
 
@@ -1192,7 +1193,14 @@ function modelFor(h: HarnessId, model: string | undefined, dshAccount = false): 
 /** D782: how long one catalog read may take (a cold start with many plugins). */
 export const INVENTORY_MS = 60_000;
 
+/** D1247: a start that ran out of time is marked as that, whichever runtime it was and however OAR said it. */
 export function createOarHarnessPort(opts: OarPortOptions = {}): HarnessPort {
+  const port = oarPort(opts);
+  const start = port.start.bind(port);
+  port.start = (spec) => start(spec).catch((err) => Promise.reject(markSlowStart(err)));
+  return port;
+}
+function oarPort(opts: OarPortOptions): HarnessPort {
   const dataDir = opts.dataDir ?? process.env.DUCTER_DATA_DIR ?? join(homedir(), ".ducter");
   const load = opts.loadRuntime ?? ((h, v) => defaultLoader(h, v, opts.community, { dataDir, ...(opts.compiled === undefined ? {} : { compiled: opts.compiled }), ...(opts.execPath ? { execPath: opts.execPath } : {}) }));
   // D352: each listed model's window as the last listing gave it ("<harness> <model>").

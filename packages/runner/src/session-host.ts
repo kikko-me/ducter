@@ -4,6 +4,8 @@
 import { isNotNow, NO_SESSION, SessionGoneError, spanText, stepsText, type HarnessEvent, type HarnessPort, type HarnessSession, type OwnCommands, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import type { AcpSession } from "./acp.ts";
 import { startBefore, startDeadlineMs } from "./open-wait.ts";
+import { isSlowStart } from "@ducter/protocol/src/start-again.ts";
+import { pressureNow } from "@ducter/protocol/src/pressure.ts";
 import { basename, join } from "node:path";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 
@@ -266,7 +268,10 @@ export function createSessionHost(o: SessionHostOptions): SessionHost {
           void late.close().catch(() => {});
         });
       } catch (err) {
-        o.log?.(`session start (${what}) failed after ${spanText(now() - t0)}: ${String(err instanceof Error ? err.message : err).slice(0, 300)}`);
+        // D1247: out of time says what this computer was short of; its words may hold a path, and add nothing.
+        const slow = isSlowStart(err);
+        const short = slow ? pressureNow() : undefined;
+        o.log?.(`session start (${what}) failed after ${spanText(now() - t0)}: ${slow ? `it didn't start in time${short ? ` (${short})` : ""}` : String(err instanceof Error ? err.message : err).slice(0, 300)}`);
         throw err;
       } finally {
         opening.delete(mine);

@@ -118,6 +118,8 @@ import { detect, inYourLanguages, langName, languageOfTexts, normalizeTag, words
 import { clockWords, NO_WORDS_YET, said } from "./words.ts";
 import { limitHit, mergeLimits } from "../../protocol/src/limit-hit.ts";
 import { isConnectCode, redactWith } from "../../protocol/src/redact.ts";
+import { isSlowStart, isStartLeft, slowStartLine, startAgain, START_TRIES } from "../../protocol/src/start-again.ts";
+import { pressureNow } from "../../protocol/src/pressure.ts";
 import type { SpineStore } from "../../protocol/src/internal.ts";
 import { autoRecall, renderRecall } from "./spine/recall.ts";
 import type { CutOptions } from "./spine/segment.ts";
@@ -144,6 +146,9 @@ export interface PartnerOptions {
   ackWaitMs?: number; // how long the task_open handler waits for the streamed ack text, default 250
   settleMs?: number; // a turn woken only by reports/timers waits this long for more, default 1500
   onError?: (err: unknown) => void;
+  /** D1247: the clock a start's own time is told by, and what the computer is short of (tests). */
+  startNow?: () => number;
+  pressure?: () => string | undefined;
   prewarm?: boolean; // start/resume the session at creation, default true
   /** D312: its own folder (session state, Bridge mark); default <dataDir>/partner, another partner's <dataDir>/partners/<id>. */
   dir?: string;
@@ -1331,7 +1336,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   /** D1219: what a report showed that the partner sent back without a word: it comes with the task's next report. */
   const heldBack = new Map<string, { media: MediaRef[]; ui: RichUi[] }>();
-  let warming: Promise<void> | null = null; // pre-start of the session at boot
+  let warming: Promise<unknown> | null = null; // pre-start of the session at boot
   let unseeded = false; // the live session was started fresh and has not had its seed yet
   const jobs = new Map<string, Job>(); // taskId -> job
   const stats: PartnerHandle["stats"] = { turns: 0, freshStarts: 0, resumes: 0 };
@@ -2332,6 +2337,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     core.activity?.set({ step, since: shown.since, stepSince: new Date(now()).toISOString(), ...(about ? { about } : {}), ...(source ? { source } : {}) });
   };
 
+  /** D1247: whoever waits sees that its agent is still being started: thinking, about that agent (an older client says only that it thinks). */
+  function showStarting() {
+    if (!shown || shown.step !== "thinking") return;
+    shown = { since: shown.since, step: "thinking", ...(startingAgain ? { about: startingAgain } : {}) };
+    core.activity?.set({ step: "thinking", since: shown.since, stepSince: new Date(now()).toISOString(), ...(startingAgain ? { about: startingAgain } : {}) });
+  }
+
   // ---------- harness events ----------
   const onHarnessEvent = (ev: HarnessEvent) => {
     if (ev.role === "assistant" && ev.text) contextTokens += estTokens(ev.text);
@@ -2609,9 +2621,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     logSession({ event: "harness_compacted", harness: partnerRun().harness, ...(lastSessionId ? { sessionId: lastSessionId } : {}), contextTokens, ...(raw.outcome ? { outcome: raw.outcome } : {}), ...(raw.trigger ? { trigger: raw.trigger } : {}) });
     if (raw.outcome === undefined || raw.outcome === "completed") harnessCompacted = true;
   }
-  async function startSession(resumeSessionId?: string): Promise<void> {
+  /** D1247: the agent being started again now, by name: its first start ran out of time. */
+  let startingAgain: string | undefined;
+  /** `tries`: how often it is started when it runs out of time (D1247). */
+  async function startSession(resumeSessionId?: string, tries = START_TRIES): Promise<void> {
     const run = partnerRun();
-    const s = await runner.harness.start({
+    const key = JSON.stringify(run);
+    const open = () => runner.harness.start({
       harness: run.harness,
       ...(run.model ? { model: run.model } : {}),
       ...(run.effort ? { effort: run.effort } : {}),
@@ -2634,6 +2650,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       contextWindow,
       harnessCompactAt,
       ...(resumeSessionId ? { resumeSessionId } : {}),
+    });
+    const s = await startAgain(open, {
+      tries,
+      ...(opts.startNow ? { now: opts.startNow } : {}),
+      wanted: () => !closed && JSON.stringify(partnerRun()) === key, // another agent or model chosen meanwhile is started instead, at once
+      slow: (t) => {
+        console.log(`[partner] ${slowStartLine(harnessName(run.harness), t, (opts.pressure ?? pressureNow)())}`);
+        if (t.again) (startingAgain = harnessName(run.harness)), showStarting();
+      },
+      late: (late) => void late.close().catch(() => {}),
+    }).finally(() => {
+      if (startingAgain) (startingAgain = undefined), showStarting();
     });
     session = s;
     liveHarness = run.harness;
@@ -2690,10 +2718,20 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   /** Returns true when the session is fresh (needs the projection seed). */
   async function ensureSession(): Promise<boolean> {
+    for (;;)
+      try {
+        return await sessionNow();
+      } catch (err) {
+        if (!isStartLeft(err) || closed) throw err; // D1247: what it thinks with changed while the last one was slow to start: that one now
+      }
+  }
+  async function sessionNow(): Promise<boolean> {
     if (opts.ready) await opts.ready.catch(() => {});
     if (warming) {
-      await warming;
+      const waited = Bun.peek.status(warming) === "pending";
+      const slow = await warming;
       warming = null;
+      if (slow && waited) throw slow; // D1247: this turn waited through all its tries: never as many again
     }
     if (session && liveHarness && staleHarnesses.delete(liveHarness)) {
       const wasUnseeded = unseeded;
@@ -2731,16 +2769,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       await recut();
       return true;
     }
+    let left = START_TRIES;
     if (!session && warm && canResume()) {
       try {
-        await startSession(lastSessionId);
+        await startSession(lastSessionId, START_TRIES - 1);
         stats.resumes++;
         return false;
       } catch (err) {
+        if (isStartLeft(err)) throw err;
         onError(err);
+        if (isSlowStart(err)) left = 1;
       }
     }
-    await startSession();
+    await startSession(undefined, left);
     stats.freshStarts++;
     return true;
   }
@@ -3233,14 +3274,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       shown = { since: at, step: "web" };
       core.activity.set({ step: "web", since: at, stepSince: at });
     }
+    if (startingAgain) showStarting(); // begun before they wrote
     let fresh: boolean;
     try {
       fresh = await ensureSession();
     } catch (err) {
       // D435: the agent wouldn't even start (signed out under us, gone): held like a failed turn.
+      if (isStartLeft(err)) return endWaiting(), undefined; // D1247: Ducter is closing: the next one answers it
       if (!holdable()) throw err;
       onError(err);
       endWaiting();
+      // D1247: its computer was too slow to start it: nothing is wrong with the AI, and its words say nothing more.
+      if (isSlowStart(err)) return { partway: false, again: true, hit: hitOf(partnerRun().harness, { failed: { failure: "slow" } }) };
       // OAR's RuntimeFailureError says why the open was refused (the sign-in, the model) as a failed turn would.
       const e = err as { message?: string; failure?: string; status?: number };
       return { partway: false, again: true, hit: hitOf(partnerRun().harness, { failed: { ...(e.failure ? { failure: e.failure } : {}), ...(e.status ? { status: e.status } : {}), reason: String(e.message ?? err) } }) };
@@ -3493,7 +3538,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const waitedWords = (t: AiTrouble, lang: LangTag) => (t.minutes ? said(lang, t.minutes === 1 ? "waitedOne" : "waited", { n: t.minutes }) : said(lang, "waitedLong"));
   /** D1224: what went wrong and the one thing to do. */
   const whyWords = (t: AiTrouble, from: HarnessId, lang: LangTag): string => {
-    const whys = { auth: t.provider ? "whyKey" : "whySignIn", balance: "whyBalance", model: t.model ? "whyModel" : "whyNoModel", refused: "whyRefused", unreachable: "whyUnreachable", silent: "whySilent" } as const;
+    const whys = { auth: t.provider ? "whyKey" : "whySignIn", balance: "whyBalance", model: t.model ? "whyModel" : "whyNoModel", refused: "whyRefused", unreachable: "whyUnreachable", silent: "whySilent", slow: "whySlow" } as const;
     return said(lang, whys[t.kind], { provider: whose(t, from, lang), model: t.model ?? "", waited: waitedWords(t, lang) });
   };
   const heldWords = (h: NonNullable<ReturnType<NonNullable<CoreApi["brainHold"]>["now"]>>): string => {
@@ -3506,7 +3551,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (h.why === "rate_limited") return said(lang, "waitFreeMinute", fv);
       return said(lang, h.to ? "heldFreeDay" : "waitFreeDay", fv);
     }
-    if (h.trouble) return said(lang, h.to ? "whyHeld" : h.trouble.kind === "silent" ? "whyOnce" : "whyWait", { ...vars, why: whyWords(h.trouble, h.from, lang) });
+    if (h.trouble) return said(lang, h.to ? "whyHeld" : h.trouble.kind === "silent" ? "whyOnce" : h.trouble.kind === "slow" ? "whySoon" : "whyWait", { ...vars, why: whyWords(h.trouble, h.from, lang) });
     if (h.to) return said(lang, h.why === "quota" ? (h.resetKnown ? "heldQuota" : "heldQuotaSoon") : h.why === "rate_limited" ? "heldThrottle" : "heldError", vars);
     return said(lang, h.why === "quota" ? (h.resetKnown ? "waitQuota" : "waitQuotaSoon") : h.why === "rate_limited" ? "waitThrottle" : "waitError", vars);
   };
@@ -9293,7 +9338,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // Start (or resume) the session at boot, so the first message does not pay for process
   // start-up and the MCP handshake (measured live: ~5-7 s of a 15 s first ack).
   if (opts.prewarm ?? true) {
-    warming = (async () => {
+    warming = (async (): Promise<unknown> => {
+      let left = START_TRIES;
       try {
         await opts.ready?.catch(() => {});
         const warm = lastActivity > 0 && now() - lastActivity <= idleColdMs();
@@ -9304,19 +9350,23 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
         if (warm && canResume()) {
           try {
-            await startSession(lastSessionId);
+            await startSession(lastSessionId, START_TRIES - 1);
             stats.resumes++;
             return;
           } catch (err) {
+            if (isStartLeft(err)) throw err;
             onError(err);
+            if (isSlowStart(err)) left = 1;
           }
         }
-        await startSession();
+        await startSession(undefined, left);
         stats.freshStarts++;
         unseeded = true;
       } catch (err) {
-        onError(err);
         session = null;
+        if (isStartLeft(err)) return; // closed, or another agent chosen: the next turn starts that one
+        onError(err);
+        if (isSlowStart(err)) return err;
       }
     })();
   }

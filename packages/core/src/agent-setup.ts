@@ -101,7 +101,7 @@ export interface AgentSetupSys {
   platform: string;
   arch: string;
   download(url: string, onProgress?: (pct: number) => void): Promise<Uint8Array>;
-  run(argv: string[], o: { env: Record<string, string>; timeoutMs: number }): Promise<{ code: number; out: string }>;
+  run(argv: string[], o: { env: Record<string, string>; timeoutMs: number }): Promise<{ code: number; out: string; timedOut?: boolean }>;
   spawn(argv: string[], env: Record<string, string>): LoginProc;
   which(cmd: string): string | null;
   /** The environment an agent's command runs with (the doctor's probeEnv: allowlisted, never Ducter's keys). */
@@ -436,8 +436,11 @@ export function createAgentSetup(o: {
     // D1015: pi is started with the tools Node named in its command (no launcher).
     const own = h === "pi" && sys.platform !== "win32";
     const bin = launched ? dshLauncher(o.dataDir) : join(nodeBin, cmd);
-    const v = await sys.run([...(own ? [join(nodeBin, "node")] : []), bin, "--version"], { env, timeoutMs: 15_000 }).catch(() => ({ code: -1, out: "" }));
-    if (v.code === 0 && versionIn(v.out)) return undefined;
+    const ask = (timeoutMs: number) => sys.run([...(own ? [join(nodeBin, "node")] : []), bin, "--version"], { env, timeoutMs }).catch(() => ({ code: -1, out: "", timedOut: false as boolean | undefined }));
+    // D1247: too slow to say its version, twice: it is there, and nothing says it is broken.
+    let v = await ask(15_000);
+    if (v.timedOut) v = await ask(60_000);
+    if (v.timedOut || (v.code === 0 && versionIn(v.out))) return undefined;
     // Its entry is `#!/usr/bin/env node`: the first `node` on that PATH (the launcher, and pi: Ducter's own).
     const need = nodeFloor(read(join(nodeDir, "lib", "node_modules", ...pkg.split("/"), "package.json")));
     const node = launched || own ? join(nodeBin, "node") : dirs.map((d) => join(d, "node")).find((p) => exists(p));
@@ -912,11 +915,12 @@ export function realAgentSetupSys(o: { platform: string; arch: string; which: (c
     async run(argv, { env, timeoutMs }) {
       try {
         const p = spawnNow(argv, { env, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-        const timer = setTimeout(() => p.kill(), timeoutMs);
+        let timedOut = false;
+        const timer = setTimeout(() => ((timedOut = true), p.kill()), timeoutMs);
         const [a, b] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
         const code = await p.exited;
         clearTimeout(timer);
-        return { code: p.signalCode ? -1 : code, out: `${a}\n${b}` };
+        return { code: p.signalCode ? -1 : code, out: `${a}\n${b}`, ...(timedOut ? { timedOut } : {}) };
       } catch (e) {
         return { code: -1, out: String((e as Error)?.message ?? e) };
       }

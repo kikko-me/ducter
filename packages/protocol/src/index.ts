@@ -3424,6 +3424,7 @@ export interface PartnerActivity {
    * D425: the step's object in the person's own words, when they already know it: the task's
    * title (checking_task, messaging_task, opening_task), the question of a quick web look (web).
    * Never a tool's name, a path, or what was read. Older clients ignore it.
+   * D1247: with `thinking`, the agent's name: its first start ran out of time and it is still starting.
    */
   about?: string;
   /** D425: where a `looking` step looks, named without what it finds. */

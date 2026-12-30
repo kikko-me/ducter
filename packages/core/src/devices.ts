@@ -20,7 +20,7 @@ import { claudeBridgeSockets, claudeInChromeConnected, claudeInChromeInstalled, 
 import { deviceForm, type DeviceAuth } from "./auth.ts";
 import type { Workers } from "./workers.ts";
 import { pairFragment, type DeviceVia, type HomeKey, type ReachWay } from "@ducter/protocol/src/reach.ts";
-import { dimRuntimeAvailable, probeHarnesses } from "./harness-probe.ts";
+import { agentsLast, dimRuntimeAvailable, probeHarnesses } from "./harness-probe.ts";
 import { probeAccounts, realEnvExec, withAccounts, type EnvExec } from "./accounts.ts";
 import type { BrowserSetup } from "./browser/index.ts";
 import { cuaDriverBin, spawnNow, whichNow } from "@ducter/protocol/src/which.ts";
@@ -32,7 +32,7 @@ export type PairCodeFrame = Extract<ServerFrame, { t: "pair_code" }>;
 export type RenameResult = Extract<ServerFrame, { t: "rename_result" }>;
 export type DisconnectResult = Extract<ServerFrame, { t: "disconnect_result" }>;
 
-export type Exec = (argv: string[], timeoutMs?: number) => Promise<{ code: number; out: string }>;
+export type Exec = (argv: string[], timeoutMs?: number) => Promise<{ code: number; out: string; timedOut?: boolean }>;
 
 /** The browser driver on this machine: its version, or why there is none. */
 export type CuaProbe = () => Promise<{ version: string } | { missing: string }>;
@@ -173,10 +173,11 @@ export const defaultExec: Exec = async (argv, timeoutMs = 15_000) => {
     // process started with (research/132), so an agent Ducter put in its own tools folder while a
     // service ran (hel's Claude Code) read as installed (whichNow) and never answered: 未登录 forever.
     const p = spawnNow(argv, { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: process.env });
-    const timer = setTimeout(() => p.kill(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => ((timedOut = true), p.kill()), timeoutMs);
     const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     clearTimeout(timer);
-    return { code, out: [out.trim(), err.trim()].filter(Boolean).join("\n") };
+    return { code, out: [out.trim(), err.trim()].filter(Boolean).join("\n"), ...(timedOut ? { timedOut } : {}) };
   } catch {
     return { code: -1, out: "" };
   }
@@ -363,6 +364,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
   const host = thisComputer(o.hostname);
   const hostAlias = thisHost(o.hostname);
 
+  const last = agentsLast(o.dataDir);
   const probes: DeviceProbes = {
     cua: o.probes?.cua ?? defaultCuaProbe(env, exec, which, o.dataDir),
     native: o.probes?.native ?? defaultNativeProbe(env, which),
@@ -373,7 +375,7 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
       o.probes?.harnesses ??
       (async () => {
         // D820: who is signed in (the home's own rows), and each agent's extra accounts after it.
-        const rows = (await probeHarnesses({ exec, which, env, dataDir: o.dataDir, who: true, ...(o.piBundled ? { piBundled: o.piBundled } : {}), dimRuntime: dimRuntimeAvailable })).filter((h) => (h.harness === "pi" ? h.loggedIn : true));
+        const rows = (await probeHarnesses({ exec, which, env, dataDir: o.dataDir, who: true, last, ...(o.piBundled ? { piBundled: o.piBundled } : {}), dimRuntime: dimRuntimeAvailable })).filter((h) => (h.harness === "pi" ? h.loggedIn : true));
         return withAccounts(rows, await probeAccounts({ dataDir: o.dataDir, rows, exec: o.envExec ?? realEnvExec, env }).catch(() => []));
       }),
     kind: o.probes?.kind ?? (() => localDeviceKind(exec)),
