@@ -549,7 +549,11 @@ async function life(seed: number) {
     await flush();
     const s = h.check.state("t1");
     for (const c of h.cards()) if (h.core.decisions.isPending(c.decisionId) && rnd() < 0.3) (dead = false), h.core.decisions.decide(c.decisionId, "go");
-    still = turn || s.rest === "asked" || h.pieces.of("t1").pieces.every((p) => p.state === "closed") ? 0 : still + step;
+    // It said it is done: right only when somebody made each thing that is left, now or once, or it was asked about it twice.
+    const told = (id: string) => h.core.log.read({ kinds: ["piece_check"], limit: 500 }).filter((e) => ((b) => b.act === "told" && b.piece === id)(e.body as Bodies["piece_check"])).length;
+    if (s.rest === "given") expect(h.pieces.of("t1").pieces.filter((p) => p.state !== "closed" && !p.once && told(p.id) < 2)).toEqual([]);
+    if (s.rest === "given" && x > 0.8) break; // the person takes it from here
+    still = turn || s.rest === "asked" || s.rest === "given" || h.pieces.of("t1").pieces.every((p) => p.state === "closed") ? 0 : still + step;
     worst = Math.max(worst, still);
   }
   return { worst, left: h.pieces.of("t1").pieces.filter((p) => p.state !== "closed").length, cards: h.cards().length, sent: h.sent.length };
@@ -1140,6 +1144,8 @@ test("its AI is out: a thing nobody has begun goes to the other one, as any new 
   x.room.codex = 0.9;
   h.rest("n2");
   await h.go(6 * HOUR, 5 * MIN);
+  h.rest("t1"); // its AI came back meanwhile, and it ends a turn
+  await h.go(20 * MIN);
   const back = h.sent.find((s) => s.taskId === "t1" && s.text.includes("made by another session"));
   expect(back?.text).toContain("“Search”");
 });
@@ -1561,4 +1567,31 @@ test("a trip of eight: the list is there once it has looked, a card and a wait h
   h.run("t1");
   person(h, "Add a day in Nara.");
   expect(h.check.state("t1").rest).toBe("working");
+});
+
+test("a done report covers what was made once and opened again before it, and what it was asked about twice; never a thing nobody made, nor what came after it", async () => {
+  const h = await boot();
+  await listed(h);
+  const set = (n: number, state: "open" | "made") => h.say("pieces", "t1", { by: "read", changes: [{ id: `p${n}`, state }] }, "system");
+  const done = async () => (h.report("t1", "all of it is there", "done"), h.rest("t1"), await h.go(STOP_MS + 2 * MIN));
+  for (let n = 1; n <= 6; n++) set(n, "made");
+  await h.go(MIN);
+  set(2, "open"); // the person wants it another way; the report says done and doesn't name it
+  await h.go(MIN);
+  await done();
+  expect([h.check.state("t1").rest, h.sent.length]).toEqual(["given", 0]);
+  set(3, "open"); // somebody finds it broken after that
+  await h.go(STOP_MS + 2 * MIN);
+  expect([h.sent.length, h.sent[0]?.text.includes(NAMES[2]!)]).toEqual([1, true]);
+  h.run("t1");
+  set(3, "made");
+  h.pieces.give("t1", [{ name: "Print" }, { name: "Fonts" }]);
+  await done();
+  expect([h.sent.length, h.sent[1]?.text.includes("Print")]).toEqual([2, true]); // nobody ever made it
+  h.run("t1");
+  await done();
+  expect([h.sent.length, h.sent[2]?.text.includes("Fonts")]).toEqual([3, true]); // the next one, not Print again
+  for (let i = 0; i < 30 && h.check.state("t1").rest !== "given"; i++) h.run("t1"), await done(); // four an hour at most
+  const about = (name: string) => h.sent.filter((s) => s.text.includes(`“${name}”`)).length;
+  expect([about("Print"), about("Fonts"), h.check.state("t1").rest]).toEqual([2, 2, "given"]); // asked twice about each, it says done
 });

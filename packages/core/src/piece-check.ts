@@ -219,13 +219,17 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   const rested = new Map<string, number>();
   /** Its turns, begin and end: how long it was at it, for hours it waited for an answer or a file aren't hours without a result. */
   const turns = new Map<string, { from: number; to?: number }[]>();
-  /** Its maker reported all of it done, and no turn has begun since. */
-  const claimed = new Set<string>();
+  /** When its maker reported all of it done, with no turn begun since. */
+  const claimed = new Map<string, number>();
   /** When anything last came from a session: how it is known to move. Unknown after a start: from then on. */
   const sign = new Map<string, number>();
   const upSince = clock.now();
+  /** Words were just said to it: they are on their way in, and open its turn themselves. */
+  const spoke = new Map<string, number>();
   /** When a thing was last said to be made. */
   const madeAt = new Map<string, number>();
+  /** When a thing was last said to be left, or under way. Ducter naming it says neither. */
+  const openAt = new Map<string, number>();
 
   /** The count starts over when a thing is made or finished that never was before, or the person says whether it goes on. */
   const movedOf = (taskId: string) => `${pieces.of(taskId).movedAt ?? ""}:${pieces.wants(taskId).seq}`;
@@ -271,11 +275,14 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       wasAtWork.set(b.taskId, atWork(b));
     } else if (e.kind === "report") {
       const b = e.body as Bodies["report"];
-      if (b.state === "done") claimed.add(b.taskId);
+      if (b.state === "done") claimed.set(b.taskId, Date.parse(e.ts));
       else claimed.delete(b.taskId);
     } else if (e.kind === "pieces") {
       const b = e.body as Bodies["pieces"];
-      for (const c of b.changes) if (c.state === "made") madeAt.set(`${b.taskId}:${c.id}`, Date.parse(e.ts));
+      for (const c of b.changes) {
+        const at = c.state === "made" ? madeAt : c.state === "open" || (c.state === "doing" && b.by !== "ducter") ? openAt : undefined;
+        at?.set(`${b.taskId}:${c.id}`, Date.parse(e.ts));
+      }
     } else if (e.kind === "waiter") {
       const b = e.body as Bodies["waiter"];
       if (b.state === "fired" && b.taskId && b.wakes === "task" && !b.check && !b.event) rang.set(b.taskId, [...(rang.get(b.taskId) ?? []).slice(-20), Date.parse(e.ts)]);
@@ -314,8 +321,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const all = pieces.of(taskId).pieces;
     const by = (s: Piece["state"]) => all.filter((p) => p.state === s);
     const list = [...by("doing").filter((p) => !elsewhere(taskId, p)).sort((a, b) => (b.heard ?? "").localeCompare(a.heard ?? "")), ...readyPieces(all), ...by("made").filter((p) => !lookedAfter(taskId, p)), ...by("failed").sort((a, b) => a.tries - b.tries)];
-    // One that waits for something from outside comes after all that don't.
-    if (list.some((p) => !p.waits)) list.push(...list.splice(0).sort((a, b) => Number(!!a.waits) - Number(!!b.waits)));
+    // One that waits for something from outside comes after all that don't, and what "done" covers after what it doesn't.
+    for (const last of [(p: Piece) => !!p.waits, (p: Piece) => covers(taskId, p)]) list.sort((a, b) => Number(last(a)) - Number(last(b)));
     // Told once already and still there: another one that can go on comes first. What nothing could start comes last.
     const { told, stuck } = tried(taskId);
     // It waits for something: what it was on is what waits.
@@ -330,6 +337,15 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       told: new Set(since(taskId).flatMap((a) => (a.act === "told" && (a.heard || a.at >= asked) ? (a.piece ?? []) : []))),
       stuck: new Set((acts.get(taskId) ?? []).flatMap((a) => (a.act === "stuck" && a.at > from ? (a.piece ?? []) : []))),
     };
+  };
+
+  /** What its maker's "done" covers though the report doesn't name it: a thing made once and opened again before that
+   *  report, or one it was asked about twice and still says done (once isn't enough: many report each thing as done). Not one nobody ever made, and not one that failed or that
+   *  somebody's look found wanting since. */
+  const covers = (taskId: string, p: Piece, at = claimed.get(taskId)) => {
+    const key = `${taskId}:${p.id}`;
+    if (at === undefined || p.state === "failed" || (openAt.get(key) ?? 0) >= at) return false;
+    return (p.state === "open" && madeAt.has(key)) || (acts.get(taskId) ?? []).filter((a) => a.act === "told" && a.heard && a.piece === p.id && a.at > (openAt.get(key) ?? 0) && a.at < at).length >= 2;
   };
 
   function stand(taskId: string): ReturnType<PieceCheck["state"]> {
@@ -371,7 +387,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     if (ends.length) return { rest: "waiting", ...p, until: Math.min(...ends) };
     // It said all of it is done, and nothing on the list is left to do: it lies with the person, looked at by somebody
     // else or not. Eight of eight such stops were theirs when this was replayed on real work (one-work.md §21).
-    if (claimed.has(taskId) && all.every((x) => x.state === "made" || !isOpen(x))) return { rest: "given", ...p };
+    if (claimed.has(taskId) && all.every((x) => x.state === "made" || !isOpen(x) || covers(taskId, x))) return { rest: "given", ...p };
     return { rest: "stopped", ...p };
   }
   const state = (taskId: string) => ((s) => (s.rest === "asked" || open(taskId).length ? s : { rest: "over" as const }))(stand(taskId));
@@ -447,7 +463,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     if (mute && pieces.unread(taskId)) {
       // read below
     } else if (s.rest !== "stopped" && s.rest !== "round") return (s.rest === "waiting" || s.rest === "held") && s.until ? plan(taskId, Math.max(MIN, s.until - clock.now())) : undefined;
-    const stood = clock.now() - (rested.get(taskId) ?? 0);
+    const stood = clock.now() - Math.max(rested.get(taskId) ?? 0, spoke.get(taskId) ?? 0);
     if (s.rest === "stopped" && stood < STOP_MS) return plan(taskId, STOP_MS - stood);
     // The record first: what it said when it stopped may close a thing, or name the next.
     const unread = await pieces.fresh(taskId);
@@ -719,6 +735,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const taskId = (e.body as { taskId?: string } | undefined)?.taskId;
     if (!taskId) return;
     if (e.origin === "task" || e.kind === "task_event" || e.kind === "task_state") sign.set(taskId, clock.now());
+    if (e.kind === "task_event" && (e.body as Bodies["task_event"]).role === "user") spoke.set(taskId, clock.now());
     if (e.kind === "pieces" && (e.body as Bodies["pieces"]).list === "shown") load(taskId);
     if (e.kind === "pieces") settle(taskId);
     const whole = pieces.isShown(taskId) ? taskId : pieces.under(taskId)?.taskId;
