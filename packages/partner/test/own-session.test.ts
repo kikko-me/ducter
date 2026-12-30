@@ -59,7 +59,8 @@ const call = async (fc: ReturnType<typeof fakeCore>, name: string, args: object)
 test("found by the newest Claude Code session, carried on with the person's words, its line the task's ack", async () => {
   let found: R | undefined;
   let went: R | undefined;
-  const { fc, partner, user, adopted } = setup(async (_i, s) => {
+  const { fc, partner, user, adopted } = setup(async (i, s) => {
+    if (i.includes("so it wasn't shown")) return s.end(); // D1250: asked once what of it was owed
     found = await call(fc, "own_session_find", { agent: "claude-code" });
     // A line written before the call (haiku did): it becomes the carried-on task's ack.
     s.say("我接着做你在 Claude Code 里改的 compaction 阈值，把测试补上。");

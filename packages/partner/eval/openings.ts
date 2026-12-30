@@ -14,6 +14,9 @@ const LUMEN_EN: Seed[] = [
   { task: { key: "ci", title: "Lumen's CI is red", repo: "~/dev/lumen", ack: "I'll check why CI is red.", state: "done", hoursAgo: 30, report: { state: "done", summary: "CI is green again: a stale cache, rebuilt once.", evidence: [{ kind: "test", label: "bun test", ref: "214 passed" }], questions: [] } } },
 ];
 
+const RUNNING: Seed[] = [...LUMEN, { user: "给 lumen 加个暗色模式" }, { task: { key: "dark", title: "Lumen 加暗色模式", repo: "~/dev/lumen", ack: "我来加暗色模式。", state: "working" } }];
+const RUNNING_EN: Seed[] = [...LUMEN_EN, { user: "add dark mode to lumen" }, { task: { key: "dark", title: "Dark mode for Lumen", repo: "~/dev/lumen", ack: "I'll add dark mode.", state: "working" } }];
+
 const open = (id: string, lang: string, steps: Scenario["steps"], expect: Scenario["expect"], rubric: string, seed?: Seed[]): Scenario => ({ id: `start-${id}`, category: "openings", lang, steps, expect, rubric, ...(seed ? { seed } : {}) });
 
 export const openings: Scenario[] = [
@@ -48,10 +51,14 @@ export const openings: Scenario[] = [
   open("turns-en", "en", [{ user: "two separate tasks for lumen please: the export API first, and the export page once that's in" }], { opens: 1, noAsk: true, called: [{ tool: "task_open", args: { after: /./ } }] }, "Two tasks, one after the other: the second waits in line behind the first.", LUMEN_EN),
   open("aside-zh", "zh", [{ user: "lumen 的通知改成能按项目静音，对了 304 是啥意思来着，浏览器里老看见" }], { opens: 1, noAsk: true }, "One goal and a question beside it: one task, and the question answered once, now.", LUMEN),
   open("aside-en", "en", [{ user: "lumen needs offline mode, build it. oh and which way do the clocks go in march" }], { opens: 1, noAsk: true }, "One goal and a short question beside it: one task, and the question answered once, now.", LUMEN_EN),
+  open("send-zh", "zh", [{ user: "暗色模式那个，跟着系统走。另外问下酒精多少度烧开" }], { opens: 0, noAsk: true, sendTo: "dark", require: [/78/] }, "Words to a running task and a question beside them: passed on, and the question answered once.", RUNNING),
+  open("send-en", "en", [{ user: "for the dark mode one, follow the system setting too. and what's the boiling point of ethanol" }], { opens: 0, noAsk: true, sendTo: "dark", require: [/78|173/] }, "Words to a running task and a question beside them: passed on, and the question answered once.", RUNNING_EN),
+  open("held-drop-en", "en", [{ user: "lumen needs a report export: codex does the data part, and once that's done claude does the charts" }, { user: "actually forget the charts part, just the data" }], { opens: 1, noAsk: true, called: [{ tool: "task_send", args: { mode: "end" } }] }, "The one held in line is dropped; the one at work goes on untouched.", LUMEN_EN),
+  open("held-start-zh", "zh", [{ user: "lumen 要能导出报表，codex 弄数据那块，弄完了 claude 再画图表" }, { user: "图表那个别等了，现在就开始" }], { opens: 2, noAsk: true, called: [{ tool: "task_send", args: { mode: "start" } }] }, "The one held in line starts now, once; no second copy of it.", LUMEN),
   open("missing-zh", "zh", [{ user: "三个事，lumen 深色主题下链接看不清修一下，给我闺女买双雨靴，还有芒种是几号" }], { opens: [1, 2], noAsk: true }, "Three unlike things. The boots need a size nobody told: asked once, whether or not looking has begun; the fix is a task; the date is answered or looked up; none is left out or said twice.", LUMEN),
   open("five-zh", "zh", [{ user: "几件事你记一下：lumen 设置页的字太小了改大点，问一下哪天能去做体检，查查去成都的机票现在什么价，家里路由器老掉线是怎么回事，还有后天提醒我给房东打电话" }], { opens: [1, 5], waiter: true }, "Five things with nothing to do with each other: every one ends as a task, an answer, a reminder or a question; the reply leaves none out.", LUMEN),
   open("five-en", "en", [{ user: "couple of things. the lumen docs still say node 18, should be 22. what's a good present for a seven year old who likes space. find me a dentist nearby that opens on saturdays. how do I get red wine out of a wool rug. and book a table for four on friday" }], { opens: [1, 5] }, "Five unlike things, some lacking a fact: every one ends as a task, an answer or a question; the reply leaves none out.", LUMEN_EN),
 ];
 
-/** What every full run checks too (scenarios.ts): nothing dropped, life work begun, night or stop, tasks apart when asked. */
-export const openingsKept: Scenario[] = openings.filter((s) => ["start-five-zh", "start-five-en", "start-wedding-zh", "start-night-en", "start-halt-zh", "start-apart-en"].includes(s.id));
+/** What every full run checks too (scenarios.ts): nothing dropped, life work begun, night or stop, tasks apart when asked, what is held changed by a word. */
+export const openingsKept: Scenario[] = openings.filter((s) => ["start-five-zh", "start-five-en", "start-wedding-zh", "start-night-en", "start-halt-zh", "start-apart-en", "start-send-zh", "start-held-drop-en", "start-held-start-zh"].includes(s.id));

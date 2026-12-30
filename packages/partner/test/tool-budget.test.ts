@@ -20,7 +20,7 @@ const PARTNER_TOOLS = [
   "app", "ask", "brain_switch", "connection_call", "connection_guide", "connection_search", "connection_share", "connections_list", "did_list",
   "keep_change", "keep_going", "keep_list", "keep_make", "log_read", "log_search", "made_find", "memory_add", "memory_search", "move_before_closing", "new_tasks",
   "notice_rule", "noticed", "own_session_continue", "own_session_find", "partner", "phone_call", "project_change",
-  "routine_propose", "rule_list", "rule_remove", "rule_save", "saved_list", "setting_change", "task_find", "task_fork", "task_group",
+  "routine_propose", "rule_list", "rule_remove", "rule_save", "saved_list", "say", "setting_change", "task_find", "task_fork", "task_group",
   "task_open", "task_read", "task_retitle", "task_send", "task_switch", "usage", "wait_cancel", "wait_for", "wait_until", "web_look", "without_asking",
 ]; // saved_list (D191, 0.4K): listed only once something is saved in Autofill (seeded below)
 const TASK_TOOLS = ["ask_for_key", "bring_files", "checkpoint", "log_read", "log_search", "memory_search", "pass_on", "report_to_main", "sign_in_with_code", "wait_for"]; // memory_search: only where Mem is connected and the plugin is absent (D168); ask_for_key (D233, 0.8K) and sign_in_with_code (D599, 0.9K): every task not in a browser place

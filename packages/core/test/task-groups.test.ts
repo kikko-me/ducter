@@ -37,7 +37,8 @@ function rig(remoteOf?: (p: Place) => string | undefined) {
     },
   };
   let changes = 0;
-  const make = () => createTaskGroups({ dataDir: dir, tasks, runner: () => runner, ...(remoteOf ? { remoteOf } : {}), now: () => 1_700_000_000_000, changed: () => changes++ });
+  const make = () => createTaskGroups({ dataDir: dir, tasks, runner: () => runner, ...(remoteOf ? { remoteOf } : {}), now: () => 1_700_000_000_000, changed: () => changes++, heldFailed: (_g, _k, e) => failed.push(e) });
+  const failed: string[] = [];
   const g = make();
   const set = (id: string, attention: Attention, extra: Partial<TaskCard> = {}) => {
     Object.assign(cards.get(id)!, { attention, ...extra });
@@ -60,7 +61,7 @@ function rig(remoteOf?: (p: Place) => string | undefined) {
     return { card };
   };
   const heldAt = new Map<string, string | undefined>();
-  return { g, make, cards, opened, set, input, open, runner, changes: () => changes };
+  return { g, make, failed, tasks, cards, opened, set, input, open, runner, changes: () => changes };
 }
 
 test("a split in one repo runs one after another: the later parts are held, not opened", async () => {
@@ -317,4 +318,141 @@ test("D1250: a group Ducter made is the person's once they name it", async () =>
   const id = r.g.list()[0]!.id;
   await r.g.frame({ t: "task_group", op: "rename", groupId: id, name: "Kitchen" });
   expect(r.g.get(id)!.by).toBe("you");
+});
+
+// ---- D1250: what is held is an ordinary task, and nothing that happens to the first one leaves it in silence.
+
+const two = (first?: Place, second?: Place) => {
+  const r = rig();
+  return r.runner.openTask(r.input("A", first)).then((a) => ({ ...r, a, f: r.g.follow("p", a.taskId, r.input("B", second)) as { held: true; key: string; stopped?: true } }));
+};
+const titles = (r: { opened: { title: string }[] }) => r.opened.map((x) => x.title);
+
+test("only a real done starts the next: failed, put down or set aside, it asks", async () => {
+  for (const [how, why] of [["failed", "failed"], ["dropped", "dropped"], ["superseded", "dropped"]] as const) {
+    const r = await two();
+    r.g.onEvent(r.set(r.a.taskId, how));
+    await Bun.sleep(5);
+    expect(titles(r)).toEqual(["A"]);
+    expect(r.g.list()[0]!.stopped).toEqual({ taskId: r.a.taskId, why });
+    expect(r.g.held("p")[0]).toMatchObject({ key: r.f.key, behind: r.a.taskId, stopped: true });
+  }
+  const r = await two();
+  r.g.onEvent(r.set(r.a.taskId, "done"));
+  await Bun.sleep(5);
+  expect(titles(r)).toEqual(["A", "B"]);
+});
+
+test("the first one opened again as another: the held one follows the new one, wherever it is", async () => {
+  for (const filed of [false, true]) {
+    const r = await two();
+    r.set(r.a.taskId, "failed");
+    await r.g.pump();
+    const a2 = await r.runner.openTask(r.input("A2"));
+    if (filed) await r.g.frame({ t: "task_group", op: "make", name: "Mine", taskIds: [a2.taskId] });
+    r.set(r.a.taskId, "superseded");
+    r.g.swap(r.a.taskId, a2.taskId);
+    await r.g.pump();
+    expect(r.g.held("p")).toEqual([{ key: r.f.key, title: "B", behind: a2.taskId }]);
+    expect(r.g.of(a2.taskId)!.members.some((m) => "key" in m)).toBe(true); // seen beside what it waits for
+    expect(r.g.of(a2.taskId)!.stopped).toBeUndefined();
+    expect(titles(r)).toEqual(["A", "A2"]);
+    r.set(a2.taskId, "done");
+    await r.g.pump();
+    expect(titles(r)).toEqual(["A", "A2", "B"]);
+  }
+});
+
+test("the first one failed already: held, and asking at once; one from another partner is refused", async () => {
+  const r = rig();
+  const a = await r.runner.openTask(r.input("A"));
+  r.set(a.taskId, "failed");
+  const f = r.g.follow("p", a.taskId, r.input("B"));
+  expect(f).toMatchObject({ held: true, stopped: true });
+  await Bun.sleep(5); // by itself: nothing else will happen to a task that ended
+  expect(r.g.list()[0]!.stopped).toEqual({ taskId: a.taskId, why: "failed" });
+  expect(() => r.g.follow("q", a.taskId, r.input("C"))).toThrow();
+});
+
+test("the first one taken out or moved: what is held behind it goes with it, and still starts after it", async () => {
+  const r = await two();
+  const only = await r.g.frame({ t: "task_group", op: "remove", groupId: r.g.list()[0]!.id, member: r.a.taskId });
+  expect(only).toMatchObject({ ok: false });
+  const x = await r.runner.openTask(r.input("X"));
+  const y = await r.runner.openTask(r.input("Y"));
+  await r.g.frame({ t: "task_group", op: "make", name: "Mine", taskIds: [x.taskId, y.taskId, r.a.taskId] });
+  expect(r.g.list().map((g) => g.members.length)).toEqual([4]);
+  expect(await r.g.frame({ t: "task_group", op: "remove", groupId: r.g.list()[0]!.id, member: r.a.taskId })).toEqual({ ok: true });
+  expect(r.g.of(r.a.taskId)!.members.length).toBe(2);
+  expect(r.g.held("p")[0]).toMatchObject({ behind: r.a.taskId });
+  const own = await r.g.frame({ t: "task_group", op: "make", name: "Only these", taskIds: [r.a.taskId] });
+  expect(await r.g.frame({ t: "task_group", op: "remove", groupId: (own as { group: { id: string } }).group.id, member: r.a.taskId })).toEqual({ ok: true });
+  expect(r.g.named("p", "Only these")!.members).toEqual([]); // the person's own group stays, and the two go on together
+  expect(r.g.of(r.a.taskId)!.members.length).toBe(2);
+  r.set(r.a.taskId, "done");
+  await r.g.pump();
+  expect(titles(r)).toEqual(["A", "X", "Y", "B"]);
+});
+
+test("the person's word on a held one: dropped, what followed it moves up; started, once, though its turn comes meanwhile", async () => {
+  const r = await two();
+  const c = r.g.follow("p", r.f.key, r.input("C")) as { key: string };
+  expect(r.g.dropHeld("q", r.f.key)).toBeUndefined(); // another partner's
+  expect(r.g.dropHeld("p", r.f.key)).toEqual({ title: "B", next: ["C"] });
+  expect(r.g.held("p")).toEqual([{ key: c.key, title: "C", behind: r.a.taskId }]);
+  expect(r.g.addToHeld("p", c.key, "in blue")).toBe("C");
+  const start = r.g.startHeld("p", c.key);
+  r.set(r.a.taskId, "done");
+  await Promise.all([start, r.g.pump()]);
+  await r.g.pump();
+  expect(titles(r)).toEqual(["A", "C"]);
+  expect(r.failed).toEqual([]); // the line's own look leaves it alone while it starts
+  expect(r.opened[1]!.brief).toContain("in blue");
+  expect(r.opened[1]!.brief).toContain("the person said to start it now");
+  expect(await r.g.startHeld("p", c.key)).toHaveProperty("error");
+});
+
+test("it can't open (its computer is away): it stays held, said once, tried again at the next look", async () => {
+  const r = rig();
+  const failed: string[] = [];
+  let away = true;
+  const g = createTaskGroups({ dataDir: mkdtempSync(join(tmpdir(), "groups-away-")), tasks: r.tasks, runner: () => ({ openTask: (i) => (away ? Promise.reject(new Error("hel is away")) : r.runner.openTask(i)) }), heldFailed: (_g, _k, e) => failed.push(e) });
+  const a = await r.runner.openTask(r.input("A"));
+  g.follow("p", a.taskId, r.input("B"));
+  await Bun.sleep(5);
+  r.set(a.taskId, "done");
+  await g.pump();
+  await g.pump();
+  expect(failed).toEqual(["hel is away"]);
+  expect(g.held("p").length).toBe(1);
+  away = false;
+  await g.pump();
+  expect(titles(r)).toEqual(["A", "B"]);
+});
+
+test("asked again by the same message after a restart: held once", async () => {
+  const r = rig();
+  const a = await r.runner.openTask(r.input("A"));
+  const ask = { ...r.input("B"), goalFrom: { turn: [7] } } as HeldOpen;
+  const one = r.g.follow("p", a.taskId, ask) as { key: string };
+  const again = r.make();
+  expect(again.held("p", [7])).toEqual([{ key: one.key, title: "B", behind: a.taskId }]);
+  expect(again.held("p", [8])).toEqual([]);
+  expect((again.follow("p", a.taskId, ask) as { key: string }).key).toBe(one.key);
+  expect(again.held("p").length).toBe(1);
+  again.follow("p", a.taskId, { ...ask, goalFrom: { turn: [9] } } as HeldOpen); // another message asks for one more
+  expect(again.held("p").length).toBe(2);
+});
+
+test("go on with the next: the one held behind the stopped one, not another in the same folder", async () => {
+  const r = rig();
+  const a = await r.runner.openTask(r.input("A", repo()));
+  const z = await r.runner.openTask(r.input("Z", repo()));
+  r.g.join("p", "G", [a.taskId, z.taskId], "partner");
+  r.g.follow("p", z.taskId, r.input("after Z", repo()));
+  r.g.follow("p", a.taskId, r.input("after A", repo()));
+  r.set(a.taskId, "failed");
+  await r.g.pump();
+  await r.g.frame({ t: "task_group", op: "next", groupId: r.g.list()[0]!.id });
+  expect(titles(r)).toEqual(["A", "Z", "after A"]);
 });

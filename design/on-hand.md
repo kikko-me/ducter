@@ -806,7 +806,8 @@ each part saying where it waits; with nothing on the board and nothing in line, 
 Several tasks that are one piece of work (登录页重做 in three tasks) stand as **one card** in the state
 section of their most urgent part; a stopped line stands in 待你处理 and counts as one thing that needs
 you. The partner makes a group when the person says "把这几件放一起" (`task_group`), and Ducter makes one to hold a task that follows another (below), named
-after the first until the person names it. One goal told in steps is one task (D1250; before, it opened a task per part in line); on the web the selection bar offers **放进一个分组 / Put in a group**.
+after the first until the person names it. One goal told in steps is one task (D1250; before, it opened a task per part in line). What is held goes where the one before it goes
+(moved, taken out), so it is never alone or unseen, and only a real done starts it; on the web the selection bar offers **放进一个分组 / Put in a group**.
 Nothing is filed by hand first. A group shows from two parts; counts stay per task; while finding,
 and in the rail beside an opened task, its tasks are rows of their own.
 

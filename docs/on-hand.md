@@ -529,6 +529,7 @@ A task that builds on another, or that you asked for after it, runs **one after 
 waits **In line** in a group with that one and starts by itself when that one is done, carrying on from
 its work. Tasks that don't need each other run side by side.
 
+- Changed your mind about one that is waiting? Tell your partner: "start the pages now", or "forget the pages".
 - If a part needs you, its question is right inside the card.
 - If a part doesn't work out, the card says so and waits for you: **Try part 2 again**, **Skip it,
   do part 3**, or **Drop the rest**.

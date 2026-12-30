@@ -528,7 +528,8 @@ month of work. They shouldn't have to know which, name a mode, or say how to org
 |---|---|
 | The partner | One goal opens one task with the person's words whole (D1198), at work or at home, "先…然后…最后…" included. It asks only for a fact the work can't begin without. It never splits a goal, never asks how to go about it, never gives it back as a list to do |
 | | Things with nothing to do with each other stay apart, by place. Each ends in the same turn as a task, an answer or a question |
-| | Asked for separate tasks, or told who does which, it does that. One that builds on another, or was asked for after it, waits in line behind it (`task_open` `after`) and starts from its branch |
+| | Asked for separate tasks, or told who does which, it does that. One that builds on another, or was asked for after it, is held behind it (`task_open` `after`) and starts from its branch, only once that one is really done. If that one fails, is put down or is gone, the held one asks; opened again as another task, it follows the new one |
+| | A held task is an ordinary task to the partner: it sees it by id, behind which, and the person's words drop it, start it now or add to it (`task_send`). The same repository on another computer hasn't the first one's unmerged work, so the partner is told to keep it on that computer or say what the other choice means |
 | The task | It gets the person's words and finds the parts and their order itself. Nothing in its brief speaks of size, so a small task carries nothing extra. If the work turns out large, §13's reading of it makes the list, and how to go about large work is sent with that list (D1249), never before |
 | The person | Later words go to the same task. "这个先停一下" stops it; "我先睡了" is the end of their day, and the work goes on. One line says which of the two happened and how to turn it round |
 
@@ -542,11 +543,13 @@ make room, and the list would have had two sources that can disagree. What the o
 **Which of the person's words were lost, and why.** In a message of three unlike things one was dropped in silence in 4 of 11 runs, each time the one that needed a fact from the person first.
 Two causes were Ducter's own: `task_open` answered "your turn is done, call nothing else", and a rule of ours threw away a short line
 after the ack, a real answer among them. Guessing from its length or its question mark lost answers and let filler through ("斯洛文尼亚的
-首都是…" is as short as "好了告诉你"). So nothing is guessed: **the partner says what is owed, and code only carries it.** What their message
-asks besides goes in the ack itself, or in `task_open`'s `also`, which is said once, after the ack; an open that is asked back keeps it owed.
-What is known only later in the turn starts with `[[also]]` (hidden). All other text after an ack is filler and isn't shown. The open's
-answer asks what else the message wanted, or says that their `also` has reached them. A cheap model still forgets now and then, so a turn
-that opened a task and wrote something that wasn't shown is asked once, unseen, whether any of it was owed; it says that part, or "OK".
+首都是…" is as short as "好了告诉你"). So nothing is guessed: **the partner says what is owed, and code only carries it**, through one door: the
+tool `say`, whose words go to the person. Once their words went to a task (opened, held or sent), free text in that turn isn't shown.
+If there was any, the partner gets it back once, unseen, with what the person has read already: it calls `say` with what they are still
+owed, or does nothing. Only `say` works in that turn, and nothing else it writes is shown. If that question fails twice the text goes out as it was
+written: too much beats nothing. `say` answers only a turn begun by the person's own words, never an agent's message or something passed on.
+A first version had three doors (a field on `task_open`, a hidden mark, the unseen question); each lost an answer or let filler or
+somebody else's words through, since code still read free words to know whether something was owed.
 
 It starts from one sentence; from a plan file ("do this"); from a task that is running, by itself; or from several, by
 saying so or from a layout the person already named after the subject (offered once, never by itself). Nothing moves without a line

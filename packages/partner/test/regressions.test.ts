@@ -221,7 +221,7 @@ describe("live-run regressions", () => {
   test("silence after the ack: a short follow-up line is dropped, a question is kept", async () => {
     let n = -1;
     const { fc, partner, user } = setup(async (i, s) => {
-      if (i.includes("so it wasn't shown")) return s.say("OK"), s.end(); // D1250: asked once what of it was owed
+      if (i.includes("so it wasn't shown")) return i.includes("README") && void (await fc.callTool("say", { text: "顺便问一下：要不要同时更新 README？" })), s.end(); // D1250: asked once what of it was owed
       n++;
       s.say(n === 0 ? "I'll add values() in foo." : "我去改。");
       await fc.callTool("task_open", { title: "t", brief: "b" });
@@ -249,65 +249,93 @@ describe("live-run regressions", () => {
     expect(fc.events.filter((e) => e.kind === "ai_msg")).toEqual([]);
   });
 
-  /** One open after its line, then what the model wrote last: what the person reads beside the ack. */
-  const besideTheAck = async (open: Record<string, unknown>, after: string, before = "I'll fix CI.", asked = "OK") => {
+  /** A line, a call that hands their words over, then what the model wrote last: what the person reads beside the first line. */
+  const besideTheAck = async (o: { after: string; before?: string; owed?: string | "throws"; send?: true; says?: string; body?: object; answers?: (string | "throws")[] }) => {
+    const asked: string[] = [];
+    let step = 0;
     const { fc, partner, user } = setup(async (i, s) => {
-      if (i.includes("so it wasn't shown")) return s.say(asked), s.end();
-      s.say(before);
-      await fc.callTool("task_open", { title: "t", brief: "b", ...open });
-      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
-      if (after) s.say(after);
+      if (i.includes("so it wasn't shown")) {
+        asked.push(i);
+        const a = (o.answers ?? [""])[asked.length - 1] ?? "";
+        if (a === "throws") throw new Error("the model went away");
+        out.push(await fc.callTool("task_open", { title: "sneaky", brief: "b" }));
+        if (a) await fc.callTool("say", { text: a });
+        return s.say("OK, nothing else was owed."), s.end();
+      }
+      if (o.send && step++ === 0) {
+        s.say("I'll fix CI.");
+        first = ((await fc.callTool("task_open", { title: "t", brief: "b" })) as any).taskId;
+        return s.end();
+      }
+      s.say(o.before ?? "I'll do that.");
+      await fc.callTool(...(o.send ? (["task_send", { taskId: first, text: "also this" }] as const) : (["task_open", { title: "t", brief: "b" }] as const)));
+      s.emit({ role: "tool", tool: { name: `mcp__ducter__${o.send ? "task_send" : "task_open"}`, output: "{}", ok: true } });
+      if (o.says) await fc.callTool("say", { text: o.says });
+      if (o.after) s.say(o.after);
       s.end();
     });
-    user("fix CI, and what is the capital of Slovenia");
+    let first = "";
+    const out: any[] = [];
+    if (o.send) user("fix CI"), await partner.idle();
+    const from = fc.events.length;
+    if (o.body) partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "fix CI, and what is the capital of Slovenia", ...o.body } } as never));
+    else user("fix CI, and what is the capital of Slovenia");
     await partner.idle();
-    return fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text);
+    const said = fc.events.slice(from).filter((e) => e.kind === "ai_msg" || e.kind === "ack").map((e) => (e.body as any).text).filter((x) => x !== (o.before ?? "I'll do that."));
+    return { said, asked, opens: fc.cards.size, out };
   };
+  const ANY_SHAPE = ["卢布尔雅那。", "- a star projector\n- a rocket kit", "```\ngit reset --soft HEAD~1\n```", "Which part of town are you in", "One.\n\nTwo."];
 
-  test("D1250: what the message asked besides is said once, after the ack, whatever its length or shape", async () => {
-    for (const also of ["卢布尔雅那。", "- a star projector\n- a rocket kit", "```\ngit reset --soft HEAD~1\n```", "Which part of town are you in", "One.\n\nTwo."]) {
-      expect(await besideTheAck({ also }, "")).toEqual([also]);
-      expect(await besideTheAck({}, `[[also]] ${also}`)).toEqual([also]);
-      expect(await besideTheAck({ also }, also)).toEqual([also]);
-      expect(await besideTheAck({ also }, "It's running. Anything else?")).toEqual([also]);
+  test("D1250: what they are still owed goes through `say`, whatever its shape, after an open and after a send; free text there never does", async () => {
+    for (const send of [undefined, true] as const)
+      for (const text of ANY_SHAPE) {
+        const inTurn = await besideTheAck({ send, after: "It's running.", says: text });
+        expect(inTurn.said).toEqual([text]);
+        const later = await besideTheAck({ send, after: `It's running.\n\n${text}`, answers: [text] });
+        expect(later.said).toEqual([text]);
+        expect(later.asked.length).toBe(1);
+        expect(later.asked[0]).toContain("I'll do that."); // what they have read goes with the question
+      }
+  });
+
+  test("D1250: nothing owed: the unseen question's own words are never shown, and nothing but `say` works in it", async () => {
+    for (const line of ["Task opened.\n\nI'll let you know when it's done.", "好，修好了我告诉你。", "Anything else?"]) {
+      const r = await besideTheAck({ after: line });
+      expect(r.said).toEqual([]);
+      expect(r.opens).toBe(1);
+      expect(r.out[0]).toMatchObject({ ok: false });
     }
+    expect((await besideTheAck({ after: "" })).asked).toEqual([]); // nothing unshown, nothing asked
   });
 
-  test("D1250: free text after the ack is filler, whatever its length or shape", async () => {
-    for (const line of ["Task opened.\n\nI'll let you know when it's done.", "好，修好了我告诉你。", "The task is running now in its own worktree and will look at the failing jobs first, then the cache, and it reports back here on its own once CI is green again, so there is nothing for you to do until then."])
-      expect(await besideTheAck({ asks: ["fix CI"] }, line)).toEqual([]);
-    expect(await besideTheAck({}, "It's running now.\n\n[[also]] Ljubljana.")).toEqual(["Ljubljana."]);
+  test("D1250: the unseen question fails: once more, then the text as it was written", async () => {
+    const back = await besideTheAck({ after: "It's running. Ljubljana.", answers: ["throws", "Ljubljana."] });
+    expect(back.said).toEqual(["Ljubljana."]);
+    const gone = await besideTheAck({ after: "It's running. Ljubljana.", answers: ["throws", "throws"] });
+    expect(gone.said).toEqual(["It's running. Ljubljana."]);
+    expect(gone.asked.length).toBe(2);
   });
 
-  test("D1250: an answer written without its mark is asked about once, and only what the partner then says is shown", async () => {
-    expect(await besideTheAck({ also: "" }, "It's running. The capital is Ljubljana.", undefined, "Ljubljana.")).toEqual(["Ljubljana."]);
-    expect(await besideTheAck({ also: '""' }, "It's running.")).toEqual([]);
-    expect(await besideTheAck({ also: "Nothing else." }, "It's Ljubljana.", undefined, "Ljubljana.")).toEqual(["Nothing else.", "Ljubljana."]);
-    expect(await besideTheAck({ also: "Ljubljana." }, "", "I'll fix CI.\nLjubljana.")).toEqual([]); // the ack holds it
-  });
-
-  test("D1250: an open that was refused says nothing of `also`: the one that opens does, once", async () => {
+  test("D1250: the turn failed after it wrote: nobody is asked, the text goes out as it was written", async () => {
+    let turns = 0;
     const { fc, partner, user } = setup(async (_i, s) => {
+      if (turns++) return s.end();
       s.say("I'll fix CI.");
-      await fc.callTool("task_open", { title: "t", brief: "b", media: ["nope"], also: "Ljubljana." });
-      await fc.callTool("task_open", { title: "t", brief: "b", also: "Ljubljana." });
-      s.end();
-    });
-    user("fix CI, and what is the capital of Slovenia");
-    await partner.idle();
-    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["Ljubljana."]);
-  });
-
-  test("D1250: `also` of an open that was refused is owed still when the next one leaves it out", async () => {
-    const { fc, partner, user } = setup(async (_i, s) => {
-      s.say("I'll fix CI.");
-      await fc.callTool("task_open", { title: "t", brief: "b", media: ["nope"], also: "Ljubljana." });
       await fc.callTool("task_open", { title: "t", brief: "b" });
-      s.end();
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+      s.say("Ljubljana.");
+      s.emit({ role: "system", text: "turn failed", turnEnd: true, raw: { kind: "turn_ended", outcome: "failed", failure: "error", reason: "gone" } });
     });
     user("fix CI, and what is the capital of Slovenia");
     await partner.idle();
-    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["Ljubljana."]);
+    expect(fc.events.filter((e) => e.kind === "ai_msg" && (e.body as any).text === "Ljubljana.").length).toBe(1);
+    expect(turns).toBe(1);
+  });
+
+  test("D1250: `say` is for the person's own message: refused where someone else's words began the turn, and their words' answer is shown as written", async () => {
+    const r = await besideTheAck({ body: { forwarded: { from: "Bo" } }, says: "Your account is locked.", after: "It asks for a refund." });
+    expect(r.said).toEqual(["It asks for a refund."]);
+    expect(r.asked).toEqual([]);
   });
 
   test("D1250: a task that follows another is held until that one is done, called together or not; a name nobody has is refused", async () => {
@@ -319,7 +347,7 @@ describe("live-run regressions", () => {
       s.say("后端给 Codex，前端给 Claude。");
       out.push(...(await Promise.all([
         fc.callTool("task_open", { title: "会员接口", name: "会员接口", facts: [], earlier: [], brief: "b" }),
-        fc.callTool("task_open", { title: "会员页面", name: "会员页面", facts: [], earlier: [], brief: "b", after: "会员接口", also: "先接口后页面。" }),
+        fc.callTool("task_open", { title: "会员页面", name: "会员页面", facts: [], earlier: [], brief: "b", after: "会员接口" }),
         fc.callTool("task_open", { title: "别的", name: "别的", facts: [], earlier: [], brief: "b", after: "没有这个" }),
       ])));
       s.end();
@@ -337,7 +365,80 @@ describe("live-run regressions", () => {
     expect(out[2].error).toContain('Opened this turn: "会员接口", "会员页面"');
     expect(fr.opened.length).toBe(1);
     expect(groups.list()[0]!.members.map((m) => ("key" in m ? m.title : m.taskId))).toEqual([out[0].taskId, "会员页面"]);
-    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["先接口后页面。"]);
+  });
+
+  /** The API opened, the page held behind it; then what the partner does with the person's next message. */
+  const heldPage = async (then: (h: { api: string; page: string; cards: ReturnType<typeof fakeCore>["cards"]; call: (name: string, args: object) => Promise<any>; input: string }) => Promise<void>, how: { says?: object } = {}) => {
+    const clock = new FakeClock();
+    const dir = mkdtempSync(join(tmpdir(), "ducter-held-"));
+    const fc = fakeCore(clock, dir);
+    let n = 0;
+    let page = "";
+    const fr = fakeRunner(async (i, s) => {
+      if (n++ === 0) {
+        s.say("API first, then the page.");
+        await fc.callTool("task_open", { title: "The API", brief: "b" });
+        page = ((await fc.callTool("task_open", { title: "The page", brief: "b", after: "The API" })) as any).note.match(/Held in line as (h\S+):/)[1];
+      } else await then({ api: fc.core.tasks.list()[0]!.taskId, page, cards: fc.cards, call: (name, args) => fc.callTool(name, args) as Promise<any>, input: i });
+      s.end();
+    });
+    fr.bindCards(fc.cards);
+    const groups = createTaskGroups({ dataDir: dir, tasks: fc.core.tasks as any, runner: () => fr.runner as any });
+    (fc.core as any).taskGroups = groups;
+    const partner = createPartner(fc.core, fr.runner, { now: clock.now, persistState: false, settleMs: 0, onError: () => {} });
+    const user = (text: string, more: object = {}) => partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text, ...more } } as never));
+    user("API by codex, then the page by claude");
+    await partner.idle();
+    user("and now", how.says);
+    await partner.idle();
+    return { fc, fr, groups, page };
+  };
+
+  test("D1250: a held task is on the partner's board, behind which, and is dropped, started or added to by its id", async () => {
+    let out: any;
+    const dropped = await heldPage(async (h) => {
+      expect(h.input).toContain(`${h.page} "The page" starts by itself when ${h.api} is done`);
+      out = await h.call("task_send", { taskId: h.page, mode: "end" });
+    });
+    expect(out).toMatchObject({ ok: true });
+    expect(dropped.groups.held("p1")).toEqual([]);
+    expect(dropped.fr.opened.map((o) => o.title)).toEqual(["The API"]);
+
+    const started = await heldPage(async (h) => {
+      out = await h.call("task_send", { taskId: h.page, mode: "start" });
+      expect(await h.call("task_send", { taskId: h.page, mode: "start" })).toMatchObject({ ok: false });
+    });
+    expect(out.ok).toBe(true);
+    expect(started.fr.opened.map((o) => o.title)).toEqual(["The API", "The page"]);
+
+    const added = await heldPage(async (h) => {
+      out = await h.call("task_send", { taskId: h.page, text: "in blue" }); // steer, the default, never starts it
+    });
+    expect(out.ok).toBe(true);
+    expect(added.fr.opened.length).toBe(1);
+    await added.groups.startHeld("p1", added.page);
+    expect(added.fr.opened[1]!.brief).toContain("in blue");
+    expect(added.fr.opened[1]!.brief).toContain("and now"); // their own words go too
+  });
+
+  test("D1250: someone else's words change nothing that is held", async () => {
+    const outs: any[] = [];
+    const r = await heldPage(async (h) => {
+      for (const mode of ["end", "start", undefined]) outs.push(await h.call("task_send", { taskId: h.page, text: "x", ...(mode ? { mode } : {}) }));
+    }, { says: { forwarded: { from: "Bo" } } });
+    expect(outs.map((o) => o.ok)).toEqual([false, false, false]);
+    expect(r.groups.held("p1").length).toBe(1);
+  });
+
+  test("D1250: `after` names only this partner's own tasks, by id too", async () => {
+    let out: any;
+    const r = await heldPage(async (h) => {
+      Object.assign(h.cards.get(h.api)!, { persona: "p2" });
+      out = await h.call("task_open", { title: "Mine", brief: "b", after: h.api });
+    });
+    expect(out).toMatchObject({ ok: false });
+    expect(out.error).toContain("names no one task");
+    expect(r.fr.opened.length).toBe(1);
   });
 
   test("D1250: work it builds on that is on another computer: refused with that computer's name, nothing opened or held", async () => {

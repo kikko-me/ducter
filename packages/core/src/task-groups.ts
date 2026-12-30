@@ -21,7 +21,7 @@ export const GROUPS_FILE = "task-groups.json";
 export type HeldOpen = Parameters<Runner["openTask"]>[0];
 
 /** D385: a held part of a hand-over carries the to-dos its task is bound to when it opens. */
-type Held = { key: string; title: string; at: string; open: HeldOpen; device?: string; bind?: SourceItemRef[]; line?: string; /** D1250: the one it was asked to follow (a task's id, or a held one's key), wherever each works. */ after?: string };
+type Held = { key: string; title: string; at: string; open: HeldOpen; device?: string; bind?: SourceItemRef[]; line?: string; /** D1250: the one it was asked to follow (a task's id, or a held one's key), wherever each works. */ after?: string; /** It couldn't open, and that was said: tried again, said once. */ failed?: true };
 type Rec = Omit<TaskGroupView, "members"> & { members: ({ taskId: string; line?: string } | Held)[]; doneAt?: string; /** D1137: its name is only its first task's, which nobody chose. */ titled?: true };
 
 export interface TaskGroups {
@@ -36,7 +36,13 @@ export interface TaskGroups {
    * branch when they share a repository. Held in that one's group, or in one made for the two. `now`: that one has
    * ended already, so there is nothing to wait for: what to open it with.
    */
-  follow(persona: string, after: string, input: HeldOpen): { held: true; key: string; after: string; /** it opens from that one's branch, not only with what it reported. */ branch: boolean; group: TaskGroupView } | { now: HeldOpen };
+  follow(persona: string, after: string, input: HeldOpen): { held: true; key: string; after: string; /** it opens from that one's branch, not only with what it reported. */ branch: boolean; /** that one ended without being done: this waits for the person's word. */ stopped?: true; group: TaskGroupView } | { now: HeldOpen };
+  /** D1250: what is held, for this partner: behind which, and whether that one ended without being done. `turn`: only what these messages asked for. */
+  held(persona: string, turn?: number[]): { key: string; title: string; behind?: string; stopped?: true }[];
+  /** D1250: the person's word on a held one, by its key: start it now, drop it, or something to add to it. */
+  startHeld(persona: string, key: string): Promise<TaskCard | { error: string }>;
+  dropHeld(persona: string, key: string): { title: string; /** what was to follow it now follows what it followed. */ next: string[] } | undefined;
+  addToHeld(persona: string, key: string, words: string): string | undefined;
   /**
    * The computer that has the unmerged work of `after`, when `place` is the same repository on another one: a task there
    * would start without it (D1250), so it is not held that way.
@@ -82,6 +88,8 @@ export interface TaskGroupsDeps {
   heldFailed?: (groupId: string, key: string, error: string, bind?: SourceItemRef[]) => void;
   /** D426: a held member opened as this task (its lines under the message go with it). */
   heldOpened?: (key: string, taskId: string) => void;
+  /** D1250: the person dropped a held member: its lines go. */
+  heldDropped?: (key: string) => void;
 }
 
 const devOf = (p: Place | undefined) => (p && "device" in p && p.device) || "local";
@@ -176,11 +184,12 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
   /** Whether what is ahead lets this one start: nothing ahead, or it is a task that is done. */
   function clear(g: Rec, i: number): "go" | "wait" | { stop: string; why: "failed" | "dropped" } {
     const a = ahead(g, i);
-    if (!a) return "go";
+    const after = (g.members[i] as Held).after;
+    if (!a) return after ? { stop: after, why: "dropped" } : "go";
     if ("key" in a) return "wait";
     const c = card(a.taskId);
-    if (!c) return "go"; // a task the registry no longer knows can't hold the line
-    if (doneForLine(c.attention)) return "go";
+    if (!c) return after ? { stop: after, why: "dropped" } : "go"; // a task the registry no longer knows can't hold a line, but what was to follow it asks
+    if (c.attention === "done" || c.attention === "done_claimed") return "go";
     if (isActive(c.attention)) return "wait";
     return { stop: a.taskId, why: c.attention === "failed" ? "failed" : "dropped" };
   }
@@ -208,11 +217,39 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     return { ...h.open, ...(f.place ? { place: f.place } : {}), brief: `${head}\n\n${h.open.brief}` };
   }
 
-  /** A held member opened as this task: what was to follow it follows the task. */
-  function openedAs(g: Rec, i: number, h: Held, taskId: string) {
-    g.members[i] = { taskId, ...(h.line ? { line: h.line } : {}) };
-    for (const m of g.members) if ("key" in m && m.after === h.key) m.after = taskId;
+  const idOf = (m: Rec["members"][number]) => ("key" in m ? m.key : m.taskId);
+  /** What was to follow this one follows that one. */
+  const refollow = (was: string, now: string | undefined) => {
+    for (const g of groups) for (const m of g.members) if ("key" in m && m.after === was) now ? (m.after = now) : delete m.after;
+  };
+  /** What follows this one, held, and what follows that. */
+  const behind = (g: Rec, id: string): Held[] => g.members.flatMap((m) => ("key" in m && m.after === id ? [m, ...behind(g, m.key)] : []));
+
+  const opening = new Set<string>();
+  /** A held member opens: what was to follow it follows the task. It stays held when it can't. */
+  async function open(g: Rec, h: Held, input: HeldOpen): Promise<TaskCard> {
+    const r = d.runner();
+    if (!r) throw new Error("No agent is here to start it.");
+    if (opening.has(h.key)) throw new Error("It is starting already.");
+    opening.add(h.key);
+    const c = await r.openTask(input).finally(() => opening.delete(h.key));
+    g.members = g.members.map((m) => (m === h ? { taskId: c.taskId, ...(h.line ? { line: h.line } : {}) } : m));
+    refollow(h.key, c.taskId);
+    if (h.bind?.length) d.opened?.(c.taskId, h.bind, view(g));
+    d.heldOpened?.(h.key, c.taskId);
+    return c;
   }
+  /** Opens a held one before its turn, on the person's word; `said`: what it was behind goes in its brief. */
+  const openEarly = (g: Rec, h: Held, said = false) => {
+    const a = said ? ahead(g, g.members.indexOf(h)) : undefined;
+    const c = a && !("key" in a) ? card(a.taskId) : undefined;
+    const line = !a ? "" : c && !isActive(c.attention) ? `The one before it ("${c.title}") didn't finish; the person said to go on without it.\n\n` : `This was to start after "${c?.title ?? (a as Held).title}", which isn't done yet; the person said to start it now.\n\n`;
+    return open(g, h, { ...h.open, brief: line + h.open.brief });
+  };
+  const heldOf = (persona: string, key: string) => {
+    const g = groups.find((x) => x.persona === persona && x.members.some((m) => "key" in m && m.key === key));
+    return g && !opening.has(key) ? { g, h: g.members.find((m) => idOf(m) === key) as Held } : undefined;
+  };
 
   let pumping: Promise<void> | undefined;
   let again = false;
@@ -224,34 +261,33 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
         let touched = false;
         for (const g of groups) {
           if (!live(g)) continue;
+          let stop = false;
           for (let i = 0; i < g.members.length; i++) {
             const m = g.members[i]!;
-            if (!("key" in m)) continue;
+            if (!("key" in m) || opening.has(m.key)) continue;
             // D385: side by side, at most the hand-over's cap at once (the next opens when one ends).
             if (g.order === "side_by_side" && g.hand?.cap && working(g) >= g.hand.cap) break;
             const c = clear(g, i);
             if (c === "wait") continue;
             if (typeof c === "object") {
-              if (!g.stopped || g.stopped.taskId !== c.stop) (g.stopped = { taskId: c.stop, why: c.why }), (touched = true);
+              if (!stop && (g.stopped?.taskId !== c.stop || g.stopped.why !== c.why)) (g.stopped = { taskId: c.stop, why: c.why }), (touched = true);
+              stop = true;
               continue;
             }
-            const r = d.runner();
-            if (!r) break; // no agent yet: the next event or restart opens it
+            if (!d.runner()) break; // no agent yet: the next event or restart opens it
             try {
-              const opened = await r.openTask(withBefore(g, i, m));
-              openedAs(g, i, m, opened.taskId);
+              await open(g, m, withBefore(g, i, m));
               touched = true;
-              if (m.bind?.length) d.opened?.(opened.taskId, m.bind, view(g));
-              d.heldOpened?.(m.key, opened.taskId);
             } catch (err) {
+              // Its computer is away, or nothing can run it: it stays held, tried again at the next look, and said once.
               console.warn(`[groups] couldn't open "${m.title}" in "${g.name}":`, (err as Error).message);
-              d.heldFailed?.(g.id, m.key, (err as Error).message, m.bind);
-              break;
+              if (!m.failed) (m.failed = true), (touched = true), d.heldFailed?.(g.id, m.key, (err as Error).message, m.bind);
+              if (!m.after) break;
             }
           }
-          if (g.stopped) {
+          if (g.stopped && !stop) {
             const s = card(g.stopped.taskId);
-            if (s && (doneForLine(s.attention) || isActive(s.attention))) delete g.stopped, (touched = true), (again = true);
+            if (!s || doneForLine(s.attention) || isActive(s.attention)) delete g.stopped, (touched = true), (again = true);
           }
           // Finished: every member a task that has ended (kept for the board's day, pruned later).
           const waitingPlan = !!g.hand?.plan && g.hand.plan.state !== "going" && g.hand.plan.state !== "failed";
@@ -287,13 +323,18 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     for (const id of taskIds) {
       const was = groupOf(id);
       if (was === into) continue;
-      if (was) was.members = was.members.filter((m) => "key" in m || m.taskId !== id);
-      if (into.members.length < GROUP_MEMBERS_MAX) into.members.push({ taskId: id });
+      // What is held behind it goes with it, so it is always seen beside what it waits for.
+      const with_ = was ? behind(was, id) : [];
+      if (into.members.length >= GROUP_MEMBERS_MAX) continue;
+      if (was) was.members = was.members.filter((m) => idOf(m) !== id && !with_.includes(m as Held));
+      into.members.push({ taskId: id }, ...with_);
     }
-    // A group left with one member is no longer a group (a hand-over's keeps its record).
-    // D966: a group the person made stays until they take it apart, even with one task or none.
-    groups = groups.filter((g) => g === into || g.hand || g.by === "you" || g.members.length >= 2 || g.members.some((m) => "key" in m));
+    tidy(into);
   }
+
+  // A group left with one member is no longer a group (a hand-over's keeps its record).
+  // D966: a group the person made stays until they take it apart, even with one task or none.
+  const tidy = (keep?: Rec) => (groups = groups.filter((g) => g === keep || g.hand || g.by === "you" || g.members.length >= 2 || g.members.some((m) => "key" in m)));
 
   const api: TaskGroups = {
     // D638: a failed hand-over (nothing opened) keeps its card too, so the failure is said.
@@ -321,11 +362,13 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
       const g = groups.find((x) => x.id === groupId);
       if (!g) return undefined;
       const was = groupOf(taskId);
-      if (was && was !== g) was.members = was.members.filter((m) => "key" in m || m.taskId !== taskId);
+      const with_ = was && was !== g ? behind(was, taskId) : [];
+      if (was && was !== g) was.members = was.members.filter((m) => idOf(m) !== taskId && !with_.includes(m as Held));
       if (!g.members.some((m) => !("key" in m) && m.taskId === taskId)) {
         if (first) g.members.unshift({ taskId });
         else g.members.push({ taskId });
       }
+      g.members.push(...with_);
       delete g.doneAt;
       save();
       return view(g);
@@ -349,9 +392,18 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     },
     swap(oldId, newId) {
       const g = groupOf(oldId);
-      if (!g || groupOf(newId)) return;
-      g.members = g.members.map((m) => (!("key" in m) && m.taskId === oldId ? { ...m, taskId: newId } : m));
+      if (!g) return;
+      const to = groupOf(newId);
+      if (!to) g.members = g.members.map((m) => (idOf(m) === oldId ? { ...m, taskId: newId } : m));
+      else if (to !== g) {
+        const with_ = behind(g, oldId);
+        g.members = g.members.filter((m) => !with_.includes(m as Held));
+        to.members.push(...with_);
+        delete to.doneAt;
+      }
+      refollow(oldId, newId);
       save();
+      void pump();
     },
     get: (groupId) => ((g) => (g ? view(g) : undefined))(groups.find((x) => x.id === groupId)),
     onSubject(persona, subject) {
@@ -365,24 +417,70 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     follow(persona, after, input) {
       const holds = groups.find((g) => g.members.some((m) => "key" in m && m.key === after));
       const prev = holds ? undefined : card(after);
-      if (!holds && !(prev && isActive(prev.attention) && !doneForLine(prev.attention))) {
-        if (!prev || !doneForLine(prev.attention)) return { now: input };
+      if ((holds ?? prev)?.persona !== persona) throw new Error("that is not this partner's");
+      if (prev && (prev.attention === "done" || prev.attention === "done_claimed")) {
         const f = from(prev, input.place);
         return { now: { ...input, ...(f.place ? { place: f.place } : {}), brief: `${f.line}${f.said}`.trim() + `\n\n${input.brief}` } };
       }
       let g = holds ?? groupOf(after);
       if (!g) (g = make(persona, prev!.title, "partner")), g.members.push({ taskId: after });
-      if (g.members.length >= GROUP_MEMBERS_MAX) throw new Error(`a group holds at most ${GROUP_MEMBERS_MAX} tasks`);
-      const before = g.members.find((m) => ("key" in m ? m.key : m.taskId) === after)!;
-      const dev = devOf(input.place);
+      const before = g.members.find((m) => idOf(m) === after)!;
       const at = placeOfMember(before);
-      const key = `h${newId()}`;
-      g.members.push({ key, title: input.title, at: iso(), open: input, after, ...(dev !== devOf(at) ? { device: dev } : {}) });
-      delete g.doneAt;
+      // Asked again by the same messages (a turn a restart cut off): the one already held.
+      const mine = (m: Held) => m.after === after && m.title === input.title && !!m.open.goalFrom?.turn?.some((x) => input.goalFrom?.turn?.includes(x));
+      let h = g.members.find((m): m is Held => "key" in m && mine(m));
+      if (!h) {
+        if (g.members.length >= GROUP_MEMBERS_MAX) throw new Error(`a group holds at most ${GROUP_MEMBERS_MAX} tasks`);
+        const dev = devOf(input.place);
+        h = { key: `h${newId()}`, title: input.title, at: iso(), open: input, after, ...(dev !== devOf(at) ? { device: dev } : {}) };
+        g.members.push(h);
+        delete g.doneAt;
+        save();
+        // It may have ended while this was being written.
+        void pump();
+      }
+      return { held: true, key: h.key, after: "key" in before ? before.title : prev!.title, branch: at?.kind === "repo" && input.place?.kind === "repo" && lineOf(at) === lineOf(input.place), ...(prev && !isActive(prev.attention) ? { stopped: true as const } : {}), group: view(g) };
+    },
+    held: (persona, turn) =>
+      groups
+        .filter((g) => g.persona === persona && !g.hand)
+        .flatMap((g) =>
+          g.members.flatMap((m, i) => {
+            if (!("key" in m) || (turn && !m.open.goalFrom?.turn?.some((x) => turn.includes(x)))) return [];
+            const a = ahead(g, i);
+            return [{ key: m.key, title: m.title, ...(a ? { behind: idOf(a) } : {}), ...(typeof clear(g, i) === "object" ? { stopped: true as const } : {}) }];
+          }),
+        ),
+    async startHeld(persona, key) {
+      const x = heldOf(persona, key);
+      if (!x) return { error: "It isn't held any more." };
+      try {
+        return await openEarly(x.g, x.h, true);
+      } catch (err) {
+        return { error: (err as Error).message };
+      } finally {
+        save();
+        void pump();
+      }
+    },
+    dropHeld(persona, key) {
+      const x = heldOf(persona, key);
+      if (!x) return undefined;
+      const next = x.g.members.flatMap((m) => ("key" in m && m.after === key ? [m.title] : []));
+      x.g.members = x.g.members.filter((m) => m !== x.h);
+      refollow(key, x.h.after);
+      d.heldDropped?.(key);
+      tidy();
       save();
-      // It may have ended while this was being written.
       void pump();
-      return { held: true, key, after: "key" in before ? before.title : prev!.title, branch: at?.kind === "repo" && input.place?.kind === "repo" && lineOf(at) === lineOf(input.place), group: view(g) };
+      return { title: x.h.title, next };
+    },
+    addToHeld(persona, key, words) {
+      const x = heldOf(persona, key);
+      if (!x) return undefined;
+      x.h.open = { ...x.h.open, brief: `${x.h.open.brief}\n\n${words}` };
+      save();
+      return x.h.title;
     },
     apart(after, place) {
       const held = groups.flatMap((g) => g.members).find((m) => "key" in m && m.key === after);
@@ -435,25 +533,40 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
           return { ok: true, group: view(g!) };
         }
         case "remove": {
-          const k = g!.members.findIndex((m) => ("key" in m ? m.key : m.taskId) === f.member);
-          if (k < 0) return { ok: false, error: "That isn't in this group." };
-          const [m] = g!.members.splice(k, 1);
-          if (g!.filed && g!.filed.taskId === f.member) delete g!.filed;
-          // A held member taken out is not dropped: it opens now, on its own.
-          if (m && "key" in m) {
-            const r = d.runner();
-            if (r) await r.openTask(m.open).catch((err) => console.warn(`[groups] couldn't open "${m.title}":`, (err as Error).message));
+          const k = g!.members.findIndex((x) => idOf(x) === f.member);
+          const m = g!.members[k];
+          if (!m) return { ok: false, error: "That isn't in this group." };
+          if ("key" in m) {
+            // A held member taken out is not dropped: it opens now, on its own.
+            try {
+              await openEarly(g!, m);
+            } catch (err) {
+              return { ok: false, error: (err as Error).message };
+            }
           }
-          if (g!.by !== "you" && g!.members.length < 2 && !g!.members.some((x) => "key" in x)) groups = groups.filter((x) => x !== g);
+          const id = "key" in m ? (g!.members[k] as { taskId: string }).taskId : m.taskId;
+          // What is held behind it goes with it: it still starts when that one is done, and is seen beside it.
+          const with_ = behind(g!, id);
+          if (g!.by !== "you" && with_.length && with_.length + 1 === g!.members.length) return "key" in m ? { ok: true } : { ok: false, error: `"${with_[0]!.title}" starts when this one is done, so they stay together.` };
+          const out = g!.members.filter((x) => idOf(x) === id || with_.includes(x as Held));
+          g!.members = g!.members.filter((x) => !out.includes(x));
+          if (g!.filed?.taskId === id) delete g!.filed;
+          if (with_.length) make(g!.persona, card(id)?.title ?? g!.name, "partner").members.push(...out);
+          tidy();
           save();
           await pump();
           return { ok: true };
         }
         case "dissolve": {
+          // Held members open now, on their own: taking the group apart never loses work it was given. One that can't keeps it.
+          for (const m of [...g!.members])
+            if ("key" in m)
+              try {
+                await openEarly(g!, m);
+              } catch (err) {
+                return save(), { ok: false, error: (err as Error).message };
+              }
           groups = groups.filter((x) => x !== g);
-          // Held members open now, on their own: taking the group apart never loses work it was given.
-          const r = d.runner();
-          for (const m of g!.members) if ("key" in m && r) await r.openTask(m.open).catch((err) => console.warn(`[groups] couldn't open "${m.title}":`, (err as Error).message));
           save();
           return { ok: true };
         }
@@ -484,25 +597,23 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
         case "next": {
           // Go on with the next: the stopped one no longer holds its line.
           const s = g!.stopped;
-          if (!s) return { ok: true, group: view(g!) };
-          const k = g!.members.findIndex((m) => !("key" in m) && m.taskId === s.taskId);
-          const next = g!.members.findIndex((m, i) => "key" in m && (m.after ? m.after === s.taskId : i > k && lineOf(m.open.place) === lineOf(card(s.taskId)?.place)));
+          const next = s && g!.members.find((m, i): m is Held => "key" in m && ((c) => typeof c === "object" && c.stop === s.taskId)(clear(g!, i)));
+          if (next)
+            try {
+              await openEarly(g!, next, true);
+            } catch (err) {
+              return { ok: false, error: (err as Error).message };
+            }
           delete g!.stopped;
-          if (next >= 0) {
-            const h = g!.members[next] as Held;
-            const r = d.runner();
-            if (!r) return { ok: false, error: "No agent is here to start it." };
-            const opened = await r.openTask({ ...h.open, brief: `This is the next part of "${g!.name}". The part before it ("${card(s.taskId)?.title ?? ""}") didn't finish; the person said to go on without it.\n\n${h.open.brief}` });
-            openedAs(g!, next, h, opened.taskId);
-          }
           save();
           await pump();
           return { ok: true, group: view(g!) };
         }
         case "drop_rest": {
+          for (const m of g!.members) if ("key" in m) d.heldDropped?.(m.key);
           g!.members = g!.members.filter((m) => !("key" in m));
           delete g!.stopped;
-          if (g!.members.length < 2) groups = groups.filter((x) => x !== g);
+          tidy();
           save();
           return { ok: true };
         }
