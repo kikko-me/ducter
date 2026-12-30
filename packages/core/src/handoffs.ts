@@ -74,6 +74,7 @@ export function createHandoffs(o: {
 }): Handoffs {
   const { log } = o;
   const byId = new Map<string, HandoffBody>();
+  let inOrder: HandoffBody[] | undefined; // `all`, asked for once a task: sorted again only when one changed
   const latestByKey = new Map<string, string>();
   const byMessage = new Map<string, string>();
   // D924: one message can hand several items (three PR links): each is its own record.
@@ -87,6 +88,7 @@ export function createHandoffs(o: {
 
   const remember = (h: HandoffBody) => {
     byId.set(h.handoffId, h);
+    inOrder = undefined;
     latestByKey.set(h.key, h.handoffId);
     for (const m of [...(h.messages ?? []), ...(h.from.messageId ? [h.from.messageId] : [])]) {
       if (!byMessage.has(m)) byMessage.set(m, h.handoffId);
@@ -301,7 +303,7 @@ export function createHandoffs(o: {
   }
 
   const api: Handoffs = {
-    all: () => [...byId.values()].sort((a, b) => a.at.localeCompare(b.at)),
+    all: () => [...(inOrder ??= [...byId.values()].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)))],
     get: (id) => byId.get(id),
     byMessage: (id) => (byMessage.has(id) ? byId.get(byMessage.get(id)!) : undefined),
     open: () => [...byId.values()].filter((h) => !HANDOFF_TERMINAL.has(h.state)),

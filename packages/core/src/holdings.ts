@@ -166,7 +166,7 @@ export function createHoldings(o: {
   const toldBefore = (taskId: string, ref: string, end: boolean): boolean => {
     const has = () => told.has(`${taskId}|${ref}|end`) || (!end && told.has(`${taskId}|${ref}|only`));
     if (has()) return true;
-    for (const e of o.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], limit: 5000 })) {
+    for (const e of o.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], has: ["settled"], lines: true, limit: 5000 })) {
       const s = ((e.body as Bodies["task_event"]).raw as { settled?: { ref?: string; ended?: boolean; text?: string } } | undefined)?.settled;
       // A line from before D924 always said the task ended.
       if (s?.ref) told.add(`${taskId}|${s.ref}|${s.ended !== false && (s.ended || /这件结束|this is done/.test(s.text ?? "")) ? "end" : "only"}`);
@@ -304,10 +304,12 @@ export function createHoldings(o: {
    */
   function goneOnSince(taskId: string, ref: string): boolean {
     let ended = false;
-    for (const e of o.log.read({ stream: `task:${taskId}`, kinds: ["owned_news", "task_event"], limit: Number.MAX_SAFE_INTEGER })) {
+    const all = { stream: `task:${taskId}`, limit: Number.MAX_SAFE_INTEGER };
+    const past = [...o.log.read({ ...all, kinds: ["owned_news"] }), ...o.log.read({ ...all, kinds: ["task_event"], lines: true })].sort((a, b) => a.seq - b.seq);
+    for (const e of past) {
       const b = e.body as Partial<Bodies["owned_news"]> & Partial<Bodies["task_event"]>;
-      const past = (b.raw as { settled?: { ref?: string } } | undefined)?.settled?.ref;
-      if (e.kind === "owned_news" ? b.pr?.toLowerCase() === ref && (b.seen?.state === "merged" || b.seen?.state === "closed") : past?.toLowerCase() === ref) ended = true;
+      const settled = (b.raw as { settled?: { ref?: string } } | undefined)?.settled?.ref;
+      if (e.kind === "owned_news" ? b.pr?.toLowerCase() === ref && (b.seen?.state === "merged" || b.seen?.state === "closed") : settled?.toLowerCase() === ref) ended = true;
       else if (ended && e.kind === "task_event" && b.role === "user" && (b.from === "user" || b.from === "partner")) return true;
     }
     return false;

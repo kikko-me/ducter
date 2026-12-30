@@ -1,11 +1,12 @@
 // D1212 (design/backup.md "What is deleted there"): a home deletes from a place only what its own record says it wrote there and
 // what it has since proven unneeded by reading back. What it doesn't know, it never deletes (the fourteenth outside check).
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { bringBack, lookBack } from "../src/backup-back.ts";
-import { confirmLock, type EngineOpts, handOver, newLock, readConfig, readStatus, runBackup, setUpBackup } from "../src/backup-home.ts";
+import { confirmLock, copyTables, type EngineOpts, handOver, newLock, readConfig, readStatus, runBackup, setUpBackup } from "../src/backup-home.ts";
 import { readLeft, writeLeft } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
 import { readBundle, writeBundle } from "../src/move-bundle.ts";
@@ -297,3 +298,16 @@ test("a new passphrase that nobody has written down yet doesn't keep the one bef
   const opens = async (w: string) => (await lookBack(join(dir, "nobody"), { folder: join(dir, "a") }, w, opts())).ok;
   expect([await opens(first), await opens(second), await opens(third)]).toEqual([false, true, true]);
 }, 60_000);
+
+test("what the Log keeps twice for a quick start isn't sent every night", () => {
+  const d = join(dir, "home");
+  mkdirSync(d);
+  const l = openLog({ path: join(d, "ducter.db"), persona: "p", starting: true });
+  l.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", item: { role: "user", text: "blue door" } } } as never);
+  l.close();
+  using was = new Database(join(d, "ducter.db"));
+  expect(was.query("SELECT count(*) AS n FROM task_lines").get()).toEqual({ n: 1 });
+  copyTables(join(d, "ducter.db"), join(dir, "tables.db"));
+  using db = new Database(join(dir, "tables.db"));
+  expect((db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((x) => x.name).filter((x) => /^(events|task_lines)/.test(x))).toEqual([]);
+});

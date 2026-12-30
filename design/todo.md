@@ -5805,3 +5805,10 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **Moving a stopped task ends the Stop and starts nothing.** Asked for by the person, the move is a word of theirs, so what comes in
   next is heard there; the task itself rests until then, on a card that doesn't say why. *Trigger:* someone moves a stopped task and
   waits for it; then the move either keeps the Stop or says Continue there.
+
+## A start on a big Log, after D1242
+
+- **A start with nothing in memory still takes about 20 s** on 750,000 events (a reboot, a crash; an update reads ahead first).
+  Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
+- **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
+  5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.

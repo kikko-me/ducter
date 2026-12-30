@@ -449,7 +449,7 @@ export function rememberPlace(dataDir: string, mark: string, seen: Seen): void {
 // ---------- what goes ----------
 
 /** The events, and what is made from them again: everything else in the Log's file goes in the small copy, whatever its name. */
-const derived = (table: string) => table === "events" || /^events_(fts|bg)/.test(table) || table.startsWith("sqlite_");
+const derived = (table: string) => table === "events" || /^events_(fts|bg)|^task_lines/.test(table) || table.startsWith("sqlite_");
 const quoted = (n: string) => `"${n.replaceAll('"', '""')}"`;
 const uri = (path: string, how: string) => `file:${encodeURI(resolve(path)).replace(/[?#]/g, encodeURIComponent)}?${how}`;
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.350 - 2026-12-30
+
+<!-- whats-new
+zh: 手机上「按状态」的菜单不再被任务卡片挡住
+en: On the phone, the By state menu is no longer hidden behind task cards
+-->
+
+**Menus stay on top**
+- In Tasks on the phone, the menu under **By state** opened behind the card of a group at work, so you couldn't read or tap most
+  of it. It now opens over the cards.
+
+## 0.1.349 - 2026-12-30
+
+<!-- whats-new
+zh: 更新后 Ducter 很快就回来，用得再久也不用干等
+en: Ducter is back within seconds after an update, however long you've used it
+-->
+
+**Updates you hardly notice**
+- Every update restarts Ducter. If you had used it for months, that could take half a minute with nothing on the screen. It now takes
+  about five seconds on a very long history. The first start after this update is a little slower than the ones that follow.
+- After a reboot of the computer it still takes longer, but about half of what it did.
+
 ## 0.1.348 - 2026-12-30
 
 <!-- whats-new

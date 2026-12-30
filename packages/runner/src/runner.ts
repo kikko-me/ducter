@@ -4725,6 +4725,20 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     return knownTurn(notes, partnerNameOf(t.persona)) + turn;
   }
 
+  /**
+   * D1242: a task a start only knows again has its session's words written when somebody first asks for
+   * them. Most were over long ago, and writing every one's brief held the home for close to a second.
+   */
+  function specLater(t: TaskRt, make: () => SessionSpec): TaskRt {
+    const settle = () => {
+      const spec = make();
+      const plain = { configurable: true, enumerable: true, writable: true };
+      Object.defineProperties(t, { base: { ...plain, value: spec }, spec: { ...plain, value: withBrowser(spec, undefined, partnerNameOf(t.persona)) } });
+    };
+    const late = (key: "base" | "spec") => ({ configurable: true, enumerable: true, get: () => (settle(), t[key]), set: (v: SessionSpec) => void (settle(), (t[key] = v)) });
+    return Object.defineProperties(t, { base: late("base"), spec: late("spec") });
+  }
+
   function newRt(id: string, persona: string, card: TaskCard, spec: SessionSpec, ops: PlaceOps = localOps, dataDir?: string): TaskRt {
     return {
       ops,
@@ -4771,7 +4785,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   // id, a switch, a move, a compaction count, a folder answer), every task's at once, matched by
   // the store; never each task's whole history parsed one task at a time.
   const recoveryEvents = new Map<string, LogEvent[]>();
-  for (const ev of core.log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_event"], has: [...RECOVERY_KEYS] })) {
+  for (const ev of core.log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_event"], has: [...RECOVERY_KEYS], lines: true })) {
     const list = recoveryEvents.get(ev.stream);
     list ? list.push(ev) : recoveryEvents.set(ev.stream, [ev]);
   }
@@ -4790,7 +4804,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (!now.effort) delete now.effort;
     // D820: an account is the opening agent's; a later move says its own (accountMoved below).
     if (now.harness !== open.harness) delete now.account;
-    const t = newRt(open.taskId, e.persona, card, specFor(open.taskId, now, cwd), ops, ops.device ? dataDirFromCwd(cwd, open.taskId) : core.dataDir);
+    const t = specLater(newRt(open.taskId, e.persona, card, { harness: now.harness as HarnessId, cwd, mcp: [], permissionMode: "bypass" }, ops, ops.device ? dataDirFromCwd(cwd, open.taskId) : core.dataDir), () => specFor(open.taskId, now, cwd));
     if (open.language) t.lang = open.language;
     let asked = 0; // D142: it asked before changing a folder it couldn't copy
     for (const ev of recoveryEvents.get(stream(open.taskId)) ?? []) {
