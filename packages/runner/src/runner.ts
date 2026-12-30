@@ -53,6 +53,7 @@ import { fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { directTurn, withDirectNote } from "./direct.ts";
 import { slashKeepsFirst } from "./slash-first.ts";
 import { questionFor, turnEndAttention } from "@ducter/protocol/src/turn-end.ts";
+import { finishedAgain } from "@ducter/protocol/src/finished-again.ts";
 import { causeOf, heldAtDoor, isOnlyDucter, isTheirs, isTurnCause, type HeldWhy, type TurnCause } from "@ducter/protocol/src/turn-door.ts";
 
 /** D1094: how many files one message's words bring ahead, and how big each may be: the link to a worker carries its work too. */
@@ -3997,6 +3998,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       t.stallNoted = false;
       setState(t, "done_claimed", t.session ? "warm" : "parked");
     }
+    // D1251: its agent's plan or sign-in had run out, and the work was finished before Ducter spoke: finished again
+    // at once, and it waits for neither. Any other failure is told to it once first (failedTurn).
+    const failure = outcome === "failed" ? (ev.raw as FailedOutcome).failure : undefined;
+    if (!busy && !stopped && (failure === "quota" || failure === "auth")) finishAgain(t);
     // D645 (private research, 2026-11-27 §3.7, B4): every turn end, not once at start. A task told to wait for
     // the person is needs-you (with the question) until the answer reaches it; a turn that ended with
     // nothing running is stopped, never 在做. A live waiter or background job keeps it at work.
@@ -4139,9 +4144,21 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     stalled(t);
   }
 
+  /** D1251: finished work that Ducter woke for a turn that failed before it did anything stands where it stood. */
+  function finishAgain(t: TaskRt): boolean {
+    const card = core.tasks.get(t.id);
+    const stood = card && !t.waits?.size ? finishedAgain((q) => core.log.read(q), card) : undefined;
+    if (stood) setState(t, stood, t.session ? "warm" : "parked");
+    return !!stood;
+  }
+
   /** It stopped and nothing more is tried here: the facts go to the partner, once. */
   function stalled(t: TaskRt, error?: string) {
     if (t.stallNoted) return;
+    if (finishAgain(t)) {
+      t.nudged = false;
+      return logEvent(t, { role: "system", from: "runner", text: `its turn failed twice; the work was finished before it: ${error}` });
+    }
     t.stallNoted = true;
     // D477: no threshold decides what this was (it ended at once, it gave up, it answered in words):
     // the facts go with it, and the partner judges them in its hand-over.
