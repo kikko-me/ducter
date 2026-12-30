@@ -260,7 +260,7 @@ import { UPDATER_PATH, type RestWhy, type UpdaterAsk } from "@ducter/protocol/sr
 import { createUpdater, PERSON_MS, type Updater } from "./updater.ts";
 import { createAgentLatest, createAgentUpdates, inVerified, type AgentUpdates, type AgentUpdatesDeps } from "./agents.ts";
 import { createUpdateAll, type UpdateAll } from "./update-all.ts";
-import { bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
+import { agentsLast, bundledPiVersion, detectAgent, dimRuntimeAvailable, probeHarnesses, signedInNow } from "./harness-probe.ts";
 import { createMemPlugins, type MemPlugins } from "./mem-plugins.ts";
 import { checkMemPluginUpdates, inspectMemPlugins, nmemInspectExec } from "@ducter/protocol/src/mem-plugins.ts";
 import { realSys, saidHow, updateHow, writeAlive, type UpdateSys } from "./update.ts";
@@ -278,7 +278,7 @@ import { createComputerUse, type ComputerUse, type ComputerUseOptions } from "./
 import { readSites, stateOf, type SiteState } from "./browser/sites.ts";
 import { createClosing, registerClosingTool } from "./closing.ts";
 import { allowanceOf, createAccountUsage, type UsageAnswer } from "./account-usage.ts";
-import { probeAccount, realEnvExec } from "./accounts.ts";
+import { accountSignedInNow, realEnvExec } from "./accounts.ts";
 import { accountSlots, dropAccount, newAccountSlot } from "@ducter/protocol/src/accounts.ts";
 import { createAgentLimits } from "./agent-limits.ts";
 import { retireOnOpen } from "./replaces.ts";
@@ -530,7 +530,7 @@ export interface CoreOptions {
   agents?: { fetch?: ReleaseFetch; sys?: UpdateSys; which?: (c: string) => string | null; detect?: AgentUpdatesDeps["detect"]; loggedIn?: AgentUpdatesDeps["loggedIn"]; exists?: (p: string) => boolean; settleMs?: number; autoEveryMs?: number };
   /** D363 test seams: putting agents on the home (default: the real network and npm, never in tests). */
   /** D363 test seams; D518: signedIn (the agent's own check), waitMs and checkMs (how long a sign-in and a pasted code wait). */
-  agentSetup?: { sys?: import("./agent-setup.ts").AgentSetupSys; signedIn?: (h: string) => Promise<boolean | "unknown">; waitMs?: number; checkMs?: number };
+  agentSetup?: { sys?: import("./agent-setup.ts").AgentSetupSys; signedIn?: (h: string) => Promise<import("./harness-probe.ts").SignedIn>; waitMs?: number; checkMs?: number };
   /** D169 test seams: the Mem plugin check on the home (default: the real `nmem`, never in tests). */
   /** D393: test seams for the Mem relay (mem-relay.ts): the home's credential, the upstream fetch, the plugin's folder. */
   memRelay?: { credential?: () => import("./mem-relay.ts").MemCredential | undefined; fetch?: typeof fetch; kitDir?: (harness: string) => string | undefined };
@@ -2381,7 +2381,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D503: the partner's own account, as last read, is kept for the partner when another way to the same model exists.
     // D536: and every agent another partner thinks with of its own.
     reserve: () => {
-      const hs = new Set<string>([effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.harnessesNow()).harness]);
+      const hs = new Set<string>([effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.thinkersNow()).harness]);
       for (const p of partners.list()) if (p.brain) hs.add(p.brain.harness);
       return [...hs].map((h) => { const usage = accountUsage.peek(h)?.usage; return { harness: h, ...(usage ? { usage } : {}) }; });
     },
@@ -2883,7 +2883,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D478: each agent's limit per computer, a fact in the partner's world line (agent-limits.ts).
   const agentLimits = createAgentLimits({ log, tasks, waiters: () => work.waiters.views(), usage: accountUsage, home: () => devicesView?.harnessesNow(), clock });
   // D435: the partner's own agent, held after a turn failed on it; another signed-in agent answers meanwhile.
-  const brainHold = createBrainHold({ log, clock, say: (line) => console.log(line), base: () => effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.harnessesNow()).harness as HarnessId, home: () => devicesView?.harnessesNow(), rules: () => rules.list(), usage: accountUsage,
+  const brainHold = createBrainHold({ log, clock, say: (line) => console.log(line), base: () => effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.thinkersNow()).harness as HarnessId, home: () => devicesView?.thinkersNow(), rules: () => rules.list(), usage: accountUsage,
     // D446: tasks on the home waiting for their agent's reset share the partner's account there.
     waits: () =>
       work.waiters
@@ -3109,9 +3109,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D435: its own agent held, the next that can answer does (none: it waits, the drain holds the messages).
     const held = brainHold.now();
     if (held?.to) return { harness: held.to };
-    const e = effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.harnessesNow());
+    const e = effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.thinkersNow());
     return e.why ? { harness: e.harness } : undefined;
   };
+  api.agentsKnown = () => (settings.brainChosen() ? undefined : devicesView?.agentsKnown());
   /** D226: what the partner thinks with now: the fallback (D150) when it applies, else the setting. */
   const brainInUse = (): { harness: HarnessId; model?: string } => api.partnerFallback?.() ?? settings.get().brain;
   // D380: a quick web look runs on the agent the partner thinks with, holding only its web tools.
@@ -4823,7 +4824,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const agentTesting = process.env.NODE_ENV === "test";
   const agentSys = a.sys ?? u.sys ?? realSys;
   const agentLatest = createAgentLatest({ dataDir, ...(a.fetch ? { fetch: a.fetch } : agentTesting ? {} : { fetch: (x, i) => fetch(x, i) }), env: process.env });
-  const agentProbe = { exec: (argv: string[], ms?: number) => agentSys.run(argv, { timeoutMs: ms ?? 15_000 }), which: a.which ?? ((c: string) => whichNow(c)), env: process.env, dataDir, ...(agentTesting ? {} : { piBundled: bundledPiVersion }), dimRuntime: dimRuntimeAvailable };
+  const agentProbe = { exec: (argv: string[], ms?: number) => agentSys.run(argv, { timeoutMs: ms ?? 15_000 }), which: a.which ?? ((c: string) => whichNow(c)), env: process.env, dataDir, ...(agentTesting ? {} : { piBundled: bundledPiVersion }), dimRuntime: dimRuntimeAvailable, last: agentsLast(dataDir) };
   const isWorker = (dev: string) => devices.list().some((x) => x.kind === "worker" && (x.id === dev || x.name === dev));
   const recycleHarness = async (h: HarnessId, device?: string) => {
     if (device) return void (await runner?.parkHarness?.(h, device).catch(() => {}));
@@ -4880,7 +4881,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       return device === "local" ? !dev || dev === "local" || !isWorker(dev) : dev === device || (!!dev && devices.list().some((x) => x.id === device && x.name === dev));
     };
     const n = tasks.list().filter((c) => c.attention === "working" && c.harness === h && here(c)).length;
-    const partner = device === "local" && partnerTurn && effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.harnessesNow()).harness === h ? 1 : 0;
+    const partner = device === "local" && partnerTurn && effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.thinkersNow()).harness === h ? 1 : 0;
     return n + partner;
   }
   agentsRef = agents;
@@ -4935,7 +4936,7 @@ export function startCore(opts: CoreOptions = {}): Core {
                   widenAgentPath({ dataDir });
                   // D820: an extra account is read in its own folder.
                   const acct = accountOfKey(h);
-                  if (acct.slot) return (await probeAccount({ harness: acct.harness, slot: acct.slot, dataDir, exec: realEnvExec })).loggedIn;
+                  if (acct.slot) return accountSignedInNow({ harness: acct.harness, slot: acct.slot, dataDir, exec: realEnvExec });
                   return signedInNow(h, agentProbe);
                 },
               }),
@@ -4976,7 +4977,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         } else {
           if (!accountSlots(dataDir, key).includes(f.slot)) return { ok: false, reason: "unknown" };
           // A sign-in given up on an account never signed in forgets it too: nothing half-made stays.
-          if (f.action === "cancel" && !(await probeAccount({ harness: key, slot: f.slot, dataDir, exec: realEnvExec })).loggedIn) f.action = "logout";
+          if (f.action === "cancel" && (await accountSignedInNow({ harness: key, slot: f.slot, dataDir, exec: realEnvExec })) === false) f.action = "logout";
           if (f.action === "logout") {
             homeSetup.cancel(accountKey(key, f.slot));
             dropAccount(dataDir, key, f.slot);

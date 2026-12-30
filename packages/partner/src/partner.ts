@@ -118,6 +118,8 @@ import { detect, inYourLanguages, langName, languageOfTexts, normalizeTag, words
 import { clockWords, NO_WORDS_YET, said } from "./words.ts";
 import { limitHit, mergeLimits } from "../../protocol/src/limit-hit.ts";
 import { isConnectCode, redactWith } from "../../protocol/src/redact.ts";
+import { isSlowStart, isStartLeft, slowStartLine, startAgain, StartLeftError, anOpening, type Opening } from "../../protocol/src/start-again.ts";
+import { pressureNow } from "../../protocol/src/pressure.ts";
 import type { SpineStore } from "../../protocol/src/internal.ts";
 import { autoRecall, renderRecall } from "./spine/recall.ts";
 import type { CutOptions } from "./spine/segment.ts";
@@ -144,6 +146,9 @@ export interface PartnerOptions {
   ackWaitMs?: number; // how long the task_open handler waits for the streamed ack text, default 250
   settleMs?: number; // a turn woken only by reports/timers waits this long for more, default 1500
   onError?: (err: unknown) => void;
+  /** D1247: the clock a start's own time is told by, and what the computer is short of (tests). */
+  startNow?: () => number;
+  pressure?: () => string | undefined;
   prewarm?: boolean; // start/resume the session at creation, default true
   /** D312: its own folder (session state, Bridge mark); default <dataDir>/partner, another partner's <dataDir>/partners/<id>. */
   dir?: string;
@@ -1120,6 +1125,11 @@ function newId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** D1247: nothing on the home can think, found out as its agents were read. */
+class BlindError extends Error {}
+/** How soon a close, or a choice of what it thinks with, ends the wait for that reading. */
+const AGENTS_KNOWN_POLL_MS = 100;
+
 export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOptions = {}): PartnerHandle {
   const now = opts.now ?? (() => Date.now());
   const historyLimit = opts.historyLimit ?? 40;
@@ -1331,7 +1341,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   /** D1219: what a report showed that the partner sent back without a word: it comes with the task's next report. */
   const heldBack = new Map<string, { media: MediaRef[]; ui: RichUi[] }>();
-  let warming: Promise<void> | null = null; // pre-start of the session at boot
+  let warming: Promise<unknown> | null = null; // pre-start of the session at boot
   let unseeded = false; // the live session was started fresh and has not had its seed yet
   const jobs = new Map<string, Job>(); // taskId -> job
   const stats: PartnerHandle["stats"] = { turns: 0, freshStarts: 0, resumes: 0 };
@@ -2332,6 +2342,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     core.activity?.set({ step, since: shown.since, stepSince: new Date(now()).toISOString(), ...(about ? { about } : {}), ...(source ? { source } : {}) });
   };
 
+  /** D1247: whoever waits sees that its agent is still being started: thinking, about that agent (an older client says only that it thinks). */
+  function showStarting() {
+    if (!shown || shown.step !== "thinking") return;
+    shown = { since: shown.since, step: "thinking", ...(startingAgain ? { about: startingAgain } : {}) };
+    core.activity?.set({ step: "thinking", since: shown.since, stepSince: new Date(now()).toISOString(), ...(startingAgain ? { about: startingAgain } : {}) });
+  }
+
   // ---------- harness events ----------
   const onHarnessEvent = (ev: HarnessEvent) => {
     if (ev.role === "assistant" && ev.text) contextTokens += estTokens(ev.text);
@@ -2609,9 +2626,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     logSession({ event: "harness_compacted", harness: partnerRun().harness, ...(lastSessionId ? { sessionId: lastSessionId } : {}), contextTokens, ...(raw.outcome ? { outcome: raw.outcome } : {}), ...(raw.trigger ? { trigger: raw.trigger } : {}) });
     if (raw.outcome === undefined || raw.outcome === "completed") harnessCompacted = true;
   }
-  async function startSession(resumeSessionId?: string): Promise<void> {
+  /** D1247: the agent being started again now, by name: its first start ran out of time. */
+  let startingAgain: string | undefined;
+  /** `opening`: the starts a resume shares with the new session that follows it when it fails (D1247). */
+  async function startSession(resumeSessionId?: string, opening?: Opening): Promise<void> {
+    if (closed) throw new StartLeftError();
     const run = partnerRun();
-    const s = await runner.harness.start({
+    const key = JSON.stringify(run);
+    const open = () => runner.harness.start({
       harness: run.harness,
       ...(run.model ? { model: run.model } : {}),
       ...(run.effort ? { effort: run.effort } : {}),
@@ -2634,6 +2656,19 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       contextWindow,
       harnessCompactAt,
       ...(resumeSessionId ? { resumeSessionId } : {}),
+    });
+    const s = await startAgain(open, {
+      ...(opening ? { opening } : {}),
+      ...(resumeSessionId ? { keep: 1 } : {}),
+      ...(opts.startNow ? { now: opts.startNow } : {}),
+      wanted: () => !closed && JSON.stringify(partnerRun()) === key, // another agent or model chosen meanwhile is started instead, at once
+      slow: (t) => {
+        console.log(`[partner] ${slowStartLine(harnessName(run.harness), t, (opts.pressure ?? pressureNow)())}`);
+        if (t.again) (startingAgain = harnessName(run.harness)), showStarting();
+      },
+      leave: (late) => void late.close().catch(() => {}),
+    }).finally(() => {
+      if (startingAgain) (startingAgain = undefined), showStarting();
     });
     session = s;
     liveHarness = run.harness;
@@ -2690,11 +2725,22 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   /** Returns true when the session is fresh (needs the projection seed). */
   async function ensureSession(): Promise<boolean> {
+    for (;;)
+      try {
+        return await sessionNow();
+      } catch (err) {
+        if (!isStartLeft(err) || closed) throw err; // D1247: what it thinks with changed while the last one was slow to start: that one now
+      }
+  }
+  async function sessionNow(): Promise<boolean> {
     if (opts.ready) await opts.ready.catch(() => {});
     if (warming) {
-      await warming;
+      const waited = Bun.peek.status(warming) === "pending";
+      const slow = await warming;
       warming = null;
+      if (slow && waited) throw slow; // D1247: this turn waited through all its tries: never as many again
     }
+    if (!session) await agentsRead();
     if (session && liveHarness && staleHarnesses.delete(liveHarness)) {
       const wasUnseeded = unseeded;
       unseeded = false;
@@ -2731,18 +2777,33 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       await recut();
       return true;
     }
-    if (!session && warm && canResume()) {
+    return !(await resumeOrFresh(warm));
+  }
+  /** Resumed (true), or a new session. */
+  async function resumeOrFresh(warm: boolean): Promise<boolean> {
+    const opening = anOpening();
+    if (warm && canResume())
       try {
-        await startSession(lastSessionId);
+        await startSession(lastSessionId, opening);
         stats.resumes++;
-        return false;
+        return true;
       } catch (err) {
+        if (isStartLeft(err)) throw err;
         onError(err);
       }
-    }
-    await startSession();
+    await startSession(undefined, opening);
     stats.freshStarts++;
-    return true;
+    return false;
+  }
+  /**
+   * D1247: on a busy disk a message can come before this computer's agents were read, and an unread home is taken for
+   * one with Claude Code. Waited for before a start, never when a session is there; closing or a choice made meanwhile
+   * ends it.
+   */
+  async function agentsRead(): Promise<void> {
+    for (let known, read = false; !closed && !read && (known = core.agentsKnown?.()); ) read = await Promise.race([known.then(() => true), Bun.sleep(AGENTS_KNOWN_POLL_MS).then(() => false)]);
+    if (closed) throw new StartLeftError();
+    if (blindNow()) throw new BlindError();
   }
 
   const userActions: LogEvent[] = [];
@@ -3114,7 +3175,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * gone: its agent's process ended under it: once more right away. timed: it ran out of time, seen thinking or not. partway: something was already said or done.
    * spoke: the person heard the partner in it. again: the same triggers are to run once more.
    */
-  interface Unanswered { hit?: HoldHit; worked?: boolean; timed?: boolean; gone?: boolean; partway: boolean; spoke?: boolean; again: boolean }
+  interface Unanswered { hit?: HoldHit; worked?: boolean; timed?: boolean; gone?: boolean; partway: boolean; spoke?: boolean; again: boolean; /** It reached no agent, and none failed: as if it had not begun (D1247). */ unread?: true }
   // D478: how the home browses (Ducter's own browser, or the user's own Chrome with their sign-ins),
   // a fact for [devices] (the OWN_ACCOUNT words are no longer read): read at a turn's start, briefly.
   let homeWeb: "chrome" | "ducter" | undefined;
@@ -3233,14 +3294,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       shown = { since: at, step: "web" };
       core.activity.set({ step: "web", since: at, stepSince: at });
     }
+    if (startingAgain) showStarting(); // begun before they wrote
     let fresh: boolean;
     try {
       fresh = await ensureSession();
     } catch (err) {
       // D435: the agent wouldn't even start (signed out under us, gone): held like a failed turn.
+      if (isStartLeft(err) || err instanceof BlindError) return endWaiting(), { partway: false, again: true, unread: true }; // D1247: Ducter is closing, or nothing here can think
       if (!holdable()) throw err;
       onError(err);
       endWaiting();
+      // D1247: its computer was too slow to start it: nothing is wrong with the AI, and its words say nothing more.
+      if (isSlowStart(err)) return { partway: false, again: true, hit: hitOf(partnerRun().harness, { failed: { failure: "slow" } }) };
       // OAR's RuntimeFailureError says why the open was refused (the sign-in, the model) as a failed turn would.
       const e = err as { message?: string; failure?: string; status?: number };
       return { partway: false, again: true, hit: hitOf(partnerRun().harness, { failed: { ...(e.failure ? { failure: e.failure } : {}), ...(e.status ? { status: e.status } : {}), reason: String(e.message ?? err) } }) };
@@ -3493,7 +3558,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const waitedWords = (t: AiTrouble, lang: LangTag) => (t.minutes ? said(lang, t.minutes === 1 ? "waitedOne" : "waited", { n: t.minutes }) : said(lang, "waitedLong"));
   /** D1224: what went wrong and the one thing to do. */
   const whyWords = (t: AiTrouble, from: HarnessId, lang: LangTag): string => {
-    const whys = { auth: t.provider ? "whyKey" : "whySignIn", balance: "whyBalance", model: t.model ? "whyModel" : "whyNoModel", refused: "whyRefused", unreachable: "whyUnreachable", silent: "whySilent" } as const;
+    const whys = { auth: t.provider ? "whyKey" : "whySignIn", balance: "whyBalance", model: t.model ? "whyModel" : "whyNoModel", refused: "whyRefused", unreachable: "whyUnreachable", silent: "whySilent", slow: "whySlow" } as const;
     return said(lang, whys[t.kind], { provider: whose(t, from, lang), model: t.model ?? "", waited: waitedWords(t, lang) });
   };
   const heldWords = (h: NonNullable<ReturnType<NonNullable<CoreApi["brainHold"]>["now"]>>): string => {
@@ -3506,7 +3571,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (h.why === "rate_limited") return said(lang, "waitFreeMinute", fv);
       return said(lang, h.to ? "heldFreeDay" : "waitFreeDay", fv);
     }
-    if (h.trouble) return said(lang, h.to ? "whyHeld" : h.trouble.kind === "silent" ? "whyOnce" : "whyWait", { ...vars, why: whyWords(h.trouble, h.from, lang) });
+    if (h.trouble) return said(lang, h.to ? "whyHeld" : h.trouble.kind === "silent" ? "whyOnce" : h.trouble.kind === "slow" ? "whySoon" : "whyWait", { ...vars, why: whyWords(h.trouble, h.from, lang) });
     if (h.to) return said(lang, h.why === "quota" ? (h.resetKnown ? "heldQuota" : "heldQuotaSoon") : h.why === "rate_limited" ? "heldThrottle" : "heldError", vars);
     return said(lang, h.why === "quota" ? (h.resetKnown ? "waitQuota" : "waitQuotaSoon") : h.why === "rate_limited" ? "waitThrottle" : "waitError", vars);
   };
@@ -3763,12 +3828,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       queue.splice(0, queue.length, ...first, ...then);
       behind = !marked && then.length > 0;
       try {
-        const end = await runTurn(batch, behind && batch[0]!.seq > 0 ? then : []).catch(async (err) => {
+        const end: Unanswered | undefined = await runTurn(batch, behind && batch[0]!.seq > 0 ? then : []).catch(async (err) => {
           if (!holdable()) throw err;
           onError(err); // its agent went away under the turn: nobody knows how far it came
           await dropSession();
           return { partway: true, again: false } satisfies Unanswered;
         });
+        if (end?.unread) {
+          queue.unshift(...batch);
+          continue;
+        }
         // D1236: what a task said meanwhile waited for this turn, however it ended.
         for (const e of batch) if (e.kind === "user_msg") core.straightHelped?.(e.seq, !end);
         if (end) await heldTurn(batch, end, tries);
@@ -9293,30 +9362,22 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // Start (or resume) the session at boot, so the first message does not pay for process
   // start-up and the MCP handshake (measured live: ~5-7 s of a 15 s first ack).
   if (opts.prewarm ?? true) {
-    warming = (async () => {
+    warming = (async (): Promise<unknown> => {
       try {
         await opts.ready?.catch(() => {});
+        await agentsRead();
         const warm = lastActivity > 0 && now() - lastActivity <= idleColdMs();
         if (warm && canResume() && contextTokens > recutTokens) {
           await recut();
           unseeded = true;
           return;
         }
-        if (warm && canResume()) {
-          try {
-            await startSession(lastSessionId);
-            stats.resumes++;
-            return;
-          } catch (err) {
-            onError(err);
-          }
-        }
-        await startSession();
-        stats.freshStarts++;
-        unseeded = true;
+        unseeded = !(await resumeOrFresh(warm));
       } catch (err) {
-        onError(err);
         session = null;
+        if (isStartLeft(err) || err instanceof BlindError) return; // closed, or another agent chosen: the next turn starts that one
+        onError(err);
+        if (isSlowStart(err)) return err;
       }
     })();
   }

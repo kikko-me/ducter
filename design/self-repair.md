@@ -109,13 +109,49 @@ checkpoint and the last report, with the same 3 min wait, and one line: **接上
 last session took too long; carrying on in a new session from its saved progress**. Never another
 agent or model by code. Only when that fails too is the task failed with `cant.why: "slow"`
 (**没能接着做：{agent} 在 {computer} 上接上次的会话太慢 / Couldn't carry on: {agent} took too long
-to pick up the last session on {computer}**, about 6 min at worst) and handed to the partner as above, told what was
+to pick up the last session on {computer}**, about 6 min at worst, 8 with D1247's starts before it) and handed to the partner as above, told what was
 tried and that nothing points at its model or settings. The wait rides `SessionSpec.openWaitMs`
 to a patch of OAR's (`openReadbackMs`) until OAR has it. On a worker the open of an agent with no
 readback wait of its own (Codex's `thread/resume`) is bounded by the worker itself (D1005): it gives
 a start up 20 s before the home's own wait runs out, in the same slow-open words, so this rung
 carries on in a new session instead of the home failing the start and the mend ladder starting the
 same slow resume again; a session that opens after that is closed there.
+
+**An agent too slow to start at all (D1247, #980).** On a busy hard disk an agent's first start can run
+out of time only because its files were never read before: DSH is 44,000 small files, about 2,600 reads
+cold; at 30 reads a second it was killed at OAR's 60 s, and an immediate second start was ready in 23 s,
+from the page cache. So the answer is the same start again, at once, before any rung above:
+
+- *What counts* is told in one place, `protocol/src/start-again.ts`: OAR's structure where there is some
+  (an ACP `timeout`, a command's own `timeoutMs`), else the fixed head of OAR's sentence, from one table
+  each of whose rows is held to the installed OAR by a test. A missing program, a refused sign-in, a process
+  that exited, a computer that didn't answer and a turn gone silent are none of it. The port marks it with
+  the code `slow_start`, which crosses the link to a worker or a holder.
+- *How often:* one opening has three starts, shared by every way it takes: a resume gets two, then its record
+  as a session or a new session gets the last (D804's rung). The same start is never begun again once 150 s went
+  into them, so D804's 3 min wait is never waited twice by one session; the new session after it is always begun,
+  once, with that wait: 3 + 3 min, or just under 150 s + 3 + 3 at the very worst. The one retry for Ducter's tools
+  (D985) may be a fourth, and isn't begun again if it is slow.
+- *Only the opening.* A first message with no answer in time has the same words from some agents ("Pi RPC prompt
+  did not reply"), and may have arrived: it is asked by the code alone, and is a failed delivery as before.
+- *Who does it:* the caller (the runner, the partner), not the port: only it knows that the start is no
+  longer wanted, and a worker of an older version gets it too. Nothing is sent before a session is open, so
+  nothing is said twice.
+- *A Stop, a cancel, a move or another agent chosen meanwhile (a task):* no further start is begun, and the one
+  under way ends as a start always did, waited for by whoever waited before. If it then fails slow: a move goes on
+  where it was moved to, with the brief, and the failure is said only when nothing moved after all; a cancel stays
+  a cancel; a Stop leaves the card **启动太慢** with 再试一次, since there is no session to rest in, the brief and
+  every word kept, and neither the ladder nor the partner starts it (`mend.ts`).
+- *The partner* lets go of a second start at once, as somebody waits for its answer; a session that opens after
+  that is closed.
+- *What is seen:* **第一次没开起来，我又开了一次 / It didn't start the first time, so I started it again** in the
+  task's steps; still not started, **没能开始：{agent} 在 {computer} 上启动太慢**. The home's log has one line
+  per slow start: which try, how long, and on Linux what processes waited for (`/proc/pressure`, avg60).
+- *Looking at the agents* (`harness-probe.ts`): `--version` or a sign-in check that runs out of time is
+  asked once more, and then says nothing: what the agent itself last answered fills in that part
+  (`agents-answered.json`, read row by row), so a busy disk never makes it not installed or signed out, nor changes
+  what the partner thinks with. What was read in time, its program, a file, a key, is as read now. The check after a
+  sign-in never uses it: **{agent} 说登录完了。那台电脑这会儿太慢，还没查出登上没有，过一会儿再看。**
 
 **Moving it or putting it down (#371, D785).** A code task moves to another computer like
 any other (its branch pushed behind the person's Go; the Switch sheet offers the other computers,

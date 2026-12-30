@@ -1,7 +1,7 @@
 // A demo core for the waiting line while the partner works (D104, D425): the person asks about
 // applying for an ITIN, a task is already at it, and they ask how it is going. DEMO_STAGE picks the
 // moment held on screen:
-//   thinking · recalling · checking (on the task, by its name) · calendar · web · slow (past 15 s) ·
+//   thinking · starting (its agent slow to start, D1247) · recalling · checking (on the task, by its name) · calendar · web · slow (past 15 s) ·
 //   long (past 45 s) · reply (the answer has landed) · cycle (the whole turn, step by step, then the
 //   reply, starting DEMO_DELAY_MS after launch, default 4 s; for clips)
 //   DUCTER_PORT=7982 DUCTER_DATA_DIR=$(mktemp -d) DEMO_LANG=zh DEMO_STAGE=cycle bun apps/web/demo-alive.ts
@@ -45,6 +45,9 @@ const checking: Step = { step: "checking_task", about: title };
 switch (stage) {
   case "thinking":
     set({ step: "thinking" }, 300, at(300));
+    break;
+  case "starting":
+    set({ step: "thinking", about: "DeepSeek Harness" }, 48_000, at(110_000));
     break;
   case "recalling":
     set({ step: "recalling" }, 600);
