@@ -577,12 +577,23 @@ ends. A Keep whose guessed end has come still tells such work that it is over, u
 First it was to run beside real work for five days and only write. The author's own Log already held the weeks, so it was replayed instead: `scripts/pieces-replay.ts` lives a task again on a copy of the database, in time order, on the clock the Log had; the readings (Haiku) saw only what was there
 at that moment, nothing was sent, and 149 readings were spent of 150 allowed. The rules for judging were written before any number was seen; the ones that count are below. Who started a stop again and how long it stood come from the Log, never from the reading being judged.
 
-@@TABLE@@
+| With the rules as they are now | Three large works, each with a list |
+|---|---|
+| Stops of a minute or more | 37 (26, 8 and 3) |
+| Stood | median 5 min; 6 over half an hour; the longest twelve days |
+| Started again by | the partner 14, **the person 10**, the task's own timer 8, Ducter 5 |
+| The check would have started it | 8 times, a median of 35 min sooner, at most 194 |
+| Left alone over half an hour | 2, both delivered to the person |
+| It would have asked | never (6 times before the last change) |
+| Would have started work already reported done | **6** (8 before) |
+| The person's words came after its last turn began | 4 of the 8; read by hand, none said stop |
+| Under the Stop button | can't be said: this history has no marks of it |
+| Went on with the thing it named | can't be said: no session then named the one it was on |
 
 **Every stop was read by hand** (the 20 at random were to be read; there were few enough for all). What was wrong, and what came of it:
 
 - **Work its maker had delivered was started again, eight times of eight.** A fact was missing, *done, says its maker, and nothing left to make*, and is now the rule in §14. Replayed with it, two rest, five name one optional thing that no report ever called made (at most two such calls in real life, then it rests), and one fell in the
-  second the person's own words arrived, which now hold it for three minutes.
+  second the person's own words arrived; words just said now hold it for three minutes, which a replay that sees the same second can't show.
 - **A question nobody needed, six times:** starts used up while news kept bringing the work on by itself. It is asked only after an hour's rest now.
 - **A thing that waits for a file from outside was named as the next one.** Now it is marked and goes last.
 - **A younger helper had a list beside the work's own.** Now it never has.
@@ -590,7 +601,7 @@ at that moment, nothing was sent, and 149 readings were spent of 150 allowed. Th
 
 **The lists beside the reports.** The largest had exactly the 14 pull requests its reports name, none missing, twice or made up, though half of the names differ only by a number. Another's 14 match but for one that was optional and never reported, and one that covers part of another. The third's 16 are the brief's own. Three tasks got none, rightly: two or three things, or a talk steered sentence by sentence.
 
-**Against the rules written before.** To switch on: enough to gain, *yes* (the person had to push ten times); at most 3 of 20 wrong, *yes after the changes above, no before them*; the list is the work, *yes*; nothing started under a Stop, after the end or against their words, *held as far as this history can say*: it has no marks of the Stop button, and no words that said stop.
-To drop it: none holds. **Not met: five days.** The stops lie on three days, because nearly all other work there is short. It is on all the same (D1249): what a longer wait would have shown is what the history showed, and the wait itself was the thing the author objected to.
+**Against the rules written before.** To switch on: enough to gain, *yes* (the person had to push ten times); at most 3 of 20 wrong, *just missed as replayed, 6 of 37; about 2 of 37 if the bound of two calls holds in life; far over it before the changes*; the list is the work, *yes*; nothing against their words, *yes*; nothing after the end, **no: 6 as replayed**: delivered work with one thing its reports never mention is asked about it, twice at most; nothing under a Stop, *not measured here*, held by tests.
+To drop it: none holds. **Not met either: five days.** The stops lie on three days, because nearly all other work there is short. It is on all the same (D1249): the two wrong calls left cost one short turn each and touch nothing, what a longer wait would have shown is what the history showed, and the wait itself was the thing the author objected to.
 
 **What would take the check out again:** more than one question a day on one work; one start in four that is followed by nothing done; or the person saying "stop" to something it started, twice, for a reason the record held.
