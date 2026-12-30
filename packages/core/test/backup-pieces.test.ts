@@ -54,7 +54,7 @@ const W = (s: string) => Buffer.from(s.padEnd(6).slice(0, 6)).toString("hex");
 type M = ReturnType<typeof memory>;
 const shelfOf = (m: M) => new Shelf(m.store, key, () => m.clock.at, undefined, m.own).open();
 const work = async (m: M, h: ReturnType<typeof home>, now = m.clock.at): Promise<Work> => ({ shelf: await shelfOf(m), source: h.source, now, seen: m.seen, pieceBytes: 1000 });
-const writeRaw = async (m: M, h: ReturnType<typeof home>, o: { now?: number; writer?: string; over?: number; last?: string } = {}) => writeBackup({ ...(await work(m, h, o.now)), writer: W(o.writer ?? "a"), ...(o.over ? { began: { n: o.over, at: 0 } } : {}), ...(o.last ? { last: o.last } : {}) });
+const writeRaw = async (m: M, h: ReturnType<typeof home>, o: { now?: number; writer?: string; over?: number; last?: string } = {}) => writeBackup({ ...(await work(m, h, o.now)), writer: W(o.writer ?? "a"), began: o.over ? { n: o.over, at: 0 } : { n: 0, at: Infinity, by: W(o.writer ?? "a") }, ...(o.last ? { last: o.last } : {}) });
 const write = async (m: M, h: ReturnType<typeof home>, o: Parameters<typeof writeRaw>[2] = {}) => {
   const r = await writeRaw(m, h, o);
   if (!r.ok) throw new Error(r.error);
@@ -269,7 +269,10 @@ test("what another one wrote stays for good, and how much of it is of no use her
   expect(old.filter((n) => !m.all.has(n))).toEqual([]);
   expect(m.all.size - old.length).toBeLessThan(60);
   const ours = new Set((await shelfOf(m)).lists.filter((x) => !old.includes(x.name)).flatMap(({ b }) => [...b.log.parts.map((p) => p.piece), ...[b.tables, ...b.files].flatMap((f) => f.pieces)]));
-  expect(aside).toBe(old.filter((n) => n.startsWith("p/") && !ours.has(n)).reduce((n, x) => n + m.all.get(x)!.bytes.length, 0));
+  // Theirs, and what is left of the first one it made here itself: that one is never cleared.
+  const first = [...m.all.keys()].filter((n) => n.startsWith("p/") && !ours.has(n) && !old.includes(n));
+  expect(first.length).toBe(1);
+  expect(aside).toBe([...old.filter((n) => n.startsWith("p/") && !ours.has(n)), ...first].reduce((n, x) => n + m.all.get(x)!.bytes.length, 0));
   expect(aside).toBeGreaterThan(0);
 }, 20_000);
 
