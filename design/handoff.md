@@ -96,7 +96,9 @@ handoff  { id, from: {task | agent+Space}, to: helper, item: {kind: pr|issue|tas
     item nobody took closes as `covered`, its question with it, its words unread by the task. An item
     handed again within three days of being done goes on in the task that did it.
   - *Without a report:* a task that stops with nothing said is told of as one that couldn't finish, a minute on
-    (another agent may be taking it up). How much of the words a task was given is read from its own Log
+    (another agent may be taking it up). Until then nobody who gave it is lost: handed again, the same record waits
+    for a new task with all its words and givers; when another task takes the failed one's place (`replaces`), the
+    record goes to that one, which hears the words. How much of the words a task was given is read from its own Log
     (`ho_…/N` in its brief, `ho_…/N-M` in words sent since, less what was let go of unheard), never assumed.
   - *In part:* each part not taken is named with its reason (`partsNotTaken`); the rest goes on.
   - *A question about several* closes once each is settled. One covered since leaves it open for the others;
@@ -104,8 +106,10 @@ handoff  { id, from: {task | agent+Space}, to: helper, item: {kind: pr|issue|tas
   - *How many:* past the cap the person set, the record stays the Auto's own and waits (`cap`), and one card by
     code asks for it (`keep.ask: "cap"`, a hand-over's items on one card). Go, 让它现在接 / Take it now on the
     page, and the person's own words again take it past the cap; no or silence leaves it for when there is room,
-    and the card closes by itself then. Words typed on the card go to the partner with the hand-offs' ids. The
-    record remembers its card and the Go, so a restart asks nothing twice. With none set there is none for their
+    and the card closes by itself then. Words typed on the card go to the partner with the hand-offs' ids. Handed back, the ids alone are the yes, and
+    what the person typed goes onto the record by code; an id among other words is just part of that work, never a
+    yes. The record remembers its card and the Go is read from the Log, so a restart asks nothing twice and loses
+    no Go. With none set there is none for their
     own work, only a guard against a loop (`HELPER_OWN_DAILY`, 60); work from elsewhere keeps its 10.
   - *Held:* a paused Auto takes it when it goes on. One that didn't open is tried again, never twice at once,
     and finds the task an opening cut half way had already made. A cap set while work waits holds for it.

@@ -151,9 +151,15 @@ export interface HandoffWaits {
  *   ended  the person ended this item at the Auto: only their own words open it again
  *   self   the Auto's own task gave it the item that task has
  *   round  the item came to the giving task through this very Auto
+ *   gone   an id of no hand-off that is open there
  *   loop   tasks added words to what this Auto has so often in a day that it looks like a loop
  */
-export type HandRefused = "ended" | "self" | "round" | "loop";
+export type HandRefused = "ended" | "self" | "round" | "loop" | "gone";
+/** D1252: the hand-offs a text names when it is nothing but their ids: an answer to them. An id among other words is just part of the work. */
+export function handoffIds(text: string): string[] | undefined {
+  const ids = text.trim().split(/[\s,，、]+/);
+  return ids.every((x) => /^ho_[0-9a-f]{12}$/.test(x)) ? [...new Set(ids)] : undefined;
+}
 /** One part of a hand-over that wasn't taken; merged and closed: the pull request is over (D628). */
 export type HandPart = { item: string; why: HandRefused | "merged" | "closed" };
 /** Each part that wasn't handed over, with its reason (model-visible). */
@@ -163,6 +169,7 @@ export function partsNotTaken(parts: readonly HandPart[], auto: string): string 
     self: `you are "${auto}"'s own task on this. The work is yours: do it, or say in your report what is in the way.`,
     round: `it came to you through "${auto}", so it doesn't go back there as a new hand-off. Finish your part and report: "${auto}"'s task hears what came of it from Ducter.`,
     loop: `tasks have added to what "${auto}" has so many times today that this looks like a loop. Your words went nowhere: say them in your report.`,
+    gone: `no open hand-off at "${auto}" has that id. Say the work itself, in words.`,
     merged: "it is already merged, so there is nothing to take and nothing comes back.",
     closed: "it is already closed, so there is nothing to take and nothing comes back.",
   };

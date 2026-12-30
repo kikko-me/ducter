@@ -997,6 +997,153 @@ describe("D1252: nothing a giver said is lost, and every giver hears", () => {
   });
 });
 
+describe("D1252: a yes keeps its words, and a record never leaves its task with a giver unheard", () => {
+  const waiting = async () => {
+    const t = boot();
+    await t.core.keeps!.change(t.keep().keepId, { cap: 1 }, { by: "you" });
+    t.task("dev1", "a");
+    t.give("dev1", `take ${REPO}#901`);
+    await t.settle();
+    t.give("dev1", `take ${REPO}#1`);
+    await t.settle();
+    return { t, id: t.of(1).handoffId };
+  };
+  const hand = (t: ReturnType<typeof boot>, text: string) => t.core.keeps!.change(t.keep().keepId, { hand: text }, { by: "partner", asked: true });
+  const minutes = async (t: ReturnType<typeof boot>, n = 3) => {
+    for (let i = 0; i < n; i++) t.clock.advance(61_000), await t.settle();
+  };
+
+  test("a yes by the id alone takes it, with what the person typed on its card, once", async () => {
+    const { t, id } = await waiting();
+    t.answer(t.caps()[0]!.decisionId, "reply", "接，但别动 MIGRATION");
+    await t.settle();
+    expect(t.of(1).state).toBe("given"); // words are read by the partner first
+    expect(await hand(t, id)).toMatchObject({ ok: true });
+    await t.settle();
+    expect(t.opened).toHaveLength(2);
+    expect(t.opened[1]!.brief).toContain("别动 MIGRATION");
+    expect(t.of(1).state).toBe("taken");
+    // Again, now it is taken: nothing new, nothing said twice.
+    expect(await hand(t, id)).toMatchObject({ ok: true });
+    await minutes(t);
+    expect(t.opened).toHaveLength(2);
+    expect(t.sent.filter((s) => s.text.includes("MIGRATION"))).toHaveLength(0);
+    expect(t.core.handoffs.all().filter((h) => h.item.ref.includes("ho_"))).toHaveLength(0);
+  });
+
+  test("typed on the card of one that was taken meanwhile: its task hears it", async () => {
+    const { t, id } = await waiting();
+    t.answer(t.caps()[0]!.decisionId, "reply", "mind the MIGRATION");
+    t.core.handoffs.wake(id);
+    await t.settle();
+    await hand(t, id);
+    await t.settle();
+    expect(t.sent.filter((s) => s.taskId === t.of(1).taskId && s.text.includes("MIGRATION"))).toHaveLength(1);
+  });
+
+  test("an id among other words is that work: nothing it says is lost, and it is no yes", async () => {
+    for (const words of ["ID 接，但别动 MIGRATION", "write the MIGRATION once ID is in"]) {
+      const { t, id } = await waiting();
+      await hand(t, words.replace("ID", id));
+      await t.settle();
+      expect(t.of(1).state).toBe("given");
+      expect(t.opened).toHaveLength(1);
+      expect(t.core.handoffs.open().filter((h) => h.said.includes("MIGRATION"))).toMatchObject([{ own: true, state: "given" }]);
+      t.clock.advance(25 * 3_600_000);
+      await t.settle();
+      t.clock.advance(25 * 3_600_000);
+      await t.settle();
+      expect(t.opened.filter((o) => o.brief.includes("MIGRATION"))).toHaveLength(1);
+    }
+  });
+
+  test("an id that is no open hand-off there is said to be none, and makes nothing", async () => {
+    const { t, id } = await waiting();
+    await t.core.handoffs.withdraw(id);
+    const n = t.core.handoffs.all().length;
+    for (const x of [id, "ho_000000000000"]) expect(await hand(t, x)).toMatchObject({ ok: false, error: expect.stringContaining("no open hand-off") });
+    expect(t.core.handoffs.all()).toHaveLength(n);
+    const both = await waiting();
+    expect(await hand(both.t, `${both.id} ho_000000000000`)).toMatchObject({ ok: true, handed: expect.stringContaining("ho_000000000000") });
+    await both.t.settle();
+    expect(both.t.of(1).state).toBe("taken");
+  });
+
+  test("Ducter stopped right after the Go: it is taken all the same; a go nobody tapped takes nothing", async () => {
+    for (const by of ["user", "timeout"]) {
+      const { t } = await waiting();
+      t.core.setPartner({ onTrigger: () => {} });
+      t.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: t.caps()[0]!.decisionId, option: "go", by } } as never);
+      const a = await t.restart(); // before anything else was written
+      await a.settle();
+      await minutes(a);
+      expect({ by, state: a.of(1).state, cards: a.caps().length }).toEqual({ by, state: by === "user" ? "taken" : "given", cards: 1 });
+    }
+  });
+
+  const failed = async () => {
+    const t = boot();
+    t.task("dev1", "a");
+    t.task("dev2", "b");
+    t.give("dev1", `Take ${REPO}#1 FIRSTWORDS`);
+    await t.settle();
+    const id = t.of(1).taskId!;
+    t.sent.length = 0;
+    t.core.tasks.setState(id, "failed", "cold");
+    await t.settle();
+    return { t, id };
+  };
+  const heardOutcome = (t: ReturnType<typeof boot>, who: string) => t.sent.filter((s) => s.taskId === who && s.text.includes("Checked and approved")).length;
+  const finishes = async (t: ReturnType<typeof boot>, id: string) => {
+    t.core.log.append({ stream: `task:${id}`, origin: "task", kind: "report", body: { taskId: id, state: "done", summary: "Checked and approved.", evidence: [], questions: [] } } as never);
+    t.core.tasks.setState(id, "done", "cold");
+    await t.settle();
+  };
+
+  test("handed again within the minute, by another or the same task: a new task has all the words, and each giver hears its outcome once", async () => {
+    for (const who of ["dev2", "dev1"]) {
+      const { t, id } = await failed();
+      expect(t.give(who, `Take ${REPO}#1 MORE`)).toMatchObject({ created: true });
+      await t.settle();
+      await minutes(t);
+      expect(t.opened).toHaveLength(2);
+      expect(t.opened[1]!.brief).toContain("FIRSTWORDS");
+      expect(t.opened[1]!.brief).toContain("MORE");
+      expect(t.of(1).taskId).not.toBe(id);
+      await finishes(t, t.of(1).taskId!);
+      await minutes(t);
+      expect([heardOutcome(t, "dev1"), heardOutcome(t, "dev2")]).toEqual([1, who === "dev2" ? 1 : 0]);
+    }
+  });
+
+  test("another task takes its place: the hand-over goes with it, its words are heard there, and every giver hears the outcome", async () => {
+    for (const when of ["at work", "done before it was looked at"]) {
+      const { t, id } = await failed();
+      t.give("dev2", `irrelevant`);
+      await t.settle();
+      t.task("new1", "Take it again", { replaces: id, forAuto: HELPER });
+      if (when !== "at work") t.core.tasks.setState("new1", "done", "cold");
+      await t.settle();
+      expect(t.core.tasks.get(id)!.attention).toBe("superseded");
+      expect(t.of(1).taskId).toBe("new1");
+      expect(t.sent.filter((s) => s.taskId === "new1" && s.text.includes("FIRSTWORDS"))).toHaveLength(when === "at work" ? 1 : 0);
+      await finishes(t, "new1");
+      await minutes(t);
+      expect(heardOutcome(t, "dev1")).toBe(1);
+      expect(t.of(1).state).toBe("done");
+    }
+  });
+
+  test("set aside, or never started, with nothing in its place: every giver is told it couldn't finish", async () => {
+    const { t, id } = await failed();
+    t.core.tasks.setState(id, "superseded", "archived", "set aside");
+    await t.settle();
+    await minutes(t);
+    expect(t.of(1).state).toBe("returned");
+    expect(t.sent.filter((s) => s.taskId === "dev1" && /couldn't finish|没做完/.test(s.text))).toHaveLength(1);
+  });
+});
+
 describe("D1252: two days of hand-overs replayed", () => {
   test("every own item is taken once, with no card and no turn; nothing lost, nothing twice; outside ones still go to the partner", async () => {
     const t = boot();

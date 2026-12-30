@@ -771,7 +771,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         return `[the user answered in words the card about how the Auto "${clip(d.keep.title, 80)}" (${d.keep.id}) runs] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing has changed, and the card is closed. Do what they say now, with keep_change.`;
       // D1252: words typed on the card about work over an Auto's cap.
       if (d?.keep?.ask === "cap" && b.option === "reply")
-        return `[the user answered in words the card about work over the cap of the Auto "${clip(d.keep.title, 80)}" (${d.keep.id})] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing was taken, and it still waits there. If they say to take it: keep_change with id ${d.keep.id} and hand "${(d.keep.handoffs ?? []).join(" ")}" (its own task takes it; never task_open). If they said something else, do that.`;
+        return `[the user answered in words the card about work over the cap of the Auto "${clip(d.keep.title, 80)}" (${d.keep.id})] the card asked: "${d.question}" · user: ${b.text ?? ""}. Nothing was taken, and it still waits there. If they say to take it: keep_change with id ${d.keep.id} and hand exactly "${(d.keep.handoffs ?? []).join(" ")}", nothing else in it: their words above go along by themselves, and its own task takes it (never task_open). If they said something else, do that.`;
       // D427: the keeper's word about a late or failing loop: Go ran a round now; Ducter did it.
       if (d?.loop) return `[loop card answered: ${b.option}${by}] "${d.question}": ${b.option === "go" ? "a round is starting now; say nothing" : b.option === "hold" ? "it keeps its rhythm; say nothing" : `the user replied instead · user: ${b.text ?? ""}`}`;
       if (d?.call) {

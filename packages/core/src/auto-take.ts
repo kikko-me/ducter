@@ -147,6 +147,8 @@ export function createAutoTake(d: {
       body: { decisionId, question: `${fill(h.daily === undefined ? w.loopAsk : w.capAsk, { auto: h.name, n: String(cap(h)) })}\n\n${items}`, goLabel: w.capGo, holdLabel: w.capHold, defaultOption: "hold", reversible: true, keep: { id: k?.id ?? "", title: k?.title ?? h.name, ask: "cap", handoffs: ids } },
     } as never);
   }
+  /** The person said yes to it over the cap: their Go stands in the Log, so it is read there and never lost between two writes. */
+  const yes = (h: HandoffBody) => !!h.overCap || (!!h.capAsked && d.log.read({ stream: "channel", kinds: ["decision_resolved"], text: h.capAsked, limit: 5 }).some((e) => ((b) => b.decisionId === h.capAsked && b.option === "go" && b.by === "user")(e.body as Bodies["decision_resolved"])));
   const answered = (decisionId: string) => d.log.read({ stream: "channel", kinds: ["decision_resolved"], text: decisionId, limit: 1 }).length > 0;
   /** Nothing it asks about waits any more (there was room, it was called off, the Auto ended): the card goes. */
   function closeAsk(decisionId: string, gone = false) {
@@ -250,6 +252,19 @@ export function createAutoTake(d: {
     console.warn(`[auto-take] ${ids[0]}: ${why}`);
   };
 
+  /** The task that carries on for one set aside (D478), the last one if that was replaced in turn. */
+  function replacedBy(taskId: string): TaskCard | undefined {
+    const seen = new Set([taskId]);
+    let at: TaskCard | undefined;
+    for (let id: string | undefined = taskId; id; ) {
+      const old: string = id;
+      id = d.log.read({ kinds: ["task_open"], text: old, limit: 50 }).map((e) => e.body as Bodies["task_open"]).filter((b) => b.replaces === old && !seen.has(b.taskId) && d.task(b.taskId)).at(-1)?.taskId;
+      if (id) seen.add(id), (at = d.task(id));
+      if (at?.attention !== "superseded") break;
+    }
+    return at;
+  }
+
   /**
    * What came of it, to every task that gave it, once: when the Auto's task reports after it had all their
    * words, and nothing more waits for it. A task the person ended says that instead.
@@ -262,14 +277,20 @@ export function createAutoTake(d: {
       for (const h of recs) await d.handoffs().finish(h.handoffId, "returned", { why: words(W, d.lang()).ended });
       return;
     }
-    if (!FINISHED.has(c.attention) && c.attention !== "failed") return;
+    const next = c.attention === "superseded" ? replacedBy(taskId) : undefined;
+    if (next) {
+      const done = FINISHED.has(next.attention) || ENDED.has(next.attention);
+      for (const h of recs) d.handoffs().moved(h.handoffId, next.taskId, done), done || void deliver(h.handoffId);
+      return done ? settle(next.taskId) : undefined;
+    }
+    if (!FINISHED.has(c.attention) && !ENDED.has(c.attention)) return;
     const last = d.log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 500 }).at(-1);
     const b = last?.body as Bodies["report"] | undefined;
     const final = b?.state === "done" || b?.state === "failed";
     for (const h of recs) {
       if (!final || last!.seq <= (h.after ?? 0)) {
         // It stopped with nothing to say. Not at once: another agent may be taking it on.
-        if (c.attention === "failed" && d.clock.now() - Date.parse(c.updatedAt) >= TAKE_LOOK_MS) await d.handoffs().finish(h.handoffId, "returned", { why: words(W, d.lang()).broke });
+        if (ENDED.has(c.attention) && d.clock.now() - Date.parse(c.updatedAt) >= TAKE_LOOK_MS) await d.handoffs().finish(h.handoffId, "returned", { why: words(W, d.lang()).broke });
         continue;
       }
       if (d.runner()?.waiting?.(taskId) || behind(h) || line.has(h.handoffId)) continue;
@@ -293,8 +314,7 @@ export function createAutoTake(d: {
     if (e.kind === "decision_resolved") {
       const b = e.body as Bodies["decision_resolved"];
       if (b.option !== "go" || b.by !== "user") return;
-      const ids = open().filter((h) => h.capAsked === b.decisionId).map((h) => h.handoffId);
-      if (ids.length) queueMicrotask(() => (d.handoffs().overCap(ids), look()));
+      if (open().some((h) => h.capAsked === b.decisionId)) queueMicrotask(() => look());
       return;
     }
     if (e.kind !== "report" && e.kind !== "task_state") return;
@@ -380,7 +400,7 @@ export function createAutoTake(d: {
     const byMessage = new Map<string, HandoffBody[]>();
     for (const h of own()) {
       if (h.state === "taken") {
-        if (behind(h) && due(h.handoffId) && !line.has(h.handoffId) && d.task(h.taskId!)?.attention !== "failed") void deliver(h.handoffId);
+        if (behind(h) && due(h.handoffId) && !line.has(h.handoffId) && !ENDED.has(d.task(h.taskId!)?.attention ?? "")) void deliver(h.handoffId);
         else void settle(h.taskId!).catch(() => {});
         continue;
       }
@@ -404,7 +424,7 @@ export function createAutoTake(d: {
       }
       const has = already(recs) ?? (recs.length === 1 ? d.handoffs().before(h.id, recs[0]!.item) : undefined);
       // Its cap, one set while it waited too, unless the person said yes to this one.
-      if (!has && !recs.some((x) => x.overCap) && today(h) + (starting.get(h.id) ?? 0) >= cap(h)) {
+      if (!has && !recs.some(yes) && today(h) + (starting.get(h.id) ?? 0) >= cap(h)) {
         for (const x of recs) held.set(x.handoffId, { why: "cap", n: cap(h) });
         askOver(h, recs);
         continue;
@@ -422,7 +442,7 @@ export function createAutoTake(d: {
   }
   /** Looked at again while anything waits. */
   function again() {
-    const left = own().some((h) => h.state !== "taken" || behind(h) || ((c) => !!c && (FINISHED.has(c.attention) || c.attention === "failed"))(d.task(h.taskId!)));
+    const left = own().some((h) => h.state !== "taken" || behind(h) || ((c) => !!c && (FINISHED.has(c.attention) || ENDED.has(c.attention)))(d.task(h.taskId!)));
     if (stopped || timer !== undefined || !left) return;
     timer = d.clock.setTimeout(() => ((timer = undefined), look()), TAKE_LOOK_MS);
   }

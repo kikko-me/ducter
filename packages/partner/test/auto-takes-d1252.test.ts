@@ -229,7 +229,7 @@ describe("D1252: what the partner does about hand-overs", () => {
     t.partner.onTrigger(t.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: t.cards()[0]!.decisionId, option: "reply", text: "这个先接", by: "user" } } as never));
     await t.partner.idle();
     expect(inputs.join()).toContain(h.handoffId);
-    expect(inputs.join()).toContain("keep_change");
+    expect(inputs.join()).toContain(`hand exactly "${h.handoffId}"`);
   }, 20_000);
 
   test("what a giver is told when nothing is taken: merged, ended by the person, stopped, its own", async () => {
@@ -247,6 +247,12 @@ describe("D1252: what the partner does about hand-overs", () => {
     t.over.set(id, "ended");
     expect(await t.give("dev2", "take acme/site#2")).toMatchObject({ ok: false, error: expect.stringContaining("the user ended it") });
     expect(t.fr.opened).toHaveLength(1);
+    // Two in one message, one of them refused: the note says which, and that the other went on.
+    const part = await t.give("dev2", "https://github.com/acme/site/pull/2\nhttps://github.com/acme/site/pull/3");
+    expect(part).toMatchObject({ ok: true, handed: true });
+    expect(part.note).toContain("acme/site#2: the user ended it");
+    await t.take.idle();
+    expect(t.fr.opened).toHaveLength(2);
     await t.partner.idle();
     expect(t.said()).toHaveLength(0);
   }, 20_000);
