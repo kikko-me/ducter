@@ -682,8 +682,6 @@ export function createKeeps(o: {
   endLook?: (ref: string, kind: "pr" | "issue") => Promise<"open" | "merged" | "closed" | undefined>;
   /** D612: whether a task is a review task (D650: only its Keep keeps a review standing). */
   isReviewTask?: (taskId: string) => boolean;
-  /** D1225: work ended only by its own list, or by the person: neither an end's look nor a done report ends it. */
-  listed?: (taskId: string) => boolean;
 }): Keeps {
   const theirs = ownWordsOf(o.someoneElse);
   const { log, tasks } = o;
@@ -1093,7 +1091,6 @@ export function createKeeps(o: {
   function endNow(k: KeepBody | undefined, sentence: string | undefined): boolean {
     if (!k || k.life !== "on" || !sentence) return false;
     const f = k.from;
-    if (f.kind === "loop" && o.listed?.(f.taskId)) return false;
     if (f.kind === "loop") {
       // Its rounds go on after all: then it isn't over, and nobody is told so.
       if (!o.loops.end(f.taskId, "condition")) return false;
@@ -1340,7 +1337,7 @@ export function createKeeps(o: {
    */
   async function readDone(k: KeepBody, seq: number, report: Bodies["report"]): Promise<void> {
     const taskId = loopTask(k);
-    if (!next || !taskId || overReading.has(taskId) || k.life !== "on" || o.listed?.(taskId) || ["counts", "old"].includes(endStands(k) ?? "")) return;
+    if (!next || !taskId || overReading.has(taskId) || k.life !== "on" || ["counts", "old"].includes(endStands(k) ?? "")) return;
     // Asked to keep going with no end: read so once, until its words change.
     if (k.standing && !(k.editedAt && k.editedAt > k.standing)) return;
     overReading.add(taskId);

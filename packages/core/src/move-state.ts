@@ -213,7 +213,7 @@ export const NOT_CARRIED = new Set([
   "phone",
   "scratch",
   "saved", // by its own way
-  "shadow.db", // what the check on big work would have done here (pieces-shadow.ts): notes beside this home, never part of it
+  "shadow.db", // what the check on big work would have done here, written by versions before D1249: notes beside this home, never part of it
   "task-keys",
   "tools",
   "updates",

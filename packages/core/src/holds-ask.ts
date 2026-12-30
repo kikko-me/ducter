@@ -16,6 +16,8 @@ export interface HoldsFacts {
   /** What holds so far, oldest first: `word` is the message, `part` its place among that message's pieces. */
   list: { word: string; part: number; text: string; /** The person's own words; else passed on. */ own: boolean }[];
   message: { text: string; own: boolean };
+  /** Work with a list: what holds is a page the person sees (pieces-holds-ask.ts). */
+  page?: true;
 }
 export type HoldsAsk = (f: HoldsFacts) => Promise<HoldsRead>;
 

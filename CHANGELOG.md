@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.357 - 2026-12-31
+
+<!-- whats-new
+zh: 大事自己有清单：做好几样、还剩几样，一眼看到
+en: Big work keeps its own list: what is done and what is left
+-->
+
+**Big work keeps its own list**
+- Say something large the way you always do. Once the work has gone on for a while and has five or more things in it, the
+  task shows a list by itself: what is done, what is under way, what comes next. There is nothing to turn on, and small
+  tasks look as they did. "Don't keep a list" takes it away.
+- When it stops with things of its own left to do, Ducter asks it to go on. If you were just talking to it, that waits four
+  hours. It never does so while something waits for you, for a review or for a date, or after you said stop.
+- Whenever it stands still, the line on top says so, with one button: "Do the rest".
+- It asks you once, at the end, about all of it. No ticking off thing by thing.
+- "What we agreed", on top of the list, holds what you said that counts for all of it. Every AI on the work reads it first,
+  and you can change it there.
+
 ## 0.1.356 - 2026-12-31
 
 <!-- whats-new

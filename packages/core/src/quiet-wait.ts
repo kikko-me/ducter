@@ -45,9 +45,7 @@ export function createQuietWait(o: {
   paused?: (w: Bodies["waiter"]) => boolean;
   /** D1175: a try of its goal is under way (until.ts). */
   driven?: (taskId: string) => boolean;
-  /** Work with a list that the person stopped, or whose starts are used up (piece-check.ts): held for this long. */
-  spent?: (taskId: string) => number | undefined;
-  /** Run now, by somebody (its `said`): never held. Or a retry of Ducter's: held only by `spent`. */
+  /** Run now, by somebody (its `said`): never held. */
   forced?: (waiterId: string) => boolean;
 }): QuietWait {
   /** Holds in a row per task while it waits on the same person: the next safety wake's step. */
@@ -55,8 +53,7 @@ export function createQuietWait(o: {
   return {
     hold(w, again) {
       if (!w.taskId || kindOf(w) !== "timer" || w.wakes !== "task" || (w.said && o.forced?.(w.waiterId))) return undefined;
-      const spent = o.spent?.(w.taskId);
-      if (spent || w.limit) return spent; // a quota's reset waits for nothing else
+      if (w.limit) return undefined; // a quota's reset waits for nothing else
       if (o.forced?.(w.waiterId)) return undefined;
       if (o.paused?.(w)) return MIN; // looked at again a minute on, for as long as it is
       if (o.theirTurn?.(w.taskId)) return MIN;

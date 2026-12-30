@@ -38,7 +38,7 @@ export function stepsOf(events: readonly LogEvent[]): Step[] {
     } else if (b.text?.trim() && (b.role === "user" || b.role === "assistant")) {
       // A hand-over's own message holds an earlier record: never a record inside a record.
       const text = b.from === "user" ? b.text.trim() : b.text.split(RECORD_MARK)[0]!.trim();
-      if (text) out.push({ kind: "said", by: b.role === "assistant" && !(b.raw as { front?: unknown } | undefined)?.front ? "agent" : b.from === "user" ? "person" : "ducter", text, ...base });
+      if (text) out.push({ kind: "said", by: b.role === "assistant" ? "agent" : b.from === "user" ? "person" : "ducter", text, ...base });
     }
   }
   return out;

@@ -1,6 +1,8 @@
 // The list a big piece of work is held to (design/one-work.md §13). A piece is a record Ducter holds; who does
 // it is a separate fact. Kept as `pieces` lines in the task's own Log, folded by foldPieces.
 
+import { isLarge } from "./large-work.ts";
+
 /** made: whoever does it says so, and nobody else has looked. closed: somebody else has (its proof). */
 export type PieceState = "open" | "doing" | "made" | "closed" | "failed" | "gone";
 
@@ -38,6 +40,8 @@ export interface PieceChange {
   pr?: string;
   /** Its maker changed it at this time, after somebody had looked: that look says nothing of it as it is now. */
   changed?: string;
+  /** Its maker says that it can't go on with it before something comes that it can't bring itself (a file on another computer, an answer, somebody else's work). false: it came. */
+  waits?: boolean;
   /** The person's messages that ask for it, by their place in the Log and which stretch of a long one: its own text is read there, word for word. */
   said?: { seq: number; part: number }[];
   /** What it is and when it is done are the person's: no session's word changes them. */
@@ -59,6 +63,8 @@ export interface PiecesWill {
 export interface PiecesEvent {
   taskId: string;
   by: "read" | "person" | "ducter";
+  /** read: it didn't work. Kept so that tries are counted, and nothing else of it. */
+  failed?: true;
   /** Everything up to this line of the Log was read. */
   upTo?: number;
   changes: PieceChange[];
@@ -102,11 +108,16 @@ export interface Piece {
   pr?: string;
   /** Changed since somebody last looked. */
   changed?: string;
+  waits?: true;
+  /** gone: the person let it go, so only they bring it back. */
+  letGo?: true;
   /** How often it was ticked. */
   ticks: number;
   /** Said to be made once: said again, it is no step on. */
   once?: true;
   closedAt?: string;
+  /** Said to be finished, by its maker or a tick, and nothing said otherwise since. */
+  madeAt?: string;
   /** First worked on. */
   begunAt?: string;
   tries: number;
@@ -130,9 +141,7 @@ export interface PiecesRecord {
   grew: { at: string; names: string[] }[];
 }
 
-/** A list appears from this many things that can each be checked by itself, */
-export const LIST_FROM = 5;
-/** with at least this many still to do, */
+/** A list appears for large work (large-work.ts) with at least this many of its things still to do, */
 export const LIST_LEFT = 2;
 /** in this many readings in a row. */
 export const LIST_READS = 2;
@@ -141,8 +150,13 @@ export const LIST_MOST = 60;
 /** Ticked this often and changed again, a thing stays ticked and says so: checks and changes must come to an end. */
 export const TICKS_MOST = 3;
 
+/** Finished, as whoever made it says: whether somebody looked is a fact beside it. Not sure is not finished. */
+export const isMade = (p: { state: PieceState; unsure?: boolean }) => p.state === "closed" || (p.state === "made" && !p.unsure);
+/** Of the first `among` things the list ever had, how many were ever made: what is renamed, added, split, or made again adds none. */
+export const everMade = (ps: readonly Pick<Piece, "once" | "ticks">[], among = ps.length): number => ps.slice(0, among).filter((p) => p.once || p.ticks > 0).length;
 export const isOpen = (p: Pick<Piece, "state">) => p.state !== "closed" && p.state !== "gone";
-export const enough = (ps: readonly Piece[]) => ps.filter((p) => p.state !== "gone").length >= LIST_FROM && ps.filter(isOpen).length >= LIST_LEFT;
+/** Enough for a list: large by the one test there is (large-work.ts), with so many of its things still to do. */
+export const enough = (ps: readonly Piece[]) => isLarge(ps.filter((p) => p.state !== "gone").map((p) => p.name)) && ps.filter(isOpen).length >= LIST_LEFT;
 export const emptyPieces = (): PiecesRecord => ({ upTo: 0, pieces: [], ripe: 0, grew: [], on: {} });
 
 /** One line taken into the record. The same lines always give the same record. */
@@ -182,12 +196,18 @@ export function foldPieces(r: PiecesRecord, e: PiecesEvent, at: string): PiecesR
         delete p.proof;
       }
       if (c.state === "made" && !p.once && !p.ticks) (p.once = true), (movedAt = at);
+      if (c.state === "made" || c.state === "closed") p.madeAt ??= at;
+      else delete p.madeAt;
       p.state = c.state;
       delete p.note; // said of how it stood before
       delete p.owed;
+      delete p.waits;
+      if (c.state === "gone") p.letGo = true;
+      else delete p.letGo;
       p.at = at;
     }
     if (c.note !== undefined) p.note = c.note;
+    if (c.waits !== undefined) c.waits ? (p.waits = true) : delete p.waits;
     if (c.owed) p.owed = c.owed;
     if (c.proof && p.state === "closed") p.proof = c.proof;
   }
@@ -232,8 +252,15 @@ export interface TaskListItem {
 export interface TaskListView {
   taskId: string;
   rest: ListRest;
+  /** Its maker reported all of it done, and nobody is started for anything: it is the person's. Fewer `made` than there are: the others were not done. */
+  given?: true;
+  /** No other task helps with it: nobody but the person looks at what is made. */
+  alone?: true;
+  /** Checked, by whoever `proof` names; `left` is all the rest. */
   done: number;
   left: number;
+  /** Finished as a person says it: made, whether or not somebody looked. What a screen counts. */
+  made?: number;
   items: TaskListItem[];
   /** Of what is left, how many are begun. */
   begun?: number;
@@ -245,22 +272,22 @@ export interface TaskListView {
   decided?: { at: string; text: string }[];
   /** 说好的 / What we agreed (agreed.ts). */
   agreed?: import("./agreed.ts").AgreedPage;
-  /** Ducter answers in this work's talk (work-engine.md §5a). */
-  front?: true;
 }
 
 /** What a task's row and the line on top of its talk need. */
 export interface TaskListLine {
   done: number;
   left: number;
+  made?: number;
   /** Of what is left, how many are begun: said while nothing is done yet. */
   begun?: number;
   now: string[];
   rest: ListRest;
+  given?: true;
 }
 
 /** The list as it is shown: what is worked on now, what is begun, what can start, what waits, then done, the newest first. */
-export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; agreed?: import("./agreed.ts").AgreedPage; front?: boolean; who?: (taskId: string) => string | undefined; /** The things that are worked on or looked at this moment, as far as somebody said so. */ now?: readonly { id: string; checking?: boolean }[] }): TaskListView {
+export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRest; given?: boolean; alone?: boolean; /** When the person had it open before now. */ seen?: string; decided?: { at: string; text: string }[]; agreed?: import("./agreed.ts").AgreedPage; who?: (taskId: string) => string | undefined; /** The things that are worked on or looked at this moment, as far as somebody said so. */ now?: readonly { id: string; checking?: boolean }[] }): TaskListView {
   const all = r.pieces.filter((p) => p.state !== "gone");
   const name = new Map(all.map((p) => [p.id, p]));
   const now = new Map((o.now ?? []).map((x) => [x.id, x]));
@@ -277,22 +304,18 @@ export function taskListView(taskId: string, r: PiecesRecord, o: { rest: ListRes
   const done = all.filter((p) => p.state === "closed").length;
   const added = r.grew.at(-1);
   const begun = all.filter((p) => isOpen(p) && p.state !== "open").length;
-  const moved = o.seen ? { at: o.seen, done: all.filter((p) => (p.closedAt ?? "") > o.seen!).length, begun: all.filter((p) => isOpen(p) && p.state !== "open" && (p.begunAt ?? "") > o.seen!).length } : undefined;
-  return { taskId, rest: o.rest, done, left: all.length - done, ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}), ...(o.agreed ? { agreed: o.agreed } : {}), ...(o.front ? { front: true } : {}) };
+  const moved = o.seen ? { at: o.seen, done: all.filter((p) => isMade(p) && (p.madeAt ?? "") > o.seen!).length, begun: all.filter((p) => isOpen(p) && !isMade(p) && p.state !== "open" && (p.begunAt ?? "") > o.seen!).length } : undefined;
+  return { taskId, rest: o.rest, ...(o.given ? { given: true } : {}), ...(o.alone ? { alone: true } : {}), done, left: all.length - done, ...((n) => (n ? { made: n } : {}))(all.filter(isMade).length), ...(begun ? { begun } : {}), items, ...(moved && moved.done + moved.begun ? { since: moved } : {}), ...(added ? { added } : {}), ...(o.decided?.length ? { decided: o.decided } : {}), ...(o.agreed ? { agreed: o.agreed } : {}) };
 }
 /** At most three names: the line has no room for more. Only what is worked on or looked at now. */
-export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "begun" | "items" | "rest">): TaskListLine => ({ done: v.done, left: v.left, ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now").map((i) => i.name).slice(0, 3), rest: v.rest });
+export const taskListLine = (v: Pick<TaskListView, "done" | "left" | "made" | "begun" | "items" | "rest" | "given">): TaskListLine => ({ done: v.done, left: v.left, ...(v.made ? { made: v.made } : {}), ...(v.begun ? { begun: v.begun } : {}), now: v.items.filter((i) => i.at === "now" && i.state !== "made").map((i) => i.name).slice(0, 3), rest: v.rest, ...(v.given ? { given: true } : {}) });
 
-/** A stop shorter than this is nothing to tell. */
-export const STILL_SAID_MS = 5 * 60_000;
 /** What one of the list's Log lines says in the talk; most say nothing. */
-export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[]; yours?: true } | { say: "changed"; names: string[] } | { say: "dropped"; names: string[] } | { say: "renewed"; name?: string } | { say: "theirs"; names: string[] } | { say: "again"; ms: number; name?: string };
+export type ListSaid = { say: "list"; n: number } | { say: "off" } | { say: "grew"; names: string[]; back?: string[] } | { say: "back"; names: string[]; yours?: true } | { say: "changed"; names: string[] } | { say: "dropped"; names: string[] } | { say: "theirs"; names: string[] };
 export function listSaid(e: { kind: string; body: unknown }): ListSaid | undefined {
   if (e.kind === "pieces") {
     const b = e.body as PiecesEvent;
     return b.list === "shown" ? { say: "list", n: b.n ?? 0 } : b.list === "off" ? { say: "off" } : b.grew?.length ? { say: "grew", names: b.grew, ...(b.back?.length ? { back: b.back } : {}) } : b.back?.length ? { say: "back", names: b.back, ...(b.yours ? { yours: true } : {}) } : b.changed?.length ? { say: "changed", names: b.changed } : b.dropped?.length ? { say: "dropped", names: b.dropped } : b.theirs?.length ? { say: "theirs", names: b.theirs } : undefined;
   }
-  const c = e.body as { act?: string; why?: string; still?: number; name?: string };
-  if (e.kind === "piece_check" && c.act === "renewed") return { say: "renewed", ...(c.name ? { name: c.name } : {}) };
-  return e.kind === "piece_check" && c.act === "again" && (c.still ?? 0) >= STILL_SAID_MS ? { say: "again", ms: c.still!, ...(c.name ? { name: c.name } : {}) } : undefined;
+  return undefined;
 }

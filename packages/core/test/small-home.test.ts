@@ -1,27 +1,27 @@
-// With every switch of big work off (DUCTER_PIECES, _CHECK, _FRONT, _SHADOW), a home lives exactly as it did before any
-// of it was there (design/work-engine.md §8a). Comparing two homes of the same code can't show that: a change no
-// switch holds back is in both. So one scripted life is held to a record of it, made by code that had none of it:
+// A home with only small tasks lives byte for byte as it did before there was a list for big work (one-work.md §13):
+// nothing of it is read, told, sent or shown, and no question more is asked. Comparing two homes of the same code can't
+// show that: a change for everybody is in both. So one scripted life is held to a record of it, made by code in which the list was off:
 // the Log, what every session was given and told, its record, the tools, what a client gets, and each question a
 // small model was asked. (What a task's page shows of it: apps/web/test/full-screen-header.test.tsx and
 // apps/desktop/internal/views/workbench_test.go, "one page keeps its tab".)
 //
-// It fails? Then something changed for everybody. Meant so: UPDATE_OFF_BASE=1 bun test packages/core/test/off-is-base.test.ts
-// writes the record anew, and what changed for everybody is there to read in the diff. Not meant: it belongs behind the switch.
+// It fails? Then something changed for everybody. Meant so: UPDATE_SMALL_HOME=1 bun test packages/core/test/small-home.test.ts
+// writes the record anew, and what changed for everybody is there to read in the diff. Not meant: only work with a list may meet it.
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
-import { createRunner } from "../../runner/src/index.ts";
+import { createRunner, registerTaskTools } from "../../runner/src/index.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { holdsAsk } from "../src/holds-ask.ts";
 import { tempDir, tick } from "./helpers.ts";
 
-const FILE = join(import.meta.dir, "fixtures/off-base.json");
+const FILE = join(import.meta.dir, "fixtures/small-home.json");
 const MIN = 60_000;
-/** What of the environment stays: where it writes. Every switch of Ducter's is out of the way, these four and any other. */
+/** What of the environment stays: where it writes. Every switch of Ducter's is out of the way. */
 const STAYS = new Set(["DUCTER_DATA_DIR", "DUCTER_SAVED_KEY"]);
 const stops: (() => unknown)[] = [];
 afterEach(async () => {
@@ -98,11 +98,12 @@ async function life(): Promise<Record<string, string[]>> {
     const core: Core = startCore({
       dataDir: t.dir, port: 0, batchMs: 5, push: false, browser: false, clock,
       // The model alone, so that Ducter itself picks which questions it is asked. Code from before that could be given only the questions.
-      ...(process.env.UPDATE_OFF_BASE ? { holdsAsk: holdsAsk(model) } : {}), holdsModel: model,
+      ...(process.env.UPDATE_SMALL_HOME ? { holdsAsk: holdsAsk(model) } : {}), holdsModel: model,
       deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
     } as never);
     core.settings.set({ language: "en" });
     core.setPartner({ onTrigger: () => {} });
+    registerTaskTools(core as never); // what a task can call is in its context from the first turn on
     const runner = createRunner(core, { harness: agent as never, newId: () => ["t_a", "t_b", "t_c"][opened++]!, parkIdleMs: 0 } as never);
     core.setRunner(runner);
     own.push(core.token, `127.0.0.1:${core.port}`, `localhost:${core.port}`);
@@ -128,7 +129,7 @@ async function life(): Promise<Record<string, string[]>> {
     const list = frames.findLast((f) => f.startsWith('{"t":"on_hand"'));
     if (!list) return;
     const { onHand, ...f } = JSON.parse(list) as { onHand?: { tasks?: object[] } };
-    cards.push(...(onHand?.tasks ?? []).map((c) => `card ${JSON.stringify(c)}`), JSON.stringify({ ...f, onHand: { ...onHand, tasks: onHand?.tasks?.length } }));
+    cards.push(...(onHand?.tasks ?? []).map((c) => `card ${JSON.stringify(c)}`), JSON.stringify({ ...f, onHand: { ...onHand, tasks: onHand?.tasks?.length } }).replace(/"asOf":\d+/g, '"asOf":0')); // how far the Log was then: a look at the commits comes back before or after it
   };
   const go = async (min: number) => {
     for (; min > 0; min -= 10) clock.advance(Math.min(min, 10) * MIN), setSystemTime(new Date(clock.now())), await still();
@@ -145,11 +146,11 @@ async function life(): Promise<Record<string, string[]>> {
   await ask({ t: "hello", client: "web", cursors: {} });
   await open("t_a", { title: "The site", brief: "Build the site. No photos.", origin: "you", own: "Build the site. No photos." });
   await open("t_b", { title: "Look at it", brief: "Check the pages." });
-  // Another task helps with it, and it reports often: big enough for a list, if there were one.
+  // Another task helps with it, and it reports a few times: as long as nearly every task is.
   line("bring", "t_b", { bringId: "b1", by: { taskId: "t_a", title: "The site" }, ask: { from: { id: "local", name: "a" }, to: { id: "local", name: "a" }, items: [] }, state: "here", got: [], since: "2026-12-29T08:00:00.000Z" }, "system");
   await ask({ t: "task_send", taskId: "t_a", text: "Never use photos of people.", clientId: "c1" });
   await ask({ t: "task_send", taskId: "t_a", text: "Thanks, go on.", clientId: "c2" });
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 2; i++) {
     report("progress", `Step ${i} is made.`);
     live[0]!.end();
     await go(10);
@@ -217,14 +218,14 @@ async function life(): Promise<Record<string, string[]>> {
   };
 }
 
-test("every switch off: a whole life is line for line what it was before any of it was there", async () => {
+test("a home with only small tasks: a whole life is line for line what it was before there was a list", async () => {
   const env = { ...process.env };
   stops.push(() => (Object.keys(process.env).forEach((k) => k in env || delete process.env[k]), Object.assign(process.env, env)));
   for (const k of Object.keys(env)) if (k.startsWith("DUCTER_") && !STAYS.has(k)) delete process.env[k];
   process.env.TZ = "UTC";
   const now = await life();
-  if (process.env.UPDATE_OFF_BASE || !existsSync(FILE)) writeFileSync(process.env.OFF_BASE_OUT ?? FILE, `${JSON.stringify(now, null, 1)}\n`);
-  const base = JSON.parse(readFileSync(process.env.OFF_BASE_OUT ?? FILE, "utf8")) as typeof now;
+  if (process.env.UPDATE_SMALL_HOME || !existsSync(FILE)) writeFileSync(process.env.SMALL_HOME_OUT ?? FILE, `${JSON.stringify(now, null, 1)}\n`);
+  const base = JSON.parse(readFileSync(process.env.SMALL_HOME_OUT ?? FILE, "utf8")) as typeof now;
   // The number of questions first: it says most in the fewest lines.
   for (const k of ["asked", "tools", "told", "records", "log", "sessions", "frameKinds", "frames"]) expect({ [k]: now[k] }).toEqual({ [k]: base[k] });
-}, 60_000); // a day of a real home, restarted once: what no switch holds back shows only when all of it runs
+}, 60_000); // a day of a real home, restarted once: what meets everybody shows only when all of it runs

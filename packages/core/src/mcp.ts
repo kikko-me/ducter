@@ -20,7 +20,7 @@ type OpenRole = "partner" | "task";
 type OpenCtx = Ctx & { role: OpenRole };
 interface Tool {
   description: string;
-  inputSchema: object | (() => object);
+  inputSchema: object | ((ctx?: Ctx) => object);
   handler: ToolHandler;
   /** Listed only when this says so (checked on each tools/list); calls are checked by the handler. */
   visible?: (ctx: OpenCtx) => boolean;
@@ -62,7 +62,7 @@ export interface CoreMcpHub extends McpHub {
    */
   schemas(): { role: Role; name: string; inputSchema: object }[];
   /** A tool listed only while `visible` holds for the caller (e.g. connection tools for tasks). */
-  registerWhen(role: OpenRole, name: string, description: string, inputSchema: object | (() => object), handler: ToolHandler, visible: (ctx: OpenCtx) => boolean): void;
+  registerWhen(role: OpenRole, name: string, description: string, inputSchema: object | ((ctx?: Ctx) => object), handler: ToolHandler, visible: (ctx: OpenCtx) => boolean): void;
   /** Calls a tool in-process, exactly as an MCP client would (tests, stubs). */
   call(ctx: Ctx, name: string, args: unknown): Promise<unknown>;
   /**
@@ -72,7 +72,7 @@ export interface CoreMcpHub extends McpHub {
    */
   forPersona(persona: string): McpHub;
   /** D967: a tool only the stand-in agent sees (its read-only tools and its verdict). */
-  registerStandIn(name: string, description: string, inputSchema: object | (() => object), handler: (args: any, ctx: Ctx) => Promise<unknown>): void;
+  registerStandIn(name: string, description: string, inputSchema: object | ((ctx?: Ctx) => object), handler: (args: any, ctx: Ctx) => Promise<unknown>): void;
   /** D967: the MCP config for one stand-in session, its token bound to the question it decides. */
   configForStandIn(questionId: string): { name: string; url: string; headers: Record<string, string> };
   /** D312: whose a task is (another partner's id; undefined for the default's). */
@@ -130,7 +130,7 @@ export function checkArgs(tool: string, schema: object, args: unknown) {
 }
 
 /** A tool's schema now (D205: one that is a function is read on every list and call). */
-const schemaOf = (t: Tool): object => (typeof t.inputSchema === "function" ? t.inputSchema() : t.inputSchema);
+const schemaOf = (t: Tool, ctx?: Ctx): object => (typeof t.inputSchema === "function" ? t.inputSchema(ctx) : t.inputSchema);
 
 const b64 = (s: string) => Buffer.from(s).toString("base64url");
 
@@ -257,7 +257,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
       return {
         tools: [...toolsFor(ctx)]
           .filter(([, t]) => !t.visible || t.visible(ctx as OpenCtx))
-          .map(([name, t]) => ({ name, description: t.description, inputSchema: schemaOf(t) as any, _meta: ALWAYS_LOAD, ...hint })),
+          .map(([name, t]) => ({ name, description: t.description, inputSchema: schemaOf(t, ctx as Ctx) as any, _meta: ALWAYS_LOAD, ...hint })),
       };
     });
     server.setRequestHandler(CallToolRequestSchema, async (req) => {

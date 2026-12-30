@@ -32,13 +32,8 @@ export const DIRECT_NOTE = "(The user wrote this to you in this task's own box; 
 export const TALK_NOTE =
   "(The user said this in their conversation with Ducter, and it came to you as they said it. You answer them: the first thing you say now is shown to them there as Ducter's answer, before anything else you do. One to three plain sentences, in the language of their words above whatever language the work is in: the answer itself, or what you take them to want and what you do about it now. No ids, no paths, no branches or commits, no headings, nothing about tasks or reports. Then go on with the work. What you say last in this turn is shown to them too: what came of it, just as short. If they changed what is wanted, their words hold over the brief.)";
 
-/** Work with a list (core/src/front.ts): Ducter answers them there, and the one at work only takes their words in. */
-export const FRONT_NOTE =
-  "(The user said this about the whole work, and Ducter answers them. Don't reply to it. Take in what it changes for what you are doing, and go on; if it changes nothing for you, go on as you were.)";
-
-export function withDirectNote(text: string, talk?: { shown?: string; front?: boolean }): string {
+export function withDirectNote(text: string, talk?: { shown?: string }): string {
   if (!text.trim() || text.trimStart().startsWith("/")) return text;
-  if (talk?.front) return `${text}\n\n${FRONT_NOTE}`;
   if (!talk) return `${text}\n\n${DIRECT_NOTE}`;
   return `${text}\n\n${TALK_NOTE}${talk.shown ? `\n(The last thing Ducter told them about this work, in its own words: "${talk.shown}")` : ""}`;
 }

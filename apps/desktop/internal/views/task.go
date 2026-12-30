@@ -382,7 +382,7 @@ func (a *App) taskHeadline(c *ui.Context, task *store.Task) {
 		line = a.L.T(task.BrowsingKey(), task.Browsing())
 	case a.heldFor(task) != "":
 		line = a.heldFor(task) // D1229: what it waited for keeps its place while it is stopped
-	case task.OwnRun() != "", task.Attention() == protocol.Blocked && !task.Lent() && !a.heldStands(task) && !a.listStopped(task):
+	case task.OwnRun() != "", task.Attention() == protocol.Blocked && !task.Lent() && !a.heldStands(task):
 		// D261: what it waits for, always: its waiter, its reason, what it
 		// last reported, or that it stopped without saying.
 		line = a.storyOf(task).words
@@ -784,8 +784,6 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 		place = a.L.T("piece.place.short")
 	case about.id != "":
 		place = a.L.T("piece.place", about.name)
-	case task.List != nil && task.List.Front:
-		place = a.L.T("front.place", a.taskName(task)) // work with a list: Ducter answers here
 	case a.composerNarrow() && agent != "":
 		// A narrow column keeps the short "Tell {agent}…": a text area's placeholder wraps
 		// but never sizes the box, so a long one would be cut in half.

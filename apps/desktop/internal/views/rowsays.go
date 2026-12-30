@@ -164,8 +164,8 @@ func (a *App) rowSays(task *store.Task, in rowCtx) rowSays {
 	}
 	add(pr)
 	add(a.countFact(task))
-	if l := a.listLine(task); l != nil && l.Left > 0 {
-		add(rowFact{kind: "count", words: a.L.T("pieces.line", l.Done, l.Left)})
+	if l := a.listLine(task); l != nil && l.ToMake() > 0 && !l.Given {
+		add(rowFact{kind: "count", words: a.L.T("pieces.line", l.Finished(), l.ToMake())})
 	}
 	proj, comp := a.rowWhere(task)
 	usualProj, usualComp := !in.projects || proj == in.project, comp == "" || task.Place().Device == in.computer
@@ -353,8 +353,6 @@ func (a *App) rowSentence(task *store.Task, mark rowSign, room rowRoom) (words, 
 			if d := a.S.PendingDecision(task.ID); d != nil {
 				if d.Stalled != nil && d.Stalled.What != "" {
 					q = d.Stalled.What // D1164
-				} else if ask, _, ok := piecesAsk(d); ok {
-					q = firstSentence(ask, 200) // the row says it stopped; the card asks
 				} else if d.CopyKey == nil {
 					q = firstNonEmpty(a.handsetAskLine(d), a.questionOf(d))
 				}

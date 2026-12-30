@@ -9,6 +9,18 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## A call to carry on, for every task (after D1249, next for D1214)
+
+- [ ] **Main's rule needs what §14 of `one-work.md` asks of work with a list.** Measured on the author's home, 2026-12-28 to 12-30: 180 calls to
+  carry on; the turn after one lasted a median of 0.6 to 0.8 minutes, 144 of 180 under two minutes, 8 over ten. So most moved nothing. To do: a call
+  only when every step the reading finds is the task's own, and no second one after a call that moved nothing. Trigger: the next change to `next-step.ts`.
+- [ ] **A review out with work of its own after it.** With a list, one step that is somebody else's holds all of it, so other things that could go on beside a review stand until the
+  person taps. Trigger: the first work seen standing so for hours.
+- [ ] **A thing held two messages back** ("not the printing yet", then "go on") was missed by the small model in 1 of 3 tries; the call tells the maker to go by such words itself. Trigger: one call that names a thing they had held.
+- [ ] **A hold said more than ten messages back isn't seen** at a stop. Trigger: the first call for a thing they had held.
+- [ ] **"Legal has to confirm", said seven messages back, was missed** by the small model in 1 of 3 tries. Trigger: the next change to what `next-ask.ts` asks.
+- [ ] **An Auto's task has no list until the person speaks to it:** its Auto is a standing job, which never gets one, though each task of it has an end. Trigger: the author's word on whether that is meant.
+
 ## Clearing what tasks built (after D1248)
 
 - [ ] **A copies' pass refused because scratch is a link says nothing.** One line in the home's log. A link that stays inside
@@ -104,18 +116,15 @@ What the partner can still only answer with "open it and press". Each needs a do
   moved and the task steps back after three that moved none; a large piece of work shows its understanding and one
   thing to look at before depth): `design/one-work.md` §4, D1193. Agreed (D1193); after D1194. The record over several
   tasks and the look are drafted anew in §13 to §19 (D1240), with releases.
-- [ ] **Ducter answering in a big work's talk** (D1239): built, off (`DUCTER_PIECES_FRONT`), no better than the maker in its eval. Trigger: one real piece of work of several
-  days; put the same twenty questions to both, read beside each other by the author. Clearly better: switch it on. Not: take `front.ts` out.
 - [ ] **A replaced line that stays on the page** (D1239): mended in the list's own reading (`pieces-holds-ask.ts`), but the made-up cases held back never showed the fault, so only real work can say that it is gone.
   Trigger: a line the author took back stands beside the new one with no question. Add it to `packages/core/eval/ends`. Whether that reading is better for every task too is a decision of its own, with its own measurement: it asks a small model more often and ends more.
 - [ ] **A thing that goes against one of the person's rules** (`work-engine.md` §5): short sessions ask first (16 of 16, made up); one compacted many times isn't measured. Trigger: a session does it its own way on real work.
-- [ ] **Run the shadow beside the author's big work and decide by `one-work.md` §21**: `DUCTER_PIECES_SHADOW=on` alone, five days and 30 stops at least, then `bun scripts/pieces-shadow.ts <data folder>`, and the author reads the 20 of `--sample 20 --words`. Before `DUCTER_PIECES_CHECK` is on for anyone.
-- [ ] **A late-round question for work with a list whose computer is away** comes beside the check's own (`work-engine.md` §8, C).
+- [ ] **Read the calls to work with a list on real work** (D1249, `one-work.md` §21): `next_step` in the Log of a home, for tasks with `pieces`. Trigger: a week after it is out. How many calls, after how many something was done, any "stop" to one.
+- [ ] **A late-round question for work with a list whose computer is away** (`work-engine.md` §8, C).
 - [ ] **Count again in January how often a done report is followed by another wake** (`work-engine.md` §6): the last stretch measured was two days.
 - [ ] **What was made on a computer that is away** (`work-engine.md` §8, C): a thing that builds on it can't be begun elsewhere unless the work was pushed or copied out before. No setting covers whether Ducter may do that by itself. A question for the author.
 - [ ] **What is said to a helper and holds for the whole work** doesn't reach the page: with the decider, which knows whose session it is.
 - [ ] **A person's wish about a thing can count as their word that it is good** when the reading says "checked" (`pieces.ts`, the person as proof): seen once in the eval of §5a.
-- [ ] **Before `DUCTER_PIECES` is on for anyone:** the list of one real long task read beside its author (research/340).
 - [ ] **Count again two weeks after 0.1.312** (about 2027-01-10): the compactions that carried the newest correction (3 of
   122 before, research/331), and how often the partner uses `once`.
 - [ ] **An Auto's words are full at 6,000 characters**, and a correction is then refused with an ask to drop some. Now that
