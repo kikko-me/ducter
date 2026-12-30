@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.354 - 2026-12-30
+
+<!-- whats-new
+zh: 任务用 Bazel 编译留下的大文件，用不着了会自己清掉
+en: What tasks built with Bazel is cleared once nobody needs it
+-->
+
+**Room on the disk again**
+- Ducter clears the copies of your code that finished tasks leave. Bazel keeps what it built from them somewhere else, and
+  that stayed for ever: 95 GB on one computer. It now goes an hour after the copy does, or after a day without a build, sooner
+  when the disk is nearly full.
+- Only what was built from a task's own copy goes, never while something uses it. Your own projects and Bazel's shared
+  caches stay.
+
 ## 0.1.353 - 2026-12-30
 
 <!-- whats-new
