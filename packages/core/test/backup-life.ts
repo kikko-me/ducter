@@ -571,6 +571,11 @@ export class Life {
     const never = () => new Promise<never>(() => {});
     const lie = LIES.find((k) => k === fault?.kind);
     const lies = () => Boolean(lie && asked >= nth);
+    /** Who put it there, when it wasn't to be seen there. */
+    const puts = (f: Folder, name: string) => {
+      const anew = !(fault?.kind === "late" ? f.old.some((x) => x.name === name) : f.all.has(name)) || f.hidden.names.has(name);
+      if (anew && this.deleting) f.by.set(name, new Set([...(f.by.get(name) ?? []), this.deleting.home.id]));
+    };
     const act = async <T>(f: Folder | undefined, put: [string, Uint8Array] | undefined, doing: (f: Folder) => T | Promise<T>): Promise<T> => {
       if (dead) return never();
       if (++asked > MOST) {
@@ -588,6 +593,7 @@ export class Life {
       if (put && lie === "yes" && lies()) return f.touched.add(put[0]), this.unput.add(put[0]), undefined as T;
       if (now && fault!.kind === "short" && put) {
         // Half of it is there under its name, and nobody was told.
+        puts(f, put[0]);
         f.set(put[0], put[1].subarray(0, put[1].length >> 1), this.now);
         f.touched.add(put[0]);
         return undefined as T;
@@ -615,8 +621,7 @@ export class Life {
       act(f, [name, bytes], async (f) => {
         if (fault?.kind === "full" && !name.startsWith("key")) throw new StoreError("full", "made up");
         await bare?.put(name, bytes);
-        const anew = !(fault?.kind === "late" ? f.old.some((x) => x.name === name) : f.all.has(name)) || f.hidden.names.has(name);
-        if (anew && this.deleting) f.by.set(name, new Set([...(f.by.get(name) ?? []), this.deleting.home.id]));
+        puts(f, name);
         f.set(name, new Uint8Array(bytes), this.now, Boolean(bare));
       });
     const del = (f: Folder | undefined, name: string, bare?: PieceStore) =>
@@ -1468,7 +1473,12 @@ export class Life {
     if (h.words) (h.replaced ??= new Set()).add(h.words);
     h.waits = undefined;
     if (h === this.home || this.at(this.home) !== f) this.knows(h, now);
-    else confirmLock(h.dir), (h.words = now), this.olds.push(now), this.passwords.set(f.id, now), (this.woke = true);
+    else {
+      confirmLock(h.dir), (h.words = now), this.olds.push(now), (this.woke = true);
+      // A folder that was deleted, and made anew by the other computer, isn't the one this passphrase was for: it writes nothing there, and that one's opens it.
+      const marks = [...f.all.keys()].filter((n) => n.startsWith("place-"));
+      if (!marks.length || marks.includes(`place-${c.on!.mark}`)) this.passwords.set(f.id, now);
+    }
     await this.settled(h, fault);
   }
   /** The place that is ready, and gets nothing until its passphrase is written down. */
@@ -1730,6 +1740,8 @@ export class Life {
   /** A home's folder was copied: two had one name for a while, and choosing a place can't tell them apart, only the nights after. */
   private named = false;
   private readonly halves = new Map<string, Omit<Truth, "first">>();
+  /** Replaced on the person's word by a home that is gone since. One that somebody has as their own again isn't among them. */
+  private readonly retired = new Set<string>();
 
   async step(s: Step): Promise<void> {
     this.home ??= this.newHome();
@@ -2076,7 +2088,7 @@ export class Life {
         break;
     }
     // Nor does anything but the person's word for the next one take out what was on somebody's paper.
-    const isGone = (x: string) => this.dropped.has(x) || [this.home, this.ghost, this.other].some((h) => h?.replaced?.has(x));
+    const isGone = (x: string) => this.dropped.has(x) || [this.home, this.ghost, this.other].some((h) => h?.replaced?.has(x)) || (this.retired.has(x) && ![this.home, this.ghost, this.other].some((h) => h?.words === x));
     if (!["hand", "otherdisk", "split", "oldgone"].includes(s.do) && !(s.do === "hurt" && s.of === "key"))
       for (const f of this.folders.values()) for (const x of f.out ? [] : (f.open ?? [])) must(this.opens(f, x) || isGone(x), 6, `a passphrase that was never replaced opens nothing after "${s.do}": the ${[...this.shown].indexOf(x) + 1}. of ${this.shown.size}`);
     if (s.do === "night" && clean && this.at(h)) {
@@ -2275,6 +2287,8 @@ export class Life {
       this.count("came back over files");
     }
     for (const d of ["media", "big", "apps/d"]) mkdirSync(join(dir, d), { recursive: true });
+    // Whoever goes for good takes nothing along of what the person replaced there.
+    for (const x of this.ghost?.replaced ?? []) this.retired.add(x);
     this.ghost = was;
     this.woke = false;
     const t = this.truths.get(`${f.id} ${name}`)!;
