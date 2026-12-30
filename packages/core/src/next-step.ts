@@ -99,7 +99,7 @@ export interface NextStepDeps {
   /** The routine whose round it is: whether that goes on is its clock's (D1115). */
   round?: (taskId: string) => string | undefined;
   /** Work with a list (one-work.md §14): a step of its own is called for only with every reason on record, and once until something moved. */
-  list?: Pick<PieceCheck, "has" | "recent" | "read" | "due" | "closing" | "left" | "moved" | "words">;
+  list?: Pick<PieceCheck, "has" | "recent" | "read" | "due" | "closing" | "left" | "moved" | "made" | "words">;
 }
 
 export interface NextSteps {
@@ -553,7 +553,9 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const same = still && (!!list || now - act.since < quietFor(act.times ?? 0));
     const times = !still ? 0 : same ? (act.times ?? 0) : (act.times ?? 0) + 1;
     const out = outOf(taskId);
-    const day = act?.day?.out === out && now - act.day.since < DAY_MS ? act.day : { out, told: 0, since: now };
+    const day = act?.day?.out === out && now - act.day.since < DAY_MS ? { ...act.day } : { out, told: 0, since: now };
+    // A call after which a thing on the list was made doesn't count: 28 things take 28 calls, and only calls that make nothing come to an end.
+    if (list && day.was && list.made(taskId, day.was.among).n > day.was.n) day.told--, delete day.was;
     const full = day.told >= DAY_TOLD_MAX;
     const handed = Object.fromEntries(Object.entries(act?.handed ?? {}).filter(([, at]) => now - at < DAY_MS)); // the same is said to the partner once a day
     const next: Act = { key, at: now, moved, told: same ? act.told : 0, since: same ? act.since : now, report: report?.seq ?? 0, ...(times ? { times } : {}), ...(act?.asked ? { asked: act.asked } : {}), ...(act?.pr ? { pr: act.pr } : {}), ...(act?.done ? { done: act.done } : {}), ...(act?.last !== undefined ? { last: act.last } : {}), ...(act?.waited ? { waited: act.waited } : {}), day: { ...day }, handed };
@@ -573,6 +575,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const tell = (nobodys || (text ? !list && (next.told >= most || full) : again)) && !heard();
     const said = text && (next.told < most || (list && alone)) && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
     if (said) next.day!.told++;
+    if (list && said === "own") next.day!.was = list.made(taskId);
     if (list && said === "wait") next.waited = moved;
     else if (said) next.told++;
     if (said === "person") {

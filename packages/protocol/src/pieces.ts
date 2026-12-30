@@ -152,6 +152,8 @@ export const TICKS_MOST = 3;
 
 /** Finished, as whoever made it says: whether somebody looked is a fact beside it. Not sure is not finished. */
 export const isMade = (p: { state: PieceState; unsure?: boolean }) => p.state === "closed" || (p.state === "made" && !p.unsure);
+/** Of the first `among` things the list ever had, how many were ever made: what is renamed, added, split, or made again adds none. */
+export const everMade = (ps: readonly Pick<Piece, "once" | "ticks">[], among = ps.length): number => ps.slice(0, among).filter((p) => p.once || p.ticks > 0).length;
 export const isOpen = (p: Pick<Piece, "state">) => p.state !== "closed" && p.state !== "gone";
 /** Enough for a list: large by the one test there is (large-work.ts), with so many of its things still to do. */
 export const enough = (ps: readonly Piece[]) => isLarge(ps.filter((p) => p.state !== "gone").map((p) => p.name)) && ps.filter(isOpen).length >= LIST_LEFT;

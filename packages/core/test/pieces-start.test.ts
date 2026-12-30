@@ -6,7 +6,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Bodies } from "@ducter/protocol";
 import { OLD_MS, STOP_MS, THEIRS_MS } from "../src/piece-check.ts";
-import { type NextFacts } from "../src/next-ask.ts";
+import type { NextFacts } from "../src/next-ask.ts";
+import { DAY_TOLD_MAX } from "../src/next-step.ts";
 import type { PieceRead, PiecesFacts } from "../src/pieces-ask.ts";
 import { LASTS_MS, READS_DAY, READS_FAIL, READS_WORK } from "../src/pieces.ts";
 import { att, boot, flush, HOUR, line, listed, MIN, NAMES, outside, own, partner, person, stops, type H } from "./pieces-boot.ts";
@@ -232,8 +233,8 @@ test("with no reading to be had, \"leave it for now\" stays so, and no other rul
 });
 
 test("the last reading there was took in all of it: with none left for what comes, nothing is started either", async () => {
-  const h = await stopped();
-  for (let i = 0; h.facts.length < READS_WORK; i++) h.report("t1", `word ${i}`), await h.pieces.fresh("t1");
+  const h = await stopped(); // its first reading found a thing made: beside the forty
+  for (let i = 0; h.facts.length < READS_WORK + 1; i++) h.report("t1", `word ${i}`), await h.pieces.fresh("t1");
   expect([h.pieces.unread("t1"), h.pieces.of("t1").upTo >= h.core.log.read({ stream: "task:t1", kinds: ["report"], limit: 1 })[0]!.seq, h.check.due("t1")]).toEqual([false, true, undefined]);
   await h.go(6 * HOUR, 10 * MIN);
   expect(h.sent.length).toBe(0);
@@ -247,6 +248,75 @@ test("their tap: twice is once; one that couldn't be told says so, and the next 
   h.refuse = false;
   expect(await Promise.all([h.check.rest("t1"), h.check.rest("t1")])).toEqual([true, true]);
   expect(h.sent.length).toBe(1);
+});
+
+/** Catches a big work that stands half made overnight (12 hours by the fake clock, so a few seconds). 28 things, and a maker that does what `turn` says each time it is called, ten minutes later. */
+async function twentyEight(turn: (h: H, n: number) => void, o: { midway?: boolean; hours?: number } = {}) {
+  const all = Array.from({ length: 28 }, (_, i) => `Part ${i + 1}`);
+  const h = await boot({ read: (f) => f.lines.flatMap((l, i): PieceRead[] => ((m) => (m ? [{ ...(m[1] === "made" ? { n: Number(m[2]), state: "made" as const } : m[1] === "add" ? { name: `Extra ${m[2]}`, state: "open" as const } : { n: Number(m[2]), name: `Again ${l.seq}` }), see: [i + 1] }] : []))(/(made|add|rename) (\d+)/.exec(l.text))) });
+  h.open("t1");
+  h.pieces.give("t1", all.map((name) => ({ name, done: name })));
+  h.report("t1", "Begun. The first is next.");
+  h.rest("t1");
+  let n = 0;
+  for (let at = 0; at < (o.hours ?? 12) * HOUR; at += 5 * MIN) {
+    if (h.sent.length > n) {
+      h.run("t1");
+      if (o.midway) h.report("t1", `Half of ${n + 1} is there.`), await h.pieces.fresh("t1");
+      await h.go(10 * MIN, 10 * MIN), (at += 10 * MIN), turn(h, ++n), h.rest("t1");
+    }
+    await h.go(5 * MIN, 5 * MIN);
+  }
+  return h;
+}
+test("28 things and nobody there for twelve hours: all are made, for a call or a reading after which one was doesn't count", async () => {
+  // It says something midway too, so each thing takes two readings: more than a work has in a day.
+  const h = await twentyEight((h, n) => h.report("t1", `made ${n}. The next one is next.`), { midway: true });
+  expect(h.facts.length).toBeGreaterThan(READS_WORK);
+  expect([h.pieces.of("t1").pieces.filter((p) => p.state === "made").length, h.sent.length, h.pieces.reads("t1")]).toEqual([28, 28, true]);
+});
+
+test("a maker that only shuffles its list stops being called: renamed, added and taken back is no progress", async () => {
+  const h = await twentyEight((h, n) => (n === 1 ? h.report("t1", "made 1") : h.report("t1", `${n % 2 ? "add" : "rename"} ${n}. The next one is next.`)), { hours: 6 });
+  expect(h.sent.length).toBe(2);
+});
+
+test("what counts toward the twelve in a day is a call after which nothing was made, also when something else moved", async () => {
+  // Each time the person's yes and their taking it back move the list; nothing is made.
+  const h = await stopped();
+  await h.go(LONG);
+  for (let i = 0; i < 30; i++) {
+    turn(h, `no luck ${i}`);
+    h.say("pieces", "t1", { by: "read", changes: [], will: { go: true, seq: h.core.log.head(), at: new Date(h.clock.now()).toISOString() } }, "system");
+    await h.go(20 * MIN);
+  }
+  expect(h.sent.length).toBe(DAY_TOLD_MAX);
+});
+
+test("the one who gave it the work holds nothing, whatever it is busy with: an Auto's giver or the person's other task; who was asked holds it until it is back", async () => {
+  const handoff = (h: H, from: string, to: string, state: string) => h.core.log.append({ stream: "channel", origin: "system", kind: "handoff", body: { handoffId: `ho_${from}`, key: `${from}|a`, from: { task: from }, to: { helper: "a", name: "Reviews" }, item: { kind: "text", ref: "x" }, said: "do it", state, givenAt: "", at: "", taskId: to, own: true } } as never);
+  const back = (h: H, from: string, to: string) => h.say("bring", to, { bringId: `b_${from}_again`, by: { taskId: from, title: from }, ask: { from: { id: "local", name: "a" }, to: { id: "local", name: "a" }, items: [] }, state: "here", got: [], since: "" });
+  const ways: Record<string, [(h: H) => unknown, boolean]> = {
+    "an Auto's giver": [(h) => handoff(h, "o1", "t1", "taken"), true],
+    "the person's other task": [(h) => h.pass("o1", "t1"), true],
+    "the giver, handed something back": [(h) => (h.pass("o1", "t1"), back(h, "t1", "o1")), true],
+    "one it asked": [(h) => h.pass("t1", "o1"), false],
+    "one it asked through an Auto": [(h) => handoff(h, "t1", "o1", "taken"), false],
+    "one that said done, and is on something else now": [async (h) => (h.pass("t1", "o1"), h.report("o1", "Looked at it.", "done"), await h.go(1000, 1000), h.run("o1")), true],
+    "one that handed its work back, and is on something else now": [(h) => (h.pass("t1", "o1"), back(h, "o1", "t1")), true],
+    "one that handed it back and was asked again": [(h) => (h.pass("t1", "o1"), back(h, "o1", "t1"), back(h, "t1", "o1")), false],
+    "an Auto's that gave it back": [(h) => (handoff(h, "t1", "o1", "taken"), handoff(h, "t1", "o1", "returned")), true],
+  };
+  for (const [why, [way, goes]] of Object.entries(ways)) {
+    const h = await stopped();
+    h.open("o1");
+    await way(h);
+    await h.go(MIN);
+    expect([why, h.core.tasks.get("o1")!.attention]).toEqual([why, "working"]);
+    expect([why, h.core.taskListOf!("t1")!.rest]).toEqual([why, goes ? "stopped" : "working"]);
+    await h.go(HOUR, 5 * MIN);
+    expect([why, h.sent.filter((s) => s.taskId === "t1").length]).toEqual([why, goes ? 1 : 0]);
+  }
 });
 
 test("a line older than a day starts nothing, whenever it is read: a home that was down for two or ten days starts no old work", async () => {
@@ -375,7 +445,7 @@ test("a day's readings have one end for the home and one for a work, those that 
     for (let i = 0; i < n; i++) g.report("t1", `word ${i}`), await g.pieces.fresh("t1");
   };
   await read(h, READS_WORK + 20);
-  expect([h.facts.length, h.pieces.reads("t1"), h.check.has("t1")]).toEqual([READS_WORK, false, true]);
+  expect([h.facts.length, h.pieces.reads("t1"), h.check.has("t1")]).toEqual([READS_WORK + 1, false, true]); // the first found a thing made
   await h.core.stop();
   const again = await boot({ dir: h.dir, clock: h.clock, read: made });
   await read(again, 5);
@@ -384,7 +454,7 @@ test("a day's readings have one end for the home and one for a work, those that 
     await listed(again, id);
     for (let i = 0; i < READS_WORK; i++) again.report(id, `word ${i}`), await again.pieces.fresh(id);
   }
-  expect(again.facts.length).toBe(READS_DAY - READS_WORK);
+  expect(again.facts.length).toBe(READS_DAY - READS_WORK - 1);
   await again.go(25 * HOUR, HOUR);
   expect(again.pieces.reads("t1")).toBe(true);
 });

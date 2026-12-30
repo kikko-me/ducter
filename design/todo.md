@@ -16,8 +16,10 @@ line.
   only when every step the reading finds is the task's own, and no second one after a call that moved nothing. Trigger: the next change to `next-step.ts`.
 - [ ] **A review out with work of its own after it.** With a list, one step that is somebody else's holds all of it, so other things that could go on beside a review stand until the
   person taps. Trigger: the first work seen standing so for hours.
-- [ ] **What the person told it to leave alone** is read from their last ten messages at a stop; one said before those isn't looked at. The small model missed one case in 1 of 3 tries
-  ("not the printing yet", two messages back, then "go on"); the call tells the maker to go by such words itself. Trigger: one call that names a thing they had held.
+- [ ] **A thing held two messages back** ("not the printing yet", then "go on") was missed by the small model in 1 of 3 tries; the call tells the maker to go by such words itself. Trigger: one call that names a thing they had held.
+- [ ] **A hold said more than ten messages back isn't seen** at a stop. Trigger: the first call for a thing they had held.
+- [ ] **"Legal has to confirm", said seven messages back, was missed** by the small model in 1 of 3 tries. Trigger: the next change to what `next-ask.ts` asks.
+- [ ] **An Auto's task has no list until the person speaks to it:** its Auto is a standing job, which never gets one, though each task of it has an end. Trigger: the author's word on whether that is meant.
 
 ## Clearing what tasks built (after D1248)
 

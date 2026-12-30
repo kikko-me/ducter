@@ -3767,7 +3767,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     held: (id) => !!channelDoorRef?.asksPerson(id) || work.untils.active(id) || !!stallsRef?.paused(id) || inTerminal.lent(id),
     list: {
       has: (id) => !!pieceCheckRef?.has(id), recent: () => pieceCheckRef?.recent() ?? [], read: async (id, last) => pieceCheckRef?.read(id, last), due: (id, last, starts) => pieceCheckRef?.due(id, last, starts),
-      closing: (id) => pieceCheckRef?.closing(id), left: (id) => pieceCheckRef?.left(id) ?? [], moved: (id) => pieceCheckRef?.moved(id) ?? "", words: (id) => pieceCheckRef?.words(id) ?? "",
+      closing: (id) => pieceCheckRef?.closing(id), left: (id) => pieceCheckRef?.left(id) ?? [], made: (id, among) => pieceCheckRef?.made(id, among) ?? { among: 0, n: 0 }, moved: (id) => pieceCheckRef?.moved(id) ?? "", words: (id) => pieceCheckRef?.words(id) ?? "",
     },
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),

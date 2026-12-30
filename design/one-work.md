@@ -447,6 +447,12 @@ other call until the person speaks. It counts as made only once the words were t
 
 **A stop said meanwhile wins.** Everything above is looked at again right before the words go, and the door of a session that is only opening holds them once more (D1229).
 
+**Twelve calls in a day, and only those that made nothing count.** With a list, a call after which more of its things were made than at the call before is taken off the twelve: 28 things and nobody there for twelve hours are 28 calls.
+Made is counted once for each thing the list had at that call, so a new name, a thing added, split, moved or made again is no progress.
+
+**Who holds it by being at work.** Only a task this work asked for something that isn't back yet: handed to it, and since then neither a done report of its own nor its work handed back. The one that gave this work its job (an Auto's
+giver, the person's other task) may be busy with anything: the call comes and the tap is there. Of two that hand things to each other, the first to do so is the one who asks.
+
 **Nothing else starts for a list.** No helper is sent to check what was made, no thing is opened as a task of its own, no new session takes over, nobody is asked about a stop, and hours at work are no reason for anything. All
 of these were built and taken out: each was a start, or a question, without a reason on record. Who made a thing has it checked by its own helpers (`large-work.ts`), and the person may ask for another look.
 
@@ -454,7 +460,7 @@ of these were built and taken out: each was a start, or a question, without a re
 
 **Work finished for more than a day** gets no list, and no call, from a small question: the half hour of §13 counts from its last end. It comes back with new work by the person's words.
 
-**What the readings cost.** One budget for the home, counted in the Log over a day, tries that failed among them: 120 a day, 40 for one work, by the clock or at a stop. After three failures in a row none is tried until some other cheap reading of
+**What the readings cost.** One budget for the home, counted in the Log over a day, tries that failed among them: 120 a day, 40 for one work, by the clock or at a stop. Of the 40, a reading that found a thing newly made doesn't count (28 things with a word midway take 56); of the home's 120 every one does. After three failures in a row none is tried until some other cheap reading of
 the home worked. When there is none to be had, the list stays as it was last read and nothing starts the work: 停住了 with Do the rest. The rule of a task without a list never takes over, for it knows nothing of what was held.
 
 **If Ducter dies** with something owed: at its next start each work with a list that rests, and whose last line is less than a day old, is looked at once by these conditions, one after another.

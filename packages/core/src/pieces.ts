@@ -9,7 +9,7 @@
 // A reading says how far it got (fresh). What the person or a checking task said and nobody has read yet is never
 // passed over, however long no reading works: until it is read nothing is finished and no thing is named.
 import {
-  emptyPieces, enough, fill, foldPieces, isMade, isOpen, LIST_MOST, LIST_READS, TICKS_MOST, words,
+  emptyPieces, enough, everMade, fill, foldPieces, isMade, isOpen, LIST_MOST, LIST_READS, TICKS_MOST, words,
   type Bodies, type LangTag, type LogEvent, type Piece, type PieceChange, type PieceProof, type PiecesEvent, type PiecesRecord, type PiecesWill,
 } from "@ducter/protocol";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
@@ -98,6 +98,8 @@ export interface Pieces {
   kept(taskId: string): boolean;
   /** The other tasks that do or check something of it: no work of their own to a person. */
   helpers(taskId: string): string[];
+  /** Of those, the ones that have something of this work now: asked for it and not back with it yet, or on a thing of its list. Never the one who gave it the work. */
+  asked(taskId: string): string[];
   /** The work this task only helps with, and the things of it that it looked at. */
   under(taskId: string): { taskId: string; pieces: string[] } | undefined;
   /** Reads what is new now, when there is any, and answers with what the person and others said that is still unread. */
@@ -138,6 +140,11 @@ interface Known {
   /** Hand-overs between two tasks, both ways, and who looked at whose pull request: facts, never a title. */
   with: Map<string, Set<string>>;
   makes: Set<string>;
+  brought: Set<string>;
+  /** By the task that asked another for something (its files, its work): whom and where in the Log, until that one gave it back. */
+  asked: Map<string, Map<string, number>>;
+  /** Of two that hand things to each other, the first to do so is the one who asks. What the other hands over is its answer. */
+  first: Map<string, string>;
   /** Where each task was first opened: of two that hand things to each other, the elder is the work. */
   opened: Map<string, number>;
 }
@@ -146,13 +153,23 @@ const pair = (k: Known, a?: string, b?: string) => {
   if (!a || !b || a === b) return;
   for (const [x, y] of [[a, b], [b, a]] as const) k.with.set(x, (k.with.get(x) ?? new Set()).add(y));
 };
+const ask = (k: Known, seq: number, by?: string, of?: string, back = false) => {
+  if (!by || !of || by === of) return;
+  const two = [by, of].sort().join(" ");
+  if (!k.first.has(two)) k.first.set(two, by);
+  if (k.first.get(two) !== by) return void k.asked.get(of)?.delete(by); // its answer
+  back ? k.asked.get(by)?.delete(of) : k.asked.set(by, (k.asked.get(by) ?? new Map()).set(of, seq));
+};
 function learn(k: Known, e: LogEvent): void {
   if (e.kind === "bring") {
     const b = e.body as Bodies["bring"];
     if (b.by) pair(k, b.by.taskId, b.taskId);
+    // Each delivery once, as it is let go; what a task reported of another's pull request is no hand-over.
+    if (b.by && !b.news && !k.brought.has(b.bringId)) k.brought.add(b.bringId), ask(k, e.seq, b.by.taskId, b.taskId);
   } else if (e.kind === "handoff") {
     const b = e.body as Bodies["handoff"];
     pair(k, b.from.task, b.taskId);
+    if (b.state !== "given") ask(k, e.seq, b.from.task, b.taskId, b.state !== "taken");
   } else if (e.kind === "task_open") {
     const { taskId } = e.body as Bodies["task_open"];
     k.opened.set(taskId, Math.min(k.opened.get(taskId) ?? Infinity, e.seq));
@@ -204,7 +221,7 @@ export function createPieces(o: {
   let ask: PiecesAsk | undefined;
   let stopped = false;
   const records = new Map<string, PiecesRecord>();
-  const known: Known = { with: new Map(), makes: new Set(), opened: new Map() };
+  const known: Known = { with: new Map(), makes: new Set(), brought: new Set(), asked: new Map(), first: new Map(), opened: new Map() };
   const { with: with_, makes, opened } = known;
   const timers = new Map<string, { t: unknown; due: number }>();
   const readAt = new Map<string, number>();
@@ -251,21 +268,24 @@ export function createPieces(o: {
   /** When the person had it open: this time, and the time before. */
   const visits = new Map<string, { at: string; before?: string }>();
   /** This last day's readings, and how many failed since one worked: from the Log, so a start of Ducter gives no new ones. */
-  let reads: { at: number; taskId: string }[] = [];
+  let reads: { at: number; taskId: string; /** Something was made by it: the work's own share holds the others. */ made?: true }[] = [];
   let bad = 0;
   const can = (taskId: string) => {
     reads = reads.filter((r) => r.at > clock.now() - DAY_MS);
-    return !!ask && !stopped && bad < READS_FAIL && reads.length < READS_DAY && reads.filter((r) => r.taskId === taskId).length < READS_WORK;
+    return !!ask && !stopped && bad < READS_FAIL && reads.length < READS_DAY && reads.filter((r) => r.taskId === taskId && !r.made).length < READS_WORK;
   };
   const take = (e: LogEvent) => {
     if (e.kind === "look_used") {
       if ((e.body as Bodies["look_used"]).what !== "pieces") bad = 0;
     } else if (e.kind === "pieces") {
       const b = e.body as PiecesEvent;
-      if (b.failed || (b.by === "read" && b.upTo !== undefined)) reads.push({ at: Date.parse(e.ts), taskId: b.taskId }), (bad = b.failed ? bad + 1 : 0);
+      const read = b.failed || (b.by === "read" && b.upTo !== undefined) ? { at: Date.parse(e.ts), taskId: b.taskId, made: undefined as true | undefined } : undefined;
+      if (read) reads.push(read), (bad = b.failed ? bad + 1 : 0);
       if (b.failed) return;
+      const before = of(b.taskId).pieces;
       if (b.seen) return void visits.set(b.taskId, { at: e.ts, ...((v) => (v ? { before: v.at } : {}))(visits.get(b.taskId)) });
       records.set(b.taskId, foldPieces(of(b.taskId), b, e.ts));
+      if (read && everMade(of(b.taskId).pieces, before.length) > everMade(before)) read.made = true;
       for (const x of b.on ?? []) pair(known, b.taskId, x.by); // one it was handed to helps with it, whoever opened it
       for (const c of b.changes) if (c.state === "closed") ticked.set(b.taskId, Math.max(ticked.get(b.taskId) ?? 0, c.proof?.seq ?? e.seq));
     } else learn(known, e);
@@ -277,6 +297,13 @@ export function createPieces(o: {
    * list, or a merged pull request, of its own it is work by itself, however much the two talk.
    */
   const helpers = (taskId: string) => [...(with_.get(taskId) ?? [])].filter((id) => !of(id).list && !makes.has(id) && tasks.get(id) && !["dropped", "superseded"].includes(tasks.get(id)!.attention));
+  /** Where each task that was asked for something last said done. */
+  const doneAt = new Map<string, number>();
+  const saidDone = (id: string) => {
+    if (!doneAt.has(id)) doneAt.set(id, log.read({ stream: `task:${id}`, kinds: ["report"], limit: ALL }).findLast((e) => (e.body as Bodies["report"]).state === "done")?.seq ?? 0);
+    return doneAt.get(id)!;
+  };
+  const asked = (taskId: string) => helpers(taskId).filter((id) => ((by) => (by === undefined ? !!of(taskId).on[id] : by === taskId && ((at) => at !== undefined && at > saidDone(id))(known.asked.get(taskId)?.get(id))))(known.first.get([taskId, id].sort().join(" "))));
   /** Its elder it hands things to may still turn out to be the work with the list: until that is read, this one isn't. */
   const waitsFor = (taskId: string) =>
     !of(taskId).list && [...(with_.get(taskId) ?? [])].some((id) => (opened.get(id) ?? 0) < (opened.get(taskId) ?? 0) && live(id) && !o.endless?.(id) && !of(id).list && lasts(id) && (!of(id).upTo || enough(of(id).pieces)));
@@ -566,7 +593,8 @@ export function createPieces(o: {
   const unsubscribe = log.subscribe((e) => {
     take(e);
     if (e.kind === "report") {
-      const { taskId } = e.body as Bodies["report"];
+      const { taskId, state } = e.body as Bodies["report"];
+      if (state === "done" && doneAt.has(taskId)) doneAt.set(taskId, e.seq);
       soon(workOf(taskId, true) ?? taskId);
     } else if (e.kind === "pr_merge") ((id) => of(id).list && soon(id))((e.body as { taskId: string }).taskId);
     else if (e.kind === "task_state") {
@@ -607,6 +635,7 @@ export function createPieces(o: {
     isShown,
     kept: (taskId) => isShown(taskId) || finished(taskId),
     helpers,
+    asked,
     under,
     fresh,
     unread: (taskId) => unread(taskId).length > 0,

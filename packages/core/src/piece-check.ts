@@ -3,7 +3,7 @@
 // It starts nothing by its own clock. The one hand that does is the reading at a stop (next-step.ts), as for any task;
 // with a list it asks here first (`due`), and what isn't known holds. Two things are done here: the person's tap for what
 // was left undone, and the end, when all of it is ticked.
-import { fill, isOpen, words, type Bodies, type LangTag, type LogEvent, type Piece, type Residency } from "@ducter/protocol";
+import { everMade, fill, isOpen, words, type Bodies, type LangTag, type LogEvent, type Piece, type Residency } from "@ducter/protocol";
 import type { LogStore, Runner } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { langOfText } from "./lang.ts";
@@ -99,6 +99,8 @@ export interface PieceCheck {
   left(taskId: string): string[];
   /** How the list stands: the same after a call, and that call moved nothing. */
   moved(taskId: string): string;
+  /** How many of its things were ever made, among as many as it had then. */
+  made(taskId: string, among?: number): { among: number; n: number };
   /** What the call says of the list. */
   words(taskId: string): string;
   /** The person wants what was left undone, or this one thing again: it starts at once for exactly that, whatever was tried before. False: nothing of that kind is there, or it couldn't be told; then the tap is there still. */
@@ -127,7 +129,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     return reports.get(taskId);
   };
   const saysDone = (taskId: string) => (report(taskId)?.body as Bodies["report"] | undefined)?.state === "done";
-  const busy = (taskId: string) => o.online(taskId) && [taskId, ...pieces.helpers(taskId)].some((id) => ((c) => !!c && atWork(c))(tasks.get(id)));
+  const busy = (taskId: string) => o.online(taskId) && [taskId, ...pieces.asked(taskId)].some((id) => ((c) => !!c && atWork(c))(tasks.get(id)));
   const asked = (taskId: string) => tasks.get(taskId)?.attention === "needs_you" || tasks.pendingDecisions(taskId).length > 0;
 
   function state(taskId: string): PieceRest {
@@ -278,6 +280,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     closing,
     left: names,
     moved: (taskId) => `${pieces.of(taskId).movedAt ?? ""}:${pieces.wants(taskId).seq}:${turnOf(taskId).theirs}`,
+    made: (taskId, among = all(taskId).length) => ({ among, n: everMade(all(taskId), among) }),
     words: (taskId) => said(taskId, saysDone(taskId) ? "last" : "left"),
     rest(taskId, id) {
       const before = id ? undefined : taps.get(taskId);
