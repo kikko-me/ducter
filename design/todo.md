@@ -5821,3 +5821,6 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **Come true in the seconds before the runner is up, a wait's words are lost** and its card says it works, as before D1251; one that
   ran out then asks the person. *Trigger:* a task found standing after a restart with a wait that had fired; then the end is found again
   from the Log (ended, and no turn since that carries it), never kept in memory.
+- **Finished again, with rounds added after its last done report:** paused rounds leave it done instead of stopped, and a wait for
+  its agent's limit goes, so the next round may meet the limit again. Rare; when a real one is seen.
+- **The repair at the start can send one done notice for old work,** where done notices are on (off by default).
