@@ -9,6 +9,13 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## Clearing what tasks built (after D1248)
+
+- [ ] **A copies' pass refused because scratch is a link says nothing.** One line in the home's log. A link that stays inside
+  the data folder is refused too. Trigger: the first person whose copies stop being tidied.
+- [ ] **A container that mounts `/` isn't counted as above a build tree** (`within(path, "/")`); usually a monitor, and counting
+  it would stop all clearing there. The words in `tidy.md` say "above it" without that exception.
+
 ## Slow starts (after D1247)
 
 Found by its last check; none loses work. Trigger: the next change to how a session starts.
