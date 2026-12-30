@@ -518,15 +518,21 @@ month of work. They shouldn't have to know which, name a mode, or say how to org
 | | The list is only its own look. A later one adds, merges or drops; the person's words win over it; it never says that anything is done (§13 does). A session that lost it, after a compaction or in a new one, is told again, with the things as last named |
 | The person | Later words go to the same task. "这个先停一下" stops it; "我先睡了" is the end of their day, and the work goes on. One line says which of the two happened and how to turn it round |
 
-**If a task never names its things:** this is the common case today, not the odd one. On a made-up program, none of four live runs with
-eight to ten features (three on Haiku, one on Sonnet) named them or wrote a checkpoint at all; each built everything in one sitting,
-one to five minutes, correctly as far as its own tests go. So the how-to has never yet been read in a live run. No sterner words in every brief. §13's reading of its reports makes the list, and the task is then
+**What tasks really do with it** (live, on a made-up program, one run each, so thin). Four jobs with eight to ten features said in a
+sentence (three on Haiku, one on Sonnet) named nothing and wrote no checkpoint: each was built in one sitting, one to five minutes. That
+is right: it wasn't large work. A plan file of twelve parts, handed over with "照着做": Haiku named all twelve before the first, made a
+commit for each, and at the end had a fresh helper look, which found real faults (12,50 stored as 1250; a second move of the data
+brought deleted rows back). It took 15 minutes. Sonnet named nothing, made one commit in five minutes and had nobody look. So the field stays:
+it costs a small task nothing and changes how large work is done where it is used. Two things it doesn't do: neither run sent a progress
+report, so for 15 minutes the person would have seen no first piece; and a list may carry steps ("Report done"), which §13's reader has to leave out.
+
+**If a task never names its things:** No sterner words in every brief. §13's reading of its reports makes the list, and the task is then
 given the same text, once, with the page (`LARGE_WORK`, `toldLarge`: the core's part, D1249).
 
 **Which of the person's words were lost, and why.** In a message of several unlike things one was dropped in about a quarter of the runs.
 Two causes were Ducter's own: `task_open` answered "your turn is done, call nothing else", and a rule of ours threw away a short line
 after the ack, a real answer among them. The open's answer now asks what else the message wanted, and a line is taken for filler only when
-it is one paragraph, asks nothing, and the turn's one task didn't name a single thing of the message as its own (that says there are others).
+it is one paragraph, asks nothing, and isn't of an answer's length beside a task that named one thing of the message as its own.
 
 It starts from one sentence; from a plan file ("do this"); from a task that is running, by itself; or from several, by
 saying so or from a layout the person already named after the subject (offered once, never by itself). Nothing moves without a line

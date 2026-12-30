@@ -250,12 +250,25 @@ describe("live-run regressions", () => {
       s.say("I'll update the docs.");
       await fc.callTool("task_open", { title: "t", brief: "b", asks: ["docs to Node 22"] });
       s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
-      s.say("For the wine: cold water and a little dish soap, blot, never rub.");
+      s.say("For the wine: blot what you can with a dry cloth, then dab with cold water and a little dish soap, never rub, and let it dry flat.");
       s.end();
     });
     user("the docs should say node 22, and how do I get wine out of wool");
     await partner.idle();
-    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["For the wine: cold water and a little dish soap, blot, never rub."]);
+    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["For the wine: blot what you can with a dry cloth, then dab with cold water and a little dish soap, never rub, and let it dry flat."]);
+  });
+
+  test("D1250: a short line that only says it is running is still dropped when the open named its one thing", async () => {
+    const { fc, partner, user } = setup(async (_i, s) => {
+      s.say("我去修登录页。");
+      await fc.callTool("task_open", { title: "t", brief: "b", asks: ["修登录页"] });
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+      s.say("好，修好了我告诉你。");
+      s.end();
+    });
+    user("登录页修一下");
+    await partner.idle();
+    expect(fc.events.filter((e) => e.kind === "ai_msg")).toEqual([]);
   });
 
   test("D1250: an answer to the rest of the message is said even when the open named no share", async () => {

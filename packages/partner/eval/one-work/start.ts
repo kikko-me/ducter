@@ -1,7 +1,7 @@
 // D1250: how work starts and goes on from one ordinary sentence, on real cheap agents: a made-up little
 // program, real core, runner and partner (ducter.ts). Prints what was said, opened, named, reported and made.
 //
-//   bun packages/partner/eval/one-work/start.ts --job rewrite|typo|two|flag|eight|many|day [--minutes 12] [--in <folder>] [--out <file.json>]
+//   bun packages/partner/eval/one-work/start.ts --job rewrite|typo|two|flag|eight|many|plan|day [--minutes 12] [--in <folder>] [--out <file.json>]
 //
 // `day`: a short sentence, a change of mind while it is at work, "stop here" and "go on". Each run leaves its own
 // folder (under --in, or the temporary one) for a look. DUCTER_PIECES and DUCTER_PIECES_CHECK are taken as set.
@@ -75,6 +75,24 @@ def main(a):
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]) or 0)
 `;
 
+const PLAN = `# Tally for the whole family
+
+1. Store: SQLite through bun, moved over from tally.json without losing a row; a second run changes nothing.
+2. People: each has a name and a colour; every expense belongs to one; old rows go to "home".
+3. Adding, editing and deleting, each undoable once within a minute.
+4. Month page: totals by category and by person, with last month beside it.
+5. Budgets by category and by person, a warning at 80 % and when over.
+6. Standing bills (rent on the 1st, water every second month), written by themselves once, also after days switched off.
+7. Receipts: a photo with an expense, shown small, opened large, gone when the expense goes.
+8. Search by words, amount range, person and month, all at once.
+9. CSV out and in; a file that went out comes back in without doubles; a broken row is named, the rest goes in.
+10. Works on a phone at 360 wide, light and dark.
+11. A four-digit code for the house; five wrong ones wait a minute.
+12. A backup each night, the last seven kept, and a way to put one back.
+
+Each has its own tests and its own part in docs/guide.md. No packages.
+`;
+
 type Step = { say: string; /** Said while it is at work, this long after. */ after?: number; /** Said when all is at rest. */ rest?: true };
 const JOBS: Record<string, Step[]> = {
   rewrite: [{ say: "把 {repo} 里的 tally 用 TypeScript 重写，用 bun 跑，别用第三方库" }],
@@ -83,6 +101,7 @@ const JOBS: Record<string, Step[]> = {
   flag: [{ say: "in {repo}, let `tally list` take --since YYYY-MM-DD, and add a test for it" }],
   eight: [{ say: "in {repo}, start a new tally in TypeScript for bun, no packages: adding, listing, editing and deleting expenses, month totals, budgets that warn, csv export and csv import" }],
   many: [{ say: "{repo} 里的 tally 太简陋了，给家里人用不了。做成一个网页版：记账、改、删、按月看、预算提醒、几个人各记各的再合起来看、定期的账（房租水电）自动记、拍的小票能附上、搜索、导入导出，手机上也要好用。用 bun，别装别的包" }],
+  plan: [{ say: "{repo} 里我写了个 PLAN.md，你就照着做吧" }],
   day: [
     { say: "把 {repo} 里的 tally 用 TypeScript 重写，用 bun 跑，别用第三方库" },
     { say: "对了，金额前面都加上 ¥，导出的 csv 里不要加", after: 45_000 },
@@ -99,6 +118,7 @@ const repo = join(dir, "tally");
 mkdirSync(repo);
 writeFileSync(join(repo, "tally.py"), TALLY);
 writeFileSync(join(repo, "README.md"), "# tally\n\nKeeps your expences in one JSON file.\n\n    python3 tally.py add 12.50 food lunch\n");
+if (arg("job", "") === "plan") writeFileSync(join(repo, "PLAN.md"), PLAN);
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd, encoding: "utf8" });
 git(repo, "init", "-qb", "main");
 git(repo, "add", ".");
