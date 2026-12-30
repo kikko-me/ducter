@@ -1,5 +1,5 @@
 // D1250: how work starts and goes on from one ordinary sentence, on real cheap agents: a made-up little
-// program, real core, runner and partner (ducter.ts). Prints what was said, opened, named, reported and made.
+// program, real core, runner and partner (ducter.ts). Prints what was said, sent, reported and made.
 //
 //   bun packages/partner/eval/one-work/start.ts --job rewrite|typo|two|flag|eight|many|plan|day [--minutes 12] [--in <folder>] [--out <file.json>]
 //

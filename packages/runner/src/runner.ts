@@ -1,4 +1,3 @@
-import { largeWorkAgain } from "@ducter/protocol/src/large-work.ts";
 import { createHomeSessions, HOME, type OpenHolders } from "./home-sessions.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS, HARNESSES as HARNESS_INFO, isHarnessId, accountKey, moreAccounts, tasksOn, harnessName, isImage, kindWords, sizeWords, type MediaRef, type FileOpenError, type Attention, type Bodies, type BranchChanges, type CantStart, type Delivery, type EvidenceRef, type FolderChanges, type FolderSummary, type FreshBase, type HeldMsg, type UndoConfirm, type LogEvent, type MoveRefused, type MoveWhy, type Place, type Question, type Residency, type TaskCard, type TaskNeeds, type WhereAsk } from "@ducter/protocol";
@@ -2853,10 +2852,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
 
   /** Every checkpoint the task saved, oldest first: what a new session is seeded with. */
   function progressOf(t: TaskRt): string[] {
-    const cps = core.log.read({ stream: stream(t.id), kinds: ["checkpoint"], limit: 10_000 });
-    const large = largeWorkAgain(cps);
-    // D1250: a new session of large work goes about it as the one before did.
-    return [...cps.map((e) => preview((e.body as Bodies["checkpoint"]).text, 2000) ?? "").filter(Boolean), ...(large ? [large] : [])];
+    return core.log
+      .read({ stream: stream(t.id), kinds: ["checkpoint"], limit: 10_000 })
+      .map((e) => preview((e.body as Bodies["checkpoint"]).text, 2000) ?? "")
+      .filter(Boolean);
   }
 
   /**
@@ -3618,10 +3617,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   function briefAndProgress(t: TaskRt): { brief: string | null; progress?: string } {
     const opens = core.log.read({ stream: stream(t.id), kinds: ["task_open"], limit: 20 });
     const brief = [...opens].reverse().map((e) => (e.body as Bodies["task_open"]).brief).find((b) => b?.trim()) ?? null;
-    const cps = core.log.read({ stream: stream(t.id), kinds: ["checkpoint"], limit: 10_000 });
+    const cps = core.log.read({ stream: stream(t.id), kinds: ["checkpoint"], limit: 500 });
     const last = cps[cps.length - 1];
-    const large = largeWorkAgain(cps); // D1250
-    return { brief, ...(last ? { progress: `${(last.body as Bodies["checkpoint"]).text}${large ? `\n\n${large}` : ""}` } : {}) };
+    return { brief, ...(last ? { progress: (last.body as Bodies["checkpoint"]).text } : {}) };
   }
 
   /**
