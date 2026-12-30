@@ -203,9 +203,11 @@ more("a night that forgets and clears is killed at every step: every backup ther
   old.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "Hi", first: { starts: ["the red door"] } } } as never);
   old.close();
   // Months of nights, so there is something to clear and old pieces nobody names.
-  for (const day of [0, 2, 9, 40, 42, 42.95]) { // the last one is of the same day as the one that is killed
-    say("old", `night ${day}`, 5);
+  // The last ones are of the same day as the one that is killed. A list goes once what stands for it was read back, and the very last sends more than a night reads: so one goes in the killed night.
+  for (const day of [0, 2, 9, 40, 42, 42.95, 42.96, 42.97, 42.98]) {
+    if (day < 42.96) say("old", `night ${day}`, 5);
     writeFileSync(join(folder, "media", "changing"), `${day}`.repeat(4000));
+    if (day === 42.98) for (let i = 0; i < 6; i++) writeFileSync(join(folder, "media", `more ${i}`), `${i}`.repeat(500));
     expect(await runBackup(folder, { ...fast, now: () => T0 + day * DAY })).toMatchObject({ ok: true });
   }
   const log = openLog({ path: join(folder, "ducter.db"), persona: "p" });
@@ -223,7 +225,7 @@ more("a night that forgets and clears is killed at every step: every backup ther
     if (!at) break;
     steps.push(at.slice(0, 5));
   }
-  expect(new Set(steps)).toEqual(new Set(["put p", "put f", "put m", "del m", "del f"]));
+  expect(new Set(steps)).toEqual(new Set(["put p", "put f", "put m", "del m", "del p", "del f"]));
 }, 120_000);
 
 more("a new passphrase is killed at every step: the one the person has opens it, that night and after, and another can always be made", async () => {

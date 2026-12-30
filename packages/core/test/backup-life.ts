@@ -285,7 +285,7 @@ class Folder {
   /** Can't be read until then, and since when. */
   readonly shut = new Map<string, { until: number; since: number; stays?: boolean }>();
   /** Damage that passes: what is there again then, and `v`, while nobody put anything else there. `empty`: it was never bad. */
-  readonly heals = new Map<string, { bytes: Uint8Array; until: number; since: number; v: number; empty: boolean }>();
+  readonly heals = new Map<string, { bytes: Uint8Array; until: number; since: number; v: number; empty: boolean; /** Coming back doesn't change who put it there. */ by?: Set<number> }>();
   /** Lists that a Ducter thinned. */
   readonly thinned = new Set<string>();
   /** Every file of its passphrase was spoilt, and no night has gone through since. */
@@ -351,7 +351,7 @@ class Folder {
       if (now > x.until) this.shut.delete(name), this.real && this.all.has(name) && chmodSync(join(this.root, name), 0o600);
     for (const [name, x] of [...this.heals])
       if (this.all.get(name)?.v !== x.v && (this.all.has(name) || x.v)) this.heals.delete(name);
-      else if (now > x.until) this.heals.delete(name), this.set(name, x.bytes, this.all.get(name)?.at ?? x.since);
+      else if (now > x.until) this.heals.delete(name), this.set(name, x.bytes, this.all.get(name)?.at ?? x.since), x.by && this.by.set(name, x.by);
   }
   del(name: string) {
     this.all.delete(name), this.by.delete(name);
@@ -1807,7 +1807,7 @@ export class Life {
         const at = Math.floor(s.r * names.length);
         if (!f || !names[at] || (this.locked && f.bucket)) break;
         for (const name of s.every ? names : [names[at]!]) {
-        const x = f.all.get(name)!;
+        const [x, by] = [f.all.get(name)!, f.by.get(name)];
         if (f.shut.has(name)) continue;
         f.touched.add(name);
         this.count(`hurt ${s.of}${s.days ? " for days" : ""}`);
@@ -1816,7 +1816,7 @@ export class Life {
         else if (s.what === "cut") f.set(name, x.bytes.subarray(0, Math.floor(x.bytes.length * s.r)), x.at);
         else if (s.what === "flip") f.set(name, Uint8Array.from(x.bytes, (b, i) => (i === x.bytes.length >> 1 ? b ^ 4 : b)), x.at);
         else f.set(name, f.all.get(names[(at + 1) % names.length]!)!.bytes, x.at);
-        if (s.days) f.heals.set(name, { bytes: x.bytes, until: this.now + s.days * DAY, since: this.now, v: f.all.get(name)?.v ?? 0, empty: s.what === "empty" });
+        if (s.days) f.heals.set(name, { bytes: x.bytes, until: this.now + s.days * DAY, since: this.now, v: f.all.get(name)?.v ?? 0, empty: s.what === "empty", ...(by ? { by } : {}) });
         }
         for (const [x, tag] of this.tags) if (![...f.all.keys()].some((n) => n.includes(tag))) for (const all of f.known.values()) all.delete(x);
         if (s.of === "key" && this.passwords.has(f.id) && !this.opens(f, this.passwords.get(f.id)!)) f.out = true;

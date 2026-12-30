@@ -288,6 +288,7 @@ Object.assign(ONCE, {
   "the same as it comes, and the home goes to another computer meanwhile": [{ do: "place", r: 0.1 }, ...months(9), { do: "restore", r: 0.05 }, { do: "lag", r: 0.8, days: 40 }, ...months(15), { do: "move" }, { do: "lag", r: 0.6, days: 20, first: true }, ...months(25), { do: "restore", r: 0.8 }, ...quiet(2)],
   "a drive that takes weeks for each change": [{ do: "drive", slow: true }, { do: "place", r: 0.1 }, ...months(14), { do: "restore", r: 0.05 }, { do: "lag", r: 0.2, days: 30, first: true }, ...months(35)],
   "words of another's newer backup, which can't be seen yet, are changed for one that forgets": [{ do: "night", hours: 20 }, { do: "night", hours: 27 }, { do: "say", n: 5 }, { do: "night", hours: 21 }, { do: "restore", r: 0.46731993777211756, hides: 5, newest: true }, { do: "forget", r: 0.1724681663326919 }, { do: "night", hours: 23, busy: 21, look: 0.5625869568902999 }, ...quiet(8, 0.2)],
+  "one of its own is gone for two days and there again, and goes when its time comes": [...quiet(1), { do: "hurt", what: "lose", of: "m", r: 0.46, days: 2 }, ...quiet(12)],
   "back again and again from a backup with a hole": lost("log"),
   "back again and again without some of the words": lost("f"),
 } satisfies Record<string, Step[]>);
