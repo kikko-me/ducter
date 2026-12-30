@@ -329,6 +329,13 @@ func piecePart(app *App, tt *ui.Tester, s *pieceScreen) {
 	made := len(s.List.Items) - 2
 	s.List.Made, s.List.Begun = &made, s.List.Begun-2
 	s.Card.List.Made, s.Card.List.Begun = &made, s.List.Begun
+	s.List.Items[1].Note = "要等新的索引格式定下来"
+	said := "除了编辑器工具栏和搜索，二十六样都好了，合在一起跑过一整天。搜索要等新的索引格式定下来。"
+	if app.L.Lang == i18n.EN {
+		s.List.Items[1].Note = "Needs the new index format first"
+		said = "Twenty-six are there and have run together for a day. I left out the editor toolbar and search; search needs the new index format first."
+	}
+	pieceEndsWith(app, s, said)
 }
 
 // pieceTaken is the moment after their one word for all of it.
@@ -368,12 +375,36 @@ func TestPiecesGiven(t *testing.T) {
 	}
 }
 
+// Some of it nobody made: no tick and no "all good", one button for exactly those, and they stand under their own heading.
+func TestPiecesPart(t *testing.T) {
+	_, tt, sent, _ := pieceUp(t, i18n.ZH, "day4", 1400, 900, true, piecePart)
+	for _, want := range []string{"做好 26 样，有 2 样没做", "把剩下的做了", "没做的", "做好的", "要等新的索引格式定下来"} {
+		if !hasText(tt, want) {
+			t.Errorf("work with two things not done doesn't say %q", want)
+		}
+	}
+	for _, not := range []string{"都没问题", "接下来", "还剩 2 样", "都做好了，等你看"} {
+		if hasText(tt, not) {
+			t.Errorf("work with two things not done says %q", not)
+		}
+	}
+	_ = tt.Click("把剩下的做了")
+	tt.Frame()
+	if got := listActs(*sent); len(got) != 1 || got[0].Op != "rest" || got[0].ID != "" {
+		t.Errorf("sent %+v", got)
+	}
+}
+
 // pieceEnds ends the turn on the talk of a scene: the last thing said is that all of it is there.
 func pieceEnds(app *App, s *pieceScreen) {
 	said := "二十八样都好了，合在一起跑过一整天。打开用 0.4 秒，旧笔记全都能打开。"
 	if app.L.Lang == i18n.EN {
 		said = "All twenty-eight are there and have run together for a day. It opens in 0.4 s, and every old note opens."
 	}
+	pieceEndsWith(app, s, said)
+}
+
+func pieceEndsWith(app *App, s *pieceScreen, said string) {
 	now, id := piecesNow.UTC().Format(time.RFC3339), s.Card.TaskID
 	task := app.S.Task(id)
 	task.Events = nil
@@ -423,6 +454,7 @@ func TestPiecesEdgeShots(t *testing.T) {
 			{name: "given_1150", screen: "day4", w: 1150, set: pieceGiven},
 			{name: "given_1000", screen: "day4", w: 1000, set: pieceGiven},
 			{name: "part", screen: "day4", w: 1400, set: piecePart},
+			{name: "part_1150", screen: "day4", w: 1150, set: piecePart},
 			{name: "part_1000", screen: "day4", w: 1000, set: piecePart},
 			{name: "taken", screen: "day4", w: 1400, set: pieceTaken},
 			{name: "taken_1000", screen: "day4", w: 1000, set: pieceTaken},

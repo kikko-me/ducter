@@ -252,7 +252,7 @@ export interface TaskListItem {
 export interface TaskListView {
   taskId: string;
   rest: ListRest;
-  /** Its maker reported all of it done, and nothing is left to make: it is the person's to look at. */
+  /** Its maker reported all of it done, and nobody is started for anything: it is the person's. Fewer `made` than there are: the others were not done. */
   given?: true;
   /** No other task helps with it: nobody but the person looks at what is made. */
   alone?: true;

@@ -9,7 +9,7 @@
 // A reading says how far it got (fresh). What the person or a checking task said and nobody has read yet is never
 // passed over, however long no reading works: until it is read nothing is finished and no thing is named.
 import {
-  emptyPieces, enough, fill, foldPieces, isOpen, LIST_MOST, LIST_READS, TICKS_MOST, words,
+  emptyPieces, enough, fill, foldPieces, isMade, isOpen, LIST_MOST, LIST_READS, TICKS_MOST, words,
   type Bodies, type LangTag, type LogEvent, type Piece, type PieceChange, type PieceProof, type PiecesEvent, type PiecesRecord, type PiecesWill,
 } from "@ducter/protocol";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
@@ -112,8 +112,10 @@ export interface Pieces {
   setList(taskId: string, on: boolean): void;
   /** The person looked at a thing and it is good, or it is to be done again. */
   say(taskId: string, id: string, good: boolean, note?: string): boolean;
-  /** The person takes all that was handed over, in one word. */
+  /** The person takes all that was handed over, in one word. Only when all of it was made: it never lets go of a thing nobody made. */
   allGood(taskId: string): boolean;
+  /** The person wants what was not done to be done after all: how many that are. */
+  wantRest(taskId: string): number;
   /** A turn Ducter opened for this thing has begun: under way from now, before any report says so. */
   begun(taskId: string, id: string): void;
   /** Given to that task to look at: what it is on from now, before any report says so. */
@@ -321,11 +323,14 @@ export function createPieces(o: {
     const spoke = new Map<string, { l: Line; ids: Set<string> }>();
     const saidGo = go && lines[go.see - 1];
     const will = saidGo && theirs(saidGo) ? { go: go.on, ...(go.until && !go.on ? { until: go.until } : {}), seq: saidGo.seq, at: saidGo.spoke! } : undefined;
+    // Said good along with what was made ("all fine"), a thing nobody made is not in it.
+    const yes = new Set(things.filter((x) => x.state === "checked" && x.n && r.pieces[x.n - 1]?.state === "made").flatMap((x) => x.see.map((i) => lines[i - 1]!).filter((l) => l.who === "person")));
     for (const x of things) {
       const had: Piece | undefined = x.n ? r.pieces[x.n - 1] : r.pieces.find((p) => flat(p.name) === flat(x.name!));
       if (!had && named.has(flat(x.name!))) continue; // twice in one answer
       const see = x.see.map((i) => lines[i - 1]!);
       const wished = see.some(theirs);
+      if (x.state === "checked" && had && isOpen(had) && had.state !== "made" && see.length > 0 && see.every((l) => yes.has(l))) continue;
       if (had?.state === "gone" && !wished) continue; // they let it go: only they bring it back
       if (!had && !wished && room-- <= 0) continue;
       // Words to stop say how the whole work stands, never how a thing does: what they became would be told to it later.
@@ -678,9 +683,16 @@ export function createPieces(o: {
     },
     allGood(taskId) {
       const open = of(taskId).pieces.filter(isOpen);
-      // What was left out of it is taken as it is: their word is for all of it.
-      if (open.length) write({ taskId, by: "person", changes: open.map((p) => (p.state === "made" ? { id: p.id, state: "closed", proof: { kind: "person" } } : { id: p.id, state: "gone" })) }, "user");
-      return open.length > 0;
+      if (!open.length || !open.every(isMade)) return false;
+      write({ taskId, by: "person", changes: open.map((p) => ({ id: p.id, state: "closed", proof: { kind: "person" } })) }, "user");
+      return true;
+    },
+    wantRest(taskId) {
+      const rest = of(taskId).pieces.filter((p) => isOpen(p) && !isMade(p));
+      const will = { go: true, seq: log.head(), at: new Date(clock.now()).toISOString() };
+      // One it isn't sure about was said to be made: it is open again by their word.
+      if (rest.length) write({ taskId, by: "person", changes: rest.map((p) => ({ id: p.id, ...(p.state === "made" ? { state: "open" as const, unsure: false } : {}) })), will }, "user");
+      return rest.length;
     },
     seen: (taskId) => visits.get(taskId)?.before,
     visit(taskId) {

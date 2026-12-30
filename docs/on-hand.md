@@ -265,6 +265,8 @@ work turns out to have many things in it and goes on for a while, the task says 
 - **It asks you once, at the end.** While work goes on, finished things just stand under **Done**. When the list says **All done,
   ready for you to look at**, open what you want to see, then press **All good**, or just say "looks fine". Say what should be
   different, and it goes back to work. If you say nothing, nothing chases you.
+- **If it stops with some things not done**, the list says so: **26 done, 2 not done**. They stand under **Not done**, with the
+  reason if there is one. Press **Do the rest** to have exactly those done, or leave it as it is.
 - **Who looked at it** is said on a thing when somebody did: another AI that didn't make it, or a merged pull request.
 - **Don't keep a list**, beside the line that brought it, puts everything back.
 

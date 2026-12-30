@@ -241,6 +241,8 @@ func (a *App) listOff(c *ui.Context, task *store.Task) {
 // listLineWords is what the line says: how far, then where it is now.
 func (a *App) listLineWords(l *protocol.TaskListLine) (lead, sub string) {
 	switch n := l.Done + l.Left; {
+	case l.Given && l.ToMake() > 0: // its maker is through, and some of it was not done
+		lead = a.L.T("pieces.part", l.Finished(), l.ToMake())
 	case l.ToMake() > 0 && l.Finished() == 0 && l.Begun > 0: // "0 done" would say that nothing happens
 		lead = a.L.T("pieces.begun", l.Begun, n)
 	case l.ToMake() > 0:
@@ -259,9 +261,6 @@ func (a *App) listLineWords(l *protocol.TaskListLine) (lead, sub string) {
 	case "asked", "stopped", "held", "away":
 		return lead, a.L.T("pieces." + l.Rest)
 	case "over":
-		if l.Given && l.ToMake() > 0 {
-			return lead, a.L.T("pieces.given.part")
-		}
 		return lead, ""
 	}
 	if len(l.Now) > 0 {
@@ -323,7 +322,7 @@ func (a *App) listStrip(c *ui.Context, task *store.Task) {
 					})
 				})
 				if l.Given { // the one place that asks, once for all of it
-					a.listAllGood(c, task)
+					a.listForAll(c, task, l.ToMake() > 0)
 				}
 				if pressed {
 					a.benchShow(task, "list")
@@ -339,18 +338,25 @@ const (
 	listSegMin = 14
 )
 
-// listAllGood is their one word for all that was handed over.
-func (a *App) listAllGood(c *ui.Context, task *store.Task) {
-	if a.listBusy(task, "good", "") {
-		a.busyButton(c, a.L.T("pieces.good.busy"), "", a.T.ControlSM, a.T.Bg)
-	} else if a.buttonForState(c, a.L.T("pieces.all.good"), "", btnPrimary, a.T.ControlSM, a.T.Bg, !a.listReachable()) {
-		a.listAct(task, "good", "")
+// listForAll is their one word for all that was handed over: it is good, or, with some of it not
+// done, those are to be done.
+func (a *App) listForAll(c *ui.Context, task *store.Task, part bool) {
+	op, label := "good", "pieces.all.good"
+	if part {
+		op, label = "rest", "pieces.rest"
+	}
+	if a.listBusy(task, op, "") {
+		a.busyButton(c, a.L.T("pieces."+op+".busy"), "", a.T.ControlSM, a.T.Bg)
+	} else if a.buttonForState(c, a.L.T(label), "", btnPrimary, a.T.ControlSM, a.T.Bg, !a.listReachable()) {
+		a.listAct(task, op, "")
 	}
 }
 
 // listMark is the state of the whole, the mark its row in the sidebar wears.
 func (a *App) listMark(c *ui.Context, task *store.Task, l *protocol.TaskListLine) {
 	switch {
+	case l.Given && l.ToMake() > 0:
+		a.pieceMark(c, "next", time.Time{}) // no tick: some of it was not done
 	case l.Left == 0, l.Given:
 		ui.Box(c.Key("m")).Size(markSize, markSize).Shrink(0).AccessHidden(true).Draw(drawGroupMark("done", a.T.Done.Dot, a.T.Surface))
 	case !a.listReachable(), l.Rest == "stopped":
@@ -447,7 +453,7 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 				}
 				return
 			}
-			var now, begun, made, next []*protocol.TaskListItem
+			var now, begun, made, next, not []*protocol.TaskListItem
 			for i := range v.Items {
 				switch it := &v.Items[i]; a.listAt(v, it) {
 				case "now":
@@ -456,6 +462,8 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 					begun = append(begun, it)
 				case "made":
 					made = append(made, it)
+				case "not":
+					not = append(not, it)
 				default:
 					next = append(next, it)
 				}
@@ -498,6 +506,7 @@ func (a *App) listPage(c *ui.Context, task *store.Task) {
 			if v.Rest == "over" {
 				behind = listHanded
 			}
+			sec("not", not, behind, "pieces.done.more", "")
 			sec("made", made, behind, "pieces.done.more", "")
 			sec("next", next, listAhead, "pieces.next.more", a.listAdded(v))
 		})
@@ -635,6 +644,12 @@ func (a *App) listState(v *protocol.TaskListView, it *protocol.TaskListItem) (li
 			return "", true
 		}
 		return L("pieces.made"), true
+	case v.Given && it.Note != "": // its maker is through: why it was not done, when it said so
+		return it.Note, true
+	case v.Given && it.Unsure:
+		return L("pieces.unsure"), true
+	case v.Given:
+		return "", true
 	case it.State == "failed" && it.Note != "":
 		return L("pieces.failed.why", it.Note), false
 	case it.State == "failed":
@@ -698,10 +713,13 @@ func (a *App) pieceMark(c *ui.Context, kind string, landed time.Time) {
 }
 
 // listAt is where a thing stands: now (worked on or looked at this moment), begun (and it rests), next
-// or made: finished, looked at or not. The home says which; with the home out of reach nobody can say that a thing is worked on.
+// made (finished, looked at or not) or not (its maker is through and it was not done). The home says which; with the home out of reach nobody can say that a thing is worked on.
 func (a *App) listAt(v *protocol.TaskListView, it *protocol.TaskListItem) string {
 	if it.Finished() {
 		return "made"
+	}
+	if v.Given {
+		return "not"
 	}
 	if it.At == "now" && (!a.listReachable() || listRests(v.Rest)) {
 		return "begun"
@@ -720,7 +738,7 @@ func (a *App) pieceKind(v *protocol.TaskListView, it *protocol.TaskListItem) str
 		return "done"
 	case it.State == "failed":
 		return "failed"
-	case it.At == "next":
+	case it.At == "next", v.Given:
 		return "next"
 	case a.listAt(v, it) == "now":
 		return "doing"

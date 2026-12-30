@@ -291,7 +291,7 @@ export interface WsDeps {
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
-  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again", id?: string): boolean; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
+  taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again" | "rest", id?: string): boolean; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
   /** D1137: after a group changed: a pin whose group holds one task or none is that task's again. */
@@ -3904,7 +3904,7 @@ export function createWsHandler(deps: WsDeps) {
         return;
       }
       case "task_list_act": {
-        const op = (["off", "on", "good", "again"] as const).find((x) => x === f.op);
+        const op = (["off", "on", "good", "again", "rest"] as const).find((x) => x === f.op);
         if (!op || typeof f.taskId !== "string") return;
         const id = typeof f.id === "string" ? f.id.slice(0, 64) : undefined;
         const ok = deps.taskList?.act(f.taskId, op, id) ?? false;

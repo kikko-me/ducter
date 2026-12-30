@@ -373,8 +373,12 @@ so. Its maker going on with it changes nothing. A change the person asks for is 
 **Days of work and nothing done yet** is not said as a zero: the line leads with what is begun, 开工了 6 样，一共 12 样; the first made thing ends that.
 
 **The list gives the person no homework.** While work goes on a made thing asks for nothing. At the end one place asks once for the whole: 都做好了，等你看, with 都没问题 / All good, which takes everything; a row is opened only for
-what they want to look at. Their ordinary words ("可以", "都行"), said after the maker reported all of it finished, do the same; a thank you, a question or the next wish ticks nothing, and saying nothing is never followed up. What nobody made when they
-say All good is let go: they took the work as it is. Opened again,
+what they want to look at. Their ordinary words ("可以", "都行"), said after the maker reported all of it finished, do the same; a thank you, a question or the next wish ticks nothing, and saying nothing is never followed up. 都没问题 is there only when
+everything is made, and neither it nor such words ever take away a thing nobody made: they accept what was made.
+
+**Over, with some of it not done.** The maker says it is done and things are left that nobody made: the line says 做好 26 样，有 2 样没做 / 26 done, 2 not done, with no green tick, and its one button is 把剩下的做了 / Do the rest. That is the person's
+word: the work starts at once for exactly those, whatever was tried before and however long ago. In the list they stand under 没做的 / Not done, with the maker's reason where it gave one, never under Next. If the person does nothing, nothing nags and the task stays finished. Leaving
+one out is done in its row, as ever. Opened again,
 the list says on top what moved since the last look: 你上次看过以后，做好了 10 样，又开工了 3 样.
 
 **Which task gets the list.** Of two that hand things to each other, the elder; the younger never has one beside it. Work that goes on in rounds gets one; a standing job, with no
@@ -443,7 +447,7 @@ first act is to look at everything. **Not covered:** the home computer is off. N
 
 **Done, says its maker, and nothing is left to make: that lies with the person.** Over real history the first rule started such work again eight times of eight, to have it "checked", and was wrong each time. So a done report covers what is made and what
 was made once and opened again before it. For what the list still has open after it, the maker is called **once for the whole work**, all of it named in one message. If it says again that the work is done, or that a thing is optional or not its own, those things lie with the
-person and start nothing more, also after a restart; only what somebody opens again later counts. The list says 都做好了，等你看 / All done, ready for you to look at, or, with things nobody made, 它说做完了，等你看 / It says it's finished, ready for you to look at.
+person and start nothing more, also after a restart; only what somebody opens again later counts. The list says 都做好了，等你看 / All done, ready for you to look at, or, with things nobody made, 做好 26 样，有 2 样没做 / 26 done, 2 not done (§13).
 
 **What waits for something from outside** (a file from a computer that is away, somebody's yes) is marked so, goes behind what can go on, and once only such things are left the maker is told once, then the person is asked for that thing.
 
@@ -495,7 +499,7 @@ D1215 said the right sentence. None of them held the whole.
 
 - **On top of the talk**, one line and a bar: 做好 10 样，还剩 18 样, and what is being done now.
 - **Beside it**, where files and changes open today, the list: the thing as it is now with what changed since the last look; 说好的 / What we agreed (`work-engine.md` §5a); 正在做 / Now; 开了头的 / Begun; 做好的 / Done, made and checked under one heading, with who looked at it or 等另一个 AI 检查 / Waiting for a check by another AI; 接下来 / Next, with what
-  starts it (会自动开始 / by itself only while that is true); once it is all made and with the person, 都没问题 / All good stands beside the line, and nothing on the page looks at work. What was agreed stays after it. Open by itself where there is room. Below 1280 and on the
+  starts it (会自动开始 / by itself only while that is true); once it is all made and with the person, 都没问题 / All good stands beside the line (把剩下的做了 / Do the rest, when some of it was not done, over 没做的 / Not done), and nothing on the page looks at work. What was agreed stays after it. Open by itself where there is room. Below 1280 and on the
   phone the line on top opens it, and the box stays under it.
 
 **One place to speak.** What is said there reaches everything it holds for. Speaking inside a thing works too, and if it holds for

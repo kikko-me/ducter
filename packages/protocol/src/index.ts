@@ -2460,8 +2460,9 @@ export type ClientFrame =
   // The list of a task with many things in it (pieces.ts). Answered with a task_list frame, and with a fresh one whenever it
   // changes while the socket stays; asking for another task's ends that.
   | { t: "task_list"; taskId: string }
-  // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id).
-  | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string }
+  // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id); good without one: all that was made is good, taken only when nothing is left unmade.
+  // rest: its maker says it is done and some of it was never made: those are to be made now.
+  | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again" | "rest"; id?: string }
   // 说好的 / What we agreed. edit: `id` the line it replaces (none: a new line), `text` its new words (none: it comes off). yes, no: to a line Ducter suggests.
   | { t: "task_agreed"; taskId: string; op: "edit" | "yes" | "no" | /** of two lines that may be one (AgreedLine.unsure; `id` their `both`): both stay */ "both"; id?: string; text?: string; clientId?: string }
   // Devices and abilities (D43, D51): "devices" answers with a devices frame and keeps the
@@ -3093,7 +3094,7 @@ export type ServerFrame =
   // list absent: this task has none (any more).
   | { t: "task_list"; taskId: string; list?: import("./pieces.ts").TaskListView }
   // The answer to a task_list_act, to the socket that sent it, after the fresh list. ok also when it was so already; not: that thing or list is not there (any more).
-  | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again"; id?: string; ok: boolean }
+  | { t: "task_list_done"; taskId: string; op: "off" | "on" | "good" | "again" | "rest"; id?: string; ok: boolean }
   // The answer to a task_agreed, to the socket that sent it, after the fresh page. not ok: that line is not there, or it says nothing.
   | { t: "task_agreed_done"; taskId: string; op: "edit" | "yes" | "no" | "both"; id?: string; clientId?: string; ok: boolean }
   | { t: "mention_list"; id: string; items: import("./mentions.ts").MentionItem[] } // D534

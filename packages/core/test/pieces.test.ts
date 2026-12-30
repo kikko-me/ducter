@@ -1639,22 +1639,60 @@ test("after a done report its maker is called once, about all that is open; what
   expect([to.length, to[0]?.text.includes(NAMES[2]!), to[0]?.text.includes("Tabs")]).toEqual([1, true, false]);
 });
 
-test("their one yes takes all that was handed over, what was left out of it too, and nothing starts after it", async () => {
-  const h = await boot();
+/** Five of six made and a done report; called once about the sixth, it is over with that one not done. */
+async function partly(h: Awaited<ReturnType<typeof boot>>) {
   await listed(h);
-  const act = () => h.pieces.allGood("t1");
   for (let n = 1; n <= 5; n++) h.say("pieces", "t1", { by: "read", changes: [{ id: `p${n}`, state: "made" }] }, "system");
-  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, done: 0, left: 6, begun: 5 });
   h.report("t1", "all of it is there", "done");
   h.rest("t1");
-  await h.go(STOP_MS + 2 * MIN); // called once about Tabs
-  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, given: true, rest: "over" });
+  await h.go(STOP_MS + 2 * MIN);
+  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, left: 6, given: true, rest: "over" });
+}
+
+test("their one yes takes all that was made, only when all of it was, and nothing starts after it", async () => {
+  const h = await boot();
+  await partly(h);
+  const act = () => h.pieces.allGood("t1");
+  expect([act(), h.piece("t1", "Tabs").state]).toEqual([false, "open"]); // one nobody made is never taken away by it
+  h.say("pieces", "t1", { by: "read", changes: [{ id: "p6", state: "made" }] }, "system");
   expect(act()).toBe(true);
-  expect(h.pieces.of("t1").pieces.map((p) => p.state)).toEqual([...Array(5).fill("closed"), "gone"]);
+  expect(h.pieces.of("t1").pieces.map((p) => p.state)).toEqual(Array(6).fill("closed"));
   await h.go(HOUR);
   expect(h.core.tasks.get("t1")!.attention).toBe("done");
-  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, done: 5, left: 0, rest: "over" }); // still there to look at
+  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 6, done: 6, left: 0, rest: "over" }); // still there to look at
   expect([h.sent.length, act()]).toEqual([1, false]);
+});
+
+test("words like \"all fine\" accept what was made: one nobody made stays not done, whatever the reading says of it", async () => {
+  const h = await boot({ read: (f) => ((n) => (n ? f.list.map((_, i) => ({ n: i + 1, state: "checked" as const, see: [n] })) : []))(line(f, "all fine")) });
+  await partly(h);
+  h.run("t1");
+  person(h, "all fine");
+  h.rest("t1");
+  await h.go(3 * HOUR, 10 * MIN);
+  expect(h.pieces.of("t1").pieces.map((p) => p.state)).toEqual([...Array(5).fill("closed"), "open"]);
+  expect([h.sent.length, h.cards().length, h.core.tasks.get("t1")!.attention]).toEqual([1, 0, "done"]);
+  expect(h.core.taskListOf!("t1")).toMatchObject({ made: 5, left: 1, given: true });
+});
+
+test("\"do the rest\" starts it again at once for exactly what was not done, days later too; said done again, it is over again", async () => {
+  const h = await boot();
+  await partly(h);
+  await h.go(5 * 24 * HOUR, HOUR);
+  expect([h.sent.length, h.cards().length, h.core.tasks.get("t1")!.attention]).toEqual([1, 0, "done"]); // nothing nags
+  expect([h.check.rest("t1"), h.check.rest("t1")]).toEqual([true, false]); // tapped twice: once
+  await h.go(MIN);
+  expect([h.sent.length, h.sent[1]!.text.includes("“Tabs”"), NAMES.filter((n) => n !== "Tabs" && h.sent[1]!.text.includes(`“${n}”`))]).toEqual([2, true, []]);
+  expect(h.core.tasks.get("t1")!.attention).not.toBe("done");
+  h.run("t1");
+  h.report("t1", "Tabs can't be done here", "done");
+  h.rest("t1");
+  await h.go(2 * 24 * HOUR, HOUR);
+  expect([h.sent.length, h.cards().length, h.core.tasks.get("t1")!.attention, h.check.state("t1").rest]).toEqual([2, 0, "done", "given"]);
+  // Nobody hears it: it is their word, so it is told again as any work is.
+  expect(h.check.rest("t1")).toBe(true);
+  await h.go(12 * MIN);
+  expect(h.sent.length).toBeGreaterThan(3);
 });
 
 test("work that stood for more than a day is started by no clock and no start of the home, and asks nothing; a word or news is what starts it", async () => {
