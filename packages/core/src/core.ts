@@ -6088,6 +6088,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     setRunner(r) {
       runner = r;
       void browserMend.look(); // what waited for a browser that came back meanwhile
+      work.runnerUp();
       inTerminal.start();
       // D1222: a question that was being read when Ducter stopped is with nobody: the task that asked is told, once it is up again.
       // Whatever it was doing then: one with an older card open, or blocked, asked something new all the same. Marked as told once it is.

@@ -154,6 +154,10 @@ const STUCK_ASK = {
   en: "“{condition}” got nowhere, and other ways were tried. What holds it: {summary}. You can say what to try instead, which part to leave out, or to leave it here.",
 };
 
+/** A goal's check whose computer couldn't be reached runs again after this, for a day after the report it judges. */
+const AWAY_LOOK_MS = 60_000;
+const AWAY_MAX_MS = 24 * 3_600_000;
+
 export function createUntils(opts: {
   log: LogStore;
   tasks: CoreRegistry;
@@ -259,7 +263,12 @@ export function createUntils(opts: {
     (l.rest as { unref?: () => void } | undefined)?.unref?.();
   };
 
-  async function judgeTry(l: Loop, report: Bodies["report"]) {
+  const judgeLater = (l: Loop, report: Bodies["report"], at: number) => {
+    l.rest = clock.setTimeout(() => (opts.runner() ? void judgeTry(l, report, at) : judgeLater(l, report, at)), AWAY_LOOK_MS);
+    (l.rest as { unref?: () => void } | undefined)?.unref?.();
+  };
+
+  async function judgeTry(l: Loop, report: Bodies["report"], at: number) {
     if (l.busy) return;
     l.busy = true;
     l.sentAt = undefined;
@@ -278,6 +287,8 @@ export function createUntils(opts: {
       if (l.u.check && opts.check) {
         by = "check";
         const r = await opts.check(l.u.check, { taskId: l.u.taskId });
+        // D1251: its computer couldn't be reached: this try isn't judged yet, and is no try that got nowhere.
+        if (r.away && clock.now() - at < AWAY_MAX_MS) return void (loops.get(l.u.taskId) === l && judgeLater(l, report, at));
         met = r.ok && r.met;
         summary = r.summary;
         const now = progressOf(summary), before = prev ? progressOf(prev.summary) : undefined;
@@ -377,7 +388,7 @@ export function createUntils(opts: {
       const r = e.body as Bodies["report"];
       const l = loops.get(r.taskId);
       if (!l || r.state === "needs_input") return; // a question waits for the user, not a try
-      void judgeTry(l, r);
+      void judgeTry(l, r, Date.parse(e.ts));
     } else if (e.kind === "task_event") {
       const b = e.body as Bodies["task_event"];
       const l = loops.get(b.taskId);
@@ -402,6 +413,12 @@ export function createUntils(opts: {
   }
   // D1175: a goal that was resting rests on: its look comes again from now.
   for (const l of loops.values()) {
+    // D1251: a report its check hadn't judged when Ducter stopped (its computer was away) is judged now.
+    const last = l.u.check ? log.read({ stream: `task:${l.u.taskId}`, kinds: ["until", "until_try", "report"], limit: 1 }).at(-1) : undefined;
+    if (last?.kind === "report" && (last.body as Bodies["report"]).state !== "needs_input") {
+      judgeLater(l, last.body as Bodies["report"], Date.parse(last.ts));
+      continue;
+    }
     const t = mine(l).at(-1);
     if (t?.rests && (t.waits || t.parts)) rest(l, t.waits ? [{ what: t.waits, state: "waiting" }] : t.parts!);
   }

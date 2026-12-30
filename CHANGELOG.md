@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.355 - 2026-12-31
+
+<!-- whats-new
+zh: 电脑断开一下，任务不再停下来找你
+en: A computer that drops out for a moment no longer stops a task
+-->
+
+**Fewer tasks that need you for nothing**
+- A task that was waiting for something on another computer stopped and asked for you when that computer lost its
+  connection for a moment. Now it looks again once the computer is back.
+- Finished work stays finished. When Ducter told a finished task one more thing and its AI couldn't start on it, because
+  its plan had run out for example, the task stood under "needs you" with nothing to say. It goes back to finished now,
+  unless a pull request of it is still open. What you wrote yourself always shows when it fails.
+- Tasks that already stand like that put themselves right after the update.
+
 ## 0.1.354 - 2026-12-30
 
 <!-- whats-new
