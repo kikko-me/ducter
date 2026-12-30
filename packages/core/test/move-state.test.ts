@@ -141,6 +141,15 @@ test("nothing somebody has here goes for what arrives: every name but what a Duc
   mkdirSync(join(root, "a/media"), { recursive: true });
   mkdirSync(join(root, "b"));
   for (const x of ["a", "b"]) writeFileSync(join(root, x, "keys.env"), "A_KEY=here\n");
+  // Nor what opening its page leaves; one thing chosen there is.
+  const [say, a] = [(n: string, x: object) => writeFileSync(join(root, "a", n), JSON.stringify(x)), () => theirsIn(join(root, "a"), join(root, "b"))];
+  for (const [name, seen, chosen] of [["settings.json", { uiLocales: ["zh"] }, { localAgents: false }], ["push.json", { vapid: {}, subs: [], settings: { quiet: null, done: false } }, { settings: { quiet: null, done: true } }]] as const) {
+    say(name, seen);
+    expect(a()).toEqual([]);
+    say(name, { ...seen, ...chosen });
+    expect(a()).toEqual([name]);
+    say(name, seen);
+  }
   // What a Ducter has written by its first start, with its partner, is nobody's.
   mkdirSync(join(root, "a/partner/.claude"), { recursive: true });
   mkdirSync(join(root, "a/oo-signed-out"));

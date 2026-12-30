@@ -267,7 +267,12 @@ export const LISTS: ReadonlySet<string> = new Set(names(`.doctor-passed abilitie
   acted acted-facts ask-read auto-wakes branch-name cross done-left drafts fresh-look front goal-go judge keep-brief keep-end keep-examples keep-moving keep-over keep-ready keep-round keep-rules keep-words next-step phone-loan pieces pile pr-finish ready-go said-read spot stand-in-score task-gist task-names
   triage work-read`));
 /** What a Ducter nobody has used yet writes by itself. Everything else in the folder is somebody's, a name nobody has heard of too. */
-const BY_ITSELF: ReadonlySet<string> = new Set(names(".doctor-passed agents-latest.json calls.db close-loop-repaired.json devices.db home-key.pem left-out.json link.db mcp.secret official-index.json plugin-dev.key proactive.json proactive.lease updater.json watch.json"));
+const BY_ITSELF: ReadonlySet<string> = new Set(names(".doctor-passed agents-latest.json calls.db close-loop-repaired.json devices.db going.json home-key.pem left-out.json link.db mcp.secret official-index.json plugin-dev.key proactive.json proactive.lease updater.json watch.json"));
+/** And with these only what opening its page once leaves there: the page's language, the key a notice is signed with. */
+const LOOKED_AT: Record<string, (x: Record<string, any>) => boolean> = {
+  "settings.json": (x) => Object.keys(x).every((k) => k === "uiLocales"),
+  "push.json": (x) => !x.subs?.length && !x.settings?.quiet && !x.settings?.done && Object.keys(x.settings ?? {}).every((k) => k === "quiet" || k === "done"),
+};
 /** In its partner's folder too. Anything more there is somebody's. */
 const PARTNER_BORN = names("state.json .claude/settings.local.json");
 /** What a program leaves while it runs. */
@@ -317,6 +322,8 @@ const anyIn = (path: string): boolean => (has(path)!.isDirectory() ? readdirSync
 export function theirsIn(dir: string, to?: string): string[] {
   return readdirSync(dir).filter((n) => {
     if (n !== "saved" && (BY_ITSELF.has(n) || TOOLS(n) || isTransient(n) || OVER(n))) return false;
+    const x = LOOKED_AT[n] && read<Record<string, any>>(dir, n);
+    if (x && LOOKED_AT[n]!(x)) return false;
     if (n === "keys.env" && to) return ((is) => Object.entries(readKeys(dir)).some(([k, v]) => is[k] !== v))(readKeys(to));
     if (n === "partner") return filesIn(join(dir, n)).some((f) => !PARTNER_BORN.includes(f));
     return n === "saved" ? readdirSync(join(dir, n)).some((x) => x !== "key" && anyIn(join(dir, n, x))) : anyIn(join(dir, n));

@@ -1,7 +1,7 @@
 // One place says for every file of the home what it is (move-state.ts), and looking into a backup lays open only what is known to be
 // the person's own. This walks what Ducter's code writes in its folder, by the code itself: a new name nobody has answered for fails here.
 import { expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startCore } from "../src/core.ts";
@@ -32,6 +32,15 @@ test("a home that ran has nothing in it nobody has answered for", async () => {
     await Bun.sleep(100);
     expect(readdirSync(dir).filter((n) => !said(n) && !/\.db(-\w+)?$/.test(n))).toEqual([]);
     rmSync(join(dir, "media"), { recursive: true });
+    // Its page was opened, as it is by whoever puts a backup back here.
+    const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws`);
+    await new Promise((r) => (ws.onopen = r));
+    ws.send(JSON.stringify({ t: "hello", client: "web", locale: "zh-CN" }));
+    expect((await fetch(`http://127.0.0.1:${core.port}/api/me`)).ok).toBe(true);
+    await Bun.sleep(100);
+    ws.close();
+    writeFileSync(join(dir, "going.json"), '{"version":1,"tasks":{}}'); // its first round of looking, minutes later
+    expect(readdirSync(dir)).toEqual(expect.arrayContaining(["settings.json", "push.json"]));
     expect([theirsIn(dir), isNewHome(dir)]).toEqual([[], true]); // all of it is Ducter's own doing: nothing a restore would have to keep
   } finally {
     await core.stop();
