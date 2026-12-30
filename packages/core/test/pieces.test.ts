@@ -1525,3 +1525,40 @@ test("all of it made and reported done: it lies with the person and nobody start
   expect(again.sent.length).toBe(1);
   expect(again.sent[0]!.text).toContain("Print");
 });
+
+test("a trip of eight: the list is there once it has looked, a card and a wait hold it, the person's no takes one off, and at the end it is theirs", async () => {
+  const things = ["Flights", "Hotel in Kyoto", "Hotel in Osaka", "Rail pass", "Museum tickets", "Dinner with Ana", "Travel insurance", "A plan for rain"];
+  const h = await boot({
+    read: (f) => {
+      const no = line(f, "no insurance");
+      const all = line(f, "everything is planned");
+      return [...(no ? [{ n: 7, state: "gone" as const, see: [no] }] : []), ...(all ? things.flatMap((_, i) => (i === 6 ? [] : [{ n: i + 1, state: "made" as const, see: [all] }])) : [])];
+    },
+  });
+  h.open("t1", "Ten days in Japan");
+  h.say("checkpoint", "t1", { text: "Eight things to arrange.", things });
+  expect([h.pieces.isShown("t1"), h.core.taskListOf!("t1")!.left]).toEqual([true, 8]);
+  // It asks which flight: nobody starts it over that, however long the answer takes.
+  h.core.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: "d1", taskId: "t1", question: "The morning flight or the evening one?", reversible: true } } as never);
+  h.core.tasks.setState("t1", "needs_you", "warm");
+  await h.go(10 * HOUR, 10 * MIN);
+  expect([h.sent.length, h.core.taskListOf!("t1")!.rest]).toEqual([0, "asked"]);
+  h.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "The morning one" } } as never);
+  h.run("t1");
+  person(h, "The morning one, and no insurance.");
+  await h.go(12 * MIN);
+  expect(h.core.taskListOf!("t1")!.left).toBe(7);
+  // It ends a turn halfway and says nothing: that is what the check is for.
+  h.rest("t1");
+  await h.go(STOP_MS + 2 * MIN);
+  expect(h.sent.length).toBe(1);
+  h.run("t1");
+  h.report("t1", "everything is planned", "done");
+  h.rest("t1");
+  await h.go(3 * 24 * HOUR, 30 * MIN);
+  expect([h.sent.length, h.cards().length, h.check.state("t1").rest]).toEqual([1, 0, "given"]);
+  // The person comes back a few days later with one more wish.
+  h.run("t1");
+  person(h, "Add a day in Nara.");
+  expect(h.check.state("t1").rest).toBe("working");
+});

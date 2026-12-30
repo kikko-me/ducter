@@ -217,6 +217,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   const began = new Map<string, number>();
   const wasAtWork = new Map<string, boolean>();
   const rested = new Map<string, number>();
+  /** Its turns, begin and end: how long it was at it, for hours it waited for an answer or a file aren't hours without a result. */
+  const turns = new Map<string, { from: number; to?: number }[]>();
   /** Its maker reported all of it done, and no turn has begun since. */
   const claimed = new Set<string>();
   /** When anything last came from a session: how it is known to move. Unknown after a start: from then on. */
@@ -228,6 +230,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   /** The count starts over when a thing is made or finished that never was before, or the person says whether it goes on. */
   const movedOf = (taskId: string) => `${pieces.of(taskId).movedAt ?? ""}:${pieces.wants(taskId).seq}`;
   const movedAt = (taskId: string) => Math.max(Date.parse(pieces.of(taskId).movedAt ?? "") || 0, Date.parse(pieces.wants(taskId).at) || 0);
+  /** How long it was at work since then. */
+  const workedSince = (taskId: string, from: number) => (turns.get(taskId) ?? []).reduce((n, t) => n + Math.max(0, (t.to ?? clock.now()) - Math.max(t.from, from)), 0);
   /** What was done about it since then; begun again after a question, what was tried before says nothing any more. */
   const since = (taskId: string) => {
     const all = (acts.get(taskId) ?? []).filter((a) => a.moved === movedOf(taskId));
@@ -255,10 +259,15 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       if (atWork(b) && !wasAtWork.get(b.taskId)) {
         began.set(b.taskId, Date.parse(e.ts));
         claimed.delete(b.taskId);
+        turns.set(b.taskId, [...(turns.get(b.taskId) ?? []).slice(-200), { from: Date.parse(e.ts) }]);
         const told = acts.get(b.taskId)?.findLast((a) => a.act === "told");
         if (told) told.heard = true;
       }
-      if (!atWork(b) && wasAtWork.get(b.taskId) !== false) rested.set(b.taskId, Date.parse(e.ts));
+      if (!atWork(b) && wasAtWork.get(b.taskId) !== false) {
+        rested.set(b.taskId, Date.parse(e.ts));
+        const t = turns.get(b.taskId)?.at(-1);
+        if (t) t.to ??= Date.parse(e.ts);
+      }
       wasAtWork.set(b.taskId, atWork(b));
     } else if (e.kind === "report") {
       const b = e.body as Bodies["report"];
@@ -274,7 +283,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
   };
   // Only what such work needs of the Log, at a start or when a list appears.
   const load = (taskId: string) => {
-    for (const m of [acts, rang, wasAtWork, claimed]) m.delete(taskId);
+    for (const m of [acts, rang, wasAtWork, claimed, turns]) m.delete(taskId);
     for (const e of log.read({ stream: `task:${taskId}`, kinds: ["piece_check", "task_state", "pieces", "report"], limit: ALL })) take(e);
     for (const e of log.read({ kinds: ["waiter"], text: taskId, limit: 200 })) if ((e.body as Bodies["waiter"]).taskId === taskId) take(e);
   };
@@ -341,7 +350,8 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     if (!o.online(taskId)) return { rest: "away", ...p };
     if (busy) {
       const from = Math.max(movedAt(taskId), ...since(taskId).filter((a) => a.why === "round").map((a) => a.at));
-      return { rest: now - from >= ROUND_MS ? "round" : "working", ...p, until: from + ROUND_MS };
+      const worked = atWork(c) ? workedSince(taskId, from) : now - from; // somebody else is at it
+      return { rest: worked >= ROUND_MS ? "round" : "working", ...p, until: now + ROUND_MS - worked };
     }
     if (waits.some((w) => w.limit && Date.parse(w.at ?? "") > now)) return { rest: "limit", ...p };
     // A wait is one when something ends it. While something else could be done it holds for a few minutes only, and
@@ -584,7 +594,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
     const w = words(W, langOfText(all.map((x) => x.name).join(" ")));
     const done = all.filter((x) => x.state === "closed").length;
     const stuck = p?.state === "open" && !readyPieces(all).includes(p);
-    const line = !p ? "" : why === "stopped" && allWait(taskId) ? fill(w.waits, { name: p.name }) : why === "round" ? fill(w.round, { hours: hours(clock.now() - movedAt(taskId)), name: p.name }) : stuck ? fill(w.blocked, { names: open(taskId).map((x) => x.name).slice(0, 5).join(", ") }) : fill(p.state === "failed" ? w.failed : p.state === "made" ? (p.ticks ? w.changed : w.made) : p.state === "doing" ? w.doing : w.open, { name: p.name, why: p.note ?? "" }).replace(/ ?(\(\)|（）)/, "");
+    const line = !p ? "" : why === "stopped" && allWait(taskId) ? fill(w.waits, { name: p.name }) : why === "round" ? fill(w.round, { hours: hours(workedSince(taskId, movedAt(taskId))), name: p.name }) : stuck ? fill(w.blocked, { names: open(taskId).map((x) => x.name).slice(0, 5).join(", ") }) : fill(p.state === "failed" ? w.failed : p.state === "made" ? (p.ticks ? w.changed : w.made) : p.state === "doing" ? w.doing : w.open, { name: p.name, why: p.note ?? "" }).replace(/ ?(\(\)|（）)/, "");
     const news = unread.length ? [fill(w.unread, { text: unread.map((u) => `“${u.text}”`).join("\n").slice(-6_000) })] : [];
     // What others made while it stood, since it was last told anything.
     const told = (acts.get(taskId) ?? []).filter((a) => a.act === "told" && a.heard).at(-1)?.at ?? 0;
@@ -661,7 +671,7 @@ export function createPieceCheck(o: PieceCheckDeps): PieceCheck {
       decisionId, taskId, reversible: true, direct: true, defaultOption: "hold", holdLabel: w.hold,
       goLabel: why === "away" ? w.goAway : why !== "stopped" ? w.go : other ? fill(w.goOther, { agent: other.name }) : w.goAgain,
       pieces: { taskId, ...(why === "stopped" ? { tries: "hour" as const } : why === "away" ? { tries: "back" as const } : {}) },
-      question: [fill(q, { title: c.title, text, name: p?.name ?? "", note: p?.note ?? "", hours: hours(clock.now() - (why === "away" ? awaySince.get(taskId)! : movedAt(taskId))) }), ways.join(join), stands.join(join)].filter(Boolean).join("\n\n"),
+      question: [fill(q, { title: c.title, text, name: p?.name ?? "", note: p?.note ?? "", hours: hours(why === "away" ? clock.now() - awaySince.get(taskId)! : workedSince(taskId, movedAt(taskId))) }), ways.join(join), stands.join(join)].filter(Boolean).join("\n\n"),
     };
     log.append({ stream: "channel", origin: "system", kind: "decision", body, ...(c.persona ? { persona: c.persona } : {}) } as never);
     tasks.setState(taskId, "needs_you", c.residency);
