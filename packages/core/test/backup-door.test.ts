@@ -260,8 +260,8 @@ function alone(ends: (job: Job) => unknown) {
   stops.push(() => d.stop());
   writeConfig(dataDir, { v: 1, on: { place: { kind: "disk", name: "Backup Disk", at: "/x" }, where: { root: "/x" }, mark: "1".repeat(12) }, writer: "0".repeat(12), ways: { lock: LOCK("") }, written: true });
   const view = async (v?: BackupVerb) => (await (await d.handle(new Request("http://127.0.0.1/backup", { headers: { host: "127.0.0.1" }, ...(v ? { method: "POST", body: JSON.stringify(v) } : {}) }), "127.0.0.1")!).json()) as BackupView;
-  const days = async (n: number) => {
-    for (let m = 0; m < n * 24 * 12; m++) clock.advance(5 * 60_000), await Promise.resolve(), await Promise.resolve(), await Promise.resolve();
+  const days = async (n: number, minutes = 5) => {
+    for (let m = 0; m < (n * 24 * 60) / minutes; m++) clock.advance(minutes * 60_000), await Promise.resolve(), await Promise.resolve(), await Promise.resolve();
   };
   return { dataDir, clock, at, lines, view, days, did, room: (r: boolean) => void (room = r) };
 }
@@ -433,18 +433,18 @@ test("a passphrase nobody says is written down is asked for once, after a week; 
   });
   const c = readConfig(x.dataDir)!;
   writeConfig(x.dataDir, { ...c, written: false, ways: { ...c.ways, fresh: LOCK("one") } });
-  await x.days(6);
+  await x.days(6, 60);
   expect(x.lines).toEqual([]);
-  await x.days(20);
+  await x.days(20, 60);
   expect(x.lines).toEqual([waitsWords(undefined, "en")]);
   writeConfig(x.dataDir, { ...c, written: true });
   writeStatus(x.dataDir, { ...readStatus(x.dataDir), flaws: { away: { n: 12, some: ["media/a.jpg"], at: "2026-12-27T03:00:00.000Z" } } });
-  await x.days(1);
+  await x.days(1, 60);
   expect(x.lines.slice(1)).toEqual([someWords("away", { n: 12, some: ["media/a.jpg"] }, "en")]);
   // Backups are off, and a new place waits.
   writeConfig(x.dataDir, { ...c, on: undefined });
   writeFileSync(join(x.dataDir, "backup-next.json"), JSON.stringify({ place: { kind: "disk", name: "New Disk", at: "/y" }, where: { root: "/y" }, mark: "0".repeat(12), began: { n: 0, at: 0 }, master: "", lock: LOCK("two") }));
-  await x.days(9);
+  await x.days(9, 60);
   expect(x.lines.slice(2)).toEqual([waitsWords({ kind: "disk", name: "New Disk", at: "/y" }, "en")]);
 });
 
