@@ -11,7 +11,7 @@ import { blocksOf } from "@ducter/protocol/src/transcript.ts";
 import { createRunner } from "../../runner/src/index.ts";
 import { startCore } from "../src/core.ts";
 import { undelivered } from "../src/decisions.ts";
-import { tempDir } from "./helpers.ts";
+import { quietRead, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -104,7 +104,7 @@ async function parkedWithAsk(core: ReturnType<typeof startCore>, runner: ReturnT
     stream: `task:${card.taskId}`,
     origin: "task",
     kind: "report",
-    body: { taskId: card.taskId, state: "needs_input", summary: "The notes are drafted. Save them to NOTES.md?", questions: [{ id: "q", text: "Save the notes to NOTES.md?", blocking: true, default: "Save the notes to NOTES.md", reversible: true }], evidence: [] },
+    body: { taskId: card.taskId, state: "needs_input", summary: "The notes are drafted. Save them to NOTES.md?", questions: [{ id: "q", text: "Save the notes to NOTES.md?", blocking: true, default: "Save the notes to NOTES.md", reversible: true, askRead: quietRead(core.log) }], evidence: [] },
   });
   core.tasks.setState(card.taskId, "needs_you", "warm");
   // Its process goes away (a restart, the idle park): parked, with its session id to resume.

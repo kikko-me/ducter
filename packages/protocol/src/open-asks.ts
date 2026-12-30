@@ -8,9 +8,8 @@
 // (a hold default; a Go default only when the card is reversible), so it must leave every surface
 // at once, not wait for a resolution that may never have been delivered.
 
-// D984: a Go default that would reach other people (outward-ask) applies only when a second look
-// read what it sends and left nothing open, and a Go default never applies while another AI's
-// findings are still on the card (D437). Such a card waits for the person, however its time passed.
+// D984, D1254: a Go default that would reach other people or a live system (outward-ask) never applies
+// by itself, nor does one while another AI's findings are still on the card (D437). Such a card waits for the person, however its time passed.
 
 import type { Bodies } from "./index.ts";
 import { outwardCard } from "./outward-ask.ts";
@@ -28,6 +27,8 @@ export interface OpenAskDecision {
   look?: { left?: string[] };
   /** D601: the step the task named for its Go (a push, a PR, a comment): outward whatever its words (D984). */
   always?: { action?: string };
+  /** Closing a computer: Ducter's own card, its words holding tasks' titles; it moves them and nothing else. */
+  closing?: object;
   /** The to-do sources' picks (D359): a morning offer, never a card of its own. */
   src?: { kind?: string };
 }
@@ -47,17 +48,17 @@ export interface OpenAskState {
 /**
  * Whether a decision applies itself at its defaultAt. A Go default applies only when the card is
  * reversible (nothing irreversible ever goes on its own, D340), when no findings are still open on
- * it, and when its Go does not reach other people unless a look read it (D984); a Hold default
- * always may, even when the card is not reversible: that is the whole of a hold offer (the
- * morning's picks).
+ * it, and when its Go does not reach other people or a live system, whoever read it (D1254); a Hold
+ * default always may, even when the card is not reversible: that is the whole of a hold offer (the
+ * morning's picks). These are the words, the second lock: the home gives a Go default a time only
+ * when a reading of the ask found that nothing goes out (core's decisions.ts).
  */
 export function settlesByDefault(d: OpenAskDecision): boolean {
   if (!d.defaultAt) return false;
   if (d.defaultOption === "hold") return true;
   if (d.reversible !== true) return false;
   if (d.look?.left?.length) return false;
-  if (!d.look && outwardCard(d)) return false;
-  return true;
+  return !!d.closing || !outwardCard(d);
 }
 
 /** The one predicate behind the count and every list (see the file header). */

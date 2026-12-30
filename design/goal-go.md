@@ -62,6 +62,13 @@ if a no is plausible, it matters to them, and Ducter can carry the answer out. W
 | **elsewhere** | neither the asker nor Ducter could carry a yes out | the asker finds who can, or says what can't be done |
 | **ask** | everything else; unsure, slow (20 s for a whole report) or failed | the card, as before; on a matter asked before, with **和上次问你的不同：… / What is new since you were last asked: …** |
 
+**What silence may let go** (D1254, `silent-go.ts`). A question that stays a card counts down to its default Go only when a read found that a
+yes sets going nothing but the asker's own work. The long read says so in its acts. Where it has none (too slow, failed, off, a card it never
+reads), a short one made beside it does: the question, what a yes does and the report, for the acts alone, in 18 seconds of its own. Both are
+`ask_read` records, and the card names the one it goes by (`askRead`; `inside: true`). No such record, one act that goes out, or a reason that
+holds it (their own words, a limit, somebody else's words, a finding, no way back): the card waits, with no time. The words that name an outward
+act (`outward-ask.ts`, one fixture with the Mac) are a second lock on top, for a go on what they handed over as well.
+
 **The model judges meaning, and is read again before it keeps anything from the person:** one reading can't say how sure it is, and
 one in six of those that let a question go came out as a card when read again. The first that says ask is enough. One that would keep the
 question is put to others at once (`readAsk`), none knowing of it: the same question again, and, for a step that goes out, two short ones that see less, since two

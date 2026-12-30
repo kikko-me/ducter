@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { tempDir } from "./helpers.ts";
+import { quietRead, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -30,7 +30,7 @@ test("a taskless decision: user Go wakes the partner, nothing is forwarded, card
 
   core.log.append({
     stream: "channel", origin: "partner", kind: "decision",
-    body: { decisionId: "d2", question: "Change the signature?", goLabel: "Change it", defaultOption: "go", reversible: true, defaultAt: new Date(clock.now() + 60_000).toISOString() },
+    body: { decisionId: "d2", question: "Change the signature?", goLabel: "Change it", defaultOption: "go", reversible: true, askRead: quietRead(core.log), defaultAt: new Date(clock.now() + 60_000).toISOString() },
   });
   clock.advance(60_000);
   const r = core.log.read({ kinds: ["decision_resolved"] }).at(-1)!.body as Bodies["decision_resolved"];
@@ -39,8 +39,8 @@ test("a taskless decision: user Go wakes the partner, nothing is forwarded, card
   expect(woke.map((e) => e.kind)).toEqual(["decision_resolved", "decision_resolved"]);
 });
 
-// D984: a partner's card whose Go would reach other people waits for the person: no look reads a
-// partner's own ask, so its default never applies itself.
+// D984: a partner's card whose Go would reach other people waits for the person: its default never
+// applies itself, though a read found nothing (D1254: the words are the second lock).
 test("a partner's outward card (a draft PR) never goes by itself, though it slipped through as reversible with a Go default", async () => {
   const t = tempDir();
   const clock = new FakeClock();
@@ -50,7 +50,7 @@ test("a partner's outward card (a draft PR) never goes by itself, though it slip
 
   core.log.append({
     stream: "channel", origin: "partner", kind: "decision",
-    body: { decisionId: "d8", question: "Open a draft PR?", goLabel: "Open it", defaultOption: "go", reversible: true, defaultAt: new Date(clock.now() + 60_000).toISOString() },
+    body: { decisionId: "d8", question: "Open a draft PR?", goLabel: "Open it", defaultOption: "go", reversible: true, askRead: quietRead(core.log), defaultAt: new Date(clock.now() + 60_000).toISOString() },
   });
   clock.advance(120_000);
   expect(core.log.read({ kinds: ["decision_resolved"] })).toEqual([]);
@@ -68,7 +68,7 @@ test("a delete card never defaults to deleting: the partner's or a task's", asyn
   // A partner card that slipped through as reversible with a Go default: the timer never fires.
   core.log.append({
     stream: "channel", origin: "partner", kind: "decision",
-    body: { decisionId: "d9", question: "要把它自己加的 README.md 和 NOTES.md 删掉吗？删了就找不回来了。", goLabel: "删掉", defaultOption: "go", reversible: true, defaultAt: new Date(clock.now() + 60_000).toISOString() },
+    body: { decisionId: "d9", question: "要把它自己加的 README.md 和 NOTES.md 删掉吗？删了就找不回来了。", goLabel: "删掉", defaultOption: "go", reversible: true, askRead: quietRead(core.log), defaultAt: new Date(clock.now() + 60_000).toISOString() },
   });
   clock.advance(120_000);
   expect(core.log.read({ kinds: ["decision_resolved"] })).toEqual([]);
@@ -81,7 +81,7 @@ test("a delete card never defaults to deleting: the partner's or a task's", asyn
   expect(d).toMatchObject({ goLabel: "Remove it", defaultOption: "hold" });
   expect(d.defaultAt).toBeUndefined();
   // A reversible choice about the work still defaults to Go.
-  core.log.append({ stream: "task:t2", origin: "task", kind: "report", body: { taskId: "t2", state: "needs_input", summary: "Which?", evidence: [], questions: [{ id: "q1", text: "Return cents or strings?", default: "Cents", blocking: true, reversible: true }] } });
+  core.log.append({ stream: "task:t2", origin: "task", kind: "report", body: { taskId: "t2", state: "needs_input", summary: "Which?", evidence: [], questions: [{ id: "q1", text: "Return cents or strings?", default: "Cents", blocking: true, reversible: true, askRead: quietRead(core.log) }] } });
   await Bun.sleep(5);
   const d2 = core.log.read({ kinds: ["decision"] }).map((e) => e.body as Bodies["decision"]).find((b) => b.taskId === "t2")!;
   expect(d2).toMatchObject({ defaultOption: "go" });

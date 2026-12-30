@@ -9,7 +9,7 @@ import { openLog } from "../src/log.ts";
 import { personLine } from "../src/person-lines.ts";
 import type { PrNow } from "../src/ready-go.ts";
 import { wordsAlone } from "./ask-words.ts";
-import { tempDir } from "./helpers.ts";
+import { quietRead, tempDir } from "./helpers.ts";
 
 let cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -268,6 +268,10 @@ test("the partner's own question goes through the same read", async () => {
   b.set({ ...HANDED, acts: ["message_person"] });
   expect(await b.door.partner({ question: "Tell Rin?", goLabel: "Send", persona: "default", turn: [] })).toMatchObject({ question: "Tell Rin?", askRead: b.last()!.id });
   expect(b.door.read({ question: "never read" } as never)).toBe(false);
+  // D1254: read for its silence only, it isn't found to be theirs alone: the stand-in may still answer it, after a restart too.
+  const quiet = quietRead(b.log);
+  const again = createAskDoor({ log: b.log, waitMs: 30 } as never);
+  expect(again.read({ askRead: b.last()!.id === quiet ? quiet : "" } as never)).toBe(false);
 });
 
 test("what the partner writes to a task is not the person's word", () => {

@@ -13,9 +13,23 @@ import { TASK_STEP_ACTIONS } from "./standing.ts";
 export const OUTWARD_ASK =
   /发出去|发到|发布|发送|发给|提交|贴到|贴上|回复|回帖|留言|评论|推送|推上去|推到|开(一个|个)?\s*(draft\s*)?PR|提(一个|个)?\s*PR|合并|合进|发邮件|\b(post|send|publish|submit|reply|comment|push|merge|e-?mail|open (a |the )?(draft )?(PR|pull request))\b/i;
 
+/**
+ * D1254: the words of an act that reaches a live system, its data or money: deploy, release, go live, roll out,
+ * migrate, pay. Kept apart from OUTWARD_ASK, which also says what another AI reads before it is asked (fresh-look).
+ */
+const LIVE_ASK =
+  /部署|上线|发版|灰度|迁移|放量|回滚|投产|线上|生产环境|生产库|正式环境|付款|转账|下单|转(为|成)?\s*ready|转正式|\b((re)?deploy(s|ing|ment)?|releas(e|es|ing)|ship|go(es|ing)? live|roll(s|ing)?[ -]?out|roll (it|this|that|them) out|migrat(e|es|ing)|run (the |a )?migrations?|promote|(in|on|to|into|against) (the )?prod(uction)?|ready for review|pay|purchase)\b/i;
+/** The same words as part of a thing's name ("the deploy date", "部署时间"): nothing is done to it. */
+const LIVE_NAMED = /(部署|上线|发版|发布|迁移|灰度|回滚)的?(日期|时间|记录|日志|文档|说明|状态|历史)|灰度图|\b(deploy(ment)?|release|roll-?out) (dates?|times?|timestamps?|logs?|history|status|notes?|docs?)\b/gi;
+
+/** Whether these words name an act on a live system, its data or money. The Go port is liveAsk in store.go. */
+export function liveChoice(...texts: (string | undefined)[]): boolean {
+  return LIVE_ASK.test(texts.filter((t) => typeof t === "string" && t).join("\n").replace(LIVE_NAMED, " "));
+}
+
 /** Whether the Go these words describe would reach other people. */
 export function outwardChoice(...texts: (string | undefined)[]): boolean {
-  return OUTWARD_ASK.test(texts.filter((t) => typeof t === "string" && t).join("\n"));
+  return OUTWARD_ASK.test(texts.filter((t) => typeof t === "string" && t).join("\n")) || liveChoice(...texts);
 }
 
 /**

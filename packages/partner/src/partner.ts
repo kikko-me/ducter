@@ -5943,12 +5943,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         reversible,
         ...(asker ? { asker } : {}),
       };
-      // D67 (2): a reversible ask about how to do the work always carries a time, 10 min unless
-      // the model gave one (fresh-user QA: a cents-or-strings choice waited forever on Hold).
-      if (reversible && body.defaultOption === "go") {
-        const mins = typeof args.defaultInMinutes === "number" && args.defaultInMinutes > 0 ? args.defaultInMinutes : ASK_DEFAULT_MINUTES;
-        body.defaultAt = new Date(now() + mins * 60_000).toISOString();
-      }
+      // D67 (2): a reversible ask about how to do the work carries a time, 10 min unless the model
+      // gave one (fresh-user QA: a cents-or-strings choice waited forever on Hold).
+      // D1254: only once it was read and nothing in it goes out (below); else it waits for the person.
+      const goes = body.defaultOption === "go";
+      body.defaultOption = "hold";
       // Asked already by the cut-off turn this one redoes (restart): it is in front of the user.
       const askedBefore = turn?.carried?.asks.get(body.question);
       if (turn && askedBefore) {
@@ -5979,6 +5978,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const r = await core.beforeAsking?.({ question: body.question, goLabel: body.goLabel, reversible: body.reversible, ...(goal ? { goal } : {}), persona: core.persona?.id ?? "default", turn: (turn?.triggers ?? []).map((e) => e.seq) });
         if (r && "said" in r) return { ok: false, error: r.said };
         if (r) (body.question = r.question), r.askRead && (body.askRead = r.askRead);
+        if (goes && r?.silent) {
+          const mins = typeof args.defaultInMinutes === "number" && args.defaultInMinutes > 0 ? args.defaultInMinutes : ASK_DEFAULT_MINUTES;
+          (body.defaultOption = "go"), (body.defaultAt = new Date(now() + mins * 60_000).toISOString());
+        }
       }
       core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
       if (turn) (turn.asked = true), (turn.askedId = body.decisionId);

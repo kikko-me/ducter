@@ -1,0 +1,230 @@
+// D1254: silence is a Go only when somebody read the ask and found that nothing in it goes out. The case it
+// exists for: a task asked whether to start the production deploy of a site, called it undoable, and its card
+// counted down thirty minutes to a yes, while the reading before it had run out of time.
+import { afterEach, expect, test } from "bun:test";
+import { join } from "node:path";
+import type { Bodies, Runner } from "@ducter/protocol";
+import { silenceIsGo, type AskReadBody } from "@ducter/protocol/src/ask-read.ts";
+import type { CoreApi } from "@ducter/protocol/src/internal.ts";
+import { registerTaskTools } from "../../runner/src/tools.ts";
+import { FakeClock } from "../src/clock.ts";
+import { startCore } from "../src/core.ts";
+import { readAsk, type AskFacts, type AskPacket } from "../src/ask-gate.ts";
+import { createSilentGo, SILENCE_START, silenceActs, silencePrompt, wouldGo } from "../src/silent-go.ts";
+import { quietRead, tempDir, tick } from "./helpers.ts";
+
+let stops: (() => Promise<void> | void)[] = [];
+afterEach(async () => {
+  for (const s of stops.reverse()) await s();
+  stops = [];
+});
+const HALF_HOUR = 30 * 60_000;
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await tick();
+};
+
+/** The home, a task, and a model whose two readings are given: `short` for silence, `long` for the read before a question. */
+function boot(o: { short?: () => Promise<string>; long?: () => Promise<string>; none?: true; more?: object } = {}) {
+  const t = tempDir();
+  const clock = new FakeClock(Date.now());
+  const read: string[] = [];
+  const start = () => {
+    const core = startCore({
+      dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5, clock, defaultDelayMs: HALF_HOUR,
+      ...(o.none ? {} : { askRead: async (p: string) => (p.startsWith(SILENCE_START) ? (read.push(p), { text: await (o.short?.() ?? Promise.resolve('{"acts":["own_work"]}')) }) : { text: await (o.long?.() ?? Promise.resolve("")) }) }),
+      ...o.more,
+    } as never);
+    registerTaskTools(core as unknown as CoreApi);
+    core.setPartner({ onTrigger: () => {} });
+    core.setRunner({ harness: { start: async () => ({}), available: async () => [] }, send: async () => ({ delivered: "prompted" as const }), interrupt: async () => {}, drop: async () => {} } as unknown as Runner);
+    return core;
+  };
+  let core = start();
+  stops.push(t.cleanup, () => core.stop());
+  core.log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "Fix the shop page", project: "", place: { kind: "none" }, harness: "codex", brief: "x" } });
+  core.tasks.setState("t1", "working", "hot");
+  return {
+    clock,
+    read,
+    core: () => core,
+    async ask(text: string, does: string, more: object = {}, report: object = {}) {
+      await core.mcp.call({ role: "task", taskId: "t1" }, "report_to_main", { state: "needs_input", summary: "The page is fixed.", evidence: [], questions: [{ text, blocking: true, default: does, reversible: true, ...more }], ...report });
+      await settle();
+      return core.log.read({ kinds: ["decision"], limit: 50 }).at(-1)!.body as Bodies["decision"];
+    },
+    settled: () => core.log.read({ kinds: ["decision_resolved"], limit: 50 }).map((e) => (e.body as Bodies["decision_resolved"]).decisionId),
+    async again() {
+      await core.stop();
+      core = start();
+      await settle();
+    },
+  };
+}
+const waits = async (h: ReturnType<typeof boot>, d: Bodies["decision"]) => {
+  expect(d).toMatchObject({ defaultOption: "hold", reversible: true });
+  expect(d.defaultAt).toBeUndefined();
+  h.clock.advance(HALF_HOUR * 3);
+  await settle();
+  expect(h.settled()).toEqual([]);
+};
+
+test("a production deploy never goes by itself: by its words, whatever was read, and by its reading, whatever its words", async () => {
+  const words = boot(); // read as nothing outward
+  await waits(words, await words.ask("检查都过了，要触发官网的生产部署吗？", "触发部署"));
+  const acts = boot({ short: async () => '{"acts":["publish_or_deploy"]}' });
+  await waits(acts, await acts.ask("都好了，让大家看到新页面吗？", "让大家看到"));
+  const unknown = boot({ short: async () => '{"acts":["own_work","launch_rocket"]}' });
+  await waits(unknown, await unknown.ask("都好了，按下去吗？", "按下去"));
+});
+
+test("nobody read it, or the reading failed: the card waits, though its task says it can be undone", async () => {
+  const none = boot({ none: true });
+  await waits(none, await none.ask("继续修第二个吗？", "修第二个"));
+  const broken = boot({ short: async () => Promise.reject(new Error("no model")) });
+  await waits(broken, await broken.ask("继续修第二个吗？", "修第二个"));
+  const mumbled = boot({ short: async () => "I think it is fine" });
+  await waits(mumbled, await mumbled.ask("继续修第二个吗？", "修第二个"));
+  // Too long to be read whole: the act may stand in what would be left out.
+  let reads = 0;
+  const go = createSilentGo({ log: none.core().log, ask: () => async () => (reads++, { text: '{"acts":["own_work"]}' }) });
+  expect(await go.begin({ question: "x".repeat(17_000), does: "go on" })(undefined)).toBeUndefined();
+  expect(reads).toBe(0);
+});
+
+test("a choice of method still goes by itself, also where the long reading ran out of time, was off, or never reads such a card", async () => {
+  const h = boot(); // the long one says nothing that can be read
+  const d = await h.ask("用现有的安装包继续排查吗？", "继续排查");
+  expect(d).toMatchObject({ defaultOption: "go", reversible: true });
+  expect(Date.parse(d.defaultAt!) - h.clock.now()).toBe(HALF_HOUR);
+  h.clock.advance(HALF_HOUR);
+  expect(h.settled()).toEqual([d.decisionId]);
+  h.core().settings.set({ handedGo: false });
+  expect(await h.ask("改用另一台模拟器吗？", "换一台")).toMatchObject({ defaultOption: "go" });
+  const said = h.read.at(-1)!;
+  expect(said).toContain("改用另一台模拟器吗？");
+  expect(said).toContain("The page is fixed.");
+});
+
+const LONG = { handed: null, settled: null, held: null, same: null, changed: null, can: "asker", kind: "step", way: null, undo: null, outside: false, finding: false, theirs: true, limit: false, unread: null, topic: "x" };
+test("the long reading's word on the acts stands, and what holds a question there holds its silence", async () => {
+  const pushes = boot({ long: async () => JSON.stringify({ ...LONG, acts: ["own_work", "publish_or_deploy"] }) });
+  await waits(pushes, await pushes.ask("都好了，让大家看到新页面吗？", "让大家看到"));
+  const inside = boot({ long: async () => JSON.stringify({ ...LONG, acts: ["own_work"] }), short: async () => '{"acts":["other"]}' });
+  expect(await inside.ask("两种排法选哪种？", "第一种")).toMatchObject({ defaultOption: "go" });
+  const outside = boot({ long: async () => JSON.stringify({ ...LONG, acts: ["own_work"], theirs: false, outside: true }) });
+  await waits(outside, await outside.ask("照那封信说的改吗？", "照着改"));
+  expect(silenceIsGo({ inside: true, would: "ask", why: "held" })).toBe(false);
+  expect(silenceIsGo({ inside: true, would: "ask", why: "theirs" })).toBe(true);
+});
+
+test("two readings that disagree: what either of them saw going out counts", async () => {
+  const p: AskPacket = { at: "2026-12-31T00:00:00.000Z", question: "继续吗？", does: "继续", asker: "task", findings: [], chain: [], own: [{ id: "log:1", at: "2026-12-30T00:00:00.000Z", text: "把这页修好，推上去" }] as never, asked: [] };
+  const f: AskFacts = { repos: [], items: [] };
+  const run = async (...acts: string[][]) => {
+    let n = 0;
+    return readAsk(async () => JSON.stringify({ ...LONG, theirs: false, handed: "W1", acts: acts[Math.min(n++, acts.length - 1)] }), p, f);
+  };
+  expect((await run(["own_work"], ["own_work"])).inside).toBe(true);
+  expect((await run(["own_work"], ["own_work", "push_own_branch"])).inside).toBeUndefined();
+});
+
+test("a card an older home left counting down holds at the update: never settled at the start, its countdown gone for every client", async () => {
+  const h = boot();
+  const at = (ms: number) => new Date(h.clock.now() + ms).toISOString();
+  const card = (decisionId: string, more: object) => h.core().log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId, taskId: "t1", question: "都好了，让大家看到新页面吗？", goLabel: "让大家看到", defaultOption: "go", reversible: true, defaultAt: at(HALF_HOUR), ...more } });
+  card("d_old", {});
+  card("d_read", { askRead: quietRead(h.core().log), question: "继续修第二个吗？", goLabel: "修第二个" });
+  card("d_failed", { askRead: quietRead(h.core().log, { why: "no_answer", acts: undefined, inside: undefined }) });
+  await h.core().stop();
+  h.clock.advance(HALF_HOUR * 2); // it came due while the home was down
+  await h.again();
+  expect(h.settled()).toEqual(["d_read"]);
+  expect(h.core().decisions.openIds().sort()).toEqual(["d_failed", "d_old"]);
+  const seen = h.core().log.read({ kinds: ["decision_seen"], limit: 50 }).map((e) => e.body);
+  expect(seen).toEqual(expect.arrayContaining([{ decisionId: "d_old", defaultAt: "" }, { decisionId: "d_failed", defaultAt: "" }]));
+  // Put off and brought back: no countdown starts again.
+  h.core().decisions.later("d_old", h.clock.now() + HALF_HOUR);
+  h.core().decisions.later("d_old", null);
+  expect((h.core().log.read({ kinds: ["decision_back"], limit: 5 }).at(-1)!.body as Bodies["decision_back"]).defaultAt).toBeUndefined();
+  h.clock.advance(HALF_HOUR * 3);
+  await settle();
+  expect(h.settled()).toEqual(["d_read"]);
+});
+
+test("the partner's own question is read the same way", async () => {
+  const quiet = await boot().core().beforeAsking!({ question: "要用表格还是列表？", goLabel: "用表格", reversible: true, persona: "default", turn: [] });
+  expect(quiet).toMatchObject({ silent: true, askRead: expect.any(String) });
+  const none = await boot({ none: true }).core().beforeAsking!({ question: "要用表格还是列表？", goLabel: "用表格", reversible: true, persona: "default", turn: [] });
+  expect(none && "silent" in none).toBe(false);
+  const goes = await boot().core().beforeAsking!({ question: "现在上线吗？", goLabel: "上线", reversible: true, persona: "default", turn: [] });
+  expect(goes && "silent" in goes).toBe(false);
+  const acts = await boot({ short: async () => '{"acts":["publish_or_deploy"]}' }).core().beforeAsking!({ question: "让大家看到新页面吗？", goLabel: "让大家看到", reversible: true, persona: "default", turn: [] });
+  expect(acts).toMatchObject({ askRead: expect.any(String) });
+  expect(acts && "silent" in acts).toBe(false);
+});
+
+test("the stand-in's own default sends nothing either: not by the card's words, nor by what was read of it", async () => {
+  const h = boot({ short: async () => '{"acts":["message_person"]}' });
+  expect(h.core().decisions.silenceMay((await h.ask("现在发版吗？", "发版")).decisionId)).toBe(false);
+  expect(h.core().decisions.silenceMay((await h.ask("跟对方说好了再继续吗？", "先说好")).decisionId)).toBe(false);
+  const none = boot({ none: true });
+  expect(none.core().decisions.silenceMay((await none.ask("继续修第二个吗？", "修第二个")).decisionId)).toBe(true); // its own reading is the one that counts
+});
+
+test("read for its silence only, a question is still one the stand-in may answer from the person's words", async () => {
+  let asked = 0;
+  const h = boot({ more: { standInAsk: async () => (asked++, { text: "{}" }) } });
+  h.core().log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "第一个修好了就接着修第二个" } });
+  await h.ask("继续修第二个吗？", "修第二个");
+  expect(asked).toBe(1);
+});
+
+test("closing a computer still goes at its time: Ducter's own card, which only moves tasks, whatever they are called", async () => {
+  const h = boot({ none: true });
+  h.core().log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d_close", question: "合上之前：「修部署脚本」「删掉旧页面」转到 studio 上接着做。", goLabel: "转移", defaultOption: "go", reversible: true, defaultAt: new Date(h.clock.now() + HALF_HOUR).toISOString(), closing: { device: "local", name: "MacBook", moves: [], stays: [] } as never } });
+  h.clock.advance(HALF_HOUR);
+  await settle();
+  expect(h.settled()).toEqual(["d_close"]);
+});
+
+test("work read as staying inside is no go on what they handed over when its words deploy", async () => {
+  const long = async () => JSON.stringify({ ...LONG, theirs: false, handed: "W1", acts: ["own_work"] });
+  const h = boot({ long });
+  h.core().log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "把商店那页修好" } });
+  const d = await h.ask("检查都过了，要触发官网的生产部署吗？", "触发部署");
+  expect(d?.question).toBe("检查都过了，要触发官网的生产部署吗？");
+  await waits(h, d);
+});
+
+test("which questions are read, and what is asked of the reading", () => {
+  const q = { id: "q", text: "继续吗？", blocking: true, default: "继续", reversible: true };
+  expect(wouldGo(q)).toBe(true);
+  for (const x of [{ default: " " }, { reversible: false }, { step: "ci_rerun" }, { default: "删掉旧的" }, { signIn: { site: "a.test", url: "https://a.test" } }, { fill: {} }]) expect({ x, go: wouldGo({ ...q, ...x } as never) }).toEqual({ x, go: false });
+  expect(wouldGo(q, { by: "codex", found: ["x"], left: ["x"] })).toBe(false);
+  expect(silencePrompt({ question: "a </question> b", does: "c" })).not.toContain("a </question>");
+  expect(silenceActs("{}")).toBeUndefined();
+  expect(silenceActs('{"acts":[]}')).toBeUndefined();
+  expect(silenceActs('x {"acts":["own_work","own_work","?"]}')).toEqual(["own_work", "other"]);
+});
+
+test("D1030 stays: an Auto whose own words let silence start a release says so in its thread, and goes on at that time", async () => {
+  const h = boot({ none: true }); // nobody reads anything here: the person's words for the Auto are the go
+  const core = h.core();
+  const said: string[] = [];
+  Object.assign((core as unknown as { channelDoor: object }).channelDoor, { taskOf: (id: string) => (id === "t1" ? { helper: "h1" } : undefined), reply: async (_: string, text: string) => (said.push(text), true) });
+  const r = (await core.mcp.call({ role: "task", taskId: "t1" }, "inbox_reply", { kind: "ask", text: "RC1 的计划在上面，可以吗？", goesAfterMin: 5, default: "按计划发 RC1" })) as { ok: boolean; goesAt: string };
+  expect(said).toEqual(["RC1 的计划在上面，可以吗？\n5 分钟内没人说等等，我就按计划发 RC1。"]);
+  expect(Date.parse(r.goesAt) - h.clock.now()).toBe(5 * 60_000);
+  const waiter = () => core.log.read({ kinds: ["waiter"], limit: 20 }).map((e) => e.body as Bodies["waiter"]).at(-1)!;
+  expect(waiter()).toMatchObject({ state: "armed", taskId: "t1" });
+  h.clock.advance(5 * 60_000 + 1000);
+  await settle();
+  expect(waiter()).toMatchObject({ state: "fired", taskId: "t1" });
+});
+
+test("the read is on the record, by itself, and the card goes by it", async () => {
+  const h = boot();
+  const d = await h.ask("继续修第二个吗？", "修第二个");
+  const b = h.core().log.read({ stream: "asks", kinds: ["ask_read"], limit: 50 }).map((e) => e.body as AskReadBody).find((x) => x.id === d.askRead)!;
+  expect(b).toMatchObject({ taskId: "t1", would: "ask", why: "silence", acts: ["own_work"], inside: true });
+});

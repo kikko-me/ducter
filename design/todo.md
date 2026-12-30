@@ -5825,6 +5825,16 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
 
+## What silence may let go, after D1254
+
+- **The long read runs out of time too often**: 23 of 51 questions on the author's home. Its 20 seconds are the smallest any agent's call
+  waits, for every agent, and putting together what it is shown takes 10 to 18 of them on a long Log. *Trigger:* the next work on
+  `ask-door.ts`: a budget by the asker's own agent, and a faster `askPacket`.
+- **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
+  out. *Trigger:* one is seen to go by itself.
+- **How many wait now.** 19 of 30 past defaults would have. *Trigger:* a week after the release: cards that waited, by the act read, and which
+  of them the person only ever tapped Go on.
+
 ## An Auto that takes the person's own work, after D1252
 
 - **Undoing a first cap leaves 10, not none.** Undo puts back the number the page showed, and a file that says `max-per-day: 10`

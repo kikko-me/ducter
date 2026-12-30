@@ -2272,6 +2272,11 @@ func (s *Store) addDecision(ev protocol.LogEvent, d *protocol.Decision) {
 // OUTWARD_ASK in packages/protocol/src/outward-ask.ts; the shared fixture proves both agree.
 var outwardAsk = regexp.MustCompile(`(?i)发出去|发到|发布|发送|发给|提交|贴到|贴上|回复|回帖|留言|评论|推送|推上去|推到|开(一个|个)?\s*(draft\s*)?PR|提(一个|个)?\s*PR|合并|合进|发邮件|\b(post|send|publish|submit|reply|comment|push|merge|e-?mail|open (a |the )?(draft )?(PR|pull request))\b`)
 
+// liveAsk and liveNamed (D1254): LIVE_ASK and LIVE_NAMED in packages/protocol/src/outward-ask.ts: the
+// words of an act on a live system, its data or money, and the same words as part of a thing's name.
+var liveAsk = regexp.MustCompile(`(?i)部署|上线|发版|灰度|迁移|放量|回滚|投产|线上|生产环境|生产库|正式环境|付款|转账|下单|转(为|成)?\s*ready|转正式|\b((re)?deploy(s|ing|ment)?|releas(e|es|ing)|ship|go(es|ing)? live|roll(s|ing)?[ -]?out|roll (it|this|that|them) out|migrat(e|es|ing)|run (the |a )?migrations?|promote|(in|on|to|into|against) (the )?prod(uction)?|ready for review|pay|purchase)\b`)
+var liveNamed = regexp.MustCompile(`(?i)(部署|上线|发版|发布|迁移|灰度|回滚)的?(日期|时间|记录|日志|文档|说明|状态|历史)|灰度图|\b(deploy(ment)?|release|roll-?out) (dates?|times?|timestamps?|logs?|history|status|notes?|docs?)\b`)
+
 // outwardSteps (D601, D984): the steps a task may name for its Go, each reaching other people. The
 // same list as TASK_STEP_ACTIONS in packages/protocol/src/standing.ts.
 var outwardSteps = map[string]bool{"ci_rerun": true, "pr_comment": true, "branch_push": true, "issue_comment": true, "pr_open": true, "pr_ready": true}
@@ -2283,7 +2288,12 @@ func outwardCard(d *protocol.Decision) bool {
 	if d.Always != nil && outwardSteps[d.Always.Action] {
 		return true
 	}
-	return outwardAsk.MatchString(d.Question + "\n" + d.GoLabel)
+	return outwardWords(d.Question + "\n" + d.GoLabel)
+}
+
+// outwardWords is outwardChoice in packages/protocol/src/outward-ask.ts.
+func outwardWords(words string) bool {
+	return outwardAsk.MatchString(words) || liveAsk.MatchString(liveNamed.ReplaceAllString(words, " "))
 }
 
 // SettlesByDefault (D608, D984): whether the home applies this card's default at its time. A Hold
@@ -2304,10 +2314,7 @@ func SettlesByDefault(d *DecisionState) bool {
 	if d.Look != nil && len(d.Look.Left) > 0 {
 		return false
 	}
-	if d.Look == nil && outwardCard(&d.Decision) {
-		return false
-	}
-	return true
+	return d.Closing != nil || !outwardCard(&d.Decision)
 }
 
 // OpenAsk is the one predicate behind the needs-you count and every list
@@ -2315,7 +2322,7 @@ func SettlesByDefault(d *DecisionState) bool {
 // 晚点再问我 (D382) is not open now, and neither is one whose default has come
 // due. A Go default applies only on a reversible card; a Hold default applies
 // even when it is not reversible (the morning's picks). D984: a Go default
-// with findings still open, or one that reaches other people unread, never
+// with findings still open, or one that reaches other people, never
 // applies itself, so such a card stays counted however long it has waited. The
 // TypeScript side is packages/protocol/src/open-asks.ts; both read
 // fixtures/open-asks.json.

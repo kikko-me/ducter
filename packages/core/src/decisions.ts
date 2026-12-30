@@ -14,6 +14,7 @@ import { outwardCard, outwardChoice } from "@ducter/protocol/src/outward-ask.ts"
 import { laterable, laterRefusal } from "@ducter/protocol/src/later.ts";
 import { settlesByDefault as settlesAlone } from "@ducter/protocol/src/open-asks.ts";
 import { conversationOf, createReadPositions } from "./read-positions.ts";
+import { createSilentReads } from "./silent-go.ts";
 import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { alwaysForward } from "./always.ts";
 import { codeExpired, deviceNewCodeText, deviceSaidInText, deviceSignedInText } from "@ducter/protocol/src/device-signin.ts";
@@ -85,6 +86,8 @@ export interface Decisions {
   takeUnforwarded(): { taskId: string; text: string; decisionId: string; from: "user" | "ducter"; logged?: number }[];
   /** D481: every question open now (On hand's openAsks: the one source of truth for "open"). */
   openIds(): string[];
+  /** D1254: whether silence may answer this card in any other way (the stand-in's own default): not when a read or its words say that something goes out. */
+  silenceMay(decisionId: string): boolean;
   /** D1222: they said "ask me first": cards whose Go would go by itself lose that, and wait. */
   holdDefaults(): void;
   /** D481: the Log seqs that make a question what it is: its decision event, then its later/back/seen and its resolution. */
@@ -271,16 +274,17 @@ export function evidenceConfirmable(evidence: EvidenceRef[]): boolean {
 }
 
 /**
- * D984: whether this card's Go may ever apply itself. Never while another AI's findings are still
- * on it (D437), never when it deletes something (D340), and never when it would reach other people
- * without a look that read it: a card with no look record was read by no one, one whose record is
- * empty was read and found clean. Checked again when a default comes due, so a card made before
- * this rule (or by a client) is held too.
+ * D984, D1254: whether this card's own words and record leave its Go free to apply itself. Never while
+ * another AI's findings are still on it (D437), never when it deletes something (D340), and never when it
+ * would reach other people or a live system, whoever read it. The second lock: the first is a reading of
+ * the ask that found nothing goes out (silent-go.ts). Closing a computer is Ducter's own card: it moves
+ * tasks and nothing else, and its words are their titles.
  */
-export function goMayApplyItself(d: Pick<Bodies["decision"], "question" | "goLabel" | "look" | "always">): boolean {
+export function goMayApplyItself(d: Pick<Bodies["decision"], "question" | "goLabel" | "look" | "always" | "closing">): boolean {
+  if (d.closing) return true;
   if (d.look?.left.length) return false;
   if (destructiveChoice(d.question, d.goLabel)) return false;
-  return !outwardCard(d) || !!d.look;
+  return !outwardCard(d);
 }
 
 export function createDecisions(opts: {
@@ -380,7 +384,13 @@ export function createDecisions(opts: {
   /** D1229: their Stop stands on its task: nothing is taken for an answer, and no countdown is shown, until they go on. */
   const underStop = (d: Bodies["decision"]) => !!d.taskId && !!tasks.stopOf(d.taskId);
   const stopRests = new Set<string>(); // countdowns a Stop took off, as the Log says
-  const settlesByDefault = (d: Bodies["decision"]) => settlesAlone(d) && !heldGo(d) && !underStop(d);
+  /**
+   * D1254: silence is this card's Go only when its ask was read and nothing in it goes out, and its words say
+   * the same. By the read's own record, never by what the asker says of it; asked again whenever it would settle.
+   */
+  const asksRead = createSilentReads();
+  const mayGo = (d: Bodies["decision"]) => d.defaultOption !== "go" || (goMayApplyItself(d) && (!!d.closing || asksRead.of(d.askRead) === "ok"));
+  const settlesByDefault = (d: Bodies["decision"]) => settlesAlone(d) && mayGo(d) && !heldGo(d) && !underStop(d);
   /** A countdown rests as a Stop comes, and starts again, its whole length, as the Stop ends. */
   const restUnderStop = (taskId?: string) => {
     for (const d of [...all.values()]) {
@@ -401,10 +411,10 @@ export function createDecisions(opts: {
     restarted.set(b.decisionId, b.defaultAt);
     b.stopped ? stopRests.add(b.decisionId) : stopRests.delete(b.decisionId);
   };
-  /** "Ask me first" said: every open card it covers loses its countdown, for every client, and stays until answered. */
+  /** "Ask me first" said, or a Go nobody read (D1254: an older home's card): the open card loses its countdown, for every client, and stays until answered. */
   const holdDefaults = () => {
     for (const d of all.values())
-      if (!resolved.has(d.decisionId) && settlesAlone(d) && d.defaultOption === "go" && restarted.get(d.decisionId) !== "" && opts.asksFirst?.(d.taskId))
+      if (!resolved.has(d.decisionId) && settlesAlone(d) && d.defaultOption === "go" && restarted.get(d.decisionId) !== "" && (opts.asksFirst?.(d.taskId) || !mayGo(d)))
         log.append({ stream: "channel", origin: "system", kind: "decision_seen", body: { decisionId: d.decisionId, defaultAt: "" } });
   };
   const schedule = (d0: Bodies["decision"]) => {
@@ -416,9 +426,6 @@ export function createDecisions(opts: {
     if (!settlesByDefault(d)) return;
     if (laterAt.has(d.decisionId)) return; // D382: put off: its countdown waits until it is back
     if (unseen.has(d.decisionId)) return; // D382: back but not seen yet: no default on a card nobody saw
-    // D340: a card whose Go deletes something never goes by itself, whoever made it.
-    // D984: nor one with findings still open, nor one that reaches other people unread.
-    if (d.defaultOption === "go" && !goMayApplyItself(d)) return;
     const ms = Date.parse(d.defaultAt!) - clock.now();
     const fire = () => {
       timers.delete(d.decisionId);
@@ -435,7 +442,7 @@ export function createDecisions(opts: {
   const settleDefault = (d: Bodies["decision"]): boolean => {
     if (resolved.has(d.decisionId)) return false;
     if (dropped(d.taskId)) return false; // no default for a dropped task; it waits for Undo
-    if (d.defaultOption === "go" && !goMayApplyItself(d)) return false;
+    if (!mayGo(d)) return false;
     log.append({
       stream: "channel",
       origin: "system",
@@ -466,12 +473,13 @@ export function createDecisions(opts: {
         // D340: a task's question whose Go would delete or wipe something has no default: it waits.
         const named = !!q.default?.trim();
         // D984: a Go that would reach other people (its words, or the step the task named) has no
-        // default either until a look has read what it sends and left nothing open. The card waits
-        // for the person, however long they take, and keeps its buttons (the action is still what
-        // the task said it was); their own standing permission is untouched (D499 answers a plain
-        // card for them, never one with findings on it).
+        // default either. The card waits for the person, however long they take, and keeps its buttons
+        // (the action is still what the task said it was); their own standing permission is untouched
+        // (D499 answers a plain card for them, never one with findings on it).
+        // D1254: turned round: any other Go has one only when its ask was read and nothing goes out. What
+        // the task says of it (reversible) is no proof.
         const outward = (!!q.step && TASK_STEP_ACTIONS.includes(q.step)) || outwardChoice(q.text, q.default);
-        const goAlone = !r.look?.left.length && (!outward || !!r.look);
+        const goAlone = !r.look?.left.length && !outward && asksRead.of(q.askRead) === "ok";
         const hasDefault = named && !opts.asksFirst?.(r.taskId) && !destructiveChoice(q.text, q.default) && goAlone;
         const body: Bodies["decision"] = {
           decisionId: q.write?.decisionId ?? newId(),
@@ -725,8 +733,7 @@ export function createDecisions(opts: {
   /** Its countdown again, as long as it was first given (no countdown, none). */
   const restartAt = (id: string): string | undefined => {
     const d = all.get(id);
-    if (!d?.reversible || !d.defaultAt || heldGo(d)) return undefined;
-    if (d.defaultOption === "go" && !goMayApplyItself(d)) return undefined;
+    if (!d?.reversible || !d.defaultAt || heldGo(d) || !mayGo(d)) return undefined;
     const asked = askedTs.get(id);
     const len = asked !== undefined && Number.isFinite(asked) ? Math.max(60_000, Date.parse(d.defaultAt) - asked) : delay();
     return new Date(clock.now() + len).toISOString();
@@ -740,7 +747,7 @@ export function createDecisions(opts: {
   /** Its countdown, once it needs one, from the first read past its return. */
   const counts = (id: string) => {
     const d = all.get(id);
-    return !!d?.reversible && !!d.defaultAt && !heldGo(d) && (d.defaultOption !== "go" || goMayApplyItself(d));
+    return !!d?.reversible && !!d.defaultAt && !heldGo(d) && mayGo(d);
   };
   const seen = () => {
     for (const [id, seq] of [...unseen]) {
@@ -779,8 +786,12 @@ export function createDecisions(opts: {
   // Rebuild from the Log (no side effects for history), then re-arm pending defaults.
   const askedAt = new Map<string, number>(); // decisionId -> seq of the decision event
   const lastAnswer = new Map<string, LogEvent<"decision_resolved">>(); // taskId -> its latest resolution
-  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "read_receipt"] })) {
+  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "read_receipt", "ask_read"] })) {
     if (reads.note(e)) continue;
+    if (e.kind === "ask_read") {
+      asksRead.note(e);
+      continue;
+    }
     note((e.body as { decisionId: string }).decisionId, e.seq);
     if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]);
     if (e.kind === "decision_seen") {
@@ -852,6 +863,7 @@ export function createDecisions(opts: {
   };
 
   const unsubscribe = log.subscribe((e) => {
+    if (e.kind === "ask_read") return asksRead.note(e);
     if (e.kind === "decision" || e.kind === "decision_resolved" || e.kind === "decision_later" || e.kind === "decision_back" || e.kind === "decision_seen") note((e.body as { decisionId: string }).decisionId, e.seq);
     if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]);
     if (e.kind === "task_state" && ENDS.has((e.body as Bodies["task_state"]).attention)) {
@@ -881,6 +893,7 @@ export function createDecisions(opts: {
       // its timer. On start this is the same work the boot pass does, and `resolved` makes it once.
       if (settlesByDefault(d) && Date.parse(d.defaultAt!) <= clock.now()) settleDefault(d);
       else schedule(d);
+      if (!mayGo(d)) later(holdDefaults);
       if (underStop(d)) later(() => restUnderStop(d.taskId));
     } else if (e.kind === "decision_later") onLater(e.body as Bodies["decision_later"]);
     else if (e.kind === "decision_back") onBack(e.body as Bodies["decision_back"], e.seq);
@@ -923,7 +936,7 @@ export function createDecisions(opts: {
 
   // D382: put-off questions wait for their time again (one past it while down comes back now).
   queueMicrotask(() => {
-    holdDefaults(); // said just before the home went down
+    holdDefaults(); // said just before the home went down, or asked by an older home and never read (D1254)
     restUnderStop();
     for (const id of [...laterAt.keys()]) armWake(id);
     seen(); // read past its return while down (the countdown was never logged): it runs from now
@@ -1019,6 +1032,7 @@ export function createDecisions(opts: {
     // and one put off for later; what it does not include is a default already due, which the home
     // settles at that time (the count and every list read `askOpen`, which excludes offers too).
     openIds: () => [...all.values()].filter((d) => !resolved.has(d.decisionId) && !(settlesByDefault(d) && Date.parse(d.defaultAt!) <= clock.now())).map((d) => d.decisionId),
+    silenceMay: (id) => ((d) => !!d && goMayApplyItself(d) && asksRead.of(d.askRead) !== "no")(all.get(id)),
     holdDefaults,
     seqsOf: (id) => [...(seqs.get(id) ?? [])].sort((a, b) => a - b),
     resolution: (id) => answers.get(id),

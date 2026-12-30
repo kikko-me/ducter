@@ -8,10 +8,11 @@ export type AskWould = "ask" | "go" | "answer" | "own" | "waiting" | "elsewhere"
 
 /** Why. After the read, code's own: they can't write there, another task's review isn't there yet, too many at
  *  once, it was sent back before and came again, they didn't all fit to be read (unread), its asker says it can't be
- *  undone (no_undo); or, since the reading began, they said to ask first (first), said or answered anything (moved), or its task ended or was stopped (ended). */
+ *  undone (no_undo); it was read only for what silence would let go, D1254 (silence); or, since the reading began, they said to ask first (first), said or answered anything (moved), or its task ended or was stopped (ended). */
 export type AskWhy =
   | "handed" | "settled" | "method" | "open" | "nobody"
   | "never" | "theirs" | "held" | "outside" | "finding" | "no_words" | "unproven" | "no_answer"
+  | "silence"
   | "write_access" | "not_reviewed" | "failed" | "burst" | "again" | "unread" | "no_undo" | "first" | "moved" | "ended";
 
 /** The `ask_read` event, on the "asks" stream: one for each question read, whatever came of it. */
@@ -25,6 +26,8 @@ export interface AskReadBody {
   would: AskWould;
   why: AskWhy;
   acts?: string[];
+  /** D1254: every reading of it that was made named only work in the asker's own place. */
+  inside?: true;
   /** The person's words it stands on (`log:<seq>`, `rule:<id>`, `auto:<id>`, `task:<id>`), and the part quoted. */
   words?: string;
   quote?: string;
@@ -46,6 +49,11 @@ export interface AskReadBody {
   /** How long the read took. */
   ms?: number;
 }
+
+/** Reasons that keep a question from settling by itself whatever its acts: their words hold it, somebody else asked for it, a look found it wrong, or it can't be undone. */
+const HOLDS: readonly AskWhy[] = ["held", "first", "outside", "finding", "no_undo"];
+/** D1254: silence may be a Go to this question: it was read, and nothing in it goes out. */
+export const silenceIsGo = (b: Pick<AskReadBody, "inside" | "why" | "would">): boolean => b.inside === true && b.would === "ask" && !HOLDS.includes(b.why);
 
 /** The `ask_reading` event, on the "asks" stream: a task's questions are being read, and its report isn't kept yet. A stop in between loses them (`told`: the task has heard so). */
 export interface AskReadingBody {

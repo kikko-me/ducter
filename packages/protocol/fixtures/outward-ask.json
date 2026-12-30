@@ -1,5 +1,5 @@
 {
-  "about": "D984: the words of a card whose Go would reach other people. Read by packages/protocol/test/outward-ask.test.ts and apps/desktop/internal/store/outward_ask_test.go, so the TypeScript predicate and its Go port can never disagree.",
+  "about": "D984, D1254: the words of a card whose Go would reach other people, or a live system, its data or money. Read by packages/protocol/test/outward-ask.test.ts and apps/desktop/internal/store/outward_ask_test.go, so the TypeScript predicate and its Go port can never disagree.",
   "cases": [
     {
       "question": "现在把分支推上去并开 PR 吗？",
@@ -54,6 +54,141 @@
     {
       "question": "要改用另一个模型吗？",
       "goLabel": "换",
+      "outward": false
+    },
+    {
+      "question": "检查都过了，要触发官网的生产部署吗？",
+      "goLabel": "触发部署",
+      "outward": true
+    },
+    {
+      "question": "新版本今晚上线吗？",
+      "goLabel": "上线",
+      "outward": true
+    },
+    {
+      "question": "现在发版吗？",
+      "goLabel": "发版",
+      "outward": true
+    },
+    {
+      "question": "先灰度到 5% 吗？",
+      "goLabel": "开始灰度",
+      "outward": true
+    },
+    {
+      "question": "把旧表迁移过去吗？",
+      "goLabel": "继续",
+      "outward": true
+    },
+    {
+      "question": "要回滚到上一版吗？",
+      "goLabel": "回滚",
+      "outward": true
+    },
+    {
+      "question": "看过部署状态了，现在部署吗？",
+      "goLabel": "继续",
+      "outward": true
+    },
+    {
+      "question": "把草稿转为正式评审吗？",
+      "goLabel": "转 Ready",
+      "outward": true
+    },
+    {
+      "question": "在生产环境跑一遍吗？",
+      "goLabel": "跑",
+      "outward": true
+    },
+    {
+      "question": "给供应商付款吗？",
+      "goLabel": "付款",
+      "outward": true
+    },
+    {
+      "question": "Deploy the site now?",
+      "goLabel": "Go ahead",
+      "outward": true
+    },
+    {
+      "question": "Checks passed. Redeploy?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Cut the release tonight?",
+      "goLabel": "Release it",
+      "outward": true
+    },
+    {
+      "question": "Ship it?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Is it time to go live?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Roll it out to everyone?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Migrate the old rows?",
+      "goLabel": "Continue",
+      "outward": true
+    },
+    {
+      "question": "Run the migration on the live table?",
+      "goLabel": "Run it",
+      "outward": true
+    },
+    {
+      "question": "Try it in production?",
+      "goLabel": "Try it",
+      "outward": true
+    },
+    {
+      "question": "Pay the invoice?",
+      "goLabel": "Pay",
+      "outward": true
+    },
+    {
+      "question": "预览里要显示部署时间吗？",
+      "goLabel": "显示",
+      "outward": false
+    },
+    {
+      "question": "列表按发版日期排序吗？",
+      "goLabel": "按日期",
+      "outward": false
+    },
+    {
+      "question": "图标改成灰度图吗？",
+      "goLabel": "改",
+      "outward": false
+    },
+    {
+      "question": "Should the preview show the deploy date?",
+      "goLabel": "Show it",
+      "outward": false
+    },
+    {
+      "question": "Sort the list by release date?",
+      "goLabel": "By date",
+      "outward": false
+    },
+    {
+      "question": "Keep the deployment logs folded?",
+      "goLabel": "Fold them",
+      "outward": false
+    },
+    {
+      "question": "Name the option \"shipping address\"?",
+      "goLabel": "Name it so",
       "outward": false
     }
   ]

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { Bodies, Runner, StandingAction, TaskCard } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
-import { tempDir } from "./helpers.ts";
+import { quietRead, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -40,13 +40,13 @@ function boot() {
   });
   core.tasks.setState("t1", "working", "hot");
   /** A task's needs_input question, as the runner's report_to_main writes it; its card is the last decision. */
-  const ask = async (o: { text: string; go?: string; step?: StandingAction; look?: Bodies["report"]["look"] }) => {
+  const ask = async (o: { text: string; go?: string; step?: StandingAction; look?: Bodies["report"]["look"]; read?: object | false }) => {
     const body: Bodies["report"] = {
       taskId: "t1",
       state: "needs_input",
       summary: "修复完成。",
       evidence: [],
-      questions: [{ id: "q", text: o.text, blocking: true, reversible: true, ...(o.go ? { default: o.go } : {}), ...(o.step ? { step: o.step } : {}) }],
+      questions: [{ id: "q", text: o.text, blocking: true, reversible: true, ...(o.go ? { default: o.go } : {}), ...(o.step ? { step: o.step } : {}), ...(o.read === false ? {} : { askRead: quietRead(core.log, o.read) }) }],
       ...(o.look ? { look: o.look } : {}),
     };
     core.log.append({ stream: "task:t1", origin: "task", kind: "report", body });
@@ -80,17 +80,17 @@ test("the 17:53 card: a push-and-PR Go with another AI's finding still open wait
   expect(core.decisions.isPending(d.decisionId)).toBe(true);
 });
 
-test("the same Go after a look read it and left nothing open: its default applies at its time, marked as the default", async () => {
+test("D1254: the same Go after a look read it and left nothing open waits too: silence sends nothing", async () => {
   const { core, clock, ask, resolved } = boot();
   const d = await ask({ ...PR, step: "pr_open", look: { by: "codex", found: [], left: [] } });
-  expect(d).toMatchObject({ defaultOption: "go", reversible: true, look: { by: "codex", left: [] } });
-  expect(d.defaultAt).toBeDefined();
-  clock.advance(TEN_MIN);
-  expect(resolved()).toEqual([{ decisionId: d.decisionId, option: "go", by: "default" }]);
-  expect(core.decisions.isPending(d.decisionId)).toBe(false);
+  expect(d).toMatchObject({ defaultOption: "hold", reversible: true, look: { by: "codex", left: [] } });
+  expect(d.defaultAt).toBeUndefined();
+  clock.advance(TEN_MIN * 2);
+  expect(resolved()).toEqual([]);
+  expect(core.decisions.isPending(d.decisionId)).toBe(true);
 });
 
-test("an outward Go no look has read waits for the person: by its words, or by the step the task named", async () => {
+test("an outward Go waits for the person: by its words, or by the step the task named", async () => {
   const { core, clock, ask, resolved } = boot();
   const words = await ask(PR);
   expect(words).toMatchObject({ defaultOption: "hold", reversible: true });
@@ -104,7 +104,7 @@ test("an outward Go no look has read waits for the person: by its words, or by t
   expect(core.decisions.isPending(step.decisionId)).toBe(true);
 });
 
-test("a Go that stays at home still applies itself unread", async () => {
+test("a Go that stays at home applies itself once it was read", async () => {
   const { core, clock, ask, resolved } = boot();
   const d = await ask({ text: "要现在再跑一轮吗？", go: "再跑一轮" });
   expect(d).toMatchObject({ defaultOption: "go", reversible: true });
@@ -117,17 +117,18 @@ test("a card that slipped through with a Go default (a partner's, a replayed one
   const { core, clock, resolved } = boot();
   const defaultAt = new Date(clock.now() + TEN_MIN).toISOString();
   const card = (decisionId: string, o: Partial<Bodies["decision"]> = {}) =>
-    core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: PR.text, goLabel: PR.go, defaultOption: "go", reversible: true, defaultAt, ...o } });
+    core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: PR.text, goLabel: PR.go, defaultOption: "go", reversible: true, defaultAt, askRead: quietRead(core.log), ...o } });
   card("d_unlooked");
   card("d_left", { look: { by: "codex", left: [LEFT] } });
   card("d_looked", { look: { by: "codex", left: [] } });
   card("d_quiet", { question: "要现在再跑一轮吗？", goLabel: "再跑一轮" });
+  card("d_unread", { question: "要现在再跑一轮吗？", goLabel: "再跑一轮", askRead: undefined });
   // A card made from a push step in words that say nothing outward: known by its step at the door.
   card("d_step", { question: "要接着往下做吗？", goLabel: "继续", always: { action: "branch_push", where: ["wey-gu/ducter"] } });
   clock.advance(TEN_MIN * 2);
-  expect(resolved().map((r) => r.decisionId).sort()).toEqual(["d_looked", "d_quiet"]);
+  expect(resolved().map((r) => r.decisionId).sort()).toEqual(["d_quiet"]);
   expect(core.decisions.isPending("d_unlooked")).toBe(true);
   expect(core.decisions.isPending("d_left")).toBe(true);
   expect(core.decisions.isPending("d_step")).toBe(true);
-  expect(core.decisions.openIds().sort()).toEqual(["d_left", "d_step", "d_unlooked"]);
+  expect(core.decisions.openIds().sort()).toEqual(["d_left", "d_looked", "d_step", "d_unlooked", "d_unread"]);
 });

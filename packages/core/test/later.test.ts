@@ -10,7 +10,7 @@ import { createLiving } from "../src/living.ts";
 import { openLog } from "../src/log.ts";
 import { createWhose } from "../src/partner-view.ts";
 import { createRegistry } from "../src/registry.ts";
-import { openTask, report, tempDir, tick } from "./helpers.ts";
+import { openTask, quietRead, report, tempDir, tick } from "./helpers.ts";
 
 let cleanup = () => {};
 afterEach(() => cleanup());
@@ -35,7 +35,7 @@ const kinds = (log: ReturnType<typeof openLog>, k: string) => log.read({}).filte
 async function ask(s: ReturnType<typeof setup>, taskId = "t1") {
   openTask(s.log, taskId);
   s.tasks.setState(taskId, "working", "hot");
-  report(s.log, taskId, { state: "needs_input", summary: "Run the weekly report?", questions: [{ id: "q", text: "Run the weekly report now?", blocking: true, default: "Run it", reversible: true }] });
+  report(s.log, taskId, { state: "needs_input", summary: "Run the weekly report?", questions: [{ id: "q", text: "Run the weekly report now?", blocking: true, default: "Run it", reversible: true, askRead: quietRead(s.log) }] });
   await tick();
   return kinds(s.log, "decision").at(-1)!.body as Bodies["decision"];
 }

@@ -17,6 +17,7 @@ import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
 import { askPacket, clip, COVERED_ACTS, readAsk, stepsAre, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
+import { liveChoice } from "@ducter/protocol/src/outward-ask.ts";
 import { HOLD, reviewOf } from "./pr-reviewed.ts";
 import { isLater, whyWith, type PrFinish } from "./pr-finish.ts";
 import type { FinishWhy } from "@ducter/protocol/src/pr-finish.ts";
@@ -154,7 +155,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   const began = log.head();
   /** Reads that found a question to be the person's: nobody else answers its card, after a restart too. */
   const theirs = new Set<string>();
-  const theirsNow = (b: AskReadBody) => void (b.would === "ask" && b.why !== "no_answer" && theirs.add(b.id));
+  const theirsNow = (b: AskReadBody) => void (b.would === "ask" && b.why !== "no_answer" && b.why !== "silence" && theirs.add(b.id));
   for (const e of log.read({ stream: "asks", kinds: ["ask_read"], limit: 2000 })) theirsNow(e.body as AskReadBody);
   /** Sent back: task and matter -> times. */
   const back = new Map<string, number>();
@@ -291,6 +292,8 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
         }
       } else if (f) return { ...out(), because: { why: f.why, ...(f.who ? { who: f.who } : {}) } };
     }
+    // D1254: read as work that stays inside, while its own words name an act on a live system: the words win.
+    if ((v.would === "go" || v.would === "own") && acts.every((x) => x === "own_work") && liveChoice(text)) stop("never");
     if ((v.would !== "go" && v.would !== "answer") || v.no) return out();
     const leaves = acts.filter((x) => x !== "own_work");
     const names = githubNames(text).repos;

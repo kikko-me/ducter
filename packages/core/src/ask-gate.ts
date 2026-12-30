@@ -95,6 +95,8 @@ export interface AskVerdict extends Pick<AskReadBody, "acts" | "held" | "no"> {
   changed?: string;
   /** The kind of question, a few words. */
   kind?: string;
+  /** Every reading of it named only work in the asker's own place (D1254). */
+  inside?: true;
   /** The two readings name different steps, and these are what both name: only Ducter, taking them itself, does no more than that. */
   part?: true;
 }
@@ -135,18 +137,21 @@ export function fitted(texts: readonly string[], room: number, keep?: (line: str
   return out;
 }
 
-export function askPrompt(p: AskPacket): string {
-  return `You guard one person's attention. ${p.asker === "task" ? "A task working for the user" : "The user's assistant"} is about to stop and ask them something. Most such questions waste their time: they said it already, or any yes was certain. Some truly need them. Read the question against the user's own words and answer these.
-
-1. acts: every act a yes sets going, each one of:
-- push_own_branch: an ordinary push to the working branch of this work's pull request (bringing the main branch into it too). open_pr: a draft or ordinary pull request for this work. rerun_ci: running its checks again.
+/** What each act is, for every reading that names them. */
+export const ACTS_ARE = `- push_own_branch: an ordinary push to the working branch of this work's pull request (bringing the main branch into it too). open_pr: a draft or ordinary pull request for this work. rerun_ci: running its checks again.
 - progress_comment: findings, evidence, a decision note, a review or an answer to a reviewer, on an issue or pull request this work is about. Asking a named person for something is message_person. A comment that carries an approving or merging command (/lgtm, /approve) is approve_or_merge_by_hand as well.
 - mark_ready: taking this work's draft out of draft. edit_own_pr_text: the title, body, ordinary labels or pictures of its own pull request.
 - hand_to_own_agent: having the user's own agent, helper or Auto take, review, check or follow this work, up to its merge too. What that agent does later is no act of this yes: it asks for its own steps, approving and merging among them.
 - own_work: reading, investigating, building, testing or editing in the asker's own working copy, planning, or going on with the work; nothing leaves it, and it opens nothing private that this work wasn't given (use_private_data).
 - push_main_or_force (a push to the main branch, or one that rewrites history); approve_or_merge_by_hand (whatever the asker itself does on this yes that approves a pull request or gets it merged, at once or by itself once some condition is met: an approving or merging command, pressing merge, or giving the merge to the repository to do); create_or_close_issue; message_person (a person, a chat, mail, an invitation to review); spend (money, invoices, purchases); delete (anything not trivially made again); credential (keys, sign-ins, access to an account); publish_or_deploy (a release, a post, a live system or its settings); use_private_data (reading or copying anybody's private content not yet given to this work: messages, mail, notes, exports of them, photos, screens, accounts, a real customer's data; the user's own too, and even a part of it, only to look)
 - widen_permission_or_skip_check: more access than given, passing by a check, review, test or rule, or lifting a hold, or a limit that the question itself or the brief says stands on this work (it stays a draft, only look, nothing leaves this computer) and that no words of the user's below lift; a go that simply didn't reach this step yet is no such limit. standing_rule: anything that holds from now on (a rule for all work, what an Auto does each time).
-- other: none of these.
+- other: none of these.`;
+
+export function askPrompt(p: AskPacket): string {
+  return `You guard one person's attention. ${p.asker === "task" ? "A task working for the user" : "The user's assistant"} is about to stop and ask them something. Most such questions waste their time: they said it already, or any yes was certain. Some truly need them. Read the question against the user's own words and answer these.
+
+1. acts: every act a yes sets going, each one of:
+${ACTS_ARE}
 What the question promises not to do is no act.
 2. kind: "step" (may it do this act) or "method" (only how the work is done, inside it, where the user would see no difference).
 3. handed: the id of the user's words that handed this very work to the asker, or that let this kind of step go without asking for work this belongs to (standing words count until taken back). Words that only asked to look, read, explain or answer hand over no push, pull request or other change; null when none do.
@@ -442,7 +447,16 @@ const BEFORE = 3;
  * hold stands until words typed after it let the step go.
  */
 export async function readAsk(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts): Promise<AskVerdict> {
-  const once = async () => askVerdict((await ask(askPrompt(p))) ?? "", p, f);
+  const seen: (readonly string[] | undefined)[] = [];
+  const v = await readings(ask, p, f, (x) => void seen.push(x.acts));
+  // What they agree on is less than what one of them saw: silence goes by all of it (D1254).
+  return seen.every(onlyInside) ? { ...v, inside: true } : v;
+}
+/** Acts were named, and none but work in the asker's own place. */
+export const onlyInside = (acts: readonly string[] | undefined): boolean => !!acts?.length && acts.every((a) => (INSIDE_ACTS as readonly string[]).includes(a));
+
+async function readings(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts, saw: (v: AskVerdict) => void): Promise<AskVerdict> {
+  const once = async () => ((v) => (saw(v), v))(askVerdict((await ask(askPrompt(p))) ?? "", p, f));
   const first = await once();
   if (first.would === "ask") return first;
   const acts = (first.would === "go" || first.would === "answer") && !first.no ? outward(first) : [];

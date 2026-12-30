@@ -239,7 +239,7 @@ export interface CoreApi {
   hasList?(taskId: string): boolean;
   readyOnWords?(taskId: string, body: import("./index.ts").Bodies["report"]): Promise<{ said: string; left: import("./index.ts").Bodies["report"]["questions"] } | undefined>;
   /** D1222: the partner's own question, read before it is asked (core's ask-door.ts): what it hears instead, or what is new since it was last asked; undefined: ask. */
-  beforeAsking?(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
+  beforeAsking?(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string; /** D1254: it was read, and nothing in it goes out: its default may go by itself. */ silent?: true } | undefined>;
   /**
    * D763 phase 2 (Option A): the partner's tools may name a task agent that is an installed &
    * consented custom ACP agent, not only a built-in harness. Absent in tests and stubs (then:

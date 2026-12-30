@@ -534,6 +534,26 @@ test("a default that only waits, asks someone or drafts never goes; nor one with
   }
 });
 
+test("D1254: a default that would let something go out never goes: by the question's words, its answer's, or one left waiting by an older home", async () => {
+  for (const [question, answer] of [["现在部署官网吗？", "先看一遍。"], [QUESTION, "把它发布出去。"]] as const) {
+    const s = setup({ verdict: STEP({ answer }), present: () => false });
+    say(s, SAID);
+    raise(s, "装依赖用哪个包管理器");
+    await ask(s, "t_rel", { text: question });
+    await later(s, 0);
+    expect(s.prompts).toHaveLength(1);
+    const id = s.decisions.openIds()[0]!;
+    expect(s.standIn.prepared()).toEqual([]);
+    s.standIn.stop();
+    s.log.append({ stream: "standin", origin: "system", kind: "standin_default", body: { decisionId: id, kind: "x", answer, undo: "u", goesAt: new Date(s.clock.now()).toISOString(), why: { grounds: [], prompt: "0" } } } as never);
+    const again = createStandIn({ log: s.log, decisions: s.decisions, clock: s.clock, mcp: createMcpHub({ secret: "test-not-a-secret" }), past: () => ({}) as never, card: () => undefined, partnerName: () => undefined, ask: () => async () => "{}", settings: () => undefined, name: () => "the user", lang: () => "zh", task: () => ({ title: "x", open: true }), tell: () => {}, needsYou: () => {}, present: () => false } as never);
+    s.clock.advance(2 * 60 * 60_000);
+    await tick();
+    expect(answerOf(s, id)).toBeUndefined();
+    again.stop();
+  }
+});
+
 test("a default that didn't move the work (the task asks the same again) counts as taken back, and the question is the person's", async () => {
   const s = setup({ verdict: STEP(), present: () => false });
   say(s, SAID);

@@ -32,3 +32,10 @@ export const tick = async () => {
   await new Promise((r) => setTimeout(r, 0));
   await stat(import.meta.path);
 };
+
+/** D1254: a question that was read, and nothing in it goes out: only then may its default go by itself. */
+export function quietRead(log: { append: (e: never) => unknown }, more: object = {}): string {
+  const id = `a_${crypto.randomUUID().slice(0, 8)}`;
+  log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id, question: "", would: "ask", why: "silence", acts: ["own_work"], inside: true, ...more } } as never);
+  return id;
+}
