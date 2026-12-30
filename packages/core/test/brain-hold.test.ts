@@ -6,7 +6,7 @@ import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { RuleView } from "@ducter/protocol";
 import type { AccountUsageBook } from "../src/account-usage.ts";
-import { brainNow } from "../src/brain.ts";
+import { brainNow, effectiveBrain } from "../src/brain.ts";
 import { createBrainHold, ERROR_RETRY_MS, SLOW_START_RETRY_MS } from "../src/brain-hold.ts";
 import { FakeClock } from "../src/clock.ts";
 import { RESET_GRACE_MS, THROTTLE_RETRY_MS } from "../src/limits.ts";
@@ -201,4 +201,13 @@ test("D1247 (#980): too slow to start is held two minutes, not ten, and is nothi
   expect(r.now).toMatchObject({ until: new Date(START + SLOW_START_RETRY_MS).toISOString(), waits: true, trouble: { kind: "slow" } });
   expect([SLOW_START_RETRY_MS, r.now!.yours]).toEqual([120_000, undefined]);
   expect(r.now!.say!.zh).toBe("运行 Ducter 的电脑这会儿太慢，Claude Code 还没启动起来。\n好了就按顺序回你。");
+});
+
+test("D1247 (#980): a key kept for an agent that isn't on this computer doesn't make it the one that answers", async () => {
+  const s = setup();
+  const home = [{ harness: "deepseek-harness", loggedIn: true, installed: true }, { harness: "pi", loggedIn: true, installed: false }];
+  const hold = createBrainHold({ log: s.log, clock: s.clock, base: () => "deepseek-harness", home: () => home });
+  stops.push(() => hold.stop());
+  expect((await hold.hit({ harness: "deepseek-harness", failure: "error" })).now?.to).toBeUndefined();
+  expect(effectiveBrain({ harness: "claude-code" }, false, [home[1]!]).harness).toBe("claude-code");
 });

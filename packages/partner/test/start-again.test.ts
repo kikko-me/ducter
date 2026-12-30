@@ -117,3 +117,17 @@ test("a message during the start at boot sees it is still starting, and waits th
   await w.partner.idle();
   expect([w.starts.length, w.words()[0]]).toEqual([3, "运行 Ducter 的电脑这会儿太慢，DeepSeek Harness 还没启动起来。过两分钟我再试，起来了就接着回你。"]);
 });
+
+test("a message that comes before this computer's agents were read waits for that, and the agent that is here answers", async () => {
+  const w = world({ home: ["deepseek-harness"], plan: {} });
+  let read!: () => void;
+  w.brain.harness = "claude-code"; // what an unread home is taken for
+  w.fc.core.agentsKnown = () => new Promise<void>((r) => (read = () => ((w.brain.harness = "deepseek-harness"), r())));
+  w.user("你好");
+  await until("it to wait", () => read);
+  expect(w.starts).toEqual([]);
+  w.fc.core.agentsKnown = async () => {};
+  read();
+  await until("the answer", () => w.words().length);
+  expect([w.starts, w.words()]).toEqual([["deepseek-harness"], ["(deepseek-harness) 好的"]]);
+});

@@ -56,3 +56,32 @@ test("a stale probe answers at once and is read again behind it; a refresh waits
   view.stop();
   t.cleanup();
 });
+
+test("D1247 (#980): the partner waits for the first reading of who can think here, not when the default answered in time before", async () => {
+  for (const [before, waits] of [[undefined, true], ["deepseek-harness", true], ["claude-code", false]] as const) {
+    const t = tempDir();
+    if (before) await Bun.write(`${t.dir}/agents-answered.json`, JSON.stringify({ [before]: { harness: before, installed: true, loggedIn: true } }));
+    let read!: () => void;
+    const view = createDevicesView({
+      dataDir: t.dir,
+      platform: "linux",
+      auth: { list: () => [] } as any,
+      workers: { online: () => [], away: () => new Map(), onChange: () => () => {}, renamed: () => {} } as any,
+      probes: {
+        cua: async () => ({ version: "0.44.0" }),
+        native: async () => undefined,
+        kind: async () => "server",
+        harnesses: async () => (await new Promise<void>((r) => (read = r)), [{ harness: "deepseek-harness", installed: true, loggedIn: true }]),
+      },
+    } as any);
+    view.harnessesNow();
+    let known = false;
+    const k = view.agentsKnown().then(() => (known = true));
+    await Bun.sleep(1);
+    expect([before, known]).toEqual([before, !waits]);
+    read();
+    await k;
+    if (waits) expect(view.harnessesNow()?.[0]?.harness).toBe("deepseek-harness");
+    view.stop();
+  }
+});

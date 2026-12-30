@@ -2727,6 +2727,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   async function sessionNow(): Promise<boolean> {
     if (opts.ready) await opts.ready.catch(() => {});
+    await core.agentsKnown?.(); // D1247: on a busy disk a message can come before this computer's agents were read
     if (warming) {
       const waited = Bun.peek.status(warming) === "pending";
       const slow = await warming;
@@ -9342,6 +9343,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       let left = START_TRIES;
       try {
         await opts.ready?.catch(() => {});
+        await core.agentsKnown?.();
         const warm = lastActivity > 0 && now() - lastActivity <= idleColdMs();
         if (warm && canResume() && contextTokens > recutTokens) {
           await recut();

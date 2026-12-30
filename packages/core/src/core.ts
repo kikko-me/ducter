@@ -3112,6 +3112,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const e = effectiveBrain(settings.get().brain, settings.brainChosen(), devicesView?.harnessesNow());
     return e.why ? { harness: e.harness } : undefined;
   };
+  api.agentsKnown = async () => (settings.brainChosen() ? undefined : devicesView?.agentsKnown());
   /** D226: what the partner thinks with now: the fallback (D150) when it applies, else the setting. */
   const brainInUse = (): { harness: HarnessId; model?: string } => api.partnerFallback?.() ?? settings.get().brain;
   // D380: a quick web look runs on the agent the partner thinks with, holding only its web tools.

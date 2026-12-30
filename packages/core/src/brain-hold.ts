@@ -201,7 +201,7 @@ export function createBrainHold(o: BrainHoldDeps): BrainHold {
     const now = clock.now();
     const order = [...PARTNER_FALLBACK, ...HARNESS_IDS.filter((h) => !PARTNER_FALLBACK.includes(h))];
     for (const id of order) {
-      if (!HARNESSES[id].partner || !home.find((x) => x.harness === id)?.loggedIn) continue;
+      if (!HARNESSES[id].partner || !home.find((x) => x.harness === id && x.installed !== false)?.loggedIn) continue; // a key kept for an agent that isn't here (D1247: pi, in a container)
       if (active(holds.get(id), now) || ruledOut(id)) continue;
       if ((spent.get(id) ?? 0) > now) continue;
       return id;
@@ -242,7 +242,7 @@ export function createBrainHold(o: BrainHoldDeps): BrainHold {
     const home = o.home() ?? [];
     await Promise.all(
       home
-        .filter((x) => x.loggedIn && isHarness(x.harness) && HARNESSES[x.harness].partner && !active(holds.get(x.harness as HarnessId), now))
+        .filter((x) => x.loggedIn && x.installed !== false && isHarness(x.harness) && HARNESSES[x.harness].partner && !active(holds.get(x.harness as HarnessId), now))
         .map(async (x) => {
           const u = await o.usage!.get(x.harness).catch(() => undefined);
           if (u?.usage?.limited) spent.set(x.harness, usageReset(u.usage.windows, now) ?? now + UNKNOWN_RETRY_MS);

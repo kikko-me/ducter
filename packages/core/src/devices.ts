@@ -161,10 +161,16 @@ export interface DevicesView {
   /** This machine's AI agents as last probed (undefined before the first probe); a stale
    *  result starts a fresh probe in the background. */
   harnessesNow(): { harness: string; loggedIn: boolean; installed?: boolean; version?: string; billing?: "plan" | "usage"; trouble?: { kind: string } }[] | undefined;
+  /** D1247: resolves once it is known whether the default agent can think here: at once when it answered in time
+   *  before, else at the first reading (AGENTS_KNOWN_MS at most). Before that, "nobody has read yet" was taken for the default. */
+  agentsKnown(): Promise<void>;
   /** D692: 装 cua-driver on the home, when there is an installer to run (cua-setup.ts). */
   cuaSetup?: CuaSetup;
   stop(): void;
 }
+
+/** A first reading on a busy disk took 25 s (30 reads a second); past this, the partner goes on without it. */
+const AGENTS_KNOWN_MS = 60_000;
 
 export const defaultExec: Exec = async (argv, timeoutMs = 15_000) => {
   try {
@@ -805,6 +811,13 @@ export function createDevicesView(o: DevicesOptions): DevicesView {
       // While a refresh probes again, the last reading stands: "unknown" in between would read as
       // able to think and let a blind home's kept messages go before any agent is there (D440).
       return readHarnesses ? (cached?.harnesses ?? readHarnesses) : undefined;
+    },
+    async agentsKnown() {
+      if (readHarnesses || last.get("claude-code")?.loggedIn) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<void>((r) => (timer = setTimeout(r, AGENTS_KNOWN_MS)));
+      await Promise.race([local().then(() => {}, () => {}), late]);
+      clearTimeout(timer);
     },
     stop() {
       offWorkers();
