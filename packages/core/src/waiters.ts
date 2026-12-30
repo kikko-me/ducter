@@ -30,8 +30,9 @@ import { words } from "@ducter/protocol";
 
 /** D483: a task-less wait whose look can't be read ends unmet, said in the wait's language. */
 const CANT_TELL = { zh: { unmet: "查看的结果读不出来" }, en: { unmet: "its look couldn't be read" } };
-/** D483: a look that couldn't reach where it runs (a worker away): it looks again when that computer is back. */
-const AWAY = new Set(["offline"]);
+
+/** What Ducter before D1251 wrote when a link failed under a look: its own words, on records from then only. */
+const LINK_WORDS = /^the look can't run: .+ (is not connected|can't be reached|didn't answer check in \d+ s)$/;
 
 const FINISHED: Attention[] = ["done", "failed", "dropped", "superseded"];
 const MAX_DELAY = 2 ** 31 - 1;
@@ -94,6 +95,11 @@ export interface Waiters {
   views(): WaiterView[];
   /** D145: task-less waits that ended unmet on the given day (toDateString), newest first. */
   missed(day?: string): (Bodies["waiter"] & { endedAt: string })[];
+  /**
+   * D1251: the last wait of each task, where it ended only because its computer dropped out for a moment (as Ducter
+   * before that took it), with its place in the Log. Read once, at the start.
+   */
+  cutShort(): { w: Bodies["waiter"]; seq: number }[];
   setJudge(j: Judge | undefined): void;
   stop(): void;
 }
@@ -253,11 +259,11 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   };
 
   /** Fetch what the condition is about: a check's result, or new items from an event. */
-  async function fetchOnce(w: Pick<Bodies["waiter"], "check" | "event" | "taskId">, checkpoint: unknown): Promise<{ ok: boolean; met: boolean; failed?: boolean; summary: string; data: string; checkpoint?: unknown; error?: string; unreadable?: string }> {
+  async function fetchOnce(w: Pick<Bodies["waiter"], "check" | "event" | "taskId">, checkpoint: unknown): Promise<{ ok: boolean; met: boolean; failed?: boolean; summary: string; data: string; checkpoint?: unknown; error?: string; unreadable?: string; away?: true }> {
     if (w.check) {
       if (!opts.check) return { ok: false, met: false, summary: "checks can't run here", data: "", error: "no check runner" };
       const r = await opts.check(w.check, { taskId: w.taskId });
-      return { ok: r.ok, met: r.met, ...(r.failed ? { failed: true } : {}), summary: r.summary, data: r.output ?? r.summary, ...(r.error ? { error: r.error } : {}), ...(r.unreadable ? { unreadable: r.unreadable } : {}) };
+      return { ok: r.ok, met: r.met, ...(r.failed ? { failed: true } : {}), summary: r.summary, data: r.output ?? r.summary, ...(r.error ? { error: r.error } : {}), ...(r.away ? { away: true } : {}), ...(r.unreadable ? { unreadable: r.unreadable } : {}) };
     }
     if (w.event) {
       if (!opts.readEvent) return { ok: false, met: false, summary: "no connections to watch", data: "", error: "no event source" };
@@ -376,8 +382,8 @@ export function createWaiters(opts: WaiterDeps): Waiters {
         a.lastSummary = got.summary;
         record(a, { ok: false, met: false, summary: clip(got.summary), ...(got.error ? { error: clip(got.error) } : {}) });
         // D483: a look that can't run is a fact for whoever waits, never a silent retry forever;
-        // only a computer that is away is looked at again (the wait goes on when it is back).
-        if (!w.routineId && !AWAY.has(got.error ?? "")) return cantTell(a, `the look can't run: ${got.summary}`);
+        // only a computer that can't be reached is looked at again (D1251: by what failed, never by its words).
+        if (!w.routineId && !got.away) return cantTell(a, `the look can't run: ${got.summary}`);
         a.backoff = Math.min(MAX_BACKOFF_MS, a.backoff ? a.backoff * 2 : every(w) * 2);
         return scheduleLook(a, a.backoff);
       }
@@ -497,12 +503,14 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   const lastLook = new Map<string, { at: number; ok: boolean; summary: string; checkpoint?: unknown; key: string; changes: number }>();
   const finished = new Map<string, Attention>();
   const answered = new Set<string>();
+  const lastWait = new Map<string, { w: Bodies["waiter"]; seq: number }>();
   /** Set by a task that had finished already (D1213). */
   const late = new Set<string>();
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["waiter", "waiter_look", "task_state", "decision_resolved"] })) {
     if (e.kind === "decision_resolved") answered.add((e.body as Bodies["decision_resolved"]).decisionId);
     else if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
+      if (w.taskId) lastWait.set(w.taskId, { w, seq: e.seq });
       if (w.state === "armed") (w.taskId && FINISHED.includes(finished.get(w.taskId)!) ? late.add(w.waiterId) : late.delete(w.waiterId)), open.set(w.waiterId, w), armedTs.set(w.waiterId, e.ts), ended.delete(w.waiterId);
       else {
         open.delete(w.waiterId);
@@ -540,6 +548,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   }
 
   return {
+    cutShort: () => [...lastWait.values()].filter(({ w }) => w.state === "cancelled" && LINK_WORDS.test(w.cantTell ?? "")),
     arm(input) {
       const reason = input.reason?.trim();
       if (!reason) throw new Error("a wait needs its reason, in the user's words");

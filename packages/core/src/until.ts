@@ -154,6 +154,9 @@ const STUCK_ASK = {
   en: "“{condition}” got nowhere, and other ways were tried. What holds it: {summary}. You can say what to try instead, which part to leave out, or to leave it here.",
 };
 
+/** A goal's check whose computer couldn't be reached runs again after this. */
+const AWAY_LOOK_MS = 60_000;
+
 export function createUntils(opts: {
   log: LogStore;
   tasks: CoreRegistry;
@@ -282,6 +285,13 @@ export function createUntils(opts: {
       if (l.u.check && opts.check) {
         by = "check";
         const r = await opts.check(l.u.check, { taskId: l.u.taskId });
+        if (r.away) {
+          // D1251: its computer couldn't be reached: this try isn't judged yet, and is no try that got nowhere.
+          if (loops.get(l.u.taskId) !== l) return;
+          l.rest = clock.setTimeout(() => void judgeTry(l, report), AWAY_LOOK_MS);
+          (l.rest as { unref?: () => void } | undefined)?.unref?.();
+          return;
+        }
         met = r.ok && r.met;
         summary = r.summary;
         const now = progressOf(summary), before = prev ? progressOf(prev.summary) : undefined;

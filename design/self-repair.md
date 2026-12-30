@@ -38,6 +38,10 @@ rung. A rung that would repeat a send is not a rung.
 and `midway`, handed to the partner to carry on elsewhere, and carried on by itself when the sign-in is back
 (`core/src/signed-back.ts`). Any other error: the session is told once and goes on; twice is a stop (the
 stall rung) with the error among its facts. Before, all of these rested at `blocked` and nobody was told.
+Work that was finished before is not work (D1251): its last report said done with nothing left open, and only Ducter
+spoke since (`protocol/src/finished-again.ts`). When that turn brings nothing it goes back to where it stood, with no
+stop and nobody told: at once when its agent's plan or sign-in had run out, nothing had been done and no pull
+request of it is open; else after the one retry.
 
 ## The ladder
 
@@ -242,8 +246,10 @@ that never reaches it (hel, task b7gw6r2e, 6 h 22 min, research/208). Four invar
   `CHECK_READ_MAX`); only what is passed on or logged is cut (64 KB, 4 KB, a 200-character summary).
 - **A look that can't be evaluated is a fact, not "unmet".** An answer that isn't JSON for its path,
   one too large, or a command that can't run where it looks ends the wait (`cantTell`) and wakes the
-  task with what happened, its check and what its last looks saw. Only a computer that is away is
-  looked at again (the wait goes on when it is back). A routine's watch backs off as before.
+  task with what happened, its check and what its last looks saw. Only a computer that couldn't be
+  reached is looked at again (D1251): not connected, not connected yet after a start, gone midway, no answer
+  in time. What failed says so (`CheckResult.away`), never its words. An end that can't be told now (its
+  computer away, the runner not up yet) is told when it can be. A routine's watch backs off as before.
 - **Every wait ends, and whoever waits hears why.** A check, event or judged wait with no until of
   its own lasts a day for a task, a week for the partner. When it runs out, the task is told (the
   same facts) and decides: wait again with a look that reads only what it needs, carry on, or report

@@ -15,6 +15,8 @@ export interface CheckResult {
   failed?: boolean; // D144: failWhen held: it can no longer come true
   summary: string; // what it saw, <= 200 chars
   error?: string; // it could not run: refused, not found, timed out
+  /** D1251: it never ran, and nothing is known of it: its computer isn't connected, dropped out midway, or didn't answer. Looked at again; never an answer. */
+  away?: true;
   /** D483: it ran, but what it printed can't be evaluated (not JSON for a path, too large): why, plainly. */
   unreadable?: string;
   exitCode?: number;

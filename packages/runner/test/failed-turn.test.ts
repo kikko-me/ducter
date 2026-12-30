@@ -114,6 +114,62 @@ test("a turn the person stopped is theirs: nothing goes on by itself", async () 
   await runner.dispose();
 });
 
+// D1251: hel, 2026-12-30: done, taken as done, its pull request merged; one more piece of news, and the agent's
+// plan had run out: it stood among those that need the person for good, with nothing to say.
+const finished = async (name: string) => {
+  const o = await opened(name);
+  await core.call("report_to_main", { state: "done", summary: "The fix is in.", evidence: [] }, o.id);
+  core.tasks.setState(o.id, "done_claimed", "hot");
+  o.s.emit({ role: "system", text: "turn completed", turnEnd: true, raw: { kind: "turn_ended", outcome: "completed" } });
+  await waitFor(() => core.tasks.get(o.id)!.residency === "warm");
+  core.tasks.setState(o.id, "done", "warm");
+  return o;
+};
+const hears = async (o: Awaited<ReturnType<typeof finished>>, from: "user" | "ducter", cause: "person" | "news" | "handover") => {
+  const n = o.s.sent.length;
+  await o.runner.send(o.id, "Something came.", undefined, from, undefined, undefined, { cause } as never);
+  await waitFor(() => o.s.sent.length === n + 1);
+};
+const ended = (id: string, n: number) => waitFor(() => lines(id).filter((b) => (b.raw as { kind?: string } | undefined)?.kind === "turn_ended").length === n);
+const PLAN_OUT = "You've hit your usage limit";
+
+test("finished work, and news its agent couldn't start on: finished again, and it waits for no limit", async () => {
+  for (const failure of ["quota", "auth"]) {
+    const o = await finished(`tskfin-${failure}`);
+    await hears(o, "ducter", "news");
+    o.s.emit(fails(failure, failure === "quota" ? PLAN_OUT : EXPIRED));
+    await ended(o.id, 2);
+    await waitFor(() => core.tasks.get(o.id)!.attention === "done");
+    await Bun.sleep(20);
+    expect(core.tasks.get(o.id)!.attention).toBe("done");
+    expect(core.tasks.get(o.id)!.cant).toBeUndefined();
+    await o.runner.dispose();
+  }
+});
+
+test("finished work, and a turn of Ducter's that broke off: told once, then finished again, with no stop for anybody", async () => {
+  const o = await finished("tskfin-err");
+  await hears(o, "ducter", "news");
+  o.s.emit(fails("unknown", "stream disconnected"));
+  await waitFor(() => o.s.sent.length === 3);
+  o.s.emit(fails("unknown", "stream disconnected"));
+  await waitFor(() => core.tasks.get(o.id)!.attention === "done");
+  expect(stall(o.id)).toBeUndefined();
+  await o.runner.dispose();
+});
+
+for (const [who, from, cause] of [["the person's own words", "user", "person"], ["another task's work", "ducter", "handover"]] as const)
+  test(`finished work that was asked something since (${who}) isn't put away as finished`, async () => {
+    const o = await finished(`tskask-${cause}`);
+    await hears(o, from, cause);
+    o.s.emit(fails("quota", PLAN_OUT));
+    await ended(o.id, 2);
+    await waitFor(() => core.tasks.get(o.id)!.attention === "blocked" || core.tasks.get(o.id)!.attention === "working");
+    await Bun.sleep(20);
+    expect(core.tasks.get(o.id)!.attention).not.toBe("done");
+    await o.runner.dispose();
+  });
+
 test("the agents' own words for a sign-in that ran out", () => {
   for (const words of [EXPIRED, "Login expired. Please log in again", "Not logged in"]) expect(startProblem(words).why).toBe("signed_out");
 });
