@@ -86,7 +86,7 @@ real code and held under a ceiling, as the partner's tool list is (`tool-budget.
   agent with no prompt channel takes the same brief at the head of its first message ("They ride
   in"), which is sent once, not on each resume.
 - **Task tools:** the `tools/list` a task gets from Ducter's MCP endpoint (names, descriptions,
-  schemas): `report_to_main`, `wait_for`, `checkpoint`, `log_search`, `log_read`, `ask_for_key`,
+  schemas): `report_to_main`, `wait_for`, `wait_cancel`, `checkpoint`, `log_search`, `log_read`, `ask_for_key`,
   `sign_in_with_code`, `memory_search`. Under Claude Code, Ducter also *removes* nine built-ins
   (`DISALLOWED`).
 - **First turn:** `kickoff`, with Ducter's own memory block at its cap (`<what_i_know>`, 4 notes,
