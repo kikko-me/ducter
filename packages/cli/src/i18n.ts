@@ -2261,7 +2261,7 @@ const zh: Record<MsgKey, string> = {
   "backup.passphrase.none": "没有收到口令。",
   "backup.passphrase.new": "从现在起，{place} 里的备份用这个口令打开：",
   "backup.former": "以前备份到过 {place}（{at}）。那里的只能用那时的口令打开，别扔掉它。它们一直占着地方，Ducter 不再清理那里的。",
-  "backup.aside": "{place} 里有 {size} 是更早的备份留下的。Ducter 拿不准还用不用得上，就不动它。",
+  "backup.aside": "{place} 里有 {size} 是更早的备份留下的。Ducter 看不出还用不用得上，就不动它。",
   "backup.passphrase.drive": "在 {place} 里，之前的大约还能用一个星期，等新的传上去。",
   "backup.passphrase.written": "抄好了就按回车。",
   "backup.unwritten": "还没有人说抄好了口令，所以可能谁手里都没有能打开这些备份的口令。换一个新的：ducter backup passphrase",

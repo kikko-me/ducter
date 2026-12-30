@@ -43,7 +43,7 @@ function life(seed: number) {
     const task = pick(["a", "b", "c"]);
     const body = kind === "task_event"
       ? { taskId: task, role: pick(["user", "system", "assistant", "tool"]), text: words(), ...(r() < 0.5 ? { raw: { [pick(KEYS)]: pick([true, "x", [1], { deep: words() }]) } } : {}) }
-      : { taskId: task, text: words(), ...(r() < 0.3 ? { [pick(KEYS)]: words() } : {}), ...(r() < 0.2 ? { gone: undefined } : {}) };
+      : { taskId: task, text: words(), ...(r() < 0.3 ? { [pick(KEYS)]: words() } : {}), ...(r() < 0.2 ? { gone: undefined } : {}), ...(kind === "ai_msg" && r() < 0.5 ? { first: { starts: [{ from: "claude-code", text: words() }], looked: ["claude-code"], look: true } } : {}) };
     return { stream: kind === "task_event" || r() < 0.4 ? `task:${task}` : "channel", origin: pick(["user", "partner", "system", "task"] as const), kind, body: body as never, ...(r() < 0.1 ? { supersedes: 1 } : {}), ...(r() < 0.2 ? { persona: "other" } : {}) };
   };
   const query = (head: number): Q => ({
@@ -90,7 +90,7 @@ test("whatever happens, a start's reads are the Log's own", () => {
       const x = r();
       if (x < 0.25) log.append(event());
       else if (x < 0.29) other.append(event()); // another program on the same Log
-      else if (x < 0.33) log.forgetIn!(1 + Math.floor(r() * log.head()), event().body);
+      else if (x < 0.33) log.forget!({});
       else if (x < 0.37)
         try {
           log.sessionLinks!.advance("a", "k", step, () => undefined, () => {
