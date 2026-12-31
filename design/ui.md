@@ -649,6 +649,10 @@ A new control is added to the set (and to this table) before it is used.
 | A property pill that opens a short list, and that list's rows (New task's where, branch, computer, who, when; D185) | `pill`, `menuRow`, `menuRowEl` (the row too, to bring the chosen one into sight; `shared.go`; the list is `listPanel`) | `Pill`, `MenuRow` |
 | Several of many in one pill (Languages I write in, D750): the list ticks and unticks and stays open, each chosen row checked | `pill` + `listPanel` + `menuTick` (`shared.go`; a check box to a screen reader; `menuRowAs` draws both its row and `menuRow`'s) | `MultiSelect` (`menu.tsx`, a listbox with `aria-multiselectable`) |
 | One short choice in a row of them, the chosen one raised (New task's model and effort under the chosen agent; D202) | `choice` (`shared.go`) | `Choice` |
+| A card folded by its own head, the chevron first (a file of a change, a group of them; D1285) | `cardFold` (`shared.go`) | `.fh-fold` with `Chev` (`changes-page.tsx`) |
+| A count that opens its list, and a row of it that goes to its place (12 个文件; D1285) | `listOpener`, `listGo` (`shared.go`), the list a `listPanel` | `.wb-all`, `FileList` (`changes-page.tsx`) |
+| Words cut to two lines that a press shows whole (你要的, over a change; D1285) | `wordsFold` (`shared.go`) | `Asked` (`changes-page.tsx`) |
+| The way to code lines left out, as wide as the code (D1285) | `restLine` (`shared.go`) | the cut's row in `CodeRows` (`line-quotes.tsx`) |
 | A group's name that folds it, with its count (By project; D244) | `foldHead` (`shared.go`) | the folding `Section` in `onhand.tsx` |
 | A find field's look that opens a find living elsewhere (the sidebar's 找什么都行 opens Find anything; D966): findBox's sunken track, drawn lens and 40 height, the words in the placeholder ink, its key drawn at the right | `findOpener` (`components.go`) | `FindOpener` |
 | The word beside a task's name (D1226): 复审 / Review, 实测 / Test, a round's time; 12 muted 500, a small gap after the name, never cut (the name gives way) | `roleText` (`taskname.go`) | `RoleWord` (`task-name.tsx`) |

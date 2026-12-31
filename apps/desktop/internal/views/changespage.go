@@ -201,8 +201,7 @@ func (a *App) changesAsked(c *ui.Context, task *store.Task, p *changesPage) {
 		return
 	}
 	t := a.T
-	box := ui.Column(c.Key("asked")).Gap(t.S1).Padding(0, t.S1).MinWidth(0).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(a.L.T("changes.asked") + first).Expanded(p.asked).Focusable()
-	box.Children(func() {
+	if a.wordsFold(c, "asked", a.L.T("changes.asked")+first, p.asked, func() {
 		say := func(key, label, words string) {
 			if words == "" {
 				return
@@ -217,8 +216,7 @@ func (a *App) changesAsked(c *ui.Context, task *store.Task, p *changesPage) {
 		}
 		say("first", a.L.T("changes.asked"), first)
 		say("last", a.L.T("changes.asked.later"), last)
-	})
-	if box.Clicked() {
+	}) {
 		p.asked = !p.asked
 	}
 }
@@ -346,29 +344,16 @@ func (a *App) changesBar(c *ui.Context, task *store.Task, b *benchTask) {
 	adds, dels := sumChanges(ch.Files)
 	ui.Row(c.Key("sum")).Sticky().Top(0).Height(changesBarH).Gap(t.S2).AlignItems(ui.Center).Background(t.BgDeep).Children(func() {
 		label := a.L.T("wb.changes.files", n)
-		all := ui.Row(c.Key("all")).Gap(t.S1).AlignItems(ui.Center).Padding(t.S1, t.S2, t.S1, t.S1).Radius(t.RadiusSM).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Expanded(p.list).Focusable()
-		if all.Hovered() || p.list {
-			all.Background(t.SurfaceSunken)
-		}
-		all.Children(func() {
-			uiText(c, label).FontSize(t.SM).FontWeight(700).TextColor(t.Ink).AccessHidden(true)
-			a.glyph(c, 12, drawChevron(t.InkMuted, true))
-		})
+		all := a.listOpener(c, "all", label, p.list)
 		if all.Clicked() {
 			p.list = !p.list
 		}
 		a.listPanel(c, all, &p.list, label, min(440, max(260, a.bench.colW-2*t.S4)), func() {
 			for _, f := range ch.Files {
-				row := ui.Row(c.Key("go:"+f.Path)).Gap(t.S2).Padding(t.S2, t.S3).Radius(t.RadiusSM).AlignItems(ui.Center).MinWidth(0).
-					Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(f.Path).Tooltip(f.Path).Focusable()
-				if row.Hovered() || row.Focused() {
-					row.Background(t.SurfaceSunken)
-				}
-				row.Children(func() {
+				if a.listGo(c, "go:"+f.Path, f.Path, func() {
 					a.changeName(c, f, false)
 					a.benchCounts(c, f.Adds, f.Dels, f.Binary)
-				})
-				if row.Clicked() {
+				}) {
 					p.list = false
 					p.reveal(ch, f.Path, nil)
 					c.Invalidate()
@@ -531,14 +516,7 @@ func (a *App) changeHead(c *ui.Context, task *store.Task, b *benchTask, f protoc
 		head.Radius(top, top, 0, 0).BorderWidth(0, 0, 1, 0).BorderColor(t.LineSoft)
 	}
 	head.Children(func() {
-		fold := ui.Row(c.Key("fold")).Gap(t.S2).Padding(0, t.S1, 0, t.S3).Height(changesHeadH).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).
-			Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(f.Path).Tooltip(f.Path).Expanded(!shut).Focusable()
-		fold.Children(func() {
-			ink := t.InkMuted
-			if fold.Hovered() {
-				ink = t.Ink
-			}
-			a.glyph(c, 12, drawChevron(ink, !shut))
+		fold := a.cardFold(c, f.Path, !shut, func() {
 			a.changeName(c, f, true)
 			if say := a.fileSays(f); say != "" {
 				w := uiText(c, say).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
@@ -547,7 +525,7 @@ func (a *App) changeHead(c *ui.Context, task *store.Task, b *benchTask, f protoc
 				}
 			}
 			a.benchCounts(c, f.Adds, f.Dels, f.Binary)
-		})
+		}).Padding(0, t.S1, 0, t.S3)
 		a.changesName(c, p, changesStop{id: f.Path, shut: shut}, fold)
 		if fold.Clicked() {
 			p.folds[f.Path] = !shut
@@ -716,21 +694,6 @@ func (a *App) cutLine(c *ui.Context, d *fileDiff, cut rowCut) {
 	}
 }
 
-// restLine is the way to lines left out, a quiet row as wide as the code.
-func (a *App) restLine(c *ui.Context, key, label string) bool {
-	t := a.T
-	row := ui.Row(c.Key(key)).FillWidth().Height(32).AlignItems(ui.Center).Padding(0, t.S4).Background(t.SurfaceSunken).
-		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Focusable()
-	ink := t.InkSoft
-	if row.Hovered() {
-		ink = t.Ink
-	}
-	row.Children(func() {
-		uiText(c, label).FontSize(t.SM).FontWeight(600).TextColor(ink).SingleLine().AccessHidden(true)
-	})
-	return row.Clicked()
-}
-
 func (a *App) filePicture(c *ui.Context, id string, p *changesPage, file string, say func(string)) {
 	t := a.T
 	x := p.pics[file]
@@ -776,14 +739,7 @@ func (a *App) changesGroup(c *ui.Context, p *changesPage, id, title, why string,
 		c.Invalidate()
 	}
 	card.Children(func() {
-		fold := ui.Row(c.Key("fold")).Gap(t.S2).Padding(t.S2, t.S4, t.S2, t.S3).MinHeight(changesHeadH).AlignItems(ui.Center).MinWidth(0).
-			Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title).Expanded(open).Focusable()
-		fold.Children(func() {
-			ink := t.InkMuted
-			if fold.Hovered() {
-				ink = t.Ink
-			}
-			a.glyph(c, 12, drawChevron(ink, open))
+		fold := a.cardFold(c, title, open, func() {
 			ui.Column(c.Key("words")).Gap(1).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				uiText(c, title).FontSize(t.SM).FontWeight(700).TextColor(t.Ink).MinWidth(0)
 				if why != "" {
@@ -792,7 +748,7 @@ func (a *App) changesGroup(c *ui.Context, p *changesPage, id, title, why string,
 			})
 			adds, dels := sumChanges(fs)
 			a.benchCounts(c, adds, dels, false)
-		})
+		}).Padding(t.S2, t.S4, t.S2, t.S3)
 		a.changesName(c, p, changesStop{id: id, group: true}, fold)
 		if fold.Clicked() {
 			p.groups[id] = !open
