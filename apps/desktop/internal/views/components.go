@@ -2411,17 +2411,21 @@ func (a *App) droppedBar(c *ui.Context, task *store.Task) {
 	})
 }
 
-// stoppedBar (D1171) says over the composer why this task counts as needing you, with the same ways
-// on as its row in Tasks: what it said it is blocked on, then 接着做 / Continue and 放下 / Put down.
+// stoppedBar (D1171) says over the composer why this task stopped, with the same ways on as its row in
+// Tasks: 接着做 / Continue and 放下 / Put down. In the colour of what needs you only when it does (D1286).
 func (a *App) stoppedBar(c *ui.Context, task *store.Task) {
 	t := a.T
 	f := a.stuckFix(task)
 	why := firstNonEmpty(a.stopSaid(task), f.clause())
+	bg, ink := t.SurfaceSunken, t.InkMuted
+	if a.stopIsYours(task) {
+		bg, ink = t.NeedsYou.Surface, t.NeedsYou.Ink
+	}
 	a.aboveComposerAt(c, readMeasure, func() {
 		ui.Row(c.Key("stopped-bar")).MinHeight(52).Gap(t.S3).Padding(t.S2, t.S2, t.S2, t.S4).Radius(t.RadiusMD).
-			Background(t.NeedsYou.Surface).AlignItems(ui.Center).Role(ui.RoleGroup).Label(why).Children(func() {
-			uiText(c, keepWords(autospace(why))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.NeedsYou.Ink).Grow(1).Shrink(1).MinWidth(0).MaxLines(3)
-			ui.Row(c.Key("do")).Shrink(0).Children(func() { a.fixButtons(c, "fix", f, t.NeedsYou.Surface, nil) })
+			Background(bg).AlignItems(ui.Center).Role(ui.RoleGroup).Label(why).Children(func() {
+			uiText(c, keepWords(autospace(why))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(ink).Grow(1).Shrink(1).MinWidth(0).MaxLines(3)
+			ui.Row(c.Key("do")).Shrink(0).Children(func() { a.fixButtons(c, "fix", f, bg, nil) })
 		})
 	})
 }

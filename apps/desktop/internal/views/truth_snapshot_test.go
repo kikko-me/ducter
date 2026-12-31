@@ -324,12 +324,12 @@ func TestTruthStoppedNeedsRow(t *testing.T) {
 	if got := app.stateCounts(app.S.Board(), "")[0]; got != 1 {
 		t.Fatalf("needs-you count %d, want 1", got)
 	}
-	if got := app.headLine(app.S.Board(), "", app.stateCounts(app.S.Board(), "")); got != app.L.T("onhand.line.stopped.one") {
+	if got := app.headLine(app.S.Board(), "", app.stateCounts(app.S.Board(), "")); got != app.L.T("onhand.say.needs.one") {
 		t.Fatalf("head %q", got)
 	}
 }
 
-// D661 (the head line): a failure is named failed, never stopped; a stop plus a failure says both.
+// D661 (the head line): a failure is named failed, never stopped; D1286: what needs the person leads, a stop too.
 func TestTruthHeadLineNamesFailed(t *testing.T) {
 	fail := func(id string) protocol.TaskCard {
 		return decorate(snapshotCard(id, protocol.Failed, ""), protocol.TruthFailed, "")
@@ -355,8 +355,8 @@ func TestTruthHeadLineNamesFailed(t *testing.T) {
 				Failed:   []protocol.TruthItem{{TaskTruth: protocol.TaskTruth{State: protocol.TruthFailed}, TaskID: "f1"}},
 			},
 			cards: []protocol.TaskCard{stopCard, fail("f1")},
-			zh:    "有 1 个停下了，1 个没做成，要你看一眼。",
-			en:    "1 stopped and 1 didn't work out; they need a look.",
+			zh:    "有一个待你处理。",
+			en:    "One thing needs you.",
 		},
 	}
 	for _, c := range cases {

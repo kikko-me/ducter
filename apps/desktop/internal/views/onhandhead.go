@@ -141,13 +141,16 @@ var sayMarks = map[string]struct{ colon, comma, semi, stop, gap string }{
 // fact, never a failure called a stop (D661). The full sentence (headSay) stays the menu bar's.
 func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 	p := i18n.Pick(a.L, sayMarks)
-	working, waiting, going := a.waySplit(b, lens)
+	working, waiting, going, still := a.waySplit(b, lens)
 	var parts []string
 	if working > 0 {
 		parts = append(parts, a.L.T("onhand.say.working", working))
 	}
 	if waiting > 0 {
 		parts = append(parts, a.L.T("onhand.say.waiting", waiting))
+	}
+	if still > 0 {
+		parts = append(parts, a.L.T("onhand.say.stopped", still))
 	}
 	if going > 0 {
 		parts = append(parts, a.L.T("onhand.say.going", going))
@@ -158,19 +161,14 @@ func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 	}
 	var stopped, failed int
 	if a.S.OnHand != nil && a.S.OnHand.Truth != nil {
-		th := a.S.OnHand.Truth
-		for _, it := range th.NeedsYou {
-			if it.Needs == "stopped" && browserHeldOn(a.S.Task(it.TaskID)) == "" && a.truthInLens(it, lens) { // held for a browser, it waits: never called a stop
-				stopped++
-			}
+		// D1286: whatever needs the person has something in it to answer or do, a stop too.
+		if n[0] > 0 {
+			return way + a.needsWords(n[0])
 		}
-		for _, it := range th.Failed {
+		for _, it := range a.S.OnHand.Truth.Failed {
 			if a.truthInLens(it, lens) {
 				failed++
 			}
-		}
-		if n[0] > stopped {
-			return way + a.needsWords(n[0])
 		}
 	} else {
 		sp := a.splitOf(b)
@@ -272,7 +270,7 @@ func (a *App) rowSheet(c *ui.Context, asks []looseAsk, tasks []*store.Task) {
 		if _, _, mending := mendingOf(x); mending {
 			continue // D473: at work, not the person's
 		}
-		if a.stoppedWait(x) || x.Attention() == protocol.Failed || x.Attention() == protocol.NeedsYou {
+		if a.stopIsYours(x) || x.Attention() == protocol.Failed || x.Attention() == protocol.NeedsYou {
 			ledge = t.NeedsYou.Ledge
 		}
 	}
@@ -295,7 +293,7 @@ func (a *App) rowSheet(c *ui.Context, asks []looseAsk, tasks []*store.Task) {
 // taskCard is one task as a row of its sheet (D467, D1152): the mark, the title and one time; then
 // one sentence with its facts at the end, or the facts on a line under it when they don't fit.
 // What it says is rowSays'; here it is only drawn. What the person can do stands on the sentence's
-// line, ending on the time's edge: a stop's, a failure's and a quiet wait's always, the rest under
+// line, ending on the time's edge: a stop's that is theirs (D1286), a failure's and a quiet wait's always, the rest under
 // the pointer (D508: never over the time).
 func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	t := a.T
@@ -353,6 +351,7 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	}
 	acted := false
 	do, labels := a.rowDo(c, task, s.mark, &acted)
+	rests := s.mark == signStopped && a.stoppedWait(task) && !a.stopIsYours(task) // D1286: nobody has to answer it: its ways on come with the pointer
 	reveal := finishedOf(task) != nil || att == protocol.Working && auto == nil
 	words := keepWords(autospace(s.sentence))
 	// The facts stand at the sentence's end where both fit on its line, else on one line under it.
@@ -391,6 +390,8 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 		acts := ui.Row(c.Key("acts")).Gap(t.S1).AlignItems(ui.Center).Justify(ui.End).Shrink(0)
 		if do == nil {
 			acts.Width(hoverW).Height(prChipH)
+		} else if rests {
+			acts.Height(prChipH) // no taller than a row that waits
 		}
 		acts.Children(func() {
 			if reveal {
@@ -403,7 +404,9 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 					}
 				})
 			}
-			if do != nil {
+			if rests {
+				a.revealSlot(c, "rests", hover, do)
+			} else if do != nil {
 				do()
 			}
 		})

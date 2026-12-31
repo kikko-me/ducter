@@ -52,9 +52,9 @@ in core from facts and read by every surface; a client never sets one.
 | Word | Facts |
 |---|---|
 | working | a turn is running now (its residency `hot`) or a start is queued |
-| needs_you | it asked (a decision, a question in its report), it was told to wait for the person, or it stopped with no waiter after a person-facing step; always with `waitsFor`, one line |
+| needs_you | it asked (a decision, a question in its report), it was told to wait for the person, or it stopped and there is something in it for them to answer or do (D1286: the step read from its record is theirs, or, while nobody has read it, its blocked report says what it is stuck on); always with `waitsFor`, one line of what that is |
 | waiting | a named thing that comes back by itself (CI, a timer, a computer, another agent's answer), with its name; a read that fails is blind, and after 30 minutes becomes needs_you with its fix |
-| stopped | nothing is running, nothing waits, nothing asked (D467's 停下了); after 30 minutes it is needs_you |
+| stopped | nothing is running, nothing waits, nothing asked (D467's 停下了), however long; Ducter asks it once what it waits for (D1286) |
 | done, failed | as attention says |
 | ended (not a board word) | the person put it down (`dropped`) or a successor replaced it (`superseded`); never a rest, never in a list or a count, off Tasks at once |
 

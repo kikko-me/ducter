@@ -9,8 +9,8 @@ const OVER = new Set(["done", "failed", "ended"]);
 
 export function appTaskStage(c: TaskCard): AppTaskRow["stage"] {
   const s = c.truth?.state;
-  if (s === "needs_you" || s === "stopped") return "needs";
-  if (s === "working" || s === "waiting") return "working";
+  if (s === "needs_you") return "needs";
+  if (s === "working" || s === "waiting" || s === "stopped") return "working"; // D1286: a stop asks nothing
   if (c.going) return "going";
   if (s && OVER.has(s)) return "done";
   return c.attention === "needs_you" ? "needs" : ["done", "done_claimed", "failed", "dropped", "superseded"].includes(c.attention) ? "done" : "working";

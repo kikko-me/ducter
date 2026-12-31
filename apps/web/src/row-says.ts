@@ -14,12 +14,12 @@ import { ago, day, harnessName } from "./format.ts";
 import { isGoing } from "./going.tsx";
 import { handsetAskLine } from "./handset.tsx";
 import { echoes, failedReport, firstSentence, lastStepAt, outcomeOf, QUIET_STEP_MS, saidOf, stuckClause, stuckOf, turnStart } from "./onhand-brief.tsx";
-import { COMPUTERS, holderFacts, lensName, lensOf, mendingOf, mendWords, OTHER, prTrouble, quietWait, roundsBeat, roundsLine, soon, stoppedWait, stopSaid, storyOf, timeOf, waitNext, waitsForYou } from "./onhand.tsx";
+import { COMPUTERS, holderFacts, lensName, lensOf, mendingOf, mendWords, OTHER, prTrouble, quietWait, roundsBeat, roundsLine, soon, stoppedWait, stopSaid, storyOf, timeOf, unsaidStop, waitNext, waitsForYou } from "./onhand.tsx";
 import { prFacts, prRowOf, prWords } from "./onhand-pr.tsx";
 import { openPrOf, refusalLine } from "./refusal.tsx";
 import { rhythm } from "./past.tsx";
 import { isNewResult } from "./seen.ts";
-import { attention, finished, harnessOf, leftStopped, placeOf, projectNameOf, reportOf, title, type Task } from "./store.ts";
+import { attention, finished, harnessOf, leftStopped, placeOf, projectNameOf, reportOf, title, truthNow, type Task } from "./store.ts";
 import { nameOf, roleWord, wholeTitle } from "./task-name.tsx";
 import { computerName, manyComputers } from "./where.ts";
 import { stateLabel } from "./views.tsx";
@@ -217,6 +217,8 @@ function rowSentence(x: Task, mark: RowSign): Pick<RowSays, "sentence" | "ink"> 
   if (mark === "needs" || mark === "stopped" || a === "failed") {
     // D661 turn 2: its own fact when core has one; else what to do about it, never the log.
     const truth = x.card?.truth;
+    // D1286: a stop that asks nothing says that it stopped, and what it said last.
+    if (mark === "stopped" && truthNow(x)?.state === "stopped") return says(!words || words === unsaidStop(x) || words === stateLabel(a) ? unsaidStop(x) : t("onhand.wait.rests", words));
     const fix = stuckOf(x);
     // A failure is only why: the mark says it didn't work out.
     const why = truth?.needs === "stopped" && truth.waitsFor?.trim() ? words : fix.kind === "failed" ? firstSentence(sayable(failedReport(x), A.readerLang(x))) : stuckClause(fix);
