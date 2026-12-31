@@ -77,11 +77,11 @@ func bkAt(now time.Time, h, m, days int) string {
 	return time.Date(now.Year(), now.Month(), now.Day()-days, h, m, 0, 0, time.Local).Format(time.RFC3339)
 }
 
-var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "clock_here", "too_many_keys", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"}
+var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "clock_here", "too_many_keys", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"}
 
 func bkAbout(why string) *protocol.BackupPlace {
 	switch why {
-	case "unreachable", "key_refused", "no_bucket", "clock", "bad_place", "clock_here", "too_many_keys", "region":
+	case "unreachable", "key_refused", "no_access", "read_only", "no_bucket", "clock", "bad_place", "clock_here", "too_many_keys", "region":
 		return bkPlace("bucket")
 	case "not_there", "another":
 		return bkPlace("disk")
@@ -139,6 +139,12 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 					}
 				case "again":
 					x.Again = &protocol.BackupAgain{Files: &protocol.Some{N: 5, Some: []string{"media/2026-12/scan.png", "media/2026-12/trip.mov", "saved/logins.json"}}, Backups: []string{bkAt(now, 3, 12, 0)}}
+				case "met": // pictures and a video from what was said
+					x.Lost = &protocol.Some{N: 4, Some: []string{"media/1.jpg", "media/2.png", "media/3.mp4", "media/4.jpg"}, Known: map[string]protocol.Known{
+						"media/1.jpg": {Kind: "picture", At: bkAt(now, 9, 10, 9), Name: "kitchen shelf.jpg"}, "media/2.png": {Kind: "picture", At: bkAt(now, 9, 10, 11)},
+						"media/3.mp4": {Kind: "video", At: bkAt(now, 9, 10, 1), Task: true}, "media/4.jpg": {Kind: "picture"}}}
+				case "grows":
+					x.Grows = bkAt(now, 3, 12, 5)
 				case "note":
 					x.Note = bkAt(now, 3, 12, 2)
 				case "kept":
@@ -271,7 +277,23 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 			d.st.View.Again = &protocol.BackupTried{At: "asked"}
 		},
 		"passphrase_bucket": at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: testPass}),
-		"flaws_opens":       on(bkPlace("bucket"), flaws("opens")),
+		"flaws_met":         on(bkPlace("bucket"), flaws("met")),
+		"flaws_grows":       on(bkPlace("bucket"), flaws("grows")),
+		"on_now_still": func(a *App, d *fakeBackup, now time.Time) {
+			on(bkPlace("bucket"), func(b *protocol.Backing, _ time.Time) { b.Going = &protocol.BackupGoing{Done: size * 0.8, Size: size} })(a, d, now)
+			a.bk.stood = stillness{"bk.going", int64(size * 0.8), now.Add(-time.Minute)}
+		},
+		"form_no_access": func(a *App, d *fakeBackup, _ time.Time) {
+			d.put(protocol.Backing{At: "off", Offers: bkOffers(a)}, &protocol.BackupBroke{Why: "no_access", Place: bkPlace("bucket")})
+			a.bk.open = "bucket"
+			a.bk.form = placeForm{address: "example.r2.cloudflarestorage.com", bucket: "ducter-backup", id: "made-up-id", held: "x"}
+		},
+		"form_read_only": func(a *App, d *fakeBackup, _ time.Time) {
+			d.put(protocol.Backing{At: "off", Offers: bkOffers(a)}, &protocol.BackupBroke{Why: "read_only", Place: bkPlace("bucket")})
+			a.bk.open = "bucket"
+			a.bk.form = placeForm{address: "example.r2.cloudflarestorage.com", bucket: "ducter-backup", id: "made-up-id", held: "x"}
+		},
+		"flaws_opens": on(bkPlace("bucket"), flaws("opens")),
 		"on_unsure": func(a *App, d *fakeBackup, now time.Time) {
 			p := *bkPlace("folder")
 			p.Here, p.Unsure = false, true
@@ -724,6 +746,22 @@ func TestBackupFlawAgain(t *testing.T) {
 	// A bucket has what it was given at once: nothing is on its way there.
 	scene(h, d, now, "flaws_again_bucket")
 	h.says("Damaged or gone in ducter-backup, and I can't make it whole from here. I look again every night.")
+	// What was in the conversation, by what the person knows of it.
+	scene(h, d, now, "flaws_met")
+	h.click("See which")
+	h.says("kitchen shelf.jpg, in the conversation, ", "A picture, in the conversation, ", "A video, in a task, ", "A picture, from a day nobody knows")
+	if hasText(h.tt, "media/") {
+		t.Error("a path stands where a picture is meant")
+	}
+	scene(h, d, now, "flaws_grows")
+	h.says("Old backups can't be cleared", "This key may not delete in ducter-backup, so it keeps growing there")
+	scene(h, d, now, "on_now_still")
+	h.says("I'm still trying")
+	// A key that is known, and can't get in or can't write, is no key to make again.
+	scene(h, d, now, "form_no_access")
+	h.says("This key can't get into ducter-backup. Check the bucket's name, and that the key may read and write in it.")
+	scene(h, d, now, "form_read_only")
+	h.says("This key can read ducter-backup, but not write.")
 	// Two lots in one bucket are told apart by their folder.
 	scene(h, d, now, "passphrase_fresh_same")
 	h.says("Until then, backups stay in “ducter-backup-quick-pika-comet” in ducter-backup.")
@@ -1063,6 +1101,9 @@ func init() {
 	})
 	add("from-key", func(a *App, d *fakeDoor, _ time.Time) {
 		d.arrive(choose(a), &move.Broke{Why: "key_refused", Place: bkPlace("bucket")})
+	})
+	add("from-access", func(a *App, d *fakeDoor, _ time.Time) {
+		d.arrive(choose(a), &move.Broke{Why: "no_access", Place: bkPlace("bucket")})
 	})
 	add("looking", func(a *App, d *fakeDoor, _ time.Time) {
 		d.arrive(move.Arriving{At: "looking", Place: bkPlace("")}, nil)

@@ -10,8 +10,9 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { AgentRow } from "./agent-setup.tsx";
 import { agentRowLook } from "./agent-setup-view.ts";
 import { A, morph } from "./app.ts";
+import { useStill } from "./still.ts";
 import { BucketHelp, homeFacts, PlaceFields, Places, PlaceTile, useHome, WhichOnes } from "./backup-places.tsx";
-import { asideSaid, count as few, emptyForm, fieldOf, flawsSaid, formPick, joined, lacksSaid, lostSaid, namesSaid, olderSaid, wholeInstead, sent, whySaid, type PlaceForm } from "./backup-words.ts";
+import { addressOf, asideSaid, count as few, emptyForm, fieldOf, flawsSaid, formPick, joined, lacksSaid, lostSaid, namesSaid, olderSaid, wholeInstead, sent, whySaid, type PlaceForm } from "./backup-words.ts";
 import { BrandTile } from "./brand.tsx";
 import { BackRow, Btn, ClockMark, CodeToCopy, LinkBtn, Notice, SelectRow, SetupStep } from "./controls.tsx";
 import { Coin } from "./coin.tsx";
@@ -326,16 +327,8 @@ function WaitBody({ s }: { s: Wait }) {
 type Going = Extract<MoveScreen, { id: "going" }>;
 /** The bar stands through all of it: empty until the first byte, full once everything is here. */
 const barAt = (s: Going) => (s.step === "connected" || s.step === "looking" ? 0 : s.step === "receiving" ? (s.size ? s.got! / s.size : 0) : 1);
-/** So long nothing new may come before that is said: the place is off, or the network is. */
-const STILL_MS = 20_000;
 function GoingBody({ s }: { s: Going }) {
-  const [still, setStill] = useState(false);
-  useEffect(() => {
-    setStill(false);
-    if (s.step !== "receiving") return;
-    const after = setTimeout(() => setStill(true), STILL_MS);
-    return () => clearTimeout(after);
-  }, [s.step, s.got]);
+  const still = useStill(s.step === "receiving" ? (s.got ?? 0) : undefined);
   const line = s.step === "receiving" ? t(still ? "arr.receiving.still" : "arr.receiving.line", tidySize(s.got ?? 0), tidySize(s.size ?? 0)) : s.step === "looking" ? t("arr.looking.line", s.place) : t(`arr.${s.step}.line`);
   const canStop = s.step === "looking" || s.step === "connected" || s.step === "receiving" || s.step === "checking" || s.step === "opening";
   return (
@@ -503,7 +496,7 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
   // Opened by a try that ended before this page did: what was typed is on the door, but for the key.
   const was = client?.view?.broke?.place;
   useState(() => {
-    if (was?.kind === "bucket" && !MV.form.address) Object.assign(MV.form, { address: was.at, bucket: was.name });
+    if (was?.kind === "bucket" && !MV.form.address) Object.assign(MV.form, { address: addressOf(was.at), bucket: was.name });
     if (was?.kind === "folder" && !MV.form.folder) MV.form.folder = was.at;
   });
   const place: BackupPlace | undefined = !p ? undefined : p === "folder" ? { kind: p, name: MV.form.folder.split("/").filter(Boolean).at(-1) ?? "", at: "" } : p === "bucket" ? { kind: p, name: MV.form.bucket, at: "" } : { ...p, at: "" };
@@ -543,7 +536,7 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
       {said}
       <form class="mv-form" onSubmit={(e) => (e.preventDefault(), void go())}>
         {typeof p === "string" ? (
-          <PlaceFields kind={p} form={MV.form} set={(f: Partial<PlaceForm>) => ((MV.form = { ...MV.form, ...f }), A.changed())} why={s.err && isBackupWhy(s.err) ? s.err : undefined} place={place} />
+          <PlaceFields reads kind={p} form={MV.form} set={(f: Partial<PlaceForm>) => ((MV.form = { ...MV.form, ...f }), A.changed())} why={s.err && isBackupWhy(s.err) ? s.err : undefined} place={place} />
         ) : (
           <Group label={p.name}>
             <GRow cls="one-line" tile={<PlaceTile kind={p.kind} app={p.app} />} title={p.name} line={p.account ?? t(`bk.kind.${p.kind}`)} />
@@ -562,7 +555,7 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
 const OWN: Partial<Record<MoveBroke, string>> = { no_space: "arr.file.no_space", older: "arr.file.older", damaged: "arr.from.damaged", broke_off: "arr.from.damaged" };
 type PlaceWhy = Parameters<typeof whySaid>[1];
 const isBackupWhy = (w: MoveBroke): w is MoveBroke & PlaceWhy => !OWN[w];
-const fromWhy = (w: MoveBroke, place?: BackupPlace): { title?: string; how: string } => (w === "passphrase" ? { how: t("arr.from.passphrase") } : w === "no_space" ? { how: spaceSaid() } : isBackupWhy(w) ? whySaid(A.L, w, place, homeFacts(), true) : { how: t(OWN[w]!) });
+const fromWhy = (w: MoveBroke, place?: BackupPlace): { title?: string; how: string } => (w === "passphrase" ? { how: t("arr.from.passphrase") } : w === "no_space" ? { how: spaceSaid() } : isBackupWhy(w) ? whySaid(A.L, w, place, homeFacts(), "read") : { how: t(OWN[w]!) });
 /** How much it needs and how much there is, where the door knows. */
 function spaceSaid() {
   const b = client?.view?.broke;

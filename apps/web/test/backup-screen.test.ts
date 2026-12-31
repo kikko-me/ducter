@@ -12,7 +12,7 @@ const drive: BackupPlace = { kind: "drive", app: "google_drive", name: "Google D
 const disk: BackupPlace = { kind: "disk", name: "Backup Disk", at: "/Volumes/Backup Disk/Ducter Backup" };
 const folder: BackupPlace = { kind: "folder", name: "Backups", at: "/Users/ada/Backups" };
 const bucket: BackupPlace = { kind: "bucket", name: "ducter-backup", at: "https://example.r2.cloudflarestorage.com" };
-const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"];
+const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"];
 const V = (backup: object, broke?: object) => ({ backup, ...(broke ? { broke } : {}) }) as BackupView;
 const now = Date.parse("2026-12-28T09:00:00");
 const last = { at: "2026-12-28T03:12:00", sent: 1 };
@@ -124,7 +124,7 @@ describe("D1212 words", () => {
 
   test("every word is used", async () => {
     const src = (await Promise.all(["backup-settings.tsx", "backup-places.tsx", "backup-words.ts", "move.tsx", "setfind.ts"].map((f) => Bun.file(new URL(`../src/${f}`, import.meta.url)).text()))).join("\n");
-    const made = /^(bk\.(why|do|kind|flaw\.came)\.|bk\.(in|out)(\.what)?$|arr\.(looking|found)$)/;
+    const made = /^(bk\.(why|do|kind|flaw\.came)\.|bk\.met\.(picture|video|sound|file|about)$|bk\.(in|out)(\.what)?$|arr\.(looking|found)$)/;
     expect(Object.keys(backupWords.zh).filter((k) => !made.test(k) && !src.includes(`"${k.replace(/\.one$/, "")}"`))).toEqual([]);
   });
 });
@@ -380,6 +380,21 @@ describe("D1212 a place that is typed", () => {
     const f = { ...emptyForm(), address: "https://s3.example.com", bucket: "b", id: "i", secret: "made-up" };
     for (const why of [undefined, ...WHYS]) expect(wantsRegion(f, why)).toBe(why === "region");
     expect(fieldOf("region", "bucket")).toBe("region");
+    expect(["key_refused", "no_access", "read_only"].map((w) => fieldOf(w as BackupWhy, "bucket"))).toEqual(["key", "bucket", "key"]);
+    const trail = { ...bucket, name: "ducter-trail" };
+    const says = (w: BackupWhy, picking: boolean | "read") => ((s) => `${s.title}。${s.how}`)(whySaid(strings("zh"), w, trail, { computer: "Ada", mac: true }, picking));
+    expect(says("no_access", true)).toBe("这把钥匙进不了 ducter-trail。看看存储桶的名字，还有这把钥匙能不能在里面读和写。");
+    expect(says("no_access", "read")).toBe("这把钥匙进不了 ducter-trail。看看存储桶的名字，还有这把钥匙能不能在里面读。");
+    expect(says("key_refused", true)).not.toContain("新的"); // a second key fails the same
+    // What came up in a conversation, by what the person knows of it.
+    const at = new Date(now - 11 * 86_400_000).toISOString();
+    const known = { "media/1.jpg": { kind: "picture", at, name: "厨房的新架子.jpg" }, "media/2.png": { kind: "picture", at }, "media/3.mp4": { kind: "video", at, task: true }, "media/4.jpg": { kind: "picture" } } as const;
+    const lost = { n: 5, some: [...Object.keys(known), "apps/trip/"], known };
+    const named = namesSaid(strings("zh"), lost, now);
+    expect(named.join("\n")).not.toContain("media/");
+    expect(named).toEqual([expect.stringMatching(/^厨房的新架子\.jpg，.*的对话里$/), expect.stringMatching(/^图片，.*的对话里$/), expect.stringMatching(/^视频，.*的一个任务里$/), "图片，不知道是哪天的", "apps/trip/"]);
+    expect(flawsSaid(strings("en"), { grows: at }, bucket, { computer: "Ada", mac: true }, now).map((x) => [x.id, x.loud])).toEqual([["grows", false]]);
+    expect(flawsSaid(strings("en"), { grows: at, kept: at }, bucket, { computer: "Ada", mac: true }, now).map((x) => x.id)).toEqual(["kept"]);
     expect(wantsRegion({ ...f, region: "" })).toBe(true); // once asked for, it doesn't leave while it is typed over
     expect(formPick("bucket", { ...f, region: " " })).toEqual({ bucket: { address: "https://s3.example.com", bucket: "b", id: "i", secret: "made-up" } });
     expect(formPick("bucket", { ...f, region: " eu-west-1 " })).toMatchObject({ bucket: { region: "eu-west-1" } });

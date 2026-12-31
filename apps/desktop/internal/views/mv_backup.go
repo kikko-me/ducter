@@ -39,7 +39,7 @@ type fromState struct {
 }
 
 // backupOnly are the reasons only a place can have: a file in Ducter's own folder has no key and no address.
-var backupOnly = map[string]bool{"not_there": true, "key_refused": true, "no_bucket": true, "region": true, "full": true, "clock": true, "not_allowed": true, "newer": true, "nothing": true, "bad_place": true}
+var backupOnly = map[string]bool{"not_there": true, "key_refused": true, "no_access": true, "read_only": true, "no_bucket": true, "region": true, "full": true, "clock": true, "not_allowed": true, "newer": true, "nothing": true, "bad_place": true}
 
 var fileWhys = map[string]bool{"passphrase": true, "damaged": true, "no_space": true, "older": true, "failed": true, "broke_off": true, "unreachable": true}
 
@@ -139,7 +139,7 @@ func (a *App) fromSaid(b *move.Broke, place *protocol.BackupPlace) whySaid {
 	case "damaged", "broke_off":
 		return whySaid{how: a.L.T("arr.from.damaged")}
 	}
-	return a.backupWhy(b.Why, place, true)
+	return a.backupWhyAt(b.Why, place, "read")
 }
 
 // fromNotice says it; that nothing was put in place, once.
@@ -263,7 +263,7 @@ func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 		}
 		a.moveCard(c, "from-pass", true, func() {
 			if !row {
-				a.placeFields(c, picked, &f.form, why, place, go_)
+				a.placeFields(c, picked, &f.form, why, place, true, go_)
 			}
 			wrong := ""
 			if field == "pass" {

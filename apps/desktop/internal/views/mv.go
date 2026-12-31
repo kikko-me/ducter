@@ -62,13 +62,31 @@ const (
 	moveBack = 30 * time.Second
 )
 
+// stillness is how far something had come when it last moved, and when that was.
+type stillness struct {
+	of string
+	n  int64
+	at time.Time
+}
+
+// stands is whether nothing has moved for a while, which is said then: the place is off, or the network is.
+func (a *App) stands(c *ui.Context, s *stillness, of string, n int64) bool {
+	if s.at.IsZero() || s.of != of || s.n != n {
+		*s = stillness{of, n, a.Now()}
+	}
+	left := moveStill - a.Now().Sub(s.at)
+	if left > 0 {
+		c.After(left)
+	}
+	return left <= 0
+}
+
 // moveState is this window's side: what was typed, which page inside a page is open, and when a state
 // was first seen. Never a state of the move itself.
 type moveState struct {
-	got    int64     // what had come when something last did
-	gotAt  time.Time // and when that was
-	reread string    // the task whose coming back had the plan read again
-	subDir float32   // which way the page inside came: 1 deeper, -1 back
+	stood  stillness
+	reread string  // the task whose coming back had the plan read again
+	subDir float32 // which way the page inside came: 1 deeper, -1 back
 	backAt time.Time
 	sub    string // Settings › Where it runs: "", "letter", "address", "back"
 	// letter

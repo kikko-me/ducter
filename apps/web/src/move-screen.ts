@@ -51,7 +51,7 @@ const SAID: Partial<Record<MoveBroke, WaitSaid>> = { wrong_code: "wrong", broke_
 const FILE: Partial<Record<MoveBroke, FileErr>> = { passphrase: "passphrase", damaged: "damaged", no_space: "no_space", older: "older", failed: "failed", broke_off: "damaged" };
 
 /** Only a place can be the reason: whatever is in Ducter's own folder has no key, no address and no lock on it. */
-const PLACE = new Set<MoveBroke>(["not_there", "key_refused", "no_bucket", "region", "full", "clock", "not_allowed", "newer", "nothing", "bad_place", "too_many_keys"]);
+const PLACE = new Set<MoveBroke>(["not_there", "key_refused", "no_access", "read_only", "no_bucket", "region", "full", "clock", "not_allowed", "newer", "nothing", "bad_place", "too_many_keys"]);
 
 /** The address to open on a phone: this page's own, unless only this computer can open that; then the one Ducter knows of, or none. */
 export const phoneAddress = (page: string, known?: string): string | undefined => (loopback(page) ? (known && !loopback(known) ? known : undefined) : page)?.replace(/\/$/, "");

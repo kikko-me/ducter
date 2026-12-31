@@ -10,7 +10,12 @@ export type BackupWhy =
   | "unreachable"
   /** The folder isn't there now: a disk that isn't plugged in, a NAS that is off, an app that was taken away. */
   | "not_there"
+  /** The store doesn't know this key: its id or its secret isn't right. */
   | "key_refused"
+  /** It knows the key, and that one can't get into this bucket: another name, or no right to read. */
+  | "no_access"
+  /** The key gets in and reads, and may not write. */
+  | "read_only"
   | "no_bucket"
   /** The store wants its region named and didn't say which one (when it says, Ducter uses that by itself). */
   | "region"
@@ -100,6 +105,16 @@ export interface Backed {
 export interface Some {
   n: number;
   some: string[];
+  /** What a person knows of those that came up in a conversation or a task, by path. */
+  known?: Record<string, Known>;
+}
+/** Its own name, or what it is, and when it came up first (ISO). No `at`: no entry shows it any more. */
+export interface Known {
+  kind: "picture" | "video" | "sound" | "file" | /** What Ducter noted of one, not the thing itself. */ "about";
+  at?: string;
+  /** In a task, not in the conversation. */
+  task?: true;
+  name?: string;
 }
 /** A stretch of the Log's entries that couldn't be brought back, and between which moments (ISO) it was. `from` absent: from the beginning. */
 export interface Missing {
@@ -166,6 +181,8 @@ export interface Flaws {
   here?: { n: number; days: string[] };
   /** ISO: since then a passphrase that was replaced still opens the backups, because its key file can't be deleted there. */
   opens?: string;
+  /** ISO: since then the key may not delete there, so older backups are never cleared and the bucket only grows. */
+  grows?: string;
 }
 /** Bytes looked through so far, of all there are (`size` 0: not counted yet). The first one sends most of them; a night's nearly none. */
 export interface Going {

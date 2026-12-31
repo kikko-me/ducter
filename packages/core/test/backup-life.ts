@@ -71,7 +71,7 @@ const ROOT = process.getuid?.() === 0;
 const slot = (r: number) => ((n) => (n < 7 ? `media/f${n}` : n < 9 ? `apps/d/f${n}.${n < 8 ? "log" : "lock"}` : `big/f${n}`))(Math.floor(r * 12));
 /** Named by what is in it, as the conversation's pictures are: the only ones that go to their own place when they come late. */
 const PICTURE = /^media\/[0-9a-f]{64}\.bin$/;
-const WHYS = ["unreachable", "not_there", "key_refused", "no_bucket", "full", "clock", "clock_here", "not_allowed", "another", "newer", "damaged", "no_space", "failed"];
+const WHYS = ["unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "full", "clock", "clock_here", "not_allowed", "another", "newer", "damaged", "no_space", "failed"];
 
 // ---------- steps ----------
 
@@ -1810,7 +1810,7 @@ export class Life {
       // Whoever deleted the folder made another one there: to one that knew only the old one it is another place.
       if (r.why === "not_there" && this.isOther(h, f)) return false;
       // A bucket that locks what it has and doesn't show it takes nothing under that name: the night after it shows it does.
-      if (r.why === "key_refused" && this.locked && f.bucket && f.hidden.names.size) return false;
+      if (r.why === "no_access" && this.locked && f.bucket && f.hidden.names.size) return false;
       if (r.why !== "another") return must(fault || (down && r.why === "unreachable"), 5, `a night ended with ${r.why}, and nothing was in its way`), false;
       // It came back from an older one, as the place didn't show the newest yet, and that one is dated after now: whose it is
       // can't be known, and saying so is the safe way.

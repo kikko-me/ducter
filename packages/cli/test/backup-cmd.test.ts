@@ -78,7 +78,7 @@ test("a bucket: its key from two lines, said nowhere, and why it doesn't work wh
   bucket = fakeS3({ region: "us-east-1" });
   const to = ["to", bucket.url, "bk"];
   expect((await ducter(["to", bucket.url, "other"], { stdin: "made-up-id\nmade-up-secret\n" })).out).toBe("There is no bucket called other there.");
-  expect((await ducter(to, { stdin: "made-up-id\nwrong\n" })).out).toStartWith("bk doesn't take that key. Check the bucket's name");
+  expect((await ducter(to, { stdin: "made-up-id\nwrong\n" })).out).toStartWith("bk doesn't take that key. Check that the Access Key ID");
   expect((await ducter(to, { stdin: "made-up-id\n", zh: true })).code).toBe(1);
   const set = await ducter(to, { stdin: "made-up-id\nmade-up-secret\n", json: true });
   expect(set.code).toBe(0);

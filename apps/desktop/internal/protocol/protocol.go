@@ -5609,6 +5609,17 @@ type BucketPick struct {
 type Some struct {
 	N    int      `json:"n"`
 	Some []string `json:"some"`
+	// Known: what a person knows of those that came up in a conversation or a task, by path.
+	Known map[string]Known `json:"known,omitempty"`
+}
+
+// Known is a file by its own name, or by what it is (picture, video, sound, file, or about: what was noted of one), and when it came up first (ISO; "" when
+// no entry shows it any more). Task: in a task, not in the conversation.
+type Known struct {
+	Kind string `json:"kind"`
+	At   string `json:"at,omitempty"`
+	Task bool   `json:"task,omitempty"`
+	Name string `json:"name,omitempty"`
 }
 
 // BackupFlaws is what isn't as it should be although backups go on: Skipped can't be read here; Lost went bad in
@@ -5625,6 +5636,7 @@ type BackupFlaws struct {
 	Newer   *BackupNewer `json:"newer,omitempty"`
 	Note    string       `json:"note,omitempty"` // ISO: a note of something forgotten can't be read there for good
 	Here    *BackupHere  `json:"here,omitempty"`
+	Grows   string       `json:"grows,omitempty"` // ISO: since then the key may not delete there, so nothing old is cleared
 	Opens   string       `json:"opens,omitempty"` // ISO: a replaced passphrase still opens it since, as its key file can't be deleted there
 }
 

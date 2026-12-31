@@ -3,6 +3,7 @@
 //
 // Try again has two halves. While Ducter runs, what the place gives by now is read beside the home (backup-back.ts `tryAgain`);
 // at the next start, before anything opens the Log, `settleAgain` puts it in. A kill anywhere in between is done again.
+import { type Met, withKnown } from "./media-met.ts";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, constants, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeSync } from "node:fs";
@@ -36,6 +37,8 @@ export interface LeftOut {
   /** When this home came back. What nothing can bring is said for a month from then. */
   since?: string;
   files: LeftFile[];
+  /** Which entry shows each of the first few (media-met.ts). */
+  met?: Met;
   missing?: LeftHole[];
   /** Each of those places by its mark: what it is called, where it is, and whose key opens it (`idOf`). */
   places?: Record<string, { name: string; at: string; key: string }>;
@@ -111,7 +114,7 @@ export function leftView(dir: string, at?: Now, now = Date.now()): Left {
   const ready = readAgain(dir);
   return {
     ...(!l.files.length && !l.missing?.length && !l.older?.length && !l.damaged && lies && !came.length ? { whole: true } : {}),
-    ...(without.length ? { without: some(without) } : {}),
+    ...(without.length ? { without: withKnown(dir, some(without), l.met) } : {}),
     ...(older.length ? { older: some(older) } : {}),
     ...(l.missing?.length ? { missing: l.missing.map(({ entries, from, to }) => ({ entries, ...(from ? { from } : {}), to })) } : {}),
     ...(own.length ? { in: own } : {}),

@@ -1,7 +1,7 @@
 // D1212: how a backup stands, in words; pure, one place for the row, its page, Find a setting and the
 // arrival page. The door's reasons become a sentence and the one thing to do, never a code.
 import type { BackupDay, MoveAside } from "@ducter/protocol/src/arrive.ts";
-import type { Backing, BackupPlace, BackupView, BackupWhy, Flaws, Late, Left, Missing, PlacePick, Some, Up } from "@ducter/protocol/src/backup.ts";
+import type { Backing, BackupPlace, BackupView, BackupWhy, Flaws, Known, Late, Left, Missing, PlacePick, Some, Up } from "@ducter/protocol/src/backup.ts";
 import { clock, day, when } from "./format.ts";
 import type { Strings } from "./i18n.ts";
 import { backupWords } from "./i18n-backup.ts";
@@ -61,12 +61,13 @@ export interface WhyFacts {
 }
 
 /** What is in the way, and the one thing to do. `picking`: said while a place is being chosen, not after a night's try. */
-export function whySaid(L: Strings, why: BackupWhy, place: BackupPlace | undefined, f: WhyFacts, picking = false): { title: string; how: string } {
+export function whySaid(L: Strings, why: BackupWhy, place: BackupPlace | undefined, f: WhyFacts, picking: boolean | "read" = false): { title: string; how: string } {
   const has = (k: string) => k in backupWords.en;
   const name = place?.name ?? L.t("bk.there");
   const kind = place?.kind ?? "folder";
   const key = has(`bk.why.${why}`) ? why : "failed";
-  const how = [`bk.do.${key}.${place?.app}`, `bk.do.${key}.${picking ? "pick" : "night"}`, `bk.do.${key}.${kind}`, `bk.do.${key}.${f.mac ? "mac" : "other"}`, `bk.do.${key}`].find(has)!;
+  // Coming back asks less of a key than backing up.
+  const how = [...(picking === "read" ? [`bk.do.${key}.read`] : []), `bk.do.${key}.${place?.app}`, `bk.do.${key}.${picking ? "pick" : "night"}`, `bk.do.${key}.${kind}`, `bk.do.${key}.${f.mac ? "mac" : "other"}`, `bk.do.${key}`].find(has)!;
   return { title: L.t(`bk.why.${key}`, key === "no_space" || key === "clock_here" ? f.computer : name), how: L.t(how, key === "not_allowed" || key === "clock" ? f.computer : name) };
 }
 
@@ -75,9 +76,14 @@ export const count = (L: Strings, key: string, n: number, ...args: unknown[]) =>
 
 /** A file as it is called there; what has no name of its own to a person, by what it is. */
 const nameIn = (L: Strings, p: string) => (p.startsWith("saved/") ? L.t("bk.flaw.saved") : p === "ducter.db" ? L.t("bk.flaw.small") : p);
+/** What came up in a conversation: by its own name, or by what it is, and when. */
+function metSaid(L: Strings, x: Known, now: number): string {
+  const what = x.kind === "about" && x.name ? L.t("bk.met.about.of", x.name) : (x.name ?? L.t(`bk.met.${x.kind}`));
+  return x.at ? L.t(x.task ? "bk.met.task" : "bk.met.in", what, day(L, x.at, now)) : L.t("bk.met.bare", what);
+}
 /** Names on demand: the first few, the sign-ins and cards as one, and how many more there are. */
-export function namesSaid(L: Strings, s: Some): string[] {
-  const names = [...new Set(s.some.map((p) => nameIn(L, p)))];
+export function namesSaid(L: Strings, s: Some, now = Date.now()): string[] {
+  const names = [...new Set(s.some.map((p) => (s.known?.[p] ? metSaid(L, s.known[p]!, now) : nameIn(L, p))))];
   return s.n > s.some.length ? [...names, L.t("bk.flaw.more", s.n - s.some.length)] : names;
 }
 
@@ -123,7 +129,7 @@ export const wholeInstead = (days: BackupDay[], on: BackupDay | undefined, bad: 
   on?.missing ? days.slice(days.indexOf(on) + 1).find((x) => !bad(x) && !x.missing && (x.without ?? 0) <= (on.without ?? 0)) : undefined;
 
 export interface FlawSaid {
-  id: "gone" | "lost" | "note" | "shut" | "kept" | "opens" | "unread" | "again" | "left" | "missing" | "older" | "came" | "ready" | "here" | "unknown" | "newer" | "skipped";
+  id: "gone" | "lost" | "note" | "shut" | "kept" | "opens" | "grows" | "unread" | "again" | "left" | "missing" | "older" | "came" | "ready" | "here" | "unknown" | "newer" | "skipped";
   title: string;
   how: string;
   /** Which ones: behind one tap. */
@@ -137,7 +143,7 @@ export interface FlawSaid {
 export function flawsSaid(L: Strings, x: (Flaws & { left?: Left }) | undefined, place: BackupPlace, f: WhyFacts, now = Date.now(), tried?: BackupView["again"]): FlawSaid[] {
   if (!x) return [];
   const out: FlawSaid[] = [];
-  const { gone, lost, note, kept, opens, again, skipped, unread, left, newer, here } = x;
+  const { gone, lost, note, kept, opens, grows, again, skipped, unread, left, newer, here } = x;
   const say = { whole: (iso: string) => (isNaN(Date.parse(iso)) ? "" : when(L, iso, now)), clock };
   const undeletable = L.t(place.kind === "bucket" ? "bk.flaw.kept.how.bucket" : "bk.flaw.kept.how", place.name);
   if (gone?.length) out.push({ id: "gone", loud: true, title: count(L, "bk.flaw.gone", gone.length, gone.length), how: count(L, "bk.flaw.gone.how", gone.length, place.name), names: gone.map((at) => cap(when(L, at, now))) });
@@ -152,6 +158,8 @@ export function flawsSaid(L: Strings, x: (Flaws & { left?: Left }) | undefined, 
   if (note) out.push({ id: "note", loud: true, title: L.t("bk.flaw.note"), how: L.t("bk.flaw.note.how", place.name) });
   if (kept) out.push({ id: "kept", loud: true, title: L.t("bk.flaw.kept"), how: undeletable });
   if (opens) out.push({ id: "opens", loud: true, title: L.t("bk.flaw.opens"), how: place.kind === "drive" ? L.t("bk.flaw.opens.drive", place.name) : undeletable });
+  // The two before say the same of the key, for more than room.
+  if (grows && !kept && !opens) out.push({ id: "grows", loud: false, title: L.t("bk.flaw.grows"), how: L.t("bk.flaw.grows.how", place.name) });
   if (unread) out.push({ id: "unread", loud: true, title: L.t("bk.flaw.unread", place.name), how: L.t("bk.flaw.unread.how", backupWhenIn(L, unread, now)) });
   const waits = (again?.files?.n ?? 0) + (again?.backups?.length ?? 0);
   if (waits) out.push({ id: "again", loud: false, title: count(L, "bk.flaw.wait", waits, waits), how: place.kind === "bucket" ? L.t("bk.flaw.wait.how.bucket", place.name) : count(L, "bk.flaw.wait.how", waits, place.name), names: [...(again!.backups ?? []).map((at) => L.t("bk.flaw.wait.day", backupWhenIn(L, at, now))), ...(again!.files?.n ? namesSaid(L, again!.files) : [])] });
@@ -237,7 +245,7 @@ export function passWrong(L: Strings, broke: BackupView["broke"], anew: boolean,
 
 /** Which field of the form a reason is about; undefined: it is about the place as a whole. */
 export function fieldOf(why: BackupWhy, kind: BackupPlace["kind"]): "address" | "bucket" | "region" | "key" | "folder" | undefined {
-  if (kind === "bucket") return why === "unreachable" || why === "bad_place" ? "address" : why === "no_bucket" ? "bucket" : why === "region" ? "region" : why === "key_refused" ? "key" : undefined;
+  if (kind === "bucket") return why === "unreachable" || why === "bad_place" ? "address" : why === "no_bucket" || why === "no_access" ? "bucket" : why === "region" ? "region" : why === "key_refused" || why === "read_only" ? "key" : undefined;
   if (kind === "folder") return why === "bad_place" || why === "not_there" || why === "not_allowed" ? "folder" : undefined;
   return undefined;
 }

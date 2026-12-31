@@ -125,7 +125,10 @@ test("every refusal says why", async () => {
   const s = bucketStore(at(f), KEY, quick);
   const says = async (status: number, code: string) => ((f.refuse = () => [status, code]), await why(s.put("p/1", new Uint8Array(3))));
   expect(await says(403, "SignatureDoesNotMatch")).toBe("key_refused");
-  expect(await says(403, "AccessDenied")).toBe("key_refused");
+  expect(await says(403, "InvalidAccessKeyId")).toBe("key_refused");
+  // A key that is known: it can't get in, or gets in and may not write.
+  expect(await says(403, "AccessDenied")).toBe("read_only");
+  expect([await why(s.list("m/")), await why(s.get("p/1")), await why(s.del("p/1"))]).toEqual(["no_access", "no_access", "no_access"]);
   expect(await says(403, "RequestTimeTooSkewed")).toBe("clock");
   expect(await says(404, "NoSuchBucket")).toBe("no_bucket");
   expect(await says(507, "XMinioStorageFull")).toBe("full");

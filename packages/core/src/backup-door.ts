@@ -55,6 +55,8 @@ const WORDS = {
       not_there: "找不到 {place}",
       disk: "那块硬盘没接上",
       key_refused: "{place} 不认这把钥匙了",
+      no_access: "那把钥匙进不了 {place} 了",
+      read_only: "那把钥匙不能往 {place} 里写了",
       no_bucket: "{place} 这个存储桶不在了",
       region: "{place} 这个存储桶的区域不对",
       full: "{place} 满了",
@@ -95,6 +97,8 @@ const WORDS = {
       not_there: "I can't find {place}",
       disk: "the disk isn't plugged in",
       key_refused: "{place} no longer takes the key",
+      no_access: "the key can't get into {place} any more",
+      read_only: "the key may no longer write in {place}",
       no_bucket: "the bucket {place} isn't there any more",
       region: "the bucket {place} is in another region",
       full: "{place} is full",
@@ -320,7 +324,7 @@ export function createBackupDoor(o: BackupDoorInput): BackupDoor {
     if (stands.up?.at === "here" || stands.look) lookUp(UP.page);
     const more = { ...(stands.up ? { up: stands.up } : {}), ...(running ? { going: running.going ?? { done: 0, size: 0 } } : {}), ...(wrong ? { trouble: { why: "clock_here" as const, since: s.last?.at ?? new Date(BUILT).toISOString() } } : s.trouble ? { trouble: { why: s.trouble.why, since: s.trouble.since, ...(s.trouble.days.length >= TOO_LONG ? { long: true } : {}) } } : stands.trouble ? { trouble: stands.trouble } : {}) };
     const offers = await places.offers();
-    const flaws = flawsOf(s, clock.now());
+    const flaws = flawsOf(s, clock.now(), dataDir);
     if (s.aside) Object.assign(said, { aside: s.aside });
     return { backup: stands.last ? { at: "on", place, last: stands.last, ...more, offers, ...(flaws ? { flaws } : {}) } : { at: "first", place, ...more, offers }, ...said };
   }

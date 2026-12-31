@@ -6,7 +6,6 @@ package views
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -692,7 +691,7 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 	}
 	again := func() { a.chooseAgain() }
 	if pg != "new.receiving" {
-		m.gotAt = time.Time{}
+		m.stood = stillness{}
 	}
 	switch pg {
 	case "new.wait":
@@ -757,12 +756,7 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		}
 		// Nothing new for a while is said: the place is off, or the network is.
 		line := "mv.new.receiving.line"
-		if m.gotAt.IsZero() || m.got != r.Got {
-			m.got, m.gotAt = r.Got, a.Now()
-		}
-		if left := moveStill - a.Now().Sub(m.gotAt); left > 0 {
-			c.After(left)
-		} else {
+		if a.stands(c, &m.stood, "in", r.Got) {
 			line = "mv.new.receiving.still"
 		}
 		return a.moveIn(c, st, title, a.L.T(line, moveSize(r.Got), moveSize(r.Size)), f, true)

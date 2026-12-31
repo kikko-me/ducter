@@ -32,6 +32,7 @@ import { canForget, emptyDigests, type Forget, wordsIn } from "./forget.ts";
 import { holesIn, LEFT_OUT, leftView, type Now, readLeft } from "./left-out.ts";
 import { SCHEMA_VERSION } from "./log.ts";
 import { machineId } from "./machine.ts";
+import { type Met, metIn, withKnown } from "./media-met.ts";
 import { type BundleItem, carried, newPassphrase, snapshotDb, someOf } from "./move-bundle.ts";
 import { syncFile, moveStand, putDurable, sendLock, writeDurable } from "./move-state.ts";
 import { thisComputer } from "./this-computer.ts";
@@ -89,10 +90,12 @@ export interface BackupStatus {
   tried?: string;
   /** So many bytes there are of no use to this home's own backups, and stay (`clear`). */
   aside?: number;
+  /** Which entry shows each file that `flaws` names (media-met.ts). */
+  met?: Met;
   /** Of which place all this is. */
   mark?: string;
   /** What the last one had to leave out or found. `lost` and `gone` are of the place, `kept` since when something forgotten is still there. */
-  flaws?: Pick<Flaws, "skipped" | "lost" | "opens" | "note"> & { newer?: Flaws["newer"]; since?: string; gone?: { at: string; found: string }[]; /** Backups that can't come back as the place is now. */ out?: string[]; kept?: string; again?: Flaws["again"]; /** What the place knows to be forgotten and this home has again (it was put back as it was before): when each was said, and the forgets themselves, for the person's own word. */ here?: { at: string[]; forgets: Forget[] }; /** No night has read its share back to the end since then. */ unread?: string; /** Most of what was backed up isn't on this computer any more, since that night. */ away?: Some & { at: string } };
+  flaws?: Pick<Flaws, "skipped" | "lost" | "opens" | "note" | "grows"> & { newer?: Flaws["newer"]; since?: string; gone?: { at: string; found: string }[]; /** Backups that can't come back as the place is now. */ out?: string[]; kept?: string; again?: Flaws["again"]; /** What the place knows to be forgotten and this home has again (it was put back as it was before): when each was said, and the forgets themselves, for the person's own word. */ here?: { at: string[]; forgets: Forget[] }; /** No night has read its share back to the end since then. */ unread?: string; /** Most of what was backed up isn't on this computer any more, since that night. */ away?: Some & { at: string } };
 }
 /** What there is to say, and what was said: each by the moment it began, so once. */
 export interface BackupSaid {
@@ -266,7 +269,7 @@ export interface EngineOpts {
 export function whyOf(e: unknown): BackupWhy {
   if (e instanceof PlaceError) return e.why;
   if (e instanceof NewerError) return "newer";
-  if (e instanceof StoreError) return e.why === "locked" ? "key_refused" : e.why;
+  if (e instanceof StoreError) return e.why === "locked" ? "no_access" : e.why;
   return noRoom(e) ? "no_space" : "failed";
 }
 export class PlaceError extends Error {
@@ -737,7 +740,10 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const open = openWhere(where, bucketKey(dataDir), { ...o, who: c.writer });
     // The one door by which anything goes from there. Of a drive's nothing does until this night's own is made and what has left was looked at.
     let leaves: Leaves = slow(c) ? { may: () => false, words: () => false } : ANYTHING;
-    const place: PieceStore = { ...open, del: async (n) => (leaves.may(n) ? open.del(n) : Promise.reject(new StoreError("locked", "nothing newer is known to have left this computer"))) };
+    /** Whether the key may delete there, by what the store said tonight. Its own lock is no refusal: that one ends. */
+    let clears: boolean | undefined;
+    const cleared = (is: Promise<void>) => is.then(() => void (clears ??= true), (e) => ((clears = e instanceof StoreError && e.why === "no_access" ? false : clears), Promise.reject(e)));
+    const place: PieceStore = { ...open, del: async (n) => (leaves.may(n) ? cleared(open.del(n)) : Promise.reject(new StoreError("locked", "nothing newer is known to have left this computer"))) };
     // A folder on this computer's own disk, or a drive's, has its time from this very clock.
     const theirs = ["bucket", "share"].includes(c.on.place.kind) && place.time ? () => place.time!() : undefined;
     if (!(await isClockRight(now, readStatus(dataDir).last?.at, { ...(o.built ? { built: o.built } : {}), ...(o.sure ? { sure: true } : {}), ...(theirs ? { other: theirs } : {}) }))) throw new PlaceError("clock_here");
@@ -760,7 +766,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
       if (!home()) throw new Stopped();
       await sleep();
     };
-    const later = (e: unknown) => e instanceof StoreError && (e.why === "locked" || e.why === "key_refused" || Boolean(e.one));
+    const later = (e: unknown) => e instanceof StoreError && (e.why === "locked" || e.why === "no_access" || e.why === "key_refused" || Boolean(e.one));
     const w: Work = { shelf, source, now, seen, rest, ...(o.pieceBytes ? { pieceBytes: o.pieceBytes } : {}), ...(o.said ? { said: o.said } : {}) };
     /** `counting`: its nights go by. `stays`: nothing newer has left yet, or nobody can see it. */
     let counting = false, stays = false;
@@ -797,7 +803,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const is: BackupStatus = { last, mark, tried: at, ...(status.aside ? { aside: status.aside } : {}), flaws: { ...status.flaws } };
     const flaws = is.flaws!;
     // Since a time that hasn't come yet, by a clock that ran ahead: nobody would hear of it until then.
-    for (const k of ["since", "kept", "opens", "unread", "note"] as const) if (flaws[k] && Date.parse(flaws[k]!) > now) flaws[k] = at;
+    for (const k of ["since", "kept", "opens", "unread", "note", "grows"] as const) if (flaws[k] && Date.parse(flaws[k]!) > now) flaws[k] = at;
     delete flaws.skipped;
     if (r.backup.skipped) (flaws.skipped = someOf(r.backup.skipped)), (flaws.since ??= at);
     else delete flaws.since;
@@ -862,6 +868,11 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const there = new Set([...shelf.lists.map((x) => x.b.at), ...shelf.damaged.map((x) => seen.made?.[x.name])]);
     flaws.gone = flaws.gone?.filter((x) => !there.has(x.at) && now - Date.parse(x.found) < 30 * 86_400_000);
     if (!flaws.gone?.length) delete flaws.gone;
+    if (clears === false) flaws.grows ??= at;
+    else if (clears) delete flaws.grows;
+    const met = metIn(dataDir, [...(flaws.lost?.some ?? []), ...(flaws.again?.files?.some ?? [])], status.met);
+    if (Object.keys(met).length) is.met = met;
+    else delete is.met;
     if (flaws.note && !(now - Date.parse(flaws.note) <= 30 * 86_400_000)) delete flaws.note;
     if (flaws.away && now - Date.parse(flaws.away.at) > 30 * 86_400_000) delete flaws.away;
     if (!Object.keys(flaws).length) delete is.flaws;
@@ -894,14 +905,16 @@ const placeNow = (dataDir: string): Now => ({ ...((m) => (m ? { mark: m } : {}))
 /** What this home is without, whatever becomes of its backups. Undefined: nothing to say. */
 export const leftHere = (dataDir: string, now: number): Left | undefined => ((l) => (Object.keys(l).some((k) => k !== "whole") ? l : undefined))(leftView(dataDir, placeNow(dataDir), now));
 /** As a screen has it. What was to be forgotten is said once it has taken longer than a damaged piece takes to go. */
-export function flawsOf(s: BackupStatus, now: number): Flaws | undefined {
+/** `dir`: this home, for what a person calls the files. */
+export function flawsOf(s: BackupStatus, now: number, dir?: string): Flaws | undefined {
+  const known = (x: Some) => (dir ? withKnown(dir, x, s.met) : x);
   const f = s.flaws ?? {};
   const long = (since: string | undefined) => (since && now - Date.parse(since) > (BAD_DAYS + 1) * 86_400_000 ? since : undefined);
   const [kept, opens] = [long(f.kept), long(f.opens)];
   // One night cut short is nothing: a laptop was closed. By the last backup, not by now: with none made there is other trouble to tell.
   const unread = f.unread && s.last && Date.parse(s.last.at) - Date.parse(f.unread) >= BAD_DAYS * 86_400_000 ? f.unread : undefined;
   const gone = [...new Set([...(f.gone ?? []).map((x) => x.at), ...(f.out ?? [])])].sort();
-  const out: Flaws = { ...(f.skipped ? { skipped: f.skipped } : {}), ...(f.lost ? { lost: f.lost } : {}), ...(gone.length ? { gone } : {}), ...(kept ? { kept } : {}), ...(opens ? { opens } : {}), ...(f.note ? { note: f.note } : {}), ...(f.again ? { again: f.again } : {}), ...(unread ? { unread } : {}), ...(f.newer ? { newer: f.newer } : {}), ...(f.here ? { here: { n: f.here.at.length, days: [...new Set(f.here.at.map((x) => x.slice(0, 10)))] } } : {}) };
+  const out: Flaws = { ...(f.skipped ? { skipped: f.skipped } : {}), ...(f.lost ? { lost: known(f.lost) } : {}), ...(gone.length ? { gone } : {}), ...(kept ? { kept } : {}), ...(opens ? { opens } : {}), ...(f.note ? { note: f.note } : {}), ...(f.again ? { again: { ...f.again, ...(f.again.files ? { files: known(f.again.files) } : {}) } } : {}), ...(f.grows ? { grows: f.grows } : {}), ...(unread ? { unread } : {}), ...(f.newer ? { newer: f.newer } : {}), ...(f.here ? { here: { n: f.here.at.length, days: [...new Set(f.here.at.map((x) => x.slice(0, 10)))] } } : {}) };
   return Object.keys(out).length ? out : undefined;
 }
 /** Seven days with a try in each, and none that worked. */

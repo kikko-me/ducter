@@ -10,7 +10,7 @@ import type { BackupWhy } from "@ducter/protocol/src/backup.ts";
 import type { Entry, PieceStore } from "./backup-pieces.ts";
 import { syncDir } from "./move-state.ts";
 
-export type StoreWhy = Extract<BackupWhy, "unreachable" | "not_there" | "key_refused" | "no_bucket" | "region" | "full" | "clock" | "not_allowed" | "failed"> /** It may not be deleted or written over yet (a bucket's own lock). */ | "locked";
+export type StoreWhy = Extract<BackupWhy, "unreachable" | "not_there" | "key_refused" | "no_access" | "read_only" | "no_bucket" | "region" | "full" | "clock" | "not_allowed" | "failed"> /** It may not be deleted or written over yet (a bucket's own lock). */ | "locked";
 export class StoreError extends Error {
   /** Only this name's trouble: the place gives others (`heard`). */
   one?: true;
@@ -306,6 +306,8 @@ function refusal(status: number, body: string, method: string): StoreError {
   if (/Quota|Full|InsufficientStorage|TooManyBytes|LimitExceeded|CapExceeded/i.test(code) || status === 507) return new StoreError("full", said);
   if (/Lock|Retention|Immutable|WORM/i.test(code) || (status === 409 && method !== "GET")) return new StoreError("locked", said);
   // R2 calls a key of the wrong length an invalid argument.
+  // Known, and not let in here. Whoever writes has listed the bucket before: that key reads.
+  if (status === 403 && !/^(InvalidAccessKeyId|SignatureDoesNotMatch|InvalidSecurity|InvalidToken|Unauthorized|NotSignedUp)$/.test(code)) return new StoreError(method === "PUT" ? "read_only" : "no_access", said);
   if (status === 401 || status === 403 || (code === "InvalidArgument" && /credential|access key/i.test(tag(body, "Message") ?? ""))) return new StoreError("key_refused", said);
   return new StoreError("failed", said);
 }

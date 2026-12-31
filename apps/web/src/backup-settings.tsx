@@ -7,6 +7,7 @@ import type { Backing, BackupPlace, BackupVerb, Look, PlacePick } from "@ducter/
 import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
+import { useStill } from "./still.ts";
 import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, PlaceTile, WhichOnes } from "./backup-places.tsx";
 import { addressOf, backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, waitsSaid, upSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
 import { BackRow, Btn, CodeToCopy, Fold, Notice, Toggle } from "./controls.tsx";
@@ -292,6 +293,7 @@ const DAYS = 7;
 /** One of the backups as a folder to look into: which one, on its way, where it is. */
 function LookIn({ look, broke }: { look?: Look; broke: Ended }) {
   const [all, setAll] = useState(false);
+  const still = useStill(look?.at === "opening" ? look.done : undefined);
   const { computer } = homeFacts();
   const list = () => void say({ do: "days" });
   const leave = () => (put({ ask: {} }), void say({ do: "close" }));
@@ -334,6 +336,7 @@ function LookIn({ look, broke }: { look?: Look; broke: Ended }) {
                 {!!look.size && <small>{t("bk.look.going", tidySize(look.done), tidySize(look.size))}</small>}
               </b>
               <Bar {...look} />
+              {still && <small>{t("bk.still")}</small>}
             </span>
           </div>
         </Group>
@@ -415,11 +418,12 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
   const f = homeFacts();
   const first = b.at === "first";
   const going = b.going;
+  const still = useStill(going?.size ? going.done : undefined);
   const bad = b.trouble;
   const here = hereSaid(A.L, b.place, f.computer);
   const why = bad && !going ? whySaid(A.L, bad.why, b.place, f) : undefined;
   // What only the form can put right: another key, or the region.
-  const inForm = b.place.kind === "bucket" && (bad?.why === "key_refused" || bad?.why === "region") ? bad.why : undefined;
+  const inForm = b.place.kind === "bucket" && (bad?.why === "key_refused" || bad?.why === "no_access" || bad?.why === "read_only" || bad?.why === "region") ? bad.why : undefined;
   const reform = () => put({ ask: { open: "bucket" }, fresh: false, form: { ...emptyForm(), address: addressOf(b.place.at), bucket: b.place.name, ...(inForm === "region" ? { region: "" } : {}) } });
   const clock = bad?.why === "clock_here"; // nothing has a date from it, and only the person's own word helps
   const now = (kind: "secondary" | "text", key: string) => <Btn kind={kind} size="sm" label={t(key)} busy={busy("now") || !!client?.making} onClick={() => void say({ do: "now" })} />;
@@ -438,6 +442,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
               {!!going?.size && <small>{t("bk.going", tidySize(going.done), tidySize(going.size))}</small>}
             </b>
             {going ? <Bar {...going} /> : line && <small>{line}</small>}
+            {still && <small>{t("bk.still")}</small>}
             {sent && (
               <small>
                 <Kept s={sent} />

@@ -12,7 +12,7 @@ const got = { at: "received", from: "Old", asOf: "", entries: 1 };
 const gone = { at: "gone", taken: true, since: "", address: "http://192.168.1.20:7777" };
 const place = { kind: "drive", app: "google_drive", name: "Google Drive", account: "ada@example.com", at: "/Users/ada/Google Drive" } as const;
 const places = [{ id: "a", kind: "drive", app: "google_drive", name: "Google Drive", account: "ada@example.com" }] as const;
-const ALL: MoveBroke[] = ["not_there", "key_refused", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place", "wrong_code", "unreachable", "broke_off", "damaged", "no_space", "older", "expired", "passphrase", "not_home_network", "other_runs", "tasks_lent", "failed"];
+const ALL: MoveBroke[] = ["not_there", "key_refused", "no_access", "read_only", "no_bucket", "full", "clock", "not_allowed", "newer", "nothing", "bad_place", "wrong_code", "unreachable", "broke_off", "damaged", "no_space", "older", "expired", "passphrase", "not_home_network", "other_runs", "tasks_lent", "failed"];
 
 describe("D1211 which screen a view is", () => {
   test("the new computer, state by state", () => {

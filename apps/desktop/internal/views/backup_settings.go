@@ -283,7 +283,7 @@ func (a *App) backupForm(c *ui.Context, st backup.State, s backupScreen) {
 			a.bucketHelp(c)
 		})
 	}
-	a.moveCard(c, "bk-form", true, func() { a.placeFields(c, kind, &b.form, why, place, send) })
+	a.moveCard(c, "bk-form", true, func() { a.placeFields(c, kind, &b.form, why, place, false, send) })
 	hint := ""
 	if b.fresh {
 		hint = a.L.T("bk.with.new.on")
@@ -566,6 +566,9 @@ func (a *App) backupGoing(c *ui.Context, title, key string, done, size float64) 
 		}
 		a.progressWide(c, "backup", a.L.T("bk.progress"), f)
 	})
+	if size > 0 && a.stands(c, &a.bk.stood, key, int64(done)) {
+		uiText(c.Key("bk-still"), keepClauses(a.L.T("bk.still"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+	}
 }
 
 // ---------- looking into one ----------
@@ -767,7 +770,7 @@ func (a *App) backupBad(c *ui.Context, st backup.State, bad *protocol.BackupTrou
 				return
 			}
 			// What only the form can put right: another key, or the region.
-			if label := map[string]string{"key_refused": "bk.rekey", "region": "bk.reregion"}[bad.Why]; label != "" && place.Kind == "bucket" {
+			if label := map[string]string{"key_refused": "bk.rekey", "no_access": "bk.rekey", "read_only": "bk.rekey", "region": "bk.reregion"}[bad.Why]; label != "" && place.Kind == "bucket" {
 				if a.button(c, a.L.T(label), btnSecondary, t.ControlSM, t.Surface) {
 					a.backupOpen("bucket", 1)
 					a.bk.fresh, a.bk.form = false, placeForm{address: addressOf(place.At), bucket: place.Name, asks: bad.Why == "region"}

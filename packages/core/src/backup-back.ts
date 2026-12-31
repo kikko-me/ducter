@@ -23,6 +23,7 @@ import { foundOf } from "./conv-find.ts";
 import { againOf, fillDigests, type Forget, forgetAgain, forgetsIn } from "./forget.ts";
 import { collapsed, holesIn, type LeftFile, type LeftHole, type LeftOut, leftView, readLeft, readyAgain, stillMissing, writePieces } from "./left-out.ts";
 import { bringWords, indexEvents, openLog, SCHEMA_VERSION } from "./log.ts";
+import { metIn, withKnown } from "./media-met.ts";
 import { type BundleReadInput, encryptSaved, finishReceived, freeBytes, isSafeRel, logFacts, noSuchName, RECEIVE_HEADROOM, SAVED_LATE, someOf } from "./move-bundle.ts";
 import { comingLock, comingOf, incomingOf, incomingStand, isNewHome, NOT_CARRIED, moveStand, sendLock, sweepComing, writeDurable, pidAlive, putDurable, syncFile, whatIs } from "./move-state.ts";
 import { PARTNERS_FILE } from "./partners.ts";
@@ -330,7 +331,7 @@ export async function bringBack(o: BringInput): Promise<Brought> {
     const facts = logFacts(join(staging, "ducter.db"));
     const { computer, os, partner, redo } = b.about;
     // Everything the backup was less than whole, and what of it couldn't be had now: this home is no more whole than that.
-    const record: LeftOut = { v: 1, since: new Date(now).toISOString(), files: got.left, missing, ...(got.older.length ? { older: got.older.map(({ since: _, ...x }) => x) } : {}), ...(lacksOf(b).damaged ? { damaged: true } : {}), places: { ...b.left?.places, [mark]: { name: o.at.place.name, at: o.at.place.at, key: idOf(master) } } };
+    const record: LeftOut = { v: 1, since: new Date(now).toISOString(), files: got.left, met: metIn(staging, [...new Set(got.left.map((x) => x.path))].slice(0, 5)), missing, ...(got.older.length ? { older: got.older.map(({ since: _, ...x }) => x) } : {}), ...(lacksOf(b).damaged ? { damaged: true } : {}), places: { ...b.left?.places, [mark]: { name: o.at.place.name, at: o.at.place.at, key: idOf(master) } } };
     const isn = (path: string): LeftFile => ({ path, part: b.files.find((f) => f.path === path)!, at: b.at, in: mark });
     const fin = finishReceived({ target, staging, about: { createdAt: b.at, from: { computer, os, partner }, left: b.about.left, log: facts, redo }, saved: [...saved.keys()], open: saved, left: record, isn, backup: true, taken, ...(o.move ? { move: o.move } : {}), ...(o.machine ? { machine: o.machine } : {}) });
     if (!fin.ok) return { ok: false, why: fin.error === "not_empty" ? "not_empty" : "failed" };
@@ -384,6 +385,8 @@ export async function openBackup(dataDir: string, o: EngineOpts & Pick<BringInpu
     if ("why" in got) return { ok: false, ...got };
     const made = staging;
     const others = await othersIn(at);
+    const without = got.left.map((x) => x.path).filter((x) => isOpen(x.endsWith("/") ? `${x}x` : x));
+    const lacks = ((s) => withKnown(made, s, metIn(made, s.some)))(someOf(without)); // while its Log is here
     disk(() => writeConversation(made, { name: b.about.partner, others }, o.lang ?? "en"));
     // Beside one that is there already, never into it.
     for (let n = 1; ; n++) {
@@ -391,11 +394,10 @@ export async function openBackup(dataDir: string, o: EngineOpts & Pick<BringInpu
       if (existsSync(to)) continue;
       disk(() => renameSync(made, to));
       staging = undefined;
-      const without = got.left.map((x) => x.path).filter((x) => isOpen(x.endsWith("/") ? `${x}x` : x));
       const shut = b.files.map((f) => f.path).filter((x) => !isOpen(x));
       const missing = got.missing.reduce((n, m) => n + m.entries, 0);
       const older = got.older.map((x) => x.path).filter(isOpen);
-      return { ok: true, at: to, of: b.at, ...(without.length ? { without: someOf(without) } : {}), ...(older.length ? { older: someOf(older) } : {}), ...(shut.length ? { shut: someOf(shut) } : {}), ...(missing ? { missing } : {}) };
+      return { ok: true, at: to, of: b.at, ...(without.length ? { without: lacks } : {}), ...(older.length ? { older: someOf(older) } : {}), ...(shut.length ? { shut: someOf(shut) } : {}), ...(missing ? { missing } : {}) };
     }
   } catch (e) {
     return { ok: false, why: e instanceof PlaceError ? e.why : why(e) };
@@ -448,7 +450,7 @@ function writeConversation(dir: string, first: { name: string; others: Awaited<R
       const id = partnerOfStream(r.stream);
       const body = JSON.parse(r.body);
       const said = !id || revised.has(r.seq) || r.kind === "subject_card" ? undefined : r.kind === "decision_resolved" ? answerOf(body, w) : foundOf({ read: () => [] }, { ...r, body } as never);
-      const sent = r.kind === "user_msg" ? ((body.media ?? []) as MediaRef[]).map((m) => `[${m.name ?? (m.type.startsWith("image/") ? w.picture : w.other)}]`) : [];
+      const sent = r.kind === "user_msg" ? ((body.media ?? []) as MediaRef[]).map((m) => `[${m.name ?? (m.type?.startsWith("image/") ? w.picture : w.other)}]`) : [];
       const text = [said?.text, ...sent].filter((x) => x?.trim()).join("\n");
       if (!said || !text) continue;
       const it = id === DEFAULT_PARTNER ? undefined : (first.others.get(id!) ?? {});

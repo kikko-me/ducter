@@ -353,7 +353,7 @@ var moveScenes = map[string]func(*App, *fakeDoor, *time.Time){
 	},
 	"receiving-still": func(a *App, d *fakeDoor, now *time.Time) {
 		d.arrive(move.Arriving{At: "receiving", Copy: true, Got: 412 << 20, Size: 1180 << 20}, nil)
-		a.mv.got, a.mv.gotAt = 412<<20, now.Add(-time.Minute)
+		a.mv.stood = stillness{"in", 412 << 20, now.Add(-time.Minute)}
 	},
 	"checking": func(a *App, d *fakeDoor, _ *time.Time) { d.arrive(move.Arriving{At: "checking"}, nil) },
 	"received": func(a *App, d *fakeDoor, _ *time.Time) {

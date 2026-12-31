@@ -1890,3 +1890,44 @@ test("another disk of the same name: not plugged in until it is chosen, and then
     if (to) swap(to, from);
   }
 });
+
+test("a key that may not delete: backups go on, it says once that the bucket only grows, and that ends when it may", async () => {
+  const data = home();
+  await passphrase(data, inBucket());
+  bucket!.refuse = (method) => (method === "DELETE" ? [403, "AccessDenied"] : undefined);
+  for (let day = 0; day < 12; day++) say(data, `day ${day}`), expect((await nightOf(data, day)).ok).toBe(true);
+  const since = flawsOf(readStatus(data), NIGHT0 + 12 * DAY)!.grows!;
+  expect(Date.parse(since)).toBeLessThan(NIGHT0 + 12 * DAY);
+  await nightOf(data, 12);
+  expect(flawsOf(readStatus(data), NIGHT0 + 13 * DAY)).toEqual({ grows: since });
+  bucket!.refuse = undefined;
+  for (let day = 13; day < 16; day++) say(data, `day ${day}`), await nightOf(data, day);
+  expect(flawsOf(readStatus(data), NIGHT0 + 16 * DAY)).toBeUndefined();
+});
+
+test("a picture that is missing is called what the person knows it by, and its name is in no file of ours", async () => {
+  const data = home();
+  const [named, bare, tasks, lost] = ["1", "2", "3", "4"].map((x) => x.repeat(64)) as [string, string, string, string];
+  const log = openLog({ path: join(data, "ducter.db"), persona: "p" });
+  const met = (stream: string, media: object[]) => log.append({ stream, origin: "user", kind: "user_msg", body: { text: "看", media } } as never) as { ts: string };
+  met("channel", [{ id: named, type: "image/jpeg", name: "厨房的新架子.jpg" }]);
+  met("channel", [{ id: bare, type: "image/png" }]);
+  met("task:t1", [{ id: tasks, thumb: { id: "5".repeat(64) } }]);
+  log.close();
+  const files = [`media/${named}.jpg`, `media/${bare}.png`, `media/${tasks}.mp4`, `media/${lost}.jpg`, `media/${named}.json`];
+  for (const f of files) writeFileSync(join(data, f), f);
+  const words = await passphrase(data, folder());
+  await nightOf(data, 0);
+  const of = (await listsOf(data))[0]!.b.files;
+  for (const f of files) writeFileSync(join(root(), of.find((x) => x.path === f)!.pieces[0]!), "rot"), rmSync(join(data, f));
+  const known = { [files[0]!]: { kind: "picture", at: expect.any(String), name: "厨房的新架子.jpg" }, [files[1]!]: { kind: "picture", at: expect.any(String) }, [files[2]!]: { kind: "video", at: expect.any(String), task: true }, [files[3]!]: { kind: "picture" }, [files[4]!]: { kind: "about", at: expect.any(String), name: "厨房的新架子.jpg" } };
+  const { data: other } = await back("other", folder(), words);
+  expect(leftView(other)!.without!.known).toEqual(known as never);
+  mkdirSync(join(dir, "opened"));
+  const o = await openBackup(data, { ...fast, id: (await daysHere(data, fast) as { backups: { id: string }[] }).backups[0]!.id, in: join(dir, "opened") });
+  expect((o as { without?: { known?: object } }).without?.known).toEqual(known as never);
+  for (const day of [1, 2, 3, 4]) await nightOf(data, day);
+  expect(flawsOf(readStatus(data), NIGHT0 + 4 * DAY, data)!.lost!.known).toEqual(known as never);
+  // It would outlive what the person has forgotten.
+  for (const at of [data, other]) for (const f of readdirSync(at)) if (f.endsWith(".json")) expect([f, readFileSync(join(at, f), "utf8").includes("厨房")]).toEqual([f, false]);
+});

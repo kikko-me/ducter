@@ -30,9 +30,10 @@ type BackupDoor interface {
 
 // backupState is what was opened and typed on the page: gone when it closes.
 type backupState struct {
-	open string // "", "places", "folder", "bucket", "look"
-	shut string // the ended try that was put away
-	form placeForm
+	stood stillness
+	open  string // "", "places", "folder", "bucket", "look"
+	shut  string // the ended try that was put away
+	form  placeForm
 	// anew: a new passphrase was asked for last, so what ended it is said where it was asked.
 	anew bool
 	// which ones: a flaw's names, opened.
@@ -278,6 +279,15 @@ type whySaid struct{ title, how string }
 // backupWhy is what is in the way and the one thing to do. picking: said while a place is being chosen, not
 // after a night's try.
 func (a *App) backupWhy(why string, place *protocol.BackupPlace, picking bool) whySaid {
+	when := "night"
+	if picking {
+		when = "pick"
+	}
+	return a.backupWhyAt(why, place, when)
+}
+
+// backupWhyAt is the same by when it is said: "night", "pick", or "read", as coming back asks less of a key than backing up.
+func (a *App) backupWhyAt(why string, place *protocol.BackupPlace, when string) whySaid {
 	has := func(k string) bool { return a.L.T(k) != k }
 	name, kind := a.L.T("bk.there"), "folder"
 	if place != nil {
@@ -286,10 +296,7 @@ func (a *App) backupWhy(why string, place *protocol.BackupPlace, picking bool) w
 	if !has("bk.why." + why) {
 		why = "failed"
 	}
-	when, sys := "night", "other"
-	if picking {
-		when = "pick"
-	}
+	sys := "other"
 	computer, mac := a.backupHome()
 	if mac {
 		sys = "mac"
@@ -330,10 +337,33 @@ func few(key string, n int) string {
 	return key
 }
 
+// metSaid is what came up in a conversation: by its own name, or by what it is, and when.
+func (a *App) metSaid(x protocol.Known) string {
+	what := x.Name
+	switch {
+	case what == "":
+		what = a.L.T("bk.met." + x.Kind)
+	case x.Kind == "about":
+		what = a.bkT("bk.met.about.of", what)
+	}
+	key := "bk.met.in"
+	switch {
+	case x.At == "":
+		return a.bkT("bk.met.bare", what)
+	case x.Task:
+		key = "bk.met.task"
+	}
+	return a.bkT(key, what, a.day(store.ParseTime(x.At)))
+}
+
 // namesSaid is names on demand: the first few, the sign-ins and cards as one, and how many more there are.
 func (a *App) namesSaid(s *protocol.Some) (out []string) {
 	for _, p := range s.Some {
-		if n := a.fileSaid(p); !slices.Contains(out, n) {
+		n := a.fileSaid(p)
+		if x, ok := s.Known[p]; ok {
+			n = a.metSaid(x)
+		}
+		if !slices.Contains(out, n) {
 			out = append(out, n)
 		}
 	}
@@ -467,6 +497,9 @@ func (a *App) flawsSaid(x *protocol.BackupFlaws, l *protocol.Left, place *protoc
 			opens = "bk.flaw.opens.drive"
 		}
 		out = append(out, flawSaid{id: "opens", title: a.L.T("bk.flaw.opens"), how: a.bkT(opens, place.Name), loud: true})
+	}
+	if x.Grows != "" && x.Kept == "" && x.Opens == "" { // the two before say the same of the key, for more than room
+		out = append(out, flawSaid{id: "grows", title: a.L.T("bk.flaw.grows"), how: a.bkT("bk.flaw.grows.how", place.Name)})
 	}
 	if x.Unread != "" {
 		out = append(out, flawSaid{id: "unread", title: a.bkT("bk.flaw.unread", place.Name), how: a.bkT("bk.flaw.unread.how", a.backupWhenIn(x.Unread)), loud: true})
@@ -735,11 +768,11 @@ func placeFieldOf(why, kind string) string {
 		switch why {
 		case "unreachable", "bad_place":
 			return "address"
-		case "no_bucket":
+		case "no_bucket", "no_access":
 			return "bucket"
 		case "region":
 			return "region"
-		case "key_refused":
+		case "key_refused", "read_only":
 			return "key"
 		}
 	case "folder":

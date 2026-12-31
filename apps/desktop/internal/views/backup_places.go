@@ -103,11 +103,15 @@ func (a *App) pickBackupFolder(title, button string, got func(string), typed fun
 
 // placeFields are the folder's one field, or the bucket's four; what was wrong with the last try stands under
 // its own field.
-func (a *App) placeFields(c *ui.Context, kind string, f *placeForm, why string, place *protocol.BackupPlace, submit func()) {
+func (a *App) placeFields(c *ui.Context, kind string, f *placeForm, why string, place *protocol.BackupPlace, reads bool, submit func()) {
 	home, mac := a.backupHome()
 	at, said := placeFieldOf(why, kind), ""
 	if at != "" {
-		w := a.backupWhy(why, place, true)
+		when := "pick"
+		if reads {
+			when = "read"
+		}
+		w := a.backupWhyAt(why, place, when)
 		said = a.bkT("bk.err", w.title, w.how)
 	}
 	wrong := func(field string) string {
@@ -129,7 +133,11 @@ func (a *App) placeFields(c *ui.Context, kind string, f *placeForm, why string, 
 	if f.wantsRegion(why) {
 		a.moveFieldNote(c, "bk-region", a.L.T("bk.region"), &f.region, "us-east-1", wrong("region"), a.L.T("bk.region.note"), false, submit)
 	}
-	a.moveFieldNote(c, "bk-id", "Access Key ID", &f.id, "", mark(wrong("key")), "", false, submit)
+	idWrong := ""
+	if why == "no_access" { // of the two, nobody knows which is the wrong one
+		idWrong = said
+	}
+	a.moveFieldNote(c, "bk-id", "Access Key ID", &f.id, "", mark(wrong("key")+idWrong), "", false, submit)
 	note := a.bkT("bk.secret.note", home)
 	if f.held != "" {
 		note = a.L.T("bk.secret.held")

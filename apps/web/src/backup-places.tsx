@@ -70,10 +70,10 @@ export function Places(p: { offers: PlaceOffer[]; onOffer: (o: PlaceOffer) => vo
 }
 
 /** The folder's one field, or the bucket's four. What was wrong with the last try stands under its own field. */
-export function PlaceFields({ kind, form, set, why, place }: { kind: "folder" | "bucket"; form: PlaceForm; set: (f: Partial<PlaceForm>) => void; why?: BackupWhy; place?: BackupPlace }) {
+export function PlaceFields({ kind, form, set, why, place, reads }: { kind: "folder" | "bucket"; form: PlaceForm; set: (f: Partial<PlaceForm>) => void; why?: BackupWhy; place?: BackupPlace; /** Only to come back from. */ reads?: boolean }) {
   const f = homeFacts();
   const at = why && fieldOf(why, kind);
-  const said = why ? whySaid(A.L, why, place, f, true) : undefined;
+  const said = why ? whySaid(A.L, why, place, f, reads ? "read" : true) : undefined;
   const err = (k: typeof at) => (at === k && said ? A.L.t("bk.err", said.title, said.how) : undefined);
   if (kind === "folder")
     return <GField id="bkp-folder" label={t("bk.folder.field")} secret={false} value={form.folder} placeholder={f.mac ? "/Volumes/Backup" : "/mnt/backup"} wrong={at === "folder"} err={err("folder")} note={t("bk.folder.note", f.computer)} onInput={(folder) => set({ folder })} />;
@@ -82,7 +82,7 @@ export function PlaceFields({ kind, form, set, why, place }: { kind: "folder" | 
       <GField id="bkp-address" label={t("bk.address")} secret={false} value={form.address} placeholder="https://…" wrong={at === "address"} err={err("address")} onInput={(address) => set({ address })} />
       <GField id="bkp-bucket" label={t("bk.bucket.field")} secret={false} value={form.bucket} placeholder="ducter-backup" wrong={at === "bucket"} err={err("bucket")} onInput={(bucket) => set({ bucket })} />
       {wantsRegion(form, why) && <GField id="bkp-region" label={t("bk.region")} secret={false} value={form.region ?? ""} placeholder="us-east-1" wrong={at === "region"} err={err("region")} note={t("bk.region.note")} onInput={(region) => set({ region })} />}
-      <GField id="bkp-id" label="Access Key ID" secret={false} value={form.id} placeholder="" wrong={at === "key"} onInput={(id) => set({ id })} />
+      <GField id="bkp-id" label="Access Key ID" secret={false} value={form.id} placeholder="" wrong={at === "key" || why === "no_access"} onInput={(id) => set({ id })} />
       <GField id="bkp-secret" label="Secret Access Key" value={form.secret} placeholder="" wrong={at === "key"} err={err("key")} note={form.held ? t("bk.secret.held") : t("bk.secret.note", f.computer)} onInput={(secret) => set({ secret })} />
     </>
   );

@@ -58,7 +58,7 @@ export interface BackupCtx {
   job?: StartJob;
 }
 
-const WHYS = new Set<BackupWhy>(["unreachable", "not_there", "key_refused", "no_bucket", "region", "full", "clock", "clock_here", "too_many_keys", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "key_gone", "key_shut", "settings_shut", "no_space", "not_up", "failed"]);
+const WHYS = new Set<BackupWhy>(["unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "region", "full", "clock", "clock_here", "too_many_keys", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "key_gone", "key_shut", "settings_shut", "no_space", "not_up", "failed"]);
 export const whyWords = (why: string, place: string, t: T) => t(`backup.why.${WHYS.has(why as BackupWhy) ? why : "failed"}` as MsgKey, { place });
 
 /** The key for one of them, or for more. */
@@ -328,7 +328,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       const now = standing(dataDir, s, readConfig(dataDir), Date.now());
       const trouble = s.trouble ?? now.trouble;
       const going = running ? await door() : undefined;
-      const flaws = flawsOf(s, Date.now());
+      const flaws = flawsOf(s, Date.now(), dataDir);
       const lacks = leftHere(dataDir, Date.now());
       const left = () => {
         if (lacks) for (const x of [...leftOf(lacks, t), ...nextOf(lacks, on?.place.name, t)]) print(x);
@@ -361,6 +361,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       if (flaws?.lost) print(t("backup.flaw.lost", { n: String(flaws.lost.n), names: namesOf(flaws.lost, t), place: on.place.name }));
       if (flaws?.gone) print(t("backup.flaw.gone", { times: flaws.gone.map(local).join(", "), place: on.place.name }));
       if (flaws?.again) print(t(on.place.kind === "bucket" ? "backup.flaw.again.bucket" : "backup.flaw.again", { n: String((flaws.again.files?.n ?? 0) + (flaws.again.backups?.length ?? 0)), place: on.place.name }));
+      if (flaws?.grows && !flaws.kept && !flaws.opens) print(t("backup.flaw.grows", { place: on.place.name }));
       if (flaws?.unread) print(t("backup.flaw.unread", { time: local(flaws.unread), place: on.place.name }));
       left();
       if (flaws?.newer) print(t("backup.flaw.newer", { time: local(flaws.newer.at), of: local(flaws.newer.of), place: on.place.name }));
@@ -519,7 +520,9 @@ export function local(iso: string): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 const nameIn = (path: string, t: T) => (path === "ducter.db" ? t("backup.small") : path.startsWith("saved/") ? t("backup.saved") : path);
-const namesOf = (s: Some, t: T) => `${[...new Set(s.some.map((x) => nameIn(x, t)))].join(", ")}${s.n > s.some.length ? ", …" : ""}`;
+/** Its path as well: whoever looks here may go and find it. */
+const metIn = (x: string, s: Some, t: T) => ((k) => (k?.name && k.kind !== "about" ? `${k.name} (${x})` : k?.at ? `${t(`backup.met.${k.kind}`)} ${local(k.at)} (${x})` : nameIn(x, t)))(s.known?.[x]);
+const namesOf = (s: Some, t: T) => `${[...new Set(s.some.map((x) => metIn(x, s, t)))].join(", ")}${s.n > s.some.length ? ", …" : ""}`;
 const nameOf = (pick: PlacePick, words: string[]) => ("bucket" in pick ? pick.bucket.bucket : words.join(" "));
 
 /** The words after `to` or `restore`: an address and a bucket, a folder, or a place by its name. */
