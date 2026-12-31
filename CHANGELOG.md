@@ -13,7 +13,8 @@ en: See a wrong number in a change? Fix it right there
 - The edit goes into the task's own working copy. The task isn't interrupted, and keeps it when it goes on.
 - If the task was writing in the same file, both are kept. On the same line, you see both and choose.
 - Undo is right under the line. What you typed and didn't save waits for you, also after you quit.
-- The end of the page says when no tests have run since your edit, or when it isn't in the open pull request yet.
+- The end of the page says when the task hasn't checked your edit yet, or when it isn't in the open pull request.
+- Merging never drops your edit silently. If it isn't saved, or not in the pull request yet, Ducter says so first.
 
 ## 0.1.385 - 2027-01-01
 

@@ -1146,3 +1146,106 @@ describe("a tap that can't be kept waiting for ever, or by the wrong one", () =>
     expect(readFileSync(join(p.repoPath, "a.txt"), "utf8")).toBe("the person's edit\n");
   });
 });
+
+// ---------- D1285: what the person wrote in the change themselves, and every way it is merged ----------
+
+describe.each(["home", "worker"] as const)("their own edit, saved in a task's working copy on the %s", (on) => {
+  const start = async (over: Record<string, any> = {}) => {
+    const hub = gitHub(over);
+    const clock = new FakeClock(Date.now());
+    const p = repo();
+    sh(p.worktree, "push", "-q", "origin", "ducter/fix");
+    const b = await boot(p, { on, clock, gh: ghScript(), ...(on === "home" ? { homeGh: hub.run } : { workerGh: hub.run }) });
+    let n = 0;
+    /** Line 1 of b.txt, as their page sends it. */
+    const edit = async (text: string) => {
+      const id = `w${++n}`;
+      b.ws.send(JSON.stringify({ t: "wb", id, taskId: "t1", req: { op: "edit", path: "b.txt", was: readFileSync(join(p.worktree, "b.txt"), "utf8"), from: 1, to: 1, text, id: `e${n}` } }));
+      return b.until(() => b.frames.find((f): f is Extract<ServerFrame, { t: "wb" }> => f.t === "wb" && f.id === id));
+    };
+    const pushed = () => (sh(p.worktree, "commit", "-qam", "their edit"), sh(p.worktree, "push", "-q", "origin", "ducter/fix"));
+    return { ...b, ...hub, p, clock, edit, pushed };
+  };
+
+  test("Merge into main and Open draft PR take it along", async () => {
+    const { p, tap, edit } = await start();
+    expect(await edit("mine")).toMatchObject({ ok: true });
+    expect(await tap("open_pr")).toMatchObject({ ok: true });
+    expect(sh(p.origin, "show", "ducter/fix:b.txt")).toBe("mine");
+    expect(await edit("mine too")).toMatchObject({ ok: true });
+    expect(await tap("merge")).toMatchObject({ ok: true });
+    expect(sh(p.repoPath, "show", "main:b.txt")).toBe("mine too");
+  });
+
+  test("an open PR it isn't in is not merged: said, with both ways on; in it, or left out by their word, it goes", async () => {
+    const a = await start();
+    seen(a.core);
+    await a.edit("mine");
+    const no = await a.tap("merge_pr", SAW);
+    expect([no.ok, a.calls, a.g.state]).toEqual([false, [], "OPEN"]);
+    expect(no.refusal).toEqual({ code: "edit_out", facts: { pr: "me/repo#7", files: ["b.txt"] }, ways: [{ do: "ask" }, { do: "act", action: "merge_pr", how: "as_is", head: "h1", base: "main" }] });
+    a.pushed();
+    expect(await a.tap("merge_pr", SAW)).toMatchObject({ ok: true, ref: "c".repeat(40) });
+  });
+
+  test("without it: the merge they chose goes on, also when it has to wait; the next edit is asked about anew", async () => {
+    const a = await start(BUSY);
+    seen(a.core);
+    await a.edit("mine");
+    expect((await a.tap("merge_pr", { how: "when_ready", ...SAW })).refusal?.code).toBe("edit_out");
+    a.clock.advance(1000);
+    expect(await a.tap("merge_pr", { how: "as_is", ...SAW })).toMatchObject({ ok: true, waiting: true });
+    a.clock.advance(60_000);
+    await Bun.sleep(100);
+    expect(card(a.core).merge?.state).toBe("waiting");
+    await a.edit("mine again");
+    Object.assign(a.g, GREEN);
+    a.clock.advance(60_000);
+    await a.until(() => card(a.core).merge?.state === "stopped" || undefined);
+    expect(card(a.core).merge).toMatchObject({ state: "stopped", refusal: { code: "edit_out", facts: { files: ["b.txt"] } } });
+    expect(a.calls).toEqual([]);
+    expect((await a.tap("merge_pr", SAW)).refusal?.code).toBe("edit_out");
+    a.clock.advance(1000);
+    expect(await a.tap("merge_pr", { how: "as_is", ...SAW })).toMatchObject({ ok: true, ref: "c".repeat(40) });
+  });
+
+  test("while it is being merged nothing more is saved into it, and what was being saved goes along", async () => {
+    const a = await start();
+    writeFileSync(join(a.p.repoPath, ".git/hooks/pre-commit"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
+    const first = a.edit("mine");
+    const merging = a.tap("merge");
+    expect(await first).toMatchObject({ ok: true });
+    await Bun.sleep(400);
+    expect(await a.edit("too late")).toMatchObject({ ok: false, error: "merging" });
+    expect(await merging).toMatchObject({ ok: true });
+    expect(sh(a.p.repoPath, "show", "main:b.txt")).toBe("mine");
+  });
+
+  test("their edit is told against the commit they merge, whatever this copy last heard of the branch", async () => {
+    const a = await start();
+    const was = sh(a.p.worktree, "rev-parse", "HEAD");
+    await a.edit("mine");
+    a.pushed();
+    // GitHub's branch was put back to before their edit: this copy still thinks it is there.
+    a.g.head = was;
+    seen(a.core, { head: was, base: "main" });
+    expect((await a.tap("merge_pr", { head: was, base: "main" })).refusal?.code).toBe("edit_out");
+    expect(a.calls).toEqual([]);
+  });
+});
+
+test("their edit on a computer that can't be reached: a merge says it can't tell, and what was undone or let go holds nothing", async () => {
+  const hub = gitHub();
+  const p = repo();
+  sh(p.worktree, "push", "-q", "origin", "ducter/fix");
+  const b = await boot(p, { on: "worker", homeGh: hub.run });
+  seen(b.core);
+  const wb = async (id: string, req: object) => (b.ws.send(JSON.stringify({ t: "wb", id, taskId: "t1", req })), b.until(() => b.frames.find((f): f is Extract<ServerFrame, { t: "wb" }> => f.t === "wb" && f.id === id)));
+  await wb("w1", { op: "edit", path: "b.txt", was: "b\n", from: 1, to: 1, text: "mine", id: "e1" });
+  b.away();
+  const no = await b.tap("merge_pr", SAW);
+  expect(no.refusal).toEqual({ code: "edit_unsure", facts: { pr: "me/repo#7", device: "vps-2" }, ways: [{ do: "act", action: "merge_pr" }, { do: "act", action: "merge_pr", how: "as_is", head: "h1", base: "main" }] });
+  expect(hub.calls).toEqual([]);
+  await wb("w2", { op: "edit_done", id: "e1" });
+  expect(await b.tap("merge_pr", SAW)).toMatchObject({ ok: true });
+});

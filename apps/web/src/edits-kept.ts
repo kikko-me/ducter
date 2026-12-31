@@ -111,3 +111,8 @@ export function keepEdits(all: ReadonlyMap<string, LineEdit[]>, s: Kv | undefine
     else s?.removeItem(KEY);
   } catch {}
 }
+
+/** What is typed and not saved, by task. */
+export const drafts = readEdits();
+/** The files of a task where something is typed and not saved. */
+export const unsavedEdits = (id: string): string[] => [...new Set((drafts.get(id) ?? []).filter(typed).map((e) => e.path))];

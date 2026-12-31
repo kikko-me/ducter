@@ -202,9 +202,8 @@ func (a *App) runFinished(c *ui.Context, k string, f finishedCard) {
 	case "remove":
 		a.PutAway(c, f)
 	case "merge", "open_pr":
-		if task := a.S.Task(f.openID); task != nil {
-			task.Acting = k
-			a.TaskAction(f.openID, k)
+		if a.S.Task(f.openID) != nil {
+			a.integrate(f.openID, k, "")
 		}
 	}
 }

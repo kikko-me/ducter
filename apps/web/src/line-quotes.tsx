@@ -154,10 +154,7 @@ export function CodeRows({ task, path, rows, html, file, among, since }: { task:
   };
   const typeAt = (q: LineDraft, r?: [number, number]) =>
     canType && r && q.lines.side === "new" && editable(rows, r[0], r[1])
-      ? () => {
-          if (!q.note?.trim()) A.removeLines(task.id, q.id);
-          type(r[0], r[1]);
-        }
+      ? () => void type(r[0], r[1])
       : undefined;
 
   const quote = (from: number, to: number, extend = false) => {

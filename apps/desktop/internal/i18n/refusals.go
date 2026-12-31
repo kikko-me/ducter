@@ -24,6 +24,7 @@ type refusalList struct{ Sep, More string }
 var refusalWords = func() (w struct {
 	Say, Way, Ask, Stands map[string]map[string]string
 	List                  map[string]refusalList
+	WayOf                 map[string]string `json:"way_of"` // what a way is called for one refusal
 }) {
 	if err := json.Unmarshal(refusalsJSON, &w); err != nil {
 		panic(err) // embedded: a test's failure, never a person's
@@ -111,6 +112,9 @@ func (s *Strings) RefusalWays(r *protocol.Refusal) []LabelledWay {
 			key = "merge_this"
 		case w.Do == "act":
 			key = "again"
+		}
+		if own := refusalWords.WayOf[r.Code+" "+w.Do]; own != "" {
+			key = own
 		}
 		if l := words[key]; l != "" {
 			out = append(out, LabelledWay{w, l})

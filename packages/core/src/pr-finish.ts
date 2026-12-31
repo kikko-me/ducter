@@ -209,6 +209,8 @@ export interface PrFinishDeps {
   from: (taskId: string) => readonly string[];
   /** The person's words that may hold it, or only those since then; held: they tapped Not now. */
   own: (a: PrNames, tasks: readonly string[], since?: string) => Promise<{ lines: string; held: boolean; cut?: true }>;
+  /** The person edited something in a task's copy of it themselves, and it isn't in it at that commit, or that can't be told (D1285). */
+  edited?: (pr: string, head: string, tasks: readonly string[]) => Promise<boolean>;
   judge: () => FinishJudge | undefined;
   approve: (pr: string) => Promise<string | undefined>;
   /** again: it was tried since then, and may stand there already. */
@@ -231,6 +233,7 @@ export const FINISH_WHY: Record<FinishWhy, string> = {
   cut: "there is more to read for it (its discussion, the tasks' reports, the repository's rules, the workflows a merge starts) than fits one reading", auto: "GitHub is set to merge it by itself", way: "how this repository merges the user's pull requests isn't plain", conflict: "it conflicts with its base", failing: "a check failed",
   unchecked: "a check is missing, or none really ran", blocked: "GitHub blocks the merge", not_reviewed: "no other task that was given it to review passed this very commit", held: "something the user or somebody else said to Ducter may mean it should wait", not_now: "the user tapped Not now on a question about it", asks_first: "the user wants to be asked about it first", asks: "somebody asks to wait or for a change",
   unproven: "the copies the tasks worked in don't show who made its commits, so whether the review is independent can't be told",
+  edited: "the user edited a line of it themselves in the task's working copy, and that isn't in the pull request yet, or it can't be told",
   named: "the repository's rules want a person's approval", ships: "merging it may release or deploy something", refused: "the repository's bot didn't take the approval", failed: "what Ducter tried on GitHub didn't go through", taken_back: "Ducter took its approval back",
   reviewing: "{who} was given it and hasn't said what came of it", unsaid: "{who} was given it and ended without saying what came of it",
   checks: "its checks are still running", pushed: "it was pushed to a moment ago", moved: "something changed while it was read", bot: "it is approved and its bot has it",
@@ -244,7 +247,7 @@ const clipName = (s: string) => ((c) => (c.length > 60 ? `${c.slice(0, 59).join(
 /** The events that can change what is known about a pull request. */
 const HEARD: ReadonlySet<LogEvent["kind"]> = new Set(["user_msg", "bridge_msg", "report", "checkpoint", "decision", "decision_resolved", "task_open", "task_event", "task_state", "handoff", "commits_made", "owned_news"]);
 /** The reasons that Ducter's own words can change; every other one changes on GitHub. */
-const BY_WORDS: ReadonlySet<FinishWhy> = new Set(["not_reviewed", "objects", "held", "not_now", "asks_first", "unsaid", "unproven", "reviewing", "question", "cut", "unanswered", "moved"]);
+const BY_WORDS: ReadonlySet<FinishWhy> = new Set(["not_reviewed", "objects", "held", "not_now", "asks_first", "unsaid", "unproven", "reviewing", "question", "cut", "unanswered", "moved", "edited"]);
 const HOLDS: ReadonlySet<FinishWhy | undefined> = new Set(["held", "not_now", "asks_first"]);
 
 /** What Ducter knows of one open pull request between two looks. */
@@ -420,6 +423,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     const own = await o.own({ ...f, pr }, [...r.parts]);
     if (own.held) return { why: "not_now" };
     if (own.cut) return { why: "cut" };
+    if (await o.edited?.(pr, f.head, [...r.parts])) return { why: "edited" };
     const questions = o.questions?.(pr, [...r.parts]) ?? [];
     const prompt = finishPrompt(withoutOurs(f, undefined, undefined), review, own.lines, questions, how.ran);
     return prompt.length > TEXT_MAX ? { why: "cut" } : { f, way: how, review, questions, prompt };

@@ -307,7 +307,9 @@ async function edit(ctx: WbCtx, req: Extract<WbRequest, { op: "edit" | "edit_loo
     const there = some(now.slice(at.from - 1, Math.max(at.from - 1, at.to)));
     const typed = req.text === null ? [] : linesOf(bare(req.text));
     const said = { op: "edit" as const, path: rel, version: versionOf(f.bytes), text: f.text, from: at.from, to: Math.max(at.from - 1, at.to) };
-    const out = !write && !at.hit && (req as { out?: boolean }).out && (await notOnBranch(ctx, root, rel, f.text, at.from, at.to)) ? { out: true as const } : {};
+    const look = req as Extract<WbRequest, { op: "edit_look" }>;
+    const off = !write && !at.hit && look.out ? await notOnBranch(ctx, root, rel, f.text, at.from, at.to, look.head) : false;
+    const out = off ? { out: true as const } : off === undefined ? { unsure: true as const } : {};
     if (at.hit) {
       const yours = some([...was.slice(at.whole[0] - 1, from - 1), ...typed, ...was.slice(to, at.whole[1])]);
       // The same words from both, or it was saved and the answer never came: it is there.
@@ -334,19 +336,20 @@ async function edit(ctx: WbCtx, req: Extract<WbRequest, { op: "edit" | "edit_loo
   }
 }
 
-/** Whether the pull request's branch, as last pushed, has these lines otherwise. Unknown: nothing is said. */
-async function notOnBranch(ctx: WbCtx, root: string, path: string, text: string, from: number, to: number): Promise<boolean> {
+/** Whether the pull request has these lines otherwise: at `head` when this copy has that commit, else its branch as last pushed. Undefined: it can't be told. */
+async function notOnBranch(ctx: WbCtx, root: string, path: string, text: string, from: number, to: number, head?: string): Promise<boolean | undefined> {
   const p = ctx.place;
-  if (p.kind !== "repo" || !p.branch) return false;
+  if (p.kind !== "repo" || !p.branch) return undefined;
   const known = async (r: string) => (await git(root, ["rev-parse", "--verify", "-q", "--end-of-options", r])).ok;
-  let ref = `refs/remotes/origin/${p.branch}`;
-  if (!(await known(ref))) {
+  const at = head && /^[0-9a-f]{40,64}$/.test(head) && (await known(`${head}^{commit}`)) ? head : undefined;
+  let ref = at ?? `refs/remotes/origin/${p.branch}`;
+  if (!at && !(await known(ref))) {
     // Under another name there; the branch it started from is not it.
     const up = await git(root, ["rev-parse", "--abbrev-ref", "@{upstream}"]);
     ref = up.ok ? up.out.trim() : "";
-    if (!ref || ref === p.baseBranch || ref.endsWith(`/${p.baseBranch}`)) return false;
+    if (!ref || ref === p.baseBranch || ref.endsWith(`/${p.baseBranch}`)) return undefined;
   }
-  const there = await git(root, ["show", `${ref}:./${path}`]);
+  const there = await git(root, ["show", `${ref}:./${path}`], true);
   return !there.ok || (await placeLines(text, there.out, from, Math.max(from, to))).hit;
 }
 

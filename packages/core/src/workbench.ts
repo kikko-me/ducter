@@ -37,11 +37,11 @@ export function saidSims(events: LogEvent[]): boolean {
   return false;
 }
 
-export function createWbFrames(o: { log: LogStore; /** D1285: its changes were asked for: what kept it from merging may be settled by now. */ looked?: (taskId: string) => void; runner: () => Runner | undefined; /** What they saw of a task's change (seen.ts). */ seen?: Seen; /** What they wrote in it themselves (edits.ts), and what the home knows beside it: a pull request is open; when the task last said how it stands. */ edits?: Edits; standing?: (taskId: string) => { pr: boolean; repo: boolean; saidAt: () => string | undefined } | undefined; previews?: Previews; exclude: () => number[]; /** D1159: the worker a task works on. */ device?: (taskId: string) => { id: string; name: string } | undefined }): WbFrames {
+export function createWbFrames(o: { log: LogStore; /** D1285: its changes were asked for: what kept it from merging may be settled by now. */ looked?: (taskId: string) => void; runner: () => Runner | undefined; /** Its pull request is being merged at this moment: an edit would be left out of it. */ merging?: (taskId: string) => boolean; /** What they saw of a task's change (seen.ts). */ seen?: Seen; /** What they wrote in it themselves (edits.ts), and what the home knows beside it: a pull request is open; when the task last said how it stands. */ edits?: Edits; standing?: (taskId: string) => { pr: boolean; repo: boolean; saidAt: () => string | undefined } | undefined; previews?: Previews; exclude: () => number[]; /** D1159: the worker a task works on. */ device?: (taskId: string) => { id: string; name: string } | undefined }): WbFrames {
   const said = (taskId: string) => saidPorts(o.log.read({ stream: `task:${taskId}`, limit: 600 }));
   const fail = (e: unknown) => {
     const code = (e as { code?: unknown })?.code;
-    const known: WbError[] = ["outside", "missing", "conflict", "too_big", "binary", "not_text", "offline", "busy", "unsupported", "failed"];
+    const known: WbError[] = ["outside", "missing", "conflict", "too_big", "binary", "not_text", "offline", "busy", "merging", "unsupported", "failed"];
     return { ok: false as const, error: (known.includes(code as WbError) ? code : "failed") as WbError, ...((e as Error)?.message && (e as Error).message !== code ? { message: String((e as Error).message).slice(0, 200) } : {}) };
   };
   return {
@@ -88,6 +88,7 @@ export function createWbFrames(o: { log: LogStore; /** D1285: its changes were a
           return { ok: true, answer: { ...a, ...(look ? { look } : {}), ...(edits.length ? { edits } : {}), ...(unchecked ? { unchecked: true as const } : {}) } };
         }
         if (req?.op === "edit") {
+          if (o.merging?.(taskId)) return { ok: false, error: "merging" };
           const a = (await r.workbench(taskId, req, {})) as Extract<WbAnswer, { op: "edit" }>;
           if (a.saved) await o.edits?.saved(taskId, req, a, lookAt);
           return { ok: true, answer: a };

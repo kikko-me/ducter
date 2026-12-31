@@ -166,3 +166,25 @@ describe("what Merge offers on an open PR (D1159)", () => {
     expect(b.unsure).toBeUndefined();
   });
 });
+
+test("a merge or a PR never goes without what is typed and not saved: said first, with the way to it and the way on", async () => {
+  const { drafts } = await import("../src/edits-kept.ts");
+  for (const [action, how, code] of [["merge", undefined, "edit_unsaved"], ["open_pr", undefined, "edit_unsaved_pr"], ["merge_pr", "when_ready", "edit_unsaved"]] as const) {
+    const { A, task } = await setup("en", action === "merge_pr" ? [pr()] : undefined);
+    drafts.set("t1", [{ id: "e1", path: "src/a.ts", from: 3, to: 3, before: "7", text: "30", shut: true }]);
+    A.taskAction("t1", action, how);
+    expect([sent, task.acting, task.acted?.refusal?.code]).toEqual([[], undefined, code]);
+    const said = await lines(task);
+    expect(said.words.join(" ")).toContain("src/a.ts");
+    expect(said.words.slice(-2)).toEqual(["Go and save it", "Go on without it"]);
+    said.press("Go on without it");
+    expect(sent).toHaveLength(1);
+    // The home hears what was asked for, never that a saved edit may be left out.
+    expect([sent[0].action, sent[0].how]).toEqual([action, how]);
+    drafts.set("t1", [{ id: "e1", path: "src/a.ts", from: 3, to: 3, before: "7", text: "7" }]);
+    const again = await setup("en", action === "merge_pr" ? [pr()] : undefined);
+    again.A.taskAction("t1", action, how);
+    expect(sent).toHaveLength(1);
+    drafts.delete("t1");
+  }
+});

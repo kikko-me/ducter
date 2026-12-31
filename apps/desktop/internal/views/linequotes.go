@@ -635,9 +635,6 @@ func (a *App) lineNote(c *ui.Context, task *store.Task, q *lineDraft, n int, gro
 		if a.lines.open == q.ID && q.Lines.Side == "new" && a.canEdit(task) {
 			if from, to := lineRow(rows, q.Lines.From), lineRow(rows, q.Lines.To); from >= 0 && to >= from {
 				if _, _, _, ok := editableRows(rows, from, to); ok && a.button(c, a.L.T("edit.open"), btnText, t.ControlSM, ground) {
-					if strings.TrimSpace(q.Note) == "" {
-						a.dropLineQuote(task.ID, q)
-					}
 					a.openEdit(task, q.Lines.Path, rows, from, to)
 				}
 			}

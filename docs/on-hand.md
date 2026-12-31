@@ -403,8 +403,10 @@ its note. Type, then **Save** (**⌘Enter**), or **Esc** to close; what you type
 goes into the task's own working copy and stays with its work. The task isn't interrupted; it hears about
 your edit on its next turn and keeps it. If it changed other lines of the file meanwhile, both are kept. If it
 changed the same line, you see both and choose **Use its** or **Use mine**. **Undo** stays under the line until you
-leave the page. After an edit, the end of the page reminds you that no tests have run since, with **Have it
-run them**; if a pull request is already open, **Add to the PR** puts your edit there too.
+leave the page. After an edit, the end of the page says when the task hasn't checked it yet, with
+**Have it run the tests**; if a pull request is already open, **Add to the PR** puts your edit there too. A merge
+takes your saved edit along. Where it can't, because it isn't in the open pull request or isn't saved, Ducter
+says so first and you choose.
 
 **Continue in your terminal.** For a task done by Claude Code or Codex, choose **Continue in your
 terminal** in its **⋯** menu, then **Hand it to me**. Ducter closes its side first, usually within

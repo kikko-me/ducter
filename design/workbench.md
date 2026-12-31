@@ -275,10 +275,19 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   没保存 / Not saved, with 接着改 / Keep editing, also after a restart (the words, never the file, and nothing that
   looks like a key). A computer, or Ducter itself, out of reach is said in the box at once; no answer in 45 seconds is
   said as not knowing.
-- **What was checked is not what will be merged.** The end says 你改过之后还没跑过测试 / No tests have run since your
-  edit, with 让它跑一遍 / Have it run them, until the task has worked on it again. Merge isn't blocked. A pull
-  request already open doesn't hold the edit: 你改的只在工作副本里，还没进 PR, with 放进 PR, which goes through the task
-  and its usual permissions. Each is their own words to the task, on their press only.
+- **What was checked is not what will be merged.** The end says 你改过之后，还没让它检查过 / It hasn't checked your
+  edit yet, with 让它跑一遍测试 / Have it run the tests, until the task has worked on it again. Whether tests ran is
+  not known, so it isn't said. Merge isn't blocked. A pull request already open doesn't hold the edit:
+  你改的只在工作副本里，还没进 PR, with 放进 PR, which goes through the task and its usual permissions. Each is their
+  own words to the task, on their press only.
+- **No merge leaves their edit behind in silence.** Merge into main and Open draft PR commit what is in the working
+  copy, theirs too; nothing can be saved into it while that goes on. Merge on an open pull request merges what GitHub
+  has: with an edit that isn't in it, it is refused, saying in one line that putting it in is a new commit and the
+  checks run again, with 放进 PR and 不带它，继续 / Go on without it. It is told against the commit they would merge.
+  A merge that waits stops for an edit saved after they asked for it; Ducter's own finishing of their pull requests
+  leaves it to them. Out of reach, or not to be told: that is said, and nothing is merged until they say so.
+  With something still 没保存, all three say it first: 去保存 / Go and save it, or 不带它，继续. Only this device knows
+  what is typed on it.
 - A computer with an older Ducter, a file over 1 MB: no E; 查看完整文件 / See the whole file still has its editor.
 - Built in `runner/src/workbench.ts` (`edit`, `placeLines`), `core/src/edits.ts` (what stands, `<home>/edits/<task>/`),
   `line-edit.tsx`, `changesedit.go`.

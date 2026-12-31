@@ -183,6 +183,8 @@ for (const [what, change, why] of later)
 
 test("their own words: held by a Not now; more of them than fits one reading is said as that", async () => {
   expect(await boot({ own: () => ({ lines: "", held: true }) }).take()).toEqual({ why: "not_now" });
+  // D1285: a line they edited themselves isn't in it: never finished without it.
+  expect(await boot({ edited: async () => true }).take()).toEqual({ why: "edited" });
   expect(await boot({ own: () => ({ lines: "x".repeat(500_000), held: false }) }).take()).toEqual({ why: "cut" });
   // New words of theirs are read again, though GitHub is the same.
   let lines = "- merge it";

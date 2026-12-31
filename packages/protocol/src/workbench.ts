@@ -94,7 +94,7 @@ export type WbRequest =
   // id: the client's own word for this edit; undo: it puts back what that edit replaced.
   | { op: "edit"; path: string; was: string; from: number; to: number; text: string | null; id?: string; undo?: true }
   // The same, only looked at. out: whether the pull request's branch has those lines, too.
-  | { op: "edit_look"; path: string; was: string; from: number; to: number; text: string | null; out?: boolean }
+  | { op: "edit_look"; path: string; was: string; from: number; to: number; text: string | null; out?: boolean; /** The commit GitHub has: told against that one, where this copy knows it. */ head?: string }
   // The task wrote over it, and that is fine with them.
   | { op: "edit_done"; id: string }
   // Puts one file back as its base has it (repo: the merge base; a folder: D142's per-file undo).
@@ -141,7 +141,7 @@ export type WbAnswer =
   | { op: "write"; path: string; version: string }
   // saved: it is in the file. Else, of an edit, `now` is what the task wrote on the same lines (from..to), and nothing was
   // written; `yours` is theirs for just those lines. text: the whole file as it is.
-  | { op: "edit"; path: string; version: string; text: string; from: number; to: number; saved?: true; now?: string | null; yours?: string | null; /** Not on the pull request's branch. */ out?: true }
+  | { op: "edit"; path: string; version: string; text: string; from: number; to: number; saved?: true; now?: string | null; yours?: string | null; /** Not on the pull request's branch. */ out?: true; /** That couldn't be told. */ unsure?: true }
   | { op: "edit_done"; id: string }
   | { op: "changes"; /** Its computer can take an edit in place. */ editable?: true; /** What they wrote in it themselves. */ edits?: WbEdit[]; /** They edited code after the task last said how it stands. */ unchecked?: true; kind: "repo" | "folder" | "none"; base?: string; /** D1285: in the order to read them; an older computer sends them by path, without `alike`. */ files: WbChange[]; more: number; alike?: import("./read-order.ts").WbAlike[]; /** Only when they looked before. */ look?: WbLook }
   | { op: "diff"; path: string; patch: string; binary?: boolean; truncated?: boolean; /** The version it leads to. */ version?: string; /** It is against what they saw (`since`), not the base. */ since?: true }
@@ -203,7 +203,7 @@ export function simsSaid(text: string): boolean {
 export const appProject = (names: string[]): boolean => names.some((n) => /\.(xcodeproj|xcworkspace)$/i.test(n) || n === "ios");
 
 /** Why a workbench op was refused (the client says it in words). */
-export type WbError = "outside" | "missing" | "conflict" | "too_big" | "binary" | "not_text" | "offline" | "busy" | "unsupported" | "failed";
+export type WbError = "outside" | "missing" | "conflict" | "too_big" | "binary" | "not_text" | "offline" | "busy" | /** Its work is being merged at this moment. */ "merging" | "unsupported" | "failed";
 
 /** Caps: what a read shows, what a write takes, how many entries a folder lists. */
 export const WB_READ_CAP = 1024 * 1024;

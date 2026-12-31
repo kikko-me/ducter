@@ -1,5 +1,6 @@
 // The phone app's state and actions (the views read it and call these). One store, one socket.
 import type { TabTo } from "./desk-model.ts";
+import { unsavedEdits } from "./edits-kept.ts";
 import { ACT_WAIT_MS, Acts } from "./acts.ts";
 import { onWbFrame } from "./workbench-ask.ts";
 import { askFilesAgain, onFileOpenFrame } from "./filelink-ask.ts";
@@ -5549,8 +5550,28 @@ class AppState {
     this.taskActionKey(`task:${id}:end`, id, "end"); // D715 (tapnow): its own id and busy
   }
 
-  taskAction(id: string, action: "interrupt" | "drop" | "reopen" | "merge" | "open_pr" | "merge_pr", how?: ActHow, saw?: { pr?: string; head?: string; base?: string }) {
+  /** What was asked of a task and waits for their word about it. */
+  private heldForEdits = new Map<string, () => void>();
+  /** They go on without what they typed and didn't save. */
+  goOnUnsaved(id: string) {
+    this.heldForEdits.get(id)?.();
+  }
+
+  taskAction(id: string, action: "interrupt" | "drop" | "reopen" | "merge" | "open_pr" | "merge_pr", how?: ActHow, saw?: { pr?: string; head?: string; base?: string }, unsaved = false) {
     const t = this.S.tasks.get(id);
+    if (t && how !== "stop" && (action === "merge" || action === "open_pr" || action === "merge_pr")) {
+      // D1285: it would go without what they typed and didn't save: said first, nothing asked of anyone.
+      const files = unsaved ? [] : unsavedEdits(id);
+      if (files.length) {
+        const refusal: Refusal = { code: action === "open_pr" ? "edit_unsaved_pr" : "edit_unsaved", facts: { files }, ways: [{ do: "changes" }, { do: "act", action, how: "as_is" }] };
+        this.heldForEdits.set(id, () => this.taskAction(id, action, how, saw, true));
+        const message = refusalSaid(refusal, this.L.locale) ?? "";
+        t.acted = { action, ok: false, message, refusal };
+        this.actionRefused({ t: "action_result", taskId: id, action, ok: false, message, refusal });
+        return this.changed();
+      }
+      this.heldForEdits.delete(id);
+    }
     if (t && (action === "merge" || action === "open_pr" || action === "merge_pr")) (t.acting = how === "stop" ? undefined : action), (t.acted = undefined);
     // D1159: the PR the tap was made on, never another the task opened since, and the commit and base
     // they saw it at: what a refusal's words said (saw), else what the card shows. Anything else there now is refused.

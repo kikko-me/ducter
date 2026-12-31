@@ -28,18 +28,21 @@ const PASSING = new Set(["github_unreachable", "pr_unread", "pr_unsure", "pr_unr
 const MAYBE = new Set(["pr_unread_after", "pr_lost"]);
 
 type Body = Bodies["pr_merge"];
+type Refused = ReturnType<typeof refuse>;
 interface Wait extends MergeOn { taskId: string; pr: string; since: string; head: string; base: string; blind: number; asked?: boolean }
 /** How far a merge got, of whatever holds it. */
 const onOf = (x: MergeOn): MergeOn => ({ ...(x.queued ? { queued: true } : {}), ...(x.ours ? { ours: true } : {}), ...(x.updating ? { updating: true } : {}) });
 
 export interface PrMerges {
+  /** A merge of its pull request is under way at this moment. */
+  busy(taskId: string): boolean;
   act(taskId: string, a: { pr?: string; how?: string; head?: string; base?: string }): Promise<PrMerged>;
   /** One look at every waiting merge now (tests; the timer otherwise). */
   look(): Promise<void>;
   stop(): void;
 }
 
-export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: Clock; gh?: GhHere; link?: (device: string) => WorkerLink | undefined; onMerged?: () => void }): PrMerges {
+export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: Clock; gh?: GhHere; link?: (device: string) => WorkerLink | undefined; onMerged?: () => void; /** D1285: what they edited in the working copy themselves after `since` that isn't in the pull request (edits.ts). */ leftOut?: (taskId: string, head: string | undefined, since: number) => Promise<{ files: string[]; unsure?: true }> }): PrMerges {
   const { log, tasks, clock } = o;
   const waits = new Map<string, Wait>(); // pr -> its wait
   /** Stopped while in GitHub's merge queue and not known to be out of it: pr -> its last word. */
@@ -51,6 +54,19 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
   /** The task whose tap is under way on a PR. */
   const trying = new Map<string, string>();
   const iso = () => new Date(clock.now()).toISOString();
+  /** Up to when they said to merge a PR without what they edited, and how the merge asked about then was to go. */
+  const without = new Map<string, number>();
+  const askedHow = new Map<string, "when_ready" | "ready">();
+  /** Theirs is never left behind in silence: an edit of their own that isn't in the PR stops the merge, with both ways on. */
+  async function leftOut(taskId: string, pr: string, at: { head?: string; base?: string }, since: number): Promise<Refused | undefined> {
+    const l = await o.leftOut?.(taskId, at.head, Math.max(since, without.get(pr) ?? 0));
+    if (!l?.files.length && !l?.unsure) return undefined;
+    const covers = at.head && at.base ? { head: at.head, base: at.base } : {};
+    const anyway = { do: "act" as const, action: "merge_pr" as const, how: "as_is" as const, ...covers };
+    if (l.files.length) return refuse("edit_out", { pr, files: l.files }, [{ do: "ask" }, anyway]);
+    const link = linkOf(taskId)?.link;
+    return link && !link.online() ? refuse("edit_unsure", { pr, device: link.name }, [{ do: "act", action: "merge_pr" }, anyway]) : refuse("edit_untold", { pr }, [{ do: "ask" }, anyway]);
+  }
   let stopped = false;
   let timer: unknown;
 
@@ -163,7 +179,7 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
   }
 
   async function act(taskId: string, a: { pr?: string; how?: string; head?: string; base?: string }): Promise<PrMerged> {
-    const how = MERGE_HOWS.find((h) => h === a.how);
+    let how = MERGE_HOWS.find((h) => h === a.how);
     if (how === "stop") return stopWaiting(taskId, a.pr);
     const theirs = (tasks.get(taskId)?.prs ?? []).filter((p) => p.state === "open" && !p.letGo);
     // Only a PR of this task's own, whatever a client names.
@@ -177,12 +193,21 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
       if (!still()) return { ok: true, stopped: true, message: `Ducter no longer waits to merge ${pr}.` };
       // Tapped again in the queue: whose doing that was is known from the wait.
       const had = waits.get(pr);
+      const began = clock.now();
+      if (how === "as_is") without.set(pr, began), (how = askedHow.get(pr));
+      askedHow.delete(pr);
       trying.set(pr, taskId);
+      const no = await leftOut(taskId, pr, a, 0).catch((err) => (trying.delete(pr), Promise.reject(err)));
+      if (no) {
+        trying.delete(pr);
+        if (how === "when_ready" || how === "ready") askedHow.set(pr, how);
+        return no;
+      }
       const r = await run(taskId, { pr, ...(how ? { how } : {}), ...(a.head && a.base ? { head: a.head, base: a.base } : {}), ...(had?.ours ? { ours: true } : {}) }, still).finally(() => trying.delete(pr));
       if (r.ref) merged(taskId, pr, r);
       else if (r.ok && r.waiting && still()) {
         takeOver(pr, taskId);
-        note({ taskId, pr, state: "waiting", since: iso(), ...r.waiting });
+        note({ taskId, pr, state: "waiting", since: new Date(began).toISOString(), ...r.waiting });
       } else if (r.ok && r.waiting) {
         // Stopped while GitHub was putting it in the queue: taken out again.
         if (r.waiting.ours) end({ taskId, pr, ...r.waiting });
@@ -201,6 +226,10 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
     };
     if (over()) return end(w);
     if (clock.now() - Date.parse(w.since) > MERGE_WAIT_DAYS * 86_400_000) return end(w, refuse("pr_waited", { pr: w.pr, days: MERGE_WAIT_DAYS }, [{ do: "act", action: "merge_pr", how: "when_ready", head: w.head, base: w.base }]).refusal);
+    // Edited since they asked for it: it isn't in what they asked to merge. Where that can't be told, the next look may tell.
+    const no = await leftOut(w.taskId, w.pr, w, Date.parse(w.since));
+    if (stopped || !there()) return;
+    if (no) return no.refusal.code === "edit_unsure" ? undefined : end(w, no.refusal);
     const r = await run(w.taskId, { pr: w.pr, how: "when_ready", head: w.head, base: w.base, ...onOf(w), ...(w.asked ? { asked: true } : {}) }, () => !stopped && there() && !over());
     if (stopped) return;
     if (r.ref) return merged(w.taskId, w.pr, r);
@@ -225,7 +254,8 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
     for (const w of [...waits.values()]) {
       if (stopped) return;
       if (turns.has(w.pr) || waits.get(w.pr) !== w) continue;
-      await alone(w.pr, () => lookAt(w)).catch((err) => console.warn(`[merge] ${w.pr}: ${(err as Error).message}`));
+      trying.set(w.pr, w.taskId);
+      await alone(w.pr, () => lookAt(w).finally(() => trying.delete(w.pr))).catch((err) => console.warn(`[merge] ${w.pr}: ${(err as Error).message}`));
     }
   }
   function arm() {
@@ -238,6 +268,7 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
   // Ducter stopped before GitHub's queue let go of these.
   for (const pr of leaving.keys()) leave(pr);
   return {
+    busy: (taskId) => [...trying.values()].includes(taskId),
     act,
     look,
     stop() {

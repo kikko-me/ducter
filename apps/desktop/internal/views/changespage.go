@@ -58,6 +58,8 @@ type filePicture struct {
 
 type changesPage struct {
 	scroll ui.ScrollState
+	said   bool // the end says why a merge didn't go
+	toEnd  int  // frames left to follow the end as those words come under its buttons
 	view   ui.Rect
 	seq    int // how many times the changes were read
 	files  map[string]*fileDiff

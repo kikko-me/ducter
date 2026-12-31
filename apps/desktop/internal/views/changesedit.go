@@ -62,6 +62,18 @@ type editsState struct {
 	saved map[string][]*savedEdit
 	tall  map[string]float32 // how tall each is, by its key
 	next  int
+	held  map[string]func() // what was asked of a task and waits for their word about what isn't saved
+}
+
+// unsaved are the files of a task where something was typed and isn't saved.
+func (s *editsState) unsaved(id string) []any {
+	var out []any
+	for _, e := range s.by[id] {
+		if e.typed() && !slices.Contains(out, any(e.path)) {
+			out = append(out, e.path)
+		}
+	}
+	return out
 }
 
 func (s *editsState) openIn(id, file string) bool {
@@ -77,6 +89,14 @@ func (s *editsState) set(id string, list []*lineEdit) {
 		return
 	}
 	s.by[id] = list
+}
+
+// dropEdit: it is saved, or thrown away. What stopped a merge for it is over with it.
+func (a *App) dropEdit(id string, e *lineEdit) {
+	a.edits.drop(id, e)
+	if t := a.S.Task(id); t != nil && t.Acted != nil && t.Acted.Refusal != nil && strings.HasPrefix(t.Acted.Refusal.Code, "edit_unsaved") && len(a.edits.unsaved(id)) == 0 {
+		t.Acted = nil
+	}
 }
 
 func (s *editsState) drop(id string, e *lineEdit) {
@@ -190,7 +210,7 @@ func (a *App) canEdit(task *store.Task) bool {
 
 func (a *App) editWrong(code string) string {
 	switch code {
-	case "offline", "missing", "too_big", "binary", "busy":
+	case "offline", "missing", "too_big", "binary", "busy", "merging":
 		return a.L.T("edit.err." + code)
 	case "unsupported":
 		return a.L.T("wb.err.unsupported")
@@ -237,13 +257,46 @@ func (a *App) openEdit(task *store.Task, file string, rows []protocol.PatchLine,
 		a.shutEdits(id, nil)
 		e := &lineEdit{id: a.edits.newID(a.Now()), path: file, from: from, to: to, was: ans.Text, before: text, text: text, atA: from, atB: to, focus: true}
 		a.edits.set(id, append(a.edits.by[id], e))
-		a.lines.open = ""
+		a.dropEmptyNote(id, e)
 	})
 }
 
 func (a *App) reopenEdit(id string, e *lineEdit) {
 	a.shutEdits(id, e)
-	e.shut, e.focus, a.lines.open = false, true, ""
+	e.shut, e.focus = false, true
+	a.dropEmptyNote(id, e)
+}
+
+// dropEmptyNote: a note on those lines that says nothing goes as they are
+// opened to type in; one with words stays.
+func (a *App) dropEmptyNote(id string, e *lineEdit) {
+	a.lines.open = ""
+	for _, q := range slices.Clone(a.lines.by[id]) {
+		if strings.TrimSpace(q.Note) == "" && q.Lines.Path == e.path && q.Lines.Side == "new" && q.Lines.From <= e.atB && q.Lines.To >= e.atA {
+			a.dropLineQuote(id, q)
+		}
+	}
+}
+
+// goUnsaved opens what was typed and isn't saved, where it stands.
+func (a *App) goUnsaved(task *store.Task) {
+	for _, e := range a.edits.by[task.ID] {
+		if !e.typed() {
+			continue
+		}
+		if a.Route != RouteTask || a.TaskID != task.ID {
+			a.OpenTask(task.ID)
+		}
+		b := a.benchOf(task.ID)
+		if !a.benchShown(task) || a.bench.tab != "changes" {
+			a.benchShow(task, "changes")
+		}
+		a.reopenEdit(task.ID, e)
+		if b.changes != nil {
+			b.page.reveal(b.changes, e.path, &protocol.QuoteLines{Path: e.path, Side: "new", From: e.atA, To: e.atB})
+		}
+		return
+	}
 }
 
 func (a *App) shutEdits(id string, but *lineEdit) {
@@ -260,7 +313,7 @@ func (a *App) closeEdit(id string, e *lineEdit) {
 	if e.typed() {
 		e.shut, e.lookedOnce = true, false
 	} else {
-		a.edits.drop(id, e)
+		a.dropEdit(id, e)
 	}
 	p := &a.benchOf(id).page
 	if f := p.files[e.path]; f != nil {
@@ -360,7 +413,7 @@ func (a *App) saveEdit(task *store.Task, e *lineEdit, over *protocol.WbAnswer) {
 			a.stillSeen(id, e.path, ans.Version)
 		}
 		a.readChangeThen(id, e.path, func() {
-			a.edits.drop(id, e)
+			a.dropEdit(id, e)
 			if a.edits.saved == nil {
 				a.edits.saved = map[string][]*savedEdit{}
 			}
@@ -689,7 +742,7 @@ func (a *App) editBox(c *ui.Context, task *store.Task, e *lineEdit) {
 			said = "edit.clash.n"
 		}
 		a.editBoth(c, a.L.T(said), k.Now.Text, k.Yours.Text, true, e.saving, e.err, func() {
-			a.edits.drop(id, e)
+			a.dropEdit(id, e)
 			a.editKeysBack(id, e.path, k.From)
 			a.benchLoad(task)
 		}, func() { a.saveEdit(task, e, k) })
@@ -821,7 +874,7 @@ func (a *App) editOver(c *ui.Context, task *store.Task, e protocol.WbEdit) {
 // editSays is one line under a line of code: what is so, and what can be done about it.
 func (a *App) editSays(c *ui.Context, key string, children func()) {
 	t := a.T
-	ui.Row(c.Key(key)).MinHeight(40).Gap(t.S2).Padding(0, t.S3, 0, editEdge).AlignItems(ui.Center).MinWidth(0).FillWidth().Children(children)
+	ui.Row(c.Key(key)).MinHeight(40).Gap(t.S2).Padding(t.S2, t.S3, t.S2, editEdge).AlignItems(ui.Center).MinWidth(0).FillWidth().Children(children)
 }
 
 // editUnsaved is typed and not saved: said under its line until it is.
@@ -841,7 +894,7 @@ func (a *App) editUnsaved(c *ui.Context, task *store.Task, e *lineEdit, ground u
 			a.reopenEdit(task.ID, e)
 		}
 		if a.iconButtonTip(c, "edit-drop", a.L.T("edit.drop"), a.L.T("edit.drop"), 24, btnText, drawCrossSmall) {
-			a.edits.drop(task.ID, e)
+			a.dropEdit(task.ID, e)
 		}
 	})
 }

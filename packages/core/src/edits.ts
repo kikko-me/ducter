@@ -24,6 +24,8 @@ export interface Edits {
   saved(taskId: string, req: EditReq, a: Edited, look: Look): Promise<void>;
   /** Their lines as they stand now; pr: a pull request is open, so whether each is in it is told, too. */
   standing(taskId: string, look: Look, pr: boolean): Promise<WbEdit[]>;
+  /** Their edits, saved after `since`, that the pull request (at `head`, when it is known) doesn't have: in which files, or that it can't be told. */
+  leftOut(taskId: string, look: Look, head: string | undefined, since: number): Promise<{ files: string[]; unsure?: true }>;
   done(taskId: string, id: string): Promise<void>;
   /** When they last edited code there. */
   lastCode(taskId: string): number | undefined;
@@ -141,6 +143,26 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
           }
         }
         return out;
+      }),
+    leftOut: (id, look, head, since) =>
+      inTurn(id, async () => {
+        const files = new Set<string>();
+        let unsure = false;
+        for (const e of load(id)) {
+          if (!(Date.parse(e.at) > since)) continue;
+          const was = text(id, e.base);
+          if (was === undefined) continue;
+          try {
+            const a = await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text, out: true, ...(head ? { head } : {}) });
+            // Written over by the task: its page says so, with both, and theirs isn't in the file to be left behind.
+            if (a.now !== undefined) continue;
+            if (a.out) files.add(e.path);
+            else if (a.unsure) unsure = true;
+          } catch (err) {
+            if ((err as { code?: string }).code !== "missing") unsure = true;
+          }
+        }
+        return { files: [...files], ...(unsure ? { unsure } : {}) };
       }),
     done: (id, key) =>
       inTurn(id, async () => {

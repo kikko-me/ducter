@@ -21,6 +21,11 @@ function repo(name: string, branch: string, before: Record<string, string>, afte
   return dir;
 }
 
+/** Its work is committed, and is what a pull request on GitHub has. */
+export function pushed(dir: string, branch: string): void {
+  for (const a of [["add", "-A"], ["commit", "-qm", "work"], ["update-ref", `refs/remotes/origin/${branch}`, "HEAD"]]) Bun.spawnSync(["git", "-c", "user.name=demo", "-c", "user.email=demo@example.invalid", ...a], { cwd: dir });
+}
+
 /** 3 files. The mistake: a deleted note is kept 30 hours, not the 30 days asked for (src/notes/trash.ts, KEEP). */
 export const trash = () =>
   repo(

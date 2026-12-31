@@ -143,7 +143,8 @@ test("whether the pull request's branch has it is read from that branch", async 
   place = { kind: "repo", repoPath: root, worktree: root, branch: "ducter/t", baseBranch: "main" } as Place;
   const look = (was: string, text: string) => run({ op: "edit_look", path: "a.ts", was, from: 5, to: 5, text, out: true });
   const a = await edit(TEN, 5, 5, "five");
-  expect((await look(a.text, "five")).out).toBeUndefined(); // never pushed: nothing is known
+  expect(await look(a.text, "five")).toMatchObject({ unsure: true }); // never pushed: it can't be told
+  expect((await look(a.text, "five")).out).toBeUndefined();
   g("update-ref", "refs/remotes/origin/ducter/t", "main");
   expect((await look(a.text, "five")).out).toBe(true);
   g("commit", "-qam", "more"), g("update-ref", "refs/remotes/origin/ducter/t", "HEAD");
@@ -151,4 +152,26 @@ test("whether the pull request's branch has it is read from that branch", async 
   // The task's own unsent work elsewhere in the file is not this line's.
   file(file().replace("9\n", "nine\n"));
   expect((await look(a.text, "five")).out).toBeUndefined();
+  // The commit GitHub has says it, whatever this copy last heard of the branch; one it doesn't have says nothing.
+  const at = (r: string) => g("rev-parse", r).stdout.toString().trim();
+  const there = (head: string) => run({ op: "edit_look", path: "a.ts", was: a.text, from: 5, to: 5, text: "five", out: true, head });
+  expect((await there(at("main"))).out).toBe(true);
+  expect(await there(at("HEAD"))).not.toHaveProperty("out");
+  expect((await there("f".repeat(40))).out).toBeUndefined();
+});
+
+test("its first and its last line are in the pull request when they are, blanks at either end too", async () => {
+  const g = (...a: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.email=t@t", "-c", "user.name=t", ...a]);
+  file("\n  1\n2\n3\n\n");
+  g("init", "-q", "-b", "main"), g("add", "a.ts"), g("commit", "-qm", "init"), g("switch", "-qc", "ducter/t");
+  place = { kind: "repo", repoPath: root, worktree: root, branch: "ducter/t", baseBranch: "main" } as Place;
+  for (const [n, text] of [[2, "  one"], [4, "three"]] as const) {
+    const a = await edit(file(), n, n, text);
+    const look = () => run({ op: "edit_look", path: "a.ts", was: a.text, from: n, to: n, text, out: true });
+    g("update-ref", "refs/remotes/origin/ducter/t", "HEAD");
+    expect((await look()).out).toBe(true);
+    g("commit", "-qam", "more"), g("update-ref", "refs/remotes/origin/ducter/t", "HEAD");
+    expect(await look()).not.toHaveProperty("out");
+    expect(await look()).not.toHaveProperty("unsure");
+  }
 });

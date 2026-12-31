@@ -222,6 +222,83 @@
       }
     },
     {
+      "_": "their own edit isn't in the PR: its ask has a name of its own",
+      "refusal": {
+        "code": "edit_out",
+        "facts": {
+          "pr": "me/repo#7",
+          "files": [
+            "b.txt"
+          ]
+        },
+        "ways": [
+          {
+            "do": "ask"
+          },
+          {
+            "do": "act",
+            "action": "merge_pr",
+            "how": "as_is",
+            "head": "h1",
+            "base": "main"
+          }
+        ]
+      },
+      "zh": {
+        "said": "你直接改的 b.txt 还没进 me/repo#7，所以没合。放进去是一个新提交，检查会重新跑。",
+        "ask": "我在 b.txt 里直接改了几处。放进 me/repo#7。",
+        "ways": [
+          "放进 PR",
+          "不带它，继续"
+        ]
+      },
+      "en": {
+        "said": "Your own edit isn't in me/repo#7 yet, so it wasn't merged: b.txt. Adding it is a new commit, so the checks run again.",
+        "ask": "I edited these files myself: b.txt. Put those edits into me/repo#7.",
+        "ways": [
+          "Add to the PR",
+          "Go on without it"
+        ]
+      }
+    },
+    {
+      "_": "typed and not saved",
+      "refusal": {
+        "code": "edit_unsaved",
+        "facts": {
+          "files": [
+            "b.txt"
+          ]
+        },
+        "ways": [
+          {
+            "do": "changes"
+          },
+          {
+            "do": "act",
+            "action": "merge",
+            "how": "as_is"
+          }
+        ]
+      },
+      "zh": {
+        "said": "你在 b.txt 里写的还没保存，这样合不会带上它。",
+        "ask": "",
+        "ways": [
+          "去保存",
+          "不带它，继续"
+        ]
+      },
+      "en": {
+        "said": "What you typed in b.txt isn't saved, so this merge would go without it.",
+        "ask": "",
+        "ways": [
+          "Go and save it",
+          "Go on without it"
+        ]
+      }
+    },
+    {
       "_": "put down",
       "refusal": {
         "code": "task_dropped",

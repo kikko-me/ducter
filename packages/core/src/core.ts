@@ -10,6 +10,7 @@ import { actAs, actingPersona } from "./acting.ts";
 import { createAlways, type Always } from "./always.ts";
 import { createBackgroundIndex } from "./background.ts";
 import { createWbFrames } from "./workbench.ts";
+import type { WbAnswer } from "@ducter/protocol/src/workbench.ts";
 import { createMentions } from "./mentions.ts";
 import { effectiveBrain } from "./brain.ts";
 import { createBrainHold } from "./brain-hold.ts";
@@ -2594,6 +2595,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   const silentGo = createSilentGo({ log, ask: () => askReadRef }); // D1254
   let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
   let finishRef: PrFinish | undefined;
+  let prMergesRef: ReturnType<typeof createPrMerges> | undefined;
+  let editsOut: ((taskId: string, head: string | undefined, since: number) => Promise<{ files: string[]; unsure?: true }>) | undefined;
   // D1252: what the person or their own tasks hand to an Auto of theirs is taken by the Auto itself.
   const autoTake = createAutoTake({
     log,
@@ -3569,6 +3572,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     finished: (pr, aside) => openAbout(pr).filter(({ d, named }) => (named && asksToFinish(d)) || aside.includes(d.decisionId)).forEach(({ d }) => decisions.close(d.decisionId)),
     from: (id) => tasks.get(id)?.untrusted?.from ?? [],
     own: (a, its, since) => holdingWords(askWords, { ...a, others: knownRepos(), tasks: [...new Set([...tasksOnPr(a.pr), ...its])], at: new Date(clock.now()).toISOString(), ...(since ? { since } : {}) }),
+    edited: async (pr, head, its) => {
+      for (const id of new Set([...tasksOnPr(pr), ...its])) if (((l) => l?.files.length || l?.unsure)(await editsOut?.(id, head, 0))) return true;
+      return false;
+    },
     judge: () => finishJudgeRef,
     approve: (pr) => approvePr(pr, finishGh),
     unapprove: (pr, again) => unapprovePr(pr, finishGh, again),
@@ -4675,7 +4682,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   const previews = createPreviews({ hostname, route: (id) => runner?.pageRoute?.(id), loopback: loopbackOf });
   /** Merged, put down or replaced: nothing to come back to in its change. */
   const changeClosed = (id: string) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id));
-  const workbench = createWbFrames({ log, looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: changeClosed }), edits: createEdits({ dataDir, clock, closed: changeClosed }), standing: (id) => {
+  const edits = createEdits({ dataDir, clock, closed: changeClosed });
+  /** D1285: what they edited themselves that a merge of the pull request would leave behind. */
+  editsOut = async (id, head, since) => edits.leftOut(id, async (q) => (await runner!.workbench!(id, q, {})) as Extract<WbAnswer, { op: "edit" }>, head, since);
+  const workbench = createWbFrames({ log, merging: (id) => !!prMergesRef?.busy(id), looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: changeClosed }), edits, standing: (id) => {
     const c = tasks.get(id);
     if (!c) return undefined;
     // Its last report or its last step, whichever is later: a check it ran since is never denied.
@@ -4768,7 +4778,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     flushUpdate();
   };
   // D1159: Merge on a task's open PR, and the merges that wait until they can.
-  const prMerges = createPrMerges({ log, tasks, clock, gh: opts.prMergeGh ?? (process.env.NODE_ENV === "test" ? { run: async () => ({ code: 127, out: "", err: "", missing: true as const }) } : {}), link: (dev) => workersRef?.link(dev) });
+  const prMerges = (prMergesRef = createPrMerges({ log, tasks, clock, leftOut: editsOut, gh: opts.prMergeGh ?? (process.env.NODE_ENV === "test" ? { run: async () => ({ code: 127, out: "", err: "", missing: true as const }) } : {}), link: (dev) => workersRef?.link(dev) }));
   const ws = createWsHandler({
     opened: () => readyToRead(),
     prMerges,

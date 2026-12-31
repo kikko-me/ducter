@@ -471,6 +471,8 @@ interface TaskRt {
   pushing?: number;
   /** D1159: Ducter is committing its work on the person's tap: no turn starts until it is over (`notYet`, `workFree`). */
   integrating?: Promise<void>;
+  /** The person's own edit, on its way into its working copy: a merge takes it along. */
+  editing?: Promise<unknown>;
   /** Its scratch is being looked after, on its computer. */
   tidying?: true;
   /** Whose tap that is: this task's, or another's on the same working copy. */
@@ -5891,6 +5893,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const held = new Promise<void>((r) => (over = r));
     for (const x of [t, ...sharing(t)]) (x.integrating = held), (x.integratingBy = t);
     try {
+      for (const x of [t, ...sharing(t)]) await x.editing?.catch(() => {});
       return await fn();
     } finally {
       for (const x of tasks.values()) {
@@ -6832,7 +6835,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (ops.device && !ops.device.online()) throw new WbFail("offline");
       // D813: a subagent's record lives under the session its agent ran in: every one this task had, newest first.
       const sessions = req?.op === "agent" ? agentSessions(taskId, t) : undefined;
-      const answer = await ops.wb({ taskId, cwd, place, req, ...(o.said ? { said: o.said } : {}), ...(o.exclude ? { exclude: o.exclude } : {}), ...(o.simSaid ? { simSaid: true } : {}), ...(sessions ? { sessions } : {}) });
+      // What is committed for a merge is settled: an edit now would be left out of it.
+      if (req.op === "edit" && t?.integrating) throw new WbFail("merging");
+      const doing = ops.wb({ taskId, cwd, place, req, ...(o.said ? { said: o.said } : {}), ...(o.exclude ? { exclude: o.exclude } : {}), ...(o.simSaid ? { simSaid: true } : {}), ...(sessions ? { sessions } : {}) });
+      if (req.op === "edit" && t) t.editing = doing;
+      const answer = await doing;
       if (answer.op === "write" || answer.op === "revert" || (answer.op === "edit" && answer.saved && req.op === "edit")) {
         // The user's own change to the task's files: the task hears of it with its next turn,
         // and the Log keeps it (never drawn in the transcript: it has no note, D207).

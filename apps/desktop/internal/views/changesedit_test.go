@@ -186,6 +186,9 @@ func TestEditInPlace(t *testing.T) {
 			shot("1-note")
 			press(0, ui.KeyEscape)
 			press(0, ui.KeyE)
+			if n := len(app.lines.by[id]); n != 0 {
+				t.Errorf("a note that says nothing stays on the line that is typed in: %d", n)
+			}
 			if !app.edits.openIn(id, editFile) || !app.lineNoteFocused {
 				t.Fatalf("E doesn't open the line: %+v focused %v", app.edits.by[id], app.lineNoteFocused)
 			}
@@ -419,5 +422,76 @@ func TestEditKept(t *testing.T) {
 	got := next.edits.by["t_tea"][0]
 	if got.was == nil || got.lost || got.from != e.from+1 || !hasText(tt, next.L.T("edit.unsaved")) {
 		t.Errorf("after a restart: %+v %q", got, texts(tt))
+	}
+}
+
+// A merge or a PR never goes without what was typed and isn't saved: it is
+// said first, with the way to it, and the way on without it.
+func TestEditNotSavedHoldsAMerge(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		app, tt, step, _ := editBench(t, lang, lang == i18n.EN)
+		id := "t_tea"
+		task := app.S.Task(id)
+		var sent []*protocol.TaskAction
+		was := app.Send
+		app.Send = func(f any) error {
+			if x, ok := f.(protocol.TaskAction); ok {
+				sent = append(sent, &x)
+				return nil
+			}
+			return was(f)
+		}
+		app.setLineQuotes(id, []*lineDraft{{LineQuote: protocol.LineQuote{Lines: protocol.QuoteLines{Path: editFile, Side: "new", From: 20, To: 20}, Note: "why?"}}})
+		e := openLimit(t, app, step)
+		if n := len(app.lines.by[id]); n != 1 {
+			t.Errorf("a note with words went as the line was opened: %d", n)
+		}
+		app.setLineQuotes(id, nil)
+		e.text = strings.Replace(e.text, "31", "30", 1)
+		for _, act := range []string{"merge", "open_pr", "merge_pr"} {
+			app.integrate(id, act, "")
+			if len(sent) != 0 || task.Acting != "" || task.Acted == nil || task.Acted.Refusal == nil {
+				t.Fatalf("%s went without it: %v", act, sent)
+			}
+		}
+		app.shutEdits(id, nil)
+		task.Acted = nil
+		p := &app.benchOf(id).page
+		p.scroll.Y = 1e6
+		step()
+		step()
+		app.integrate(id, "merge", "")
+		for range 4 {
+			step()
+		}
+		if p.scroll.Y < p.scroll.MaxY-1 {
+			t.Errorf("what it says is out of sight under the page's end: %v of %v", p.scroll.Y, p.scroll.MaxY)
+		}
+		if !hasText(tt, app.L.Refusal(task.Acted.Refusal)) {
+			t.Errorf("not said: %q", texts(tt))
+		}
+		saidShot(t, tt, fmt.Sprintf("edit-%s-11-merge-held", lang))
+		app.takeWay(id, task.Acted.Refusal, task.Acted.Refusal.Ways[0])
+		step()
+		step()
+		if !app.edits.openIn(id, editFile) || !app.lineNoteFocused {
+			t.Error("the way to it doesn't open it")
+		}
+		app.takeWay(id, task.Acted.Refusal, task.Acted.Refusal.Ways[1])
+		if len(sent) != 1 || sent[0].Action != "merge" || sent[0].How != "" {
+			t.Fatalf("their word to go on: %+v", sent)
+		}
+		task.Acting, task.Acted = "", nil
+		app.integrate(id, "merge", "")
+		app.saveEdit(task, e, nil)
+		step()
+		step()
+		if task.Acted != nil || len(app.edits.unsaved(id)) != 0 {
+			t.Error("saved, and it still says it isn't")
+		}
+		app.integrate(id, "open_pr", "")
+		if len(sent) != 2 {
+			t.Error("saved, it doesn't go")
+		}
 	}
 }

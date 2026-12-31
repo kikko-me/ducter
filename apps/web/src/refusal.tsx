@@ -8,6 +8,7 @@ import { mergedElsewhere, prOf, prSaid, type TaskPR } from "@ducter/protocol/src
 import { A } from "./app.ts";
 import { Btn } from "./controls.tsx";
 import { attention, canIntegrate, finished, noRemote, stuckOf, title, type Task } from "./store.ts";
+import { goUnsaved } from "./line-edit.tsx";
 import { openBenchAt } from "./workbench.tsx";
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
@@ -21,6 +22,7 @@ export function takeWay(taskId: string, r: Refusal, w: RefusalWay) {
   switch (w.do) {
     case "act":
       if (w.action === "undrop") return A.taskAction(taskId, "reopen");
+      if (w.how === "as_is" && r.code.startsWith("edit_unsaved")) return A.goOnUnsaved(taskId);
       return w.action && A.taskAction(taskId, w.action, w.how, w.action === "merge_pr" ? { ...(typeof r.facts?.pr === "string" ? { pr: r.facts.pr } : {}), ...(w.head ? { head: w.head, base: w.base } : {}) } : undefined);
     case "ask": {
       const words = refusalAsk(r, A.L.locale);
@@ -33,7 +35,7 @@ export function takeWay(taskId: string, r: Refusal, w: RefusalWay) {
     case "open":
       return void window.open(w.url, "_blank", "noopener");
     case "changes":
-      return task && openBenchAt(task, "changes");
+      return task && (r.code.startsWith("edit_unsaved") ? goUnsaved(task) : openBenchAt(task, "changes"));
     case "update":
       return A.openSettings("devices");
   }

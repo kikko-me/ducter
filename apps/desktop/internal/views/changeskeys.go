@@ -358,10 +358,22 @@ func (a *App) changesEnd(c *ui.Context, task *store.Task) {
 			need = min(need, v-2*t.S5)
 		}
 	}
+	// Pressed here, what it says comes into view with its ways on.
+	p := &b.page
+	if said := acts && stopped(task) != nil; said != p.said {
+		if p.said = said; said && p.scroll.Y >= p.scroll.MaxY-t.S6 {
+			p.toEnd = 3
+		}
+	}
+	if p.toEnd > 0 {
+		p.toEnd--
+		p.scroll.Y = p.scroll.MaxY
+		c.Invalidate()
+	}
 	a.editedSince(c, task, b.changes)
 	ui.Row(c.Key("changes-end")).Wrap().Gap(t.S3).Padding(t.S2, 0, t.S3, t.S1).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		a.changesReached(c, b)
-		ui.Column(c.Key("next")).Grow(1).Shrink(1).MinWidth(need).AlignItems(ui.End).Children(func() {
+		ui.Column(c.Key("next")).Grow(1).Shrink(1).MinWidth(need).Gap(t.S3).AlignItems(ui.End).Children(func() {
 			if acts {
 				a.resultActions(c, task, false)
 				return

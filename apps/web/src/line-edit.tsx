@@ -8,17 +8,17 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { Btn, TextBox } from "./controls.tsx";
-import { findAgain, keepEdits, linesIn, newText, onlyThis, readEdits, rowsAt, typed, type LineEdit, type SavedEdit } from "./edits-kept.ts";
+import { drafts, findAgain, keepEdits, linesIn, newText, onlyThis, rowsAt, typed, unsavedEdits, type LineEdit, type SavedEdit } from "./edits-kept.ts";
 import { haptic } from "./native.ts";
 import { attention, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
-import { dataOf, loadChanges, loadDiff, split } from "./workbench.tsx";
+import { revealFile } from "./changes-page.tsx";
+import { dataOf, loadChanges, loadDiff, openBenchAt, split } from "./workbench.tsx";
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
 type Edited = Extract<WbAnswer, { op: "edit" }>;
 type Read = Extract<WbAnswer, { op: "read" }>;
 
-const drafts = readEdits();
 const saved = new Map<string, SavedEdit[]>();
 const of = (id: string) => drafts.get(id) ?? [];
 let n = 0;
@@ -27,6 +27,9 @@ const put = (id: string, list: LineEdit[]) => {
   if (list.length) drafts.set(id, list);
   else drafts.delete(id);
   keepEdits(drafts);
+  // What stopped a merge is over with it.
+  const task = A.S.tasks.get(id);
+  if (task?.acted?.refusal?.code.startsWith("edit_unsaved") && !unsavedEdits(id).length) task.acted = undefined;
 };
 const drop = (task: Task, e: LineEdit) => put(task.id, of(task.id).filter((x) => x !== e));
 
@@ -43,7 +46,7 @@ const wrong = (e: unknown) => {
   if (x.error === "home") return t("edit.err.home");
   if (x.error === "offline") return t("edit.err.offline");
   if (x.error === "failed" && x.message === "timeout") return t("edit.err.quiet");
-  if (x.error && ["missing", "too_big", "binary", "busy"].includes(x.error)) return t(`edit.err.${x.error}`);
+  if (x.error && ["missing", "too_big", "binary", "busy", "merging"].includes(x.error)) return t(`edit.err.${x.error}`);
   return x.error === "unsupported" ? t("wb.err.unsupported") : t("edit.err.failed");
 };
 const read = async (task: Task, path: string) => {
@@ -94,10 +97,25 @@ export async function openEdit(task: Task, path: string, got: { from: number; to
     return void again(task, path);
   }
   for (const e of of(task.id)) if (!e.shut) close(task, e);
+  noNote(task, path, got.from, got.to);
   put(task.id, [...of(task.id), { id: `e${Date.now().toString(36)}${++n}`, path, from: got.from, to: got.to, was, before: got.text, text: got.text, at: { from: got.from, to: got.to } }]);
   A.openLineNote(undefined);
 }
+/** To what was typed and isn't saved, where it stands. */
+export function goUnsaved(task: Task) {
+  const e = of(task.id).find(typed);
+  openBenchAt(task, "changes");
+  if (!e) return;
+  if (e.shut) reopen(task, e);
+  revealFile(task, e.path);
+  A.changed();
+}
+/** A note on those lines that says nothing goes as they are opened to type in; one with words stays. */
+function noNote(task: Task, path: string, from: number, to: number) {
+  for (const q of A.lineQuotes.get(task.id) ?? []) if (!q.note?.trim() && q.lines.path === path && q.lines.side === "new" && q.lines.from <= to && q.lines.to >= from) A.removeLines(task.id, q.id);
+}
 function reopen(task: Task, e: LineEdit) {
+  noNote(task, e.path, (e.at ?? e).from, (e.at ?? e).to);
   for (const x of of(task.id)) if (x !== e && !x.shut) close(task, x);
   delete e.shut;
   A.openLineNote(undefined);

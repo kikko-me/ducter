@@ -29,6 +29,8 @@ func (a *App) takeWay(taskID string, r *protocol.Refusal, w protocol.RefusalWay)
 	case "act":
 		if w.Action == "undrop" {
 			a.TaskAction(taskID, "reopen")
+		} else if resume := a.edits.held[taskID]; resume != nil && w.How == "as_is" && strings.HasPrefix(r.Code, "edit_unsaved") {
+			resume()
 		} else if w.Action != "" {
 			pr, _ := r.Facts["pr"].(string)
 			a.integrateAt(taskID, w.Action, w.How, seenPR{pr, w.Head, w.Base})
@@ -51,7 +53,9 @@ func (a *App) takeWay(taskID string, r *protocol.Refusal, w protocol.RefusalWay)
 	case "open":
 		a.openLink(w.URL)
 	case "changes":
-		if task != nil {
+		if task != nil && strings.HasPrefix(r.Code, "edit_unsaved") {
+			a.goUnsaved(task)
+		} else if task != nil {
 			a.benchShow(task, "changes")
 		}
 	case "update":
@@ -72,6 +76,26 @@ type seenPR struct{ PR, Head, Base string }
 // base (saw); else they are what the task's card shows. The home refuses
 // anything else that is on GitHub by then.
 func (a *App) integrateAt(taskID, action, how string, saw seenPR) {
+	task := a.S.Task(taskID)
+	// D1285: it would go without what they typed and didn't save: said first, nothing asked of anyone.
+	if files := a.edits.unsaved(taskID); task != nil && how != "stop" && len(files) > 0 {
+		r := &protocol.Refusal{Code: "edit_unsaved", Facts: map[string]any{"files": files}, Ways: []protocol.RefusalWay{{Do: "changes"}, {Do: "act", Action: action, How: "as_is"}}}
+		if action == "open_pr" {
+			r.Code = "edit_unsaved_pr"
+		}
+		if a.edits.held == nil {
+			a.edits.held = map[string]func(){}
+		}
+		a.edits.held[taskID] = func() { a.integrateNow(taskID, action, how, saw) }
+		task.Acted = &protocol.ServerFrame{T: "action_result", TaskID: taskID, Action: action, Message: a.L.Refusal(r), Refusal: r}
+		a.S.ActionResults = append(a.S.ActionResults, *task.Acted)
+		return
+	}
+	a.integrateNow(taskID, action, how, saw)
+}
+
+func (a *App) integrateNow(taskID, action, how string, saw seenPR) {
+	delete(a.edits.held, taskID)
 	task := a.S.Task(taskID)
 	var at seenPR
 	if task != nil {
