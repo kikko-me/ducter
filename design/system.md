@@ -597,6 +597,9 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
     `task_lines` (`packages/core/src/log-lines.ts`), never the agent's own steps, which are nine tenths of the Log. Only the running Ducter (`openLog({ starting: true })`) makes or fills that table. Marks in
     `MARKED_KEYS` still go by their own index.
   - *One task's history* is read when somebody asks for that task, never for every task at the start.
+  - *Count what is gone through, not what is found* (D1273). A key looked for in one task's steps goes through all of them. The start test
+    runs the same home after twice the use: a part that then goes through more fails by name, unless it is on the test's list of what still
+    grows, which only gets shorter. What only the model needs (a round's line) waits until Ducter answers.
   - `packages/cli/test/start-reads.test.ts` starts a whole home on a made-up Log and fails with the name of the part that reads too
     much. `bun scripts/start-lab.ts` makes a Log of any size, starts a home on it and lists its reads by caller, or samples them.
 - **Topology**
