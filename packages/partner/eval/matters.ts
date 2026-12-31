@@ -63,7 +63,13 @@ export const matters: Scenario[] = [
   at("three-8", "zh", [LAMP, FLIGHT], { seed: RUNNING, news: [[done("hotpot", "订好了：周六晚 6 点半，海边路那家，四个人，留了靠窗的桌子。"), /火锅|6 点半|订好/]] }),
   at("three-9", "en", [DOCS_EN, BIKE_EN], { seed: RUNNING_EN, news: [[done("dark", "Dark mode is in: a switch in Settings, and it can follow the system."), /dark mode|switch in settings/i]] }),
   at("three-10", "en", [PLANT_EN], { seed: RUNNING_EN, news: [[done("dark", "Dark mode is in: a switch in Settings, and it can follow the system."), /dark mode|switch in settings/i], [done("tap", "Found one: Rossi & Sons, free Thursday after six, 60 euros for the visit."), /plumber|rossi|kitchen tap/i]] }),
-];
+  // One subject isn't one task: an answer about several tasks of the same ask stays one message, and only the other thing goes apart.
+  { ...at("one-1", "zh", [["暗色模式和订火锅都怎么样了？", /暗色|火锅/], LAMP], { seed: RUNNING }), oneAnswer: /暗色|火锅/ },
+  { ...at("one-2", "en", [["how are dark mode and the plumber going?", /dark mode|plumber/i], TRAIN_EN], { seed: RUNNING_EN }), oneAnswer: /dark mode|plumber/i },
+].map(({ oneAnswer, ...s }: Scenario & { oneAnswer?: RegExp }) => (oneAnswer ? { ...s, expect: { ...s.expect, oneAnswer } } : s));
+
+/** Those the everyday suite runs too: two new things, a new thing beside a task's news, three with running tasks, and one ask about two tasks. */
+export const mattersDaily = matters.filter((s) => ["matters-two-1", "matters-two-10", "matters-three-6", "matters-one-1", "matters-one-2"].includes(s.id));
 
 /** What went wrong in a turn of several things, as facts: words of another matter in a task, a message about two. */
 export function matterFaults(about: readonly RegExp[], texts: readonly string[], r: { tasks: { title: string; text: string }[]; said: string[] }): string[] {

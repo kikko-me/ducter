@@ -2074,6 +2074,10 @@ function check(r: RunResult): string[] {
     const titleOf = (id: string) => r.sc.seed?.flatMap((s) => ("task" in s && s.task.key === (r.keyOf.get(id) ?? id) ? [s.task.title] : []))[0] ?? r.opened.find((o) => o.taskId === id)?.title ?? id;
     fails.push(...matterFaults(e.matters, texts, { tasks: [...r.opened.map((o) => ({ title: o.title, text: o.brief })), ...r.sent.map((x) => ({ title: titleOf(x.taskId), text: x.text }))], said: r.visible.filter((v) => v.kind !== "waiter" && !("users" in st && st.busy && v.to === Math.min(...r.visible.flatMap((x) => x.to ?? [])) && /km|kilomet|公里|1\.6/i.test(v.text))).map((v) => v.text) }));
   }
+  if (e.oneAnswer) {
+    const n = r.visible.filter((v) => v.kind === "ai_msg" && e.oneAnswer!.test(v.text)).length;
+    if (n !== 1) fails.push(`${n} messages about ${e.oneAnswer}, not one`);
+  }
   if (e.effort && !r.opened.some((o) => o.effort === e.effort)) fails.push(`no task at effort ${e.effort} (got ${r.opened.map((o) => o.effort ?? "default").join(", ") || "none"})`);
   // D372: the kind of work, as the partner said it or as Ducter reads it from needs and place.
   if (e.workKind && !r.opened.some((o) => kindOf(o.workKind, o.needs as TaskNeeds | undefined, o.place) === e.workKind)) fails.push(`no task of kind ${e.workKind} (got ${r.opened.map((o) => kindOf(o.workKind, o.needs as TaskNeeds | undefined, o.place) ?? "none").join(", ") || "none"})`);
