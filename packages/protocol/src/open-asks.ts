@@ -93,6 +93,7 @@ export const ASK_FIELDS: Record<keyof Bodies["decision"], "row" | "read"> = {
   phone: "read", computer: "read", handset: "read", where: "read", closing: "read", anywhere: "read", memPlugin: "read", write: "read",
   retries: "read", findId: "read", draft: "read", asker: "read", relay: "read", trust: "read", saying: "read", sender: "read",
   deviceSignIn: "read", signInWhere: "read", call: "read", cal: "read", src: "read", look: "read", always: "read", untrusted: "read", handFrom: "read", askedOf: "read",
+  askedOn: "row",
 };
 
 /**

@@ -887,14 +887,19 @@ export function openPhone(deps: PhoneDeps): Phone {
     },
 
     result(callId, outcome, reached = true) {
-      const c = calls.get(callId) ?? [...calls.values()].filter((x) => x.plan.from === "self" && !x.outcome && x.state !== "held").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-      if (!c || c.plan.from !== "self") return { ok: false, error: "No call sheet with that callId. Only a call the user made themselves is recorded this way." };
+      // D1266: which call it was is said by its id; without one, only when there is one sheet it can be. Never the latest.
+      const open = [...calls.values()].filter((x) => x.plan.from === "self" && !x.outcome && x.state !== "held");
+      const c = callId ? calls.get(callId) : open.length === 1 ? open[0] : undefined;
+      if (!c || c.plan.from !== "self") {
+        const which = open.map((x) => `${x.callId} (${clip(x.plan.to, 60)})`).join(", ");
+        return { ok: false, error: `Which call this was isn't known, so nothing was recorded. ${which ? `Call sheets still without an outcome: ${which}. If the user's words don't say which, ask them.` : "No call sheet is waiting for one; only a call the user made themselves is recorded this way."}` };
+      }
       const text = outcome.trim();
       if (!text) return { ok: false, error: "Pass how it went, in the user's words (one line)." };
-      const open = c.state === "needs_go" && !!c.decisionId && !answered.has(c.decisionId);
+      const unanswered = c.state === "needs_go" && !!c.decisionId && !answered.has(c.decisionId);
       put(c, { state: reached ? "done" : "no_answer", outcome: clip(text, 400), endedAt: c.endedAt ?? new Date(clock.now()).toISOString() });
       // Said in the conversation before the card was tapped: the sheet is answered too (by the partner, so nothing wakes again).
-      if (open) {
+      if (unanswered) {
         answered.add(c.decisionId!);
         deps.log.append({ stream: "channel", origin: "partner", kind: "decision_resolved", body: { decisionId: c.decisionId!, option: "go", by: "user" } });
       }

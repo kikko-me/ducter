@@ -14,7 +14,7 @@ import { channelOf, subjectKey, subjectLine, subjectStateOf, words } from "@duct
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { HandoffBody } from "@ducter/protocol/src/handoff.ts";
 import { leftStopped } from "@ducter/protocol/src/truth.ts";
-import { answeredOn, replyToOf, startedBy } from "./cause.ts";
+import { answeredOn, mayStandUnder, replyToOf, startedBy } from "./cause.ts";
 import { langOfText } from "./lang.ts";
 import { neverStarted } from "./registry.ts";
 
@@ -466,7 +466,7 @@ export function createSubjects(d: SubjectsDeps): Subjects {
         if (e.origin !== "partner" || b.state !== "running" || !b.taskId) break;
         const at = replyToOf(log, b.jobId);
         const was = [...byKey.values()].find((c) => c.taskId === b.taskId);
-        if (!at || !was || was.msgSeq === at) break;
+        if (!at || !was || was.msgSeq === at || !mayStandUnder(log, b.taskId, at)) break;
         const s = starts.get(b.taskId);
         if (s) s.msgSeq = at;
         put({ ...was, msgSeq: at });

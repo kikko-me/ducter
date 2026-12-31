@@ -1,7 +1,7 @@
 // D1266: the one reader of what started a task (protocol/src/cause.ts). Written once, when the task opens;
-// a task from before that is read only where a record names both the task and the message: its goal's root
-// (D1135), else the partner's own line that answered that message with that job. Anything else has no cause,
-// and whoever asks says nothing. Never "the latest message".
+// a task from before that is read from its goal's root (D1135) alone. The partner's line about a job is no
+// proof: until D1266 it answered the last message beside whatever else woke the turn. Anything else has no
+// cause, and whoever asks says nothing. Never "the latest message".
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { TaskCause } from "@ducter/protocol/src/cause.ts";
 import type { GoalBody, GoalFrom } from "@ducter/protocol/src/goal.ts";
@@ -54,8 +54,19 @@ function jobs(log: LogStore): Jobs {
 /** The message a job of the partner's answers. */
 export const replyToOf = (log: LogStore, jobId: string): number | undefined => jobs(log).replyTo.get(jobId);
 
-/** The messages the partner's own lines about a task answered, oldest first: what may hold its card besides its start. */
-export const answeredOn = (log: LogStore, taskId: string): number[] => ((j) => (j.jobs.get(taskId) ?? []).flatMap((id) => j.replyTo.get(id) ?? []))(jobs(log));
+/**
+ * Whether a task's card may stand under a message a line of the partner's about it answered: one that woke
+ * the turn which opened it, or one said since, which took it up again. An older one is the line's own way back
+ * to a chat (work opened on another task's result), never what this work is about.
+ */
+export function mayStandUnder(log: LogStore, taskId: string, seq: number): boolean {
+  const open = openOf(log, taskId);
+  const c = causeOf(log, taskId);
+  return !!open && at(log, seq)?.kind === "user_msg" && (seq > open.seq || (!!c && "said" in c && c.said.includes(seq)));
+}
+
+/** The messages the partner's own lines about a task answered, where its card may stand, oldest first. */
+export const answeredOn = (log: LogStore, taskId: string): number[] => ((j) => (j.jobs.get(taskId) ?? []).flatMap((id) => j.replyTo.get(id) ?? []))(jobs(log)).filter((s) => mayStandUnder(log, taskId, s));
 
 /** What started a task; undefined: no record says. */
 export function causeOf(log: LogStore, taskId: string): TaskCause | undefined {
@@ -69,21 +80,13 @@ export function causeOf(log: LogStore, taskId: string): TaskCause | undefined {
     if (root && "opened" in root) return { own: true };
     if (root) return undefined;
   }
-  if (b.origin === "you" && b.own?.trim()) return { own: true };
-  const seq = answeredOn(log, taskId)[0];
-  return seq && seq < open.seq && at(log, seq)?.kind === "user_msg" ? { said: [seq] } : undefined;
+  return b.origin === "you" && b.own?.trim() ? { own: true } : undefined;
 }
 
-/** The person's messages a task goes back to: the turn's own, or those of the one task whose reports woke it. */
-export function saidOf(log: LogStore, taskId: string, seen = new Set<string>()): LogEvent<"user_msg">[] {
-  if (seen.has(taskId)) return [];
-  seen.add(taskId);
+/** The person's messages that started a task. Work a report or a Go started has none: which of their words it goes back to is not known. */
+export function saidOf(log: LogStore, taskId: string): LogEvent<"user_msg">[] {
   const c = causeOf(log, taskId);
-  if (c && "said" in c) return c.said.flatMap((s) => ((e) => (e?.kind === "user_msg" ? [e as LogEvent<"user_msg">] : []))(at(log, s)));
-  if (!c || !("turn" in c)) return [];
-  const from = new Set(c.turn.map((s) => ((e) => (e?.kind === "report" ? (e.body as Bodies["report"]).taskId : undefined))(at(log, s))));
-  const one = from.size === 1 ? [...from][0] : undefined;
-  return one ? saidOf(log, one, seen) : [];
+  return c && "said" in c ? c.said.flatMap((s) => ((e) => (e?.kind === "user_msg" ? [e as LogEvent<"user_msg">] : []))(at(log, s))) : [];
 }
 
 /** The one message a task's card hangs under; 0: under none. */

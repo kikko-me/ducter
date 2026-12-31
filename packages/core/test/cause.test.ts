@@ -44,40 +44,30 @@ test("two messages in one turn: both are its words, and neither is quoted as the
   expect([startedBy(log, "t"), startWords(log, "t")]).toEqual([0, undefined]);
 });
 
-test("work opened on one task's result goes back to that task's words; on two tasks', to none", () => {
-  const { log, say } = setup();
+test("work opened on a task's result was started by no message, and its card never goes under the old one its line answers", () => {
+  const { log, say, job } = setup();
   const a = say("Compare the two dishwashers, then order the quiet one");
-  const b = say("Fix the login page");
   openTask(log, "one", "One", "Go.", { said: [a] });
-  openTask(log, "two", "Two", "Go.", { said: [b] });
-  const r1 = report(log, "one", { state: "done" }).seq;
-  const r2 = report(log, "two", { state: "done" }).seq;
-  openTask(log, "next", "Next", "Go.", { turn: [r1] });
-  openTask(log, "both", "Both", "Go.", { turn: [r1, r2] });
-  expect(startedBy(log, "next")).toBe(a);
-  expect(startedBy(log, "both")).toBe(0);
+  const r = report(log, "one", { state: "done" }).seq;
+  openTask(log, "next", "Next", "Go.", { turn: [r] });
+  job("j1", "next", a);
+  expect([saidOf(log, "next"), startWords(log, "next"), answeredOn(log, "next")]).toEqual([[], undefined, []]);
+  // Said since: it took the work up, so the card may stand there.
+  const b = say("Hurry up with that one");
+  job("j2", "next", b);
+  expect(answeredOn(log, "next")).toEqual([b]);
+  expect(startedBy(log, "next")).toBe(0);
 });
 
-test("a task from before the record: only what names both; else none, whatever was said last", () => {
+test("a task from before the record: its goal's words, else none, whatever was said or answered last", () => {
   const { log, say, job } = setup();
   const a = say("Compare the two dishwashers");
-  const b = say("How is the garden going?");
+  say("How is the garden going?");
   openTask(log, "acked", "Acked");
   job("j1", "acked", a);
   openTask(log, "bare", "Bare");
-  job("j2", "bare");
-  openTask(log, "goal", "Goal");
   log.append({ stream: "goals", origin: "system", kind: "goal", body: { goalId: "g_1", root: { said: [a] }, repos: [], items: [] } });
   log.append({ stream: "task:g", origin: "partner", kind: "task_open", body: { taskId: "g", title: "G", project: "", place: { kind: "none" }, harness: "pi", brief: "Go.", goal: "g_1" } });
-  expect(causeOf(log, "acked")).toEqual({ said: [a] });
   expect(causeOf(log, "g")).toEqual({ said: [a] });
-  expect([causeOf(log, "bare"), causeOf(log, "goal")]).toEqual([undefined, undefined]);
-  // Taken up later on another message: that is where its card may stand, never how it began.
-  job("j3", "acked", b);
-  expect(answeredOn(log, "acked")).toEqual([a, b]);
-  expect(causeOf(log, "acked")).toEqual({ said: [a] });
-  // A job that only took up a task opened after nothing of theirs: its message came later, so it started nothing.
-  openTask(log, "later", "Later");
-  job("j4", "later", say("Hurry up with that one"));
-  expect(causeOf(log, "later")).toBeUndefined();
+  expect([causeOf(log, "acked"), causeOf(log, "bare")]).toEqual([undefined, undefined]);
 });

@@ -1137,7 +1137,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     now: () => clock.now(),
   });
   // The chat-app hub starts below; a switch made later reads its link through it.
-  if (partners.on()) registerPartnerTool(mcp, { log, partners, now: () => clock.now(), settings, drafts: partnerDrafts, link: (seq) => channels.linkOf(seq) });
+  if (partners.on()) registerPartnerTool(mcp, { log, partners, turn: (p) => goalTurns.get(p) ?? [], now: () => clock.now(), settings, drafts: partnerDrafts, link: (seq) => channels.linkOf(seq) });
   mcp.registerWhen(
     "task",
     "partner_draft_check",
@@ -1909,6 +1909,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // one conversation (channels/hub.ts). Their quiet hours and "notifications off" are push's.
   const channels = createChannels({
     dataDir,
+    turn: (p) => goalTurns.get(p) ?? [],
     log,
     decisions,
     // D601: 以后这类直接做 / Always do this tapped in a chat app (core's always.tap); D837: a

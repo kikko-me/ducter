@@ -615,6 +615,8 @@ export interface Bodies {
   decision: {
     decisionId: string;
     taskId?: string; // absent = a partner-level decision (the partner's own ask, before any task)
+    /** D1266: the one message of theirs the partner's turn answered when it asked this. */
+    askedOn?: number;
     question: string;
     /** D1077 (#675): the task asked a few settings at once: the card draws the form, sent once as the reply. */
     form?: import("./form.ts").TaskForm;

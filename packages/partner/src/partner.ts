@@ -3347,15 +3347,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D380: a quick web look's answer replies to the question it looked up.
     for (const e of batch) if (replyTo === undefined && e.kind === "web_look") replyTo = (e.body as Bodies["web_look"]).replyTo;
     if (replyTo === undefined) {
-      for (const e of batch) {
-        if (e.kind === "report") {
-          const j = jobs.get((e.body as Bodies["report"]).taskId);
-          if (j?.replyTo !== undefined) {
-            replyTo = j.replyTo;
-            break;
-          }
-        }
-      }
+      // D1266: the message the reports' own work answers, when it is one: of several, none is picked.
+      const to = new Set(batch.flatMap((e) => (e.kind === "report" ? [jobs.get((e.body as Bodies["report"]).taskId)?.replyTo] : [])));
+      if (to.size === 1) replyTo = [...to][0];
     }
     // D292: the turn's language: the setting, else the conversation's (this turn's words are in
     // the Log already), else this turn's own words.
@@ -3636,6 +3630,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       for (const e of turn?.early ?? []) if (!e.used) e.brief.reject(new Error("task_open never arrived"));
       flushFailedOpens(turn);
       endWaiting();
+      core.goalTurn?.(core.persona.id, []); // D1266: over: what is asked later answers no message
       (core.mcp as typeof core.mcp & { setTurnPersonSaid?: (persona: string, said: boolean) => void }).setTurnPersonSaid?.(core.persona.id, false);
       turn = null;
       if (!end && !left) inflight = undefined; // heldTurn settles the others
@@ -4149,8 +4144,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // D426: the lines a many-things message asked for, under the person's newest message of the turn.
   const linesUnder = (t: TurnState | null | undefined, taskId: string, words: string[], heldKey?: string) => {
     const asks = (core as { asks?: AsksPort }).asks;
-    const msg = t ? [...t.triggers].reverse().find((e) => e.kind === "user_msg") : undefined;
     const said = words.filter((w) => w.trim());
+    // D1266: of several messages, the one these words are in; titles are in none, and stand under the newest, as its answer does.
+    const msgs = (t?.triggers ?? []).filter((e) => e.kind === "user_msg");
+    const msg = msgs.findLast((e) => said.every((w) => saidInConversation(w, [(e.body as Bodies["user_msg"]).text]))) ?? msgs.at(-1);
     if (!asks || !msg || !said.length) return;
     asks.add(msg.seq, taskId, said, heldKey);
     if (taskId) (t!.lined ??= new Set()).add(taskId);
@@ -5278,13 +5275,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
         if (!m) {
           if (html === undefined) return { ok: false, error: "A new app needs name and html." };
-          const ask = [...t.triggers].reverse().find((e) => e.kind === "user_msg" && !(e.body as Bodies["user_msg"]).app?.ask);
-          const r = apps.make(persona, { name: typeof a.name === "string" ? a.name : "", html, ...(ask ? { ask: (ask.body as Bodies["user_msg"]).text } : {}), ...(note ? { note } : {}), ...(task ? { task: { id: task.taskId, title: task.title } } : {}), ...(keep ? { keep: { id: keep.keepId, title: keep.title } } : {}), ...(a.snapshot === true ? { snapshot: true as const } : {}), ...(seed ? { data: seed } : {}), ...(summary ? { summary } : {}), ...(icon ? { icon } : {}) });
+          const ask = t.triggers.flatMap((e) => (e.kind === "user_msg" && !(e.body as Bodies["user_msg"]).app?.ask ? [(e.body as Bodies["user_msg"]).text] : [])).join("\n");
+          const r = apps.make(persona, { name: typeof a.name === "string" ? a.name : "", html, ...(ask ? { ask } : {}), ...(note ? { note } : {}), ...(task ? { task: { id: task.taskId, title: task.title } } : {}), ...(keep ? { keep: { id: keep.keepId, title: keep.title } } : {}), ...(a.snapshot === true ? { snapshot: true as const } : {}), ...(seed ? { data: seed } : {}), ...(summary ? { summary } : {}), ...(icon ? { icon } : {}) });
           if (!r.ok) return { ok: false, error: r.error };
           card(t, r.app, "made");
           const readsNote = applyReads(r.app.id);
           // D1013: it keeps itself current: its own Keep, made with it, whose rounds fill its data.
-          const fresh = updates ? await ownKeep(r.app, updates, ask ? (ask.body as Bodies["user_msg"]).text : "") : undefined;
+          const fresh = updates ? await ownKeep(r.app, updates, ask) : undefined;
           // D422: its tile needs its mark and its line from the start (the shelf shows both).
           // D990: the bar: the file's rules, then the page itself as a device opens it (it runs, fits, shows its data).
           const seen = (await apps.check?.(r.app.id, { lang: userLang() ?? "en" })) ?? [];
@@ -6241,11 +6238,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   /**
    * D652: the id the person's own 这条不对 tap carried (a `send` frame's `corrects`, kept in the
-   * user_msg body), this turn or just before it. The tap is the claim; code needs no word from the
-   * model to use it.
+   * user_msg body), on a message this turn answers. The tap is the claim; code needs no word from the
+   * model to use it. D1266: an earlier tap is no claim about what is said now: it took a memory about
+   * something else with it. Its words carry the id, so the model can still name it (`replaces`).
    */
   const personCorrects = (t: TurnState | null): string | undefined => {
-    const evs = [...(t?.triggers ?? []), ...core.log.read({ stream: "channel", kinds: ["user_msg"], limit: HEARD_MESSAGES })];
+    const evs = t?.triggers ?? [];
     for (let i = evs.length - 1; i >= 0; i--) {
       const e = evs[i]!;
       if (e.kind !== "user_msg" || (e.persona && e.persona !== core.persona.id)) continue;
@@ -8487,7 +8485,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const items = group.map((op) => {
       if (op.last.by === "task") return { op, task: op.last.taskId ? core.tasks.get(op.last.taskId)?.title : undefined };
       const card = cards.find((e) => (e.body as Bodies["decision"]).decisionId === op.last.decisionId);
-      const asked = card ? core.log.read({ stream: "channel", kinds: ["user_msg"], beforeSeq: card.seq, limit: 1 })[0] : undefined;
+      // D1266: the message the card was asked on, as it was recorded; none: the line quotes nobody.
+      const on = (card?.body as Bodies["decision"] | undefined)?.askedOn;
+      const asked = on === undefined ? undefined : core.log.read({ fromSeq: on, limit: 1 }).find((e) => e.seq === on && e.kind === "user_msg");
       return { op, asked: (asked?.body as Bodies["user_msg"] | undefined)?.text };
     });
     // D874: read or unread only where Mem said so for every message in the line;
@@ -9289,6 +9289,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
             goLabel: said(lang, "sendGo"),
             defaultOption: "hold",
             reversible: false,
+            ...((m) => (m.length === 1 ? { askedOn: m[0]!.seq } : {}))((turn?.triggers ?? []).filter((e) => e.kind === "user_msg" && e.origin === "user")),
           };
           // Pending first, then the card: a tap always finds what it confirms, even after a restart.
           // D334: it goes out in the Space its card came from (a reply-handle: its message's).
