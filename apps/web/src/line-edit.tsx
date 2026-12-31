@@ -217,8 +217,10 @@ function Both({ said, now, yours, busy, err, onTheirs, onMine, focus }: { said: 
       {yours !== null && <Code text={yours} />}
       <div class="line-edit-foot">
         <span role="status">{err}</span>
-        <Btn kind="secondary" size="sm" label={t("edit.use.its")} disabled={busy} onClick={onTheirs} />
-        <Btn kind="primary" size="sm" label={t("edit.use.mine")} busy={busy} onClick={onMine} />
+        <div class="line-edit-acts">
+          <Btn kind="secondary" size="sm" label={t("edit.use.its")} disabled={busy} onClick={onTheirs} />
+          <Btn kind="primary" size="sm" label={t("edit.use.mine")} busy={busy} onClick={onMine} />
+        </div>
       </div>
     </div>
   );
@@ -282,8 +284,10 @@ function EditBox({ task, e, lines }: { task: Task; e: LineEdit; lines: number })
       />
       <div class="line-edit-foot">
         <span role="status" class={e.err ? "bad" : undefined}>{e.err ?? (e.moved ? t(`edit.${e.moved}`) : "")}</span>
-        <Btn kind="text" size="sm" label={t("wb.cancel")} onClick={leave} />
-        <Btn kind="primary" size="sm" label={t(e.err ? "edit.again" : "wb.save")} busy={e.saving} onClick={() => void save(task, e)} />
+        <div class="line-edit-acts">
+          <Btn kind="text" size="sm" label={t("wb.cancel")} onClick={leave} />
+          <Btn kind="primary" size="sm" label={t(e.err ? "edit.again" : "wb.save")} busy={e.saving} onClick={() => void save(task, e)} />
+        </div>
       </div>
     </div>
   );
