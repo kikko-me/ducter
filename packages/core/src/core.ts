@@ -4249,7 +4249,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       const c = tasks.get(id);
       if (!c) return Promise.resolve({ ok: false, message: "I can't find that task." });
       const harness = to.harness ?? c.harness;
-      return loadout.switchTask(id, harness, to.model ?? (harness === c.harness ? c.model : undefined), runner, to.device);
+      return loadout.switchTask(id, harness, to.model ?? (harness === c.harness ? c.model : undefined), runner, to.device, undefined, undefined, { byPerson: true });
     },
     keepOf: (id) => ((k) => (k ? { id: k.id, name: k.name } : undefined))(keeps.ofTask(id)),
     stopKeep: async (id) => {
