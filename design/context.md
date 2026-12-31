@@ -64,13 +64,16 @@ A rebuild must land well under the re-cut, or every turn re-cuts (D1024, D1262: 
 re-cuts came one turn after the last). **One room for the whole start** (`start-size.ts`): half of
 what the limit (or the window, if smaller) leaves after the persona and the tools. Our estimate is
 turned into the model's own tokens by a ratio learned from what each agent and model reported for
-its last start (1.5 before it has). The parts give way in this order: the oldest digests (to
-heading and topics, to a heading, to one line of their range and ids; at most a fifth of the limit),
-the older decisions and items nothing shows to be open, the person's older words, last the oldest
-lines of the window. What holds now, the person's pins and the lines a rule was kept from never do.
-What is left out is said with its count and how to find it. **No loop:** a session over its limit
-within three turns of being made is cut once at its real size, once with half as much, and is then
-left to its harness's own compaction until a turn ends under the limit; each says one log line. A fresh
+its last starts: the middle of the last five, so one odd turn moves nothing, and never from a turn with
+output its agent may have cut (1.5 before it knows). **Never left out, whatever they take:** the person's
+own words (`memory.md`), the open items something shows to be going on, the lines a rule was kept from,
+the tasks under way. The rest gives way in this order: the oldest digests (to heading and topics, to a
+heading, to one line of their range and ids; at most a fifth of the limit), then taps on a finished
+task's questions, then the older decisions and items nothing shows to be open, last the oldest lines of the
+window (never under 6K). What is left out is said with its count and how to find it. **No loop:** a session
+over its limit within six turns of being made is cut once with a quarter less, once with half as much, and
+is then left to its harness's own compaction until a turn ends under the limit, or for twelve turns; each
+says one log line. A fresh
 session's first turn waits for Ducter's own tools to connect (Codex starts them in the
 background and leaves a server still starting out of that turn).
 

@@ -32,10 +32,11 @@ frozen digests stay as they are, and those messages are still in the Log for rec
    paraphrases and misses these: verbatim-quote accuracy was S4 0.38 and S5 0.25 vs 0.88–0.94
    with anchors.
 5. **Obligations opened / closed**: these are the inputs to the ledger. The ledger is read against
-   the Log and the tasks as they are now (D1262, `spine/standing.ts`): an item ends with its task,
-   its wait or its answer, also when that was never said in the conversation; one with no id ends
-   with the tasks its message started. A tap on one question ends with its work and is counted, not
-   listed; the person's own words are never called over. The digest's writer gets this true list.
+   the Log and the tasks as they are now (D1262, `spine/standing.ts`): an item ends when its task's
+   result was given or the task was put down, its wait came true or was called off, its question was
+   answered, also when that was never said in the conversation. One with no id is never called over by code:
+   the end of the task that said it is no evidence. No decision is called over either, only replaced by a
+   later one; a bare tap on a finished task's question is the first to give way when room is short. The digest's writer gets this true list.
 6. **Window snapshot at close**: which Focus Windows were opened or closed, with outcomes.
    Live state stays in L4.
 7. **Narrative**: one short paragraph. It turned 0.93 into 0.98 in [15].
@@ -125,14 +126,14 @@ is written again.
   `user_msg` before the window, copied exactly, oldest first, each with its `#seq`; forwarded
   thread text, media-only messages and Bridge messages are not the person's own words; secrets
   are redacted. A line over 800 characters keeps its first 600 and last 200, with a
-  `log_read #seq` pointer at the cut (D762, D768). It is capped at about 16K tokens, half
-  the seed's window budget (`Settings.windows.partner.yourWords`). Past the cap, lines longer
-  than 200 characters yield first, oldest first, then the short ones (D768), in
-  quarter-cap steps, so between steps the block only grows at its end;
-  the person's pinned items and lines Ducter kept a rule from (`said.keptFrom`) never yield. A
-  line a digest anchored (epochs included) yields only after every other (D1262: they alone had
-  passed the cap). The cap is lower when the whole start has less room (`context.md`). Nothing in it is model-written,
-  and it changes only at a cut. `packages/partner/src/your-words.ts` builds it for the partner
+  `log_read #seq` pointer at the cut (D762, D768). What they typed on a card counts too, with
+  its question. **None of it gives way for room** (D1262). While it fits 16K tokens
+  (`Settings.windows.partner.yourWords`) it is exact. Past that the model that writes the digests condenses the
+  oldest lines, once, behind the turn, until the exact ones are half (`held-words.ts`): what each line
+  said that lasts, under its `#seq`, or that it asked for one piece of work only. Code holds it to
+  that: every line needs an answer, one without stays word for word, what was called one piece of work is
+  read a second time, what it marks as holding for every reply comes first in the block, only a later line of theirs replaces an earlier one, and a line that leaves the Log
+  leaves here too. Pins and lines Ducter kept a rule from (`said.keptFrom`) are always exact. It changes only at a cut. `packages/partner/src/your-words.ts` builds it for the partner
   and for both evals. Measured (D762, D768): the rules eval (`eval/rules-recut`, a week,
   three rules said once, two re-cuts; with the stand-in writer and the real one, on Claude Code
   and Codex; plus a rule at the end of a long message and a week past the cap) and the memory

@@ -26,6 +26,8 @@ export interface WriterInput {
 export interface DigestWriter {
   name: string;
   write(input: WriterInput): Promise<string>;
+  /** D1262: one plain question to the same model, tool-less (held-words.ts). Absent: the person's words all stay exact. */
+  ask?(prompt: string): Promise<string>;
 }
 
 export function writerPrompt(i: WriterInput): string {
@@ -180,46 +182,48 @@ export function createHarnessWriter(opts: { harness: () => HarnessPort | undefin
     const { harness, model } = opts.pick();
     return { harness, model: opts.model ?? process.env.DUCTER_DIGEST_MODEL ?? MID[harness] ?? model };
   };
+  const ask = async (prompt: string) => {
+    const port = opts.harness();
+    if (!port) throw new Error("no AI agent to write the digest with yet");
+    mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    const { harness, model } = modelFor();
+    const session = await port.start({
+      harness,
+      ...(model ? { model } : {}),
+      cwd,
+      systemPrompt: "You write structured digests of conversations. You answer with one JSON object and nothing else. You never use tools.",
+      mcp: [],
+      permissionMode: "bypass",
+      isolateUserConfig: true,
+      // No tools at all where the agent can (D175 (3)); the named built-ins stay denied where it can't.
+      noTools: true,
+      disallowedTools: TOOLS_OFF,
+      contextWindow: WINDOW_DEFAULTS.partner.window, // D135: a standard-window model, never a 1M variant
+    });
+    let text = "";
+    const timer = setTimeout(() => void session.interrupt().catch(() => {}), opts.timeoutMs ?? 5 * 60_000);
+    try {
+      const reading = (async () => {
+        for await (const ev of session.events()) {
+          if (ev.role === "assistant" && ev.text) text += ev.text;
+          if (ev.turnEnd) break;
+        }
+      })();
+      await session.send(prompt, "turn");
+      await reading;
+    } finally {
+      clearTimeout(timer);
+      await session.close().catch(() => {});
+    }
+    return text;
+  };
   return {
     get name() {
       const m = modelFor();
       return m.model ?? m.harness;
     },
-    async write(input) {
-      const port = opts.harness();
-      if (!port) throw new Error("no AI agent to write the digest with yet");
-      mkdirSync(cwd, { recursive: true, mode: 0o700 });
-      const { harness, model } = modelFor();
-      const session = await port.start({
-        harness,
-        ...(model ? { model } : {}),
-        cwd,
-        systemPrompt: "You write structured digests of conversations. You answer with one JSON object and nothing else. You never use tools.",
-        mcp: [],
-        permissionMode: "bypass",
-        isolateUserConfig: true,
-        // No tools at all where the agent can (D175 (3)); the named built-ins stay denied where it can't.
-        noTools: true,
-        disallowedTools: TOOLS_OFF,
-        contextWindow: WINDOW_DEFAULTS.partner.window, // D135: a standard-window model, never a 1M variant
-      });
-      let text = "";
-      const timer = setTimeout(() => void session.interrupt().catch(() => {}), opts.timeoutMs ?? 5 * 60_000);
-      try {
-        const reading = (async () => {
-          for await (const ev of session.events()) {
-            if (ev.role === "assistant" && ev.text) text += ev.text;
-            if (ev.turnEnd) break;
-          }
-        })();
-        await session.send(writerPrompt(input), "turn");
-        await reading;
-      } finally {
-        clearTimeout(timer);
-        await session.close().catch(() => {});
-      }
-      return text;
-    },
+    write: (input) => ask(writerPrompt(input)),
+    ask,
   };
 }
 

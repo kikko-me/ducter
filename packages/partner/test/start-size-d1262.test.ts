@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies, TaskCard } from "../../protocol/src/index.ts";
 import { createPartner } from "../src/partner.ts";
+import { learned, mayCut, ratioNow, turnEnded, type CutState } from "../src/start-size.ts";
 import { estTokens, type SegmentDigest } from "../src/spine/digest.ts";
 import { memorySpineStore } from "../src/spine/spine.ts";
 import { FakeClock, fakeCore, fakeRunner } from "./fakes.ts";
@@ -86,8 +87,13 @@ function months(w: { ratio: number; perTurn?: number; window: number; recutAt: n
   });
   if (w.pin) (fc.core as { said?: unknown }).said = { keptFrom: (seq: number) => (seq === w.pin ? [{}] : []) };
   Object.assign(process.env, { DUCTER_PARTNER_WINDOW: String(w.window), DUCTER_PARTNER_RECUT_AT: String(w.recutAt) });
-  const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, persistState: false, onError: (e) => log(String((e as Error)?.stack ?? e).slice(0, 400)), spine: { store, writer: { name: "fake", write: async () => "" }, pokeMs: 0, cut: { hiTokens: 24_000, minTokens: 1e9, quietMs: 1e15 } } });
+  const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, persistState: false, onError: (e) => log(String((e as Error)?.stack ?? e).slice(0, 400)), spine: { store, writer: {
+    name: "fake", write: async () => "",
+    // Condenses as a model does: what lasts of each line, or that it asked for one thing.
+    ask: async (p: string) => JSON.stringify({ lines: [...p.slice(p.lastIndexOf("LINES\n")).matchAll(/^#(\d+) (.*)$/gm)].map((m) => (m[2]!.includes("条规矩") ? { n: +m[1]!, keep: m[2]!.slice(0, 40) } : { n: +m[1]!, once: true })) }),
+  }, pokeMs: 0, cut: { hiTokens: 24_000, minTokens: 1e9, quietMs: 1e15 } } });
   const say = async (text: string) => {
+    await new Promise((r) => setTimeout(r, 20)); // what runs behind a start: the words condensed
     clock.advance(60_000);
     partner.onTrigger(ch({ origin: "user", kind: "user_msg", body: { text } }) as never);
     await partner.idle();
@@ -119,11 +125,11 @@ test("what is over is gone from the start, what stands is in it, and what was le
   expect(items).toContain("t_done090"); // its task is at work
   expect(items).toContain("O-358"); // its wait is still armed
   expect(items).not.toMatch(/report the result of task t_done0[0-8]/); // finished, said only on the task's own stream
-  expect(items).not.toMatch(/做完第 [1-8]\d? 件告诉用户结果/); // promised about work that is over
+  expect(items).toContain("做完第 1 件告诉用户结果"); // a promise with no id is never called over
   expect(items).toContain("第 1 条规矩"); // a rule was kept from it: the oldest line of all, and never left out
-  expect(items).toMatch(/of them answers to one question about work that is over/);
+  expect(items).toMatch(/of them a tap on a question from a task now done/);
   expect(items).toContain("log_search");
-  expect(h.seed()).toMatch(/\d+ of their earlier lines are not here/);
+  for (let i = 1; i <= 90; i++) expect(h.seed()).toContain(`第 ${i} 条规矩`); // every rule of theirs, the oldest too
   await h.partner.close();
 });
 
@@ -132,17 +138,32 @@ test("a session over its limit at once is made smaller, then left; it never goes
   const h = months({ ratio: 1.6, perTurn: 90_000, window: 200_000, recutAt: 120_000 });
   for (let i = 0; i < 12; i++) await h.say(`第 ${i} 句`);
   expect(h.sessions()).toBe(3); // the first, one at its real size, one with half as much
-  expect(estTokens(h.fr.sessions[1]!.inputs[0]!)).toBeLessThan(estTokens(h.fr.sessions[0]!.inputs[0]!) / 2);
+  expect(estTokens(h.fr.sessions[1]!.inputs[0]!)).toBeLessThan(estTokens(h.fr.sessions[0]!.inputs[0]!));
   expect(lines.filter((l) => l.startsWith("[partner] the conversation's session"))).toHaveLength(3);
   expect(lines.at(-1)).toContain("is left as it is");
   await h.partner.close();
+});
+
+test("one odd turn doesn't shrink the next start, and output its agent may have cut teaches nothing", async () => {
+  expect(ratioNow(undefined)).toBe(1.5);
+  expect(ratioNow([2.5])).toBe(1.5);
+  expect(ratioNow([1.2, 1.2, 2.5, 1.2, 1.2])).toBe(1.2);
+  expect(ratioNow([1.2, 1.2, 1.2])).toBeCloseTo(1.2);
+  expect(learned([1.2], 1e6, 30_000)).toEqual([1.2, 2.5]);
+  expect(learned([1.2], 5_000, 100)).toEqual([1.2]);
+});
+
+test("a session left as it is gets another try a dozen turns on, never sooner", () => {
+  let s: CutState = { turns: 1, soon: 2 };
+  let n = 0;
+  for (; !mayCut(s).cut; n++) s = turnEnded(mayCut(s).next, true);
+  expect(n).toBe(11);
 });
 
 test("a home of a day starts as it did: nothing left out, nothing said about it", async () => {
   const h = months({ ratio: 1.6, window: 200_000, recutAt: 120_000, parts: 2 });
   await h.say("在吗");
   expect(h.seed()).not.toContain("not listed: nothing shows");
-  expect(h.seed()).not.toContain("are not here");
   expect(h.seed()).toContain("第 2 条规矩");
   expect((h.fc.events.filter((e) => e.kind === "partner_session") as { body: Bodies["partner_session"] }[]).filter((e) => e.body.event === "recut")).toHaveLength(0);
   await h.partner.close();

@@ -2,9 +2,9 @@
 //
 // A digest freezes what was open when its part of the conversation closed. What ends such an item is
 // mostly not in the conversation: a task's result is a `report` on the task's own stream, which the
-// digests never read, and a promise the partner wrote about a task has no id a later digest could
-// close. So on a home of seven weeks 388 items were "still open", 213 of them over for good
-// (D1262). Nothing is written back: an old item closes by being read rightly.
+// digests never read. So on a home of seven weeks 388 items were "still open", 135 of them over by
+// their own task, wait or answer. Nothing is written back: an old item closes by being read rightly.
+// What nothing shows to be over is never called over.
 import type { Bodies, LogEvent } from "../../../protocol/src/index.ts";
 import type { LogStore, TaskRegistry } from "../../../protocol/src/internal.ts";
 import type { Decision, Ledger, Obligation } from "./digest.ts";
@@ -16,23 +16,27 @@ export type Standing = "holds" | "unsure" | "over";
 export interface Stood<T> {
   item: T;
   keep: boolean;
+  /** The first to give way: a tap whose question's task is done. It may still bind, so its count is said. */
+  first?: boolean;
 }
 export interface StoodLedger {
   open: Stood<Obligation>[];
   inForce: Stood<Decision>[];
-  /** One-time answers whose work is over: found by looking, not carried. */
-  spent: number;
 }
 
-/** A task that reached its end: its result was given, or it was put down. */
-const ENDED: ReadonlySet<string> = new Set(["done", "done_claimed", "failed", "dropped", "superseded"]);
+/** No report is owed any more: its result was given, it was put down, or another task has it. */
+const REPORTED: ReadonlySet<string> = new Set(["done", "dropped", "superseded"]);
+/** Ended without that being shown: only claimed to be done, or failed with nobody shown to be told. */
+const UNSURE: ReadonlySet<string> = new Set(["done_claimed", "failed"]);
+/** A tap gives way first only when its task is done: put down, the work may go on elsewhere under the same answer. */
+const DONE: ReadonlySet<string> = new Set(["done"]);
 
 export interface Facts {
   /** Where a task stands; undefined when no such task is known. */
   task(id: string): string | undefined;
   /** The question got its answer (or ran out). */
   answered(decisionId: string): boolean;
-  /** The wait's last word was that it is armed; undefined when the Log has none. */
+  /** The wait's last word was that it is armed; undefined when the Log has none, or it ran out unmet. */
   armed(waiterId: string): boolean | undefined;
   /** The event a digest points at. */
   at(seq: number): LogEvent | undefined;
@@ -42,52 +46,56 @@ export interface Facts {
   rule(seq: number): boolean;
 }
 
-/** All of these tasks ended (`over`), one goes on (`holds`), or there is none to tell by. */
-function byTasks(ids: readonly string[], f: Facts): Standing {
+/** All of these tasks ended so (`over`), one goes on (`holds`), or nothing tells. */
+function byTasks(ids: readonly string[], f: Facts, over: ReadonlySet<string>): Standing {
   const known = ids.map((id) => f.task(id)).filter((s): s is string => s !== undefined);
   if (!known.length) return "unsure";
-  return known.every((s) => ENDED.has(s)) ? "over" : "holds";
+  if (known.every((s) => over.has(s))) return "over";
+  return known.some((s) => !REPORTED.has(s) && !UNSURE.has(s)) ? "holds" : "unsure";
 }
 
 export function obligationStands(o: Obligation, f: Facts): Standing {
   const cut = o.ref?.indexOf(":") ?? -1;
   if (o.ref && cut > 0) {
     const [kind, id] = [o.ref.slice(0, cut), o.ref.slice(cut + 1)];
-    if (kind === "task") return byTasks([id], f);
+    if (kind === "task") return byTasks([id], f, REPORTED);
     if (kind === "decision") return f.answered(id) ? "over" : "holds";
     if (kind === "waiter") return ((a) => (a === undefined ? "unsure" : a ? "holds" : "over"))(f.armed(id));
   }
-  return byTasks(f.about(o.at), f);
+  // Said in words, with no id: the end of the task that said it is no evidence that it was done ("open until
+  // the next build is tested"). Only a digest that read of it closes it; code only knows it is still at work.
+  return byTasks(f.about(o.at), f, REPORTED) === "holds" ? "holds" : "unsure";
 }
 
-/** A decision in the person's own words binds until they say otherwise; a tap on one question ends with its work. */
-const theirWords = (e: LogEvent | undefined): boolean =>
-  !!e && e.origin === "user" && (e.kind === "user_msg" || (e.kind === "decision_resolved" && !!(e.body as Bodies["decision_resolved"]).text?.trim()));
-const ONE_TIME: ReadonlySet<string> = new Set(["decision_resolved", "job_status", "bridge_msg", "ack"]);
-
-export function decisionStands(d: Decision, f: Facts): Standing {
+/**
+ * No decision is over by itself: only a later one replaces it, wherever a digest cites it (at their line or
+ * at the partner's answer to it). When room is short a tap, with no words of theirs, on a question of a task
+ * now done gives way first: mostly it let one step go ahead, but it can settle a rule, so it isn't called over.
+ */
+export function decisionStands(d: Decision, f: Facts): "holds" | "unsure" | "first" {
   if (f.rule(d.at)) return "holds";
   const e = f.at(d.at);
-  if (theirWords(e)) return "unsure"; // carried as far as there is room, never called over
-  const by = byTasks(f.about(d.at), f);
-  return by === "unsure" && e && ONE_TIME.has(e.kind) ? "over" : by;
+  const b = e?.kind === "decision_resolved" ? (e.body as Bodies["decision_resolved"]) : undefined;
+  if (b && !b.text?.trim() && !b.said && !b.standing && !b.always) {
+    const s = byTasks(f.about(d.at), f, DONE);
+    return s === "over" ? "first" : s;
+  }
+  return "unsure";
 }
 
 /** The ledger as it stands now, what must be shown first, then the newest of the rest. */
 export function standing(l: Ledger, f: Facts): StoodLedger {
   const open: Stood<Obligation>[] = [];
   const inForce: Stood<Decision>[] = [];
-  let spent = 0;
   for (const item of l.open) {
     const s = obligationStands(item, f);
     if (s !== "over") open.push({ item, keep: s === "holds" });
   }
   for (const item of l.inForce) {
     const s = decisionStands(item, f);
-    if (s === "over") spent++;
-    else inForce.push({ item, keep: s === "holds" });
+    inForce.push({ item, keep: s === "holds", ...(s === "first" ? { first: true } : {}) });
   }
-  return { open, inForce, spent };
+  return { open, inForce };
 }
 
 /** The facts from the Log and the tasks. Read once per call of the maker: a start is made of one look. */
@@ -106,7 +114,7 @@ export function factsOf(d: { log: Pick<LogStore, "read">; tasks: Pick<TaskRegist
     }
   };
   each("decision_resolved", from(refs("decision")), (e) => answered.add((e.body as Bodies["decision_resolved"]).decisionId));
-  each("waiter", from(refs("waiter")), (e) => ((b) => waits.set(b.waiterId, b.state === "armed"))(e.body as Bodies["waiter"]));
+  each("waiter", from(refs("waiter")), (e) => ((b) => (b.state === "expired" ? waits.delete(b.waiterId) : waits.set(b.waiterId, b.state === "armed")))(e.body as Bodies["waiter"]));
 
   const seen = new Map<number, LogEvent | undefined>();
   const at = (seq: number) => {

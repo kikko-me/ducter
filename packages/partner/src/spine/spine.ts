@@ -101,7 +101,7 @@ export function createSpine(o: SpineOptions): Spine {
   };
   const standsNow = (ds: AnyDigest[]): StoodLedger => {
     const l = computeLedger(ds);
-    if (!o.tasks) return { open: l.open.map((item) => ({ item, keep: false })), inForce: l.inForce.map((item) => ({ item, keep: false })), spent: 0 };
+    if (!o.tasks) return { open: l.open.map((item) => ({ item, keep: false })), inForce: l.inForce.map((item) => ({ item, keep: false })) };
     return standing(l, factsOf({ log: o.log, tasks: o.tasks, ...(o.rule ? { rule: o.rule } : {}) }, l));
   };
   const lastTo = (ds: AnyDigest[]) => ds.reduce((m, d) => Math.max(m, d.to), 0);
@@ -278,8 +278,12 @@ export function createSpine(o: SpineOptions): Spine {
         let acc = 0;
         let i = tail.length;
         while (i > 0 && acc + tail[i - 1]!.tokens <= hiTokens) acc += tail[--i]!.tokens;
-        // Never start the window on a partner line whose user message is cut away.
-        while (i < tail.length - 1 && tail[i]!.e.kind !== "user_msg") i++;
+        // Start on a message of the person's when that leaves half the window or more. Between two of theirs
+        // tasks can say more than a window holds, and going on to the next one would leave almost nothing (D1262).
+        let from = i;
+        let left = acc;
+        while (from < tail.length - 1 && tail[from]!.e.kind !== "user_msg") left -= tail[from++]!.tokens;
+        if (left * 2 >= acc) i = from;
         if (i > 0) gap = { from: tail[0]!.e.seq, to: tail[i - 1]!.e.seq };
         tail = tail.slice(i);
       } else if (size < loTokens && end > 0) {

@@ -161,7 +161,7 @@ export function computeLedger(digests: AnyDigest[]): Ledger {
 
 /**
  * D1262: what still stands, within `cap` tokens. What holds now and the person's rules are always
- * shown, whatever they take; then the newest of the rest. What is left out is said, with its count and
+ * shown, whatever they take; then the newest of the rest, taps on a finished task's questions last. What is left out is said, with its count and
  * how to find it.
  */
 export function renderLedger(l: StoodLedger, when: (seq: number) => string | undefined, cap = Infinity): string {
@@ -171,10 +171,11 @@ export function renderLedger(l: StoodLedger, when: (seq: number) => string | und
   };
   const madeLine = ({ item: d }: Stood<Decision>) => `- ${d.id} ${clip(d.text, 200)} #${d.at}`;
   const lines = [...l.open.map((x) => ({ x, open: true, at: x.item.at, text: openLine(x) })), ...l.inForce.map((x) => ({ x, open: false, at: x.item.at, text: madeLine(x) }))];
+  const isFirst = (x: Stood<unknown>) => !!x.first; // the first to give way, so the last to be taken in
   let used = 0;
   const shown = new Set(lines.filter((n) => n.x.keep));
   for (const n of shown) used += estTokens(n.text) + 1;
-  for (const n of lines.filter((n) => !n.x.keep).sort((a, b) => b.at - a.at)) {
+  for (const n of lines.filter((n) => !n.x.keep).sort((a, b) => Number(isFirst(a.x)) - Number(isFirst(b.x)) || b.at - a.at)) {
     const size = estTokens(n.text) + 1;
     if (used + size > cap) break; // the newest go first: no older one takes the place of one that didn't fit
     used += size;
@@ -185,8 +186,9 @@ export function renderLedger(l: StoodLedger, when: (seq: number) => string | und
   const out: string[] = ["Still open as of the newest digest (the lines after it may have settled some):", ...(of(true).length ? of(true) : ["- (none)"])];
   if (left(true)) out.push(`- (${left(true)} older ones are not listed: nothing shows whether they are still open)`);
   out.push("Decisions in force:", ...(of(false).length ? of(false) : ["- (none)"]));
-  const more = left(false) + l.spent;
-  if (more) out.push(`- (${more} more are not listed${l.spent ? `, ${l.spent} of them answers to one question about work that is over` : ""})`);
+  const more = left(false);
+  const taps = lines.filter((n) => !n.open && !shown.has(n) && isFirst(n.x)).length;
+  if (more) out.push(`- (${more} more are not listed${taps ? `, ${taps} of them a tap on a question from a task now done` : ""}; any of them may still hold)`);
   if (left(true) || more) out.push("Asked about something that isn't here, look before you answer: log_search with its name finds what was said and decided.");
   return out.join("\n");
 }

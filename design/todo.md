@@ -9,6 +9,12 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## The person's words over months, after D1262
+
+- [ ] **What lasts of their older lines only grows** (15K tokens after seven weeks), and nothing condenses it a second time. Trigger: a start whose words pass 30K tokens.
+- [ ] **A home that talkative at the default limit of 120K** gets about four turns between cuts on Claude Code; persona and tools (26K) are as large as the words. Trigger: the log line "is left as it is" on a home at the default.
+- [ ] **Seen live:** turns between cuts and the seconds to an answer, a week after it is out.
+
 ## Background jobs that show life, after D1253
 
 - [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.

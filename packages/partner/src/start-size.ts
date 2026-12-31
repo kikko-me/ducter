@@ -13,16 +13,31 @@ import { estTokens } from "./spine/digest.ts";
  */
 export const RATIO_FIRST = 1.5;
 const RATIO_MIN = 0.8;
-const RATIO_MAX = 3;
+const RATIO_MAX = 2.5;
 /** The least a start is given, whatever the limit: the window's last lines and what holds. */
 export const START_MIN = 6_000;
 /** A session cut within this many turns of being made gained nothing by it. */
-export const SOON = 3;
+export const SOON = 6;
+/** And one left as it is after two such cuts is tried again this many turns on. */
+export const LEFT_ALONE = 12;
 
-/** What the harness said the context holds against what we thought went in. Undefined: nothing to learn. */
-export function ratioOf(reported: number, estimated: number): number | undefined {
-  if (!(reported > 0) || estimated < START_MIN) return undefined;
-  return Math.min(RATIO_MAX, Math.max(RATIO_MIN, reported / estimated));
+/** Tool output longer than this may have been cut by the agent before its model read it: nothing is learned from that turn. */
+export const CLIPPED_CHARS = 10_000;
+
+/**
+ * What a model has said lately, newest last, with one more. Only from a turn whose every part we know the
+ * size of: nothing cut by the agent, nothing summed up by it.
+ */
+export function learned(had: readonly number[] | undefined, reported: number, estimated: number): number[] {
+  if (!(reported > 0) || estimated < START_MIN) return [...(had ?? [])];
+  return [...(had ?? []), Math.min(RATIO_MAX, Math.max(RATIO_MIN, reported / estimated))].slice(-5);
+}
+/** The middle of what it said, with our first guess counted twice at the start: one odd turn moves nothing. */
+export function ratioNow(had: readonly number[] | undefined): number {
+  const all = [...(had ?? [])];
+  if (all.length < 5) all.push(...[RATIO_FIRST, RATIO_FIRST].slice(0, 5 - all.length));
+  all.sort((x, y) => x - y);
+  return all.length % 2 ? all[(all.length - 1) / 2]! : (all[all.length / 2 - 1]! + all[all.length / 2]!) / 2;
 }
 
 /**
@@ -34,30 +49,19 @@ export function startRoom(o: { cutAt: number; window: number; base: number; rati
   return Math.max(START_MIN, Math.round((left / 2 / o.ratio) * (o.shrink ?? 1)));
 }
 
-export interface StartParts {
-  window: number;
-  /** After the window: the person's own words. */
-  words: number;
-  ledger: number;
-  earlier: number;
-}
-
 /**
- * The parts' shares, in the order they give way: the oldest digests first (they take what is left),
- * then what was decided and may still be open, then the person's older words, last the newest lines.
- * What a part leaves goes to the next. `must`: what holds now and is shown whatever it takes.
+ * The parts' shares. `always` and `fixed` are never left out, whatever they take: the person's own words, what holds
+ * now, the tasks under way. Of what they leave, the window comes first (never under `WINDOW_MIN`), then items
+ * nothing shows to be over, and the digests of older parts take the rest: they are the first to give way.
  */
-export function shares(room: number, o: { windowMax: number; wordsMax: number; earlierMax: number }) {
-  const window = Math.min(o.windowMax, Math.round(room * 0.4));
+export const WINDOW_MIN = 6_000;
+export function shares(room: number, o: { earlierMax: number; always: number }) {
   return {
-    window,
-    rest(windowUsed: number, must: number): Omit<StartParts, "window"> {
-      let left = Math.max(0, room - windowUsed - must);
-      const words = Math.min(o.wordsMax, Math.round(left * 0.45));
-      left -= words;
-      const ledger = Math.round(left * 0.4);
-      left -= ledger;
-      return { words, ledger: must + ledger, earlier: Math.min(o.earlierMax, left) };
+    window: Math.max(WINDOW_MIN, Math.round((room - o.always) * 0.4)),
+    rest(windowUsed: number, fixed: number): { ledger: number; earlier: number } {
+      const left = Math.max(0, room - windowUsed - fixed);
+      const ledger = Math.round(left * 0.5);
+      return { ledger, earlier: Math.min(o.earlierMax, left - ledger) };
     },
   };
 }
@@ -72,15 +76,16 @@ export interface CutState {
 
 /**
  * A session over its limit: cut it, or leave it. Within `SOON` turns of being made, the first cut goes
- * ahead (the start's real size is known by then, so the next comes out right) and the second makes the
- * start half as large. After that it is left to its harness's own compaction until a turn ends under
- * the limit (`turnEnded`): cutting again would change nothing.
+ * ahead with a quarter less, and the second makes the start half as large. After that it is left to its harness's own compaction until a turn ends under
+ * the limit (`turnEnded`), or for a dozen turns: cutting again at once would change nothing.
  */
 export function mayCut(s: CutState): { cut: boolean; next: CutState; shrink: number; line?: string } {
   const after = `it was over its limit ${s.turns === 1 ? "one turn" : `${s.turns} turns`} after it began`;
+  // Left alone, but not for good: its agent may never sum it up (a window far over the limit).
+  if (s.soon >= 2 && s.turns >= LEFT_ALONE) return { cut: true, next: { turns: 0, soon: 1 }, shrink: 0.5 };
   if (s.soon >= 2) return { cut: false, next: { ...s, soon: 3 }, shrink: 1, ...(s.soon === 2 ? { line: `the conversation's session is left as it is: ${after}, however small it was made; what it reads each turn is what is large` } : {}) };
   if (s.turns >= SOON) return { cut: true, next: { turns: 0, soon: 0 }, shrink: 1 };
-  if (s.soon === 0) return { cut: true, next: { turns: 0, soon: 1 }, shrink: 1, line: `the conversation's session begins again, smaller: ${after}, and its real size is known now` };
+  if (s.soon === 0) return { cut: true, next: { turns: 0, soon: 1 }, shrink: 0.75, line: `the conversation's session begins again, smaller: ${after}` };
   return { cut: true, next: { turns: 0, soon: 2 }, shrink: 0.5, line: `the conversation's session begins again with half as much: ${after}, twice in a row` };
 }
 

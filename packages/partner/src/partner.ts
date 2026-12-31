@@ -128,7 +128,8 @@ import { createStatusGate, type StatusBlock, type StatusPass } from "./status-bl
 import { createSpine, type Spine } from "./spine/spine.ts";
 import { createToMem, type ToMem } from "./spine/to-mem.ts";
 import { earlierUserWords, fillTrimmed, YOUR_WORDS_CAP } from "./your-words.ts";
-import { mayCut, RATIO_FIRST, ratioOf, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
+import { condense, dueToCondense, holding, type HeldBlock, type SaidLine } from "./held-words.ts";
+import { CLIPPED_CHARS, learned, mayCut, ratioNow, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
 import { createKnown, KNOWN_WAIT_MS, renderKnown, type KnownItem } from "./known.ts";
 import { createHarnessWriter, type DigestWriter } from "./spine/writer.ts";
 
@@ -1359,10 +1360,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // its size; zero when a session starts fresh.
   let contextTokens = 0;
   /** D1262: how many real tokens one of ours is, by agent and model, from the last start each reported. */
-  const ratios = new Map<string, number>();
+  const ratios = new Map<string, number[]>();
+  /** D1262: what lasts of the person's older lines (held-words.ts), oldest stretch first. */
+  let lastingWords: HeldBlock[] = [];
   /** D1262: how long this session has lasted, and whether the last ones were cut too soon. */
   let cutState: CutState = { turns: Infinity, soon: 0 };
   let startShrink = 1;
+  let unsized = false; // something in it whose size we can't know
   let estimated = 0; // everything that went into this session's first turn, by our own count
   let rebuildPending = false; // D733: the fresh session's first turn reports the rebuild's size
   /** D1224: messages and wakes whose turn already did something once and is run again: it was the last by itself (kept over a hold and a restart). */
@@ -1378,7 +1382,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   if (persist) {
     try {
-      const s = JSON.parse(readFileSync(stateFile, "utf8")) as { sessionId?: string; lastActivity?: number; handledSeq?: number; promptHash?: string; inflight?: Flight; cut?: Flight; late?: number[]; ranOnce?: number[]; toldWaiting?: number[]; groupOwed?: string[]; groupTold?: string[]; heldBack?: { text: string; replyTo?: number }[]; contextTokens?: number; ratios?: Record<string, number>; cutState?: Partial<CutState>; promises?: OpenPromise[]; recent?: { text: string; subject: string; at: number }[] };
+      const s = JSON.parse(readFileSync(stateFile, "utf8")) as { sessionId?: string; lastActivity?: number; handledSeq?: number; promptHash?: string; inflight?: Flight; cut?: Flight; late?: number[]; ranOnce?: number[]; toldWaiting?: number[]; groupOwed?: string[]; groupTold?: string[]; heldBack?: { text: string; replyTo?: number }[]; contextTokens?: number; ratios?: Record<string, number[]>; lastingWords?: HeldBlock[]; cutState?: Partial<CutState>; promises?: OpenPromise[]; recent?: { text: string; subject: string; at: number }[] };
       inflight = s.inflight;
       cutBefore = s.cut;
       if (Array.isArray(s.late)) lateSeqs = s.late.filter((n) => Number.isInteger(n) && n > 0);
@@ -1394,7 +1398,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       lastActivity = s.lastActivity ?? 0;
       handledSeq = s.handledSeq;
       if (typeof s.contextTokens === "number" && s.contextTokens >= 0) contextTokens = s.contextTokens;
-      for (const [k, v] of Object.entries(s.ratios ?? {})) if (typeof v === "number" && v > 0) ratios.set(k, v);
+      for (const [k, v] of Object.entries(s.ratios ?? {})) if (Array.isArray(v)) ratios.set(k, v.filter((x) => x > 0));
+      if (Array.isArray(s.lastingWords)) lastingWords = s.lastingWords;
       if (Number.isFinite(s.cutState?.turns)) cutState = { turns: s.cutState!.turns!, soon: Number(s.cutState!.soon) || 0 };
     } catch {
       /* first run */
@@ -1415,7 +1420,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const late = [...new Set([...deferred, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
     try {
       // Whole or not at all: a kill in the middle of it, or a backup reading it, never meets half a file.
-      writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(ratios.size ? { ratios: Object.fromEntries(ratios) } : {}), ...(Number.isFinite(cutState.turns) ? { cutState } : {}), ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
+      writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(ratios.size ? { ratios: Object.fromEntries(ratios) } : {}), ...(lastingWords.length ? { lastingWords } : {}), ...(Number.isFinite(cutState.turns) ? { cutState } : {}), ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
       renameSync(`${stateFile}.tmp`, stateFile);
     } catch (err) {
       onError(err);
@@ -1641,12 +1646,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // closes its last part); the projection reads them at the next cut. Nothing here is on the
   // critical path, and none of it is ever shown to the user.
   const spineStore = opts.spine === false ? undefined : (opts.spine?.store ?? core.spine);
+  const digestWriter = opts.spine === false ? undefined : (opts.spine?.writer ?? createHarnessWriter({ harness: () => runner.harness, pick: partnerRun, dataDir: core.dataDir }));
   const spine: Spine | null =
     spineStore && opts.spine !== false && (opts.spine !== undefined || process.env.DUCTER_DIGEST !== "off")
       ? createSpine({
           log: core.log,
           store: spineStore,
-          writer: opts.spine?.writer ?? createHarnessWriter({ harness: () => runner.harness, pick: partnerRun, dataDir: core.dataDir }),
+          writer: digestWriter!,
           line: (e) => renderHistoryLine(e, ctx),
           now,
           ...(opts.spine?.cut ? { cut: opts.spine.cut } : {}),
@@ -1673,7 +1679,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         })
       : null;
   /** Close and digest what is due, then settle what goes to Mem; never awaited by a turn. */
-  const pokeSpine = () => (spine ? spine.poke().then(() => toMem?.sweep()) : Promise.resolve());
+  const pokeSpine = () => (spine ? spine.poke().then(() => condenseWords(digestWriter?.ask)).then(() => toMem?.sweep()) : Promise.resolve());
   const recallOn = opts.autoRecall ?? process.env.DUCTER_AUTO_RECALL === "1";
   // D135: a small window (200K by default, standard-window models), re-cut at 120K, the
   // harness's own compactor capped at the window, so the re-cut always comes first (research/11
@@ -2370,7 +2376,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const onHarnessEvent = (ev: HarnessEvent) => {
     const grew = (ev.role === "assistant" && ev.text ? estTokens(ev.text) : 0) + (ev.tool?.output ? estTokens(ev.tool.output.slice(0, 40_000)) : 0);
     contextTokens += grew;
-    if (rebuildPending) estimated += grew;
+    if (rebuildPending) (estimated += grew), (unsized ||= (ev.tool?.output?.length ?? 0) > CLIPPED_CHARS);
     // The harness's own count replaces the estimate: it has the system prompt, tool schemas,
     // tool inputs and thinking the estimate cannot see.
     if (ev.usage?.contextTokens) contextTokens = ev.usage.contextTokens;
@@ -2381,10 +2387,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // formula can be fitted offline.
     if (ev.turnEnd && ev.usage?.turn && (ev.usage.turn.input > 0 || ev.usage.turn.output > 0)) {
       const rebuildTokens = rebuildPending ? (ev.usage.contextTokens ?? contextTokens) : undefined;
-      // D1262: what our count comes to on this model. One its harness compacted meanwhile was at least that large.
-      const real = rebuildPending ? (harnessCompacted ? Math.max(harnessCompactAt, ev.usage.contextTokens ?? 0) : ev.usage.contextTokens) : undefined;
-      const ratio = real ? ratioOf(real, estimated) : undefined;
-      if (ratio) ratios.set(sizeKey(), ratio);
+      // D1262: what our count comes to on this model.
+      if (rebuildPending && !unsized && !harnessCompacted && ev.usage.contextTokens) ratios.set(sizeKey(), learned(ratios.get(sizeKey()), ev.usage.contextTokens, estimated));
       // D766: and what the context holds after it (C, for an offline replay), and each status block's size this turn.
       const st = statusNow;
       statusNow = undefined;
@@ -2869,23 +2873,39 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    */
   function earlierWords(beforeSeq: number, skip?: ReadonlySet<number>) {
     const pinned = new Set((core.pins?.list() ?? []).map((p) => p.seq));
-    return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: (t) => redactSecrets(t), protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length });
+    return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: (t) => redactSecrets(t), protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length, question: (id) => ctx.decision(id)?.question });
   }
-  /** D733, D1262: a user line a frozen digest quoted as an anchor yields only after every other. */
-  function anchoredSeqs(): Set<number> {
-    const out = new Set<number>();
-    // Every frozen digest, including segments an epoch later covered: an anchor never yields.
-    for (const r of core.spine?.list() ?? []) for (const a of (r.body as { anchors?: { at: number }[] }).anchors ?? []) out.add(a.at);
-    if (!core.spine) for (const d of spine?.digests() ?? []) for (const a of d.anchors) out.add(a.at);
-    return out;
-  }
-  /** D733: the stable `<your_words>` block for this fresh seed, or undefined when empty. */
-  function yourWordsBlock(beforeSeq: number, skip?: ReadonlySet<number>, room = Infinity): string | undefined {
-    const cap = Math.min(yourWordsCap, room);
-    if (cap <= 0) return undefined;
+  /** D733, D1262: the `<your_words>` block for this fresh start: all of them, the older ones as what lasts of each once they no longer fit. */
+  function yourWordsBlock(beforeSeq: number, skip?: ReadonlySet<number>): string | undefined {
+    if (yourWordsCap <= 0) return undefined;
     const got = earlierWords(beforeSeq, skip);
-    return renderYourWords(got.lines, got.protect, cap, undefined, anchoredSeqs()) || undefined;
+    return renderYourWords(got.lines, got.protect, holding(lastingWords, new Set(got.lines.map((l) => l.seq)))) || undefined;
   }
+  /** D1262: condenses what no longer fits, after the digests, a stretch at a time. A failure leaves the words exact and is tried again at the next poke. */
+  let condensing: Promise<void> | undefined;
+  const condenseWords = (ask: ((prompt: string) => Promise<string>) | undefined) =>
+    (condensing ??= (async () => {
+      if (!ask || yourWordsCap <= 0) return;
+      for (let going = false; !closed; going = true) {
+        const got = earlierWords(core.log.head() + 1);
+        const there = new Set(got.lines.map((l) => l.seq));
+        // A line that has left the Log leaves nothing here either.
+        lastingWords = lastingWords.map((b) => ({ ...b, held: b.held.filter((h) => there.has(h.at)) }));
+        const due: SaidLine[] = dueToCondense(got.lines, lastingWords, yourWordsCap, going);
+        if (!due.length) return;
+        for (const l of due) {
+          const said = core.log.read({ stream: "channel", beforeSeq: l.seq, limit: 1, kinds: ["user_msg", "ai_msg", "ack"] })[0];
+          const text = said && said.kind !== "user_msg" ? (said.body as { text?: string }).text : undefined;
+          if (text && !l.to) l.after = redactSecrets(text.replace(/\s+/g, " ")).slice(-200);
+        }
+        const block = await condense(due, holding(lastingWords, there).held, ask);
+        if (closed) return;
+        lastingWords = [...lastingWords, block];
+        saveState();
+      }
+    })()
+      .catch(onError)
+      .finally(() => (condensing = undefined)));
 
   function buildInput(batch: LogEvent[], fresh: boolean, note?: string): string {
     // Things the user did by button since our last turn (merge, open PR): context, not triggers.
@@ -2970,21 +2990,22 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const done = batch.filter((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "done").length;
     if (done >= 2 && !lastUser)
       deltas.push(`[results] ${done} tasks finished together: one message, one short line per task saying what now works, in the user's terms. Under it the app already shows each one's tests and their counts, commits, branches and Merge: your words carry none of them.`);
+    const batchSeqs = new Set([...batch, ...queue].map((e) => e.seq)); // D236: what waits for its own turn is not history yet
     // The spine as of this cut (fresh sessions only), and gated recall outside what the model
     // already has in front of it. Recall is an L4 delta: the next re-cut leaves it out (folded).
     // D1262: one room for all of it, from what the limit leaves after the persona and the tools.
-    const room = fresh ? startRoom({ cutAt: cutAlways ? contextWindow : recutTokens, window: contextWindow, base: baseTokens(), ratio: ratios.get(sizeKey()) ?? RATIO_FIRST, shrink: startShrink }) : 0;
-    const share = shares(room, { windowMax: Infinity, wordsMax: yourWordsCap, earlierMax: Math.round(recutTokens / 5) });
+    const room = fresh ? startRoom({ cutAt: cutAlways ? contextWindow : recutTokens, window: contextWindow, base: baseTokens(), ratio: ratioNow(ratios.get(sizeKey())), shrink: startShrink }) : 0;
     // What comes with every start whatever its size: this turn, the tasks under way, the status blocks.
     const always = fresh ? estTokens(deltas.join("\n")) + estTokens(renderProjection([], myTasks(), ctx)) + STATUS_ROOM : 0;
-    let wordsRoom = share.rest(0, always).words;
+    let words: string | undefined;
+    const share = shares(room, { earlierMax: Math.round(recutTokens / 5), always: fresh ? always + estTokens(yourWordsBlock(core.log.head() + 1, batchSeqs) ?? "") : 0 });
     const lineTokens = (es: readonly LogEvent[]) => es.reduce((n, e) => n + estTokens(renderHistoryLine(e, ctx) ?? ""), 0);
     const view = !spine || !(fresh || recallOn) ? undefined : !fresh ? spine.view() : spine.view(undefined, {
       window: share.window,
       rest: (window, must) => {
-        const s = share.rest(lineTokens(window), must + always);
-        wordsRoom = s.words;
-        return { ledger: s.ledger - always, earlier: s.earlier };
+        words = yourWordsBlock(window[0]?.seq ?? core.log.head() + 1, batchSeqs);
+        const s = share.rest(lineTokens(window), must + always + estTokens(words ?? ""));
+        return { ledger: must + s.ledger, earlier: s.earlier };
       },
     });
     if (recallOn && spine && lastUser && view) {
@@ -3092,16 +3113,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const isRecut = recutting;
     recutting = false;
     if (view) {
-      const batchSeqs = new Set([...batch, ...queue].map((e) => e.seq)); // D236: what waits for its own turn is not history yet
       // D762: the trimmed window fills the same budget further back (an experiment, off by default).
       const shown = trimReplies ? fillTrimmed(core.log, view.window, (e) => renderHistoryLine(e, ctx)) : view.window;
       const window = shown.filter((e) => !batchSeqs.has(e.seq));
       const gapNow = view.gap && shown[0] && view.gap.from < shown[0].seq ? { from: view.gap.from, to: Math.min(view.gap.to, shown[0].seq - 1) } : trimReplies ? undefined : view.gap;
-      const yourWords = yourWordsBlock(shown[0]?.seq ?? core.log.head() + 1, batchSeqs, wordsRoom);
+      const yourWords = (trimReplies ? undefined : words) ?? yourWordsBlock(shown[0]?.seq ?? core.log.head() + 1, batchSeqs);
       const background = renderProjection(window, myTasks(), ctx, { earlier: view.earlier, ledger: view.ledger, ...(gapNow ? { gap: gapNow } : {}), ...(yourWords ? { yourWords } : {}), ...(trimReplies ? { trim: true } : {}) });
       return background ? `${background}\n\n${deltas.join("\n")}` : deltas.join("\n");
     }
-    const batchSeqs = new Set([...batch, ...queue].map((e) => e.seq)); // D236: what waits for its own turn is not history yet
     const kinds: EventKind[] = ["user_msg", "ai_msg", "ack", "job_status", "report", "decision", "decision_resolved", "connection_call", "waiter", "memory_noted", "bridge_msg", "web_look", "todo_set"];
     const history = core.log
       .read({ stream: "channel", beforeSeq: core.log.head() + 1, limit: historyLimit + batch.length, kinds })
@@ -3114,7 +3133,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // the partner knows to look them up rather than take the window for the whole conversation.
     const first = isRecut && history.length ? core.log.read({ stream: "channel", fromSeq: 1, limit: 1, kinds })[0] : undefined;
     const gap = first && first.seq < history[0]!.seq ? { from: first.seq, to: history[0]!.seq - 1 } : undefined;
-    const yourWords = yourWordsBlock(history[0]?.seq ?? core.log.head() + 1, batchSeqs, wordsRoom);
+    const yourWords = yourWordsBlock(history[0]?.seq ?? core.log.head() + 1, batchSeqs);
     const background = renderProjection(history, myTasks(), ctx, { earlier: "", ledger: "", ...(gap ? { gap } : {}), ...(yourWords ? { yourWords } : {}), ...(trimReplies ? { trim: true } : {}) });
     return background ? `${background}\n\n${deltas.join("\n")}` : deltas.join("\n");
   }
@@ -3375,7 +3394,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     for (const e of userEvents) await core.takenBackSettled?.(e.seq).catch(() => {});
     const input = buildInput(batch, fresh, [redo?.note, dueNote(batch), waitingNote(behind)].filter(Boolean).join("\n"));
     contextTokens += estTokens(input);
-    if (fresh) (estimated = baseTokens() + estTokens(input)), (startShrink = 1);
+    if (fresh) (estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
     // A turn woken only by task questions: its words become each question's words (D129), and
     // anything more is dropped (eval: a second line restated it in 4 of 4 runs).
     const quiet = batch.length > 0 && batch.every((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "needs_input");

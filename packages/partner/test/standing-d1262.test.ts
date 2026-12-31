@@ -18,15 +18,15 @@ function world() {
   const look = (l: { open?: ReturnType<typeof opened>[]; made?: number[] }, rule?: (seq: number) => boolean) => {
     const ledger = { open: l.open ?? [], inForce: (l.made ?? []).map((at) => ({ id: `D-${at}`, text: "x", at })) };
     const s = standing(ledger, factsOf({ log: log as never, tasks: tasks as never, ...(rule ? { rule } : {}) }, ledger));
-    return { open: s.open.map((x) => [x.item.id, x.keep]), made: s.inForce.map((x) => [x.item.id, x.keep]), spent: s.spent };
+    return { open: s.open.map((x) => [x.item.id, x.keep]), made: s.inForce.map((x) => [x.item.id, x.keep]), first: s.inForce.filter((x) => x.first).map((x) => x.item.id) };
   };
   return { say, state, opened, look };
 }
 
-test("a task's item ends with the task, whatever its end was; one at work or waiting is kept", () => {
+test("a task's item ends once its result was given or it was put down; one at work or waiting is kept", () => {
   const w = world();
   const at = w.say("partner", "job_status", { jobId: "j", taskId: "t", state: "running" });
-  for (const s of ["done", "done_claimed", "failed", "dropped", "superseded"]) {
+  for (const s of ["done", "dropped", "superseded"]) {
     w.state.set("t", s);
     expect(w.look({ open: [w.opened(at, "task:t")] }).open).toEqual([]);
   }
@@ -37,8 +37,8 @@ test("a task's item ends with the task, whatever its end was; one at work or wai
   expect(w.look({ open: [w.opened(at, "task:unknown")] }).open).toEqual([[`O-${at}`, false]]); // nothing says: shown while there is room
 });
 
-test("a wait ends by coming true, being cancelled or running out; a question by its answer", () => {
-  for (const end of ["fired", "cancelled", "expired"]) {
+test("a wait ends by coming true, or being cancelled; a question by its answer", () => {
+  for (const end of ["fired", "cancelled"]) {
     const w = world();
     const at = w.say("partner", "waiter", { waiterId: "w", state: "armed" });
     expect(w.look({ open: [w.opened(at, "waiter:w")] }).open).toEqual([[`O-${at}`, true]]);
@@ -52,33 +52,50 @@ test("a wait ends by coming true, being cancelled or running out; a question by 
   expect(w.look({ open: [w.opened(q, "decision:q")] }).open).toEqual([]);
 });
 
-test("a promise with no id ends with the task its message started, and not before every one of them ended", () => {
+test("a promise with no id is never called over: the end of the task that said it is no evidence", () => {
   const w = world();
   const said = w.say("user", "user_msg", { text: "do it" });
   w.say("partner", "ack", { jobId: "a", replyTo: said });
-  w.say("partner", "ack", { jobId: "b", replyTo: said });
   w.say("partner", "job_status", { jobId: "a", taskId: "t1", state: "running" });
-  w.say("partner", "job_status", { jobId: "b", taskId: "t2", state: "running" });
-  const promise = w.say("partner", "ai_msg", { text: "I'll tell you", replyTo: said });
+  const promise = w.say("partner", "ai_msg", { text: "Fixed. I'll keep it open until the next build is tested, and tell you.", replyTo: said });
   const loose = w.say("partner", "ai_msg", { text: "Some day." });
-  w.state.set("t1", "done").set("t2", "working");
+  w.state.set("t1", "working");
   expect(w.look({ open: [w.opened(promise), w.opened(loose)] }).open).toEqual([[`O-${promise}`, true], [`O-${loose}`, false]]);
-  w.state.set("t2", "dropped");
-  expect(w.look({ open: [w.opened(promise), w.opened(loose)] }).open).toEqual([[`O-${loose}`, false]]);
+  w.state.set("t1", "done");
+  expect(w.look({ open: [w.opened(promise), w.opened(loose)] }).open).toEqual([[`O-${promise}`, false], [`O-${loose}`, false]]);
 });
 
-test("a tap ends with its work and is counted; the person's own words are never called over, and a rule is always kept", () => {
+test("no decision is called over; a bare tap on a finished task's own question gives way first", () => {
   const w = world();
   const words = w.say("user", "user_msg", { text: "notes in Chinese from now on" });
-  w.say("partner", "ack", { jobId: "a", replyTo: words });
+  const reply = w.say("partner", "ai_msg", { text: "Noted: Chinese from now on.", replyTo: words });
+  const ack = w.say("partner", "ack", { jobId: "a", replyTo: words });
   w.say("partner", "job_status", { jobId: "a", taskId: "t", state: "running" });
-  w.say("partner", "decision", { decisionId: "q", taskId: "t", question: "Merge?" });
-  const tap = w.say("user", "decision_resolved", { decisionId: "q", option: "go", by: "user" });
-  w.say("partner", "decision", { decisionId: "r", taskId: "t", question: "Which?" });
-  const typed = w.say("user", "decision_resolved", { decisionId: "r", option: "reply", by: "user", text: "always the small one" });
+  const tap = (id: string, body: object, q: object = { taskId: "t" }) => (w.say("partner", "decision", { decisionId: id, question: "?", ...q }), w.say("user", "decision_resolved", { decisionId: id, option: "go", by: "user", ...body }));
+  const bare = tap("q1", {});
+  const typed = tap("q2", { option: "reply", text: "always the small one" });
+  const always = tap("q3", { always: true, standing: "s1" });
+  const own = tap("q4", {}, {}); // the partner's own question, no task's
+  const all = [words, reply, ack, bare, typed, always, own];
   w.state.set("t", "working");
-  expect(w.look({ made: [words, tap, typed] })).toMatchObject({ made: [[`D-${words}`, false], [`D-${tap}`, true], [`D-${typed}`, false]], spent: 0 });
+  expect(w.look({ made: all })).toMatchObject({ made: all.map((s) => [`D-${s}`, s === bare]), first: [] });
   w.state.set("t", "done");
-  expect(w.look({ made: [words, tap, typed] })).toMatchObject({ made: [[`D-${words}`, false], [`D-${typed}`, false]], spent: 1 });
-  expect(w.look({ made: [words, tap] }, (s) => s === tap || s === words)).toMatchObject({ made: [[`D-${words}`, true], [`D-${tap}`, true]], spent: 0 });
+  expect(w.look({ made: all })).toMatchObject({ made: all.map((s) => [`D-${s}`, false]), first: [`D-${bare}`] });
+  expect(w.look({ made: [bare] }, (s) => s === bare)).toMatchObject({ made: [[`D-${bare}`, true]], first: [] });
+});
+
+test("claimed, failed, put down or run out is not the same as done", () => {
+  const w = world();
+  w.say("user", "decision_resolved", { decisionId: "x", option: "go", by: "user" });
+  w.say("partner", "decision", { decisionId: "q", question: "?", taskId: "t" });
+  const tap = w.say("user", "decision_resolved", { decisionId: "q", option: "go", by: "user" });
+  for (const [state, item, first] of [["done", 0, 1], ["dropped", 0, 0], ["superseded", 0, 0], ["done_claimed", 1, 0], ["failed", 1, 0], ["working", 1, 0]] as const) {
+    w.state.set("t", state);
+    const got = w.look({ open: [{ ...w.opened(tap), ref: "task:t" }], made: [tap] });
+    expect([state, got.open.length, got.first.length]).toEqual([state, item, first]);
+  }
+  for (const [state, left] of [["fired", 0], ["cancelled", 0], ["expired", 1], ["armed", 1]] as const) {
+    w.say("system", "waiter", { waiterId: "w1", state });
+    expect([state, w.look({ open: [{ ...w.opened(tap), ref: "waiter:w1" }] }).open.length]).toEqual([state, left]);
+  }
 });

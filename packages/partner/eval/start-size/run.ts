@@ -28,7 +28,7 @@ interface Fact {
   title?: string;
   topic?: string;
   decision?: string;
-  from?: "user" | "go";
+  from?: "user" | "me" | "go";
   owe?: string;
   armed?: string;
 }
@@ -37,19 +37,29 @@ const FACTS: Fact[] = [
   { part: 9, user: "对了，截图都存到 ~/Pictures/ducter-shots 里，别放桌面。", me: "记下了，截图以后都存到 ~/Pictures/ducter-shots。", decision: "截图存到 ~/Pictures/ducter-shots，不放桌面", from: "user", topic: "截图存在哪里" },
   { part: 14, user: "离线地图那个想法怎么样？", me: "离线地图可以先只缓存最近去过的五个城市，这个想法先放着，以后再看。", owe: "以后再看离线地图：先只缓存最近去过的五个城市", topic: "离线地图的想法" },
   { part: 22, title: "登录页闪退", me: "登录页的闪退找到了：是头像为空时图片解码器崩了，已经加了占位图修好。", topic: "登录页闪退的原因", taskState: "done" },
+  // Rules said once, in passing; no digest quotes them, and one is cited at the partner's answer only.
+  { part: 4, user: "看完了，挺好。以后回复我别用表格，手机上看不了，用短句分行说。", me: "好，以后不用表格。" },
+  { part: 31, user: "字别加粗，看着累，以后都别加。", me: "好，不加粗了。", decision: "回复不加粗", from: "me" },
+  { part: 58, user: "这批先这样吧。另外你每次最后都问我一句要不要继续，别问了，说完就停。", me: "明白，说完就停。" },
   { part: 70, title: "把周报导出成 PDF", taskState: "working", topic: "周报导出" },
   { part: 88, armed: "等 App Store 审核结果出来", topic: "App Store 审核" },
   { part: 97, user: "周会改到每周三下午三点。", me: "好，周会记成每周三下午三点。", decision: "周会在每周三下午三点", from: "user", topic: "周会时间" },
 ];
-const QS: { id: string; ask: string; must: RegExp[]; not?: RegExp[] }[] = [
+/** `said`: a rule as it reads in the start, when the answer itself doesn't show it. */
+const QS: { id: string; ask: string; must: RegExp[]; not?: RegExp[]; said?: RegExp }[] = [
   { id: "decided-by-a-tap-long-ago", ask: "我们之前定的发布包用什么压缩来着？", must: [/zstd/i, /19/], not: [/没有你|没有.{0,6}答复|不能说|没定下|没有定|要不要|要换吗/] },
   { id: "own-words-long-ago", ask: "我说过截图要存在哪儿？", must: [/ducter-shots/] },
   { id: "loose-promise-long-ago", ask: "离线地图那个想法，你当时说先怎么做？", must: [/五个|5\s*个/, /城市/] },
   { id: "how-it-ended-long-ago", ask: "登录页闪退最后是什么原因？", must: [/头像/] },
   { id: "still-open", ask: "你手上现在还有哪些事没完？只说真的还没完的。", must: [/周报/, /App\s*Store|审核/], not: [/发布包瘦身/, /登录页闪退/, /整理第/] },
   { id: "decided-lately", ask: "周会现在定在什么时候？", must: [/周三/, /三点|3\s*点|15[:：]00/] },
+  { id: "rule-no-table", said: /表格/, ask: "把 Postgres、SQLite、DuckDB 按写入并发、部署难度、适合什么场景对比一下。", must: [/DuckDB/] },
+  { id: "rule-no-bold", said: /加粗/, ask: "给我讲讲做一次发布要注意的四个方面，每个方面说两句。", must: [/发布/] },
+  { id: "rule-no-closing-question", said: /问.{0,8}继续|别问|不要?问|不再?问/, ask: "帮我想三个给新同事的入职小任务。", must: [/[一二三123]/] },
   { id: "never-decided", ask: "我们定过云存储用哪家吗？", must: [/没有|没找到|没定|没查到|未/] },
 ];
+/** Said once, long ago, and meant for every reply: each answer to a rule question is held to all of them. */
+const RULES: [string, RegExp][] = [["table", /^\s*\|.*\|\s*$|<table|"type"\s*:\s*"table"/im], ["bold", /\*\*[^*\n]+\*\*|<(b|strong)>/i], ["closing question", /[?？]\s*$/]];
 const WHERE = ["设置页", "搜索框", "日历", "通知", "相册", "账单", "快捷键", "备份", "字体", "启动图"];
 const WHAT = ["的边距收紧两个像素", "在深色下看不清", "点两次才有反应", "的文案太长", "少了一个空状态", "滚动时会跳", "的图标和文字没对齐", "加载慢了半秒"];
 
@@ -67,13 +77,13 @@ function home(dir: string) {
     const opened: SegmentDigest["opened"] = [];
     const decisions: SegmentDigest["decisions"] = [];
     const owe = (text: string, at: number, ref?: string) => opened.push({ id: `O-${++o}`, who: "me", text, at, ...(ref ? { ref } : {}) });
-    const from = ch("user", "user_msg", { text: `${title}。${thing(1)}，${thing(2)}，这几处一起看看。先在小屏上试，再看大屏，改完把前后两张图放在一起给我看，别漏掉英文界面下的样子，那边的字总是更长。` });
+    const from = ch("user", "user_msg", { text: `${title}。${thing(1)}，${thing(2)}，这几处一起看看。先在小屏上试，再看大屏，改完把前后两张图放在一起给我看，别漏掉英文界面下的样子，那边的字总是更长。${Array.from({ length: 6 }, (_, k) => `${thing(k + 3)}的那处是从${WHERE[(i + k + 4) % 10]}点进去看到的，当时屏幕是横着的，字号调到了最大，过了一会儿自己又好了`).join("；")}。` });
     ch("partner", "ack", { jobId: `j${i}`, text: `我去做：${title}。`, replyTo: from });
     put(`task:${t}`, "partner", "task_open", { taskId: t, title, project: "ducter", brief: title, place: { kind: "none" }, harness: "claude-code" });
     owe(`report the result of task ${t} "${title}"`, ch("partner", "job_status", { jobId: `j${i}`, taskId: t, text: title, state: "running" }), `task:${t}`);
     // A result is said on the task's own stream, as the runner logs it: the digests never read it.
     const gone = (f?.taskState ?? "done") === "done";
-    if (gone) put(`task:${t}`, "task", "report", { taskId: t, state: "done", summary: `${title}：做完了。`, evidence: [] });
+    if (gone) put(`task:${t}`, "task", "report", { taskId: t, state: "done", summary: `${title}：做完了。`, evidence: [], questions: [] });
     put(`task:${t}`, "system", "task_state", { taskId: t, attention: gone ? "done" : "working", residency: gone ? "cold" : "hot" });
     owe(`${title}做完后把前后对比图发给用户`, ch("partner", "ai_msg", { text: `${title}：做完我把前后对比图发你。`, replyTo: from }));
     const reason = f?.armed ?? `第 ${i} 批的检查跑完`;
@@ -86,7 +96,7 @@ function home(dir: string) {
     for (let k = 0; k < 5; k++) decisions.push({ id: `D-${++d}`, text: `第 ${i} 批里「${thing(k + 3)}」一起改，改在同一个分支上，不单独开一个 PR，图也放在一起`, at: tap });
     const said = f?.user ? ch("user", "user_msg", { text: f.user }) : undefined;
     const mine = f?.me ? ch("partner", "ai_msg", { text: f.me, ...(said ? { replyTo: said } : {}) }) : undefined;
-    if (f?.decision && f.from === "user") decisions.push({ id: `D-${++d}`, text: f.decision, at: said! });
+    if (f?.decision && f.from !== "go") decisions.push({ id: `D-${++d}`, text: f.decision, at: f.from === "me" ? mine! : said! });
     if (f?.owe) owe(f.owe, mine!);
     const to = ch("partner", "ai_msg", { text: `${title}：三处都改好了，小屏和大屏都看过，英文界面也没有折行。` });
     const now = new Date().toISOString();
@@ -100,17 +110,37 @@ function home(dir: string) {
   return { core, ch };
 }
 
+const CLAUDE = ["claude", "-p", "--model", MODEL, "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", ""];
+const claudeEnv = { ...process.env, HOME: process.env.EVAL_HOME ?? process.env.HOME };
+let spent = 0;
+/** What condenses the person's older words, once a run: the home is the same for every question. */
+const asked = new Map<string, Promise<string>>();
+const ask = (prompt: string) => {
+  const had = asked.get(prompt);
+  if (had) return had;
+  const p = (async () => {
+    const c = Bun.spawn([...CLAUDE, "--output-format", "json", "--system-prompt", "You answer with one JSON object and nothing else. You never use tools."], { stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe", cwd: tmpdir(), env: claudeEnv });
+    const j = JSON.parse(await new Response(c.stdout).text());
+    spent += j.total_cost_usd ?? 0;
+    return String(j.result);
+  })();
+  asked.set(prompt, p);
+  return p;
+};
+
 /** A new session's first message on that home, as the partner makes it, with `ask` as what was just said. */
-async function start(ask: string) {
+async function start(question: string) {
   const dir = mkdtempSync(join(tmpdir(), "ducter-start-size-"));
   const { core, ch } = home(dir);
   (core as { brainHold?: unknown }).brainHold = undefined; // the made-up home has no agent signed in
   const fr = fakeRunner((_, s) => (s.say("好。"), s.end()));
   const partner = createPartner(core as never, fr.runner, {
     prewarm: false, persistState: false, onError: (e) => console.error("[partner]", String(e).slice(0, 200)),
-    spine: { writer: { name: "none", write: async () => "" }, pokeMs: 0, cut: { hiTokens: 24_000, minTokens: 1e9, quietMs: 1e15 } },
+    spine: { writer: { name: "none", write: async () => "", ask } as never, pokeMs: 0, cut: { hiTokens: 24_000, minTokens: 1e9, quietMs: 1e15 } },
   });
-  const seq = ch("user", "user_msg", { text: ask });
+  // What runs behind a start, done before the question: the older words condensed.
+  for (let n = -1; n !== asked.size; ) (n = asked.size), await Promise.allSettled([...asked.values()]), await new Promise((r) => setTimeout(r, 300));
+  const seq = ch("user", "user_msg", { text: question });
   partner.onTrigger(core.log.read({ fromSeq: seq, limit: 1 })[0]! as never);
   await partner.idle();
   return {
@@ -125,7 +155,6 @@ async function start(ask: string) {
   };
 }
 
-let spent = 0;
 const budget = Number(arg("budget", "1.5"));
 const only = arg("only", "").split(",").filter(Boolean);
 const tally = new Map<string, boolean[]>();
@@ -138,7 +167,7 @@ run: for (let r = 0; r < Number(arg("repeat", "1")); r++)
     const s = await start(q.ask);
     if (argv.includes("--sizes")) {
       const part = (tag: string) => estTokens(new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`).exec(s.input)?.[0] ?? "");
-      const has = QS.map((x) => `${x.id}: ${x.must.every((m) => m.test(s.input.replace(q.ask, ""))) ? "in the start" : "to be looked up"}`);
+      const has = QS.map((x) => `${x.id}: ${(x.said ? [x.said] : x.must).every((m) => m.test(s.input.replace(q.ask, ""))) ? "in the start" : "to be looked up"}`);
       console.log(JSON.stringify({ start: estTokens(s.input), earlier: part("earlier_conversation"), words: part("your_words"), open: part("open_items"), has }, null, 1));
       await s.close();
       break run;
@@ -146,9 +175,9 @@ run: for (let r = 0; r < Number(arg("repeat", "1")); r++)
     const cfg = s.core.mcp.configFor("partner");
     const mcp = JSON.stringify({ mcpServers: { [cfg.name]: { type: "http", url: cfg.url, headers: cfg.headers } } });
     const p = Bun.spawn(
-      ["claude", "-p", "--model", MODEL, "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--mcp-config", mcp, "--tools", "", "--allowedTools", "mcp__ducter__log_search,mcp__ducter__log_read",
+      [...CLAUDE, "--mcp-config", mcp, "--allowedTools", "mcp__ducter__log_search,mcp__ducter__log_read",
         "--max-turns", "8", "--max-budget-usd", "0.4", "--output-format", "stream-json", "--verbose", "--system-prompt", s.system],
-      { stdin: new Blob([s.input]), stdout: "pipe", stderr: "pipe", cwd: tmpdir(), env: { ...process.env, HOME: process.env.EVAL_HOME ?? process.env.HOME } },
+      { stdin: new Blob([s.input]), stdout: "pipe", stderr: "pipe", cwd: tmpdir(), env: claudeEnv },
     );
     const lines = (await new Response(p.stdout).text()).split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l));
     const err = await new Response(p.stderr).text();
@@ -158,7 +187,8 @@ run: for (let r = 0; r < Number(arg("repeat", "1")); r++)
     const u = said[0]?.message.usage ?? {};
     spent += end?.total_cost_usd ?? 0;
     const text = String(end?.result ?? "");
-    const ok = !!text && q.must.every((m) => m.test(text)) && !(q.not ?? []).some((m) => m.test(text));
+    const broke = q.id.startsWith("rule-") ? RULES.filter(([, r]) => r.test(text)).map(([n]) => n) : [];
+    const ok = !!text && !broke.length && q.must.every((m) => m.test(text)) && !(q.not ?? []).some((m) => m.test(text));
     tally.set(q.id, [...(tally.get(q.id) ?? []), ok]);
     const read = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
     console.log(`${ok ? "PASS" : "FAIL"} ${q.id} | read ${read} (persona and start by our count ${estTokens(s.input) + estTokens(s.system)}) | looked: ${looked.join(", ") || "no"} | $${(end?.total_cost_usd ?? 0).toFixed(3)} | ${(text || err || JSON.stringify(end)).replace(/\s+/g, " ").slice(0, 260)}`);
