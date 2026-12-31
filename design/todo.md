@@ -4368,7 +4368,8 @@ Codex first, once OAR is near 1.0. See `research/17`.
 - [ ] **A worker's limits and Compact now on a worker's session.** The card shows the home's own
       read; a worker's agents need a worker op (`account_usage`, like `models`) and its session's
       `compact`. Trigger: the author running tasks on hel daily.
-- [ ] **Live checks**: a real Codex
+- [ ] **Live checks**: an automatic compaction mid-turn on Claude Code and on pi (the size after is the
+      first call's, D1255), a real Codex
       `account/rateLimits/updated` (its params as assumed), pi's `tokensBefore`, a real limit hit's
       `rate_limit_event`, and Claude Code's `get_usage` on a Max account (the card's words).
       Trigger: the author's first day of daily work in Ducter.
