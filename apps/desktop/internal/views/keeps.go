@@ -740,6 +740,9 @@ func (a *App) keepHandoffRow(c *ui.Context, k *protocol.KeepPage, h protocol.Han
 					words, _ := clipText(autospace(why), 240)
 					uiText(c.Key("st"), keepWords(words)).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(a.leading(1.5))
 				}
+				if h.Answer != "" { // D1265: its end hasn't reached the one that gave it
+					uiText(c.Key("answer"), keepWords(autospace(a.L.T("keep.handoff.answer."+h.Answer, h.Sender)))).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(a.leading(1.5))
+				}
 			}
 		})
 		// D715 (tapnow): while the row's tap is in flight its siblings cannot be tapped

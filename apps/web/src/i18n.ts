@@ -196,6 +196,7 @@ const zh: Record<string, string> = {
   "header.held.soon": "过一会儿接着回你",
   "header.held.yours": "等你处理好再回你",
   "header.summary.none": "现在没事，随时说",
+  "header.summary.turn": "正在回你",
   "conn.connecting": "正在连接…",
   "composer.placeholder": "跟 %s 说点什么…",
   // D547: what the words say in a narrow box, so it is never cut (the longest that fits shows).
@@ -961,6 +962,7 @@ const zh: Record<string, string> = {
   // D437: another AI read the result (or what a Go sends) once; this is what is still so.
   "look.lead": "独立复查",
   // D780: a task that started from untrusted content asks before its branch or PR goes out; the card says why.
+  "letter.wrote": "这些话是 %s写的，可能已经过时了。",
   "untrusted.line": "这事是从%s来的，内容不是你写的，所以推送之前先问你一声。",
   // D946: an Auto's run that stops names what stopped it; 改这条规则 / Change this rule.
   "autostop.see": "看这条规则",
@@ -1545,6 +1547,7 @@ const en: Record<string, string> = {
   "header.held.soon": "Answers again soon",
   "header.held.yours": "Answers once that's fixed",
   "header.summary.none": "Nothing on hand. Say anything.",
+  "header.summary.turn": "Replying to you",
   "conn.connecting": "Connecting…",
   "composer.placeholder": "Say something to %s…",
   "composer.placeholder.short": "Message %s…",
@@ -2298,6 +2301,7 @@ const en: Record<string, string> = {
   "result.unsure": "Not sure it went through — check",
   "look.lead": "Independent check",
   // D780: a task that started from untrusted content asks before its branch or PR goes out; the card says why.
+  "letter.wrote": "These words were written on %s and may be out of date.",
   "untrusted.line": "This one came from %s, so it asks before anything goes out.",
   // D946: an Auto's run that stops names what stopped it; Change this rule.
   "autostop.see": "See the rule",

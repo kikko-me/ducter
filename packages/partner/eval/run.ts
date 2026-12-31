@@ -1076,6 +1076,10 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       lastUser = core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: s.user, ...(corrects && /^[A-Za-z0-9_-]{1,80}$/.test(corrects) ? { corrects } : {}) } }).seq;
     }
     else if ("ai" in s) core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: s.ai, replyTo: lastUser } });
+    else if ("letterWaits" in s) {
+      const letter = (opId: string, text: string, state: "sending" | "unconfirmed" | "waiting") => core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: s.letterWaits.to, agent: s.letterWaits.to, mine: true, contact: "ct-codex", text, opId, state } });
+      letter("bo_lost", "收到。", "sending"), letter("bo_lost", "收到。", "unconfirmed"), letter("bo_kept", s.letterWaits.text, "waiting");
+    }
     else if ("userAction" in s) {
       const taskId = idOf.get(s.userAction.task)!;
       core.log.append({ stream: "channel", origin: "user", kind: "job_status", body: { jobId: `act_${taskId}_merge`, taskId, state: "done", text: s.userAction.text } });
@@ -1397,6 +1401,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   for (const s of sc.seed ?? []) {
     if ("user" in s) lines.push(`(earlier) user: ${s.user}`);
     else if ("ai" in s) lines.push(`(earlier) partner: ${s.ai}`);
+    else if ("letterWaits" in s) lines.push(`(earlier) a message to ${s.letterWaits.to} is written and waits for Nowledge Mem: ${s.letterWaits.text}`);
     else if ("task" in s) lines.push(`(earlier) ${s.task.door ? "opened by an Auto" : `partner ack: ${s.task.ack}`}  → task "${s.task.title}" ${s.task.state}${s.task.report ? `; its report: ${s.task.report.summary}` : ""}`);
     else if ("userAction" in s) lines.push(`(earlier) the user, by button, on task "${s.userAction.task}": ${s.userAction.text}`);
     else if ("userStopped" in s) lines.push(`(earlier) the user pressed Stop on task "${s.userStopped.task}"; it rests`);

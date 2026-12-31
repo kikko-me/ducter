@@ -501,6 +501,9 @@ type Decision struct {
 	// Untrusted (D780): a task that started from untrusted content asks to
 	// push or open its PR: the card says why; Go is the person's own tap.
 	Untrusted *DecisionUntrusted `json:"untrusted,omitempty"`
+	// Wrote (D1265): a card that sends a letter to another agent: when its words
+	// were written (ISO). A day on, the card says so before the tap.
+	Wrote string `json:"wrote,omitempty"`
 	// Direct (D587): asked by a done made in a turn the person opened in the task; nobody relays
 	// it, so its own wording shows at once.
 	Direct bool `json:"direct,omitempty"`
@@ -1503,6 +1506,8 @@ type BridgeMsg struct {
 	// answer to it, delivered into that task.
 	By   string `json:"by,omitempty"`
 	Head string `json:"head,omitempty"`
+	// D1265, out: State "failed" that never went: old | replaced | back (taken back while it waited).
+	Dropped string `json:"dropped,omitempty"`
 	// research/244 §5.2: work handed to a helper on this home by Ducter's own
 	// task or partner: written here, never conversation.
 	Local bool `json:"local,omitempty"`
@@ -5091,6 +5096,9 @@ type PartnerActivity struct {
 	// With thinking, About is the agent still starting (D1247).
 	About  string `json:"about,omitempty"`
 	Source string `json:"source,omitempty"`
+	// Saying is the turn's first line in the partner's own words, while
+	// Ducter still holds it (D1274): passing, never in the conversation.
+	Saying string `json:"saying,omitempty"`
 }
 
 // Delivery is how a task_send reached its task: steered in mid-turn, as

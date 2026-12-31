@@ -199,6 +199,13 @@ export interface ImportSourcesPort {
 }
 
 export interface CoreApi {
+  /** D1265: mail to other agents that waits, set by the partner. False: it isn't waiting any more. */
+  letters?: { takeBack(opId: string): boolean };
+  setLetters?(p: { takeBack(opId: string): boolean }, persona?: string): void;
+  /** D1265: this letter is about to be handed to Mem (the Log's event says so): written down outside the Log first. */
+  letterGoing?: (opId: string, seq: number) => void;
+  /** D1265: letters under way at this event or before it may have gone since: this home was moved or put back from a copy. */
+  lettersBefore?: () => number | undefined;
   /** D1057: every client hears the home is stopping on purpose (a restart or an update). */
   goingAway?(): void;
   log: LogStore;
@@ -1035,6 +1042,8 @@ export interface MemWriteOutcome {
 
 /** What the partner reads of the settings, and how it lets the user forget a memory. */
 export interface SettingsApi {
+  /** D1264: Mem answers and is in trouble itself, as last seen. */
+  memTrouble?(): boolean;
   /** D1224 (#980): the next model Ducter would pick when the provider retired the one it picked; undefined: the person's own, or none left. */
   modelGone?(harness: string, model: string | undefined): string | undefined;
   get(): Settings;

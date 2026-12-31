@@ -338,6 +338,10 @@ describe("the quiet conversation (D104)", () => {
     expect(first.step).toBe("thinking");
     S.apply({ t: "activity", activity: { step: "thinking", since: at, stepSince: at } });
     expect(S.activity).toBe(first); // the same step keeps its clock
+    // D1274: the line it just wrote comes without starting the step's time again.
+    S.apply({ t: "activity", activity: { step: "thinking", since: at, stepSince: at, saying: "我去看看。" } });
+    expect(S.activity).toBe(first);
+    expect(first.saying).toBe("我去看看。");
     S.apply({ t: "activity", activity: { step: "recalling", since: at, stepSince: at } });
     expect(S.activity!.step).toBe("recalling");
     S.apply({ t: "events", events: [ev("ack", { jobId: "j1", text: "On it.", replyTo: seq - 1 })] });

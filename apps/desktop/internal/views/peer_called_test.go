@@ -51,3 +51,24 @@ func TestPeerCalled(t *testing.T) {
 		t.Errorf("recentHandoffs = %+v", got)
 	}
 }
+
+// D1265: Done for you names an agent as Agent messaging does.
+func TestDidNamesTheAgent(t *testing.T) {
+	zh, en := &App{L: i18n.New(i18n.ZH)}, &App{L: i18n.New(i18n.EN)}
+	peer := &protocol.DidPeer{Agent: "Claude Code", Mine: true, SelfNamed: true, Role: "terminal"}
+	for _, c := range []struct {
+		it     protocol.DidItem
+		zh, en string
+	}{
+		{protocol.DidItem{Kind: "sent", Sub: "agent", To: "another agent", Peer: peer}, "发给你的 Claude Code（terminal）", "Sent to your Claude Code (terminal)"},
+		{protocol.DidItem{Kind: "sent", Sub: "agent", To: "another agent", Peer: peer, Unsure: "unconfirmed"}, "写给你的 Claude Code（terminal）", "Written to your Claude Code (terminal)"},
+		{protocol.DidItem{Kind: "sent", Sub: "agent", To: "another agent"}, "发给另一个 agent", "Sent to another agent"},
+	} {
+		if got := zh.didLine(&c.it); got != c.zh {
+			t.Errorf("zh %q, want %q", got, c.zh)
+		}
+		if got := en.didLine(&c.it); got != c.en {
+			t.Errorf("en %q, want %q", got, c.en)
+		}
+	}
+}

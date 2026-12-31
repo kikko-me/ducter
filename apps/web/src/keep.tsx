@@ -896,7 +896,10 @@ function HandoffRow({ h, k }: { h: HandoffLine; k: KeepPage }) {
             {h.overCap && <span class="st">{noOrphan(t("keep.handoff.overCap", h.overCap))}</span>}
           </>
         ) : (
-          why && <span class="st">{why}</span>
+          <>
+            {why && <span class="st">{why}</span>}
+            {h.answer && <span class="st">{noOrphan(t(`keep.handoff.answer.${h.answer}`, h.sender))}</span>}
+          </>
         )}
       </span>
       <span class="acts">

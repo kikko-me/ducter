@@ -86,6 +86,7 @@ export function fakeCore(clock: FakeClock, dataDir: string) {
       configFor: (role) => ({ name: "ducter", url: "http://127.0.0.1:7777/mcp", headers: { authorization: `Bearer ${typeof role === "string" ? role : role.taskId}` } }),
     },
   };
+  core.setLetters = (p) => void (core.letters = p);
   // D609: the one hand-off record every door in these tests goes through, over the fake Log.
   (core as { handoffs?: unknown }).handoffs = createHandoffs({
     log: core.log,
