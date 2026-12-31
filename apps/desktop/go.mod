@@ -22,4 +22,4 @@ require (
 	golang.org/x/sys v0.48.0 // indirect
 )
 
-replace github.com/egoist/mygo => github.com/wey-gu/mygo v0.11.2-0.20261223040844-39a425597db7
+replace github.com/egoist/mygo => github.com/wey-gu/mygo v0.11.2-0.20261231162336-8142262978a7
