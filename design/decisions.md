@@ -8460,6 +8460,12 @@ person would be asked for each permission once more, for a name they have never 
 |---|---|---|
 | D1274 | **While Ducter holds the first line of a reply, the waiting line shows it.** The line stands in the partner's own words where 在想… / Thinking… stood, through the steps that follow, and goes when the message comes. | Ducter holds a line written before a tool call until it knows whether that line is the answer or gives way to the result. Counted on a home, 279 replies: a held line waited 7.7 s in the middle case, and 7 of 146 lines held before a call were not the words that came, so it can't be sent as a message early. **Only the first line of a turn**, held 0.3 s or more, up to 120 characters on one line, with no list, table, heading, code or link: anything else waits for its message. Never logged, never in the conversation, never for a turn nobody asked for. If the message says something else, the row gives way to it as it does to any reply. Over all replies it is a small gain (1.6 s sooner in the middle case); it matters on the long ones. **The header** no longer says 现在没事，随时说 / Nothing on hand. Say anything. while a reply is on its way: with no task to count it says **正在回你 / Replying to you**. *Alternative:* send it and correct it; a messaging app that rewrites what it said is worse than one that waits. |
 
+## 2026-12-31: Tasks laid out on a table, beside the list (D1275; superseded by D1288)
+
+| # | Decision |
+|---|---|
+| D1275 | *Superseded by D1288.* **The things on Tasks laid out on a clay table, as an equal face beside the list.** Drawn and tried as a prototype, never built: the author chose the land. What stays in force through D1288: both faces draw the same facts, neither is a fallback, and what isn't known isn't drawn. The research is in research/346–348 and 350. |
+
 ## 2026-12-31: what a start waits for doesn't grow with an Auto's work (D1273; amends D519, D1058, D1242)
 
 | # | Decision | Why |
