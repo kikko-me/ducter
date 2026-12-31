@@ -32572,3 +32572,4 @@ button.lc-name span {
 .askq > .ask-files { align-self: stretch; }
 /* What was found and where it came from end where the card under them ends. */
 .askq > :is(.look-line, .first-meet, .untrusted-line) { max-width: calc(min(88%, var(--bubble-measure)) - 14px); }
+.askq > .ask-more.short > * { max-width: min(88%, var(--bubble-measure)); }
