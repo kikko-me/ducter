@@ -88,6 +88,8 @@ type Scene struct {
 	Autos     Point
 	Cause     Point
 	Boxes     map[string]Box
+	// Way is how a thing is carried to its bed: the lanes, never over water.
+	Way func(from, to Point) []Point
 }
 
 // In is what a scene is made from.
@@ -248,6 +250,29 @@ func New(i In) *Scene {
 	}
 
 	out := &Scene{S: S, Boxes: map[string]Box{}, Tiny: plan == nil && S < 24}
+	out.Way = func(from, to Point) []Point {
+		u := S * g.K
+		low := to.Y - 2.1*u
+		if plan == nil && from.X < X(-8.4) { // the river lies between: only its last steps
+			return []Point{{to.X + 5.5*S, low}, {to.X + 1.5*S, low}, to}
+		}
+		if from.Y > low-u {
+			return []Point{from, to}
+		}
+		lane := X(7)
+		if plan != nil && plan.Cols == 1 {
+			lane = X(-g.W/2 + 0.3)
+		} else if from.X < X(6) {
+			if lane = X(-5.5); plan != nil {
+				lane = X(-4.6)
+			}
+		}
+		way := []Point{from, {from.X, from.Y + 1.35*u}, {lane, from.Y + 1.6*u}, {lane, low}}
+		if math.Abs(lane-to.X) > 3*S {
+			way = append(way, Point{to.X + math.Copysign(1.5*S, lane-to.X), low})
+		}
+		return append(way, to)
+	}
 	draw := func(key string, e *Entry, layer int, x, zz float64, o opt) {
 		if e == nil {
 			return

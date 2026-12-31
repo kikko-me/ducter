@@ -65,7 +65,7 @@ They are data. `bun scripts/land-pack.ts <folder>` takes a new set in: the pictu
   - *The list beside it.* Cards and things come in one frame from the home, so the sidebar and the land change together.
   - *Dusk and dawn:* only when the theme turns. The light goes, the pictures change at its deepest, and the windows come on one after another. *Near:* the light leans in, and who is at work there gives one small hop.
   - Reduced motion: none of it moves; the line is still said.
-- **Not in the first version:** a new thing fades in where it belongs, though the line names it (its walk from the partner is drawn and follows); a question answered has no moment of its own (the card goes and the thing goes on where it stands); no bridge over the river; the Mac has no land yet.
+- **Not in the first version:** a new thing fades in where it belongs, though the line names it (its walk from the partner is drawn and follows); a question answered has no moment of its own (the card goes and the thing goes on where it stands); no bridge over the river.
 
 ## On the Mac
 
@@ -75,3 +75,6 @@ The app draws it itself: one element, a few sheets of pictures, one transform fo
 - Building a frame while going near takes about 0.05 ms and encoding it 0.5 ms. The graphics time was 3.2 ms (95% under 7.1) in the quiet moments of a busy computer. **60 frames a second in a real window is not checked yet.**
 - Unpacking one sky took 0.9 s, so it happens in the background with the list shown until it is ready. One sky is in memory at a time.
 - The goal: under 150 MB of graphics memory while the page is open (the proof took 165 MB), and nothing once it closes. The way there: the whole land is drawn from one small sheet per sky (34 to 39 MB by the design's count, not measured in the app), and full-size pictures are loaded only for the place that is open.
+- The moments are the web's, played by the frame clock and checked against the web's own ways to the garden (`scripts/land-scenes.ts`). A press or a scroll ends one. The small hop on going near is not there yet. The line is also announced to VoiceOver.
+- At dusk one sky leaves memory before the next is unpacked, so the light goes all the way down and only the names stand until the new pictures are here.
+- **Not checked yet:** the running app (graphics memory, 60 frames a second, how long the dark lasts while the pictures unpack) and VoiceOver by ear. Everything above was seen headless.

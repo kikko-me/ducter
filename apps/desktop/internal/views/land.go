@@ -25,16 +25,17 @@ import (
 // nothing moves.
 
 type landState struct {
-	art   landArt
-	scene *land.Scene
-	plan  *land.Plan
-	kept  map[string]*land.Plan // how it was laid out when last seen, by window
-	w, h  float32
-	rows  int
-	cardH float32
-	roomH float32 // the tallest it has been since the page was opened
-	card  bool    // the first question's card is being drawn: small buttons, small pictures
-	roll  ui.ScrollState
+	art    landArt
+	scene  *land.Scene
+	plan   *land.Plan
+	kept   map[string]*land.Plan // how it was laid out when last seen, by window
+	w, h   float32
+	rows   int
+	cardH  float32
+	cardOf string  // whose card that was
+	roomH  float32 // the tallest it has been since the page was opened
+	card   bool    // the first question's card is being drawn: small buttons, small pictures
+	roll   ui.ScrollState
 
 	near     string // the place that is open, "" the whole land
 	was      string
@@ -50,6 +51,12 @@ type landState struct {
 	looked   bool
 	paints   int // for tests: how often it was drawn
 	names    map[string][]string
+
+	m      landMoments
+	at     string      // the window it was last whole in
+	before *land.Scene // as it stood before what changed
+	whole  bool        // every picture it needs is here
+	toDay  bool        // which way the light turns
 }
 
 const (
@@ -83,11 +90,16 @@ func (a *App) landTell(hidden bool) {
 		}
 		_ = a.Send(protocol.LandShow{T: "land_show", On: on})
 	}
+	if m := &a.land.m; hidden && m.left.IsZero() && m.knew != nil {
+		m.left = a.Now()
+		a.landKeepSeen(m.left)
+	}
 	if look := on && !hidden; look != a.land.looked && a.Status == client.Connected && a.Send != nil {
 		a.land.looked = look
 		_ = a.Send(protocol.ThingsLook{T: "things_look", On: look})
 	}
 	if !on && (a.land.art.pack != nil || a.land.scene != nil) {
+		a.landKeepSeen(a.Now())
 		a.land.art.drop()
 		a.land = landState{art: a.land.art, kept: a.land.kept, looked: a.land.looked}
 	}
@@ -260,12 +272,14 @@ func (a *App) thingState(x *protocol.ThingView) string {
 
 // landReady works the page out for a pane w by h, and says whether all it needs
 // is here. Until then All tasks is the list.
-func (a *App) landReady(w, h float32, asks []landAsk, now time.Time) bool {
+func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool) bool {
 	l, view := &a.land, a.S.OnHand.Land
 	env := "day"
 	if a.T.Dark {
 		env = "night"
 	}
+	l.toDay = !a.T.Dark
+	env = l.skyNow(env, now, still)
 	l.art.sky(env)
 	pack := a.landPack()
 	if view == nil || pack == nil || w < 300 || h < 200 {
@@ -292,7 +306,9 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time) bool {
 	for _, s := range view.Seats {
 		rows = max(rows, s.At[1]+1)
 	}
-	if key := strconv.Itoa(int(w)) + "/" + strconv.Itoa(int(h)); l.w != w || l.h != h {
+	key := strconv.Itoa(int(w)) + "/" + strconv.Itoa(int(h))
+	if l.w != w || l.h != h {
+		l.before, l.whole = nil, false
 		if l.kept == nil {
 			l.kept = map[string]*land.Plan{}
 		}
@@ -307,7 +323,8 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time) bool {
 	if _, ok := l.scene.Boxes[l.near]; !ok {
 		l.near = "" // the place that was open has nothing left
 	}
-	l.order = l.order[:0]
+	order, grounds := l.order, l.grounds
+	l.order = nil
 	names := map[string]bool{}
 	for i, x := range l.scene.Sprites {
 		l.order = append(l.order, i)
@@ -317,7 +334,7 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time) bool {
 		names[l.sheet(pack, &x)] = true
 	}
 	near := pack.Ground["near"].File(env) // the one that is solid to its edges
-	l.grounds = l.grounds[:0]
+	l.grounds = nil
 	for i, x := range l.scene.Tiles {
 		n := ""
 		if !slices.ContainsFunc(l.scene.Tiles[i+1:], func(o land.Tile) bool { // a later one hides it whole
@@ -336,11 +353,19 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time) bool {
 		return x.Z - y.Z
 	})
 	ready := a.landWant(names)
+	l.whole = ready
 	if !ready {
-		return l.paints > 0 && len(l.art.pics) > 0
+		if b := l.before; b != nil && len(l.art.pics) > 0 && l.m.dusk.IsZero() && time.Since(l.art.fail) > 20*time.Second && l.at == key {
+			l.scene, l.order, l.grounds = b, order, grounds // as it was, for the moment the new pictures take
+		}
+		return l.paints > 0 && (len(l.art.pics) > 0 || !l.m.dusk.IsZero())
 	}
-	still := now.Sub(l.since) > landWay
-	if l.near != "" && still {
+	l.at = key
+	if !l.m.dusk.IsZero() && l.art.env == map[bool]string{false: "day", true: "night"}[a.T.Dark] {
+		l.m.dusk, l.m.dawn = time.Time{}, now
+	}
+	rests := now.Sub(l.since) > landWay
+	if l.near != "" && rests {
 		full := map[string]bool{}
 		for i := range l.scene.Sprites {
 			if x := &l.scene.Sprites[i]; x.Place == l.near && x.E.Full != nil {
@@ -350,7 +375,7 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time) bool {
 		}
 		a.landWant(full)
 	}
-	if still {
+	if rests {
 		l.art.settle(names, a.Win != nil)
 	}
 	return true
@@ -420,7 +445,7 @@ func (a *App) landPane(c *ui.Context, w, h float32) bool {
 	}
 	asks := a.landAsks()
 	pane := ui.Local(ui.Box(c.Key("land-size")).Height(0), "size", func() ui.Rect { return ui.Rect{W: w, H: h} })
-	if !a.landReady(pane.W, pane.H, asks, c.Now()) {
+	if !a.landReady(pane.W, pane.H, asks, c.Now(), c.Preferences().ReduceMotion) {
 		*pane = ui.Rect{W: w, H: h}
 		if !a.land.art.fail.IsZero() {
 			c.After(21 * time.Second) // the list meanwhile, and the pictures asked for again
@@ -432,6 +457,7 @@ func (a *App) landPane(c *ui.Context, w, h float32) bool {
 		*pane = ui.Rect{W: r.W, H: r.H}
 		c.Invalidate()
 	}
+	a.landNews(c, asks)
 	a.toastsOver(root).Children(func() { a.landView(c, pane.W, pane.H, asks) })
 	return true
 }
@@ -502,7 +528,8 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 			l.freeAt = now
 		}
 		l.tip = tip
-		if len(asks) > 0 && !s.Card.Pinned && l.near == "" {
+		a.landHand(c, down != "")
+		if len(asks) > 0 && !s.Card.Pinned && l.near == "" && !(l.m.play != nil && l.m.play.kind == "ask" && now.Sub(l.m.play.at) < landCardAt) {
 			a.landCard(c, asks, ui.Rect{X: float32(s.Card.X), Y: float32(s.Card.Y), W: float32(s.Card.W)}, h)
 		}
 		if s.Empty > 0 {
@@ -524,6 +551,7 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 		ui.Box(c.Key("still")).Absolute().Left(0).Top(-l.roll.Y).Size(w, float32(s.Height)).Children(inner)
 	}
 	a.landHead(c, asks, things, now, still)
+	a.landLine(c, w)
 	if l.near == "" && !moving {
 		a.landEdges(c, w, h, asks, still)
 	}
@@ -645,6 +673,13 @@ func (a *App) landCard(c *ui.Context, asks []landAsk, at ui.Rect, h float32) {
 	most := h * 0.66
 	card := ui.Column(c.Key("card:"+q.key)).Absolute().Left(at.X).Top(at.Y).Width(at.W).Radius(t.RadiusLG).Background(t.Surface).
 		Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Shadow(0, 18, 34, -14, t.Scrim)
+	if l.cardOf != q.key {
+		card.Opacity(0) // until it is measured
+	}
+	if r := card.Bounds(); r.H > 0 && l.cardOf != q.key {
+		l.cardOf = q.key
+		c.Invalidate()
+	}
 	if r := card.Bounds(); r.H > 0 && absf(r.H-l.cardH) > 2 {
 		l.cardH, l.roomH = r.H, max(l.roomH, r.H)
 		c.Invalidate()
@@ -805,6 +840,7 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		return float32(a0 + (a1-a0)*e)
 	}
 	squash, springing := l.squash(now, still)
+	last := []func(){} // what is carried goes over the rest
 	p.Transform(ui.Scaling(float32(cam.K), float32(cam.K)).Then(ui.Translation(float32(cam.X), float32(cam.Y))), r.X, r.Y, func() {
 		for i, x := range l.scene.Tiles {
 			if l.grounds[i] == "" {
@@ -823,14 +859,25 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 				p.Transform(ui.Scaling(1+0.05*squash, 1-0.08*squash), r.X+float32(x.X+x.W/2), r.Y+float32(x.Foot), func() { l.sprite(p, x, r, near, dim(x.Place)) })
 				continue
 			}
-			l.sprite(p, x, r, near, dim(x.Place))
+			if q, ox, oy, over, ok := l.pose(x, now); ok && over {
+				last = append(last, func() { l.posed(p, x, r, q, ox, oy, 1) })
+			} else if ok {
+				l.posed(p, x, r, q, ox, oy, 1)
+			} else {
+				l.sprite(p, x, r, near, dim(x.Place)*l.lampAt(x, now))
+			}
+		}
+		l.helpers(p, r, now)
+		for _, f := range last {
+			f()
 		}
 	})
+	lights := l.glow(p, r, now)
 	l.veil(p, r, t)
 	if fade > 0 {
 		l.words(p, r, t, say, fade)
 	}
-	if moving || springing {
+	if moving || springing || lights || l.m.play != nil {
 		p.AnimationFrame()
 	}
 }

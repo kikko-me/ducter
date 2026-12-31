@@ -1026,8 +1026,8 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 		s.Persona, s.HeadSeq, s.Machine = f.Persona, f.HeadSeq, f.Machine
 		s.Welcomed = true
 		s.KnowsLand, s.LandTold = slices.Contains(f.Can, "land"), false // D1288
-		s.Older.Asked = 0                    // D509: a page asked on the old socket never comes
-		s.asksAsked, s.asksWanted = nil, nil // D481: a new socket asks again for what it still lacks
+		s.Older.Asked = 0                                               // D509: a page asked on the old socket never comes
+		s.asksAsked, s.asksWanted = nil, nil                            // D481: a new socket asks again for what it still lacks
 		// D284: a new socket: what a task's history missed meanwhile is asked
 		// again when it opens, and a request the old socket carried is gone.
 		for _, t := range s.Tasks {

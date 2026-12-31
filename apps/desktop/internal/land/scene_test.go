@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -38,10 +39,10 @@ func TestTheSameLandAsTheWeb(t *testing.T) {
 		Autos       map[string]string
 		Cause       bool
 		Want        struct {
-			S, Height, Empty                     float64
-			Card, Autos, Cause                   []float64
-			Sprites, Peek, Spots, Signs, Bubbles [][]any
-			Tiles                                [][]float64
+			S, Height, Empty                           float64
+			Card, Autos, Cause                         []float64
+			Sprites, Peek, Spots, Signs, Bubbles, Ways [][]any
+			Tiles                                      [][]float64
 		}
 	}
 	if err := json.Unmarshal(b, &cases); err != nil {
@@ -114,6 +115,21 @@ func TestTheSameLandAsTheWeb(t *testing.T) {
 			x := s.Bubbles[i]
 			return x.ID, []float64{x.X, x.Y, x.Size}
 		})
+		if at := slices.IndexFunc(s.Spots, func(x Spot) bool { return x.Done }); at >= 0 {
+			to, of := s.Spots[at], []Spot{}
+			for _, x := range s.Spots {
+				if x.Kind == "thing" && !x.Done {
+					of = append(of, x)
+				}
+			}
+			rows("ways", len(of), c.Want.Ways, func(i int) (string, []float64) {
+				v := []float64{}
+				for _, p := range s.Way(Point{of[i].Mid, of[i].Foot}, Point{to.Mid, to.Foot}) {
+					v = append(v, p.X, p.Y)
+				}
+				return of[i].ID, v
+			})
+		}
 		if len(s.Tiles) != len(c.Want.Tiles) {
 			t.Errorf("%s: %d tiles, the web has %d", c.Name, len(s.Tiles), len(c.Want.Tiles))
 			continue

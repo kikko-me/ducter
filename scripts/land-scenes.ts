@@ -47,6 +47,7 @@ const answers = cases.map((c) => {
     want: {
       S: r(s.S), height: r(s.height), empty: r(s.empty ?? 0), card: [r(s.card.x), r(s.card.y), r(s.card.w), s.card.pinned ? 1 : 0],
       sprites: s.sprites.map((x) => [x.key, r(x.x), r(x.y), r(x.w), r(x.h), x.z, x.rest ? 1 : 0]), peek: s.peek.map((x) => [x.key, r(x.x), r(x.y), r(x.w), r(x.h)]),
+      ways: ((to) => (to ? s.spots.filter((x) => x.kind === "thing" && !x.done).map((x) => [x.id, ...s.way([x.mid, x.foot], [to.mid, to.foot]).flat().map(r)]) : []))(s.spots.find((x) => x.done)),
       tiles: s.tiles.map((x) => [r(x.x), r(x.y), r(x.w), r(x.h)]), spots: s.spots.map((x) => [`${x.kind}/${x.id}`, r(x.x), r(x.y), r(x.w), r(x.h), r(x.foot), r(x.mid), r(x.room)]),
       signs: s.signs.map((x) => [x.place, r(x.left), r(x.right), r(x.mid), r(x.y), x.two ? 1 : 0]), bubbles: s.bubbles.map((x) => [x.id, r(x.x), r(x.y), x.size]),
       autos: s.autos ? [r(s.autos.x), r(s.autos.y)] : [0, 0], cause: s.cause ? [r(s.cause.x), r(s.cause.y)] : [0, 0],
