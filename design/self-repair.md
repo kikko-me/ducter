@@ -378,3 +378,4 @@ by itself, the partner found another way, it reached the person: they wrote, tap
 is still failed); hand-overs and the guard's holds; each repair tried and how often it worked;
 start failures by cause. On the home of research/205, before D473: 3 failures, 0 mended, 3
 reached the person. The line to watch: the share mended without the person, week over week.
+It also counts the times Tasks showed something kept too long, by what it was and what it had missed (D1279).
