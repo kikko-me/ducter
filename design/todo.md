@@ -6019,6 +6019,11 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
   (`app-check.ts`, `media-look.ts`) running. *Do:* end the eval's own process group on a signal, and sign-in checks that
   start no server, for the home too. *Trigger:* the next change to the eval runner or to `harness-probe.ts`.
 
+## An edit in place (D1285)
+
+- [ ] **A program that stops halfway through writing a file.** The edit looks twice, 30 ms apart, and refuses a file that is still
+  changing; one whose writer stalls longer than that, half written, looks finished and is written into. *Trigger:* one seen.
+
 ## The land (D1288)
 
 - **A model says what a thing is about**, for the picture it wears: from its name and first words, once, when it arrives. Trigger: the web or the Mac draws the land, and calls are allowed again (2027-01-04 21:00 UTC). Those already in a plain house keep it.

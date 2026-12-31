@@ -39,7 +39,7 @@ func (a *App) takeWay(taskID string, r *protocol.Refusal, w protocol.RefusalWay)
 	case "ask":
 		if words := a.L.RefusalAsk(r); words != "" {
 			// Said as the person's own message; what stopped it is the task's now.
-			a.sendToTask(taskID, words, "")
+			a.sendToTask(firstNonEmpty(w.Task, taskID), words, "")
 			if task != nil {
 				task.Acted = nil
 			}
@@ -166,10 +166,11 @@ func openPR(task *store.Task) *protocol.TaskPR {
 	return nil
 }
 
-// mergedElsewhere is the line of a PR merged by the person's tap into another
-// branch than the one they tapped it for, or nil.
-func mergedElsewhere(task *store.Task) *protocol.PRMerge {
-	if p := prOfTask(task); p != nil && p.Merge != nil && p.Merge.Refusal != nil && p.Merge.Refusal.Code == "pr_merged_elsewhere" {
+// mergedSays is what is to say of a PR that is merged: it went into another
+// branch than the one they tapped it for, or an edit of their own isn't in it
+// (D1285); or nil.
+func mergedSays(task *store.Task) *protocol.PRMerge {
+	if p := prOfTask(task); p != nil && p.Merge != nil && p.Merge.Refusal != nil && (p.Merge.Refusal.Code == "pr_merged_elsewhere" || strings.HasPrefix(p.Merge.Refusal.Code, "edit_late")) {
 		return p.Merge
 	}
 	return nil
@@ -308,7 +309,7 @@ func (a *App) mergeLines(c *ui.Context, key string, task *store.Task) {
 	if p := openPR(task); p != nil {
 		merge = p.Merge
 	} else {
-		merge = mergedElsewhere(task)
+		merge = mergedSays(task)
 	}
 	if merge != nil && merge.State == "waiting" {
 		ui.Row(c.Key("merge-waits:" + key)).Gap(t.S3).Wrap().AlignItems(ui.Center).MinWidth(0).Role(ui.RoleStatus).Children(func() {

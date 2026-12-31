@@ -42,9 +42,9 @@ export const editWords: { zh: Record<string, string>; en: Record<string, string>
     "edit.unchecked": "你改过之后，还没让它检查过",
     "edit.check": "让它跑一遍测试",
     "edit.check.say": "我直接改了你工作副本里的几处。跑一遍测试，告诉我结果。",
-    "edit.out": "你改的只在工作副本里，还没进 PR",
+    "edit.out": "你改过的文件，工作副本里的和 PR 里的还不一样",
     "edit.pr": "放进 PR",
-    "edit.pr.say": "把我直接改的那几处也放进 PR。",
+    "edit.pr.say": "我直接改过几处，你工作副本里的和 PR 里的还不一样。放进 PR。",
   },
   en: {
     "edit.open": "Edit",
@@ -88,8 +88,8 @@ export const editWords: { zh: Record<string, string>; en: Record<string, string>
     "edit.unchecked": "It hasn't checked your edit yet",
     "edit.check": "Have it run the tests",
     "edit.check.say": "I edited a few lines in your working copy myself. Run the tests and tell me how they went.",
-    "edit.out": "Your edit is only in the working copy, not in the pull request",
+    "edit.out": "What you edited still differs between the working copy and the pull request",
     "edit.pr": "Add to the PR",
-    "edit.pr.say": "Put the lines I edited myself into the pull request too.",
+    "edit.pr.say": "I edited a few lines myself, and your working copy still differs from the pull request. Put that into the pull request.",
   },
 };

@@ -305,7 +305,7 @@ func (a *App) resultActions(c *ui.Context, task *store.Task, held bool) {
 	if hasPR(task) { // D508: a PR holds the branch; D1159: its merge is here
 		if openPR(task) != nil {
 			a.prActions(c, task, held)
-		} else if mergedElsewhere(task) != nil {
+		} else if mergedSays(task) != nil {
 			a.mergeLines(c, "result:"+task.ID, task)
 		}
 		return

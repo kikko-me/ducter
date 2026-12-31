@@ -4,7 +4,10 @@ import type { PatchLine } from "@ducter/protocol";
 import { looksSecret } from "./store.ts";
 
 export interface LineEdit {
+  /** The save's own word: written once under it, however often it is sent. */
   id: string;
+  /** The box it is typed in, when a save of it went and they typed on: that one stays. */
+  box?: string;
   path: string;
   /** Its lines in `was`, the whole file as it was when they opened it (undefined: from before a restart, to be found). */
   from: number;
@@ -42,6 +45,14 @@ export const typed = (e: LineEdit) => e.text !== (e.before ?? "") || (e.before =
 /** What goes to the file: nothing left in the box takes the lines out. */
 export const newText = (e: LineEdit): string | null => (e.text === "" ? null : e.text);
 const bare = (t: string) => t.replace(/\r$/gm, "");
+/** Saved as `sent`, and typed on since: what is in the box now stands on what was saved. True: there is something. */
+export function typedOn(e: LineEdit, sent: string | null, a: { text: string; from: number; to: number }, id: string): boolean {
+  if (newText(e) === sent) return false;
+  e.box ??= e.id;
+  Object.assign(e, { id, was: a.text, from: a.from, to: a.to, before: sent, at: { from: a.from, to: a.to } });
+  delete e.moved;
+  return true;
+}
 export const linesIn = (file: string, from: number, to: number): string | null => (to < from ? null : bare(file.split("\n").slice(from - 1, to).join("\n")));
 
 /** The picked rows as lines of the file as it is: what was removed isn't in it. None: nothing there to edit. */
@@ -98,7 +109,7 @@ export function readEdits(s: Kv | undefined = kv()): Map<string, LineEdit[]> {
   try {
     for (const [task, list] of JSON.parse(s?.getItem(KEY) ?? "[]") as [string, LineEdit[]][]) {
       const ok = (Array.isArray(list) ? list : []).filter((e) => typeof e?.path === "string" && num(e.from) && num(e.to) && typeof e.text === "string" && typeof e.before === "string");
-      if (typeof task === "string" && ok.length) out.set(task, ok.map((e, i) => ({ id: typeof e.id === "string" ? e.id : `r${i}`, path: e.path, from: e.from, to: e.to, before: e.before, text: e.text, shut: true })));
+      if (typeof task === "string" && ok.length) out.set(task, ok.map((e) => ({ id: typeof e.id === "string" ? e.id : `r${crypto.randomUUID()}`, path: e.path, from: e.from, to: e.to, before: e.before, text: e.text, shut: true })));
     }
   } catch {}
   return out;

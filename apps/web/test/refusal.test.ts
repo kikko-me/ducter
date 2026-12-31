@@ -206,3 +206,18 @@ test("a merge or a PR never goes without what is typed and not saved: said first
     drafts.delete("t1");
   }
 });
+
+test("an edit left in another task's working copy: that task is asked to put it in; merged without it, the page says so", async () => {
+  const { mergedSays } = await import("@ducter/protocol/src/pr-state.ts");
+  const { A, task } = await setup("en", [pr()]);
+  const to: string[] = [];
+  A.sendToTask = ((id: string) => (to.push(id), true)) as never;
+  task.acted = { action: "merge_pr", ok: false, message: "no", refusal: { code: "edit_out_there", facts: { pr: "me/repo#7", task: "Tidy the notes", files: ["src/a.ts"] }, ways: [{ do: "ask", task: "t2" }, { do: "act", action: "merge_pr", how: "as_is", head: "h1", base: "main" }] } };
+  const said = await lines(task);
+  expect(said.words.join(" ")).toContain("Tidy the notes");
+  said.press("Add to the PR");
+  expect(to).toEqual(["t2"]);
+  const late = { code: "edit_late", facts: { pr: "me/repo#7", files: ["src/a.ts"] }, ways: [{ do: "ask" }] };
+  expect(mergedSays({ ...pr(), state: "merged", merge: { state: "stopped", refusal: late } } as never)).toBeTruthy();
+  expect(mergedSays({ ...pr(), state: "merged" } as never)).toBeFalsy();
+});

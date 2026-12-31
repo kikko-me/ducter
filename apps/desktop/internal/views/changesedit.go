@@ -29,7 +29,8 @@ const editWait = 45 * time.Second
 
 // lineEdit is one being typed, or typed and not saved.
 type lineEdit struct {
-	id, path   string
+	id, path   string  // id: the save's own word, written once under it however often it is sent
+	box        string  // the box it is typed in, when a save of it went and they typed on
 	from, to   int     // its lines in was
 	was        *string // the whole file as it was opened; nil: from before a restart, to be found
 	before     string
@@ -111,6 +112,20 @@ func (s *editsState) newID(now time.Time) string {
 	s.next++
 	return fmt.Sprintf("e%d-%d", now.UnixMilli(), s.next)
 }
+
+// typedOn: saved as sent and typed on since, what is in the box now stands on
+// what was saved. False: there is nothing more.
+func (a *App) typedOn(id string, e *lineEdit, sent string, ans *protocol.WbAnswer) bool {
+	if e.text == sent || !slices.Contains(a.edits.by[id], e) {
+		return false
+	}
+	e.box = e.boxID()
+	e.id, e.saving, e.moved, e.before = a.edits.newID(a.Now()), false, "", sent
+	e.was, e.from, e.to, e.atA, e.atB = ans.Text, ans.From, ans.To, ans.From, ans.To
+	return true
+}
+
+func (e *lineEdit) boxID() string { return firstNonEmpty(e.box, e.id) }
 
 func (e *lineEdit) typed() bool { return e.text != e.before }
 
@@ -380,8 +395,15 @@ func (a *App) saveEdit(task *store.Task, e *lineEdit, over *protocol.WbAnswer) {
 		a.closeEdit(id, e)
 		return
 	}
-	req := &protocol.WbEditReq{From: e.from, To: e.to, Text: e.newText(), ID: e.id}
-	before := &e.before
+	req := &protocol.WbEditReq{From: e.from, To: e.to, ID: e.id}
+	sent, was := e.text, e.before
+	if sent != "" {
+		req.Text = &sent
+	}
+	before := &was
+	if e.to < e.from {
+		before = nil
+	}
 	if over != nil {
 		req.Was, req.From, req.To, req.Text, before = *over.Text, over.From, over.To, over.Yours.Text, over.Now.Text
 	} else if e.was != nil {
@@ -413,12 +435,16 @@ func (a *App) saveEdit(task *store.Task, e *lineEdit, over *protocol.WbAnswer) {
 			a.stillSeen(id, e.path, ans.Version)
 		}
 		a.readChangeThen(id, e.path, func() {
-			a.dropEdit(id, e)
+			sid := req.ID
+			// Typed on while it was on its way: that stays in the box, and isn't saved.
+			if over != nil || !a.typedOn(id, e, sent, ans) {
+				a.dropEdit(id, e)
+			}
 			if a.edits.saved == nil {
 				a.edits.saved = map[string][]*savedEdit{}
 			}
-			a.edits.unsave(id, e.id)
-			a.edits.saved[id] = append(a.edits.saved[id], &savedEdit{id: e.id, path: e.path, from: ans.From, to: ans.To, file: *ans.Text, before: before})
+			a.edits.unsave(id, sid)
+			a.edits.saved[id] = append(a.edits.saved[id], &savedEdit{id: sid, path: e.path, from: ans.From, to: ans.To, file: *ans.Text, before: before})
 			a.editKeysBack(id, e.path, ans.From)
 			a.benchLoad(a.S.Task(id))
 		})
@@ -575,7 +601,7 @@ func (a *App) editsIn(task *store.Task, file string) []editPlace {
 			continue
 		}
 		a.placeEdit(task.ID, e)
-		at := editPlace{key: "draft:" + e.id, from: e.atA, to: e.atB, over: !e.shut, away: e.lost || e.atA == 0}
+		at := editPlace{key: "draft:" + e.boxID(), from: e.atA, to: e.atB, over: !e.shut, away: e.lost || e.atA == 0}
 		if e.shut {
 			at.draw = func(c *ui.Context, g ui.Color) { a.editUnsaved(c, task, e, g) }
 		} else {
@@ -756,7 +782,7 @@ func (a *App) editBox(c *ui.Context, task *store.Task, e *lineEdit) {
 		label, empty = "edit.label.n", "edit.empty.n"
 	}
 	ui.Column(c.Key("edit-box")).Margin(t.S1, t.S3, t.S1, editEdge).Padding(t.S2, t.S2, t.S2, t.S3).Gap(t.S1).Radius(t.RadiusMD).Background(t.Surface).Border(2, t.Accent).MinWidth(0).Children(func() {
-		in := a.codeWell(c, "edit:"+e.id, a.L.T(label, e.from), &e.text, a.L.T(empty))
+		in := a.codeWell(c, "edit:"+e.boxID(), a.L.T(label, e.from), &e.text, a.L.T(empty))
 		in.OnTextKey(func(k ui.TextKey) bool {
 			switch {
 			case k.Mods == ui.Cmd && (k.Key == ui.KeyEnter || k.Key == ui.KeyS):
@@ -919,7 +945,7 @@ func (a *App) editSaved(c *ui.Context, task *store.Task, s *savedEdit, out bool,
 // own words, on their press only.
 func (a *App) editedSince(c *ui.Context, task *store.Task, ch *protocol.WbAnswer) {
 	t := a.T
-	out := slices.ContainsFunc(ch.Edits, func(e protocol.WbEdit) bool { return e.Out })
+	out := len(ch.Out) > 0
 	if !ch.Unchecked && !out || a.linesQuiet(task) {
 		return
 	}

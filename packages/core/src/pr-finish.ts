@@ -150,6 +150,8 @@ export interface PrFinish {
   why(pr: string): FinishWhy | undefined;
   /** This task waits to hear what comes of it: told once it turns out to be the person's. */
   tell(pr: string, taskId: string): void;
+  /** Its step for this task's pull request is on the way to GitHub at this moment. */
+  busy(taskId: string): boolean;
   /** Ducter is on it at this commit: a permission covers it, it was independently reviewed, and no look said it is the person's. */
   handles(pr: string, head: string | undefined): boolean;
   /** Every approval that is out, then every open pull request that is due. */
@@ -210,7 +212,11 @@ export interface PrFinishDeps {
   /** The person's words that may hold it, or only those since then; held: they tapped Not now. */
   own: (a: PrNames, tasks: readonly string[], since?: string) => Promise<{ lines: string; held: boolean; cut?: true }>;
   /** The person edited something in a task's copy of it themselves, and it isn't in it at that commit, or that can't be told (D1285). */
-  edited?: (pr: string, head: string, tasks: readonly string[]) => Promise<boolean>;
+  edited?: (pr: string, head: string, tasks: readonly string[], since: number) => Promise<boolean>;
+  /** Every task with a copy of it. */
+  onPr?: (pr: string) => readonly string[];
+  /** When they last did, in the copy of any of them. */
+  touched?: (pr: string, tasks: readonly string[]) => number;
   judge: () => FinishJudge | undefined;
   approve: (pr: string) => Promise<string | undefined>;
   /** again: it was tried since then, and may stand there already. */
@@ -355,6 +361,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
   const concerns = (r: Row, e: LogEvent, text: () => string): boolean => {
     const b = e.body as { taskId?: string; pr?: string; role?: string; from?: string; attention?: string; commits?: string[] };
     if (e.kind === "owned_news") return same(b.pr ?? "", r.pr);
+    if (e.kind === "task_event" && (b as { raw?: { effect?: string } }).raw?.effect === "user_edit") return !!o.onPr?.(r.pr).includes(b.taskId ?? "") || r.parts.has(b.taskId ?? "");
     if (e.kind === "task_event" && b.role !== "user") return false;
     const its = r.parts.has(b.taskId ?? "");
     if (e.kind === "task_state") return its && r.last === "reviewing" && !["working", "queued"].includes(b.attention ?? "");
@@ -379,7 +386,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     if (soon || e.kind === "decision_resolved") sweeping.at(1_000); // a card's Go may have kept the permission
   });
 
-  interface PrFile { f: FinishFacts; way: MergeWay; review: Independent; questions: FinishQuestion[]; prompt: string }
+  interface PrFile { f: FinishFacts; way: MergeWay; review: Independent; questions: FinishQuestion[]; prompt: string; /** When they last edited a file of it, as it was looked at. */ touched: number }
   /** The whole file on this pull request, now; `why`: a fact says no, and no word can change that. */
   async function gather(r: Row, now: Bodies["report"] | undefined): Promise<PrFile | (No & { due?: number })> {
     const { pr } = r;
@@ -423,10 +430,11 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     const own = await o.own({ ...f, pr }, [...r.parts]);
     if (own.held) return { why: "not_now" };
     if (own.cut) return { why: "cut" };
-    if (await o.edited?.(pr, f.head, [...r.parts])) return { why: "edited" };
+    const touched = o.touched?.(pr, [...r.parts]) ?? 0;
+    if (await o.edited?.(pr, f.head, [...r.parts], 0)) return { why: "edited" };
     const questions = o.questions?.(pr, [...r.parts]) ?? [];
     const prompt = finishPrompt(withoutOurs(f, undefined, undefined), review, own.lines, questions, how.ran);
-    return prompt.length > TEXT_MAX ? { why: "cut" } : { f, way: how, review, questions, prompt };
+    return prompt.length > TEXT_MAX ? { why: "cut" } : { f, way: how, review, questions, prompt, touched };
   }
 
   interface Saw extends PrFile { go: StandingView; still: () => boolean; aside: string[] }
@@ -456,8 +464,9 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     const b = await gather(r, now);
     if ("why" in b) return b;
     const holds = () => !stopped && still(go.id) && o.goFor(r.pr)?.id === go.id && !o.log.read({ kinds: [...HEARD].filter((k) => k !== "owned_news" && k !== "task_state"), fromSeq: from + 1, limit: 5000 }).some((e) => concerns(r, e, textOf(e)));
-    if (b.prompt !== a.prompt || JSON.stringify(b.way) !== JSON.stringify(a.way) || !holds()) return { why: "moved" };
-    return { ...b, go, still: holds, aside: word!.aside };
+    const untouched = () => (o.touched?.(r.pr, [...r.parts]) ?? 0) === b.touched;
+    if (!untouched() || b.prompt !== a.prompt || JSON.stringify(b.way) !== JSON.stringify(a.way) || !holds()) return { why: "moved" };
+    return { ...b, go, still: () => holds() && untouched(), aside: word!.aside };
   }
 
   /** The person hears of it: something of it isn't as they would expect. */
@@ -470,7 +479,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     if (!f || !same(f.pr, b.pr) || f.state !== "MERGED" || f.mergedBy !== b.bot) return b;
     if (approvals(f).some((c) => b.since && c.at > b.since)) return b; // they approved it themselves since
     const y = note({ ...b, stage: "merged", ref: f.url, ...(f.head !== b.head ? { late: "commit" as const } : {}) });
-    tellThem(y, `${b.stage === "refused" ? `Ducter's approval of ${b.pr} seemed not to be taken` : `Ducter took its approval of ${b.pr} back`}, but ${b.bot} merged all the same, at commit ${f.head.slice(0, 10)}${f.head !== b.head ? `; the reviewed one was ${b.head.slice(0, 10)}, so nobody reviewed the newer one` : ""}.`);
+    tellThem(y, `${b.stage === "refused" ? `Ducter's approval of ${b.pr} seemed not to be taken` : `Ducter took its approval of ${b.pr} back`}, but ${b.bot} merged all the same, at commit ${f.head.slice(0, 10)}${f.head !== b.head ? `; the reviewed one was ${b.head.slice(0, 10)}, so nobody reviewed the newer one` : ""}.${b.no === "edited" ? " The edit the user made themselves isn't in it, or that can't be told: it is still in the task's working copy, and a new pull request would carry it." : ""}`);
     return y;
   }
 
@@ -505,7 +514,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
   async function settle(b: PrFinishBody, f: FinishFacts): Promise<PrFinishBody> {
     if (!same(f.pr, b.pr)) return b;
     if (b.how === "merge") {
-      if (f.state === "MERGED") return note(f.mergedBy === f.me && f.head === b.head && f.commit ? { ...b, stage: "merged", ref: f.url } : { ...b, stage: "none", why: "other" });
+      if (f.state === "MERGED") return await leftBehind(b, f.head), note(f.mergedBy === f.me && f.head === b.head && f.commit ? { ...b, stage: "merged", ref: f.url } : { ...b, stage: "none", why: "other" });
       return note({ ...b, stage: "none", why: "stopped" });
     }
     let x = b;
@@ -517,6 +526,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     if (f.state === "MERGED" && x.bot && f.mergedBy !== x.bot) return note({ ...x, stage: "none", why: "other" }); // somebody else did, not its bot on Ducter's word
     if (f.state === "MERGED") {
       const y = note({ ...x, stage: "merged", ref: f.url, ...(f.head !== b.head ? { late: "commit" as const } : {}) });
+      await leftBehind(y, f.head);
       if (y.late) tellThem(y, `${b.pr} was merged with commit ${f.head.slice(0, 10)}, pushed as Ducter approved the reviewed ${b.head.slice(0, 10)}: nobody reviewed the newer one.`);
       return y;
     }
@@ -538,6 +548,18 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
   const watches = new Map<string, Watch>();
   const watchOf = (a: PrFinishBody): Watch => ((w) => (watches.set(a.id, w), w))(watches.get(a.id) ?? { due: 0, facts: 0, read: 0, fresh: true });
 
+  /** When they had last edited a file of it as each act began; after a restart, the act's own time stands in. */
+  const stood = new Map<string, number>();
+  /** They edited a file of it since Ducter acted, and that isn't in it. */
+  const editedSince = async (b: PrFinishBody, head: string): Promise<boolean> => {
+    const its = [...row(b.pr.toLowerCase()).parts, b.review], t0 = stood.get(b.id) ?? Date.parse(began.get(b.id)!.at) - 1;
+    return (o.touched?.(b.pr, its) ?? 0) > t0 && !!(await o.edited?.(b.pr, head, its, t0));
+  };
+  /** Merged, and their edit from the moments before isn't in it: they hear it. */
+  async function leftBehind(b: PrFinishBody, head: string): Promise<void> {
+    if (await editedSince(b, head).catch(() => true)) tellThem(b, `${b.pr} was merged, and the user had edited a file of it themselves in the task's working copy just before: that edit isn't in it, or it can't be told. It is still in the working copy, and a new pull request would carry it.`);
+  }
+
   /** What of an approval that is out now says no. all: GitHub is read in full, whatever one cheap call shows. */
   async function guard(b: PrFinishBody, all: boolean): Promise<PrFinishBody> {
     const w = watchOf(b);
@@ -548,6 +570,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     if (b.stage !== "going") {
       if (!o.goFor(b.pr)) return back(b, "changed", "asks_first");
       if (w.fresh && (await o.own({ ...r, pr: b.pr, commits: [b.head] }, [...r.parts, b.review])).held) return back(b, "changed", "not_now");
+      if (await editedSince(b, b.head)) return back(b, "changed", "edited");
     }
     if (!all && !(w.fresh && github.open(true))) {
       const g = await o.glance(b.pr).catch(() => undefined);
@@ -604,16 +627,20 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
   }
   const outcome = (b: PrFinishBody): Finished => (b.stage === "merged" || b.stage === "accepted" ? { done: b } : { why: b.stage === "posted" || b.stage === "going" ? "bot" : b.stage === "refused" ? "refused" : b.stage === "taken_back" ? "taken_back" : b.why === "other" || b.why === "closed" ? "over" : "failed" });
 
-  async function act(pr: string, s: Saw): Promise<Finished> {
+  /** Its step is on the way to GitHub: nothing more is saved into its copies until that is over. */
+  const acting = new Set<string>();
+  const act = (pr: string, s: Saw): Promise<Finished> => (acting.add(pr), step(pr, s).finally(() => acting.delete(pr)));
+  async function step(pr: string, s: Saw): Promise<Finished> {
     const f = s.f;
     const base: PrFinishBody = { id: `f_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, pr: f.pr, url: f.url, head: f.head, how: s.way.how === "bot" ? "approve" : "merge", stage: "going", ...(s.way.how === "bot" ? { bot: s.way.bot, before: approvals(f).map((c) => c.id), text: hash(f.title + f.body) } : {}), review: s.review.by, standing: s.go.id, words: s.go.text };
     if (!s.still()) return { why: "moved" };
+    stood.set(base.id, s.touched);
     note(base);
     o.used?.(s.go.id);
     if (s.way.how === "hand") {
       const r = await o.merge({ pr, head: f.head, base: f.base }, s.still).catch(() => undefined);
       if (r?.ok && r.stopped) return note({ ...base, stage: "none", why: "stopped" }), { why: "moved" };
-      if (r?.ok && r.ref && !r.elsewhere) return { done: note({ ...base, stage: "merged", ref: f.url }) };
+      if (r?.ok && r.ref && !r.elsewhere) return await leftBehind(base, f.head), { done: note({ ...base, stage: "merged", ref: f.url }) };
       // It said no, or nothing: GitHub says how it ended. Unread, it stays open until it can be.
       const x = await facts(pr);
       if (!x) return { why: "failed" };
@@ -806,6 +833,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
   });
   return {
     take,
+    busy: (id) => [...acting].some((pr) => !!o.onPr?.(pr).includes(id) || !!rows.get(pr)?.parts.has(id)),
     why: (pr) => rows.get(pr.toLowerCase())?.why,
     tell: (pr, id) => void waiting.set(pr.toLowerCase(), (waiting.get(pr.toLowerCase()) ?? new Set()).add(id)),
     handles: (pr, head) => handles(pr.toLowerCase(), head),

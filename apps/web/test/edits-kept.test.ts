@@ -1,7 +1,7 @@
 // D1285: 直接改 / a small edit in place, the part with no view.
 import { expect, test } from "bun:test";
 import { patchLines } from "@ducter/protocol";
-import { editable, findAgain, keepEdits, linesIn, newText, onlyThis, readEdits, rowsAt, typed, type LineEdit } from "../src/edits-kept.ts";
+import { editable, findAgain, keepEdits, linesIn, newText, onlyThis, readEdits, rowsAt, typed, typedOn, type LineEdit } from "../src/edits-kept.ts";
 
 const rows = patchLines("@@ -1,3 +1,5 @@\n a\n-b\n+c\n+d\n+<<<<<<< HEAD\n e\n@@ -20,1 +22,2 @@\n y\n+z\n");
 const at = (text: string) => rows.findIndex((r) => r.text === text && r.k !== "hunk");
@@ -26,6 +26,19 @@ test("nothing left in the box takes the lines out; an empty line is a line", () 
   expect(typed(edit({ text: "b" }))).toBe(false);
   expect(linesIn("a\r\nb\r\n", 2, 2)).toBe("b");
   expect(linesIn("a\n", 2, 1)).toBeNull();
+});
+
+test("typed on while the save was on its way: it stays in the box, and stands on what was saved", () => {
+  const same = edit({ saving: true });
+  expect(typedOn(same, "c", { text: "a\nc\n", from: 2, to: 2 }, "e2")).toBe(false);
+  const e = edit({ text: "c\nmore", moved: "elsewhere" });
+  expect(typedOn(e, "c", { text: "new\na\nc\n", from: 3, to: 3 }, "e2")).toBe(true);
+  // A save of its own from here, in the box it was typed in.
+  expect(e).toMatchObject({ id: "e2", box: "e1", before: "c", text: "c\nmore", was: "new\na\nc\n", from: 3, to: 3 });
+  expect(e.moved).toBeUndefined();
+  expect(typed(e)).toBe(true);
+  typedOn(e, "c\nmore", { text: "x", from: 1, to: 1 }, "e3");
+  expect(e.id).toBe("e2");
 });
 
 test("a file changed by their own hand only", () => {

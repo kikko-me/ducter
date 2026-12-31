@@ -31,6 +31,8 @@ export interface RefusalWay {
   base?: string;
   device?: string;
   url?: string;
+  /** ask: the task it is said to, when that isn't the one it stands on. */
+  task?: string;
 }
 
 export type RefusalFact = string | number | string[];
@@ -108,9 +110,13 @@ const zh = {
   // a PR and its merge
   pr_none: "这个任务没有开着的 PR。",
   // what the person edited themselves (D1285)
-  edit_out: "你直接改的 {files} 还没进 {pr}，所以没合。放进去是一个新提交，检查会重新跑。",
-  edit_unsure: "{device} 这会儿连不上，看不到你直接改的进没进 {pr}，所以没合。",
-  edit_untold: "看不出你直接改的进没进 {pr}，所以没合。",
+  edit_out: "{files} 你直接改过，工作副本里的和 {pr} 里的还不一样，所以没合。放进去是一个新提交，检查会重新跑。",
+  edit_out_there: "{files} 你在「{task}」里直接改过，那边工作副本里的和 {pr} 里的还不一样，所以没合。放进去是一个新提交，检查会重新跑。",
+  edit_late: "{pr} 已经合了，里面没有你后来直接改的 {files}。改动还在工作副本里。",
+  edit_late_untold: "{pr} 已经合了。看不出你后来直接改的 {files} 在不在里面。",
+  edit_unsure: "{device} 这会儿连不上，看不出你直接改过的 {files} 进没进 {pr}，所以没合。",
+  edit_untold: "看不出你直接改过的 {files} 进没进 {pr}，所以没合。",
+  edit_untold_there: "看不出你在「{task}」里直接改过的 {files} 进没进 {pr}，所以没合。",
   edit_unsaved: "你在 {files} 里写的还没保存，这样合不会带上它。",
   edit_unsaved_pr: "你在 {files} 里写的还没保存，这样开 PR 不会带上它。",
   pr_unread: "GitHub 上读不到 {pr}：{said}",
@@ -200,9 +206,13 @@ const en: Record<RefusalCode, string> = {
   no_drafts: "This repository can't have draft PRs. {branch} is pushed.",
   pr_not_opened: "{branch} is pushed, but the PR didn't open: {said}",
   pr_none: "This task has no open PR.",
-  edit_out: "Your own edit isn't in {pr} yet, so it wasn't merged: {files}. Adding it is a new commit, so the checks run again.",
-  edit_unsure: "{device} can't be reached right now, so Ducter can't tell whether your own edit is in {pr}. It wasn't merged.",
-  edit_untold: "Ducter can't tell whether your own edit is in {pr}, so it wasn't merged.",
+  edit_out: "You edited {files} yourself, and the working copy still differs from {pr}, so it wasn't merged. Adding that is a new commit, so the checks run again.",
+  edit_out_there: "You edited {files} yourself in “{task}”, and its working copy still differs from {pr}, so it wasn't merged. Adding that is a new commit, so the checks run again.",
+  edit_late: "{pr} was merged without what you edited yourself after that: {files}. It is still in the working copy.",
+  edit_late_untold: "{pr} was merged. Ducter can't tell whether what you edited yourself after that is in it: {files}.",
+  edit_unsure: "{device} can't be reached right now, so Ducter can't tell whether your own edit of {files} is in {pr}. It wasn't merged.",
+  edit_untold: "Ducter can't tell whether your own edit of {files} is in {pr}, so it wasn't merged.",
+  edit_untold_there: "Ducter can't tell whether your own edit of {files} in “{task}” is in {pr}, so it wasn't merged.",
   edit_unsaved: "What you typed in {files} isn't saved, so this merge would go without it.",
   edit_unsaved_pr: "What you typed in {files} isn't saved, so the PR would open without it.",
   pr_unread: "{pr} couldn't be read on GitHub: {said}",
@@ -233,8 +243,8 @@ export type RefusalCode = keyof typeof zh;
 
 /** A way's label. */
 const WAY = {
-  zh: { again: "再试一次", merge_this: "合并这个提交", when_ready: "能合并时就合并", ready: "标为可评审并合并", stop: "不等了", without: "不带这些文件", not_draft: "开成普通 PR", undrop: "放回来", ask: "让它处理", sign_in: "登录 GitHub", open: "到 GitHub 看", changes: "看改动", update: "更新那边的 Ducter", as_is: "不带它，继续", edit_put: "放进 PR", edit_go: "去保存" },
-  en: { again: "Try again", merge_this: "Merge this commit", when_ready: "Merge when it's ready", ready: "Mark ready and merge", stop: "Stop waiting", without: "Leave them out", not_draft: "Open an ordinary PR", undrop: "Put it back", ask: "Ask the task to fix it", sign_in: "Sign in to GitHub", open: "See it on GitHub", changes: "See changes", update: "Update Ducter there", as_is: "Go on without it", edit_put: "Add to the PR", edit_go: "Go and save it" },
+  zh: { again: "再试一次", merge_this: "合并这个提交", when_ready: "能合并时就合并", ready: "标为可评审并合并", stop: "不等了", without: "不带这些文件", not_draft: "开成普通 PR", undrop: "放回来", ask: "让它处理", sign_in: "登录 GitHub", open: "到 GitHub 看", changes: "看改动", update: "更新那边的 Ducter", as_is: "不带它，继续", edit_put: "放进 PR", edit_new: "放进新的 PR", edit_go: "去保存" },
+  en: { again: "Try again", merge_this: "Merge this commit", when_ready: "Merge when it's ready", ready: "Mark ready and merge", stop: "Stop waiting", without: "Leave them out", not_draft: "Open an ordinary PR", undrop: "Put it back", ask: "Ask the task to fix it", sign_in: "Sign in to GitHub", open: "See it on GitHub", changes: "See changes", update: "Update Ducter there", as_is: "Go on without it", edit_put: "Add to the PR", edit_new: "Put it in a new PR", edit_go: "Go and save it" },
 };
 
 /** What `ask` says to the task: the person's words, so they name the thing and the end wanted. */
@@ -259,8 +269,12 @@ const ASK: Record<"zh" | "en", Partial<Record<RefusalCode | "move_diverged", str
     pr_changes: "{pr} 上有人要求修改。逐条处理，改完说一声。",
     move_diverged: "{branch} 在这里和 GitHub 上各有新提交。把两边合到一起，解决冲突，再提交，不要强推。",
     pr_failing: "{pr} 有检查没过：{checks}。找到原因并修好。",
-    edit_out: "我在 {files} 里直接改了几处。放进 {pr}。",
-    edit_untold: "我直接改了你工作副本里的几处。看看它们进没进 {pr}，没进就放进去。",
+    edit_out: "我直接改过 {files}，你工作副本里的和 {pr} 里的还不一样。放进 {pr}。",
+    edit_out_there: "我直接改过 {files}，你工作副本里的和 {pr} 里的还不一样。放进 {pr}。",
+    edit_untold: "我直接改过你工作副本里的 {files}。看看改动进没进 {pr}，没进就放进去。",
+    edit_untold_there: "我直接改过你工作副本里的 {files}。看看改动进没进 {pr}，没进就放进去。",
+    edit_late: "{pr} 已经合了，我直接改过的 {files} 没进去。放进一个新的 PR。",
+    edit_late_untold: "{pr} 已经合了。看看我直接改过的 {files} 在不在里面，不在就放进一个新的 PR。",
   },
   en: {
     conflict: "{branch} conflicts with {base}. Merge {base} in, resolve the conflicts, run the tests, then commit.",
@@ -282,8 +296,12 @@ const ASK: Record<"zh" | "en", Partial<Record<RefusalCode | "move_diverged", str
     pr_changes: "Changes are asked for on {pr}. Work through each one and tell me when it's done.",
     move_diverged: "{branch} has new commits both here and on GitHub. Bring the two together, resolve the conflicts and commit. Don't force-push.",
     pr_failing: "Checks failed on {pr}: {checks}. Find out why and fix it.",
-    edit_out: "I edited these files myself: {files}. Put those edits into {pr}.",
-    edit_untold: "I edited some lines in your working copy myself. Check whether they are in {pr}, and put them in if they aren't.",
+    edit_out: "I edited {files} myself, and your working copy still differs from {pr}. Put that into {pr}.",
+    edit_out_there: "I edited {files} myself, and your working copy still differs from {pr}. Put that into {pr}.",
+    edit_untold: "I edited {files} in your working copy myself. Check whether that is in {pr}, and put it in if it isn't.",
+    edit_untold_there: "I edited {files} in your working copy myself. Check whether that is in {pr}, and put it in if it isn't.",
+    edit_late: "{pr} was merged without what I edited myself in {files}. Put that into a new PR.",
+    edit_late_untold: "{pr} was merged. Check whether what I edited myself in {files} is in it, and put it into a new PR if it isn't.",
   },
 };
 
@@ -313,7 +331,7 @@ const STANDS: Record<"zh" | "en", Record<"conflict" | "conflict_any" | "unmerged
 };
 
 /** What a way is called where "Ask the task to fix it" or "See changes" says it wrong. */
-export const WAY_OF: Record<string, string> = { "edit_out ask": "edit_put", "edit_untold ask": "edit_put", "edit_unsaved changes": "edit_go", "edit_unsaved_pr changes": "edit_go" };
+export const WAY_OF: Record<string, string> = { "edit_out ask": "edit_put", "edit_untold ask": "edit_put", "edit_out_there ask": "edit_put", "edit_untold_there ask": "edit_put", "edit_late ask": "edit_new", "edit_late_untold ask": "edit_new", "edit_unsaved changes": "edit_go", "edit_unsaved_pr changes": "edit_go" };
 
 /** Every table, for the Mac's fixture. */
 export const REFUSAL_WORDS = { say: SAY, way: WAY, ask: ASK, stands: STANDS, list: LIST, way_of: WAY_OF };

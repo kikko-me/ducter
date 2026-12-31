@@ -245,16 +245,16 @@
         ]
       },
       "zh": {
-        "said": "你直接改的 b.txt 还没进 me/repo#7，所以没合。放进去是一个新提交，检查会重新跑。",
-        "ask": "我在 b.txt 里直接改了几处。放进 me/repo#7。",
+        "said": "b.txt 你直接改过，工作副本里的和 me/repo#7 里的还不一样，所以没合。放进去是一个新提交，检查会重新跑。",
+        "ask": "我直接改过 b.txt，你工作副本里的和 me/repo#7 里的还不一样。放进 me/repo#7。",
         "ways": [
           "放进 PR",
           "不带它，继续"
         ]
       },
       "en": {
-        "said": "Your own edit isn't in me/repo#7 yet, so it wasn't merged: b.txt. Adding it is a new commit, so the checks run again.",
-        "ask": "I edited these files myself: b.txt. Put those edits into me/repo#7.",
+        "said": "You edited b.txt yourself, and the working copy still differs from me/repo#7, so it wasn't merged. Adding that is a new commit, so the checks run again.",
+        "ask": "I edited b.txt myself, and your working copy still differs from me/repo#7. Put that into me/repo#7.",
         "ways": [
           "Add to the PR",
           "Go on without it"

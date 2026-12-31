@@ -1,14 +1,17 @@
-// D1285: 直接改 / a small edit in place. The file is written where the task works (runner workbench.ts, `edit`); here
-// the home keeps which lines the person wrote, under <dataDir>/edits/<task>/ (edits.json and the files as they left
-// them, gzipped, readable by them alone), so that the page can say it when the task writes over one of them later. A
-// day after the task is closed they are removed.
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+// D1285: 直接改 / a small edit in place. The file is written where the task works (runner edit-in-place.ts); here the home
+// keeps two things under <dataDir>/edits/<task>/ (edits.json, and the files as they left them, gzipped, readable by them
+// alone). Which files they touched, by an edit or by taking one back, noted before anything is sent: no merge of a pull
+// request goes past one that isn't in it. And which lines they wrote, so that the page can say it when the task writes
+// over one of them later. A day after the task is closed, its pull request merged, they are removed.
+import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { realClock, type Clock } from "./clock.ts";
-import type { WbAnswer, WbEdit, WbRequest } from "@ducter/protocol/src/workbench.ts";
+import { cleanRel, type WbAnswer, type WbEdit, type WbRequest } from "@ducter/protocol/src/workbench.ts";
 
 export const EDITS_DIR = "edits";
-const DAY = 24 * 3_600_000, MONTH = 30 * DAY, MOST = 50;
+const DAY = 24 * 3_600_000;
+/** Lines the page holds against what the task writes. The files they are in are kept without end. */
+const MOST = 50;
 /** Words, not code: no test speaks for them. */
 const PROSE = /\.(?:mdx?|txt|rst|adoc)$/i;
 
@@ -17,19 +20,44 @@ type EditReq = Extract<WbRequest, { op: "edit" }>;
 /** from and to: its lines in the file as they left it (`base`, that file's version). */
 interface Kept extends Omit<WbEdit, "now" | "out"> {
   base: string;
+  /** What it stands in for: back when it is taken back. */
+  under?: Kept[];
 }
+/** A file they touched: when last, and the commit the copy stood on. */
+interface Touched {
+  at: number;
+  head?: string;
+}
+interface Of {
+  edits: Kept[];
+  files: Map<string, Touched>;
+}
+/** Nothing was written, for certain. */
+const NOT = new Set(["outside", "missing", "too_big", "binary", "not_text", "conflict", "merging", "busy"]);
+const unwritten = (e: unknown) => ((x) => NOT.has(x.code ?? "") || x.sent === false)(e as { code?: string; sent?: boolean });
 
+export interface LeftFile {
+  path: string;
+  /** When they last touched it. */
+  at: number;
+}
 export interface Edits {
-  /** They wrote it, and its computer has said so. */
-  saved(taskId: string, req: EditReq, a: Edited, look: Look): Promise<void>;
-  /** Their lines as they stand now; pr: a pull request is open, so whether each is in it is told, too. */
-  standing(taskId: string, look: Look, pr: boolean): Promise<WbEdit[]>;
-  /** Their edits, saved after `since`, that the pull request (at `head`, when it is known) doesn't have: in which files, or that it can't be told. */
-  leftOut(taskId: string, look: Look, head: string | undefined, since: number): Promise<{ files: string[]; unsure?: true }>;
+  /** An edit, or one taken back: noted, sent, and kept once its computer has said it is written. */
+  write(taskId: string, req: EditReq, send: () => Promise<Edited>, look: Look): Promise<Edited>;
+  /** Their lines as they stand now. */
+  standing(taskId: string, look: Look): Promise<WbEdit[]>;
+  /** The files they touched after `since` that aren't in the pull request (at `head`; none: as this copy last heard of
+   *  it) as they are in the copy. unsure: that can't be told of these. */
+  leftOut(taskId: string, ask: AskIn, head: string | undefined, since: number): Promise<{ out: LeftFile[]; unsure: LeftFile[] }>;
+  /** Every task whose files they touched. */
+  tasks(): string[];
+  /** When they last touched a file there; 0: never. */
+  touched(taskId: string): number;
   done(taskId: string, id: string): Promise<void>;
   /** When they last edited code there. */
   lastCode(taskId: string): number | undefined;
 }
+export type AskIn = (req: Extract<WbRequest, { op: "edits_in" }>) => Promise<Extract<WbAnswer, { op: "edits_in" }>>;
 export type Look = (req: Extract<WbRequest, { op: "edit_look" }>) => Promise<Edited>;
 
 export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; closed: (taskId: string) => boolean }): Edits {
@@ -45,14 +73,14 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
     next.then(free, free);
     return next;
   };
-  const load = (id: string): Kept[] => {
+  const okay = (e: Kept) => typeof e?.id === "string" && typeof e.path === "string" && (e.text === null || typeof e.text === "string") && typeof e.base === "string";
+  const load = (id: string): Of => {
     const dir = dirOf(id);
+    let k: { edits?: Kept[]; files?: Record<string, Touched> } = {};
     try {
-      const k = dir && (JSON.parse(readFileSync(join(dir, "edits.json"), "utf8")) as { edits?: Kept[] });
-      return k && Array.isArray(k.edits) ? k.edits.filter((e) => typeof e?.id === "string" && typeof e.path === "string" && (e.text === null || typeof e.text === "string") && typeof e.base === "string") : [];
-    } catch {
-      return [];
-    }
+      k = JSON.parse(readFileSync(join(dir!, "edits.json"), "utf8")) ?? {};
+    } catch {}
+    return { edits: (Array.isArray(k.edits) ? k.edits : []).filter(okay), files: new Map(Object.entries(k.files ?? {}).filter(([, t]) => typeof t?.at === "number")) };
   };
   const safe = (v: string) => /^[\w-]{1,40}$/.test(v);
   const text = (id: string, base: string): string | undefined => {
@@ -62,14 +90,25 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
       return undefined;
     }
   };
-  const keep = (id: string, edits: Kept[]) => {
+  const keep = (id: string, k: Of) => {
     const dir = dirOf(id)!;
-    if (!edits.length) return rmSync(dir, { recursive: true, force: true });
-    const tmp = join(dir, "edits.json.tmp");
-    writeFileSync(tmp, JSON.stringify({ edits }), { mode: 0o600 });
+    if (!k.edits.length && !k.files.size) return rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const tmp = join(dir, "edits.json.tmp"), fd = openSync(tmp, "w", 0o600);
+    try {
+      writeFileSync(fd, JSON.stringify({ edits: k.edits, files: Object.fromEntries(k.files) }));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     renameSync(tmp, join(dir, "edits.json"));
-    const held = new Set(edits.map((e) => `${e.base}.gz`));
+    const held = new Set(k.edits.flatMap((e) => [e, ...(e.under ?? [])]).map((e) => `${e.base}.gz`));
     for (const n of readdirSync(dir)) if (n.endsWith(".gz") && !held.has(n)) rmSync(join(dir, n), { force: true });
+  };
+  /** Later than any before it, so that two in one moment are two. */
+  const touch = (k: Of, path: string, head?: string) => {
+    const was = k.files.get(path), at = Math.max(clock.now(), ...[...k.files.values()].map((t) => t.at + 1)), h = head ?? was?.head;
+    k.files.set(path, { at, ...(h ? { head: h } : {}) });
   };
   const sweep = () => {
     const now = clock.now();
@@ -83,60 +122,95 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
     }
     for (const id of ids)
       try {
-        if (now - statSync(join(root, id, "edits.json")).mtimeMs > (o.closed(id) ? DAY : MONTH)) rmSync(join(root, id), { recursive: true, force: true });
+        if (o.closed(id) && now - statSync(join(root, id, "edits.json")).mtimeMs > DAY) rmSync(join(root, id), { recursive: true, force: true });
       } catch {
         rmSync(join(root, id), { recursive: true, force: true });
       }
   };
 
+  /** It is written: which lines are theirs now. */
+  const wrote = async (id: string, req: EditReq, a: Edited, look: Look) => {
+    const k = load(id);
+    touch(k, a.path, a.head);
+    // Down before the rest is worked out: whatever happens to that, the file is known.
+    keep(id, k);
+    if (!safe(a.version)) return;
+    const at = new Date(clock.now()).toISOString(), key = typeof req.id === "string" ? req.id.slice(0, 64) : `e${clock.now().toString(36)}`;
+    // The others of this file are held against it as it is now; what this one covers is under it, and back when it goes.
+    const out: Kept[] = [], under: Kept[] = [];
+    for (const e of k.edits) {
+      if (e.id === key) {
+        if (req.undo) out.push(...(e.under ?? []));
+        else under.push(...(e.under ?? []));
+        continue;
+      }
+      if (e.path !== a.path) {
+        out.push(e);
+        continue;
+      }
+      const covered = (from: number, to: number) => from <= a.to && to >= a.from;
+      const { under: _, ...one } = e;
+      if (e.base === a.version) {
+        if (covered(e.from, e.to)) under.push(one);
+        else out.push(e);
+        continue;
+      }
+      const was = text(id, e.base);
+      if (was === undefined) continue;
+      try {
+        const now = await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text });
+        if (covered(now.from, now.to)) under.push(one);
+        // Written over by the task: said when the page is next read, from where it was.
+        else out.push(now.now !== undefined ? e : { ...e, from: now.from, to: now.to, base: a.version });
+      } catch {
+        out.push(e);
+      }
+    }
+    writeFileSync(join(dirOf(id)!, `${a.version}.gz`), Bun.gzipSync(Buffer.from(a.text)), { mode: 0o600 });
+    if (!req.undo) {
+      const before = req.to < req.from ? null : req.was.split("\n").slice(req.from - 1, req.to).join("\n").replace(/\r$/gm, "");
+      out.push({ id: key, path: a.path, from: a.from, to: a.to, text: req.text, before, at, base: a.version, ...(under.length ? { under: under.slice(-MOST) } : {}) });
+    }
+    keep(id, { ...k, edits: out.slice(-MOST) });
+    sweep();
+  };
+
   return {
-    saved: (id, req, a, look) =>
+    // Whole in its turn: a merge that asks what is left out hears of it only once this one is over.
+    write: (id, req, send, look) =>
       inTurn(id, async () => {
-        const dir = dirOf(id);
-        if (!dir || !a.saved || !safe(a.version)) return;
-        const at = new Date(clock.now()).toISOString(), key = typeof req.id === "string" ? req.id.slice(0, 64) : `e${clock.now().toString(36)}`;
-        // The others of this file are held against it as it is now; what this one covers, or undoes, is gone with it.
-        const out: Kept[] = [];
-        for (const e of load(id)) {
-          if (e.id === key) continue;
-          if (e.path !== a.path) {
-            out.push(e);
-            continue;
-          }
-          const covered = (from: number, to: number) => from <= a.to && to >= a.from;
-          if (e.base === a.version) {
-            if (!covered(e.from, e.to)) out.push(e);
-            continue;
-          }
-          const was = text(id, e.base);
-          if (was === undefined) continue;
-          try {
-            const now = await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text });
-            if (covered(now.from, now.to)) continue;
-            // Written over by the task: said when the page is next read, from where it was.
-            out.push(now.now !== undefined ? e : { ...e, from: now.from, to: now.to, base: a.version });
-          } catch {
-            out.push(e);
-          }
+        const path = cleanRel(req.path);
+        if (!dirOf(id) || !path) return send();
+        const k = load(id), was = k.files.get(path);
+        touch(k, path);
+        keep(id, k);
+        const back = () => {
+          const k = load(id);
+          if (was) k.files.set(path, was);
+          else k.files.delete(path);
+          keep(id, k);
+        };
+        let a: Edited;
+        try {
+          a = await send();
+        } catch (e) {
+          // Whether it was written can't be told: it stays noted, and is asked about by file.
+          if (unwritten(e)) back();
+          throw e;
         }
-        mkdirSync(dir, { recursive: true, mode: 0o700 });
-        writeFileSync(join(dir, `${a.version}.gz`), Bun.gzipSync(Buffer.from(a.text)), { mode: 0o600 });
-        if (!req.undo) {
-          const before = req.to < req.from ? null : req.was.split("\n").slice(req.from - 1, req.to).join("\n").replace(/\r$/gm, "");
-          out.push({ id: key, path: a.path, from: a.from, to: a.to, text: req.text, before, at, base: a.version });
-        }
-        keep(id, out.slice(-MOST));
-        sweep();
+        if (a.saved) await wrote(id, req, a, look).catch((e) => console.warn(`[edits] ${(e as Error).message}`));
+        else back();
+        return a;
       }),
-    standing: (id, look, pr) =>
+    standing: (id, look) =>
       inTurn(id, async () => {
         const out: WbEdit[] = [];
-        for (const { base, ...e } of load(id)) {
+        for (const { base, under: _, ...e } of load(id).edits) {
           const was = text(id, base);
           if (was === undefined) continue;
           try {
-            const a = await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text, ...(pr ? { out: true } : {}) });
-            out.push({ ...e, from: a.from, to: a.to, ...(a.now !== undefined ? { now: a.now } : {}), ...(pr && a.out && a.now === undefined ? { out: true as const } : {}) });
+            const a = await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text });
+            out.push({ ...e, from: a.from, to: a.to, ...(a.now !== undefined ? { now: a.now } : {}) });
           } catch (err) {
             // The task took the file away. Anything else, its computer away or older: nothing is said.
             if ((err as { code?: string }).code === "missing") out.push({ ...e, now: null });
@@ -144,33 +218,33 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
         }
         return out;
       }),
-    leftOut: (id, look, head, since) =>
+    leftOut: (id, ask, head, since) =>
       inTurn(id, async () => {
-        const files = new Set<string>();
-        let unsure = false;
-        for (const e of load(id)) {
-          if (!(Date.parse(e.at) > since)) continue;
-          const was = text(id, e.base);
-          if (was === undefined) continue;
-          try {
-            const a = await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text, out: true, ...(head ? { head } : {}) });
-            // Written over by the task: its page says so, with both, and theirs isn't in the file to be left behind.
-            if (a.now !== undefined) continue;
-            if (a.out) files.add(e.path);
-            else if (a.unsure) unsure = true;
-          } catch (err) {
-            if ((err as { code?: string }).code !== "missing") unsure = true;
-          }
+        const all = [...load(id).files].filter(([, t]) => t.at > since);
+        if (!all.length) return { out: [], unsure: [] };
+        const of = (names: string[]) => all.filter(([p]) => names.includes(p)).map(([path, t]) => ({ path, at: t.at }));
+        try {
+          const a = await ask({ op: "edits_in", files: all.map(([path, t]) => ({ path, ...(t.head ? { head: t.head } : {}) })), ...(head !== undefined ? { head } : {}) });
+          return a.gone ? { out: [], unsure: [] } : { out: of(a.out), unsure: of(a.unsure) };
+        } catch {
+          return { out: [], unsure: of(all.map(([p]) => p)) };
         }
-        return { files: [...files], ...(unsure ? { unsure } : {}) };
       }),
+    tasks: () => {
+      try {
+        return readdirSync(root);
+      } catch {
+        return [];
+      }
+    },
+    touched: (id) => Math.max(0, ...[...load(id).files.values()].map((t) => t.at)),
     done: (id, key) =>
       inTurn(id, async () => {
-        const all = load(id), left = all.filter((e) => e.id !== key);
-        if (left.length < all.length) keep(id, left);
+        const k = load(id), left = k.edits.filter((e) => e.id !== key);
+        if (left.length < k.edits.length) keep(id, { ...k, edits: left });
       }),
     lastCode: (id) => {
-      const t = load(id).filter((e) => !PROSE.test(e.path)).map((e) => Date.parse(e.at)).filter(Number.isFinite);
+      const t = load(id).edits.filter((e) => !PROSE.test(e.path)).map((e) => Date.parse(e.at)).filter(Number.isFinite);
       return t.length ? Math.max(...t) : undefined;
     },
   };

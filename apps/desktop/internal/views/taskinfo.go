@@ -300,7 +300,7 @@ func (a *App) infoActs(c *ui.Context, task *store.Task, base string) {
 	}
 	can := finished(task) && task.CanIntegrate() && !merged && task.Acting == "" && !hasPR(task) // D508
 	open := openPR(task)
-	if m := mergedElsewhere(task); m != nil {
+	if m := mergedSays(task); m != nil {
 		merged = true
 		if into, _ := m.Refusal.Facts["base"].(string); into != "" {
 			base = into

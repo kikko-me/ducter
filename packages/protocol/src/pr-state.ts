@@ -83,6 +83,9 @@ export function prSaid(p: Pick<TaskPR, "state" | "standing" | "letGo">): PrSaid 
 /** D1159: merged by the person's tap, into another branch than the one they tapped it for: said for good. */
 export const mergedElsewhere = (p: Pick<TaskPR, "merge">): boolean => p.merge?.state === "stopped" && p.merge.refusal.code === "pr_merged_elsewhere";
 
+/** It is merged, and there is something to say of it: where it went, or what of theirs isn't in it (D1285). */
+export const mergedSays = (p: Pick<TaskPR, "merge">): boolean => mergedElsewhere(p) || (p.merge?.state === "stopped" && /^edit_late/.test(p.merge.refusal.code));
+
 /** The branch it was merged into: `base`, unless it went somewhere else. */
 export const mergedInto = (p: TaskPR | undefined, base: string): string => (p?.merge?.state === "stopped" && mergedElsewhere(p) ? String(p.merge.refusal.facts?.base ?? base) : base);
 

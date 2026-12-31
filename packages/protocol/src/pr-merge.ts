@@ -380,6 +380,13 @@ export async function mergePr(a: MergeAsk, gh: GhHere = {}, still: () => boolean
   }
 }
 
+/** Whether it is merged by now, only read: nothing is asked for. */
+export async function mergedPr(pr: string, gh: GhHere = {}): Promise<PrMerged | undefined> {
+  const r = await readPr(pr, gh);
+  if (!r.ok) return r;
+  return r.facts.state === "MERGED" && r.facts.commit ? { ok: true, message: `Merged ${pr} into ${r.facts.base}.`, ref: r.facts.commit, elsewhere: true } : undefined;
+}
+
 /** Out of GitHub's merge queue, after Stop waiting. Undefined: it isn't in it; else what is left to say. */
 export async function dequeuePr(pr: string, gh: GhHere = {}): Promise<PrMerged | undefined> {
   const r = await readPr(pr, gh);

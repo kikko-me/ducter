@@ -4,7 +4,7 @@
 // workbench. The Mac's twin is views/refusal.go.
 import { refusalAsk, refusalSaid, stuckSaid, waysOf, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { isLent } from "@ducter/protocol";
-import { mergedElsewhere, prOf, prSaid, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
+import { mergedSays, prOf, prSaid, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
 import { A } from "./app.ts";
 import { Btn } from "./controls.tsx";
 import { attention, canIntegrate, finished, noRemote, stuckOf, title, type Task } from "./store.ts";
@@ -28,7 +28,7 @@ export function takeWay(taskId: string, r: Refusal, w: RefusalWay) {
     case "ask": {
       const words = refusalAsk(r, A.L.locale);
       // Said as the person's own message; what stopped it is the task's now.
-      if (words && A.sendToTask(taskId, words, true) && task) task.acted = undefined;
+      if (words && A.sendToTask(w.task ?? taskId, words, true) && task) task.acted = undefined;
       return A.changed();
     }
     case "sign_in":
@@ -135,9 +135,9 @@ export function PrNext({ task }: { task: Task }) {
 export function MergeLines({ task, at = "page" }: { task: Task; at?: WhyPlace }) {
   if (task.acting) return null;
   const here = tellsWhy(task.id, at);
-  // An open PR's, or that the merge of this one went into another branch.
+  // An open PR's, or what is to say of one that is merged.
   const pr = prOf(task.card?.prs);
-  const merge = openPrOf(task)?.merge ?? (pr && mergedElsewhere(pr) ? pr.merge : undefined);
+  const merge = openPrOf(task)?.merge ?? (pr && mergedSays(pr) ? pr.merge : undefined);
   const a = task.acted;
   const stuck = stuckNow(task);
   const why = stuck && stuckSaid(stuck, A.L.locale);

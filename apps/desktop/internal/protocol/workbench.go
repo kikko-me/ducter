@@ -192,6 +192,7 @@ type WbAnswer struct {
 	Editable  bool     `json:"editable,omitempty"`
 	Edits     []WbEdit `json:"edits,omitempty"`
 	Unchecked bool     `json:"unchecked,omitempty"`
+	Out       []string `json:"out,omitempty"` // files they edited that differ from the open pull request
 	// edit, edit_look: where the lines are now; Saved, else Now is what the
 	// task wrote on them and Yours the person's for the same place.
 	From  int   `json:"from,omitempty"`

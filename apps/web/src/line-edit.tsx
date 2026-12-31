@@ -8,7 +8,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { Btn, TextBox } from "./controls.tsx";
-import { drafts, findAgain, keepEdits, linesIn, newText, onlyThis, rowsAt, typed, unsavedEdits, type LineEdit, type SavedEdit } from "./edits-kept.ts";
+import { drafts, findAgain, keepEdits, linesIn, newText, onlyThis, rowsAt, typed, typedOn, unsavedEdits, type LineEdit, type SavedEdit } from "./edits-kept.ts";
 import { haptic } from "./native.ts";
 import { attention, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
@@ -135,16 +135,18 @@ async function save(task: Task, e: LineEdit, over?: LineEdit["clash"]) {
   e.saving = true;
   delete e.err;
   A.changed();
-  const had = sawIt(task, e.path);
+  const had = sawIt(task, e.path), id = e.id, before = e.before, sent = newText(e);
   try {
-    const a = (await tell(task.id, over ? { op: "edit", path: e.path, was: over.text, from: over.from, to: over.to, text: over.yours, id: e.id } : { op: "edit", path: e.path, was: e.was!, from: e.from, to: e.to, text: newText(e), id: e.id })) as Edited;
+    const a = (await tell(task.id, over ? { op: "edit", path: e.path, was: over.text, from: over.from, to: over.to, text: over.yours, id: e.id } : { op: "edit", path: e.path, was: e.was!, from: e.from, to: e.to, text: sent, id: e.id })) as Edited;
     if (!a.saved) e.clash = { text: a.text, from: a.from, to: a.to, now: a.now ?? null, yours: a.yours ?? null };
     else {
       haptic("light");
-      if (had && !over && onlyThis(e.was!, e.from, e.to, newText(e), a.text)) await stillSeen(task, e.path, a.version);
+      if (had && !over && onlyThis(e.was!, e.from, e.to, sent, a.text)) await stillSeen(task, e.path, a.version);
       await again(task, e.path);
-      drop(task, e);
-      saved.set(task.id, [...(saved.get(task.id) ?? []), { id: e.id, path: e.path, from: a.from, to: a.to, file: a.text, before: over ? over.now : e.before }]);
+      // Typed on while it was on its way: that stays in the box, and isn't saved.
+      if (of(task.id).includes(e) && !over && typedOn(e, sent, a, `e${Date.now().toString(36)}${++n}`)) keepEdits(drafts);
+      else drop(task, e);
+      saved.set(task.id, [...(saved.get(task.id) ?? []).filter((x) => x.id !== id), { id, path: e.path, from: a.from, to: a.to, file: a.text, before: over ? over.now : before }]);
       void loadChanges(task).then(() => back(e.path));
     }
   } catch (err) {
@@ -253,7 +255,7 @@ function EditBox({ task, e, lines }: { task: Task; e: LineEdit; lines: number })
     const el = box.current?.querySelector("textarea");
     if (el && !e.clash) el.focus({ preventScroll: true }), el.setSelectionRange(el.value.length, el.value.length), box.current!.scrollIntoView({ block: "nearest" });
     return () => (clearTimeout(timer.current), keepEdits(drafts));
-  }, [e.id, !!e.clash]);
+  }, [e.box ?? e.id, !!e.clash]);
   // The task went on: whether it wrote in this file, and where.
   useEffect(() => void place(task, e), [d.seq]);
   const leave = () => {
@@ -363,8 +365,9 @@ export function editsIn(task: Task, path: string, rows: readonly PatchLine[]): P
   for (const e of of(task.id)) {
     if (e.path !== path) continue;
     const at = e.lost || !e.at ? { after: -1 } : rowsAt(rows, e.at.from, e.at.to);
-    if (e.shut) out.push({ key: e.id, after: at.after, node: <Unsaved key={e.id} task={task} e={e} /> });
-    else out.push({ key: e.id, ...at, node: <EditBox key={e.id} task={task} e={e} lines={e.to - e.from + 1} /> });
+    const key = e.box ?? e.id;
+    if (e.shut) out.push({ key, after: at.after, node: <Unsaved key={key} task={task} e={e} /> });
+    else out.push({ key, ...at, node: <EditBox key={key} task={task} e={e} lines={e.to - e.from + 1} /> });
   }
   // The open box's file is shown as it was: what is known of it now is said once it is read again.
   if (boxIn(task.id, path)) return out;
@@ -406,7 +409,7 @@ export const leftChanges = (taskId: string) => void saved.delete(taskId);
 /** Beside the end's buttons: what is said to be fine, or to be out for review, was so before their own edit. */
 export function EditedSince({ task }: { task: Task }) {
   const c = dataOf(task.id).changes;
-  const out = c?.edits?.some((e) => e.out);
+  const out = !!c?.out?.length;
   if (!c?.unchecked && !out) return null;
   // Each goes to the task as their own words, on their press only.
   const say = (key: string) => A.sayToTask(task.id, t(key));

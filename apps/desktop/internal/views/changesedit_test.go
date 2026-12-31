@@ -228,7 +228,7 @@ func TestEditInPlace(t *testing.T) {
 
 			// The end says what was said before their edit.
 			h.ch.Unchecked = true
-			h.edits[0].Out = true
+			h.ch.Out, h.edits[0].Out = []string{editFile}, true
 			app.benchLoad(app.S.Task(id))
 			step()
 			step()
@@ -256,7 +256,7 @@ func TestEditInPlace(t *testing.T) {
 			}
 
 			// Both wrote the same line: nothing is written until they choose.
-			h.ch.Unchecked = false
+			h.ch.Unchecked, h.ch.Out = false, nil
 			e = openLimit(t, app, step)
 			e.text = strings.Replace(e.text, "31", "30", 1)
 			step()
@@ -333,6 +333,31 @@ func TestEditNotSavedIsSaid(t *testing.T) {
 	step()
 	if !hasText(tt, L.T("edit.err.quiet")) || e.saving {
 		t.Errorf("no answer, and nothing said: %q", texts(tt))
+	}
+}
+
+// Typed on while the save is on its way: that stays in its box, unsaved, on
+// what was saved, and the next save puts it in.
+func TestEditTypedOnWhileSaving(t *testing.T) {
+	app, tt, step, h := editBench(t, i18n.EN, false)
+	task := app.S.Task("t_tea")
+	e := openLimit(t, app, step)
+	e.text = strings.Replace(e.text, "31", "30", 1)
+	h.mute = true
+	app.saveEdit(task, e, nil)
+	e.text += " // days"
+	h.mute = false
+	step()
+	step()
+	if len(app.edits.by[task.ID]) != 1 || !e.typed() || !strings.HasSuffix(e.text, " // days") || strings.Contains(h.file, "// days") || !strings.Contains(h.file, "> 30 * DAY") {
+		t.Fatalf("what was typed since is gone: %+v\n%s", app.edits.by[task.ID], h.file)
+	}
+	saidShot(t, tt, "edit-en-11-typed-on")
+	app.saveEdit(task, e, nil)
+	step()
+	step()
+	if len(app.edits.by[task.ID]) != 0 || !strings.Contains(h.file, "> 30 * DAY); // days") || len(h.sent) != 2 || h.sent[0].ID == h.sent[1].ID {
+		t.Errorf("the rest isn't saved under a word of its own: %+v\n%s", h.sent, h.file)
 	}
 }
 

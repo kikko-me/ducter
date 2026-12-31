@@ -11,27 +11,30 @@ import { createEdits, EDITS_DIR } from "../src/edits.ts";
 import { createWbFrames } from "../src/workbench.ts";
 
 let dir: string, root: string, now: number, closed: boolean, away: boolean, older: boolean, pr: boolean, saidAt: string | undefined;
-let frames: ReturnType<typeof createWbFrames>;
+let frames: ReturnType<typeof createWbFrames>, edits: ReturnType<typeof createEdits>;
+/** The answer is lost on its way back, once. */
+let lost: boolean;
 const file = (t?: string, p = "a.ts") => (t === undefined ? readFileSync(join(root, p), "utf8") : (writeFileSync(join(root, p), t), t));
 const git = (...a: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.email=t@t", "-c", "user.name=t", ...a]);
 const start = () => {
   const place = { kind: "repo", repoPath: root, worktree: root, branch: "ducter/t", baseBranch: "main" } as Place;
   const runner = {
     workbench: async (taskId: string, req: WbRequest) => {
-      if (away) throw Object.assign(new Error("offline"), { code: "offline" });
-      if (older && (req.op === "edit" || req.op === "edit_look")) throw Object.assign(new Error("unsupported"), { code: "unsupported" });
+      if (away) throw Object.assign(new Error("offline"), { code: "offline", sent: false });
+      if (older && (req.op === "edit" || req.op === "edit_look")) throw Object.assign(new Error("unsupported"), { code: "unsupported", sent: false });
       const a = await wbOp({ taskId, cwd: root, place, dataDir: join(dir, "data") }, req);
+      if (lost && req.op === "edit") throw ((lost = false), Object.assign(new Error("offline"), { code: "offline" }));
       return older && a.op === "changes" ? { ...a, editable: undefined } : a;
     },
   };
-  frames = createWbFrames({ log: { read: () => [] } as never, runner: () => runner as never, exclude: () => [], edits: createEdits({ dataDir: join(dir, "data"), clock: { now: () => now }, closed: () => closed }), standing: () => ({ pr, repo: true, saidAt: () => saidAt }) });
+  frames = createWbFrames({ log: { read: () => [] } as never, runner: () => runner as never, exclude: () => [], edits: (edits = createEdits({ dataDir: join(dir, "data"), clock: { now: () => now }, closed: () => closed })), standing: () => ({ pr, repo: true, saidAt: () => saidAt }) });
 };
 const TEN = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "ducter-edits-")));
   root = join(dir, "app");
   now = Date.parse("2027-01-01T20:58:00Z");
-  closed = away = older = pr = false;
+  closed = away = older = pr = lost = false;
   saidAt = undefined;
   Bun.spawnSync(["git", "init", "-q", "-b", "main", root]);
   file(TEN), file("words\n", "notes.md");
@@ -114,9 +117,65 @@ test("a pull request is open: what isn't in it says so", async () => {
   await edit("e1", 5, 5, "five");
   expect((await changes()).edits![0]!.out).toBeUndefined();
   pr = true;
-  expect((await changes()).edits![0]!.out).toBe(true);
+  expect(await changes()).toMatchObject({ out: ["a.ts"], edits: [{ out: true }] });
   git("commit", "-qam", "x"), git("update-ref", "refs/remotes/origin/ducter/t", "HEAD");
-  expect((await changes()).edits![0]!.out).toBeUndefined();
+  const a = await changes();
+  expect([a.out, a.edits![0]!.out]).toEqual([undefined, undefined]);
+  // Taken back: nothing of theirs stands in the file, and the pull request still has it.
+  await ask({ op: "edit", path: "a.ts", was: file(), from: 5, to: 5, text: "5", id: "e1", undo: true });
+  const b = await changes();
+  expect([b.out, b.edits]).toEqual([["a.ts"], undefined]);
+});
+
+const left = async () => (await edits.leftOut("t1", async (q) => (await wbOp({ taskId: "t1", cwd: root, place: { kind: "repo", repoPath: root, worktree: root, branch: "ducter/t", baseBranch: "main" } as Place, dataDir: join(dir, "data") }, q)) as never, undefined, 0)).out.map((f) => f.path);
+const sent = () => (git("add", "-A"), git("commit", "-qm", "x", "--allow-empty"), git("update-ref", "refs/remotes/origin/ducter/t", "HEAD"));
+
+test("a file they touched is known for as long as it takes: taken out, taken back, written over in part, the first of sixty", async () => {
+  sent();
+  await edit("e1", 5, 5, null);
+  expect(await left()).toEqual(["a.ts"]);
+  sent();
+  expect(await left()).toEqual([]);
+  // Edited twice, the second taken back: the first stands, on the page too.
+  await edit("e2", 1, 1, "one");
+  const b = await edit("e3", 1, 1, "uno");
+  await ask({ op: "edit", path: "a.ts", was: b.text, from: 1, to: 1, text: "one", id: "e3", undo: true });
+  expect(await left()).toEqual(["a.ts"]);
+  expect((await changes()).edits).toMatchObject([{ id: "e1" }, { id: "e2", text: "one", from: 1 }]);
+  sent();
+  await edit("e4", 2, 4, "two\nthree\nfour");
+  file(file().replace("three", "THREE"));
+  expect(await left()).toEqual(["a.ts"]);
+  sent();
+  // More of them than the page follows by line.
+  const many = Array.from({ length: 60 }, (_, i) => `f${i}.ts`).sort();
+  for (const p of many) file("x\n", p);
+  sent();
+  for (const [i, p] of many.entries()) await edit(`m${i}`, 1, 1, "y", {}, p);
+  start();
+  expect((await left()).sort()).toEqual(many);
+});
+
+test("written there, and the answer never came: held as theirs at once, and known in full when it is asked again", async () => {
+  sent();
+  lost = true;
+  const was = file();
+  await expect(edit("e1", 5, 5, "5\nfive")).rejects.toThrow("offline");
+  expect(await left()).toEqual(["a.ts"]);
+  expect((await changes()).edits).toBeUndefined();
+  const once = file();
+  start();
+  expect(await edit("e1", 5, 5, "5\nfive", { was })).toMatchObject({ saved: true });
+  expect(file()).toBe(once);
+  expect((await changes()).edits).toMatchObject([{ id: "e1", from: 5, to: 6 }]);
+});
+
+test("nothing written, nothing held: the task had the line, or its work was being merged", async () => {
+  file(TEN.replace("5\n", "V\n"));
+  sent();
+  expect(await edit("e1", 5, 5, "five", { was: TEN })).toMatchObject({ now: "V" });
+  file(TEN.replace("1\n", "I\n"));
+  expect(edits.touched("t1")).toBe(0);
 });
 
 test("its computer away, or with an older Ducter: not saved, and nothing kept of it", async () => {
@@ -126,15 +185,20 @@ test("its computer away, or with an older Ducter: not saved, and nothing kept of
   older = true;
   await expect(edit("e1", 5, 5, "five")).rejects.toThrow("unsupported");
   expect((await changes()).editable).toBeUndefined();
-  expect(existsSync(join(dir, "data", EDITS_DIR))).toBe(false);
+  expect(existsSync(join(dir, "data", EDITS_DIR, "t1"))).toBe(false);
   expect(file()).toBe(TEN);
 });
 
-test("readable by them alone, and gone a day after the task is closed", async () => {
+test("readable by them alone, kept while the task is open, and gone a day after it is closed", async () => {
   await edit("e1", 5, 5, "five");
   const kept = join(dir, "data", EDITS_DIR, "t1");
   expect(statSync(kept).mode & 0o777).toBe(0o700);
   expect(statSync(join(kept, "edits.json")).mode & 0o777).toBe(0o600);
+  // However long it takes to be merged.
+  now += 90 * 24 * 3_600_000;
+  utimesSync(join(kept, "edits.json"), new Date(now - 89 * 24 * 3_600_000), new Date(now - 89 * 24 * 3_600_000));
+  await frames.handle("t2", { op: "edit", path: "a.ts", was: file(), from: 2, to: 2, text: "two", id: "y" });
+  expect(existsSync(kept)).toBe(true);
   closed = true;
   now += 2 * 24 * 3_600_000;
   utimesSync(join(kept, "edits.json"), new Date(now - 25 * 3_600_000), new Date(now - 25 * 3_600_000));

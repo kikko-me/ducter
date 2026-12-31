@@ -81,17 +81,18 @@ export function createWbFrames(o: { log: LogStore; /** D1285: its changes were a
           const a = (await r.workbench(taskId, { op: "changes" }, {})) as Extract<WbAnswer, { op: "changes" }>;
           const look = o.seen && typeof req.visit === "string" ? o.seen.listed(taskId, req.visit, a.files, a.more) : undefined;
           const st = a.editable && o.edits ? o.standing?.(taskId) : undefined;
-          const edits = st ? await o.edits!.standing(taskId, lookAt, st.pr) : [];
+          const theirs = st ? await o.edits!.standing(taskId, lookAt) : [];
+          const out = st?.pr ? (await o.edits!.leftOut(taskId, async (q) => (await r.workbench!(taskId, q, {})) as Extract<WbAnswer, { op: "edits_in" }>, undefined, 0)).out.map((f) => f.path) : [];
+          const edits = theirs.map((e) => (out.includes(e.path) && e.now === undefined ? { ...e, out: true as const } : e));
           const last = edits.length && st?.repo ? o.edits!.lastCode(taskId) : undefined;
           const saidAt = last === undefined ? undefined : st!.saidAt();
           const unchecked = saidAt !== undefined && last! > Date.parse(saidAt);
-          return { ok: true, answer: { ...a, ...(look ? { look } : {}), ...(edits.length ? { edits } : {}), ...(unchecked ? { unchecked: true as const } : {}) } };
+          return { ok: true, answer: { ...a, ...(look ? { look } : {}), ...(edits.length ? { edits } : {}), ...(out.length ? { out } : {}), ...(unchecked ? { unchecked: true as const } : {}) } };
         }
         if (req?.op === "edit") {
           if (o.merging?.(taskId)) return { ok: false, error: "merging" };
-          const a = (await r.workbench(taskId, req, {})) as Extract<WbAnswer, { op: "edit" }>;
-          if (a.saved) await o.edits?.saved(taskId, req, a, lookAt);
-          return { ok: true, answer: a };
+          const send = async () => (await r.workbench!(taskId, req, {})) as Extract<WbAnswer, { op: "edit" }>;
+          return { ok: true, answer: o.edits ? await o.edits.write(taskId, req, send, lookAt) : await send() };
         }
         if (req?.op === "edit_done") {
           if (!o.edits || typeof req.id !== "string") return { ok: false, error: "unsupported" };

@@ -266,13 +266,20 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   restart between the two loses nothing.
 - **The task may be writing in the same second.** The home sends the whole file as the person had it; the computer that
   holds it places the lines in the file as it is now, compares the bytes just before writing, and replaces the file
-  whole, with its mode, line endings and byte mark kept. Lines changed elsewhere stay, and the box says so while they
-  type. On the same lines nothing is written: both versions are shown, with 用它的 and 用我的 (raised). A save asked
-  twice is written once.
+  whole, with its mode, byte mark and each line's own ending kept. Lines changed elsewhere stay, and the box says so
+  while they type. On the same lines nothing is written: both versions are shown, with 用它的 and 用我的 (raised). A
+  file that is still changing is looked at twice, and refused while it moves. Nothing inside `.git` is edited.
+- **A save is written once per id.** The computer that writes notes it first, on disk: the id, the file, and its hash
+  before and after. The same id again finds the file at *after* and answers that it is saved, or at *before* and writes
+  it; anything else shows both versions, unless the note says it was done and the lines still stand, which is saved.
+  Undo is the same, and puts back the exact bytes when nothing else changed. So a lost answer, a restart between the
+  write and its record, and Try again never write twice. The home notes the file before it sends, so an answer that
+  never comes still counts as an edit.
 - **The file's lines stand still while its box is open**; the rest of the page goes on.
 - **Written over later**, the page says 它又改了你改过的这行 / It changed the line you edited, with both.
 - **撤销 / Undo** stays under the line until they leave the page, and is another edit by the same rules.
-- **Nothing typed is lost, and nothing is called saved until that computer said so.** Closed with something typed:
+- **Nothing typed is lost, and nothing is called saved until that computer said so.** Typed on while a save is on its
+  way, the rest stays in the box, not saved. Closed with something typed:
   没保存 / Not saved, with 接着改 / Keep editing, also after a restart (the words, never the file, and nothing that
   looks like a key). A computer, or Ducter itself, out of reach is said in the box at once; no answer in 45 seconds is
   said as not knowing.
@@ -282,18 +289,27 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   你改的只在工作副本里，还没进 PR, with 放进 PR, which goes through the task and its usual permissions. Each is their
   own words to the task, on their press only.
 - **No merge leaves their edit behind in silence.** Merge into main and Open draft PR commit what is in the working
-  copy, theirs too; nothing can be saved into it while that goes on. Merge on an open pull request merges what GitHub
-  has: with an edit that isn't in it, it is refused, saying in one line that putting it in is a new commit and the
-  checks run again, with 放进 PR and 不带它，继续 / Go on without it. It is told against the commit they would merge.
-  A merge that waits stops for an edit saved after they asked for it; Ducter's own finishing of their pull requests
-  leaves it to them. Out of reach, or not to be told: that is said, and nothing is merged until they say so.
-  With something still 没保存, all three say it first: 去保存 / Go and save it, or 不带它，继续. Only this device knows
-  what is typed on it.
+  copy, theirs too; nothing can be saved into it while that goes on. An open pull request merges what GitHub has, so
+  "is it in?" is asked of git **by file, never by line**. The home remembers every file the person touched in a copy, by
+  an edit or an undo, with no limit, until the task is closed. Such a file is in when the copy has no uncommitted change
+  to it and its commit is in the pull request's head, or when its content is the head's. A renamed file is followed.
+  Anything else, and anything that can't be told, is refused aloud: which file, that putting it in is a new commit and
+  the checks run again, with 放进 PR and 不带它，继续 / Go on without it, which covers what was named and nothing
+  saved later. It can refuse once too often, when the file holds the task's own unpushed change: that isn't in either.
+- **Every way to merge asks it, of every task's copy on that pull request**: the tap, the merge that waits, and Ducter's
+  own finishing, before it acts and while it waits after its approval, which it takes back. Left in another task's copy,
+  that task is named and asked. When GitHub merged first, the page says the edit isn't in it, with 放进新的 PR /
+  Put it in a new PR. The page's own 还没进 PR comes from the same question.
+- **Following an edit by its lines is only for showing it** (where it stands, that it was written over), for the last 50.
+  Lines can't say whether it is in: equal lines, a deleted line, a file renamed and half an edit each looked like "in".
+- With something still 没保存, a merge or a pull request says it first: 去保存 / Go and save it, or 不带它，继续. Only
+  this device knows what is typed on it.
 - **Why it didn't go is said where it was pressed, and only there**: under the result, at the end of the changes, in
   the task's details. When that place is gone, wherever the steps are (`why-place.ts`, `whyPlaces` in `refusal.go`).
 - A computer with an older Ducter, a file over 1 MB: no E; 查看完整文件 / See the whole file still has its editor.
-- Built in `runner/src/workbench.ts` (`edit`, `placeLines`), `core/src/edits.ts` (what stands, `<home>/edits/<task>/`),
-  `line-edit.tsx`, `changesedit.go`.
+- Built in `runner/src/edit-in-place.ts` (writing, `editsIn`; its notes in `<data>/edits-written/<task>/`),
+  `core/src/edits.ts` (what was touched and what stands, `<home>/edits/<task>/`), `pr-merges.ts`, `pr-finish.ts`,
+  `line-edit.tsx`, `changesedit.go`. `edits-random.test.ts` runs them in any order against real git.
 
 **How the order was chosen.** 30 merged pull requests of this repository, each with a later fix that shows
 which file held the mistake. Where that file stood: its middle place, and how often in the first 3 and first 5.
@@ -310,8 +326,6 @@ One repository, and larger files hold more mistakes in any order: a start, not a
 
 **Measured** in headless Chrome at a phone's size, 60 files: a middle frame of 16.7 ms; with the processor
 slowed four times, 2 of 368 frames over 50 ms, the worst 117 ms. Not measured on a real phone or in Safari.
-
-**Next:** a small edit in place.
 
 ## Merging a PR (D1159)
 
