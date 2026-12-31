@@ -176,18 +176,23 @@ export function holdingScratch(port: HarnessPort, dataDir: string, taskId?: stri
     h.turns.add(busy);
     const ended = () => (h.turns.delete(busy), letGo(root, h));
     return over(s, {
-      // One that ends by itself is closed by nobody.
+      // One that ends by itself is closed by nobody. Its own promises are handed on: what it says arrives not one tick later
+      // (what an agent has read is told apart from what it hasn't by what came first).
       events: () => {
         const all = s.events();
-        return (async function* () {
-          try {
-            yield* all;
-          } catch (err) {
-            ended();
-            throw err;
-          }
-          ended();
-        })();
+        return {
+          [Symbol.asyncIterator]() {
+            const its = all[Symbol.asyncIterator]();
+            return {
+              next: () => {
+                const p = its.next();
+                p.then((r) => void (r.done && ended()), ended);
+                return p;
+              },
+              ...(its.return ? { return: (v?: unknown) => its.return!(v) } : {}),
+            };
+          },
+        };
       },
       send: (...a: Parameters<HarnessSession["send"]>) => taken(id, () => s.send(...a)),
       close: () => {
