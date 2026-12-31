@@ -315,11 +315,12 @@ Object.assign(ONCE, {
   "back again and again from a backup with a hole": lost("log"),
   "back again and again without some of the words": lost("f"),
 } satisfies Record<string, Step[]>);
-for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
-
-// Not to be had with fewer steps. Two minutes together, so they run where the engine changes and for a release
-// (.github/workflows/ci.yml, "backup lives"), and here with LINK_FAULTS=all.
+// What each found once is minutes together: where the engine changes and for a release (.github/workflows/ci.yml,
+// "backup lives"), and here with LINK_FAULTS=all. Every run has the six short lives at the end.
 const more = test.if(process.env.LINK_FAULTS === "all");
+for (const [what, steps] of Object.entries(ONCE)) more(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
+
+// Not to be had with fewer steps.
 /** One forgotten in three times over, on a drive that keeps the old pieces for a week each time, with a list that is mended in between. */
 more("what a stretch was, and was before that, goes in its time", async () => expect(await live(lifeOf(12162, 40))).toBeUndefined(), 60_000);
 /** Forgotten in, put back by an older copy of the home, and forgotten in again. */
