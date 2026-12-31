@@ -11,10 +11,13 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type JSX } from "preact";
 import { A } from "./app.ts";
 import { Btn, Field } from "./controls.tsx";
+import { editable } from "./edits-kept.ts";
 import type { LineDraft } from "./follow.ts";
+import { canEdit, editsIn, openEdit } from "./line-edit.tsx";
 import { endOf, longRuns, LONG, START } from "./long-runs.ts";
 import { PointChips, type ChipWords } from "./point-chips.tsx";
 import type { Task } from "./store.ts";
+import { usePhone } from "./wide.ts";
 import { dataOf, openLines } from "./workbench.tsx";
 import { ask } from "./workbench-ask.ts";
 
@@ -62,7 +65,7 @@ export function toldAndQuiet(task: Pick<Task, "events" | "lastReportSeq" | "send
 }
 
 /** One quote's note, where its lines are: written here, read here, taken off here. */
-function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines aren't in what is shown: it stands above the code with the first of them. */ away?: boolean }) {
+function LineNote({ task, q, away, onEdit }: { task: Task; q: LineDraft; /** D1285: 直接改, where these lines can be typed in. */ onEdit?: () => void; /** Its lines aren't in what is shown: it stands above the code with the first of them. */ away?: boolean }) {
   const open = A.lineNote === q.id;
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -101,6 +104,7 @@ function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines a
             {q.note?.trim() || t("quote.note.place")}
           </button>
         )}
+        {open && onEdit && <Btn kind="text" size="sm" label={t("edit.open")} onClick={onEdit} />}
         <button type="button" class="line-note-x" aria-label={t("quote.remove")} title={t("quote.remove")} onClick={() => A.removeLines(task.id, q.id)}>
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
             <path d="M4 4l8 8M12 4l-8 8" />
@@ -136,6 +140,25 @@ export function CodeRows({ task, path, rows, html, file, among, since }: { task:
   const still = (r: PatchLine | undefined) => r?.k === "hunk" || (!!since && r?.k === "del");
   const at = mine.map((q) => ({ q, rows: q.gone || (since && q.lines.side === "old") ? undefined : rowsOfLines(rows, q.lines) }));
   const picked = pick && pickLines(rows, pick[0], pick[1])?.rows;
+
+  // D1285: 直接改 / a small edit in place: not on a phone, where a note says it, nor on lines that are gone.
+  const phone = usePhone();
+  const canType = !!among && !phone && canEdit(task);
+  const own = among ? editsIn(task, path, rows) : [];
+  const under = own.filter((x) => x.after >= 0 && x.after < end), over = own.filter((x) => !under.includes(x));
+  const hidden = (i: number) => under.some((x) => x.rows && i >= x.rows[0] && i <= x.rows[1] && rows[i]!.k !== "del");
+  const type = (a: number, b: number) => {
+    const got = canType ? editable(rows, a, b) : undefined;
+    if (got) setPick(undefined), (cursor.current = b), void openEdit(task, path, got);
+    return !!got;
+  };
+  const typeAt = (q: LineDraft, r?: [number, number]) =>
+    canType && r && q.lines.side === "new" && editable(rows, r[0], r[1])
+      ? () => {
+          if (!q.note?.trim()) A.removeLines(task.id, q.id);
+          type(r[0], r[1]);
+        }
+      : undefined;
 
   const quote = (from: number, to: number, extend = false) => {
     const open = extend ? at.find((x) => x.q.id === A.lineNote && !x.q.note?.trim())?.rows : undefined;
@@ -204,6 +227,7 @@ export function CodeRows({ task, path, rows, html, file, among, since }: { task:
       cursor.current = j;
       requestAnimationFrame(() => box.current?.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: "nearest" }));
     } else if (pick && (e.key === "Enter" || e.key === " ")) e.preventDefault(), quote(pick[0], pick[1]);
+    else if (pick && e.key.toLowerCase() === "e" && !e.shiftKey && type(pick[0], pick[1])) e.preventDefault(), e.stopPropagation();
     else if (pick && e.key === "Escape") e.preventDefault(), e.stopPropagation(), setPick(undefined);
   };
 
@@ -237,10 +261,23 @@ export function CodeRows({ task, path, rows, html, file, among, since }: { task:
     requestAnimationFrame(() => el.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: "nearest" }));
   });
 
+  // The file moved on: the keyboard stays on its line, wherever that went.
+  const was = useRef(rows);
+  useEffect(() => {
+    const r = was.current[cursor.current];
+    if (was.current === rows || !r) return void (was.current = rows);
+    was.current = rows;
+    const near = rows.flatMap((x, i) => (x.k !== "hunk" && x.text === r.text ? [i] : [])).sort((a, b) => Math.abs(a - cursor.current) - Math.abs(b - cursor.current))[0];
+    if (near === undefined || near === cursor.current) return;
+    if (pick && pick[0] === pick[1] && pick[1] === cursor.current) setPick([near, near]);
+    cursor.current = near;
+  }, [rows]);
+
   const quotedRow = (i: number) => at.some((x) => x.rows && i >= x.rows[0] && i <= x.rows[1] && inSide(rows[i]!, x.q.lines));
   return (
     <>
       {at.filter((x) => !x.rows).map((x) => <LineNote key={x.q.id} task={task} q={x.q} away />)}
+      {over.map((x) => x.node)}
       <div
         ref={box}
         class={`code ${file ? "view" : "wdiff"} pickable`}
@@ -286,12 +323,13 @@ export function CodeRows({ task, path, rows, html, file, among, since }: { task:
           const on = picked && i >= picked[0] && i <= picked[1];
           return (
             <Fragment key={i}>
-              <div id={`ln-${task.id}-${path}-${i}`} data-i={i} role="row" aria-selected={!!on || undefined} class={`${file ? "cl" : `wl ${l.k}`}${l.k === "hunk" && !l.text ? " bare" : ""}${on ? " picked" : quotedRow(i) ? " quoted" : ""}${on && keyed.current && i === pick![1] ? " here" : ""}`}>
+              {!hidden(i) && <div id={`ln-${task.id}-${path}-${i}`} data-i={i} role="row" aria-selected={!!on || undefined} class={`${file ? "cl" : `wl ${l.k}`}${l.k === "hunk" && !l.text ? " bare" : ""}${on ? " picked" : quotedRow(i) ? " quoted" : ""}${on && keyed.current && i === pick![1] ? " here" : ""}`}>
                 <span class="ln" aria-hidden="true">{l.b ?? l.a ?? ""}</span>
                 {!file && <span class="sg" aria-hidden="true">{l.k === "add" ? "+" : l.k === "del" ? "−" : ""}</span>}
                 <span class="tx" role="gridcell" dangerouslySetInnerHTML={{ __html: html[i] || " " }} />
-              </div>
-              {at.filter((x) => x.rows?.[1] === i).map((x) => <LineNote key={x.q.id} task={task} q={x.q} />)}
+              </div>}
+              {under.filter((x) => x.after === i).map((x) => x.node)}
+              {at.filter((x) => x.rows?.[1] === i).map((x) => <LineNote key={x.q.id} task={task} q={x.q} onEdit={typeAt(x.q, x.rows)} />)}
             </Fragment>
           );
         })}

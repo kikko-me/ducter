@@ -11,6 +11,7 @@ import { benchTalk } from "./bench-talk.ts";
 import { copyAndSay } from "./conv-copy.ts";
 import { Btn, Chev, MoreButton, SectionHead, Seg } from "./controls.tsx";
 import { escHtml, hlLines } from "./hl.ts";
+import { boxIn, EditedSince, editsIn, leftChanges, LooseEdits } from "./line-edit.tsx";
 import { CodeRows, sendLines, toldAndQuiet } from "./line-quotes.tsx";
 import { Menu, MenuItem } from "./menu.tsx";
 import { usePhone } from "./wide.ts";
@@ -97,7 +98,7 @@ function DiffBody({ task, f, since }: { task: Task; f: WbChange; since: boolean 
   if (!diff) return <p class="bench-note quiet fc-say">{t("task.loading")}</p>;
   if ("err" in diff) return <p class="bench-note fc-say">{diff.err}</p>;
   if (diff.binary) return <p class="bench-note quiet fc-say">{t("wb.diff.binary")}</p>;
-  if (!rows.length) return <p class="bench-note quiet fc-say">{t(since ? "changes.since.same" : moved(f) ? "changes.moved.same" : f.status === "renamed" ? "changes.renamed.same" : f.status === "added" ? "changes.empty" : "wb.diff.same")}</p>;
+  if (!rows.length && !editsIn(task, f.path, rows).length) return <p class="bench-note quiet fc-say">{t(since ? "changes.since.same" : moved(f) ? "changes.moved.same" : f.status === "renamed" ? "changes.renamed.same" : f.status === "added" ? "changes.empty" : "wb.diff.same")}</p>;
   return (
     <>
       <CodeRows key={f.path} task={task} path={f.path} rows={rows} html={html} among since={!!("since" in diff && diff.since)} />
@@ -161,6 +162,7 @@ function FileCard({ task, f, aim, since = false, note }: { task: Task; f: WbChan
   const files = d.changes?.files;
   const key = (since ? SINCE : "") + f.path;
   const diff = d.diffs.get(key);
+  const typing = boxIn(task.id, f.path); // its lines stand still under their hands
   const whole = f.binary || (!!diff && "patch" in diff && !diff.truncated);
   const tell = useMemo(() => tellApart(files ?? []), [files]).get(f.path);
   // Its lines come as it comes near, and are read again when the change moved on.
@@ -173,8 +175,8 @@ function FileCard({ task, f, aim, since = false, note }: { task: Task; f: WbChan
     return () => io.disconnect();
   }, []);
   useEffect(() => {
-    if (near && !shut && !f.binary && d.got.get(key) !== d.seq) void loadDiff(task, f.path, since);
-  }, [near, shut, d.seq, key, f.binary]);
+    if (near && !shut && !typing && !f.binary && d.got.get(key) !== d.seq) void loadDiff(task, f.path, since);
+  }, [near, shut, typing, d.seq, key, f.binary]);
   // Far away it keeps its place. Where the browser doesn't hold the page still as a file above
   // turns out taller or shorter (Safari), the page is moved by as much.
   const holds = typeof CSS !== "undefined" && CSS.supports?.("overflow-anchor", "auto");
@@ -328,6 +330,7 @@ function End({ task, phone }: { task: Task; phone: boolean }) {
   const acts = n || toldAndQuiet(task, A.linesTold.get(task.id)) ? null : benchTalk.acts?.(task);
   return (
     <div class="wb-end">
+      <EditedSince task={task} />
       <Reached task={task} />
       {n > 0 ? <Btn kind="primary" size="sm" label={t(n === 1 ? "lines.send.one" : "lines.send.n", n)} onClick={() => void sendLines(task)} /> : acts}
     </div>
@@ -338,7 +341,7 @@ function End({ task, phone }: { task: Task; phone: boolean }) {
  *  sends what is quoted. A closed file is stopped at by its name, and Return opens it. */
 function pageKeys(e: KeyboardEvent, page: HTMLElement, task: Task) {
   const at = e.target as HTMLElement;
-  if (e.defaultPrevented || e.altKey || at.closest("input, textarea, select, [contenteditable], [role=menu], .wb-jump, .line-note")) return;
+  if (e.defaultPrevented || e.altKey || at.closest("input, textarea, select, [contenteditable], [role=menu], .wb-jump, .line-note, .line-edit, .line-edit-said")) return;
   const own = () => (e.preventDefault(), e.stopPropagation());
   if (e.metaKey || e.ctrlKey) {
     if (e.key === "Enter" && !e.shiftKey && A.lineQuotes.get(task.id)?.length) own(), sendLines(task);
@@ -475,6 +478,7 @@ export function ChangesPage({ task }: { task: Task }) {
     return () => clearTimeout(id);
   });
   useSeen(task, box, !!c?.files.length);
+  useEffect(() => () => leftChanges(task.id), [task.id]);
   // Opened by a press whose button is gone with it: the keyboard is here, not nowhere.
   useEffect(() => {
     if (c?.files.length && !phone && (document.activeElement ?? document.body) === document.body) box.current?.focus({ preventScroll: true });
@@ -540,6 +544,7 @@ export function ChangesPage({ task }: { task: Task }) {
       ))}
       {since && same.length > 0 && <Shut task={task} id="same" files={same} aim={aim} plain title={t(same.length === 1 ? "changes.same.one" : "changes.same", same.length)} />}
       {c.more > 0 && <p class="bench-note quiet">{t("wb.changes.more", c.more)}</p>}
+      <LooseEdits task={task} />
       <End task={task} phone={phone} />
     </div>
   );

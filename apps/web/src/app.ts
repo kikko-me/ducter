@@ -5082,6 +5082,17 @@ class AppState {
     if (any) this.setLineQuotes(taskId, list), this.changed();
   }
 
+  /** D1285: a button's own words to a task: what is begun in its composer stays there. */
+  sayToTask(id: string, text: string) {
+    const clientId = this.cid("t"), sd = this.S.addSend(id, text, Date.now(), clientId), had = this.S.tasks.get(id);
+    haptic("light");
+    // Told this, its result isn't offered as it was.
+    this.linesTold.set(id, Math.max(had?.events.at(-1)?.seq ?? 0, had?.lastReportSeq ?? 0));
+    const mode = had && ["working", "queued"].includes(attention(had)) ? "steer" : undefined;
+    if (mode) sd.mode = mode;
+    this.sendKept({ t: "task_send", taskId: id, text, clientId, ...(mode ? { mode } : {}) });
+    this.changed();
+  }
   /** D268: while the task works a message steers it (it reads it at its next step) unless `mode`
    *  `queue` (After this, ⌥↩: it waits until the task is done). */
   /** Work with a list: the one thing what they say next is about; its maker answers. By task. */

@@ -1052,14 +1052,14 @@ export function Switch(p: { label: string; on: boolean; onChange: (v: boolean) =
 }
 
 /** D403: words someone may edit in place before they go out (a reply in a find): a sunken well that grows with its text up to 40vh, no grip (as D385's notes); CSS field-sizing does it where the browser can. */
-export function TextBox(p: { value: string; label: string; lang?: string; class?: string; onInput: (v: string) => void }) {
+export function TextBox(p: { value: string; label: string; lang?: string; class?: string; placeholder?: string; rows?: number; /** D1285: code: nothing corrects it as they type. */ code?: boolean; onKeyDown?: (e: KeyboardEvent) => void; onInput: (v: string) => void }) {
   const fit = (el: HTMLTextAreaElement | null) => {
     if (!el || CSS.supports?.("field-sizing", "content")) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight + 2, window.innerHeight * 0.4)}px`;
   };
   return (
-    <textarea class={`textbox${p.class ? ` ${p.class}` : ""}`} value={p.value} rows={2} lang={p.lang} aria-label={p.label} ref={fit} onInput={(e) => (fit(e.target as HTMLTextAreaElement), p.onInput((e.target as HTMLTextAreaElement).value))} />
+    <textarea class={`textbox${p.class ? ` ${p.class}` : ""}`} value={p.value} rows={p.rows ?? 2} lang={p.lang} aria-label={p.label} placeholder={p.placeholder} {...(p.code ? { spellcheck: false, autoCapitalize: "off", autoCorrect: "off", autoComplete: "off" } : {})} onKeyDown={p.onKeyDown} ref={fit} onInput={(e) => (fit(e.target as HTMLTextAreaElement), p.onInput((e.target as HTMLTextAreaElement).value))} />
   );
 }
 

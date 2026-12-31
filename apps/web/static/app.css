@@ -31691,3 +31691,33 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   max-width: 420px;
   margin: var(--s2) 0 0 calc(-1 * var(--s1)); /* the field's own edge on the title's */
 }
+/* D1285: 直接改 / a small edit in place: the line itself becomes the box, in the code's own type. */
+.line-edit, .line-edit-said { margin: 4px 14px 4px 3.4em; font-family: var(--font); font-size: var(--sm); line-height: var(--lh-read); cursor: auto; }
+.line-edit { padding: 8px 10px 10px; border-radius: var(--r-md); background: var(--surface); box-shadow: 0 0 0 2px var(--accent); animation: menu-in var(--t-fast) var(--ease) both; }
+.line-edit.over { box-shadow: 0 0 0 1px var(--line), 0 2px 0 var(--line); }
+.line-edit .textbox { display: block; box-sizing: border-box; width: 100%; min-height: 1.6em; max-height: 40vh; padding: 2px 4px; border: 0; background: none; color: var(--ink); caret-color: var(--accent); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; tab-size: 2; resize: none; overflow-y: auto; outline: none; field-sizing: content; overflow-wrap: anywhere; }
+.line-edit .textbox:focus-visible { outline: none; }
+.line-edit .textbox::placeholder { font-family: var(--font); color: var(--ink-muted); }
+.line-edit-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; margin-top: 6px; }
+.line-edit-foot > [role="status"] { flex: 1 1 12em; min-width: 0; padding-inline-start: 4px; color: var(--ink-muted); text-wrap: pretty; }
+.line-edit-foot > [role="status"].bad { color: var(--ink); }
+.line-edit-both { display: flex; flex-direction: column; gap: 6px; }
+.line-edit-both > p { margin: 0; padding-inline-start: 4px; color: var(--ink-soft); }
+.line-edit-code { margin: 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--ink); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; tab-size: 2; }
+.line-edit-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-height: 36px; color: var(--ink-muted); }
+.line-edit-said > b { color: var(--ink); font-weight: 700; }
+.line-edit-said > code { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.92em; color: var(--ink-soft); }
+.line-edit-loose { padding-bottom: 8px; }
+.line-edit-loose > .line-edit, .line-edit-loose > .line-edit-said { margin-inline: 14px; }
+.as-sheet .fc .line-edit, .as-sheet .fc .line-edit-said { margin-left: 12px; }
+.wb-end > .wb-edited { flex: 1 1 100%; display: flex; flex-direction: column; }
+.wb-edited > p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 0; color: var(--ink); }
+@media (pointer: coarse) {
+  .line-edit .textbox { font-size: 1rem; }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .wb-edited .btn, .line-edit .btn, .line-edit-said .btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .line-edit { animation: none; }
+}
