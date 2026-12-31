@@ -645,7 +645,7 @@ export async function forget(o: Work & { later?: Later; /** Whether these words 
       // One that can't be read here is not known to have anything forgotten in it, and in the cloud it may be the only one that is whole.
       let shut = false;
       const [was, is] = [await apartIn(shelf, x).catch((e) => (e instanceof DamagedError ? void (shut = e.how === "shut") : Promise.reject(e))), by.length > 0];
-      const forgotten = !is || Boolean(was) && leftOf(was, c.forgets.filter((f) => f.until !== UNREAD), now)?.body !== was.body;
+      const forgotten = !is || (was !== undefined && leftOf(was, c.forgets.filter((f) => f.until !== UNREAD), now)?.body !== was.body);
       const to = by.find((y) => shelf.pieces.has(y));
       if (!o.mayGo(x, to, forgotten)) return void (all &&= !shut); // what was forgotten may be in it
     }

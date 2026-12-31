@@ -161,11 +161,14 @@ func (a *App) stuckFix(task *store.Task) stuckFix {
 		prs = task.Card.PRs
 	}
 	line, pr, ci := a.lastWords(report, prs)
+	if s := a.prTrouble(task); strings.TrimSpace(report) == "" && s != "" {
+		line = s
+	}
 	words := a.L.T("onhand.quiet.go")
 	if pr != "" && ci {
 		words = a.L.T("onhand.stuck.pr_ci.words", pr)
 	}
-	return stuckFix{kind: "stopped", sentence: a.L.T("onhand.brief.stopped", name, a.L.T("onhand.wait.unsaid")), line: line, buttons: []fixButton{
+	return stuckFix{kind: "stopped", sentence: a.L.T("onhand.brief.stopped", name, a.unsaidStop(task)), line: line, buttons: []fixButton{
 		goOn(a.L.T("onhand.quiet.go"), words), drop}}
 }
 

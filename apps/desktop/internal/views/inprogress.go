@@ -127,7 +127,8 @@ func openedAt(x *store.Task) time.Time {
 	return store.ParseTime(x.Card.OpenedAt)
 }
 
-// prTrouble is what is wrong with a task's open PR, in the person's words: failing CI, a conflict,
+// prTrouble is what is wrong with a task's open PR, in the person's words: failed checks and whether
+// anyone is on them (D1260), a conflict,
 // changes asked for; "" when nothing is.
 func (a *App) prTrouble(x *store.Task) string {
 	if x.Card == nil {

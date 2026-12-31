@@ -174,11 +174,15 @@ func TestTaskNameTitleLine(t *testing.T) {
 		t.Errorf("wide: %+v", s)
 	}
 	for _, in := range []rowCtx{{}, {room: roomList}, {room: roomSidebar}} {
-		if s := say("w1", in); s.sentence != "" {
+		want := "还没有消息" // D1260: never a name over nothing, but in the sidebar
+		if in.room == roomSidebar {
+			want = ""
+		}
+		if s := say("w1", in); s.titled || s.sentence != want {
 			t.Errorf("room %v says %q", in.room, s.sentence)
 		}
 	}
-	if s := say("old", rowCtx{wide: true}); s.sentence != "" {
+	if s := say("old", rowCtx{wide: true}); s.titled || s.sentence == "" {
 		t.Errorf("a title under itself: %q", s.sentence)
 	}
 	wide := func(s string) float32 { return float32(cols(s)) }

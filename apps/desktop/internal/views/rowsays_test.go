@@ -51,19 +51,19 @@ func TestRowSays(t *testing.T) {
 		{"its PR in review", "pricing", "You asked", signWaiting, "", "Waiting for lin to review", "", []string{"#1573"}, nil},
 		{"round done and still going, its PR merged", "index", "You asked", signGoing, "", "The index is live; the slow query takes 0.18 s", "", []string{"#15773 Merged", "api"}, nil},
 		{"an Auto's, under its own heading", "ssl", "Dependency updates", signWaiting, "", "", "", nil, []string{"Handed to release-desk"}},
-		{"an Auto's PR in trouble", "node", "Dependency updates", signFailed, "18 min ago", "CI failed: lint", "failed", nil, nil},
+		{"an Auto's PR in trouble", "node", "Dependency updates", signWaiting, "", "Some checks failed; nobody is on it yet", "", nil, nil},
 		{"asks", "ask", "", signNeeds, "4 min ago", "Do orders already placed keep the old 14 days, or get 30 as well?", "needs", nil, []string{"webshop"}},
 		{"stopped", "stop", "", signNeeds, "", "", "needs", nil, nil},
 		{"failed", "fail", "", signFailed, "", "", "failed", []string{"infra"}, []string{"+44 −3"}},
 		{"ready to merge", "merge", "", signNeeds, "", "", "needs", nil, nil},
 		{"done with a merged PR", "d1", "", signDone, "", "An empty cart no longer offers checkout, with a test", "muted", []string{"#1569 Merged"}, []string{"+31 −9"}},
-		{"another partner's", "other", "", signWorking, "12 min", "", "", nil, nil},
+		{"another partner's", "other", "", signWorking, "12 min", "Nothing said yet", "muted", nil, nil},
 	} {
 		s := app.rowSays(app.S.Task(c.id), oneRowCtx(app, c.heading))
 		if s.mark != c.mark || s.tone != c.tone || (c.time != "" && s.time != c.time) || (c.sentence != "" && s.sentence != c.sentence) {
 			t.Errorf("%s: %s, %q, %q (%s)", c.name, s.mark, s.time, s.sentence, s.tone)
 		}
-		if (s.time == "") != (c.id == "pricing" || c.id == "ssl") || (s.sentence == "") != (c.id == "other") || s.title != app.S.Task(c.id).Title() {
+		if (s.time == "") != (c.id == "pricing" || c.id == "ssl" || c.id == "node") || s.sentence == "" || s.title != app.S.Task(c.id).Title() {
 			t.Errorf("%s: a part is missing: %+v", c.name, s)
 		}
 		if c.facts != nil && !slices.Equal(s.factWords(), c.facts) {

@@ -5063,7 +5063,7 @@ export interface OwnedStanding {
   /** Reviews asked for and not given yet. */
   awaiting?: string[];
   /** Checks on the head: check runs and commit statuses together. */
-  checks?: { total: number; passed: number; failed: string[]; pending: string[] };
+  checks?: { total: number; passed: number; failed: string[]; pending: string[]; /** D1260: of pending, those that failed before and run once more. */ again?: string[] };
   /** GitHub's mergeable_state: clean, blocked, behind, dirty (conflicts), unstable, draft, unknown. */
   merge?: string;
 }
