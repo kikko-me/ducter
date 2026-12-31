@@ -14,6 +14,7 @@ en: Back at a task's changes, see only what moved since
 - A file counts as seen once its end has been on the screen for a moment. There is nothing to tick.
 - At the end of a long change, it says how many files you haven't reached, and takes you to the first.
 - On the Mac, Merge is now the last button in its row, as in the browser.
+- Ducter does less work when many tasks are open: two of its most frequent lookups no longer copy every task.
 
 ## 0.1.384 - 2027-01-01
 
