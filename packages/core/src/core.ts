@@ -3549,7 +3549,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const tasksOnPr = (pr: string): string[] => {
     const [repo, n] = pr.split("#") as [string, string];
     return [...new Set([
-      ...tasks.list().filter((c) => c.prs?.some((x) => x.pr.toLowerCase() === pr.toLowerCase())).map((c) => c.taskId),
+      ...tasks.onPr(pr),
       ...work.owned.on(pr),
       ...handoffs.all().filter((h) => handsOver(h, repo, n)).flatMap((h) => [h.taskId, h.from.task]).filter((x): x is string => !!x),
     ])];
@@ -3563,7 +3563,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const asksToFinish = (d: { askRead?: string }) => !!d.askRead && log.read({ stream: "asks", kinds: ["ask_read"], text: d.askRead, limit: 20 }).some((e) => ((b) => b.id === d.askRead && onlyFinishes(b.acts ?? []))(e.body as Bodies["ask_read"]));
   const finishLines = new Map();
   /** Every repository a task works in or has a pull request in: a number behind another one's name isn't this one's. */
-  const knownRepos = (): ReadonlySet<string> => new Set(tasks.list().flatMap((c) => [/^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(c.projectKey ?? "")?.[1], ...(c.prs ?? []).map((p) => p.pr.split("#")[0])]).flatMap((x) => (x ? [x.toLowerCase()] : [])));
+  const knownRepos = (): ReadonlySet<string> => tasks.repos();
   finishRef = createPrFinish({
     log,
     clock: workClock,

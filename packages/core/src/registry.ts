@@ -64,6 +64,10 @@ export const taskStream = (taskId: string) => `task:${taskId}`;
 export const isActive = (a: Attention) => ACTIVE.includes(a);
 
 export interface CoreRegistry extends TaskRegistry {
+  /** The tasks that have this pull request ("owner/name#12"), ended ones too, without copying a card. */
+  onPr(pr: string): string[];
+  /** Every repository a task works in or has a pull request in ("owner/name", small letters), without copying a card. */
+  repos(): ReadonlySet<string>;
   /** D1229: where in the Log they last stopped or ended it, and have not gone on since; 0: nowhere. */
   stoppedAt(taskId: string): number;
   /** Where in the Log a Stop of theirs last ended; 0: never. */
@@ -772,6 +776,23 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     sourced: (ref) => {
       const out: TaskCard[] = [];
       for (const c of cards.values()) if (c.source && (ref === undefined || c.source.ref === ref) && !hidden.has(c.taskId)) out.push(copy(c));
+      return out;
+    },
+    // Asked once for every task in every list Ducter draws: copying each card for it was 37% of its work (hel, 2027-01-01).
+    onPr: (pr) => {
+      const want = pr.toLowerCase();
+      const out: string[] = [];
+      for (const c of cards.values()) if (c.prs?.some((x) => x.pr.toLowerCase() === want) && !hidden.has(c.taskId)) out.push(c.taskId);
+      return out;
+    },
+    repos: () => {
+      const out = new Set<string>();
+      for (const c of cards.values()) {
+        if (hidden.has(c.taskId)) continue;
+        const own = /^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(c.projectKey ?? "")?.[1];
+        if (own) out.add(own.toLowerCase());
+        for (const x of c.prs ?? []) if (x.pr.split("#")[0]) out.add(x.pr.split("#")[0]!.toLowerCase());
+      }
       return out;
     },
     places: () => {
