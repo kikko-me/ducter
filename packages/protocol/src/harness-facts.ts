@@ -491,7 +491,7 @@ export const HARNESS_FACTS: Record<HarnessId, HarnessFacts> = {
       evidence: cc("binary: the hook catalog's own description of PreCompact"),
     },
     // OAR 0.124 (D416): a `status: compacting` frame also becomes compaction_started, once per agent.
-    compactionEvents: { value: { started: true, ended: true }, evidence: { kind: "VERIFIED", how: "OAR 0.124.0 shared/stream-json/projection.js (read): compact_boundary becomes compaction_ended; a system status \"compacting\" frame compaction_started (OAR #984); not run live", date: "2026-11-20", version: "oar 0.124.0" } },
+    compactionEvents: { value: { started: true, ended: true }, evidence: { kind: "VERIFIED", how: "OAR 0.124.0 shared/stream-json/projection.js (read): compact_boundary becomes compaction_ended; a system status \"compacting\" frame compaction_started (OAR #984); both seen live on a /compact through OAR 0.161.0 (D1255)", date: "2026-12-31", version: "oar 0.161.0, claude 2.1.358" } },
     afterCompaction: {
       value: { instructions: true, userTokens: 0 },
       evidence: { kind: "VERIFIED", date: "2026-12-28", version: "2.1.x", how: "research/338: 113 compactions of one task read from hel's Log: each window starts again at about 14K whatever had been said before, so no message is kept; --append-system-prompt is sent with every request" },
@@ -765,7 +765,8 @@ export const HARNESS_FACTS: Record<HarnessId, HarnessFacts> = {
     // Both wait 5 minutes for an answer (httpIdleTimeoutMs), then say they try again, up to 3 times more:
     // Ducter ends the turn at the first one when nothing was said (partner.ts). Both catalogs have kimi-k3 and
     // kimi-k3.1-pro on both Kimi sites, not kimi-k3.2-flash; pi's own default there is kimi-k2.7-code, which
-    // Kimi has retired. Not checked, so not "verified": a task to its end, resuming a session, compaction.
+    // Kimi has retired. Through OAR 0.161.0's own copy of pi 1.12.0 (2026-12-31, D1255): a session begun on
+    // OAR 0.159.1's pi 1.9.1 resumed with what it was told. Not checked, so not "verified": a task to its end, compaction.
     verified: { from: "1.4.0", to: "1.5.1" },
     models: { value: {}, evidence: pi("provider/model ids; windows come from pi's own model catalog") },
     windowKnob: { value: { via: "none", key: "", note: "the model catalog's contextWindow; no per-session override" }, evidence: pi("`pi --help`: no context flag") },
