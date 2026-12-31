@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.370 - 2026-12-31
+
+<!-- whats-new
+zh: 用得越久，更新后重新启动也不该越来越慢
+en: Restarting shouldn't get slower the longer you use Ducter
+-->
+
+**A shorter wait when Ducter restarts**
+
+- If you had used Ducter for weeks and kept Autos on, every update made you wait while it went through all the work those Autos had ever done, and nothing answered meanwhile. It now answers first and catches up on them after.
+- The first start after this update gains only part of this. Ducter then notes a few things down in the background, and the next start is quicker again.
+
 ## 0.1.369 - 2026-12-31
 
 <!-- whats-new
