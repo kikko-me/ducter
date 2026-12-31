@@ -468,7 +468,11 @@ func (a *App) groupCard(c *ui.Context, bg boardGroup) {
 				key = r.key
 			}
 			k := groupMark(r)
-			ui.Column(c.Key("part:"+key)).Gap(t.S1).Padding(0, 0, 0, 40).Children(func() {
+			left := float32(40)
+			if one {
+				left = 2 // no numbers: its mark stands where every card's does
+			}
+			ui.Column(c.Key("part:"+key)).Gap(t.S1).Padding(0, 0, 0, left).Children(func() {
 				row := ui.Row(c.Key("row")).Gap(10).AlignItems(ui.Center).MinHeight(32)
 				row.Children(func() {
 					if !one {
@@ -544,7 +548,11 @@ func (a *App) groupCard(c *ui.Context, bg boardGroup) {
 				// What needs you never folds: its question inside the card.
 				if k == "needs" {
 					if d := a.S.PendingDecision(r.taskID); d != nil {
-						ui.Column(c.Key("ask")).Padding(0, 0, 0, 46).Children(func() {
+						inset := float32(46)
+						if one {
+							inset = 30
+						}
+						ui.Column(c.Key("ask")).Padding(0, 0, 0, inset).Children(func() {
 							a.decisionCard(c, d, r.taskID)
 						})
 					}

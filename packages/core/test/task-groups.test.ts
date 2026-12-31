@@ -250,3 +250,71 @@ test("a group of the partner's that was renamed keeps its one task; one that was
   for (const g of [read!, trip!]) await r.g.frame({ t: "task_group", op: "remove", groupId: g.id, member: (g.members[0] as { taskId: string }).taskId });
   expect(r.make().list().map((g) => [g.name, g.named, g.members.length])).toEqual([["Reader", true, 1]]);
 });
+
+// D1257: a group holds twelve works. A review or test of a work in it takes no work's place, and what doesn't fit is said.
+const checksOf = (work: string) => ({ role: { as: "review" as const, of: work } });
+async function full(r: ReturnType<typeof rig>, works: number, checks: number) {
+  const ids: string[] = [];
+  for (let i = 0; i < works; i++) ids.push(((await r.g.open("p", "Reading app", r.input(`w${i}`))) as { card: TaskCard }).card.taskId);
+  const c: string[] = [];
+  for (let i = 0; i < checks; i++) {
+    const card = await opens(r, `check ${i}`);
+    r.set(card, "working", checksOf(ids[0]!));
+    c.push(card);
+  }
+  if (c.length) await r.g.frame({ t: "task_group", op: "add", groupId: r.g.list()[0]!.id, taskIds: c });
+  return { ids, checks: c, group: () => r.g.list().find((g) => g.name === "Reading app")! };
+}
+/** A task on its own, outside any group. */
+async function opens(r: ReturnType<typeof rig>, title: string): Promise<string> {
+  const { card } = (await r.g.open("p", `alone ${title}`, r.input(title))) as { card: TaskCard };
+  return card.taskId;
+}
+const idsOf = (g: { members: object[] }) => g.members.map((m) => (m as { taskId?: string }).taskId);
+
+test("D1257: reviews filed in a group take no work's place, by every way in", async () => {
+  const r = rig();
+  const f = await full(r, 2, 11);
+  expect(f.group().members.length).toBe(13);
+  const added = await opens(r, "added");
+  expect((await r.g.frame({ t: "task_group", op: "add", groupId: f.group().id, taskIds: [added] })).ok).toBe(true);
+  const joined = await opens(r, "joined");
+  expect(r.g.join("p", "Reading app", [joined], "partner")).not.toHaveProperty("error");
+  const opened = (await r.g.open("p", "Reading app", r.input("opened"))) as { card: TaskCard };
+  expect(idsOf(f.group())).toEqual([...f.ids, ...f.checks, added, joined, opened.card.taskId]);
+  const again = await r.g.frame({ t: "task_group", op: "make", name: "Again", taskIds: idsOf(f.group()) as string[] });
+  expect(again.ok && again.group!.members.length).toBe(16);
+});
+
+test("D1257: a thirteenth work is refused, said, and stays where it was", async () => {
+  const r = rig();
+  const f = await full(r, 12, 1);
+  const home = (await r.g.frame({ t: "task_group", op: "make", name: "Mine", taskIds: [await opens(r, "x")] })) as { group: { id: string; members: object[] } };
+  const x = idsOf(home.group)[0]!;
+  expect(await r.g.frame({ t: "task_group", op: "add", groupId: f.group().id, taskIds: [x] })).toEqual({ ok: false, error: expect.stringMatching(/^group_full: /) });
+  expect(r.g.of(x)?.name).toBe("Mine");
+  expect(r.g.join("p", "Reading app", [x], "partner")).toEqual({ error: expect.stringMatching(/^group_full: /) });
+  expect(r.g.of(x)?.name).toBe("Mine");
+  const groups = r.g.list().length;
+  expect((await r.g.frame({ t: "task_group", op: "make", name: "All", taskIds: [...f.ids, x] })).ok).toBe(false);
+  expect(r.g.join("p", "All of them", [...f.ids, x], "partner")).toHaveProperty("error");
+  expect(r.g.list().length).toBe(groups); // no empty group left behind
+  expect(f.group().members.length).toBe(13);
+  // One more review of a work in it still fits.
+  const c = await opens(r, "late review");
+  r.set(c, "working", checksOf(f.ids[3]!));
+  expect((await r.g.frame({ t: "task_group", op: "add", groupId: f.group().id, taskIds: [c] })).ok).toBe(true);
+  // A review of a work outside the group is a work here.
+  r.set(x, "working", checksOf("elsewhere"));
+  expect((await r.g.frame({ t: "task_group", op: "add", groupId: f.group().id, taskIds: [x] })).ok).toBe(false);
+});
+
+test("D1257: every to-do of a hand-over is held, up to the most one takes, and one past that is given back", () => {
+  const r = rig();
+  const failed: string[] = [];
+  const g = createTaskGroups({ dataDir: dirs[0]!, tasks: { get: (id: string) => r.cards.get(id) } as never, runner: () => undefined, heldFailed: (_g, key, _e, bind) => failed.push(bind![0]!.ref) && void key });
+  const made = g.create("p", "Sweep", { order: "one_by_one", hand: { shape: "one_by_one", items: [] } as never });
+  const parts = Array.from({ length: 41 }, (_, i) => ({ open: r.input(`todo ${i}`, repo()), bind: [{ ref: `r${i}` } as never] }));
+  expect(g.hold(made.id, parts)!.members.length).toBe(40);
+  expect(failed).toEqual(["r40"]);
+});

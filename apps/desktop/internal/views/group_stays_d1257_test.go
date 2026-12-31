@@ -4,15 +4,18 @@ package views
 // are the web's too (packages/protocol/fixtures/group-stays.json, group-stays-d1257.test.ts).
 
 import (
+	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
 
 type groupStaysWant struct {
@@ -114,6 +117,57 @@ func TestGroupHeadingStaysDrawn(t *testing.T) {
 	for _, s := range []string{"iPhone reading page (Review)", "iPhone reading page (Review 2)", "iPhone reading page (Test)"} {
 		if !strings.Contains(all, s) {
 			t.Fatalf("opened, %q in %s", s, all)
+		}
+	}
+}
+
+// D1257: a task a full group didn't take is said, and the row goes back to where it was.
+func TestGroupFullIsSaid(t *testing.T) {
+	app, _, _ := groupStaysApp(t, i18n.EN, 0)
+	app.ahead = []aheadOp{{id: "c1"}}
+	app.Receive(protocol.ServerFrame{T: "task_group_result", ClientID: "c1", WbError: "group_full: a group holds at most 12 tasks"})
+	if len(app.ahead) != 0 {
+		t.Fatal("the change is still shown as made")
+	}
+	if app.fileToast != app.L.T("group.full") {
+		t.Fatalf("said %q", app.fileToast)
+	}
+}
+
+// The heading's card in the board, the sidebar beside it, and Compact.
+//
+//	DUCTER_SHOTS=1 DUCTER_SHOTS_DIR=$PWD/../../.shots/group-stays go test ./internal/views -run GroupStaysShots
+func TestGroupStaysShots(t *testing.T) {
+	if os.Getenv("DUCTER_SHOTS") == "" {
+		t.Skip("DUCTER_SHOTS not set")
+	}
+	for _, how := range []string{"board", "open", "compact"} {
+		for _, dark := range []bool{false, true} {
+			app, _, _ := groupStaysApp(t, i18n.ZH, 0)
+			app.oh.sb.hidden = false
+			app.Local.SetBoardCompact(how == "compact")
+			mode := "light"
+			if dark {
+				app.T, mode = theme.PebbleDark(), "dark"
+			}
+			tt := ui.NewTesterWith(app.View, 1280, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			tt.SetScale(2)
+			tt.SetDark(dark)
+			tt.SetTitleBar(ui.TitleBar{Height: ChromeH, Left: 78})
+			settle := func() {
+				for i := 0; i < 4; i++ {
+					tt.Frame()
+					tt.Advance(120 * time.Millisecond)
+				}
+			}
+			settle()
+			if how == "open" {
+				if err := tt.Click("2 个复审，1 个实测"); err != nil {
+					t.Fatal(err)
+				}
+				settle()
+			}
+			shotTester(t, tt, "mac-"+how+"-zh-"+mode)
 		}
 	}
 }

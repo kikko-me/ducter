@@ -80,8 +80,12 @@ export type OnHandAwayFrame = { t: "onhand_away"; taskIds?: string[]; groupId?: 
 export const GROUP_NAME_MAX = 40;
 /** How many groups a home keeps (the oldest finished ones go first). */
 export const GROUPS_MAX = 200;
-/** How many members a group holds. */
+/** How many works a group holds. A review or test of a work in the same group is none of them (D1257). */
 export const GROUP_MEMBERS_MAX = 12;
+/** D1257: how many reviews and tests of its works a group holds besides. */
+export const GROUP_CHECKS_MAX = 60;
+/** D1257: how a refusal for want of room begins, for the client that asked to say it in the person's words. */
+export const GROUP_FULL = "group_full:";
 
 /** D1257: a group the person made or named: its heading stays while anything in it is open. */
 export const ownGroup = (g: Pick<TaskGroupView, "by" | "named">): boolean => g.by === "you" || !!g.named;
