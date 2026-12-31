@@ -113,6 +113,24 @@ func (a *App) selectRow(c *ui.Context, key, label string, on, framed, quiet bool
 	return b.Clicked()
 }
 
+// goRow is one of a few to go on from (the step a new task starts at), a sunken row whose chevron says it leads
+// on. body draws what stands before the chevron. It reports a click.
+func (a *App) goRow(c *ui.Context, key, label string, body func()) bool {
+	t := a.T
+	b := ui.Row(c.Key(key)).Gap(t.S3).Padding(t.S3, t.S3+2).Radius(t.RadiusMD).AlignItems(ui.Start).MinWidth(0).
+		Role(ui.RoleButton).Label(label).Cursor(ui.CursorPointer).Focusable().Shadow(0, 2, 0, 0, t.Line)
+	if b.Hovered() || b.Focused() {
+		b.Background(t.SurfaceSunken)
+	} else {
+		b.Background(t.SurfaceSunken.Mix(t.Surface, 0.45))
+	}
+	b.Children(func() {
+		body()
+		ui.Row(c.Key("go")).AlignSelf(ui.Center).Shrink(0).AccessHidden(true).Children(func() { a.glyph(c, 12, drawChevron(t.InkMuted, false)) })
+	})
+	return b.Clicked()
+}
+
 // choiceMark is D705 (issue 284)'s trailing choice affordance: an empty ring at rest, filled
 // with the check once picked (the web's ChoiceMark). The ring is what a touch screen can see.
 func (a *App) choiceMark(c *ui.Context, on bool) {

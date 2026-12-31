@@ -31,7 +31,7 @@ const (
 type redoState struct {
 	open    bool
 	taskID  string
-	step    int
+	step    int // 0: the step is still to be chosen, from the list in the sheet (D1276)
 	words   string
 	harness string
 	busy    bool
@@ -430,6 +430,62 @@ func (a *App) openRedo(it *protocol.PastItem, st protocol.PastStep) {
 	a.S.Past.Forked = nil
 }
 
+// openRedoPick is 从某一步开新任务… on any page (D1276): the sheet lists the steps, newest first.
+func (a *App) openRedoPick(id string) {
+	if a.pastItemFor(id) == nil {
+		return
+	}
+	if a.Route != RoutePast {
+		delete(a.past.stepsAsked, id) // it may have moved on since
+	}
+	a.askSteps(id)
+	a.past.redo = redoState{open: true, taskID: id}
+	a.S.Past.Forked = nil
+}
+
+// redoPick is the sheet's list of steps.
+func (a *App) redoPick(c *ui.Context, it *protocol.PastItem, steps *protocol.PastStepsFrame) {
+	t := a.T
+	if steps == nil {
+		uiText(c, a.L.T("past.steps.wait")).FontSize(t.SM).TextColor(t.InkMuted)
+		return
+	}
+	ui.Column(c.Key("pick")).Gap(t.S2).Children(func() {
+		for i := len(steps.Steps) - 1; i >= 0; i-- {
+			st := steps.Steps[i]
+			a.redoStepRow(c, it, st)
+		}
+	})
+}
+
+// redoStepRow is one step to start from, the whole row its button: its number, who said it, its words, and the
+// chevron that says it leads on. The web's .redo-step, part for part.
+func (a *App) redoStepRow(c *ui.Context, it *protocol.PastItem, st protocol.PastStep) {
+	t := a.T
+	if a.goRow(c, fmt.Sprintf("step:%d", st.N), spoken(a.L, a.L.T("past.step.redo"), a.L.T("past.step", st.N), st.Text), func() {
+		ui.Row(c.Key("n")).Size(24, 24).Radius(12).Background(t.Surface).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).AccessHidden(true).Children(func() {
+			uiText(c, fmt.Sprint(st.N)).FontSize(t.XS).FontWeight(700).TextColor(t.InkSoft).FontFeatures("tnum").SingleLine()
+		})
+		ui.Column(c.Key("words")).Gap(3).Grow(1).MinWidth(0).Children(func() {
+			ui.Row(c.Key("h")).Gap(t.S2).AlignItems(ui.Center).MinHeight(24).Children(func() {
+				uiText(c, a.L.T("past.step", st.N)).FontSize(t.XS).FontWeight(700).TextColor(t.Ink).SingleLine().Shrink(0)
+				who := a.L.T("past.step.you")
+				if st.Who == "partner" {
+					who = a.L.T("past.step.partner", a.personaName())
+				}
+				uiText(c, who).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
+				if st.Commit != "" {
+					uiText(c.Key("commit"), st.Commit).Font(t.Mono).FontSize(t.XS-1).TextColor(t.InkSoft).Padding(1, t.S1+2).Radius(5).
+						Background(t.Surface).SingleLine().Shrink(0)
+				}
+			})
+			uiText(c.Key("text"), keepWords(autospace(strings.Join(strings.Fields(st.Text), " ")))).FontSize(t.SM).TextColor(t.Ink).LineHeight(1.45).MaxLines(2).MinWidth(0)
+		})
+	}) {
+		a.openRedo(it, st)
+	}
+}
+
 // redoSheet is 从第 n 步开新任务 / New task from step n.
 func (a *App) redoSheet(c *ui.Context) {
 	ps := &a.past
@@ -465,17 +521,29 @@ func (a *App) redoSheet(c *ui.Context) {
 	}
 	t := a.T
 	w, h := c.Size()
+	pick := r.step == 0
 	title := a.L.T("past.redo.title", r.step)
+	if pick {
+		title = a.L.T("past.redo.which")
+	}
 	a.dialogBase(c, &r.open, func(back, panel ui.Element) {
 		back.Background(t.Scrim)
 		panel.Width(min(w-2*t.S5, 560)).MaxHeight(sheetBack(c, back, h)).Radius(t.RadiusXL).Background(t.Surface).
 			Shadow(0, t.Floating.Y, t.Floating.Blur, 0, t.Floating.Color).Label(title)
 		ui.Scroll(c.Key("redo-scroll")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(t.S5, t.S6, t.S5, t.S6).Gap(t.S4).Children(func() {
+			below := t.S5
+			if pick {
+				below = t.S1 // the list ends where the foot begins
+			}
+			ui.Column(c).Padding(t.S5, t.S6, below, t.S6).Gap(t.S4).Children(func() {
 				ui.Column(c).Gap(t.S1).Children(func() {
 					a.heading(c, title, t.XL)
 					uiText(c, keepWords(autospace(it.Title))).FontSize(t.SM).TextColor(t.InkMuted).SingleLine().MinWidth(0)
 				})
+				if pick {
+					a.redoPick(c, it, steps)
+					return
+				}
 				ui.Column(c.Key("words")).Gap(t.S2).Children(func() {
 					uiText(c, a.L.T("past.redo.words")).FontSize(t.XS).FontWeight(600).TextColor(t.InkMuted)
 					ui.Row(c).Padding(t.S1, t.S3).Radius(t.RadiusMD).Background(t.SurfaceSunken).InsetShadow(0, 1.5, 2, 0, t.Line).Children(func() {
@@ -511,7 +579,7 @@ func (a *App) redoSheet(c *ui.Context) {
 			if r.busy {
 				label = a.L.T("past.redo.busy")
 			}
-			if a.buttonFor(c, label, it.Title, btnPrimary, t.ControlMD, t.Surface) && !r.busy && strings.TrimSpace(r.words) != "" {
+			if !pick && a.buttonFor(c, label, it.Title, btnPrimary, t.ControlMD, t.Surface) && !r.busy && strings.TrimSpace(r.words) != "" {
 				a.sendRedo(it)
 			}
 			if a.button(c, a.L.T("past.redo.cancel"), btnText, t.ControlMD, t.Surface) {

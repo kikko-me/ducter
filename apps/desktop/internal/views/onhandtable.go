@@ -912,7 +912,7 @@ func (a *App) onHandProjects(c *ui.Context, full, b store.Board) {
 				a.oh.order = append(a.oh.order, x.ID)
 			}
 			a.taskCards(c.Key("open"), open)
-			if folds && a.foldLine(c, "done:"+s.key, a.L.T("onhand.done.seen", len(done)), shown) {
+			if folds && a.foldLine(c, "done:"+s.key, a.foldWords(done, 0), shown) {
 				if a.oh.projDone == nil {
 					a.oh.projDone = map[string]bool{}
 				}

@@ -90,6 +90,7 @@ var zhOnhand = Table{
 	"onhand.wait.quiet":       "还有 %d 个，一天多没有动静",
 	"onhand.wait.since":       "上次有动静是%s",
 	"onhand.done.seen":        "还有 %d 个，你都看过了",
+	"onhand.done.more":        "还有 %d 个",
 	// D467: a wait nothing brings back stands in 等你; yesterday's results fold;
 	// a to-do source is one summary card whose facts add up.
 	"onhand.line.stopped.one":    "有一个停下了，要你看一眼。",
@@ -410,6 +411,7 @@ var enOnhand = Table{
 	"onhand.wait.quiet":             "%d more, quiet for over a day",
 	"onhand.wait.since":             "last change %s",
 	"onhand.done.seen":              "%d more you've seen",
+	"onhand.done.more":              "%d more",
 	"onhand.line.stopped.one":       "One has stopped and needs a look.",
 	"onhand.line.stopped":           "%d have stopped and need a look.",
 	"onhand.line.failed.one":        "One didn't work out.",

@@ -725,7 +725,7 @@ func (a *App) pickRow(p *popState, mp *mentionPlace, r popRow, text string) (str
 func (a *App) runSlash(run, where string) {
 	switch run {
 	case "new_task":
-		a.OpenNewTask(nil)
+		a.NewTaskShortcut()
 	case "find":
 		a.OpenSwitcher()
 	case "handover":
@@ -739,16 +739,7 @@ func (a *App) runSlash(run, where string) {
 			a.openSwitch(where)
 		}
 	case "fork":
-		it := a.pastItemFor(where)
-		if it == nil {
-			return
-		}
-		a.askSteps(where)
-		st := protocol.PastStep{N: 1, Text: it.Title}
-		if f := a.S.Past.Steps[where]; f != nil && len(f.Steps) > 0 {
-			st = f.Steps[len(f.Steps)-1]
-		}
-		a.openRedo(it, st)
+		a.openRedoPick(where)
 	}
 }
 
