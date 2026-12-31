@@ -603,7 +603,7 @@ test("D157 (E3): moving a repo task pushes its branch first; uncommitted work st
   expect((await pushForMove(p)).message).toMatch(/uncommitted changes/);
   sh(p.worktree!, "commit", "-qm", "more");
   // D1272: held to one repository, it goes there or nowhere, whatever the settings say by now.
-  expect(await pushForMove(p, { to: "acme/widget" })).toMatchObject({ ok: false, elsewhere: true, message: `ducter/fix would go to ${bare} now, not to acme/widget: nothing was pushed.` });
+  expect(await pushForMove(p, { to: "acme/widget" })).toMatchObject({ ok: false, elsewhere: true, message: `Ducter didn't push ducter/fix: it would go to ${bare} now, not to acme/widget. Nothing was pushed.` });
   sh(p.repoPath, "config", "remote.origin.pushurl", "https://github.com/acme/widget.git");
   expect(await pushForMove(p, { to: bare })).toMatchObject({ ok: false, elsewhere: true });
   sh(p.repoPath, "config", "--unset", "remote.origin.pushurl");
