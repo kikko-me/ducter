@@ -4,6 +4,7 @@ export const workbench: { zh: Record<string, string>; en: Record<string, string>
   zh: {
     "wb.toggle": "工作台",
     "wb.toggle.about": "改动、文件和它做的网页",
+    "wb.menu.close": "收起工作台",
     "wb.close": "收起",
     "wb.tabs": "工作台页面",
     "wb.tab.changes": "改动",
@@ -130,6 +131,7 @@ export const workbench: { zh: Record<string, string>; en: Record<string, string>
   en: {
     "wb.toggle": "Workbench",
     "wb.toggle.about": "Changes, files and the pages it serves",
+    "wb.menu.close": "Close the workbench",
     "wb.close": "Close",
     "wb.tabs": "Workbench pages",
     "wb.tab.changes": "Changes",

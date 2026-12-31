@@ -453,8 +453,47 @@ func (a *App) redoPick(c *ui.Context, it *protocol.PastItem, steps *protocol.Pas
 	ui.Column(c.Key("pick")).Gap(t.S2).Children(func() {
 		for i := len(steps.Steps) - 1; i >= 0; i-- {
 			st := steps.Steps[i]
-			a.pastStepRow(c.Key(fmt.Sprintf("step:%d", st.N)), it, st, true)
+			a.redoStepRow(c.Key(fmt.Sprintf("step:%d", st.N)), it, st)
 		}
+	})
+}
+
+// redoStepRow is one step to start from, the whole row its button: its number, who said it, its words, and the
+// chevron that says it leads on. The web's .redo-step, part for part.
+func (a *App) redoStepRow(c *ui.Context, it *protocol.PastItem, st protocol.PastStep) {
+	t := a.T
+	row := ui.Row(c).Gap(t.S3).Padding(t.S3, t.S3+2).Radius(t.RadiusMD).AlignItems(ui.Start).MinWidth(0).
+		Role(ui.RoleButton).Label(spoken(a.L, a.L.T("past.step.redo"), a.L.T("past.step", st.N))).Cursor(ui.CursorPointer).Focusable()
+	bg := t.SurfaceSunken.Mix(t.Surface, 0.45)
+	if row.Hovered() || row.Focused() {
+		bg = t.SurfaceSunken
+	}
+	row.Background(bg).Shadow(0, 2, 0, 0, t.Line)
+	if row.Clicked() {
+		a.openRedo(it, st)
+	}
+	row.Children(func() {
+		ui.Row(c.Key("n")).Size(24, 24).Radius(12).Background(t.Surface).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).AccessHidden(true).Children(func() {
+			uiText(c, fmt.Sprint(st.N)).FontSize(t.XS).FontWeight(700).TextColor(t.InkSoft).FontFeatures("tnum").SingleLine()
+		})
+		ui.Column(c.Key("words")).Gap(3).Grow(1).MinWidth(0).Children(func() {
+			ui.Row(c.Key("h")).Gap(t.S2).AlignItems(ui.Center).MinHeight(24).Children(func() {
+				uiText(c, a.L.T("past.step", st.N)).FontSize(t.XS).FontWeight(700).TextColor(t.Ink).SingleLine().Shrink(0)
+				who := a.L.T("past.step.you")
+				if st.Who == "partner" {
+					who = a.L.T("past.step.partner", a.personaName())
+				}
+				uiText(c, who).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
+				if st.Commit != "" {
+					uiText(c.Key("commit"), st.Commit).Font(t.Mono).FontSize(t.XS-1).TextColor(t.InkSoft).Padding(1, t.S1+2).Radius(5).
+						Background(t.Surface).SingleLine().Shrink(0)
+				}
+			})
+			uiText(c.Key("text"), keepWords(autospace(strings.Join(strings.Fields(st.Text), " ")))).FontSize(t.SM).TextColor(t.Ink).LineHeight(1.45).MaxLines(2).MinWidth(0)
+		})
+		ui.Row(c.Key("go")).MinHeight(24).AlignSelf(ui.Center).AlignItems(ui.Center).Shrink(0).AccessHidden(true).Children(func() {
+			a.glyph(c, 12, drawChevron(t.InkMuted, false))
+		})
 	})
 }
 
@@ -496,14 +535,18 @@ func (a *App) redoSheet(c *ui.Context) {
 	pick := r.step == 0
 	title := a.L.T("past.redo.title", r.step)
 	if pick {
-		title = strings.TrimRight(a.L.T("past.redo.pick"), "…")
+		title = a.L.T("past.redo.which")
 	}
 	a.dialogBase(c, &r.open, func(back, panel ui.Element) {
 		back.Background(t.Scrim)
 		panel.Width(min(w-2*t.S5, 560)).MaxHeight(sheetBack(c, back, h)).Radius(t.RadiusXL).Background(t.Surface).
 			Shadow(0, t.Floating.Y, t.Floating.Blur, 0, t.Floating.Color).Label(title)
 		ui.Scroll(c.Key("redo-scroll")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).Padding(t.S5, t.S6, t.S5, t.S6).Gap(t.S4).Children(func() {
+			below := t.S5
+			if pick {
+				below = t.S1 // the list ends where the foot begins
+			}
+			ui.Column(c).Padding(t.S5, t.S6, below, t.S6).Gap(t.S4).Children(func() {
 				ui.Column(c).Gap(t.S1).Children(func() {
 					a.heading(c, title, t.XL)
 					uiText(c, keepWords(autospace(it.Title))).FontSize(t.SM).TextColor(t.InkMuted).SingleLine().MinWidth(0)
