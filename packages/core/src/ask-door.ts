@@ -17,7 +17,7 @@ import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
 import { askPacket, clip, COVERED_ACTS, readAsk, stepsAre, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
-import { goAsk, staysIn } from "./silent-go.ts";
+import { cardMark, goAsk, staysIn } from "./silent-go.ts";
 import { HOLD, reviewOf } from "./pr-reviewed.ts";
 import { isLater, whyWith, type PrFinish } from "./pr-finish.ts";
 import type { FinishWhy } from "@ducter/protocol/src/pr-finish.ts";
@@ -180,7 +180,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const ask = o.ask();
     if (!ask) return undefined;
     const still = begin(d.taskId);
-    const { packet, facts } = askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
+    const { packet, facts } = await askPacket(o, { body: d, before: log.head() + 1, at: new Date(now()).toISOString(), ...more });
     const t0 = Date.now();
     const v = await readAsk(async (p) => {
       try {
@@ -194,9 +194,9 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
   }
 
   /** On the record, and its question knows its read: a card is matched with what was read by that, never by its words, which may have grown since. */
-  const note = (said: AskVerdict, a: Asked, ms: number, more: { ref?: string; done?: true } = {}) => {
+  const note = (said: AskVerdict, a: Asked, ms: number, more: { ref?: string; done?: true } = {}, shown = a.q.text) => {
     const { part: _p, ...v } = said;
-    const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(a.taskId ? { taskId: a.taskId } : {}), question: clip(a.q.text, 600), ...(a.does ? { does: clip(a.does, 300) } : {}), ...v, ...more, ms };
+    const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(a.taskId ? { taskId: a.taskId } : {}), question: clip(a.q.text, 600), of: cardMark(shown), ...(a.does ? { does: clip(a.does, 300) } : {}), ...v, ...more, ms };
     log.append({ stream: "asks", origin: "system", kind: "ask_read", body });
     if (!more.done) a.q.askRead = body.id;
     theirsNow(body);
@@ -294,7 +294,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     }
     // D1254: let go only because it is work that stays inside: then it must be, by its words too. A step that was read
     // as one goes by the person's own words for it, or their permission, as before.
-    if ((v.would === "go" || v.would === "own") && !v.part && acts.every((x) => x === "own_work") && !staysIn(goAsk({ ...q, default: does }), { question: q.text, ...(v.inside ? { inside: true as const } : {}) })) stop("never");
+    if ((v.would === "go" || v.would === "own") && !v.part && acts.every((x) => x === "own_work") && !staysIn(goAsk({ ...q, default: does }), { of: cardMark(q.text), ...(v.inside ? { inside: true as const } : {}) })) stop("never");
     if ((v.would !== "go" && v.would !== "answer") || v.no) return out();
     const leaves = acts.filter((x) => x !== "own_work");
     const names = githubNames(text).repos;
@@ -349,11 +349,12 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       if (over && leaves) return { said: did.said.trim(), left: q };
       return { said: `${did.said}${over ? "Something has changed since: go by the user's latest words for the rest." : rest.length && !v.part ? notAsked({ ...v, acts: rest }, a.does || q.text) : STILL}` };
     }
-    put(v);
-    if (v.would !== "ask") return { said: s.said ?? notAsked(v, a.does || q.text) };
+    if (v.would !== "ask") return put(v), { said: s.said ?? notAsked(v, a.does || q.text) };
     const b = words(BECAUSE, o.lang());
     const more = [...(v.same && v.changed ? [sinceLine(v.changed, o.lang())] : []), ...(s.because ? [b.line.replace("{why}", () => whyWith(b.why[s.because!.why], s.because!.who, b.who))] : [])];
-    return { left: more.length ? { ...q, text: [q.text, ...more].join("\n\n") } : q };
+    const text = [q.text, ...more].join("\n\n");
+    note(v, a, s.ms ?? 0, {}, text);
+    return { left: more.length ? { ...q, text } : q };
   }
 
   /** Marked ready by Ducter, each at the commit another task reviewed; a string: which one has no such review. */

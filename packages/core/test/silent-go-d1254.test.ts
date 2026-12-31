@@ -15,7 +15,7 @@ import { theirWords } from "../src/pieces.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { readAsk, type AskFacts, type AskPacket } from "../src/ask-gate.ts";
-import { createSilentGo, SILENCE_START, silenceActs, silenceMay, silencePrompt, staysIn, wouldGo } from "../src/silent-go.ts";
+import { cardMark, createSilentGo, SILENCE_START, silenceActs, silenceMay, silencePrompt, staysIn, wouldGo } from "../src/silent-go.ts";
 import { quietRead, tempDir, tick } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -232,13 +232,39 @@ test("an id the asker writes itself is no reading", async () => {
 
 test("the one answer: read, of this very question, and nothing goes out", () => {
   const a = { question: "继续修第二个吗？", goLabel: "修第二个" };
-  const r = { question: a.question, inside: true as const };
+  const r = { of: cardMark(a.question), inside: true as const };
   expect(staysIn(a, r)).toBe(true);
-  expect(staysIn({ ...a, question: `${a.question}\n\n上次问过之后，检查都过了。` }, r)).toBe(true); // grown by Ducter
-  for (const [x, y] of [[a, undefined], [a, { ...r, inside: undefined }], [a, { ...r, question: "继续修" }], [a, { ...r, question: "" }], [{ ...a, goLabel: "发布" }, r], [{ ...a, always: { action: "branch_push" } }, r]] as const) expect(staysIn(x, y as never)).toBe(false);
-  const b = { ...r, id: "a", would: "ask", why: "silence", acts: ["own_work"] } as AskReadBody;
+  // A paragraph put under it after it was read is another question; Ducter's own is in what the reading says it is of.
+  const grown = `${a.question}\n\n上次问过之后，检查都过了。`;
+  expect([staysIn({ ...a, question: grown }, r), staysIn({ ...a, question: grown }, { ...r, of: cardMark(grown) })]).toEqual([false, true]);
+  // Alike in all the record keeps of them, and not the same.
+  const long = "看过的部分。".repeat(200);
+  expect([staysIn({ ...a, question: `${long}再看一遍吗？` }, { ...r, of: cardMark(`${long}再看一遍吗？`) }), staysIn({ ...a, question: `${long}让大家看到吗？` }, { ...r, of: cardMark(`${long}再看一遍吗？`) })]).toEqual([true, false]);
+  for (const [x, y] of [[a, undefined], [a, { ...r, inside: undefined }], [a, { ...r, of: cardMark("继续修") }], [a, { ...r, of: undefined }], [{ ...a, goLabel: "发布" }, r], [{ ...a, always: { action: "branch_push" } }, r]] as const) expect(staysIn(x, y as never)).toBe(false);
+  const b = { ...r, question: a.question, id: "a", would: "ask", why: "silence", acts: ["own_work"] } as AskReadBody;
   expect(silenceMay(a, b)).toBe(true);
   expect([silenceMay({ ...a, goLabel: "删掉第二个" }, b), silenceMay({ ...a, look: { left: ["x"] } }, b), silenceMay(a, { ...b, why: "held" }), silenceMay(a, b, "推上去")]).toEqual([false, false, false, false]);
+});
+
+test("what Ducter itself put under a question is in its reading; a paragraph anybody else put there is not", async () => {
+  let same: object = {};
+  const h = boot({ long: async () => JSON.stringify({ ...LONG, ...same, acts: ["own_work"] }) });
+  await h.ask("两种排法选哪种？", "第一种");
+  same = { same: "Q1", changed: "第二种现在也能用了" };
+  const d = await h.ask("那还是第一种吗？", "第一种");
+  expect(d.question).toMatch(/^那还是第一种吗？\n\n[^]*第二种现在也能用了/);
+  expect(d).toMatchObject({ defaultOption: "go" });
+  const r = h.core().log.read({ stream: "asks", kinds: ["ask_read"], limit: 50 }).map((e) => e.body as AskReadBody).find((x) => x.id === d.askRead)!;
+  expect([silenceMay(d, r), silenceMay({ ...d, question: `${d.question}\n\n让大家也看到。` }, r), silenceMay({ ...d, question: "那还是第一种吗？\n\n让大家也看到。" }, r)]).toEqual([true, false, false]);
+});
+
+test("the short reading is of the words the card shows, where the long one put its line under them and named no act", async () => {
+  const log = boot({ none: true }).core().log;
+  const grown = "继续修第二个吗？\n\n上次问过之后，检查都过了。";
+  const long = quietRead(log, "继续修第二个吗？", { of: cardMark(grown), acts: undefined, inside: undefined, why: "no_answer" });
+  const id = await createSilentGo({ log, ask: () => async () => ({ text: '{"acts":["own_work"]}' }) }).begin({ question: "继续修第二个吗？", does: "修第二个" })(long);
+  const r = log.read({ stream: "asks", kinds: ["ask_read"], limit: 9 }).map((e) => e.body as AskReadBody).find((x) => x.id === id && id !== long);
+  expect(silenceMay({ question: grown, goLabel: "修第二个" }, r)).toBe(true);
 });
 
 test("nobody else decides that a Go may go by itself: what it goes by is read in one file", async () => {

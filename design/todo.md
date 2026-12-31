@@ -5841,9 +5841,11 @@ A finished task on a worker left eight phone emulators and their helpers running
 
 ## What silence may let go, after D1254
 
-- **The long read runs out of time too often**: 23 of 51 questions on the author's home. Its 20 seconds are the smallest any agent's call
-  waits, for every agent, and putting together what it is shown takes 10 to 18 of them on a long Log. *Trigger:* the next work on
-  `ask-door.ts`: a budget by the asker's own agent, and a faster `askPacket`.
+- **The long read can still run out of time**: with what it is shown gathered at once (D1258), 5 of 22 questions that had run out did so
+  again, all in the model's own time over two rounds. Its 20 seconds are the smallest any agent's call waits, for every agent.
+  *Trigger:* the next work on `ask-door.ts`: a budget by the asker's own agent.
+- **"The reply button" and "先不合并" make a card wait** though nothing goes out. Taking a thing's name or a "not" out of the words let
+  "回复按钮问题吗？", "要不要合并？" and "取消「先不合并」？" through. *Trigger:* such cards are seen to wait often; then the reading judges it, not a pattern.
 - **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
   out. *Trigger:* one is seen to go by itself.
 - **No gate at the act itself.** A task's shell can dispatch a workflow or run a deploy command with nothing of Ducter's in the way: the push gate

@@ -12,6 +12,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
 import { githubNames, type Goals, type GoalWords } from "./goals.ts";
 import { mayMean, type PrNames } from "./hands-over.ts";
+import { TYPED_TEXT } from "./log-lines.ts";
 import { inPieces, pauses, seqAt } from "./log-pieces.ts";
 import { ownWordsOf, piecesOf, type Piece, type SomeoneElse } from "./person-lines.ts";
 
@@ -561,16 +562,33 @@ const TIED_MAX = 24_000;
 const LINE_MAX = 12_000;
 const BRIEF_MAX = 8_000;
 const QUESTION_MAX = 4_000;
+/** Events of a long read taken at once. */
+const PIECE = 250;
 
 /** What the read gets: the question, how the work came about, and the person's own words before it. */
-export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; facts: AskFacts } {
+export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet: AskPacket; facts: AskFacts }> {
+  const pause = pauses(); // D1258: everything else runs in between; `before` keeps what is written meanwhile out
   const { log, goals } = o;
   const theirs = ownWordsOf(o.someoneElse); // the one reading of whose words, for every place below
   const d = q.body;
   const before = q.before;
   const taskId = d.taskId;
   const from = new Date(Date.parse(q.at) - DAYS * 86_400_000).toISOString();
-  const openOf = (id: string) => log.read({ stream: `task:${id}`, kinds: ["task_open"], beforeSeq: before, limit: 1 })[0];
+  const opens = new Map<string, LogEvent | undefined>();
+  const openOf = (id: string) => (opens.has(id) ? opens.get(id) : (opens.set(id, log.read({ stream: `task:${id}`, kinds: ["task_open"], beforeSeq: before, limit: 1 })[0]), opens.get(id)));
+  /** The latest of a kind, as one read gives them, a piece at a time. */
+  const latest = async (kind: LogEvent["kind"], limit: number, stream?: string): Promise<LogEvent[]> => {
+    const parts: LogEvent[][] = [];
+    for (let left = limit, to = before; left > 0; ) {
+      const got = log.read({ ...(stream ? { stream } : {}), kinds: [kind], beforeSeq: to, limit: Math.min(left, PIECE) });
+      parts.unshift(got);
+      if (got.length < Math.min(left, PIECE)) break;
+      left -= got.length;
+      to = got[0]!.seq;
+      await pause();
+    }
+    return parts.flat();
+  };
   const r = q.report ?? (taskId ? (log.read({ stream: `task:${taskId}`, kinds: ["report"], beforeSeq: before, limit: 1 })[0]?.body as Bodies["report"] | undefined) : undefined);
   const does = (r?.questions?.find((x) => x.text === d.question) ?? (r?.questions?.length === 1 ? r.questions[0] : undefined))?.default?.trim() || d.goLabel;
   const at = (id: string | undefined) => ({ items: id ? o.owned(id) : [], repo: id ? o.repoOf(id) : undefined });
@@ -598,18 +616,19 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
   const titles = new Map<string, string>();
   const titleOf = (id: string) => titles.get(id) ?? (titles.set(id, clip((openOf(id)?.body as Bodies["task_open"] | undefined)?.title, 50) || id), titles.get(id)!);
   let short = ""; // lines older than this were never looked at
-  const channel = log.read({ kinds: ["user_msg"], beforeSeq: before, limit: MSGS });
+  const channel = await latest("user_msg", MSGS);
   if (channel.length === MSGS) short = channel[0]!.ts;
   const weak = (e: LogEvent, of?: string) => ((x) => (x ? { text: x.text, weak: true as const } : undefined))(theirs.maybe(e, of));
   for (const e of channel) {
+    await pause();
     if (e.ts < from) continue;
     const said = theirs.line(e) ?? weak(e);
     if (said) add({ id: `log:${e.seq}`, at: e.ts, text: said.text, ...("weak" in said ? { weak: true as const } : {}) }, LINE_MAX, e);
   }
   // What they typed in this very task, every line of it, however old.
-  const FROM = '"from":"user"';
   if (taskId)
-    for (const e of log.read({ stream: `task:${taskId}`, kinds: ["task_event"], beforeSeq: before, text: FROM, limit: Number.MAX_SAFE_INTEGER })) {
+    for (const e of log.read({ stream: `task:${taskId}`, kinds: ["task_event"], beforeSeq: before, text: TYPED_TEXT, lines: true, limit: Number.MAX_SAFE_INTEGER })) {
+      await pause();
       const of = openOf(taskId)?.persona;
       const said = theirs.line(e, of) ?? weak(e, of);
       if (said) add({ id: `log:${e.seq}`, at: e.ts, text: said.text, tied: true, ...("weak" in said ? { weak: true as const } : {}) }, TIED_MAX, e);
@@ -617,9 +636,11 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
   // And the latest they typed into others; a conversation brought in from another app takes no place of theirs.
   let to = before;
   for (let n = 0, page = 0; n < OTHERS; page++) {
-    const got = log.read({ kinds: ["task_event"], beforeSeq: to, text: FROM, limit: OTHERS });
+    const got = log.read({ kinds: ["task_event"], beforeSeq: to, text: TYPED_TEXT, lines: true, limit: OTHERS }); // D1258: among the kept lines
+    await pause();
     if (!got.length || got.at(-1)!.ts < from) break;
     for (const e of got.reverse()) {
+      await pause();
       const id = e.stream.slice("task:".length);
       if (id === taskId || e.ts < from) continue;
       const text = theirs.line(e, openOf(id)?.persona)?.text;
@@ -631,16 +652,17 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
       break;
     }
   }
-  const cards = new Map(log.read({ kinds: ["decision"], beforeSeq: before, limit: 3000 }).map((e) => [(e.body as Bodies["decision"]).decisionId, e]));
+  const cards = new Map((await latest("decision", 3000)).map((e) => [(e.body as Bodies["decision"]).decisionId, e]));
   /** What a card would have set going, as it was read when it was made. */
   const readAs = new Map<string, readonly string[]>();
-  for (const e of log.read({ stream: "asks", kinds: ["ask_read"], beforeSeq: before, limit: 2000 })) {
+  for (const e of await latest("ask_read", 2000, "asks")) {
     const b = e.body as AskReadBody;
     if (b.would === "ask" && b.acts?.length) readAs.set(b.id, b.acts);
   }
   const answers = new Map<string, string>();
   const told = new Map<string, string>();
-  for (const e of log.read({ kinds: ["decision_resolved"], beforeSeq: before, limit: 3000 })) {
+  for (const e of await latest("decision_resolved", 3000)) {
+    await pause();
     const a = e.body as Bodies["decision_resolved"];
     const c = cards.get(a.decisionId);
     if (!c) continue;
@@ -730,6 +752,7 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
   for (const w of [...picked.own].reverse().sort((a, b) => Number(!!b.tied) - Number(!!a.tied))) {
     const src = from1.get(w.id);
     if (!src || w.no || w.tap) continue;
+    await pause();
     const x = answered(log, src.e, w.on ? 160 : w.tied ? 400 : 240, src.piece?.beside);
     if (!x) continue;
     // The words this work began with were about it, by record; which of several notes was, only its quote says.
@@ -779,8 +802,15 @@ function answered(log: LogStore, e: LogEvent, max: number, beside?: readonly Poi
     if (at.length) return { text: text(at.map((x) => x.quote).join(" / ")), pointed: at, ...(at.every((x) => x.from === "you") ? { own: true as const } : {}) };
   }
   const taskId = e.stream.startsWith("task:") ? e.stream.slice("task:".length) : undefined;
-  const before = log.read({ stream: e.stream, beforeSeq: e.seq, kinds: taskId ? ["task_event", "report"] : ["ai_msg", "decision"], limit: taskId ? 60 : 1 });
-  for (const x of before.reverse()) {
+  const last = (beforeSeq: number, limit: number) => log.read({ stream: e.stream, beforeSeq, kinds: taskId ? ["task_event", "report"] : ["ai_msg", "decision"], limit }).reverse();
+  // It is nearly always among the last few: the rest of a task's 60 are fetched only when it isn't (D1258).
+  function* back() {
+    if (!taskId) return yield* last(e.seq, 1);
+    const few = last(e.seq, 6);
+    yield* few;
+    if (few.length === 6) yield* last(few[5]!.seq, 54);
+  }
+  for (const x of back()) {
     const said =
       x.kind === "ai_msg" ? (x.body as Bodies["ai_msg"]).text
       : x.kind === "decision" ? (x.body as Bodies["decision"]).question

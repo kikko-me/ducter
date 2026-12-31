@@ -21,6 +21,8 @@ export interface AskReadBody {
   /** The task that asked; absent: the partner. */
   taskId?: string;
   question: string;
+  /** D1254: the mark of the exact words its card shows: those that were read, and what Ducter itself put under them. */
+  of?: string;
   /** What a yes would do, in the asker's words. */
   does?: string;
   would: AskWould;

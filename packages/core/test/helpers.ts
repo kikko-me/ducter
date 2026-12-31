@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { testTempDir } from "../../../scripts/test/tmp.ts";
+import { cardMark } from "../src/silent-go.ts";
 
 /** A temp dir under the run's one root (scripts/test/tmp.ts): removed by the test, and by the run
  *  on failure or a signal even if the test's own cleanup never ran. */
@@ -36,6 +37,12 @@ export const tick = async () => {
 /** D1254: this question was read, and nothing in it goes out: only then may its default go by itself. */
 export function quietRead(log: { append: (e: never) => unknown }, question: string, more: object = {}): string {
   const id = `a_${crypto.randomUUID().slice(0, 8)}`;
-  log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id, question, would: "ask", why: "silence", acts: ["own_work"], inside: true, ...more } } as never);
+  log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id, question, of: cardMark((more as { question?: string }).question ?? question), would: "ask", why: "silence", acts: ["own_work"], inside: true, ...more } } as never);
   return id;
+}
+
+/** A clock that runs like the real one from noon (UTC) of a made-up day: a test about the night's hours means the same whatever the hour it runs at (D1258: quiet hours of 00:00 to 23:59 were over for a minute a day). */
+export function fromNoon(): () => number {
+  const began = Date.now();
+  return () => Date.parse("2026-12-08T12:00:00Z") + Date.now() - began;
 }

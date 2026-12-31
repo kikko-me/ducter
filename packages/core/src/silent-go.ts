@@ -2,6 +2,7 @@
 // question (ask-gate.ts, D1222) is long, isn't made for every kind of question, and runs out of time; so a question
 // whose default would go by itself is read once more, beside it, for its acts alone. This short one counts only
 // where the long one named none. No answer, or any act that leaves the asker's own place: the card waits.
+import { createHash } from "node:crypto";
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import { silenceIsGo, type AskReadBody } from "@ducter/protocol/src/ask-read.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
@@ -49,10 +50,12 @@ export interface GoAsk {
   look?: { left?: readonly string[] };
   closing?: object;
 }
-/** A reading of one question: what it was read of, and whether every reading of it named only work in the asker's own place. */
-type Reading = Pick<AskReadBody, "question" | "inside">;
-/** The reading is of this very question. What Ducter itself put under it since (what is new since they were last asked) stands in a paragraph of its own. */
-const isOf = (r: Reading, question: string): boolean => ((q) => !!q && (clip(question, 600) === q || question.trim().startsWith(`${q}\n\n`)))(clip(r.question, 600));
+/** A reading of one question: the mark of the words it is of, and whether every reading of it named only work in the asker's own place. */
+type Reading = Pick<AskReadBody, "of" | "inside">;
+/** The mark of a card's exact words. */
+export const cardMark = (question: string): string => createHash("sha256").update(question.trim()).digest("hex").slice(0, 16);
+/** The reading is of this very question: the exact words, and nothing under them but what Ducter put there itself (what is new since they were last asked), which the reading says. */
+const isOf = (r: Reading, question: string): boolean => !!question.trim() && r.of === cardMark(question);
 
 /**
  * D1254: the one answer to "may this Go go though the person never said so". Yes only when all three hold: somebody
@@ -104,7 +107,7 @@ export function createSilentGo(o: { log: LogStore; ask: () => ((prompt: string) 
         if (had?.acts?.length) return askRead;
         const acts = await read;
         if (!acts) return askRead;
-        const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(a.taskId ? { taskId: a.taskId } : {}), question: clip(a.question, 600), does: clip(a.does, 300), would: "ask", why: "silence", acts, ...(onlyInside(acts) ? { inside: true as const } : {}), ms: Date.now() - t0 };
+        const body: AskReadBody = { id: `a_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`, ...(a.taskId ? { taskId: a.taskId } : {}), question: clip(a.question, 600), of: had?.of ?? cardMark(a.question), does: clip(a.does, 300), would: "ask", why: "silence", acts, ...(onlyInside(acts) ? { inside: true as const } : {}), ms: Date.now() - t0 };
         o.log.append({ stream: "asks", origin: "system", kind: "ask_read", body });
         return body.id;
       };
