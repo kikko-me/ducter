@@ -287,8 +287,8 @@ export function createUntils(opts: {
       if (l.u.check && opts.check) {
         by = "check";
         const r = await opts.check(l.u.check, { taskId: l.u.taskId });
-        // D1251: its computer couldn't be reached: this try isn't judged yet, and is no try that got nowhere.
-        if (r.away && clock.now() - at < AWAY_MAX_MS) return void (loops.get(l.u.taskId) === l && judgeLater(l, report, at));
+        // D1251, D1268: its computer couldn't be reached, or gave no answer in time: this try isn't judged yet, and is no try that got nowhere.
+        if ((r.away || r.slow) && clock.now() - at < AWAY_MAX_MS) return void (loops.get(l.u.taskId) === l && judgeLater(l, report, at));
         met = r.ok && r.met;
         summary = r.summary;
         const now = progressOf(summary), before = prev ? progressOf(prev.summary) : undefined;

@@ -31,8 +31,12 @@ import { words } from "@ducter/protocol";
 /** D483: a task-less wait whose look can't be read ends unmet, said in the wait's language. */
 const CANT_TELL = { zh: { unmet: "查看的结果读不出来" }, en: { unmet: "its look couldn't be read" } };
 
-/** What Ducter before D1251 wrote when a link failed under a look: its own words, on records from then only. */
-const LINK_WORDS = /^the look can't run: .+ (is not connected|can't be reached|didn't answer check in \d+ s)$/;
+/** What Ducter before D1251 (a link that failed) and D1268 (no answer in time) wrote: its own words, on records from then only. */
+const LINK_WORDS = /^the look can't run: (.+ (is not connected|can't be reached|didn't answer check in \d+ s)|timed out after \d+ s)$/;
+
+/** D1268: looks in a row without an answer in time, and for how long, before whoever waits is told. */
+const SLOW_LOOKS = 6;
+const SLOW_MS = 60 * 60_000;
 
 const FINISHED: Attention[] = ["done", "failed", "dropped", "superseded"];
 const MAX_DELAY = 2 ** 31 - 1;
@@ -149,6 +153,7 @@ interface Entry {
   lastOk?: boolean;
   lastSummary?: string;
   lastReadable?: string; // D483: what the last look that could be evaluated saw
+  slow?: { n: number; since: number }; // D1268: looks in a row that got no answer in time
   lastKey?: string; // ok|met|summary of the last logged look
   keyAt?: number; // D1253: since when a look sees that
   looks: number;
@@ -268,11 +273,11 @@ export function createWaiters(opts: WaiterDeps): Waiters {
   };
 
   /** Fetch what the condition is about: a check's result, or new items from an event. */
-  async function fetchOnce(w: Pick<Bodies["waiter"], "check" | "event" | "taskId">, checkpoint: unknown): Promise<{ ok: boolean; met: boolean; failed?: boolean; summary: string; data: string; checkpoint?: unknown; error?: string; unreadable?: string; away?: true }> {
+  async function fetchOnce(w: Pick<Bodies["waiter"], "check" | "event" | "taskId">, checkpoint: unknown): Promise<{ ok: boolean; met: boolean; failed?: boolean; summary: string; data: string; checkpoint?: unknown; error?: string; unreadable?: string; away?: true; slow?: true }> {
     if (w.check) {
       if (!opts.check) return { ok: false, met: false, summary: "checks can't run here", data: "", error: "no check runner" };
       const r = await opts.check(w.check, { taskId: w.taskId });
-      return { ok: r.ok, met: r.met, ...(r.failed ? { failed: true } : {}), summary: r.summary, data: r.output ?? r.summary, ...(r.error ? { error: r.error } : {}), ...(r.away ? { away: true } : {}), ...(r.unreadable ? { unreadable: r.unreadable } : {}) };
+      return { ok: r.ok, met: r.met, ...(r.failed ? { failed: true } : {}), summary: r.summary, data: r.output ?? r.summary, ...(r.error ? { error: r.error } : {}), ...(r.away ? { away: true } : {}), ...(r.slow ? { slow: true } : {}), ...(r.unreadable ? { unreadable: r.unreadable } : {}) };
     }
     if (w.event) {
       if (!opts.readEvent) return { ok: false, met: false, summary: "no connections to watch", data: "", error: "no event source" };
@@ -391,12 +396,17 @@ export function createWaiters(opts: WaiterDeps): Waiters {
         a.lastSummary = got.summary;
         record(a, { ok: false, met: false, summary: clip(got.summary), ...(got.error ? { error: clip(got.error) } : {}) });
         // D483: a look that can't run is a fact for whoever waits, never a silent retry forever;
-        // only a computer that can't be reached is looked at again (D1251: by what failed, never by its words).
-        if (!w.routineId && !got.away) return cantTell(a, `the look can't run: ${got.summary}`);
+        // only a computer that can't be reached is looked at again (D1251: by what failed, never by its words),
+        // and one that gave no answer in time (D1268), until that has gone on for a while.
+        if (got.slow) a.slow = { n: (a.slow?.n ?? 0) + 1, since: a.slow?.since ?? clock.now() };
+        const worn = a.slow && a.slow.n >= SLOW_LOOKS && clock.now() - a.slow.since >= SLOW_MS;
+        if (!w.routineId && !got.away && !got.slow) return cantTell(a, `the look can't run: ${got.summary}`);
+        if (!w.routineId && got.slow && worn) return cantTell(a, `${a.slow!.n} looks in a row got no answer: ${got.summary}`);
         a.backoff = Math.min(MAX_BACKOFF_MS, a.backoff ? a.backoff * 2 : every(w) * 2);
         return scheduleLook(a, a.backoff);
       }
       a.backoff = 0;
+      a.slow = undefined;
       // D483: it ran, but its answer can't be evaluated (not JSON for its path, too large).
       if (got.unreadable && !got.met && !w.routineId) {
         a.lastSummary = got.summary;
