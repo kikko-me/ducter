@@ -5839,6 +5839,21 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
 
+## What silence may let go, after D1254
+
+- **The long read can still run out of time**: with what it is shown gathered at once (D1258), 5 of 22 questions that had run out did so
+  again, all in the model's own time over two rounds. Its 20 seconds are the smallest any agent's call waits, for every agent.
+  *Trigger:* the next work on `ask-door.ts`: a budget by the asker's own agent.
+- **"The reply button" and "先不合并" make a card wait** though nothing goes out. Taking a thing's name or a "not" out of the words let
+  "回复按钮问题吗？", "要不要合并？" and "取消「先不合并」？" through. *Trigger:* such cards are seen to wait often; then the reading judges it, not a pattern.
+- **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
+  out. *Trigger:* one is seen to go by itself.
+- **No gate at the act itself.** A task's shell can dispatch a workflow or run a deploy command with nothing of Ducter's in the way: the push gate
+  (D780) is only for tasks with outside words, and lets both through there too. `outward.ts` already reads a deploy from a command, for display, after it ran.
+  *Trigger:* now worth a design of its own: the author decides whether an act on a live system needs a Go on record when it runs.
+- **How many wait now.** 19 of 30 past defaults would have. *Trigger:* a week after the release: cards that waited, by the act read, and which
+  of them the person only ever tapped Go on.
+
 ## An Auto that takes the person's own work, after D1252
 
 - **Undoing a first cap leaves 10, not none.** Undo puts back the number the page showed, and a file that says `max-per-day: 10`
@@ -5868,3 +5883,20 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **Finished again, with rounds added after its last done report:** paused rounds leave it done instead of stopped, and a wait for
   its agent's limit goes, so the next round may meet the limit again. Rare; when a real one is seen.
 - **The repair at the start can send one done notice for old work,** where done notices are on (off by default).
+
+## How work starts, after D1250
+
+- **Work that builds on another computer's unmerged work** is kept on that computer (the partner says so and can be told otherwise).
+  *Trigger:* someone wants it elsewhere; then the first one's branch is pushed or carried, as a moved task's is.
+- **A person who writes English sometimes gets a Chinese task title** now and then. *Trigger:* someone
+  reports it, or the openings show it in more than one run in ten.
+- **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
+  the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
+
+## Where a reply's seconds go, after D1261 (research/343)
+
+- [ ] **On a real hard disk.** The read in order and the 64 MB cache were measured together, once, in a lab that counts
+  reads rather than bytes. Trigger: the first NAS user's `start took` lines before and after, with the memory it uses.
+- [ ] **One compression window per connection** (70 % fewer bytes). Trigger: a try through a real Cloudflare tunnel.
+- [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
+- [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.

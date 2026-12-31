@@ -44,6 +44,7 @@ import { inLanguage, langName } from "../../protocol/src/lang.ts";
 import { wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
 import { scenarios, type Expect, type Scenario, type Step } from "./scenarios.ts";
 import { palePack } from "./pale/scenarios.ts";
+import { openings } from "./openings.ts";
 import { fakeMemory } from "../test/fakes.ts";
 import { fakeTuwa } from "../../core/test/fake-tuwa.ts";
 import { fakeOoCalendar } from "../../core/test/fake-oo-calendar.ts";
@@ -166,6 +167,10 @@ const ONLY = arg("only")?.split(",").filter(Boolean);
 const PUZZLES = flag("puzzles");
 /** Research 271: only the personal-agent pack (pale/scenarios.ts); like --only, never rewrites LATEST.json. */
 const PALE = flag("pale");
+/** D1250: how work of every size starts (openings.ts). */
+const OPENINGS = flag("openings");
+/** D1250: a file of scenarios outside the repo (its `checks`), so that someone else's openings run as they wrote them. */
+const MORE = arg("more");
 /** D762: the rules-across-a-re-cut week (rules-recut/), run apart from the D175 set. */
 const RULES = flag("rules-recut");
 /** D768: which rules sets (base, long, cap) --rules-recut runs; all by default. */
@@ -405,6 +410,8 @@ interface ToolCall { name: string; input: unknown; step: number; /** Its answer,
 interface RunResult {
   sc: Scenario;
   visible: Visible[];
+  /** D1250: what the partner wrote after its ack that nobody was shown. */
+  unsaid?: string[];
   tools: ToolCall[];
   opened: Opened[];
   sent: { taskId: string; text: string; key: string; step: number }[];
@@ -1221,7 +1228,9 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
         set(look && { ...look, search: (...a: unknown[]) => ownLook.run(true, () => look.search(...a)), ...(look.threads ? { threads: (...a: unknown[]) => ownLook.run(true, () => look.threads!(...a)) } : {}) });
       };
   }
+  const unsaid: string[] = [];
   const partner = createPartner(partnerCore, fr.runner, {
+    unsaid: (text) => unsaid.push(text),
     ...(sc.second ? { dir: join(dataDir, "partners", "p2") } : {}),
     harness: HARNESS,
     ...(MODEL ? { model: MODEL } : {}),
@@ -1581,7 +1590,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   const boundRefs = new Map(core.tasks.list().filter((c) => c.source).map((c) => [c.taskId, c.source!.ref] as [string, string]));
   // D405: the apps the model wrote, kept whole for a look (the results file clips them); never committed.
   if (process.env.DUCTER_EVAL_APPS_DIR) for (const a of appsNow) writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.html`), a.html), writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.json`), JSON.stringify({ name: a.name, data: a.data }));
-  return { sc, visible, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
+  return { sc, visible, unsaid, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
 }
 
 /** A tool call's argument against an expected one: a RegExp matches a string (or a list's JSON,
@@ -2435,8 +2444,10 @@ async function rejudge(file: string) {
 async function main() {
   if (REJUDGE) return rejudge(existsSync(REJUDGE) ? resolve(REJUDGE) : resolve(import.meta.dir, "results", REJUDGE));
   let list = RULES ? RULES_SETS.flatMap((x) => rulesSets[x] ?? []) : scenarios;
-  if (ONLY) list = [...scenarios, ...allRulesScenarios, ...palePack].filter((s) => ONLY.includes(s.id));
+  const more: Scenario[] = MORE ? (await import(resolve(MORE))).checks : [];
+  if (ONLY) list = [...scenarios, ...allRulesScenarios, ...palePack, ...openings, ...more].filter((s, i, all) => ONLY.includes(s.id) && all.indexOf(s) === i);
   else if (PALE) list = palePack;
+  else if (OPENINGS) list = openings;
   else if (PUZZLES) list = list.filter((s) => s.category === "puzzle");
   else if (flag("floor")) list = list.filter((s) => s.floor);
   const dir = resolve(import.meta.dir, "results");
@@ -2470,6 +2481,8 @@ async function main() {
     if (dump) {
       mkdirSync(dump, { recursive: true });
       writeFileSync(join(dump, `${sc.id}-${attempts.get(sc.id)!.length}.txt`), `${pass ? "PASS" : "FAIL"} ${why({ r, det, j, pass })}\n\n${r.transcript}\n`);
+      // D1250: the same run as data: what was opened, sent, asked and said.
+      writeFileSync(join(dump, `${sc.id}-${attempts.get(sc.id)!.length}.json`), JSON.stringify({ id: sc.id, opened: r.opened, sent: r.sent, visible: r.visible, unsaid: r.unsaid, tools: r.tools.map((t) => ({ name: t.name, input: t.input, step: t.step })) }));
     }
     console.log(`${pass ? "PASS" : "FAIL"} ${sc.id.padEnd(22)} ${(r.ms / 1000).toFixed(0).padStart(3)}s  ${[...det, ...(j && !j.pass ? [`judge: ${j.reason}`] : [])].join("; ")}`);
   };
@@ -2559,12 +2572,12 @@ async function main() {
   ];
   mkdirSync(dir, { recursive: true });
   // A few scenarios never take the place of a full run's file.
-  const file = join(dir, `${date}-${HARNESS === "claude-code" ? "" : `${HARNESS}-`}${MODEL.replace(/[^A-Za-z0-9.-]+/g, "_")}${LABEL ? `-${LABEL}` : ONLY || PALE ? "-some" : ""}.md`);
+  const file = join(dir, `${date}-${HARNESS === "claude-code" ? "" : `${HARNESS}-`}${MODEL.replace(/[^A-Za-z0-9.-]+/g, "_")}${LABEL ? `-${LABEL}` : ONLY || PALE || OPENINGS ? "-some" : ""}.md`);
   // Scrubbed: the home folder and scratch folders never reach a committed results file.
   writeFileSync(file, md.join("\n").split(HOME).join("~").replace(/\/(private\/)?(var\/folders|tmp)\/[^\s"'`)]+/g, "<scratch>"));
   // D175 (4): a full run records what it judged (the persona and the partner's tools, hashed), so
   // tool-budget.test.ts can tell when either changed after it.
-  if (!ONLY && !PUZZLES && !RULES && !PALE) {
+  if (!ONLY && !PUZZLES && !RULES && !PALE && !OPENINGS) {
     const fp = await partnerFingerprint();
     writeFileSync(join(dir, "LATEST.json"), JSON.stringify({ file: file.slice(dir.length + 1), date, harness: HARNESS, model: MODEL, pass: `${passed}/${ids.length}`, ...(baseFile ? { against: basename(baseFile) } : {}), ...fp }, null, 2) + "\n");
   }

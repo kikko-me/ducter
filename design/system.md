@@ -588,6 +588,9 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
     is a Bun binary).
   - Indexes: FTS5 with a CJK tokenizer, plus vectors (`memory.md`).
   - Moving to HawDB is in `design/todo.md`.
+- **A slow disk (D1261).** Where a small read is a seek (a NAS's hard disk), a start reads the Log once in order before
+  opening it (`packages/core/src/read-ahead.ts`): only when a dozen small reads average over 2 ms, at most 1 GB and half
+  of what is free. The Log keeps up to 64 MB of itself in memory, so a turn doesn't lean on the system's file cache.
 - **What a start reads (D1242).** Every part rebuilds its state from the Log when Ducter starts, so what the parts read
   together decides how long an update is felt. Three rules for a part that reads at the start:
   - *Read a kind whole* (`fromSeq: 0, limit: Number.MAX_SAFE_INTEGER`). The first such read holds the kind

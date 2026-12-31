@@ -125,6 +125,8 @@ func TestToldStandIn(t *testing.T) {
 	for _, c := range []struct{ text, say, name string }{
 		{"Ducter answered this for the user from what they already said (\"don't wait for Windows\"): Carry on once macOS checks out.\nIt is labeled as answered for them where it shows, and they can take it back; if they do, you'll be told. Go on with it.", "standin", "Carry on once macOS checks out."},
 		{"Ducter answered this for the user from what they already said (\"\"): 用 pnpm 装。\nIt is labeled…", "standin_default", "用 pnpm 装。"},
+		{"No answer came from the user in time, so Ducter took your question's own default: 触发: 重建\nNobody confirmed this.", "standin_default", "触发: 重建"},
+		{"No answer came from the user in time, so Ducter took a step that can be undone: 用 pnpm 装。\nNobody confirmed this.", "standin_default", "用 pnpm 装。"},
 		{"The user took back the answer Ducter gave for them on your question (\"Carry on\"). Don't act on it.", "standin_back", "Carry on"},
 	} {
 		say, name, ok := toldOf(c.text, "user")

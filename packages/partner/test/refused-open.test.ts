@@ -40,7 +40,8 @@ test("a refused task_open: the partner hears the whole line; the person's status
 test("same-turn retry after refused task_open reuses the ack's jobId and leaves no failed status", async () => {
   const clock = new FakeClock();
   const fc = fakeCore(clock, mkdtempSync(join(tmpdir(), "ducter-refused-retry-")));
-  const fr = fakeRunner(async (_input, s) => {
+  const fr = fakeRunner(async (input, s) => {
+    if (input.includes("so it wasn't shown")) return s.say("OK"), s.end(); // D1250: asked once what of it was owed
     s.say("我去查一下。");
     await fc.callTool("task_open", { title: "Check profile", place: { kind: "browser", profile: "default" }, needs: { browse: true }, brief: "check profile" });
     await fc.callTool("task_open", { title: "Check profile", place: { kind: "none" }, brief: "check profile" });
@@ -96,7 +97,8 @@ test("failed task_open followed by partner's short explanation keeps the explana
 test("batched turn with two tasks keeps each jobId separate and still flushes failed status for the unrecovered one", async () => {
   const clock = new FakeClock();
   const fc = fakeCore(clock, mkdtempSync(join(tmpdir(), "ducter-refused-batch-")));
-  const fr = fakeRunner(async (_input, s) => {
+  const fr = fakeRunner(async (input, s) => {
+    if (input.includes("so it wasn't shown")) return s.say("OK"), s.end(); // D1250: asked once what of it was owed
     s.say("On it: soak a");
     await fc.callTool("task_open", { title: "soak a", brief: "a" });
     s.say("On it: soak b");

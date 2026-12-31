@@ -124,7 +124,8 @@ test("claimAck returning cached unboundAck consumes duplicate pending text witho
 
   // Case B: a genuinely new question written before c2 is preserved and delivered.
   {
-    const { fc, partner, user } = setup(async (_i, s) => {
+    const { fc, partner, user } = setup(async (i, s) => {
+      if (i.includes("so it wasn't shown")) return void (await fc.callTool("say", { text: "Which branch should I target once it reproduces?" })), s.end(); // D1250: asked once what of it was owed
       s.say("I'll start investigating the crash.");
       s.emit({ role: "tool", tool: { name: T }, raw: { kind: "tool_call_started", callId: "c1" } });
       s.emit({ role: "tool", tool: { name: T, output: "schema error", ok: false }, raw: { kind: "tool_call_ended", callId: "c1" } });
@@ -235,7 +236,8 @@ test("flushPending and appendAiMsg fold adjacent duplicate paragraphs/lines and 
 
   // 3. Partial overlap: repeated opening paragraph is stripped, new follow-up question is kept.
   {
-    const { fc, partner, user } = setup(async (_i, s) => {
+    const { fc, partner, user } = setup(async (i, s) => {
+      if (i.includes("so it wasn't shown")) return i.includes(`: "Should I also include the soak suite?".`) && void (await fc.callTool("say", { text: "Should I also include the soak suite?" })), s.end(); // D1250
       s.say(LONG_OPENING);
       s.emit({ role: "tool", tool: { name: T }, raw: { kind: "tool_call_started", callId: "c1" } });
       await fc.callTool("task_open", { title: "Status check", place: { kind: "none" }, brief: "Check status." });

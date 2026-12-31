@@ -209,3 +209,16 @@ test("a held part that couldn't open: the card says it and its to-dos are handab
   expect(b.log().at(-1)).toContain("没交出去");
   for (const ref of REFS.slice(0, 2)) expect(b.pile.taken(ref)).toBe(false);
 });
+
+test("D1250: one held behind another whose computer is away: held and started when it is back, never \"hand it over again\"", async () => {
+  const b = boot();
+  stops.push(b.t.cleanup);
+  await b.ho.hand({ refs: REFS.slice(0, 2), shape: "side_by_side", subject: "记忆提炼", bySubject: true });
+  await b.ho.idle();
+  const g = b.groups()!;
+  delete (g as { hand?: unknown }).hand; // a group no hand-over made
+  const n = b.log().length;
+  b.ho.heldFailed(g.id, "h1", "hel is away", undefined, { title: "页面", away: "hel" });
+  b.ho.heldFailed(g.id, "h2", "现在没有 AI agent 能接这个任务。", undefined, { title: "文档" });
+  expect(b.log().slice(n)).toEqual(["「页面」还没开始：hel 连不上。它先排着，那台电脑回来就开始。", "「文档」还没开始：现在没有 AI agent 能接这个任务。它先排着，能开始了就会开始。"]);
+});

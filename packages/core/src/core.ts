@@ -178,6 +178,7 @@ import { identityIdFor, readMemIdentity } from "./mem-identity.ts";
 import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.ts";
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
+import { createSilentGo, silenceMay, wouldGo } from "./silent-go.ts";
 import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
 import { ownWordsOf, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
@@ -1109,7 +1110,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
       // throw here, so the runner never loses it (held for the next words, or for its computer) and
       // makes the card true when it can't carry on; the throw that still comes is only logged.
-      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, { cause: "answer" });
+      await runner.send(taskId, text, undefined, forwardFrom(r), undefined, undefined, r.by === "default" || r.by === "standin" ? { cause: "result", answer: true } : { cause: "answer" }); // D1254: nobody answered: its turn is not the person's
     },
   });
   // D815: 说一声就改: what the partner can set by talk, and the floor card's Go, through settings.set.
@@ -1592,7 +1593,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D360: groups of tasks that are one piece of work; the later members of a line are held here.
   // D426: the lines one message asked for; a held part that opens takes its lines with it.
   let asksRef: Asks | undefined;
-  const taskGroups = createTaskGroups({ dataDir, tasks, runner: () => runner, now: () => clock.now(), changed: () => onHandChanged(), opened: (taskId, bind, group) => taskSourcesRef?.handover?.opened(taskId, bind, group), heldOpened: (key, taskId) => asksRef?.heldOpened(key, taskId), heldFailed: (groupId, key, error, bind) => taskSourcesRef?.handover?.heldFailed(groupId, key, error, bind) });
+  const taskGroups = createTaskGroups({ dataDir, tasks, runner: () => runner, remoteOf: (p) => projectIdentities.of(p).remote, now: () => clock.now(), changed: () => onHandChanged(), opened: (taskId, bind, group) => taskSourcesRef?.handover?.opened(taskId, bind, group), heldOpened: (key, taskId) => asksRef?.heldOpened(key, taskId), heldDropped: (key) => asksRef?.heldDropped(key), heldFailed: (groupId, key, error, bind, held) => taskSourcesRef?.handover?.heldFailed(groupId, key, error, bind, held && { title: held.title, ...(held.device !== "local" && !workers.online().some((w) => w.deviceId === held.device) ? { away: computers.nameOf(held.device) ?? held.device } : {}) }) });
   log.subscribe((e) => taskGroups.onEvent(e));
   // D454: 移走 / Remove: finished cards and groups the person took off On hand.
   const onHandAway = createOnHandAway({ dataDir, now: () => clock.now(), groupOf: (id) => taskGroups.of(id)?.id, changed: () => onHandChanged() });
@@ -2513,6 +2514,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1222: the one door a question goes through before it reaches the person, and finishing reviewed pull requests.
   let askReadRef = opts.askRead;
   let askDoorRef: AskDoor | undefined;
+  const silentGo = createSilentGo({ log, ask: () => askReadRef }); // D1254
   let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
   let finishRef: PrFinish | undefined;
   // D1252: what the person or their own tasks hand to an Auto of theirs is taken by the Auto itself.
@@ -3035,14 +3037,31 @@ export function startCore(opts: CoreOptions = {}): Core {
   const api = { log, tasks, mcp, persona, dataDir, frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: async (id: string, body: Bodies["report"]) => {
     const t0 = Date.now();
     const end = t0 + ASK_READ_MS; // one budget for the whole report
+    for (const q of body.questions) delete q.askRead; // the home's to write, and nobody else's
+    // D1254: beside it, what silence would let go, for each question whose default would go by itself.
+    const alone = standing.asksFirst(id) ? [] : body.questions.filter((q) => wouldGo(q, body.look)).map((q) => ({ q, read: silentGo.begin({ taskId: id, question: q.text, does: q.default!, report: body.summary }) }));
     const ready = await readyGo.take(id, body, end); // D1120: one Auto's reviewed pull requests
     const rest = ready && !ready.left.length ? undefined : await askDoorRef?.take(id, ready ? { ...body, questions: ready.left } : body, end); // D1222
     const r = rest ? { said: [ready?.said, rest.said].filter(Boolean).join("\n"), left: rest.left } : ready;
+    await Promise.all((r ? r.left : body.questions).map(async (q) => {
+      // Its own reading and no other's. One that grew by what is new since it was last asked is another object, and
+      // still has the read of its own that the door wrote on both.
+      const its = alone.filter((x) => x.q === q || (!!q.askRead && x.q.askRead === q.askRead));
+      const askRead = its.length === 1 ? await its[0]!.read(q.askRead) : undefined;
+      if (askRead) q.askRead = askRead;
+    }));
     // Its agent may have given up on the call by now (a push of Ducter's that took long): it hears the answer as a message too.
     const h = tasks.get(id)?.harness;
     if (r?.said && Date.now() - t0 > (opts.askCallMs ?? (h ? MCP_CALL_WAIT[h as HarnessId]?.value : undefined) ?? 50_000)) void runner?.send(id, r.said, "queue", "ducter", undefined, undefined, { cause: "result" }).catch((err: Error) => console.warn(`[asks] ${id}: ${err.message}`));
     return r;
-  }, owedWords: (id: string) => askDoorRef?.owed(id), beforeAsking: async (a) => askDoorRef?.partner(a), goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
+  }, owedWords: (id: string) => askDoorRef?.owed(id), beforeAsking: async (a) => {
+    const read = a.reversible && !standing.asksFirst() && wouldGo({ id: "-", text: a.question, default: a.goLabel, blocking: true, reversible: true }) ? silentGo.begin({ question: a.question, does: a.goLabel }) : undefined;
+    const r = await askDoorRef?.partner(a);
+    if (r && "said" in r) return r;
+    const askRead = (await read?.(r?.askRead)) ?? r?.askRead;
+    const b = askRead ? (log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as Bodies["ask_read"]).id === askRead)?.body as Bodies["ask_read"] | undefined) : undefined;
+    return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
+  }, goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's
   api.taskAgentCheck = taskAgentCheck; // D763 phase 2: partner tools name installed & consented ACP agents
@@ -4751,7 +4770,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     onHandovers: (id, items) => void handovers.fromWorker(id, items).catch(() => undefined),
     // D227: a worker back after its Ducter restarted: an agent update it no longer runs died with it.
     // Its own Ducter's update is judged by the version it came back on, outcome said or not (D167).
-    onHello: (id, name, hello, o) => (lendRef?.hello(id), updatesRef?.reconnected(id, name, hello.version, { restarted: o.restarted }), agentsRef?.reconnected(id, name, { restarted: o.restarted, running: Array.isArray(hello.agentUpdates) ? hello.agentUpdates : [], harnesses: (hello.harnesses ?? []).map((h) => ({ id: h.id, ...(h.version ? { version: h.version } : {}) })) })),
+    // D1250: a task held for that computer that couldn't start there is tried again.
+    onHello: (id, name, hello, o) => (lendRef?.hello(id), setTimeout(() => void taskGroups.pump(), 0), updatesRef?.reconnected(id, name, hello.version, { restarted: o.restarted }), agentsRef?.reconnected(id, name, { restarted: o.restarted, running: Array.isArray(hello.agentUpdates) ? hello.agentUpdates : [], harnesses: (hello.harnesses ?? []).map((h) => ({ id: h.id, ...(h.version ? { version: h.version } : {}) })) })),
     // A disconnected (revoked) worker still resolves, as a link that is never online: its tasks
     // show 连不上 / Can't reach and new ones are refused, instead of silently running here.
     find: (d) => {

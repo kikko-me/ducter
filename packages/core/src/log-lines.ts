@@ -26,6 +26,16 @@ const SCHEMA: Record<string, string> = {
 };
 /** Read as `events` is. */
 export const FROM_LINES = `(SELECT seq, ts, persona, stream, origin, 'task_event' AS kind, body, supersedes FROM task_lines)`;
+/**
+ * D1258: what the person typed into a task themselves, in the Log's own spelling. A few hundred lines among a million
+ * events: the read before a question wants the latest of all tasks at once, and looking for them among the agents'
+ * steps was a walk of the whole Log. An index of the kept lines (55 MB on a big Log, not 3 GB) is made in a moment.
+ */
+export const TYPED_TEXT = '"from":"user"';
+const TYPED = `instr(body, '${TYPED_TEXT}') > 0`;
+const TYPED_INDEX = `CREATE INDEX task_lines_typed ON task_lines(seq) WHERE ${TYPED}`;
+/** The same, of the typed lines alone. */
+export const FROM_TYPED = `(SELECT seq, ts, persona, stream, origin, 'task_event' AS kind, body, supersedes FROM task_lines INDEXED BY task_lines_typed WHERE ${TYPED})`;
 /** How many of the newest lines are checked against the events when the Log is opened. */
 const LOOK = 200;
 
@@ -34,6 +44,8 @@ export interface TaskLines {
   read<T>(read: () => T): T | undefined;
   /** It is whole now. By the time of the next statement another program may have changed that: `read` is for reading. */
   whole(): boolean;
+  /** The typed lines have their index: asked inside `read`. */
+  typed(): boolean;
   /** One step of filling it, about `ms` long. True: there is more to do. */
   fill(ms?: number): boolean;
 }
@@ -48,12 +60,14 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
   const schemaNow = () => (db.query("PRAGMA schema_version").get() as { schema_version: number }).schema_version;
   let looked: number | undefined; // the schema last compared
   let meant = false;
+  let typed = false;
   /** Its tables and triggers are the ones this version makes. Compared again only when somebody changed the schema. */
   const ours = (): boolean => {
     const v = schemaNow();
     if (v !== looked) {
       const now = new Map((db.query("SELECT name, sql FROM sqlite_master WHERE name LIKE 'task_lines%'").all() as { name: string; sql: string }[]).map((r) => [r.name, r.sql]));
       meant = Object.entries(SCHEMA).every(([name, sql]) => now.get(name) === sql);
+      typed = now.get("task_lines_typed") === TYPED_INDEX;
       looked = v;
     }
     return meant;
@@ -80,6 +94,12 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
         for (const sql of Object.values(SCHEMA)) db.exec(sql);
         db.exec("INSERT INTO task_lines_fill (one, left) SELECT 1, COALESCE(MAX(seq), 0) FROM events");
       }).immediate();
+    // Apart from the tables above: without it the lines are as right, so an older Log's are never made again for it.
+    if (home && ours() && !typed)
+      db.transaction(() => {
+        db.exec("DROP INDEX IF EXISTS task_lines_typed");
+        db.exec(TYPED_INDEX);
+      }).immediate();
   } catch (err) {
     console.warn(`[log] the tasks' own lines couldn't be kept together, so a start reads slower: ${(err as Error).message}`);
   }
@@ -97,6 +117,7 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
   let by = 200;
   return {
     whole,
+    typed: () => ours() && typed,
     read: <T>(read: () => T) => seen(read) as T | undefined,
     fill(ms = 25) {
       if (!home) return false;

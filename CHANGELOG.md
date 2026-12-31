@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.1.362 - 2026-12-31
+
+<!-- whats-new
+zh: 事情大小都一样，说一句就开工；说在做，就是真在做
+en: Big or small, just say it. "Running" now means it really is
+-->
+
+**Big or small, work starts from ordinary words**
+
+- Say what you want the way you'd tell a person. One goal is one task, however large, and nothing has to be switched on or set up first.
+- When one thing has to wait for another, say so: the later one is lined up, and starts by itself when the first is done. You can add to it, start it early or drop it while it waits.
+
+**"It's running" is said only when it is**
+
+- Work that waits its turn is said to be lined up, not started.
+- When you ask for work and a question in one message, the answer to the question reaches you beside the work. Lines like "I'll tell you when it's done" no longer follow it.
+
+**A message of yours always gets something back**
+
+- If your partner wrote words that didn't come through, you now see them as written. If it wrote none, Ducter says so, and you can ask again.
+
+## 0.1.361 - 2026-12-31
+
+<!-- whats-new
+zh: 部署、发送、退款这类事，不会再因为你没回就自己做。
+en: A deploy, a send or a refund no longer goes ahead because you didn't answer.
+-->
+
+**Silence is a Go only when the question was read**
+
+- A card with a default goes ahead by itself only after Ducter has read it and found nothing that reaches beyond your own work. A deploy, a restart of a server, a refund, a post or a message to everybody waits for you, however long that takes.
+- This holds wherever a question can be answered by its default: on the card, in a thread, from another task or by your partner. A few more cards may wait for you than before.
+
+**Whether to ask you is worked out sooner**
+
+- Before a question reaches you, Ducter looks at what you already said about it. Finding your words took long enough on a home with a long history that the look often ran out of time. It now takes well under a second, so far more questions are read before they reach you.
+
+## 0.1.360 - 2026-12-31
+
+<!-- whats-new
+zh: 你起过名的分组，不会再自己散开了
+en: Groups you named no longer fall apart in Tasks
+-->
+
+**A group you made or named keeps its heading**
+- In Tasks, on the phone, the web and the Mac, the heading stays while anything under it is still open. It used to vanish
+  once only one of its tasks had a row of its own, and its work was scattered among the rest.
+- Reviews and tests are counted on the group's last line. Press it to see them.
+- They no longer take a task's place in the group, so new work isn't left out because of them.
+- When a group can't hold that many tasks, Ducter says so. Before, the extra ones were left out in silence.
+
 ## 0.1.359 - 2026-12-31
 
 <!-- whats-new

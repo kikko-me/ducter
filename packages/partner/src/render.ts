@@ -429,7 +429,7 @@ export function followsLine(f: Follows): string {
   // D581: a follow-up's line said the task ("I'll pass it to the running HawDB task"), echoing this line's "task ckpt".
   const say = "; a follow-up's line says the change itself, never the task";
   if (state === "still working" || state === "waiting for the user") return `${head}${say})`;
-  return `${head}. More of that work goes there with task_send, even done; separate work, or a new one asked for: task_open${say})`;
+  return `${head}. More of that work goes there with task_send, even done; anything else, even in the same repo, or a new one asked for: task_open${say})`;
 }
 
 /** D236: who said the message a reply answers, and what it was, as the head of the user's line. */
@@ -753,7 +753,9 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
     case "decision_resolved": {
       const b = e.body as Bodies["decision_resolved"];
       const d = ctx.decision(b.decisionId);
-      const by = b.by === "default" ? " by default" : "";
+      // D1254: a default is nobody's yes, and says so wherever it is told.
+      const by = b.by === "default" ? " by default, no answer came" : "";
+      const nobody = b.by === "default" && b.option === "go" ? " Nobody confirmed it: it covers only that, is no permission of the user's for anything further, and is never told as their yes." : "";
       // D659 (#257): a staged connection write is never a plain ask. Its answer only starts
       // Ducter's own run; the outcome is the [write ...] line that wakes you.
       const w = b.write ?? d?.write ?? (d?.taskId ? undefined : ctx.staged?.(b.decisionId));
@@ -804,17 +806,19 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         // The partner's own ask: the answer is for us to act on now.
         const what = b.option === "go" ? `: go ahead with "${d.goLabel}"` : b.option === "hold" ? ": wait, don't start it" : "";
         // D1007: answered for the user by their stand-in, from words they already said; they may take it back.
-        if (b.by === "standin") return `[your question answered for the user by their stand-in, from their own words "${clip(b.standin?.quote ?? "", 200)}"] "${d.question}" · answer: ${b.text ?? ""}. Act on it as their answer; don't ask them again. They can take it back.`;
+        // D1254: with no words of theirs behind it, it was a default.
+        if (b.by === "standin" && !b.standin?.quote?.trim()) return `[no answer came to your question; their stand-in took a default] "${d.question}" · taken: ${b.text ?? ""}. Act on it for this question alone. Nobody confirmed it: it is no permission of the user's for anything further, and is never told as their yes. They can take it back.`;
+        if (b.by === "standin") return `[your question answered for the user by their stand-in, from their own words "${clip(b.standin?.quote ?? "", 200)}"] "${d.question}" · answer: ${b.text ?? ""}. Act on it as the answer to this question alone; it is no permission of theirs for anything further. Don't ask it again. They can take it back.`;
         // D1007: they took back the stand-in's answer and answered themselves.
         if (d.again) return `[your question answered by the user themselves: ${b.option}${by}] "${d.question}"${what}${b.text ? ` · user: ${b.text}` : ""}. This replaces the answer given for them earlier, which they took back: go by this one, undo what you did on the earlier one if you can, and say in one line what changed.`;
         // D1252: their words may take the hand-over it asked about, or say something else: the model reads which, and names it by id.
         const about = b.option === "reply" && d.askedOf?.length ? (ctx.handoffsAsked?.(d.askedOf) ?? []) : [];
         const tie = about.length ? ` · It asked about ${about.map((x) => `${clip(x.item, 80)} (hand-off ${x.id})`).join(", ")}. Only if their words say to take that on: task_open with forMessage ${about[0]!.id}. If they say no, or ask for something else about it or not, never pass that id.` : "";
-        return `[your question answered: ${b.option}${by}] "${d.question}"${what}${b.text ? ` · user: ${b.text}` : ""}${tie}`;
+        return `[your question answered: ${b.option}${by}] "${d.question}"${what}${b.text ? ` · user: ${b.text}` : ""}${nobody}${tie}`;
       }
       const about = d ? ` (task ${d.taskId}: "${d.question}")` : ` (decision ${b.decisionId})`;
       const fwd = b.option === "hold" ? " (the task keeps waiting)" : " (already forwarded to the task)";
-      return `[decision resolved: ${b.option}${by}]${about}${b.text ? ` ${b.text}` : ""}${fwd}`;
+      return `[decision resolved: ${b.option}${by}]${about}${b.text ? ` ${b.text}` : ""}${fwd}${nobody}`;
     }
     case "connection_call": {
       const c = e.body as Bodies["connection_call"];
@@ -1333,7 +1337,7 @@ export function renderHistoryLine(e: LogEvent, ctx: RenderCtx): string | null {
       if (b.by === "ended") return `[${t} question closed: no longer needed (what it asked about ended)]${d ? ` "${clip(d.question, 120)}"` : ""}`;
       // D499: Ducter said Go for them, under what they said.
       if (b.by === "said") return `[${t} went ahead for the user, on their word "${clip(b.said ?? "", 120)}"]${d ? ` "${clip(d.question, 120)}"` : ""}`;
-      return `[${t} decision resolved: ${b.option}${b.by === "default" ? " by default" : ""}]${d ? ` "${clip(d.question, 120)}"` : ""}${b.text ? ` ${clip(b.text, 300)}` : ""}`;
+      return `[${t} decision resolved: ${b.option}${b.by === "default" ? " by default, no answer came" : b.by === "standin" ? " by the stand-in, not the user" : ""}]${d ? ` "${clip(d.question, 120)}"` : ""}${b.text ? ` ${clip(b.text, 300)}` : ""}`;
     }
     case "bridge_msg": {
       const b = e.body as Bodies["bridge_msg"];
