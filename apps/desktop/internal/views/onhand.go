@@ -691,6 +691,7 @@ func (a *App) needsCard(c *ui.Context, task *store.Task) {
 		}
 		if d != nil {
 			a.askFiles(c, d, "conv") // D640 (#254): what came with the question
+			a.wroteUnder(c, d)       // D1265
 			a.goesOutBox(c, d)       // D1134: who it goes to and its exact words
 			a.todoAskBody(c, d)      // D341: the comment as it goes out, or the to-do's chip
 			a.whereLines(c, d)
@@ -995,6 +996,7 @@ func (a *App) partnerDecisionCard(c *ui.Context, d *store.DecisionState) {
 		}
 		a.askWords(c, d, a.questionOf(d), 4)
 		a.askFiles(c, d, "conv") // D640 (#254): what came with the question
+		a.wroteUnder(c, d)       // D1265
 		if d.RoutineID != "" {
 			a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)
 		}

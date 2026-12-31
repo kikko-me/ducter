@@ -650,11 +650,13 @@ export function createHandoffs(o: {
     if (e.kind !== "owned_news") return;
     const b = e.body as Bodies["owned_news"];
     if (!b?.pr) return;
+    const before = prState.get(b.pr.toLowerCase())?.state;
     prState.set(b.pr.toLowerCase(), { state: b.seen?.state, ...(b.seen?.letGo ? { letGo: true } : {}) });
     if (b.seen?.state === "merged" || b.seen?.state === "closed") {
       settleAll();
       // A merged PR is the usual way an issue closes; the issue's own state is still the guard.
-      if (b.seen.state === "merged" && o.issueState) void settleIssues(b.pr.split("#")[0]);
+      // D1270: once per merge, however often it is written: each time asked GitHub about every open hand-off there.
+      if (b.seen.state === "merged" && before !== "merged" && o.issueState) void settleIssues(b.pr.split("#")[0]);
     }
   });
   settleAll();
@@ -663,7 +665,13 @@ export function createHandoffs(o: {
   log.subscribe((e) => {
     if (backfilling || e.kind !== "bridge_msg") return;
     const b = e.body as Bodies["bridge_msg"];
-    if (b.direction !== "out" || !b.helper || !b.inReplyTo || !b.taskId || b.state !== "sent" || b.by === "task") return;
+    // D1265: whether the end of it reached the one that gave it, as its own letter stands.
+    if (b.direction === "out" && b.handoff) {
+      const h = byId.get(b.handoff);
+      const answer = b.state === "sent" ? undefined : b.state === "failed" ? "failed" : b.state === "waiting" || b.state === "sending" ? "waiting" : "unconfirmed";
+      if (h && h.answer !== answer) put({ ...h, answer });
+    }
+    if (b.direction !== "out" || !b.helper || !b.inReplyTo || !b.taskId || !["sent", "waiting", "unknown"].includes(b.state ?? "") || b.by === "task") return; // D1265: taken is taken, its letter on the way or not
     api.claim(b.inReplyTo, b.taskId, e.ts);
   });
   return api;

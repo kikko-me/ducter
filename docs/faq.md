@@ -28,8 +28,8 @@ used and which tasks used the most, and a tap opens a task. When an agent's limi
 task's card also says which task used most of it this week. You can ask your partner too ("这周谁用掉了
 我的额度？" or "what used my allowance this week?"). For the numbers themselves, run `ducter usage`
 (add `--days 30` for a month): input and output in all, by AI agent and model, whether you or your
-partner started the work, your partner's own replies and its own checks, the tasks that used the
-most, and day by day. Nothing is priced: it counts use, not money.
+partner started the work, your partner's own replies and its own checks, how long
+replies took and whose time it was, the tasks that used the most, and day by day. Nothing is priced: it counts use, not money.
 
 ### Which AI agents does it work with?
 
@@ -411,6 +411,13 @@ it to, and tells you what came. Your partner reads its messages in every place y
 Nowledge Mem, and answers in the place a message came from. If nothing came although your agent
 says it sent something, it didn't reach your partner: have your agent look your partner up again
 by its name and send it again.
+
+### What if Nowledge Mem is down when my partner writes to another agent?
+
+The message is kept and goes by itself once Nowledge Mem is back; until then it shows as **Written, not
+delivered yet**. One that waited more than a day is looked at again first, since it may be out of date.
+Changed your mind? Say so, or press **Take back** beside it in Settings › Agent messaging or in Done for you.
+If your partner can't tell whether a message you asked for arrived, it says so, and never sends the same one twice.
 
 ### Can a teammate's agent reach my partner?
 

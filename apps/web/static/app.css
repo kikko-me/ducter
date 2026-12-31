@@ -10455,7 +10455,6 @@ dl.call-summary dd { margin: 0; }
 .pr-chip .pr-n { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pr-chip .pr-w { font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pr-chip .pr-w.done { color: var(--done-ink); }
-.pr-chip .pr-w.bad { color: var(--failed-ink); }
 .pr-chip .pr-more { font-size: var(--xs); font-weight: 700; color: var(--ink-muted); }
 @media (hover: hover), (any-hover: hover) {
   .pr-chip:hover { background: color-mix(in srgb, var(--surface-sunken) 70%, var(--ink) 6%); }
@@ -10489,11 +10488,14 @@ dl.call-summary dd { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   .info-pop { animation: none; }
 }
+/* On a phone the chip stands at the left, under the meta line: its panel opens to the right. */
+.head-pr .info-pop:not(.as-sheet) { right: auto; left: 0; }
 .info-pop.as-sheet { z-index: 60; }
 .info-rows { margin: 0; display: flex; flex-direction: column; }
 .info-row { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: baseline; padding: 9px 8px; }
 .info-row + .info-row { border-top: 1px solid var(--line-soft); }
 .info-pop:focus { outline: none; }
+.info-row dt .info-mk { width: 16px; height: 16px; flex: none; }
 .info-row dt { display: flex; align-items: center; gap: 7px; font-size: var(--xs); font-weight: 700; color: var(--ink-muted); }
 .info-row dd { margin: 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: var(--sm); color: var(--ink); }
 .info-row code { font-family: var(--mono); font-size: var(--xs); overflow-wrap: anywhere; color: var(--ink); user-select: text; }
@@ -15201,6 +15203,7 @@ button.chip-file {
 .chat-row > :last-child:is(.btn.text, .danger-text),
 .chat-row > .g-acts > :last-child:is(.btn.text, .danger-text),
 .chat-head > :last-child:is(.btn.text, .danger-text),
+.ex-kept > :last-child:is(.btn.text),
 .chat-foot > .g-acts > .ask-in-place:last-child > :last-child:is(.btn.text, .danger-text) {
   margin-right: calc(-1 * var(--end-pad));
 }
@@ -16453,6 +16456,9 @@ svg .wave.w2.on {
    so its box is not clipped. */
 .top .who .name::before { inset: -13px -10px 0 -8px; }
 .top .who button.sum { overflow: visible; }
+/* D1274: so its words end themselves, in … before the next button, never running under it. */
+.top .who .sum .sum-words,
+.top .who .sum .facts > span { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .top .who button.sum::before { inset: 0 -10px -13px -8px; }
 @media (pointer: coarse) {
   .top .who button.sum::before { bottom: -25px; }
@@ -22523,6 +22529,16 @@ html[data-text-size="large"] .brand-mark > svg {
   font-weight: 500;
   color: var(--ink-muted);
   white-space: nowrap;
+}
+/* D1265: a letter that waits: its row, and 撤回 / Take back at the edge where the time stands. */
+.ex-kept {
+  display: flex;
+  align-items: center;
+  padding-right: var(--set-in, var(--s4));
+}
+.ex-kept > .ex-item {
+  flex: 1;
+  min-width: 0;
 }
 .ex-item small.tone-needs {
   color: var(--needs-ink);
@@ -30841,7 +30857,6 @@ button.sb-name:hover {
 .tr-facts > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ochip b { font-weight: 700; }
 .ochip .done { color: var(--done-ink); }
-.ochip .bad { color: var(--failed-ink); }
 .ochip span { font-weight: 500; }
 /* What the person can do: under the words on a narrow row, a thumb tall on a phone. */
 .tr-acts {

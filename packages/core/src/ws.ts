@@ -128,7 +128,7 @@ export interface WsData {
 // D988: a checkpoint changes what an Auto's round at work says it is doing now.
 /** D1159: the way on from a task put down. */
 const PUT_BACK: RefusalWay[] = [{ do: "act", action: "undrop" }];
-const ON_HAND_KINDS = new Set<string>([...PROJECTED_KINDS, "phone_call", "checkpoint"]);
+const ON_HAND_KINDS = new Set<string>([...PROJECTED_KINDS, "phone_call", "checkpoint", "next_step"]);
 /** D284: frames longer than this go gzipped to a client that asked (hello.gzip). */
 const GZIP_MIN = 16 * 1024;
 const REDACTED = new Set<string>(["events", "channel_history", "task_history", "task_index", "on_hand", "on_hand_change", "task_new_result", "action_result"]);
@@ -972,7 +972,7 @@ export function createWsHandler(deps: WsDeps) {
   const setActivity = (a: PartnerActivity | null, persona: string = DEFAULT_PARTNER) => {
     const was = activities.get(persona) ?? null;
     if (a === null && was === null) return;
-    if (a && was && a.step === was.step && a.since === was.since) return;
+    if (a && was && a.step === was.step && a.since === was.since && a.saying === was.saying) return;
     if (a) activities.set(persona, a);
     else activities.delete(persona);
     for (const ws of sockets) {
@@ -3648,6 +3648,13 @@ export function createWsHandler(deps: WsDeps) {
           const page = deps.past!.keeps!.page(keep.keepId);
           send(ws, { t: "keep_result", id: keep.keepId, ...(page ? { keep: page } : {}) });
         }
+        return;
+      }
+      case "letter_take_back": {
+        const id = String(f.id ?? "").slice(0, 64);
+        // Refused: it isn't waiting any more, and its row says what became of it.
+        const ok = !!deps.core.letters?.takeBack(id);
+        send(ws, { t: "action_result", taskId: id, action: "take_back", ok, ...(f.clientId ? { clientId: f.clientId } : {}) });
         return;
       }
       case "handoff_withdraw": {

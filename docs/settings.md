@@ -692,8 +692,8 @@ computer hears its answers through Ducter, so you never choose which computer re
 and what came of it, in your partner's words: **It wrote; I opened the task "…"**, **It wrote; I
 answered: …**, **It wrote; waiting for your call**, **I asked for you; waiting for its answer**, and
 so on. Tap one to open its task, or the conversation. A message your partner sent that hasn't
-plainly gone says so where the time would be: **Sending**, **Checking it went**, **Couldn't confirm
-it went** or **Didn't go**. Before any agent has come, your partner says so and shows two short
+plainly gone says so where the time would be: **Sending**, **Checking it went**, **Not
+confirmed** or **Didn't go**. Before any agent has come, your partner says so and shows two short
 examples, one each way, each with a small copy button.
 
 Each thread's head names the agent and what it may ask. **Who may ask me what** says the rules:

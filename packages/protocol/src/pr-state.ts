@@ -16,6 +16,9 @@ export interface TaskPR {
   /** When this was last read. */
   at: string;
   standing?: OwnedStanding;
+  /** D1260: its checks failed, and what is set to go on with it (core's checks-next.ts): again, one that had failed
+   *  runs once more; look, its task comes back to it by itself. Absent: neither, or an older home. */
+  next?: "again" | "look";
   /** D602: the task let it go (a duplicate, not needed, or the task was ended): it no longer holds
    *  the task open, and it is not watched again. */
   letGo?: PrLetGo;

@@ -118,3 +118,18 @@ test("another agent's request can't pass for the person's words, and a list of a
   expect(m.words.map((x) => x.text)).toEqual([ASK]);
   expect((w.fr.opened[0] as { marked?: true }).marked).toBe(true);
 });
+
+// D1262: what lives on in a fresh start is read for keys of any shape; what goes to a task is not, or the job couldn't be done.
+test("a key of no known format pasted for a task reaches it, that turn and when a later one names the words", async () => {
+  const key = `${Array.from({ length: 32 }, (_, i) => "0123456789abcdef"[(i * 7 + 3) % 16]).join("")}.${["Qz7", "mK2", "vX9", "tR4", "bL"].join("")}`;
+  const w = setup(async (call, n) => {
+    if (n === 0) await call("task_open", { title: "接上天气", place: PLACE, facts: [`Their key: ${key}`] });
+    if (n === 1) await call("task_open", { title: "再开一个", place: PLACE, earlier: ["用这个密钥"] });
+  });
+  await w.user(`用这个密钥接上天气服务：${key}`);
+  expect(w.fr.sessions[0]!.inputs[0]).toContain(key);
+  expect(readMarks(w.fr.opened[0]!.brief)!.words[0]!.text).toContain(key);
+  expect(readMarks(w.fr.opened[0]!.brief)!.note).toContain(key);
+  await w.user("照刚才的再做一个");
+  expect(readMarks(w.fr.opened[1]!.brief)!.words[0]!.text).toContain(key);
+});

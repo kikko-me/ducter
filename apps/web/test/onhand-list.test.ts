@@ -100,12 +100,12 @@ describe("D662: the list's rows and columns", () => {
     }
   });
 
-  test("the sentence is where a task on its way stands; at work with nothing to say, the mark says it alone", async () => {
+  test("the sentence is where a task on its way stands; at work with nothing new to say, its last report does (D1260)", async () => {
     const { tasks } = await board();
     const { rowSays } = await import("../src/row-says.ts");
     const says = (id: string) => rowSays(tasks.find((x) => x.id === id)!, { room: "list" });
     expect(says("t1")).toMatchObject({ sentence: "在连接器设置里换掉旧的 CLI 调用。", ink: "" });
-    expect(says("t2")).toMatchObject({ mark: "working", sentence: "" });
+    expect(says("t2")).toMatchObject({ mark: "working", sentence: "在跑 lcov 和 e2e，还剩一项检查。", ink: "muted" });
   });
 
   test("filters: state, project, computer, agent; Find narrows by words", async () => {

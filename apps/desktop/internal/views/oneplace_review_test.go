@@ -12,7 +12,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
 
-// A tool's step is no sentence for a row: the task's own last words are, or nothing.
+// A tool's step is no sentence for a row: the task's own last words are, else that there are none yet (D1260).
 func TestRowAtWorkSaysItsOwnWords(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		app, _, _ := listApp(t, lang, false)
@@ -25,7 +25,7 @@ func TestRowAtWorkSaysItsOwnWords(t *testing.T) {
 				continue
 			}
 			n++
-			if s := app.rowSays(x, rowCtx{room: roomBoard}); s.sentence != "" {
+			if s := app.rowSays(x, rowCtx{room: roomBoard}); s.sentence != app.unsaid(x, s.mark) || s.tone != "muted" {
 				t.Errorf("%s: %q has only run tools and says %q", lang, x.Title(), s.sentence)
 			}
 		}

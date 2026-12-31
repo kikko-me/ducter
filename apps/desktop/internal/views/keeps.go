@@ -404,7 +404,7 @@ func (a *App) keepItemWords(x protocol.KeepItem) (string, ui.Color) {
 	case x.At == "you":
 		return a.L.T("keep.item.you"), t.NeedsYou.Ink
 	case x.Said != nil:
-		return a.prPhaseWords(*x.Said, ""), t.Working.Ink
+		return a.prStandsWords(*x.Said, "", x.PR), t.Working.Ink
 	case x.Run != nil:
 		return a.keepRunWords(x.Run)
 	case x.At == "work":
@@ -739,6 +739,9 @@ func (a *App) keepHandoffRow(c *ui.Context, k *protocol.KeepPage, h protocol.Han
 				if why != "" {
 					words, _ := clipText(autospace(why), 240)
 					uiText(c.Key("st"), keepWords(words)).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(a.leading(1.5))
+				}
+				if h.Answer != "" { // D1265: its end hasn't reached the one that gave it
+					uiText(c.Key("answer"), keepWords(autospace(a.L.T("keep.handoff.answer."+h.Answer, h.Sender)))).FontSize(t.SM).TextColor(t.InkSoft).LineHeight(a.leading(1.5))
 				}
 			}
 		})

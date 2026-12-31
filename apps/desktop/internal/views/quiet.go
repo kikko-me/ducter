@@ -533,6 +533,9 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 		a.keepAsker(c, d, false)
 		a.partnerAskWords(c, d.DecisionID, words, askKind(d)) // D599: its links and codes real; D642: its kind mark
 		a.askFiles(c, d, "conv")                              // D640 (#254): what came with the question
+		if a.wroteLine(d.Wrote, a.Now()) != "" && openAsk(d) {
+			a.underBubble(c, func() { a.wroteUnder(c, d) }) // D1265
+		}
 		// D437: what another AI still found in what this Go sends.
 		if d.Look != nil && openAsk(d) {
 			a.underBubble(c, func() { a.lookLine(c, "ask:"+d.DecisionID, d.Look.Left) })
@@ -833,6 +836,9 @@ func (a *App) presenceNow(c *ui.Context) (step string, el time.Duration, line, s
 	line = a.L.T(key)
 	if arg != "" {
 		line = a.L.T(key, arg)
+	}
+	if act := a.S.Activity; act != nil && act.Saying != "" {
+		line = act.Saying // D1274: what it just said it will do, until its message is here
 	}
 	if sub != "" {
 		sub = a.L.T(sub)

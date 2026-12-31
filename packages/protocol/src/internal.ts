@@ -160,6 +160,8 @@ export interface McpHub {
   register(role: "partner" | "task", name: string, description: string, inputSchema: object | (() => object), handler: ToolHandler): void;
   // Listed only while `visible` holds (checked on each tools/list); D205: Bridge's tools while it is on.
   registerWhen?(role: "partner" | "task", name: string, description: string, inputSchema: object | (() => object), handler: ToolHandler, visible: (ctx: { role: "partner" | "task"; taskId?: string; persona?: string }) => boolean): void;
+  // D1262: every tool the partner is handed, as its agent reads them (to size a session by).
+  described?(role: "partner"): string;
   // MCP server config to inject into a harness session for this role. gen: the task's session
   // generation (D778 fencing), minted into the token; absent for a task that never moved.
   configFor(role: "partner" | { taskId: string; gen?: number }): { name: string; url: string; headers: Record<string, string> };
@@ -197,6 +199,13 @@ export interface ImportSourcesPort {
 }
 
 export interface CoreApi {
+  /** D1265: mail to other agents that waits, set by the partner. False: it isn't waiting any more. */
+  letters?: { takeBack(opId: string): boolean };
+  setLetters?(p: { takeBack(opId: string): boolean }, persona?: string): void;
+  /** D1265: this letter is about to be handed to Mem (the Log's event says so): written down outside the Log first. */
+  letterGoing?: (opId: string, seq: number) => void;
+  /** D1265: letters under way at this event or before it may have gone since: this home was moved or put back from a copy. */
+  lettersBefore?: () => number | undefined;
   /** D1057: every client hears the home is stopping on purpose (a restart or an update). */
   goingAway?(): void;
   log: LogStore;
@@ -1031,6 +1040,8 @@ export interface MemWriteOutcome {
 
 /** What the partner reads of the settings, and how it lets the user forget a memory. */
 export interface SettingsApi {
+  /** D1264: Mem answers and is in trouble itself, as last seen. */
+  memTrouble?(): boolean;
   /** D1224 (#980): the next model Ducter would pick when the provider retired the one it picked; undefined: the person's own, or none left. */
   modelGone?(harness: string, model: string | undefined): string | undefined;
   get(): Settings;

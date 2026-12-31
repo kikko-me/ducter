@@ -13,9 +13,11 @@
 // A frozen digest is used from the next cut on (a fresh session's projection). The live session
 // is never edited: what changed since the cut is in its own transcript already.
 import type { LogEvent } from "../../../protocol/src/index.ts";
-import type { LogStore, SpineAttempt, SpineRecord, SpineStore } from "../../../protocol/src/internal.ts";
+import type { LogStore, SpineAttempt, SpineRecord, SpineStore, TaskRegistry } from "../../../protocol/src/internal.ts";
+import { clearDeep, clearEvent } from "../kept.ts";
 import { audit, repair } from "./audit.ts";
 import { computeLedger, renderDigest, renderLedger, rollUp, type AnyDigest, type EpochDigest, type Ledger, type SegmentDigest } from "./digest.ts";
+import { factsOf, standing, type StoodLedger } from "./standing.ts";
 import { chooseCut, DEFAULT_CUT, estTokens, salientIdentifiers, SPINE_KINDS, type CutOptions, type Unit } from "./segment.ts";
 import { assemble, mechanicalRaw, parseDigest, type DigestWriter, type WriterInput } from "./writer.ts";
 
@@ -38,6 +40,10 @@ export interface SpineOptions {
    * the partner started a fresh session on every turn (live, hel 2026-12-14: 35 a day).
    */
   earlierCap?: () => number;
+  /** D1262: the tasks as they stand now: what a digest left open about one ends with it. */
+  tasks?: Pick<TaskRegistry, "get">;
+  /** D1262: a line the person pinned, or one a rule was kept from: never left out of the ledger. */
+  rule?: (seq: number) => boolean;
   maxInfraFailures?: number; // writer errors on one segment before a mechanical index (default 4)
   retryMs?: number; // after a writer error, wait this long before trying again (default 10 min)
   onError?: (err: unknown) => void;
@@ -58,9 +64,13 @@ export interface Spine {
   poke(): Promise<void>;
   /** The frozen digests the projection uses: epochs, then the segments no epoch absorbed. */
   digests(): AnyDigest[];
+  /** What the digests left open and what they decided, as it stands now (D1262). */
   ledger(): Ledger;
-  /** The spine as a fresh session reads it, before `beforeSeq` (the turn's own events excluded). */
-  view(beforeSeq?: number): SpineView;
+  /**
+   * The spine as a fresh session reads it, before `beforeSeq` (the turn's own events excluded).
+   * `room`: D1262, what each part may take of the start, in tokens; `rest` says it once the window is known.
+   */
+  view(beforeSeq?: number, room?: { window: number; rest: (window: LogEvent[], must: number) => { ledger: number; earlier: number } }): SpineView;
   idle(): Promise<void>;
   close(): void;
   readonly stats: { written: number; degraded: number; repaired: number; rewrites: number; infraFailures: number };
@@ -82,13 +92,25 @@ export function createSpine(o: SpineOptions): Spine {
   let retryAt = 0;
   const stats = { written: 0, degraded: 0, repaired: 0, rewrites: 0, infraFailures: 0 };
 
-  const asDigest = (r: SpineRecord): AnyDigest => ({ kind: r.kind, ...(r.body as SegmentDigest & EpochDigest) }) as AnyDigest;
+  // D1262: a digest frozen before a key's shape was known is cleaned as it is read; one frozen record reads the same every time.
+  const cleared = new Map<string, SpineRecord["body"]>();
+  const asDigest = (r: SpineRecord): AnyDigest => {
+    const key = `${r.id} ${r.createdAt}`;
+    let body = cleared.get(key);
+    if (!body) cleared.set(key, (body = clearDeep(r.body)));
+    return { kind: r.kind, ...(body as SegmentDigest & EpochDigest) } as AnyDigest;
+  };
   const all = () => o.store.list().map(asDigest);
   /** Epochs, then the segments no epoch covers, oldest first. */
   const active = (ds = all()): AnyDigest[] => {
     const epochs = ds.filter((d) => d.kind === "epoch");
     const covered = (d: AnyDigest) => epochs.some((e) => d.from >= e.from && d.to <= e.to);
     return ds.filter((d) => d.kind === "epoch" || !covered(d)).sort((a, b) => a.from - b.from || (a.kind === "epoch" ? -1 : 1));
+  };
+  const standsNow = (ds: AnyDigest[]): StoodLedger => {
+    const l = computeLedger(ds);
+    if (!o.tasks) return { open: l.open.map((item) => ({ item, keep: false })), inForce: l.inForce.map((item) => ({ item, keep: false })) };
+    return standing(l, factsOf({ log: o.log, tasks: o.tasks, ...(o.rule ? { rule: o.rule } : {}) }, l));
   };
   const lastTo = (ds: AnyDigest[]) => ds.reduce((m, d) => Math.max(m, d.to), 0);
   const usedIds = (ds: AnyDigest[]) => {
@@ -114,7 +136,7 @@ export function createSpine(o: SpineOptions): Spine {
     const l = o.line(e);
     if (l === null) return null;
     const line = `#${e.seq} ${l}`;
-    return { e, line, tokens: estTokens(line) };
+    return { e: clearEvent(e), line, tokens: estTokens(line) };
   };
   const unitsAfter = (seq: number, beforeSeq?: number): Unit[] => {
     const out: Unit[] = [];
@@ -146,13 +168,15 @@ export function createSpine(o: SpineOptions): Spine {
 
   async function writeOne(c: { from: number; to: number; units: Unit[] }, ds: AnyDigest[]): Promise<"frozen" | "stop"> {
     const id = nextId(ds, "segment");
-    const led = computeLedger(active(ds));
+    // D1262: only what still stands: a short true list is one the writer can close from.
+    const stood = standsNow(active(ds));
+    const led: Ledger = { open: stood.open.map((x) => x.item), inForce: stood.inForce.map((x) => x.item) };
     const ids = usedIds(ds);
     const base: Omit<WriterInput, "feedback"> = { id, from: c.from, to: c.to, units: c.units, inForce: led.inForce, open: led.open, mustKeep: salientIdentifiers(c.units) };
     const ctx = { units: c.units, open: led.open, inForce: led.inForce, mustKeep: base.mustKeep, capTokens: o.capTokens, usedO: ids.o, knownIds: ds.flatMap((x) => [...x.decisions.map((k) => k.id), ...x.opened.map((k) => k.id)]) };
     const attempt = (a: Omit<SpineAttempt, "fromSeq" | "toSeq">) => o.store.attempt({ fromSeq: c.from, toSeq: c.to, ...a });
     const freeze = (d: SegmentDigest) => {
-      o.store.freeze({ id, kind: "segment", fromSeq: d.from, toSeq: d.to, body: d });
+      o.store.freeze({ id, kind: "segment", fromSeq: d.from, toSeq: d.to, body: clearDeep(d) });
       stats.written++;
       return "frozen" as const;
     };
@@ -218,7 +242,7 @@ export function createSpine(o: SpineOptions): Spine {
       const standalone = active(ds).filter((d): d is { kind: "segment" } & SegmentDigest => d.kind === "segment");
       if (standalone.length <= epochAfter) return;
       const e = rollUp(nextId(ds, "epoch"), standalone.slice(0, epochSize));
-      o.store.freeze({ id: e.id, kind: "epoch", fromSeq: e.from, toSeq: e.to, body: e });
+      o.store.freeze({ id: e.id, kind: "epoch", fromSeq: e.from, toSeq: e.to, body: clearDeep(e) });
     }
   }
 
@@ -247,8 +271,10 @@ export function createSpine(o: SpineOptions): Spine {
       return running;
     },
     digests: () => active(),
-    ledger: () => computeLedger(active()),
-    view(beforeSeq) {
+    ledger: () => ((l) => ({ open: l.open.map((x) => x.item), inForce: l.inForce.map((x) => x.item) }))(standsNow(active())),
+    view(beforeSeq, room) {
+      const hiTokens = Math.min(cut.hiTokens, room?.window ?? Infinity);
+      const loTokens = Math.min(cut.loTokens, hiTokens);
       const ds = active();
       const end = lastTo(ds);
       // The window: everything after the newest digest, at least loTokens (overlapping the
@@ -256,18 +282,22 @@ export function createSpine(o: SpineOptions): Spine {
       let tail = unitsAfter(end, beforeSeq);
       let size = tail.reduce((n, u) => n + u.tokens, 0);
       let gap: SpineView["gap"];
-      if (size > cut.hiTokens) {
+      if (size > hiTokens) {
         let acc = 0;
         let i = tail.length;
-        while (i > 0 && acc + tail[i - 1]!.tokens <= cut.hiTokens) acc += tail[--i]!.tokens;
-        // Never start the window on a partner line whose user message is cut away.
-        while (i < tail.length - 1 && tail[i]!.e.kind !== "user_msg") i++;
+        while (i > 0 && acc + tail[i - 1]!.tokens <= hiTokens) acc += tail[--i]!.tokens;
+        // Start on a message of the person's when that leaves half the window or more. Between two of theirs
+        // tasks can say more than a window holds, and going on to the next one would leave almost nothing (D1262).
+        let from = i;
+        let left = acc;
+        while (from < tail.length - 1 && tail[from]!.e.kind !== "user_msg") left -= tail[from++]!.tokens;
+        if (left * 2 >= acc) i = from;
         if (i > 0) gap = { from: tail[0]!.e.seq, to: tail[i - 1]!.e.seq };
         tail = tail.slice(i);
-      } else if (size < cut.loTokens && end > 0) {
+      } else if (size < loTokens && end > 0) {
         const before = o.log.read({ stream: "channel", kinds: [...SPINE_KINDS], beforeSeq: end + 1, limit: 400 });
         const extra: Unit[] = [];
-        for (let i = before.length - 1; i >= 0 && size < cut.loTokens; i--) {
+        for (let i = before.length - 1; i >= 0 && size < loTokens; i--) {
           const u = toUnit(before[i]!);
           if (!u) continue;
           extra.unshift(u);
@@ -281,10 +311,14 @@ export function createSpine(o: SpineOptions): Spine {
         if (first && first.seq < tail[0]!.e.seq) gap = { from: first.seq, to: tail[0]!.e.seq - 1 };
       }
       const when = (seq: number) => o.log.read({ fromSeq: seq, limit: 1 })[0]?.ts;
+      const window = tail.map((u) => u.e);
+      const stood = ds.length ? standsNow(ds) : undefined;
+      const must = stood ? estTokens(renderLedger(stood, when, 0)) : 0;
+      const rest = room?.rest(window, must);
       return {
-        earlier: renderEarlier(ds, o.earlierCap?.() ?? EARLIER_CAP),
-        ledger: ds.length ? renderLedger(computeLedger(ds), when) : "",
-        window: tail.map((u) => u.e),
+        earlier: renderEarlier(ds, rest?.earlier ?? o.earlierCap?.() ?? EARLIER_CAP, stood && new Set(stood.open.map((x) => x.item.id))),
+        ledger: stood ? renderLedger(stood, when, rest?.ledger) : "",
+        window,
         ...(gap ? { gap } : {}),
       };
     },
@@ -306,11 +340,11 @@ export const EARLIER_CAP = 24_000;
  * whole keeps its heading and topics, then its heading alone; the ones before that are one line of
  * their range and ids. Every part stays named.
  */
-export function renderEarlier(ds: AnyDigest[], cap: number): string {
+export function renderEarlier(ds: AnyDigest[], cap: number, open?: ReadonlySet<string>): string {
   const out: string[] = [];
   let used = 0;
   for (let i = ds.length - 1; i >= 0; i--) {
-    const full = renderDigest(ds[i]!);
+    const full = renderDigest(ds[i]!, open);
     const lines = full.split("\n");
     const head = lines[0]!;
     const topicsEnd = lines.findIndex((l, j) => j > 1 && /^[A-Z][^:]*:/.test(l) && !l.startsWith("- "));

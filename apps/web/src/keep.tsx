@@ -484,7 +484,7 @@ export const runWords = (r: KeepItemRun): { text: string; tone: "work" | "wait" 
   r.state === "resting" ? { text: t("keep.item.waits"), tone: "wait" } : r.state === "away" ? { text: r.computer ? t("keep.item.away", r.computer) : t("keep.item.awayHere"), tone: "wait" } : { text: t("keep.item.work"), tone: "work" };
 
 const itemWords = (x: KeepItem): { text: string; tone: "needs" | "ok" | "work" | "wait" | "" } =>
-  x.at === "ready" ? { text: t("keep.item.ready"), tone: "ok" } : x.at === "you" ? { text: x.yours || t("keep.item.you"), tone: "needs" } : x.said ? { text: prPhaseWords(x.said), tone: "work" } : x.run ? runWords(x.run) : { text: t(`keep.item.${x.at}`), tone: x.at === "work" ? "work" : "" };
+  x.at === "ready" ? { text: t("keep.item.ready"), tone: "ok" } : x.at === "you" ? { text: x.yours || t("keep.item.you"), tone: "needs" } : x.said ? { text: prPhaseWords(x.said, undefined, x.pr), tone: "work" } : x.run ? runWords(x.run) : { text: t(`keep.item.${x.at}`), tone: x.at === "work" ? "work" : "" };
 
 /** D988: a held item's mark: a round moving is the pebble at work (D498), beating once
  *  when a step lands (keyed by its newest step) and dimmed once none has come for a while; resting on
@@ -896,7 +896,10 @@ function HandoffRow({ h, k }: { h: HandoffLine; k: KeepPage }) {
             {h.overCap && <span class="st">{noOrphan(t("keep.handoff.overCap", h.overCap))}</span>}
           </>
         ) : (
-          why && <span class="st">{why}</span>
+          <>
+            {why && <span class="st">{why}</span>}
+            {h.answer && <span class="st">{noOrphan(t(`keep.handoff.answer.${h.answer}`, h.sender))}</span>}
+          </>
         )}
       </span>
       <span class="acts">

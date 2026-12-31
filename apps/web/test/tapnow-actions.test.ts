@@ -13,6 +13,7 @@ const ACTION_FRAMES = [
   "keep_action",
   "handoff_take",
   "handoff_withdraw",
+  "letter_take_back",
   "ongoing_action",
   "routine_action",
   "waiter_action",

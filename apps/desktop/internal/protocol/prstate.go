@@ -9,6 +9,9 @@ type TaskPR struct {
 	State    string         `json:"state"`
 	At       string         `json:"at"`
 	Standing *OwnedStanding `json:"standing,omitempty"`
+	// Next (D1260): its checks failed, and what goes on with it by itself:
+	// again (one runs once more) or look (its task comes back to it).
+	Next string `json:"next,omitempty"`
 	// LetGo (D602): the task let it go (a duplicate, not needed, or the
 	// task was ended): it no longer holds the task open.
 	LetGo *PRLetGo `json:"letGo,omitempty"`
@@ -51,4 +54,5 @@ type OwnedChecks struct {
 	Passed  int      `json:"passed"`
 	Failed  []string `json:"failed"`
 	Pending []string `json:"pending"`
+	Again   []string `json:"again,omitempty"` // D1260: failed before, running once more
 }

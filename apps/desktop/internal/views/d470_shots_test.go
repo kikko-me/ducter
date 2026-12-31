@@ -75,4 +75,9 @@ func TestD470Shots(t *testing.T) {
 	for _, w := range []int{1280, 760} {
 		shoot("conv", w, 900)
 	}
+	h.app.OpenDid() // D1265: letters written, not confirmed and taken back, as Done for you says them
+	settle()
+	for _, w := range []int{1280, 760} {
+		shoot("did", w, 1100)
+	}
 }

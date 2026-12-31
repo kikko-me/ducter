@@ -96,14 +96,25 @@ type DidFinish struct {
 }
 
 // DidItem is one outward action.
+// DidPeer is the agent a message went to.
+type DidPeer struct {
+	Agent     string `json:"agent,omitempty"`
+	Host      string `json:"host,omitempty"`
+	Mine      bool   `json:"mine,omitempty"`
+	SelfNamed bool   `json:"selfNamed,omitempty"`
+	Role      string `json:"role,omitempty"`
+}
+
 type DidItem struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
 	Sub  string `json:"sub"`
 	At   string `json:"at"`
 	To   string `json:"to,omitempty"`
-	Via  string `json:"via,omitempty"`
-	Line string `json:"line,omitempty"`
+	// Peer (D1265): an agent it was sent to, as Agent messaging names it.
+	Peer *DidPeer `json:"peer,omitempty"`
+	Via  string   `json:"via,omitempty"`
+	Line string   `json:"line,omitempty"`
 	// Text (D832, research/271 §4.1): a send in the person's own words: the whole text that went.
 	Text string `json:"text,omitempty"`
 	// Correct (D834, research/271 §4.3): a send that is no longer true offers a correction.
@@ -113,7 +124,9 @@ type DidItem struct {
 	Amount  string      `json:"amount,omitempty"`
 	Count   int         `json:"count,omitempty"`
 	Files   *DidFiles   `json:"files,omitempty"`
-	Unsure  string      `json:"unsure,omitempty"` // no_answer | unconfirmed | uncertain
+	Unsure  string      `json:"unsure,omitempty"`  // no_answer | unconfirmed | uncertain
+	Waiting bool        `json:"waiting,omitempty"` // D1265: written, not delivered yet
+	Letter  string      `json:"letter,omitempty"`  // D1265: that letter's opId: letter_take_back stops it
 	Who     DidWho      `json:"who"`
 	Go      *DidGo      `json:"go,omitempty"`
 	Where   *DidWhere   `json:"where,omitempty"`
