@@ -81,11 +81,11 @@ func TestRowsUnderASharedLine(t *testing.T) {
 	w.Check, w.ArmedAt, w.NextLookAt = &protocol.CheckSpec{Argv: []string{"x"}}, ago(20*time.Minute), ago(-5*time.Minute)
 	task.Card.Truth = &protocol.TaskTruth{State: protocol.TruthWaiting, Wait: &protocol.TruthWait{Key: "pr:acme/app#482"}}
 	in := rowCtx{room: roomBoard, wide: true, cause: "pr:acme/app#482"}
-	if s := app.rowSays(task, in); s.sentence != "" || s.time != "waited 20 min" || s.long {
+	if s := app.rowSays(task, in); s.sentence != "" || s.time != "waiting 20 min" || s.long {
 		t.Fatalf("%+v", s)
 	}
 	task.Card.Truth.Wait.Besides, w.Reason, w.WaitedFrom = true, "the bank to answer", ago(73*time.Hour)
-	if s := app.rowSays(task, in); s.sentence == "" || s.time != "waited 3 days" || !s.long {
+	if s := app.rowSays(task, in); s.sentence == "" || s.time != "waiting 3 days" || !s.long {
 		t.Fatalf("%+v", s)
 	}
 	check, at := w.Check, app.Now().Add(90*time.Minute).UTC().Format(time.RFC3339)
@@ -94,7 +94,7 @@ func TestRowsUnderASharedLine(t *testing.T) {
 		t.Fatalf("a wait besides has its own time: %+v", s)
 	}
 	task.Card.Truth.Wait.Besides = false
-	if s := app.rowSays(task, in); s.time != "waited 3 days" {
+	if s := app.rowSays(task, in); s.time != "waiting 3 days" {
 		t.Fatalf("its own timer to look at that pull request is no time: %+v", s)
 	}
 	w.Check, w.At, w.Wakes = check, "", ""

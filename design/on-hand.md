@@ -163,7 +163,7 @@ its PR, and a sentence only when it waits for something besides.
 
 **A time is a promise (D1280).** A waiting row says **{time} 回来 / back at {time}** only where the time is really known: a limit's
 known reset, a round, a time somebody set. Ducter's next look is none, and neither is a task's own timer to look at a PR again.
-Else it says how long it has waited for that same thing, **等了 3 小时 / waited 3 h**, in the stronger ink from two days on, and
+Else it says how long it has waited for that same thing, **等了 3 小时 / waiting 3 h**, in the stronger ink from two days on, and
 nothing when the records don't say. When Ducter looks next stays on the opened task's wait card.
 
 **Where the stand-in would surface** (another design, not decided here): an answer given for the person

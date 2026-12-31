@@ -1,6 +1,8 @@
 package views
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -98,4 +100,35 @@ func (a *App) besides(task *store.Task, cause string) string {
 		return a.waitSaid(w.Reason, w.Round)
 	}
 	return ""
+}
+
+var (
+	finiteWord = regexp.MustCompile(`^(?:i|you|we|they|he|she|it|and|or|is|are|was|were|be|been|has|have|had|can|could|will|would|may|does|do|did|got|get|goes|came|come|went|says|said|ends|when|if|once|after|before)$`)
+	maybeVerb  = regexp.MustCompile(`[^s'’]s$`)
+	plainWord  = regexp.MustCompile(`^[a-z]+$`)
+	article    = regexp.MustCompile(`(?i)^(?:an?|the|your|another)$`)
+	prWord     = regexp.MustCompile(`#\d+$`)
+)
+
+// awaitedThing: in English, what it waits for is a thing ("a new commit", "CI to go green"), said after "Waiting
+// for", and not a clause ("CI is green"), said after "until". Only where the form shows it. The web's awaitedThing.
+func awaitedThing(reason string) bool {
+	r := strings.TrimSpace(reason)
+	if strings.HasSuffix(r, ".") || strings.HasSuffix(r, "!") {
+		r = r[:len(r)-1]
+	}
+	ws := strings.Fields(r)
+	if len(ws) == 0 {
+		return false
+	}
+	head, inf := ws, false
+	if to := slices.Index(ws, "to"); to > 0 && to+1 < len(ws) && plainWord.MatchString(ws[to+1]) {
+		head, inf = ws[:to], true
+	}
+	for i, w := range head {
+		if finiteWord.MatchString(strings.ToLower(w)) || (i > 0 && maybeVerb.MatchString(w)) {
+			return false
+		}
+	}
+	return inf || (len(ws) > 1 && article.MatchString(ws[0])) || (len(ws) == 1 && prWord.MatchString(ws[0]))
 }

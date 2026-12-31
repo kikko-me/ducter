@@ -37,7 +37,7 @@ describe("what a row says", () => {
   });
   test("a row whose words echo its title promises no time for a pull request", () => {
     home([card("a", waits(), { title: "Wait for acme/app#482 to merge" })], [waiter("a", { ...timer, at: at(-90) })]);
-    expect(alone("a").time).toBe("waited 20 min");
+    expect(alone("a").time).toBe("waiting 20 min");
     expect(alone("a").sentence).not.toMatch(/back/);
   });
   test("the row and the home speak of the same wait when a task has two", () => {
@@ -53,7 +53,7 @@ describe("what a row says", () => {
   });
   test("a wait past its time and two days old stands out as any other does", () => {
     home([card("a", { state: "waiting", wait: { name: "" } })], [waiter("a", { ...timer, at: at(5), armedAt: at(3 * 1440), reason: "Friday's price is out" })]);
-    expect(alone("a").time).toBe("waited 3 days");
+    expect(alone("a").time).toBe("waiting 3 days");
     expect(alone("a").long).toBe(true);
   });
 });
@@ -71,12 +71,12 @@ describe("the rest", () => {
   test("times that are no time, or still to come, are never said as waited", () => {
     home([card("a")], []);
     for (const armedAt of [undefined, "", "soon", at(-5), at(0)]) expect([waitedWords(waiter("a", { armedAt }) as never), waitNext(waiter("a", { armedAt }) as never).text]).toEqual(["", ""]);
-    expect(waitedWords(waiter("a", { armedAt: at(47 * 60 + 59) }) as never)).toBe("waited 47 h");
-    expect(waitedWords(waiter("a", { armedAt: at(48 * 60) }) as never)).toBe("waited 2 days");
+    expect(waitedWords(waiter("a", { armedAt: at(47 * 60 + 59) }) as never)).toBe("waiting 47 h");
+    expect(waitedWords(waiter("a", { armedAt: at(48 * 60) }) as never)).toBe("waiting 2 days");
   });
   test("daylight saving moves no hour", () => {
     const w = waiter("a", { armedAt: "2026-10-24T22:00:00.000Z" }) as never;
-    expect(waitedWords(w, Date.parse("2026-10-25T04:00:00.000Z"))).toBe("waited 6 h");
+    expect(waitedWords(w, Date.parse("2026-10-25T04:00:00.000Z"))).toBe("waiting 6 h");
   });
   test("a cause that lost a task between two frames is no group, and its rows speak for themselves again", () => {
     const ids = ["a", "b", "c"];

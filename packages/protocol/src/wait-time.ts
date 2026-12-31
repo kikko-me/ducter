@@ -16,3 +16,15 @@ export function comesAt(w: Wait | undefined, key = ""): string | undefined {
 
 /** Since when it waits, by the records; undefined: they don't say. */
 export const waitsSince = (w: Wait | undefined): string | undefined => w?.waitedFrom ?? w?.armedAt;
+
+const FINITE = /^(?:i|you|we|they|he|she|it|and|or|is|are|was|were|be|been|has|have|had|can|could|will|would|may|does|do|did|got|get|goes|came|come|went|says|said|ends|when|if|once|after|before)$/;
+/** In English, what it waits for is a thing ("a new commit", "CI to go green"), said after "Waiting for", and not a
+ *  clause ("CI is green"), said after "until". Only where the form shows it; else false. The Mac's awaitedThing. */
+export function awaitedThing(reason: string): boolean {
+  const ws = reason.trim().replace(/[.!]$/, "").split(/\s+/);
+  const to = ws.indexOf("to");
+  const head = to > 0 && /^[a-z]+$/.test(ws[to + 1] ?? "") ? ws.slice(0, to) : ws;
+  // A verb may be hiding in any word that ends in s; a possessive and "ss" are none.
+  if (head.some((w, i) => FINITE.test(w.toLowerCase()) || (i > 0 && /[^s'’]s$/.test(w)))) return false;
+  return head !== ws || /^(?:an?|the|your|another)$/i.test(ws[0]!) && ws.length > 1 || (ws.length === 1 && /#\d+$/.test(ws[0]!));
+}

@@ -101,8 +101,8 @@ test("under the shared line a row says only what is its own", () => {
 test("a next look is never said as a time it comes back; how long it has waited is", () => {
   home([card("a", waits), card("b", waits), card("c", waits)], [], [waiter("a"), waiter("b", { waitedFrom: at(3 * 1440 + 5) }), waiter("c", { armedAt: undefined })]);
   const row = (id: string) => rowSays(A.S.tasks.get(id)!, { room: "board" });
-  expect([row("a").time, !!row("a").long]).toEqual(["waited 20 min", false]);
-  expect([row("b").time, !!row("b").long]).toEqual(["waited 3 days", true]);
+  expect([row("a").time, !!row("a").long]).toEqual(["waiting 20 min", false]);
+  expect([row("b").time, !!row("b").long]).toEqual(["waiting 3 days", true]);
   expect(row("c").time).toBe(""); // the records don't say
   for (const words of [headSay(""), headLine("")]) expect(words).not.toMatch(/back/);
 });
