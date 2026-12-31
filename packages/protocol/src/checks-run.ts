@@ -17,11 +17,16 @@ export interface CheckResult {
   error?: string; // it could not run: refused, not found, timed out
   /** D1251: it never ran, and nothing is known of it: its computer isn't connected, or dropped out midway. Looked at again; never an answer. */
   away?: true;
+  /** D1268: no answer in time (a busy computer, a slow network): nothing is known of it either. Looked at again, and told only when it goes on. */
+  slow?: true;
   /** D483: it ran, but what it printed can't be evaluated (not JSON for a path, too large): why, plainly. */
   unreadable?: string;
   exitCode?: number;
   output?: string; // the first 4 KB of what it printed (outputMax: more, for a change watch), for a judge (never logged)
 }
+
+/** What a look that ran out of time says; a worker from before D1268 says only this. */
+export const OUT_OF_TIME = /^timed out after \d+ s$/;
 
 /** The seam tests replace: run argv in cwd, return exit code and stdout. */
 export type Exec = (argv: string[], opts: { cwd?: string; env: Record<string, string>; timeoutMs: number }) => Promise<{ exitCode: number; stdout: string; truncated?: boolean }>;
@@ -122,6 +127,6 @@ export async function runCheck(spec: CheckSpec, opts: { cwd?: string; exec?: Exe
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     const error = /ENOENT|not found|No such file/i.test(msg) ? `${spec.argv[0]} is not installed here` : msg;
-    return { ok: false, met: false, summary: error, error };
+    return { ok: false, met: false, summary: error, error, ...(OUT_OF_TIME.test(error) ? { slow: true } : {}) };
   }
 }
