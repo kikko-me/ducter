@@ -74,8 +74,8 @@ The app draws it itself: one element, a few sheets of pictures, one transform fo
 
 - Nothing is drawn while nothing changes (60 s, no frame).
 - Building a frame while going near takes about 0.05 ms and encoding it 0.5 ms. The graphics time was 3.2 ms (95% under 7.1) in the quiet moments of a busy computer. **60 frames a second in a real window is not checked yet.**
-- Unpacking one sky took 0.9 s, so it happens in the background with the list shown until it is ready. One sky is in memory at a time.
+- Unpacking one sky took 0.9 s, so it happens in the background with the list shown until it is ready. One sky is in memory at a time, but for the moment at dusk.
 - The goal: under 150 MB of graphics memory while the page is open (the proof took 165 MB), and nothing once it closes. The way there: the whole land is drawn from one small sheet per sky (34 to 39 MB by the design's count, not measured in the app), and full-size pictures are loaded only for the place that is open.
-- The moments are the web's, played by the frame clock and checked against the web's own ways to the garden (`scripts/land-scenes.ts`). A press or a scroll ends one. The small hop on going near is not there yet. The line is also announced to VoiceOver.
-- At dusk the land is never empty: the next sky's pictures are unpacked behind the one that is shown, then the light goes, they change places at its deepest, and the old ones leave memory at once. Two skies stand in memory only for that moment.
-- **Not checked yet:** the running app (graphics memory, 60 frames a second, how long the dark lasts while the pictures unpack) and VoiceOver by ear. Everything above was seen headless.
+- The moments are the web's, played by the frame clock and checked against the web's own ways to the garden (`scripts/land-scenes.ts`). A press or a scroll ends one. The line is also announced to VoiceOver.
+- At dusk the land is never empty: the next sky's pictures are unpacked behind the one that is shown, then the light goes, they change places at its deepest, and the old ones leave memory at once. With sixty things that is 199 MB of unpacked pictures for the moment and 105 MB right after (the pictures alone, counted headless).
+- **Not checked yet:** the running app (graphics memory and 60 frames a second) and VoiceOver by ear. Everything above was seen headless.

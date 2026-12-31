@@ -196,3 +196,35 @@ func TestLandDrag(t *testing.T) {
 		t.Errorf("%d sizes are kept", len(app.land.kept))
 	}
 }
+
+// Near a place who is at work there hops once, and then nothing is drawn.
+func TestLandHello(t *testing.T) {
+	for _, still := range []bool{false, true} {
+		app, _, _ := landApp(t, true, true)
+		tt := ui.NewTesterWith(app.View, 1300, 860, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: still}})
+		app.Now = tt.Now
+		app.Local.SetBoardLand(true)
+		settleLand(tt)
+		at, ok := tt.AccessByRole(ui.RoleButton, app.L.T("land.near", "lantern"))
+		if !ok {
+			t.Fatal("no way near")
+		}
+		tt.ClickAt(at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2)
+		hopped := map[int]bool{}
+		for range 120 {
+			tt.Advance(20 * time.Millisecond)
+			got, _ := app.land.hello(tt.Now(), still)
+			for i := range got {
+				hopped[i] = true
+			}
+		}
+		if want := map[bool]int{false: 2, true: 0}[still]; len(hopped) != want {
+			t.Errorf("reduced motion %v: %d hopped, want %d", still, len(hopped), want)
+		}
+		n := app.land.paints
+		tt.Advance(10 * time.Second)
+		if app.land.paints != n || tt.FramePending() {
+			t.Errorf("reduced motion %v: it is drawn on", still)
+		}
+	}
+}

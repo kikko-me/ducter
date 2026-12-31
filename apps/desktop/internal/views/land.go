@@ -865,6 +865,7 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		return float32(a0 + (a1-a0)*e)
 	}
 	squash, springing := l.squash(now, still)
+	hello, greets := l.hello(now, still)
 	last := []func(){} // what is carried goes over the rest
 	p.Transform(ui.Scaling(float32(cam.K), float32(cam.K)).Then(ui.Translation(float32(cam.X), float32(cam.Y))), r.X, r.Y, func() {
 		for i, x := range l.scene.Tiles {
@@ -882,6 +883,11 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 			near := l.near != "" && x.Place == l.near && !moving
 			if squash != 0 && x.Layer == land.LayerBody && l.pressed != "" && (x.ID == l.pressed || strings.HasPrefix(x.Key, "mark/"+l.pressed+"/") || strings.HasPrefix(x.Key, "auto/"+l.pressed+"/")) {
 				p.Transform(ui.Scaling(1+0.05*squash, 1-0.08*squash), r.X+float32(x.X+x.W/2), r.Y+float32(x.Foot), func() { l.sprite(p, x, r, near, dim(x.Place)) })
+				continue
+			}
+			if h, ok := hello[i]; ok {
+				up := -h.up * float32(l.scene.S) * 0.16
+				p.Transform(ui.Scaling(h.w, h.h).Then(ui.Translation(0, up)), r.X+float32(x.X+x.W/2), r.Y+float32(x.Y+x.H), func() { l.sprite(p, x, r, near, dim(x.Place)) })
 				continue
 			}
 			if q, ox, oy, over, ok := l.pose(x, now); ok && over {
@@ -902,7 +908,7 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 	if fade > 0 {
 		l.words(p, r, t, say, fade)
 	}
-	if moving || springing || lights || l.m.play != nil {
+	if moving || springing || greets || lights || l.m.play != nil {
 		p.AnimationFrame()
 	}
 }

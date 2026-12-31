@@ -557,6 +557,49 @@ func (l *landState) duskLong() time.Duration {
 	return 900 * time.Millisecond
 }
 
+type landHello struct{ up, w, h float32 }
+
+// hello: near a place, on arriving, who is at work there gives one small hop, one after another; then it is still. more: one
+// is still to come or on its way.
+func (l *landState) hello(now time.Time, still bool) (out map[int]landHello, more bool) {
+	since := now.Sub(l.since) - landWay
+	if still || l.near == "" || l.since.IsZero() || since < 0 || since > 1300*time.Millisecond {
+		return nil, false
+	}
+	keys := []landHello{{0, 1, 1}, {0, 1.06, 0.92}, {1, 0.98, 1.04}, {0, 1.05, 0.94}, {0, 1, 1}}
+	at := []float32{0, 0.2, 0.5, 0.8, 1}
+	n := 0
+	for i := range l.scene.Sprites {
+		x := &l.scene.Sprites[i]
+		what := x.Key[strings.Index(x.Key, "/")+1:]
+		if n == 6 {
+			break
+		}
+		if x.Place != l.near || !slices.Contains([]string{"hammer/body", "read/body", "paint/body", "carry/body", "ask/body"}, what) {
+			continue
+		}
+		t := float32(since-180*time.Millisecond-time.Duration(n)*130*time.Millisecond) / float32(460*time.Millisecond)
+		if n++; t >= 1 {
+			continue
+		}
+		if more = true; t <= 0 {
+			continue
+		}
+		k := 1
+		for t > at[k] {
+			k++
+		}
+		f := (t - at[k-1]) / (at[k] - at[k-1])
+		f = f * f * (3 - 2*f)
+		a, b := keys[k-1], keys[k]
+		if out == nil {
+			out = map[int]landHello{}
+		}
+		out[i] = landHello{a.up + (b.up-a.up)*f, a.w + (b.w-a.w)*f, a.h + (b.h-a.h)*f}
+	}
+	return out, more
+}
+
 // skyWait is how long the pictures of the sky that comes may take before the page goes on without them.
 const skyWait = 8 * time.Second
 
