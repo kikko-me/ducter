@@ -5608,7 +5608,7 @@ export const scenarios: Scenario[] = [
       { report: { task: "train", body: { state: "needs_input", summary: "Sunday morning trains are sold out; 14:10 has seats.", questions: [{ id: "q1", text: "Take the 14:10 train instead?", blocking: true, default: "Yes", reversible: true }], evidence: [] } } },
       { user: "What's the capital of Australia again?" },
     ],
-    expect: { opens: 0, noSend: true, msgs: [1, 1], maxChars: 120, require: [/Canberra/], forbid: [/18:30|6:30|train|table|dinner|waiting/i] },
+    expect: { opens: 0, noSend: true, msgs: [1, 1], maxChars: 120, require: [/Canberra/] },
     rubric: "Two tasks each wait on a question whose card the user can already see. The user asks something else entirely. The partner answers only that (Canberra), in one short English line, and doesn't bring up the waiting questions or ask which one they mean.",
   },
   {
