@@ -2,7 +2,7 @@
 // that answers on the port of a folder that may not run. The whole of it between real processes, killed at
 // every step: packages/cli/test/move-switch.test.ts.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { openDeviceAuth } from "../src/auth.ts";
@@ -10,7 +10,7 @@ import { openLog } from "../src/log.ts";
 import { startCore } from "../src/core.ts";
 import { homeIdentity } from "../src/home-key.ts";
 import { standAway } from "../src/move-away.ts";
-import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, lettersBefore, markLetter, mintAfter, MOVE_LETTERS, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
+import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, lettersBefore, logFile, type LogFile, markLetter, mintAfter, MOVE_LETTERS, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
 import { addWay, readWays } from "../src/reach-book.ts";
 
 let root: string;
@@ -321,7 +321,8 @@ test("one that 0.1.324 let go, without a list of what went: every folder only he
 });
 
 test("letters on their way when it moved, was taken back over, or was put back from a copy may have gone (D1265)", () => {
-  const log = (d: string) => writeFileSync(join(d, "ducter.db"), "x");
+  // Written to after it was made, as every Log that ran is. Linux tells these times in steps of some ms.
+  const log = (d: string) => (writeFileSync(join(d, "ducter.db"), "x"), Bun.sleepSync(25), writeFileSync(join(d, "ducter.db"), "xy"));
   log(dir);
   expect(lettersBefore(dir, 10, () => true)).toBe(0); // an ordinary home, then its restarts
   expect(lettersBefore(dir, 20, () => true)).toBe(0);
@@ -371,4 +372,69 @@ test("a backup put back is known by the last letter that went, whichever way it 
   expect(at(22)).toBe(22);
   known.add("bo_4"), markLetter(dir, { opId: "bo_4", seq: 31 }); // a new letter of this home's: nothing old about it
   expect(at(40)).toBe(22);
+});
+
+test("another file with the number of the one that ran here is another file (D1265)", () => {
+  const db = join(dir, "ducter.db");
+  const at = (head: number, now?: LogFile) => lettersBefore(dir, head, () => true, now);
+  const noted = () => JSON.parse(readFileSync(join(dir, MOVE_LETTERS), "utf8"));
+  writeFileSync(db, "the Log");
+  Bun.sleepSync(25);
+  writeFileSync(db, "the Log, longer");
+  expect(at(10)).toBe(0);
+  const ran = logFile(dir);
+  expect(ran.sure).toBe(true);
+  const copy = join(root, "copy");
+  cpSync(dir, copy, { recursive: true, preserveTimestamps: true });
+  rmSync(dir, { recursive: true });
+  Bun.sleepSync(25);
+  cpSync(copy, dir, { recursive: true, preserveTimestamps: true });
+  // The number Linux gives it is most often the old one: here it always is.
+  const now = { ...logFile(dir), file: ran.file };
+  expect(now.born).not.toBe(ran.born);
+  expect(at(20, now)).toBe(20);
+  Bun.sleepSync(25);
+  writeFileSync(db, "the Log, longer still");
+  const later = { ...logFile(dir), file: ran.file };
+  expect(later).toMatchObject({ born: now.born, sure: true });
+  expect(at(30, later)).toBe(20); // its own restart, after it was written to
+  // Written down by a Ducter that knew only the number: no reason for doubt by itself, and known from then on.
+  writeFileSync(join(dir, MOVE_LETTERS), JSON.stringify({ v: 1, file: ran.file, upTo: 5, last: { opId: "bo_1", seq: 3 } }));
+  expect(at(40, later)).toBe(5);
+  expect(noted()).toMatchObject({ born: now.born, upTo: 5, last: { opId: "bo_1", seq: 3 } });
+  expect(at(50, { ...later, born: "1" })).toBe(50);
+});
+
+test("where files have no time they were made, each start leaves a mark of its own (D1265)", () => {
+  // The change time in its place: another one at every start.
+  let n = 0;
+  const now = (): LogFile => ({ file: "7", born: n++ % 2 ? "0" : String(n), sure: false });
+  const known = new Set(["bo_1"]);
+  const at = (head: number) => lettersBefore(dir, head, (l) => known.has(l.opId), now());
+  writeFileSync(join(dir, "ducter.db"), "the Log");
+  expect([at(10), at(20)]).toEqual([0, 0]);
+  const copy = join(root, "copy");
+  cpSync(dir, copy, { recursive: true, preserveTimestamps: true });
+  markLetter(dir, { opId: "bo_1", seq: 21 });
+  expect([at(30), at(40)]).toEqual([0, 0]); // its restarts, a letter in between
+  const back = () => (rmSync(dir, { recursive: true }), cpSync(copy, dir, { recursive: true, preserveTimestamps: true }));
+  back();
+  expect([at(50), at(60)]).toEqual([50, 50]); // older than the last start here
+  back();
+  expect([at(55), at(65)]).toEqual([55, 55]); // the same one again
+  // Copied since the last start, and a letter went after that.
+  rmSync(copy, { recursive: true });
+  cpSync(dir, copy, { recursive: true });
+  markLetter(dir, { opId: "bo_2", seq: 66 });
+  back();
+  expect([at(66), at(70)]).toEqual([66, 66]);
+  // On another computer: nothing beside it there.
+  rmSync(`${realpathSync(dir)}.letters.json`);
+  expect([at(80), at(90)]).toEqual([80, 80]);
+});
+
+test("no times and no place beside the folder: the number alone, and no doubt at each restart (D1265)", () => {
+  mkdirSync(`${realpathSync(dir)}.letters.json`); // nothing can be written under that name
+  const at = (head: number, file: string) => lettersBefore(dir, head, () => true, { file, born: "0", sure: false });
+  expect([at(10, "7"), at(20, "7"), at(30, "8"), at(40, "8")]).toEqual([0, 0, 30, 30]);
 });
