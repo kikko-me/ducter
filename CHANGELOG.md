@@ -14,7 +14,7 @@ en: Read changes by keyboard, note what's wrong, send at once
 - On the Mac, a note on a line of code now stays after you quit. It also reaches removed lines by keyboard.
 - With no notes, the end of the page has the buttons to merge or open a draft PR.
 
-## 0.1.383 - 2027-01-01
+## 0.1.382 - 2027-01-01
 
 <!-- whats-new
 zh: 一个任务改了什么，一页从头看到尾，代码排在最前
