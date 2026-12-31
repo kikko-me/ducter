@@ -9,6 +9,7 @@ import { createAsks } from "../../core/src/asks.ts";
 import { heardBy } from "../src/own-words.ts";
 import { partsOf, mattersOf, saidOnce, type Matter } from "../src/matters.ts";
 import { createPartner } from "../src/partner.ts";
+import { questionsLine } from "../src/render.ts";
 import { FakeClock, fakeCore, fakeRunner, type FakeSession, type Script } from "./fakes.ts";
 
 const FLIGHT = "帮我查一下机票改签要多少钱";
@@ -623,4 +624,77 @@ test("a look never opens what a guard would have marked: with words from outside
     await s.partner.idle();
     expect([shared, tried.map((t) => t.ok), s.fr.opened.length]).toEqual([shared, [!shared], shared ? 0 : 1]);
   }
+});
+
+test("one task with two open questions: a bare yes is shown both, and nothing is answered for them", async () => {
+  const s = setup(async (_i, x, n) => {
+    if (n === 0) await s.call("task_open", { title: "订位子", place: { kind: "none" }, asks: [], facts: ["f"] });
+    x.end();
+  });
+  s.user("订位子");
+  await s.partner.idle();
+  s.fc.cards.get("t1")!.attention = "needs_you";
+  for (const [d, q] of [["d1", "六点半可以吗？"], ["d2", "要包间吗，加两百？"]]) s.fc.core.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: d, taskId: "t1", question: q, goLabel: "可以", defaultOption: "hold", reversible: true } } as never);
+  s.user("可以");
+  await s.partner.idle();
+  const i = s.fr.sessions.at(-1)!.inputs.at(-1)!;
+  expect([i.includes('"六点半可以吗？" (task t1)'), i.includes('"要包间吗，加两百？" (task t1)'), i.includes("ask which, in one short line")]).toEqual([true, true, true]);
+  expect(s.fc.events.filter((e) => e.kind === "decision_resolved")).toEqual([]);
+});
+
+test("many open questions: the task in hand first, then the newest, the rest counted", () => {
+  const many = [{ question: "旧的那件，可以吗？", taskId: "t1" }, ...Array.from({ length: 39 }, (_, k) => ({ question: `第 ${k} 个提议`.padEnd(200, "要不要我先起草") }))];
+  const line = questionsLine(many, "t1");
+  expect([line.length < 1700, line.startsWith('  (40 questions were waiting for them: "旧的那件，可以吗？" (task t1); "第 38 个提议'), line.includes("; and 34 more, older"), line.includes("第 33 个")]).toEqual([true, true, true, false]);
+  expect(questionsLine(many.slice(0, 2))).not.toContain("more, older");
+});
+
+const LATER = "登录超时先别改了", WHO = ["在吗", "把 orchard 的登录超时改成十分钟", "帮我找周末能带狗住的民宿"];
+const isLook = (i: string) => i.includes("never made again") || i.includes("the user has nothing of");
+for (const when of ["before the look", "while it looks"] as const)
+  test(`they write again ${when}: it opens nothing, and the turn that reads them is told what hasn't begun`, async () => {
+    const order: string[] = [];
+    let read = "", refused: unknown;
+    const open = (more = {}) => s.call("task_open", { title: "登录超时", place: { kind: "none" }, asks: [], ...more });
+    const s = setup(async (i, x, n) => {
+      order.push(isLook(i) ? "look" : i.includes(`[user] ${LATER}`) ? "word" : "turn");
+      if (isLook(i)) {
+        if (when === "while it looks" && order.filter((o) => o === "look").length === 1) s.user(LATER), await Bun.sleep(5);
+        refused = await open({ for: ["A"], facts: ["f"] });
+        x.say("已经知道了。");
+      } else if (i.includes(`[user] ${LATER}`)) (read = i), x.say("好，先不动登录超时。");
+      else if (n === 1) {
+        x.say("[[A]] 登录超时我这就去改，改完告诉你。\n\n[[B]] 民宿住哪个城市？");
+        await open();
+        if (when === "before the look") s.user(LATER), await Bun.sleep(5);
+      }
+      x.end();
+    });
+    for (const w of WHO) s.user(w);
+    await s.partner.idle();
+    await s.partner.idle();
+    expect(s.fr.opened).toEqual([]);
+    expect(order.indexOf("word")).toBeGreaterThan(0);
+    expect(read).toContain('[note] Not begun, from before these words: task_open "登录超时"');
+    if (refused) expect(refused).toMatchObject({ ok: false });
+    // Never said for them that it hasn't begun, after they called it off.
+    expect(s.fc.events.filter((e) => e.kind === "ai_msg" && (e.body as { text: string }).text.includes("还没开始"))).toEqual([]);
+  });
+
+test("they still want it in their newer words: that turn opens it, once, and no look comes after", async () => {
+  const order: string[] = [];
+  const s = setup(async (i, x, n) => {
+    order.push(isLook(i) ? "look" : "turn");
+    if (n === 1) {
+      x.say("[[A]] 登录超时我这就去改。\n\n[[B]] 民宿住哪个城市？");
+      await s.call("task_open", { title: "登录超时", place: { kind: "none" }, asks: [] });
+      s.user("超时改二十分钟吧"), await Bun.sleep(5);
+    } else if (i.includes("[user] 超时改二十分钟吧")) x.say("好，改成二十分钟。"), await s.call("task_open", { title: "登录超时", place: { kind: "none" }, asks: ["登录超时改二十分钟"], facts: ["f"] });
+    x.end();
+  });
+  for (const w of WHO) s.user(w);
+  await s.partner.idle();
+  await s.partner.idle();
+  expect(s.fr.opened.map((o) => o.title)).toEqual(["登录超时"]);
+  expect(order).toEqual(["turn", "turn", "turn"]);
 });

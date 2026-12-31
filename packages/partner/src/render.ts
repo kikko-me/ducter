@@ -436,8 +436,14 @@ export function followsLine(f: Follows): string {
 }
 
 /** D1266: more than one question was waiting for them: which one the words answer is in the words, or nowhere. Most words answer none. */
-export const questionsLine = (qs: readonly { question: string; taskId?: string }[]): string =>
-  `  (${qs.length} questions were waiting for them: ${qs.map((q) => `"${clip(q.question, 120)}"${q.taskId ? ` (task ${q.taskId})` : ""}`).join("; ")}. Read their words for which of these they answer. None (news, thanks, something new): answer just those words, and don't bring these up. One by name, or all in so many words: act on that. A bare "yes" or "do that" says neither which nor all: ask which, in one short line, and call nothing that answers or sends, for any of them)`;
+export function questionsLine(all: readonly { question: string; taskId?: string }[], inHand?: string): string {
+  // The newest are last in the Log; the subject in hand goes first. Bounded: old offers left alone pile up.
+  const newest = [...all].reverse();
+  const qs = [...newest.filter((q) => q.taskId && q.taskId === inHand), ...newest.filter((q) => !q.taskId || q.taskId !== inHand)].slice(0, QUESTIONS_SHOWN);
+  const more = all.length - qs.length;
+  return `  (${all.length} questions were waiting for them: ${qs.map((q) => `"${clip(q.question, 120)}"${q.taskId ? ` (task ${q.taskId})` : ""}`).join("; ")}${more ? `; and ${more} more, older` : ""}. Read their words for which of these they answer. None (news, thanks, something new): answer just those words, and don't bring these up. One by name, or all in so many words: act on that. A bare "yes" or "do that" says neither which nor all: ask which, in one short line, and call nothing that answers or sends, for any of them)`;
+}
+const QUESTIONS_SHOWN = 6;
 
 /** D236: who said the message a reply answers, and what it was, as the head of the user's line. */
 function replyHead(r: ReplyRef, short: boolean): string {
@@ -703,7 +709,8 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       // D373: what the conversation was on just before, so a follow-up carries that task on.
       // D1266: with several questions waiting, which one bare words answer is not known, and never the newest by default.
       const waiting = e.seq > 0 ? (ctx.openQuestions?.(e.seq) ?? []) : [];
-      const f = ((x) => (waiting.length > 1 && waiting.some((q) => q.taskId === x?.taskId) ? undefined : x))(e.seq > 0 ? ctx.follows?.(e.seq) : undefined);
+      const before = e.seq > 0 ? ctx.follows?.(e.seq) : undefined;
+      const f = waiting.length > 1 && waiting.some((q) => q.taskId === before?.taskId) ? undefined : before;
       // D401: what Ducter kept from these words as the user's rule, by itself.
       const kept = e.seq > 0 ? (ctx.kept?.(e.seq) ?? []) : [];
       // D426: the lines a recent many-things message asked for, so "第二个改一下" lands on its task.
@@ -714,7 +721,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       const said = quoted && !b.text.trim() ? "(no words: only the quotes below)" : b.text;
       // D1022: the first words in a while in a chat app's DM, read as for this partner (or an Auto it keeps).
       const rt = b.routed ? `\n${routedLine(b.routed, ctx)}` : "";
-      return `${b.thread ? `${threadBlock(b.thread)}\n` : ""}[user] ${said}${pics}${rt}${external}${quoted}${kept.length ? `\n${keptLine(kept)}` : ""}${tb.length ? `\n${takenBackLine(tb)}` : ""}${al}${f ? `\n${followsLine(f)}` : ""}${waiting.length > 1 ? `\n${questionsLine(waiting)}` : ""}`;
+      return `${b.thread ? `${threadBlock(b.thread)}\n` : ""}[user] ${said}${pics}${rt}${external}${quoted}${kept.length ? `\n${keptLine(kept)}` : ""}${tb.length ? `\n${takenBackLine(tb)}` : ""}${al}${f ? `\n${followsLine(f)}` : ""}${waiting.length > 1 ? `\n${questionsLine(waiting, before?.taskId)}` : ""}`;
     }
     case "report": {
       const r = e.body as Bodies["report"];
