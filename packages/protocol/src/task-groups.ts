@@ -1,8 +1,7 @@
-// D360: a group of tasks that are one piece of work (登录页重做 in three tasks). Made by the partner
-// when it splits one request into several tasks (task_open's `group`), by the person's words ("把这几
-//件放一起", the partner's task_group), or by hand on On hand. Tasks of one group that work in the
-// same folder run one after another: the later ones are held by the home (not tasks yet, no agent
-// spent) and each starts when the one before it is done, from that one's unmerged branch. Kept in
+// D360: a group of tasks that belong together. Made by the person's words ("把这几件放一起", the
+// partner's task_group), by hand on On hand, by a hand-over (D385), or by the home when one task was
+// asked to follow another (task_open's `after`, D1250). One that follows is held by the home (not a
+// task yet, no agent spent) and starts when the one before it is done, from its unmerged branch. Kept in
 // <dataDir>/task-groups.json (user data, like projects): the tasks themselves stay in the Log.
 // design/on-hand.md §Groups.
 
@@ -25,7 +24,7 @@ export interface TaskGroupView {
   id: string;
   name: string;
   order: GroupOrder;
-  /** Who made it: the partner (a split, the person's words) or the person by hand. */
+  /** Whose it is: the partner's (made to hold one task after another), or the person's (made by them, or named by them). */
   by: "partner" | "you";
   /** D1257: somebody gave it its name after it was made: from then on it is the person's, whoever made it. */
   named?: true;

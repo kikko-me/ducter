@@ -246,3 +246,13 @@ test("a reply to a waiting line is its task's answer; to a working line, words t
   expect(w.body.reply?.answers).toBeUndefined();
   await core.stop();
 });
+
+test("D1250: one held under a message and dropped: its line goes, the others stay", () => {
+  const { log, asks, msg, latest } = setup();
+  openTask(log, "api", "接口");
+  asks.add(msg.seq, "api", ["接口"]);
+  asks.add(msg.seq, "", ["页面"], "h1");
+  expect(latest()!.lines.length).toBe(2);
+  asks.heldDropped("h1");
+  expect(latest()!.lines.map((l) => l.words)).toEqual(["接口"]);
+});

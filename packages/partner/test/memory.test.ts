@@ -86,6 +86,8 @@ describe("memory_search", () => {
     expect(notes.signed_out).toMatch(/NOT FORGOTTEN/);
     expect(notes.signed_out).toMatch(/sign-in/);
     expect(notes.unreachable).toMatch(/NOT FORGOTTEN/);
+    // Nothing found elsewhere is no proof that there is no record.
+    for (const k of ["signed_out", "off", "unreachable"]) expect(notes[k]).toMatch(/you don't know that there is no record/);
     expect(notes.unreachable).not.toMatch(/timed out/); // Mem's words are data, never put in the partner's mouth
     expect(notes.off).toMatch(/switched off/);
     expect(notes.off).not.toMatch(/NOT FORGOTTEN|sign-in/);
