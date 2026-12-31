@@ -379,6 +379,10 @@ interface TurnState {
   saidLines?: Set<string>;
   /** D1266: a line about this one of the turn's things is out: a call for it needs no line of code's. */
   spoke?: boolean;
+  /** D1266: `say` told them of this one of the turn's things, when this many look-ups had come back (`lookedUp`):
+   *  written again with nothing learnt since, it is the same in other words. */
+  toldAt?: number;
+  lookedUp?: number;
   /** D1266: it wrote words they have read already, and only those. */
   repeated?: boolean;
   /** research/244 rule 10: the subject this turn is about (its task, its to-do): D570's window
@@ -507,6 +511,8 @@ const FOLLOWS_HOURS = 12;
 const FINISHED = new Set(["done", "done_claimed", "failed"]);
 /** D939 (D): an Auto's run ended this recently is still its work's one task (a word to it takes it up again, D934). */
 const AUTO_RUN_RECENT_MS = 6 * 3_600_000;
+/** D1266: calls that bring the partner nothing new to tell: work handed over, words said. */
+const HANDS_OR_SAYS_RE = /(^|__)(say|task_open|task_send)$/;
 /** D1266: how long a call of a turn of several things waits for the partner's own line before code says one. */
 const OWED_LINE_MS = 30_000;
 /** D479: a start that failed on its place (CantStart.why): sending to it again would start it there again. */
@@ -2092,6 +2098,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       quiet: events.length > 0 && events.every((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "needs_input"),
       acked: false,
       spoke: false,
+      toldAt: undefined,
       unboundAck: null,
       openAcked: false,
       asked: false,
@@ -2597,6 +2604,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       return;
     }
     if (turn.pending === null) return;
+    // D1266: `say` told them this already, and nothing was learnt since.
+    if (turn.toldAt !== undefined && turn.toldAt === (wholeOf(turn)!.lookedUp ?? 0)) {
+      (turn.wrote ??= []).push(turn.pending), opts.unsaid?.(turn.pending);
+      return void ((turn.pending = null), (turn.pendingMark = turn.pendingList = undefined));
+    }
     const rawPending = turn.pending;
     const mark = turn.pendingMark;
     const list = turn.pendingList;
@@ -2669,6 +2681,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * the one ack; a later one gets its own job line and says nothing.
    */
   const openLine = (t: TurnState, title: string, held?: boolean): { jobId: string } => {
+    if (t.spoke && several(t)) t.acked = true; // its line is out already: what comes after is about running work
     const ack = claimAck(t) ?? (t.openAcked || (t.spoke && several(t)) ? { jobId: newId("job") } : (several(t) ? oweLine : appendAck)(t, ackFor(t, title, mine(), held)));
     t.openAcked = true;
     return ack;
@@ -2835,7 +2848,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     if (ev.tool) {
       (turn.toolsUsed ??= new Set()).add(ev.tool.name);
-      if (ev.tool.output !== undefined || ev.tool.ok !== undefined) for (const p of turn.parked ?? []) p.stale = true;
+      if (ev.tool.output !== undefined || ev.tool.ok !== undefined) {
+        for (const p of turn.parked ?? []) p.stale = true;
+        const w = wholeOf(turn)!;
+        if (several(w) && !HANDS_OR_SAYS_RE.test(ev.tool.name)) w.lookedUp = (w.lookedUp ?? 0) + 1;
+      }
       // Handing more work to an existing task is an action like opening one: the line before
       // it is the ack, and a short line after it is filler (live: "已经交给它去做了，做完会告诉您结果。").
       if (TASK_SEND_RE.test(ev.tool.name)) {
@@ -4553,6 +4570,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           const v = faceOf(t, oneMatter(p.ids, t.matters!) ? p.ids : []);
           t.unshown = t.unshown?.filter((u) => !u.endsWith(text.trim()));
           if (![...(t.saidLines ?? [])].some((l) => l.includes(text.trim()))) seenAs(v, () => appendAiMsg(text, undefined, mark));
+          for (const f of [v, ...p.ids.map((id): TurnState => faceOf(t, [id]))] as TurnState[]) if (f !== t) f.toldAt = t.lookedUp ?? 0;
         }
         return { ok: true, note: "They have it: never again in other words." };
       }

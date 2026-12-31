@@ -260,3 +260,33 @@ test("a call that never gets a line of the partner's still gets code's, once, wi
   expect(said.find((m) => m.to === s.seq(FLIGHT))!.text).toContain("查改签费");
   expect(said.find((m) => m.to === s.seq(LAMP))!.text).toBe("灯泡我去找，找到告诉你。");
 });
+
+test("told of a thing by `say`, then the same written again: once; what a look-up brought after it is new, and shown", async () => {
+  for (const looked of [false, true]) {
+    const s = setup(async (_i, x, n) => {
+      if (n === 0) x.say("在。");
+      if (n === 1) {
+        await s.call("say", { text: "[[A]] 改签费我先看看。" });
+        if (looked) x.emit({ role: "assistant", tool: { name: "mcp__ducter__memory_search", id: "c1", input: {}, output: "两成", ok: true } } as never);
+        x.say("[[A]] 改签的事，我看一眼。\n\n[[B]] 灯是 E27 口的吗？");
+      }
+      x.end();
+    });
+    await both(s);
+    expect(s.said().map((m) => m.text)).toEqual(["改签费我先看看。", ...(looked ? ["改签的事，我看一眼。"] : []), "灯是 E27 口的吗？"]);
+  }
+});
+
+test("said of a thing, then its work handed over, then said again: the first line is its line", async () => {
+  const s = setup(async (i, x, n) => {
+    if (n === 0) x.say("在。");
+    if (n === 1) {
+      await s.call("say", { text: "[[A]] 改签费我去查。" });
+      await s.call("task_open", { for: ["A"], title: "查改签费", place: { kind: "none" }, asks: [] });
+      x.say("[[A]] 改签费这就去查，查到告诉你。\n\n[[B]] 灯是 E27 口的吗？");
+    }
+    x.end();
+  });
+  await both(s);
+  expect(s.said().map((m) => m.text)).toEqual(["改签费我去查。", "灯是 E27 口的吗？"]);
+});

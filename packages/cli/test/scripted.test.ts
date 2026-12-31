@@ -1,7 +1,7 @@
 // The scripted model (DUCTER_SCRIPTED_MODEL=1) against a stub Ducter MCP server.
 import { afterAll, expect, test } from "bun:test";
 import * as runnerMod from "@ducter/runner";
-import { scriptedHarness } from "../src/scripted.ts";
+import { lastTrigger, scriptedHarness } from "../src/scripted.ts";
 import { lettered, parseSoakTask } from "../src/scripted-soak.ts";
 
 const calls: { name: string; args: any }[] = [];
