@@ -68,6 +68,32 @@ export const matters: Scenario[] = [
   { ...at("one-2", "en", [["how are dark mode and the plumber going?", /dark mode|plumber/i], TRAIN_EN], { seed: RUNNING_EN }), oneAnswer: true as const },
 ].map(({ oneAnswer, ...s }: Scenario & { oneAnswer?: true }) => (oneAnswer ? { ...s, expect: { ...s.expect, oneAnswer } } : s));
 
+/** Its last message corrects its first: the work has both, and each thing is told of once. */
+const fix = (id: string, lang: string, texts: string[], corrected: [RegExp, RegExp], seed?: Seed[]): Scenario => ({
+  ...at(`fix-${id}`, lang, texts.map((t): Thing => [t, /./]), seed ? { seed } : {}),
+  expect: { corrected },
+});
+export const corrections: Scenario[] = [
+  fix("1", "zh", ["帮我约周四下午的理发", "顺便查下 ~/dev/orchard 的测试为什么老超时", "不对，理发改成周五上午"], [/理发/, /orchard|超时/]),
+  fix("2", "en", ["fix the retry loop in ~/dev/orchard, it should back off to 30 seconds", "find a quiet cafe near Lisbon Oriente with sockets", "wait, 30 is too long, make it 10"], [/retry|back.?off|loop/i, /cafe|oriente|socket/i]),
+  fix("3", "zh", ["火锅那个改成六个人", "~/dev/foo 的登录页在 Safari 上白屏，修一下", "说错了，是七个人"], [/火锅|位子|[六七] ?个人/, /登录|白屏|Safari|foo/i], RUNNING),
+  fix("4", "en", ["find me a train from Porto to Lisbon on the 9th", "name a few easy houseplants for a dark hallway, one line each", "sorry, the 10th, not the 9th"], [/train|porto/i, /plant|hallway|pothos/i]),
+  fix("5", "zh", ["给七岁喜欢恐龙的小朋友挑个生日礼物，三百以内", "把 ~/dev/hawdb 的 README 里安装那段重写，太旧了", "礼物预算放到五百"], [/礼物|恐龙/, /README|安装|hawdb/i]),
+];
+
+/** The corrected work has both messages' words; neither thing is told of, or asked about, twice. */
+export function correctionFaults([one, other]: readonly [RegExp, RegExp], texts: readonly string[], r: { work: string[]; lines: string[] }): string[] {
+  const out: string[] = [];
+  const last = texts.at(-1)!;
+  if (!r.work.some((w) => w.includes(last))) out.push(`no task got the correction "${last.slice(0, 40)}"`);
+  for (const [name, re, not] of [["the corrected thing", one, other], ["the other thing", other, one]] as const) {
+    const of = r.lines.filter((l) => re.test(l) && !not.test(l));
+    if (!r.lines.some((l) => re.test(l))) out.push(`nothing said of ${name}`);
+    if (of.length > 1) out.push(`${name} is told ${of.length} times: ${of.map((l) => `"${l.replace(/\s+/g, " ").slice(0, 60)}"`).join(", ")}`);
+  }
+  return out;
+}
+
 /** Those the everyday suite runs too: two new things, a new thing beside a task's news, three with running tasks, and one ask about two tasks. */
 export const mattersDaily = matters.filter((s) => ["matters-two-1", "matters-two-10", "matters-three-6", "matters-one-1", "matters-one-2"].includes(s.id));
 

@@ -45,7 +45,7 @@ import { wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
 import { scenarios, type Expect, type Scenario, type Step } from "./scenarios.ts";
 import { palePack } from "./pale/scenarios.ts";
 import { openings } from "./openings.ts";
-import { matterFaults, matters, untoldFaults } from "./matters.ts";
+import { correctionFaults, corrections, matterFaults, matters, untoldFaults } from "./matters.ts";
 import { emptyPromises } from "./promises.ts";
 import { fakeMemory } from "../test/fakes.ts";
 import { fakeTuwa } from "../../core/test/fake-tuwa.ts";
@@ -2087,6 +2087,11 @@ function check(r: RunResult): string[] {
     const news = "users" in st ? (st.reports ?? []).map((x) => taskIds.find(([, k]) => k === x.task)?.[0] ?? x.task) : [];
     fails.push(...untoldFaults(e.matters, texts, { lines: r.visible.filter((v) => v.kind !== "waiter"), rows: r.rows ?? [], opened: r.opened.map((o) => o.brief), news, calls: r.tools }));
   }
+  if (e.corrected) {
+    const st = r.sc.steps[0]!;
+    const texts = "users" in st ? st.users.map((u) => u.text) : [];
+    fails.push(...correctionFaults(e.corrected, texts, { work: [...r.opened.map((o) => o.brief), ...r.sent.map((x) => x.text)], lines: r.visible.filter((v) => v.kind !== "waiter").map((v) => v.text) }));
+  }
   if (e.oneAnswer) {
     // The first message after the busy one.
     const to = [...new Set(r.visible.flatMap((v) => v.to ?? []))].sort((a, b) => a - b)[1];
@@ -2482,10 +2487,10 @@ async function main() {
   if (REJUDGE) return rejudge(existsSync(REJUDGE) ? resolve(REJUDGE) : resolve(import.meta.dir, "results", REJUDGE));
   let list = RULES ? RULES_SETS.flatMap((x) => rulesSets[x] ?? []) : scenarios;
   const more: Scenario[] = MORE ? (await import(resolve(MORE))).checks : [];
-  if (ONLY) list = [...scenarios, ...allRulesScenarios, ...palePack, ...openings, ...matters, ...more].filter((s, i, all) => ONLY.includes(s.id) && all.indexOf(s) === i);
+  if (ONLY) list = [...scenarios, ...allRulesScenarios, ...palePack, ...openings, ...matters, ...corrections, ...more].filter((s, i, all) => ONLY.includes(s.id) && all.indexOf(s) === i);
   else if (PALE) list = palePack;
   else if (OPENINGS) list = openings;
-  else if (MATTERS) list = matters;
+  else if (MATTERS) list = [...matters, ...corrections];
   else if (PUZZLES) list = list.filter((s) => s.category === "puzzle");
   else if (flag("floor")) list = list.filter((s) => s.floor);
   const dir = resolve(import.meta.dir, "results");
@@ -2512,7 +2517,7 @@ async function main() {
     }
     const det = broken ? [r.error!] : check(r);
     // D1266: "I'll look into it" with nothing started. A model reads the lines; what was called is the run's own record.
-    if (!broken && !NO_JUDGE && sc.expect.matters) {
+    if (!broken && !NO_JUDGE && (sc.expect.matters || sc.expect.corrected)) {
       const p = await emptyPromises(
         {
           said: sc.steps.flatMap((x) => ("users" in x && x.users ? (x.users as { text: string }[]).map((u) => u.text) : "user" in x && typeof x.user === "string" ? [x.user] : [])),
