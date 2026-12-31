@@ -59,6 +59,7 @@ func moveConv(dst, src *Store) {
 	dst.asksWaiting, dst.asksAsked, dst.asksWanted = src.asksWaiting, src.asksAsked, src.asksWanted
 	dst.cardsWaiting = src.cardsWaiting
 	dst.cardsGone = src.cardsGone
+	dst.CardsWithdrawn, dst.WentOn = src.CardsWithdrawn, src.WentOn
 	dst.First = src.First
 	dst.Activity, dst.ActivityAt, dst.ActivityEndedAt = src.Activity, src.ActivityAt, src.ActivityEndedAt
 	dst.Recalled, dst.SetAside = src.Recalled, src.SetAside

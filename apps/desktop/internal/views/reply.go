@@ -537,6 +537,23 @@ func (a *App) replyMenu(c *ui.Context, e ui.Element, r *replyTo, text string) {
 			return
 		}
 		a.copyItem(c, m, text)
+		// D1266: words whose work went on under newer ones: their task still opens from here.
+		if r != nil && r.from == "you" && r.subject == "" && !r.line {
+			ids := a.S.WentOn[r.seq]
+			for _, id := range ids {
+				task := a.S.Task(id)
+				if task == nil {
+					continue
+				}
+				words := a.L.T("straight.open")
+				if len(ids) > 1 {
+					words = task.Title()
+				}
+				if m.Item(words).Icon(menuGlyph("open")).Chosen() {
+					a.OpenTask(id)
+				}
+			}
+		}
 	})
 }
 

@@ -230,9 +230,10 @@ func (a *App) conversation(c *ui.Context) {
 	a.takePlanJump(c)    // D385: 看方案 from Tasks
 	a.followBefore(rows) // D254: the divider, what is new since the reader left the end
 	a.header(c)
-	a.pinStrip(c) // D381: what is pinned, under the bar
-	a.appPins(c)  // D410: the pinned apps, one line of chips
-	a.lensHead(c) // D722: the chip that says which subject the conversation is showing
+	a.pinStrip(c)     // D381: what is pinned, under the bar
+	a.appPins(c)      // D410: the pinned apps, one line of chips
+	a.lensHead(c)     // D722: the chip that says which subject the conversation is showing
+	a.keepCards(rows) // D1266: a card in view never leaves from under the eyes
 	a.list.Key = func(i int) any {
 		if i >= len(rows) {
 			return i
@@ -284,7 +285,7 @@ func (a *App) conversation(c *ui.Context) {
 			case head:
 				top = t.S3
 			case i == 0:
-			case userTurn(i) != userTurn(i-1), !userTurn(i) && a.endsYours(rows[i-1]): // D1167: an answer passes the turn too
+			case userTurn(i) != userTurn(i-1), !userTurn(i) && a.endsYours(rows[i-1]), prev != nil && prev.User != nil && len(a.cardsUnder(prev)) > 0: // D1167: an answer passes the turn too
 				top = t.S4
 			case !when && a.stacks(rows[i-1], rows[i]):
 				top, join = t.S1, true

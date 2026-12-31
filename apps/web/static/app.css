@@ -963,6 +963,10 @@ textarea,
 .scroll > :not(.user):not(.user-m):not(.when):not(.spacer) + .said-in {
   margin-top: 4px;
 }
+/* D1266: after the work's card, the partner's words stand as far as the person's next ones do. */
+.scroll > .subjects + :not(.user) {
+  margin-top: 4px;
+}
 .scroll > .join {
   margin-top: -8px;
 }

@@ -241,8 +241,8 @@ func TestSentOnShots(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
-		for _, side := range []string{"before", "after"} {
-			app := sentOnShotApp(t, lang, side == "after")
+		for _, side := range []string{"before", "after", "two"} {
+			app := sentOnShotApp(t, lang, side)
 			for _, w := range []int{1000, 1400} {
 				for _, paper := range []string{"light", "dark"} {
 					app.T = map[string]*theme.Tokens{"light": theme.Pebble(), "dark": theme.PebbleDark()}[paper]
@@ -258,7 +258,7 @@ func TestSentOnShots(t *testing.T) {
 	}
 }
 
-func sentOnShotApp(t *testing.T, lang i18n.Lang, after bool) *App {
+func sentOnShotApp(t *testing.T, lang i18n.Lang, side string) *App {
 	t.Helper()
 	app, _ := iaApp(t, lang)
 	app.LocaleFixed = true
@@ -288,10 +288,15 @@ func sentOnShotApp(t *testing.T, lang i18n.Lang, after bool) *App {
 		card(6, 4, "dark", said("Lumen 加暗色模式", "Dark mode for Lumen"), "", false),
 		user(7, said("位子改成六个人。还有，那家得能停车。", "Make the table for six. And they need parking.")),
 	}
-	if after {
+	if side != "before" {
 		evs = append(evs, card(8, 1, "table", table, gist, true), card(9, 7, "table", table, gist, false))
 	}
-	evs = append(evs, user(10, said("一英里是多少公里？", "How many km in a mile?")), line(11, 10, said("一英里约等于 1.609 公里。", "About 1.609 km.")))
+	if side == "two" { // one message handed to two tasks
+		both := protocol.NewEvent(20, at, "default", "channel", protocol.OriginUser, protocol.KindUserMsg, protocol.UserMsg{Text: said("周六那天晚点到，七点半；暗色模式先别上线。", "We'll be later on Saturday, 7:30. And don't ship dark mode yet.")})
+		dark := said("Lumen 加暗色模式", "Dark mode for Lumen")
+		evs = append(evs, both, card(21, 7, "table", table, gist, true), card(22, 20, "table", table, gist, false), card(23, 4, "dark", dark, "", true), card(24, 20, "dark", dark, "", false))
+	}
+	evs = append(evs, user(30, said("一英里是多少公里？", "How many km in a mile?")), line(31, 30, said("一英里约等于 1.609 公里。", "About 1.609 km.")))
 	app.Receive(protocol.ServerFrame{T: "events", Events: evs})
 	return app
 }

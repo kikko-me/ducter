@@ -12,7 +12,7 @@ import { onAppsFrame, openApp } from "./apps.tsx";
 import { onDidFrame, openDid } from "./did.tsx";
 import { onUsageFrame } from "./usage-week.tsx";
 import { say } from "./set-grid.tsx";
-import type { AgentModels, AgentReason, MemPluginReason, BrainNow, BrainOption, Brain, BridgeView, HarnessId, Candidate, ModelChoice, ClientFrame, Place, PlaceChoice, ConnectionReason, ConnectionView, DeviceHarness, DeviceView, DucterFolderView, GhInstallPlan, GitLoginState, MemCheckAnswer, MemDoneOp, MemDoneWhy, MemItem, MemView, OoDetect, Reach, KindDefault, RuleView, ServerFrame, StandingView, ConnNever, Settings, StandInKindView, StandInPrepared, SettingsPatch, UpdateAllView, UpdateReason } from "@ducter/protocol";
+import type { AgentModels, AgentReason, MemPluginReason, BrainNow, BrainOption, Brain, BridgeView, HarnessId, Candidate, ModelChoice, ClientFrame, Place, PlaceChoice, ConnectionReason, ConnectionView, DeviceHarness, DeviceView, DucterFolderView, GhInstallPlan, GitLoginState, MemCheckAnswer, MemDoneOp, MemDoneWhy, MemItem, MemView, OoDetect, Reach, SubjectCard, KindDefault, RuleView, ServerFrame, StandingView, ConnNever, Settings, StandInKindView, StandInPrepared, SettingsPatch, UpdateAllView, UpdateReason } from "@ducter/protocol";
 import { GROUP_FULL, patchTaskAccount, tasksDevice, type TaskAccounts, APP_POINTS_MAX, MEDIA_LIMITS, QUOTES_MAX, TUWA_MCP, WATCH_LIVE, liveRefs, type MediaRef, type FileOpenError, type LineNear, type LinePlace, linePart, type QuoteLines, type QuoteWant } from "@ducter/protocol";
 import { PINS_MAX, type PinView } from "@ducter/protocol/src/pins.ts";
 import { keepLocal, noteFlights, prepare, tooBigWords, upload, type Pic, type ViewerState } from "./media-up.ts";
@@ -4151,6 +4151,12 @@ class AppState {
   /** The conversation, in front and visible, counts as read after READ_AFTER_MS. */
   /** D254: the reader is scrolled up the conversation (conv-follow.tsx): nothing new is read yet. */
   convAway = false;
+  /** D1266: messages still showing a card that moved on, for the reader looking at it (conv-follow.tsx). */
+  cardsStay: ReadonlyMap<number, SubjectCard[]> = new Map();
+  /** The cards of work drawn under a message. */
+  cardsUnder(e: Entry): SubjectCard[] {
+    return this.cardsStay.get(e.firstSeq) ?? e.cards ?? [];
+  }
   /**
    * D722 — the subject lens: while it is on, the one conversation keeps only this subject's
    * lines (everything else folds to a count in place, never removed). It is a lens on the one

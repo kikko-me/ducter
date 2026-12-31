@@ -285,6 +285,14 @@ func (s *Store) joinOlder(sc *Store) {
 			s.asksWaiting[k] = v
 		}
 	}
+	for k, v := range sc.WentOn {
+		if s.WentOn == nil {
+			s.WentOn = map[int64][]string{}
+		}
+		for _, id := range v {
+			s.WentOn[k] = append(without(s.WentOn[k], id), id)
+		}
+	}
 	for k, v := range sc.cardsGone {
 		if s.cardsGone == nil {
 			s.cardsGone = map[int64][]protocol.SubjectCard{}

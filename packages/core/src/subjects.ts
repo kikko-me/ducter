@@ -207,7 +207,7 @@ export function createSubjects(d: SubjectsDeps): Subjects {
     const left = moved ?? (prev?.msgSeq && prev.msgSeq !== c.msgSeq ? prev : undefined);
     // D312: the card lives in the task's own partner's conversation (a second partner's task never lands in the default's).
     const persona = c.taskId ? tasks.get(c.taskId)?.persona : undefined;
-    for (const body of [...(left ? [{ card: left, removed: true }] : []), { card: c }]) log.append({ stream: channelOf(persona), origin: "system", kind: "subject_card", body, ...(persona ? { persona } : {}) } as never);
+    for (const body of [...(left ? [{ card: left, removed: true, to: c.msgSeq }] : []), { card: c }]) log.append({ stream: channelOf(persona), origin: "system", kind: "subject_card", body, ...(persona ? { persona } : {}) } as never);
   };
 
   /** The merged PR that is this subject's artifact: its own key first, else the newest merged. */

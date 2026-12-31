@@ -17,7 +17,7 @@ import { when } from "./format.ts";
 import { COPY_GLYPH, readingWords } from "./markdown.ts";
 import { haptic } from "./native.ts";
 import { shownAi } from "./shown.ts";
-import type { Entry } from "./store.ts";
+import { type Entry, title } from "./store.ts";
 import { Menu as DMenu, MenuItem } from "./menu.tsx";
 import { Btn } from "./controls.tsx";
 import { readingNow, SpeakerGlyph, toggleRead } from "./voice.tsx";
@@ -383,7 +383,9 @@ export function ReplyMenu({ menu }: { menu?: Menu }) {
   if (!menu) return null;
   const r = targets.get(menu.key);
   const reads = r?.from === "partner" && !r.subject; // #329: a task card is not words to read aloud
-  const items = 1 + (r ? 1 : 0) + (reads ? 1 : 0) + (menu.link ? 1 : 0) + (coarse() ? 1 : 0);
+  // D1266: words whose work went on under newer ones: their task still opens from here.
+  const work = r?.from === "you" && r.ask === undefined ? (A.S.wentOn.get(r.seq) ?? []).filter((id) => A.S.tasks.has(id)) : [];
+  const items = 1 + work.length + (r ? 1 : 0) + (reads ? 1 : 0) + (menu.link ? 1 : 0) + (coarse() ? 1 : 0);
   const x = Math.min(menu.x, window.innerWidth - 196);
   const y = Math.min(menu.y + 8, window.innerHeight - 24 - items * 44 - (menu.ts ? 28 : 0));
   const said = (ok: boolean) => A.toast(t(ok ? "conv.copied" : "conv.copy.failed"));
@@ -411,6 +413,15 @@ export function ReplyMenu({ menu }: { menu?: Menu }) {
           <span>{t(readingNow(r!.seq) ? "voice.read.stop" : "voice.read")}</span>
         </MenuItem>
       )}
+      {work.map((id) => (
+        <MenuItem key={id} onClick={() => (closeMenu(), A.openTaskPage(id))}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 4.5V11a3.5 3.5 0 0 0 3.5 3.5H19" />
+            <path d="M14.5 10l4.5 4.5-4.5 4.5" />
+          </svg>
+          <span>{work.length > 1 ? title(A.S.tasks.get(id)!) : t("straight.open")}</span>
+        </MenuItem>
+      ))}
       {menu.link && (
         <MenuItem onClick={() => (closeMenu(), void copyAndSay(menu.link!, said))}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

@@ -95,3 +95,20 @@ test("the view draws the card under the message and the styles cover the phone",
   expect(css).toContain("@media (max-width: 460px)");
   expect(css).toContain(".subjects .amark.s-working");
 });
+
+test("D1266: a card that went to newer words leaves the way to its task on the old ones; one taken back doesn't", () => {
+  const s = new Store();
+  const card = { key: "task:a", msgSeq: 1, title: "订位子", state: "working", line: "", taskId: "a", at: "2026-11-27T06:31:00.000Z" };
+  s.applyEvent(ev(1, "user_msg", { text: "订四个人的位子" }) as never);
+  s.applyEvent(ev(2, "subject_card", { card }) as never);
+  s.applyEvent(ev(3, "user_msg", { text: "改成六个人" }) as never);
+  s.applyEvent(ev(4, "subject_card", { card, removed: true, to: 3 }) as never);
+  s.applyEvent(ev(5, "subject_card", { card: { ...card, msgSeq: 3 } }) as never);
+  expect(s.wentOn.get(1)).toEqual(["a"]);
+  expect(s.wentOn.get(3) ?? []).toEqual([]);
+  expect([...s.cardsWithdrawn]).toEqual([]);
+  s.applyEvent(ev(6, "subject_card", { card: { ...card, msgSeq: 3 }, removed: true }) as never);
+  expect([...s.cardsWithdrawn]).toEqual(["task:a"]);
+  // Its state is the task's one state, never the report's alone (the Mac: TestCardSaysTheTasksState).
+  expect(src("subjects.tsx")).toContain('attention(x) === "blocked" ? signOf(x)');
+});

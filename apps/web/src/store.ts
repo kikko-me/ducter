@@ -369,6 +369,10 @@ export class Store {
   cardsWaiting = new Map<number, SubjectCard[]>();
   /** Cards that left a message not loaded yet (D1266: a row stands in one place): its older page must not bring them back. */
   cardsGone = new Map<number, SubjectCard[]>();
+  /** D1266: cards taken back for good (their work never started), by key: not ones that moved to other words. */
+  readonly cardsWithdrawn = new Set<string>();
+  /** D1266: the tasks whose card left a message for newer words: the message's own menu still opens them. */
+  readonly wentOn = new Map<number, string[]>();
   jobs = new Map<string, Job>();
   decisions = new Map<string, DecisionState>();
   /** #388: a write card whose write failed on Go → the card that asks again, corrected (it says so). */
@@ -805,12 +809,16 @@ export class Store {
         const remove = (list: SubjectCard[]) => list.filter((x) => x.key !== c.key && (!c.taskId || x.taskId !== c.taskId));
         const at = this.bySeq.get(c.msgSeq);
         if (b.removed) {
+          if (b.to === undefined) this.cardsWithdrawn.add(c.key);
+          else if (c.taskId) this.wentOn.set(c.msgSeq, [...(this.wentOn.get(c.msgSeq) ?? []).filter((x) => x !== c.taskId), c.taskId]);
           if (at?.cards) (at.cards = remove(at.cards)), at.revision++;
           const w = this.cardsWaiting.get(c.msgSeq);
           if (w) this.cardsWaiting.set(c.msgSeq, remove(w));
           if (!at) this.cardsGone.set(c.msgSeq, put([...(this.cardsGone.get(c.msgSeq) ?? [])]));
           return;
         }
+        this.cardsWithdrawn.delete(c.key);
+        if (this.wentOn.has(c.msgSeq)) this.wentOn.set(c.msgSeq, this.wentOn.get(c.msgSeq)!.filter((x) => x !== c.taskId));
         if (at && (at.user || at.ai || at.job)) {
           at.cards = put([...(at.cards ?? [])]);
           at.revision++;
@@ -1138,6 +1146,7 @@ export class Store {
     fill(this.asksWaiting, sc.asksWaiting);
     fill(this.cardsWaiting, sc.cardsWaiting);
     fill(this.cardsGone, sc.cardsGone);
+    for (const [k, v] of sc.wentOn) this.wentOn.set(k, [...new Set([...v, ...(this.wentOn.get(k) ?? [])])]);
     for (const [k, v] of sc.setAside) {
       const had = this.setAside.get(k);
       this.setAside.set(k, had ? { n: had.n + v.n, seq: had.seq } : v);

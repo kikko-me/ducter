@@ -595,9 +595,21 @@ test("a message passed on to a task moves its row under it, one row however many
   on(m2), on(m2);
   expect(subjects.cardOf("t1")).toMatchObject({ msgSeq: m2, state: "working" });
   expect(cards()).toEqual([[m1, false], [m1, true], [m2, false]]);
+  // What left says where it went, so a screen never takes it for work taken back.
+  expect((log.read({ stream: "channel", kinds: ["subject_card"], limit: 50 })[1]!.body as { to?: number }).to).toBe(m2);
   // No task by that id, or a message from before the work: nothing moves.
   on(m2, "t9"), on(m1 - 1);
   expect(cards().length).toBe(3);
   report(log, "t1", { state: "progress", summary: "在问六个人的位子" });
   expect(createSubjects({ log, tasks }).cardOf("t1")?.msgSeq).toBe(m2);
+});
+
+test("one message passed on to two tasks has both rows under it", () => {
+  const { log, subjects } = setup();
+  const say = (text: string) => log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } }).seq;
+  openTask(log, "t1", "订位子", "Go.", { said: [say("订四个人的位子")] });
+  openTask(log, "t2", "暗色模式", "Go.", { said: [say("加个暗色模式")] });
+  const m = say("位子改七点半；暗色模式先别上线");
+  for (const taskId of ["t1", "t2"]) log.append({ stream: "channel", origin: "partner", kind: "sent_on", body: { msgSeq: m, taskId } });
+  expect([subjects.cardOf("t1")?.msgSeq, subjects.cardOf("t2")?.msgSeq]).toEqual([m, m]);
 });
