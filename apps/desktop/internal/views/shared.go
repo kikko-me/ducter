@@ -73,8 +73,23 @@ func (a *App) moreButton(c *ui.Context, key, label string, open bool) bool {
 // (flat, a soft tint on hover, a check when chosen) or framed (a card of
 // its own, its border ink when chosen). It reports a click.
 func (a *App) selectRow(c *ui.Context, key, label string, on, framed, quiet bool, body func()) bool {
+	return a.selectRowOpt(c, key, label, on, framed, quiet, false, false, body)
+}
+
+// choiceLine is selectRow in a list of days or files (D1212): the ring at its end says it can be chosen; off,
+// one that can't be: no ring, no press. The web's SelectRow with off.
+func (a *App) choiceLine(c *ui.Context, key, label string, on, off bool, body func()) bool {
+	return a.selectRowOpt(c, key, label, on, false, false, true, off, body)
+}
+
+func (a *App) selectRowOpt(c *ui.Context, key, label string, on, framed, quiet, ring, off bool, body func()) bool {
 	t := a.T
-	b := ui.Row(c.Key(key)).Gap(t.S4).AlignItems(ui.Center).Cursor(ui.CursorPointer).Role(ui.RoleRadio).Label(label).AccessSelected(on).Focusable()
+	b := ui.Row(c.Key(key)).Gap(t.S4).AlignItems(ui.Center).Role(ui.RoleRadio).Label(label).AccessSelected(on)
+	if off {
+		b.AccessDisabled(true)
+	} else {
+		b.Cursor(ui.CursorPointer).Focusable()
+	}
 	switch {
 	case framed:
 		b.Padding(t.S3).Radius(t.RadiusMD)
@@ -98,19 +113,43 @@ func (a *App) selectRow(c *ui.Context, key, label string, on, framed, quiet bool
 		}
 	default:
 		b.Padding(t.S4, t.S5)
-		if b.Hovered() {
+		if ring {
+			b.Padding(0, t.S5).Height(dayLineH)
+		}
+		if b.Hovered() && !off {
 			b.Background(t.Ink.Alpha(0.03))
 		}
 	}
 	b.Children(func() {
 		ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(body)
-		if quiet {
+		if off {
+			return
+		}
+		if quiet || ring {
 			a.choiceMark(c, on)
 		} else if on && !framed {
 			a.glyph(c, 20, drawCheck(t.Ink))
 		}
 	})
-	return b.Clicked()
+	return !off && b.Clicked()
+}
+
+// dayLineH is a choiceLine's height.
+const dayLineH = 60
+
+// dayList is n choiceLines in a card, scrolling inside it when there are more than show of them.
+func (a *App) dayList(c *ui.Context, n int, show float32, line func(i int)) {
+	rows := func() {
+		for i := range n {
+			a.sep(c)
+			line(i)
+		}
+	}
+	if float32(n) <= show {
+		ui.Column(c.Key("days")).Children(rows)
+		return
+	}
+	ui.Scroll(c.Key("days")).Height(show * (dayLineH + 1)).Children(rows)
 }
 
 // goRow is one of a few to go on from (the step a new task starts at), a sunken row whose chevron says it leads
@@ -139,7 +178,7 @@ func (a *App) choiceMark(c *ui.Context, on bool) {
 	if on {
 		b.Background(t.Ink).Justify(ui.Center).AlignItems(ui.Center).Children(func() { a.glyph(c, 11, drawCheck(t.Bg)) })
 	} else {
-		b.Border(1.5, t.Line2)
+		b.Border(1.5, t.InkMuted.Alpha(0.75)) // 3:1 and over on every ground; Line2 is a ledge's shade, near black in the dark
 	}
 }
 

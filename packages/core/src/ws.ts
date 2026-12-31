@@ -37,7 +37,7 @@ import { MAX_RULES, tidyRules, placeRuleText, type RulesStore } from "./rules.ts
 import type { Loadout } from "./loadout.ts";
 import type { ConnectionsStore } from "./connections.ts";
 import { firstScreen, partnerScreen, starters, type FirstScreenInput } from "./first-screen.ts";
-import { firstWords, forgetFirstWordsIn, lookWords } from "./first-words.ts";
+import { firstWords, lookWords } from "./first-words.ts";
 import { addKey } from "./api-key.ts";
 import { KEY_PROVIDER_INFO, keyProviderOf, keyWords, normalizeTag } from "@ducter/protocol";
 import type { FirstFolder } from "./first-words.ts";
@@ -1094,19 +1094,12 @@ export function createWsHandler(deps: WsDeps) {
     log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: out.text, first: out.first, ...(out.inLang ? { inLang: out.inLang } : {}) } });
   };
 
-  /** The channel's messages that hold what the records said (the first words of D298, the answers to a look). */
-  const fromRecords = () => log.read({ stream: "channel", kinds: ["ai_msg"], fromSeq: 0, limit: Number.MAX_SAFE_INTEGER }).filter((e) => (e.body as Bodies["ai_msg"]).first?.starts.some((s) => s.from !== "everyday" && s.from !== "look") || (e.body as Bodies["ai_msg"]).first?.look);
-
   /**
    * D327: forget what the records said: every message holding it is rewritten without it (the Log's
    * one exception to append-only), and every summary read is dropped. `folder`: only that folder's.
    */
   const forgetRecords = (folder?: string) => {
-    for (const e of fromRecords()) {
-      const b = e.body as Bodies["ai_msg"];
-      const next = forgetFirstWordsIn({ text: b.text, ...(b.first ? { first: b.first } : {}), ...(b.inLang ? { inLang: b.inLang } : {}) }, { ...(folder ? { folder } : {}), ...(deps.firstWords?.home ? { home: deps.firstWords.home } : {}) });
-      if (next) log.forgetIn?.(e.seq, { ...b, ...next });
-    }
+    log.forget?.({ ...(folder ? { folder } : {}), ...(deps.firstWords?.home ? { home: deps.firstWords.home } : {}) });
     if (!folder) deps.firstWords?.forget?.();
   };
 

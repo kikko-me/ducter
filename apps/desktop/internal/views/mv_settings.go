@@ -34,7 +34,8 @@ func (a *App) moveRows(c *ui.Context) {
 	}
 	// Started fresh, and nothing said yet: one's own Ducter can still come here instead.
 	if r := moveAt(a.moveHome()).View.Arriving; r != nil && r.At == "choose" && a.tileLinkRow(c, "move-bring", a.clayTile(c, "laptop_awake", false), a.L.T("mv.new.bring"), a.L.T("mv.new.bring.row.sub"), false) {
-		a.chooseBring()
+		a.mv.chose = ""
+		a.moveDo(move.Verb{Do: "choose"}) // back to the first page's choices, where a backup is one too
 	}
 	if a.moveCan() && a.tileLinkRow(c, "move", a.clayTile(c, "server_awake", false), a.L.T("mv.row"), a.L.T("mv.row.sub"), false) {
 		a.openMove("letter")
@@ -56,18 +57,16 @@ func (a *App) moveSub(c *ui.Context) {
 		panel.AnimatePose(p, t.Nav.Push)
 	}
 	panel.Children(func() {
-		title := a.L.T("mv.row")
+		title, up := a.L.T("mv.row"), a.L.T("settings.tab.run")
 		switch sub {
+		case "backup":
+			title, up = a.backupHead()
 		case "address":
-			title = a.L.T("mv.addr.title")
+			title, up = a.L.T("mv.addr.title"), a.L.T("mv.row")
 		case "back":
 			title = a.L.T("mv.back.row")
 		}
 		ui.Column(c.Key("move-head")).Gap(t.S2).AlignItems(ui.Start).Children(func() {
-			up := a.L.T("settings.tab.run")
-			if sub == "address" {
-				up = a.L.T("mv.row")
-			}
 			if a.quietButton(c, "move-up", up, "", true, -1) {
 				a.moveUp()
 			}
@@ -80,6 +79,8 @@ func (a *App) moveSub(c *ui.Context) {
 			a.moveWhere(c)
 		case "back":
 			a.moveBackPage(c)
+		case "backup":
+			a.backupPage(c)
 		}
 	})
 }
@@ -87,9 +88,14 @@ func (a *App) moveSub(c *ui.Context) {
 // moveGo is the line under a page: its one button, and what it does or doesn't do yet.
 func (a *App) moveGo(c *ui.Context, hint string, button func()) {
 	t := a.T
-	ui.Row(c.Key("move-go")).Gap(t.S4).AlignItems(ui.Center).Padding(t.S2, 0, 0, 0).Children(func() {
+	// Wraps: three buttons in the narrowest window, and a hint with no room for a line or two beside them.
+	row := ui.Row(c.Key("move-go")).Wrap().Gap(t.S4).AlignItems(ui.Center).Padding(t.S2, 0, 0, 0)
+	row.Children(func() {
 		button()
-		uiText(c, autospace(hint)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).Shrink(1).MinWidth(0)
+		if hint == "" {
+			return
+		}
+		uiText(c, keepClauses(hint)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).Grow(1).Shrink(1).Basis(300).MinWidth(0)
 	})
 }
 

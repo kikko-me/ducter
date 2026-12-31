@@ -315,6 +315,7 @@ func (a *App) runPanel(c *ui.Context) {
 			}
 		})
 	}
+	a.backupRow(c) // D1212
 	a.placesMap(c) // D469: where things live, each computer in its clay
 	a.dataGroup(c)
 	a.group(c, "devices", "", "", func() {

@@ -6,8 +6,9 @@
 // Layout only: every control is a shared one (controls.tsx).
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { Btn, DangerButton } from "./controls.tsx";
-import { keepClauses } from "./format.ts";
+import { Btn, Chev, DangerButton, RowAct } from "./controls.tsx";
+import { A } from "./app.ts";
+import { keepClauses, spoken } from "./format.ts";
 
 /** A version in a line (0.7.37), with keepClauses' word joiners around its dots or not. */
 const VERSION = /\d+(?:\u2060?\.\u2060?\d+)+/g;
@@ -96,6 +97,38 @@ export function GRow(p: { tile?: ComponentChildren; title?: string; line?: strin
   );
 }
 
+/** D1212: a row that goes on to its own page or next step: the whole row one press, its tile, its title, its line (or
+ *  a few short facts), the chevron. Several stand in one group. */
+export function OnwardRow(p: { tile: ComponentChildren; title: string; line?: string; facts?: string[]; bad?: boolean; onClick: () => void }) {
+  return (
+    <div class="mv-row">
+      <RowAct label={spoken(A.L, p.title, p.line, ...(p.facts ?? []))} onClick={p.onClick}>
+        {p.tile}
+        <span class="grow">
+          <b>
+            <Kept s={p.title} />
+          </b>
+          {p.line && (
+            <small>
+              <Kept s={p.line} />
+            </small>
+          )}
+          {!!p.facts?.length && (
+            <span class={`mv-facts${p.bad ? " tone-bad" : ""}`}>
+              {p.facts.map((x) => (
+                <small key={x}>
+                  <Kept s={x} />
+                </small>
+              ))}
+            </span>
+          )}
+        </span>
+        <Chev />
+      </RowAct>
+    </div>
+  );
+}
+
 /** A block on the text column: what a row opened, a list. */
 export function GBlock(p: { children: ComponentChildren }) {
   return <div class="g-block">{p.children}</div>;
@@ -123,10 +156,30 @@ export function shortNote(s: string): boolean {
 }
 
 /** A destructive action asking in place, as the group's last line. */
-export function GConfirm(p: { ask: string; keep: string; go: string; about?: string; onKeep: () => void; onGo: () => void }) {
+/** `title` (D1212): what is being asked about, kept above the question when it takes a titled row's place. */
+export function GConfirm(p: { title?: string; ask: string; /** D1212: what a yes could cost, in a paragraph of its own. */ strong?: string; /** D1212: a second line under the question, for whoever needs more than it. */ more?: string; keep: string; go: string; about?: string; onKeep: () => void; onGo: () => void }) {
   return (
     <div class="chat-foot g-confirm" role="group">
-      <small class="grow">{p.ask}</small>
+      {p.title ? (
+        <span class="grow">
+          <b>{p.title}</b>
+          <small>
+            <Kept s={p.ask} />
+          </small>
+          {p.strong && (
+            <small class="strong">
+              <Kept s={p.strong} />
+            </small>
+          )}
+          {p.more && (
+            <small>
+              <Kept s={p.more} />
+            </small>
+          )}
+        </span>
+      ) : (
+        <small class="grow">{p.ask}</small>
+      )}
       <span class="g-acts">
         <Btn kind="text" size="sm" label={p.keep} about={p.about} onClick={p.onKeep} />
         <DangerButton label={p.go} about={p.about} onClick={p.onGo} />

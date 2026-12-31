@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/move"
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
@@ -113,9 +114,13 @@ func (a *App) moveView(c *ui.Context, pg string) {
 			// The figure has air drawn round it: its place is taken in, so it stands on its title.
 			ui.Box(c.Key("move-face")).Margin(-moveFace*0.12, 0, -moveFace*0.2, 0).Children(func() { a.avatar(c, p.face, moveFace) })
 			ui.Column(c.Key("move-words")).Width(moveCardW).MaxWidthPercent(100).AlignItems(ui.Center).Gap(t.S2).Children(func() {
-				a.heading(c, p.title, t.XXL).TextAlign(ui.Center).Role(ui.RoleStatus)
+				a.heading(c, keepClauses(p.title), t.XXL).TextAlign(ui.Center).Role(ui.RoleStatus)
 				// Two lines are kept for the sentence, so the card under it stands still when it is one.
-				ui.Column(c.Key("move-lead:" + p.key)).MinHeight(2 * t.MD * a.leading(1.55)).Gap(t.S2).AlignItems(ui.Center).Children(func() {
+				lead := ui.Column(c.Key("move-lead:" + p.key))
+				if len(p.leads) > 0 {
+					lead.MinHeight(2 * t.MD * a.leading(1.55))
+				}
+				lead.Gap(t.S2).AlignItems(ui.Center).Children(func() {
 					for i, s := range p.leads {
 						uiText(c.Key(i), keepClauses(autospace(s))).FontSize(t.MD).LineHeight(a.leading(1.55)).TextColor(t.InkSoft).TextAlign(ui.Center)
 					}
@@ -185,15 +190,27 @@ func (a *App) moveWait(c *ui.Context, text string) {
 
 // moveField is one labelled line to type a code or an address in, and what is wrong with it.
 func (a *App) moveField(c *ui.Context, key, label string, v *string, hint, wrong string, submit func()) {
+	a.moveFieldNote(c, key, label, v, hint, wrong, "", false, submit)
+}
+
+// moveFieldNote is moveField with a line under it while nothing is wrong; secret, what is typed never shows.
+func (a *App) moveFieldNote(c *ui.Context, key, label string, v *string, hint, wrong, note string, secret bool, submit func()) (in ui.Element) {
 	t := a.T
 	ui.Column(c.Key("move-field:" + key)).Gap(t.S1).MinWidth(0).Children(func() {
 		uiText(c, label).FontSize(t.SM).FontWeight(700).TextColor(t.InkMuted).AccessHidden(true)
-		in := a.lineFieldW(c, "mv:"+key, label, v, hint, false, 0, submit).Font(t.Mono).Grow(0)
+		in = a.lineFieldW(c, "mv:"+key, label, v, hint, false, 0, submit).Font(t.Mono).Grow(0)
 		if wrong != "" && !in.Focused() {
 			in.Border(1.5, t.Failed.Dot)
 		}
+		if secret {
+			in.Password()
+		}
 		a.moveWrong(c, wrong)
+		if wrong == "" && note != "" {
+			uiText(c.Key("note"), keepClauses(autospace(note))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+		}
 	})
+	return in
 }
 
 func (a *App) moveWrong(c *ui.Context, text string) {
@@ -544,18 +561,44 @@ func (a *App) moveArrived(c *ui.Context, st move.State) movePageIs {
 			})
 		}}
 	}
-	lead := a.mvT("mv.new.arrived.lead", moveCount(r.Entries))
-	if len(redo) == 0 {
-		lead = a.mvT("mv.new.arrived.lead.none", moveCount(r.Entries))
+	title, key, of, still := a.L.T("mv.new.arrived"), "mv.new.arrived.lead", moveCount(r.Entries), "arr.moved.less.how"
+	if r.Copy {
+		title, key, of, still = a.L.T("mv.new.back"), "mv.new.back.lead", a.when(store.ParseTime(r.AsOf)), "arr.back.less.how"
 	}
-	title := a.L.T("mv.new.arrived")
-	if a.mv.asOf != "" {
-		title, lead = a.L.T("mv.new.back"), a.mvT("mv.new.back.lead", a.when(store.ParseTime(a.mv.asOf)))
-		if len(redo) == 0 {
-			lead = a.mvT("mv.new.back.lead.none", a.when(store.ParseTime(a.mv.asOf)))
+	if !r.Whole {
+		key += ".less"
+	}
+	lead := a.mvT(key, of)
+	if len(redo) > 0 {
+		if !a.L.Han() {
+			lead += " "
 		}
+		lead += a.L.T("mv.new.redo")
 	}
 	return movePageIs{key: "arrived", face: theme.Done, title: title, leads: []string{lead}, body: func() {
+		a.moveLess(c, r.Without, !r.Copy, still)
+		more := ""
+		if r.Without == nil {
+			more = a.L.T("arr.back.less.how")
+		}
+		a.moveLost(c, r.Missing, more)
+		a.moveOlder(c, r.Older)
+		for _, x := range a.flawsSaid(nil, &protocol.Left{Came: r.Came, Damaged: r.Damaged}, nil, nil) {
+			open := a.mv.from.rest[x.id]
+			a.moveNames(c, x.id, x.title, x.how, x.names, &open)
+			if a.mv.from.rest == nil {
+				a.mv.from.rest = map[string]bool{}
+			}
+			a.mv.from.rest[x.id] = open
+		}
+		if x := r.Aside; x != nil {
+			t := a.T
+			a.notice(c, "move-aside", noticeInfo, nil, func() {
+				uiText(c, keepClauses(a.L.T("arr.aside"))).FontSize(t.SM).FontWeight(700).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+				uiText(c, keepClauses(a.bkT("arr.aside.how", a.asideSaid(x.What)))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkSoft)
+				uiText(c, x.At).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).Selectable()
+			}, nil).Padding(t.S3, t.S5)
+		}
 		if len(redo) > 0 {
 			a.group(c, "redo", a.L.T("mv.plan.redo"), "", func() {
 				for i, x := range redo {
@@ -567,7 +610,7 @@ func (a *App) moveArrived(c *ui.Context, st move.State) movePageIs {
 				}
 			})
 		}
-		if a.mv.asOf == "" { // a backup lets no phone know where it is
+		if !r.Copy { // a backup lets no phone know where it is
 			uiText(c, keepClauses(a.L.T("mv.new.arrived.phone"))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).TextAlign(ui.Center)
 		}
 		a.moveActs(c, func() {
@@ -603,8 +646,8 @@ func (a *App) moveChoose(c *ui.Context) {
 					a.chooseBring()
 				}
 			})
-			if len(a.moveCopies()) > 0 && a.button(c, a.L.T("mv.new.file"), btnText, t.ControlMD, t.Bg) {
-				a.mv.file = true // only with a backup in Ducter's folder: nobody else is asked about one
+			if a.button(c, a.L.T("arr.have"), btnText, t.ControlMD, t.Bg) {
+				a.chooseBackup()
 			}
 			if a.setup.phase == setupChoose && a.Pair != nil && a.button(c, a.L.T("mv.new.window"), btnText, t.ControlMD, t.Bg) {
 				a.connectFirstRun() // issue #303: only a window onto it
@@ -647,6 +690,9 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		b = &move.Broke{}
 	}
 	again := func() { a.chooseAgain() }
+	if pg != "new.receiving" {
+		m.stood = stillness{}
+	}
 	switch pg {
 	case "new.wait":
 		p := movePageIs{key: "wait", face: theme.Waiting, title: a.L.T("mv.new.wait"), leads: []string{a.L.T("mv.new.wait.lead")}, back: again}
@@ -704,7 +750,16 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		if r.Size > 0 {
 			f = float64(r.Got) / float64(r.Size)
 		}
-		return a.moveIn(c, st, a.L.T("mv.new.receiving"), a.L.T("mv.new.receiving.line", moveSize(r.Got), moveSize(r.Size)), f, true)
+		title := a.L.T("mv.new.receiving")
+		if r.Copy {
+			title = a.L.T("arr.restoring")
+		}
+		// Nothing new for a while is said: the place is off, or the network is.
+		line := "mv.new.receiving.line"
+		if a.stands(c, &m.stood, "in", r.Got) {
+			line = "mv.new.receiving.still"
+		}
+		return a.moveIn(c, st, title, a.L.T(line, moveSize(r.Got), moveSize(r.Size)), f, true)
 	case "new.checking":
 		return a.moveIn(c, st, a.L.T("mv.new.checking"), a.L.T("mv.new.checking.line"), 1, true)
 	case "new.opening":
@@ -724,7 +779,13 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 				a.moveDo(move.Verb{Do: "let_in", Code: s})
 			}
 		}
-		return movePageIs{key: "stuck", face: theme.NeedsYou, title: a.L.T("mv.new.stuck"), leads: []string{a.L.T("mv.new.stuck.lead")}, body: func() {
+		how := a.L.T("arr.moved.stuck")
+		if r.Whole {
+			how = a.L.T("mv.new.stuck.lead")
+		}
+		return movePageIs{key: "stuck", face: theme.NeedsYou, title: a.L.T("mv.new.stuck"), leads: []string{how}, body: func() {
+			a.moveLess(c, r.Without, true, "arr.moved.less.how")
+			a.moveOlder(c, r.Older)
 			a.moveCard(c, "release", true, func() {
 				a.moveField(c, "release", a.L.T("mv.new.stuck.code"), &m.release, "ABCD-EFGH-JKMN-PQRS", wrong, in)
 			})
@@ -741,7 +802,21 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 			})
 		}}
 	case "new.copy":
-		return a.moveCopy(c, st, b)
+		return a.moveCopy(c, st, r.Copies, b)
+	case "new.from":
+		return a.moveFrom(c, st, r, b)
+	case "new.found":
+		return a.moveFound(c, st, r, b)
+	case "new.looking":
+		place, soon := a.L.T("bk.there"), a.L.T("arr.looking.soon")
+		if r.Place != nil {
+			place = r.Place.Name
+		}
+		if r.Asks {
+			home, _ := a.backupHome()
+			soon = a.bkT("bk.asks", home)
+		}
+		return a.moveInSaying(c, st, a.L.T("arr.looking"), a.bkT("arr.looking.line", place), soon, 0, true)
 	}
 	from := r.From
 	if from == "" {
@@ -760,11 +835,22 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		}}
 	}
 	// new.yes: the one thing only the person can say.
-	lead := a.mvT("mv.new.yes.net", from)
+	lead, still := a.bkT("arr.moved.sure", from), "arr.moved.less.how"
+	if r.Whole {
+		lead = a.mvT("mv.new.yes.net", from)
+	}
 	if r.Copy {
+		still = "arr.sure.less.how"
 		lead = a.mvT("mv.new.yes.copy", a.when(store.ParseTime(r.AsOf)))
 	}
 	return movePageIs{key: "yes", face: theme.Waiting, back: again, title: a.mvT("mv.new.yes", from), leads: []string{lead, a.L.T("mv.new.yes.why")}, body: func() {
+		more := ""
+		if r.Without == nil {
+			more = a.L.T("arr.lost.rest")
+		}
+		a.moveLost(c, r.Missing, more)
+		a.moveLess(c, r.Without, !r.Copy, still)
+		a.moveOlder(c, r.Older)
 		a.moveActs(c, func() {
 			if a.buttonForState(c, a.L.T("mv.dead.go"), "", btnPrimary, t.ControlMD, t.Bg, st.Sending) {
 				m.refused = false
@@ -773,6 +859,9 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 			if r.Copy {
 				if a.button(c, a.L.T("mv.new.yes.move"), btnText, t.ControlMD, t.Bg) {
 					a.chooseBring()
+				}
+				if a.buttonForState(c, a.L.T("arr.sure.other"), "", btnText, t.ControlMD, t.Bg, st.Sending) {
+					a.moveDo(move.Verb{Do: "choose"})
 				}
 			} else if a.button(c, a.L.T("mv.new.yes.wait"), btnText, t.ControlMD, t.Bg) {
 				m.yes = false
@@ -784,11 +873,16 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 // moveIn is a move coming in, from the first word of the old one to the start here: one card with the bar and
 // the spinner, which stays where it is; only the words above it and how full the bar is change.
 func (a *App) moveIn(c *ui.Context, st move.State, title, line string, f float64, stops bool) movePageIs {
+	return a.moveInSaying(c, st, title, line, a.L.T("mv.close"), f, stops)
+}
+
+// moveInSaying is moveIn with its own words beside the spinner.
+func (a *App) moveInSaying(c *ui.Context, st move.State, title, line, wait string, f float64, stops bool) movePageIs {
 	t := a.T
 	return movePageIs{key: "in", face: theme.Working, busy: true, title: title, leads: []string{line}, body: func() {
 		a.moveCard(c, "in", true, func() {
 			a.progressWide(c, "move-in", title, f)
-			a.moveWait(c, a.L.T("mv.close"))
+			a.moveWait(c, wait)
 		})
 		// The place of the way out is kept once there is none.
 		ui.Column(c.Key("move-stop")).MinHeight(t.ControlMD).Children(func() {
@@ -797,7 +891,7 @@ func (a *App) moveIn(c *ui.Context, st move.State, title, line string, f float64
 			}
 			a.moveActs(c, func() {
 				if a.buttonForState(c, a.L.T("mv.new.stop"), "", btnText, t.ControlMD, t.Bg, st.Sending || !st.Known) {
-					a.mv.copying = ""
+					a.mv.copying, a.mv.from.on, a.mv.from.picked = "", false, ""
 					a.moveDo(move.Verb{Do: "choose"})
 				}
 			})
@@ -805,22 +899,10 @@ func (a *App) moveIn(c *ui.Context, st move.State, title, line string, f float64
 	}}
 }
 
-// moveCopies are the backup files in Ducter's folder: its own word, or the folder's before there is one to ask.
-func (a *App) moveCopies() []move.Copy {
-	if a.setup.phase != setupChoose {
-		if r := moveAt(a.moveHome()).View.Arriving; r != nil {
-			return r.Copies
-		}
-		return nil
-	}
-	return a.mv.copies
-}
-
 // moveCopy starts from a backup file in Ducter's own folder.
-func (a *App) moveCopy(c *ui.Context, st move.State, b *move.Broke) movePageIs {
+func (a *App) moveCopy(c *ui.Context, st move.State, copies []move.Copy, b *move.Broke) movePageIs {
 	t := a.T
 	m := &a.mv
-	copies := a.moveCopies()
 	wrong := ""
 	switch b.Why {
 	case "":
@@ -846,7 +928,7 @@ func (a *App) moveCopy(c *ui.Context, st move.State, b *move.Broke) movePageIs {
 			a.chooseCopy(pick, s)
 		}
 	}
-	return movePageIs{key: "copy", face: theme.Idle, title: a.L.T("mv.new.copy"), leads: []string{a.L.T("mv.new.copy.lead")}, back: func() { a.chooseAgain() }, body: func() {
+	return movePageIs{key: "copy", face: theme.Idle, title: a.L.T("mv.new.copy"), leads: []string{a.L.T("mv.new.copy.lead")}, back: a.fileUp, body: func() {
 		a.group(c, "copies", a.L.T("mv.new.copy.group"), "", func() {
 			for _, f := range copies {
 				if len(copies) == 1 {
@@ -854,7 +936,7 @@ func (a *App) moveCopy(c *ui.Context, st move.State, b *move.Broke) movePageIs {
 					continue
 				}
 				a.sep(c)
-				if a.selectRow(c, "copy:"+f.Name, spoken(a.L, f.Name, moveSize(f.Bytes)), f.Name == pick, false, false, func() {
+				if a.choiceLine(c, "copy:"+f.Name, spoken(a.L, f.Name, moveSize(f.Bytes)), f.Name == pick, false, func() {
 					uiText(c, f.Name).FontSize(t.MD).FontWeight(700).SingleLine()
 					uiText(c, moveSize(f.Bytes)).FontSize(t.SM).TextColor(t.InkMuted)
 				}) {
@@ -879,4 +961,14 @@ func (a *App) moveCopy(c *ui.Context, st move.State, b *move.Broke) movePageIs {
 			}
 		})
 	}}
+}
+
+// fileUp is back from the backup files to the places, where they were chosen.
+func (a *App) fileUp() {
+	a.mv.file = false
+	if a.mv.from.on {
+		a.fromTo("")
+		return
+	}
+	a.chooseAgain()
 }

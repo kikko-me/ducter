@@ -99,6 +99,7 @@ describe("the web client's words", () => {
       ["i18n-taskio.ts", "taskioWords", "taskio.go"],
       ["i18n-groups.ts", "groupWords", "groups.go"],
       ["i18n-asks.ts", "asksWords", "asks.go"],
+      ["i18n-backup.ts", "backupWords", "backup.go"],
       ["i18n-subjects.ts", "subjectWords", "subjects.go"],
       ["i18n-first-meet.ts", "firstMeetWords", "firstmeet.go"],
       ["i18n-voice.ts", "voiceWords", "voice.go"],

@@ -24,6 +24,8 @@ export interface RestFacts {
   updating: boolean;
   /** Being moved, either way. */
   moving: boolean;
+  /** A backup, a Try again or a check of a place is being written: it would only begin again, but a restart is never what cuts it. */
+  backup: boolean;
   /** A merge, an undo, a write that must not stop half-way. */
   critical: boolean;
 }
@@ -40,6 +42,7 @@ export function atRest(f: RestFacts): RestWhy[] {
   add("call", f.calls.some((c) => c.state !== "waiting" && callLive(c.state))); // waiting: its time is still to come
   add("update", f.updating);
   add("move", f.moving);
+  add("backup", f.backup);
   add("critical", f.critical);
   return out;
 }

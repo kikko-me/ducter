@@ -236,25 +236,36 @@ func (a *App) askCopied(c *ui.Context) {
 // Copy at its right saying 已复制 / Copied for a moment; off, a code that ran
 // out: faded and struck through, no Copy. The web's CodeToCopy.
 func (a *App) codeToCopy(c *ui.Context, key, code string, off bool, bg ui.Color) {
+	a.codeToCopyAs(c, key, a.L.T("dsi.code"), code, off, bg)
+}
+
+// codeToCopyAs is codeToCopy for letters that are something else than a one-time code (a backup's
+// passphrase, D1212): label is what they are read as.
+func (a *App) codeToCopyAs(c *ui.Context, key, label, code string, off bool, bg ui.Color) {
 	t := a.T
-	ui.Row(c.Key("code-copy:"+key)).Gap(t.S3).MinHeight(64).Padding(t.S2, t.S2, t.S2, t.S4).Radius(t.RadiusSM).Background(t.Sunken).
-		AlignItems(ui.Center).Label(a.L.T("dsi.code")).Children(func() {
+	// The code is one line at every width: a long one is set smaller, and Copy goes under it where both don't fit.
+	size, space := float32(28), float32(2.4)
+	if len(code) > 14 {
+		size, space = t.XL, 1.2
+	}
+	ui.Row(c.Key("code-copy:"+key)).Wrap().Gap(t.S3).MinHeight(64).Padding(t.S2, t.S2, t.S2, t.S4).Radius(t.RadiusSM).Background(t.Sunken).
+		AlignItems(ui.Center).Label(label).Children(func() {
 		ink := t.Ink
 		if off {
 			ink = t.InkMuted.Alpha(0.6)
 		}
-		tx := uiText(c, code).Font(t.Mono).FontSize(28).FontWeight(700).LetterSpacing(2.4).TextColor(ink).Grow(1).Basis(0).MinWidth(0).Selectable()
+		tx := uiText(c, code).Font(t.Mono).FontSize(size).FontWeight(700).LetterSpacing(space).TextColor(ink).SingleLine().Grow(1).Shrink(0).Selectable()
 		if off {
 			tx.Strikethrough()
 		}
 		if off {
 			return
 		}
-		label := a.L.T("dsi.copy")
+		say := a.L.T("dsi.copy")
 		if a.justCopied(c, "dsi:"+key) {
-			label = a.L.T("dsi.copied")
+			say = a.L.T("dsi.copied")
 		}
-		if a.buttonFor(c, label, code, btnSecondary, t.ControlMD, t.Surface) {
+		if a.buttonFor(c, say, code, btnSecondary, t.ControlMD, t.Surface) {
 			c.WriteClipboard(code)
 			a.copied = copiedState{"dsi:" + key, a.Now()}
 		}

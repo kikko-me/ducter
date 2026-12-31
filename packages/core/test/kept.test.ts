@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { createKept, guarded, keptMap, look, moment, past, source, strict } from "../src/kept.ts";
+import { newForget } from "../src/forget.ts";
 import { openLog } from "../src/log.ts";
 
 const dirs: string[] = [];
@@ -146,15 +147,6 @@ test("a view that fails is made again next time, and so is what it stands in", (
   expect(outer("")).toBe(2);
 });
 
-test("something forgotten in the Log, or taken back, is worked out again", () => {
-  const h = home();
-  const e = h.report("a", "a secret");
-  const v = h.kept.view("words", () => (h.log.read({ stream: "task:a", kinds: ["report"] }).at(-1)!.body as { summary: string }).summary);
-  expect(v("")).toBe("a secret");
-  h.log.forgetIn!(e.seq, { ...(e.body as object), summary: "" } as never);
-  expect(v("")).toBe("");
-});
-
 test("what it holds is bounded: the one wanted longest ago goes first and is right when it is wanted again", () => {
   const h = home();
   const kept = createKept({ clock: h.clock, bytes: 40_000, most: 50 });
@@ -242,3 +234,16 @@ test("what reads around the door is made anew also when only something made of i
   tasks.n = 5;
   expect(top("")).toBe(10);
 });
+
+for (const way of ["forgotten", "forgotten again"] as const)
+  test(`words that are ${way} aren't shown on from what was kept (D1212)`, () => {
+    const h = home();
+    const body = { text: "Hi", first: { starts: [{ id: "alpha", from: "claude-code", words: "go on with alpha", draft: "alpha", path: "/h/alpha" }], looked: ["claude-code"], look: true } };
+    h.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body } as never);
+    const hello = h.kept.view("the hello", (_: string) => JSON.stringify(h.log.read({ stream: "channel", kinds: ["ai_msg"], limit: 1 })[0]?.body));
+    expect(hello("p")).toContain("go on with alpha");
+    if (way === "forgotten") h.log.forget!({ home: "/h", folder: "/h/alpha" });
+    else h.log.forget!({ again: [newForget(new Date(h.clock.at + 1).toISOString(), { home: "/h", folder: "/h/alpha" })] });
+    expect(hello("p")).not.toContain("go on with alpha");
+    h.log.close(); // it still has the file to wash
+  });

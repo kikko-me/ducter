@@ -101,6 +101,10 @@ const ClauseEnd = "，。；：？！、"
 // WholeRun is the longest run of Chinese kept whole: the clause first, its words only when longer.
 const WholeRun = 6
 
+// LongName: a run after a Latin name this long (「Ada's MacBook Air 上的任何一个」) opens its phrases once it is
+// longer than Tail: the name keeps the run beside it, and the two whole are wider than a narrow line.
+const LongName = 12
+
 // Tail is how many characters a run before a clause's end (or the text's) keeps together at least.
 const Tail = 4
 
@@ -186,7 +190,7 @@ func Breaks(rs []rune) map[int]bool {
 			for j < len(rs) && isHan(rs[j]) {
 				j++
 			}
-			if j-i > WholeRun {
+			if j-i > WholeRun || AfterLongName(rs, i, j) {
 				for _, k := range inRun(rs, i, j, starts) {
 					out[k] = true
 				}
@@ -201,6 +205,24 @@ func Breaks(rs []rune) map[int]bool {
 	cache[key] = out
 	cacheMu.Unlock()
 	return out
+}
+
+// AfterLongName says the run rs[i:j] follows a LongName and is longer than Tail: it opens between its words.
+func AfterLongName(rs []rune, i, j int) bool { return j-i > Tail && nameBefore(rs, i) >= LongName }
+
+// nameBefore is how long the Latin right before the run at i is, back to the last Chinese character or punctuation.
+func nameBefore(rs []rune, i int) int {
+	k := i
+	for k > 0 && !isHan(rs[k-1]) && !strings.ContainsRune(ClauseEnd+"）」』】》〉", rs[k-1]) {
+		k--
+	}
+	n := 0
+	for _, r := range strings.TrimSpace(string(rs[k:i])) {
+		if !invisible(r) {
+			n++
+		}
+	}
+	return n
 }
 
 // inRun is the breaks of one run rs[i:j] from its word starts: single pieces leaning, the tail kept.

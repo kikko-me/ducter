@@ -5,6 +5,8 @@ import type { Database } from "bun:sqlite";
 import type { SpineAttempt, SpineRecord, SpineStore } from "@ducter/protocol/src/internal.ts";
 import type { Clock } from "./clock.ts";
 
+/** D327, D1212: the one way past it is forgetting (forget.ts): a digest from before digests left out what can be forgotten goes with the words. */
+export const SPINE_FROZEN = "CREATE TRIGGER IF NOT EXISTS spine_frozen_delete BEFORE DELETE ON spine BEGIN SELECT RAISE(ABORT, 'frozen digests never change'); END";
 /** Schema for the spine tables (migration step 1 of the Log database, see log.ts). */
 export const SPINE_SCHEMA = `
   CREATE TABLE IF NOT EXISTS spine (
@@ -17,7 +19,7 @@ export const SPINE_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS spine_range ON spine(from_seq, to_seq);
   CREATE TRIGGER IF NOT EXISTS spine_frozen_update BEFORE UPDATE ON spine BEGIN SELECT RAISE(ABORT, 'frozen digests never change'); END;
-  CREATE TRIGGER IF NOT EXISTS spine_frozen_delete BEFORE DELETE ON spine BEGIN SELECT RAISE(ABORT, 'frozen digests never change'); END;
+  ${SPINE_FROZEN};
   CREATE TABLE IF NOT EXISTS spine_attempts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     at TEXT NOT NULL,

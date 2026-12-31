@@ -193,9 +193,6 @@ func (a *App) StartLocal() {
 	a.setup.phase = setupChecking
 	if a.Move.NewHere != nil && a.mv.chose == "" && a.Move.NewHere() {
 		a.setup.phase = setupChoose // D1211: from the first frame; the check runs under the page
-		if a.Move.Copies != nil {
-			a.mv.copies = a.Move.Copies()
-		}
 	}
 	var up, standIn, away bool
 	a.async(func() {
