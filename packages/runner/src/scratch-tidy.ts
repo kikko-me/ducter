@@ -33,8 +33,6 @@ const there = (p: string) => access(p).then(() => true, () => false);
 const tagged = (p: string) => readFile(join(p, "CACHEDIR.TAG"), "utf8").then((x) => x.startsWith(TAG), () => false);
 /** Where a folder on its way out is, beside the scratches: `<task>-<n>`. A task's id has no dot, so this is nobody's scratch. */
 const GOING = ".going";
-/** What 0.1.354 to 0.1.371 named one inside the scratch: a half of it may still be there. */
-const WAS_GOING = ".ducter-going-";
 const DEPTH = 7;
 
 async function sizeOf(dir: string): Promise<number> {
@@ -63,7 +61,7 @@ async function sizeOf(dir: string): Promise<number> {
 /** D1078: what a build makes again. A tagged cache; node_modules; a Bazel output base (its
  *  DO_NOT_BUILD_HERE or execroot), and a Bazel disk cache (cas and ac side by side). */
 async function rebuildable(p: string, name: string): Promise<boolean> {
-  if (name === "node_modules" || name.startsWith(WAS_GOING)) return true;
+  if (name === "node_modules") return true;
   if (await tagged(p)) return true;
   if (name === ".next" && ((await there(join(p, "build-manifest.json"))) || await there(join(p, "cache")))) return true; // Next.js (D1107)
   // Bazel's download cache (D1111): every file in it is named by its own hash and fetched again.
@@ -249,7 +247,7 @@ async function tidyNow(dataDir: string, taskId: string, root: string, stopped: (
       }
       if (!s.isDirectory() || name === ".git") continue;
       if (await rebuildable(p, name)) {
-        if (!name.startsWith(WAS_GOING) && (await live(p, now, Math.max(idleMs, LIVE_MS)))) {
+        if (await live(p, now, Math.max(idleMs, LIVE_MS))) {
           stay++;
           continue;
         }

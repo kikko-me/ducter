@@ -118,8 +118,7 @@ test("D1273: looking after many folders and a big build leaves the thread free; 
   const { data, put, end } = folder();
   for (let i = 0; i < 20; i++) put(`scratch/done${i}/.ducter-tidied`, "2026-12-20T00:00:00.000Z 4");
   for (let i = 0; i < 60; i++) put(`scratch/big/repo/node_modules/m${i % 5}/f${i}.js`);
-  put("scratch/big/repo/.ducter-going-target/a"); // Ducter stopped while it removed this, by the name it had before
-  put("scratch/.going/big-1/a"); // and this, moved out
+  put("scratch/.going/big-1/a"); // Ducter stopped while it removed this
   put("scratch/.going/bigger-1/a"); // another task's
   put("scratch/big/repo/src/a.ts");
   let turns = 0;
@@ -131,7 +130,7 @@ test("D1273: looking after many folders and a big build leaves the thread free; 
   const before = turns;
   const r = await tidyScratch(data, "big", undefined, LATER());
   going = false;
-  expect(r.removed.sort()).toEqual([".going/big-1", "repo/.ducter-going-target", "repo/node_modules"]);
+  expect(r.removed.sort()).toEqual([".going/big-1", "repo/node_modules"]);
   expect(turns - before).toBeGreaterThan(60);
   expect(readdirSync(join(data, "scratch/big/repo"))).toEqual(["src"]);
   expect(readdirSync(join(data, "scratch/.going"))).toEqual(["bigger-1"]);
