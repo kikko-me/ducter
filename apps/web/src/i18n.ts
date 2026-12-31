@@ -196,6 +196,7 @@ const zh: Record<string, string> = {
   "header.held.soon": "过一会儿接着回你",
   "header.held.yours": "等你处理好再回你",
   "header.summary.none": "现在没事，随时说",
+  "header.summary.turn": "正在回你",
   "conn.connecting": "正在连接…",
   "composer.placeholder": "跟 %s 说点什么…",
   // D547: what the words say in a narrow box, so it is never cut (the longest that fits shows).
@@ -1538,6 +1539,7 @@ const en: Record<string, string> = {
   "header.held.soon": "Answers again soon",
   "header.held.yours": "Answers once that's fixed",
   "header.summary.none": "Nothing on hand. Say anything.",
+  "header.summary.turn": "Replying to you",
   "conn.connecting": "Connecting…",
   "composer.placeholder": "Say something to %s…",
   "composer.placeholder.short": "Message %s…",

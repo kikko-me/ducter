@@ -2538,7 +2538,8 @@ function Presence({ kind }: { kind?: "result" | "relay" }) {
     <AliveLine
       class="presence"
       motion={motion}
-      words={w.arg !== undefined ? t(w.key, w.arg) : t(w.key)}
+      // D1274: what it just said it will do, in its own words, until its message is here.
+      words={(!kind && a?.saying) || (w.arg !== undefined ? t(w.key, w.arg) : t(w.key))}
       sub={sub ? t(sub) : undefined}
       figure={<Avatar size={32} state={aliveFace(step)} still={motion === "still"} who={A.speakerFor().name} wear={A.shownWear()} />}
     />
@@ -2714,7 +2715,7 @@ function Counts() {
     );
   return (
     <button class={s.parts?.length ? "sum" : "sum none"} role="status" title={t("nav.onhand")} aria-label={s.words} onClick={toOnHand}>
-      {s.parts?.length ? <Facts items={s.parts} /> : s.words}
+      {s.parts?.length ? <Facts items={s.parts} /> : <span class="sum-words">{s.words}</span>}
     </button>
   );
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.368 - 2026-12-31
+## 0.1.369 - 2026-12-31
 
 <!-- whats-new
 zh: Nowledge Mem 出问题时，给别的 agent 的消息先留着，好了自动送
@@ -14,6 +14,23 @@ en: Messages to your other agents wait out Nowledge Mem's trouble, then go
 - It says it was sent only when Nowledge Mem confirms it. When nobody can tell, it says **Not confirmed**, isn't counted as sent, and is never sent a second time by itself.
 - A card asking to send words more than a day old says when they were written.
 - Done for you names your agents the way Agent messaging does: "your Claude Code (terminal)", no longer "another agent".
+
+## 0.1.368 - 2026-12-31
+
+<!-- whats-new
+zh: 它先说的那句话，马上就能看到，不用等整件事做完
+en: See the first thing your partner says while it's still working
+-->
+
+**The first line comes while it works**
+
+- When your partner says what it's about to do and then goes and does it, you now see that line right away, where it said Thinking…. It makes way for the answer when that is ready. On the web, your phone and the Mac.
+- Only a short first line shows this way. It isn't a message, and it isn't kept.
+
+**The line under its name**
+
+- While your partner is answering you, it says Replying to you, no longer "Nothing on hand. Say anything."
+- On a narrow phone, the words there end before the search button instead of running under it.
 
 ## 0.1.367 - 2026-12-31
 

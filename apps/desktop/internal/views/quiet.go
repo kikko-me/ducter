@@ -837,6 +837,9 @@ func (a *App) presenceNow(c *ui.Context) (step string, el time.Duration, line, s
 	if arg != "" {
 		line = a.L.T(key, arg)
 	}
+	if act := a.S.Activity; act != nil && act.Saying != "" {
+		line = act.Saying // D1274: what it just said it will do, until its message is here
+	}
 	if sub != "" {
 		sub = a.L.T(sub)
 	}

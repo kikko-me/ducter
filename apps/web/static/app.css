@@ -16456,6 +16456,9 @@ svg .wave.w2.on {
    so its box is not clipped. */
 .top .who .name::before { inset: -13px -10px 0 -8px; }
 .top .who button.sum { overflow: visible; }
+/* D1274: so its words end themselves, in … before the next button, never running under it. */
+.top .who .sum .sum-words,
+.top .who .sum .facts > span { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .top .who button.sum::before { inset: 0 -10px -13px -8px; }
 @media (pointer: coarse) {
   .top .who button.sum::before { bottom: -25px; }

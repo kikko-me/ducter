@@ -972,7 +972,7 @@ export function createWsHandler(deps: WsDeps) {
   const setActivity = (a: PartnerActivity | null, persona: string = DEFAULT_PARTNER) => {
     const was = activities.get(persona) ?? null;
     if (a === null && was === null) return;
-    if (a && was && a.step === was.step && a.since === was.since) return;
+    if (a && was && a.step === was.step && a.since === was.since && a.saying === was.saying) return;
     if (a) activities.set(persona, a);
     else activities.delete(persona);
     for (const ws of sockets) {

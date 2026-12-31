@@ -3443,6 +3443,11 @@ export interface PartnerActivity {
   about?: string;
   /** D425: where a `looking` step looks, named without what it finds. */
   source?: "calendar" | "todos" | "accounts" | "contacts" | "notes" | "files";
+  /**
+   * D1274: the first line this turn wrote, in the partner's own words, while Ducter still holds it: it may become a
+   * task's ack, or be said better after the call. Passing: never logged, gone with the row when a message comes.
+   */
+  saying?: string;
 }
 
 export type Delivery = "steered" | "prompted" | "queued";

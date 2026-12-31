@@ -5089,6 +5089,9 @@ type PartnerActivity struct {
 	// With thinking, About is the agent still starting (D1247).
 	About  string `json:"about,omitempty"`
 	Source string `json:"source,omitempty"`
+	// Saying is the turn's first line in the partner's own words, while
+	// Ducter still holds it (D1274): passing, never in the conversation.
+	Saying string `json:"saying,omitempty"`
 }
 
 // Delivery is how a task_send reached its task: steered in mid-turn, as
