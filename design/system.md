@@ -600,6 +600,9 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
   - *Ask for `task_event` with `lines: true`* and the keys you need. It answers with what was said to a task or noted about it, from
     `task_lines` (`packages/core/src/log-lines.ts`), never the agent's own steps, which are nine tenths of the Log. Only the running Ducter (`openLog({ starting: true })`) makes or fills that table. Marks in
     `MARKED_KEYS` still go by their own index; the few that are rare and asked of every task (`LINE_MARKS`) are in `task_lines_marks` (D1273). Nothing is made of a whole Log in one go: not an index either, which holds everything for as long as it takes.
+  - *Bounded in reads, not in rows* (D1273). What runs on Ducter's own thread looks at the time every few rows, since one row can be many reads, and a
+    program or a folder is always awaited, never run in one go (`Bun.spawnSync`, `readdirSync` over a task's builds). `task_lines_shown` says under
+    which schema the lines were last shown to be right. A change of the schema that has nothing to do with them goes through `lines.through`, or the next start checks 5,000 events again.
   - *One task's history* is read when somebody asks for that task, never for every task at the start.
   - *Count what is gone through, not what is found* (D1273). A key looked for in one task's steps goes through all of them. The start test
     runs the same home after twice the use: a part that then goes through more fails by name, unless it is on the test's list of what still
