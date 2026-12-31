@@ -350,8 +350,9 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
         return shut ? 1 : 0;
       }
       print(t("backup.on", { place: on.place.name, at: on.place.at }));
+      if (on.place.here) print(t("backup.here"));
       if (open) print(unwritten());
-      print(now.last ? t("backup.last", { time: local(now.last.at), sent: human(now.last.sent) }) : t("backup.none"));
+      if (now.last || now.up?.at !== "here") print(now.last ? t("backup.last", { time: local(now.last.at), sent: human(now.last.sent) }) : t("backup.none")); // a first one that is made and still on its way is said below
       for (const x of upOf(now, on.place.name, t)) print(x);
       if (g) print(t("backup.going", { done: human(g.done), size: human(g.size) }));
       if (trouble) print(t(trouble.why === "not_up" ? "backup.trouble.not_up" : "backup.trouble", { why: whyWords(trouble.why, on.place.name, t), time: local(trouble.since) }));

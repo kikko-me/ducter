@@ -105,7 +105,9 @@ test("a new passphrase that nobody has said is written down: said each time, wit
   const first = await ducter(on);
   const had = passphraseIn(first.out);
   await ducter(["now"]);
-  expect((await ducter([])).code).toBe(0);
+  const fine = await ducter([]);
+  expect(fine.code).toBe(0);
+  expect(fine.out).toContain("This folder is on this computer."); // each time, not only on the day it was chosen
   expect((await newLock(join(dir, "home"), { places: mac() })).ok).toBe(true);
   for (const zh of [false, true]) {
     const said = await ducter([], { zh });
