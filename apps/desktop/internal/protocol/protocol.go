@@ -1557,9 +1557,12 @@ type TaskCard struct {
 	Title   string `json:"title"`
 	// D1226: what lists call it (the person's own, its work's, its Auto's, or the one written for
 	// it), and what it is to that work.
-	Name    string    `json:"name,omitempty"`
-	Role    *TaskRole `json:"role,omitempty"`
-	Project string    `json:"project"`
+	Name string    `json:"name,omitempty"`
+	Role *TaskRole `json:"role,omitempty"`
+	// Thing (D1259) is the thing it belongs to, by record; OnHand.Things
+	// has those with something to show.
+	Thing   string `json:"thing,omitempty"`
+	Project string `json:"project"`
 	// D654 (private research, 2026-11-27 §3.2): the project's identity and name, derived once in core. The
 	// Mac reads these; it never derives a project from a folder name again.
 	ProjectKey   string    `json:"projectKey,omitempty"`
@@ -1944,6 +1947,9 @@ type OnHand struct {
 	// Truth (D661, private research, 2026-11-27 §3.3): the one computed state every
 	// surface reads.
 	Truth *OnHandTruth `json:"truth,omitempty"`
+	// Things (D1259): the things the person asked for, over these tasks.
+	// Nil: an older home, never an empty one.
+	Things *Things `json:"things,omitempty"`
 	// Views (D662): the person's saved views, kept on the home.
 	Views []BoardView `json:"views,omitempty"`
 }

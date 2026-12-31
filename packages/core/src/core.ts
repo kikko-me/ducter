@@ -249,6 +249,7 @@ import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
 import { createTaskNames, type NameAsk } from "./task-names.ts";
+import { createThingLinks, thingsOf } from "./things.ts";
 import { countsOfTruth, longRun, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
@@ -1741,6 +1742,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D661 (private research, 2026-11-27 §3.3): the one state every surface reads, derived from the decorated
   // snapshot's facts. One holder per repo#n first: a PR appears once, under the Keep item that holds
   // it, else the task that opened it, else the hand-off; the others are attributes on that row.
+  const cardOf = (id: string) => tasks.get(id);
   const truthDecorate = (o: OnHand): OnHand => {
     const holder = holderIndexOf(o.tasks, o.keeps ?? []);
     const pins = sidebar.view().pins;
@@ -1815,8 +1817,11 @@ export function startCore(opts: CoreOptions = {}): Core {
       const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
       return { ...c, truth: withHeld(c, t) };
     });
-    return { ...o, tasks, truth, counts: countsOfTruth(truth) };
+    // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
+    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf });
+    return { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things };
   };
+  const thingLinks = createThingLinks({ log });
   tasks.setDecorator((o0) => {
     const awayIds = onHandAway.tasks();
     const o = awayIds.length ? { ...o0, tasks: o0.tasks.filter((c) => !onHandAway.isTask(c.taskId)), away: awayIds } : o0;

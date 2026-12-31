@@ -106,6 +106,7 @@ export * from "./task-sources.ts";
 export * from "./library.ts";
 export * from "./handover.ts";
 export * from "./hand-group.ts";
+export * from "./things.ts";
 export * from "./standing.ts";
 export * from "./outward-ask.ts";
 export * from "./asks.ts";
@@ -1811,6 +1812,8 @@ export interface TaskCard {
   /** D661 (private research, 2026-11-27 §3.3 rule 5): its outside thing is shown under another holder's row;
    *  the board leaves this row out and the holder names it as an attribute. */
   heldUnder?: import("./truth.ts").HeldUnder;
+  /** D1259: the thing it belongs to, by record; `OnHand.things` has those with something to show. Missing: an older home. */
+  thing?: import("./things.ts").ThingId;
   /** It has a list: how far it is. Its things come in a task_list frame. */
   list?: import("./pieces.ts").TaskListLine;
   /** D661: the other holders of the outside thing this row holds (作者… / 复审…), each its own element. */
@@ -1958,6 +1961,8 @@ export interface OnHand {
   sidebar?: import("./sidebar.ts").SidebarView;
   /** D661 (private research, 2026-11-27 §3.3): the one computed state every surface reads. */
   truth?: import("./truth.ts").OnHandTruth;
+  /** D1259: the things the person asked for, over these tasks. Missing: an older home (things.ts). */
+  things?: import("./things.ts").Things;
   /** D662 (private research, 2026-11-27 §3.5): the person's saved views, kept on the home so every device has
    *  them. The three built-ins are not here; clients add them (BUILTIN_VIEWS). */
   views?: import("./views.ts").BoardView[];

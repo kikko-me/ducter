@@ -1009,6 +1009,14 @@ the peek; `{mac,web}-r2-…` and the frame sequences `{mac,web}-r2-motion-01..06
 A task's `wait_for` is refused when its reason reads as notes (`shorthand` in `core/src/work.ts`)
 or its check only reads the clock (`clockCheck`). The reason is shown to the person as written.
 
+## The things behind the tasks (D1259)
+
+`OnHand.things` is what the person asked for, over the tasks that do it: per thing its tasks, how it
+stands, what is at work on it, its open questions, its pull requests with failed checks and who is on
+them, and the counts of cards. Each card's `thing` says which one it belongs to. Core works it out from
+records alone (`core/src/things.ts`, whose head lists each link and what is none); a client never does.
+Missing means an older home, never "nothing on hand". Nothing is drawn by it yet.
+
 ## 列表 / List (D662, private research, 2026-11-27 §3.5; D702: the one toolbar, the filter-on head, adaptive columns, one PR fact, the keys behind ?, the places in the rail)
 
 **Who.** The heavy multi-agent developer: 20 to 100 tasks over four to six repositories, three

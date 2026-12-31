@@ -424,7 +424,7 @@ interface OnHandTruthLite {
 }
 
 /** A task counts today by the same rule every surface uses (D310): done on the person's local day. */
-function doneToday(at: string | undefined, day: string): boolean {
+export function doneToday(at: string | undefined, day: string): boolean {
   if (!at) return true;
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return true;
