@@ -480,7 +480,12 @@ func (a *App) flawsSaid(x *protocol.BackupFlaws, l *protocol.Left, place *protoc
 			n, names = n+g.Files.N, append(names, a.namesSaid(g.Files)...)
 		}
 		if n > 0 {
-			out = append(out, flawSaid{id: "again", title: a.bkT(few("bk.flaw.wait", n), num(n)), how: a.bkT(few("bk.flaw.wait.how", n), place.Name), names: names})
+			// A bucket has what it was given at once: nothing is on its way there.
+			how := few("bk.flaw.wait.how", n)
+			if place.Kind == "bucket" {
+				how = "bk.flaw.wait.how.bucket"
+			}
+			out = append(out, flawSaid{id: "again", title: a.bkT(few("bk.flaw.wait", n), num(n)), how: a.bkT(how, place.Name), names: names})
 		}
 	}
 	if l != nil {

@@ -360,7 +360,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
       if (flaws?.skipped) print(t("backup.flaw.skipped", { n: String(flaws.skipped.n), names: namesOf(flaws.skipped, t) }));
       if (flaws?.lost) print(t("backup.flaw.lost", { n: String(flaws.lost.n), names: namesOf(flaws.lost, t), place: on.place.name }));
       if (flaws?.gone) print(t("backup.flaw.gone", { times: flaws.gone.map(local).join(", "), place: on.place.name }));
-      if (flaws?.again) print(t("backup.flaw.again", { n: String((flaws.again.files?.n ?? 0) + (flaws.again.backups?.length ?? 0)), place: on.place.name }));
+      if (flaws?.again) print(t(on.place.kind === "bucket" ? "backup.flaw.again.bucket" : "backup.flaw.again", { n: String((flaws.again.files?.n ?? 0) + (flaws.again.backups?.length ?? 0)), place: on.place.name }));
       if (flaws?.unread) print(t("backup.flaw.unread", { time: local(flaws.unread), place: on.place.name }));
       left();
       if (flaws?.newer) print(t("backup.flaw.newer", { time: local(flaws.newer.at), of: local(flaws.newer.of), place: on.place.name }));

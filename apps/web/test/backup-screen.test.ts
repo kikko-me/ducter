@@ -175,6 +175,8 @@ describe("D1212 what isn't as it should be", () => {
       expect(x!.title).toContain("6");
       expect(x!.how).toContain("Google Drive");
       expect(x!.names).toEqual([L.t("bk.flaw.wait.day", backupWhenIn(L, last.at, now)), "a.jpg", L.t("bk.flaw.saved"), L.t("bk.flaw.more", 3)]);
+      // A bucket has what it was given at once: nothing is on its way there.
+      expect(flawsSaid(L, { again: { backups: [last.at] } }, { ...drive, kind: "bucket" }, f, now)[0]!.how).toBe(L.t("bk.flaw.wait.how.bucket", drive.name));
       expect(flawsSaid(L, { again: { backups: [last.at] } }, drive, f, now)[0]!.title).toBe(L.t("bk.flaw.wait.one", 1));
       expect(flawsSaid(L, { again: { files: { n: 0, some: [] } } }, drive, f, now)).toEqual([]);
       expect(rowFacts(L, V({ at: "on", place: drive, last, flaws: { again } }), now)).toEqual({ facts: [backupWhen(L, last.at, now), "Google Drive"] });

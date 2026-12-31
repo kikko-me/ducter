@@ -229,6 +229,10 @@ day that it is lost. **Those days are needed:** a drive that is still fetching, 
 **A bad stretch of the Log costs that stretch, not the backup:** another night's piece of the same entries stands in, and failing that the restore goes on, holds the numbers with empty entries (`missing`) and says how many and from when to when. A backup of which nothing of the Log opens isn't offered. **No second copy of the stretches:** in the same place it
 shares most causes of a loss, doubles the Log's share (some 1.2 MB a day more on the heavy home, INFERRED) and is one more place to forget in; what it would save is one stretch, when it rots and the computer is lost before it was read back. One that only *isn't there* costs nothing yet (next paragraph). A file here that can't be read is left out, noted in the list and said; it stops nothing, and a database is a file like any other.
 
+**What finding a hole costs in a bucket** (counted against MinIO, 2026-12-31). A piece that is *gone*, or has another size, is seen by the listing every night makes anyway, and sent again that night: one list request for each 1,000 pieces, so some 100 a night
+and 3,000 a month for 100,000 pieces, 1.4 US cents at R2's price beyond what is free each month (a million). A quiet night of a small home makes 7 list requests, 1 put and 7 to 47 reads. A piece whose *bytes* changed at the same size is only seen by reading it, on its turn within 25 days (up to the 8th night in the trial). All 100,000 in a month are
+4 cents there; every one each night would mean downloading the whole backup daily. In between a restore says which files it couldn't bring back, before anything starts on the new computer. A hole that is known and can't be mended from here is on the Backup page from that night.
+
 **What a failed read means, and for how long** (one rule, `heard` in `backup-store.ts` and `lostFor` in `backup-pieces.ts`). Every read of a name ends in one of these:
 
 | | Told by | Counts as lost after |
@@ -518,7 +522,9 @@ passphrase, a file that can't be read, a piece and a file gone for good, a newes
 - In a folder somebody emptied the numbers begin again. A computer that was given up before that makes one more night there; the one in use says so the next.
 - Accepted: a stretch of the Log that rots in the place, with the computer lost before the reading back finds it (within 25 days), is lost, and said when it is brought back. No second copy is kept (above).
 
-**Not tried:** a real bucket (R2, B2, Aliyun, Tencent), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a real sleep, a real home. Once by hand, on small made-up volumes: the backups' disk really full, this computer's own disk really full, a folder that is read only.
+**Tried against a real server** (MinIO, 2026-12-31, D1256): set up, nights over made-up months with clearing and a new passphrase, restores compared row by row and file by file, the server stopped in the middle of an upload and of a restore, the bucket gone, a quota reached, pieces changed and removed, a key that may only read and one that may not delete, Object Lock, a clock 20 minutes off, plain http and a certificate nobody trusts.
+
+**Not tried:** a provider's own bucket (R2, S3, B2, Aliyun, Tencent: their TLS, limits and account permissions), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a real sleep, a real home. Once by hand, on small made-up volumes: the backups' disk really full, this computer's own disk really full, a folder that is read only.
 
 ## One system, not two
 
@@ -530,7 +536,7 @@ passphrase, a file that can't be read, a piece and a file gone for good, a newes
 
 1. **The engine and both stores, nightly**, the row and its page (Mac, web, phone), the passphrase, from a backup on the arrival page, the one word
    after 7 days, `ducter backup` (now, status) for a server. Forgetting reaches the backups. Clearing is on. Proof: two real processes killed at every step, as D1210;
-   Windows and Linux; then the author's own R2 bucket and one real restore, before anyone is told to rely on it.
+   Windows and Linux; then an S3-compatible server (MinIO) and real restores from it, before anyone is told to rely on it.
 2. The passphrase kept in the phone's own keychain or 1Password. The partner's offer.
 3. **WebDAV**, by our own client; then Dropbox when somebody asks.
 4. **On request:** unsaved work in working copies.

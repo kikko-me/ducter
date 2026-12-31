@@ -154,7 +154,7 @@ export function flawsSaid(L: Strings, x: (Flaws & { left?: Left }) | undefined, 
   if (opens) out.push({ id: "opens", loud: true, title: L.t("bk.flaw.opens"), how: place.kind === "drive" ? L.t("bk.flaw.opens.drive", place.name) : undeletable });
   if (unread) out.push({ id: "unread", loud: true, title: L.t("bk.flaw.unread", place.name), how: L.t("bk.flaw.unread.how", backupWhenIn(L, unread, now)) });
   const waits = (again?.files?.n ?? 0) + (again?.backups?.length ?? 0);
-  if (waits) out.push({ id: "again", loud: false, title: count(L, "bk.flaw.wait", waits, waits), how: count(L, "bk.flaw.wait.how", waits, place.name), names: [...(again!.backups ?? []).map((at) => L.t("bk.flaw.wait.day", backupWhenIn(L, at, now))), ...(again!.files?.n ? namesSaid(L, again!.files) : [])] });
+  if (waits) out.push({ id: "again", loud: false, title: count(L, "bk.flaw.wait", waits, waits), how: place.kind === "bucket" ? L.t("bk.flaw.wait.how.bucket", place.name) : count(L, "bk.flaw.wait.how", waits, place.name), names: [...(again!.backups ?? []).map((at) => L.t("bk.flaw.wait.day", backupWhenIn(L, at, now))), ...(again!.files?.n ? namesSaid(L, again!.files) : [])] });
   const { without, missing, older } = left ?? {};
   if (without) out.push({ id: "left", loud: false, title: count(L, "bk.flaw.left", without.n, without.n), how: count(L, "bk.flaw.left.how", without.n), names: namesSaid(L, without) });
   if (missing) {

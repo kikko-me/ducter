@@ -159,7 +159,7 @@ Most providers tell Ducter the **region** by themselves. If yours doesn't, Ducte
 For Cloudflare R2: make a bucket, then an API token with **Object Read & Write** for that one bucket. The address looks like
 `https://<account id>.r2.cloudflarestorage.com`.
 
-Give the key only this one bucket. Ducter keeps it on its own computer, never shows it again, and never gives it to a task or
+Give the key only this one bucket. It should be able to delete there: with one that can't, everything is still backed up, but nothing old is ever cleared. Ducter keeps it on its own computer, never shows it again, and never gives it to a task or
 an AI model.
 
 Whoever runs the place can't read anything in it, and doesn't learn any file's name. They can see how many pieces there are, how large each is and when it came. The words you can have forgotten lie apart, so they can also count those, and see how often you had something forgotten.
