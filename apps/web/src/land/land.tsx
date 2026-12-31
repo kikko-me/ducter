@@ -1,0 +1,530 @@
+// D1288 (design/land.md): Tasks as a land where each thing has a spot of its own. The home says who stands where, scene.ts how
+// large and at what point of the page, and this draws it: pictures moved and faded by the browser, nothing drawn while nothing
+// changes. What a finger, a key and VoiceOver reach is one ordered list of buttons laid over the pictures: each place, then its
+// things, each with its words. The pictures themselves say nothing to a reader.
+import { memo } from "preact/compat";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
+import type { ThingView } from "@ducter/protocol";
+import { A } from "../app.ts";
+import { BackGlyph, Btn, IconBtn } from "../controls.tsx";
+import { spoken, when } from "../format.ts";
+import { K, openKeep } from "../keep.tsx";
+import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
+import { rootScale } from "../text-scale.ts";
+import { currentMode } from "../theme.ts";
+import { Avatar } from "../views.tsx";
+import { fileOf, getFile, getPack, hasFile, packNow, type Env, type Pack } from "./pack.ts";
+import { camFor, panned, placeKey, scene, type Cam, type Scene, type Sprite } from "./scene.ts";
+
+const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** How a thing stands, in a few words. */
+export function thingSays(x: ThingView): string {
+  if (x.state === "needs_you") return ((a) => (a?.act ? t("land.st.act", a.act) : t("land.st.needs")))(x.asks?.[0]);
+  if (x.state === "working") return x.doing || t(x.checking ? "land.st.checking" : "land.st.working");
+  if (x.state === "waiting") {
+    const w = x.wait;
+    return w?.aside ? t("land.wait.aside") : w?.line ? w.line : w?.what ? t("land.wait.for", w.what) : w?.at ? t("land.wait.at", when(A.L, w.at)) : t("land.wait.some");
+  }
+  return t(x.state === "stopped" ? (x.left ? "land.st.left" : "land.st.stopped") : x.state === "failed" ? "land.st.failed" : "land.st.done");
+}
+
+/** The way from the list to the map and back, in the bar of Tasks. A home that has no land isn't offered it. */
+export function LandSwitch({ words }: { words?: boolean }) {
+  if (!A.landKnown() || narrowedTo() || K.open) return null;
+  const on = landShown();
+  const label = t(on ? "land.list" : "land.show");
+  const press = () => {
+    const again = lost;
+    lost = false;
+    if (again && A.landOn) A.changed();
+    else A.showLand(!on);
+  };
+  if (words) return <Btn kind="text" size="sm" label={label} onClick={press} />;
+  return (
+    <IconBtn cls="land-switch" label={label} onClick={press}>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        {on ? <path d="M3.5 5h13M3.5 10h13M3.5 15h8" /> : <path d="M2.8 5.4 7.5 3.2l5 2.2 4.7-2.2v11.4l-4.7 2.2-5-2.2-4.7 2.2zM7.5 3.2v11.4M12.5 5.4v11.4" />}
+      </svg>
+    </IconBtn>
+  );
+}
+
+/** Whether Tasks shows as the land now. Narrowed to one project or group, or an Auto's page open, it is the list. */
+export const landShown = () => A.landOn && A.landKnown() && !lost && !K.open && !narrowedTo();
+let lost = false;
+
+interface Ask {
+  /** The thing's id; "" when it is no thing's. */
+  id: string;
+  key: string;
+  name: string;
+  ask: string;
+  open: () => void;
+}
+const taskOf = (x: ThingView) => x.asks?.find((a) => a.taskId)?.taskId ?? x.main ?? x.tasks[0];
+
+function useSize(ref: { current: HTMLElement | null }): [number, number] {
+  const [size, set] = useState<[number, number]>([0, 0]);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const read = () => set((was) => (was[0] === el.clientWidth && was[1] === el.clientHeight ? was : [el.clientWidth, el.clientHeight]));
+    read();
+    if (typeof ResizeObserver !== "function") return;
+    const o = new ResizeObserver(read);
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  return size;
+}
+/** Day by the light paper, night by the dark one: the sky follows the page. */
+function useEnv(): Env {
+  const [mode, set] = useState(currentMode);
+  useEffect(() => {
+    const on = () => set(currentMode());
+    const q = matchMedia("(prefers-color-scheme: dark)");
+    const o = new MutationObserver(on);
+    q.addEventListener("change", on);
+    o.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => (q.removeEventListener("change", on), o.disconnect());
+  }, []);
+  return mode === "dark" ? "night" : "day";
+}
+
+const css = (n: number) => `${n.toFixed(2)}px`;
+
+/** One picture. It is the same element for as long as it stands, so that it can walk. */
+const Pic = memo(function Pic({ s, pack, here, sharp, far, fresh }: { s: Sprite; pack: Pack; /** Its sheet has come. */ here: boolean; sharp: boolean; far: boolean; fresh: boolean }) {
+  const e = sharp && s.e.full ? s.e.full : s.e;
+  const sheet = pack.sheets[e.s]!, r = s.w / e.pw;
+  return (
+    <i
+      data-k={s.key}
+      class={`p-${s.kind}${far ? " far" : ""}${fresh ? " in" : ""}`}
+      style={{
+        left: css(s.x), top: css(s.y), width: css(s.w), height: css(s.h), zIndex: s.z,
+        ...(here ? { backgroundImage: `url(${fileOf(sheet.f)})`, backgroundSize: `${css(sheet.w * r)} ${css(sheet.h * r)}`, backgroundPosition: `${css(-e.u * r)} ${css(-e.v * r)}` } : {}),
+      }}
+    />
+  );
+}, (a, b) => a.pack === b.pack && a.here === b.here && a.sharp === b.sharp && a.far === b.far && a.fresh === b.fresh && a.s.e === b.s.e && a.s.x === b.s.x && a.s.y === b.s.y && a.s.w === b.s.w && a.s.z === b.s.z);
+
+/** Tasks as the land. `room`: the whole screen, beside the conversation, or a phone. */
+export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
+  const box = useRef<HTMLElement>(null), roll = useRef<HTMLDivElement>(null), world = useRef<HTMLDivElement>(null);
+  const [w, h] = useSize(box);
+  const env = useEnv();
+  const [pack, setPack] = useState(packNow);
+  const [, again] = useReducer((n: number) => n + 1, 0);
+  const [near, setNear] = useState<string>();
+  const [cam, setCam] = useState<Cam>({ x: 0, y: 0, k: 1 });
+  const [moving, setMoving] = useState(false);
+  const [tip, setTip] = useState<string>();
+  const [top, setTop] = useState(0);
+  const land = A.S.onHand?.land, list = A.S.onHand?.things?.list;
+
+  useEffect(() => {
+    if (pack) return;
+    let gone = false;
+    void getPack().then((p) => {
+      if (gone) return;
+      if (p) return setPack(p);
+      lost = true; // the list, until the page is opened again
+      A.toast?.(t("land.lost"));
+      A.changed();
+    });
+    return () => void (gone = true);
+  }, []);
+  // The page is in front of the person: the first time in a day the home tidies the land.
+  useEffect(() => {
+    let on = false;
+    const say = () => {
+      const now = !document.hidden && A.status === "connected";
+      if (now !== on) A.send({ t: "things_look", on: (on = now) });
+    };
+    say();
+    document.addEventListener("visibilitychange", say);
+    return () => {
+      document.removeEventListener("visibilitychange", say);
+      if (on) A.send({ t: "things_look", on: false });
+    };
+  }, [A.status === "connected"]);
+
+  const things = useMemo(() => new Map((list ?? []).map((x) => [x.id, x])), [list]);
+  const asks: Ask[] = [];
+  const autosAsk = new Set<string>();
+  for (const x of [...things.values()].filter((x) => x.state === "needs_you").sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {
+    if (x.auto) autosAsk.add(x.auto);
+    const a = x.asks?.[0], d = a?.decisionId ? A.S.decisions.get(a.decisionId) : undefined, task = taskOf(x);
+    asks.push({ id: x.auto ? "" : x.id, key: x.id, name: x.name, ask: a?.short || d?.said || d?.question || thingSays(x), open: () => open(x, task) });
+  }
+  for (const a of askedOfNoThing(autosAsk)) asks.push({ id: "", ...a });
+  const cause = (A.S.onHand?.truth?.causes ?? []).filter((c) => c.kind !== "limit").sort((a, b) => b.tasks.length - a.tasks.length)[0];
+
+  function open(x: ThingView, task?: string) {
+    if (x.auto) return openKeep(x.auto);
+    if (task) A.go({ name: "task", id: task, full: room === "full" });
+  }
+
+  const text = Math.min(2, rootScale());
+  // The scale is chosen when the page opens and when the window changes, never while someone looks.
+  const rows = land ? 1 + Math.max(0, ...land.seats.map((s) => s.at[1])) : 0;
+  const fitted = useRef<{ w: number; h: number; rows: number }>();
+  if (land && (fitted.current?.w !== w || fitted.current.h !== h)) fitted.current = { w, h, rows };
+  const askIds = asks.map((a) => a.id).join("\n");
+  const now = useMemo(
+    () => (pack && land && w && h ? scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), cause: !!cause, text, rows: fitted.current?.rows }) : undefined),
+    [pack, land, things, env, w, h, near, askIds, !!cause, text],
+  );
+  // The place that was open has nothing left: back to the whole land.
+  useEffect(() => {
+    if (near && land && !land.places.some((p) => placeKey(p) === near)) home();
+  }, [land]);
+  useEffect(() => setNear((n) => (n ? (setCam({ x: 0, y: 0, k: 1 }), undefined) : n)), [w, h]);
+
+  // ---------- pictures: drawn once they are all there, and later ones when they come
+  const files = useMemo(() => {
+    if (!now || !pack) return [];
+    const f = new Set(now.tiles.map((x) => x.f));
+    for (const s of [...now.sprites, ...now.peek]) f.add(pack.sheets[s.e.s]!.f);
+    return [...f];
+  }, [now]);
+  const sharp = useMemo(() => (near && now && pack ? [...new Set(now.sprites.flatMap((s) => (s.place === near && s.e.full ? [pack.sheets[s.e.full.s]!.f] : [])))] : []), [now, near]);
+  useEffect(() => {
+    let gone = false;
+    for (const l of [files, moving ? [] : sharp]) if (l.some((f) => !hasFile(f))) void Promise.all(l.map(getFile)).then(() => gone || again(0));
+    return () => void (gone = true);
+  }, [files, sharp, moving]);
+  const seen = useRef(false);
+  const ready = seen.current || (files.length > 0 && files.every(hasFile));
+  if (ready) seen.current = true;
+  const crisp = !moving && sharp.length > 0 && sharp.every(hasFile);
+
+  // ---------- what changed walks from where it stood
+  const stood = useRef<{ at: Map<string, Sprite>; near?: string; w: number; env: Env }>();
+  const fresh = (k: string) => !!stood.current && stood.current.w === w && stood.current.near === near && !stood.current.at.has(k);
+  useLayoutEffect(() => {
+    if (!now || !ready) return;
+    const was = stood.current;
+    stood.current = { at: new Map(now.sprites.map((s) => [s.key, s])), near, w, env };
+    if (!was || was.w !== w || !world.current) return;
+    let slip = 0;
+    if (now.narrow && was.near === near && roll.current && roll.current.scrollTop > 40) {
+      // A place above grew: what is being looked at stays under the eye.
+      const y = roll.current.scrollTop;
+      const eye = now.sprites.filter((s) => s.kind === "thing" && (was.at.get(s.key)?.y ?? -1) >= y).sort((a, b) => was.at.get(a.key)!.y - was.at.get(b.key)!.y)[0];
+      if (eye) roll.current.scrollTop = y + (slip = eye.y - was.at.get(eye.key)!.y);
+    }
+    if (still() || (was.near !== near && !now.narrow)) return;
+    for (const el of world.current.querySelectorAll<HTMLElement>("i[data-k]")) {
+      const s = stood.current.at.get(el.dataset.k!), p = was.at.get(el.dataset.k!);
+      if (!s || !p || (Math.abs(p.x - s.x) < 0.5 && Math.abs(p.y - s.y + slip) < 0.5 && Math.abs(p.w - s.w) < 0.5)) continue;
+      el.animate([{ transformOrigin: "0 0", transform: `translate(${p.x - s.x}px,${p.y - s.y + slip}px) scale(${p.w / s.w})` }, { transformOrigin: "0 0", transform: "none" }], { duration: 420, easing: "cubic-bezier(.3,0,.2,1)" });
+    }
+  }, [now, ready]);
+
+  // ---------- near, and back
+  const focus = useRef<string>();
+  const left = useRef(0);
+  const settle = useCallback((c: Cam) => {
+    setCam(c);
+    setTip(undefined);
+    if (still()) return;
+    setMoving(true);
+  }, []);
+  useEffect(() => {
+    if (!moving) return;
+    const x = setTimeout(() => setMoving(false), now?.narrow ? 430 : 640);
+    return () => clearTimeout(x);
+  }, [moving, near]);
+  useLayoutEffect(() => {
+    if (moving || !focus.current) return;
+    box.current?.querySelector<HTMLElement>(`[data-spot="${CSS.escape(focus.current)}"]`)?.focus({ preventScroll: true });
+    focus.current = undefined;
+  }, [moving, near]);
+  const go = (p: string, key?: string) => {
+    if (!now) return;
+    left.current = roll.current?.scrollTop ?? 0;
+    focus.current = key;
+    setNear(p);
+    if (now.narrow) {
+      if (roll.current) roll.current.scrollTop = 0;
+      return settle({ x: 0, y: 0, k: 1 });
+    }
+    const b = now.boxes.get(p);
+    if (b) settle(camFor(b, now.S, w, h, left.current, p.startsWith("auto:")));
+  };
+  const home = useCallback(() => {
+    if (!near) return;
+    focus.current = near;
+    setNear(undefined);
+    settle({ x: 0, y: 0, k: 1 });
+    const y = left.current;
+    requestAnimationFrame(() => roll.current && (roll.current.scrollTop = y));
+  }, [near]);
+  useEffect(() => {
+    if (!near) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || A.sheet) return;
+      e.preventDefault();
+      e.stopPropagation();
+      home();
+    };
+    addEventListener("keydown", key, true);
+    return () => removeEventListener("keydown", key, true);
+  }, [home]);
+  // An open place larger than the window is moved by hand.
+  const drag = useRef<{ x: number; y: number; id: number }>();
+  const pan = (dx: number, dy: number) => near && now && !now.narrow && !moving && setCam((c) => ((b) => (b ? panned(c, b, w, h, left.current, dx, dy) : c))(now.boxes.get(near)));
+
+  // ---------- the words
+  const names = new Map((land?.places ?? []).map((p) => [placeKey(p), (p.kind === "auto" && A.S.onHand?.keeps?.find((k) => k.id === p.id)?.title) || p.name]));
+  const inPlace = (key: string) => [...things.values()].filter((x) => !x.auto && x.place && placeKey(x.place) === key && x.state !== "done");
+  const counts = A.S.onHand?.things?.counts;
+  const say = !counts ? "" : asks.length ? t("land.say.needs", asks.length) : list?.length || land?.slope.length ? t("land.say.none") : t("land.say.empty");
+  // The link is down: what stands here is the last that was known, and says so in the list's own words.
+  const cut = ["back", "restarting", "lost"].includes(A.link()) ? A.summary() : "";
+  const at = (x: number, y: number) => ({ left: css(cam.x + x * cam.k), top: css(cam.y + y * cam.k) });
+  const first = asks[0];
+  const pinned = !!now?.card.pinned;
+
+  // What asks out of sight is said at the edge, by name; a press goes there.
+  const edges = { up: [] as [Ask, number][], down: [] as [Ask, number][] };
+  if (now && !near) {
+    const cardSeen = pinned || (now.card.y < top + h - 80 && now.card.y + 200 > top);
+    for (const a of asks) {
+      if (a === first && cardSeen) continue;
+      const s = a.id && now.spots.find((s) => s.kind === "thing" && s.id === a.id);
+      if (!s) continue;
+      if (s.y + s.h < top + 40) edges.up.push([a, s.y]);
+      else if (s.y + s.h * 0.6 > top + h) edges.down.push([a, s.y]);
+    }
+  }
+
+  const card = first && now && pack && !near && (
+    <div class={`land-card${pinned ? " pinned" : ""}`} style={pinned ? { width: css(now.card.w) } : { left: css(now.card.x), top: css(now.card.y), width: css(now.card.w) }} role="group" aria-label={first.name}>
+      {pinned && (
+        <div class="land-peek" aria-hidden="true">
+          {now.peek.map((s) => (
+            <Pic key={s.key} s={s} pack={pack} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={false} far={false} fresh={false} />
+          ))}
+          {now.slabs.map((s) => s.on === "peek" && <span class="land-slab" style={{ left: css(s.x), top: css(s.y), fontSize: css(s.size * wordSize(firstWord(first.name))) }}>{firstWord(first.name)}</span>)}
+        </div>
+      )}
+      <p class="lc-who">
+        <span class="lc-name">{first.name}</span>
+        {asks.length > 1 && <span class="lc-more">{t("land.more", asks.length - 1)}</span>}
+      </p>
+      <p class="lc-ask">{first.ask}</p>
+      <Btn kind="primary" label={t("land.open")} about={first.name} onClick={first.open} />
+    </div>
+  );
+
+  return (
+    <main ref={box} class={`land room-${room}${now?.narrow ? " narrow" : ""}${now?.tiny ? " tiny" : ""}${near ? " near" : ""}${!near && !asks.length ? " rests" : ""}${moving ? " moving" : ""}${ready ? " ready" : ""}`} data-sky={env} aria-label={t("land.name")}>
+      <div
+        class="land-roll"
+        ref={roll}
+        onScroll={(e) => setTop(e.currentTarget.scrollTop)}
+        onWheel={(e) => near && pan(-e.deltaX, -e.deltaY)}
+        onPointerDown={(e) => near && !now?.narrow && e.isPrimary && (drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId })}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || d.id !== e.pointerId || !(e.buttons & 1)) return;
+          pan(e.clientX - d.x, e.clientY - d.y);
+          drag.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        }}
+        onPointerUp={() => (drag.current = undefined)}
+      >
+        {now && pack && (
+          <div class="land-in" style={{ height: css(now.height) }}>
+            <div class="land-world" ref={world} aria-hidden="true" style={{ transform: cam.k === 1 ? undefined : `translate(${css(cam.x)},${css(cam.y)}) scale(${cam.k.toFixed(4)})` }}>
+              <div class="lay">
+                {now.tiles.map((x, n) => (
+                  <i key={`tile${n}`} class="tile" style={{ left: css(x.x), top: css(x.y), width: css(x.w), height: css(x.h), ...(hasFile(x.f) ? { backgroundImage: `url(${fileOf(x.f)})` } : {}) }} />
+                ))}
+              </div>
+              {(["ground", "shade", "body"] as const).map((l) => (
+                <div class="lay" key={l}>
+                  {now.sprites.filter((s) => s.layer === l).map((s) => (
+                    <Pic key={s.key} s={s} pack={pack} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={crisp && s.place === near} far={!!near && s.place !== near} fresh={fresh(s.key)} />
+                  ))}
+                </div>
+              ))}
+            </div>
+            <Words now={now} at={at} k={cam.k} near={near} names={names} things={things} inPlace={inPlace} autosAsk={autosAsk} tip={tip} cause={cause && { words: causeWords(cause), n: cause.tasks.length }} />
+            <ul class="land-list" role="list">
+              {now.spots.map((s) => {
+                const key = `${s.kind}/${s.id}`;
+                if (near && (s.kind !== "thing" || s.place !== near)) return null;
+                const x = s.kind === "thing" ? things.get(s.id) : undefined;
+                const keep = s.kind === "auto" ? A.S.onHand?.keeps?.find((k) => k.id === s.id) : undefined;
+                if (s.kind === "thing" && !x) return null;
+                const name = x?.name ?? keep?.title ?? names.get(s.id) ?? "";
+                const says = x ? thingSays(x) : keep ? (keep.nextAt ? t("land.next", when(A.L, keep.nextAt)) : t("land.rest")) : spoken(A.L, ...placeSays(inPlace(s.id)));
+                const press = (e: MouseEvent) => {
+                  if (keep) return openKeep(keep.id);
+                  if (s.kind === "place") return go(s.id, s.id);
+                  // Near, alone on the meadow, or by a key or a reader: straight to it. Else its place first.
+                  if (near || s.lone || s.done || !e.detail) return open(x!, taskOf(x!));
+                  go(s.place!, key);
+                };
+                const tell = () => !near && s.kind !== "place" && setTip(key);
+                return (
+                  <li key={key} class={x && s.place ? "of-place" : ""}>
+                    <button
+                      type="button"
+                      data-spot={s.kind === "place" ? s.id : key}
+                      class="land-spot"
+                      style={{ ...at(s.x, s.y), width: css(s.w * cam.k), height: css(s.h * cam.k) }}
+                      aria-label={spoken(A.L, s.kind === "place" ? t("land.near", name) : name, says)}
+                      onClick={press}
+                      onPointerEnter={(e) => e.pointerType === "mouse" && tell()}
+                      onPointerLeave={() => setTip(undefined)}
+                      onFocus={(e) => e.currentTarget.matches(":focus-visible") && tell()}
+                      onBlur={() => setTip(undefined)}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+            {!pinned && card}
+            {/* How things are, in the sky: it goes with the land, and never lies over what is read further down. */}
+            {!near && <div class="land-veil" aria-hidden="true" />}
+            {!near && (
+              <header class="land-head">
+                <p class="land-say" aria-live="polite">
+                  <b>{say}</b>
+                  {cut && <span>{cut}</span>}
+                  {!cut && !!counts?.working && <span>{t("land.sub.working", counts.working)}</span>}
+                  {!cut && !!counts?.waiting && <span>{t("land.sub.waiting", counts.waiting)}</span>}
+                  {!cut && !!counts?.failed && <span>{t("land.sub.failed", counts.failed)}</span>}
+                </p>
+              </header>
+            )}
+          </div>
+        )}
+      </div>
+      {near && (
+        <header class="land-head">
+          <button type="button" class="land-back" onClick={home}>
+            <BackGlyph />
+            {t("land.back")}
+          </button>
+          {!now?.narrow && <h2>{names.get(near)}</h2>}
+        </header>
+      )}
+      {!ready && (
+        <div class="land-wait">
+          <Avatar size={96} state="working" />
+        </div>
+      )}
+      {pinned && card}
+      {(["up", "down"] as const).map((d) => {
+        const l = edges[d];
+        return l.length ? (
+          <button key={d} type="button" class={`land-edge ${d}`} onClick={() => roll.current?.scrollTo({ top: l[0]![1] - h / 2, behavior: still() ? "auto" : "smooth" })}>
+            {t(`land.${d}`, "\n").split("\n").flatMap((x, n) => [...(n ? [<b>{l[0]![0].name}</b>] : []), <span>{x}</span>])}
+          </button>
+        ) : null;
+      })}
+    </main>
+  );
+}
+
+const placeSays = (l: ThingView[]) => {
+  const work = l.filter((x) => x.state === "working").length, rest = l.filter((x) => x.state === "waiting" || (x.state === "stopped" && !x.left)).length; // as the home counts them
+  return [...(work ? [t("land.sign.working", work)] : []), ...(rest ? [t("land.sign.waiting", rest)] : [])];
+};
+
+interface WordsIn {
+  now: Scene;
+  at: (x: number, y: number) => { left: string; top: string };
+  k: number;
+  near?: string;
+  names: Map<string, string>;
+  things: ReadonlyMap<string, ThingView>;
+  inPlace: (key: string) => ThingView[];
+  autosAsk: ReadonlySet<string>;
+  tip?: string;
+  cause?: { words: string; n: number };
+}
+
+/** What is written on the land: at its own size, never scaled. The list over it says the same to a reader. */
+function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, cause }: WordsIn) {
+  const ref = useRef<HTMLDivElement>(null);
+  const autos = A.S.onHand?.keeps ?? [];
+  // A sign stands at its landmark and keeps to its own ground; a question that would lie over other words isn't drawn: the sign says it.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    for (const s of el.querySelectorAll<HTMLElement>("[data-mid]")) {
+      const [l, m, r] = [s.dataset.l, s.dataset.mid, s.dataset.r].map(Number) as [number, number, number], w = s.offsetWidth;
+      s.style.left = css(Math.max(l, Math.min(m - w / 2, r - w)));
+    }
+    const words = [...el.querySelectorAll(".land-sign,.land-tag:not(.tip)"), ...(el.parentElement?.querySelectorAll(".land-card") ?? [])].map((x) => x.getBoundingClientRect());
+    for (const b of el.querySelectorAll<HTMLElement>(".land-q")) {
+      const q = b.getBoundingClientRect();
+      b.classList.toggle("off", words.some((x) => x.left < q.right && x.right > q.left && x.top < q.bottom + 2 && x.bottom > q.top - 2));
+    }
+  });
+  const tag = (key: string, x: number, y: number, room: number, name: string, says: string, cls = "") => (
+    <div key={key} class={`land-tag ${cls}`} style={{ ...at(x, y), maxWidth: css(room) }}>
+      <span class="lt-n">{name}</span>
+      {says && <span class="lt-s">{says}</span>}
+    </div>
+  );
+  const of = tip && now.spots.find((s) => `${s.kind}/${s.id}` === tip);
+  const about = of && (of.kind === "auto" ? ((a) => a && { name: a.title, says: a.nextAt ? t("land.next", when(A.L, a.nextAt)) : t("land.rest"), asks: false })(autos.find((a) => a.id === of.id)) : ((x) => x && { name: x.name, says: thingSays(x), asks: x.state === "needs_you" })(things.get(of.id)));
+  const next = autos.flatMap((a) => (a.nextAt && a.life === "on" ? [a.nextAt] : [])).sort()[0];
+  return (
+    <div class="land-words" ref={ref} aria-hidden="true">
+      {now.slabs.map((s) => (
+        s.on === "peek" ? null : <span key={`w/${s.id}/${s.on ?? ""}`} class="land-slab" style={{ ...at(s.x, s.y), fontSize: css(s.size * k * wordSize(firstWord(things.get(s.id)?.name ?? ""))) }}>
+          {firstWord(things.get(s.id)?.name ?? "")}
+        </span>
+      ))}
+      {now.signs.map((s) => {
+        if (near && !s.big) return null;
+        const l = inPlace(s.place), asks = l.some((x) => x.state === "needs_you") || autosAsk.has(s.place.slice(5));
+        return (
+          <div key={s.place} class={`land-sign${s.big ? " big" : ""}${asks && !near ? " asks" : ""}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.y), maxWidth: css(s.right - s.left) }}>
+            <b>{names.get(s.place)}</b>
+            {s.two && (
+              <small>
+                {placeSays(l).map((x) => (
+                  <span key={x}>{x}</span>
+                ))}
+              </small>
+            )}
+          </div>
+        );
+      })}
+      {now.spots.map((s) => {
+        const x = s.kind === "thing" && !s.done ? things.get(s.id) : undefined;
+        if (!x) return null;
+        const cls = x.state === "needs_you" ? "asks" : "";
+        if (near) return s.place === near ? tag(s.id, s.mid, s.foot, s.room * k, x.name, thingSays(x), `two ${cls}`) : null;
+        return s.lone ? <div key={s.id} class={`land-tag ${cls}`} data-l={s.left} data-mid={s.mid} data-r={s.right} style={{ top: css(s.foot), maxWidth: css(s.room), transform: "none" }}><span class="lt-n">{x.name}</span></div> : null;
+      })}
+      {!near && now.autos && (
+        <div class="land-sign mid" style={{ ...at(now.autos.x, now.autos.y), maxWidth: css(now.autos.x - 6) }}>
+          <b>Auto</b>
+          {next && now.autos.x > 170 && <small>{t("land.next", when(A.L, next))}</small>}
+        </div>
+      )}
+      {!near && now.cause && cause && tag("cause", now.cause.x, now.cause.y, 240, cause.words, t("land.held", cause.n), "two cause")}
+      {!near && now.bubbles.map((b) => (
+        <span key={`q/${b.id}`} class="land-q" style={{ left: css(b.x - b.size / 2), top: css(b.y - b.size * 1.21 - 3), width: css(b.size), height: css(b.size), fontSize: css(b.size * 0.66) }}>
+          <span>?</span>
+        </span>
+      ))}
+      {of && about && !near && <div class={`land-tag two tip${about.asks ? " asks" : ""}`} data-l={6} data-mid={of.mid} data-r={(ref.current?.clientWidth ?? 9999) - 6} style={{ top: css(of.foot) }}><span class="lt-n">{about.name}</span><span class="lt-s">{about.says}</span></div>}
+    </div>
+  );
+}
+
+/** What a slab has room for: two characters, or a short first word, its letters smaller the more there are. */
+const firstWord = (name: string) => ((w) => (/[\u2e80-\u9fff]/.test(w) ? [...w].slice(0, 2).join("") : w.length > 8 ? w.slice(0, 1).toUpperCase() : w))(name.trim().split(/\s+/)[0] ?? "");
+const wordSize = (w: string) => (/[\u2e80-\u9fff]/.test(w) ? 1 : Math.min(1, 3.4 / w.length));

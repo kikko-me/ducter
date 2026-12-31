@@ -40,7 +40,7 @@ test("the first look lays it out; from then on nothing moves, whatever comes, go
   const x = boot();
   const a = thing("a", { place: site }), b = thing("b", { place: site }), c = thing("c", { place: trip }), d = thing("d");
   const v = x.of([a, b, c, d]);
-  expect(v.places).toEqual([{ ...site, at: [0, 0], rows: 1, look: 0 }]); // one thing alone founds no place
+  expect(v.places).toEqual([{ ...site, at: [0, 0], rows: 1, ground: "sand", mark: "acorn" }]); // one thing alone founds no place
   expect(v.seats).toHaveLength(4);
   expect(v.tidied).toBeUndefined();
   const was = ["a", "b", "c", "d"].map((id) => seatOf(v, id));

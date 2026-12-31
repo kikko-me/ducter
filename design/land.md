@@ -1,6 +1,6 @@
 # The land: the same things, each in a spot of its own (D1288)
 
-**Status:** the home's side is built (who stands where, what each wears, the frame). Nothing draws it yet: the web and the Mac come next, behind today's Tasks, and no one's default changes until the author has used it on their own work.
+**Status:** the home's side and the web's (phone and wide) are built, behind today's Tasks: off until a person presses 看地图 / Show the map on that device. The Mac comes next. No one's default changes until the author has used it on their own work.
 
 **Who and what for.** Somebody with twenty things open who looks at Tasks and doesn't know what is going on. A list makes them read; a place they know makes them look: that lantern has stood there since Monday, and it is lit. That only works if nothing wanders, so the whole of this note is about staying put.
 
@@ -10,7 +10,7 @@ One land for all of a person's devices, in `land.json` in the data folder:
 
 - **who stands where** (`land-rule.ts`): three columns of rows, a table of places and seats. It is never worked out again from what is on hand;
 - **what each thing wears** (`land-looks.ts`): one picture, given when it arrives and kept;
-- **which ground each place has**: a number given once, for its colour and landmark;
+- **which ground each place has, and which landmark**: two names, given once from the pictures there are (`land-names.json`). No two neighbours have the same ground while another is free; grounds are dealt again only in the morning. An Auto's place wishes for straw and has its windmill for a landmark;
 - **the day it was last tidied**, and what moved then.
 
 What a thing is, how it stands, what it asks and which place it belongs to are not kept here. They are `OnHand.things` (D1259, D1286, D1287), and the land is brought up to date from them each time On hand goes to a window that shows it. So it reads nothing of the Log (D1279), and nothing is said twice.
@@ -35,6 +35,23 @@ No two on the land have the same shape and colour while another is free. Until a
 ## The frame
 
 `OnHand.land` (`packages/protocol/src/land.ts`): places, seats, the slope, the garden and what was tidied, by the ids `things` has. **Columns and rows, never a size or a pixel:** how large it is, how many columns fit, and that a phone reads it as one column (`places` is in that order) is the client's. **Only a window that says it shows the land gets it** (`hello.land`, or `land_show` when its switch is pressed), and the land is worked out only then: on a home where nobody shows it there is no land, no file and not a byte more in a frame. A home that knows the land says so in `welcome.can`; at an older one the switch isn't shown. It is a part of On hand of its own, so a thing that changes its state doesn't send the land again (D1095).
+
+## The pictures
+
+They are data. `bun scripts/land-pack.ts <folder>` takes a new set in: the pictures and their index go to `apps/web/static/land/`, the names to the home, the list of files to the binary. New pictures, sizes or grounds change no code. A home that knows a name this page has no picture for gets a plain house, some ground, some landmark.
+
+## On the web and the phone
+
+`apps/web/src/land/`: `scene.ts` works out where everything is on the page from the home's table and the window's size (pure, tested without a browser), `land.tsx` draws it with the browser's own elements.
+
+- **The switch** stands in the bar of Tasks: 看地图 / Show the map, 看列表 / Show the list, remembered on that device. A home that has no land isn't offered it. The sidebar and every opened task are the same on both. All tasks narrowed to one project, and an Auto's page, stay as they were.
+- **Wide** (from 700) it is one land in three columns, as large as lets an ordinary one fit the window; the scale is chosen when the page opens or the window changes, never while somebody looks. **Narrower**, the same places are one column in their own order.
+- **Press a thing** far away and its place comes near; press it near, or one that stands alone, and today's opened task opens. By a key or a screen reader the first press opens it. Escape, or 整张地图 / Whole map, goes back.
+- **What needs the person:** the partner holds the first thing up beside its question, and the button leads to where it is answered today. What asks out of sight is said at the edge by its name. The count is the home's own.
+- **The sky** is the theme's: day on the light paper, night on the dark. Never the hour.
+- **For a key and VoiceOver** it is a plain ordered list of buttons: each place, then its things, with their words. The pictures say nothing.
+- **The link is down:** the last land stands, and the line at the top says so. **The pictures can't be had:** the list, with a word why.
+- Done, asked and answered have no moment of their own yet: things fade in and walk to their seat, and stand still under reduced motion.
 
 ## On the Mac
 

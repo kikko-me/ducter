@@ -137,6 +137,7 @@ import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
 import { FillButton } from "./board.tsx";
 import { StoppedBar } from "./onhand-brief.tsx";
 import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stopIsYours, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
+import { landShown, LandPage, LandSwitch } from "./land/land.tsx";
 import { dateOf, PastSheet } from "./past.tsx";
 import { Palette } from "./palette.tsx";
 import { PV, RedoSheet } from "./past-preview.tsx";
@@ -3407,9 +3408,9 @@ export function OnHand() {
   // D216: the one list, as the phone or beside the conversation.
   return (
     <>
-      <Top back={t("nav.back")} plus={!K.open} level={t("onhand.all")} up={K.open ? keepUp() : undefined} />
+      <Top back={t("nav.back")} plus={!K.open} level={t("onhand.all")} extra={<LandSwitch />} up={K.open ? keepUp() : undefined} />
       <PinTabs />
-      <main class="scroll" style={{ gap: 16 }}>
+      {landShown() ? <LandPage room={wide ? "side" : "phone"} /> : <main class="scroll" style={{ gap: 16 }}>
         {/* D1154: the lit tab 全部 / All says where this is; with nothing pinned there are no tabs, and the title does. */}
         {!wide && !K.open && <h1 class={pinTabsShown() ? "sr" : "page-title"}>{t("onhand.all")}</h1>}
         {nothing ? (
@@ -3421,7 +3422,7 @@ export function OnHand() {
             {!A.S.onHand?.keeps && <RoutineShelf />}
           </>
         )}
-      </main>
+      </main>}
     </>
   );
 }

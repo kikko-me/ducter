@@ -8,7 +8,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { LandPlace, LandView, ThingPlace, ThingView } from "@ducter/protocol";
-import { pictureFor } from "./land-looks.ts";
+import { NAMES, pictureFor } from "./land-looks.ts";
 import { isLandTable, LandRule, NOPLACE, SLOPE, type LandMove, type LandTable } from "./land-rule.ts";
 
 export const LAND_FILE = "land.json";
@@ -23,8 +23,9 @@ interface Saved {
   table: LandTable;
   /** Each thing's picture. */
   looks: Record<string, string>;
-  /** Each place's number (LandPlace.look). */
-  grounds: Record<string, number>;
+  /** Each place's ground and landmark, by name (LandPlace). */
+  grounds: Record<string, string>;
+  marks: Record<string, string>;
   /** The day it was last tidied, and what moved then. */
   day: string;
   moved: LandMove[];
@@ -60,7 +61,7 @@ export function createLand(o: { dataDir: string }): Land {
   /** Pictures and grounds outlive a table that can't be used. */
   const afresh = (day: string, was?: Partial<Saved>) => {
     rule = new LandRule();
-    s = { version: 1, rule: RULE, table: rule.t, looks: only(was?.looks, isText), grounds: {}, day, moved: [], planted: [] };
+    s = { version: 1, rule: RULE, table: rule.t, looks: only(was?.looks, isText), grounds: {}, marks: {}, day, moved: [], planted: [] };
   };
   const load = (day: string): boolean => {
     let j: Partial<Saved> | undefined;
@@ -72,7 +73,7 @@ export function createLand(o: { dataDir: string }): Land {
     if (!isRecord(j) || j.rule !== RULE || !isLandTable(j.table)) return afresh(day, isRecord(j) ? j : undefined), true;
     rule = new LandRule(j.table);
     s = {
-      version: 1, rule: RULE, table: rule.t, looks: only(j.looks, isText), grounds: only(j.grounds, Number.isInteger as (x: unknown) => x is number), day: isText(j.day) ? j.day : day,
+      version: 1, rule: RULE, table: rule.t, looks: only(j.looks, isText), grounds: only(j.grounds, isText), marks: only(j.marks, isText), day: isText(j.day) ? j.day : day,
       moved: Array.isArray(j.moved) ? j.moved.filter((m) => isRecord(m) && isText(m.why) && isText(m.p)) : [], planted: Array.isArray(j.planted) ? j.planted.filter(isText) : [],
     };
     return false;
@@ -122,7 +123,8 @@ export function createLand(o: { dataDir: string }): Land {
       if (rule.of(id).length) rule.gone(id);
       else if (!seated.has(id)) rule.arrive(id, SLOPE);
     }
-    if (open && land.day !== day) {
+    const tidied = open && land.day !== day;
+    if (tidied) {
       const here = new Set([...mine.map((x) => x.id), ...[...keeps].map((k) => `auto:${k}`)]);
       for (const x of Object.values(t.seat)) if (!here.has(x.id)) rule.gone(x.id);
       land.moved = rule.morning();
@@ -144,18 +146,17 @@ export function createLand(o: { dataDir: string }): Land {
       const stay = new Set(standing);
       for (const id of all.filter((id) => !stay.has(id)).slice(0, all.length - LOOKS_MAX)) delete land.looks[id];
     }
-    for (const p in land.grounds) if (!t.place[p] && !t.left[p]) delete land.grounds[p];
+    land.grounds = rule.grounds(NAMES.grounds, land.grounds, (p) => (p.startsWith("auto:") ? "straw" : undefined), first || tidied);
+    for (const p in land.marks) if (!t.place[p] && !t.left[p]) delete land.marks[p];
     for (const p in t.place) {
-      if (land.grounds[p] !== undefined) continue;
-      const used = new Set(Object.values(land.grounds));
-      let n = 0;
-      while (used.has(n)) n++;
-      land.grounds[p] = n;
+      if (land.marks[p] || p.startsWith("auto:")) continue; // an Auto's is its mill
+      const there = Object.values(land.marks);
+      land.marks[p] = NAMES.marks.find((m) => !there.includes(m)) ?? NAMES.marks[there.length % NAMES.marks.length]!;
     }
   };
 
   const view = ({ things }: LandInput): LandView => {
-    const { t } = rule, { looks, grounds, day, moved } = s!;
+    const { t } = rule, { looks, grounds, marks, day, moved } = s!;
     const here = new Map(things.filter((x) => !x.auto).map((x) => [x.id, x]));
     const seats = Object.entries(t.seat).flatMap(([k, x]) => {
       if (x.p === SLOPE || !here.has(x.id)) return [];
@@ -166,7 +167,7 @@ export function createLand(o: { dataDir: string }): Land {
     for (const [p, P] of Object.entries(t.place).sort(([, a], [, b]) => a.n - b.n)) {
       const on = rule.on(p).filter((k) => here.has(t.seat[k]!.id));
       const place = on.length ? here.get(t.seat[on[0]!]!.id)!.place : undefined;
-      if (place) places.push({ ...place, at: [P.c, P.r], rows: Math.max(...on.map((k) => +k.split(",")[1]!)) - P.r + 1, look: grounds[p]! });
+      if (place) places.push({ ...place, at: [P.c, P.r], rows: Math.max(...on.map((k) => +k.split(",")[1]!)) - P.r + 1, ground: grounds[p]!, ...(marks[p] ? { mark: marks[p] } : {}) });
     }
     return {
       places,

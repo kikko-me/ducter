@@ -15,6 +15,7 @@ import { useCanFill, useFill } from "./wide.ts";
 import { RoutineShelf } from "./work.tsx";
 import { narrowedTo, OnHandList, Peek, wholeTasks } from "./onhand.tsx";
 import { Arrange } from "./onhand-list.tsx";
+import { landShown, LandPage, LandSwitch } from "./land/land.tsx";
 import { SB, Sidebar, sidebarStands, toggleSidebar } from "./sidebar.tsx";
 import { BesideButton, DeskRow, layoutName } from "./desk.tsx";
 import { barKey, TaskHeadActs, useBarTight } from "./task-head.tsx";
@@ -105,7 +106,7 @@ export function FullTop({ task, layout, children }: { task?: Task; /** The group
           {name}
         </h1>
       </nav>
-      {!task && !keep && <Arrange />}
+      {!task && !keep && !landShown() && <Arrange />}
       {/* D262: the bar's one anatomy: this place's own actions, then the way to the other places. */}
       <span class="acts">
         {children}
@@ -200,11 +201,12 @@ export function TasksFull({ task, width, bench, tight, book }: { task?: { id: st
         {it && !layout && !narrow && <TaskHeadActs task={it} />}
         {task && !book && <BesideButton />}
         {it && !layout && <TaskMenu task={it} state={stateSentenceOf(it)} />}
+        {!task && <LandSwitch words />}
         {(!task || !!layout) && <NewTaskButton />}
       </FullTop>
       <div class={`sb-board${side ? "" : " folded"}`} ref={row}>
         {side && <Sidebar />}
-        {task ? <DeskRow width={book ? 0 : width} bench={bench} tight={narrow} /> : <AllTasks />}
+        {task ? <DeskRow width={book ? 0 : width} bench={bench} tight={narrow} /> : landShown() ? <LandPage room="full" /> : <AllTasks />}
       </div>
     </>
   );

@@ -88,6 +88,16 @@ class KeptMap extends Map<string, string> {
   }
 }
 
+/** D1288: whether Tasks shows as the land, kept on this device. */
+const LAND_KEY = "ducter.tasks.land";
+function savedLand(): boolean {
+  try {
+    return localStorage.getItem(LAND_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 /** D309: the partner whose conversation this device shows, kept on this device (another may show another). */
 const PARTNER_KEY = "ducter.partner";
 let lastPartner = DEFAULT_PARTNER;
@@ -864,7 +874,7 @@ class AppState {
     this.conn = new Connection(
       wsUrl(base),
       token,
-      () => ({ t: "hello", ...(this.partnerShown !== DEFAULT_PARTNER ? { persona: this.partnerShown } : {}), ...(this.S.heldTo > 0 ? { cursor: this.S.heldTo } : {}), ...((m) => (m ? { missed: m } : {}))(this.takeMissed()), locale: this.L.locale, ...(zone() ? { tz: zone() } : {}), client: "web", ...((s) => (s ? { shape: s } : {}))(myShape()), ...((n) => (n?.version ? { version: n.version } : {}))(nativeInfo()) }),
+      () => ({ t: "hello", ...(this.partnerShown !== DEFAULT_PARTNER ? { persona: this.partnerShown } : {}), ...(this.S.heldTo > 0 ? { cursor: this.S.heldTo } : {}), ...((m) => (m ? { missed: m } : {}))(this.takeMissed()), locale: this.L.locale, ...(zone() ? { tz: zone() } : {}), client: "web", ...(this.landOn ? { land: true } : {}), ...((s) => (s ? { shape: s } : {}))(myShape()), ...((n) => (n?.version ? { version: n.version } : {}))(nativeInfo()) }),
       (f) => this.receive(f),
       (s) => {
         this.status = s;
@@ -4246,6 +4256,23 @@ class AppState {
     if (r.name === "conv") return on ? this.go({ name: "onhand", full: true }) : undefined;
     if (on) return this.go({ ...r, full: true });
     this.go(r.name === "task" ? { name: "task", id: r.id, full: false } : { name: "onhand" });
+  }
+
+  /** D1288: this device shows Tasks as the land. Off until the person presses it. */
+  landOn = savedLand();
+  /** A home that has no land (an older one) isn't offered it; before it answers, what this page kept says. */
+  landKnown() {
+    return this.homeCan ? this.homeCan.includes("land") : !!this.S.onHand?.land;
+  }
+  showLand(on: boolean) {
+    if (on === this.landOn) return;
+    this.landOn = on;
+    try {
+      if (on) localStorage.setItem(LAND_KEY, "1");
+      else localStorage.removeItem(LAND_KEY);
+    } catch {}
+    this.send({ t: "land_show", on });
+    this.changed();
   }
 
   /** D1280: Tasks was opened and the home doesn't know yet. */

@@ -16,7 +16,7 @@ export const NOPLACE = "~";
 /** The place an Auto on the slope has. */
 export const SLOPE = "auto";
 export const GARDEN = 9;
-const KEEP = 14, WEEK = 7, SPARE = 2, MOVES = 2, COLS = 3;
+const KEEP = 14, WEEK = 7, SPARE = 2, MOVES = 2, COLS = 3, SCREEN = 7;
 /** Ground that is something else: the river's bend, the garden, the question. */
 const taken = (c: number, r: number) => (c === 0 && r > 3 && r < 7) || (c === 1 && r === 6) || (c === 2 && r > 4 && r < 8);
 const isAuto = (p: string) => p.startsWith("auto:");
@@ -174,6 +174,26 @@ export class LandRule {
     if (g >= 0) this.t.garden[g] = null;
   }
 
+  /**
+   * What each place's ground is made of, by name. `had`: the last time's; `wish`: the one it would like. Two that touch or stand side by
+   * side never have the same, and none is there twice while another is free. In a day (`all` false) nothing that stands changes its own.
+   */
+  grounds(names: readonly string[], had: Readonly<Record<string, string>>, wish: (p: string) => string | undefined, all: boolean): Record<string, string> {
+    const { place } = this.t;
+    const out: Record<string, string> = {};
+    const near = (a: string, b: string) => ((A, B) => Math.abs(A.c - B.c) <= 1 && A.r <= B.r + B.h && B.r <= A.r + A.h)(place[a]!, place[b]!);
+    const there = (s: string) => Object.values(out).filter((x) => x === s).length;
+    const fits = (p: string, s: string) => !Object.keys(out).some((q) => out[q] === s && near(p, q));
+    const list = Object.keys(place).sort((a, b) => place[a]!.n - place[b]!.n);
+    for (const p of list) if (had[p] && (!all || (names.includes(had[p]) && fits(p, had[p])))) out[p] = had[p];
+    for (const p of list) {
+      if (out[p]) continue;
+      const w = wish(p);
+      out[p] = w && names.includes(w) && fits(p, w) && !there(w) ? w : (names.filter((s) => fits(p, s)).sort((a, b) => there(a) - there(b))[0] ?? names[0] ?? "");
+    }
+    return out;
+  }
+
   // ---------- morning
   /** The highest open spot for so many rows. An empty place in the way costs, and `own` doesn't stand in its own way. */
   private spot(h: number, own?: string): [number, number] {
@@ -245,11 +265,20 @@ export class LandRule {
     const many = new Map<string, number>();
     for (const { p } of things) if (p !== NOPLACE && p !== SLOPE) many.set(p, (many.get(p) ?? 0) + 1);
     const placed = [...many].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]);
-    for (const [p, n] of placed) {
-      this.found(p, rowsFor(p, n + (isAuto(p) ? 0 : SPARE)));
-      for (const t of things) if (t.p === p) this.arrive(t.id, p);
+    // Room to grow only as far as one screen allows: for two more each, else one, else none.
+    let best = this.t, deep = Infinity;
+    for (const spare of [SPARE, 1, 0]) {
+      const l = new LandRule(structuredClone(this.t));
+      for (const [p, n] of placed) {
+        l.found(p, rowsFor(p, n + (isAuto(p) ? 0 : spare)));
+        for (const t of things) if (t.p === p) l.arrive(t.id, p);
+      }
+      for (const { id, p } of things) if (!((many.get(p) ?? 0) > 1)) l.arrive(id, p);
+      const rows = 1 + Math.max(0, ...Object.keys(l.t.seat).flatMap((k) => (k[0] === "s" ? [] : [+k.split(",")[1]!])));
+      if (rows < deep) (deep = rows), (best = l.t);
+      if (deep <= SCREEN) break;
     }
-    for (const { id, p } of things) if (!((many.get(p) ?? 0) > 1)) this.arrive(id, p);
+    Object.assign(this.t, best);
   }
   /** Gives what moved. */
   morning(): LandMove[] {

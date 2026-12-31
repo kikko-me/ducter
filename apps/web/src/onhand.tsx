@@ -619,14 +619,25 @@ function AskRow({ id, name, persona, ask, d, onOpen, acts }: { id: string; name:
 }
 
 /** The partner's own question: opened where it was asked, or an Auto's on its page. */
+function openOwnAsk(d: DecisionState) {
+  if (d.keep) return openKeep(d.keep.id);
+  if (d.draft && d.findId) return seeDraft(d.findId); // D403: the written reply is in its find's card
+  A.flash = d.decisionId;
+  A.go({ name: "conv" });
+}
+const ownAsk = (d: DecisionState) => ({ name: d.keep?.title ?? A.speakerFor().name, ask: d.said || autoAskLead(d) || d.question });
 function OwnAskRow({ d }: { d: DecisionState }) {
-  const onOpen = () => {
-    if (d.keep) return openKeep(d.keep.id);
-    if (d.draft && d.findId) return seeDraft(d.findId); // D403: the written reply is in its find's card
-    A.flash = d.decisionId;
-    A.go({ name: "conv" });
-  };
-  return <AskRow id={d.decisionId} name={d.keep?.title ?? A.speakerFor().name} ask={d.said || autoAskLead(d) || d.question} d={d} onOpen={onOpen} />;
+  return <AskRow id={d.decisionId} {...ownAsk(d)} d={d} onOpen={() => openOwnAsk(d)} />;
+}
+
+/** D1288: what asks and is no thing's, for the land: the rows above, as data. `not`: an Auto whose question a thing has already. */
+export function askedOfNoThing(not: ReadonlySet<string>): { key: string; name: string; ask: string; open: () => void }[] {
+  const { partnerDs, otherAs, looseNeeds } = needsLoose();
+  return [
+    ...partnerDs.filter((d) => !d.keep || !not.has(d.keep.id)).map((d) => ({ key: d.decisionId, ...ownAsk(d), open: () => openOwnAsk(d) })),
+    ...otherAs.map((a) => ({ key: a.decisionId, name: A.partners?.find((p) => p.id === a.persona)?.name ?? "", ask: a.question, open: () => A.switchPartner(a.persona) })),
+    ...looseNeeds.flatMap((it) => ((k) => (k && not.has(k) ? [] : [{ key: it.key, ...needOf(it) }]))(it.keepId ?? it.keepOf)),
+  ];
 }
 
 /** Another partner's question: opened in its conversation. */
@@ -635,24 +646,28 @@ function OtherAskRow({ a }: { a: PartnerAsk }) {
   return p ? <AskRow id={a.decisionId} name={p.name} persona={p.id} ask={a.question} onOpen={() => A.switchPartner(p.id)} /> : null;
 }
 
-/** D915: an item of 等你 this device holds no question for: an Auto's, opened on its page; else the
- *  partner's. A routine Ducter paused offers 恢复 / Resume first. */
-function NeedRow({ it }: { it: NeedItem }) {
+function needOf(it: NeedItem) {
   const k = (A.S.onHand?.keeps ?? []).find((x) => x.id === (it.keepId ?? it.keepOf) || (!!it.routineId && x.routineId === it.routineId));
   const paused = !!k && k.life === "paused" && it.need === "routine";
   const p = A.partners?.find((x) => x.id === it.partner);
-  const onOpen = () => {
+  const open = () => {
     if (k) return openKeep(k.id);
     if (p && p.id !== (A.S.persona || A.partnerShown)) A.switchPartner(p.id);
     A.go({ name: "conv" });
   };
-  const name = k?.title ?? p?.name ?? A.speakerFor().name;
+  return { k, paused, open, name: k?.title ?? p?.name ?? A.speakerFor().name, ask: (paused ? it.line || k!.pausedWhy || t("needs.keep.paused") : it.line) || t("needs.ask.generic") };
+}
+
+/** D915: an item of 等你 this device holds no question for: an Auto's, opened on its page; else the
+ *  partner's. A routine Ducter paused offers 恢复 / Resume first. */
+function NeedRow({ it }: { it: NeedItem }) {
+  const { k, paused, name, ask, open: onOpen } = needOf(it);
   const busy = !!k && A.acting(`keep:${k.id}:resume`);
   return (
     <AskRow
       id={askRowId(it)}
       name={name}
-      ask={(paused ? it.line || k!.pausedWhy || t("needs.keep.paused") : it.line) || t("needs.ask.generic")}
+      ask={ask}
       onOpen={onOpen}
       acts={
         paused ? (
