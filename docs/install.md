@@ -487,8 +487,9 @@ ducter reach add http://192.168.1.20:7777
 
 In a container, put `docker compose exec ducter` in front, and use the NAS's own address, not one that
 starts with `172.`: that one is only seen inside Docker. The Ducter apps on your phone and Mac learn the
-address the next time they connect. At home they move to it within about a minute, after checking that it
-really is your Ducter; away from home they go back to the tunnel by themselves. The device's card in
+address the next time they connect, and use it after checking that it really is your Ducter: the Mac app
+within about a minute, a phone when you next open the app. Away from home they go back to the tunnel by
+themselves. The device's card in
 **Your devices**, under **How it's connected**, says which way it uses now.
 
 This saves the trip through the tunnel, usually a fraction of a second. It doesn't make the AI quicker

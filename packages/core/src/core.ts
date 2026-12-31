@@ -41,6 +41,7 @@ import { createStandIn } from "./stand-in.ts";
 import { createStandInAgent } from "./stand-in-agent.ts";
 import { standInSame, standInSamePrompt } from "@ducter/protocol";
 import { createLiving, type Living } from "./living.ts";
+import { readAheadFile } from "./read-ahead.ts";
 import { openLog, type SqliteLog } from "./log.ts";
 import { createMcpHub, type CoreMcpHub } from "./mcp.ts";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
@@ -947,6 +948,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   let stillFn: (() => void) | undefined; // D1210: how this process stops being the home (main.ts)
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
+  const ahead = readAheadFile(join(dataDir, "ducter.db"));
+  if (ahead.bytes) console.log(`[ducter] a slow disk: read ${Math.round(ahead.bytes / 1e6)} MB of the conversation's record in one go first, ${(ahead.ms / 1000).toFixed(1)} s`);
   const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock, starting: true });
   // D591: every one of Ducter's own looks (judges, second looks, reads, Keep checks) says what it used.
   const lookUsed: LookUsed = (u) => void log.append({ stream: "looks", origin: "system", kind: "look_used", body: u });
