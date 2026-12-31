@@ -21,7 +21,7 @@ import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import type { View } from "@ducter/protocol/src/session.ts";
 import { Api, Connection, deviceName, movePin, myShape, pinFp, type ConnStatus, type Me, wsUrl } from "./conn.ts";
 import { heard, LINK_QUIET_MS, LONG_OUTAGE_MS, linkState, memoStore, type LinkState } from "./link.ts";
-import { UNDO_ANSWER_MS, wantAsk } from "./ask-run.ts"; // never ask-keys.ts: it draws, and the views need A first
+import { undoLeft, wantAsk } from "./ask-run.ts"; // never ask-keys.ts: it draws, and the views need A first
 import { ANSWER_TTL_MS, frameOf, Outbox, type OutItem } from "./outbox.ts";
 import { taskWindows } from "./taskwin.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
@@ -1525,6 +1525,7 @@ class AppState {
     }
     const before = new Map([...this.S.tasks].map(([id, t]) => [id, attention(t)]));
     this.S.apply(f);
+    if (this.heldAnswers.size) this.dropSettledAnswers();
     // D866: a device's own setting said from this page changes it here.
     if (f.t === "events") this.ownLines?.(f.events);
     this.settleOutbox(f);
@@ -3266,6 +3267,7 @@ class AppState {
    *  this frame, and the hello carries its cursor, so the home sends only what is newer. */
   switchPartner(id: string) {
     if (id === (this.S.persona || this.partnerShown) || !this.partners?.some((p) => p.id === id)) return;
+    this.sendAllHeld(); // D1276: an answer that waits belongs to the partner being left
     this.partnersOpen = false;
     // D722: a lens is about one partner's subject: a switch leaves it.
     this.lens = undefined;
@@ -4070,6 +4072,7 @@ class AppState {
       this.changed();
     }, ms);
     this.changed();
+    return id;
   }
 
   // ---------- reading ----------
@@ -5319,18 +5322,29 @@ class AppState {
   }
 
   /** D1276: answers given by key that can still be taken back: they stay on this device until the moment is over. */
-  private heldAnswers = new Map<string, { option: "go" | "hold"; timer: ReturnType<typeof setTimeout> }>();
+  private heldAnswers = new Map<string, { option: "go" | "hold"; toast: number; timer: ReturnType<typeof setTimeout> }>();
   decideHeld(id: string, option: "go" | "hold", said: () => { words: string; name?: string }) {
     const d = this.S.decisions.get(id);
     if (!d) return;
+    const ms = undoLeft(d.defaultAt, Date.now());
+    if (!ms) return this.decide(id, option);
     d.pending = option;
     d.answeredAt = Date.now();
     this.replyOpen.delete(id);
     haptic(option === "go" ? "success" : "light");
     this.markRead();
-    this.heldAnswers.set(id, { option, timer: setTimeout(() => this.letAnswerGo(id), UNDO_ANSWER_MS) });
     const { words, name } = said();
-    this.toast(words, { label: this.L.t("undo.action"), run: () => this.takeBackAnswer(id) }, UNDO_ANSWER_MS, name ? [name] : undefined);
+    const toast = this.toast(words, { label: this.L.t("undo.action"), run: () => this.takeBackAnswer(id) }, ms, name ? [name] : undefined);
+    this.heldAnswers.set(id, { option, toast, timer: setTimeout(() => this.letAnswerGo(id), ms) });
+  }
+  /** Settled from elsewhere meanwhile: there is nothing left to take back. */
+  private dropSettledAnswers() {
+    for (const [id, h] of this.heldAnswers) {
+      if (!this.S.decisions.get(id)?.resolved) continue;
+      clearTimeout(h.timer);
+      this.heldAnswers.delete(id);
+      this.toasts = this.toasts.filter((x) => x.id !== h.toast);
+    }
   }
   private letAnswerGo(id: string) {
     const h = this.heldAnswers.get(id);

@@ -1,5 +1,5 @@
 // D1276: ask-run.ts's rule on the page: which question has the keyboard, and what its keys do.
-import { useEffect } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { RefObject } from "preact";
 import { A } from "./app.ts";
 import { AskGate, wanted } from "./ask-run.ts";
@@ -24,8 +24,8 @@ export const suggestsAnswer = (d: DecisionState): boolean =>
 const go = (e: KeyboardEvent) => e.key === "Enter" || e.key === " ";
 /** Heard before anything else, from anywhere: a key held since the last question is still held on the next. */
 export function watchAskKeys(win: Window) {
-  win.addEventListener("keydown", (e) => go(e) && !(e.target as HTMLElement | null)?.closest?.(".decision") && gate.press(e.key, e.repeat, Date.now()), true);
-  win.addEventListener("keyup", (e) => go(e) && gate.lift(e.key), true);
+  win.addEventListener("keydown", (e) => go(e) && !(e.target as HTMLElement | null)?.closest?.(".decision") && gate.press(e.key, e.repeat, Date.now(), e.metaKey || e.ctrlKey), true);
+  win.addEventListener("keyup", (e) => (go(e) ? gate.lift(e.key) : (e.key === "Meta" || e.key === "Control") && gate.blur()), true);
   win.addEventListener("blur", () => gate.blur());
 }
 
@@ -62,9 +62,29 @@ function take(el: HTMLElement, d: DecisionState) {
   }, TICK_MS);
 }
 
-export function useAskKeys(ref: RefObject<HTMLDivElement>, d: DecisionState) {
+/** What the person reads before they answer. When any of it changes, it is a question they have not read. */
+const readAs = (d: DecisionState) => JSON.stringify([d.decisionId, d.said || d.question, d.goLabel, d.reversible]);
+
+export function useAskKeys(ref: RefObject<HTMLDivElement>, now: DecisionState) {
+  const shown = useRef(now);
+  const was = useRef("");
+  shown.current = now;
+  // One card is drawn for whatever its task asks, so another question (or new words) can come under a button that has
+  // the focus. The keyboard goes back to the card before a key can land, and the moment starts again.
+  useLayoutEffect(() => {
+    const as = readAs(now);
+    const changed = was.current !== "" && was.current !== as;
+    was.current = as;
+    const el = ref.current;
+    const on = document.activeElement;
+    if (!changed || !el || now.resolved || now.pending || !el.contains(on) || on instanceof HTMLTextAreaElement || on instanceof HTMLInputElement) {
+      if (changed && at === el) letGo();
+      return;
+    }
+    take(el, now);
+  });
   useEffect(() => {
-    if (ref.current && wanted.id === d.decisionId && !d.resolved && !d.pending) take(ref.current, d);
+    if (ref.current && wanted.id === now.decisionId && !now.resolved && !now.pending) take(ref.current, now);
   });
   useEffect(() => {
     const el = ref.current;
@@ -74,8 +94,8 @@ export function useAskKeys(ref: RefObject<HTMLDivElement>, d: DecisionState) {
       if (on instanceof HTMLTextAreaElement || on instanceof HTMLInputElement) return void (run.byKey = true);
       if (go(e)) {
         // A held key answers nothing, on any card; on the card itself Enter only starts the moment again.
-        const none = gate.press(e.key, e.repeat, Date.now());
-        if (e.repeat || on === el || (run.id === d.decisionId && none)) return void (e.preventDefault(), e.stopPropagation());
+        const none = gate.press(e.key, e.repeat, Date.now(), e.metaKey || e.ctrlKey);
+        if (e.repeat || on === el || (run.id === shown.current.decisionId && none)) return void (e.preventDefault(), e.stopPropagation());
         run.byKey = true;
         return;
       }

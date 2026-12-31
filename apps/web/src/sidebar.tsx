@@ -5,6 +5,7 @@
 // parts come from sidebar-model.ts; the Mac draws the same (apps/desktop/internal/views/sidebar.go).
 // design/on-hand.md "One place, laid out by the person".
 import { leftOf } from "./work-list.tsx";
+import { coveredUp } from "./wide.ts";
 import { Fragment, type ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
@@ -373,7 +374,7 @@ const typing = () => {
 /** D966 (7): ⌃⌘S shows or hides the sidebar; ⌘J the next that needs you; ⇧P pin, ⇧G group, ⇧T
  *  to-do; in the sidebar ↑↓ / j k walk the rows, → ← fold, ⌥↑ ⌥↓ move. Installed once (main.tsx). */
 export function sidebarKey(e: KeyboardEvent) {
-  if (e.defaultPrevented || A.sheet) return;
+  if (e.defaultPrevented || coveredUp()) return;
   const r = A.route;
   const there = r.name === "onhand" || r.name === "task";
   if (!there || !r.full) return;
@@ -723,10 +724,11 @@ const menuAt = (key: string) => (e: MouseEvent) => {
  *  empty one just closes. The Mac's `sbInline`. */
 export function SbInline(p: { label: string; placeholder?: string; value: string; maxLength: number; onInput: (v: string) => void; keep: (text: string) => void; close: () => void; again?: boolean }) {
   let ended = false;
+  let written = p.value; // what is typed doesn't draw the field anew
   const end = (save: boolean) => {
     if (ended) return;
     ended = true;
-    const s = p.value.trim();
+    const s = written.trim();
     if (save && s) p.keep(s);
     p.close();
     A.changed();
@@ -739,16 +741,16 @@ export function SbInline(p: { label: string; placeholder?: string; value: string
         placeholder={p.placeholder}
         autoFocus
         maxLength={p.maxLength}
-        onInput={p.onInput}
+        onInput={(v) => ((written = v), p.onInput(v))}
         onBlur={() => end(true)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.isComposing) {
             e.preventDefault();
             // A new to-do stays open for the next one (again); the rest close.
-            if (p.again && p.value.trim()) return void (p.keep(p.value.trim()), p.onInput(""), A.changed());
+            if (p.again && written.trim()) return void (p.keep(written.trim()), p.onInput(""), A.changed());
             return void end(true);
           }
-          if (e.key === "Escape") return void (e.preventDefault(), e.stopPropagation(), end(false));
+          if (e.key === "Escape" && !e.isComposing) return void (e.preventDefault(), e.stopPropagation(), end(false));
         }}
       />
       {/* Pressing the ✕ keeps the focus in the field, so its blur does not keep the words first. */}

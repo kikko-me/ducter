@@ -10,6 +10,14 @@ export const SETTLE_MAX_MS = 1500;
 /** An answer given by key waits this long on the device before it goes, so 撤销 / Undo is true. */
 export const UNDO_ANSWER_MS = 6000;
 
+/** How long an answer may wait on the device: never into the moment its question answers itself, whose answer may be
+ *  the other one. 0: it goes at once, a promise of Undo too short to use is none. */
+export function undoLeft(defaultAt: string | undefined, now: number): number {
+  const due = Date.parse(defaultAt ?? "");
+  const left = Number.isFinite(due) ? due - now - 1500 : UNDO_ANSWER_MS;
+  return left < 2000 ? 0 : Math.min(UNDO_ANSWER_MS, left);
+}
+
 /** How long a question stands before Enter may answer it: longer for more words, within a moment. */
 export const settleMs = (words: string) => Math.min(SETTLE_MAX_MS, Math.max(SETTLE_MIN_MS, [...words].length * 40));
 
@@ -35,8 +43,8 @@ export class AskGate {
     this.readyAt = now + this.wait;
   }
   /** Enter or Space went down. True: it must answer nothing. */
-  press(key: string, repeat: boolean, now: number): boolean {
-    this.down.add(key);
+  press(key: string, repeat: boolean, now: number, chord = false): boolean {
+    if (!chord) this.down.add(key); // with ⌘ or Ctrl down a Mac never says that the key came up
     if (repeat) return true;
     if (this.on === "answer") return false;
     this.readyAt = now + this.wait;
