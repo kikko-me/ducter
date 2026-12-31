@@ -367,6 +367,8 @@ export class Store {
   asksWaiting = new Map<number, Bodies["asks"]>();
   /** D653: living cards that came before their message was loaded, kept until it is. */
   cardsWaiting = new Map<number, SubjectCard[]>();
+  /** Cards that left a message not loaded yet (D1266: a row stands in one place): its older page must not bring them back. */
+  cardsGone = new Map<number, SubjectCard[]>();
   jobs = new Map<string, Job>();
   decisions = new Map<string, DecisionState>();
   /** #388: a write card whose write failed on Go → the card that asks again, corrected (it says so). */
@@ -804,6 +806,7 @@ export class Store {
           if (at?.cards) (at.cards = remove(at.cards)), at.revision++;
           const w = this.cardsWaiting.get(c.msgSeq);
           if (w) this.cardsWaiting.set(c.msgSeq, remove(w));
+          if (!at) this.cardsGone.set(c.msgSeq, put([...(this.cardsGone.get(c.msgSeq) ?? [])]));
           return;
         }
         if (at && (at.user || at.ai || at.job)) {
@@ -1096,7 +1099,10 @@ export class Store {
         const w = this.asksWaiting.get(e.ev.seq);
         if (w) (e.asks = w), this.asksWaiting.delete(e.ev.seq); // the latest lines came first
         const cw = this.cardsWaiting.get(e.ev.seq);
-        if (cw) (e.cards = cw), this.cardsWaiting.delete(e.ev.seq);
+        const gone = this.cardsGone.get(e.ev.seq);
+        const same = (a: SubjectCard, b: SubjectCard) => a.key === b.key || (!!a.taskId && a.taskId === b.taskId);
+        if (cw || gone) e.cards = [...(e.cards ?? []).filter((x) => ![...(cw ?? []), ...(gone ?? [])].some((y) => same(x, y))), ...(cw ?? [])]; // the latest came first
+        this.cardsWaiting.delete(e.ev.seq), this.cardsGone.delete(e.ev.seq);
       }
       added.add(e);
       front.push(e);
@@ -1129,6 +1135,7 @@ export class Store {
     fill(this.pingAt, sc.pingAt);
     fill(this.asksWaiting, sc.asksWaiting);
     fill(this.cardsWaiting, sc.cardsWaiting);
+    fill(this.cardsGone, sc.cardsGone);
     for (const [k, v] of sc.setAside) {
       const had = this.setAside.get(k);
       this.setAside.set(k, had ? { n: had.n + v.n, seq: had.seq } : v);

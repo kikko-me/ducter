@@ -321,3 +321,260 @@ test("answered one thing, opened work for the other, then the answer again in ot
   await both(s);
   expect(s.said().map((m) => m.text).sort()).toEqual(["改签一般收两成。", "灯泡我去找。", "起飞前一天内改是三成。"].sort());
 });
+
+test("a line that lands only once the call for another thing is under way is never that call's first line", async () => {
+  const s = setup(async (_i, x, n) => {
+    if (n === 0) x.say("在。");
+    if (n === 1) x.say("[[A]] 改签一般收两成。"), await s.call("task_open", { for: ["B"], title: "阳台灯", place: { kind: "none" }, asks: [], facts: ["f"] });
+    x.end();
+  });
+  await both(s);
+  const about = s.said().filter((m) => m.text === "改签一般收两成。");
+  expect(about.map((m) => m.to)).toEqual([s.seq(FLIGHT)]);
+});
+
+// Nothing of the turn's things goes missing: one with no line and nothing on their screen is looked at once more, unseen.
+const LOOK = "has nothing of";
+/** The bulb is being looked for already (t1); then the script's turn over these, in one turn. */
+const over = async (turn: (s: ReturnType<typeof setup>, x: FakeSession) => Promise<void> | void, look: (s: ReturnType<typeof setup>, x: FakeSession) => Promise<void> | void, say: (s: ReturnType<typeof setup>) => void) => {
+  const looks: string[] = [];
+  const s = setup(async (i, x, n) => {
+    if (i.includes(LOOK)) looks.push(i), await look(s, x);
+    else if (n === 0) x.say("灯泡我去找。"), await s.call("task_open", { title: "找暖光灯泡", place: { kind: "none" }, asks: [], facts: ["f"] });
+    else if (n === 1) x.say("在。");
+    else await turn(s, x);
+    x.end();
+  });
+  s.user("找个暖光灯泡");
+  await s.partner.idle();
+  s.user("在吗");
+  say(s);
+  await s.partner.idle();
+  const kept = s.fc.events.flatMap((e) => (e.kind === "partner_session" && (e.body as Bodies["partner_session"]).untold ? [(e.body as Bodies["partner_session"]).untold!] : []));
+  return { s, looks, kept, said: s.said().map((m) => m.text).filter((t) => t !== "灯泡我去找。") };
+};
+
+test("a result nobody told them, beside an answer: asked about once, unseen, by its letter; `say` tells it", async () => {
+  const r = await over((_s, x) => void x.say("[[A]] 改签一般收两成。"), async (s) => void (await s.call("say", { text: "[[B]] 灯泡找到了：E27 暖光。" })), (s) => (s.user(FLIGHT), s.report("t1", "找到了：E27 暖光")));
+  expect(r.said).toEqual(["改签一般收两成。", "灯泡找到了：E27 暖光。"]);
+  expect(r.looks.length).toBe(1);
+  expect([r.looks[0]!.includes('B: news of "找暖光灯泡"'), r.looks[0]!.includes(FLIGHT)]).toEqual([true, false]);
+  expect(r.kept).toEqual([{ things: ["B"], said: true }]);
+});
+
+test("nothing to tell, because …: kept in the Log, never shown, and not asked again", async () => {
+  const r = await over((_s, x) => void x.say("[[A]] 改签一般收两成。"), (_s, x) => void x.say("[[B]] nothing to tell, because they read it on the card"), (s) => (s.user(FLIGHT), s.report("t1", "找到了")));
+  expect([r.said, r.looks.length]).toEqual([["改签一般收两成。"], 1]);
+  expect(r.kept).toEqual([{ things: ["B"], why: "[[B]] nothing to tell, because they read it on the card" }]);
+});
+
+test("their words sent on to work under way: the Log has it for its row, with a line or without, and nothing is asked", async () => {
+  for (const line of [false, true]) {
+    const r = await over(
+      async (s, x) => {
+        x.say("[[A]] 改签一般收两成。");
+        if (line) x.say("[[B]] 灯泡改找能调光的。");
+        await s.call("task_send", { for: ["B"], taskId: "t1", text: "要能调光的" });
+      },
+      () => {},
+      (s) => (s.user(FLIGHT), s.user("灯泡要能调光的")),
+    );
+    expect([line, r.said.length, r.looks]).toEqual([line, line ? 2 : 1, []]);
+    expect(r.s.fc.events.filter((e) => e.kind === "sent_on").map((e) => e.body)).toEqual([{ msgSeq: r.s.seq("灯泡要能调光的"), taskId: "t1" }]);
+  }
+});
+
+test("what they see by itself asks for no line: work opened for it, a finished task taken up again, a question's card", async () => {
+  const opened = await over(async (s, x) => (x.say("[[A]] 改签一般收两成。"), void (await s.call("task_open", { for: ["B"], title: "阳台灯", place: { kind: "none" }, asks: [], facts: ["f"] }))), () => {}, (s) => (s.user(FLIGHT), s.user(LAMP)));
+  expect(opened.looks).toEqual([]);
+  const again = await over(async (s, x) => (x.say("[[A]] 改签一般收两成。"), void (await s.call("task_send", { for: ["B"], taskId: "t1", text: "再找一个" }))), () => {}, (s) => {
+    s.fc.cards.get("t1")!.attention = "done";
+    s.user(FLIGHT), s.user("灯泡再找一个");
+  });
+  expect(again.looks).toEqual([]);
+  const asks = await over((_s, x) => void x.say("[[A]] 改签一般收两成。"), () => {}, (s) => (s.user(FLIGHT), s.report("t1", "暖光还是冷光？", "needs_input")));
+  expect(asks.looks).toEqual([]);
+});
+
+test("a call that names its news is enough; a look-up isn't", async () => {
+  for (const [name, looks] of [["task_retitle", 0], ["task_read", 1]] as const) {
+    const r = await over((_s, x) => (x.say("[[A]] 改签一般收两成。"), x.emit({ role: "assistant", tool: { name: `mcp__ducter__${name}`, id: "c1", input: { taskId: "t1" }, output: "{\"ok\":true}", ok: true } } as never)), () => {}, (s) => (s.user(FLIGHT), s.report("t1", "找到了")));
+    expect([name, r.looks.length]).toEqual([name, looks]);
+  }
+});
+
+test("never more than one extra look: an unshown line and a thing nobody told are asked about together", async () => {
+  const r = await over(
+    async (s, x) => {
+      x.say("[[A]] 改签我去查。");
+      const o = await s.call("task_open", { for: ["A"], title: "查改签", place: { kind: "none" }, asks: [], facts: ["f"] });
+      x.emit({ role: "assistant", tool: { name: "mcp__ducter__task_open", id: "c1", input: {}, output: JSON.stringify(o), ok: true } } as never);
+      x.say("[[A]] 起飞前一天内改是三成。");
+    },
+    async (s) => (await s.call("say", { text: "[[A]] 起飞前一天内改是三成。" }), void (await s.call("say", { text: "[[B]] 灯泡找到了。" }))),
+    (s) => (s.user(FLIGHT), s.report("t1", "找到了")),
+  );
+  expect(r.looks.length).toBe(1);
+  expect(r.looks[0]).toContain("so it wasn't shown");
+  expect(r.said).toEqual(["改签我去查。", "起飞前一天内改是三成。", "灯泡找到了。"]);
+});
+
+// A call that came back and was never made again is unfinished, whatever was written: it ends in a call that works, or in a word that takes the promise back.
+const TIMEOUT = "把 orchard 的登录超时改成十分钟";
+const PROMISE = "登录超时我这就去改，改完告诉你。";
+const NOT_MADE = "never made again";
+const promised = async (look: (s: ReturnType<typeof setup>, x: FakeSession) => Promise<void> | void, words = [TIMEOUT, LAMP], retry = false) => {
+  const looks: string[] = [];
+  const s = setup(async (i, x, _n) => {
+    if (i.includes(NOT_MADE)) looks.push(i), await look(s, x);
+    else if (i.includes(TIMEOUT)) {
+      const several = words.length > 1;
+      x.say(`${several ? "[[A]] " : ""}${PROMISE}${several ? "\n\n[[B]] 灯泡我去找。" : ""}`);
+      // Of several, it comes back for naming none; of one, for a computer there isn't.
+      await s.call("task_open", { title: "登录超时", place: { kind: "none" }, asks: [], ...(several ? {} : { replaces: "t99" }) });
+      if (retry) await s.call("task_open", { ...(several ? { for: ["A"] } : {}), title: "登录超时改十分钟", place: { kind: "none" }, asks: [] });
+      if (several) await s.call("task_open", { for: ["B"], title: "阳台灯", place: { kind: "none" }, asks: [] });
+    } else x.say("在。");
+    x.end();
+  });
+  for (const w of ["在吗", ...words]) s.user(w);
+  if (words.length === 1) await s.partner.idle();
+  await s.partner.idle();
+  return { s, looks, said: s.said().map((m) => m.text) };
+};
+
+test("a promise whose call came back: asked for once, and the call made now has their words and its row, with no second first line", async () => {
+  for (const words of [[TIMEOUT, LAMP], [TIMEOUT]]) {
+    const r = await promised(async (s) => void (await s.call("task_open", { ...(words.length > 1 ? { for: ["A"] } : {}), title: "登录超时", place: { kind: "none" }, asks: [] })), words);
+    expect([words.length, r.looks.length]).toEqual([words.length, 1]);
+    expect(r.looks[0]).toContain("登录超时");
+    const o = r.s.fr.opened.find((x) => x.title === "登录超时")!;
+    expect([o.brief.includes(TIMEOUT), o.brief.includes(LAMP)]).toEqual([true, false]);
+    expect((o.goalFrom as { said?: number[] }).said).toEqual([r.s.seq(TIMEOUT)]);
+    expect(r.said.filter((t) => t.includes("登录超时"))).toEqual([PROMISE]);
+  }
+});
+
+test("taken back by `say`, that is the end of it; with neither, Ducter says itself that it hasn't begun, once", async () => {
+  for (const words of [[TIMEOUT, LAMP], [TIMEOUT]]) {
+    const mark = words.length > 1 ? "[[A]] " : "";
+    const back = await promised(async (s) => void (await s.call("say", { text: `${mark}登录超时还没开始改：那台电脑连不上。` })), words);
+    expect(back.said.filter((t) => t.includes("登录超时"))).toEqual([PROMISE, "登录超时还没开始改：那台电脑连不上。"]);
+    const none = await promised((_s, x) => void x.say("nothing to tell"), words);
+    expect(none.looks.length).toBe(1);
+    expect(none.s.said().filter((m) => m.text.includes("登录超时")).map((m) => [m.text, m.to])).toEqual([[PROMISE, none.s.seq(TIMEOUT)], ["「登录超时」还没开始做，刚才没交出去。要我再试，跟我说一声。", words.length > 1 ? undefined : none.s.seq(TIMEOUT)]]); // the call named none of several: the line claims none
+  }
+});
+
+test("made again in the same turn, for the same thing: nothing is asked", async () => {
+  expect((await promised(() => {}, [TIMEOUT], true)).looks).toEqual([]);
+  const r = await promised((_s, x) => void x.say("[[A]] it opened as 登录超时改十分钟"), [TIMEOUT, LAMP], true);
+  // The first call named none of the things and the second has another title: the partner says which, and they hear nothing.
+  expect(r.looks.length).toBe(1);
+  expect(r.looks[0]).toContain("write only which one");
+  expect(r.said.filter((t) => t.includes("登录超时"))).toEqual([PROMISE]);
+});
+
+test("a correction in the same turn that no call names is looked at, and its task gets it", async () => {
+  const FIX = "不对，登录超时改成二十分钟";
+  const looks: string[] = [];
+  const s = setup(async (i, x, n) => {
+    if (i.includes(LOOK)) looks.push(i), await s.call("task_send", { for: ["C"], taskId: "t1", text: "二十分钟为准" });
+    else if (n === 0) x.say("在。");
+    else x.say("[[A]] 好，登录超时我去改。\n\n[[B]] 灯是 E27 口的吗？"), await s.call("task_open", { for: ["A"], title: "登录超时", place: { kind: "none" }, asks: [], facts: ["f"] });
+    x.end();
+  });
+  for (const w of ["在吗", TIMEOUT, LAMP, FIX]) s.user(w);
+  await s.partner.idle();
+  expect([looks.length, looks[0]!.includes(FIX)]).toEqual([1, true]);
+  expect(s.fr.sent.map((x) => [x.taskId, x.text.includes(FIX)])).toEqual([["t1", true]]);
+  expect(s.fc.events.filter((e) => e.kind === "sent_on").map((e) => e.body)).toEqual([{ msgSeq: s.seq(FIX), taskId: "t1" }]);
+});
+
+test("“yes, do that” with two questions waiting: both are named, never only the newest; nothing is answered or sent by code", async () => {
+  const s = setup(async (_i, x, n) => {
+    if (n === 0) for (const t of ["订位子", "订车票"]) await s.call("task_open", { title: t, place: { kind: "none" }, asks: [], facts: ["f"] });
+    x.end();
+  });
+  s.user("订位子和车票");
+  await s.partner.idle();
+  const ask = (taskId: string, question: string) => {
+    s.fc.core.log.append({ stream: "channel", origin: "task", kind: "decision", body: { decisionId: `d_${taskId}`, taskId, question, goLabel: "可以", defaultOption: "hold", reversible: true } } as never);
+    s.fc.cards.get(taskId)!.attention = "needs_you";
+  };
+  const input = async (text: string) => (s.user(text), await s.partner.idle(), s.fr.sessions.at(-1)!.inputs.filter((i) => i.includes(`[user] ${text}`)).at(-1)!);
+  ask("t1", "六点半可以吗？");
+  expect(await input("稍等")).not.toContain("questions were waiting");
+  ask("t2", "改坐下午的车可以吗？");
+  const before = s.fr.sent.length;
+  const i = await input("可以，就这么办");
+  expect([i.includes('"六点半可以吗？" (task t1)'), i.includes('"改坐下午的车可以吗？" (task t2)'), i.includes("just before this")]).toEqual([true, true, false]);
+  expect([s.fr.sent.length - before, s.fc.events.filter((e) => e.kind === "decision_resolved").length]).toEqual([0, 0]);
+  s.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d_t1", option: "go", by: "user" } } as never);
+  expect(await input("那就下午")).not.toContain("questions were waiting");
+});
+
+test("news of an Auto's round, or a helper's hand-over, beside their words: neither reaches the other's task or line", async () => {
+  for (const news of ["round", "helper"] as const) {
+    const s = setup(async (i, x, n) => {
+      if (n === 0) await s.call("task_open", { title: "每日巡检", place: { kind: "none" }, asks: [], facts: ["f"] });
+      if (i.includes(LAMP)) {
+        const two = i.includes("[matters]");
+        x.say(`${two ? "[[A]] " : ""}灯泡我去找。${two ? "\n\n[[B]] 巡检过了，三台都正常。" : ""}`);
+        await s.call("task_open", { ...(two ? { for: ["A"] } : {}), title: "阳台灯", place: { kind: "none" }, asks: [] });
+      }
+      x.end();
+    });
+    s.user("每天巡检一次");
+    await s.partner.idle();
+    s.user("在吗");
+    s.user(LAMP);
+    if (news === "round") s.report("t1", "三台都正常");
+    else s.partner.onTrigger(s.fc.core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m1", from: "my task", agent: "my task", mine: true, helper: "h1", local: true, text: "三台都正常，帮我归档。" } } as never) as LogEvent);
+    await s.partner.idle();
+    const o = s.fr.opened.find((x) => x.title === "阳台灯")!;
+    expect([news, o.brief.includes(LAMP), o.brief.includes("三台"), (o.goalFrom as { said?: number[] }).said]).toEqual([news, true, false, [s.seq(LAMP)]]);
+    expect(s.said().find((m) => m.text === "灯泡我去找。")!.to).toBe(s.seq(LAMP));
+    const told = s.said().find((m) => m.text.includes("巡检过了"));
+    if (news === "round") expect(told!.to).not.toBe(s.seq(LAMP));
+  }
+});
+
+test("Slack and the app at once: each answer and each row under its own message", async () => {
+  const SLACK = "灯泡要能调光的";
+  const s = setup(async (i, x, n) => {
+    if (n === 0) await s.call("task_open", { title: "找灯泡", place: { kind: "none" }, asks: [], facts: ["f"] });
+    if (i.includes("[matters]")) x.say("[[B]] 改签一般收两成。"), await s.call("task_send", { for: ["A"], taskId: "t1", text: "能调光" });
+    x.end();
+  });
+  s.user("找个灯泡");
+  await s.partner.idle();
+  s.user("在吗");
+  s.user(SLACK, { via: "slack" });
+  s.user(FLIGHT);
+  await s.partner.idle();
+  expect(s.fr.sent.map((x) => [x.text.includes(SLACK), x.text.includes(FLIGHT)])).toEqual([[true, false]]);
+  expect(s.fc.events.filter((e) => e.kind === "sent_on").map((e) => (e.body as Bodies["sent_on"]).msgSeq)).toEqual([s.seq(SLACK)]);
+  expect(s.said().filter((m) => m.text === "改签一般收两成。").map((m) => m.to)).toEqual([s.seq(FLIGHT)]);
+});
+
+test("a line about two of their messages is one about each: neither is told again under its own letter, and `say` adds only what is new", async () => {
+  const FIX = "不对，登录超时改成二十分钟";
+  for (const how of ["line", "say"] as const) {
+    const s = setup(async (i, x, n) => {
+      if (n === 0) x.say("在。");
+      else if (n === 1) {
+        x.say("[[A C]] 好，登录超时改成二十分钟。\n\n[[B]] 灯是 E27 口的吗？");
+        const r = await s.call("task_open", { for: ["A", "C"], title: "登录超时", place: { kind: "none" }, asks: [] });
+        x.emit({ role: "assistant", tool: { name: "mcp__ducter__task_open", id: "c1", input: {}, output: JSON.stringify(r), ok: true } } as never);
+        if (how === "line") x.say("[[C]] 按二十分钟改。\n\n[[A]] 登录超时在改了。");
+        else await s.call("say", { text: "[[B]] 灯要是 E27 的，对吧？" });
+      }
+      x.end();
+    });
+    for (const w of ["在吗", TIMEOUT, LAMP, FIX]) s.user(w);
+    await s.partner.idle();
+    const said = s.said().map((m) => m.text);
+    expect([how, said.filter((t) => /登录|分钟/.test(t)), said.filter((t) => t.includes("灯")).length]).toEqual([how, ["好，登录超时改成二十分钟。"], 1]);
+  }
+});

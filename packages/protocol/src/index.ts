@@ -1241,6 +1241,9 @@ export interface Bodies {
   // themselves: the CLI, the app, a clip). date: YYYY-MM-DD it was recorded. Titles only; the
   // memory's text never leaves Mem.
   // D433: thread: the person's past conversation with another AI tool (from: the tool; memoryId: Mem's thread id), not a memory.
+  // D1266: the person's message was passed on to work that was there already: from now on that task's row
+  // stands under it, as it does under the message that opens work. Core moves the row; clients draw nothing else.
+  sent_on: { msgSeq: number; taskId: string };
   // D708: kind: the memory's unit type, so the 想起了 card's 改 keeps the same group (a corrected
   // preference stays under 你喜欢的做法), exactly like the Settings row's kind.
   // The person's words at aboutSeq went to another partner (D649 switch, D486 pass): one quiet line
@@ -1407,8 +1410,10 @@ export interface Bodies {
     // a turn on it went through again (or the person chose another agent), and the hold is over.
     // D591: turn_used, one partner turn's tokens (`turn`, on the model it ran on), so `ducter usage`
     // counts the partner's own replies too.
-    event: "recut" | "harness_compacted" | "brain_held" | "brain_back" | "turn_used";
+    // D1266: untold, the unseen look at a turn's things the person had nothing of, and what came of it.
+    event: "recut" | "harness_compacted" | "brain_held" | "brain_back" | "turn_used" | "untold";
     harness: string;
+    untold?: { things: string[]; undone?: string[]; left?: number; said?: true; why?: string };
     model?: string;
     turn?: TurnTokens;
     held?: { why: "quota" | "rate_limited" | "error"; until: string; resetKnown: boolean; since: string; source?: string; said?: string; told?: string; /** D1224: the causes said since an answer last got through */ causes?: string[]; /** D449 */ free?: import("./free-budget.ts").FreeProvider; /** D1224 */ trouble?: import("./ai-trouble.ts").AiTrouble };

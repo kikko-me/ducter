@@ -47,17 +47,24 @@ interface Jobs {
   replyTo: Map<string, number>;
   /** The partner's jobs on each task, oldest first. */
   jobs: Map<string, string[]>;
+  /** The messages of theirs passed on to each task (sent_on), oldest first. */
+  sent: Map<string, number[]>;
 }
 const jobsOf = new WeakMap<LogStore, Jobs>();
 function jobs(log: LogStore): Jobs {
   let j = jobsOf.get(log);
-  if (!j) jobsOf.set(log, (j = { upTo: 0, replyTo: new Map(), jobs: new Map() }));
+  if (!j) jobsOf.set(log, (j = { upTo: 0, replyTo: new Map(), jobs: new Map(), sent: new Map() }));
   const head = log.head();
   if (head <= j.upTo) return j;
-  for (const e of log.read({ fromSeq: j.upTo ? j.upTo + 1 : 0, kinds: ["ack", "job_status"], limit: Number.MAX_SAFE_INTEGER })) {
+  for (const e of log.read({ fromSeq: j.upTo ? j.upTo + 1 : 0, kinds: ["ack", "job_status", "sent_on"], limit: Number.MAX_SAFE_INTEGER })) {
     if (e.kind === "ack") {
       const b = e.body as Bodies["ack"];
       if (b.replyTo) j.replyTo.set(b.jobId, b.replyTo);
+      continue;
+    }
+    if (e.kind === "sent_on") {
+      const b = e.body as Bodies["sent_on"];
+      j.sent.set(b.taskId, [...(j.sent.get(b.taskId) ?? []), b.msgSeq]);
       continue;
     }
     const b = e.body as Bodies["job_status"];
@@ -84,8 +91,8 @@ export function mayStandUnder(log: LogStore, taskId: string, seq: number): boole
   return !!open && at(log, seq)?.kind === "user_msg" && (seq > open.seq || (!!c && "said" in c && c.said.includes(seq)));
 }
 
-/** The messages the partner's own lines about a task answered, where its card may stand, oldest first. */
-export const answeredOn = (log: LogStore, taskId: string): number[] => ((j) => (j.jobs.get(taskId) ?? []).flatMap((id) => j.replyTo.get(id) ?? []))(jobs(log)).filter((s) => mayStandUnder(log, taskId, s));
+/** The messages the partner's own lines about a task answered, or that were passed on to it: where its card may stand, oldest first. */
+export const answeredOn = (log: LogStore, taskId: string): number[] => ((j) => [...(j.jobs.get(taskId) ?? []).flatMap((id) => j.replyTo.get(id) ?? []), ...(j.sent.get(taskId) ?? [])].sort((a, b) => a - b))(jobs(log)).filter((s) => mayStandUnder(log, taskId, s));
 
 /** Whether the Log holds this task's opening. */
 export const hasOpened = (log: LogStore, taskId: string): boolean => !!openOf(log, taskId);

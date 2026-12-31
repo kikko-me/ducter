@@ -45,7 +45,7 @@ import { wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
 import { scenarios, type Expect, type Scenario, type Step } from "./scenarios.ts";
 import { palePack } from "./pale/scenarios.ts";
 import { openings } from "./openings.ts";
-import { matterFaults, matters } from "./matters.ts";
+import { matterFaults, matters, untoldFaults } from "./matters.ts";
 import { fakeMemory } from "../test/fakes.ts";
 import { fakeTuwa } from "../../core/test/fake-tuwa.ts";
 import { fakeOoCalendar } from "../../core/test/fake-oo-calendar.ts";
@@ -415,6 +415,8 @@ interface RunResult {
   visible: Visible[];
   /** D1250: what the partner wrote after its ack that nobody was shown. */
   unsaid?: string[];
+  /** The messages a task they were passed on to stands under (sent_on). */
+  rows?: number[];
   /** D1266: the inputs of its turns that held several things. */
   several?: string[];
   tools: ToolCall[];
@@ -1318,6 +1320,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     return s;
   };
   const visible: Visible[] = [];
+  const rows: number[] = [];
   const dayCards: { step: number; seq: number; cal: NonNullable<Bodies["ai_msg"]["cal"]> }[] = [];
   const blocks: { step: number; seq: number; ui: RichUi }[] = [];
   const shown: string[] = [];
@@ -1337,6 +1340,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     // D222: a day card with no words of its own is a card, not a message.
     if (e.kind === "ai_msg" && (e.body as Bodies["ai_msg"]).cal) dayCards.push({ step: stepOf(e.seq), seq: e.seq, cal: (e.body as Bodies["ai_msg"]).cal! });
     if (e.kind === "ai_msg" && !(e.body as Bodies["ai_msg"]).text.trim()) continue;
+    if (e.kind === ("sent_on" as string)) rows.push((e.body as { msgSeq: number }).msgSeq);
     if (e.origin === "partner" && PARTNER_KINDS.has(e.kind)) visible.push({ seq: e.seq, kind: e.kind as Visible["kind"], text: visibleText(e), step: stepOf(e.seq), relays: (e.body as { decisionId?: string }).decisionId, to: (e.body as { replyTo?: number }).replyTo });
     else if (e.kind === "waiter" && (e.body as Bodies["waiter"]).state === "armed") visible.push({ seq: e.seq, kind: "waiter", text: visibleText(e), step: stepOf(e.seq) });
   }
@@ -1597,7 +1601,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   const boundRefs = new Map(core.tasks.list().filter((c) => c.source).map((c) => [c.taskId, c.source!.ref] as [string, string]));
   // D405: the apps the model wrote, kept whole for a look (the results file clips them); never committed.
   if (process.env.DUCTER_EVAL_APPS_DIR) for (const a of appsNow) writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.html`), a.html), writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.json`), JSON.stringify({ name: a.name, data: a.data }));
-  return { sc, visible, unsaid, several, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
+  return { sc, visible, unsaid, rows, several, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
 }
 
 /** A tool call's argument against an expected one: a RegExp matches a string (or a list's JSON,
@@ -2073,6 +2077,9 @@ function check(r: RunResult): string[] {
     const texts = "users" in st ? st.users.map((u) => u.text) : [];
     const titleOf = (id: string) => r.sc.seed?.flatMap((s) => ("task" in s && s.task.key === (r.keyOf.get(id) ?? id) ? [s.task.title] : []))[0] ?? r.opened.find((o) => o.taskId === id)?.title ?? id;
     fails.push(...matterFaults(e.matters, texts, { tasks: [...r.opened.map((o) => ({ title: o.title, text: o.brief })), ...r.sent.map((x) => ({ title: titleOf(x.taskId), text: x.text }))], said: r.visible.filter((v) => v.kind !== "waiter" && !("users" in st && st.busy && v.to === Math.min(...r.visible.flatMap((x) => x.to ?? [])) && /km|kilomet|公里|1\.6/i.test(v.text))).map((v) => v.text) }));
+    const taskIds = [...r.keyOf.entries()];
+    const news = "users" in st ? (st.reports ?? []).map((x) => taskIds.find(([, k]) => k === x.task)?.[0] ?? x.task) : [];
+    fails.push(...untoldFaults(e.matters, texts, { lines: r.visible.filter((v) => v.kind !== "waiter"), rows: r.rows ?? [], opened: r.opened.map((o) => o.brief), news, calls: r.tools }));
   }
   if (e.oneAnswer) {
     // The first message after the busy one.
@@ -2507,7 +2514,7 @@ async function main() {
       mkdirSync(dump, { recursive: true });
       writeFileSync(join(dump, `${sc.id}-${attempts.get(sc.id)!.length}.txt`), `${pass ? "PASS" : "FAIL"} ${why({ r, det, j, pass })}\n\n${r.transcript}\n`);
       // D1250: the same run as data: what was opened, sent, asked and said.
-      writeFileSync(join(dump, `${sc.id}-${attempts.get(sc.id)!.length}.json`), JSON.stringify({ id: sc.id, opened: r.opened, sent: r.sent, visible: r.visible, unsaid: r.unsaid, several: r.several, tools: r.tools.map((t) => ({ name: t.name, input: t.input, step: t.step, out: typeof t.out === "string" ? t.out.slice(0, 400) : t.out })) }));
+      writeFileSync(join(dump, `${sc.id}-${attempts.get(sc.id)!.length}.json`), JSON.stringify({ id: sc.id, opened: r.opened, sent: r.sent, visible: r.visible, rows: r.rows, unsaid: r.unsaid, several: r.several, tools: r.tools.map((t) => ({ name: t.name, input: t.input, step: t.step, out: typeof t.out === "string" ? t.out.slice(0, 400) : t.out })) }));
     }
     console.log(`${pass ? "PASS" : "FAIL"} ${sc.id.padEnd(22)} ${(r.ms / 1000).toFixed(0).padStart(3)}s  ${[...det, ...(j && !j.pass ? [`judge: ${j.reason}`] : [])].join("; ")}`);
   };

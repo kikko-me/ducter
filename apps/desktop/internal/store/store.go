@@ -751,6 +751,9 @@ type Store struct {
 	// cardsWaiting holds cards that came before their message was loaded
 	// (history paging), kept until it is.
 	cardsWaiting map[int64][]protocol.SubjectCard
+	// cardsGone holds cards that left a message not loaded yet (D1266: a row
+	// stands in one place): its older page must not bring them back.
+	cardsGone map[int64][]protocol.SubjectCard
 	// asksAsked, asksWanted (D481): the questions asked for (asks_get) on
 	// this socket, and those to ask for now.
 	asksAsked  map[string]bool
@@ -1873,6 +1876,12 @@ func (s *Store) ApplyEvent(ev protocol.LogEvent) {
 			}
 			if s.cardsWaiting != nil {
 				s.cardsWaiting[b.Card.MsgSeq] = subjectCardsDrop(s.cardsWaiting[b.Card.MsgSeq], b.Card)
+			}
+			if s.bySeq[b.Card.MsgSeq] == nil {
+				if s.cardsGone == nil {
+					s.cardsGone = map[int64][]protocol.SubjectCard{}
+				}
+				s.cardsGone[b.Card.MsgSeq] = subjectCardsPut(s.cardsGone[b.Card.MsgSeq], b.Card)
 			}
 			return
 		}

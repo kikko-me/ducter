@@ -581,3 +581,23 @@ test("D1164: left stopped by the person, the card under their message says that,
   log.append({ stream: "task:rel", origin: "system", kind: "task_state", body: { taskId: "rel", attention: "working", residency: "hot" } });
   expect(subjects.cardOf("rel")!.state).toBe("working");
 });
+
+// D1266: words passed on to work under way: its row stands under them, and nowhere else.
+test("a message passed on to a task moves its row under it, one row however many times; a start keeps it there", () => {
+  const { log, tasks, subjects } = setup();
+  const say = (text: string) => log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } }).seq;
+  const m1 = say("订四个人的位子");
+  openTask(log, "t1", "订位子", "Go.", { said: [m1] });
+  const cards = () => log.read({ stream: "channel", kinds: ["subject_card"], limit: 50 }).map((e) => e.body as { card: { msgSeq: number }; removed?: boolean }).map((b) => [b.card.msgSeq, !!b.removed]);
+  expect(cards()).toEqual([[m1, false]]);
+  const m2 = say("改成六个人");
+  const on = (msgSeq: number, taskId = "t1") => log.append({ stream: "channel", origin: "partner", kind: "sent_on", body: { msgSeq, taskId } });
+  on(m2), on(m2);
+  expect(subjects.cardOf("t1")).toMatchObject({ msgSeq: m2, state: "working" });
+  expect(cards()).toEqual([[m1, false], [m1, true], [m2, false]]);
+  // No task by that id, or a message from before the work: nothing moves.
+  on(m2, "t9"), on(m1 - 1);
+  expect(cards().length).toBe(3);
+  report(log, "t1", { state: "progress", summary: "在问六个人的位子" });
+  expect(createSubjects({ log, tasks }).cardOf("t1")?.msgSeq).toBe(m2);
+});

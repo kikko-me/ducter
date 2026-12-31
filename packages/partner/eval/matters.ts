@@ -87,3 +87,34 @@ export function matterFaults(about: readonly RegExp[], texts: readonly string[],
   }
   return out;
 }
+
+/**
+ * Which of a turn's things the person has nothing of, and which line stands under another's message. Theirs is told by a
+ * line, or by the row of the work its words opened or were passed on to. News is told by a line, or dealt with by a call that names its task.
+ */
+export function untoldFaults(
+  about: readonly RegExp[],
+  texts: readonly string[],
+  r: { lines: { text: string; to?: number }[]; /** The messages a task passed on to stands under (sent_on). */ rows: number[]; opened: string[]; news: string[]; calls: { name: string; input: unknown; out?: string }[] },
+): string[] {
+  const of = (s: string) => about.flatMap((a, i) => (a.test(s) ? [i] : []));
+  // The first line answers the message that kept it busy; these came right after that one, in a row.
+  const first = r.lines[0]?.to ?? 0;
+  const lines = r.lines.filter((l) => l.to !== first || of(l.text).length > 0);
+  const out: string[] = [];
+  about.forEach((_, i) => {
+    if (lines.some((l) => of(l.text).includes(i))) return;
+    if (i < texts.length) {
+      if (r.opened.some((b) => b.includes(texts[i]!)) || r.rows.includes(first + 1 + i) || lines.some((l) => l.to === first + 1 + i && !of(l.text).length)) return;
+      return void out.push(`nothing said of "${texts[i]!.slice(0, 40)}"`);
+    }
+    const task = r.news[i - texts.length];
+    if (task && r.calls.some((c) => !/(^|__)(log_|task_read|task_trail|task_find|memory_search)/.test(c.name) && !/"ok"\s*:\s*false/.test(c.out ?? "") && JSON.stringify(c.input ?? {}).includes(`"${task}"`))) return;
+    out.push(`the news of ${task ?? "a task"} was never told`);
+  });
+  for (const l of lines) {
+    const own = of(l.text);
+    if (own.length === 1 && own[0]! < texts.length && l.to !== undefined && l.to > first && l.to <= first + texts.length && l.to !== first + 1 + own[0]!) out.push(`a line about "${texts[own[0]!]!.slice(0, 30)}" stands under another message: "${l.text.slice(0, 60)}"`);
+  }
+  return out;
+}

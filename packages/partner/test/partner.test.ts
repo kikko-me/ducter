@@ -248,7 +248,7 @@ describe("turn loop", () => {
     const gate = new Promise<void>((r) => (release = r));
     const { fc, fr, partner, user } = setup(async (_i, s, n) => {
       if (n === 0) await gate;
-      s.say(n ? `[[A]] reply ${n}` : "reply 0");
+      s.say(n ? "[[A]] reply 1\n\n[[B]] rebasing\n\n[[C]] reply 3" : "reply 0");
       s.end();
     });
     user("first");

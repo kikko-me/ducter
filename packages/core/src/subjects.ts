@@ -197,14 +197,17 @@ export function createSubjects(d: SubjectsDeps): Subjects {
   const put = (c: SubjectCard, quiet = false): void => {
     if (c.info && c.line && samePr(c.info, c.line)) c = { ...c, info: undefined };
     const prev = byKey.get(c.key);
-    for (const [k, v] of byKey) if (k !== c.key && v.taskId && v.taskId === c.taskId) byKey.delete(k);
+    let moved: SubjectCard | undefined;
+    for (const [k, v] of byKey) if (k !== c.key && v.taskId && v.taskId === c.taskId) byKey.delete(k), v.msgSeq && v.msgSeq !== c.msgSeq && (moved = v);
     byKey.set(c.key, c);
     if (quiet) return;
     const same = prev && prev.msgSeq === c.msgSeq && prev.title === c.title && prev.state === c.state && prev.line === c.line && (prev.progress ?? "") === (c.progress ?? "") && (prev.info ?? "") === (c.info ?? "") && (prev.took ?? 0) === (c.took ?? 0);
     if (same) return;
+    // One place only: a row that moves leaves the message it stood under, in every client.
+    const left = moved ?? (prev?.msgSeq && prev.msgSeq !== c.msgSeq ? prev : undefined);
     // D312: the card lives in the task's own partner's conversation (a second partner's task never lands in the default's).
     const persona = c.taskId ? tasks.get(c.taskId)?.persona : undefined;
-    log.append({ stream: channelOf(persona), origin: "system", kind: "subject_card", body: { card: c }, ...(persona ? { persona } : {}) } as never);
+    for (const body of [...(left ? [{ card: left, removed: true }] : []), { card: c }]) log.append({ stream: channelOf(persona), origin: "system", kind: "subject_card", body, ...(persona ? { persona } : {}) } as never);
   };
 
   /** The merged PR that is this subject's artifact: its own key first, else the newest merged. */
@@ -472,6 +475,16 @@ export function createSubjects(d: SubjectsDeps): Subjects {
         const s = starts.get(b.taskId);
         if (s) s.msgSeq = at;
         put({ ...was, msgSeq: at });
+        break;
+      }
+      case "sent_on": {
+        // D1266: their words went on to work under way: its row stands under them, said the same way every time.
+        const b = e.body as Bodies["sent_on"];
+        if (!tasks.get(b.taskId) || !mayStandUnder(log, b.taskId, b.msgSeq)) break;
+        const c = [...byKey.values()].find((x) => x.taskId === b.taskId) ?? cardFor(b.taskId, e.ts);
+        const s = starts.get(b.taskId);
+        if (s) s.msgSeq = b.msgSeq;
+        if (c.msgSeq !== b.msgSeq || !byKey.has(c.key)) put({ ...c, msgSeq: b.msgSeq });
         break;
       }
       case "subject_info": {

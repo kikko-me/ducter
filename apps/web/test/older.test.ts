@@ -110,3 +110,18 @@ test("two revisions of a note on an older page are one row, saying the newest", 
   s.apply({ t: "events", events: [at(2, { noteId: "b", revises: "a", rung: "fold", opening: "one", finds: [] }), at(3, { noteId: "c", revises: "a", rung: "fold", opening: "two", finds: [] })] } as ServerFrame);
   expect(s.channel.map((e) => e.finds?.opening)).toEqual(["two"]);
 });
+
+// D1266: a row stands under one message; when it moved, the older page it left doesn't bring it back.
+test("a task's row that moved to a later message is under that one alone, in order or paged", () => {
+  const ev = (seq: number, kind: string, body: object, origin = "system") => ({ seq, ts: "2026-12-31T08:00:00.000Z", persona: "default", stream: "channel", origin, kind, body }) as unknown as LogEvent;
+  const card = (msgSeq: number, id = "t1") => ({ key: `task:${id}`, msgSeq, title: id, state: "working", line: "", taskId: id, at: "" });
+  const evs = [ev(1, "user_msg", { text: "订四个人的位子" }, "user"), ev(2, "subject_card", { card: card(1) }), ev(3, "subject_card", { card: card(1, "t2") }), ev(4, "user_msg", { text: "改成六个人" }, "user"), ev(5, "subject_card", { card: card(1), removed: true }), ev(6, "subject_card", { card: card(4) })];
+  const rows = (s: Store) => s.channel.map((e) => [e.firstSeq, (e.cards ?? []).map((c) => c.taskId)]);
+  for (const cut of [0, 4, 6]) {
+    const s = new Store();
+    s.apply({ ...welcome, headSeq: 6 } as ServerFrame);
+    s.apply({ t: "events", events: evs.filter((e) => e.seq >= cut) } as ServerFrame);
+    if (cut) (s.older.asked = cut), s.apply({ t: "channel_history", beforeSeq: cut, more: false, events: evs.filter((e) => e.seq < cut) } as ServerFrame);
+    expect([cut, rows(s)]).toEqual([cut, [[1, ["t2"]], [4, ["t1"]]]]);
+  }
+});
