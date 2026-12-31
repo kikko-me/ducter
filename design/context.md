@@ -60,9 +60,17 @@ API key when the harness asks for it, Codex thread-cached, 55 minutes when unkno
 cache signals and the cost comparison are not built in the turn path; the cost rule below is
 replayed offline from the Log (D766, "The re-cut replay").
 
-A rebuild must land well under the re-cut, or every turn re-cuts (D1024, live: 35 a day). The
-digests take at most a fifth of the re-cut: the newest whole, older ones their heading and topics,
-then their heading, then one line of their range and ids; the Log keeps every word. A fresh
+A rebuild must land well under the re-cut, or every turn re-cuts (D1024, D1262: 414 of 419 live
+re-cuts came one turn after the last). **One room for the whole start** (`start-size.ts`): half of
+what the limit (or the window, if smaller) leaves after the persona and the tools. Our estimate is
+turned into the model's own tokens by a ratio learned from what each agent and model reported for
+its last start (1.5 before it has). The parts give way in this order: the oldest digests (to
+heading and topics, to a heading, to one line of their range and ids; at most a fifth of the limit),
+the older decisions and items nothing shows to be open, the person's older words, last the oldest
+lines of the window. What holds now, the person's pins and the lines a rule was kept from never do.
+What is left out is said with its count and how to find it. **No loop:** a session over its limit
+within three turns of being made is cut once at its real size, once with half as much, and is then
+left to its harness's own compaction until a turn ends under the limit; each says one log line. A fresh
 session's first turn waits for Ducter's own tools to connect (Codex starts them in the
 background and leaves a server still starting out of that turn).
 

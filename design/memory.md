@@ -31,7 +31,11 @@ frozen digests stay as they are, and those messages are still in the Log for rec
 4. **User anchors**: short verbatim quotes of the user's own binding words. Search
    paraphrases and misses these: verbatim-quote accuracy was S4 0.38 and S5 0.25 vs 0.88–0.94
    with anchors.
-5. **Obligations opened / closed**: these are the inputs to the ledger.
+5. **Obligations opened / closed**: these are the inputs to the ledger. The ledger is read against
+   the Log and the tasks as they are now (D1262, `spine/standing.ts`): an item ends with its task,
+   its wait or its answer, also when that was never said in the conversation; one with no id ends
+   with the tasks its message started. A tap on one question ends with its work and is counted, not
+   listed; the person's own words are never called over. The digest's writer gets this true list.
 6. **Window snapshot at close**: which Focus Windows were opened or closed, with outcomes.
    Live state stays in L4.
 7. **Narrative**: one short paragraph. It turned 0.93 into 0.98 in [15].
@@ -125,8 +129,9 @@ is written again.
   the seed's window budget (`Settings.windows.partner.yourWords`). Past the cap, lines longer
   than 200 characters yield first, oldest first, then the short ones (D768), in
   quarter-cap steps, so between steps the block only grows at its end;
-  anchors (every anchor in the frozen digests, epochs included), the person's pinned items and
-  lines Ducter kept a rule from (`said.keptFrom`) never yield. Nothing in it is model-written,
+  the person's pinned items and lines Ducter kept a rule from (`said.keptFrom`) never yield. A
+  line a digest anchored (epochs included) yields only after every other (D1262: they alone had
+  passed the cap). The cap is lower when the whole start has less room (`context.md`). Nothing in it is model-written,
   and it changes only at a cut. `packages/partner/src/your-words.ts` builds it for the partner
   and for both evals. Measured (D762, D768): the rules eval (`eval/rules-recut`, a week,
   three rules said once, two re-cuts; with the stand-in writer and the real one, on Claude Code

@@ -46,7 +46,7 @@ export function seedFacts(log: Pick<LogStore, "read" | "head">, v: SpineView, an
   const cap = o.cap ?? YOUR_WORDS_CAP;
   const words = (before: number) => {
     const got = earlierUserWords(log, before, { redact: (t) => t });
-    return renderYourWords(got.lines, new Set([...got.protect, ...anchors]), cap);
+    return renderYourWords(got.lines, got.protect, cap, undefined, new Set(anchors));
   };
   const head = log.head() + 1;
   const today = renderProjection(v.window, [], ctx, { earlier: v.earlier, ledger: v.ledger, ...(v.gap ? { gap: v.gap } : {}) });
