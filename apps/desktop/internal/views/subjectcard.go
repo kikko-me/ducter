@@ -93,7 +93,7 @@ func (a *App) subjectCards(c *ui.Context, e *store.Entry) {
 				if a.cardsStay[at] != nil {
 					at = card.MsgSeq // it stands elsewhere now: a reply names it there
 				}
-				rt := &replyTo{seq: at, from: "partner", quote: card.Title, subject: card.Key, state: card.State, cardLine: card.Line}
+				rt := &replyTo{seq: at, from: "partner", quote: card.Title, subject: card.Key, state: card.State, cardLine: card.Line, cardTask: card.TaskID}
 				ui.Column(c.Key("card:"+card.Key)).Padding(4, 4, 4, 4).Radius(16).Background(t.Surface).Border(1, t.Line).Children(func() {
 					a.subjectCardRow(c, card, rt)
 				})

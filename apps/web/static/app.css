@@ -10867,7 +10867,7 @@ a.cal-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
   font-weight: 700;
   color: var(--ink-muted);
 }
-.imprint .card-state.s-waiting {
+.imprint .card-state.s-needs_you {
   color: var(--needs-ink);
 }
 .imprint .card-state.s-done {

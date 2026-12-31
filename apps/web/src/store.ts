@@ -371,6 +371,16 @@ export class Store {
   cardsGone = new Map<number, SubjectCard[]>();
   /** D1266: cards taken back for good (their work never started), by key: not ones that moved to other words. */
   readonly cardsWithdrawn = new Set<string>();
+  /** The card keyed `key`, or that task's, as it is now, wherever it stands (its message may be on an
+   *  older page); undefined when it isn't here. */
+  cardNow(c: { key?: string; taskId?: string }): SubjectCard | undefined {
+    const same = (x: SubjectCard) => (!!c.key && x.key === c.key) || (!!c.taskId && x.taskId === c.taskId);
+    for (let i = this.channel.length - 1; i >= 0; i--) {
+      const hit = this.channel[i]!.cards?.find(same);
+      if (hit) return hit;
+    }
+    return [...this.cardsWaiting.values()].flat().find(same);
+  }
   /** D1266: the tasks whose card left a message for newer words: the message's own menu still opens them. */
   readonly wentOn = new Map<number, string[]>();
   jobs = new Map<string, Job>();

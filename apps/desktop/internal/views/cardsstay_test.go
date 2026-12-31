@@ -184,3 +184,36 @@ func TestCardSaysTheTasksState(t *testing.T) {
 		}
 	}
 }
+
+// The small copy of a card in a reply, being written or sent, says the word the
+// card says: the state it was sent with is only for a card no longer here.
+func TestCardCopySaysTheSameWord(t *testing.T) {
+	app, tt, move := cardMoveApp(t, 1000)
+	app.S.Tasks["table"].Card.Attention = protocol.Blocked
+	app.S.Tasks["table"].Card.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	move()
+	at := time.Now().UTC().Format(time.RFC3339Nano)
+	card := protocol.SubjectCard{Key: "task:table", MsgSeq: 3, Title: "Book the table", State: protocol.SubjectWaiting, Line: "The restaurant answers tomorrow", TaskID: "table"}
+	reply := &protocol.ReplyRef{Seq: 3, From: "partner", Kind: "task", Quote: card.Title, Subject: card.Key, State: card.State, Line: card.Line, TaskIDs: []string{"table"}}
+	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{
+		protocol.NewEvent(600, at, "default", "channel", protocol.OriginSystem, protocol.KindSubjectCard, protocol.SubjectCardBody{Card: card}),
+		protocol.NewEvent(601, at, "default", "channel", protocol.OriginUser, protocol.KindUserMsg, protocol.UserMsg{Text: "Try the one by the river too", Reply: reply}),
+	}})
+	app.StartReply(&replyTo{seq: 3, from: "partner", quote: card.Title, subject: card.Key, state: card.State, cardLine: card.Line, cardTask: "table"})
+	app.list.ScrollToEnd()
+	for range 4 {
+		tt.Frame()
+	}
+	n := 0
+	for _, s := range tt.Texts() {
+		if s == "Needs you" {
+			t.Errorf("a copy says Needs you")
+		}
+		if s == "Waiting" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("the sent copy and the composer's say Waiting: %d of 2: %q", n, tt.Texts())
+	}
+}

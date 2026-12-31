@@ -3005,6 +3005,30 @@ func subjectCardsDrop(list []protocol.SubjectCard, c protocol.SubjectCard) []pro
 	return out
 }
 
+// CardNow is the card keyed key, or that task's, as it is now, wherever it
+// stands (its message may be on an older page); nil when it isn't here.
+func (s *Store) CardNow(key, taskID string) *protocol.SubjectCard {
+	find := func(cs []protocol.SubjectCard) *protocol.SubjectCard {
+		for i := range cs {
+			if (key != "" && cs[i].Key == key) || (taskID != "" && cs[i].TaskID == taskID) {
+				return &cs[i]
+			}
+		}
+		return nil
+	}
+	for i := len(s.Channel) - 1; i >= 0; i-- {
+		if c := find(s.Channel[i].Cards); c != nil {
+			return c
+		}
+	}
+	for _, cs := range s.cardsWaiting {
+		if c := find(cs); c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
 func without(ids []string, id string) []string {
 	return slices.DeleteFunc(slices.Clone(ids), func(x string) bool { return x == id })
 }

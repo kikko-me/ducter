@@ -8,6 +8,7 @@
 // task card under a message (D653) is a reply target of its own (#329). A selected part of any
 // message is quoted instead (#307, quotes.tsx).
 import { clipQuote, isImage, plainWords, type MediaRef, type ReplyRef } from "@ducter/protocol";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SubjectCard } from "@ducter/protocol";
 import { A, type ReplyCard, type Replying } from "./app.ts";
@@ -18,6 +19,7 @@ import { COPY_GLYPH, readingWords } from "./markdown.ts";
 import { haptic } from "./native.ts";
 import { shownAi } from "./shown.ts";
 import { type Entry, title } from "./store.ts";
+import { cardSays } from "./card-state.ts";
 import { Menu as DMenu, MenuItem } from "./menu.tsx";
 import { Btn } from "./controls.tsx";
 import { readingNow, SpeakerGlyph, toggleRead } from "./voice.tsx";
@@ -51,18 +53,17 @@ export const whoOf = (from: "you" | "partner") => (from === "you" ? t("reply.you
 /** What the composer replies to (D434): another's line is 回复 {name}; the person's own is 接着说 / Add to this, never 回复你. */
 export const replyLabel = (from: "you" | "partner") => (from === "you" ? t("reply.own") : t("reply.to", whoOf(from)));
 
-/** #329: a task card's state as the card's own one word (在做 / 等你 / 做完了 / 没做成). */
-const stateWord = (s: ReplyCard["state"]) => t(`subject.${s}`);
-
 /** The imprint: who, then the quote, in a small copy of that voice's bubble pressed into this one.
  *  #329: a task card's imprint is the card itself in small: its title and state, then its line. */
 export function Imprint({ from, quote, pics, part, seq, onTap, still, card }: { from: "you" | "partner"; quote: string; pics?: number; part?: boolean; seq?: number; onTap?: () => void; still?: boolean; card?: ReplyCard }) {
   const words = clipQuote(quote, SHOWN).text;
+  // D1266: the card it copies says how it is, here too; what the reply kept is only for a card no longer here.
+  const now = card && cardSays(A.S.cardNow(card) ?? card);
   const body = card ? (
     <>
       <span class="who card-head">
         <span class="card-title" dir="auto">{clipQuote(card.title, 60).text}</span>
-        <span class={`card-state s-${card.state}`}>{stateWord(card.state)}</span>
+        <span class={`card-state s-${now!.mark}`}>{now!.word}</span>
       </span>
       {card.line && <span class="q" dir="auto">{clipQuote(replacesReason(card.line) ?? card.line, SHOWN).text}</span>}
     </>
@@ -98,8 +99,8 @@ export function SentImprint({ r }: { r: ReplyRef }) {
 }
 
 /** #329: a sent reply to a task card, as its imprint shows it (what core logged: the card then). */
-export const cardOf = (r: Pick<ReplyRef, "kind" | "quote" | "state" | "line">): ReplyCard | undefined =>
-  r.kind === "task" ? { title: r.quote, state: r.state ?? "working", ...(r.line ? { line: r.line } : {}) } : undefined;
+export const cardOf = (r: Pick<ReplyRef, "kind" | "quote" | "state" | "line" | "subject" | "taskIds">): ReplyCard | undefined =>
+  r.kind === "task" ? { title: r.quote, state: r.state ?? "working", key: r.subject, taskId: r.taskIds?.[0], ...(r.line ? { line: r.line } : {}) } : undefined;
 
 // ---------- what can be replied to ----------
 
@@ -149,7 +150,7 @@ export function replyOfLine(seq: number, ask: number, words: string): Replying {
 
 /** #329: one task's card under a message (D653): replying names the card, so the words go to its task. */
 export function replyOfCard(msgSeq: number, c: SubjectCard): Replying {
-  const card: ReplyCard = { title: c.title, state: c.state, ...(c.line ? { line: c.line } : {}) };
+  const card: ReplyCard = { title: c.title, state: c.state, key: c.key, taskId: c.taskId, ...(c.line ? { line: c.line } : {}) };
   return { seq: msgSeq, subject: c.key, from: "partner", quote: [c.title, c.line].filter(Boolean).join("\n"), card };
 }
 
@@ -377,6 +378,13 @@ let selecting: { text: string; key: string } | undefined;
 /** Puts the open menu away (set by useReplyGestures, which holds it). */
 let closeMenu = () => {};
 
+/** A menu row's drawn glyph, 18 on the 24 grid. */
+const Glyph = ({ children }: { children: ComponentChildren }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    {children}
+  </svg>
+);
+
 /** Long press / right click: when it was said, then Reply, Copy (the whole message, as written),
  *  Copy link on a link, and on a touch screen Select text (the words in a sheet, to pick a part). */
 export function ReplyMenu({ menu }: { menu?: Menu }) {
@@ -397,47 +405,32 @@ export function ReplyMenu({ menu }: { menu?: Menu }) {
         </div>
       )}
       {r && (
-        <MenuItem onClick={() => (closeMenu(), A.startReply(r), A.changed())}>
-          <ReplyGlyph size={18} />
-          <span>{replyWord(r)}</span>
+        <MenuItem glyph={<ReplyGlyph size={18} />} onClick={() => (closeMenu(), A.startReply(r), A.changed())}>
+          {replyWord(r)}
         </MenuItem>
       )}
-      <MenuItem onClick={() => (closeMenu(), void copyMessage(menu.text, said))}>
-        <span class="menu-glyph" dangerouslySetInnerHTML={{ __html: COPY_GLYPH }} />
-        <span>{t("reply.copy")}</span>
+      <MenuItem glyph={<span class="menu-glyph" dangerouslySetInnerHTML={{ __html: COPY_GLYPH }} />} onClick={() => (closeMenu(), void copyMessage(menu.text, said))}>
+        {t("reply.copy")}
       </MenuItem>
       {/* D305: 朗读 / Read aloud, a partner's words in their own language. */}
       {reads && (
-        <MenuItem onClick={() => (closeMenu(), toggleRead(r!.seq, menu.text))}>
-          <SpeakerGlyph size={18} on={readingNow(r!.seq)} />
-          <span>{t(readingNow(r!.seq) ? "voice.read.stop" : "voice.read")}</span>
+        <MenuItem glyph={<SpeakerGlyph size={18} on={readingNow(r!.seq)} />} onClick={() => (closeMenu(), toggleRead(r!.seq, menu.text))}>
+          {t(readingNow(r!.seq) ? "voice.read.stop" : "voice.read")}
         </MenuItem>
       )}
       {work.map((id) => (
-        <MenuItem key={id} onClick={() => (closeMenu(), A.openTaskPage(id))}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 4.5V11a3.5 3.5 0 0 0 3.5 3.5H19" />
-            <path d="M14.5 10l4.5 4.5-4.5 4.5" />
-          </svg>
-          <span>{work.length > 1 ? title(A.S.tasks.get(id)!) : t("straight.open")}</span>
+        <MenuItem key={id} glyph={<Glyph><path d="M5 4.5V11a3.5 3.5 0 0 0 3.5 3.5H19" /><path d="M14.5 10l4.5 4.5-4.5 4.5" /></Glyph>} onClick={() => (closeMenu(), A.openTaskPage(id))}>
+          {work.length > 1 ? title(A.S.tasks.get(id)!) : t("straight.open")}
         </MenuItem>
       ))}
       {menu.link && (
-        <MenuItem onClick={() => (closeMenu(), void copyAndSay(menu.link!, said))}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1" />
-            <path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" />
-          </svg>
-          <span>{t("conv.copy.link")}</span>
+        <MenuItem glyph={<Glyph><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1" /><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1" /></Glyph>} onClick={() => (closeMenu(), void copyAndSay(menu.link!, said))}>
+          {t("conv.copy.link")}
         </MenuItem>
       )}
       {coarse() && (
-        <MenuItem onClick={() => (closeMenu(), (selecting = { text: readingWords(menu.text), key: menu.key }), A.changed())}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 6h14M5 12h9M5 18h11" />
-            <path d="M18 14v7" />
-          </svg>
-          <span>{t("conv.select")}</span>
+        <MenuItem glyph={<Glyph><path d="M5 6h14M5 12h9M5 18h11" /><path d="M18 14v7" /></Glyph>} onClick={() => (closeMenu(), (selecting = { text: readingWords(menu.text), key: menu.key }), A.changed())}>
+          {t("conv.select")}
         </MenuItem>
       )}
     </DMenu>

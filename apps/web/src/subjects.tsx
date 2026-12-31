@@ -10,42 +10,18 @@ import { AskMark } from "./asks.tsx";
 import { duration } from "./format.ts";
 import { HoverReply, replyKey, replyOfCard } from "./reply.tsx";
 import { RowMark } from "./row.tsx";
-import { attention } from "./store.ts";
-import { signOf } from "./row-says.ts";
+import { cardSays } from "./card-state.ts";
 import { mendBrowser } from "./set-land.ts";
 import { browserHeldOn, deviceWait, replacesReason } from "./where.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
-
-/** The state as the mark the rest of the app uses, and its one word. */
-function stateOf(c: SubjectCard): { mark: "working" | "done" | "needs_you" | "failed" | "stopped" | "waiting" | "rounds"; word: string } {
-  switch (c.state) {
-    case "waiting": {
-      // D1266: the card keeps "it stopped to wait" from the report; whether that is the person's is the
-      // task's one state (D661), the same word its row in Tasks says.
-      const x = c.taskId ? A.S.tasks.get(c.taskId) : undefined;
-      const sign = x && attention(x) === "blocked" ? signOf(x) : "needs";
-      if (sign === "stopped") return { mark: "stopped", word: t("onhand.state.stopped") };
-      if (sign === "waiting" || sign === "rounds") return { mark: sign, word: t("onhand.state.waiting") };
-      return { mark: "needs_you", word: t("subject.waiting") };
-    }
-    case "left":
-      return { mark: "stopped", word: t("subject.left") }; // D1164
-    case "done":
-      return { mark: "done", word: t("subject.done") };
-    case "failed":
-      return { mark: "failed", word: t("subject.failed") };
-    default:
-      return { mark: "working", word: t("subject.working") };
-  }
-}
 
 export function SubjectCards({ cards, msgSeq }: { cards: SubjectCard[]; msgSeq?: number }) {
   if (!cards.length) return null;
   return (
     <section class="subjects" data-cards={msgSeq} aria-label={t("subject.label")}>
       {cards.map((c) => {
-        const s = stateOf(c);
+        const s = cardSays(c);
         const held = s.mark === "needs_you" ? browserHeldOn(c.line) : undefined;
         const rk = replyKey(replyOfCard(msgSeq === undefined || A.cardsStay.has(msgSeq) ? c.msgSeq : msgSeq, c));
         return (

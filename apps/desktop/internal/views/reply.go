@@ -39,6 +39,8 @@ type replyTo struct {
 	subject  string
 	state    string
 	cardLine string
+	// cardTask is the card's task: its key can change (a PR), its task doesn't.
+	cardTask string
 }
 
 func (r *replyTo) want() *protocol.ReplyWant {
@@ -391,15 +393,22 @@ func (a *App) imprint(c *ui.Context, key string, r *replyTo, quote string, part 
 	}
 	box.Children(func() {
 		if r.subject != "" {
+			// D1266: the card it copies says how it is, here too; what the reply
+			// kept is only for a card no longer here.
+			kept := protocol.SubjectCard{State: r.state, TaskID: r.cardTask}
+			if now := a.S.CardNow(r.subject, r.cardTask); now != nil {
+				kept = *now
+			}
+			says := a.cardState(kept)
 			state := t.InkMuted
 			switch {
 			case on == onUser:
 				state = who
-			case r.state == protocol.SubjectWaiting:
+			case says == protocol.SubjectWaiting:
 				state = t.NeedsYou.Ink
-			case r.state == protocol.SubjectDone:
+			case says == protocol.SubjectDone:
 				state = t.Done.Ink
-			case r.state == protocol.SubjectFailed:
+			case says == protocol.SubjectFailed:
 				state = t.Failed.Ink
 			}
 			title := t.Ink
@@ -408,7 +417,7 @@ func (a *App) imprint(c *ui.Context, key string, r *replyTo, quote string, part 
 			}
 			ui.Row(c.Key("card-head")).Gap(t.S2).AlignItems(ui.Baseline).MinWidth(0).Children(func() {
 				uiText(c.Key("card-title"), autospace(name)).FontSize(t.XS).FontWeight(700).TextColor(title).SingleLine().Shrink(1).MinWidth(0).AccessHidden(!still)
-				uiText(c.Key("card-state"), a.subjectStateWord(r.state)).FontSize(t.XS).FontWeight(700).TextColor(state).SingleLine().Shrink(0).AccessHidden(!still)
+				uiText(c.Key("card-state"), a.subjectStateWord(says)).FontSize(t.XS).FontWeight(700).TextColor(state).SingleLine().Shrink(0).AccessHidden(!still)
 			})
 			if words != "" {
 				uiText(c.Key("card-line"), autospace(words)).FontSize(t.XS).LineHeight(leadingFor(words, 1.4)).TextColor(ink).MaxLines(2).AccessHidden(!still)
@@ -438,6 +447,9 @@ func replyOfRef(ref *protocol.ReplyRef) *replyTo {
 	}
 	if ref.Kind == "task" && ref.Subject != "" {
 		r.subject, r.state, r.cardLine = ref.Subject, ref.State, ref.Line
+		if len(ref.TaskIDs) > 0 {
+			r.cardTask = ref.TaskIDs[0]
+		}
 	}
 	if r.from != "you" {
 		r.from = "partner"

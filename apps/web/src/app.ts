@@ -136,6 +136,9 @@ export interface ReplyCard {
   title: string;
   state: import("@ducter/protocol").SubjectState;
   line?: string;
+  /** The card and its task, to say how it is now. */
+  key?: string;
+  taskId?: string;
 }
 /** #307 (D737): 引用 / Quote: a part of a message, quoted into the conversation's composer
  *  with an optional note (quotes.tsx), until the send carries it. */

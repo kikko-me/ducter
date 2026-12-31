@@ -33,6 +33,11 @@ if (stage === "two") {
   const e = log("user_msg", { text: w("周六那天晚点到，七点半；暗色模式先别上线。", "We'll be later on Saturday, 7:30. And don't ship dark mode yet.") }, "user");
   log("sent_on", { msgSeq: e, taskId: "t_table" }), log("sent_on", { msgSeq: e, taskId: "t_dark" });
 }
+// DEMO_STAGE=stopped: the table waits for an answer from outside, and a reply was sent to its card.
+if (stage === "stopped") {
+  core.tasks.setState("t_table", "blocked", "parked", w("店家明天回话", "The restaurant answers tomorrow"));
+  log("user_msg", { text: w("河边那家也问一下", "Ask the one by the river too"), reply: { seq: c, from: "partner", kind: "task", quote: w("订下周六的火锅位子", "Book the table for next Saturday"), ts: new Date().toISOString(), subject: "task:t_table", state: "waiting", line: w("店家明天回话", "The restaurant answers tomorrow"), taskIds: ["t_table"] } }, "user");
+}
 // DEMO_STAGE=long: a long conversation after the first message; on SIGUSR2 the last words are passed on, for a reader who
 // has scrolled up.
 if (stage === "long") {

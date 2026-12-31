@@ -110,5 +110,24 @@ test("D1266: a card that went to newer words leaves the way to its task on the o
   s.applyEvent(ev(6, "subject_card", { card: { ...card, msgSeq: 3 }, removed: true }) as never);
   expect([...s.cardsWithdrawn]).toEqual(["task:a"]);
   // Its state is the task's one state, never the report's alone (the Mac: TestCardSaysTheTasksState).
-  expect(src("subjects.tsx")).toContain('attention(x) === "blocked" ? signOf(x)');
+  expect(src("card-state.ts")).toContain('attention(x) === "blocked" ? signOf(x)');
+});
+
+test("D1266: the copy of a card in a reply finds the card as it is now, by its key or its task, loaded or not", () => {
+  const s = new Store();
+  const card = { key: "task:a", msgSeq: 1, title: "订位子", state: "working", line: "", taskId: "a", at: "2026-11-27T06:31:00.000Z" };
+  s.applyEvent(ev(1, "user_msg", { text: "订四个人的位子" }) as never);
+  s.applyEvent(ev(2, "subject_card", { card }) as never);
+  s.applyEvent(ev(3, "subject_card", { card: { ...card, key: "pr:a/b#1", state: "done" } }) as never);
+  expect(s.cardNow({ key: "task:a", taskId: "a" })?.state).toBe("done");
+  expect(s.cardNow({ key: "task:z", taskId: "z" })).toBeUndefined();
+  const later = new Store();
+  later.applyEvent(ev(9, "subject_card", { card: { ...card, state: "waiting" } }) as never);
+  expect(later.cardNow({ key: "task:a" })?.state).toBe("waiting");
+});
+
+test("a menu row's icon goes in the shared glyph slot, where it stands centred beside the words", () => {
+  const menu = src("reply.tsx").slice(src("reply.tsx").indexOf("export function ReplyMenu("), src("reply.tsx").indexOf("export function SelectText("));
+  expect(menu).not.toMatch(/<MenuItem[^\n]*>\s*<(svg|span|\w*Glyph)\b/);
+  expect(menu.match(/<MenuItem\b/g)!.length).toBe(menu.match(/ glyph=\{/g)!.length);
 });

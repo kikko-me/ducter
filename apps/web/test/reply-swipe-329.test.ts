@@ -102,7 +102,7 @@ describe("guards", () => {
 describe("every task card under a message is a reply target of its own", () => {
   const subjects = src("subjects.tsx");
   test("each card registers its own key and the pebble, and moves alone", () => {
-    expect(subjects).toContain("const rk = replyKey(replyOfCard(msgSeq ?? c.msgSeq, c));");
+    expect(subjects).toContain("const rk = replyKey(replyOfCard(msgSeq === undefined || A.cardsStay.has(msgSeq) ? c.msgSeq : msgSeq, c));");
     expect(subjects).toContain("data-reply={rk}");
     expect(subjects).toContain("<HoverReply k={rk} copy={false} />");
     expect(MOVES_ALONE).toContain(".subject-card");
@@ -119,7 +119,7 @@ describe("every task card under a message is a reply target of its own", () => {
     const app = src("app.ts");
     expect(app).toContain("...(r.subject ? { subject: r.subject } : r.ask !== undefined");
     expect(reply).toContain('aria-label={t("reply.jump", card ? card.title : whoOf(from))}');
-    expect(reply).toContain('<span class={`card-state s-${card.state}`}>{stateWord(card.state)}</span>');
+    expect(reply).toContain('const now = card && cardSays(A.S.cardNow(card) ?? card);');
     expect(reply).toContain("card={cardOf(r)}");
     expect(reply).toContain("card={r.card}");
     expect(src("views.tsx")).toContain("card={p.reply.card} still");
