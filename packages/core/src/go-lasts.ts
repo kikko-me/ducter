@@ -3,7 +3,7 @@
 // Whether the Go still stands, and what it was said to, is go-stands.ts. Whatever can't be read is not covered.
 import type { Bodies } from "@ducter/protocol";
 import type { GatedStep } from "@ducter/protocol/src/untrusted.ts";
-import { onCard, sameTarget, type GoStandsDeps, type Target } from "./go-stands.ts";
+import { inWords, onCard, sameTarget, type GoStandsDeps, type Target } from "./go-stands.ts";
 
 type Card = Bodies["decision"];
 type Answer = Bodies["decision_resolved"];
@@ -32,7 +32,8 @@ export function createGoLasts(o: GoStandsDeps, stands: (r: Answer) => boolean) {
     covering(taskId: string, target: Target): { r: Answer; branch: string } | undefined {
       const go = newest(taskId, (d) => d.untrusted!.step === "branch_push" && !!d.untrusted!.laterPushes);
       const was = go?.d.untrusted;
-      if (!go || !sameTarget(target, was)) return undefined;
+      // Said in words, it was for that one push; an older Go doesn't come back in its place.
+      if (!go || inWords(go.r) || !sameTarget(target, was)) return undefined;
       const branch = target.at?.branch ?? target.branch;
       if (!branch || branch !== was!.laterPushes || !since(taskId, go.seq).some((b) => went(b, "push", branch, was!.to))) return undefined;
       return stands(go.r) ? { r: go.r, branch } : undefined;

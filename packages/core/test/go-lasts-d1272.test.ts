@@ -2,7 +2,7 @@
 // was asked again (18 cards on one home in December; 17 had an update in between). What it covers is read from
 // the Log now, by one reading, before and after a restart. And what ends it ends it on both sides.
 // Fakes only: a stub runner that notes a push as the real one does. Names and words are made up.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
 import { startCore } from "../src/core.ts";
@@ -313,3 +313,91 @@ for (const restart of [false, true]) {
     for (const by of bys) expect([by, !!asks(h, by)]).toEqual([by, true]);
   });
 }
+
+describe("the same over an update as while Ducter runs", () => {
+  const ASKED = { card: true, pushed: 0 };
+  const GOES = { card: false, pushed: 1 };
+  const again = async (h: Home, id = "t1", extra?: Record<string, unknown>) => {
+    const n = h.pushes.length;
+    const card = asks(h, id, extra);
+    await rest();
+    return { card: !!card, pushed: h.pushes.length - n };
+  };
+  for (const restart of [false, true]) {
+    const when = restart ? "over an update" : "while Ducter runs";
+    test(`a Go with words of its own that narrow it covers no later push, ${when}`, async () => {
+      const h = home(); open(h, "t1");
+      h.core.decisions.decide(asks(h, "t1", { ...clone("t1"), laterPushes: true })!.decisionId, "go", "Yes, but only this one push. Ask me before the next.");
+      await rest(); expect(h.pushes.length).toBe(1);
+      if (restart) await h.again();
+      expect(await again(h)).toEqual(ASKED);
+    });
+    test(`the owner's own words in the chat thread as they say Go, ${when}`, async () => {
+      const h = home(); open(h, "t1");
+      h.core.decisions.decide(asks(h, "t1", { ...clone("t1"), laterPushes: true })!.decisionId, "go", undefined, { thread: { said: "ok, just this once", messageId: "m1" } } as never);
+      await rest(); expect(h.pushes.length).toBe(1);
+      if (restart) await h.again();
+      expect(await again(h)).toEqual(ASKED);
+    });
+    test(`words in the conversation that name the task, not passed on yet, ${when}`, async () => {
+      const h = home(); open(h, "t1"); await covered(h, "t1");
+      h.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "Don't push the widget any more.", refs: [{ kind: "task", id: "t1", label: "Fix the widget" }] } } as never);
+      await rest();
+      if (restart) await h.again();
+      expect(await again(h)).toEqual(ASKED);
+    });
+    test(`two asks at once, ${when}`, async () => {
+      const h = home(); open(h, "t1"); await covered(h, "t1");
+      if (restart) await h.again();
+      const n = h.pushes.length;
+      h.core.log.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "needs_input", summary: "Fixed.", evidence: [], questions: [
+        { id: "a", text: "Push the fix?", blocking: true, default: "Push", reversible: true, step: "branch_push", to: REPO, ...clone("t1") },
+        { id: "b", text: "Push the other?", blocking: true, default: "Push", reversible: true, step: "branch_push", to: REPO, ...clone("t1", "fix/two") },
+        { id: "c", text: "Open the PR?", blocking: true, default: "Open", reversible: true, step: "pr_open", to: REPO, ...clone("t1") }] } } as never);
+      await rest();
+      expect(h.pushes.slice(n).map((p) => p.branch)).toEqual(["fix/one"]);
+      expect(cardsOf(h, "t1").slice(1).map((c) => c.untrusted!.step)).toEqual(["branch_push", "pr_open"]);
+    });
+    test(`words that come as the covered push starts, ${when}`, async () => {
+      const h = home(); open(h, "t1"); await covered(h, "t1");
+      if (restart) await h.again();
+      const n = h.pushes.length;
+      asks(h, "t1"); types(h, "t1", "Wait."); // the same moment, before the act
+      await rest();
+      expect(h.pushes.length).toBe(n);
+      expect(await again(h)).toEqual(ASKED);
+    });
+    test(`done, and taken up again, ${when}`, async () => {
+      const h = home(); open(h, "t1"); await covered(h, "t1");
+      h.core.tasks.setState("t1", "done", "hot"); h.core.tasks.setState("t1", "working", "hot");
+      if (restart) await h.again();
+      expect(await again(h)).toEqual(ASKED);
+    });
+    test(`refused as it would go elsewhere: that Go is over, ${when}`, async () => {
+      const h = home(); open(h, "t1");
+      const c = asks(h, "t1")!; h.world.repo = "someone/else";
+      h.core.decisions.decide(c.decisionId, "go"); await rest(); expect(h.pushes.length).toBe(0);
+      h.world.repo = REPO;
+      if (restart) await h.again();
+      expect(await again(h)).toEqual(ASKED);
+    });
+  }
+  test("the Go is in the Log, the home goes before the act: the next ask is taken on it once, and only once", async () => {
+    const h = home(); open(h, "t1"); h.world.silent = true;
+    h.core.decisions.decide(asks(h, "t1")!.decisionId, "go"); await rest();
+    h.world.silent = false; await h.again();
+    expect(await again(h)).toEqual(GOES);
+    expect(await again(h)).toEqual(ASKED);
+  });
+  test("the Go is in the Log, the home goes before the act, and they had typed since", async () => {
+    const h = home(); open(h, "t1"); h.world.silent = true;
+    h.core.decisions.decide(asks(h, "t1")!.decisionId, "go"); await rest(); types(h, "t1", "No, wait.");
+    h.world.silent = false; await h.again();
+    expect(await again(h)).toEqual(ASKED);
+  });
+  test("an older card, whose Go was before cards said where they go", async () => {
+    const h = home(); open(h, "t1"); await covered(h, "t1", { ...clone("t1"), to: undefined } as never);
+    await h.again();
+    expect(await again(h)).toEqual(ASKED);
+  });
+});

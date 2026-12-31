@@ -170,10 +170,10 @@ test("D939 (research/304 row 6): a push from the task's own clone in its scratch
   core.log.append({ stream: "task:t9", origin: "system", kind: "task_open", body: { taskId: "t9", title: "发个 rc", project: "", place: { kind: "none" }, harness: "codex", brief: "按 mem-release 发 rc", untrusted: { from: ["chat"] } } });
   core.tasks.setState("t9", "working", "hot");
   const dir = join(dataDir, "scratch", "t9", "mem");
-  const question = { id: "q", text: "把 release/0.10.133 推到 nowledge-co/mem 并开 PR？", blocking: true, default: "推送", reversible: true, step: "pr_open" as const, repoDir: dir, branch: "release/0.10.133" };
+  const question = { id: "q", text: "把 release/0.10.133 推到 nowledge-co/mem 并开 PR？", blocking: true, default: "推送", reversible: true, step: "pr_open" as const, repoDir: dir, branch: "release/0.10.133", to: "nowledge-co/mem" };
   core.log.append({ stream: "task:t9", origin: "task", kind: "report", body: { taskId: "t9", state: "needs_input", summary: "rc 分支好了。", evidence: [], questions: [question] } });
   const d = core.log.read({ stream: "channel", kinds: ["decision"], limit: 200 }).map((e) => e.body as Bodies["decision"]).at(-1)!;
-  expect(d.untrusted).toEqual({ from: ["chat"], step: "pr_open", at: { dir, branch: "release/0.10.133" } });
+  expect(d.untrusted).toEqual({ from: ["chat"], step: "pr_open", at: { dir, branch: "release/0.10.133" }, to: "nowledge-co/mem" });
   core.decisions.decide(d.decisionId, "go");
   await until(() => calls.length === 1 && told.length === 2);
   expect(calls).toEqual([{ taskId: "t9", clone: { at: { dir, branch: "release/0.10.133" }, pr: true } }]);
@@ -185,12 +185,12 @@ test("D939 (research/304 row 6): a push from the task's own clone in its scratch
 test("pr_open on a task that names its own copy opens the PR through openPr; the card says draft", async () => {
   const { core, told, pushed, prs } = boot();
   task(core, "t5", MARK);
-  core.log.append({ stream: "task:t5", origin: "task", kind: "report", body: { taskId: "t5", state: "needs_input", summary: "修好了。", evidence: [], questions: [{ id: "q", text: "修好了，测试都过了，现在开 PR 吗？", blocking: true, default: "Ready PR", reversible: true, step: "pr_open", repoDir: "/r/mem", branch: "ducter/fix" }] } });
+  core.log.append({ stream: "task:t5", origin: "task", kind: "report", body: { taskId: "t5", state: "needs_input", summary: "修好了。", evidence: [], questions: [{ id: "q", text: "修好了，测试都过了，现在开 PR 吗？", blocking: true, default: "Ready PR", reversible: true, step: "pr_open", branch: "ducter/fix", to: "nowledge-co/mem" }] } });
   const d = core.log.read({ stream: "channel", kinds: ["decision"], limit: 200 }).map((e) => e.body as Bodies["decision"]).at(-1)!;
   expect(d.goLabel).toBe("开草稿 PR");
   core.decisions.decide(d.decisionId, "go");
   await until(() => prs.length === 1 && told.some((x) => x.text.includes("pull/7")));
-  expect(pushed).toEqual([]);
+  expect([pushed, prs]).toEqual([[], ["t5"]]);
 });
 
 test("a PR is said opened only with its link read back: a push that came back with only a branch is told truthfully, and nothing is logged as opened", async () => {
@@ -254,7 +254,7 @@ test("a PR asked for from a clone opens from that clone, never from the task's o
     async () => Promise.reject(new Error("never the other one")),
   );
   task(core, "t8", MARK);
-  core.log.append({ stream: "task:t8", origin: "task", kind: "report", body: { taskId: "t8", state: "needs_input", summary: "修好了。", evidence: [], questions: [{ id: "q", text: "开 PR 吗？", blocking: true, default: "开", reversible: true, step: "pr_open", repoDir: "/s/t8/mem", branch: "ducter/fix" }] } });
+  core.log.append({ stream: "task:t8", origin: "task", kind: "report", body: { taskId: "t8", state: "needs_input", summary: "修好了。", evidence: [], questions: [{ id: "q", text: "开 PR 吗？", blocking: true, default: "开", reversible: true, step: "pr_open", repoDir: "/s/t8/mem", branch: "ducter/fix", to: "nowledge-co/mem" }] } });
   core.decisions.decide(decisionsOf(core, "t8").at(-1)!.decisionId, "go");
   await until(() => told.length === 2);
   expect(clones).toEqual([{ at: { dir: "/s/t8/mem", branch: "ducter/fix" }, pr: true, fromClone: true }]);

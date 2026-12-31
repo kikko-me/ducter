@@ -159,7 +159,7 @@ export async function main(mods: BootModules = {}) {
     try {
       // Task-role tools (report_to_main, checkpoint) are the runner's; register them once.
       // The branch check reads the runner, created just below; reports only come after it is.
-      type Late = { branchChanges?(id: string): Promise<unknown>; checkEvidence?(id: string, ev: unknown[]): Promise<unknown[]>; pushTarget?(id: string, at?: unknown): Promise<string | undefined> } | undefined;
+      type Late = { branchChanges?(id: string): Promise<unknown>; checkEvidence?(id: string, ev: unknown[]): Promise<unknown[]>; pushTarget?(id: string, at?: unknown): Promise<{ to?: string; empty?: true; why?: string; own?: true; dir?: string } | undefined> } | undefined;
       if (typeof runnerMod.registerTaskTools === "function")
         runnerMod.registerTaskTools(core, {
           branchChanges: (id: string) => (runner as Late)?.branchChanges?.(id),

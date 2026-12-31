@@ -3,7 +3,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
-import { ownBranchAt } from "@ducter/protocol/src/untrusted.ts";
 import { startCore } from "../src/core.ts";
 import { actOf } from "../src/said-since.ts";
 import { tempDir } from "./helpers.ts";
@@ -19,8 +18,9 @@ interface Push { clone?: { at: { dir: string; branch: string } }; to?: string }
 
 function home(place: unknown = OWN) {
   const t = tempDir();
-  const world = { fails: true, during: undefined as (() => void) | undefined, repo: "acme/widget" as string | undefined };
+  const world = { fails: true, during: undefined as (() => void) | undefined, repo: "acme/widget" as string | undefined, elsewhere: false };
   const pushes: Push[] = [];
+  const firsts: unknown[] = [];
   const core = startCore({ dataDir: join(t.dir, "data"), port: 0, push: false, batchMs: 5 });
   stops.push(t.cleanup, () => core.stop());
   core.setPartner({ onTrigger: () => {} });
@@ -30,9 +30,11 @@ function home(place: unknown = OWN) {
     send: async () => ({ delivered: "prompted" as const }),
     interrupt: async () => {},
     drop: async () => {},
-    pushBranch: async (_id: string, clone?: Push["clone"], to?: string) => {
+    pushBranch: async (_id: string, clone?: Push["clone"], to?: string, first?: boolean) => {
+      firsts.push(first);
       pushes.push({ ...(clone ? { clone } : {}), ...(to ? { to } : {}) });
       world.during?.();
+      if (world.elsewhere) return { ok: false, elsewhere: true as const, message: "It would go somewhere else." };
       return world.fails ? { ok: false, message: "GitHub didn't take it." } : { ok: true, message: "Pushed.", ref: "fix/one", sha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e" };
     },
     openPr: async () => ({ ok: false, message: "no" }),
@@ -62,7 +64,7 @@ function home(place: unknown = OWN) {
     await rest();
     return { card: !!card, pushes: pushes.slice(n) };
   };
-  return { core, world, pushes, open, asks, go, again };
+  return { core, world, pushes, firsts, open, asks, go, again };
 }
 const ASKED = { card: true, pushes: [] };
 const clone = (dir: string, branch = "fix/one") => ({ repoDir: dir, branch });
@@ -81,6 +83,7 @@ const OTHERS: [string, object, (h: ReturnType<typeof home>) => void][] = [
   ["another clone, the branch by the same name", clone("/s/t1/other"), () => {}],
   ["another repository", {}, (h) => (h.world.repo = "someone/else")],
   ["a repository that can't be read", {}, (h) => (h.world.repo = undefined)],
+  ["the same repository, empty now", { empty: true }, () => {}],
   ["its branch by another name now", {}, (h) => h.open({ ...OWN, branch: "fix/two" })],
 ];
 for (const failed of [true, false])
@@ -93,12 +96,23 @@ for (const failed of [true, false])
       expect(await h.again(extra)).toEqual(ASKED);
     });
 
+test("a Go to an empty repository's first branch: said on the card in the task's language, held to it, and for this push only", async () => {
+  const h = home();
+  const card = await h.go({ empty: true, laterPushes: true });
+  expect(card.question).toContain("Goes to acme/widget, branch fix/one.\nacme/widget is empty: this branch becomes its first one.");
+  expect(card.untrusted!.laterPushes).toBeUndefined();
+  expect(h.firsts).toEqual([true, true]); // the try, and once more
+  expect(await h.again()).toEqual(ASKED); // not empty any more
+  const zh = home();
+  expect(zh.asks({ text: "把修复推上去吗？", empty: true })!.question).toContain("推到 acme/widget，分支 fix/one。\nacme/widget 还是空的：这个分支会成为它的第一个分支。");
+});
+
 test("a failed push is tried again the same way, never from another folder or branch", async () => {
   const h = home();
   await h.go(clone("/s/t1/other", "fix/two"));
   expect(h.pushes).toEqual(Array(2).fill({ clone: { at: { dir: "/s/t1/other", branch: "fix/two" }, fromClone: true }, to: "acme/widget" }));
   const own = home();
-  await own.go(clone("/w/widget")); // its own copy, by its folder
+  await own.go();
   expect(own.pushes).toEqual(Array(2).fill({ to: "acme/widget" }));
 });
 
@@ -117,11 +131,38 @@ test("words that come while the first try runs: no second try, and the Go is ove
   expect(await h.again()).toEqual(ASKED);
 });
 
-test("a folder is the task's own copy only when it is", () => {
-  const own = (dir: string, branch = "fix/one") => ownBranchAt(OWN as never, { dir, branch });
-  expect([own("/w/widget"), own("/w/widget/src/"), own("/r/widget")]).toEqual([true, true, true]);
-  expect([own("/w/widget-2"), own("/w/widget/../other"), own("widget"), own("/w/widget", "main")]).toEqual([false, false, false, false]);
+test("a card that could say no destination: its Go pushes nothing, and it is asked again once there is one", async () => {
+  const h = home();
+  h.world.repo = undefined;
+  h.world.fails = false;
+  await h.go({ laterPushes: true });
+  expect(h.pushes).toEqual([]);
+  h.world.repo = "acme/widget";
+  expect(await h.again()).toEqual(ASKED);
 });
+
+test("a Go once refused as going elsewhere is over, also when its repository is back", async () => {
+  const h = home();
+  h.world.elsewhere = true;
+  await h.go();
+  h.world.elsewhere = false;
+  expect(await h.again()).toEqual(ASKED);
+});
+
+const WORDS: [string, unknown[]][] = [
+  ["with words of its own", ["Yes, only this one."]],
+  ["in a chat thread", [undefined, { thread: { said: "ok, just this once", messageId: "m1" } }]],
+  ["by a message in the conversation", [undefined, { msgSeq: 1 }]],
+];
+for (const [how, said] of WORDS)
+  test(`a Go given ${how} is for one push, never the later ones`, async () => {
+    const h = home();
+    h.world.fails = false;
+    h.core.decisions.decide(h.asks({ laterPushes: true })!.decisionId, "go", ...(said as []));
+    await rest();
+    expect(h.pushes).toHaveLength(1);
+    expect(await h.again()).toEqual(ASKED);
+  });
 
 test("what a client only looks at is no act; whatever else it asks of a task is", () => {
   const act = (f: object) => actOf(f as never)?.act;
@@ -130,6 +171,8 @@ test("what a client only looks at is no act; whatever else it asks of a task is"
   expect(act({ t: "wb", taskId: "t1", req: { op: "write" } })).toBe("wb write");
   expect(act({ t: "task_action", taskId: "t1", action: "interrupt" })).toBe("task_action interrupt");
   expect(actOf({ t: "task_bulk", taskIds: ["t1", "t2"], op: "later" } as never)?.tasks).toEqual(["t1", "t2"]);
+  for (const f of [{ t: "pin", taskId: "t1" }, { t: "past_mark", taskId: "t1", patch: { starred: true } }]) expect(act(f)).toBeUndefined();
+  expect(act({ t: "past_mark", taskId: "t1", patch: { going: false } })).toBe("past_mark");
   expect(act({ t: "a_button_nobody_built", taskId: "t1" })).toBe("a_button_nobody_built");
 });
 
@@ -141,7 +184,9 @@ test("a button pressed in a client ends the Go; looking at the task doesn't", as
   const ws = { send: (f: object) => socket.send(JSON.stringify(f)) };
   ws.send({ t: "hello" });
   await h.go();
+  h.core.log.append({ stream: "task:t1", origin: "user", kind: "pieces", body: { taskId: "t1", by: "person", changes: [], seen: true } } as never); // they opened its list
   ws.send({ t: "task_history", taskId: "t1" });
+  ws.send({ t: "task_list", taskId: "t1" });
   ws.send({ t: "wb", id: "1", taskId: "t1", req: { op: "changes" } });
   await Bun.sleep(300);
   expect((await h.again()).card).toBe(false);

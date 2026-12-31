@@ -320,7 +320,7 @@ test("no other place in Ducter runs git push", () => {
   const src = join(import.meta.dir, "..", "..");
   const files = [...new Bun.Glob("*/src/**/*.ts").scanSync(src)].filter((f) => {
     const s = readFileSync(join(src, f), "utf8");
-    return /(?:\[|args: |,\s*)"(?:push|send-pack|http-push)",\s*(?:"|`|\.\.\.)/.test(s) && /\bgit(?:Within)?\(|"git"/.test(s);
+    return /(?:[[(]|args: |,\s*)"(?:push|send-pack|http-push)",\s*(?:"|`|\.\.\.)/.test(s) && /\bgit(?:Within)?\(|"git"/.test(s);
   });
   expect(files).toEqual(["runner/src/one-push.ts"]);
 });

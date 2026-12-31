@@ -113,11 +113,3 @@ export function untrustedLine(u: TaskUntrusted, lang: LangTag | undefined): stri
   const list = xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(w.sep)}${w.last}${xs[xs.length - 1]}`;
   return w.line.replace("{from}", list);
 }
-
-/** Whether the folder and branch a question names are the task's own working copy, so its own branch is meant (D1277). One reading for the card, the push and the computer it runs on. */
-export function ownBranchAt(place: import("./index.ts").Place | undefined, at: { dir: string; branch: string }): boolean {
-  if (place?.kind !== "repo" || !place.branch || at.branch.trim() !== place.branch) return false;
-  const flat = (p: string) => p.trim().replace(/\\/g, "/").replace(/\/+$/, "");
-  const dir = flat(at.dir);
-  return !/(^|\/)\.\.(\/|$)/.test(dir) && [place.worktree, place.repoPath].some((p) => !!p && (dir === flat(p) || dir.startsWith(`${flat(p)}/`)));
-}

@@ -1034,6 +1034,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // by: taken with no tap, on what they said before (D1222): its record and its task say so, and it stops when that no longer holds.
   const takeStep = async (taskId: string, step: import("@ducter/protocol/src/untrusted.ts").GatedStep, target: Target, words: string, still: () => boolean, by?: { quote?: string }): Promise<{ ok: boolean; text: string; ref?: string; over?: true }> => {
     const { at, to } = target;
+    const first = !!to && !!target.empty;
     // Right before each try: what the person did meanwhile counts for the next one.
     const ended = { ok: false, over: true as const, text: by ? "Nothing more was tried: the user said or changed something meanwhile." : `Nothing more goes out on that Go: the user did something to this task since they gave it. If the step is still right, ask with step ${step} again and they decide.` };
     if (!still()) return ended;
@@ -1062,8 +1063,10 @@ export function startCore(opts: CoreOptions = {}): Core {
     if (own && !at && target.branch !== place.branch) return { ok: false, over: true, text: `This task's branch is ${place.branch} now, not ${target.branch ?? "the one"} the user's Go was for: nothing was pushed. Ask with step ${step} again.` };
     // D1277: one way, the target of the card: the clone the question named, or the task's own branch. Never the other in its place.
     const way: Way = at
-      ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }, to) }
-      : step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false, ...(to ? { to } : {}) }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId, undefined, to) };
+      ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }, to, first) }
+      : step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false, ...(to ? { to } : {}) }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId, undefined, to, first) };
+    // The card said no destination, so nobody said Go to one.
+    if (!by && !to) return { ok: false, over: true, text: `Nothing was pushed: the card couldn't say which repository this goes to, so the user's Go was for none. Ask with step ${step} again; Ducter reads where it goes as you ask, and says it on the card.` };
     // D973: done only with what came back (the PR's link, the commit the remote holds).
     const back = (r: { ok: boolean; ref?: string; sha?: string }) => (r.ok ? (step === "pr_open" ? prLink(r.ref) : readBack(r.sha)) : undefined);
     // Before anyone is asked again (self-repair.md, D473): the same once more (an open PR for the head is found, a

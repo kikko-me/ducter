@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import ts from "typescript";
 import type { Place } from "@ducter/protocol";
 import { heardError, NotNowError, SessionGoneError, UnansweredError, UnclosedError, type HarnessEvent, type HarnessPort, type HarnessSession, type SessionSpec, type WorkerLink, type WorkerSessionFrame } from "@ducter/protocol/src/internal.ts";
@@ -357,13 +357,23 @@ const CASES: Record<string, Case> = {
     mkdirSync(scratch, { recursive: true });
     sh(scratch, "clone", "-q", s.origin!, "widget");
     sh(join(scratch, "widget"), "remote", "set-url", "origin", "git@github.com:acme/widget.git");
+    symlinkSync(join(scratch, "widget"), join(scratch, "other"));
+    const link = join(s.dir, "link");
+    symlinkSync(p.worktree!, link);
     const r = [
       await s.ops.pushTarget("t1", p),
       await s.ops.pushTarget("t1", p, { dir: "widget", branch: "fix/one" }),
       await s.ops.pushTarget("t1", { kind: "none" }, { dir: s.dir, branch: "fix/one" }),
       await s.ops.pushTarget("t1", { kind: "none" }),
+      // Its own copy, by whatever name: the same copy. A clone, by its one real path.
+      await s.ops.pushTarget("t1", p, { dir: ".", branch: p.branch! }),
+      await s.ops.pushTarget("t1", p, { dir: `${p.worktree}/../${basename(p.worktree!)}/`, branch: p.branch! }),
+      await s.ops.pushTarget("t1", p, { dir: link, branch: p.branch! }),
+      await s.ops.pushTarget("t1", { kind: "none" }, { dir: "other", branch: "fix/one" }),
     ];
-    expect(r).toEqual([s.origin!, "acme/widget", undefined, undefined]);
+    const own = { to: s.origin!, own: true };
+    const clone = { to: "acme/widget", dir: realpathSync(join(scratch, "widget")) };
+    expect(r).toEqual([own, clone, { why: expect.any(String) }, { why: expect.any(String) }, own, own, own, clone]);
     return r;
   },
   async remoteBranch(s) {
