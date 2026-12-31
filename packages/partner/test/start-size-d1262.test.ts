@@ -42,7 +42,7 @@ function months(w: { ratio: number; perTurn?: number; window: number; recutAt: n
     clock.advance(12 * 3_600_000);
     const t = `t_done${String(i).padStart(3, "0")}`;
     put(t, i % 7 ? "done" : "dropped");
-    const said = ch({ origin: "user", kind: "user_msg", body: { text: `第 ${i} 天：发布说明一律用中文写，第 ${i} 条规矩。${"把这件事做完整一点，别漏掉边角。".repeat(14)}` } }).seq;
+    const said = ch({ origin: "user", kind: "user_msg", body: { text: `第 ${i} 天：更新说明一律用中文写，第 ${i} 条规矩。${"这件事做得差不多了，边角也看过。".repeat(14)}` } }).seq;
     ch({ origin: "partner", kind: "ack", body: { jobId: `j${i}`, text: "我去做。", replyTo: said } });
     const run = ch({ origin: "partner", kind: "job_status", body: { jobId: `j${i}`, taskId: t, text: `做第 ${i} 件事`, state: "running" } }).seq;
     // Its result is on the task's own stream, as the runner logs it: the conversation never sees it.

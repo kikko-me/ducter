@@ -13,6 +13,7 @@ line.
 
 - [ ] **What lasts of their older lines only grows** (15K tokens after seven weeks), and nothing condenses it a second time. Trigger: a start whose words pass 30K tokens.
 - [ ] **A home that talkative at the default limit of 120K** gets about four turns between cuts on Claude Code; persona and tools (26K) are as large as the words. Trigger: the log line "is left as it is" on a home at the default.
+- [ ] **A key of no listed format still shows on a screen and in a chat app's message** (D152's check there knows the listed ones; the strict one would also hide tokens of ours the clients need). It needs the frames' own fields named first, and the Go port. Trigger: next.
 - [ ] **Seen live:** turns between cuts and the seconds to an answer, a week after it is out.
 
 ## While Nowledge Mem is in trouble, after D1264

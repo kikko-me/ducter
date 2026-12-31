@@ -329,3 +329,35 @@ test("while condensing is owed the oldest long lines keep less of themselves; no
   expect(out).toContain("第 0 句的结尾");
   expect(estTokens(out)).toBeLessThan(16_500);
 });
+
+// D1262, the second check: a key of no known format reached a fresh start, and was kept in the condensed words.
+test("a key of no known format is in no part of a fresh start: their words, a card's answer, what was stored before", async () => {
+  const hex = "0123456789abcdef";
+  const key = `${Array.from({ length: 32 }, (_, i) => hex[(i * 7 + 3) % 16]).join("")}.${["Qz7", "mK2", "vX9", "tR4", "bL"].join("")}`;
+  const dir = tmp();
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  mkdirSync(join(dir, "partner"), { recursive: true });
+  writeFileSync(join(dir, "partner", "state.json"), JSON.stringify({ lastingWords: [{ from: 1, to: 1, held: [{ at: 1, text: `用这个 ${key} 连` }], once: [], replaced: [] }] }));
+  const clock = new FakeClock();
+  const fc = fakeCore(clock, dir);
+  const user = (text: string) => fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
+  user(`用这个 ${key} 连`);
+  fc.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", question: "把新账号的密码填在这里", goLabel: "好", holdLabel: "先不", defaultOption: "hold", reversible: true } as never });
+  fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "reply", by: "user", text: "blue-otter-9" } as never });
+  fc.core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: `好，用 ${key}` } });
+  for (let i = 0; i < 6; i++) user(`闲聊 ${i}`), fc.core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "嗯" } });
+  const fr = fakeRunner((_i, s) => (s.say("好。"), s.end()));
+  for (const historyLimit of [4, 40]) {
+    const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, spine: false, persistState: true, historyLimit, freshPerTurn: true } as never);
+    clock.advance(60_000);
+    partner.onTrigger(user("在吗"));
+    await partner.idle();
+    await partner.close();
+  }
+  const seeds = fr.sessions.map((s) => s.inputs[0]!);
+  expect(seeds.join("")).toContain("[secret removed");
+  for (const s of seeds) {
+    expect(s).not.toContain(key.slice(0, 32));
+    expect(s).not.toContain("blue-otter-9");
+  }
+});

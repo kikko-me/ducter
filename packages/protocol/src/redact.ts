@@ -9,6 +9,8 @@
 // What stays: a short recognizable head ("nmem_ct_", "sk-", "Bearer ") so a person can tell
 // which key it was, then HIDDEN. Patterns are RE2-safe (no lookaround) so Go reads them alike.
 
+import { markUnknownKeys } from "./looks-secret.ts";
+
 /** What stands where a key was. Language-neutral: clients say "a key is hidden" in theirs. */
 export const HIDDEN = "••••••";
 
@@ -95,7 +97,8 @@ function keyLike(v: string): boolean {
 
 /** One key found in a text: its format, its head (a prefixed key's "nmem_ct_", kept on screen; else the label before it, "Bearer ", "token="), and the key (a prefixed one with its head). */
 export interface FoundKey {
-  kind: "pem" | "prefixed" | "jwt" | "bearer" | "url" | "field" | "card";
+  /** "random" (strict only): no known format, told by its looks or by what stands beside it. */
+  kind: "pem" | "prefixed" | "jwt" | "bearer" | "url" | "field" | "card" | "random";
   head: string;
   key: string;
 }
@@ -125,6 +128,7 @@ export function redactWith(s: string, hide: (k: FoundKey) => string | undefined,
   out = out.replace(URL_CRED, (m, head: string) => `${head}${mark({ kind: "url", head, key: m.slice(head.length, -1) })}@`);
   // A value already found by a pattern above ("sk-ant-api03-" + its marker) keeps its head.
   out = replaceField(out, (m, head, v, at, all) => (keyLike(v) && !all.startsWith("\uE000", at + m.length) ? head + mark({ kind: "field", head, key: v }) : m));
+  if (o.strict) out = markUnknownKeys(out, (key) => mark({ kind: "random", head: "", key }));
   if (!found.length) return s;
   return out.replace(MARK, (_m, i: string) => {
     const k = found[Number(i)]!;
@@ -134,10 +138,13 @@ export function redactWith(s: string, hide: (k: FoundKey) => string | undefined,
   });
 }
 
+/** What stands for a key: enough of it to tell which one it was. */
+const shown = (k: FoundKey) => (k.kind === "pem" ? `-----BEGIN PRIVATE KEY-----${HIDDEN}-----END PRIVATE KEY-----` : k.kind === "prefixed" ? k.head + HIDDEN : k.kind === "card" ? HIDDEN + k.key.replace(/\D+/g, "").slice(-4) : HIDDEN);
+
 /** The text with every key in it hidden. */
-export function redact(s: string): string {
-  return redactWith(s, (k) => (k.kind === "pem" ? `-----BEGIN PRIVATE KEY-----${HIDDEN}-----END PRIVATE KEY-----` : k.kind === "prefixed" ? k.head + HIDDEN : k.kind === "card" ? HIDDEN + k.key.replace(/\D+/g, "").slice(-4) : HIDDEN));
-}
+export const redact = (s: string): string => redactWith(s, shown);
+/** The same for what is kept, condensed or sent on (D1262): keys of no known format too. */
+export const redactKept = (s: string): string => redactWith(s, shown, { strict: true });
 
 /** A Nowledge Mem connect code ("nmem_ct_…"): the one key a user may hand a task on purpose (D152's scenario, D175). */
 export const isConnectCode = (k: FoundKey) => k.kind === "prefixed" && /^nmem_[a-z]{2,4}_$/.test(k.head);

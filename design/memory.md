@@ -127,12 +127,17 @@ is written again.
   thread text, media-only messages and Bridge messages are not the person's own words; secrets
   are redacted. A line over 800 characters keeps its first 600 and last 200, with a
   `log_read #seq` pointer at the cut (D762, D768). What they typed on a card counts too, with
-  its question. **None of it gives way for room** (D1262). While it fits 16K tokens
+  its question; on a card that asked for a key, the answer is a secret whatever its shape. **None of it gives way for room** (D1262). While it fits 16K tokens
   (`Settings.windows.partner.yourWords`) it is exact. Past that the model that writes the digests condenses the
   oldest lines, once, behind the turn, until the exact ones are half (`held-words.ts`): what each line
-  said that lasts, under its `#seq`, or that it asked for one piece of work only. While that is
-  owed (it runs behind a turn, and may fail) the oldest long lines keep only their first 60 and last 40
-  characters; every line stays, a short one whole. Code holds it to
+  said that lasts, under its `#seq` and its day, or that it asked for one piece of work only. **A shorter
+  line never says more than they did:** the model says how long it holds ("once", "now", "until Friday"),
+  and those stand apart as said for that time only, never as rules; an order or a permission to delete,
+  send, pay, merge or publish stays word for word; and where their words set a limit the shorter text lost,
+  their words stand (code looks for the limit's word, only ever to keep more). The heading promises no
+  more than that a newer line wins. While condensing is
+  owed (it runs behind a turn, and may fail) the oldest long lines give way first: one with nothing in it to follow keeps its first 60 and last 40
+  characters, any other also every sentence that may carry a rule or an order. Every line stays, a short one whole. Code holds it to
   that: every line needs an answer, one without stays word for word, what was called one piece of work is
   read a second time, what it marks as holding for every reply comes first in the block, only a later line of theirs replaces an earlier one, and a line that leaves the Log
   leaves here too. Pins and lines Ducter kept a rule from (`said.keptFrom`) are always exact. It changes only at a cut. `packages/partner/src/your-words.ts` builds it for the partner
@@ -140,6 +145,14 @@ is written again.
   three rules said once, two re-cuts; with the stand-in writer and the real one, on Claude Code
   and Codex; plus a rule at the end of a long message and a week past the cap) and the memory
   eval's `words` and `trim` conditions.
+- **No key in what is kept** (D1262, `partner/src/kept.ts`, `protocol/src/looks-secret.ts`). The lines a
+  digest and a fresh session are made of, the person's older words, briefs, sends, hand-overs, imports and
+  what goes to Mem or Bridge pass one strict check. Beside the known formats it finds a key by how
+  random it is for its length ("x.y" of two random parts, one run of 24 or more), by a word for a key or an
+  Authorization header beside it, and by the question it answers. File names, commits, versions, addresses,
+  uuids and our own ids stay (`looks-secret-d1262.test.ts` holds both lists). What was stored earlier is
+  cleaned as it is read. The Log itself keeps every message as it was sent, so `log_read` still shows it to
+  the partner; the screens' check knows the listed formats only.
 - **Search** (`log_search`): a second FTS5 index over CJK bigrams and words (`unicode61` over
   text tokenized in code: Chinese runs become overlapping bigrams), BM25-ranked, fused by
   reciprocal rank with the exact-substring list and recency, the user's own words boosted

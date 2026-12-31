@@ -92,7 +92,7 @@ import { AI_TOOLS, memSource } from "../../protocol/src/mem-source.ts";
 import { buildSystemPrompt } from "./persona.ts";
 import { realFs, resolvePlace, type PlaceFs } from "./place.ts";
 import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folder.ts";
-import { FILE_INLINE_CHARS, helpLine, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
+import { hhmm, FILE_INLINE_CHARS, helpLine, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
 import { heldWords as writeHeldWords, retryWords, toldLine } from "../../protocol/src/write-told.ts";
@@ -116,7 +116,7 @@ interface RedoPort {
 import { detect, inYourLanguages, langName, languageOfTexts, normalizeTag, words, yourLanguagesFor, type LangTag } from "../../protocol/src/lang.ts";
 import { clockWords, NO_WORDS_YET, said } from "./words.ts";
 import { limitHit, mergeLimits } from "../../protocol/src/limit-hit.ts";
-import { isConnectCode, redactWith } from "../../protocol/src/redact.ts";
+import { clearDeep, redactSecrets } from "./kept.ts";
 import { isSlowStart, isStartLeft, slowStartLine, startAgain, StartLeftError, anOpening, type Opening } from "../../protocol/src/start-again.ts";
 import { pressureNow } from "../../protocol/src/pressure.ts";
 import type { SpineStore } from "../../protocol/src/internal.ts";
@@ -952,10 +952,7 @@ export function takeMemoryListMark(text: string): { text: string; list?: true } 
   return out === text ? { text } : { text: out.replace(/[ \t]+$/gm, "").trimEnd(), ...(list ? { list: true as const } : {}) };
 }
 
-const SECRET_REMOVED = "[secret removed: the user pasted it in the conversation; use a placeholder and let the user fill it in]";
-export function redactSecrets(text: string, userTexts: readonly string[] = []): string {
-  return redactWith(text, (k) => (isConnectCode(k) && userTexts.some((u) => u.includes(k.key)) ? undefined : SECRET_REMOVED), { strict: true });
-}
+export { redactSecrets };
 
 function stripDefault(q: string): string {
   const out = q
@@ -1430,7 +1427,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       handledSeq = s.handledSeq;
       if (typeof s.contextTokens === "number" && s.contextTokens >= 0) contextTokens = s.contextTokens;
       for (const [k, v] of Object.entries(s.ratios ?? {})) if (Array.isArray(v)) ratios.set(k, v.filter((x) => x > 0));
-      if (Array.isArray(s.lastingWords)) lastingWords = s.lastingWords;
+      if (Array.isArray(s.lastingWords)) lastingWords = clearDeep(s.lastingWords); // kept before a key's shape was known
       if (Number.isFinite(s.cutState?.turns)) cutState = { turns: s.cutState!.turns!, soon: Number(s.cutState!.soon) || 0 };
     } catch {
       /* first run */
@@ -2961,7 +2958,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    */
   function earlierWords(beforeSeq: number, skip?: ReadonlySet<number>) {
     const pinned = new Set((core.pins?.list() ?? []).map((p) => p.seq));
-    return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: (t) => redactSecrets(t), protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length, question: (id) => ctx.decision(id)?.question });
+    return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: (t) => redactSecrets(t), protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length, question: (id) => ctx.decision(id)?.question, day: (ts) => hhmm(ts).slice(0, 10) });
   }
   /** D733, D1262: the `<your_words>` block for this fresh start: all of them, the older ones as what lasts of each once they no longer fit. */
   function yourWordsBlock(beforeSeq: number, skip?: ReadonlySet<number>): string | undefined {

@@ -13,7 +13,7 @@
 // is hidden before a title exists. An invalid record, or a stream with no `end`, keeps every
 // thread that was whole before it and says where it stopped; the last thread may have been cut
 // off mid-way, so it is not brought in.
-import { redact } from "@ducter/protocol/src/redact.ts";
+import { redactKept } from "@ducter/protocol/src/redact.ts";
 
 export const IMPORT_FORMAT = "ducter-import/1";
 /** One message's text, in bytes. */
@@ -88,7 +88,7 @@ const bytes = (s: string) => ENCODER.encode(s).length;
 /** A kept string field: redacted, trimmed; undefined when absent; "" is not a value here. */
 function textField(v: unknown, max = IMPORT_ID_MAX): string | undefined {
   if (typeof v !== "string") return undefined;
-  const s = redact(v).trim();
+  const s = redactKept(v).trim();
   return s ? [...s].slice(0, max).join("") : undefined;
 }
 function timeField(v: unknown, now: number): string | undefined {
@@ -190,7 +190,7 @@ export function parseImport(input: string, o: { now?: () => number } = {}): Impo
         fail(n, "a thread needs a title", false);
         break;
       }
-      if (chars(redact(String(rec.title)).trim()) > IMPORT_TITLE_MAX) {
+      if (chars(redactKept(String(rec.title)).trim()) > IMPORT_TITLE_MAX) {
         fail(n, `a thread title is at most ${IMPORT_TITLE_MAX} characters`, false);
         break;
       }
@@ -261,7 +261,7 @@ export function parseImport(input: string, o: { now?: () => number } = {}): Impo
         fail(n, `a thread has at most ${IMPORT_MESSAGES_MAX} messages in a run`);
         break;
       }
-      thread.messages.push({ id, role: rec.role, text: redact(rec.text), at });
+      thread.messages.push({ id, role: rec.role, text: redactKept(rec.text), at });
       continue;
     }
     if (t === "skipped") {

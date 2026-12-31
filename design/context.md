@@ -119,11 +119,8 @@ The design:
   person's own words around a paste or a long note sit at its two ends). The block is capped at
   about 16K tokens, half the seed's window budget (`Settings.windows.partner.yourWords`, env
   `DUCTER_PARTNER_YOUR_WORDS`; 0 turns it off, as `DUCTER_YOUR_WORDS=off` still does). Past the
-  cap, lines longer than 200 characters (pastes, drafts, long notes) yield first, oldest first,
-  then the short ones, oldest first (D768; code reads only the length), in steps of a
-  quarter of the cap, so between steps the block only grows at its end and the seed's head
-  stays the same bytes from one cut to the next; the digests' anchors, the person's pinned items
-  and the lines Ducter kept a rule from never yield. It costs tokens only at a cut, never in a
+  cap the older lines are condensed, never left out, and none of the block carries a key (D1262;
+  how, and what stays word for word: `memory.md`). It costs tokens only at a cut, never in a
   warm turn.
 - **The trimmed window (D762, an experiment, off).** `Settings.windows.partner.trimReplies`
   (env `DUCTER_PARTNER_TRIM_REPLIES=1`) keeps the person's lines in the seed's verbatim window

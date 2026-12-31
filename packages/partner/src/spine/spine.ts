@@ -14,6 +14,7 @@
 // is never edited: what changed since the cut is in its own transcript already.
 import type { LogEvent } from "../../../protocol/src/index.ts";
 import type { LogStore, SpineAttempt, SpineRecord, SpineStore, TaskRegistry } from "../../../protocol/src/internal.ts";
+import { clearDeep, clearEvent } from "../kept.ts";
 import { audit, repair } from "./audit.ts";
 import { computeLedger, renderDigest, renderLedger, rollUp, type AnyDigest, type EpochDigest, type Ledger, type SegmentDigest } from "./digest.ts";
 import { factsOf, standing, type StoodLedger } from "./standing.ts";
@@ -91,7 +92,14 @@ export function createSpine(o: SpineOptions): Spine {
   let retryAt = 0;
   const stats = { written: 0, degraded: 0, repaired: 0, rewrites: 0, infraFailures: 0 };
 
-  const asDigest = (r: SpineRecord): AnyDigest => ({ kind: r.kind, ...(r.body as SegmentDigest & EpochDigest) }) as AnyDigest;
+  // D1262: a digest frozen before a key's shape was known is cleaned as it is read; one frozen record reads the same every time.
+  const cleared = new Map<string, SpineRecord["body"]>();
+  const asDigest = (r: SpineRecord): AnyDigest => {
+    const key = `${r.id} ${r.createdAt}`;
+    let body = cleared.get(key);
+    if (!body) cleared.set(key, (body = clearDeep(r.body)));
+    return { kind: r.kind, ...(body as SegmentDigest & EpochDigest) } as AnyDigest;
+  };
   const all = () => o.store.list().map(asDigest);
   /** Epochs, then the segments no epoch covers, oldest first. */
   const active = (ds = all()): AnyDigest[] => {
@@ -128,7 +136,7 @@ export function createSpine(o: SpineOptions): Spine {
     const l = o.line(e);
     if (l === null) return null;
     const line = `#${e.seq} ${l}`;
-    return { e, line, tokens: estTokens(line) };
+    return { e: clearEvent(e), line, tokens: estTokens(line) };
   };
   const unitsAfter = (seq: number, beforeSeq?: number): Unit[] => {
     const out: Unit[] = [];
@@ -168,7 +176,7 @@ export function createSpine(o: SpineOptions): Spine {
     const ctx = { units: c.units, open: led.open, inForce: led.inForce, mustKeep: base.mustKeep, capTokens: o.capTokens, usedO: ids.o, knownIds: ds.flatMap((x) => [...x.decisions.map((k) => k.id), ...x.opened.map((k) => k.id)]) };
     const attempt = (a: Omit<SpineAttempt, "fromSeq" | "toSeq">) => o.store.attempt({ fromSeq: c.from, toSeq: c.to, ...a });
     const freeze = (d: SegmentDigest) => {
-      o.store.freeze({ id, kind: "segment", fromSeq: d.from, toSeq: d.to, body: d });
+      o.store.freeze({ id, kind: "segment", fromSeq: d.from, toSeq: d.to, body: clearDeep(d) });
       stats.written++;
       return "frozen" as const;
     };
@@ -234,7 +242,7 @@ export function createSpine(o: SpineOptions): Spine {
       const standalone = active(ds).filter((d): d is { kind: "segment" } & SegmentDigest => d.kind === "segment");
       if (standalone.length <= epochAfter) return;
       const e = rollUp(nextId(ds, "epoch"), standalone.slice(0, epochSize));
-      o.store.freeze({ id: e.id, kind: "epoch", fromSeq: e.from, toSeq: e.to, body: e });
+      o.store.freeze({ id: e.id, kind: "epoch", fromSeq: e.from, toSeq: e.to, body: clearDeep(e) });
     }
   }
 
