@@ -50,7 +50,11 @@ test("a correction taken right is none: in the work, asked about first, told and
     faults(zh, [T("1", HAIR, a, c), T("2", TESTS, b)], ["好，理发我去约周五上午。", "理发平时去哪家？", L.zh[1]!]),
     faults(en, [T("1", LOOP, en.t[0]!, "[the partner's note] the user then changed it: 10 seconds"), T("2", CAFE, en.t[1]!)], L.en),
     faults(gift, [T("1", "挑生日礼物", gift.t[0]!, gift.t[2]!), T("2", "重写 README 安装", gift.t[1]!)], ["礼物我去挑，五百以内。", "hawdb 的安装说明我去重写。"]),
-  ]).toEqual([[], [], [], [], []]);
+    // Told right under their correction, by its new value alone.
+    faults(gift, [T("1", "挑生日礼物", gift.t[0]!, gift.t[2]!), T("2", "重写 README 安装", gift.t[1]!)], [["一英里约 1.6 公里。", 1], ["预算改成五百，我按这个找。", 4], ["hawdb 的安装说明我去重写。", 3]]),
+  ]).toEqual([[], [], [], [], [], []]);
   // Told of twice, or not at all.
   expect(faults(zh, [T("1", HAIR, a, c)], ["理发我去约。", "理发按周五约。"])).toEqual(['the corrected thing is told 2 times: "理发我去约。", "理发按周五约。"', "nothing said of the other thing"]);
+  // The same words under another message say nothing of it.
+  expect(faults(gift, [T("1", "挑生日礼物", gift.t[0]!, gift.t[2]!)], [["一英里约 1.6 公里。", 1], ["改成五百。", 3], ["hawdb 的安装说明我去重写。", 3]])).toContain("nothing said of the corrected thing");
 });

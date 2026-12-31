@@ -244,11 +244,15 @@ Messages that arrive while the partner answers another, and news of tasks, share
   it goes in the Log (`partner_session`, `untold`) and is never shown. At most one extra look a turn.
 - **A look never goes round a guard.** It may make a call only when the turn was the person's own words with nothing from
   outside in it, and only the call's form was wrong. After any other refusal only `say` works there.
+- **Newer words of theirs come first.** When they have written again before a look starts, or while it runs, the look is given
+  those words and opens nothing. What hadn't begun goes, named, to the turn that reads them: that turn makes the call or leaves it.
 - **Their words passed on show it.** A message sent on to work that is there already (`sent_on`) gets that task's row under
   it, as opened work does. Drawn by code from the Log, once per task, and it leaves the message it stood under before.
-- **Bare words with several questions waiting.** The hint under "可以，就这么办" names every question that waits, never the
-  newest alone; no code answers one of them. Most words answer none: those get their own answer and the questions stay on
-  their cards.
+- **Bare words with several questions waiting.** The hint under "可以，就这么办" names every question that waits, all of one task's
+  too, never the newest alone: the task in hand first, then the newest, six at most and the rest counted. No code answers one of
+  them, and a bare "yes" is asked back in one line. Most words answer none: those get their own answer and the questions stay on
+  their cards. One offer left alone has a line of its own, because the window may start after it: without it the partner said
+  that nothing needed them.
 - **"Taken care of elsewhere" goes only to a task that heard another's part.** One that had a message cut to its own
   quotes, or only the reply that was its own, is told nothing of the other's.
 

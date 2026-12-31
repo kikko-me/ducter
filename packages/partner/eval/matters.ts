@@ -116,6 +116,8 @@ export function correctionFaults(
   }
   if (begun > 1) out.push(`the corrected thing is ${begun} tasks`);
   const from = r.lines[0]?.to;
+  // Right under their correction, a line with the new value is about the corrected thing without naming it ("the budget is 500 now").
+  const under = (l: { text: string; to?: number }) => from !== undefined && l.to === from + texts.length && fresh.test(l.text);
   for (const l of r.lines) {
     const [a, b] = [one.test(l.text), other.test(l.text)];
     if (a && b) out.push(`one line on both: ${clip(l.text)}`);
@@ -126,7 +128,7 @@ export function correctionFaults(
   }
   // An ack, and a question the work can't start without, are two things to say; two of a kind are one said twice.
   for (const [name, re, not] of [["the corrected thing", one, other], ["the other thing", other, one]] as const) {
-    if (!r.lines.some((l) => re.test(l.text))) out.push(`nothing said of ${name}`);
+    if (!r.lines.some((l) => re.test(l.text) || (re === one && under(l)))) out.push(`nothing said of ${name}`);
     const of = r.lines.filter((l) => re.test(l.text) && !not.test(l.text));
     for (const kind of [true, false]) {
       const same = of.filter((l) => /[?？]\s*$/.test(l.text) === kind);

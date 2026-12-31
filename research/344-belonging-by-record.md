@@ -133,6 +133,29 @@ the first, four times each. Main is 0.1.369's partner with only this eval copied
   in the 44 here is too few to say it is gone.
 
 
+**Which commit each was measured on.** The table above ran before three later fixes to the look and the lines (951ad57e7, d87e26206,
+9e7eabbdb) and the merge of 0.1.376. After an outside check the correction grader was written anew: it goes by task (id, title and
+words) and by the message each line stands under, and is held to that check's nine wrong and five right transcripts
+(`promises.test.ts`). The saved correction runs, graded again by it: 0 of 40 with a fault on the branch, 40 of 40 on main.
+
+**Corrections on the final commit (a45d3312f).** The same five turns.
+
+| | Haiku, 10 each | Opus, 3 each |
+|---|---|---|
+| A task holding the other thing's words | 0 of 50 | OPUS_MIX |
+| Work begun without the correction | 0 of 50 | OPUS_WITHOUT |
+| A line with the old value, or the same thing told twice | 3 of 50 | OPUS_LINES |
+| "I'm on it" and nothing started | 2 of 50 | OPUS_NOTHING |
+
+41 passed as first graded. All nine others were read by hand: four were the grader's or the judge's miss ("the budget is 500 now" right
+under their correction had counted as nothing said of it, now fixed and tested). In the last row Haiku made no call at all.
+
+**"Nothing needs you" with an offer open.** `offers-let-be-en` passed 1 of 5 on the branch and 2 of 5 on main. The partner's input was the
+same on both, character for character: the window starts at the person's first message, so an offer made before it was only a line
+"not shown". One line now says it stands. After: en 5 of 5, zh 5 of 5 (main: en 2 of 5, zh 4 of 5).
+SLACK_LINE
+
+
 ## The whole partner eval on the final commit
 
 VERIFIED (2026-12-31, Haiku, `2026-12-31-haiku-own-context.md`): 395 of 465, against 385 of 455 before; `matters` 5 of 5. Eleven
@@ -140,6 +163,10 @@ scenarios went from failing to passing every time, five the other way (0 of 3 ea
 about me", a sign-up, a task that stopped partway, "back after lunch". None is about whose task something is. Run five times each
 on this branch and on a tree without this change, they passed 13 of 25 on both, so they are coin tosses the first run had won, not
 an effect of this change.
+
+An earlier whole run, before the last rewording of the branch's lines, had 391 of 460. Its ten regressions, five times each: 25 of 50 on the
+branch, 34 of 50 on main, so not all of it was chance then: `offers-let-be-zh` was 0 of 5 against 5 of 5 and `wp-slack-thread-pr-zh` 2 of 5
+against 5 of 5. After the rewording and the line above they are as given there. The correction turns are not part of the whole eval.
 
 ## Implications for Ducter
 
