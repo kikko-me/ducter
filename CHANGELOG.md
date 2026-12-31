@@ -3,8 +3,8 @@
 ## 0.1.368 - 2026-12-31
 
 <!-- whats-new
-zh: Nowledge Mem 出问题时，发给别的 agent 的消息先留着，恢复后自动送出。
-en: Messages to your other agents wait out Nowledge Mem's trouble, then go by themselves
+zh: Nowledge Mem 出问题时，给别的 agent 的消息先留着，好了自动送
+en: Messages to your other agents wait out Nowledge Mem's trouble, then go
 -->
 
 **A message to another agent is no longer lost when Nowledge Mem has trouble**
@@ -14,6 +14,28 @@ en: Messages to your other agents wait out Nowledge Mem's trouble, then go by th
 - It says it was sent only when Nowledge Mem confirms it. When nobody can tell, it says **Not confirmed**, isn't counted as sent, and is never sent a second time by itself.
 - A card asking to send words more than a day old says when they were written.
 - Done for you names your agents the way Agent messaging does: "your Claude Code (terminal)", no longer "another agent".
+
+## 0.1.367 - 2026-12-31
+
+<!-- whats-new
+zh: 回复慢在哪儿，一眼就能看清；硬盘慢的机器也快了
+en: See where a slow reply's time went, and wait less on a slow hard disk
+-->
+
+**Replies on a slow hard disk**
+
+- On a computer with a slow or busy hard disk, a NAS for one, each reply now reads the disk about nine times less: 349 reads instead of 3,136, counted on a disk we slowed down on purpose, with nothing of the conversation in memory. A computer with little memory gives up less of it for this.
+- Opening Ducter there is quicker too: the first screen came in 0.3 seconds instead of 3 on that same disk. Starting Ducter itself takes as long as before.
+
+**With many pull requests open, Ducter keeps seeing what happens**
+
+- GitHub answers only so many questions an hour. With many pull requests open, Ducter could use them all up just by looking, and then for a while it saw no merge and no finished check, and your tasks couldn't reach GitHub either. It now asks once for everybody and asks again only for what changed, so waits and merges are noticed when they happen.
+- If GitHub does say to wait, Ducter waits too and looks again when it may. A wait never ends because of it.
+
+**See whose time it was**
+
+- `ducter usage` now says how long replies took, how much of it was the AI and how much was Ducter, and what Ducter spent it on. The log has the same, one line a reply, with no words of yours in it.
+- New in the docs: what to do when [replies are slow](https://ducter.ai/docs/troubleshooting#replies-are-slow), and how your devices at home can [skip the tunnel](https://ducter.ai/docs/install#in-the-same-network-go-direct).
 
 ## 0.1.366 - 2026-12-31
 

@@ -650,11 +650,13 @@ export function createHandoffs(o: {
     if (e.kind !== "owned_news") return;
     const b = e.body as Bodies["owned_news"];
     if (!b?.pr) return;
+    const before = prState.get(b.pr.toLowerCase())?.state;
     prState.set(b.pr.toLowerCase(), { state: b.seen?.state, ...(b.seen?.letGo ? { letGo: true } : {}) });
     if (b.seen?.state === "merged" || b.seen?.state === "closed") {
       settleAll();
       // A merged PR is the usual way an issue closes; the issue's own state is still the guard.
-      if (b.seen.state === "merged" && o.issueState) void settleIssues(b.pr.split("#")[0]);
+      // D1270: once per merge, however often it is written: each time asked GitHub about every open hand-off there.
+      if (b.seen.state === "merged" && before !== "merged" && o.issueState) void settleIssues(b.pr.split("#")[0]);
     }
   });
   settleAll();

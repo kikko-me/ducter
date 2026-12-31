@@ -7,6 +7,7 @@ export * from "./fuzzy.ts";
 // D1218: 用它做事 / Use it for tasks, for all computers and where one differs.
 export * from "./task-accounts.ts";
 export * from "./task-name.ts";
+import type { ReplyTook } from "./usage.ts";
 import type { TaskAccount, TaskAccountPatch } from "./task-accounts.ts";
 export * from "./mentions.ts";
 import type { FirstMeet } from "./first-meet.ts";
@@ -1430,6 +1431,7 @@ export interface Bodies {
     blocks?: Record<string, number>;
     blocksHeld?: string[];
     digested?: boolean; // recut: onto digests (true) or onto the window and pointers only (false)
+    took?: ReplyTook; // D1261 (turn_used): where the time of a reply to the person went
     outcome?: string; // harness_compacted: the harness's own outcome and trigger
     trigger?: string;
   };
@@ -2051,7 +2053,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean };
+export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean; /** D1270: GitHub gives no answers until then, for ten minutes or more (`said`: the time as the person reads it). */ github?: { at: string; said?: string } };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account
@@ -5034,6 +5036,8 @@ export interface OwnedSeen {
    *  needed, or the person ended the task). Ducter stops watching it, it no longer holds the task
    *  open or a Keep's item, and it stays open on GitHub until someone closes it there. */
   letGo?: PrLetGo;
+  /** D1270: that it merged or closed is known here and not yet told to the task (it was busy): told after a restart too. */
+  untold?: true;
 }
 
 /**
