@@ -1005,7 +1005,16 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D309: the partners on this home (the default is persona; more only in the preview).
   const customFigures = openCustomFigures({ dataDir });
   // D1279: what is worked out for On hand is kept with what it was read from.
-  const kept = createKept({ clock });
+  const kept = createKept({
+    clock,
+    wrong: (w) =>
+      queueMicrotask(() => {
+        // after what is being drawn, which only reads
+        try {
+          log.append({ stream: "looks", origin: "system", kind: "kept_wrong", body: w });
+        } catch {} // closing down
+      }),
+  });
   const partners = openPartners({ kept, dataDir, log, persona, customFigures, allowAgent: allowTaskAgent, ...(opts.partners !== undefined ? { on: opts.partners } : {}) });
   // D312: whose an event is, and where core's own writes to the conversation go: a write that
   // belongs to another partner's task, question, wait, call or routine (or is made while that

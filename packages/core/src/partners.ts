@@ -275,7 +275,9 @@ export function openPartners(opts: {
 
   /** Open questions of a partner's own conversation: its decisions minus their resolutions (no task's). */
   const clock = { now: () => now().getTime() };
-  const questions = (opts.kept ?? createKept({ clock })).view("a partner's open questions", (id): PartnerAsk[] => {
+  const kept = opts.kept ?? createKept({ clock });
+  // What needs the person hurts most when it is old: read anew one time in twenty (three reads of the Log, 5 ms on a big home).
+  const questions = kept.view("a partner's open questions", (id): PartnerAsk[] => {
     const stream = channelOf(id);
     const open = new Map<string, PartnerAsk>();
     for (const e of opts.log.read({ stream, kinds: ["decision"], limit: 500 }) as LogEvent<"decision">[]) {
@@ -290,13 +292,14 @@ export function openPartners(opts: {
     for (const s of stream === "channel" ? ["channel"] : [stream, "channel"])
       for (const e of opts.log.read({ stream: s, kinds: ["decision_later"], limit: 2000 })) {
         const l = e.body as Bodies["decision_later"];
-        if (open.has(l.decisionId) && !past(clock, Date.parse(l.until) - 1)) open.delete(l.decisionId);
+        const until = Date.parse(l.until);
+        if (open.has(l.decisionId) && until && !past(clock, until - 1)) open.delete(l.decisionId); // a time nobody can read puts nothing off
       }
     // D312: a resolution lands in its question's own conversation; before D312 in the default's.
     const streams = stream === "channel" ? ["channel"] : [stream, "channel"];
     for (const s of streams) for (const e of opts.log.read({ stream: s, kinds: ["decision_resolved"], limit: 2000 })) open.delete((e.body as Bodies["decision_resolved"]).decisionId);
     return [...open.values()];
-  });
+  }, { check: 20 });
   const asks = (id: string): number => questions(id).length;
 
   const defaultInfo = (): PartnerInfo => ({ id: DEFAULT_PARTNER, name: opts.persona.name, look: file.defaultLook ?? "sand", ...(file.defaultFigure ? { figure: file.defaultFigure } : {}), asks: asks(DEFAULT_PARTNER), ...(file.defaultAbout ? { about: file.defaultAbout } : {}) });

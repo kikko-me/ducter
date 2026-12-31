@@ -223,7 +223,7 @@ test("on a real home one piece is compared at a time; one that was wrong, and al
   expect(top("")).toBe(111); // nobody said so
   strict.check = 1;
   for (let i = 0; i < 60 && !h.said.length; i++) top("");
-  expect(h.said).toEqual(["[kept] the low one of  wasn't as it is when made anew; missed: a change nobody said, of one of: nothing it says it reads. It is made anew each time from now on"]);
+  expect(h.said).toEqual(["[kept] the low one of  wasn't as it is when made anew; missed: a change nobody said, of one of: nothing it says it reads. It is made from the ground each time from now on"]);
   strict.check = 0;
   expect(top("")).toBe(112);
   hidden.n = 3;

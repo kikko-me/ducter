@@ -30,6 +30,8 @@ type Dep =
 /** One view being made: what it read so far. */
 interface Making {
   deps: Dep[];
+  /** So as long as it is after `from` and not after `due`. */
+  from: number;
   due: number;
   around: string[];
   /** Made anew beside what is kept, to compare: the views it asks for are made anew too. */
@@ -245,9 +247,10 @@ export function look<T>(name: string, fn: () => T): T {
   making.deps.push({ of: "look", name, ask: fn, saw });
   return saw;
 }
-/** Whether that moment is over. A view never knows what time it is, only this: it is made again right after `at`. */
+/** Whether that moment is over. A view never knows what time it is, only this: it is made again right after `at`, and when the computer's clock was set back before it. */
 export function past(clock: { now(): number }, at: number): boolean {
   const over = nowOf(clock) > at;
+  if (making && over && at > making.from) making.from = at;
   if (making && !over && at < making.due) making.due = at;
   return over;
 }
@@ -277,8 +280,10 @@ interface Cell {
   anew: boolean;
   deps: Dep[];
   users: Set<Cell>;
-  /** After this moment it has to be made again; the first such moment of it and the views it read; and whether anything outside has to be asked. */
+  /** It has to be made again after `due`, or when it isn't after `from` any more (a clock set back): its own moments, and the nearest of it and the views it read. And whether anything outside has to be asked. */
+  ownFrom: number;
   own: number;
+  from: number;
   due: number;
   asks: boolean;
   bytes: number;
@@ -311,15 +316,20 @@ function sizeOf(v: unknown, depth = 0): number {
   return n;
 }
 
+/** A part of a view (`of`) and how it is worked out by itself (`now`): from memory, a read of the Log is too much for each time. */
+export interface Part<V = never> {
+  of(value: V): unknown;
+  now(key: string): unknown;
+}
 export interface Kept {
-  /** `make` for each key, kept. What it gives is shared: whoever wants to change it copies it first. `check`: compared with one made anew. */
-  view<V>(name: string, make: (key: string) => V, o?: { check?: boolean }): (key: string) => V;
+  /** `make` for each key, kept. What it gives is shared: whoever wants to change it copies it first. `check`: compared with one made anew, now and then (a number: one time in how many, on a real home). `always`: that part of it, each time it is asked for. */
+  view<V>(name: string, make: (key: string) => V, o?: { check?: boolean | number; always?: Part<V> }): (key: string) => V;
   stats(): { views: number; bytes: number; made: number; untrusted: string[] };
   stop(): void;
 }
 
 /** `bytes`: the most it holds; what was wanted longest ago goes first, and is made again when it is wanted. */
-export function createKept(o: { clock: { now(): number }; bytes?: number; most?: number; say?: (line: string) => void; random?: () => number }): Kept {
+export function createKept(o: { clock: { now(): number }; bytes?: number; most?: number; say?: (line: string) => void; /** One that was kept wasn't as it is. */ wrong?: (w: { view: string; missed: string[] }) => void; random?: () => number }): Kept {
   const maxBytes = o.bytes ?? 48 * 1024 * 1024;
   const most = o.most ?? 5000;
   const say = o.say ?? ((l) => console.warn(l));
@@ -338,9 +348,10 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
     }
     cell.deps = [];
   };
+  const idOf = (cell: Cell) => `${cell.view}\0${cell.key}`;
   const run = <T>(make: () => T, bare: boolean): { value: T; got: Making } => {
     const outer = making;
-    const got: Making = { deps: [], due: Number.POSITIVE_INFINITY, around: [], bare };
+    const got: Making = { deps: [], from: Number.NEGATIVE_INFINITY, due: Number.POSITIVE_INFINITY, around: [], bare };
     making = got;
     const RealDate = globalThis.Date;
     if (strict.on && !outer) globalThis.Date = noNow(RealDate);
@@ -364,7 +375,7 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
     cell.stale = cell.maybe = false;
     let ran: ReturnType<typeof run>;
     try {
-      ran = run(cell.make, false);
+      ran = run(cell.make, wrong.has(idOf(cell))); // once wrong: from the ground, going by nothing kept
     } catch (err) {
       cell.stale = true;
       perhaps(cell);
@@ -373,6 +384,8 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
     const { value, got } = ran;
     cell.deps = got.deps;
     cell.own = cell.due = got.due;
+    cell.ownFrom = cell.from = got.from;
+    const asked = cell.asks;
     cell.asks = false;
     for (const d of got.deps) {
       if (d.of === "log") d.at.link(d.q, cell);
@@ -381,6 +394,7 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
       else {
         d.cell.users.add(cell);
         cell.due = Math.min(cell.due, d.cell.due);
+        cell.from = Math.max(cell.from, d.cell.from);
         cell.asks ||= d.cell.asks;
       }
     }
@@ -390,6 +404,8 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
       if (!untrusted.has(id)) untrusted.add(id), say(`[kept] ${id}, which can't say when it changes: it is made anew each time`);
       cell.anew = cell.asks = true;
     }
+    // Its value may be what it was: what is made of it has to ask all the same.
+    if (cell.asks && !asked) for (const u of cell.users) asksNow(u);
     if (cell.has && same(cell.value, value)) return;
     drop(cell);
     if (strict.on) freeze(value);
@@ -403,10 +419,11 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
   const settle = (cell: Cell): void => {
     const now = nowOf(o.clock);
     if (!cell.stale && !cell.anew) {
-      if (!cell.maybe && !cell.asks && now <= cell.due) return;
+      if (!cell.maybe && !cell.asks && now <= cell.due && now > cell.from) return;
       cell.maybe = false;
-      if (now > cell.own) cell.stale = true;
+      if (now > cell.own || now <= cell.ownFrom) cell.stale = true;
       cell.due = cell.own;
+      cell.from = cell.ownFrom;
       for (const d of cell.deps) {
         if (cell.stale) break;
         if (d.of === "look") cell.stale = !same(d.saw, ask(d.name, d.ask));
@@ -414,6 +431,7 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
           settle(d.cell);
           cell.stale = d.cell.version !== d.version;
           cell.due = Math.min(cell.due, d.cell.due);
+          cell.from = Math.max(cell.from, d.cell.from);
         }
       }
     }
@@ -442,8 +460,8 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
     for (const u of cell.users) asksNow(u);
   };
   /** Condition 2 of D1279: the same made anew beside what is kept. */
-  const check = (top: Cell) => {
-    if (!strict.check || random() >= strict.check) return;
+  const check = (top: Cell, oneIn: boolean | number | undefined) => {
+    if (!strict.check || random() >= Math.max(strict.check, typeof oneIn === "number" ? 1 / oneIn : 0)) return;
     let cell = top;
     if (!strict.on) {
       const all = [...pieces(top)];
@@ -456,14 +474,27 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
     if (same(value, cell.value)) return;
     settle(cell); // a moment may have come in between
     if (same(value, cell.value)) return;
+    isWrong(cell, got);
+  };
+  /** Of a sheet, what needs the person: compared each time it is asked for, on a real home too. */
+  const checkPart = (cell: Cell, part: Part): void => {
+    if (cell.anew) return;
+    const { value, got } = run(() => part.now(cell.key), false);
+    if (same(value, part.of(cell.value as never))) return;
+    settle(cell);
+    if (!same(value, part.of(cell.value as never))) isWrong(cell, got);
+  };
+  const isWrong = (cell: Cell, got: Making) => {
     const had = leaves(cell.deps);
     const missed = [...leaves(got.deps)].filter(([name, saw]) => had.get(name) !== saw).map(([name]) => name);
     // Nothing it read reads otherwise now: then one that has to say when it moves (a source) didn't, or it is something nobody notes.
     const silent = () => [...new Set(sources(cell.deps))].join(", ");
-    const line = `[kept] ${cell.view} of ${cell.key} wasn't as it is when made anew; missed: ${missed.join("; ") || `a change nobody said, of one of: ${silent() || "nothing it says it reads"}`}`;
+    if (!missed.length) missed.push(`a change nobody said, of one of: ${silent() || "nothing it says it reads"}`);
+    const line = `[kept] ${cell.view} of ${cell.key} wasn't as it is when made anew; missed: ${missed.join("; ")}`;
     if (strict.on) throw new Error(line);
-    say(`${line}. It is made anew each time from now on`);
-    wrong.add(`${cell.view}\0${cell.key}`);
+    say(`${line}. It is made from the ground each time from now on`);
+    o.wrong?.({ view: cell.view, missed });
+    wrong.add(idOf(cell));
     cell.anew = true;
     cell.asks = false;
     asksNow(cell);
@@ -484,14 +515,20 @@ export function createKept(o: { clock: { now(): number }; bytes?: number; most?:
         const id = `${name}\0${key}`;
         let cell = cells.get(id);
         if (cell) cells.delete(id);
-        else cell = { view: name, key, make: () => make(key), has: false, value: undefined, version: 0, stale: true, maybe: false, anew: wrong.has(id), deps: [], users: new Set(), own: Number.POSITIVE_INFINITY, due: Number.POSITIVE_INFINITY, asks: false, bytes: 0 };
+        else cell = { view: name, key, make: () => make(key), has: false, value: undefined, version: 0, stale: true, maybe: false, anew: wrong.has(id), deps: [], users: new Set(), ownFrom: Number.NEGATIVE_INFINITY, own: Number.POSITIVE_INFINITY, from: Number.NEGATIVE_INFINITY, due: Number.POSITIVE_INFINITY, asks: false, bytes: 0 };
         cells.set(id, cell);
         settle(cell);
         if (!cell.has) remake(cell);
         if (making) making.deps.push({ of: "view", cell, version: cell.version });
-        else trim();
-        if ((how.check || strict.every) && !making) check(cell), settle(cell);
-        return cell.value as never;
+        else {
+          if (how.always) checkPart(cell, how.always as unknown as Part);
+          if (how.check || strict.every) check(cell, how.check);
+          if (how.always || how.check || strict.every) settle(cell);
+          if (!cell.has) remake(cell);
+        }
+        const value = cell.value; // held here: making room may let go of it at once
+        if (!making) trim();
+        return value as never;
       };
     },
     stats: () => ({ views: cells.size, bytes, made, untrusted: [...untrusted, ...wrong] }),

@@ -703,7 +703,7 @@ export function createKeeps(given: {
   const kept = given.kept ?? createKept({ clock });
   const lang = () => look("the language", () => o.lang?.() ?? "en");
   const zone = () => look("the person's zone", () => o.zone?.());
-  const routineOf = (id: string) => look(`the routine ${id}`, () => o.routines.get(id));
+  const routineOf = (id: string) => look(`routine ${id} as it is`, () => o.routines.get(id));
   const isOf = o.isOf ?? ((p, want) => (p ?? o.persona()) === want);
   // D620: the doorbell credentials (never in the Log, never in a frame but the one page).
   const bells = o.dataDir ? readBells(o.dataDir) : {};
@@ -1745,7 +1745,8 @@ export function createKeeps(given: {
   /** What a helper's tasks are, in the order they were taken. */
   const tasksOfHelper = (id: string) => look(`the tasks of helper ${id}`, () => [...o.helperTasks()].filter(([, h]) => h === id));
 
-  function itemsOf(k: KeepBody): KeepItem[] {
+  /** `plain`: which there are and how each stands, without what a round at work says (that reads the Log). */
+  function itemsOf(k: KeepBody, plain = false): KeepItem[] {
     const f = k.from;
     if (k.life === "done" || k.life === "stopped") return [];
     let items: KeepItem[] = [];
@@ -1773,7 +1774,7 @@ export function createKeeps(given: {
     // words, never a report older than its checkpoint), and a computer away reads as away.
     return items
       .map((x) => {
-        if (x.at !== "work" || x.pr) return x;
+        if (plain || x.at !== "work" || x.pr) return x;
         const c = tasks.get(x.taskId);
         const run = c ? roundNow(log, c, computerName, (_, id, reason) => roundWords(JSON.stringify([id, reason]))) : undefined;
         return run ? { ...x, run } : x;
@@ -2187,8 +2188,19 @@ export function createKeeps(given: {
       const [id, persona] = JSON.parse(key) as [string, string];
       return sheetRead(byId.get(id)!, persona);
     },
-    { check: true },
+    // What needs the person hurts most when it is old: worked out by itself each time, from what is in memory.
+    { check: true, always: { of: (s: KeepSheet) => [s.asks, s.asking], now: (key) => ((k) => ((n) => [n.asks, n.asking])(needsOf(k, itemsOf(k, true))))(byId.get((JSON.parse(key) as [string])[0])!) } },
   );
+  /** What of a sheet needs the person: how many, and the one question when it is one. */
+  function needsOf(k: KeepBody, items: KeepItem[]): { asks: number; asking?: string; own?: TaskCard } {
+    // A loop's own task asking the person is the Keep asking (its question stands in 等你 once).
+    const own = loopTask(k) ? tasks.get(loopTask(k)!) : undefined;
+    const ownAsks = own && (own.attention === "needs_you" || !!own.pendingDecision) ? 1 : 0;
+    const asked = openAsksOfKeep(k);
+    const questions = [...asked.map((x) => x.question), ...(ownAsks ? [own?.pendingDecision?.question ?? own?.reason] : []), ...items.filter((x) => x.at === "you").map((x) => x.yours)];
+    const asking = questions.length === 1 ? sentenceOf(questions[0]) : undefined;
+    return { asks: items.filter((x) => x.at === "you" || x.at === "ready").length + ownAsks + asked.length, asking, own };
+  }
   function sheetOf(k: KeepBody, persona: string): KeepSheet {
     // Its newest round's line is asked for, so the sheet's line is what happened, never the report.
     if (k.life === "on" || k.life === "paused") askRounds(k, roundsRaw(k), 1);
@@ -2209,13 +2221,10 @@ export function createKeeps(given: {
     const words1 = (r: KeepRound) => (r.did === doneLine("zh") || r.did === doneLine("en") ? undefined : sentenceOf(r.did)) ?? sentenceOf(r.report);
     const came = duty === "standing" ? rounds.filter((r) => r.state === "done" && r.woke !== "edit" && r.woke !== "arrival" && words1(r)) : [];
     const best = came.find((r) => !quietRound(r)) ?? came[0];
-    const asked = openAsksOfKeep(k);
     const heard = linesOf(k.keepId);
     const lines = heard ? raw.filter((r) => r.key && heard.has(r.key)).length : 0;
     const roundsCount = raw.filter((r) => r.woke !== "edit").length;
-    // A loop's own task asking the person is the Keep asking (its question stands in 等你 once).
-    const own = loopTask(k) ? tasks.get(loopTask(k)!) : undefined;
-    const ownAsks = own && (own.attention === "needs_you" || !!own.pendingDecision) ? 1 : 0;
+    const { asks, asking, own } = needsOf(k, items);
     const f = k.from;
     const h = f.kind === "helper" ? look(`the helper ${f.helperId}`, () => o.helpers?.()?.get(f.helperId)) : undefined;
     // D511: every task this Keep owns: its loop's task, the items it holds, and the tasks its rounds ran
@@ -2234,8 +2243,6 @@ export function createKeeps(given: {
     const rt = f.kind === "routine" ? routineOf(f.routineId) : undefined;
     const pauseWords = k.life === "paused" && rt?.state === "paused" && rt.pausedBy === "system" && rt.pauseReason ? words(W, lang()).pauseWhy[rt.pauseReason] : undefined;
     const purpose = duty === "standing" ? sentenceOf(typeof k.end?.work === "string" ? k.end.work : undefined) ?? sentenceOf(h?.about) ?? sentenceOf(k.said) : undefined;
-    const questions = [...asked.map((x) => x.question), ...(ownAsks ? [own?.pendingDecision?.question ?? own?.reason] : []), ...items.filter((x) => x.at === "you").map((x) => x.yours)];
-    const asking = questions.length === 1 ? sentenceOf(questions[0]) : undefined;
     const pausedWhy = pauseWords ? fill(pauseWords, { n: tokensWords(rt!.budget.monthTokens) }) : undefined;
     return {
       id: k.keepId,
@@ -2253,7 +2260,7 @@ export function createKeeps(given: {
       roundsRun: roundsCount,
       items,
       taskIds,
-      asks: items.filter((x) => x.at === "you" || x.at === "ready").length + ownAsks + openAsksOfKeep(k).length,
+      asks,
       ...(everyMs ? { everyMs } : {}),
       ...(og?.kind === "routine" && og.cadence ? { cadence: og.cadence } : {}),
       ...(og?.nextAt && og.state !== "running" ? { nextAt: og.nextAt } : ck?.nextAt && !ck.running ? { nextAt: ck.nextAt } : {}),
