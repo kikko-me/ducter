@@ -1,5 +1,6 @@
 // D288 (research/94): the facts a native frame carries that OAR's events drop: the account's
-// limits as a running session says them, and Claude Code's own name for an error. Pure: oar.ts taps
+// limits as a running session says them, Claude Code's own name for an error, and what one call's
+// context held (Claude Code and pi; OAR says it at the turn's end alone). Pure: oar.ts taps
 // each frame (Session.rawEvents) and hands what it read to the Normalizer before the frame's events.
 // A compaction's sizes come on OAR's own event since 0.160.0 (D1255).
 import type { HarnessEvent } from "@ducter/protocol/src/internal.ts";
@@ -8,6 +9,8 @@ import type { HarnessEvent } from "@ducter/protocol/src/internal.ts";
 export interface NativeUsage {
   /** D1224: Claude Code's own name for the error on its turn's last message. */
   error?: string;
+  /** D1255: the whole context the model call behind this message was sent, in tokens. */
+  context?: number;
   limits?: NonNullable<HarnessEvent["limits"]>;
 }
 
@@ -27,7 +30,11 @@ const CLAUDE_LIMITS: Record<string, { label: string; durationMs: number }> = {
   seven_day_sonnet: { label: "Current week (Sonnet)", durationMs: 168 * HOUR_MS },
 };
 
+/** One model call's whole input: what came fresh, from the cache and into it. None on a message no model wrote. */
+const sum = (...parts: unknown[]) => posInt(parts.reduce<number>((n, p) => n + (posInt(p) ?? 0), 0));
+
 /**
+ *  - Claude Code `assistant` (its main agent's), pi `message_end`: the message's own usage;
  *  - Claude Code `rate_limit_event`: `rate_limit_info.status` "rejected" (no paid overage taking
  *    over) with `resetsAt` (unix s) and `rateLimitType`: that limit refuses requests until then.
  *    Its `utilization` is not read: its scale is not documented;
@@ -37,7 +44,18 @@ const CLAUDE_LIMITS: Record<string, { label: string; durationMs: number }> = {
 export function nativeUsage(type: string, native: unknown): NativeUsage | undefined {
   const n = rec(native);
   if (!n) return undefined;
-  if (n.type === "assistant" && typeof n.error === "string" && !n.parent_tool_use_id) return { error: n.error };
+  if (n.type === "assistant") {
+    if (n.parent_tool_use_id) return undefined;
+    const u = rec(rec(n.message)?.usage);
+    const context = sum(u?.input_tokens, u?.cache_read_input_tokens, u?.cache_creation_input_tokens);
+    return typeof n.error === "string" || context ? { ...(typeof n.error === "string" ? { error: n.error } : {}), ...(context ? { context } : {}) } : undefined;
+  }
+  if (n.type === "message_end") {
+    const m = rec(n.message);
+    const u = m?.role === "assistant" ? rec(m.usage) : undefined;
+    const context = sum(u?.input, u?.cacheRead, u?.cacheWrite);
+    return context ? { context } : undefined;
+  }
   if (n.type === "rate_limit_event" || type === "rate_limit_event") {
     const i = rec(n.rate_limit_info);
     if (!i) return undefined;

@@ -58,7 +58,8 @@ plan). The values live in `packages/protocol/src/harness-facts.ts` (`cacheTtl`, 
   OAR's source). Through 0.95.1 there was no `compaction_started`. Both seen live through OAR 0.161.0 on a
   `/compact` (2026-12-31), the size before with them (D1255). `post_tokens` is not the size after: it counts the
   kept messages alone. VERIFIED on 15 compactions of real sessions (2.1.354, 2.1.358): 17k to 45k where the next
-  call read 75k to 142k.
+  call read 75k to 142k. OAR gives the context at the turn's end alone, so Ducter reads the size after from the first
+  main-agent message's own `usage` (there on 78 of 78).
 - **Context reading.** The last request's input + cache read + cache write; unknown right
   after a compaction.
 - **What a compaction leaves (D1220).** The instructions the session was started with, and none of the messages: every

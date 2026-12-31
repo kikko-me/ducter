@@ -1635,7 +1635,7 @@ function wrapSession(s: Session, preamble?: string, harness?: HarnessId, mem: { 
     const said = announcedCommands(r.body.native);
     if (said) announced = said;
     const n = nativeUsage(r.body.type, r.body.native);
-    if (n?.limits || n?.error) push(normalizer.native(n.limits ? { limits: n.limits } : { error: n.error! }));
+    if (n) push(normalizer.native(n));
   });
   // D1024: Ducter's own MCP servers, as the session reports their startup.
   const own = new Set(mem.servers ?? []);

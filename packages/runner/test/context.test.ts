@@ -2,7 +2,7 @@
 // native shapes from Claude Code 2.1.325, codex-cli 0.169.0's app-server and pi, research/94): the
 // normalizer's per-turn usage and window, the sizes a compaction had before and after, the limits
 // a running session says, the runner's meter lines, and 现在压缩 / Compact now routed per agent.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@du
 import { RefusedError, refuse } from "@ducter/protocol/src/refusals.ts";
 import { Normalizer } from "../src/normalize.ts";
 import { codexLimits, nativeUsage } from "../src/native-usage.ts";
-import { accountUsageOf } from "../src/oar.ts";
+import { accountUsageOf, createOarHarnessPort } from "../src/oar.ts";
 import { createRunner, registerTaskTools, slashOf } from "../src/index.ts";
 import { createFakeCore, waitFor, type FakeCore } from "./fake-core.ts";
 
@@ -43,33 +43,50 @@ describe("native frames OAR's events leave out", () => {
     expect(codexLimits({ primary: { usedPercent: 140 } })).toBeUndefined();
   });
 
+  test("what one call's context held: Claude Code's main agent, pi; never a subagent's or a message no model wrote (D1255)", () => {
+    const message = { role: "assistant", usage: { input_tokens: 4, cache_read_input_tokens: 70_000, cache_creation_input_tokens: 5_000, output_tokens: 900 } };
+    expect(nativeUsage("assistant", { type: "assistant", message })).toEqual({ context: 75_004 });
+    expect(nativeUsage("assistant", { type: "assistant", message, parent_tool_use_id: "toolu_1" })).toBeUndefined();
+    expect(nativeUsage("assistant", { type: "assistant", error: "model_not_found", message: { usage: { input_tokens: 0 } } })).toEqual({ error: "model_not_found" });
+    const pi = { input: 1_872, cacheRead: 1_487, cacheWrite: 0, output: 41 };
+    expect(nativeUsage("message_end", { type: "message_end", message: { role: "assistant", usage: pi } })).toEqual({ context: 3_359 });
+    expect(nativeUsage("message_end", { type: "message_end", message: { role: "user" } })).toBeUndefined();
+  });
+
   test("anything else says nothing", () => {
     expect(nativeUsage("assistant", { type: "assistant", message: {} })).toBeUndefined();
     expect(nativeUsage("x", null)).toBeUndefined();
   });
 });
 
-test("Claude Code's boundary through OAR's own adapter: the size before, never post_tokens as the size after (D1255)", async () => {
-  const cwd = mkdtempSync(join(tmpdir(), "ducter-boundary-"));
-  const command = join(cwd, "claude");
-  writeFileSync(command, `#!/bin/sh\nexec "${process.execPath}" "${join(import.meta.dir, "fixtures/fake-claude.ts")}" "$@"\n`, { mode: 0o755 });
+describe("a compaction's size after, through OAR's own claude adapter and the runner (D1255)", () => {
   const grace = process.env.OAR_KILL_GRACE_MS;
-  process.env.OAR_KILL_GRACE_MS = "200"; // the fake has nothing to save as it closes
-  const s = await claudeRuntime.session({ kind: "available", via: "executable", command, version: "2.1.331" } as never, { cwd });
-  try {
-    const n = new Normalizer(() => undefined);
-    const got: HarnessEvent[] = [];
-    s.events((ev) => void got.push(...n.push(ev as never)));
-    await s.prompt("/compact");
-    await waitFor(() => got.some((e) => e.turnEnd), "the turn's end");
-    expect(got.map((e) => e.raw as { kind?: string }).find((r) => r?.kind === "compaction_ended")).toEqual({ kind: "compaction_ended", outcome: "completed", trigger: "auto", before: 158_204 } as never);
-  } finally {
-    await s.dispose();
-    if (grace === undefined) delete process.env.OAR_KILL_GRACE_MS;
-    else process.env.OAR_KILL_GRACE_MS = grace;
-    rmSync(cwd, { recursive: true, force: true });
+  beforeAll(() => void (process.env.OAR_KILL_GRACE_MS = "200")); // the fake has nothing to save as it closes
+  afterAll(() => void (grace === undefined ? delete process.env.OAR_KILL_GRACE_MS : (process.env.OAR_KILL_GRACE_MS = grace)));
+
+  /** One task on the fake `claude`, at rest, then `said`: what its Log says of the compaction that follows. */
+  async function sizes(said: string) {
+    const command = join(dir, "claude");
+    writeFileSync(command, `#!/bin/sh\nexec "${process.execPath}" "${join(import.meta.dir, "fixtures/fake-claude.ts")}" "$@"\n`, { mode: 0o755 });
+    const runtime = { refusedSessionOptions: claudeRuntime.refusedSessionOptions, installation: async () => ({ kind: "available", via: "executable", command, version: "2.1.331" }), session: (i: never, o: never) => claudeRuntime.session(i, o) };
+    const runner = createRunner(core, { harness: createOarHarnessPort({ dataDir: join(dir, "data"), uid: () => 501, loadRuntime: async () => runtime as never }), newId: () => "tsk00001" });
+    const { taskId: id } = await runner.openTask({ persona: "p1", title: "Fix CI", brief: "b", harness: "claude-code" });
+    await waitFor(() => events(id).some((b) => (b.raw as { stall?: boolean } | undefined)?.stall), "at rest", 10_000);
+    await runner.send(id, said);
+    await waitFor(() => raws(id, "context").some((r) => r.after), "the size after", 10_000);
+    const got = { before: raws(id, "compaction_ended").map((r) => [r.trigger, r.before, r.after]), after: raws(id, "context").filter((r) => r.after).map((r) => r.contextTokens) };
+    await runner.dispose();
+    return got;
   }
-}, 20_000);
+
+  test("an automatic one inside a long turn: the main agent's first call after it, not the turn's end, a subagent's or an empty one", async () => {
+    expect(await sizes("COMPACT MIDWAY")).toEqual({ before: [["auto", 158_204, undefined]], after: [75_000] });
+  }, 30_000);
+
+  test("one asked for: the first call of the turn that follows; never post_tokens", async () => {
+    expect(await sizes("/compact")).toEqual({ before: [["manual", 158_204, undefined]], after: [20_000] });
+  }, 30_000);
+});
 
 describe("the normalizer", () => {
   test("each turn end carries the turn alone (the totals' difference), and the window the harness read against", () => {
@@ -88,6 +105,22 @@ describe("the normalizer", () => {
     const n = new Normalizer(() => ({ contextTokens: 61_000, contextWindow: 200_000 }));
     expect(n.push({ kind: "usage" })).toEqual([{ role: "system", usage: { contextTokens: 61_000, contextWindow: 200_000 }, raw: { kind: "usage" } }]);
     expect(n.push({ kind: "usage" })).toEqual([]); // unchanged
+  });
+
+  test("pi counts its tokens call by call and reads its context at the run's end: the reading from before a compaction is never taken for the one after (D1255)", () => {
+    let contextTokens = 230_000;
+    const n = new Normalizer(() => ({ contextTokens, contextWindow: 262_144 }));
+    const read = (evs: HarnessEvent[]) => evs.map((e) => e.usage?.contextTokens);
+    n.push({ kind: "usage", usage: { context: { tokens: contextTokens } } });
+    expect(n.native({ context: 231_000 })).toEqual([]); // only a compaction owes one
+    n.push({ kind: "compaction_ended", outcome: "failed", trigger: "overflow" });
+    expect(n.native({ context: 231_000 })).toEqual([]);
+    n.push({ kind: "compaction_ended", outcome: "completed", trigger: "overflow", tokensBefore: 240_000 });
+    expect(read(n.native({ context: 35_000 }))).toEqual([35_000]);
+    expect(n.push({ kind: "usage", usage: { tokens: { input: 1, output: 1 } } })).toEqual([]);
+    expect(n.native({ context: 41_000 })).toEqual([]);
+    contextTokens = 90_000;
+    expect(read(n.push({ kind: "usage", usage: { context: { tokens: contextTokens } } }))).toEqual([90_000]);
   });
 
   test("a compaction carries the sizes OAR's event gives (D1255), and none where the agent says none; the limits a session said are an event of their own", () => {

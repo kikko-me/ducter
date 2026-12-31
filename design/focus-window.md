@@ -253,7 +253,8 @@ model, and its harness compacts it at 160K (`Settings.windows.tasks`, env `DUCTE
 3. **Logged.** Each compaction is a `task_event` (`raw.kind: "compaction_ended"`,
    `compactions: n`, `before`, and `after` when the agent says the whole context's size: OAR's
    `tokensBefore`/`tokensAfter`, D1255; Claude Code and pi say only the one before); otherwise the
-   first reading after it is a `context` line with `after: true` (D288). The transcript's hairline says
+   main agent's first call after it is a `context` line with `after: true` (D288), never the turn's end, which
+   may be many calls later (D1255). The transcript's hairline says
    **压缩了上下文 · 152k → 31k / Context compacted · 152k → 31k**.
 
 **What the person has said that still holds (D1192, D1220; `core/src/said-so-far.ts`, `holds.ts`, `holds-ask.ts`;
