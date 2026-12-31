@@ -34,15 +34,18 @@ function fakeGitHub() {
     reviews: [] as { id: number; by: string; at: string; state: string; text: string }[],
     runs: [{ name: "ci/mem-bazel", status: "in_progress", conclusion: null as string | null }],
     calls: 0,
+    merge: undefined as string | undefined,
+    checkReads: 0,
   };
   const exec: Exec = async (argv) => {
     gh.calls++;
     const path = argv[2] ?? "";
     const out = (v: unknown) => ({ exitCode: 0, stdout: JSON.stringify(v) });
-    if (/^repos\/[^/]+\/[^/]+\/pulls\/\d+$/.test(path)) return out({ head: gh.head, ref: gh.ref, state: gh.state, merged: gh.merged });
+    if (/^repos\/[^/]+\/[^/]+\/pulls\/\d+$/.test(path)) return out({ head: gh.head, ref: gh.ref, state: gh.state, merged: gh.merged, merge: gh.merge });
     if (/issues\/\d+\/comments/.test(path)) return out(gh.comments);
     if (/pulls\/\d+\/comments/.test(path)) return out(gh.notes);
     if (/pulls\/\d+\/reviews/.test(path)) return out(gh.reviews);
+    if (/check-runs/.test(path)) gh.checkReads++;
     if (/check-runs/.test(path)) return out(path.includes(gh.head) ? gh.runs : []);
     if (/\/status$/.test(path)) return out({ state: "pending", n: 0, failed: [] });
     return { exitCode: 1, stdout: "not found" };
@@ -113,7 +116,7 @@ test("D1260: a failed check that runs once more on the same commit is seen, and 
   const look = async (unit: string | null, lint: string | null = "success") => {
     const run = (name: string, x: string | null) => ({ name, status: x ? "completed" : "in_progress", conclusion: x });
     gh.runs = [run("unit", unit), run("lint", lint)];
-    clock.advance(6 * 60_000);
+    clock.advance(31 * 60_000);
     await work.owned.sweep();
     return tasks.onHand().tasks.find((c) => c.taskId === "b7")!.prs![0]!.standing!.checks!;
   };
@@ -132,6 +135,81 @@ test("D1260: a failed check that runs once more on the same commit is seen, and 
   expect(sent.length).toBe(told + 2); // and passed
   await look("success");
   expect(sent.length).toBe(told + 2);
+});
+
+for (const [between, restart] of [[true, false], [false, false], [true, true], [false, true]])
+  test(`D1260: a rerun that starts and ends while its task is in a turn is told once the turn ends${between ? "" : ", between two looks"}${restart ? ", over a restart too" : ""}`, async () => {
+    const { gh, exec } = fakeGitHub();
+    let a = setup(exec);
+    openTask(a.log, "b7", "fix the PR");
+    checkpoint(a.log, "b7", { gitRef: gh.head, owns: ["nowledge-co/mem#10932"] });
+    a.tasks.setState("b7", "blocked", "warm");
+    await a.work.owned.sweep();
+    gh.runs = [{ name: "unit", status: "completed", conclusion: "failure" }];
+    await a.work.owned.sweep();
+    expect(a.sent.length).toBe(1);
+    a.tasks.setState("b7", "working", "hot");
+    if (between) {
+      gh.runs = [{ name: "unit", status: "in_progress", conclusion: null }];
+      a.clock.advance(5 * 60_000);
+      await a.work.owned.sweep();
+    }
+    gh.runs = [{ name: "unit", status: "completed", conclusion: "success" }];
+    a.clock.advance(5 * 60_000);
+    await a.work.owned.sweep();
+    expect(a.sent.length).toBe(1);
+    if (restart) {
+      a.work.stop();
+      a = setup(exec, a.dir, a.clock);
+    }
+    const before = a.sent.length;
+    a.tasks.setState("b7", "blocked", "warm");
+    a.clock.advance(5 * 60_000);
+    await a.work.owned.sweep();
+    expect(a.sent.slice(before).map((x) => /#10932/.test(x.text) && /1/.test(x.text))).toEqual([true]);
+    expect(a.tasks.onHand().tasks.find((c) => c.taskId === "b7")!.prs![0]!.standing!.checks).toMatchObject({ passed: 1, failed: [] });
+    await a.work.owned.sweep();
+    expect(a.sent.length).toBe(before + 1);
+  });
+
+test("D1260: checks that stay red are read again less and less often, and at once when something gives a reason", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, tasks, work } = setup(exec);
+  openTask(log, "b7", "fix the PR");
+  checkpoint(log, "b7", { gitRef: gh.head, owns: ["nowledge-co/mem#10932"] });
+  tasks.setState("b7", "blocked", "warm");
+  gh.merge = "unstable";
+  gh.runs = [{ name: "unit", status: "completed", conclusion: "failure" }];
+  await work.owned.sweep();
+  const start = gh.checkReads;
+  /** The minutes at which the checks were read, looking every five as Ducter does. */
+  const readsOver = async (minutes: number) => {
+    const at: number[] = [];
+    for (let m = 5; m <= minutes; m += 5) {
+      clock.advance(5 * 60_000);
+      const n = gh.checkReads;
+      await work.owned.sweep();
+      if (gh.checkReads > n) at.push(m);
+    }
+    return at;
+  };
+  expect(start).toBe(1);
+  expect(await readsOver(130)).toEqual([5, 15, 35, 65, 95, 125]);
+  // Its task did something: read at the next look, and often again.
+  checkpoint(log, "b7", { text: "ran the failed check again" });
+  expect(await readsOver(20)).toEqual([5, 10, 20]);
+  // Its task's turn ended.
+  tasks.setState("b7", "working", "hot");
+  tasks.setState("b7", "blocked", "warm");
+  expect((await readsOver(5))).toEqual([5]);
+  await readsOver(40);
+  // GitHub itself says it stands differently, in the look that is made anyway.
+  gh.merge = "clean";
+  expect(await readsOver(5)).toEqual([5]);
+  // A rerun under way is followed at every look until it ends.
+  gh.runs = [{ name: "unit", status: "in_progress", conclusion: null }];
+  gh.merge = "blocked";
+  expect(await readsOver(20)).toEqual([5, 10, 15, 20]);
 });
 
 test("news waits while the task is in a turn; a push not its own is said; a restart repeats nothing; merged ends the watch", async () => {

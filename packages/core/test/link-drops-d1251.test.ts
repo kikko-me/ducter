@@ -110,7 +110,7 @@ for (const [how, err] of [
     expect(b.heard[0]).not.toContain("can't run");
   });
 
-test("a computer that is connected and doesn't answer is asked once more; then the wait ends, and the task is told", async () => {
+test("a computer that is connected and doesn't answer is asked once more; then the wait looks on (D1268)", async () => {
   const b = boot();
   open(b);
   arm(b);
@@ -123,8 +123,58 @@ test("a computer that is connected and doesn't answer is asked once more; then t
   b.s.answer = silent;
   await pass(b, 5 * MIN);
   expect(b.s.looks).toBe(4);
+  expect(armed(b)).toHaveLength(1);
+  expect(b.heard).toHaveLength(0);
+});
+
+// D1268: hel, 2026-12-31 04:46Z: the home's network stalled for a minute, 24 looks ran out of time in four seconds,
+// and every one of those waits ended for good; tasks whose computer had dropped out with it asked the person.
+const outOfTime: CheckResult = { ok: false, met: false, summary: "timed out after 20 s", error: "timed out after 20 s" }; // as an older worker says it
+test("a look that ran out of time is no answer: the wait looks on, nobody is asked, and it comes true", async () => {
+  const b = boot();
+  open(b);
+  arm(b);
+  b.s.answer = outOfTime;
+  await pass(b, 15 * MIN);
+  expect(b.s.looks).toBeGreaterThan(1);
+  expect(armed(b)).toHaveLength(1);
+  expect(card(b).attention).toBe("blocked");
+  expect(b.heard).toHaveLength(0);
+  b.s.answer = met;
+  await pass(b, 40 * MIN);
+  expect(b.heard).toHaveLength(1);
+  expect(b.heard[0]).not.toContain("timed out");
+});
+
+test("the same for a look at the home itself", async () => {
+  let slow = true;
+  const b = boot({ exec: async () => (slow ? Promise.reject(new Error("timed out after 20 s")) : { exitCode: 0, stdout: "" }) });
+  open(b);
+  toHere(b);
+  arm(b);
+  await pass(b, 15 * MIN);
+  expect(armed(b)).toHaveLength(1);
+  slow = false;
+  await pass(b, 40 * MIN);
+  expect(b.heard).toHaveLength(1);
+});
+
+test("a look that never answers in time is told to the task, once it has gone on for a while; one answer starts the count again", async () => {
+  const b = boot();
+  open(b);
+  arm(b);
+  b.s.answer = outOfTime;
+  await pass(b, 60 * MIN);
+  b.s.answer = not;
+  await pass(b, 40 * MIN);
+  expect(armed(b)).toHaveLength(1);
+  b.s.answer = outOfTime;
+  await pass(b, 60 * MIN);
+  expect(armed(b)).toHaveLength(1);
+  await pass(b, 4 * HOUR);
   expect(armed(b)).toHaveLength(0);
-  expect(b.heard[0]).toContain("didn't answer");
+  expect(b.heard).toHaveLength(1);
+  expect(b.heard[0]).toContain("looks in a row got no answer");
 });
 
 for (const what of ["stops the wait", "ends the task", "moves the task to another computer"])
@@ -220,7 +270,7 @@ async function updated(words: string | undefined, then?: ((b: Boot) => void) | "
   return { b, from };
 }
 
-for (const words of ["book is not connected", "book didn't answer check in 30 s", "book can't be reached"])
+for (const words of ["book is not connected", "book didn't answer check in 30 s", "book can't be reached", "timed out after 20 s"])
   test(`the update puts it right by itself (${words}): the wait looks on, no turn starts, and the next start does nothing`, async () => {
     const { b } = await updated(words);
     expect(armed(b)).toHaveLength(1);
