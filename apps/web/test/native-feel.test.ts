@@ -22,7 +22,7 @@ const registry = readFileSync(join(web, "src/controls.tsx"), "utf8");
 const CHROME = [
   "Btn", "NavBtn", "PlaceSeg", "PlacesMenu", "LinkBtn", "TextLink", "NeedsDoor", "CountDoor", "AddRow", "Toggle", "How", "DangerButton",
   "MoreButton", "DragGrip", "RenameTitle", "CoinButton", "SocketButton", "Chip", "Fold", "StepRow", "ListRow", "BackRow", "Seg", "AppTile", "Pill", "Choice",
-  "SelectRow", "MenuRow", "OpenRow", "Switch", "CrumbStep", "OptionRow", "SectionHead", "Tag", "ChipButton", "BackstoryLine", "BackstoryStep",
+  "SelectRow", "GoRow", "MenuRow", "OpenRow", "Switch", "CrumbStep", "OptionRow", "SectionHead", "Tag", "ChipButton", "BackstoryLine", "BackstoryStep",
   "EditRow", "IconBtn", "TrayRow", "WorkHead", "FileChip", "KeyHint", "FactPill", "TaskLink", "TableRow", "SelectionBar", "KeyCaps", "TryBar",
   "TimeCol", "StepNumber", "CountPebble", "CalLeaf", "RailTab", "RowAct", "LookTiles",
   // D966: the sidebar's find opener, part head and row (a row is a link to its task, chrome like ListRow).
