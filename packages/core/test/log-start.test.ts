@@ -118,6 +118,20 @@ const settle = async (path: string) => {
   db.close();
   return whole;
 };
+/** Which lines carry a mark is written down for all of them, and is what the events say. */
+const marksWhole = async (path: string) => {
+  const db = new Database(path);
+  const left = () => (db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_lines_marks_fill'").get() ? (db.query("SELECT max(upto - seen, 0) AS left FROM task_lines_marks_fill").get() as { left: number }).left : -1);
+  for (let i = 0; i < 1000 && left() !== 0; i++) await Bun.sleep(10);
+  expect(left()).toBe(0);
+  marksRight(db);
+  db.close();
+};
+const marksRight = (db: Database) => {
+  const said = db.query("SELECT mark, seq FROM task_lines_marks ORDER BY mark, seq").all();
+  const want = LINE_MARKS.toSorted().flatMap((mark) => (db.query(`SELECT seq FROM events WHERE ${LINES} AND instr(body, ?) > 0 ORDER BY seq`).all(mark) as { seq: number }[]).map(({ seq }) => ({ mark, seq })));
+  expect(said).toEqual(want);
+};
 /** The lines kept are exactly the events they copy. */
 const linesRight = (path: string) => {
   const db = new Database(path);
@@ -142,6 +156,9 @@ test("the tasks' own lines come back whole from the Log: missing, half made, cut
     ["the newest are cut", "DELETE FROM task_lines WHERE seq > 250"],
     ["another version's", "DROP TRIGGER task_lines_add; CREATE TRIGGER task_lines_add AFTER INSERT ON events WHEN 0 BEGIN DELETE FROM task_lines WHERE seq = 0; END"],
     ["a column less", "DROP TABLE task_lines; CREATE TABLE task_lines (seq INTEGER PRIMARY KEY)"],
+    ["its marks are gone", "DROP TABLE task_lines_marks"],
+    ["its marks are half made", "DELETE FROM task_lines_marks WHERE seq > 200; UPDATE task_lines_marks_fill SET seen = 200"],
+    ["its marks are no longer kept", "DROP TRIGGER task_lines_marks_add"],
     ["not a table", "DROP TABLE task_lines; CREATE VIEW task_lines AS SELECT 1 AS seq"],
     ["written past with no trigger", "DROP TRIGGER task_lines_add; INSERT INTO events VALUES ((SELECT MAX(seq) + 1 FROM events), '2026-12-30T00:00:00.000Z', 'p', 'task:a', 'task', 'task_event', '{\"taskId\":\"a\",\"role\":\"user\",\"text\":\"late\"}', NULL)"],
   ];
@@ -150,6 +167,8 @@ test("the tasks' own lines come back whole from the Log: missing, half made, cut
     const { event, query } = life(7);
     const first = openLog({ path, persona: "p", starting: true });
     for (let i = 0; i < 300; i++) first.append(event());
+    first.started();
+    await marksWhole(path);
     first.close();
     const db = new Database(path);
     db.exec(sql);
@@ -170,6 +189,7 @@ test("the tasks' own lines come back whole from the Log: missing, half made, cut
     if (!(await settle(path))) throw new Error(`${name}: never whole`);
     ask(3);
     look.close();
+    await marksWhole(path);
     linesRight(path);
   }
 }, 30_000);
@@ -197,13 +217,15 @@ test("a mark few lines carry is found by its own index, and the answer is the ev
     const q: Q = { kinds: ["task_event"], text: "review_report", lines: true, fromSeq: 0, limit: Number.MAX_SAFE_INTEGER };
     same(log.read(q), plainly(look, q), q, 3);
   };
-  both(); // before the indexes are made
+  both(); // before any mark is written down
   log.started();
-  const made = () => (look.query("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'task_lines_has_%'").get() as { n: number }).n;
-  for (let i = 0; i < 500 && made() < LINE_MARKS.length; i++) await Bun.sleep(10);
-  expect(made()).toBe(LINE_MARKS.length);
+  await marksWhole(path);
   both();
   for (let i = 1500; i < 1800; i++) add(i); // written since
+  both();
+  // An event written over, as when the person has something forgotten, and one that is gone.
+  look.exec(`UPDATE events SET body = '{"role":"system","raw":{"freshLook":1}}' WHERE seq IN (SELECT seq FROM task_lines_marks LIMIT 20); DELETE FROM events WHERE seq IN (SELECT seq FROM task_lines_marks ORDER BY seq DESC LIMIT 5)`);
+  marksRight(look);
   both();
   look.close();
 }, 30_000);

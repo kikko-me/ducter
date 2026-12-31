@@ -229,12 +229,13 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   /** A step at a time, with most of the time left to everything else. */
   const fillLines = () => {
     filling = undefined;
+    const t = performance.now();
     try {
       if (!lines.fill()) return;
     } catch (err) {
       return console.warn(`[log] the tasks' own lines wait for the next start: ${(err as Error).message}`);
     }
-    filling = setTimeout(fillLines, 75);
+    filling = setTimeout(fillLines, Math.min(2_000, Math.max(75, 3 * (performance.now() - t)))); // a slow disk is left to the others too
     filling.unref?.();
   };
 

@@ -154,9 +154,9 @@ async function walkedBy(name: string, past: number): Promise<Map<string, number>
   before.started();
   const db = new Database(path, { readonly: true });
   for (let i = 0; i < 2000 && (db.query("SELECT left FROM task_lines_fill").get() as { left: number }).left; i++) await Bun.sleep(10);
-  const indexed = () => (db.query("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'task_lines_has_%'").get() as { n: number }).n;
-  for (let i = 0; i < 1000 && indexed() < LINE_MARKS.length; i++) await Bun.sleep(10);
-  expect(indexed()).toBe(LINE_MARKS.length);
+  const marksLeft = () => (db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_lines_marks_fill'").get() ? (db.query("SELECT max(upto - seen, 0) AS left FROM task_lines_marks_fill").get() as { left: number }).left : -1);
+  for (let i = 0; i < 1000 && marksLeft() !== 0; i++) await Bun.sleep(10);
+  expect(marksLeft()).toBe(0);
   before.close();
   const by = new Map<string, number>();
   const kinds = new Set<string>();
@@ -176,7 +176,7 @@ async function walkedBy(name: string, past: number): Promise<Map<string, number>
     // The newest few of what fits: it looked no further back than the oldest it found.
     const stopped = q.fromSeq == null && got.length === (q.limit ?? 1000) ? got[0]?.seq : undefined;
     const ofTasks = q.kinds?.length === 1 && q.kinds[0] === "task_event";
-    // The indexes that hold only what is asked for (log.ts): a task's words, and every task's marks.
+    // What holds only what is asked for (log.ts, log-lines.ts): a task's words, and every task's marks.
     if (ofTasks && q.stream && (WORDS_TEXTS as readonly string[]).includes(q.text ?? "")) return add(caller(), got.length);
     const few = q.has?.map((k) => JSON.stringify(k)) ?? (q.text ? [q.text] : []);
     if (ofTasks && q.lines && !q.stream && few.length && few.every((m) => LINE_MARKS.includes(m))) return add(caller(), got.length);

@@ -595,7 +595,7 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
     is shared: never change one (in tests it is frozen). A kind no part read before is added to the test's list, or read later.
   - *Ask for `task_event` with `lines: true`* and the keys you need. It answers with what was said to a task or noted about it, from
     `task_lines` (`packages/core/src/log-lines.ts`), never the agent's own steps, which are nine tenths of the Log. Only the running Ducter (`openLog({ starting: true })`) makes or fills that table. Marks in
-    `MARKED_KEYS` still go by their own index; the few that are rare and asked of every task (`LINE_MARKS`) have one each in `task_lines` (D1273).
+    `MARKED_KEYS` still go by their own index; the few that are rare and asked of every task (`LINE_MARKS`) are in `task_lines_marks` (D1273). Nothing is made of a whole Log in one go: not an index either, which holds everything for as long as it takes.
   - *One task's history* is read when somebody asks for that task, never for every task at the start.
   - *Count what is gone through, not what is found* (D1273). A key looked for in one task's steps goes through all of them. The start test
     runs the same home after twice the use: a part that then goes through more fails by name, unless it is on the test's list of what still
