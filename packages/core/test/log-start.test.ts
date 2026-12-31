@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { fileURLToPath } from "node:url";
-import { FROM_LINES, LINE_MARKS, LINES, TYPED_TEXT } from "../src/log-lines.ts";
+import { FROM_LINES, LINE_MARKS, LINES, openTaskLines, TYPED_TEXT } from "../src/log-lines.ts";
 import { openLog, readAhead, type SqliteLog } from "../src/log.ts";
 import { rng } from "./fixtures/big-log.ts";
 
@@ -293,6 +293,26 @@ test("a first fill left half way goes on from there, and starts over for a table
     linesRight(path);
   }
 }, 30_000);
+
+test("a first fill that is under way starts over when another home makes the table anew meanwhile", () => {
+  const path = at();
+  const { event } = life(5);
+  const log = openLog({ path, persona: "p" });
+  for (let i = 0; i < 300; i++) log.append(event());
+  log.close();
+  const a = new Database(path);
+  const mine = openTaskLines(a, true);
+  for (let i = 0; i < 40; i++) mine.fill(0);
+  // Another home, of a version that writes nothing of how far a fill came (0.1.371), finds it damaged and makes it anew.
+  const b = new Database(path);
+  b.exec("DELETE FROM task_lines; UPDATE task_lines_fill SET left = (SELECT MAX(seq) FROM events)");
+  const { sql } = b.query("SELECT sql FROM sqlite_master WHERE name = 'task_lines_add'").get() as { sql: string };
+  b.exec(`DROP TRIGGER task_lines_add; ${sql}`);
+  b.close();
+  while (mine.fill(0));
+  a.close();
+  linesRight(path);
+});
 
 test("an older Ducter that knows nothing of the lines keeps them right all the same", async () => {
   const path = at();

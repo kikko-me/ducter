@@ -170,6 +170,20 @@ describe("adaptSpec: the partner's clean setup per harness", () => {
     expect(readFileSync(join(dir, "asked"), "utf8")).toBe("x\n");
   });
 
+  test("D1273: a list that was printed counts though a program of Codex's own still holds the pipe; one that won't stop is stopped", async () => {
+    const { codexMcpList } = await import("../src/oar.ts");
+    const run = (name: string, text: string) => (writeFileSync(join(dir, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 }), join(dir, name));
+    const env = { PATH: process.env.PATH! };
+    const holds = run("holds", `echo '[{"name":"theirs","enabled":true}]'\nsleep 5 &`);
+    let t = performance.now();
+    expect(await codexMcpList(holds, [], env)).toEqual([{ name: "theirs", enabled: true }]);
+    expect(performance.now() - t).toBeLessThan(4500);
+    const deaf = run("deaf", "trap '' TERM\nwhile :; do sleep 0.2; done");
+    t = performance.now();
+    expect(await codexMcpList(deaf, [], env, 200)).toBeUndefined();
+    expect(Bun.spawnSync(["pgrep", "-f", deaf]).stdout.toString()).toBe("");
+  });
+
   test("D333: the port adds those overrides to a clean Codex session's launch, and only to a clean one", async () => {
     const seen: string[][] = [];
     const rt = {

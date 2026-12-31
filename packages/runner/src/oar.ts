@@ -244,9 +244,10 @@ export function codexCleanArgs(config: CodexConfig | undefined, keep: string[] =
  */
 export type CodexListed = { name: string; enabled: boolean; http?: boolean };
 export type CodexMcpList = (command: string, args: string[], env: Record<string, string>) => CodexListed[] | undefined | Promise<CodexListed[] | undefined>;
+const codexMcpListNow: CodexMcpList = (command, args, env) => codexMcpList(command, args, env);
 const leftovers = new Map<string, Promise<CodexListed[] | undefined>>();
-export async function codexLeftoverServers(command: string, args: string[], overlay: Record<string, string | null>, keep: string[], list: CodexMcpList = codexMcpList): Promise<CodexListed[]> {
-  if (list === codexMcpList && !existsSync(command)) return [];
+export async function codexLeftoverServers(command: string, args: string[], overlay: Record<string, string | null>, keep: string[], list: CodexMcpList = codexMcpListNow): Promise<CodexListed[]> {
+  if (list === codexMcpListNow && !existsSync(command)) return [];
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries({ ...process.env, ...overlay })) if (typeof v === "string") env[k] = v;
   const configFile = join(env.CODEX_HOME || join(homedir(), ".codex"), "config.toml");
@@ -358,11 +359,24 @@ export function codexServersOff(servers: CodexListed[]): string[] {
     return ["-c", http ? `${key}.url="http://127.0.0.1:9/off"` : `${key}.command="true"`, "-c", `${key}.enabled=false`];
   });
 }
-async function codexMcpList(command: string, args: string[], env: Record<string, string>): Promise<CodexListed[] | undefined> {
+export async function codexMcpList(command: string, args: string[], env: Record<string, string>, limit = 15_000): Promise<CodexListed[] | undefined> {
   try {
-    const r = Bun.spawn([command, ...args, "mcp", "list", "--json"], { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 15_000 });
-    // One that is stopped at the limit may leave a program of its own holding the pipe: a second later nobody waits for it.
-    const out = await Promise.race([new Response(r.stdout).text(), r.exited.then(() => Bun.sleep(1000)).then(() => "")]);
+    const r = Bun.spawn([command, ...args, "mcp", "list", "--json"], { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: limit });
+    const hard = setTimeout(() => r.kill("SIGKILL"), limit + 1000); // one that doesn't listen to being told to stop
+    let out = "";
+    const reader = r.stdout.getReader();
+    const text = new TextDecoder();
+    const all = (async () => {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        out += text.decode(value, { stream: true });
+      }
+    })().catch(() => {});
+    // A program of its own may go on holding the pipe: a moment after it ended, what it printed is the answer.
+    await Promise.race([all, r.exited.then(() => Bun.sleep(500))]);
+    clearTimeout(hard);
+    void reader.cancel().catch(() => {});
     if ((await r.exited) !== 0) return undefined;
     const j = JSON.parse(out) as unknown;
     if (!Array.isArray(j)) return undefined;

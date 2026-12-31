@@ -174,7 +174,9 @@ export function openTaskLines(db: Database, home: boolean, came = schemaOf(db)):
   const step = db.transaction((ms: number): boolean => {
     const left = ours() ? (leftNow() ?? 0) : 0; // no longer this version's: whoever made it so fills it
     if (!left) return false;
-    let at = shown()?.seen ?? 0;
+    // How far it came counts only for the table it was filling: another home may have made it anew since.
+    const was = shown();
+    let at = was?.schema === schemaNow() ? was.seen : 0;
     if (!at) say(0);
     const end = performance.now() + ms;
     const copy = db.query(`INSERT OR REPLACE INTO task_lines (${COLUMNS}) SELECT ${COLUMNS} FROM events WHERE seq > ? AND seq <= ? AND ${LINES}`);

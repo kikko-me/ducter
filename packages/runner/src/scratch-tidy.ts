@@ -15,8 +15,14 @@
 //
 // Every step is awaited (D1273): the home does this on the thread it answers on, for all its tasks a few seconds after a
 // start and every hour. A folder is a read or two when it was tidied before, and ten thousands of files when it wasn't.
-import { access, chmod, lstat, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+//
+// So the task may go on meanwhile, and a scratch has one holder at a time: a start of its agent, or a word to it, stops
+// the walk at once and waits for the one rename under way, never for the removing (`takeScratch`); while a turn runs
+// nothing is walked. What goes is moved out first, beside the scratches (`scratch/.going`): never a half of it where a
+// build looks, and never a folder of ours in a clone, where a `git add -A` would take it in.
+import { access, chmod, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { HarnessPort, HarnessSession } from "@ducter/protocol/src/internal.ts";
 
 const MARK = ".ducter-tidied";
 /** The rules a marker was written under: one from before is looked at again. */
@@ -25,8 +31,10 @@ const RULES = "4";
 const TAG = "Signature: 8a477f597d28d172789f06886806bc55";
 const there = (p: string) => access(p).then(() => true, () => false);
 const tagged = (p: string) => readFile(join(p, "CACHEDIR.TAG"), "utf8").then((x) => x.startsWith(TAG), () => false);
-/** A folder on its way out: named so first, at once, so a build that starts meanwhile gets a new one and never a half of the old. */
-const GOING = ".ducter-going-";
+/** Where a folder on its way out is, beside the scratches: `<task>-<n>`. A task's id has no dot, so this is nobody's scratch. */
+const GOING = ".going";
+/** What 0.1.354 to 0.1.371 named one inside the scratch: a half of it may still be there. */
+const WAS_GOING = ".ducter-going-";
 const DEPTH = 7;
 
 async function sizeOf(dir: string): Promise<number> {
@@ -55,7 +63,7 @@ async function sizeOf(dir: string): Promise<number> {
 /** D1078: what a build makes again. A tagged cache; node_modules; a Bazel output base (its
  *  DO_NOT_BUILD_HERE or execroot), and a Bazel disk cache (cas and ac side by side). */
 async function rebuildable(p: string, name: string): Promise<boolean> {
-  if (name === "node_modules" || name.startsWith(GOING)) return true;
+  if (name === "node_modules" || name.startsWith(WAS_GOING)) return true;
   if (await tagged(p)) return true;
   if (name === ".next" && ((await there(join(p, "build-manifest.json"))) || await there(join(p, "cache")))) return true; // Next.js (D1107)
   // Bazel's download cache (D1111): every file in it is named by its own hash and fetched again.
@@ -97,25 +105,132 @@ async function remove(p: string) {
   await rm(p, { recursive: true, force: true });
 }
 
+/** Moved out in one step. A folder made read-only (Bazel's own) can't be moved to another parent, nor out of one, until it is writable. */
+async function moveOut(p: string, parent: string, to: string): Promise<boolean> {
+  const go = () => rename(p, to).then(() => true, () => false);
+  if (await go()) return true;
+  const modes: [string, number][] = [];
+  for (const d of [parent, p])
+    try {
+      const { mode } = await lstat(d);
+      if (mode & 0o200) continue;
+      await chmod(d, mode | 0o700);
+      modes.push([d, mode]);
+    } catch {}
+  const gone = modes.length > 0 && (await go());
+  for (const [d, mode] of modes) if (d === parent || !gone) await chmod(d, mode).catch(() => {});
+  return gone;
+}
+
+interface Held {
+  /** Its agent is starting, or words are on their way to it. */
+  taking: number;
+  /** Whether each of its sessions here is in a turn. */
+  turns: Set<() => boolean>;
+  walk?: { stop: boolean; moving?: Promise<unknown>; over: Promise<unknown> };
+}
+const holders = new Map<string, Held>();
+const heldAt = (root: string): Held => holders.get(root) ?? (holders.set(root, { taking: 0, turns: new Set() }), holders.get(root)!);
+const letGo = (root: string, h: Held) => void (!h.taking && !h.turns.size && !h.walk && holders.get(root) === h && holders.delete(root));
+const inUse = (h: Held) => h.taking > 0 || [...h.turns].some((busy) => busy());
+const rootOf = (dataDir: string, taskId: string) => join(dataDir, "scratch", taskId);
+
+/** The task goes on: a walk of its scratch ends here. The promise is the move under way; none: nothing to wait for. */
+export function takeScratch(dataDir: string, taskId: string): Promise<unknown> | undefined {
+  const w = holders.get(rootOf(dataDir, taskId))?.walk;
+  if (w) w.stop = true;
+  return w?.moving;
+}
+
+/** An agent port whose sessions take their task's scratch when they start, are taken up again or are spoken to. `taskId`: whose they all are; else each start says it (`tmpFor`). */
+export function holdingScratch(port: HarnessPort, dataDir: string, taskId?: string): HarnessPort {
+  /** Kept from the tidy until `fn` is through; at once when nothing is being moved. */
+  const taken = <T>(id: string, fn: () => Promise<T>): Promise<T> => {
+    const root = rootOf(dataDir, id);
+    const h = heldAt(root);
+    h.taking++;
+    const done = () => (h.taking--, letGo(root, h));
+    const moving = takeScratch(dataDir, id);
+    try {
+      const p = moving ? moving.then(fn) : fn();
+      void Promise.resolve(p).then(done, done);
+      return p;
+    } catch (err) {
+      done();
+      throw err;
+    }
+  };
+  const held = (id: string, s: HarnessSession): HarnessSession => {
+    const root = rootOf(dataDir, id);
+    const h = heldAt(root);
+    const busy = () => s.busy();
+    h.turns.add(busy);
+    const { send, close } = s;
+    s.send = (...a) => taken(id, () => send.apply(s, a));
+    s.close = () => {
+      h.turns.delete(busy);
+      letGo(root, h);
+      return close.apply(s);
+    };
+    return s;
+  };
+  return new Proxy(port, {
+    get(t, name) {
+      const v = Reflect.get(t, name, t) as unknown;
+      if (typeof v !== "function") return v;
+      if (name === "start")
+        return (spec: Parameters<HarnessPort["start"]>[0]) => {
+          const id = taskId ?? spec.tmpFor;
+          return id ? taken(id, async () => held(id, await t.start(spec))) : t.start(spec);
+        };
+      if (name === "attach" && taskId)
+        return (...a: Parameters<NonNullable<HarnessPort["attach"]>>) => taken(taskId, async () => ((got) => got && { ...got, session: held(taskId, got.session) })(await t.attach!(...a)));
+      return v.bind(t) as unknown;
+    },
+  });
+}
+
 /** Removes the rebuildable folders in one task's scratch; what went and its size. Never follows a link.
  *  `since` (D1078): the task's last change; a scratch tidied before it (the task built again) is looked at again.
- *  `idleMs` (D1111): a build folder goes once nothing was written in it for this long, never less than an hour. */
+ *  `idleMs` (D1111): a build folder goes once nothing was written in it for this long, never less than an hour.
+ *  `live`: something stays for now (written to lately, in the task's hands, not removable): look again, no marker is left. */
 export async function tidyScratch(dataDir: string, taskId: string, since?: string, now = Date.now(), idleMs = LIVE_MS): Promise<{ removed: string[]; bytes: number; live?: number }> {
   if (!/^[A-Za-z0-9_-]+$/.test(taskId)) return { removed: [], bytes: 0 };
-  const root = join(dataDir, "scratch", taskId);
+  const root = rootOf(dataDir, taskId);
+  const h = heldAt(root);
+  while (h.walk) await h.walk.over; // another one goes through it: it says what there is to say, and this one finds its marker
+  let end = () => {};
+  const me: NonNullable<Held["walk"]> = { stop: false, over: new Promise<void>((r) => (end = r)) };
+  h.walk = me;
   try {
-    if (!(await stat(root)).isDirectory()) return { removed: [], bytes: 0 };
+    return await tidyNow(dataDir, taskId, root, () => (me.stop ||= inUse(h)), me, since, now, idleMs);
+  } finally {
+    h.walk = undefined;
+    letGo(root, h);
+    end();
+  }
+}
+
+async function tidyNow(dataDir: string, taskId: string, root: string, stopped: () => boolean, me: NonNullable<Held["walk"]>, since: string | undefined, now: number, idleMs: number) {
+  const removed: string[] = [];
+  let bytes = 0;
+  let stay = 0;
+  const out = join(dataDir, "scratch", GOING);
+  // What was moved out before and not removed: Ducter stopped meanwhile, or something in it couldn't go.
+  for (const name of (await readdir(out).catch(() => [] as string[])).filter((n) => n.slice(0, n.lastIndexOf("-")) === taskId)) {
+    const b = await sizeOf(join(out, name));
+    await remove(join(out, name)).then(() => (removed.push(`${GOING}/${name}`), (bytes += b)), () => stay++);
+  }
+  try {
+    if (!(await stat(root)).isDirectory()) return { removed, bytes };
     const mark = await readFile(join(root, MARK), "utf8").catch(() => undefined);
     if (mark !== undefined) {
       const [at = "", rules] = mark.trim().split(" ");
-      if (rules === RULES && (!since || at >= since)) return { removed: [], bytes: 0 };
+      if (rules === RULES && (!since || at >= since)) return { removed, bytes, ...(stay ? { live: stay } : {}) };
     }
   } catch {
-    return { removed: [], bytes: 0 };
+    return { removed, bytes };
   }
-  const removed: string[] = [];
-  let bytes = 0;
-  let busy = 0;
   const walk = async (d: string, depth: number) => {
     let names: string[];
     try {
@@ -124,6 +239,7 @@ export async function tidyScratch(dataDir: string, taskId: string, since?: strin
       return;
     }
     for (const name of names) {
+      if (stopped()) return;
       const p = join(d, name);
       let s;
       try {
@@ -133,25 +249,33 @@ export async function tidyScratch(dataDir: string, taskId: string, since?: strin
       }
       if (!s.isDirectory() || name === ".git") continue;
       if (await rebuildable(p, name)) {
-        if (!name.startsWith(GOING) && (await live(p, now, Math.max(idleMs, LIVE_MS)))) {
-          busy++;
+        if (!name.startsWith(WAS_GOING) && (await live(p, now, Math.max(idleMs, LIVE_MS)))) {
+          stay++;
           continue;
         }
-        const aside = name.startsWith(GOING) ? p : join(d, GOING + name);
-        const at = aside === p ? p : await rename(p, aside).then(() => aside, () => p); // not where nothing may be renamed (Bazel's own)
-        const b = await sizeOf(at);
-        try {
-          await remove(at);
-          removed.push(p.slice(root.length + 1));
-          bytes += b;
-        } catch {}
+        await mkdir(out, { recursive: true }).catch(() => {});
+        const aside = join(out, `${taskId}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
+        if (stopped()) return; // looked at and moved in one go: whoever takes the scratch waits for this move, or finds it before
+        const moving = moveOut(p, d, aside);
+        me.moving = moving;
+        const gone = await moving;
+        me.moving = undefined;
+        if (!gone) {
+          stay++;
+          continue;
+        }
+        const b = await sizeOf(aside);
+        removed.push(p.slice(root.length + 1));
+        bytes += b;
+        await remove(aside).catch(() => stay++);
         continue;
       }
       if (depth < DEPTH) await walk(p, depth + 1);
     }
   };
   await walk(root, 1);
-  if (busy) return { removed, bytes, live: busy }; // no marker: the next sweep looks again
+  if (stopped()) stay++;
+  if (stay) return { removed, bytes, live: stay }; // no marker: the next sweep looks again
   try {
     await writeFile(join(root, MARK), `${new Date().toISOString()} ${RULES}`);
   } catch {}

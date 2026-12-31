@@ -1,11 +1,11 @@
 // D1000: past a task's horizon, only what a build or install makes again leaves its scratch.
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { taskTmp } from "../src/oar.ts";
 import { startProblem } from "../src/places.ts";
-import { tidyScratch } from "../src/scratch-tidy.ts";
+import { holdingScratch, takeScratch, tidyScratch } from "../src/scratch-tidy.ts";
 
 /** The fixtures were just written: a build is over an hour later (D1107). */
 const LATER = () => Date.now() + 2 * 3600_000;
@@ -108,24 +108,116 @@ test("D1111: a build folder's own age decides, down where Cargo writes; Bazel's 
   rmSync(data, { recursive: true, force: true });
 });
 
-test("D1273: looking after many folders and a big build leaves the thread free; one left half gone goes the next time", async () => {
+const folder = () => {
   const data = mkdtempSync(join(tmpdir(), "ducter-scratch-"));
-  const put = (path: string, text: string) => (mkdirSync(dirname(join(data, path)), { recursive: true }), writeFileSync(join(data, path), text));
-  for (let i = 0; i < 300; i++) put(`scratch/done${i}/.ducter-tidied`, "2026-12-20T00:00:00.000Z 4");
-  for (let i = 0; i < 1500; i++) put(`scratch/big/repo/node_modules/m${i % 50}/f${i}.js`, "x".repeat(200));
-  put("scratch/big/repo/.ducter-going-target/a", "x"); // Ducter stopped while it removed this
-  put("scratch/big/repo/src/a.ts", "x");
+  const put = (path: string, text = "x") => (mkdirSync(dirname(join(data, path)), { recursive: true }), writeFileSync(join(data, path), text));
+  return { data, put, end: () => rmSync(data, { recursive: true, force: true }) };
+};
+
+test("D1273: looking after many folders and a big build leaves the thread free; one left half gone goes the next time", async () => {
+  const { data, put, end } = folder();
+  for (let i = 0; i < 20; i++) put(`scratch/done${i}/.ducter-tidied`, "2026-12-20T00:00:00.000Z 4");
+  for (let i = 0; i < 60; i++) put(`scratch/big/repo/node_modules/m${i % 5}/f${i}.js`);
+  put("scratch/big/repo/.ducter-going-target/a"); // Ducter stopped while it removed this, by the name it had before
+  put("scratch/.going/big-1/a"); // and this, moved out
+  put("scratch/.going/bigger-1/a"); // another task's
+  put("scratch/big/repo/src/a.ts");
   let turns = 0;
   let going = true;
   const tick = () => going && (turns++, setImmediate(tick));
   tick();
-  for (let i = 0; i < 300; i++) await tidyScratch(data, `done${i}`);
-  expect(turns).toBeGreaterThan(300);
+  for (let i = 0; i < 20; i++) await tidyScratch(data, `done${i}`);
+  expect(turns).toBeGreaterThan(20);
+  const before = turns;
   const r = await tidyScratch(data, "big", undefined, LATER());
   going = false;
-  expect(r.removed.sort()).toEqual(["repo/.ducter-going-target", "repo/node_modules"]);
-  expect(turns).toBeGreaterThan(1500);
-  expect(existsSync(join(data, "scratch/big/repo/src/a.ts"))).toBe(true);
+  expect(r.removed.sort()).toEqual([".going/big-1", "repo/.ducter-going-target", "repo/node_modules"]);
+  expect(turns - before).toBeGreaterThan(60);
   expect(readdirSync(join(data, "scratch/big/repo"))).toEqual(["src"]);
-  rmSync(data, { recursive: true, force: true });
+  expect(readdirSync(join(data, "scratch/.going"))).toEqual(["bigger-1"]);
+  end();
+});
+
+test("D1273: a task that goes on ends the walk: what it finds then stays, git never sees a folder of ours, and the scratch is looked at again", async () => {
+  const { data, put, end } = folder();
+  const M = ["a", "b", "c", "d"];
+  for (const m of M) for (let i = 0; i < 40; i++) put(`scratch/t1/${m}/node_modules/m${i % 4}/f${i}.js`);
+  for (const m of M) Bun.spawnSync(["git", "init", "-q", join(data, "scratch/t1", m)]), put(`scratch/t1/${m}/.gitignore`, "node_modules\n");
+  const up = () => M.filter((m) => existsSync(join(data, "scratch/t1", m, "node_modules")));
+  let busy = false;
+  const spoken: string[][] = [];
+  const port = holdingScratch({ start: async () => ({ busy: () => busy, send: async () => void (spoken.push(up()), (busy = true)), close: async () => {} }), available: async () => [] } as never, data);
+  const session = await port.start({ tmpFor: "t1" } as never);
+  const walk = tidyScratch(data, "t1", undefined, LATER());
+  while (up().length === 4) await new Promise((r) => setImmediate(r));
+  await session.send("go on");
+  const r = await walk;
+  expect(spoken).toHaveLength(1);
+  expect(up()).toEqual(spoken[0]!);
+  expect(up().length).toBeGreaterThan(0);
+  expect(r.live).toBeGreaterThan(0);
+  for (const m of M) expect(Bun.spawnSync(["git", "-C", join(data, "scratch/t1", m), "status", "--porcelain"]).stdout.toString()).toBe("?? .gitignore\n");
+  expect(existsSync(join(data, "scratch/t1/.ducter-tidied"))).toBe(false);
+  // In its turn nothing is walked; once it rests, the others go.
+  expect((await tidyScratch(data, "t1", undefined, LATER())).removed).toEqual([]);
+  busy = false;
+  expect((await tidyScratch(data, "t1", undefined, LATER())).live).toBeUndefined();
+  expect(up()).toEqual([]);
+  expect(takeScratch(data, "t1")).toBeUndefined();
+  end();
+});
+
+test("D1273: words wait for the one move under way, never for the removing; with nothing under way they go at once", async () => {
+  const { data, put, end } = folder();
+  for (let i = 0; i < 3000; i++) put(`scratch/t1/a/node_modules/m${i % 60}/f${i}.js`);
+  const heard: boolean[] = [];
+  let over = false;
+  const port = holdingScratch({ start: async () => ({ busy: () => false, send: async () => void heard.push(over), close: async () => {} }), available: async () => [] } as never, data, "t1");
+  const s = await port.start({} as never);
+  void s.send("1");
+  expect(heard).toEqual([false]); // in the same breath
+  const walk = tidyScratch(data, "t1", undefined, LATER()).then((r) => ((over = true), r));
+  while (existsSync(join(data, "scratch/t1/a/node_modules"))) await new Promise((r) => setImmediate(r));
+  await s.send("2");
+  expect(heard).toEqual([false, false]); // three thousand files are still going
+  await walk;
+  expect(readdirSync(join(data, "scratch/.going"))).toEqual([]);
+  end();
+});
+
+test("D1273: two sweeps at once: one goes through it, the other finds it done", async () => {
+  const { data, put, end } = folder();
+  for (const m of ["a", "b"]) for (let i = 0; i < 40; i++) put(`scratch/t1/${m}/node_modules/f${i}.js`);
+  const [a, b] = await Promise.all([tidyScratch(data, "t1", undefined, LATER()), tidyScratch(data, "t1", undefined, LATER())]);
+  expect(a.removed.sort()).toEqual(["a/node_modules", "b/node_modules"]);
+  expect(b).toEqual({ removed: [], bytes: 0 });
+  end();
+});
+
+test("D1273: a folder that can't be moved stays whole, and one that can't be removed is tried again: neither is marked tidied", async () => {
+  if (process.getuid?.() === 0) return; // root may do both
+  const { data, put, end } = folder();
+  put("scratch/t1/a/node_modules/x.js");
+  put("scratch/.going", "a file in the way");
+  expect(await tidyScratch(data, "t1", undefined, LATER())).toEqual({ removed: [], bytes: 0, live: 1 });
+  expect(existsSync(join(data, "scratch/t1/a/node_modules/x.js"))).toBe(true);
+  expect(existsSync(join(data, "scratch/t1/.ducter-tidied"))).toBe(false);
+  rmSync(join(data, "scratch/.going"));
+  // Read-only all the way, its parent too: moved and removed, and the parent is as it was.
+  chmodSync(join(data, "scratch/t1/a/node_modules"), 0o555);
+  chmodSync(join(data, "scratch/t1/a"), 0o555);
+  expect((await tidyScratch(data, "t1", undefined, LATER())).removed).toEqual(["a/node_modules"]);
+  expect(lstatSync(join(data, "scratch/t1/a")).mode & 0o777).toBe(0o555);
+  chmodSync(join(data, "scratch/t1/a"), 0o755);
+  if (process.platform === "darwin") {
+    put("scratch/t2/a/node_modules/x.js");
+    Bun.spawnSync(["chflags", "uchg", join(data, "scratch/t2/a/node_modules/x.js")]);
+    expect(await tidyScratch(data, "t2", undefined, LATER())).toMatchObject({ removed: ["a/node_modules"], live: 1 });
+    expect(readdirSync(join(data, "scratch/t2"))).toEqual(["a"]); // no marker
+    expect((await tidyScratch(data, "t2", undefined, LATER())).live).toBe(1);
+    Bun.spawnSync(["chflags", "-R", "nouchg", join(data, "scratch")]);
+    expect((await tidyScratch(data, "t2", undefined, LATER())).live).toBeUndefined();
+    expect(readdirSync(join(data, "scratch/.going"))).toEqual([]);
+  }
+  end();
 });
