@@ -391,9 +391,10 @@ const PR = (failed: string[], more: object = {}) => [{ pr: "lin/shop#12", url: "
 
 function stand(cards: C[], links: Record<string, string> = {}, o: Partial<ThingLinks> & { keeps?: object[]; asks?: object[]; away?: Record<string, object>; left?: string[]; theirs?: string[]; said?: Record<string, { what: string; person?: true }>; sentences?: string[][] } = {}, waits: Record<string, object> = {}) {
   const full = cards.map(card);
-  const truth = onHandTruth({ now: NOW, day: DAY, tasks: full, ...(o.keeps ? { keeps: o.keeps as never } : {}), ...(o.asks ? { asks: o.asks as never } : {}) });
+  const owed = (id: string) => (o.theirs?.includes(id) && !o.left?.includes(id) ? "the header they like" : undefined);
+  const truth = onHandTruth({ now: NOW, day: DAY, tasks: full, owedOf: owed, ...(o.keeps ? { keeps: o.keeps as never } : {}), ...(o.asks ? { asks: o.asks as never } : {}) });
   const l = { about: () => [] as string[], of: (id: string) => links[id] ?? id, mainOf: (id: string) => (id.startsWith("auto:") ? undefined : id), openedAt: (id: string) => full.find((c) => c.taskId === id)?.openedAt, auto: (id: string) => (id.startsWith("k") ? { title: `Auto ${id}` } : undefined), followed: () => undefined, apart: () => false, via: () => undefined, ...o };
-  return thingsOf({ links: l, tasks: full.map((c) => ({ ...c, truth: truthOf({ now: NOW, card: c, ...(waits[c.taskId] ? { waiter: waits[c.taskId] as never } : {}) }) })), truth, day: DAY, card: (id) => o.away?.[id] as never, aside: (id) => !!o.left?.includes(id), theirs: (id) => !!o.theirs?.includes(id), say: (w) => o.said?.[w], asks: () => o.sentences });
+  return thingsOf({ links: l, tasks: full.map((c) => ({ ...c, truth: truthOf({ now: NOW, card: c, ...(owed(c.taskId) ? { owed: owed(c.taskId)! } : {}), ...(waits[c.taskId] ? { waiter: waits[c.taskId] as never } : {}) }) })), truth, day: DAY, card: (id) => o.away?.[id] as never, aside: (id) => !!o.left?.includes(id), say: (w) => o.said?.[w], asks: () => o.sentences });
 }
 const only = (t: { list: ThingView[] }) => (expect(t.list).toHaveLength(1), t.list[0]!);
 const UNDER = { r: "site", t: "site", a: "site" };
@@ -402,7 +403,7 @@ describe("D1259: how a thing stands", () => {
   test("a question of any part is the thing's, with its card; the first to ask first, all of them there", () => {
     const got = stand([{ taskId: "site" }, { taskId: "r", ...ASKS, pendingDecisionId: "d1", updatedAt: new Date(NOW - 120_000).toISOString() }, { taskId: "t", ...ASKS, updatedAt: new Date(NOW - 500_000).toISOString() }], UNDER);
     expect(only(got)).toMatchObject({ id: "site", main: "site", state: "needs_you", asks: [{ taskId: "t" }, { taskId: "r", decisionId: "d1" }], now: ["site"] });
-    expect(got.counts).toEqual({ needs_you: 1, working: 0, waiting: 0, failed: 0, done_today: 0 });
+    expect(got.counts).toEqual({ needs_you: 2, working: 0, waiting: 0, failed: 0, done_today: 0 });
   });
 
   test("done with a check open is not done", () => {

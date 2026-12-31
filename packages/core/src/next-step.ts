@@ -132,8 +132,8 @@ export interface NextSteps {
   readsDone(taskId: string): boolean;
   /** D1259: they said to leave what it waits for from them, and nothing since. */
   aside(taskId: string): boolean;
-  /** D1259: what it waits for is theirs, by its report or its wait, and nothing of it is in front of them. Once that was read again with the whole record, the reading decides. */
-  theirs(taskId: string): boolean;
+  /** D1259: what it waits for, in words, while that is theirs by its report or its wait, nothing of it is in front of them and they didn't say to leave it. Once that was read again with the whole record, the reading decides. */
+  theirs(taskId: string): string | undefined;
   /** Every step left is another's, and news Ducter watches for will say it came: its own timer adds nothing. */
   waitsElsewhere(taskId: string): boolean;
   /** D1260: it has a next step for that pull request that comes by itself: its own, just told to take it, or another's, whose coming Ducter watches for. */
@@ -769,9 +769,10 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       return r.steps.length > 0 && watched(taskId, r);
     },
     theirs(taskId) {
-      if (!awaitsOf(taskId)) return false;
+      const what = awaitsOf(taskId);
+      if (!what || (asides.has(taskId) && asides.get(taskId) === lastWord(taskId))) return undefined;
       const l = reads.get(taskId);
-      return !l || l.key !== keyOf(taskId) || (!l.read.aside && settled(taskId, l.read).steps.some((s) => s.who === "person"));
+      return !l || l.key !== keyOf(taskId) || (!l.read.aside && settled(taskId, l.read).steps.some((s) => s.who === "person")) ? what : undefined;
     },
     comes(taskId, pr) {
       const l = reads.get(taskId);
