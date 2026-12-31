@@ -185,9 +185,9 @@ interface Entry {
 export const wakesTask = (w: Pick<Bodies["waiter"], "taskId" | "wakes" | "routineId" | "check" | "event" | "watch" | "judge" | "kind">, taskId?: string): boolean =>
   !!w.taskId && (!taskId || w.taskId === taskId) && !w.routineId && (kindOf(w) !== "timer" || w.wakes === "task");
 
-/** What a task's card says it waits for: its own wait, or else a reminder about it, unless they left it stopped (nothing of its own comes then). */
-export const waitShown = <W extends Parameters<typeof wakesTask>[0] & { state: string }>(ws: readonly W[], taskId: string, left: () => boolean): W | undefined => {
-  const armed = ws.filter((w) => w.state === "armed" && w.taskId === taskId);
+/** What a task's card says it waits for: its own newest wait, or else a reminder about it, unless they left it stopped (nothing of its own comes then). An older one may stand from work that is behind it. */
+export const waitShown = <W extends Parameters<typeof wakesTask>[0] & { state: string; armedAt?: string }>(ws: readonly W[], taskId: string, left: () => boolean): W | undefined => {
+  const armed = ws.filter((w) => w.state === "armed" && w.taskId === taskId).sort((a, b) => (b.armedAt ?? "").localeCompare(a.armedAt ?? ""));
   return armed.find((w) => wakesTask(w)) ?? (armed.length && !left() ? armed[0] : undefined);
 };
 

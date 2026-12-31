@@ -133,7 +133,7 @@ export interface WsData {
 // D988: a checkpoint changes what an Auto's round at work says it is doing now.
 /** D1159: the way on from a task put down. */
 const PUT_BACK: RefusalWay[] = [{ do: "act", action: "undrop" }];
-const ON_HAND_KINDS = new Set<string>([...PROJECTED_KINDS, "phone_call", "checkpoint", "next_step"]);
+const ON_HAND_KINDS = new Set<string>([...PROJECTED_KINDS, "phone_call", "checkpoint", "thing_link", "next_step", "wait_said"]);
 /** D284: frames longer than this go gzipped to a client that asked (hello.gzip). */
 const GZIP_MIN = 16 * 1024;
 const REDACTED = new Set<string>(["events", "channel_history", "task_history", "task_index", "on_hand", "on_hand_change", "task_new_result", "action_result"]);
@@ -296,6 +296,8 @@ export interface WsDeps {
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
+  /** D1259: the Tasks page came in front of the person or left, and a task put on its own. */
+  things?: { look(who: object, on: boolean): void; apart(taskId: string, on: boolean): boolean };
   taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again" | "rest", id?: string): boolean | Promise<boolean>; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
@@ -3946,6 +3948,12 @@ export function createWsHandler(deps: WsDeps) {
         sendList(ws);
         return;
       }
+      case "things_look":
+        if (typeof f.on === "boolean" && ws.data.client !== "cli") deps.things?.look(ws, f.on);
+        return;
+      case "thing_apart":
+        if (typeof f.taskId === "string" && typeof f.on === "boolean") deps.things?.apart(f.taskId, f.on);
+        return;
       case "task_list_act": {
         const op = (["off", "on", "good", "again", "rest"] as const).find((x) => x === f.op);
         if (!op || typeof f.taskId !== "string") return;
@@ -4334,6 +4342,7 @@ export function createWsHandler(deps: WsDeps) {
       },
       close(ws: ServerWebSocket<WsData>, code?: number, reason?: string) {
         sockets.delete(ws);
+        deps.things?.look(ws, false);
         if (ws.data.device) clientLine(`${deviceName(ws)}${ws.data.client ? ` (${ws.data.client})` : ""}: closed (${code ?? "?"}${reason ? ` ${reason.slice(0, 60)}` : ""}) after ${ws.data.openedAt ? spanText(Date.now() - ws.data.openedAt) : "?"}`);
         if (ws.data.sink) void deps.browser?.live.drop(ws.data.sink);
         if (ws.data.phoneSink) void deps.ownPhone?.drop(ws.data.phoneSink);

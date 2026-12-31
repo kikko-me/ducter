@@ -11,6 +11,8 @@
 // task told to wait for the person stays here until the answer is delivered to that task: the line
 // is derived from the question's own fact, not from a partner's word that it resumed (task_send
 // delivers, and only then does the next turn's state leave this one).
+import { harnessName } from "@ducter/protocol/src/harnesses.ts";
+import { bareWait } from "@ducter/protocol/src/short.ts";
 import type { CheckSpec, KeepItem, TaskCard, TaskTruth, TruthItem, TruthState, TruthWait, WaiterView } from "@ducter/protocol";
 import { prGoesOn, prSaid, type PrSaid } from "@ducter/protocol/src/pr-state.ts";
 import { DEFAULT_EVERY_MS } from "@ducter/protocol/src/checks.ts";
@@ -52,6 +54,7 @@ const W = {
     ownRun: "它等的程序还在跑，等{what}",
     ownRunLong: "它等的程序还在跑，已经等了 {n} 小时，等{what}",
     genericWait: "在等它自己回来。",
+    what: { checks: "检查跑完", review: "评审", open: "PR 的新进展", bridge: "{who} 回话", limit: "{agent} 的额度恢复" },
     nextRound: "下一轮会接着看。",
     paused: "暂停了，恢复后接着看。",
     terminal: "在你的终端里。",
@@ -97,6 +100,7 @@ const W = {
     ownRun: "The program it waits for is still running, until {what}",
     ownRunLong: "The program it waits for is still running after {n} hours, until {what}",
     genericWait: "Waiting for it to come back by itself.",
+    what: { checks: "the checks to finish", review: "a review", open: "news of its PR", bridge: "{who} to answer", limit: "{agent}'s limit to reset" },
     nextRound: "The next round will look again.",
     paused: "Paused. It goes on once you resume it.",
     terminal: "It's in your terminal.",
@@ -158,6 +162,16 @@ function prLine(said: PrSaid, ref: string, lang: LangTag): string {
     default:
       return fill(w.pr.open, { pr });
   }
+}
+
+/** D1259: checks still running, as a thing to wait for, in the task's own language. */
+export const checksEnd = (card: Pick<TaskCard, "title" | "lastReport">): string => words(W, langOf(card)).what.checks;
+
+/** D1259: a pull request's phase as a thing to wait for, or as it stands. */
+function prWait(said: PrSaid, ref: string, lang: LangTag): Pick<TruthWait, "what" | "whole" | "pr"> {
+  const w = words(W, lang).what;
+  const key = said.phase === "checks" || said.phase === "review" ? said.phase : ["failing", "changes", "conflict", "draft", "ready"].includes(said.phase) ? undefined : ("open" as const);
+  return key ? { what: w[key], pr: ref } : { whole: true };
 }
 
 /** A bare choice with no object is the old template D647 removed. */
@@ -259,7 +273,7 @@ export function truthOf(i: TruthInput): TaskTruth {
   }
 
   // 2b. D1161: the person has it in their own terminal: not done, not stopped, and it asks nothing.
-  if (card.terminal) return { state: "waiting", wait: { name: w.terminal }, since: card.terminal.at };
+  if (card.terminal) return { state: "waiting", wait: { name: w.terminal, whole: true }, since: card.terminal.at };
 
   // 2c. D1164: it kept stopping and the person left it stopped: a rest, never asked about again by itself.
   if (leftStopped(card, i.away)) return { state: "stopped", left: true, since };
@@ -273,7 +287,7 @@ export function truthOf(i: TruthInput): TaskTruth {
       const line = (asked?.state === "stopped" ? refusalSaid(asked.refusal, lang) : asked && fill(w.merges, { pr: prShort(pr.pr.pr) })) || prLine(pr.said, pr.pr.pr, lang);
       return pr.stands === "needs"
         ? { state: "needs_you", needs: "ready", waitsFor: line, since }
-        : { state: "waiting", wait: { name: line }, since };
+        : { state: "waiting", wait: { name: line, ...(asked ? { whole: true as const } : prWait(pr.said, pr.pr.pr, lang)) }, since };
     }
     return { state: "done", since };
   }
@@ -300,38 +314,38 @@ export function truthOf(i: TruthInput): TaskTruth {
   if (card.acting) return { state: "working", since };
 
   // 5b'. D1153: its rounds are paused: a person's pause is theirs, never a stop that asks.
-  if (card.rounds?.paused && card.attention !== "needs_you") return { state: "waiting", wait: { name: w.paused }, since };
+  if (card.rounds?.paused && card.attention !== "needs_you") return { state: "waiting", wait: { name: w.paused, whole: true }, since };
 
   // 5b. A task in rounds between rounds: the next round is the named thing that comes back.
   if (i.keepItem?.at === "rest" || card.rounds?.nextAt) {
-    return { state: "waiting", wait: { name: w.nextRound, ...(card.rounds?.nextAt ? { back: card.rounds.nextAt } : {}) }, since };
+    return { state: "waiting", wait: { name: w.nextRound, ...(i.waiter?.reason && !i.waiter.limit ? { says: String(i.waiter.reason) } : {}), ...(card.rounds?.nextAt ? { back: card.rounds.nextAt } : {}) }, since };
   }
 
   // 6. A named wait that comes back by itself.
   const bridgeWho = i.bridge?.who?.trim();
-  if (bridgeWho || i.bridge) return { state: "waiting", wait: { name: fill(w.bridge, { who: bridgeWho || "agent" }) }, since };
+  if (bridgeWho || i.bridge) return { state: "waiting", wait: { name: fill(w.bridge, { who: bridgeWho || "agent" }), ...(bridgeWho ? { what: fill(w.what.bridge, { who: bridgeWho }) } : { long: true as const }) }, since };
   const reason = String(card.reason ?? "");
-  if (reason.startsWith("device:asleep:")) return { state: "waiting", wait: { name: w.asleep }, since };
+  if (reason.startsWith("device:asleep:")) return { state: "waiting", wait: { name: w.asleep, whole: true }, since };
   // D1165: its last session won't end. For a while that passes by itself; after it, the person can end it there.
   if (reason.startsWith("device:closing:")) {
     const on = reason.slice("device:closing:".length);
     const device = on === "local" ? w.home : on;
     const quiet = i.now - Date.parse(card.updatedAt || card.openedAt);
     if (Number.isFinite(quiet) && quiet >= DEVICE_AFTER_MS) return { state: "needs_you", needs: "stopped", waitsFor: fill(w.closingLong, { device }), since };
-    return { state: "waiting", wait: { name: fill(w.closing, { device }) }, since };
+    return { state: "waiting", wait: { name: fill(w.closing, { device }), whole: true }, since };
   }
   if (reason.startsWith("device:unreachable:")) {
     const device = reason.slice("device:unreachable:".length) || "";
     const quiet = i.now - Date.parse(card.updatedAt || card.openedAt);
     if (Number.isFinite(quiet) && quiet >= DEVICE_AFTER_MS) return { state: "needs_you", needs: "blind", waitsFor: fill(w.awayFix, { device }), since };
-    return { state: "waiting", wait: { name: fill(w.away, { device }) }, since };
+    return { state: "waiting", wait: { name: fill(w.away, { device }), whole: true }, since };
   }
   // D1230: that computer's browser can't start, and only the person can mend it: theirs at once.
   if (reason.startsWith("browser:mend:")) return { state: "needs_you", needs: "stopped", waitsFor: fill(w.browser, { device: reason.slice("browser:mend:".length) }), since };
   if (i.waiter) {
     const limit = i.waiter.limit as { harness?: string } | undefined;
-    if (limit?.harness) return { state: "waiting", wait: { name: fill(w.limit, { agent: limit.harness }) }, since };
-    const named = String(i.waiter.reason ?? "").trim();
+    if (limit?.harness) return { state: "waiting", wait: { name: fill(w.limit, { agent: limit.harness }), what: fill(w.what.limit, { agent: harnessName(limit.harness) }), ...((at) => (at ? { back: at } : {}))(i.waiter.at) }, since };
+    const named = bareWait(String(i.waiter.reason ?? ""));
     const back = i.waiter.nextLookAt ?? i.waiter.at;
     // D1214: a program on its own computer, its tests or a build, just seen still going: that is work, never a stop.
     // Who started it isn't known, so it is said only as what the task waits for.
@@ -340,8 +354,8 @@ export function truthOf(i: TruthInput): TaskTruth {
       return { state: "working", wait: { name: fill(n ? w.ownRunLong : w.ownRun, { what: named, n: String(n) }), back }, since };
     }
     // D1270: the time is in the words, so it isn't said again beside them.
-    if (named && i.waiter.github?.said) return { state: "waiting", wait: { name: fill(w.github, { what: named.replace(/[。.]$/, ""), at: i.waiter.github.said }) }, since };
-    if (named) return { state: "waiting", wait: { name: fill(w.timer, { what: named }), back }, since };
+    if (named && i.waiter.github?.said) return { state: "waiting", wait: { name: fill(w.github, { what: named.replace(/[。.]$/, ""), at: i.waiter.github.said }), says: String(i.waiter.reason) }, since };
+    if (named) return { state: "waiting", wait: { name: fill(w.timer, { what: named }), says: String(i.waiter.reason), back, ...(i.waiter.nextLookAt ? { look: true as const } : {}) }, since };
     return { state: "waiting", wait: { name: w.genericWait }, since };
   }
 
@@ -352,7 +366,7 @@ export function truthOf(i: TruthInput): TaskTruth {
     const quiet = i.now - Date.parse(blind.since);
     const device = blind.device || blind.home || "";
     const fix = blind.home ? fill(w.blindFix, { device, home: blind.home }) : w.blindNoHome;
-    const wait = { name: fill(w.blind, { device }), blind: true, fix } satisfies TruthWait;
+    const wait = { name: fill(w.blind, { device }), blind: true, whole: true, fix } satisfies TruthWait;
     if (Number.isFinite(quiet) && quiet >= BLIND_AFTER_MS) return { state: "needs_you", needs: "blind", waitsFor: `${wait.name} ${fix}`.trim(), wait, since };
     return { state: "waiting", wait, since };
   }
@@ -436,7 +450,7 @@ interface OnHandTruthLite {
 }
 
 /** A task counts today by the same rule every surface uses (D310): done on the person's local day. */
-function doneToday(at: string | undefined, day: string): boolean {
+export function doneToday(at: string | undefined, day: string): boolean {
   if (!at) return true;
   const d = new Date(at);
   if (Number.isNaN(d.getTime())) return true;

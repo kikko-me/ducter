@@ -42,6 +42,14 @@ describe("D661: one state per task, derived once", () => {
     expect(item).toBeTruthy();
   });
 
+  test("D1259: a wait says the bare thing, or that its line is how it stands", () => {
+    const waiter = (reason: string) => ({ reason, nextLookAt: new Date(now + 5 * 60_000).toISOString(), at: new Date(now + 5 * 60_000).toISOString(), check: {} as never });
+    expect(truthOf({ now, card: TM, waiter: waiter("#11230 的 CI。") }).wait).toMatchObject({ says: "#11230 的 CI。" });
+    const paused = truthOf({ now, card: { ...TM, attention: "blocked", residency: "parked", rounds: { paused: true } } as never });
+    expect(paused.wait).toMatchObject({ whole: true });
+    expect(paused.wait?.what).toBeUndefined();
+  });
+
   test("4rg2ebi7's GitHub read was blind for hours: needs_you with its fix", () => {
     const t = truthOf({ now, card: PR, keepItem: KEEPS[1]!.items[0]! });
     expect(t.state).toBe("needs_you");
