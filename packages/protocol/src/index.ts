@@ -4591,8 +4591,8 @@ export interface MemView {
   check?: MemCheck;
   /** D566: the files kept in the person's Mem, by media id (every version Ducter saved), the newest 500. */
   files?: Record<string, MemFileSaved>;
-  /** D566: the last file the Settings default didn't keep, and why (said once under its row; gone after the next one is kept). */
-  fileTrouble?: { name: string; why: MemFileWhy; message?: string; at: string };
+  /** D566: the last file the Settings default didn't keep, and why (said once under its row; gone after the next one is kept). D1264: or what waits for Mem, or waited 30 days and never went. */
+  fileTrouble?: MemFileTrouble;
   /** D803: where files kept in Mem go from now on (Settings › Memory), once a file is in play. */
   filesPlace?: MemFilesPlace;
   /**
@@ -4646,6 +4646,19 @@ export interface MemFileSaved {
  * only on demand behind 原话 / Its words (D572), never as the line itself.
  */
 export type MemFileWhy = "off" | "missing" | "signed_out" | "unreachable" | "secret" | "gone" | "refused" | "no_space" | "shared_space";
+/**
+ * The Settings default's one line about a file that isn't in Mem. D1264: `state` "waits" (kept here, goes
+ * when Mem answers) or "ended" (waited 30 days and never went), with every such file in `names`; a client
+ * without it reads name and why, as before.
+ */
+export interface MemFileTrouble {
+  name: string;
+  why: MemFileWhy;
+  message?: string;
+  at: string;
+  state?: "waits" | "ended";
+  names?: string[];
+}
 
 /**
  * D575: shared_space, not a failure but a question asked once: the only place Mem's own write target
@@ -4696,13 +4709,23 @@ export interface MemCheck {
 /**
  * D375: what Nowledge Mem's own `nmem doctor` says is wrong on a computer, the one thing worth
  * saying, in order of what blocks most. old: this nmem has no doctor (too old to tell); unreachable:
- * Mem is set up there but doesn't answer; signed_out: it answers, the sign-in doesn't work (fresh:
+ * Mem is set up there but nothing answers (DNS, refused, a timeout); trouble (D1264): Mem answered and
+ * said it is in trouble itself (a 5xx), so nothing is wrong on that computer; signed_out: it answers, the sign-in doesn't work (fresh:
  * never signed in there); plugin: signed in, these agents (harness ids) aren't connected to it.
  * No issue: all well. Read-only, cached; never a detail line (the credential line carries a key's tail).
  */
-export type MemHealthIssue = "old" | "unreachable" | "signed_out" | "plugin";
+export type MemHealthIssue = "old" | "unreachable" | "trouble" | "signed_out" | "plugin";
 export interface MemHealth {
   issue?: MemHealthIssue;
+  /** D1264, trouble on the home: since when (ISO); lasting: long enough to say on Overview; finds: a real search answered during it, lately. */
+  since?: string;
+  lasting?: true;
+  finds?: true;
+  /**
+   * D1264, a lent computer's row only, beside `unreachable`: it is Mem that is in trouble. Sent so, and
+   * not as `trouble`, because an older client reads an issue it doesn't know there as "sign in".
+   */
+  mem?: true;
   fresh?: true;
   agents?: string[];
   checkedAt?: string; // ISO

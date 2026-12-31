@@ -703,7 +703,7 @@ with its fix. Candidates, rubric and diagnosis are D469's; what it leaves, on bo
 
 - **Settings opens on 概览 / Overview** (Mac: the rail's first tab, the home computer's clay; web: the head of the
   Settings list). **The brief**, On hand's form: the partner at 88 in its pose (flag, smiling, napping), one lead
-  (**都好好的，我在这儿。**, **有一处要你看一眼。**, **有 n 处要你看一眼。**, first run **还差一步，我就能想事情了。**), then
+  (**都好好的，我在这儿。**, **有一处要你看一眼。**, **有 n 处要你看一眼。**, first run **还差一步，我就能想事情了。**; over a line of trouble **我在这儿。**, out of reach of the home **连不上 {home}，正在重试**, D1264), then
   labelled lines in its voice, each opening its pane: **待你处理** (each need with the button to where its fix is),
   **运行在**, **想事情用**, **能看的**, **记得**, **也能找我**.
 - **What needs you, everywhere it is** (`setNeeds`, the web's twin): no agent to think with (Partner), a source

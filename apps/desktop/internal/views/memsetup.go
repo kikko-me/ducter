@@ -517,7 +517,10 @@ func (a *App) memSetup(c *ui.Context, key string, mailbox bool, intro func(), af
 	tone := sideMuted
 	switch v.Tone {
 	case "done":
-		tone = sideDone
+		// D1264: not in green right above "Nowledge Mem is having trouble".
+		if m := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), ""); m == nil || m.State != "trouble" {
+			tone = sideDone
+		}
 	case "bad":
 		tone = sideFailed
 	}
@@ -535,6 +538,7 @@ func (a *App) memSetup(c *ui.Context, key string, mailbox bool, intro func(), af
 			}
 		}
 		a.headRow(c, key, a.memTile(c, !v.Done), a.L.T("mem.group"), a.memWord(v.Head), tone, ctl)
+		a.memTroubleRow(c, key)
 		if intro != nil {
 			intro()
 		}
@@ -549,6 +553,20 @@ func (a *App) memSetup(c *ui.Context, key string, mailbox bool, intro func(), af
 			foot()
 		}
 	})
+}
+
+// memTroubleRow is Mem in trouble itself (D1264): one quiet row, what still works after it, nothing
+// to tap; gone on the next good answer. The web's MemTroubleRow.
+func (a *App) memTroubleRow(c *ui.Context, key string) {
+	v := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), "")
+	if v == nil || v.State != "trouble" {
+		return
+	}
+	line := a.memWord(v.Line)
+	if v.Facts != nil {
+		line = a.L.T("mem.health.trouble.two", line, a.memWord(*v.Facts))
+	}
+	a.tileRow(c, key+"-trouble", nil, a.memWord(v.Title), line, nil)
 }
 
 // memSetupSteps is the checklist: one setupStep per step, the next one's action under its words.

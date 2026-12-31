@@ -519,15 +519,19 @@ button with nine dots). A question from one also stands under **Needs you** in T
 
 ## Groups
 
-When you ask for one piece of work in several parts ("redo the sign-in page: first the form, then
-the SMS code, then the tests, one after another"), your partner opens a task for each part and keeps
-them together as a **group**: one card with the group's name, how far along it is ("1 of 3 done"),
-and the parts in order.
+One piece of work is one task, however large it is and however many steps you name ("redo the sign-in
+page: first the form, then the SMS code, then the tests"): it takes them in your order. If you would
+rather have separate tasks, or say who does what ("Codex writes the API, Claude the pages"), you get a
+task for each.
 
-Parts that work in the same folder run **one after another**: the next one waits **In line** and
-starts by itself when the one before it is done, carrying on from its work. Parts that don't share
-a folder run side by side.
+Tasks you want to see together go in a **group**: one card with the group's name, how far along it is
+("1 of 3 done"), and its tasks in order.
 
+A task that builds on another, or that you asked for after it, runs **one after another** with it: it
+waits **In line** in a group with that one and starts by itself when that one is done, carrying on from
+its work. Tasks that don't need each other run side by side.
+
+- Changed your mind about one that is waiting? Tell your partner: "start the pages now", or "forget the pages".
 - If a part needs you, its question is right inside the card.
 - If a part doesn't work out, the card says so and waits for you: **Try part 2 again**, **Skip it,
   do part 3**, or **Drop the rest**.

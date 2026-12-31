@@ -227,6 +227,14 @@ test("on by default, where Mem only offers a Space others read: nothing kept, no
   expect(t.mf.trouble()?.why).toBe("shared_space");
 });
 
+test("D1264: a server error is Mem away for now, so the file is tried again; a refusal is not", () => {
+  const why = (err: string) => whyOf({ code: 1, out: "", err }).why;
+  expect(why("error: /sources/upload returned 500: Error proxying request to container (ref 403)")).toBe("unreachable");
+  expect(why("error: /sources/upload returned 429: slow down")).toBe("unreachable");
+  expect(why("error: /sources/upload returned 422: not a file type")).toBe("refused");
+  expect(why("error: /sources/upload returned 401: unauthorized")).toBe("signed_out");
+});
+
 test("Mem unreachable: the default tries again by itself, kept across a restart, and at once when another save gets through", async () => {
   const timers: { fn: () => void; ms: number; live: boolean }[] = [];
   const later = (fn: () => void, ms: number) => {
@@ -279,6 +287,63 @@ test("Mem unreachable: the default tries again by itself, kept across a restart,
   expect(r.mem().docs.map((d) => d.name).sort()).toEqual(["q4-plan.md", "tap.md"]);
   again.stop();
   expect(timers.some((t) => t.live)).toBe(false);
+});
+
+// D1264: an outage of most of a day outlasted the five tries, and the files were let go without a word.
+test("Mem in trouble for weeks: what waits is kept 30 days, asked for seldom, then named once", async () => {
+  const s = seed();
+  let t = Date.parse("2026-12-01T00:00:00Z");
+  let down = true;
+  let asked = 0;
+  const uploads: string[] = [];
+  const timers: { fn: () => void; at: number; live: boolean }[] = [];
+  const mf = createMemFiles({
+    dataDir: s.t.dir, log: s.log, media: s.media, memory: () => true, autoOn: () => true, autoChosen: () => false, memState: () => "connected",
+    identity: () => ({ agentId: "ducter", space: "Work" }), taskTitle: () => undefined, changed: () => {}, now: () => t,
+    later: (fn, ms) => {
+      const x = { fn, at: t + ms, live: true };
+      timers.push(x);
+      return () => (x.live = false);
+    },
+    run: async (argv) => {
+      asked++;
+      if (argv.includes("add")) uploads.push(argv.join(" "));
+      return down ? { code: 1, out: "", err: "error: /sources returned 500: Error proxying request" } : { code: 1, out: "", err: "error: /sources returned 413: too big" };
+    },
+  });
+  const step = async () => {
+    const x = timers.filter((y) => y.live).sort((a, b) => a.at - b.at)[0]!;
+    x.live = false;
+    t = Math.max(t, x.at);
+    const before = asked;
+    x.fn();
+    await until(() => timers.some((y) => y.live) || !mf.trouble() || mf.trouble()?.state === "ended");
+    return asked - before;
+  };
+  const names = ["a.md", "b.md", "c.md", "d.md", "e.md"];
+  doneReport(s, names.map((n) => s.put(n, `# ${n}`)));
+  await until(() => mf.trouble()?.names?.length === 5);
+  expect(mf.trouble()).toMatchObject({ state: "waits", why: "unreachable" });
+  const start = t;
+  let looks = 0;
+  let most = 0;
+  while (mf.trouble()?.state === "waits" && looks < 400) {
+    const n = await step();
+    looks++;
+    if (looks > 1) most = Math.max(most, n);
+  }
+  // Every one of them still waited past the old 8.6 hours, to the end of the 30 days.
+  expect((t - start) / 86_400_000).toBeGreaterThanOrEqual(30);
+  expect((t - start) / 86_400_000).toBeLessThan(31);
+  expect(mf.trouble()).toMatchObject({ state: "ended" });
+  expect([...mf.trouble()!.names!].sort()).toEqual(names);
+  // Seldom, and never the whole pile at a Mem that is down.
+  expect(looks).toBeLessThan(140);
+  expect(most).toBeLessThanOrEqual(6);
+  // Said for a week, then no more; nothing is left waiting.
+  t += 8 * 86_400_000;
+  expect(mf.trouble()).toBeUndefined();
+  mf.stop();
 });
 
 test("Mem's answers, read: add and update shapes, the stale refusal, the reasons", () => {

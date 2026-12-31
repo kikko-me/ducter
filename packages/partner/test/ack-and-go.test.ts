@@ -40,7 +40,8 @@ function setup(script: Script, opts: Partial<Parameters<typeof createPartner>[2]
 test("the task starts from the call's head, before its brief; the ack ends the waiting line", async () => {
   let result: any;
   let openedBeforeCall = false;
-  const { fc, fr, partner, user, early, acts } = setup(async (_i, s) => {
+  const { fc, fr, partner, user, early, acts } = setup(async (i, s) => {
+    if (i.includes("so it wasn't shown")) return s.say("OK"), s.end(); // D1250: asked once what of it was owed
     s.say("好，我去看看 foo 里那个不稳定的测试，弄清楚了告诉你。");
     s.emit({ role: "tool", tool: { name: T }, raw: { kind: "tool_call_started", callId: "c1" } });
     s.emit({ role: "tool", tool: { name: T, input: { title: "foo: 不稳定的测试" } }, raw: { kind: "tool_call_title", callId: "c1" } });
@@ -337,4 +338,35 @@ test("a review says whose work it is about; a task nobody has is no link", async
   user("复审一下，再实测一下");
   await partner.idle();
   expect(fr.opened.map((o: any) => [o.name, o.checks])).toEqual([[undefined, { task: "w1", as: "review" }], ["草稿合并", undefined]]);
+});
+
+test("D1250: a task that follows another is never started from its call's head: named before the place, or only in the whole call", async () => {
+  for (const inHead of [true, false]) {
+    let result: any, other: any;
+    const { fc, partner, user, early } = setup(async (_i, s) => {
+      s.say("先接口，再页面。");
+      const place = { kind: "repo", repoPath: "~/dev/foo" };
+      s.emit({ role: "tool", tool: { name: T }, raw: { kind: "tool_call_started", callId: "c1" } });
+      s.emit({ role: "tool", tool: { name: T, input: { title: "foo: 页面", place, ...(inHead ? { after: "接口" } : {}) } }, raw: { kind: "tool_call_head", callId: "c1" } });
+      await Bun.sleep(5);
+      s.emit({ role: "tool", tool: { name: T, input: { title: "foo: 文档", place } }, raw: { kind: "tool_call_head", callId: "c2" } });
+      await Bun.sleep(5);
+      result = await fc.callTool("task_open", { title: "foo: 页面", place, brief: "b", after: "接口" });
+      other = await fc.callTool("task_open", { title: "foo: 文档", place, brief: "docs" });
+      s.end();
+    });
+    const api = { taskId: "api1", persona: "p1", title: "接口", project: "", place: { kind: "none" }, harness: "codex", attention: "working", residency: "hot", openedAt: "", updatedAt: "" } as unknown as TaskCard;
+    fc.cards.set("api1", api);
+    const held: string[] = [];
+    (fc.core as any).taskGroups = { list: () => [], held: () => [], named: () => undefined, of: () => undefined, apart: () => undefined, follow: (_p: string, after: string, i: any) => (held.push(`${i.title} after ${after}`), { held: true, key: "h1", after: "接口", branch: false }) };
+    user("foo 的页面等接口好了再做");
+    await partner.idle();
+    await Bun.sleep(5);
+    expect(result).toMatchObject({ ok: true, held: true });
+    expect(held).toEqual(["foo: 页面 after api1"]);
+    expect(early.map((e) => e.input.title)).toEqual(inHead ? ["foo: 文档"] : ["foo: 页面", "foo: 文档"]);
+    if (!inHead) expect(early[0]!.rejected).toBeDefined(); // the card made from the head goes: nothing runs before its turn
+    expect(early.at(-1)!.brief).toContain("docs"); // and another task's early start is still its own
+    expect(other.taskId).toBe(`e${early.length}`);
+  }
 });
