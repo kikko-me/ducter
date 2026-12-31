@@ -40,6 +40,7 @@ const KINDS = new Set<string>([
   "phone_call", "pieces", "pr_merge", "read_receipt", "report", "routine", "routine_run", "source_seen", "source_write", "straight",
   "subject_card", "task_bound", "task_held", "task_loop", "task_named", "task_open", "task_owner", "task_state", "task_talk", "thing_link", "until",
   "until_try", "user_msg", "waiter", "waiter_look",
+  "wait_said", // the first screen says each wait in these few words; one short event per wording, ever
 ]);
 
 Error.stackTraceLimit = 40; // whether a read came from the app's first screen is further up than ten frames
