@@ -514,7 +514,7 @@ export function ChangesPage({ task }: { task: Task }) {
         {since && <span class="grow" />}
         {since && <span class="wb-base">{lookedAt(look!.at)}</span>}
         {!since && <button type="button" class="wb-all" aria-expanded={list} onClick={() => setList(!list)}>
-          {t("wb.changes.files", c.files.length + c.more)}
+          {c.files.length + c.more === 1 ? t("wb.changes.files.one") : t("wb.changes.files", c.files.length + c.more)}
           <Chev open={list} />
         </button>}
         {!since && !(phone && look) && <Counts c={sumOf(c.files)} />}

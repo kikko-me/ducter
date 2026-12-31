@@ -64,6 +64,7 @@ type draftsSnap struct {
 	partners map[string]composeDraft
 	tasks    map[string]string
 	lines    map[string][]protocol.LineQuote
+	edits    map[string][]hints.KeptEdit // D1285
 }
 
 // draftKeep is what was last seen and kept.
@@ -97,7 +98,7 @@ func held(text string, qs []quoteDraft, r *replyTo) composeDraft {
 // snapDrafts reads every composer: the shown partner's, the partners held
 // aside, the ones kept and not shown yet, and every task's.
 func (a *App) snapDrafts() draftsSnap {
-	s := draftsSnap{partners: map[string]composeDraft{}, tasks: map[string]string{}, lines: map[string][]protocol.LineQuote{}}
+	s := draftsSnap{partners: map[string]composeDraft{}, tasks: map[string]string{}, lines: map[string][]protocol.LineQuote{}, edits: a.keptEdits()}
 	for id, c := range a.dk.away {
 		s.partners[id] = c
 	}
@@ -151,7 +152,13 @@ func diffDrafts(was, now draftsSnap) (changed, lost bool) {
 		}
 		changed = changed || !slices.Equal(now.lines[id], qs)
 	}
-	return changed || len(now.partners) != len(was.partners) || len(now.tasks) != len(was.tasks) || len(now.lines) != len(was.lines), false
+	for id, es := range was.edits {
+		if len(now.edits[id]) < len(es) {
+			return true, true
+		}
+		changed = changed || !slices.Equal(now.edits[id], es)
+	}
+	return changed || len(now.edits) != len(was.edits) || len(now.partners) != len(was.partners) || len(now.tasks) != len(was.tasks) || len(now.lines) != len(was.lines), false
 }
 
 // keepDraftsFrame watches the composers each frame and writes what changed.
@@ -257,6 +264,14 @@ func (a *App) writeDrafts() {
 		}
 		d.Lines[id] = k
 	}
+	d.Edits = map[string][]hints.KeptEdit{}
+	for id, es := range a.dk.last.edits {
+		for _, e := range es {
+			if !LooksSecret(e.Before) && !LooksSecret(e.Text) {
+				d.Edits[id] = append(d.Edits[id], e)
+			}
+		}
+	}
 	_ = hints.WriteDrafts(a.DraftsDir, d)
 }
 
@@ -309,6 +324,7 @@ func (a *App) RestoreDrafts() {
 			a.dk.at["l:"+id] = at
 		}
 	}
+	a.bringEdits(d.Edits)
 	a.dk.last, a.dk.seen = a.snapDrafts(), true
 }
 

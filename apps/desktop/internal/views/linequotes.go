@@ -112,6 +112,15 @@ func (a *App) removeLineQuote(id string, i int) {
 	a.setLineQuotes(id, append(list[:i:i], list[i+1:]...))
 }
 
+func (a *App) dropLineQuote(id string, q *lineDraft) {
+	for i, x := range a.lines.by[id] {
+		if x == q {
+			a.removeLineQuote(id, i)
+			return
+		}
+	}
+}
+
 // takeLineQuotes empties a task's quoted lines into the message being sent.
 func (a *App) takeLineQuotes(id string) []protocol.LineQuote {
 	var out []protocol.LineQuote
@@ -371,12 +380,26 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece
 		}
 		on = append(on, editor.DiffAnnotation{Side: side, Line: last, Height: h, Key: q.ID})
 	}
+	mine := a.editsOn(c, task, path, x)
+	for _, m := range mine {
+		if m.over {
+			on = append([]editor.DiffAnnotation{m.note}, on...) // right under its lines, a note after it
+		} else {
+			on = append(on, m.note)
+		}
+	}
 	d.Annotations = on
 	d.RenderAnnotation = func(c *ui.Context, an editor.DiffAnnotation) {
 		id, _ := an.Key.(string)
+		for _, m := range mine {
+			if m.note.Key == an.Key && !m.over {
+				m.draw(c)
+				return
+			}
+		}
 		if q := byID[id]; q != nil {
 			ui.Column(c.Key("line-note:"+id)).FillWidth().Height(an.Height).Justify(ui.Center).Padding(0, t.S3, 0, t.S2).Background(t.Surface).Children(func() {
-				a.lineNote(c, task, q, nums[id], t.Surface)
+				a.lineNote(c, task, q, nums[id], t.Surface, rows)
 			})
 		}
 	}
@@ -389,6 +412,11 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece
 			a.linePlus(c, top, h)
 		}
 		a.lineHere(c, pg, path, piece, x, box)
+		for _, m := range mine {
+			if m.over {
+				m.draw(c) // it stands in for its lines
+			}
+		}
 	})
 	a.linesHere(c, pg, path, piece, x, box)
 	// The numbers were pressed or dragged over: quoted once let go. The open
@@ -408,7 +436,9 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece
 	d.SetSelectedLines(openAt, hasOpen)
 	// The keyboard on a line (changeskeys.go), or the viewer's own caret.
 	if k := &pg.keys; box.Focused() && k.here.id == path && k.here.piece == piece && k.here.row >= 0 {
-		if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(ui.Shift, ui.KeyEnter) {
+		if c.Shortcut(0, ui.KeyE) {
+			a.openEdit(task, path, rows, k.here.from, k.here.row)
+		} else if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(ui.Shift, ui.KeyEnter) {
 			spans := lineSpans(d, rows)
 			r := editor.DiffLineRange{Side: spans[k.here.row].side, Start: spans[k.here.row].n, End: spans[k.here.row].n}
 			for i := min(k.here.from, k.here.row); i <= max(k.here.from, k.here.row); i++ {
@@ -440,7 +470,7 @@ func (a *App) lineNotesAway(c *ui.Context, task *store.Task, path string, rows [
 			continue
 		}
 		ui.Column(c.Key("line-away:"+q.ID)).Gap(t.S1).Margin(0, t.S3, t.S2, t.S3).Padding(t.S2, t.S3).Radius(t.RadiusMD).Background(t.SurfaceSunken).MinWidth(0).Children(func() {
-			a.lineNote(c, task, q, n+i+1, t.SurfaceSunken)
+			a.lineNote(c, task, q, n+i+1, t.SurfaceSunken, nil)
 			key := "lines.away"
 			if q.gone {
 				key = "lines.changed"
@@ -562,7 +592,7 @@ func firstWritten(s string) string {
 }
 
 // lineNote is one quote's note, where its lines are: written here, read here, taken off here.
-func (a *App) lineNote(c *ui.Context, task *store.Task, q *lineDraft, n int, ground ui.Color) {
+func (a *App) lineNote(c *ui.Context, task *store.Task, q *lineDraft, n int, ground ui.Color, rows []protocol.PatchLine) {
 	t := a.T
 	ui.Row(c.Key("line-note-row")).Gap(t.S2).AlignItems(ui.Center).MinWidth(0).FillWidth().Children(func() {
 		a.pointBead(c, "n", n)
@@ -601,13 +631,19 @@ func (a *App) lineNote(c *ui.Context, task *store.Task, q *lineDraft, n int, gro
 				a.lines.open, a.lines.focus = q.ID, true
 			}
 		}
-		if a.iconButtonTip(c, "line-x", a.L.T("quote.remove"), a.L.T("quote.remove"), 24, btnText, drawCrossSmall) {
-			for i, x := range a.lines.by[task.ID] {
-				if x == q {
-					a.removeLineQuote(task.ID, i)
-					break
+		// D1285: 直接改, where these lines are in the file to type in.
+		if a.lines.open == q.ID && q.Lines.Side == "new" && a.canEdit(task) {
+			if from, to := lineRow(rows, q.Lines.From), lineRow(rows, q.Lines.To); from >= 0 && to >= from {
+				if _, _, _, ok := editableRows(rows, from, to); ok && a.button(c, a.L.T("edit.open"), btnText, t.ControlSM, ground) {
+					if strings.TrimSpace(q.Note) == "" {
+						a.dropLineQuote(task.ID, q)
+					}
+					a.openEdit(task, q.Lines.Path, rows, from, to)
 				}
 			}
+		}
+		if a.iconButtonTip(c, "line-x", a.L.T("quote.remove"), a.L.T("quote.remove"), 24, btnText, drawCrossSmall) {
+			a.dropLineQuote(task.ID, q)
 		}
 	})
 }

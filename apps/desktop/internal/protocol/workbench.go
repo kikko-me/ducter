@@ -1,5 +1,7 @@
 package protocol
 
+import "encoding/json"
+
 // ---------- The opened task's workbench (D214) ----------
 // One request/answer frame pair, `wb` (packages/protocol/src/workbench.ts):
 // the task's changes, files, a file, and the pages it serves, read and
@@ -16,6 +18,8 @@ type WbRequest struct {
 	Visit string   `json:"visit,omitempty"`
 	Since string   `json:"since,omitempty"`
 	Files []WbSeen `json:"files,omitempty"`
+	// D1285: an edit in place; it goes in fields of its own (MarshalJSON).
+	Edit *WbEditReq `json:"-"`
 	// D220: a simulator's op (sims, sim_frame, sim_act).
 	Udid  string `json:"udid,omitempty"`
 	Edge  int    `json:"edge,omitempty"`
@@ -27,6 +31,61 @@ type WbRequest struct {
 	Job     string `json:"job,omitempty"`
 	Size    *int64 `json:"size,omitempty"`
 	Running *bool  `json:"running,omitempty"`
+}
+
+// WbEditReq is an edit in place (D1285), op edit, edit_look or edit_done: the
+// lines From..To of Was, the whole file as the person had it, become Text; nil
+// takes them out. As the "edit" ops of packages/protocol/src/workbench.ts.
+type WbEditReq struct {
+	Was      string
+	From, To int
+	Text     *string
+	ID       string
+	Undo     bool
+}
+
+// MarshalJSON writes an edit's own fields, an empty text and a null one apart.
+func (r WbRequest) MarshalJSON() ([]byte, error) {
+	type plain WbRequest
+	if r.Edit == nil {
+		return json.Marshal(plain(r))
+	}
+	if r.Op == "edit_done" {
+		return json.Marshal(map[string]any{"op": r.Op, "id": r.Edit.ID})
+	}
+	m := map[string]any{"op": r.Op, "path": r.Path, "was": r.Edit.Was, "from": r.Edit.From, "to": r.Edit.To, "text": r.Edit.Text}
+	if r.Edit.ID != "" {
+		m["id"] = r.Edit.ID
+	}
+	if r.Edit.Undo {
+		m["undo"] = true
+	}
+	return json.Marshal(m)
+}
+
+// Lines are lines of a file, nil when there are none, and Set when they were
+// said at all.
+type Lines struct {
+	Set  bool
+	Text *string
+}
+
+func (l *Lines) UnmarshalJSON(b []byte) error {
+	l.Set = true
+	return json.Unmarshal(b, &l.Text)
+}
+
+// WbEdit is a line the person wrote in the task's change themselves (D1285).
+// Now: the task wrote over it since; Out: a pull request is open without it.
+type WbEdit struct {
+	ID     string  `json:"id"`
+	Path   string  `json:"path"`
+	From   int     `json:"from"`
+	To     int     `json:"to"`
+	Text   *string `json:"text"`
+	Before *string `json:"before"`
+	Now    Lines   `json:"now"`
+	Out    bool    `json:"out,omitempty"`
 }
 
 // WbSim is a booted iOS Simulator on the task's computer (D220).
@@ -128,6 +187,18 @@ type WbAnswer struct {
 	Files []WbChange `json:"files,omitempty"`
 	Alike []WbAlike  `json:"alike,omitempty"`
 	Look  *WbLook    `json:"look,omitempty"`
+	// D1285: its computer takes an edit in place; what the person wrote in it
+	// themselves; and code of it after the task last said how it stands.
+	Editable  bool     `json:"editable,omitempty"`
+	Edits     []WbEdit `json:"edits,omitempty"`
+	Unchecked bool     `json:"unchecked,omitempty"`
+	// edit, edit_look: where the lines are now; Saved, else Now is what the
+	// task wrote on them and Yours the person's for the same place.
+	From  int   `json:"from,omitempty"`
+	To    int   `json:"to,omitempty"`
+	Saved bool  `json:"saved,omitempty"`
+	Now   Lines `json:"now"`
+	Yours Lines `json:"yours"`
 	// seen
 	Kept []string `json:"kept,omitempty"`
 	// diff; Since: against what they saw, not the base

@@ -36,15 +36,18 @@ export const boxIn = (taskId: string, path: string) => of(taskId).some((e) => e.
 /** Whether a line of this task's change can be typed in: its computer can, and the work isn't in already. */
 export const canEdit = (task: Task) => !!dataOf(task.id).changes?.editable && !task.acting && task.card?.integrated?.act !== "merge" && !["dropped", "superseded"].includes(attention(task));
 
+/** Asks now, or says at once that the home can't be reached: a save never waits unsaid for a link to come back. */
+const tell: typeof ask = (id, req) => (A.status === "connected" ? ask(id, req) : Promise.reject({ error: "home" }));
 const wrong = (e: unknown) => {
-  const x = e as { error?: WbError; message?: string };
+  const x = e as { error?: WbError | "home"; message?: string };
+  if (x.error === "home") return t("edit.err.home");
   if (x.error === "offline") return t("edit.err.offline");
   if (x.error === "failed" && x.message === "timeout") return t("edit.err.quiet");
   if (x.error && ["missing", "too_big", "binary", "busy"].includes(x.error)) return t(`edit.err.${x.error}`);
   return x.error === "unsupported" ? t("wb.err.unsupported") : t("edit.err.failed");
 };
 const read = async (task: Task, path: string) => {
-  const a = (await ask(task.id, { op: "read", path })) as Read;
+  const a = (await tell(task.id, { op: "read", path })) as Read;
   if (a.text === undefined) throw { error: a.tooBig ? "too_big" : "binary" };
   return a.text;
 };
@@ -57,7 +60,7 @@ const stillSeen = async (task: Task, path: string, version: string) => {
   const d = dataOf(task.id);
   if (!d.visit || d.keepsSeen === false) return;
   try {
-    const a = (await ask(task.id, { op: "seen", visit: d.visit, files: [{ path, version }] })) as Extract<WbAnswer, { op: "seen" }>;
+    const a = (await tell(task.id, { op: "seen", visit: d.visit, files: [{ path, version }] })) as Extract<WbAnswer, { op: "seen" }>;
     if (a.kept.includes(path)) d.saw.set(path, version), d.toldSeen.set(path, version);
   } catch {
     // Not kept: it is only shown to them once more.
@@ -83,7 +86,7 @@ export async function openEdit(task: Task, path: string, got: { from: number; to
   try {
     was = await read(task, path);
   } catch (e) {
-    return A.toast(t(`wb.err.${(e as { error?: WbError }).error ?? "generic"}`).replace("%s", ""));
+    return A.toast(t(`wb.err.${(e as { error?: string }).error?.replace("home", "offline") ?? "generic"}`).replace("%s", ""));
   }
   // The task wrote there a moment ago: what they pointed at isn't what is in the file.
   if (linesIn(was, got.from, got.to) !== got.text) {
@@ -116,7 +119,7 @@ async function save(task: Task, e: LineEdit, over?: LineEdit["clash"]) {
   A.changed();
   const had = sawIt(task, e.path);
   try {
-    const a = (await ask(task.id, over ? { op: "edit", path: e.path, was: over.text, from: over.from, to: over.to, text: over.yours, id: e.id } : { op: "edit", path: e.path, was: e.was!, from: e.from, to: e.to, text: newText(e), id: e.id })) as Edited;
+    const a = (await tell(task.id, over ? { op: "edit", path: e.path, was: over.text, from: over.from, to: over.to, text: over.yours, id: e.id } : { op: "edit", path: e.path, was: e.was!, from: e.from, to: e.to, text: newText(e), id: e.id })) as Edited;
     if (!a.saved) e.clash = { text: a.text, from: a.from, to: a.to, now: a.now ?? null, yours: a.yours ?? null };
     else {
       haptic("light");
@@ -141,7 +144,7 @@ async function undo(task: Task, s: SavedEdit) {
   const had = sawIt(task, s.path);
   const gone = () => saved.set(task.id, (saved.get(task.id) ?? []).filter((x) => x !== s));
   try {
-    const a = (await ask(task.id, { op: "edit", path: s.path, was: s.file, from: s.from, to: s.to, text: s.before, id: s.id, undo: true })) as Edited;
+    const a = (await tell(task.id, { op: "edit", path: s.path, was: s.file, from: s.from, to: s.to, text: s.before, id: s.id, undo: true })) as Edited;
     if (a.saved && had && onlyThis(s.file, s.from, s.to, s.before, a.text)) await stillSeen(task, s.path, a.version);
     await again(task, s.path);
     // The task wrote on it since: theirs isn't there to take back. The page says that with both versions.
@@ -149,7 +152,8 @@ async function undo(task: Task, s: SavedEdit) {
     if (!a.saved) A.toast(t("edit.undo.over"));
     void loadChanges(task).then(() => back(s.path));
   } catch (err) {
-    s.err = t((err as { error?: WbError }).error === "offline" ? "edit.undo.offline" : "edit.undo.failed");
+    const code = (err as { error?: string }).error ?? "";
+    s.err = t(["home", "offline"].includes(code) ? `edit.undo.${code}` : "edit.undo.failed");
   }
   delete s.undoing;
   A.changed();
@@ -158,12 +162,12 @@ async function undo(task: Task, s: SavedEdit) {
 /** The task wrote over a line of theirs: its version stays, or theirs is put back. */
 async function settle(task: Task, e: WbEdit, mine: boolean) {
   try {
-    if (!mine) await ask(task.id, { op: "edit_done", id: e.id });
+    if (!mine) await tell(task.id, { op: "edit_done", id: e.id });
     else {
       const was = await read(task, e.path);
       // It moved on between the page and the press: read again, nothing written.
       if (linesIn(was, e.from, e.to) !== e.now) return void (A.toast(t("edit.moved")), loadChanges(task));
-      const a = (await ask(task.id, { op: "edit", path: e.path, was, from: e.from, to: e.to, text: e.text, id: `e${Date.now().toString(36)}${++n}` })) as Edited;
+      const a = (await tell(task.id, { op: "edit", path: e.path, was, from: e.from, to: e.to, text: e.text, id: `e${Date.now().toString(36)}${++n}` })) as Edited;
       if (!a.saved) return void (A.toast(t("edit.moved")), loadChanges(task));
       haptic("light");
       await again(task, e.path);
@@ -186,7 +190,7 @@ async function place(task: Task, e: LineEdit) {
       else (e.was = file), (e.from = at.from), (e.to = at.to), (e.at = at), delete e.lost;
       return A.changed();
     }
-    const a = (await ask(task.id, { op: "edit_look", path: e.path, was: e.was, from: e.from, to: e.to, text: newText(e) })) as Edited;
+    const a = (await tell(task.id, { op: "edit_look", path: e.path, was: e.was, from: e.from, to: e.to, text: newText(e) })) as Edited;
     const moved = a.now !== undefined ? "here" : a.text !== e.was ? "elsewhere" : undefined;
     // The open box's lines stay where they are drawn.
     if (e.shut) e.at = { from: a.from, to: a.to };

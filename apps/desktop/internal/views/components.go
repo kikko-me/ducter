@@ -1789,6 +1789,22 @@ func (a *App) wordsWell(c *ui.Context, key, label string, v *string, placeholder
 	return in
 }
 
+// codeWell is lines of code to type in, in the code's own type and with no
+// ground of its own (D1285; the web's TextBox with code): what holds it has the ring.
+func (a *App) codeWell(c *ui.Context, key, label string, v *string, placeholder string) ui.Element {
+	t := a.T
+	return ui.TextArea(c.Key("code:"+key), v).Lines(1, 16).MinHeight(0).Placeholder(placeholder).Label(label).
+		Font(t.Mono).FontSize(t.MonoSM).LineHeight(a.leading(1.55)).Padding(t.S1, 0).
+		Border(0, t.Surface).Background(t.Surface).FocusRing(false).FontFeatures("liga=0", "calt=0")
+}
+
+// codeLines are lines of code said in a card, whole.
+func (a *App) codeLines(c *ui.Context, key, text string) {
+	t := a.T
+	uiText(c.Key("code:"+key), text).Font(t.Mono).FontSize(t.MonoSM).LineHeight(a.leading(1.55)).TextColor(t.Ink).FontFeatures("liga=0", "calt=0").
+		Padding(t.S1+2, t.S3).Radius(t.RadiusSM).Background(t.SurfaceSunken).FillWidth().MinWidth(0).Selectable()
+}
+
 // pageLine is one line of a page the person keeps (说好的 / What we agreed; the web's PageLine): plain
 // words that are a button, for what changes them stands in their place. It says whether it was pressed.
 func (a *App) pageLine(c *ui.Context, key, text, about string) bool {

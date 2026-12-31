@@ -453,6 +453,7 @@ type App struct {
 	taskPoints map[string][]protocol.AppPoint
 	// lines (D1160): the lines of their files quoted into the tasks' composers.
 	lines           linesState
+	edits           editsState // D1285: 直接改, lines of a task's change typed in place
 	lineNoteFocused bool
 	// An Auto's page asked ahead while the pointer rested on its row, and when (prefetchKeep).
 	keepAhead map[string]time.Time
@@ -972,6 +973,9 @@ func (a *App) shortcuts(c *ui.Context) {
 			a.closeLineNote(a.TaskID) // D1160: a quoted line's note closes; the chip stays
 			break
 		}
+		if a.Route == RouteTask && a.closeOpenEdit(a.TaskID) {
+			break // D1285: the box closes; what was typed says it isn't saved
+		}
 		if a.Route == RoutePast {
 			a.pastEsc() // D285: clears, then goes back
 			break
@@ -1340,6 +1344,18 @@ func (a *App) sendToTask(id, text, mode string) {
 		return
 	}
 	a.sendToTaskWith(id, text, cid, mode, atts, points, quotes, piece)
+}
+
+// sayToTask sends a button's own words to a task (D1285): what is begun in its
+// composer stays there.
+func (a *App) sayToTask(task *store.Task, text string) {
+	a.nextClient++
+	a.sendToTaskWith(task.ID, text, fmt.Sprintf("t%d-%d", a.Now().UnixMilli(), a.nextClient), a.steerMode(task), nil, nil, nil, "")
+	if a.lines.told == nil {
+		a.lines.told = map[string]int64{}
+	}
+	a.lines.told[task.ID] = newestSeq(task) // told this, its result isn't offered as it was
+	a.benchOf(task.ID).page.newVisit()
 }
 
 // SendHeld sends the held message after all, and empties its composer.
