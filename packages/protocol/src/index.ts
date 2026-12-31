@@ -4478,7 +4478,7 @@ export interface ContextWindows {
    * trimReplies cuts the partner's and agents' long lines in the seed's verbatim window (an
    * experiment, off by default).
    */
-  partner: { window: number; recutAt: number; compactAt: number; yourWords: number; trimReplies: boolean };
+  partner: { window: number; recutAt: number; /** D1269: nobody set `recutAt`: the partner gives a large start more. */ recutAuto?: boolean; compactAt: number; yourWords: number; trimReplies: boolean };
   tasks: { window: number; compactAt: number };
 }
 
