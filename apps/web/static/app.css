@@ -8501,7 +8501,8 @@ dl.call-summary dd { margin: 0; }
   outline-offset: -3px;
   z-index: 1;
 }
-.pics .tile .more {
+.pics .tile .more,
+.pics-small > .tile > .more {
   display: grid;
   place-items: center;
   background: var(--pic-dim);
@@ -32566,7 +32567,7 @@ button.lc-name span {
 .decision .ask-rest-facts, .decision .ask-rest > .tb { color: var(--needs-ink); }
 .pics-small { display: flex; flex: none; gap: 4px; }
 .pics-small > .tile { position: relative; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; background: var(--sunken); cursor: zoom-in; }
-.pics-small > .tile > .more { display: grid; place-items: center; background: var(--pic-dim); color: #fff; font-size: var(--sm); font-weight: 700; }
+.pics-small > .tile > .more { font-size: var(--sm); }
 .pics-small > .tile > :is(img, .ph, .more) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Over a composer the card is as close as its lines allow. */
 .decision > .ask-rest { margin-block: -6px 2px; }

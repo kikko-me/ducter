@@ -648,7 +648,9 @@ func (a *App) ask(c *ui.Context, d *store.DecisionState, taskID string) {
 				ui.Column(c.Key("chg")).MaxWidth(t.BubbleMeasure).Padding(t.S3, t.S4, t.S3, a.askInset()).Radius(t.RadiusMD).Background(t.Surface).Border(1, t.LineSoft).AlignSelf(ui.Start).
 					Children(func() { a.autoAskBox(c, d) }) // D1221: what was asked stays under its question
 			}
-			a.underBubble(c, func() { a.askRestRow(c, d, f, "conv", t.InkSoft) })
+			if f.fold { // an empty row would push the answer from its question (D722)
+				a.underBubble(c, func() { a.askRestRow(c, d, f, "conv", t.InkSoft) })
+			}
 			a.answeredLine(c, d)
 			return
 		}

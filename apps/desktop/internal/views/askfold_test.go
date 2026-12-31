@@ -62,7 +62,7 @@ func TestFoldsAsk(t *testing.T) {
 // Said short in a small window, whole at a press, its kinds named over the Go; a short one as it was.
 func TestLongAskSaidShort(t *testing.T) {
 	app, tt := foldApp(t, i18n.EN, foldAsk(i18n.EN, true), 860, 580)
-	if !app.open["ask-fold:d_page"] || !tt.HasText("Independent check: 2 left") || !tt.HasText("From an email or document") || tt.HasText("The letters may land in spam") {
+	if !app.open["ask-fold:d_page"] || !hasText(tt, "Independent check: 2 left") || !hasText(tt, "From an email or document") || hasText(tt, "The letters may land in spam") {
 		t.Fatalf("not said short: fold %v", app.open["ask-fold:d_page"])
 	}
 	r, _ := tt.Find("Read it all")
@@ -71,14 +71,14 @@ func TestLongAskSaidShort(t *testing.T) {
 		tt.Frame()
 		tt.Advance(100 * time.Millisecond)
 	}
-	if !tt.HasText("The letters may land in spam") {
+	if !hasText(tt, "The letters may land in spam") {
 		t.Fatal("the rest didn't open")
 	}
 	if q, ok := tt.Find(foldAsk(i18n.EN, true).Question); !ok || q.Y < ChromeH {
 		t.Fatalf("opened, its first words are out of sight: %v %v", q, ok)
 	}
 	_, tt = foldApp(t, i18n.EN, foldAsk(i18n.EN, false), 860, 580)
-	if tt.HasText("Read it all") {
+	if hasText(tt, "Read it all") {
 		t.Fatal("a short question got the row")
 	}
 }
