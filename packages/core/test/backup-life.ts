@@ -1443,7 +1443,7 @@ export class Life {
     const holes = all.filter((r) => !t.rows[r.seq - 1]!.hole);
     const partOf = (seq: number) => b.log.parts.find((p) => p.to >= seq)!.piece;
     // Words are found by what the place lists, as no list says their hash: one that lists late has them a night later (`holes`).
-    const unlisted = (r: Row) => this.late && r.starts && !this.under(f, entryOf(key, this.lineAt(r))).some((n) => f.old.some((x) => x.name === n));
+    const unlisted = (r: Row) => this.late && r.starts && !this.under(f, entryOf(key, this.lineAt(r))).some((n) => !f.hidden.names.has(n) && f.old.some((x) => x.name === n));
     for (const r of holes) must(!this.good(f, partOf(r.seq), key) || f.hidden.names.has(partOf(r.seq)) || !this.hasWords(f, key, t.rows[r.seq - 1]!) || unlisted(t.rows[r.seq - 1]!), 1, `${name} came back without entry ${r.seq}, which is in the place`);
     if (holes.length) this.count("back with a hole");
     rows.forEach((r, i) => {
@@ -1846,6 +1846,19 @@ export class Life {
     must((flawsOf(s, this.t)?.skipped?.n ?? 0) === skipped, 2, `${skipped} files couldn't be read, and something else is said`);
     h.unread.clear();
     if (!fault && !readStatus(h.dir).flaws?.kept) for (const x of h.forgot) this.knownAt(f).add(x);
+    // Still in the folder, and whole in the cloud with what was forgotten in it: then the forgetting isn't finished.
+    if (!fault && f.cloud && !readStatus(h.dir).flaws?.kept)
+      for (const [name, bytes] of f.cloud.all) {
+        if (!name.startsWith("f/") || !f.all.has(name)) continue;
+        let plain = "";
+        try {
+          plain = unseal(key, name, bytes).toString("latin1");
+        } catch {
+          continue;
+        }
+        this.count("looked for forgotten words in the cloud");
+        for (const [x] of plain.matchAll(/made-up-start-\d+-\d/g)) must(!h.forgot.has(x), 4, `the forgetting is called finished, and ${name} in the cloud has ${x}`);
+      }
     return !fault;
   }
   /** Some clock was wrong at some time: whose turn it is can't always be told at once then, only soon (turns). */

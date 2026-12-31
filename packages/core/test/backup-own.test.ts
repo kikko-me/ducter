@@ -355,6 +355,69 @@ for (const [shows, cut] of [[3], [6], [8], [12], [30], [12, 3]] as [number, numb
     expect(now).toEqual(expect.arrayContaining(had));
   }, 60_000);
 
+const COPIES = {
+  "in its place": (copy: string, d: string) => (rmSync(d, { recursive: true }), cpSync(copy, d, { recursive: true, preserveTimestamps: true }), d),
+  "over the files that are there": (copy: string, d: string) => {
+    for (const f of files(copy)) if (existsSync(join(d, f))) writeFileSync(join(d, f), readFileSync(join(copy, f)));
+      else mkdirSync(dirname(join(d, f)), { recursive: true }), cpSync(join(copy, f), join(d, f));
+    for (const f of files(d)) if (!existsSync(join(copy, f))) rmSync(join(d, f));
+    return d;
+  },
+  elsewhere: (copy: string, d: string) => (rmSync(d, { recursive: true }), copy),
+};
+/** The home as it was on day 3 goes on from day 31, while its drive shows nothing of what came in between; a photo of day 3 is in all of it. */
+async function putBack(how: keyof typeof COPIES, shows: number, cut = false) {
+  const d = join(dir, "home"), S = 31;
+  mkdirSync(d);
+  say(d, "blue door", 30);
+  const words = await setUp(d, "a", 0);
+  for (let day = 1; day <= 3; day++) say(d, `day ${day}`, 5), await night(d, day);
+  put(d, "photo.jpg", 1);
+  const copy = join(dir, "copy"), away = join(dir, "cloud"), at = root(d);
+  cpSync(d, copy, { recursive: true, preserveTimestamps: true });
+  const early = files(at);
+  for (let day = 4; day <= 30; day++) say(d, `day ${day}`, 5), await night(d, day);
+  cpSync(at, away, { recursive: true, preserveTimestamps: true });
+  const had = await whole("a", words);
+  const n = COPIES[how](copy, d);
+  for (const f of files(at)) if (!early.includes(f)) rmSync(join(at, f));
+  if (cut) expect((await runBackup(n, opts({ now: () => T0 + (S - 0.5) * DAY, over: (s) => ({ ...s, put: () => Promise.reject(new Error("cut")) }) }))).ok).toBe(false);
+  const ever = new Set<string>(); // what lay here once and was deleted here is deleted in the cloud too
+  for (let day = S; day <= S + shows; day++) {
+    if (day === S + 1) rmSync(join(n, "media", "photo.jpg"));
+    say(n, `on ${day}`), await night(n, day);
+    for (const f of files(at)) ever.add(f);
+  }
+  for (const f of ever) if (!existsSync(join(at, f))) rmSync(join(away, f), { force: true });
+  bring(away, at, /./);
+  for (let day = S + 1 + shows; day < S + 7 + shows; day++) say(n, `on ${day}`), await night(n, day);
+  return { had, now: await whole("a", words) };
+}
+for (const [how, shows, cut] of [["elsewhere", 5], ["elsewhere", 12], ["elsewhere", 30], ["in its place", 12], ["in its place", 30, true], ["over the files that are there", 12], ["over the files that are there", 30, true]] as [keyof typeof COPIES, number, boolean?][])
+  test(`an older copy of the home put back ${how}${cut ? ", its first night cut off" : ""}, and the drive shows the newer backups only after ${shows} days: they all come back whole`, async () => {
+    const { had, now } = await putBack(how, shows, cut);
+    expect(had.length).toBeGreaterThan(8);
+    expect(now).toEqual(expect.arrayContaining(had));
+  }, 60_000);
+
+test("a home that is only itself goes on as itself: started again, its folder given another name, a night cut off, nothing to be written beside it", async () => {
+  const d = join(dir, "home");
+  mkdirSync(d);
+  say(d, "blue door", 30);
+  await setUp(d, "a", 0);
+  const { writer } = readConfig(d)!;
+  await night(d, 1), await night(d, 2);
+  await runBackup(d, opts({ now: () => T0 + 2.5 * DAY, over: (s) => ({ ...s, put: () => Promise.reject(new Error("cut")) }) }));
+  await night(d, 3);
+  const now = join(dir, "renamed");
+  renameSync(d, now);
+  await night(now, 4), await night(now, 5);
+  rmSync(`${now}.backups.json`), mkdirSync(`${now}.backups.json`); // nothing can have that name
+  await night(now, 6), await night(now, 7);
+  expect(readConfig(now)!.writer).toBe(writer);
+  expect(only(root(now), /^m\//).every((x) => x.endsWith(writer))).toBe(true);
+}, 60_000);
+
 test("a home whose key was made for this place: what was deleted leaves its first backup's pieces too, in time", async () => {
   const d = join(dir, "home");
   mkdirSync(d);

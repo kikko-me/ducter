@@ -6,7 +6,7 @@ import type { Began } from "./backup-pieces.ts";
 
 export const newWriter = () => randomBytes(6).toString("hex");
 /** What lies in its places until `now` is of the one it was: nobody at work. A place by its own mark (backup-home.ts). */
-export function anewWriter<C extends { writer: string; began?: Record<string, Began>; on?: { mark: string }; left?: { mark: string } }>(c: C, now: number): C {
+export function anewWriter<C extends { writer: string; ran?: unknown; began?: Record<string, Began>; on?: { mark: string }; left?: { mark: string } }>(c: C, now: number): C {
   const places = new Set([...Object.keys(c.began ?? {}), ...[c.on, c.left].flatMap((x) => (x ? [x.mark] : []))]);
-  return { ...c, writer: newWriter(), began: Object.fromEntries([...places].map((p) => [p, { n: c.began?.[p]?.n ?? 0, at: now }])) };
+  return { ...c, ran: undefined, writer: newWriter(), began: Object.fromEntries([...places].map((p) => [p, { n: c.began?.[p]?.n ?? 0, at: now }])) };
 }

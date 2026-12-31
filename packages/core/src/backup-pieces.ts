@@ -644,8 +644,8 @@ export async function forget(o: Work & { later?: Later; /** Whether these words 
     // Every other entry's words get a new name with each forget (`afterOf`). Where that takes time to leave this computer, only what nothing stands for goes at once.
     if (o.mayGo) {
       // One that can't be read here is not known to have anything forgotten in it, and in the cloud it may be the only one that is whole.
-      let shut = false;
-      const was = to ? await apartIn(shelf, x).catch((e) => (e instanceof DamagedError ? void (shut = e.how === "shut") : Promise.reject(e))) : undefined;
+      let shut = false; // nor can one with bad bytes be told to hold nothing forgotten: whole elsewhere, it opens there
+      const was = to ? await apartIn(shelf, x).catch((e) => (e instanceof DamagedError ? void (shut = true) : Promise.reject(e))) : undefined;
       const forgotten = !to || (was !== undefined && leftOf(was, c.forgets.filter((f) => f.until !== UNREAD), now)?.body !== was.body);
       if (!o.mayGo(x, to, forgotten)) return void (all &&= !shut && !forgotten); // what was forgotten is in it, or may be
     }

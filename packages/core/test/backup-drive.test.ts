@@ -2,7 +2,7 @@
 // nothing new. So nothing goes from its folder before what stands for it was seen to have left: what the cloud holds
 // always opens with a passphrase the person has, and is no older than what the page says. Every drive here is made up.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { bringBack, lookBack } from "../src/backup-back.ts";
@@ -124,6 +124,46 @@ test("something is forgotten while the drive is full: the old words go once what
   expect(filesIn(h.sky).sort()).toEqual(filesIn(h.root).sort());
   expect(filesIn(h.root).filter((x) => /^f\/(?!0{32})/.test(x)).length).toBe(3); // each once, under its name of now
 }, T);
+
+/** One entry that tells of two folders; one of them is forgotten, so its words are written anew. */
+async function halfForgotten(silent: boolean) {
+  const h = await drive();
+  if (silent) h.is.how = "away";
+  const log = (f: (l: ReturnType<typeof openLog>) => unknown) => ((l) => (f(l), l.close()))(openLog({ path: join(h.d, "ducter.db"), persona: "p" }));
+  log((l) => l.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "Hi", first: { starts: ["alpha", "beta"].map((n) => ({ id: n, from: "claude-code", words: `go on with ${n}`, draft: n, path: `/h/${n}` })), looked: ["claude-code"], look: true } } } as never));
+  await h.night(0);
+  const old = filesIn(h.root).filter((x) => /^f\/(?!0{32})/.test(x));
+  expect(old).toHaveLength(1);
+  log((l) => l.forget!({ home: "/h", folder: "/h/alpha" }));
+  return { h, old: old[0]! };
+}
+for (const how of ["fine", "shut", "spoilt"] as const)
+  for (const sees of ["is full", "says nothing"] as const)
+    test.if(how !== "shut" || process.getuid?.() !== 0)(`something is forgotten, its old words are ${how} here and the drive ${sees}: while the cloud has them it is said`, async () => {
+      const { h, old } = await halfForgotten(sees === "says nothing");
+      const [path, up] = [join(h.root, old), join(h.sky, old)];
+      const whole = readFileSync(up);
+      h.is.full = sees === "is full";
+      if (how === "spoilt") writeFileSync(path, Buffer.from(whole).map((x, i) => (i === 40 ? x ^ 1 : x)));
+      utimesSync(path, at(0) / 1000, at(0) / 1000); // the time of the night that wrote it
+      if (how === "shut") chmodSync(path, 0);
+      const has: boolean[] = [];
+      for (let day = 1; day <= (h.is.full ? 8 : 40); day++) {
+        // What went bad here went bad on this disk: the drive has what it was given.
+        say(h.d, 1);
+        const r = await runBackup(h.d, { ...fast, cloud: h.cloud, now: () => at(day) });
+        expect(r.ok).toBe(true);
+        if (!h.is.full) for (const x of filesIn(h.sky)) if (!existsSync(join(h.root, x))) rmSync(join(h.sky, x));
+        if (!h.is.full) for (const x of filesIn(h.root)) if (!existsSync(join(h.sky, x))) mkdirSync(dirname(join(h.sky, x)), { recursive: true }), cpSync(join(h.root, x), join(h.sky, x));
+        await h.look(day);
+        has.push(existsSync(up) && readFileSync(up).equals(whole));
+        expect({ day, unsaid: has.at(-1)! && !readStatus(h.d).flaws?.kept }).toEqual({ day, unsaid: false });
+      }
+      // A drive that is full keeps them to the end. One that says nothing has them for the nights in which they can't be read here.
+      if (h.is.full) expect(has.at(-1)).toBe(true);
+      else if (how !== "fine") expect(has.slice(0, 3)).toEqual([true, true, true]);
+      if (!h.is.full && !has.at(-1)) expect(readStatus(h.d).flaws?.kept).toBeUndefined();
+    }, T);
 
 test("the old key file counts its nights from when the new one was seen up, not from when it was made", async () => {
   const h = await drive();

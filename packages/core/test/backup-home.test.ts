@@ -8,7 +8,7 @@ import { dirname, basename, join } from "node:path";
 import type { PlacePick } from "@ducter/protocol/src/backup.ts";
 import { readKeys } from "@ducter/protocol/src/keys.ts";
 import { bringBack, daysHere, openBackup, type Looked, lookBack, tryAgain } from "../src/backup-back.ts";
-import { type EngineOpts, flawsOf, leftHere, confirmLock, dropNewLock, dropNext, newLock, openWhere, readConfig, readMaster, readNext, readSaid, readStatus, runBackup, setUpBackup, settlePlace, stopBackups } from "../src/backup-home.ts";
+import { type EngineOpts, flawsOf, handOver, leftHere, confirmLock, dropNewLock, dropNext, newLock, openWhere, readConfig, readMaster, readNext, readSaid, readStatus, runBackup, setUpBackup, settlePlace, stopBackups } from "../src/backup-home.ts";
 import { idOf, keyFrom, wordsOf } from "../src/backup-keys.ts";
 import { type Backup, numberOf, readPiece, Shelf } from "../src/backup-pieces.ts";
 import { StoreError } from "../src/backup-store.ts";
@@ -1443,6 +1443,47 @@ test("one read fails while bringing back, and the next one of the same thing doe
     expect([r.missing, r.without]).toEqual([undefined, undefined]);
     expect(events(other)).toEqual(events(data));
   }
+});
+
+test("a night that is cut off once its backup is made, before it could forget: the forgetting isn't called finished", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  const log = (f: (l: ReturnType<typeof openLog>) => unknown) => ((l) => (f(l), l.close()))(openLog({ path: join(data, "ducter.db"), persona: "p" }));
+  log((l) => l.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "Hi", first: { starts: [{ id: "alpha", from: "claude-code", words: "go on with alpha", draft: "alpha", path: "/h/alpha" }], looked: ["claude-code"], look: true } } } as never));
+  await nightOf(data, 0);
+  log((l) => l.forget!({ home: "/h", folder: "/h/alpha" }));
+  // Its list is read once more before it counts; from then on nothing answers.
+  let made = false, gone = false;
+  const over: EngineOpts["over"] = (st) => {
+    const ask = <T>(is: () => Promise<T>): Promise<T> => (gone ? Promise.reject(new StoreError("unreachable", "gone in the middle")) : is());
+    return { ...st, put: (n, b) => ask(() => ((made ||= n.startsWith("m/")), st.put(n, b))), get: (n) => ask(() => ((gone = made && n.startsWith("m/")), st.get(n))), list: (p) => ask(() => st.list(p)), del: (n) => ask(() => st.del(n)) };
+  };
+  expect((await nightOf(data, 1, { over })).ok).toBe(true);
+  expect(gone).toBe(true);
+  expect(readStatus(data).flaws?.kept).toBe(new Date(NIGHT0 + DAY).toISOString());
+  await nightOf(data, 2);
+  expect(readStatus(data).flaws?.kept).toBeUndefined();
+});
+
+test.if(process.getuid?.() !== 0)("a replaced passphrase's file that can't be read, in a place that is no drive: it stays while it is looked at again, and is said", async () => {
+  const data = home();
+  await passphrase(data, folder());
+  confirmLock(data);
+  await nightOf(data, 0);
+  const keys = () => readdirSync(root()).filter((n) => n.startsWith("key-")).sort();
+  const old = keys();
+  const r = await newLock(data, { ...fast, now: () => NIGHT0 + DAY });
+  if (!r.ok) throw new Error(r.why);
+  for (const n of old) chmodSync(join(root(), n), 0);
+  handOver(data), confirmLock(data);
+  await settlePlace(data, fast).catch(() => {});
+  for (const day of [1, 2, 3, 4, 5]) {
+    await nightOf(data, day);
+    expect(keys()).toEqual(expect.arrayContaining(old));
+    expect(readStatus(data).flaws?.opens).toBeTruthy();
+  }
+  for (let day = 6; day <= 10; day++) await nightOf(data, day);
+  expect(keys().filter((n) => old.includes(n))).toEqual([]);
 });
 
 test("nights that can't read back to the end, whatever the reason: it is said after some days, and no longer once one can", async () => {

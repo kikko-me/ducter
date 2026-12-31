@@ -520,7 +520,8 @@ interface LetterMark {
   over?: string;
 }
 /** The same mark beside the folder: a whole folder copied back over itself brings its own mark along. */
-const lettersBeside = (dataDir: string) => `${real(dataDir)}.letters.json`;
+export const besideOf = (dataDir: string, what: "letters" | "backups") => `${real(dataDir)}.${what}.json`;
+const lettersBeside = (dataDir: string) => besideOf(dataDir, "letters");
 /** D1265: written before each letter goes, outside the Log: a Log that doesn't know this letter is an older one. */
 export function markLetter(dataDir: string, last: { opId: string; seq: number }): void {
   const was = read<LetterMark>(dataDir, MOVE_LETTERS);

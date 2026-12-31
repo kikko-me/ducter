@@ -34,7 +34,7 @@ import { SCHEMA_VERSION } from "./log.ts";
 import { machineId } from "./machine.ts";
 import { type Met, metIn, withKnown } from "./media-met.ts";
 import { type BundleItem, carried, newPassphrase, snapshotDb, someOf } from "./move-bundle.ts";
-import { syncFile, moveStand, putDurable, sendLock, writeDurable } from "./move-state.ts";
+import { besideOf, logFile, syncFile, moveStand, putDurable, sendLock, writeDurable } from "./move-state.ts";
 import { thisComputer } from "./this-computer.ts";
 
 export const BACKUP_FILE = "backup.json";
@@ -70,6 +70,8 @@ export interface BackupConfig {
   left?: Used & { last?: string; made?: string };
   /** Which running Ducter writes: made anew when one starts from a backup. */
   writer: string;
+  /** The Log's file that made the last backup in a folder, and that night's own mark, here and beside this home. */
+  ran?: { file: string; born?: string; night?: string };
   /** By the place's mark, when this Ducter began there: those of others up to it aren't somebody at work now. */
   began?: Record<string, Began>;
   /** What the places open with: the passphrase the person has, and a new one (`fresh`) until it is written down. */
@@ -403,6 +405,33 @@ async function settleKeys(dataDir: string, mark: string, store: PieceStore, may?
 /** A drive's app sends what is new, and takes away what is gone, in its own time and order. So long what was replaced stays there: in nights that made a backup. */
 const HOLD = 7;
 const slow = (c: BackupConfig) => c.on?.place.kind === "drive";
+/** A folder that may show less than there is: a drive's, also where nobody can tell that it is one. */
+const mayHide = (c: BackupConfig) => ["drive", "folder"].includes(c.on?.place.kind ?? "");
+/**
+ * This home isn't the one that made the last backup from here, but a copy of it, an older one perhaps: put back in its place, over it
+ * or elsewhere. The backups made since may lie there unseen, so what it remembers of the place says nothing of what they need.
+ */
+function isCopied(dataDir: string, { ran }: BackupConfig): boolean {
+  if (!ran) return false;
+  const { file, born } = logFile(dataDir);
+  if (ran.file !== file || (ran.born && ran.born !== born)) return true;
+  const beside = read<{ night: string; before?: string }>(dirname(besideOf(dataDir, "backups")), basename(besideOf(dataDir, "backups")));
+  // None beside: the folder has another name now, or nothing can be written there. The file alone says it then, where it can.
+  return Boolean(ran.night && (beside ? ![beside.night, beside.before].includes(ran.night) : !ran.born));
+}
+/** Before a night writes anything. Killed in between, a copy is still known as one, and a home as itself. */
+function noteRan(dataDir: string, was: BackupConfig["ran"], write: (ran: NonNullable<BackupConfig["ran"]>) => void): void {
+  const { file, born, sure } = logFile(dataDir);
+  const path = besideOf(dataDir, "backups");
+  let night: string | undefined = newMark();
+  try {
+    writeDurable(path, { night, ...(was?.night ? { before: was.night } : {}) });
+  } catch {
+    night = undefined;
+  }
+  write({ file, ...(sure ? { born } : {}), ...(night ? { night } : {}) });
+  if (night) attemptTo("mark this night beside the home", () => writeDurable(path, { night }));
+}
 /** Which of the places this Ducter began in that one is: the one it was, or the other disk of the same name. Undefined: none of them, so the one that is meant isn't there. */
 async function markOf(c: BackupConfig, store: PieceStore): Promise<string | undefined> {
   const marks = await marksIn(store);
@@ -414,7 +443,7 @@ export async function settlePlace(dataDir: string, o: EngineOpts = {}): Promise<
   const c = readConfig(dataDir);
   if (!c?.on) return;
   const store = openWhere(c.on.where, bucketKey(dataDir), o);
-  if ((await markOf(c, store)) === c.on.mark) await settleKeys(dataDir, c.on.mark, store, slow(c) ? undefined : () => true);
+  if ((await markOf(c, store)) === c.on.mark) await settleKeys(dataDir, c.on.mark, store, slow(c) ? undefined : (_, unread) => !unread); // what can't be read waits for the nights
 }
 const retire = (w: Ways, ...gone: (Lock | undefined)[]) => [...(w.retired ?? []), ...gone.flatMap((l) => (l ? [tagOf(l)] : []))];
 /** "I've written it down": from here on it is the one, and the one before is on its way out (settleKeys). True: there is one to take out. */
@@ -751,9 +780,15 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const mark = await markOf(c, place);
     if (!mark) throw new PlaceError("not_there");
     if (mark !== inUse && still()) writeConfig(dataDir, { ...c, on: { ...c.on, mark: (inUse = mark) } });
+    const own = wroteIn(join(work, `wrote-${mark}`));
+    const copied = mayHide(c) && isCopied(dataDir, c);
+    // It begins there as one that came from a backup does (`writeBackup`): nothing that was there before is its own to clear.
+    const who = copied ? anewWriter(c, now) : c;
+    if (copied) own.drop(...own.names());
+    if (mayHide(c) && still()) noteRan(dataDir, copied ? undefined : c.ran, (ran) => writeConfig(dataDir, { ...readConfig(dataDir)!, writer: who.writer, ...(who.began ? { began: who.began } : {}), ran }));
     // What is said of one disk says nothing of the other.
     const status = ((s) => (!s.mark || s.mark === mark ? s : {}))(readStatus(dataDir));
-    const shelf = await new Shelf(place, keyFrom(master), o.now, listCache(join(work, `lists-${mark}`)), wroteIn(join(work, `wrote-${mark}`))).open(status.last ? [status.last.name] : []);
+    const shelf = await new Shelf(place, keyFrom(master), o.now, listCache(join(work, `lists-${mark}`)), own).open(status.last ? [status.last.name] : []);
     // The same for every name, or bytes for one nobody gave: it is no place at all just now.
     if (shelf.damaged.some((x) => x.how === "damaged")) await askAbsent(place, `key-${newMark()}`);
 
@@ -784,7 +819,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const save = () => writeDurable(readFileOf(dataDir, mark), seen);
     // One under this name that isn't its past: this folder was put back as it was once, or a copy of it runs as well. Which, nobody
     // can tell yet. Under a name of its own from here on, the next one of the other is told apart (`strange`).
-    const me = { writer: c.writer, now, ...(c.began?.[mark] ? { began: c.began[mark]! } : {}) };
+    const me = { writer: who.writer, now, ...(who.began?.[mark] ? { began: who.began[mark]! } : {}) };
     const other = await anotherAt(shelf.lists.map((x) => x.name), (name) => shelf.lists.find((x) => x.name === name)!.b, me, source.log.line);
     // An older copy of this home, or the computer it left, changes nothing where another goes on: not who can open it either.
     if (other) throw new PlaceError("another", other.at);
@@ -792,9 +827,9 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const others = await settleKeys(dataDir, mark, place);
     // Said for sure, whatever becomes of this night: once it lies there as such nobody finds it again.
     if ((await shelf.learn(source.log.words!().forgets, (name) => lostFor(seen, name))).length && still()) writeStatus(dataDir, { ...readStatus(dataDir), flaws: (status.flaws = { ...status.flaws, note: new Date(now).toISOString() }) });
-    const strange = shelf.lists.some((x) => writerOf(x.name) === c.writer && !isPast(x.b, source!.log));
-    const as = strange ? anewWriter(c, now) : c;
-    const mine = strange ? { ...as, began: { ...as.began, [mark]: { n: Math.max(...shelf.lists.map((x) => numberOf(x.name))), at: now } } } : c;
+    const strange = shelf.lists.some((x) => writerOf(x.name) === who.writer && !isPast(x.b, source!.log));
+    const as = strange ? anewWriter(who, now) : who;
+    const mine = strange ? { ...as, began: { ...as.began, [mark]: { n: Math.max(...shelf.lists.map((x) => numberOf(x.name))), at: now } } } : who;
     if (strange && still()) writeConfig(dataDir, { ...readConfig(dataDir)!, writer: mine.writer, began: mine.began! });
     const r = await writeBackup({ ...w, writer: mine.writer, ...(mine.began?.[mark] ? { began: mine.began[mark]! } : {}), ...(status.last ? { last: status.last.name } : {}) });
     if (!r.ok) throw new PlaceError("another", r.backup.at);
@@ -1119,7 +1154,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
     const goes = stays && newest && had.last && numberOf(newest.name) >= numberOf(had.last.name);
     const as = goes ? was : anewWriter(was, now);
     const began: Began = goes ? { n: Math.min(top, then?.n ?? top), at: then?.at ?? now } : { n: top, at: now };
-    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer: as.writer, began: { ...as.began, [mark]: began }, ways, written: !passphrase, ...(was.came ? { came: was.came } : {}), ...formerOf(was, mark, had) };
+    const config: BackupConfig = { v: 1, on: { place, where, mark }, writer: as.writer, began: { ...as.began, [mark]: began }, ways, written: !passphrase, ...(was.ran ? { ran: was.ran } : {}), ...(was.came ? { came: was.came } : {}), ...formerOf(was, mark, had) };
     const status: BackupStatus = { mark, ...(newest ? { last: { at: newest.b.at, sent: 0, name: newest.name } } : {}), ...(stays && had.flaws ? { flaws: had.flaws } : {}) };
     await sweepNext(dataDir, o);
     if (at.key) {

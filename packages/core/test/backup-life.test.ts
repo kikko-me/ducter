@@ -287,6 +287,11 @@ Object.assign(ONCE, {
   "the power goes after it came back without the end of the Log": [{ do: "say", n: 22 }, ...quiet(1), { do: "shut", of: "log", r: 0.9587996336631477, days: 6 }, { do: "restore", r: 0.15292696049436927 }, { do: "powercut", n: 3 }, ...quiet(1)],
   "the power goes right after it came back": [{ do: "say", n: 27 }, ...quiet(1), { do: "file", r: 0.58, size: 1503 }, ...quiet(1), { do: "file", r: 0.47, size: 300 }, { do: "shut", of: "p", r: 0.0943, days: 8 }, { do: "restore", r: 0.35 }, { do: "powercut", n: 10 }, ...quiet(2)],
 } satisfies Record<string, Step[]>);
+/** The fifteenth's. */
+Object.assign(ONCE, {
+  "a restore where the drive shows only old names, and an entry's words are on their way": [{ do: "drive", slow: true }, { do: "say", n: 5 }, { do: "say", n: 3 }, { do: "forget", r: 0.5913179574999958 }, { do: "night", hours: 22 }, { do: "forget", r: 0.9775648268405348 }, { do: "night", hours: 24, busy: 21 }, { do: "restore", r: 0.015679758274927735, hides: 18, fault: { kind: "late" } }],
+  "an older copy of the home where a drive brings the newer backups weeks later": [{ do: "drive" }, ...quiet(3), { do: "file", r: 0.4, size: 5000 }, ...quiet(1), { do: "keep" }, ...quiet(20), { do: "rollback" }, { do: "lag", r: 0.5, days: 30, first: true }, ...quiet(45), { do: "restore", r: 0.9 }, ...quiet(3)],
+} satisfies Record<string, Step[]>);
 /** The fourteenth's: a home deletes only what it wrote itself, whatever the rest looks like. */
 const months = (n: number): Step[] => Array.from({ length: n }, (_, i): Step[] => [{ do: "say", n: 3 }, { do: "file", r: (i * 0.17) % 1, size: 900 }, ...quiet(1)]).flat();
 const lost = (of: "log" | "f"): Step[] => [{ do: "say", n: 40 }, ...quiet(2), { do: "hurt", what: "lose", of, r: 0.4 }, ...[1, 2, 3, 4, 5].flatMap((): Step[] => [{ do: "restore", r: 0.05 }, { do: "say", n: 2 }, ...quiet(1)])];
