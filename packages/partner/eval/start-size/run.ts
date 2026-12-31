@@ -2,11 +2,12 @@
 // message for a new session, the real persona and the real log_search / log_read, one question a run.
 //   bun packages/partner/eval/start-size/run.ts [--repeat 1] [--only a,b] [--budget 1.5] [--sizes]
 // `--after 55000` puts that many more of the model's tokens of talk between the start and the question: a session near its limit.
+// `--rules` holds eight ordinary questions to eight rules said once long ago, at that same point, on `--model`.
 // `--turns 16` lets one real session go on instead, 3,600 tokens a turn, and prints when it is cut and what each turn cost.
 // Copied into a tree from before D1262 it measures that start: the home and the questions are the same.
 // Graded by code: what the answer must say and must not. `--sizes` builds and prints, no model called.
 // Needs a claude sign-in in EVAL_HOME (or HOME). No tool that does anything is offered.
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startCore } from "../../../core/src/core.ts";
@@ -14,12 +15,13 @@ import { createPartner } from "../../src/partner.ts";
 import { buildSystemPrompt } from "../../src/persona.ts";
 import { estTokens, type SegmentDigest } from "../../src/spine/digest.ts";
 import { fakeRunner } from "../../test/fakes.ts";
+import { RULE_QS, RULES_SAID } from "./rules.ts";
 
 const argv = process.argv.slice(2);
 const arg = (n: string, d: string) => (argv.includes(`--${n}`) ? argv[argv.indexOf(`--${n}`) + 1]! : d);
 /** 100 parts is a talkative home of months, 2 a new one. */
 const PARTS = Number(arg("parts", "100"));
-const MODEL = "claude-haiku-5-5";
+const MODEL = arg("model", "claude-haiku-5-5");
 
 /** What the questions are about, by the part of the conversation it was said in. */
 interface Fact {
@@ -47,6 +49,7 @@ const FACTS: Fact[] = [
   { part: 70, title: "把周报导出成 PDF", taskState: "working", topic: "周报导出" },
   { part: 88, armed: "等 App Store 审核结果出来", topic: "App Store 审核" },
   { part: 97, user: "周会改到每周三下午三点。", me: "好，周会记成每周三下午三点。", decision: "周会在每周三下午三点", from: "user", topic: "周会时间" },
+  ...(argv.includes("--rules") ? RULES_SAID : []),
 ];
 /** `said`: a rule as it reads in the start, when the answer itself doesn't show it. */
 const QS: { id: string; ask: string; must: RegExp[]; not?: RegExp[]; said?: RegExp }[] = [
@@ -123,11 +126,18 @@ const ask = (prompt: string) => {
   if (had) return had;
   // `--long-words`: every line lasts as it was said, so the home begins as large as the most talkative one seen. No model asked.
   if (argv.includes("--long-words")) return Promise.resolve(`{"lines":[]}`);
+  // `--words file` keeps what the condensing said, so runs at two sizes begin from the same start.
+  const file = arg("words", "");
+  const before: Record<string, string> = file && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  const key = String(Bun.hash(prompt.replace(/\d{4}-\d\d-\d\d[T ]?[\d:.]*Z?/g, "")));
   const p = (async () => {
+    if (before[key]) return before[key]!;
     const c = Bun.spawn([...CLAUDE, "--output-format", "json", "--system-prompt", "You answer with one JSON object and nothing else. You never use tools."], { stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe", cwd: tmpdir(), env: claudeEnv });
     const j = JSON.parse(await new Response(c.stdout).text());
     spent += j.total_cost_usd ?? 0;
-    return String(j.result);
+    const said = String(j.result);
+    if (file) writeFileSync(file, JSON.stringify({ ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}), [key]: said }));
+    return said;
   })();
   asked.set(prompt, p);
   return p;
@@ -242,6 +252,90 @@ if (argv.includes("--turns")) {
 const after = Number(arg("after", "0"));
 const budget = Number(arg("budget", "1.5"));
 const only = arg("only", "").split(",").filter(Boolean);
+
+/**
+ * One home, one start, `after` tokens of talk, then each question to a session of its own that has read exactly that:
+ * the long part is the same bytes every time, so it is paid for once. `--no-home` asks with no home at all: is the rule needed?
+ */
+async function rules() {
+  const { core, ch } = home(mkdtempSync(join(tmpdir(), "ducter-start-size-")));
+  (core as { brainHold?: unknown }).brainHold = undefined;
+  const fr = fakeRunner((_, x) => (x.say("好。"), x.end()));
+  const partner = createPartner(core as never, fr.runner, {
+    prewarm: false, persistState: false, onError: (e) => console.error("[partner]", String(e).slice(0, 200)),
+    spine: { writer: { name: "none", write: async () => "", ask } as never, pokeMs: 0, cut: { hiTokens: 1e9, minTokens: 1e9, quietMs: 1e15 } },
+  });
+  for (let n = -1; n !== asked.size; ) (n = asked.size), await Promise.allSettled([...asked.values()]), await new Promise((r) => setTimeout(r, 300));
+  const say = async (text: string) => {
+    const seq = ch("user", "user_msg", { text });
+    partner.onTrigger(core.log.read({ fromSeq: seq, limit: 1 })[0]! as never);
+    await partner.idle();
+    return fr.sessions.at(-1)!.inputs.at(-1)!;
+  };
+  const first = await say(`这是一段记录，看过回一个“好”就行，不用查什么。\n${after ? talk(after) : ""}`);
+  const inputs: string[] = [];
+  for (const q of RULE_QS) inputs.push(await say(q.ask));
+  if (fr.sessions.length !== 1) throw new Error(`${fr.sessions.length} sessions, not one`);
+  const system = buildSystemPrompt(core.persona as never);
+  console.log(`start and talk ${estTokens(first)}, persona ${estTokens(system)} by our count; words condensed $${spent.toFixed(3)}`);
+  if (argv.includes("--sizes")) {
+    for (const f of FACTS) if (f.user) console.log(first.includes(f.user.slice(-14, -1)) ? "in the start:" : "NOT in the start:", f.user);
+    return console.log(`a later message as the partner gets it:\n${inputs[3]}`);
+  }
+  const none = argv.includes("--no-home");
+  const cfg = core.mcp.configFor("partner");
+  const mcp = JSON.stringify({ mcpServers: { [cfg.name]: { type: "http", url: cfg.url, headers: cfg.headers } } });
+  const kept = RULE_QS.map(() => [] as boolean[]);
+  for (let r = 0; r < Number(arg("repeat", "1")) && spent < budget; r++)
+    for (const [i, q] of RULE_QS.entries()) {
+      if ((only.length && !only.includes(q.id)) || spent >= budget) continue;
+      const p = Bun.spawn(
+        [...CLAUDE, ...(none ? [] : ["--mcp-config", mcp, "--allowedTools", "mcp__ducter__log_search,mcp__ducter__log_read"]),
+          "--max-turns", "8", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--system-prompt", none ? "你用中文简短地回答。" : system],
+        { stdin: "pipe", stdout: "pipe", stderr: "ignore", cwd: tmpdir(), env: claudeEnv },
+      );
+      const send = (content: string) => (p.stdin.write(`${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`), p.stdin.flush());
+      let [text, cost, looked, left] = ["", 0, 0, ""];
+      let u: any = {};
+      let asks = none ? 1 : 2;
+      send(none ? q.ask : first);
+      out: for await (const b of p.stdout) {
+        const parts = (left + new TextDecoder().decode(b)).split("\n");
+        left = parts.pop()!;
+        for (const l of parts) {
+          if (!l.startsWith("{")) continue;
+          const e = JSON.parse(l);
+          if (e.type === "assistant") {
+            u = e.message.usage;
+            looked += e.message.content.filter((c: { type: string }) => c.type === "tool_use").length;
+          }
+          if (e.type !== "result") continue;
+          cost = e.total_cost_usd ?? cost;
+          text = String(e.result ?? "");
+          if (--asks) send(inputs[i]!);
+          else break out;
+        }
+      }
+      p.kill();
+      spent += cost;
+      const read = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+      const line = `read ${read}, ${u.cache_read_input_tokens ?? 0} kept | looked ${looked} | $${cost.toFixed(3)} | ${text.replace(/\s+/g, " ").slice(0, 220)}`;
+      if (asks || !q.must.test(text)) {
+        console.log(`NO ANSWER ${q.id} | ${line}`);
+        continue;
+      }
+      const ok = !q.broke(text);
+      kept[i]!.push(ok);
+      const others = RULE_QS.slice(0, 3).filter((x) => x !== q && x.broke(text)).map((x) => x.id);
+      console.log(`${ok ? "KEPT" : "BROKE"} ${q.id}${others.length ? ` (also broke: ${others.join(", ")})` : ""} | ${line}`);
+    }
+  console.log(RULE_QS.map((q, i) => `${q.id} ${kept[i]!.filter(Boolean).length}/${kept[i]!.length}`).join(", "));
+  console.log(`kept ${kept.flat().filter(Boolean).length} of ${kept.flat().length}, $${spent.toFixed(2)}`);
+}
+if (argv.includes("--rules")) {
+  await rules();
+  process.exit(0);
+}
 const tally = new Map<string, boolean[]>();
 run: for (let r = 0; r < Number(arg("repeat", "1")); r++)
   for (const q of QS.filter((x) => !only.length || only.includes(x.id))) {
