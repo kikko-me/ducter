@@ -239,6 +239,7 @@ import { createGitLogin, type GitLogin, type GitLoginState } from "@ducter/proto
 import { createGhInstaller, useOwnTools, type GhInstaller } from "./gh-install.ts";
 import { ducterFolder } from "@ducter/protocol/src/ducter-folder.ts";
 import { createProjects } from "./projects.ts";
+import { createKept, moment } from "./kept.ts";
 import { createViews } from "./views.ts";
 import { createBulk } from "./bulk.ts";
 import { createProjectIdentities } from "./project-identity.ts";
@@ -1003,7 +1004,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   });
   // D309: the partners on this home (the default is persona; more only in the preview).
   const customFigures = openCustomFigures({ dataDir });
-  const partners = openPartners({ dataDir, log, persona, customFigures, allowAgent: allowTaskAgent, ...(opts.partners !== undefined ? { on: opts.partners } : {}) });
+  // D1279: what is worked out for On hand is kept with what it was read from.
+  const kept = createKept({ clock });
+  const partners = openPartners({ kept, dataDir, log, persona, customFigures, allowAgent: allowTaskAgent, ...(opts.partners !== undefined ? { on: opts.partners } : {}) });
   // D312: whose an event is, and where core's own writes to the conversation go: a write that
   // belongs to another partner's task, question, wait, call or routine (or is made while that
   // partner's tool call is handled) lands in that partner's conversation. One partner: as before.
@@ -1620,15 +1623,18 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   // D473, D471: a failure or a stop Ducter is mending right now is said so on its card (On hand
   // stands it at work), from the task's own newest event: a repair under way, never the rethink.
+  const mendOf = kept.view("a mend under way", (taskId) => {
+    const last = log.read({ stream: `task:${taskId}`, kinds: ["mend", "task_state", "report"], limit: 1 })[0];
+    if (last?.kind !== "mend") return undefined;
+    const b = last.body as Bodies["mend"];
+    if (b.state !== "going" || b.rung === "rethink" || b.cls === "round") return undefined;
+    return { cls: b.cls, ...(b.how ? { how: b.how } : {}), ...(b.name ? { name: b.name } : {}) };
+  });
   const mendingDecorate = (o: OnHand): OnHand => ({
     ...o,
     tasks: o.tasks.map((c) => {
-      if (c.attention !== "failed" && c.attention !== "blocked") return c;
-      const last = log.read({ stream: `task:${c.taskId}`, kinds: ["mend", "task_state", "report"], limit: 1 })[0];
-      if (last?.kind !== "mend") return c;
-      const b = last.body as Bodies["mend"];
-      if (b.state !== "going" || b.rung === "rethink" || b.cls === "round") return c;
-      return { ...c, mending: { cls: b.cls, ...(b.how ? { how: b.how } : {}), ...(b.name ? { name: b.name } : {}) } };
+      const mending = c.attention === "failed" || c.attention === "blocked" ? mendOf(c.taskId) : undefined;
+      return mending ? { ...c, mending } : c;
     }),
   });
   // D498 (D210, D427): a working card says when this turn began (never since the task opened), and a
@@ -1721,19 +1727,21 @@ export function startCore(opts: CoreOptions = {}): Core {
     for (const s of sheets) if (isAuto(s)) for (const t of s.taskIds) of.set(t, { id: s.id, name: s.title });
     return { ...o, tasks: o.tasks.map((c) => (of.has(c.taskId) ? { ...c, keep: of.get(c.taskId)! } : c)), keeps: sheets };
   };
+  const workingSince = kept.view("since when it works", (taskId) => {
+    let at: string | undefined;
+    for (const e of log.read({ stream: `task:${taskId}`, kinds: ["task_state"], limit: 12 }).reverse()) {
+      const a = (e.body as Bodies["task_state"]).attention;
+      if (a !== "working" && a !== "queued") break;
+      at = e.ts;
+    }
+    return at;
+  });
   const turnsDecorate = (o: OnHand): OnHand => ({
     ...o,
     tasks: o.tasks.map((c) => {
       const loop = work.loops.get(c.taskId);
       const rounds = loop && loop.state !== "ended" ? ongoingRef?.rounds(c.taskId) : undefined;
-      let turnAt: string | undefined;
-      if (c.attention === "working" || c.attention === "queued") {
-        for (const e of log.read({ stream: `task:${c.taskId}`, kinds: ["task_state"], limit: 12 }).reverse()) {
-          const a = (e.body as Bodies["task_state"]).attention;
-          if (a !== "working" && a !== "queued") break;
-          turnAt = e.ts;
-        }
-      }
+      const turnAt = c.attention === "working" || c.attention === "queued" ? workingSince(c.taskId) : undefined;
       return rounds || turnAt ? { ...c, ...(rounds ? { rounds } : {}), ...(turnAt ? { turnAt } : {}) } : c;
     }),
   });
@@ -1821,7 +1829,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
     return { ...o, tasks: withChecksNext(tasks, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)), truth, counts: countsOfTruth(truth) };
   };
-  tasks.setDecorator((o0) => {
+  tasks.setDecorator((o0) => moment(() => onHandNow(o0)));
+  const onHandNow = (o0: OnHand): OnHand => {
     const awayIds = onHandAway.tasks();
     const o = awayIds.length ? { ...o0, tasks: o0.tasks.filter((c) => !onHandAway.isTask(c.taskId)), away: awayIds } : o0;
     const base = backgroundIndex.decorate(keepsDecorate(helpersDecorate(turnsDecorate(mendingDecorate(decorateBrowsing(changes.decorate(limitsDecorate(((x: OnHand) => handoversRef?.decorate(x) ?? x)(work.decorate(o))))))))));
@@ -1841,7 +1850,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     for (const c of on.tasks) if (!side.pins.some((p) => p.kind === "task" && p.id === c.taskId) && marksRef?.get(c.persona, c.taskId)?.starred) side.pins.push({ kind: "task", id: c.taskId });
     const final = { ...on, ...(added.length ? { projects: added } : {}), ...(calls.length ? { calls } : {}), ...(asks.length ? { asks } : {}), ...(groups.length ? { groups } : {}), ...(savedViews.length ? { views: savedViews } : {}), ...(side.pins.length || side.todos.length || side.folded.length || Object.keys(side.order).length || Object.keys(side.layouts ?? {}).length ? { sidebar: side } : {}), openAsks };
     return opts.truth === false ? final : truthDecorate(final);
-  });
+  };
   if (opts.work?.judge) work.setJudge(opts.work.judge);
   work.untils.setSaid((taskId) => whatHolds(keepsRef?.wordsOf(taskId, { atReport: true }) ?? [])); // D1198: a note asks nothing; D1220: what still holds
 
@@ -3679,7 +3688,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D591: "这周谁用掉了我的额度" from the conversation: D588's count, with each agent's limit as last read.
   registerUsageTool(mcp, { report: (days, tz) => usageDays(log, { now: clock.now(), days, tzOffsetMin: tz, top: 5 }), limits: (h) => accountUsage.peek(h)?.usage, zone: callZone, now: () => clock.now() });
   // D285: 一直在跑的 / Ongoing: routines and tasks that look again on their own, paused and resumed.
-  const ongoing = (ongoingRef = createOngoing({ dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); }, saidSinceStop: (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true, endStop: (id) => runner?.endStop?.(id), goOn: async (id) => ((w) => (w.ok ? { ok: true } : w))(await goOn(id)) }));
+  const ongoing = (ongoingRef = createOngoing({ kept, dataDir, log, tasks, waiters: work.waiters, routines: work.routines, marks, clock, onChange: () => (ws.ongoingChanged(), apps.liveMoved()), reviews: (id) => taskSourcesRef?.pile.standing(id), asking: (id) => !!taskSourcesRef?.pile.asking(id), app: (id) => ((m) => (m ? { id: m.id, name: m.name } : undefined))(appFill.appOf(id)), loops: work.loops, deviceName: (dev) => (dev === "local" ? computers.homeName() : computers.nameOf(dev)), drop: async (taskId) => { await runner?.drop(taskId); }, saidSinceStop: (id, seq) => nextSteps?.saidSinceStop(id, seq) ?? true, endStop: (id) => runner?.endStop?.(id), goOn: async (id) => ((w) => (w.ok ? { ok: true } : w))(await goOn(id)) }));
   // D1229: the one Continue, for every button, list, Undo and app (go-on.ts).
   const goOn = createGoOn({
     tasks,
@@ -3694,6 +3703,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   /** D1221: Ducter's own word to a task: the words of an Auto it was merging, as they are now. */
   const tellTask = (taskId: string, text: string): Promise<boolean> => (runner ? runner.send(taskId, text, undefined, "ducter", undefined, undefined, { cause: "news" }).then(() => true) : Promise.resolve(false));
   const keeps = (keepsRef = createKeeps({
+    kept,
     // D1043: a computer the person named for a new Auto, resolved as keep_change resolves one.
     deviceIdOf: (name: string) => (name === "local" || name === computers.homeName() ? "local" : ((computers.workers?.() ?? []).find((w) => w.name === name || w.id === name)?.id ?? (computers.nameOf(name) ? name : undefined))),
     someoneElse: elsesPartner,
@@ -5533,25 +5543,28 @@ export function startCore(opts: CoreOptions = {}): Core {
     if (cmds.some((cmd) => outwardOf(cmd).some((a) => a.kind === "pr_create"))) ownPr.add(b.taskId);
   };
   log.subscribe(noteOwnPr);
+  const openedAs = kept.view("whether it was opened to review", (taskId) => {
+    const said = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 20 }).map((e) => (e.body as Bodies["task_open"]).needs);
+    return { reviews: said.some((n) => n?.reviews === true), said: said.some((n) => n !== undefined) };
+  });
   const isReviewTask = (taskId: string) => {
     if (ownPr.has(taskId) || work.owned.of(taskId).length > 0) return false;
     const known = reviewTasks.get(taskId);
     if (known !== undefined) return known;
-    const opens = log.read({ stream: `task:${taskId}`, kinds: ["task_open"], limit: 20 });
+    const opened = openedAs(taskId);
     // The partner's judgment at open stands on its own; without it, only a home with GitHub can
     // have review work from before the field (the legacy case below).
-    if (opens.some((e) => (e.body as Bodies["task_open"]).needs?.reviews === true)) return reviewTasks.set(taskId, true), true;
+    if (opened.reviews) return reviewTasks.set(taskId, true), true;
     if (!taskSourcesRef?.view().sources.some((x) => x.kind === "github")) return false;
     // D612: the partner's one judgment at open, recorded on the task; never what its words look like.
     // A task in rounds that already has one of the old review boards keeps its review work from
     // before this field existed (its Keep would otherwise lose review_report mid-life); no words are read for it.
     const legacy =
-      !opens.some((e) => (e.body as Bodies["task_open"]).needs !== undefined) &&
+      !opened.said &&
       log.read({ stream: `task:${taskId}`, kinds: ["task_loop"], limit: 1 }).length > 0 &&
       apps.byTask(taskId).some((a) => a.persona === persona.id && a.kind === "reviews");
-    const yes = opens.some((e) => (e.body as Bodies["task_open"]).needs?.reviews === true) || legacy;
-    reviewTasks.set(taskId, yes);
-    return yes;
+    reviewTasks.set(taskId, legacy);
+    return legacy;
   };
   isReview = isReviewTask;
   // D528: the round a review_report belongs to: the task's own timer (or condition) that last woke
@@ -6333,6 +6346,8 @@ export function startCore(opts: CoreOptions = {}): Core {
       api.standIn?.stop(); // D965: nothing answered after the home stops
       holds.stop(); // D1220
       keepsRef?.stop(); // D519: its rounds' reading stops with the home
+      ongoing.stop();
+      kept.stop();
       keepSpecsRef?.stop();
       skillAutosRef?.stop();
       if (skillAutosTimer) clearInterval(skillAutosTimer);

@@ -14,6 +14,7 @@ import { agentIdOk } from "@ducter/protocol/src/harnesses.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { DEFAULT_PARTNER, PARTNERS_MAX, channelOf, cleanAbout, cleanPartnerProfile, isCustomFigureSlug, isFigure, isLook, lookForFigure, nextFigure, normalizePartnerOrder, partnerNameProblem, lastLine, type PartnerFigure, type PartnerFigureId, type PartnerInfo, type PartnerLast, type PartnerLook, type PartnerProfile } from "@ducter/protocol/src/partners.ts";
 import { askOpen } from "@ducter/protocol/src/open-asks.ts";
+import { createKept, past, type Kept as KeptViews } from "./kept.ts";
 import { NEW_TASK_EFFORTS } from "./settings.ts";
 
 export const PARTNERS_FILE = "partners.json";
@@ -132,6 +133,8 @@ export interface Partners {
 }
 
 export function openPartners(opts: {
+  /** D1279: what is kept of each one's questions, with what it was read from. */
+  kept?: KeptViews;
   dataDir: string;
   log: LogStore;
   /** The default partner (core's persona): its name is read live (a rename shows at once). */
@@ -271,28 +274,29 @@ export function openPartners(opts: {
   };
 
   /** Open questions of a partner's own conversation: its decisions minus their resolutions (no task's). */
-  const questions = (id: string): PartnerAsk[] => {
+  const clock = { now: () => now().getTime() };
+  const questions = (opts.kept ?? createKept({ clock })).view("a partner's open questions", (id): PartnerAsk[] => {
     const stream = channelOf(id);
     const open = new Map<string, PartnerAsk>();
     for (const e of opts.log.read({ stream, kinds: ["decision"], limit: 500 }) as LogEvent<"decision">[]) {
       const d = e.body as Bodies["decision"];
       // D517, D608: an offer never needs the person (D453), and neither does a default already
       // due: the one shared predicate says so everywhere (open-asks.ts).
-      if (!d.taskId && askOpen(d, { now: now().getTime() })) open.set(d.decisionId, { persona: id, decisionId: d.decisionId, question: d.question, at: e.ts });
+      const due = askOpen(d, { now: 0 }) && !askOpen(d, { now: Number.POSITIVE_INFINITY }) ? Date.parse(d.defaultAt!) : undefined;
+      if (!d.taskId && askOpen(d, { now: 0 }) && !(due !== undefined && past(clock, due - 1))) open.set(d.decisionId, { persona: id, decisionId: d.decisionId, question: d.question, at: e.ts });
     }
     if (!open.size) return [];
     // D517: a question put off till later (晚点再问我, D382) needs the person again only at its time.
-    const nowMs = now().getTime();
     for (const s of stream === "channel" ? ["channel"] : [stream, "channel"])
       for (const e of opts.log.read({ stream: s, kinds: ["decision_later"], limit: 2000 })) {
         const l = e.body as Bodies["decision_later"];
-        if (open.has(l.decisionId) && Date.parse(l.until) > nowMs) open.delete(l.decisionId);
+        if (open.has(l.decisionId) && !past(clock, Date.parse(l.until) - 1)) open.delete(l.decisionId);
       }
     // D312: a resolution lands in its question's own conversation; before D312 in the default's.
     const streams = stream === "channel" ? ["channel"] : [stream, "channel"];
     for (const s of streams) for (const e of opts.log.read({ stream: s, kinds: ["decision_resolved"], limit: 2000 })) open.delete((e.body as Bodies["decision_resolved"]).decisionId);
     return [...open.values()];
-  };
+  });
   const asks = (id: string): number => questions(id).length;
 
   const defaultInfo = (): PartnerInfo => ({ id: DEFAULT_PARTNER, name: opts.persona.name, look: file.defaultLook ?? "sand", ...(file.defaultFigure ? { figure: file.defaultFigure } : {}), asks: asks(DEFAULT_PARTNER), ...(file.defaultAbout ? { about: file.defaultAbout } : {}) });

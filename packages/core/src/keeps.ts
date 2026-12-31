@@ -48,7 +48,8 @@ import { sayOngoing, type Ongoing } from "./ongoing.ts";
 import type { CoreRegistry } from "./registry.ts";
 import type { Routines } from "./routines.ts";
 import { createRoundIndex, roundMarks } from "./round-index.ts";
-import { roundNow } from "./round-now.ts";
+import { createKept, guarded, keptMap, look, moment, past, source, type Kept } from "./kept.ts";
+import { newestWords, roundNow } from "./round-now.ts";
 import { kindOf } from "./waiters.ts";
 
 const DAY = 86_400_000;
@@ -634,7 +635,9 @@ export function dutyOf(k: Pick<KeepBody, "from" | "wakes" | "end" | "until" | "p
 const GONE = new Set(["dropped", "superseded"]);
 const AT_WORK = new Set(["working", "queued"]);
 
-export function createKeeps(o: {
+export function createKeeps(given: {
+  /** D1279: what is kept of each sheet, with what it was read from. */
+  kept?: Kept;
   dataDir?: string;
   /** D967: somebody else talks to that partner: nothing said there is the person's. */
   someoneElse?: SomeoneElse;
@@ -683,15 +686,24 @@ export function createKeeps(o: {
   /** D612: whether a task is a review task (D650: only its Keep keeps a review standing). */
   isReviewTask?: (taskId: string) => boolean;
 }): Keeps {
+  // A sheet reads what it is made of through what notes it (D1279); anything else it asks, by look().
+  const o = {
+    ...guarded("keeps", given, ["ongoing"]),
+    log: guarded("log", given.log, ["read", "wouldRead"]),
+    tasks: guarded("tasks", given.tasks, ["get", "stopOf"]),
+    routines: guarded("routines", given.routines),
+    loops: guarded("loops", given.loops),
+  };
   const theirs = ownWordsOf(o.someoneElse);
   const { log, tasks } = o;
-  // D952: the channel's decisions, waits and mail read once and caught up from the Log's
-  // head; a task's rounds worked out once per change of what they read (a sheet is part of every On
-  // hand, and an inbox Auto's sheet walks every task it was handed).
-  const roundIndex = createRoundIndex(log);
-  const roundsMemo = new Map<string, { key: string; rounds: Round[] }>();
+  // D952: the channel's decisions, waits and mail read once and caught up from the Log's head (a sheet is part of every
+  // On hand, and an inbox Auto's sheet walks every task it was handed).
+  const roundIndex = createRoundIndex(given.log);
   const clock = o.clock ?? realClock;
-  const lang = () => o.lang?.() ?? "en";
+  const kept = given.kept ?? createKept({ clock });
+  const lang = () => look("the language", () => o.lang?.() ?? "en");
+  const zone = () => look("the person's zone", () => o.zone?.());
+  const routineOf = (id: string) => look(`the routine ${id}`, () => o.routines.get(id));
   const isOf = o.isOf ?? ((p, want) => (p ?? o.persona()) === want);
   // D620: the doorbell credentials (never in the Log, never in a frame but the one page).
   const bells = o.dataDir ? readBells(o.dataDir) : {};
@@ -703,7 +715,7 @@ export function createKeeps(o: {
     const base = o.homeBase?.();
     return { url: base ? `${base.replace(/\/+$/, "")}${path}` : path };
   };
-  const byId = new Map<string, KeepBody>();
+  const byId = keptMap<KeepBody>("an Auto's record");
   const byFrom = new Map<string, string>();
   /** D892: an inbox Auto's own clock (its routine's id) to the Auto. */
   const byClock = new Map<string, string>();
@@ -724,8 +736,11 @@ export function createKeeps(o: {
   // D519: each round's recorded line, per Keep. D650 (B9): a failed reading carries how many times
   // it failed and when, so it is tried again (at most 3, spaced), never once and lost.
   const lineOf = new Map<string, Map<string, { line?: string; failed?: true; fails?: number; at?: string }>>();
+  const lineMoved = source("its rounds' lines");
+  const linesOf = (keepId: string) => (lineMoved.read(keepId), lineOf.get(keepId));
   const keepLine = (b: Bodies["keep_round"], at?: string) => {
     if (!b?.keepId || !b.round) return;
+    lineMoved.changed(b.keepId);
     const m = lineOf.get(b.keepId) ?? new Map<string, { line?: string; failed?: true; fails?: number; at?: string }>();
     const prev = m.get(b.round);
     // One round writes one result: a line wins; old logs may hold several failed rows for one
@@ -790,7 +805,7 @@ export function createKeeps(o: {
   // ---------- what each mechanism says a Keep is ----------
 
   /** D892: an inbox Auto's own clock, its routine (absent: it has none, or it is gone). */
-  const clockRoutine = (k: KeepBody | undefined): RoutineView | undefined => (k?.from.kind === "helper" && k.clock ? o.routines.get(k.clock.routineId) : undefined);
+  const clockRoutine = (k: KeepBody | undefined): RoutineView | undefined => (k?.from.kind === "helper" && k.clock ? routineOf(k.clock.routineId) : undefined);
   /** Its clock as a wake beside its inbox: the times in words, and what that round does. */
   const clockWakes = (k: KeepBody | undefined): KeepWake[] => {
     const r = clockRoutine(k);
@@ -1030,8 +1045,8 @@ export function createKeeps(o: {
       const brief = h?.brief ?? r?.brief ?? (f.kind === "loop" ? briefOf(f.taskId) : "");
       const set = setEnd(k);
       asking.add(k.keepId);
-      const zone = o.zone?.();
-      void ask({ title: k.title, said: saidNow(k), brief, ...(set ? { until: set } : {}), ...(zone ? { zone } : {}) })
+      const tz = zone();
+      void ask({ title: k.title, said: saidNow(k), brief, ...(set ? { until: set } : {}), ...(tz ? { zone: tz } : {}) })
         .then(
           (a) => {
             if (stopped) return false;
@@ -1168,7 +1183,7 @@ export function createKeeps(o: {
     ask?: string;
     open: boolean;
   }
-  const asksOpen = new Map<string, OpenAsk>();
+  const asksOpen = keptMap<OpenAsk>("the questions about its Autos");
   const newDecisionId = () => `d_${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
   /** The asks the home still holds open, from the Log (never a second copy of one). */
   function rebuildAsks() {
@@ -1203,7 +1218,7 @@ export function createKeeps(o: {
 
   const whenWords = (at: string | undefined, l: LangTag = lang()): string =>
     at
-      ? new Date(at).toLocaleString(intlLocale(l), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(o.zone?.() ? { timeZone: o.zone() } : {}) })
+      ? new Date(at).toLocaleString(intlLocale(l), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(zone() ? { timeZone: zone() } : {}) })
       : "";
   /**
    * D650 (B10): a review standing belongs only to a review Keep, and only to its current round:
@@ -1214,7 +1229,7 @@ export function createKeeps(o: {
    * the standing (#428) or kept an old one past the next wake.
    */
   function reviewsOf(k: KeepBody, newest: Round | undefined): KeepSheet["reviews"] {
-    if (!newest || k.from.kind !== "loop" || !o.isReviewTask?.(k.from.taskId)) return undefined;
+    if (!newest || k.from.kind !== "loop" || !look(`whether ${k.from.taskId} is a review`, () => !!o.isReviewTask?.((k.from as { taskId: string }).taskId))) return undefined;
     const ev = newest.review;
     if (!ev) return undefined;
     const prs = ((ev.body as Bodies["task_event"]).tool!.input as { prs?: { changed?: unknown; notes?: unknown[] }[] } | undefined)?.prs;
@@ -1707,21 +1722,11 @@ export function createKeeps(o: {
 
   // ---------- what a Keep holds, and its rounds ----------
 
-  // D1058: a routine's round tasks, read once and kept until its next run is logged (ofTask runs
-  // for every task's spec, and read each routine's runs every time: 17% of hel's start).
-  const roundTasks = new Map<string, string[]>();
-  const routineTasks = (routineId: string, limit = 40): string[] => {
-    let ids = roundTasks.get(routineId);
-    if (!ids) {
-      ids = [];
-      for (const e of log.read({ stream: `routine:${routineId}`, kinds: ["routine_run"], limit: 400 })) {
-        const b = e.body as Bodies["routine_run"];
-        if (b.taskId && !ids.includes(b.taskId)) ids.push(b.taskId);
-      }
-      roundTasks.set(routineId, ids);
-    }
-    return ids.slice(-limit);
-  };
+  // D1058: a routine's round tasks (ofTask runs for every task's spec, and read each routine's runs every time: 17% of hel's start).
+  const allRoutineTasks = kept.view("the tasks of a routine's runs", (routineId): string[] => [
+    ...new Set(log.read({ stream: `routine:${routineId}`, kinds: ["routine_run"], limit: 400 }).flatMap((e) => (e.body as Bodies["routine_run"]).taskId ?? [])),
+  ]);
+  const routineTasks = (routineId: string, limit = 40): string[] => allRoutineTasks(routineId).slice(-limit);
 
   const itemOf = (c: TaskCard): KeepItem | undefined => {
     if (GONE.has(c.attention)) return undefined;
@@ -1732,11 +1737,19 @@ export function createKeeps(o: {
   };
   const fromHelperItem = (x: HelperItem): KeepItem => ({ taskId: x.taskId, title: x.title, at: x.at === "work" ? "work" : x.at, ...(x.yours ? { yours: x.yours } : {}), ...(x.pr ? { pr: x.pr } : {}), ...(x.said ? { said: x.said } : {}) });
 
+  const roundWords = kept.view("a round's newest words", (key) => {
+    const [taskId, reason] = JSON.parse(key) as [string, string?];
+    return newestWords(log, taskId, reason);
+  });
+  const computerName = (id: string) => look(`the name of computer ${id}`, () => o.deviceName?.(id));
+  /** What a helper's tasks are, in the order they were taken. */
+  const tasksOfHelper = (id: string) => look(`the tasks of helper ${id}`, () => [...o.helperTasks()].filter(([, h]) => h === id));
+
   function itemsOf(k: KeepBody): KeepItem[] {
     const f = k.from;
     if (k.life === "done" || k.life === "stopped") return [];
     let items: KeepItem[] = [];
-    if (f.kind === "helper") items = helperItems(f.helperId, { tasksOf: o.helperTasks, card: (t) => tasks.get(t) }).map(fromHelperItem);
+    if (f.kind === "helper") items = helperItems(f.helperId, { tasksOf: () => tasksOfHelper(f.helperId), card: (t) => tasks.get(t) }).map(fromHelperItem);
     else if (f.kind === "loop") {
       // D519: a Keep in rounds is its one task, never an item of its own (its question is the Keep's,
       // in 等你). What it holds are the PRs that task keeps open, each named by the PR's own title
@@ -1762,7 +1775,7 @@ export function createKeeps(o: {
       .map((x) => {
         if (x.at !== "work" || x.pr) return x;
         const c = tasks.get(x.taskId);
-        const run = c ? roundNow(o.log, c, o.deviceName) : undefined;
+        const run = c ? roundNow(log, c, computerName, (_, id, reason) => roundWords(JSON.stringify([id, reason]))) : undefined;
         return run ? { ...x, run } : x;
       })
       .sort((a, b) => rank[a.at] - rank[b.at]);
@@ -1776,13 +1789,13 @@ export function createKeeps(o: {
    * with no wake before it is a round of its own (the first, or one the person started).
    */
   function taskRounds(taskId: string, opts: { first?: boolean; change?: string } = {}): Round[] {
-    const key = `${roundIndex.version(taskId)}|${AT_WORK.has(tasks.get(taskId)?.attention ?? "") ? 1 : 0}|${opts.first === false ? 0 : 1}|${opts.change ?? ""}`;
-    const hit = roundsMemo.get(taskId);
-    if (hit?.key === key) return hit.rounds.map((r) => ({ ...r }));
-    const rounds = taskRoundsRead(taskId, opts);
-    roundsMemo.set(taskId, { key, rounds });
-    return rounds.map((r) => ({ ...r }));
+    return roundsOfTask(JSON.stringify([taskId, opts]));
   }
+  const atWork = kept.view("whether a task is at work", (id) => AT_WORK.has(tasks.get(id)?.attention ?? ""));
+  const roundsOfTask = kept.view("a task's rounds", (key) => {
+    const [taskId, opts] = JSON.parse(key) as [string, { first?: boolean; change?: string }];
+    return taskRoundsRead(taskId, opts);
+  });
   function taskRoundsRead(taskId: string, opts: { first?: boolean; change?: string }): Round[] {
     const out: Round[] = [];
     let wake: { at: string; woke: KeepRound["woke"]; what?: string; met?: true; pr?: PrWake } | undefined;
@@ -1866,8 +1879,7 @@ export function createKeeps(o: {
         n++;
       }
     }
-    const c = tasks.get(taskId);
-    if (wake && c && AT_WORK.has(c.attention)) out.push({ at: wake.at, woke: wake.woke, ...(wake.what ? { wokeWhat: wake.what } : {}), ...(wake.met ? { wokeMet: true as const } : {}), ...(wake.pr ? { wokePr: wake.pr } : {}), spoke: "silent", state: "running", taskId });
+    if (wake && atWork(taskId)) out.push({ at: wake.at, woke: wake.woke, ...(wake.what ? { wokeWhat: wake.what } : {}), ...(wake.met ? { wokeMet: true as const } : {}), ...(wake.pr ? { wokePr: wake.pr } : {}), spoke: "silent", state: "running", taskId });
     else silent();
     return out;
   }
@@ -1884,7 +1896,6 @@ export function createKeeps(o: {
     if (!rings.length) return rounds;
     const out = rounds.map((r) => ({ ...r }));
     const used = new Set<number>();
-    const now = clock.now();
     for (const ring of rings) {
       const at = Date.parse(ring.at);
       if (!Number.isFinite(at)) continue;
@@ -1901,7 +1912,7 @@ export function createKeeps(o: {
         out[hit] = { ...rest, woke: "ring", ...(ring.label ? { wokeWhat: ring.label } : {}) };
         continue;
       }
-      out.push({ at: ring.at, woke: "ring", ...(ring.label ? { wokeWhat: ring.label } : {}), spoke: "silent", state: now - at <= BELL_JOIN_MS ? "running" : "done" });
+      out.push({ at: ring.at, woke: "ring", ...(ring.label ? { wokeWhat: ring.label } : {}), spoke: "silent", state: past(clock, at + BELL_JOIN_MS) ? "done" : "running" });
     }
     return out;
   }
@@ -1915,7 +1926,9 @@ export function createKeeps(o: {
   }
 
   /** Its rounds as they happened, newest first, each with its key when it has a result to read. */
-  function roundsRaw(k: KeepBody): Round[] {
+  const roundsRaw = (k: KeepBody): Round[] => (byId.get(k.keepId) === k ? roundsOfKeep(k.keepId) : roundsRead(k));
+  const roundsOfKeep = kept.view("its rounds", (id) => roundsRead(byId.get(id)!));
+  function roundsRead(k: KeepBody): Round[] {
     const f = k.from;
     let out: Round[] = [];
     if (f.kind === "loop") out = taskRounds(f.taskId);
@@ -1961,14 +1974,19 @@ export function createKeeps(o: {
   }
 
   /** A routine's runs as rounds: a Keep on a routine, and an inbox Auto's own clock (D892). */
-  function routineRounds(routineId: string): Round[] {
-    const r = o.routines.get(routineId);
+  /** Of a run's task, what its round says. */
+  const runCard = kept.view("a round's task", (id) => {
+    const c = tasks.get(id);
+    return c && { attention: c.attention, reason: c.reason, lastReport: { summary: c.lastReport?.summary }, pendingDecision: c.pendingDecision && { decisionId: c.pendingDecision.decisionId, question: c.pendingDecision.question } };
+  });
+  const routineRounds = kept.view("a routine's rounds", (routineId): Round[] => {
+    const r = look(`the rules of routine ${routineId}`, () => ((x) => x && { trigger: x.trigger, triggerWords: x.triggerWords, reports: x.reports })(o.routines.get(routineId)));
     const cond = r?.trigger.kind === "condition";
     const byRun = new Map<string, Round>();
     const begun = new Map<string, number>(); // run -> the seq it started at
     for (const e of log.read({ stream: `routine:${routineId}`, kinds: ["routine_run"], limit: READ_MAX })) {
       const b = e.body as Bodies["routine_run"];
-      const c = b.taskId ? tasks.get(b.taskId) : undefined;
+      const c = b.taskId ? runCard(b.taskId) : undefined;
       const state: KeepRound["state"] = b.state === "started" ? (c && !AT_WORK.has(c.attention) ? (c.attention === "failed" ? "failed" : "done") : "running") : b.state;
       const asked = !!c && (c.attention === "needs_you" || !!c.pendingDecision);
       // A routine that reports every run tells the person its result: a fact of its rules, not a reading of its words.
@@ -2004,11 +2022,11 @@ export function createKeeps(o: {
       });
     }
     return [...byRun.values()];
-  }
+  });
 
   /** Its rounds as a page shows them: each with its line to the person once the model has read it. */
   function roundsOf(k: KeepBody, raw = roundsRaw(k)): KeepRound[] {
-    const said = lineOf.get(k.keepId);
+    const said = linesOf(k.keepId);
     return raw.slice(0, ROUNDS_MAX).map(({ key, review: _review, ...r }) => {
       const l = key ? said?.get(key) : undefined;
       return l?.line ? { ...r, did: l.line } : r;
@@ -2159,17 +2177,28 @@ export function createKeeps(o: {
   const ongoingOf = (k: KeepBody, persona: string): OngoingItem | undefined => {
     if (k.from.kind === "helper") return undefined;
     const id = k.from.kind === "loop" ? k.from.taskId : k.from.routineId;
-    return o.ongoing()?.list(persona).find((x) => x.id === id && (x.kind === "routine") === (k.from.kind === "routine"));
+    return o.ongoing()?.item(k.from.kind === "loop" ? "task" : "routine", id, persona);
   };
 
+  /** D1279: each sheet is kept until something it was read from moves. Whoever wants to change one copies it first. */
+  const sheetKept = kept.view(
+    "a sheet",
+    (key): KeepSheet => {
+      const [id, persona] = JSON.parse(key) as [string, string];
+      return sheetRead(byId.get(id)!, persona);
+    },
+    { check: true },
+  );
   function sheetOf(k: KeepBody, persona: string): KeepSheet {
+    // Its newest round's line is asked for, so the sheet's line is what happened, never the report.
+    if (k.life === "on" || k.life === "paused") askRounds(k, roundsRaw(k), 1);
+    return byId.get(k.keepId) === k ? sheetKept(JSON.stringify([k.keepId, persona])) : sheetRead(k, persona);
+  }
+  function sheetRead(k: KeepBody, persona: string): KeepSheet {
     const items = itemsOf(k);
     const og = k.life === "on" || k.life === "paused" ? ongoingOf(k, persona) : undefined;
     const raw = roundsRaw(k);
-    // Its newest round's line, so the sheet's line is what happened, never the report.
-    if (k.life === "on" || k.life === "paused") askRounds(k, raw, 1);
     const rounds = roundsOf(k, raw);
-    const now = clock.now();
     // D650 (B9): the head's line is the newest round's own line or its report's first sentence,
     // never an older round's. A failed reading never makes the card older.
     const newest = rounds.find((r) => r.state !== "running" && r.woke !== "edit");
@@ -2181,20 +2210,20 @@ export function createKeeps(o: {
     const came = duty === "standing" ? rounds.filter((r) => r.state === "done" && r.woke !== "edit" && r.woke !== "arrival" && words1(r)) : [];
     const best = came.find((r) => !quietRound(r)) ?? came[0];
     const asked = openAsksOfKeep(k);
-    const heard = lineOf.get(k.keepId);
+    const heard = linesOf(k.keepId);
     const lines = heard ? raw.filter((r) => r.key && heard.has(r.key)).length : 0;
     const roundsCount = raw.filter((r) => r.woke !== "edit").length;
     // A loop's own task asking the person is the Keep asking (its question stands in 等你 once).
     const own = loopTask(k) ? tasks.get(loopTask(k)!) : undefined;
     const ownAsks = own && (own.attention === "needs_you" || !!own.pendingDecision) ? 1 : 0;
     const f = k.from;
-    const h = f.kind === "helper" ? o.helpers?.()?.get(f.helperId) : undefined;
+    const h = f.kind === "helper" ? look(`the helper ${f.helperId}`, () => o.helpers?.()?.get(f.helperId)) : undefined;
     // D511: every task this Keep owns: its loop's task, the items it holds, and the tasks its rounds ran
     // in (a routine's runs): those are its rounds, on its page and its line, never rows of their own.
     const taskIds = [...new Set([...(f.kind === "loop" && k.life !== "done" && k.life !== "stopped" ? [f.taskId] : []), ...items.map((x) => x.taskId), ...(f.kind === "routine" ? routineTasks(f.routineId) : []), ...(k.clock ? routineTasks(k.clock.routineId) : [])])];
     // D892: an inbox Auto's own clock says when it wakes next, and that its round is at work.
     const ck = k.life === "on" ? clockRoutine(k) : undefined;
-    const week = f.kind === "helper" ? o.helperWeek(f.helperId) : rounds.filter((r) => Date.parse(r.at) >= now - 7 * DAY && r.state !== "skipped").length;
+    const week = f.kind === "helper" ? look(`the week of helper ${f.helperId}`, () => o.helperWeek(f.helperId)) : rounds.filter((r) => !past(clock, Date.parse(r.at) + 7 * DAY) && r.state !== "skipped").length;
     const everyMs = og?.everyMs ?? (k.wakes.find((w) => w.kind === "every") as { everyMs?: number } | undefined)?.everyMs;
     // D650: the head's end is a testable sentence, never a rule; with no look it says 没有说什么时候结束.
     const endSentence = k.end?.said === "until" && endLineOf(k) ? (k.end.sentence ?? k.until) : undefined;
@@ -2202,7 +2231,7 @@ export function createKeeps(o: {
     // D650 (B10): a review standing belongs only to a review Keep, and only to its current round.
     const reviews = reviewsOf(k, raw.find((r) => r.state !== "running" && r.woke !== "edit"));
     // D650 (B11): a routine Ducter paused says why in words, never a reason code.
-    const rt = f.kind === "routine" ? o.routines.get(f.routineId) : undefined;
+    const rt = f.kind === "routine" ? routineOf(f.routineId) : undefined;
     const pauseWords = k.life === "paused" && rt?.state === "paused" && rt.pausedBy === "system" && rt.pauseReason ? words(W, lang()).pauseWhy[rt.pauseReason] : undefined;
     const purpose = duty === "standing" ? sentenceOf(typeof k.end?.work === "string" ? k.end.work : undefined) ?? sentenceOf(h?.about) ?? sentenceOf(k.said) : undefined;
     const questions = [...asked.map((x) => x.question), ...(ownAsks ? [own?.pendingDecision?.question ?? own?.reason] : []), ...items.filter((x) => x.at === "you").map((x) => x.yours)];
@@ -3315,14 +3344,14 @@ export function createKeeps(o: {
     const w = words(W, lang());
     const persona = k.persona ?? o.persona();
     const s = sheetOf(k, persona);
-    const when = (v: string) => new Date(v).toLocaleString(intlLocale(lang()), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(o.zone?.() ? { timeZone: o.zone() } : {}) });
+    const when = (v: string) => new Date(v).toLocaleString(intlLocale(lang()), { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, ...(zone() ? { timeZone: zone() } : {}) });
     if (k.life === "done") return fill(w.done, { title: k.title });
     if (k.life === "stopped") return fill(w.stopped, { title: k.title });
     if (k.life === "paused") return s.pausedUntil ? fill(w.pausedUntil, { title: k.title, until: when(s.pausedUntil) }) : fill(w.paused, { title: k.title });
     if (k.from.kind === "helper") return s.items.length ? fill(s.asks ? w.holdsYou : w.holds, { title: k.title, n: String(s.items.length), you: String(s.asks) }) : fill(w.idle, { title: k.title });
     // A routine or a task in rounds: Ongoing's ready line (its rhythm, next round, on time or why not).
     const it = ongoingOf(k, persona);
-    return it ? sayOngoing({ ...it, title: k.title }, lang(), clock.now(), o.zone?.()) : fill(w.paused, { title: k.title });
+    return it ? sayOngoing({ ...it, title: k.title }, lang(), clock.now(), zone()) : fill(w.paused, { title: k.title });
   }
 
   // D711: the task ids that are one round of a routine's own clock (its runs), followed live:
@@ -3336,7 +3365,6 @@ export function createKeeps(o: {
   const runUnsubscribe = log.subscribe((e) => {
     if (e.kind !== "routine_run") return;
     noteRun(e.body as Bodies["routine_run"]);
-    if (e.stream.startsWith("routine:")) roundTasks.delete(e.stream.slice(8));
   });
 
   return {
@@ -3349,10 +3377,12 @@ export function createKeeps(o: {
     ofTask,
     isRound: (taskId) => runTasks.has(taskId),
     sheets(persona) {
-      return [...byId.values()]
-        .filter((k) => (k.life === "on" || k.life === "paused") && isOf(k.persona, persona))
-        .map((k) => sheetOf(k, persona))
-        .sort((a, b) => b.asks - a.asks || (a.life === "paused" ? 1 : 0) - (b.life === "paused" ? 1 : 0) || a.since.localeCompare(b.since));
+      return moment(() =>
+        [...byId.values()]
+          .filter((k) => (k.life === "on" || k.life === "paused") && isOf(k.persona, persona))
+          .map((k) => sheetOf(k, persona))
+          .sort((a, b) => b.asks - a.asks || (a.life === "paused" ? 1 : 0) - (b.life === "paused" ? 1 : 0) || a.since.localeCompare(b.since)),
+      );
     },
     ended(persona) {
       return [...byId.values()]
