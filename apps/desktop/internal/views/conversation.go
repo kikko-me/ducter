@@ -1142,7 +1142,7 @@ func (a *App) decisionCardBox(c *ui.Context, d *store.DecisionState, taskID stri
 	}
 	card := ui.Column(c).Radius(t.RadiusLG).Background(t.NeedsYou.Surface).
 		Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge)
-	if a.askCard(c, card, d) {
+	if a.askCard(c, card, d, t.RadiusLG) {
 		body := content
 		content = func() { body(); a.askSettle(c, card) } // D1276
 	}
