@@ -14,7 +14,7 @@ const NOT_THEIRS: ReadonlySet<unknown> = new Set<TurnCause>(["result", "rhythm",
  * and is noted there while a Go may stand on it (`actOf`, ws.ts): Stop, a file written, a page moved, whatever comes later.
  */
 const LOOKS: ReadonlySet<string> = new Set<ClientFrame["t"]>(["mention_find", "slash_find", "folder_changes", "file_open", "task_history", "task_index", "task_list", "candidates", "open_task", "live_open", "pin", "unpin"]);
-const WB_LOOKS: ReadonlySet<string> = new Set<WbRequest["op"]>(["files", "read", "changes", "diff", "ports", "preview", "point", "sims", "sim_frame", "find", "agent"]);
+const WB_LOOKS: ReadonlySet<string> = new Set<WbRequest["op"]>(["files", "read", "changes", "diff", "seen", "ports", "preview", "point", "sims", "sim_frame", "find", "agent"]);
 /** The tasks a client's message does something to, and what it is called. */
 export function actOf(f: ClientFrame): { tasks: string[]; act: string } | undefined {
   const x = f as { t: string; taskId?: unknown; taskIds?: unknown; op?: unknown; action?: unknown; patch?: object; req?: { op?: unknown } };

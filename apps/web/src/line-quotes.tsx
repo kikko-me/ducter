@@ -118,7 +118,7 @@ function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines a
 }
 
 /** Code as rows whose lines can be quoted: a change's (both numbers) or a file's (its own). */
-export function CodeRows({ task, path, rows, html, file, among }: { task: Task; path: string; rows: PatchLine[]; html: string[]; file?: boolean; among?: boolean }) {
+export function CodeRows({ task, path, rows, html, file, among, since }: { task: Task; path: string; rows: PatchLine[]; html: string[]; file?: boolean; among?: boolean; /** Against their last look: a removed line is in neither the file nor the base, so nothing is said on it here. */ since?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
   const [shown, setShown] = useState(among && rows.length > LONG ? START + 1 : PAGE);
@@ -133,7 +133,8 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
   const end = file ? rows.length : endOf(rows.length, cuts, shown);
   const cutAt = (i: number) => cuts.find((c) => i >= c.from && i < c.to);
   const mine = (A.lineQuotes.get(task.id) ?? []).filter((q) => q.lines.path === path);
-  const at = mine.map((q) => ({ q, rows: q.gone ? undefined : rowsOfLines(rows, q.lines) }));
+  const still = (r: PatchLine | undefined) => r?.k === "hunk" || (!!since && r?.k === "del");
+  const at = mine.map((q) => ({ q, rows: q.gone || (since && q.lines.side === "old") ? undefined : rowsOfLines(rows, q.lines) }));
   const picked = pick && pickLines(rows, pick[0], pick[1])?.rows;
 
   const quote = (from: number, to: number, extend = false) => {
@@ -149,7 +150,7 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
   const rowAt = (el: EventTarget | null) => {
     const r = (el as HTMLElement | null)?.closest?.<HTMLElement>("[data-i]");
     const i = r && box.current?.contains(r) ? Number(r.dataset.i) : -1;
-    return rows[i] && rows[i]!.k !== "hunk" ? i : -1;
+    return rows[i] && !still(rows[i]) ? i : -1;
   };
   const start = (i: number, e: PointerEvent) => {
     e.preventDefault();
@@ -194,7 +195,7 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
     const dir = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (dir) {
       let j = pick ? pick[1] + dir : cursor.current >= 0 ? cursor.current : dir > 0 ? 0 : end - 1;
-      for (let c; (rows[j]?.k === "hunk" && j < end) || (c = cutAt(j)); ) j = c ? (dir > 0 ? c.to : c.from - 1) : j + dir;
+      for (let c; (still(rows[j]) && j < end) || (c = cutAt(j)); ) j = c ? (dir > 0 ? c.to : c.from - 1) : j + dir;
       // Past its last line or over its first: on to the file beside it, where there is one (changes-page.tsx).
       if (j < 0 || j >= end) return among ? setPick(undefined) : e.preventDefault();
       e.preventDefault();
@@ -227,7 +228,7 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
     const at = document.activeElement;
     if (at && at !== document.body && !el.closest(".fc")?.contains(at)) return; // it went on elsewhere
     let j = k.last ? end - 1 : 0;
-    for (let c; j >= 0 && j < end && (rows[j]?.k === "hunk" || (c = cutAt(j))); ) j = c ? (k.last ? c.from - 1 : c.to) : j + (k.last ? -1 : 1);
+    for (let c; j >= 0 && j < end && (still(rows[j]) || (c = cutAt(j))); ) j = c ? (k.last ? c.from - 1 : c.to) : j + (k.last ? -1 : 1);
     if (j < 0 || j >= end) return;
     cursor.current = j;
     el.focus({ preventScroll: true });
@@ -253,7 +254,7 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
           if (e.target !== e.currentTarget) return;
           // Tabbed to: its line shows where the keys are. Back from a note: as it was before it.
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) keyed.current = e.currentTarget.matches(":focus-visible");
-          const i = Math.max(cursor.current, rows.findIndex((r) => r.k !== "hunk"));
+          const i = Math.max(cursor.current, rows.findIndex((r) => !still(r)));
           if (keyed.current && !pick && i >= 0 && i < end) setPick([i, i]);
         }}
         onBlur={() => !dragging.current && pick && setPick(undefined)}

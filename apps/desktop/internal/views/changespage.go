@@ -3,6 +3,7 @@ package views
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -43,6 +44,9 @@ type fileDiff struct {
 	rest   int
 	more   map[int]int // lines of a long block asked for, by where it starts
 	upto   int
+	// D1285: what the file was when this was read, and whether it is against their last look.
+	version string
+	since   bool
 }
 
 type filePicture struct {
@@ -71,6 +75,7 @@ type changesPage struct {
 	still   int
 	picking *editor.DiffState // its numbers are being pressed
 	keys    changesKeyboard
+	seen    changesSeen
 }
 
 func newChangesPage() changesPage {
@@ -81,6 +86,17 @@ func newChangesPage() changesPage {
 // and goes there.
 func (p *changesPage) reveal(ch *protocol.WbAnswer, file string, line *protocol.QuoteLines) {
 	if ch != nil {
+		// What isn't among what changed since is in the whole change, and so is a line of the base.
+		if p.seen.since {
+			in := false
+			if ch.Look != nil && (line == nil || line.Side != "old") {
+				read, _ := toRead(ch.Files, ch.Look)
+				in = slices.ContainsFunc(read, func(f protocol.WbChange) bool { return f.Path == file })
+			}
+			if !in {
+				p.showSince(false)
+			}
+		}
 		for _, f := range ch.Files {
 			if f.Path == file {
 				if f.Alike != nil {
@@ -124,6 +140,11 @@ func guessTall(f protocol.WbChange) float32 {
 
 // readChange asks for a file's change.
 func (a *App) readChange(id, file string) {
+	b := a.benchOf(id)
+	req := protocol.WbRequest{Op: "diff", Path: file}
+	if b.page.seen.since && b.changes.Look != nil && slices.Contains(b.changes.Look.Changed, file) {
+		req.Since = b.page.seen.visit
+	}
 	p := &a.benchOf(id).page
 	f := p.files[file]
 	if f == nil {
@@ -135,13 +156,15 @@ func (a *App) readChange(id, file string) {
 	}
 	f.asking = true
 	seq := p.seq
-	a.wbAsk(id, protocol.WbRequest{Op: "diff", Path: file}, func(ans *protocol.WbAnswer, _, refusal string) {
+	a.wbAsk(id, req, func(ans *protocol.WbAnswer, _, refusal string) {
 		f.asking, f.seq = false, seq
 		if ans == nil {
 			f.err = refusal
 			return
 		}
-		same := f.err == "" && f.pieces != nil && f.patch == ans.Patch
+		f.version = ans.Version
+		same := f.err == "" && f.pieces != nil && f.patch == ans.Patch && f.since == ans.Since
+		f.since = ans.Since
 		f.err, f.patch, f.binary, f.cut = "", ans.Patch, ans.Binary, ans.Truncated
 		if same {
 			return // what is written or picked in it stays
@@ -172,6 +195,7 @@ func (f *fileDiff) lay() {
 		f.pieces, f.tail, f.rest = startOf(f.file, f.rows, f.more, f.upto)
 	}
 	for _, x := range f.pieces {
+		x.mute = f.since
 		x.d = &editor.DiffState{Layout: editor.DiffUnified, FitContent: true, NoScrollbars: true, Wrap: true, Indicators: editor.DiffClassic}
 		x.d.SetPatch(x.patch)
 	}
@@ -247,12 +271,17 @@ func (a *App) benchChanges(c *ui.Context, task *store.Task, b *benchTask) {
 	if p.aim != "" && p.put >= 0 && abs32(p.scroll.Y-p.put) > 2 {
 		p.aim = "" // their own hand ends the way to a file
 	}
+	a.changesBack(c, task, p)
 	a.changesAsked(c, task, p)
 	a.changesBar(c, task, b)
+	read, same := ch.Files, []protocol.WbChange(nil)
+	if p.seen.since && movedOn(ch.Look) {
+		read, same = toRead(ch.Files, ch.Look)
+	}
 
 	var first, tests []protocol.WbChange
 	byMade, byAlike := map[string][]protocol.WbChange{}, map[int][]protocol.WbChange{}
-	for _, f := range ch.Files {
+	for _, f := range read {
 		switch {
 		case f.Made != "":
 			byMade[f.Made] = append(byMade[f.Made], f)
@@ -270,7 +299,7 @@ func (a *App) benchChanges(c *ui.Context, task *store.Task, b *benchTask) {
 			kinds++
 		}
 	}
-	heads := len(ch.Files) > 6 && kinds > 1 // a few files need no headings
+	heads := len(read) > 6 && kinds > 1 // a few files need no headings
 	head := func(key, title string) {
 		if heads {
 			ui.Box(c.Key("head:"+key)).Padding(t.S3, 0, 0, 0).Children(func() {
@@ -329,11 +358,24 @@ func (a *App) benchChanges(c *ui.Context, task *store.Task, b *benchTask) {
 		}
 		a.changesGroup(c, p, "made:"+k, title, a.L.T("changes.made."+k), fs, nil, files)
 	}
+	if p.seen.since && movedOn(ch.Look) {
+		for _, f := range ch.Look.Gone {
+			a.backAsItWas(c, f)
+		}
+		if len(same) > 0 {
+			title := a.L.T("changes.same", len(same))
+			if len(same) == 1 {
+				title = a.L.T("changes.same.one")
+			}
+			a.changesGroup(c, p, "same", title, "", same, nil, files)
+		}
+	}
 	if ch.More > 0 {
 		a.benchNote(c, a.L.T("wb.changes.more", ch.More))
 	}
 	a.changesEnd(c, task)
 	a.changesKeys(c, task, p)
+	a.changesSaw(c, task, b)
 }
 
 // changesBar is the sum, held at the top: how many files (its list is the way
@@ -343,6 +385,26 @@ func (a *App) changesBar(c *ui.Context, task *store.Task, b *benchTask) {
 	n := len(ch.Files) + ch.More
 	adds, dels := sumChanges(ch.Files)
 	ui.Row(c.Key("sum")).Sticky().Top(0).Height(changesBarH).Gap(t.S2).AlignItems(ui.Center).Background(t.BgDeep).Children(func() {
+		since := p.seen.since && movedOn(ch.Look)
+		if movedOn(ch.Look) {
+			sel := 1
+			if since {
+				sel = 0
+			}
+			bar, keep := a.ctlBar, a.ctlKeep
+			a.ctlBar, a.ctlKeep = true, true // as tall as the bar takes, its words in one line
+			hit := a.choices(c, "since", a.L.T("wb.tab.changes"), []string{a.L.T("changes.since"), a.L.T("changes.all")}, sel)
+			a.ctlBar, a.ctlKeep = bar, keep
+			if hit >= 0 {
+				p.showSince(hit == 0)
+				c.Invalidate()
+			}
+		}
+		if since {
+			ui.Spacer(c)
+			uiText(c, a.lookedAt(ch.Look.At)).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
+			return
+		}
 		label := a.L.T("wb.changes.files", n)
 		all := a.listOpener(c, "all", label, p.list)
 		if all.Clicked() {
@@ -361,6 +423,9 @@ func (a *App) changesBar(c *ui.Context, task *store.Task, b *benchTask) {
 			}
 		})
 		a.benchCounts(c, adds, dels, false)
+		if movedOn(ch.Look) {
+			return // the choice stands where what it is against did
+		}
 		ui.Spacer(c)
 		base := a.L.T("wb.changes.folder")
 		if ch.Kind == "repo" && ch.Base != "" {
@@ -463,6 +528,20 @@ func (a *App) changeFile(c *ui.Context, task *store.Task, b *benchTask, f protoc
 			}
 		}
 	})
+	if p.seen.folded == nil {
+		p.seen.folded = map[string]bool{}
+	}
+	if end := at.Y + at.H; !shut && near && at.H > 0 && end > view.Y+changesBarH+44 && end <= view.Y+view.H+1 {
+		// Folded: lines are left out at its end. Gone past, but not seen.
+		if d := p.files[f.Path]; f.Binary || d != nil && !d.asking && d.err == "" && d.seq >= 0 {
+			p.seen.ends = append(p.seen.ends, f.Path)
+			if !f.Binary && (d.cut || d.rest > 0 || d.tail != nil) {
+				p.seen.folded[f.Path] = true
+			} else {
+				delete(p.seen.folded, f.Path)
+			}
+		}
+	}
 	if p.aim == f.Path && at.H > 0 {
 		a.aimAt(c, p, f, at.Y, shut)
 	}
@@ -518,13 +597,25 @@ func (a *App) changeHead(c *ui.Context, task *store.Task, b *benchTask, f protoc
 	head.Children(func() {
 		fold := a.cardFold(c, f.Path, !shut, func() {
 			a.changeName(c, f, true)
-			if say := a.fileSays(f); say != "" {
+			say := a.fileSays(f)
+			if l := b.changes.Look; p.seen.since && l != nil && f.Status == "added" && slices.Contains(l.Changed, f.Path) {
+				say = "" // new to the base, not to them
+			} else if p.seen.since && l != nil && say == "" && slices.Contains(l.Fresh, f.Path) {
+				say = a.L.T("changes.fresh")
+			}
+			if say != "" {
 				w := uiText(c, say).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
 				if f.Clash {
 					w.FontWeight(700).TextColor(t.Failed.Ink)
 				}
 			}
-			a.benchCounts(c, f.Adds, f.Dels, f.Binary)
+			switch l := b.changes.Look; {
+			case p.seen.since && l != nil && slices.Contains(l.Unseen, f.Path):
+				uiText(c, a.L.T("changes.unseen")).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(0)
+			case p.seen.since && l != nil && slices.Contains(l.Changed, f.Path): // its counts are the whole change's
+			default:
+				a.benchCounts(c, f.Adds, f.Dels, f.Binary)
+			}
 		}).Padding(0, t.S1, 0, t.S3)
 		a.changesName(c, p, changesStop{id: f.Path, shut: shut}, fold)
 		if fold.Clicked() {
@@ -602,6 +693,8 @@ func (a *App) changeBody(c *ui.Context, task *store.Task, p *changesPage, f prot
 	case len(d.rows) == 0:
 		key := "wb.diff.same"
 		switch {
+		case d.since:
+			key = "changes.since.same"
 		case movedOnly(f):
 			key = "changes.moved.same"
 		case f.Status == "renamed":
@@ -635,7 +728,7 @@ func (a *App) changeBody(c *ui.Context, task *store.Task, p *changesPage, f prot
 		}
 		d.lay()
 	}
-	a.lineNotesAway(c, task, f.Path, d.rows)
+	a.lineNotesAway(c, task, f.Path, d.rows, d.since)
 	for i, x := range d.pieces {
 		box := ui.Box(c.Key(i)).MinWidth(0)
 		if i == 0 {
@@ -746,8 +839,10 @@ func (a *App) changesGroup(c *ui.Context, p *changesPage, id, title, why string,
 					uiText(c, why).FontSize(t.XS).LineHeight(a.leading(1.4)).TextColor(t.InkMuted).MinWidth(0)
 				}
 			})
-			adds, dels := sumChanges(fs)
-			a.benchCounts(c, adds, dels, false)
+			if id != "same" {
+				adds, dels := sumChanges(fs)
+				a.benchCounts(c, adds, dels, false)
+			}
 		}).Padding(t.S2, t.S4, t.S2, t.S3)
 		a.changesName(c, p, changesStop{id: id, group: true}, fold)
 		if fold.Clicked() {

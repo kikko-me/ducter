@@ -46,6 +46,7 @@ import { openLog, type SqliteLog } from "./log.ts";
 import { createMcpHub, type CoreMcpHub } from "./mcp.ts";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
 import { DEFAULT_IDENTITY, otherIdentity, type Persona } from "./persona.ts";
+import { bareWait } from "@ducter/protocol/src/short.ts";
 import { createRegistry, isActive, neverStarted, type CoreRegistry } from "./registry.ts";
 import { createMarks, createPast } from "./past.ts";
 import { importInto } from "./imports/service.ts";
@@ -75,6 +76,7 @@ import { recentFolders } from "./first-words.ts";
 import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
+import { createSeen } from "./seen.ts";
 import { createTasksOpened } from "./tasks-opened.ts";
 import { withSharedWaits } from "./shared-wait.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
@@ -1797,6 +1799,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   // snapshot's facts. One holder per repo#n first: a PR appears once, under the Keep item that holds
   // it, else the task that opened it, else the hand-off; the others are attributes on that row.
   const cardOf = (id: string) => tasks.get(id);
+  /** D1259: what a task's rest waits for from the person: what they can do, short, when that is known; else the wait's own words. */
+  const owedOf = (id: string) => ((x) => x && (tasks.get(id)?.gist?.act ?? waitWords.of(x)?.act ?? bareWait(x)))(nextSteps?.theirs(id));
   const asksOf = (id: string) => tasks.asksOf(id);
   const givenName = (id: string) => tasks.givenName(id);
   const truthDecorate = (o: OnHand): OnHand => {
@@ -1843,6 +1847,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       mendingOf: (id) => !!o.tasks.find((c) => c.taskId === id)?.mending,
       awayOf: (id) => !!runner?.runsThere?.(id),
       nextOf: (id) => nextSteps?.turn(id),
+      owedOf,
       asOf: log.head(),
     });
     // D1229: a task the person stopped says what the Stop holds and what came in under it, finished or not,
@@ -1877,11 +1882,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
     const tasks = withChecksNext(carded, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)); // D1260
     // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
-    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), theirs: (id) => !!nextSteps?.theirs(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: ownGroupOf, projectOf: (repo) => projectAt(repo, o.projectList) });
+    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: ownGroupOf, projectOf: (repo) => projectAt(repo, o.projectList) });
     const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (givenName(id) ?? nameOf(c)))(cardOf(id)) || undefined });
     if (back) things.back = back;
     thingNames.see(things.list);
-    waitWords.see(tasks.flatMap((c) => ((w) => (w ? [{ taskId: c.taskId, reason: w, persona: c.persona }] : []))(c.truth?.state === "waiting" || c.truth?.state === "stopped" ? c.truth.wait?.says : undefined)));
+    waitWords.see(tasks.flatMap((c) => ((w) => (w ? [{ taskId: c.taskId, reason: w, persona: c.persona }] : []))(c.truth?.wait?.says)));
     return withSharedWaits(
       { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things },
       { waiterOf: (id) => waitShown(o.waiters, id, () => !!withHolders.find((c) => c.taskId === id)?.left), stepOf: (id) => nextSteps?.first(id) },
@@ -3548,7 +3553,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const tasksOnPr = (pr: string): string[] => {
     const [repo, n] = pr.split("#") as [string, string];
     return [...new Set([
-      ...tasks.list().filter((c) => c.prs?.some((x) => x.pr.toLowerCase() === pr.toLowerCase())).map((c) => c.taskId),
+      ...tasks.onPr(pr),
       ...work.owned.on(pr),
       ...handoffs.all().filter((h) => handsOver(h, repo, n)).flatMap((h) => [h.taskId, h.from.task]).filter((x): x is string => !!x),
     ])];
@@ -3562,7 +3567,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const asksToFinish = (d: { askRead?: string }) => !!d.askRead && log.read({ stream: "asks", kinds: ["ask_read"], text: d.askRead, limit: 20 }).some((e) => ((b) => b.id === d.askRead && onlyFinishes(b.acts ?? []))(e.body as Bodies["ask_read"]));
   const finishLines = new Map();
   /** Every repository a task works in or has a pull request in: a number behind another one's name isn't this one's. */
-  const knownRepos = (): ReadonlySet<string> => new Set(tasks.list().flatMap((c) => [/^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(c.projectKey ?? "")?.[1], ...(c.prs ?? []).map((p) => p.pr.split("#")[0])]).flatMap((x) => (x ? [x.toLowerCase()] : [])));
+  const knownRepos = (): ReadonlySet<string> => tasks.repos();
   finishRef = createPrFinish({
     log,
     clock: workClock,
@@ -4688,7 +4693,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // on the interface the home listens on).
   const hostname = opts.hostname ?? (process.env.DUCTER_HOST || "127.0.0.1");
   const previews = createPreviews({ hostname, route: (id) => runner?.pageRoute?.(id), loopback: loopbackOf });
-  const workbench = createWbFrames({ log, looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
+  const workbench = createWbFrames({ log, looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: (id) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id)) }), previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
     const dev = tasks.get(id)?.place.device;
     const l = dev && dev !== "local" ? workersRef?.link(dev) : undefined;
     return l ? { id: l.id, name: l.name } : undefined;
