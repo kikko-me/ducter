@@ -60,6 +60,7 @@ type onHandState struct {
 	lens     string
 	showProj bool
 	quietOn  bool
+	longOn   bool // the rest of what has waited two days or more
 	wayOn    bool // D1122: 进行中 past eight is open
 	// D467: whether yesterday's results are unfolded (this session), and
 	// whether a to-do source's whole sort is open behind its summary.
@@ -87,6 +88,7 @@ type onHandState struct {
 	usual string
 	// D1152: the project most of its tasks are in ("" when none is): it goes unsaid too.
 	usualProj string
+	cause     string // the shared wait the rows being drawn stand under (D1280)
 	// D360: the group being renamed in place, and its draft name; the
 	// selection's name for a new group (bulk 放进一个分组).
 	groupRename, groupDraft string
@@ -241,6 +243,10 @@ func (a *App) storyOf(task *store.Task) rowStory {
 		if w, ok := a.laterRow(task); ok {
 			return rowStory{words: w}
 		}
+		// D1280: what is left is theirs, though no question stands.
+		if t := task.TruthNow(); t != nil && t.Wait != nil && t.Wait.Yours != "" {
+			return rowStory{words: a.L.T("wait.yours", t.Wait.Yours)}
+		}
 		// D261: a wait always says what it waits for. A waiter names it; else
 		// the state's reason; else what the task last reported; else that it
 		// stopped without saying (true, and worth a look).
@@ -285,6 +291,9 @@ func (a *App) storyOf(task *store.Task) rowStory {
 			if s.bad {
 				mark = "error"
 			} else if mark == "voice" {
+				if silent := a.silentFor(task); silent != "" {
+					return rowStory{words: silent} // D1280: its last words are old
+				}
 				mark = ""
 			}
 			return rowStory{mark: mark, words: s.words}
@@ -572,9 +581,9 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	// and stands in 等你); a result you have seen folds under 今天做完, a new
 	// one never; yesterday's fold under them (D467). Find and the strip's
 	// filter unfold them.
-	var fresh, quiet, newer, seen []*store.Task
+	var fresh, quiet, long, newer, seen []*store.Task
 	for _, x := range waiting {
-		if a.quietWait(x) {
+		if a.quietWait(x) && !a.longWait(x) {
 			quiet = append(quiet, x)
 		} else {
 			fresh = append(fresh, x)
@@ -583,7 +592,13 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	// D297: tasks waiting on one account's limit share one reset: drawn
 	// together under one line, after the other fresh waits.
 	groups := a.groupLimits(fresh)
+	causes := a.groupCauses(fresh)
 	grouped := map[string]bool{}
+	for _, g := range causes {
+		for _, x := range g.tasks {
+			grouped[x.ID] = true
+		}
+	}
 	for _, g := range groups {
 		for _, x := range g.tasks {
 			grouped[x.ID] = true
@@ -591,12 +606,25 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	}
 	rest := fresh[:0:0]
 	for _, x := range fresh {
-		if !grouped[x.ID] {
+		switch {
+		case grouped[x.ID]:
+		case a.longWait(x):
+			long = append(long, x)
+		default:
 			rest = append(rest, x)
 		}
 	}
 	fresh = rest
+	// D1280 (7): what has waited two days or more with no known end never folds away: the oldest first, after the rest.
+	sort.SliceStable(long, func(i, j int) bool { return a.waited(a.S.WaiterFor(long[i].ID)) > a.waited(a.S.WaiterFor(long[j].ID)) })
+	longShown := long
+	if !a.oh.longOn && f != 3 && q == "" {
+		longShown = long[:min(len(long), longInSight)]
+	}
 	var inGroups []*store.Task
+	for _, g := range causes {
+		inGroups = append(inGroups, g.tasks...)
+	}
 	for _, g := range groups {
 		inGroups = append(inGroups, g.tasks...)
 	}
@@ -654,7 +682,7 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 	// Whose rows they are is said when more than one carries them (D1122).
 	wayHeads := len(wayAll) > 1 || len(autos) > 0 && len(wayAll) == 1 && wayAll[0].at != 0
 	add(true, wayShown, autos)
-	add(show(3), inGroups)
+	add(show(3), inGroups, longShown)
 	add(show(3) && quietFolds && quietOpen, quiet)
 	add(show(2), helperIDs(hsRest), ongoing)
 	add(f == 0, left)
@@ -688,7 +716,7 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 		nWay += nGroups(1)
 	}
 	if show(3) {
-		nWay += nGroups(2) + len(loose) + len(inGroups)
+		nWay += nGroups(2) + len(loose) + len(inGroups) + len(long)
 		if quietFolds {
 			nWay += len(quiet)
 		}
@@ -739,12 +767,31 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 			if !show(3) {
 				return
 			}
+			for _, g := range causes {
+				ui.Column(c.Key("cause:" + g.cause.Key)).Children(func() {
+					a.causeHead(c, g)
+					a.causeCards(c, g)
+				})
+			}
 			for _, g := range groups {
-				a.limitGroupHead(c, g)
-				a.taskCards(c.Key("limit:"+g.harness), g.tasks)
+				ui.Column(c.Key("limit:" + store.UsageKey(g.harness, g.device))).Children(func() {
+					a.limitGroupHead(c, g)
+					a.taskCards(c, g.tasks)
+				})
 			}
 			for _, w := range loose {
 				a.waiterRow(c.Key("w:"+w.WaiterID), w)
+			}
+			if len(long) > 0 {
+				a.taskCards(c.Key("long"), longShown)
+				if words := a.L.T("onhand.wait.long", len(long)-longInSight); len(long) > longInSight && f != 3 && q == "" {
+					if a.oh.longOn {
+						words = a.L.T("onhand.fold.close")
+					}
+					if a.foldLine(c, "long", words, a.oh.longOn) {
+						a.oh.longOn = !a.oh.longOn
+					}
+				}
 			}
 			if quietFolds {
 				if f != 3 && q == "" && a.foldLine(c, "quiet", a.L.T("onhand.wait.quiet", len(quiet)), quietOpen) {

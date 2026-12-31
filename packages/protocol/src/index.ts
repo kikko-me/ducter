@@ -1498,6 +1498,10 @@ export interface Bodies {
   // D1279: what Tasks kept (core/src/kept.ts) wasn't as it is when made anew: which view, and what it had missed (names, never a
   // content). On the "looks" stream, never shown; `ducter repairs` counts it.
   kept_wrong: { view: string; missed: string[] };
+  // D1262: the person's older words were due to be made shorter for the partner and weren't (they stay whole): how many lines,
+  // whether the model couldn't be asked ("call") or its answer couldn't be read ("answer"), and the tries since the last one
+  // written, at most one an hour. Never a word of theirs. On the "looks" stream, never shown; `ducter repairs` counts it.
+  words_whole: { lines: number; why: "call" | "answer"; tries: number };
   // D969: one read through the decision port at a chat-app door (core/src/decide.ts):
   // which door asked, which backend answered, the pick and its confidence, how long it took, and
   // whether it fell back to today's behaviour (and why). Never the words read. On the "looks"
@@ -2083,7 +2087,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean; /** D1270: GitHub gives no answers until then, for ten minutes or more (`said`: the time as the person reads it). */ github?: { at: string; said?: string } };
+export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; /** D1280: when it began to wait for the same thing, when that was before this wait (it looked and waited again). */ waitedFrom?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean; /** D1270: GitHub gives no answers until then, for ten minutes or more (`said`: the time as the person reads it). */ github?: { at: string; said?: string } };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account
@@ -2516,6 +2520,8 @@ export type ClientFrame =
   // refresh: probe the harness sign-ins again now (after signing in or out from the app).
   | { t: "devices"; refresh?: boolean }
   // D293: liveness (a home from D293 on answers pong), and "this computer is going to sleep" (the Mac app, before system sleep).
+  /** D1280: Tasks was opened, on which face: the time and this word are kept on the home, nothing else. */
+  | { t: "tasks_opened"; face: "list" }
   | { t: "ping" }
   | { t: "sleep" }
   // D228: on the home, "remote" off turns 从外面连 / From outside off (stops the tunnel, clears
@@ -3115,7 +3121,7 @@ export type ServerFrame =
   | ({ t: "kept_keys"; device: string; removed?: string } & import("./key-copy.ts").KeptKeysAnswer)
   // machine: a hash of the machine the main runs on (core/src/machine.ts); a client that computes
   // the same hash is on that machine, so the place paths it sees are its own.
-  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes" | "tasks_per_computer")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
+  | { t: "welcome"; persona: string; personaName: string; headSeq: number; machine?: string; /** The home's Ducter version: a page built for another reloads (it would draw an older card). */ version?: string; /** D293: the home answers {t:"ping"} with {t:"pong"}, so a client may close a socket silent for 45 s. */ ping?: true; /** D293: the home's key fingerprint. */ fp?: string; /** What a client newer than its home must not offer it: absent from one that can't. */ can?: ("terminal" | "line_quotes" | "tasks_per_computer" | "tasks_opened")[]; /** D1211: where it stands in a move (arrive.ts), when that is this client's first screen: "new" (nobody has said anything here; its page is the two choices, or an arrival under way), "arrived" (until closed), "leaving". GET /move says the rest. */ moving?: "new" | "arrived" | "leaving" }
   // prev (D1183): on the frames that carry the conversation in order (a replay, then live), the seq it
   // was sent through before this frame (0: from the start). A client holding less has a hole and says
   // hello again from what it holds. Absent on events sent on their own (asks_get, a resend's echo).

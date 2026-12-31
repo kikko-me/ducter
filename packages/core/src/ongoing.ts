@@ -466,7 +466,7 @@ export function createOngoing(given: {
   }
   /** Its waits a Stop holds: all but those asked for in the same message, or after it. */
   const armedOf = (id: string, stop?: number) => o.waiters.views().filter((w) => wakesTask(w, id) && w.state === "armed" && !(stop && w.said && w.said >= stop));
-  const bare = ({ armedAt: _a, lastLookAt: _l, lastSummary: _s, looks: _n, nextLookAt: _x, changes: _c, ...w }: ReturnType<Waiters["views"]>[number]) => w as Bodies["waiter"];
+  const bare = ({ armedAt: _a, lastLookAt: _l, lastSummary: _s, looks: _n, nextLookAt: _x, changes: _c, waitedFrom: _f, ...w }: ReturnType<Waiters["views"]>[number]) => w as Bodies["waiter"];
   /**
    * D1229: a Stop holds what the task waits for itself, whether it was working or only rested on it: the
    * waits rest as with Pause, and its card says it is stopped. Resume brings them back, and so do their next

@@ -57,7 +57,11 @@ func (a *App) prStandsWords(s store.PRSaid, base, pr string) string {
 	if s.Phase != store.PRFailing || pr == "" {
 		return a.prPhaseWords(s, base)
 	}
-	return a.L.T("onhand.prs.failing." + a.checksNext(pr))
+	next, after := a.checksNext(pr)
+	if next == "after" {
+		return a.L.T("onhand.prs.failing.after", after)
+	}
+	return a.L.T("onhand.prs.failing." + next)
 }
 
 // prPhaseWords is a PR's phase in words, every name filled: who asked for

@@ -31,11 +31,12 @@ func headChecks(task *store.Task) []string {
 
 // checksNext is what happens next about a pull request's failed checks: "on", a task that made it or took
 // it over is at work now (one opened to review or test it is looking, not mending; a role only read from
-// the titles proves neither); "again" or "look", what the home says goes on by itself; else "none".
-func (a *App) checksNext(pr string) string {
-	next := "none"
+// the titles proves neither); "again" or "look", what the home says goes on by itself; "after", its task waits for another pull request
+// (D1280), whose number comes with it; else "none".
+func (a *App) checksNext(pr string) (next, after string) {
+	next = "none"
 	if a.S.OnHand == nil {
-		return next
+		return next, ""
 	}
 	for i := range a.S.OnHand.Tasks {
 		c := &a.S.OnHand.Tasks[i]
@@ -47,13 +48,30 @@ func (a *App) checksNext(pr string) string {
 			switch {
 			case !strings.EqualFold(p.PR, pr) || p.State != "open" || p.LetGo != nil:
 			case cardAtWork(c):
-				return "on"
+				return "on", ""
 			case p.Next == "again", p.Next == "look" && next == "none":
 				next = p.Next
+			case next == "none" && after == "":
+				after = comesAfter(c, pr)
 			}
 		}
 	}
-	return next
+	if next == "none" && after != "" {
+		return "after", after
+	}
+	return next, ""
+}
+
+// comesAfter is the other pull request that task waits for by the home's word, as its number.
+func comesAfter(c *protocol.TaskCard, pr string) string {
+	if c.Truth == nil || c.Truth.State != protocol.TruthWaiting || c.Truth.Wait == nil {
+		return ""
+	}
+	k, ok := strings.CutPrefix(c.Truth.Wait.Key, "pr:")
+	if !ok || strings.EqualFold(k, pr) {
+		return ""
+	}
+	return k[strings.LastIndex(k, "#")+1:]
 }
 
 // unsaidStop: it stopped and didn't say what for. What is known of its pull request answers that, in the

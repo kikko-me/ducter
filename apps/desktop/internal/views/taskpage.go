@@ -548,9 +548,9 @@ func (a *App) waitWords(w *protocol.Waiter) (words, back string) {
 		return words, ""
 	}
 	reason := strings.TrimSpace(w.Reason)
-	next := store.ParseTime(w.At)
-	if w.Check != nil || w.Event != nil {
-		next = store.ParseTime(w.NextLookAt)
+	next := a.comesOf(w)
+	if s := a.waitedWords(w); next.IsZero() && s != "" {
+		return a.waitSaid(reason, w.Round), s
 	}
 	if !next.IsZero() {
 		return a.waitSaid(reason, w.Round), a.L.T("end.wait", hhmm(next))

@@ -129,7 +129,7 @@ import { createStatusGate, type StatusBlock, type StatusPass } from "./status-bl
 import { createSpine, type Spine } from "./spine/spine.ts";
 import { createToMem, type ToMem } from "./spine/to-mem.ts";
 import { earlierUserWords, fillTrimmed, YOUR_WORDS_CAP } from "./your-words.ts";
-import { condense, dueToCondense, holding, type HeldBlock } from "./held-words.ts";
+import { condense, CondenseError, dueToCondense, holding, type HeldBlock } from "./held-words.ts";
 import { CLIPPED_CHARS, cutLimit, learned, mayCut, ratioNow, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
 import { createKnown, KNOWN_WAIT_MS, renderKnown, type KnownItem } from "./known.ts";
 import { createHarnessWriter, type DigestWriter } from "./spine/writer.ts";
@@ -3629,6 +3629,17 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   /** D1262: condenses what no longer fits, after the digests, a stretch at a time. A failure leaves the words exact and is tried again at the next poke. */
   let condensing: Promise<void> | undefined;
+  let stillWhole = { tries: 0, saidAt: -Infinity };
+  const wordsWhole = (err: unknown) => {
+    if (err instanceof CondenseError && !closed) {
+      stillWhole.tries++;
+      if (now() - stillWhole.saidAt >= 3_600_000) {
+        core.log.append({ stream: "looks", origin: "system", kind: "words_whole", body: { lines: err.lines, why: err.why, tries: stillWhole.tries } });
+        stillWhole = { tries: 0, saidAt: now() };
+      }
+    }
+    onError(err);
+  };
   const condenseWords = (ask: ((prompt: string) => Promise<string>) | undefined) =>
     (condensing ??= (async () => {
       if (!ask || yourWordsCap <= 0) return;
@@ -3645,7 +3656,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         saveState();
       }
     })()
-      .catch(onError)
+      .catch(wordsWhole)
       .finally(() => (condensing = undefined)));
 
   function buildInput(batch: LogEvent[], fresh: boolean, matters: readonly Matter[], note?: string): string {
