@@ -551,3 +551,31 @@ test("folders with nothing in them, and a person's own files with names like a h
   expect(b.r).toMatchObject({ whole: true });
   expect([fs.statSync(join(b.d, "media", "empty", "er")).isDirectory(), ...own.map((x) => read(b.d, x)), read(b.d, half)]).toEqual([true, "mine", "mine", undefined]);
 });
+
+test("a stretch of the conversation is bad at its full length, which only reading it all can tell: the offer doesn't know, and the restored home says the real number everywhere", async () => {
+  const [d, p] = [home("full"), disk("full-disk")];
+  put(d, DONE);
+  const words = await shown(d, p);
+  await night(d);
+  const { b } = (await lists(d))[0]!;
+  const part = b.log.parts.at(-1)!;
+  const lost = part.to - part.from + 1;
+  expect(lost).toBeLessThan(b.log.events);
+  for (const x of [part.piece, await pieceOf(d)]) {
+    const at = join(root("full-disk"), x);
+    const bytes = readFileSync(at);
+    bytes[bytes.length >> 1]! ^= 4;
+    writeFileSync(at, bytes);
+  }
+  const { d: n, offer, r } = await back("full-new", p, words);
+  expect([offer.missing, offer.without]).toEqual([undefined, undefined]); // by names and lengths all of it is there
+  expect(r.missing?.reduce((sum, x) => sum + x.entries, 0)).toBe(lost);
+  const left = leftView(n);
+  expect(left.missing?.reduce((sum, x) => sum + x.entries, 0)).toBe(lost);
+  expect(left.without).toMatchObject({ n: 1, some: [F] });
+  expect(left.whole).toBeUndefined();
+  const db = new Database(join(n, "ducter.db"), { readonly: true });
+  const texts = (db.query("SELECT body FROM events WHERE kind = 'user_msg'").all() as { body: string }[]).length;
+  db.close();
+  expect(texts).toBe(b.log.events - lost); // and it is the real one
+});

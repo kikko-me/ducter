@@ -189,7 +189,7 @@ Ducter doesn't sign in to these itself. Their terms for other companies' program
 ## When you have something forgotten
 
 If you turn off **Read what they keep**, or choose **Leave this folder out**, Ducter forgets what it had told you from your AI agents' records. That leaves the backups
-too, the next night. Until then the older ones still hold it, locked.
+too, the next night. In a cloud drive's folder it takes until the drive has synced. Until then the older ones still hold it, locked.
 
 It stays forgotten. If you later start again from a backup that is older, Ducter finds in the same place what you had it forget, and leaves that out.
 
@@ -197,7 +197,8 @@ If Ducter's own folder is put back as it was before, from a copy of the disk for
 
 It can take longer than a night:
 
-- In a cloud drive's folder, once the changed files have reached the cloud. Ducter tells you if that takes longer than a few days.
+- In a cloud drive's folder, what you had it forget leaves the older backups only after the drive has synced. While the drive is full or not syncing, it stays in them. Ducter tells you if that takes longer than a few days.
+- On Linux and Windows, Ducter can only see the folder on this computer, not whether the drive has synced it. It takes the old words out of the folder there, and can't tell you when they have left the cloud.
 - If something there is damaged or can't be read, a few nights more. If it takes longer, Ducter tells you.
 - If the place is full, once there is room again. The Backup page says that it is full.
 - If the note of what you had it forget goes bad there and can't be read any more, Ducter says so. If that was on another computer, have it forgotten on this one too.
