@@ -7,6 +7,7 @@ import { startCore, triggersPartner } from "../src/core.ts";
 import { nextAsk, nextPrompt, parseNext, prStands, type NextFacts, type NextRead } from "../src/next-ask.ts";
 import { AGAIN_MS, DAY_TOLD_MAX, HEARD_FOR_MS, HOUR_MAX, READ_MAX_MS, READS_MAX, SETTLE_MS, TRIES_MAX } from "../src/next-step.ts";
 import { openLog } from "../src/log.ts";
+import { cardMark } from "../src/silent-go.ts";
 import { join } from "node:path";
 import type { Exec } from "@ducter/protocol/src/checks-run.ts";
 import { tempDir, tick } from "./helpers.ts";
@@ -681,6 +682,60 @@ test("a stop planned for later is still read after a restart", async () => {
   expect(told(b)).toHaveLength(1);
 });
 
+test("D1259: a report that waits for the person, who was never asked, is read as their step; left by them it stays, until they say more", async () => {
+  let answer: NextRead = { steps: [{ who: "person", what: "which header to use" }] };
+  const h = boot(() => answer);
+  h.open("t1");
+  await h.stands();
+  const waits = async (what: string) => {
+    const seq = h.core.log.read({ stream: "task:t1", kinds: ["report"], limit: 1 })[0]!.seq;
+    h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_gist", body: { taskId: "t1", reportSeq: seq, text: "Two headers are ready.", waits: what, person: true } });
+    h.clock.advance(AGAIN_MS);
+    await flush();
+  };
+  await h.turn("t1", "blocked", "Two headers are ready; waiting for the choice.", 0);
+  await waits("which header to use");
+  expect(h.facts.at(-1)).toMatchObject({ awaits: "which header to use" });
+  expect(h.sent.at(-1)?.text).toContain("which header to use");
+  // They said to leave it.
+  h.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "Leave the headers for now." } } as never);
+  answer = { steps: [], aside: true };
+  const sent = h.sent.length;
+  await h.turn("t1", "blocked", "Still waiting for the choice.", 0);
+  await waits("which header to use");
+  expect(h.steps().at(-1)?.aside).toBeGreaterThan(0);
+  expect(h.sent).toHaveLength(sent);
+  const card = () => h.core.tasks.onHand().things!.list.find((t) => t.id === "t1");
+  expect(card()).toMatchObject({ state: "stopped", wait: { aside: true } });
+  h.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "Now then: the blue one." } } as never);
+  expect(card()?.wait?.aside).toBeUndefined();
+});
+
+test("D1259: a wait whose own words wait for the person makes the thing theirs, and is read as their step", async () => {
+  const reason = "the yes to merge the header";
+  const h = boot(() => ({ steps: [{ who: "person", what: "say yes to the header" }] }));
+  h.open("t1");
+  await h.stands();
+  await h.turn("t1", "blocked", "The header is ready.", 0);
+  timer(h, "t1", reason, 24 * 60);
+  const card = () => h.core.tasks.onHand().things!.list.find((t) => t.id === "t1")!;
+  expect(card()).toMatchObject({ state: "waiting", wait: { long: true } });
+  h.core.log.append({ stream: "task:t1", origin: "system", kind: "wait_said", body: { taskId: "t1", of: cardMark(reason), what: "", person: true } } as never);
+  expect(card()).toMatchObject({ state: "needs_you", asks: [{ taskId: "t1" }] });
+  expect(card().wait).toBeUndefined();
+  h.clock.advance(AGAIN_MS);
+  await flush();
+  expect(h.facts.at(-1)).toMatchObject({ awaits: reason });
+});
+
+test("D1259: the wait on the person goes with the prompt only when there is one, and only then may it be left", () => {
+  const f = { title: "t", asked: "a", said: [], reports: [], prs: [], others: [], waits: [] } as unknown as NextFacts;
+  expect(nextPrompt(f)).not.toContain("waits_for_the_person");
+  expect(nextPrompt({ ...f, awaits: "a <b>" })).toContain("<waits_for_the_person>");
+  expect(parseNext('{"steps":[],"aside":true}', { ...f, awaits: "x" }).aside).toBe(true);
+  expect(parseNext('{"steps":[],"aside":true}', f).aside).toBeUndefined();
+});
+
 test("D1286: nothing is left and it rests without a word: Ducter asks it once, the person is asked nothing", async () => {
   const h = boot(() => ({ steps: [] }));
   h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_open", body: { taskId: "t1", title: "Fix the login page", brief: "Fix the login page", place: { kind: "none", device: "local" }, harness: "codex" } } as never);
@@ -699,6 +754,35 @@ test("D1286: nothing is left and it rests without a word: Ducter asks it once, t
   expect(h.sent).toHaveLength(1);
   expect(h.steps().map((s) => !!s.stuck)).toEqual([false, true, false]);
   expect(truth().state).toBe("stopped");
+});
+
+test("D1286, D1259: asked once in all, whichever noticed: a quiet rest, or a wait for the person nobody asked them about", async () => {
+  for (const first of ["rest", "person"] as const) {
+    const ask = person("which header to use");
+    const none: NextRead = { steps: [] };
+    let answer = first === "rest" ? none : ask;
+    const h = boot(() => answer);
+    h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_open", body: { taskId: "t1", title: "Two headers", brief: "Two headers", place: { kind: "none", device: "local" }, harness: "codex" } } as never);
+    await h.turn("t1", "progress", "Two headers are ready.");
+    expect([first, h.steps().at(-1)?.said, h.sent.length]).toEqual([first, first, 1]);
+    // It rests again without asking them, and now the other one would have noticed: it isn't asked, the partner looks.
+    answer = first === "rest" ? ask : none;
+    await h.turn("t1", "progress", "Two headers are ready, as before.", AGAIN_MS);
+    await h.turn("t1", "progress", "Still so.", AGAIN_MS);
+    expect([first, h.sent.length, h.steps().filter((s) => s.stuck).length]).toEqual([first, 1, 1]);
+    // Their next words open it again.
+    h.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "Try a third one too." } } as never);
+    await h.turn("t1", "progress", "Three headers are ready.", AGAIN_MS);
+    expect([first, h.sent.length]).toEqual([first, 2]);
+  }
+});
+
+test("D1286, D1259: what they said to leave is asked about by neither", async () => {
+  const h = boot(() => ({ steps: [], aside: true }));
+  h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_open", body: { taskId: "t1", title: "Two headers", brief: "Two headers", place: { kind: "none", device: "local" }, harness: "codex" } } as never);
+  h.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "Leave the headers for now." } } as never);
+  await h.turn("t1", "blocked", "Waiting for the choice.");
+  expect([h.sent.length, h.steps().some((s) => s.stuck)]).toEqual([0, false]);
 });
 
 test("D1286: everything it had is merged and it answers the one ask with another word of progress, or none: it is done", async () => {

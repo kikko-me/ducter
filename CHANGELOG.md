@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.381 - 2027-01-01
+
+<!-- whats-new
+zh: 任务的名字不再只是一个编号，一眼看出是什么事
+en: Tasks named only by a number now say what they are
+-->
+
+**Names that say what it is**
+
+- A task called only by a number or a repository gets a name that says what the work is, once. It stays where it was in the list, the old name still finds it, and a name you gave is never changed.
+- When a task waits for something only you can do and hasn't asked you, Ducter tells it to ask, once.
+
 ## 0.1.380 - 2026-12-31
 
 <!-- whats-new
