@@ -190,6 +190,8 @@ test("with more than have names at once, nothing stands under the question's car
     if (s.card.pinned) continue;
     for (const x of s.spots) if (x.kind === "thing" && !x.done && x.mid > s.card.x && x.mid < s.card.x + s.card.w && x.foot > s.card.y + 60) expect(x.y).toBeGreaterThanOrEqual(s.card.y + cardH);
     expect(s.height).toBeGreaterThan(Math.max(...s.spots.map((x) => x.foot)));
+    // Turning to a shorter one moves nothing.
+    expect(at(w, h, b, { asks: ["p0t1"], cardH: 130, roomH: cardH }).spots).toEqual(at(w, h, b, { asks: ["p0t1"], cardH, roomH: cardH }).spots);
   }
 });
 

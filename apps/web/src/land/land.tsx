@@ -209,6 +209,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const fitted = useRef<{ w: number; h: number; rows: number; plan?: Plan; ids?: string }>();
   const askIds = asks.map((a) => a.id).join("\n");
   const [cardH, setCardH] = useState(210);
+  const tallest = useRef(0), roomH = (tallest.current = Math.max(tallest.current, cardH));
   // Swiped down, near a place, or come while the page is in somebody's hands: the question is a line at the edge.
   const [down, setDown] = useState(false);
   const touched = useRef(-BUSY);
@@ -235,7 +236,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     }
     fitted.current = { w, h, rows: same ? f.rows : rows, plan: p };
     if (p) kept.set(key, p);
-    return scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: fitted.current.rows, folded, cardH, ...(p ? { plan: p } : {}) });
+    return scene({ land, things, pack, env, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: fitted.current.rows, folded, cardH, roomH, ...(p ? { plan: p } : {}) });
   }, [pack, land, things, autos, env, w, h, near, askIds, !!cause, text, folded, cardH]);
   // The place that was open has nothing left: back to the whole land.
   useEffect(() => {
@@ -263,7 +264,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const other = useRef<(e: Env) => string[]>();
   other.current = (e) => {
     if (!now || !pack || !land) return [];
-    const f = fitted.current!, s = scene({ land, things, pack, env: e, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: f.rows, folded, cardH, ...(f.plan ? { plan: f.plan } : {}) });
+    const f = fitted.current!, s = scene({ land, things, pack, env: e, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: f.rows, folded, cardH, roomH, ...(f.plan ? { plan: f.plan } : {}) });
     return [...new Set([...s.tiles.map((x) => x.f), ...[...s.sprites, ...s.peek].map((x) => pack.sheets[x.e.s]!.f)])];
   };
   useEffect(() => {

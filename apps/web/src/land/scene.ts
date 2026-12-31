@@ -108,6 +108,8 @@ export interface SceneIn {
   folded?: boolean;
   /** px the question's card takes, as it was last drawn. */
   cardH?: number;
+  /** The tallest it has been since the page was opened: the room kept for it, so that turning to another question moves nothing. */
+  roomH?: number;
 }
 
 /** A picture by its name, or a plain one in its stead: a home may know more names than this page has pictures. */
@@ -149,7 +151,7 @@ export function scene(i: SceneIn): Scene {
   // ---------- where a row is
   const meadow = [...new Map(land.seats.filter((x) => !placeOf(x)).map((x) => [x.at.join(), x.at])).values()];
   const order = new Map<string, number>(); // narrow: a place's or a meadow row's z
-  const asks = i.asks.length > 0, asking = asks && !i.folded, cardH = i.cardH ?? 210;
+  const asks = i.asks.length > 0, asking = asks && !i.folded, cardH = i.cardH ?? 210, roomH = Math.max(cardH, i.roomH ?? 0);
   const say = Math.max(0, i.text - 1) * 80; // larger words at the top take more of it
   const laid = plan && blocks(plan, narrow), blockOf = new Map<string, Block>(laid?.list.map((b) => [b.k, b]));
   const none = !land.seats.length && !asks;
@@ -162,7 +164,7 @@ export function scene(i: SceneIn): Scene {
   const end = { mill: z - 0.4 + GAP, isle: z + 7.4 + GAP, garden: z + (i.cause ? 15.4 : 9.4) + GAP, bottom: z + (i.cause ? 20.5 : 14.5) + GAP };
   // More than have names at once: the things under the question make way for a card taller than its open ground.
   const holds8 = Y(g.z0 + 8 * g.dz) - 1.9 * S, from4 = Y(g.z0 + 4 * g.dz) + 1.4 * S + 6, room3 = Math.floor(w - 24 - (X(g.me[0]! + 4.994 * g.me[2]!) + 10));
-  const push = !narrow && !plan && asking && room3 >= 300 ? Math.max(0, from4 - 8 + cardH + 14 - holds8) : 0;
+  const push = !narrow && !plan && asking && room3 >= 300 ? Math.max(0, from4 - 8 + roomH + 14 - holds8) : 0;
   const lower = (c: number, r: number) => (c === 2 && r > 7 ? push / (g.k * S) : 0);
   const near3 = top + 232 / (g.k * S), step = g.dz * 1.25 + Math.max(0, i.text - 1) * 1.5; // names have two lines there
   const inNear = near ? land.seats.filter((x) => onGround(near, x)) : [];
@@ -302,7 +304,7 @@ export function scene(i: SceneIn): Scene {
       if (i.cause) (causeAt = [(left + 2.3 * u - w / 2) / S + cx, Z(y + 3.4 * u), u / S]), (y += 4 * u);
       if (beds >= 0) {
         const beside = !one || !asks || w - 48 - 632 > gw * 24;
-        const gu = Math.min(u, (one && asks && beside ? w - 48 - 632 : lane) / gw, beside ? 40 : 30), gy = Math.max((beside ? y : Math.max(y + 4, h - cardH - 28 - 3.9 * gu) + cardH + 28) + 2 * gu, h - 1.9 * gu - 14); // no room beside the question: under it
+        const gu = Math.min(u, (one && asks && beside ? w - 48 - 632 : lane) / gw, beside ? 40 : 30), gy = Math.max((beside ? y : Math.max(y + 4, h - roomH - 28 - 3.9 * gu) + roomH + 28) + 2 * gu, h - 1.9 * gu - 14); // no room beside the question: under it
         gardenAt = [(left + (gw / 2) * gu - w / 2) / S + cx, Z(gy), gu / S];
         y = gy + 1.9 * gu + 10;
         if (!beside) under = 3.9 * gu + 10;
