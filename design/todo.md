@@ -105,6 +105,7 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **A third store, WebDAV** (坚果云, Nextcloud, Koofr, another address), our own client behind the same four verbs: a temporary name and `MOVE` for each piece, every page of a list (坚果云 gives 750 at a time),
   Nextcloud's link to tap; live checks on a 坚果云 and a Nextcloud account the author makes (research/336 §4, §8). Trigger: phase 1 is out.
 - [ ] **Dropbox** by its own sign-in (one registration, `Apps/Ducter`, a code to paste). Trigger: the first person who asks.
+- [ ] **A computer put back from an image, said on the Backup page.** Where the last night is weeks older than the clock at a start and backups go to a drive's folder, one line could say what `docs/backup.md` "Bring it back" does. A holiday looks the same, and it needs words on the web, the Mac and in the terminal. Trigger: somebody puts a computer back that way.
 - [ ] **The partner's one offer to turn backups on** (`backup.md` phase 2).
 - [ ] **Two names that are one on a Mac**: the second one is left out and said. Trigger: somebody who needs it. Then: bring it under another name.
 - [ ] **A disk that keeps going bad**: pieces mended night after night say nothing today. Trigger: a real place where that happens. Then: one line, "this disk is wearing out".
@@ -440,9 +441,10 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **A sampler that needs no restart**: with `DUCTER_PROFILE=1` the home writes a `.cpuprofile`
   of the next 30 s on SIGUSR2 (`<home>/profiles/`), so a hot loop on a real home is profiled where it
   happens. Trigger: the next time a home runs hot and the synthetic home does not reproduce it.
-- [ ] **On hand's other per-build walks**: the first On hand after a start reads each listed task's
-  latest step and background work (seconds on a big home, once); `routineRounds` and `ongoing.list`
-  read a routine's runs on every build. Trigger: a profile that shows them.
+- [ ] **On hand's first build after a start** reads each listed task's latest step, background work and every Auto's past (seconds on a
+  big home, once; the later ones are kept, D1279). Trigger: a profile that shows it.
+- [ ] **Look at D1279 on hel** a day after its release: Ducter's share of a processor before and after, and what `ducter repairs` says was shown old.
+  Trigger: due with the release. The comparing on a home in use (`strict.check` in `kept.ts`) ends when four weeks have shown no such line.
 
 ## Held work, after D924 (`handoff.md` §One ref ending settles only that ref)
 

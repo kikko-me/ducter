@@ -11,6 +11,7 @@ import { dirname } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
+import { createReadLog } from "./kept.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
 import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
@@ -404,9 +405,12 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     }
   });
 
+  // D1279: which views read what, so an event makes only those again that would have read it.
+  const reads = createReadLog();
+
   const read: LogStore["read"] = (q = {}) => {
     const held = start?.read(q);
-    if (held) return watchReads.fn?.(q, held, true, opts.path), held;
+    if (held) return watchReads.fn?.(q, held, true, opts.path), reads.read(q, held), held;
     // The one start that comes before the lines are whole: its marks by their index, its newest mark where it can be.
     const late = q.lines && !q.stream && q.has?.length && q.fromSeq === 0 && q.limit === Number.MAX_SAFE_INTEGER && !lines.whole() ? q.has.filter((k) => SINCE[k]) : [];
     if (late?.length && hasMarked) {
@@ -459,6 +463,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);
     const got = rows.map(toEvent);
     watchReads.fn?.(q, got, false, opts.path);
+    reads.read(q, got);
     return got;
   };
 
@@ -478,11 +483,13 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       write.immediate(e as LogEvent, json); // another program writing just now is waited for, never an error
       headSeq = e.seq;
       start?.wrote({ seq: e.seq, ts: e.ts, persona: e.persona, stream: e.stream, origin: e.origin, kind: e.kind, body: json, supersedes: e.supersedes ?? null });
+      reads.wrote(e as LogEvent, json);
       dispatch(e as LogEvent);
       return e;
     },
 
     read,
+    wouldRead: (q) => reads.read(q),
 
     search(query, { stream, limit = 20, beforeSeq } = {}) {
       const terms = query.trim().split(/\s+/).filter(Boolean);
@@ -555,6 +562,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
           }).immediate();
         } catch (err) {
           start?.forget(); // its events are undone with the number: what was held of them goes too
+          reads.redone();
           throw err;
         } finally {
           headSeq = (maxSeq.get() as { h: number }).h;
@@ -573,11 +581,11 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       const now = new Date(clock.now()).toISOString();
       // What Try again found and waits for a start has words of before.
       const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
-      if ("again" in o) return bringWords(db, () => new Map(), o.again), start?.forget(), lies(), washSoon();
+      if ("again" in o) return bringWords(db, () => new Map(), o.again), start?.forget(), reads.redone(), lies(), washSoon();
       const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
       db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))();
       start?.forget();
-      lies(), washSoon();
+      reads.redone(), lies(), washSoon();
     },
 
     spine,

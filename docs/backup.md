@@ -155,6 +155,8 @@ If a newer backup turns up only later, because the drive was still fetching it, 
 
 What happened after that backup isn't in it. The new one goes on backing up to the same place.
 
+**You put a whole computer back from its own backup** (Time Machine, or an image of the disk), and Ducter's backups are in a cloud drive's folder? That Ducter is as old as the copy, and the drive may not show the newer backups yet. So before the next night, open **Backup**, choose **Change place** and give it a new folder for the backups that follow. Once the drive has caught up, [open the newest one](#look-into-one) in the old folder and copy out what you need. If backups go on in the old folder, newer ones you can't see yet can be lost.
+
 ## Your own bucket
 
 Your provider gives you four things: the **address**, the **bucket**'s name, an **Access Key ID** and a **Secret Access Key**.
