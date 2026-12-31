@@ -1,5 +1,5 @@
 {
-  "about": "D608: the one predicate behind the needs-you count and every list. Read by packages/protocol/test/open-asks.test.ts, apps/web/test/open-asks.test.ts and apps/desktop/internal/store/open_asks_test.go, so the three agree. D984 adds the cases a Go default must never settle by itself.",
+  "about": "D608: the one predicate behind the needs-you count and every list. Read by packages/protocol/test/open-asks.test.ts, apps/web/test/open-asks.test.ts and apps/desktop/internal/store/open_asks_test.go, so the three agree. D984 and D1254 add the cases a Go default must never settle by itself.",
   "now": "2026-11-23T10:00:00.000Z",
   "cases": [
     {
@@ -112,7 +112,7 @@
       "open": true
     },
     {
-      "name": "the same Go, after a look read it and left nothing open, goes at its time",
+      "name": "D1254: the same Go waits after a look read it and left nothing open: silence sends nothing",
       "decision": {
         "decisionId": "d_go_looked",
         "question": "现在把分支推上去并开 PR 吗？",
@@ -125,7 +125,7 @@
           "left": []
         }
       },
-      "open": false
+      "open": true
     },
     {
       "name": "a Go that reaches other people, which no look has read, never applies itself",
@@ -230,7 +230,7 @@
       "open": true
     },
     {
-      "name": "D984: the same step card a look read and found clean goes at its time",
+      "name": "D1254: the same step card waits after a look found it clean",
       "decision": {
         "decisionId": "d_step_clean",
         "question": "要接着往下做吗？",
@@ -247,6 +247,48 @@
         "look": {
           "by": "codex",
           "left": []
+        }
+      },
+      "open": true
+    },
+    {
+      "name": "D1254: a Go that deploys never applies itself",
+      "decision": {
+        "decisionId": "d_deploy",
+        "question": "检查都过了，要触发官网的生产部署吗？",
+        "goLabel": "触发部署",
+        "defaultOption": "go",
+        "reversible": true,
+        "defaultAt": "2026-11-23T09:00:00.000Z"
+      },
+      "open": true
+    },
+    {
+      "name": "D1254: a thing named after a deploy is no deploy",
+      "decision": {
+        "decisionId": "d_deploy_date",
+        "question": "Should the preview show the deploy date?",
+        "goLabel": "Show it",
+        "defaultOption": "go",
+        "reversible": true,
+        "defaultAt": "2026-11-23T09:00:00.000Z"
+      },
+      "open": false
+    },
+    {
+      "name": "D1254: closing a computer goes at its time, whatever its tasks are called",
+      "decision": {
+        "decisionId": "d_closing",
+        "question": "合上之前：「修部署脚本」转到 studio 上接着做。",
+        "goLabel": "转移",
+        "defaultOption": "go",
+        "reversible": true,
+        "defaultAt": "2026-11-23T09:00:00.000Z",
+        "closing": {
+          "device": "local",
+          "name": "MacBook",
+          "moves": [],
+          "stays": []
         }
       },
       "open": false

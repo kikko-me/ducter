@@ -798,6 +798,10 @@ session, then stands in Focus); the partner laying out Focus by words (a partner
 
 D471: a group draws only the parts whose tasks are on the board (one removed or gone is no row: on
 the author's board it drew a lone order number); with one part left it is that task's own row.
+D1257: a group the person made or named keeps its heading while anything in it is open, with one row
+too (no number, no track), and counts the open checks folded under its work on its last line (2 个复审，1 个实测 / 2 reviews, 1 test), one tap away.
+A group holds twelve works; reviews and tests of them don't count. What doesn't fit changes nothing and is said
+(「一个分组放不下这么多任务，没有改动。」).
 D535: a hand-over's group (D385) stands by one rule on every client (`handGroupStand` in
 `packages/protocol`, its Go port `HandStand`, one fixture): its plan or review waiting for the person in
 待你处理 as its card; with tasks on the board, by its most urgent one; with only parts held in line, in 在做,

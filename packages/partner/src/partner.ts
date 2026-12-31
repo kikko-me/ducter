@@ -95,7 +95,6 @@ import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folde
 import { FILE_INLINE_CHARS, helpLine, lasting, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
-import { outwardChoice } from "../../protocol/src/outward-ask.ts";
 import { heldWords as writeHeldWords, retryWords, toldLine } from "../../protocol/src/write-told.ts";
 import { refusalTitled, type NoAgent } from "../../protocol/src/refusal.ts";
 import { parseRich, RICH_LIMITS, wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
@@ -4412,9 +4411,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ? GROUP_NOTE
           : OPENED_NOTE;
       const notFound = told.missing.length ? { notPassedOn: told.missing.map((x) => clipLine(x, 80)), why: NOT_FOUND } : {};
+      let outside: { outsideGroup?: string } = {};
       const joinGroup = (taskId: string) => {
         if (t) (t.openedIds ??= []).push(taskId), (t.wordsTo ??= new Set()).add(taskId);
-        if (groupName && groups) groups.join(core.persona.id, groupName, [taskId], "partner");
+        const r = groupName && groups ? groups.join(core.persona.id, groupName, [taskId], "partner") : undefined;
+        // D1257: open, but left out of the group: the partner is told, never silence.
+        if (r && "error" in r) outside = { outsideGroup: `The task is open, but not in the group "${groupName}": ${r.error.replace(/^group_full: /, "")}. Say so in one short line.` };
       };
       // A split whose first part was opened without its group (eval: haiku named it from part 2 on):
       // what this turn already opened in the same place is that first part.
@@ -4560,7 +4562,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         await claimFor(card);
         // D479: what happened, as facts the partner says nothing beyond: where it opened (and what is
         // cloned there first), and the task it replaces set aside.
-        const facts = { opened: openedLine(card.place, cloning), ...replacedFact(), ...(autoAt?.said ? { autoWhere: autoAt.said } : {}) };
+        const facts = { opened: openedLine(card.place, cloning), ...outside, ...replacedFact(), ...(autoAt?.said ? { autoWhere: autoAt.said } : {}) };
         if (cloneLine) {
           tellUser(cloneLine);
           return { ok: true, taskId: card.taskId, title: card.title, place: card.place, attention: card.attention, ...facts, ...(placedOn ? { where: placedOn } : {}), ...notFound, note: CLONE_NOTE };
@@ -5927,11 +5929,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       // D340: a card whose Go deletes or wipes something is never reversible and never goes by itself
       // (research/124: 「要把它自己加的 README.md 和 NOTES.md 删掉吗？」 defaulted to 「好，删掉」).
-      // D984: nor a default on a card whose Go would reach other people (a push, a PR, a post, a
-      // comment, a reply, a merge, an e-mail): the partner's own ask has no second look, so it
-      // waits for the person. It keeps its buttons (cardPolicy), it just never goes by itself.
       const reversible = asker || destructiveChoice(args.question, args.goLabel) ? false : Boolean(args.reversible);
-      const outward = outwardChoice(args.question, args.goLabel);
       const body: Bodies["decision"] = {
         decisionId: newId("d"),
         // The question states the choice; a default written into it contradicts the card's
@@ -5940,16 +5938,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         goLabel: args.goLabel.trim(),
         // D67 (2): every reversible ask has a default and a time, so reversible means Go unless
         // the model explicitly chose hold (an omitted default waited forever on Hold).
-        defaultOption: reversible && !outward && args.default !== "hold" ? "go" : "hold",
+        defaultOption: reversible && args.default !== "hold" ? "go" : "hold",
         reversible,
         ...(asker ? { asker } : {}),
       };
-      // D67 (2): a reversible ask about how to do the work always carries a time, 10 min unless
-      // the model gave one (fresh-user QA: a cents-or-strings choice waited forever on Hold).
-      if (reversible && body.defaultOption === "go") {
-        const mins = typeof args.defaultInMinutes === "number" && args.defaultInMinutes > 0 ? args.defaultInMinutes : ASK_DEFAULT_MINUTES;
-        body.defaultAt = new Date(now() + mins * 60_000).toISOString();
-      }
+      // D67 (2): a reversible ask about how to do the work carries a time, 10 min unless the model
+      // gave one (fresh-user QA: a cents-or-strings choice waited forever on Hold).
+      // D1254: only once it was read and nothing in it goes out (`silent` below: core's silent-go.ts); else it
+      // waits for the person, and keeps its buttons.
+      const goes = body.defaultOption === "go";
+      body.defaultOption = "hold";
       // Asked already by the cut-off turn this one redoes (restart): it is in front of the user.
       const askedBefore = turn?.carried?.asks.get(body.question);
       if (turn && askedBefore) {
@@ -5980,6 +5978,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const r = await core.beforeAsking?.({ question: body.question, goLabel: body.goLabel, reversible: body.reversible, ...(goal ? { goal } : {}), persona: core.persona?.id ?? "default", turn: (turn?.triggers ?? []).map((e) => e.seq) });
         if (r && "said" in r) return { ok: false, error: r.said };
         if (r) (body.question = r.question), r.askRead && (body.askRead = r.askRead);
+        if (goes && r?.silent) {
+          const mins = typeof args.defaultInMinutes === "number" && args.defaultInMinutes > 0 ? args.defaultInMinutes : ASK_DEFAULT_MINUTES;
+          (body.defaultOption = "go"), (body.defaultAt = new Date(now() + mins * 60_000).toISOString());
+        }
       }
       core.log.append({ stream: "channel", origin: "partner", kind: "decision", body });
       if (turn) (turn.asked = true), (turn.askedId = body.decisionId);
@@ -7204,7 +7206,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (what === "block") return phone.block(s(a.to), s(a.goal) || undefined);
       // A call is asked for by the user or a task's report, never by what a mail or page says.
       const t = turn;
-      if (t && !t.triggers.some((e) => e.kind === "user_msg" || e.kind === "report" || e.kind === "decision_resolved"))
+      if (t && !t.triggers.some((e) => e.kind === "user_msg" || e.kind === "report" || (e.kind === "decision_resolved" && (e.body as Bodies["decision_resolved"]).by === "user")))
         return { ok: false, error: "Only the user (or a task's report) asks for a call. Tell the user what you saw and let them ask." };
       await Bun.sleep(5);
       flushPending();

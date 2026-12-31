@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Bodies, GroupHandView, LogEvent, Place, SourceItemRef, TaskCard, TaskGroupFrame, TaskGroupView, GroupMember, GroupOrder } from "@ducter/protocol";
-import { GROUP_MEMBERS_MAX, GROUP_NAME_MAX, GROUPS_MAX, isHeld } from "@ducter/protocol";
+import { GROUP_CHECKS_MAX, GROUP_FULL, GROUP_MEMBERS_MAX, GROUP_NAME_MAX, GROUPS_MAX, HAND_MAX, isHeld, ownGroup } from "@ducter/protocol";
 import type { Runner, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import { isActive } from "./registry.ts";
 
@@ -121,6 +121,7 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     name: g.name,
     order: g.order,
     by: g.by,
+    ...(g.named ? { named: true as const } : {}),
     persona: g.persona,
     createdAt: g.createdAt,
     ...(g.stopped ? { stopped: g.stopped } : {}),
@@ -262,21 +263,41 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     return g;
   }
 
+  /**
+   * D1257: why these don't fit in the group (none: a new one), or nothing when they do. Its works count to
+   * GROUP_MEMBERS_MAX; a review or test of a work in it counts apart. A role core's cheap reading gave counts
+   * too: read wrongly, it only leaves more room.
+   */
+  function noRoom(g: Rec | undefined, taskIds: string[], held?: HeldOpen): string | undefined {
+    const inside = (g?.members ?? []).flatMap((m) => ("key" in m ? [] : [m.taskId]));
+    const ids = new Set([...inside, ...taskIds]);
+    const isCheck = (id: string) => ((of) => !!of && of !== id && ids.has(of))(card(id)?.role?.of);
+    const count = (list: string[]) => ((checks) => ({ checks, works: list.length - checks }))(list.filter(isCheck).length);
+    const all = count([...ids]);
+    const had = count(inside);
+    const line = g?.members.filter((m) => "key" in m).length ?? 0;
+    const more = held ? (held.checks?.task && ids.has(held.checks.task) ? { works: 0, checks: 1 } : { works: 1, checks: 0 }) : { works: 0, checks: 0 };
+    // Only what grows is held to its bound: a hand-over's group may stand past it already.
+    if (all.works + more.works > had.works && all.works + more.works + line > GROUP_MEMBERS_MAX) return `${GROUP_FULL} a group holds at most ${GROUP_MEMBERS_MAX} tasks (reviews and tests of them don't count); nothing changed`;
+    if (all.checks + more.checks > had.checks && all.checks + more.checks > GROUP_CHECKS_MAX) return `${GROUP_FULL} a group holds at most ${GROUP_CHECKS_MAX} reviews and tests; nothing changed`;
+    return undefined;
+  }
+
   function take(taskIds: string[], into: Rec) {
     for (const id of taskIds) {
       const was = groupOf(id);
       if (was === into) continue;
       if (was) was.members = was.members.filter((m) => "key" in m || m.taskId !== id);
-      if (into.members.length < GROUP_MEMBERS_MAX) into.members.push({ taskId: id });
+      into.members.push({ taskId: id });
     }
     // A group left with one member is no longer a group (a hand-over's keeps its record).
     // D966: a group the person made stays until they take it apart, even with one task or none.
-    groups = groups.filter((g) => g === into || g.hand || g.by === "you" || g.members.length >= 2 || g.members.some((m) => "key" in m));
+    groups = groups.filter((g) => g === into || g.hand || ownGroup(g) || g.members.length >= 2 || g.members.some((m) => "key" in m));
   }
 
   const api: TaskGroups = {
     // D638: a failed hand-over (nothing opened) keeps its card too, so the failure is said.
-    list: () => groups.filter((g) => g.by === "you" || g.members.length >= 2 || (g.hand && (g.members.length >= 1 || !!g.hand.error))).map(view),
+    list: () => groups.filter((g) => ownGroup(g) || g.members.length >= 2 || (g.hand && (g.members.length >= 1 || !!g.hand.error))).map(view),
     create(persona, name, o) {
       const g = make(persona, name, "you");
       g.order = o.order;
@@ -288,8 +309,13 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
       const g = groups.find((x) => x.id === groupId);
       if (!g) return undefined;
       for (const p of parts) {
-        if (g.members.length >= GROUP_MEMBERS_MAX) break;
-        g.members.push({ key: `h${newId()}`, title: p.open.title, at: iso(), open: p.open, ...(p.bind?.length ? { bind: p.bind } : {}), ...(p.line ? { line: p.line } : {}) });
+        const key = `h${newId()}`;
+        // The person's Go was for every to-do: past what one hand-over takes, it goes back and is said.
+        if (g.members.length >= HAND_MAX) {
+          d.heldFailed?.(g.id, key, `a group holds at most ${HAND_MAX} to-dos`, p.bind);
+          continue;
+        }
+        g.members.push({ key, title: p.open.title, at: iso(), open: p.open, ...(p.bind?.length ? { bind: p.bind } : {}), ...(p.line ? { line: p.line } : {}) });
       }
       delete g.doneAt;
       save();
@@ -355,8 +381,9 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
       });
     },
     async open(persona, name, input) {
+      const full = noRoom(named(persona, name), [], input);
+      if (full) throw new Error(full.slice(GROUP_FULL.length + 1));
       const g = named(persona, name) ?? make(persona, name, "partner");
-      if (g.members.length >= GROUP_MEMBERS_MAX) throw new Error(`a group holds at most ${GROUP_MEMBERS_MAX} tasks`);
       if (api.wouldHold(persona, g.name, input.place)) {
         const key = `h${newId()}`;
         const prev = [...g.members].reverse().find((m) => lineOf(placeOfMember(m)) === lineOf(input.place));
@@ -377,6 +404,8 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     join(persona, name, taskIds, by) {
       const ids = taskIds.filter((id) => card(id));
       if (!ids.length) return { error: "no such task" };
+      const full = noRoom(named(persona, name), ids);
+      if (full) return { error: full };
       const g = named(persona, name) ?? make(persona, name, by);
       take(ids, g);
       if (!groups.includes(g)) return { error: "a group needs two tasks" };
@@ -391,10 +420,12 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
       if (f.op !== "make" && !g) return { ok: false, error: "That group isn't there any more." };
       switch (f.op) {
         case "make": {
-          const ids = (f.taskIds ?? []).filter((id) => typeof id === "string" && card(id)).slice(0, GROUP_MEMBERS_MAX);
+          const ids = (f.taskIds ?? []).filter((id) => typeof id === "string" && card(id));
           // D966: 新建分组… makes a group of the person's own from one row, or from a name alone.
           const name = clean(f.name);
           if (!ids.length && !name) return { ok: false, error: "A group needs a name or a task." };
+          const full = noRoom(undefined, ids);
+          if (full) return { ok: false, error: full };
           const persona = ids.length ? card(ids[0]!)!.persona : (f.persona ?? "default");
           const n = make(persona, name || card(ids[0]!)!.title.slice(0, GROUP_NAME_MAX), "you");
           if (ids.length && titleOf(n.name, ids[0]!)) n.titled = true;
@@ -403,7 +434,10 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
           return { ok: true, group: view(n) };
         }
         case "add": {
-          take((f.taskIds ?? []).filter((id) => card(id)), g!);
+          const ids = (f.taskIds ?? []).filter((id) => card(id));
+          const full = noRoom(g, ids);
+          if (full) return { ok: false, error: full };
+          take(ids, g!);
           save();
           return { ok: true, group: view(g!) };
         }
@@ -411,6 +445,7 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
           const n = clean(f.name);
           if (!n) return { ok: false, error: "A group needs a name." };
           g!.name = n;
+          g!.named = true;
           delete g!.titled;
           save();
           return { ok: true, group: view(g!) };
@@ -425,7 +460,7 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
             const r = d.runner();
             if (r) await r.openTask(m.open).catch((err) => console.warn(`[groups] couldn't open "${m.title}":`, (err as Error).message));
           }
-          if (g!.by !== "you" && g!.members.length < 2 && !g!.members.some((x) => "key" in x)) groups = groups.filter((x) => x !== g);
+          if (!ownGroup(g!) && g!.members.length < 2 && !g!.members.some((x) => "key" in x)) groups = groups.filter((x) => x !== g);
           save();
           await pump();
           return { ok: true };

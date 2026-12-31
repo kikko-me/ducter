@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.1.361 - 2026-12-31
+
+<!-- whats-new
+zh: 部署、发送、退款这类事，不会再因为你没回就自己做。
+en: A deploy, a send or a refund no longer goes ahead because you didn't answer.
+-->
+
+**Silence is a Go only when the question was read**
+
+- A card with a default goes ahead by itself only after Ducter has read it and found nothing that reaches beyond your own work. A deploy, a restart of a server, a refund, a post or a message to everybody waits for you, however long that takes.
+- This holds wherever a question can be answered by its default: on the card, in a thread, from another task or by your partner. A few more cards may wait for you than before.
+
+**Whether to ask you is worked out sooner**
+
+- Before a question reaches you, Ducter looks at what you already said about it. Finding your words took long enough on a home with a long history that the look often ran out of time. It now takes well under a second, so far more questions are read before they reach you.
+
+## 0.1.360 - 2026-12-31
+
+<!-- whats-new
+zh: 你起过名的分组，不会再自己散开了
+en: Groups you named no longer fall apart in Tasks
+-->
+
+**A group you made or named keeps its heading**
+- In Tasks, on the phone, the web and the Mac, the heading stays while anything under it is still open. It used to vanish
+  once only one of its tasks had a row of its own, and its work was scattered among the rest.
+- Reviews and tests are counted on the group's last line. Press it to see them.
+- They no longer take a task's place in the group, so new work isn't left out because of them.
+- When a group can't hold that many tasks, Ducter says so. Before, the extra ones were left out in silence.
+
+## 0.1.359 - 2026-12-31
+
+<!-- whats-new
+zh: 压缩上下文后，显示的大小准确了
+en: The size shown after a compaction is now the real one
+-->
+
+**The size after a compaction is the real one**
+- When Claude Code shortens a long conversation, the task shows how large it was and how large it is now. The second number
+  was three to five times too small. It is now what the next step really started from. Lines already in your tasks stay as they were.
+
+**Newer agent support**
+- Ducter now drives your agents through OAR 0.161.0. Conversations begun before the update go on with what they knew
+  (tried with Claude Code and pi).
+- Codex is also found inside the newest ChatGPT app.
+- Antigravity has a minute to start, up from half.
+
 ## 0.1.358 - 2026-12-31
 
 <!-- whats-new

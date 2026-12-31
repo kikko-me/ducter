@@ -4393,12 +4393,21 @@ Codex first, once OAR is near 1.0. See `research/17`.
 - [ ] **A worker's limits and Compact now on a worker's session.** The card shows the home's own
       read; a worker's agents need a worker op (`account_usage`, like `models`) and its session's
       `compact`. Trigger: the author running tasks on hel daily.
-- [ ] **Live checks**: a real Claude Code auto-compaction (its `post_tokens` present?), a real Codex
+- [ ] **Live checks**: an automatic compaction mid-turn on Claude Code and on pi (the size after is the
+      first call's, D1255), a real Codex
       `account/rateLimits/updated` (its params as assumed), pi's `tokensBefore`, a real limit hit's
       `rate_limit_event`, and Claude Code's `get_usage` on a Max account (the card's words).
       Trigger: the author's first day of daily work in Ducter.
-- [ ] **OAR upstream**: the sizes on `compaction_ended`, a `rate_limit` event (Claude Code), the
-      Codex rate-limit update, per-turn usage. Trigger: the next OAR release window.
+- [ ] **OAR upstream**: a `rate_limit` event (Claude Code), the Codex rate-limit update, per-turn
+      usage. Trigger: the next OAR release window. (The sizes on `compaction_ended` came with 0.160.0, D1255.)
+- [ ] **A model that refuses a turn, in the person's words** (D1255). OAR says `model_refused` for Codex's policy
+      refusals too since 0.160.0; `ai-trouble.ts` has no kind for it, so the provider's own sentence is all that is shown.
+      Trigger: the first `failure: "model_refused"` in a Log.
+- [ ] **The tools a session really has** (OAR's `Session.tools()`, 0.160.0; D1255). Claude Code, pi and DSH say them at open:
+      they could hold the read-only partner's denied tools to what the agent says. Trigger: a tool that was denied is used,
+      or the next change to `READ_ONLY_DENY`.
+- [ ] **Oh My Pi (`omp`)** (OAR's community runtime; D1255). It takes no MCP server for one session (`mcpTransports: []`),
+      so a task on it could not report, save progress or ask. Trigger: OAR gives it MCP, or a person asks for it.
 - [ ] **A human comprehension pass** on the ring (does a fresh user read it as "how full", and the
       butter as "soon, and fine"?) and on 压缩 / compact. LLM proxies first. Trigger: the next
       comprehension round.
@@ -5375,9 +5384,8 @@ its scripts never. Each later stage of the RFC waits on its trigger; none change
 - [ ] **A first open that times out.** It reads as `slow` and climbs D473's start ladder at the
   runtime's 30 s again. *Trigger:* a `slow` start (not a resume) in `ducter repairs`; then its retry
   waits `RESUME_OPEN_MS` too.
-- [ ] **OAR takes the wait upstream.** `openReadbackMs` lives in Ducter's patch to OAR 0.159.1. Sent as
-  botiverse/oar#1787 (`openReadbackTimeoutMs`, 2026-12-25). When a release has it: use that name in
-  `runner/src/oar.ts` and drop the patch.
+- [x] **OAR takes the wait upstream.** In OAR 0.160.0 (botiverse/oar#1787, `openReadbackTimeoutMs`); the
+  patch is gone (D1255).
   D483's `sameDirectory` hunk is already gone (D996: OAR fixed it at agy's listing).
 
 ## A review request while the covering Keep is paused, after the D806 review-offer decision (`task-sources.md`)
@@ -5855,6 +5863,21 @@ A finished task on a worker left eight phone emulators and their helpers running
   Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
+
+## What silence may let go, after D1254
+
+- **The long read can still run out of time**: with what it is shown gathered at once (D1258), 5 of 22 questions that had run out did so
+  again, all in the model's own time over two rounds. Its 20 seconds are the smallest any agent's call waits, for every agent.
+  *Trigger:* the next work on `ask-door.ts`: a budget by the asker's own agent.
+- **"The reply button" and "先不合并" make a card wait** though nothing goes out. Taking a thing's name or a "not" out of the words let
+  "回复按钮问题吗？", "要不要合并？" and "取消「先不合并」？" through. *Trigger:* such cards are seen to wait often; then the reading judges it, not a pattern.
+- **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
+  out. *Trigger:* one is seen to go by itself.
+- **No gate at the act itself.** A task's shell can dispatch a workflow or run a deploy command with nothing of Ducter's in the way: the push gate
+  (D780) is only for tasks with outside words, and lets both through there too. `outward.ts` already reads a deploy from a command, for display, after it ran.
+  *Trigger:* now worth a design of its own: the author decides whether an act on a live system needs a Go on record when it runs.
+- **How many wait now.** 19 of 30 past defaults would have. *Trigger:* a week after the release: cards that waited, by the act read, and which
+  of them the person only ever tapped Go on.
 
 ## An Auto that takes the person's own work, after D1252
 

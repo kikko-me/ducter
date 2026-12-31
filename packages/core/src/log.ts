@@ -13,7 +13,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
 import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
-import { FROM_LINES, LINES, openTaskLines } from "./log-lines.ts";
+import { FROM_LINES, FROM_TYPED, LINES, openTaskLines, TYPED_TEXT } from "./log-lines.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
@@ -440,7 +440,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     };
     const said = hasWords && !!stream && kinds?.length === 1 && kinds[0] === "task_event" && !!text && wordsTexts.has(text);
     const rows =
-      (ofLines && !marked ? lines.read(() => ask(FROM_LINES, [])) : undefined) ??
+      (ofLines && !marked ? lines.read(() => ask(text === TYPED_TEXT && lines.typed() ? FROM_TYPED : FROM_LINES, [])) : undefined) ??
       ask(said ? "events INDEXED BY events_words" : marked ? "events INDEXED BY events_marked" : facts ? "events INDEXED BY events_facts" : "events", [...(ofLines ? [LINES] : []), ...(said ? [WORDS] : [])]);
     const got = rows.map(toEvent);
     watchReads.fn?.(q, got, false, opts.path);
