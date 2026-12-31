@@ -112,10 +112,16 @@ type exThread struct {
 	Items                  []exItem
 }
 
+// kept is a letter that waits for Nowledge Mem, and can still be taken back (D1265).
+func (x exItem) kept() bool { return x.Outcome.State == "waiting" && x.OpID != "" }
+
 func flat(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-func outState(s string) string {
-	switch s {
+func outState(p *protocol.BridgeMsg) string {
+	if p.Dropped == "back" { // D1265: taken back while it waited
+		return "back"
+	}
+	switch s := p.State; s {
 	case "waiting", "sending", "unknown", "unconfirmed", "failed":
 		return s
 	}
@@ -206,7 +212,7 @@ func exchangeThreads(feed []*store.Entry, outOps map[string]*store.Entry, decisi
 			case p.MessageID != "" && claim != nil:
 				oc = exOutcome{Kind: "task", TaskID: claim.TaskID}
 			case p.MessageID != "" && reply != nil:
-				oc = exOutcome{Kind: "replied", Words: flat(reply.Text), State: outState(reply.State)}
+				oc = exOutcome{Kind: "replied", Words: flat(reply.Text), State: outState(reply)}
 			case card != nil && card.Resolved != nil && card.Resolved.Option == "go":
 				oc = exOutcome{Kind: "go"}
 			case card != nil && card.Resolved != nil:
@@ -241,7 +247,7 @@ func exchangeThreads(feed []*store.Entry, outOps map[string]*store.Entry, decisi
 				continue
 			}
 			oc := exOutcome{Kind: "waiting"}
-			if st := outState(p.State); st != "" && st != "sending" {
+			if st := outState(p); st != "" && st != "sending" {
 				oc = exOutcome{Kind: "notsent", State: st}
 			} else if ans := insTo[p.MessageID]; p.MessageID != "" && ans != nil {
 				oc = exOutcome{Kind: "answered", Words: flat(ans.Text)}
@@ -277,7 +283,13 @@ func exchangeThreads(feed []*store.Entry, outOps map[string]*store.Entry, decisi
 	for _, k := range order {
 		th := *threads[k]
 		if len(th.Items) > per {
-			th.Items = th.Items[:per]
+			items := append([]exItem(nil), th.Items[:per]...)
+			for _, x := range th.Items[per:] {
+				if x.kept() {
+					items = append(items, x) // D1265: a letter that waits can always be taken back
+				}
+			}
+			th.Items = items
 		}
 		out = append(out, th)
 	}
@@ -609,6 +621,12 @@ func (a *App) exTaskTitle(taskID string) string {
 func (a *App) exLine(x exItem) (string, ui.Color) {
 	t := a.T
 	o := x.Outcome
+	switch o.State { // D1265
+	case "waiting":
+		return a.L.T("peers.ex.kept"), t.InkMuted
+	case "back":
+		return a.L.T("peers.ex.back"), t.InkMuted
+	}
 	if x.Way == "in" {
 		switch o.Kind {
 		case "task":
@@ -634,9 +652,6 @@ func (a *App) exLine(x exItem) (string, ui.Color) {
 	case "answered":
 		return a.L.T(head+"answered", append(args, oneLine(o.Words, 60))...), t.InkMuted
 	case "notsent":
-		if o.State == "waiting" { // D1265
-			return a.L.T("peers.ex.kept"), t.InkMuted
-		}
 		// settings-mem-r1: a send Mem hasn't confirmed yet is a wait, never "didn't go" (as the web).
 		if o.State != "unknown" {
 			return a.L.T(head+"notsent", args...), t.Failed.Ink
@@ -729,7 +744,7 @@ func (a *App) exRow(c *ui.Context, x exItem) {
 	when, whenInk := a.agoLong(x.At), t.InkMuted
 	st := x.Outcome.State
 	// settings-mem-r1: a question that didn't go says so once, in its line; the edge keeps its time.
-	if x.Outcome.Kind == "notsent" && (st == "failed" || st == "unconfirmed") {
+	if x.Outcome.Kind == "notsent" && (st == "failed" || st == "unconfirmed") || st == "back" {
 		st = ""
 	}
 	if st != "" {
@@ -747,6 +762,11 @@ func (a *App) exRow(c *ui.Context, x exItem) {
 			uiText(c, keepWords(autospace(x.Words))).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4)).MaxLines(2)
 			uiText(c, keepWords(autospace(line))).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(ink).MaxLines(2)
 		})
+		if x.kept() {
+			// D1265: 撤回 / Take back stands at the edge, where the time does.
+			a.takeBackLetter(c, x.OpID, x.Words)
+			return
+		}
 		// D619: the receipt sits under the time, small and quiet; nothing when Mem has none.
 		receipt := ""
 		if x.Outcome.Kind != "notsent" {
@@ -773,6 +793,19 @@ func (a *App) exRow(c *ui.Context, x exItem) {
 		} else {
 			a.Route = RouteConversation
 		}
+	}
+}
+
+// takeBackLetter is 撤回 / Take back on a letter that waits for Nowledge Mem (D1265): its row then says what became of it.
+func (a *App) takeBackLetter(c *ui.Context, opID, about string) {
+	t := a.T
+	label := a.L.T("standin.undo")
+	if a.actBusy("letter:" + opID) {
+		a.actBusyControl(c, "letter:"+opID, label, about, t.ControlSM, t.Surface)
+		return
+	}
+	if a.quietButton(c, "letter:"+opID, label, about, false, 0) {
+		a.actHandoff("letter:"+opID, "letter_take_back", opID)
 	}
 }
 

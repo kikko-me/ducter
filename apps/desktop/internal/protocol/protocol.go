@@ -1501,6 +1501,8 @@ type BridgeMsg struct {
 	// answer to it, delivered into that task.
 	By   string `json:"by,omitempty"`
 	Head string `json:"head,omitempty"`
+	// D1265, out: State "failed" that never went: old | replaced | back (taken back while it waited).
+	Dropped string `json:"dropped,omitempty"`
 	// research/244 §5.2: work handed to a helper on this home by Ducter's own
 	// task or partner: written here, never conversation.
 	Local bool `json:"local,omitempty"`

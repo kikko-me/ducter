@@ -115,6 +115,7 @@ type DidItem struct {
 	Files   *DidFiles   `json:"files,omitempty"`
 	Unsure  string      `json:"unsure,omitempty"`  // no_answer | unconfirmed | uncertain
 	Waiting bool        `json:"waiting,omitempty"` // D1265: written, not delivered yet
+	Letter  string      `json:"letter,omitempty"`  // D1265: that letter's opId: letter_take_back stops it
 	Who     DidWho      `json:"who"`
 	Go      *DidGo      `json:"go,omitempty"`
 	Where   *DidWhere   `json:"where,omitempty"`

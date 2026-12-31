@@ -117,6 +117,8 @@ export interface DidItem {
   unsure?: "no_answer" | "unconfirmed" | "uncertain";
   /** D1265: written, not delivered yet: it goes when Nowledge Mem answers again (`unsure` too, for older clients). */
   waiting?: true;
+  /** D1265: that letter's opId: `letter_take_back` stops it. */
+  letter?: string;
   who: DidWho;
   go?: DidGo;
   where?: DidWhere;

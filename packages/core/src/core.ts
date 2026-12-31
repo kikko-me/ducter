@@ -3061,6 +3061,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const b = askRead ? (log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as Bodies["ask_read"]).id === askRead)?.body as Bodies["ask_read"] | undefined) : undefined;
     return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
   }, goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
+  api.setLetters = (p) => void (api.letters = p);
   api.lettersBefore = () => lettersUpTo; // D1265
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's

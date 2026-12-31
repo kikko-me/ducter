@@ -197,8 +197,9 @@ export interface ImportSourcesPort {
 }
 
 export interface CoreApi {
-  /** D1265: mail to other agents that waits (the partner sets it). False: it isn't waiting any more. */
+  /** D1265: mail to other agents that waits, set by the partner. False: it isn't waiting any more. */
   letters?: { takeBack(opId: string): boolean };
+  setLetters?(p: { takeBack(opId: string): boolean }): void;
   /** D1265: letters under way at this event or before it may have gone since: this home was moved or put back from a copy. */
   lettersBefore?: () => number | undefined;
   /** D1057: every client hears the home is stopping on purpose (a restart or an update). */

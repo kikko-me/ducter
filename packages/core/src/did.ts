@@ -427,7 +427,7 @@ export function createDid(d: DidDeps): Did {
         const to = b.to ?? b.agent;
         // D596: a PR handed to the person's helper with no card, under their standing go: their words.
         const go = b.said ? { by: "said" as const, at: x.e.ts, words: b.said } : (goOf(b.decisionId) ?? (b.decisionId ? undefined : { by: "before" as const }));
-        items.push({ id: `e${x.e.seq}`, kind: "sent", sub: "agent", at: x.e.ts, ...(to ? { to } : {}), via: "Nowledge Bridge", ...(clip(b.text) ? { line: clip(b.text) } : {}), ...(x.unsure ? { unsure: x.unsure } : {}), ...(x.waiting ? { waiting: true as const } : {}), who: who(b.taskId), ...(go ? { go } : {}), where: { kind: "home" }, ...(b.taskId ? { taskId: b.taskId } : {}) });
+        items.push({ id: `e${x.e.seq}`, kind: "sent", sub: "agent", at: x.e.ts, ...(to ? { to } : {}), via: "Nowledge Bridge", ...(clip(b.text) ? { line: clip(b.text) } : {}), ...(x.unsure ? { unsure: x.unsure } : {}), ...(x.waiting ? { waiting: true as const, ...(b.opId ? { letter: b.opId } : {}) } : {}), who: who(b.taskId), ...(go ? { go } : {}), where: { kind: "home" }, ...(b.taskId ? { taskId: b.taskId } : {}) });
       }
 
       for (const [, e] of calls) {

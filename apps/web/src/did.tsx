@@ -181,7 +181,7 @@ function dayLabel(dayStart: number): { name: string; date?: string } {
 // ---------- pieces ----------
 
 function undo(it: DidItem) {
-  if (!it.undo && !it.undoWrite && !it.undoMem && !it.takeBack) return;
+  if (!it.undo && !it.undoWrite && !it.undoMem && !it.takeBack && !it.letter) return;
   D.undoing.add(it.id);
   // D961: two memories the partner settled: both kept in Mem, then the list is read again.
   if (it.undoMem) {
@@ -190,6 +190,8 @@ function undo(it: DidItem) {
     A.toast(t("did.undo.sent"));
     return;
   }
+  // D1265: a letter that waits: it never goes, and is no longer listed.
+  if (it.letter) return void (A.takeBackLetter(it.letter), setTimeout(() => ask(true), 600));
   // D965: an answer given as they said: taken back, the question is theirs again.
   if (it.takeBack) return void (A.standInUndo(it.takeBack.decisionId), setTimeout(() => ask(true), 600));
   // D774 (#353): a connection write done without asking: its inverse runs once, then the list is read again.
@@ -211,7 +213,7 @@ function correct(it: DidItem) {
 function Card({ it }: { it: DidItem }) {
   const openTask = it.taskId && A.S.tasks.get(it.taskId) ? it.taskId : undefined;
   const folderUndo = !!it.undo && Date.parse(it.undo.until) > Date.now() && !D.undoing.has(it.id);
-  const undoable = folderUndo || ((!!it.undoWrite || !!it.undoMem || !!it.takeBack) && !D.undoing.has(it.id));
+  const undoable = folderUndo || ((!!it.undoWrite || !!it.undoMem || !!it.takeBack || !!it.letter) && !D.undoing.has(it.id));
   const tint = TINT[it.kind];
   return (
     <div class={`pcard did ${it.kind}${it.undone && it.text !== undefined ? " never" : ""}`} data-id={it.id}>
@@ -254,7 +256,7 @@ function Card({ it }: { it: DidItem }) {
       {(openTask || it.link || undoable || it.correct) && (
         <span class="pacts on did-acts">
           {folderUndo && <span class="did-until">{t("did.undo.until", day(A.L, it.undo!.until))}</span>}
-          {undoable && <Btn kind="secondary" size="sm" label={t(it.takeBack ? "standin.undo" : "did.undo")} onClick={() => undo(it)} />}
+          {undoable && <Btn kind="secondary" size="sm" label={t(it.takeBack || it.letter ? "standin.undo" : "did.undo")} onClick={() => undo(it)} />}
           {it.correct && <Btn kind="text" size="sm" label={t(it.correct.kind === "edit" ? "did.edit" : "did.correct")} onClick={() => correct(it)} />}
           {it.link && <Btn kind="text" size="sm" label={t("did.see")} onClick={() => window.open(it.link, "_blank", "noopener")} />}
           {openTask && <Btn kind="text" size="sm" label={t("did.open")} onClick={() => (close(), A.go({ name: "task", id: openTask }))} />}

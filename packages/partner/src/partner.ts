@@ -7723,7 +7723,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (o.last.by === "task" && o.last.taskId) void toTask(o.last.taskId, relayNotSent(whoForTask({ ...o.last, label: o.last.to }), "held"));
     return true;
   }
-  core.letters = { takeBack };
+  core.setLetters?.({ takeBack });
   /** One try of one letter: Mem's answer decides what it is now. */
   async function attempt(op: OutBase & { opId: string }, kind: "send" | "reply", quiet = false): Promise<OutState> {
     // D494: a reply to mail a helper got goes from the helper's own address.

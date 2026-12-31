@@ -101,6 +101,13 @@ if (stage === "exchanges") {
   await tick();
   // D1265: written while Nowledge Mem couldn't take it: an answer, and a question of the person's.
   if (process.env.DEMO_KEPT) {
+    // No partner runs here: 撤回 / Take back does to the Log what the partner's would.
+    core.setLetters?.({ takeBack: (opId) => {
+      const was = log.read({ stream: "channel", kinds: ["bridge_msg"], limit: 500 }).map((e) => e.body as never as { opId?: string; state?: string }).filter((b) => b.opId === opId).at(-1);
+      if (was?.state !== "waiting") return false;
+      log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...was, state: "failed", dropped: "back" } as never });
+      return true;
+    } });
     log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "m-in-k", ...cc, ...at(3 * HOUR), text: zh ? "导出那块的测试我能删掉两条重复的吗？" : "May I drop two duplicate export tests?", linked: true } });
     log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "可以，留下覆盖空文件的那条。" : "Yes; keep the one that covers an empty file.", inReplyTo: "m-in-k", opId: "k1", state: "waiting" } as never });
     log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "another agent", ...cc, text: zh ? "今晚能把导出的 PR 提上来吗？" : "Can the export PR go up tonight?", decisionId: "d-k2", opId: "k2", state: "waiting" } as never });

@@ -29,7 +29,8 @@ type HandoffLine struct {
 	OverCap int `json:"overCap,omitempty"`
 }
 
-// HandoffReq is D616's two actions on a hand-off nobody took: take it now, or stop following it.
+// HandoffReq is D616's two actions on a hand-off nobody took: take it now, or stop following it;
+// and D1265's letter_take_back on a letter that waits (ID: its opId).
 type HandoffReq struct {
 	T  string `json:"t"`
 	ID string `json:"id"`

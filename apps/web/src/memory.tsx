@@ -19,7 +19,7 @@ import { Coin } from "./coin.tsx";
 import { copy } from "./conv-copy.ts";
 import { Btn, DangerButton, Facts, LinkBtn, MenuRow, Switch } from "./controls.tsx";
 import { ago, calDay, harnessName, keepClauses, receiptWords, spoken } from "./format.ts";
-import { aboutGroups, arrivalLine, bySource, exchangeThreads, groupNoted, MEM_MIN, memHealthLook, memOpenTarget, memPhase, memStateView, memTrouble, memUpdate, memUpdateRow, ownsAgents, peersNamesUpdate, peersPhase, peersShown, peersSwitchOn, awayFor, reachRows, reachSplit, recentHandoffs, SENDER_DAILY, standing, trustOf, TRUSTED_DAILY, unreadRows, type Exchange as PeerExchange, type MemStateView, type ReachRow, type MemPhase, type MemUpdate, type Thread, type UnreadRow } from "./mem-view.ts";
+import { aboutGroups, arrivalLine, bySource, exchangeThreads, groupNoted, keptLetter, MEM_MIN, memHealthLook, memOpenTarget, memPhase, memStateView, memTrouble, memUpdate, memUpdateRow, ownsAgents, peersNamesUpdate, peersPhase, peersShown, peersSwitchOn, awayFor, reachRows, reachSplit, recentHandoffs, SENDER_DAILY, standing, trustOf, TRUSTED_DAILY, unreadRows, type Exchange as PeerExchange, type MemStateView, type ReachRow, type MemPhase, type MemUpdate, type Thread, type UnreadRow } from "./mem-view.ts";
 import { CopyLine } from "./lend.tsx";
 import { GBlock, GConfirm, GFoot, GHead, GRow, Group, Kept, Said, say, Tile } from "./set-grid.tsx";
 import { MemPluginRows } from "./mem-plugin.tsx";
@@ -1190,6 +1190,8 @@ export function PeersHelpers() {
 /** D470: what came of an exchange, in the partner's words, and the ink it is said in. */
 function exLine(x: PeerExchange): { text: string; tone?: "needs" | "bad" } {
   const o = x.outcome;
+  const st = "state" in o ? o.state : undefined;
+  if (st === "waiting" || st === "back") return { text: t(`peers.ex.${st === "back" ? "back" : "kept"}`) }; // D1265
   if (x.way === "in") {
     switch (o.kind) {
       case "task":
@@ -1207,7 +1209,6 @@ function exLine(x: PeerExchange): { text: string; tone?: "needs" | "bad" } {
   const tt = taskTitle(x.taskId) || "…";
   const args = x.way === "taskasked" ? [tt] : [];
   if (o.kind === "answered") return { text: t(head + "answered", ...args, clip(o.words)) };
-  if (o.kind === "notsent" && o.state === "waiting") return { text: t("peers.ex.kept") }; // D1265
   if (o.kind === "notsent" && o.state !== "unknown") return { text: t(head + "notsent", ...args), tone: "bad" };
   return { text: t(head + "waiting", ...args) };
 }
@@ -1217,7 +1218,7 @@ function exWhen(x: PeerExchange): { text: string; bad?: boolean } {
   const o = x.outcome;
   const st = o.kind === "replied" ? o.state : o.kind === "notsent" ? o.state : undefined;
   // settings-mem-r1: a question that didn't go says so once, in its line; the edge keeps its time.
-  const saidInLine = o.kind === "notsent" && (st === "failed" || st === "unconfirmed");
+  const saidInLine = o.kind === "notsent" && (st === "failed" || st === "unconfirmed") || st === "back";
   if (st && !saidInLine) return { text: t(`peers.out.${st}`), bad: st === "failed" || st === "unconfirmed" };
   return { text: ago(A.L, x.at) };
 }
@@ -1264,7 +1265,8 @@ function PeersThread({ th, p }: { th: Thread; p: PeersSettings }) {
         const w = exWhen(x);
         // D619: what Mem said about the message this row shows, quiet under its time; nothing when it has no receipt.
         const receipt = x.outcome.kind === "notsent" ? "" : receiptWords(A.S.receiptOf(x.sent), A.L);
-        return (
+        const kept = keptLetter(x);
+        const row = (
           <button type="button" key={x.seq} class="chat-row mem-item ex-item" onClick={() => openExchange(x)}>
             <span class="grow">
               <b dir="auto">{x.words}</b>
@@ -1272,11 +1274,20 @@ function PeersThread({ th, p }: { th: Thread; p: PeersSettings }) {
                 {l.text}
               </small>
             </span>
-            <span class={`g-state${w.bad ? " tone-bad" : ""}`}>
-              <span>{w.text}</span>
-              {receipt && <small class="receipt">{receipt}</small>}
-            </span>
+            {!kept && (
+              <span class={`g-state${w.bad ? " tone-bad" : ""}`}>
+                <span>{w.text}</span>
+                {receipt && <small class="receipt">{receipt}</small>}
+              </span>
+            )}
           </button>
+        );
+        if (!kept) return row;
+        return (
+          <div key={x.seq} class="ex-kept">
+            {row}
+            <Btn kind="text" size="sm" label={t("standin.undo")} about={x.words} busy={A.acting(`letter:${kept}`)} onClick={() => A.takeBackLetter(kept)} />
+          </div>
         );
       })}
     </Group>

@@ -374,7 +374,7 @@ export function peersPhase(b: BridgeView | undefined, switchOn: boolean): PeersP
 // D448: tasksent, a task's own message Ducter carried; taskin, an answer that went into that task.
 export type Handoff = { seq: number; at: string; agent: string; host?: string; way: "in" | "sent" | "replied" | "tasksent" | "taskin"; words: string; taskId?: string; mine?: boolean; role?: string; selfNamed?: boolean; state?: OutState };
 /** D433: an outgoing message that hasn't plainly gone: still going, being checked, given up on, or refused. */
-export type OutState = "waiting" | "sending" | "unknown" | "unconfirmed" | "failed";
+export type OutState = "waiting" | "sending" | "unknown" | "unconfirmed" | "failed" | "back";
 
 /**
  * What another agent is called, in this order: its own name in Mem (the sender's agent, else the readable
@@ -662,11 +662,14 @@ export type Exchange = { seq: number; at: string; way: "in" | "asked" | "taskask
 /** D470: the exchanges with one agent, newest first, and who it is. */
 export type Thread = { key: string; agent: string; host?: string; mine?: boolean; role?: string; selfNamed?: boolean; at: string; items: Exchange[] };
 
-type PeerBody = { direction: "in" | "out"; messageId?: string; inReplyTo?: string; agent?: string; host?: string; from?: string; to?: string; text: string; taskId?: string; decisionId?: string; state?: string; mine?: boolean; role?: string; selfNamed?: boolean; by?: string; ack?: boolean; opId?: string };
+type PeerBody = { direction: "in" | "out"; messageId?: string; inReplyTo?: string; agent?: string; host?: string; from?: string; to?: string; text: string; taskId?: string; decisionId?: string; state?: string; mine?: boolean; role?: string; selfNamed?: boolean; by?: string; ack?: boolean; opId?: string; dropped?: string };
 type FeedEntry = { ev: { seq: number; ts: string }; peer?: PeerBody; ai?: unknown; user?: unknown };
 
 const OUT_STATES: readonly string[] = ["waiting", "sending", "unknown", "unconfirmed", "failed"];
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** D1265: the letter this row shows that waits for Nowledge Mem, and can still be taken back. */
+export const keptLetter = (x: Exchange): string | undefined => ("state" in x.outcome && x.outcome.state === "waiting" ? x.sent?.opId : undefined);
 
 /**
  * D470: the exchanges with the person's other agents as threads, one per agent, newest thread first,
@@ -699,7 +702,7 @@ export function exchangeThreads(
     if (p.direction === "out") outsTo.set(p.inReplyTo, [...(outsTo.get(p.inReplyTo) ?? []), p]);
     else insTo.set(p.inReplyTo, p);
   }
-  const outState = (s?: string): OutState | undefined => (s && OUT_STATES.includes(s) ? (s as OutState) : undefined);
+  const outState = (p: PeerBody): OutState | undefined => (p.dropped === "back" ? "back" : p.state && OUT_STATES.includes(p.state) ? (p.state as OutState) : undefined);
   const threads = new Map<string, Thread>();
   for (let i = 0; i < live.length; i++) {
     const e = live[i]!;
@@ -719,7 +722,7 @@ export function exchangeThreads(
       let sent: Exchange["sent"];
       if (claim?.taskId) (outcome = { kind: "task", taskId: claim.taskId }), (sent = { ...(claim.opId ? { opId: claim.opId } : {}), ...(claim.messageId ? { messageId: claim.messageId } : {}) });
       else if (reply) {
-        const st = outState(reply.state);
+        const st = outState(reply);
         outcome = { kind: "replied", words: oneLine(reply.text), ...(st ? { state: st } : {}) };
         sent = { ...(reply.opId ? { opId: reply.opId } : {}), ...(reply.messageId ? { messageId: reply.messageId } : {}) };
       } else if (card) outcome = card.resolved ? { kind: card.resolved.option === "go" ? "go" : "held" } : { kind: "card" };
@@ -737,7 +740,7 @@ export function exchangeThreads(
       item = { seq: e.ev.seq, at: e.ev.ts, way: "in", words, ...(p.taskId ? { taskId: p.taskId } : {}), outcome, ...(sent ? { sent } : {}) };
     } else {
       if (p.inReplyTo || p.state === "pending" || p.state === "held" || p.state === "followed") continue;
-      const st = outState(p.state);
+      const st = outState(p);
       const ans = p.messageId ? insTo.get(p.messageId) : undefined;
       const outcome: ExOutcome = st && st !== "sending" ? { kind: "notsent", state: st } : ans ? { kind: "answered", words: oneLine(ans.text) } : { kind: "waiting" };
       item = { seq: e.ev.seq, at: e.ev.ts, way: p.by === "task" ? "taskasked" : "asked", words, ...(p.taskId ? { taskId: p.taskId } : {}), outcome, ...((p.opId || p.messageId) ? { sent: { ...(p.opId ? { opId: p.opId } : {}), ...(p.messageId ? { messageId: p.messageId } : {}) } } : {}) };
@@ -752,7 +755,7 @@ export function exchangeThreads(
     th.items.unshift(item);
     threads.set(key, th);
   }
-  return [...threads.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).map((t) => ({ ...t, items: t.items.slice(0, per) }));
+  return [...threads.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).map((t) => ({ ...t, items: t.items.filter((x, i) => i < per || keptLetter(x)) }));
 }
 
 /**
