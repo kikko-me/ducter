@@ -21,7 +21,7 @@ export const HAND_CAP = 3;
 /** The note's and each item note's length. */
 export const HAND_NOTE_MAX = 2000;
 export const HAND_ITEM_NOTE_MAX = 600;
-/** How many to-dos one hand-over takes (a group holds GROUP_MEMBERS_MAX tasks; as one task / plan first read them all). */
+/** How many to-dos one hand-over takes (its group holds them all, past GROUP_MEMBERS_MAX: the person's Go was for every one). */
 export const HAND_MAX = 40;
 /** The pile shows 讲的是 / Subjects past this many open, for a subject with at least SUBJECT_MIN. */
 export const SUBJECTS_PAST = 20;

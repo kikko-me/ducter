@@ -82,7 +82,7 @@ func homeAnswers(app *App) {
 	sv.Pins = pins
 	oh.Groups, oh.Sidebar = gs, &sv
 	for _, o := range slices.Clone(app.ahead) {
-		app.aheadAnswered(o.id, true)
+		app.aheadAnswered(o.id, true, "")
 	}
 	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &oh})
 }

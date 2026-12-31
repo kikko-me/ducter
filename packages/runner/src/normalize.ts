@@ -2,7 +2,7 @@
 // (type imports are free; values stay in oar.ts), so no OAR type leaks out of this package.
 import type { TurnOutcome as OarTurnOutcome } from "@botiverse/oar/browser";
 import type { HarnessEvent, TurnEnded } from "@ducter/protocol/src/internal.ts";
-import type { NativeCompact, NativeUsage } from "./native-usage.ts";
+import type { NativeUsage } from "./native-usage.ts";
 import { readFreeLimit } from "@ducter/protocol/src/free-budget.ts";
 import { keepReason } from "@ducter/protocol/src/ai-trouble.ts";
 
@@ -150,10 +150,10 @@ export class Normalizer {
   private tasks = new Map<string, HarnessTask>();
   /** D288: the session's totals at the previous turn end (a turn is their difference). */
   private turnBase: { input: number; output: number; cached: number; written: number } | undefined;
-  /** D288: what the native frame said about a compaction about to be read (before / after). */
-  private compactNative: NativeCompact | undefined;
   /** D1224: Claude Code's own name for the error its turn is about to end on (`model_not_found`). */
   private errorNative: string | undefined;
+  /** D1255: compacted, its size after not known yet: the next call of the main agent says it. */
+  private sizeOwed = false;
 
   /** D521: canStop: the session can stop one task by its id (OAR stopTask); a start says so for the ones it can (never a Codex background terminal: OAR has no stop for a tool call). */
   constructor(
@@ -162,15 +162,20 @@ export class Normalizer {
   ) {}
 
   /**
-   * D288: what OAR leaves in the native frame, read before the frame's events are pushed: a
-   * compaction's sizes (stashed for its compaction_ended), and the account's limits as the
-   * session said them (an event of their own).
+   * D288: what OAR leaves in the native frame, read before the frame's events are pushed: the
+   * account's limits as the session said them (an event of their own); and after a compaction, the
+   * context of the first call. OAR's own reading comes at the turn's end, which may be a hundred calls later.
    */
   native(n: NativeUsage | undefined): HarnessEvent[] {
     if (!n) return [];
-    if (n.compact) this.compactNative = n.compact;
     if (n.error) this.errorNative = n.error;
-    return n.limits ? [{ role: "system", limits: n.limits, raw: { kind: "limits" } }] : [];
+    const out: HarnessEvent[] = n.limits ? [{ role: "system", limits: n.limits, raw: { kind: "limits" } }] : [];
+    if (n.context && this.sizeOwed) {
+      this.sizeOwed = false;
+      this.lastContext = n.context;
+      out.push({ role: "system", usage: { contextTokens: n.context }, raw: { kind: "usage" } });
+    }
+    return out;
   }
 
   /** D288: this turn alone, from the session's running totals. */
@@ -242,8 +247,11 @@ export class Normalizer {
     if (ev.kind === "usage") {
       // Not logged (usage is folded into turnEnd), but the context size goes out as it grows, so
       // a task is asked to save its progress before its harness compacts (D135).
+      // D1255: pi counts tokens at each call with no context in it: what usage() has then is the last run's reading.
+      if (ev.usage && ev.usage.context === undefined) return out;
       const u = this.usage();
       const c = u?.contextTokens;
+      if (c) this.sizeOwed = false;
       if (c && c !== this.lastContext) {
         this.lastContext = c;
         out.push({ role: "system", usage: { contextTokens: c, ...(u?.contextWindow ? { contextWindow: u.contextWindow } : {}) }, raw: { kind: "usage" } });
@@ -369,11 +377,12 @@ export class Normalizer {
         break;
       case "compaction_ended": {
         this.lastContext = undefined;
-        // D288: the sizes the native frame gave (Claude Code's pre_tokens / post_tokens, pi's tokensBefore).
-        const n = this.compactNative;
-        this.compactNative = undefined;
-        const sizes = { ...(n?.before ? { before: n.before } : {}), ...(n?.after ? { after: n.after } : {}) };
-        out.push({ role: "system", text: `compaction ${ev.outcome}`, raw: { kind: "compaction_ended", outcome: ev.outcome, trigger: ev.trigger ?? n?.trigger, ...sizes } });
+        // D288, D1255: the whole context's sizes, where the agent says them (OAR's tokensBefore, tokensAfter). Claude
+        // Code's own `post_tokens` counts the kept messages alone (18k where the next call read 75k), so OAR leaves it
+        // out and the first call after says the size (native, above).
+        if (ev.outcome === "completed") this.sizeOwed = !ev.tokensAfter;
+        const sizes = { ...(ev.tokensBefore ? { before: ev.tokensBefore } : {}), ...(ev.tokensAfter ? { after: ev.tokensAfter } : {}) };
+        out.push({ role: "system", text: `compaction ${ev.outcome}`, raw: { kind: "compaction_ended", outcome: ev.outcome, trigger: ev.trigger, ...sizes } });
         break;
       }
       default:
