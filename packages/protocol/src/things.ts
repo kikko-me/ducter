@@ -27,6 +27,24 @@ export interface ThingFailing {
   on?: string;
 }
 
+/**
+ * What a waiting thing waits for. Drawn as the first of these that is there:
+ *   aside  你说过先放着 / You said to leave it for now
+ *   line   that sentence, as it stands (paused, in their terminal, its computer asleep)
+ *   what   等{what} / Waiting for {what}, with `at` beside it when it is there
+ *   at     {time} 接着做 / Goes on at {time}
+ *   none   没记下在等什么 / Nobody noted what it waits for
+ * A wait for the person is never here: it is asked, and then the state is needs_you. Until it is, nothing says so.
+ */
+export interface ThingWait {
+  /** What happens that lets it go on, a few words with no "waiting for" and no full stop: "上游合并修复", "#12's checks". */
+  what?: string;
+  /** ISO: when it looks again or goes on by itself. */
+  at?: string;
+  line?: string;
+  aside?: true;
+}
+
 export interface ThingView {
   id: ThingId;
   /** The Auto (its Keep) it is. */
@@ -36,6 +54,8 @@ export interface ThingView {
   main?: string;
   /** What lists call it: its main task's name, or the Auto's. Never a review's. */
   name: string;
+  /** The names it had before, the last one first: Find answers to them and says 以前叫 {old} / Was {old}. */
+  was?: string[];
   /** Its tasks on hand, the first opened first. */
   tasks: string[];
   state: ThingState;
@@ -49,6 +69,10 @@ export interface ThingView {
   asks?: ThingAsk[];
   /** The tasks at work on it now. */
   now?: string[];
+  /** state waiting. Always there then, empty when nothing is known. */
+  wait?: ThingWait;
+  /** The person put it on its own (单独放 / Show on its own): offer to put it back. */
+  apart?: true;
   failing?: ThingFailing[];
   /** When it was asked for: its first task's opening. An Auto's: its oldest task's on hand. */
   askedAt: string;
@@ -69,7 +93,35 @@ export interface ThingCounts {
   done_today: number;
 }
 
+/**
+ * What happened since the person last had the page in front of them, on any of their devices (things_look). One person,
+ * one time: looking on the phone clears it on the Mac. It stays the same through one look, however long, so nothing
+ * disappears while they read. Missing: they never looked, or nothing happened.
+ */
+export interface ThingsBack {
+  /** ISO: when they last looked away. */
+  since: string;
+  /** What came out, the newest first, with the name it had: it may have left the list since. */
+  done: { id: ThingId; name: string }[];
+  failed?: { id: ThingId; name: string }[];
+  /** Those in `list` that said something new: their sentence is drawn in full ink. */
+  changed?: ThingId[];
+  /** One line worth telling, of something that isn't finished and doesn't ask; `line` stands by itself, in the person's language. */
+  told?: { id: ThingId; line: string; at: string };
+}
+
 export interface Things {
   list: ThingView[];
+  /** `counts.needs_you` is how many need the person: the head's number, and the badge's. */
   counts: ThingCounts;
+  back?: ThingsBack;
 }
+
+/**
+ * What a client sends. A home without them answers nothing.
+ *   things_look   the page came in front of the person (visible, and its window in front), and `on: false` when it left.
+ *                 A socket that closes has left.
+ *   thing_apart   单独放 / Show on its own: this task is a thing of its own from now on, and is never joined again;
+ *                 `on: false` puts it back where its record says.
+ */
+export type ThingsFrame = { t: "things_look"; on: boolean } | { t: "thing_apart"; taskId: string; on: boolean };

@@ -2455,6 +2455,8 @@ export type ClientFrame =
   // The list of a task with many things in it (pieces.ts). Answered with a task_list frame, and with a fresh one whenever it
   // changes while the socket stays; asking for another task's ends that.
   | { t: "task_list"; taskId: string }
+  // D1259: the Tasks page in front of the person, and a task put on its own (things.ts).
+  | import("./things.ts").ThingsFrame
   // off, on: no list for this, or one after all. good, again: the person looked at one of its things (id); good without one: all that was made is good, taken only when nothing is left unmade.
   // rest: its maker says it is done and some of it was never made: those are to be made now.
   | { t: "task_list_act"; taskId: string; op: "off" | "on" | "good" | "again" | "rest"; id?: string }
