@@ -388,7 +388,10 @@ func main() {
 		// icon, or opening the app again, brings it back as it was. Only a
 		// quit really closes it.
 		quitting := false
-		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { quitting = true })
+		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
+			quitting = true
+			app.SendHeldAnswers() // D1276: an answer waiting out its Undo goes now
+		})
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if quitting {
 				return

@@ -311,7 +311,7 @@ func (a *App) palActs(r palRow, q string) []palAct {
 	case palNew:
 		return []palAct{{"new", a.L.T("pal.act.new"), "\r", func() {
 			a.palClose()
-			a.OpenNewTask(nil)
+			a.NewTaskShortcut() // D1276: at the open task's place, as ⌘N
 			a.nt.words = q
 		}}}
 	}
@@ -743,13 +743,14 @@ func (a *App) keycap(c *ui.Context, key, keys string) {
 	// "\x1e" and "\x1f" stand for the up and down arrow keys: drawn too.
 	mods, up := strings.CutSuffix(mods, "\x1e")
 	mods, down := strings.CutSuffix(mods, "\x1f")
+	mods, right := strings.CutSuffix(mods, "\x1d")
 	// "⌥" is drawn too (D530: keys drawn, never typed glyphs).
 	opt := strings.Contains(mods, "⌥")
 	mods = strings.ReplaceAll(mods, "⌥", "")
 	if ret && !keycaps.Apple { // a PC's key says its name
 		mods, ret = mods+"Enter", false
 	}
-	ui.Row(c.Key("kc:"+key)).Gap(1).Padding(1, t.S1+2).Radius(5).AlignItems(ui.Center).
+	ui.Row(c.Key("kc:"+key)).Gap(1).Padding(1, t.S1+2).MinHeight(18).Radius(5).AlignItems(ui.Center).
 		Background(t.SurfaceSunken).InsetShadow(0, -1, 0, 0, t.Line).Shrink(0).AccessHidden(true).Children(func() {
 		if opt {
 			a.glyph(c.Key("o"), 12, drawOption(t.InkMuted))
@@ -765,6 +766,9 @@ func (a *App) keycap(c *ui.Context, key, keys string) {
 		}
 		if down {
 			a.glyph(c.Key("d"), 10, drawCaret(t.InkMuted))
+		}
+		if right {
+			a.glyph(c.Key("rt"), 12, drawKeyRight(t.InkMuted))
 		}
 	})
 }
@@ -792,6 +796,20 @@ func drawOption(col ui.Color) func(p *ui.Painter, r ui.Rect) {
 		m.MoveTo(cx+1.2, cy-3)
 		m.LineTo(cx+4.5, cy-3)
 		p.StrokePath(&m, 1.3, col)
+	}
+}
+
+// drawKeyRight is the right arrow key's arrow, with its shaft: a bare caret reads as "opens more".
+func drawKeyRight(col ui.Color) func(p *ui.Painter, r ui.Rect) {
+	return func(p *ui.Painter, r ui.Rect) {
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		var m ui.Path
+		m.MoveTo(cx-4, cy)
+		m.LineTo(cx+4, cy)
+		m.MoveTo(cx+1, cy-3)
+		m.LineTo(cx+4, cy)
+		m.LineTo(cx+1, cy+3)
+		p.StrokePath(&m, 1.5, col)
 	}
 }
 

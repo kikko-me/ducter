@@ -612,10 +612,19 @@ const rowNow = () => {
   const d = deskNow();
   return pinRow(d && isLayout(d) && !ds.some((x) => x.key === d.key) ? [...ds, d] : ds);
 };
+/** 全部 / All stands over the row's start: a tab that runs under it goes out of sight whole. */
+function tuckUnder(row: HTMLElement | null) {
+  const all = row?.querySelector(".ftab.all");
+  if (!row || !all) return;
+  const edge = all.getBoundingClientRect().right;
+  for (const x of row.querySelectorAll<HTMLElement>(".ftab:not(.all)")) x.classList.toggle("under", x.getBoundingClientRect().left < edge - 1);
+}
 export const pinTabsShown = () => rowNow().tabs.length > 0;
 export function PinTabs() {
   const open = A.route.name === "task" ? A.route.id : "";
   useEffect(() => void (open && noteFront(open)), [open]);
+  const strip = useRef<HTMLDivElement>(null);
+  useEffect(() => tuckUnder(strip.current));
   const row = rowNow();
   if (!row.tabs.length) return null;
   const all = A.route.name === "onhand" && !K.open;
@@ -628,7 +637,7 @@ export function PinTabs() {
   const show = (id: string) => (id === "" ? toAll() : open ? A.showTab(id) : A.go({ name: "task", id }));
   return (
     <div class="ftabs pin-tabs">
-      <div class="ftabs-in" role="tablist" aria-label={t("sidebar.pinned")} onKeyDown={tabKeys(["", ...row.tabs], open, show)}>
+      <div class="ftabs-in" role="tablist" aria-label={t("sidebar.pinned")} ref={strip} onScroll={(e) => tuckUnder(e.currentTarget)} onKeyDown={tabKeys(["", ...row.tabs], open, show)}>
         <div class={`ftab all${all ? " on" : ""}`} data-tab="">
           <button type="button" class="ftab-b" role="tab" aria-selected={all} tabIndex={all || !row.tabs.includes(open) ? 0 : -1} aria-label={t("onhand.all")} onClick={toAll}>
             <span class="ftab-t">{t("onhand.lens.all")}</span>

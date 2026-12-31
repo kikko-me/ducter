@@ -14,7 +14,7 @@ import { realClock, type Clock } from "./clock.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
 import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
-import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, TYPED_TEXT } from "./log-lines.ts";
+import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
 
@@ -222,6 +222,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   if (opts.path !== ":memory:") ownerOnly();
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
   db.exec(`PRAGMA cache_size = -${logCacheKb(memoryHere())}`);
+  const came = schemaOf(db); // D1273: as the last start left it, before this one adds anything
   db.exec(`
     CREATE TABLE IF NOT EXISTS events (
       seq INTEGER PRIMARY KEY,
@@ -281,7 +282,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     try {
       db.exec("PRAGMA busy_timeout = 0");
       const free = (db.query("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count * (db.query("PRAGMA page_size").get() as { page_size: number }).page_size;
-      if (free && free <= WASH_MAX) db.transaction(() => db.exec(`CREATE TABLE forget_wash (b); INSERT INTO forget_wash VALUES (zeroblob(${free})); DROP TABLE forget_wash;`))();
+      if (free && free <= WASH_MAX) lines.through(() => db.exec(`CREATE TABLE forget_wash (b); INSERT INTO forget_wash VALUES (zeroblob(${free})); DROP TABLE forget_wash;`));
       toWash = !!(db.query("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number }).busy;
     } catch {
       /* somebody else is at the Log: tried again in a while, and at the close */
@@ -306,7 +307,8 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
   const hasWords = ownIndex(db, "events_words", WORDS_INDEX);
-  const lines = openTaskLines(db, !!opts.starting);
+  const spine = openSpine(db, clock);
+  const lines = openTaskLines(db, !!opts.starting, came);
   let filling: ReturnType<typeof setTimeout> | undefined;
   /** A step at a time, with most of the time left to everything else. */
   const fillLines = () => {
@@ -326,7 +328,6 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   );
   const insertFts = db.prepare("INSERT INTO events_fts (rowid, text) VALUES (?, ?)");
   const insertBg = db.prepare("INSERT INTO events_bg (rowid, text) VALUES (?, ?)");
-  const spine = openSpine(db, clock);
   const maxSeq = db.query("SELECT COALESCE(MAX(seq), 0) AS h FROM events");
   let headSeq = (maxSeq.get() as { h: number }).h;
 

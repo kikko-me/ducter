@@ -16,6 +16,7 @@ package views
 // device); a question leaves it when it is answered.
 
 import (
+	"slices"
 	"time"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -65,6 +66,14 @@ func (a *App) looked(task *store.Task) bool {
 // the items in its needs-you list are the person's count, in 等你's group order; the old split is
 // the fallback for a home without it.
 func (a *App) needsYouIn(b store.Board, all bool) []needItem {
+	items := a.needsYouAll(b, all)
+	return slices.DeleteFunc(items, func(it needItem) bool { // D1276: answered here, whatever the home still says
+		return it.task != nil && answered(a.S.PendingDecision(it.task.ID))
+	})
+}
+
+// needsYouAll is needsYouIn with the ones just answered still in their places (⌘J goes on from there).
+func (a *App) needsYouAll(b store.Board, all bool) []needItem {
 	if a.S.OnHand != nil && a.S.OnHand.Truth != nil {
 		return a.needsYouOfTruth(b, all)
 	}

@@ -240,7 +240,8 @@ func (a *App) SwitchPartner(id string) {
 	if name == "" {
 		return
 	}
-	a.holdRail() // D517: no figure hops while the switch settles
+	a.SendHeldAnswers() // D1276: an answer that waits belongs to the partner being left
+	a.holdRail()        // D517: no figure hops while the switch settles
 	from := a.shownPartnerID()
 	a.Local.SetPartner(id)
 	a.keepShown(from, id)

@@ -9,6 +9,7 @@ import type { CoreMcpHub } from "../mcp.ts";
 import { computerAbilityOf, computerReady } from "./ability.ts";
 import { cuaBin, defaultPermsProbe, localCuaCall, openGrantGuide, type CuaCall, type PermsProbe } from "./driver.ts";
 import { COMPUTER_STOPPED, registerComputerTools, type ComputerTools } from "./tools.ts";
+import { createTakenOff } from "../taken-off.ts";
 
 export interface ComputerWorkers {
   link(device: string): WorkerLink | undefined;
@@ -98,7 +99,13 @@ export function createComputerUse(o: ComputerUseOptions): ComputerUse {
     }
     return v;
   };
-  const stopped = new Set<string>();
+  // D1272: a Stop is in the task's Log, so an update doesn't hand their apps back to it.
+  const off = createTakenOff(o.log, "computer");
+  const stops = new Map<string, boolean>();
+  const isStopped = (taskId: string) => {
+    if (!stops.has(taskId)) stops.set(taskId, !!off.of(taskId));
+    return stops.get(taskId)!;
+  };
   const attached = (taskId: string) => {
     if (!wantsApp(taskId) || !readyOn(computerOf(taskId))) return false;
     const c = o.tasks.get(taskId);
@@ -111,7 +118,7 @@ export function createComputerUse(o: ComputerUseOptions): ComputerUse {
     log: o.log,
     tasks: o.tasks,
     attached,
-    stopped: (taskId) => stopped.has(taskId),
+    stopped: isStopped,
     callFor: (taskId) => {
       const where = computerOf(taskId);
       if (where === "local") return call;
@@ -172,8 +179,9 @@ export function createComputerUse(o: ComputerUseOptions): ComputerUse {
       }
     },
     async stop(taskId) {
-      const had = !stopped.has(taskId);
-      stopped.add(taskId);
+      const had = !isStopped(taskId);
+      if (had) off.note(taskId, o.tasks.get(taskId)?.persona, { text: COMPUTER_STOPPED });
+      stops.set(taskId, true);
       using.delete(taskId);
       tools.end(taskId);
       await o.interrupt?.(taskId)?.catch(() => {});
@@ -184,7 +192,7 @@ export function createComputerUse(o: ComputerUseOptions): ComputerUse {
     attached,
     decorate(on) {
       for (const c of on.tasks) {
-        if (!using.has(c.taskId) || stopped.has(c.taskId) || !attached(c.taskId)) continue;
+        if (!using.has(c.taskId) || isStopped(c.taskId) || !attached(c.taskId)) continue;
         const app = using.get(c.taskId);
         c.computing = { device: computerOf(c.taskId), ...(app ? { app } : {}) };
       }

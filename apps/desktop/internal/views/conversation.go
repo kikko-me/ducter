@@ -1142,6 +1142,10 @@ func (a *App) decisionCardBox(c *ui.Context, d *store.DecisionState, taskID stri
 	}
 	card := ui.Column(c).Radius(t.RadiusLG).Background(t.NeedsYou.Surface).
 		Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge)
+	if a.askCard(c, card, d, t.RadiusLG) {
+		body := content
+		content = func() { body(); a.askSettle(c, card) } // D1276
+	}
 	if maxH > 0 {
 		// The card keeps an inset of its own above and below the scroller, so words scrolled past are
 		// cut at a line inside the card, never at its rounded edge (#820 follow-up); at rest the

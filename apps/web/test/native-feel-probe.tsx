@@ -7,7 +7,7 @@ import {
   AddRow, AppTile, AskText, BackRow, BackstoryLine, BackstoryStep, Btn, CalLeaf, Chev, Chip, ChipButton, Choice, ChoiceMark, CodeChip, CodeToCopy,
   CoinButton, CountDoor, CountPebble, CrumbStep, DangerButton, EditRow, FactPill, Facts, Field, GoesOutBox, FileChip, FindField, Fold, ChangeBox, How, IconBtn, KeyCaps,
   DragGrip, KeyHint, KindMark, LinkBtn, ListRow, MenuRow, MoreButton, NavBtn, NeedsDoor, Notice, NumberField, OpenRow, OptionRow, RowAct, Pill, PlaceSeg, PlacesMenu,
-  PluginCard, RailTab, RenameTitle, SectionHead, Seg, SelectionBar, SelectRow, SetupStep, SocketButton, StepNumber, StepRow, Switch, TableRow, Tag, TaskLink, TextBox,
+  PluginCard, RailTab, RenameTitle, SectionHead, Seg, SelectionBar, SelectRow, GoRow, SetupStep, SocketButton, StepNumber, StepRow, Switch, TableRow, Tag, TaskLink, TextBox,
   TextLink, TimeCol, Toggle, TrayRow, TryBar, WorkHead, LookTiles, FindOpener, SidebarHead, SidebarPlace, SidebarRow, MarkRow, PageLine, ListLineRow,
 } from "../src/controls.tsx";
 
@@ -55,6 +55,7 @@ const controls = (
     {C("Choice", <Choice label="这台 Mac" on={true} onClick={no}>这台 Mac</Choice>)}
     {C("ChoiceMark", <ChoiceMark on={true} />)}
     {C("SelectRow", <SelectRow label="中文" on={true} onClick={no}>中文</SelectRow>)}
+    {C("GoRow", <GoRow onClick={no}>第 2 步</GoRow>)}
     {C("MenuRow", <MenuRow label="拷贝 Copy" on={false} onClick={no}>拷贝 Copy</MenuRow>)}
     {C("Facts", <Facts items={["nowledge-co/mem", "2 分钟前"]} />)}
     {C("KindMark", <KindMark kind="ask" />)}

@@ -18,7 +18,7 @@ var sharedControls = map[string]bool{
 	// the button family (components.go, quiet.go)
 	"buttonFor": true, "buttonForState": true, "busyButton": true, "iconButton": true, "iconButtonTip": true, "navButton": true, "barFact": true, "quietButton": true, "quietLink": true,
 	// switches, choices and rows (shared.go, partner.go, settings.go)
-	"switchControl": true, "switchControlDisabled": true, "choices": true, "selectRow": true, "disclosureRow": true, "linkRow": true, "stackFold": true,
+	"switchControl": true, "switchControlDisabled": true, "choices": true, "selectRow": true, "disclosureRow": true, "linkRow": true, "stackFold": true, "goRow": true,
 	"markRow": true, "listLineRow": true, "pageLine": true, // big work: a thing on its list, the line on top of its talk (shared.go), a line of the page (components.go)
 	"dangerText": true, "moreButton": true, "railTab": true, "sideLink": true,
 	"factPill":    true, // D544: a task in rounds' line under the bar (shared.go)

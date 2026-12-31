@@ -22,8 +22,17 @@ the small number on a partner's face, or the line **2 waiting on you ›** just 
 partner asked scrolls into view in the conversation; anything else opens Tasks with that task
 picked out and briefly lit up. Tap again for the next one; after the last, it starts over.
 
+On a keyboard, **⌘J** goes to the next thing that needs you and puts the keyboard on its question. Once it has stood
+there for a moment, the suggested answer is picked: **Enter** gives it, or the arrow keys pick another. You go straight
+on to the next question, and **Undo** is there for six seconds. Holding Enter down never answers the next one. A question
+that can't be taken back has no answer picked for you: press **→** first, then Enter.
+
 The way back is always at the top: **Conversation / All tasks / …** on a Mac or a wide screen, **‹**
-on a phone or a narrow window. Esc goes back one step.
+on a phone or a narrow window. Esc goes back one step, and does nothing else: a task you leave goes on working.
+
+A task's menu is the same in the list on the left and behind **⋯** in the task itself: **Pin**, **Keep it going**, **Pause**
+while it works, **New task from a step…** (it lists the steps; pick one, change the words if you like, and the original
+stays as it is), **Rename** and **Cancel task**.
 
 ## What a question remembers
 

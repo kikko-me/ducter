@@ -164,7 +164,7 @@ export function NextLine({ items }: { items: Coming[] }) {
 
 const NewTaskButton = () => (
   // 新建 / New task: a quiet text button, never a floating one (D128).
-  <NavBtn label={t("newtask.button")} about={`${t("newtask.button")} (${keyHint("⌘N")})`} glyph={<PlusMark />} onClick={() => A.openNewTask()} />
+  <NavBtn label={t("newtask.button")} about={`${t("newtask.button")} (${keyHint("⌘N")})`} glyph={<PlusMark />} onClick={() => A.command("new")} />
 );
 
 const SidebarMark = () => (

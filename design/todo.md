@@ -5878,6 +5878,13 @@ A finished task on a worker left eight phone emulators and their helpers running
   Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
+- **Updating from before 0.1.310 (2026-12-27) on such a disk** makes three indexes in one go before Ducter answers, each a walk of the whole Log
+  (D1273): 761,000 events weren't done after 23 minutes. A start needs `events_facts`; the other two only until the tasks' own lines are whole.
+  *Trigger:* before the next release that adds or changes an index of `events`, or a report of an update that doesn't come back.
+- **A cold start on a disk of 30 reads a second takes very long** (D1273): the kinds a start reads whole (`events_facts`) lie scattered once a Log has
+  grown for a while, 7 KB a read. A made-up Log of 761,000 events wasn't up after 18 minutes, one of 150,000 took 6 min 51 s. After it is up, a first
+  read of a few hundred questions and answers can still hold it for 20 s there. *Trigger:* someone on a NAS says a start after a reboot takes minutes.
+  Then those rows are kept together in the file, as the tasks' own lines are.
 
 ## What silence may let go, after D1254
 
@@ -5888,6 +5895,10 @@ A finished task on a worker left eight phone emulators and their helpers running
   "回复按钮问题吗？", "要不要合并？" and "取消「先不合并」？" through. *Trigger:* such cards are seen to wait often; then the reading judges it, not a pattern.
 - **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
   out. *Trigger:* one is seen to go by itself.
+- **"Ask me first" reaches the short reading only in the partner's own question, and only from the turn that asks** (D1278). Said to a task, or
+  some turns earlier, or about a step that goes out (never timed), the full reading alone sees it, and its prompt is best left as it is (research/339 §10). *Trigger:* a task's card goes by itself though they had said to ask first.
+- **The persona's "even when the user said to ask first"** (`persona.ts`, rule 7, on `defaultInMinutes`) reads as if silence answered for them. Since D1278 it
+  only makes the partner put its pick forward; whether the card waits is decided in `silent-go.ts`. Say just that. *Trigger:* the next persona change (D175's eval with it).
 - **No gate at the act itself.** A task's shell can dispatch a workflow or run a deploy command with nothing of Ducter's in the way: the push gate
   (D780) is only for tasks with outside words, and lets both through there too. `outward.ts` already reads a deploy from a command, for display, after it ran.
   *Trigger:* now worth a design of its own: the author decides whether an act on a live system needs a Go on record when it runs.
@@ -5933,6 +5944,19 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
   the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
 
+## Yeses an update still forgets (D1272)
+
+Each asks again or does nothing; none lets something through. Few on hel: 2 Ducter-phone cards and 16 loans of a phone in all.
+
+- **A lent phone, and a Go to lend one that was not connected yet,** end with the update: one yes is one loan (D253), and
+  the home can't tell what the phone did meanwhile. *Trigger:* someone is asked twice for one errand.
+- **A Go for one tap on Ducter's phone or in an app of theirs, answered after the update, does nothing:** what it was for is in
+  memory (for an app, the card has its name and the gate its bundle). *Trigger:* the first such card; then the card carries it all.
+- **"Do it now on {other}" answered after an update** is taken as "wait for it" (`pendingWhere` in the runner).
+  *Trigger:* it happens once; then the card carries the place.
+- **A one-tap Go given but not used** (a phone's or an app's, 15 minutes), a payment's approval, and a send still in its undo
+  time: asked again on purpose, since the Log can't say it wasn't used.
+
 ## Where a reply's seconds go, after D1261 (research/343)
 
 - [ ] **On a real hard disk.** The 64 MB cache was measured in a lab that holds reads per second, and a start is as slow as
@@ -5940,3 +5964,4 @@ A finished task on a worker left eight phone emulators and their helpers running
 - [ ] **One compression window per connection** (70 % fewer bytes). Trigger: a try through a real Cloudflare tunnel.
 - [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
+- **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.

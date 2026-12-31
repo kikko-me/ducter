@@ -93,6 +93,34 @@ func (a *App) standItems(c *ui.Context, m *ui.Menu, task *store.Task, pin bool) 
 	}
 }
 
+// pausable: pause answers the same as the button by the composer: at work, or resting on its own wait (D1229).
+func (a *App) pausable(task *store.Task) bool {
+	return task != nil && (task.Attention() == protocol.Working || a.waitStands(task))
+}
+
+// forkable: 从某一步开新任务… / New task from a step… is for a session with steps of its own.
+func forkable(task *store.Task) bool {
+	return task.Harness() != "" && task.Card != nil && task.Card.OpenedAt != ""
+}
+
+// workItems are what can be done to the work itself (D1276), the same in the sidebar's row, the task's ⋯
+// and All tasks. The web's WorkItems.
+func (a *App) workItems(m *ui.Menu, task *store.Task, rename func()) {
+	if a.pausable(task) && m.Item(a.L.T("task.action.pause")).Chosen() {
+		a.TaskAction(task.ID, "interrupt")
+	}
+	if forkable(task) && m.Item(a.L.T("past.redo.pick")).Chosen() {
+		a.openRedoPick(task.ID)
+	}
+	if m.Item(a.L.T("sidebar.task.rename")).Chosen() {
+		rename()
+	}
+}
+
+func (a *App) renameTask(id, name string) {
+	a.send(protocol.PastMarkReq{T: "past_mark", TaskID: id, Patch: protocol.PastMarkPatch{Name: &name}})
+}
+
 // ---------- Find, past the board ----------
 
 // foundPastMax is how many past tasks Find lists.
