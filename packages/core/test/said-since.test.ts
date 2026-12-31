@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
 import { TURN_CAUSES } from "@ducter/protocol/src/turn-door.ts";
 import { startCore } from "../src/core.ts";
-import { mayBeTheirs } from "../src/said-since.ts";
+import { actOf, mayBeTheirs } from "../src/said-since.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -29,7 +29,12 @@ function home() {
     send: async () => ({ delivered: "prompted" as const }),
     interrupt: async () => {},
     drop: async () => {},
-    pushBranch: async (taskId: string) => (pushes.push(taskId), world.fails ? { ok: false, message: "GitHub didn't take it." } : { ok: true, message: "Pushed fix/one.", ref: "fix/one", sha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e" }),
+    pushBranch: async (taskId: string) => {
+      pushes.push(taskId);
+      if (world.fails) return { ok: false, message: "GitHub didn't take it." };
+      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "runner", text: "Pushed fix/one.", raw: { effect: "outside", what: "push", ref: "fix/one", to: "acme/widget" } } });
+      return { ok: true, message: "Pushed fix/one.", ref: "fix/one", sha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e" };
+    },
     openPr: async () => ({ ok: false, message: "no" }),
   } as unknown as Runner);
   return { core, pushes, world };
@@ -41,12 +46,14 @@ function open(core: Core, taskId: string, place: Bodies["task_open"]["place"] = 
 const cardsOf = (core: Core, taskId: string) => core.log.read({ stream: "channel", kinds: ["decision"], limit: 5000 }).map((e) => e.body as Bodies["decision"]).filter((d) => d.taskId === taskId);
 function asks(core: Core, taskId: string, extra: object = {}): Bodies["decision"] | undefined {
   const n = cardsOf(core, taskId).length;
-  core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "needs_input", summary: "Fixed.", evidence: [], questions: [{ id: "q", text: "Push the fix?", blocking: true, default: "Push", reversible: true, step: "branch_push", repoDir: `/s/${taskId}/widget`, branch: "fix/one", ...extra }] } });
+  core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "needs_input", summary: "Fixed.", evidence: [], questions: [{ id: "q", text: "Push the fix?", blocking: true, default: "Push", reversible: true, step: "branch_push", repoDir: `/s/${taskId}/widget`, branch: "fix/one", to: "acme/widget", ...extra }] } });
   return cardsOf(core, taskId)[n];
 }
 const line = (taskId: string, b: Partial<Bodies["task_event"]>) => ({ stream: `task:${taskId}`, origin: "task" as const, kind: "task_event" as const, body: { taskId, role: "user" as const, text: "Wait with that.", ...b } as Bodies["task_event"] });
 
-/** Every door their words come by, as each writes the Log. */
+const noted = (taskId: string, raw: object) => ({ stream: `task:${taskId}`, origin: "task" as const, kind: "task_event" as const, body: { taskId, role: "system" as const, from: "runner" as const, raw } as Bodies["task_event"] });
+
+/** Every door their words and acts come by, as each writes the Log. */
 const DOORS: Record<string, (core: Core, taskId: string) => void> = {
   "typed in the task": (c, t) => c.log.append(line(t, { from: "user", raw: { delivered: "steered", cause: "person" } })),
   "passed on by the partner": (c, t) => c.log.append(line(t, { from: "partner", conversation: true, raw: { delivered: "steered", cause: "partner" } })),
@@ -57,6 +64,11 @@ const DOORS: Record<string, (core: Core, taskId: string) => void> = {
   "an answer to another of its questions": (c, t) => c.decisions.decide(asks(c, t, { id: "q2", step: undefined, text: "Which colour?" })!.decisionId, "reply", "Blue, and wait."),
   "Not now on another of its cards": (c, t) => c.decisions.decide(asks(c, t, { id: "q2", step: undefined, text: "Go on with the rest?" })!.decisionId, "hold"),
   "a change to what was agreed": (c, t) => c.log.append({ stream: `task:${t}`, origin: "user", kind: "agreed", body: { taskId: t, id: "a1", text: "Wait" } } as never),
+  "a Stop, gone on from since": (c, t) => [true, false].forEach((stands) => c.log.append(noted(t, { stands }))),
+  "ending it, taken up again since": (c, t) => c.log.append(noted(t, { endedByPerson: true })),
+  "a move to another computer and back": (c, t) => (open(c, t, { kind: "none", device: "w2" }), open(c, t)),
+  "a button nobody has built yet": (c, t) => c.log.append({ ...noted(t, { did: "task_shake" }), origin: "user" }),
+  "somebody else's words handed to it": (c, t) => c.log.append(line(t, { from: "ducter", raw: { delivered: "steered", cause: "handover" } })),
   "a door nobody has built yet": (c, t) => c.log.append(line(t, { from: "ducter", raw: { delivered: "steered", cause: "shouted" } })),
 };
 for (const [door, says] of Object.entries(DOORS))
@@ -75,11 +87,11 @@ for (const [door, says] of Object.entries(DOORS))
       expect(pushes.length).toBe(n);
     });
 
-test("what isn't theirs leaves the Go standing", async () => {
+for (const failed of [true, false]) test(`what isn't theirs leaves the Go standing (${failed ? "a failed push" : "later pushes"})`, async () => {
   const { core, pushes, world } = home();
   open(core, "t1");
-  world.fails = true;
-  core.decisions.decide(asks(core, "t1")!.decisionId, "go");
+  world.fails = failed;
+  core.decisions.decide(asks(core, "t1", failed ? {} : { laterPushes: true })!.decisionId, "go");
   await rest();
   core.log.append(line("t1", { from: "ducter", raw: { delivered: "steered", cause: "answer", answer: true } }));
   core.log.append(line("t1", { from: "partner", raw: { delivered: "steered", cause: "news" } }));

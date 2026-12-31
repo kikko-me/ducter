@@ -85,7 +85,7 @@ export interface AskDoorDeps extends AskWordsDeps {
   /** The task is still at it: not ended, dropped, or stopped by the person. */
   live?: (taskId: string) => boolean;
   /** Ducter's own push or draft pull request for a task that can't (D780), read back. by: the person's words it is taken on, and whether they still hold (asked before every try). */
-  step: (taskId: string, step: "branch_push" | "pr_open", at: { dir: string; branch: string } | undefined, words: string, by: { quote?: string; still: () => boolean }) => Promise<{ ok: boolean; text: string; ref?: string }>;
+  step: (taskId: string, step: "branch_push" | "pr_open", q: Question, words: string, by: { quote?: string; still: () => boolean }) => Promise<{ ok: boolean; text: string; ref?: string }>;
   pr: (pr: string) => Promise<PrNow | undefined>;
   ready: (taskId: string, pr: string, head: string) => Promise<{ ok: boolean; message: string; ref?: string }>;
   readyJudge: () => ReadyJudge | undefined;
@@ -235,7 +235,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const branch = q.branch ?? o.branchOf(taskId);
     const d: Bodies["decision"] = { decisionId: "-", taskId, question: q.text, goLabel: does || "Go", defaultOption: "hold", reversible: q.reversible, ...(body.look ? { look: { by: body.look.by, left: body.look.left } } : {}) };
     // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
-    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
+    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
     if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId) || (q.step && !marked.length && o.covered(taskId, q.step))) return undefined;
     return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) });
   }
@@ -323,7 +323,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     if (steps.length && Date.now() > end) stop("no_answer");
     if (taskId && steps.length && going()) {
       taking(steps);
-      const got = await o.step(taskId, steps.includes("open_pr") ? "pr_open" : "branch_push", q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined, text, { ...(v.quote ? { quote: v.quote } : {}), still: going }).catch((err: Error) => ({ ok: false, text: err.message, ref: undefined }));
+      const got = await o.step(taskId, steps.includes("open_pr") ? "pr_open" : "branch_push", q, text, { ...(v.quote ? { quote: v.quote } : {}), still: going }).catch((err: Error) => ({ ok: false, text: err.message, ref: undefined }));
       if (!got.ok) stop("failed");
       else went1(steps, `${got.text} Don't push or open it yourself. `, got.ref);
     }

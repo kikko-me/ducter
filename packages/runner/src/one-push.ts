@@ -13,9 +13,10 @@
 // Ducter's keys), because Git LFS sends its files there and teams check there: `hooks` asks for a dry run of the
 // push in the place, which runs the hook and looks at the submodules and sends no branch. A hook is a program: what
 // it sends by itself is its own. A task's own clone in its scratch folder runs none (clone-push.ts).
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gitEnv } from "@ducter/protocol/src/tool-env.ts";
 import { gitWithin, type Limit } from "./long-git.ts";
 import { git } from "./places.ts";
@@ -47,8 +48,14 @@ type Setting = { scope: string; key: string; value: string | undefined };
 /** Settings that can't be the place's own: the person's, the computer's, or given to this very process. */
 const PERSONS = new Set(["system", "global", "command"]);
 const KEEP = /^(?:credential\.|http\.|safe\.|pack\.|core\.(?:sshcommand|askpass|longpaths|compression|bigfilethreshold)$|ssh\.variant$)/;
-/** From the place itself these would let another machine answer for the host: not for GitHub, whose certificate anybody can check. */
-const TRUST = /^http\.(?:.*\.)?(?:ssl\w*|proxyssl\w*|followredirects)$/;
+/**
+ * What the place itself may not say, for any host, because it would let another machine answer for it: whether and by
+ * what a certificate is checked, where a name leads, where a redirect may go, how ssh is given its port. The person's
+ * own settings may, and a client's own certificate and key only say who asks.
+ */
+const TRUST = /^(?:http\.(?:.*\.)?(?:(?!ssl(?:cert|key|certtype|keytype|certpasswordprotected)$)ssl\w*|schannel\w*|proxyssl\w*|pinnedpubkey|followredirects|curloptresolve)|ssh\.variant)$/;
+/** In the clear a proxy is the host. */
+const PROXY = /^http\.(?:.*\.)?proxy$/;
 
 /** Every setting git would use here, with whose it is; undefined: it can't be read. */
 export async function settingsOf(cwd: string): Promise<Setting[] | undefined> {
@@ -66,7 +73,7 @@ export async function settingsOf(cwd: string): Promise<Setting[] | undefined> {
 export const placesOwn = (all: Setting[]): Setting[] => all.filter((s) => !PERSONS.has(s.scope));
 
 export interface Address {
-  /** Lower case; absent: a folder on this computer. */
+  /** As written: ssh looks it up in the person's settings with its case. Absent: a folder on this computer. */
   host?: string;
   port?: string;
   ssh: boolean;
@@ -82,22 +89,23 @@ export function addressOf(url: string, cwd = "/"): Address | undefined {
   if (web) {
     const ssh = /ssh/i.test(web[1]!);
     const usual = ssh ? "22" : /^https$/i.test(web[1]!) ? "443" : /^http$/i.test(web[1]!) ? "80" : "9418";
-    return { host: web[2]!.toLowerCase(), ...(web[3] && web[3] !== usual ? { port: web[3] } : {}), ssh, path: path(web[4]!) };
+    return { host: web[2]!, ...(web[3] && web[3] !== usual ? { port: web[3] } : {}), ssh, path: path(web[4]!) };
   }
   if (/^file:\/\//i.test(url)) return /^file:\/\/\/[^%?#]+$/i.test(url) ? { ssh: false, path: url.slice(7) } : undefined;
   if (/^[A-Za-z][\w+.-]*:\/\//.test(url)) return undefined;
   const folder = isAbsolute(url) || /^[A-Za-z]:[\\/]/.test(url);
   const scp = folder ? null : new RegExp(`^(?:[^@/:\\\\]+@)?${HOST}:([^\\\\]+)$`).exec(url);
-  if (scp) return { host: scp[1]!.toLowerCase(), ssh: true, path: path(scp[2]!) };
+  if (scp) return { host: scp[1]!, ssh: true, path: path(scp[2]!) };
   return url.trim() ? { ssh: false, path: folder ? url : resolve(cwd, url) } : undefined;
 }
 
 /** The hosts' own other names, for ssh through a firewall. */
 const SAME: Record<string, string> = { "ssh.github.com": "github.com", "www.github.com": "github.com", "altssh.gitlab.com": "gitlab.com", "altssh.bitbucket.org": "bitbucket.org" };
+const hostOf = (host: string): string => ((h) => SAME[h] ?? h)(host.toLowerCase());
 /** One repository's one name: owner/repo on github.com, host/path elsewhere, a folder as it is; undefined: no repository's. */
 export function nameOf(a: Address): string | undefined {
   if (!a.host) return a.path;
-  const host = SAME[a.host] ?? a.host;
+  const host = hostOf(a.host);
   // GitHub's names have no case, and are exactly an owner and a repository.
   if (host === "github.com") return /^[\w.-]+\/[\w.-]+$/.test(a.path) && !/(^|\/)\.{1,2}(\/|$)/.test(a.path) ? a.path : undefined;
   return a.path ? `${host}${a.port ? `:${a.port}` : ""}/${a.path}` : undefined;
@@ -148,6 +156,8 @@ export interface Goes {
   address: string;
   to: string;
   settings: Setting[];
+  /** The place would write to it another way. */
+  mended?: true;
 }
 /** Where the place's origin would take a push now, every setting counted; or why that can't be told. */
 export async function goesTo(cwd: string, given?: string): Promise<Goes | Extract<Sent, { ok: false }>> {
@@ -186,8 +196,23 @@ export async function goesTo(cwd: string, given?: string): Promise<Goes | Extrac
   }
   const a = addressOf(address, cwd);
   if (!a) return no("Ducter can't tell which repository its origin is");
-  // Never in the clear to GitHub, and a folder by its whole path: the push runs from another repository.
-  return { address: a.host ? address.replace(/^http:\/\/((?:[^@/]*@)?(?:www\.)?github\.com\/)/i, "https://$1") : /^file:/i.test(address) ? address : a.path, to, settings };
+  // GitHub is https or ssh, whatever scheme, port or other name of its own is written; a folder goes by its whole path,
+  // since the push runs from another repository.
+  if (a.host && !a.ssh && hostOf(a.host) === "github.com") return { address: `https://${/^[a-z]+:\/\/([^@/]*@)?/i.exec(address)?.[1] ?? ""}github.com/${a.path}.git`, to, settings, ...(/^https:/i.test(address) && !a.port ? {} : { mended: true as const }) };
+  return { address: a.host || /^file:/i.test(address) ? address : a.path, to, settings };
+}
+
+/** Which folder an address is right now; undefined: none, or it isn't a folder's. */
+function folderAt(address: string, cwd: string): string | undefined {
+  const a = addressOf(address, cwd);
+  if (!a || a.host) return undefined;
+  try {
+    const path = realpathSync(/^file:/i.test(address) ? fileURLToPath(address) : a.path);
+    const s = statSync(path, { bigint: true });
+    return `${path} ${s.dev} ${s.ino}`;
+  } catch {
+    return undefined;
+  }
 }
 
 /** An address as git would push to it: the longest `pushInsteadOf` that fits, else the longest `insteadOf`. */
@@ -201,13 +226,26 @@ function rewritten(url: string, settings: Setting[]): string {
 }
 
 /** What the push may use of the settings read above. */
-function kept(settings: Setting[], to: string): [string, string][] {
-  const github = /^[^/]+\/[^/]+$/.test(to);
+function kept(settings: Setting[], address: string): [string, string][] {
+  const clear = !/^https:/i.test(address);
   return settings.flatMap((s): [string, string][] => {
     if (!KEEP.test(s.key)) return [];
-    if (!PERSONS.has(s.scope) && (/\.curloptresolve$/.test(s.key) || (github && TRUST.test(s.key)) || (/\.extraheader$/.test(s.key) && /^\s*host\s*:/i.test(s.value ?? "")))) return [];
+    if (!PERSONS.has(s.scope) && (TRUST.test(s.key) || (clear && PROXY.test(s.key)) || (/\.extraheader$/.test(s.key) && /^\s*host\s*:/i.test(s.value ?? "")))) return [];
     return [[s.key, s.value ?? "true"]];
   });
+}
+
+/** The same for a git that runs in the place, with the place's settings: what it may not say is said over it, by the person's own or git's usual. */
+function overPlace(settings: Setting[], address: string): Record<string, string> {
+  const env = { ...(gitEnv() as Record<string, string>), GIT_OPTIONAL_LOCKS: "0" } as Record<string, string>;
+  let n = Number(env.GIT_CONFIG_COUNT) || 0;
+  for (const key of new Set(placesOwn(settings).map((s) => s.key).filter((k) => TRUST.test(k) || PROXY.test(k)))) {
+    if (PROXY.test(key) && /^https:/i.test(address)) continue;
+    const usual = /sslverify$|schannelcheckrevoke$/.test(key) ? "true" : /followredirects$/.test(key) ? "initial" : key === "ssh.variant" ? "auto" : "";
+    env[`GIT_CONFIG_KEY_${n}`] = key;
+    env[`GIT_CONFIG_VALUE_${n++}`] = settings.findLast((s) => s.key === key && PERSONS.has(s.scope))?.value ?? usual;
+  }
+  return n ? { ...env, GIT_CONFIG_COUNT: String(n) } : env;
 }
 
 /** git's own environment with those settings, and no other setting from anywhere. */
@@ -237,13 +275,15 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
 
   const from = mkdtempSync(join(tmpdir(), "ducter-push-"));
   const partial = placesOwn(goes.settings).some((s) => s.key === "extensions.partialclone" || /^remote\..*\.promisor$/.test(s.key));
-  const env = onlyWith([...kept(goes.settings, to), ...(partial ? ([["remote.ducter.url", address], ["remote.ducter.promisor", "true"]] as [string, string][]) : [])]);
+  const env = onlyWith([...kept(goes.settings, address), ...(partial ? ([["remote.ducter.url", address], ["remote.ducter.promisor", "true"]] as [string, string][]) : [])]);
   // From the place's folder (a credential helper may name a file there), in the repository made here.
   const here = (...args: string[]) => gitWithin(cwd, [`--git-dir=${from}`, ...args], limit, env);
   const seen = async () => {
     const r = await here("ls-remote", "--symref", address, "HEAD", ref);
     const lines = r.out.split("\n").map((l) => l.trim().split(/\s+/));
-    return { ...r, own: lines.find((x) => x[0] === "ref:" && x[2] === "HEAD")?.[1], at: lines.find((x) => x[1] === ref)?.[0] };
+    // Two kinds of line: `ref: <branch> HEAD`, and `<commit> <name>`.
+    const commit = (name: string) => lines.find((x) => x.length === 2 && x[0] !== "ref:" && x[1] === name)?.[0];
+    return { ...r, own: lines.find((x) => x.length === 3 && x[0] === "ref:" && x[2] === "HEAD")?.[1], head: commit("HEAD"), at: commit(ref) };
   };
   try {
     const made = await gitWithin(cwd, ["init", "--quiet", "--bare", "--template=", ...(format === "sha256" ? ["--object-format=sha256"] : []), from], limit, env);
@@ -257,12 +297,19 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
 
     const now = await seen();
     if (!now.ok) return no("git", now.err);
-    if (now.own === ref) return no("own", `${branch} is ${to}'s own branch`);
+    // Its own branch isn't there yet (an empty repository): what goes first becomes it.
+    if (!now.head) return no("git", `${to} has nothing in it yet, and ${branch} would become its own branch: push its first branch yourself`);
+    // An old server doesn't name its own branch: the one at the same commit may be it.
+    if (now.own ? now.own === ref : now.at === now.head) return no("own", `${branch} is ${to}'s own branch`);
     if (now.at === sha) return await done(o, { ok: true, to, sha, already: true });
+    const folder = folderAt(address, cwd);
     if (o.hooks) {
-      const said = await gitWithin(cwd, ["push", "--dry-run", "--no-follow-tags", "--recurse-submodules=check", "origin", `${ref}:${ref}`], limit);
+      // Here the place's settings count. The program on the other side and which refs go aren't theirs to name.
+      const program = goes.settings.findLast((s) => s.key === "remote.origin.receivepack" && PERSONS.has(s.scope))?.value ?? "git-receive-pack";
+      const said = await gitWithin(cwd, ["-c", "remote.origin.mirror=false", "push", "--dry-run", `--receive-pack=${program}`, "--no-follow-tags", "--recurse-submodules=check", goes.mended ? address : "origin", `${ref}:${ref}`], limit, overPlace(goes.settings, address));
       if (!said.ok) return no("git", said.err);
     }
+    if (folderAt(address, cwd) !== folder) return no("elsewhere", `${to} is another folder now`);
     const pushed = await here("push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no", address, `${ref}:${ref}`);
     if (!pushed.ok) return no("git", pushed.err);
     // Pushed means the repository holds the commit now, read back from it (D973).
@@ -279,7 +326,13 @@ async function done(o: SendBranch, sent: Extract<Sent, { ok: true }>): Promise<S
   if (!o.track) return sent;
   const maps = await git(o.cwd, ["config", "--get-all", "remote.origin.fetch"]);
   if (!maps.out.split("\n").includes("+refs/heads/*:refs/remotes/origin/*")) return sent;
-  await git(o.cwd, ["update-ref", `refs/remotes/origin/${o.branch}`, sent.sha]);
+  await git(o.cwd, ["update-ref", "--no-deref", `refs/remotes/origin/${o.branch}`, sent.sha]);
   await git(o.cwd, ["branch", `--set-upstream-to=origin/${o.branch}`, o.branch]);
   return sent;
+}
+
+/** The repository a push from here would go to now (`Question.to`); undefined: it can't be told, or there is none. */
+export async function pushTarget(cwd: string, address?: string): Promise<string | undefined> {
+  const goes = await goesTo(cwd, address);
+  return "ok" in goes ? undefined : goes.to;
 }

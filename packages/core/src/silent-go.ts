@@ -82,7 +82,7 @@ export function silenceMay(a: GoAsk, r: AskReadBody | undefined, ...also: (strin
 const nothingOpen = (a: GoAsk, ...also: (string | undefined)[]): boolean => !a.look?.left?.length && !destructiveChoice(a.question, a.goLabel, ...also);
 
 /** What a question that may be let go by silence can carry beside its words: any other kind has an answer of its own that silence can't give. */
-const PLAIN = new Set(["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "need", "askRead", "where"]);
+const PLAIN = new Set(["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead", "where"]);
 /** Whether a task's question is worth a reading for silence: `silenceMay` could say yes to it. */
 export const wouldGo = (q: Question, look?: Bodies["report"]["look"]): boolean =>
   ((a: GoAsk) => !!q.default?.trim() && q.reversible === true && namesNothingOut(a) && nothingOpen(a) && Object.entries(q).every(([k, v]) => PLAIN.has(k) || v === undefined))(goAsk(q, look));

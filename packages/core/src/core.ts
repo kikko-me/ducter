@@ -36,6 +36,7 @@ import { reportMayWake } from "@ducter/protocol/src/report-wake.ts";
 import { outwardOf } from "@ducter/protocol/src/outward.ts";
 import { migrateKeys, readKeys, scrubKeysFromEnv } from "@ducter/protocol/src/keys.ts";
 import { HeldClock, realClock, type Clock } from "./clock.ts";
+import { targetOf, type Target } from "./go-stands.ts";
 import { createDecisions, forwardFrom, plainAsk, prNumbersIn, readyOnGo, type Decisions } from "./decisions.ts";
 import { createStandIn } from "./stand-in.ts";
 import { createStandInAgent } from "./stand-in-agent.ts";
@@ -1031,7 +1032,11 @@ export function startCore(opts: CoreOptions = {}): Core {
   let alwaysRef: Always | undefined; // D601: set below, once the standing store and the tasks' owners are
   // D780, D939, D1065: a step Ducter takes for a task through its own git and gh, read back.
   // by: taken with no tap, on what they said before (D1222): its record and its task say so, and it stops when that no longer holds.
-  const takeStep = async (taskId: string, step: import("@ducter/protocol/src/untrusted.ts").GatedStep, at: { dir: string; branch: string } | undefined, words: string, by?: { quote?: string; still: () => boolean }): Promise<{ ok: boolean; text: string; ref?: string }> => {
+  const takeStep = async (taskId: string, step: import("@ducter/protocol/src/untrusted.ts").GatedStep, target: Target, words: string, still: () => boolean, by?: { quote?: string }): Promise<{ ok: boolean; text: string; ref?: string; over?: true }> => {
+    const { at, to } = target;
+    // Right before each try: what the person did meanwhile counts for the next one.
+    const ended = { ok: false, over: true as const, text: by ? "Nothing more was tried: the user said or changed something meanwhile." : `Nothing more goes out on that Go: the user did something to this task since they gave it. If the step is still right, ask with step ${step} again and they decide.` };
+    if (!still()) return ended;
     const on = by ? "with no tap, inside work the user handed over" : "on the user's Go";
     // D1065, D1118: ready for review: the open PRs of the task's own that the card named, by Ducter's gh, read back from GitHub.
     if (step === "pr_ready") {
@@ -1051,22 +1056,24 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
     if (!runner?.pushBranch || !runner.openPr) return { ok: false, text: "Ducter couldn't push from here right now: nothing went out. Say so in your report." };
     const rn = runner as Required<Pick<Runner, "pushBranch" | "openPr">>;
-    // A PR on the Go always goes through openPr when the task has its own branch (whatever clone its
-    // question also named); only a task with no branch of Ducter's pushes and opens it from its clone.
     const place = tasks.get(taskId)?.place;
     const own = place?.kind === "repo" && !!place.branch;
-    type Way = { what: string; run: () => Promise<{ ok: boolean; message: string; ref?: string; sha?: string }> };
-    const branchWay: Way | undefined = own || !at ? (step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId) }) : undefined;
-    const cloneWay: Way | undefined = at ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }) } : undefined;
+    type Way = { what: string; run: () => Promise<{ ok: boolean; message: string; ref?: string; sha?: string; elsewhere?: true }> };
+    if (own && !at && target.branch !== place.branch) return { ok: false, over: true, text: `This task's branch is ${place.branch} now, not ${target.branch ?? "the one"} the user's Go was for: nothing was pushed. Ask with step ${step} again.` };
+    // D1277: one way, the target of the card: the clone the question named, or the task's own branch. Never the other in its place.
+    const way: Way = at
+      ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }, to) }
+      : step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false, ...(to ? { to } : {}) }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId, undefined, to) };
     // D973: done only with what came back (the PR's link, the commit the remote holds).
     const back = (r: { ok: boolean; ref?: string; sha?: string }) => (r.ok ? (step === "pr_open" ? prLink(r.ref) : readBack(r.sha)) : undefined);
-    // The ladder before anyone is asked again (self-repair.md, D473): the way once more (an open PR
-    // for the head is found, a branch already there isn't pushed twice), then the other way.
-    const ladder = [branchWay, branchWay, cloneWay].filter((w): w is Way => !!w);
+    // Before anyone is asked again (self-repair.md, D473): the same once more (an open PR for the head is found, a
+    // branch already there isn't pushed twice).
     const tried: { what: string; said: string }[] = [];
-    for (const way of ladder) {
-      if (by && !by.still()) return { ok: false, text: "Nothing more was tried: the user said or changed something meanwhile." };
-      const r = await way.run().catch((err: Error) => ({ ok: false, message: err.message }) as { ok: boolean; message: string; ref?: string; sha?: string });
+    for (let n = 0; n < 2; n++) {
+      if (!still()) return ended;
+      const r = await way.run().catch((err: Error) => ({ ok: false, message: err.message }) as Awaited<ReturnType<Way["run"]>>);
+      // The Go was for the repository on its card.
+      if (r.elsewhere) return { ok: false, over: true, text: `${r.message} The user's Go was for the repository on its card, so it doesn't cover this. If it is meant to go there, ask with step ${step} again, naming the repository in the question.` };
       const got = back(r);
       if (got) {
         if (step === "pr_open") log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `pr_${taskId}`, taskId, state: "done", text: `Ducter opened this task's draft PR ${on}: ${got}`, act: "open_pr", ref: got, ...(by ? { by: "rule" as const, ...(by.quote ? { said: by.quote } : {}) } : {}) } });
@@ -1102,7 +1109,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D780: a task that started from untrusted content: on the person's own Go, Ducter pushes its
     // branch (and opens a draft PR) through its own git, never the task's gated environment.
     // D939 (research/304 row 6): from the task's own clone in its scratch folder, when its question named one.
-    takeStep: (taskId, step, at, words) => takeStep(taskId, step, at, words),
+    takeStep: (taskId, step, target, words, still) => takeStep(taskId, step, target, words, still),
     // D939 (H): an Auto's run (a bound channel's item) hears that a card's answer never narrows its file.
     autoRun: (taskId) => !!channelDoorRef?.taskOf(taskId),
     onDecision: async (taskId, text, r) => {
@@ -3508,7 +3515,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     marked: (id) => tasks.get(id)?.untrusted?.from ?? [],
     branchOf: branchOfTask,
     canWrite,
-    step: (id, step, at, words, by) => takeStep(id, step, at, words, by),
+    step: (id, step, q, words, by) => takeStep(id, step, targetOf(q, tasks.get(id)?.place), words, by.still, by.quote ? { quote: by.quote } : {}),
     pr: async (pr) => runner?.readPr?.(pr),
     ready: async (id, pr, head) => (await runner?.markReady?.(id, pr, head)) ?? { ok: false, message: "no runner" },
     readyJudge: () => readyJudgeAsk,

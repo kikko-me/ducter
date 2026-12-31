@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.372 - 2026-12-31
+
+<!-- whats-new
+zh: 你点头的推送，只会去卡片上写的仓库和分支
+en: A push you say Go to goes only where its card says
+-->
+
+**A push goes where its card says**
+
+- When a task asks to push, the card now says which repository and branch it goes to. Your Go is for exactly that. If the task's git settings point somewhere else by then, nothing is pushed and you are asked again.
+- Your Go ends as soon as you say or do anything else to the task: "wait", Stop, moving it to another computer. Before, a push that had failed could still go out after you typed "wait".
+- A task's push never goes to the repository's main branch, and is never the first one into an empty repository, which would make it the main branch: do that one yourself.
+
 ## 0.1.371 - 2026-12-31
 
 <!-- whats-new

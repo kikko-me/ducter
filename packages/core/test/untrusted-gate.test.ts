@@ -40,7 +40,11 @@ function boot(dir?: string) {
     send: async (taskId: string, text: string) => (told.push({ taskId, text }), { delivered: "prompted" as const }),
     interrupt: async () => {},
     drop: async () => {},
-    pushBranch: async (taskId: string) => (pushed.push(taskId), { ok: true, message: "Pushed ducter/fix to GitHub.", ref: "ducter/fix", sha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e" }),
+    pushBranch: async (taskId: string) => {
+      pushed.push(taskId);
+      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { effect: "outside", what: "push", ref: "ducter/fix", readBack: "4f1c2d9", to: "nowledge-co/mem" } } }); // as the runner notes it (D1272)
+      return { ok: true, message: "Pushed ducter/fix to GitHub.", ref: "ducter/fix", sha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e" };
+    },
     openPr: async (taskId: string) => (prs.push(taskId), { ok: true, message: "Opened a draft PR for ducter/fix.", ref: "https://github.com/nowledge-co/mem/pull/7" }),
   } as unknown as Runner);
   return { core, told, pushed, prs, dataDir, stop };
@@ -54,7 +58,7 @@ function task(core: ReturnType<typeof startCore>, taskId: string, untrusted?: ty
 }
 
 function ask(core: ReturnType<typeof startCore>, taskId: string, step: "branch_push" | "pr_open" | "ci_rerun") {
-  core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "needs_input", summary: "修好了，测试通过。", evidence: [], questions: [{ id: "q", text: "把 ducter/fix 推到 GitHub？", blocking: true, default: "推送", reversible: true, step }] } });
+  core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "needs_input", summary: "修好了，测试通过。", evidence: [], questions: [{ id: "q", text: "把 ducter/fix 推到 GitHub？", blocking: true, default: "推送", reversible: true, step, to: "nowledge-co/mem" }] } });
   return core.log.read({ stream: "channel", kinds: ["decision"], limit: 200 }).map((e) => e.body as Bodies["decision"]).at(-1)!;
 }
 
@@ -63,7 +67,7 @@ test("an untrusted-sourced task's push asks: the person's own Go only, the why o
   task(core, "t1", MARK);
   expect(core.tasks.get("t1")?.untrusted).toEqual(MARK);
   const d = ask(core, "t1", "branch_push");
-  expect(d.untrusted).toEqual({ ...MARK, step: "branch_push" });
+  expect(d.untrusted).toEqual({ ...MARK, step: "branch_push", branch: "ducter/fix", to: "nowledge-co/mem" });
   // The floor: no default, no countdown, no Always do this, no answer for the person, never by voice.
   expect(d.defaultOption).toBe("hold");
   expect(d.defaultAt).toBeUndefined();
@@ -178,10 +182,10 @@ test("D939 (research/304 row 6): a push from the task's own clone in its scratch
 
 // hel 2026-12-10 (e3hcw6by): a Codex task with its own branch asked pr_open and also named a clone;
 // the Go pushed the branch only, and Ducter logged "opened this task's draft PR: ducter/task-…".
-test("pr_open on a task with its own branch opens the PR through openPr, even with a clone named; the card says draft", async () => {
+test("pr_open on a task that names its own copy opens the PR through openPr; the card says draft", async () => {
   const { core, told, pushed, prs } = boot();
   task(core, "t5", MARK);
-  core.log.append({ stream: "task:t5", origin: "task", kind: "report", body: { taskId: "t5", state: "needs_input", summary: "修好了。", evidence: [], questions: [{ id: "q", text: "修好了，测试都过了，现在开 PR 吗？", blocking: true, default: "Ready PR", reversible: true, step: "pr_open", repoDir: "/r/mem-clone", branch: "ducter/fix" }] } });
+  core.log.append({ stream: "task:t5", origin: "task", kind: "report", body: { taskId: "t5", state: "needs_input", summary: "修好了。", evidence: [], questions: [{ id: "q", text: "修好了，测试都过了，现在开 PR 吗？", blocking: true, default: "Ready PR", reversible: true, step: "pr_open", repoDir: "/r/mem", branch: "ducter/fix" }] } });
   const d = core.log.read({ stream: "channel", kinds: ["decision"], limit: 200 }).map((e) => e.body as Bodies["decision"]).at(-1)!;
   expect(d.goLabel).toBe("开草稿 PR");
   core.decisions.decide(d.decisionId, "go");
@@ -243,11 +247,11 @@ test("a PR that didn't open on the first try is tried again by Ducter, and the t
   expect(jobsOf(core, "t7").map((j) => [j.state, j.ref])).toEqual([["done", "https://github.com/nowledge-co/mem/pull/8"]]);
 });
 
-test("when its own branch won't open the PR, Ducter tries the clone the question named before asking anyone", async () => {
+test("a PR asked for from a clone opens from that clone, never from the task's own branch in its place (D1277)", async () => {
   const clones: unknown[] = [];
   const { core, told } = bootWith(
     async (_t, clone) => (clones.push(clone), { ok: true, message: "Opened a draft PR for ducter/fix on nowledge-co/mem.", ref: "https://github.com/nowledge-co/mem/pull/9" }),
-    async () => ({ ok: false, message: "Pushed ducter/fix, but the PR didn't open: gh said No commits between main and ducter/fix" }),
+    async () => Promise.reject(new Error("never the other one")),
   );
   task(core, "t8", MARK);
   core.log.append({ stream: "task:t8", origin: "task", kind: "report", body: { taskId: "t8", state: "needs_input", summary: "修好了。", evidence: [], questions: [{ id: "q", text: "开 PR 吗？", blocking: true, default: "开", reversible: true, step: "pr_open", repoDir: "/s/t8/mem", branch: "ducter/fix" }] } });
@@ -272,7 +276,7 @@ test("nothing went out after every way: one honest failed line, the task told it
   expect(jobsOf(core, "t9").some((j) => j.act === "open_pr")).toBe(false);
   // The task commits and asks the same step again: no second card, Ducter takes it on the earlier Go.
   const cards = decisionsOf(core, "t9").length;
-  core.log.append({ stream: "task:t9", origin: "task", kind: "report", body: { taskId: "t9", state: "needs_input", summary: "提交了。", evidence: [], questions: [{ id: "q", text: "再开一次 PR？", blocking: true, default: "开", reversible: true, step: "pr_open" }] } });
+  core.log.append({ stream: "task:t9", origin: "task", kind: "report", body: { taskId: "t9", state: "needs_input", summary: "提交了。", evidence: [], questions: [{ id: "q", text: "再开一次 PR？", blocking: true, default: "开", reversible: true, step: "pr_open", to: "nowledge-co/mem" }] } });
   await until(() => told.some((x) => x.text.includes("pull/10")));
   expect(decisionsOf(core, "t9").length).toBe(cards);
   expect(n).toBe(3);
@@ -284,12 +288,12 @@ test("D1004: a Go that the task asked to cover its later pushes to the branch ta
   task(core, "t20", MARK);
   task(core, "t21", MARK);
   const later = (taskId: string, extra: Record<string, unknown> = {}) => {
-    core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "needs_input", summary: "修了评审意见。", evidence: [], questions: [{ id: "q", text: "把修复推到 ducter/fix？", blocking: true, default: "推送", reversible: true, step: "branch_push", ...extra }] } });
+    core.log.append({ stream: `task:${taskId}`, origin: "task", kind: "report", body: { taskId, state: "needs_input", summary: "修了评审意见。", evidence: [], questions: [{ id: "q", text: "把修复推到 ducter/fix？", blocking: true, default: "推送", reversible: true, step: "branch_push", to: "nowledge-co/mem", ...extra }] } });
     return core.log.read({ stream: "channel", kinds: ["decision"], limit: 200 }).map((e) => e.body as Bodies["decision"]).filter((d) => d.taskId === taskId);
   };
   const first = later("t20", { laterPushes: true }).at(-1)!;
   // The card says exactly what this Go covers, in Ducter's words, and keeps the floor.
-  expect(first.untrusted).toEqual({ ...MARK, step: "branch_push", laterPushes: "ducter/fix" });
+  expect(first.untrusted).toEqual({ ...MARK, step: "branch_push", branch: "ducter/fix", to: "nowledge-co/mem", laterPushes: "ducter/fix" });
   expect(first.question).toContain("这次 Go 也包括这个任务之后往 ducter/fix 的普通推送");
   expect(first.question).toContain("/lgtm");
   expect(first.defaultOption).toBe("hold");

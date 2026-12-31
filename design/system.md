@@ -494,7 +494,7 @@ the containment is that the way out needs the person.
   from gh; a push with no link is told as "pushed, but the PR didn't open", with gh's words.
 - **Mended before anyone is asked again (D973, research/312).** A Go'd push or PR
   that didn't go out (no PR link, the remote not at the task's commit) is tried once more the same
-  way, then the other way (the task's own branch ↔ the clone its question named). Only then does
+  way, never from the task's other folder or branch (D1277). Only then does
   the task hear it is Ducter's to mend and what was tried, and the partner sees one `job_status`
   failed line. The person's Go stands for that step and target for 24 h: the task asking again
   (after a commit, say) is taken on it with no new card, once; a second failure is reported
@@ -523,8 +523,17 @@ the containment is that the way out needs the person.
   address from an empty repository of Ducter's that borrows the objects and holds only the settings
   for signing in. No setting of the place chooses a branch, a refspec, a tag or force. Never the base
   or the repository's own branch. The place's pre-push hook runs first, in a dry run, as the person
-  and without Ducter's keys. A Go ends when the person says anything more to the task, by any door
-  (`said-since.ts`), or the task works in another place.
+  and without Ducter's keys. Who answers for the host is not the place's to say either: how a
+  certificate is checked, and the proxy when it is http, come from the person's own settings.
+- **A Go is for one target, and ends with anything the person does (D1277, `go-stands.ts`).** The
+  target is the repository (read by Ducter from git, on the card), the branch and the folder. It is
+  over once they said or did anything to the task (`said-since.ts`: words by any door, a Stop, an
+  end, a move, any button that does more than look; one nobody has listed counts), or somebody
+  else's words were handed to it. Ducter asks this again right before each try.
+- **What this doesn't do.** It keeps a Go from going somewhere else than its card says. It isn't a
+  fence around the task: a task runs as the person, so it can write the person's own git and ssh
+  settings (`~/.gitconfig`, `~/.ssh/config`), which count here as theirs, and it can run programs,
+  a pre-push hook among them, that send things by themselves.
 - **Not a wall.** The agent runs as the person: `git push --no-verify`, its own
   `-c core.hooksPath=`, the real gh by its full path, or curl step around it. The gate stops the ordinary path, makes any
   other a deliberate step around an explicit refusal, and that step shows in the transcript.

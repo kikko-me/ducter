@@ -511,6 +511,8 @@ export interface PrOptions {
    */
   commit?: string;
   without?: boolean;
+  /** D1277: only to this repository. */
+  to?: string;
 }
 
 /** owner/repo of a github.com remote, else the remote's own address. */
@@ -529,12 +531,12 @@ function pushRefusal(err: string, remote: string): ReturnType<typeof refuse> {
 const BEHIND = /non-fast-forward|fetch first|tip of your current branch is behind/i;
 
 /** Pushes the branch. `join`: commits only GitHub has are merged in first, never written over. */
-async function pushBranch(p: RepoPlace, remote: string, join: boolean, limit: Limit): Promise<ReturnType<typeof refuse> | undefined> {
+async function pushBranch(p: RepoPlace, remote: string, join: boolean, limit: Limit, to?: string): Promise<ActionResult | undefined> {
   // A copy tidied away left its branch in the repository.
   const wt = existsSync(p.worktree!) ? p.worktree! : p.repoPath;
   // A submodule at a commit nobody else can get is never pushed for others to find missing.
   const push = async (): Promise<{ ok: boolean; err: string; why?: string }> => {
-    const sent = await sendBranch({ cwd: wt, branch: p.branch!, ...(p.baseBranch ? { base: p.baseBranch } : {}), hooks: true, track: true, limit });
+    const sent = await sendBranch({ cwd: wt, branch: p.branch!, ...(p.baseBranch ? { base: p.baseBranch } : {}), ...(to ? { to } : {}), hooks: true, track: true, limit });
     return sent.ok ? { ok: true, err: "" } : sent;
   };
   // Never --force: a push the remote refuses stays refused, and the message says why.
@@ -558,7 +560,7 @@ async function pushBranch(p: RepoPlace, remote: string, join: boolean, limit: Li
     pushed = await push();
   }
   if (pushed.why === "own") return refuse("own_branch", { branch: p.branch! });
-  if (pushed.why === "elsewhere") return refuse("failed", { said: notSent(p.branch!, pushed.err).message });
+  if (pushed.why === "elsewhere") return { ...refuse("failed", { said: notSent(p.branch!, pushed.err).message }), elsewhere: true };
   return pushed.ok ? undefined : BEHIND.test(pushed.err) ? refuse("push_conflict", { branch: p.branch! }, [ASK]) : pushRefusal(pushed.err, remote);
 }
 
@@ -605,7 +607,7 @@ export async function openDraftPr(place: Place, opts: { gh?: string; limit?: Lim
   }
   const base = p.baseBranch;
   if (base && (await branchChanges(p))?.commits === 0) return refuse("nothing_new", { branch: p.branch!, base }, [SEE]);
-  const no = await pushBranch(p, remote.out, opts.commit !== undefined, limit).catch((err: Error) => {
+  const no = await pushBranch(p, remote.out, opts.commit !== undefined, limit, opts.to).catch((err: Error) => {
     if (err instanceof TooLong) return refuse("push_too_long", { branch: p.branch! }, [AGAIN("open_pr")]);
     throw err;
   });

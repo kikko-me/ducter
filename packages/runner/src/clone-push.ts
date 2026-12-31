@@ -29,7 +29,7 @@ import { isInside } from "@ducter/protocol/src/os-env.ts";
 import { git } from "./places.ts";
 import { notSent, type ActionResult } from "./integrate.ts";
 import { homeLimit, type Limit } from "./long-git.ts";
-import { placesOwn, sendBranch, settingsOf, type Sent } from "./one-push.ts";
+import { placesOwn, pushTarget, sendBranch, settingsOf, type Sent } from "./one-push.ts";
 
 /** Where a task's own clone is, as its question named it. */
 export interface CloneAt {
@@ -81,29 +81,41 @@ async function gh(cmd: string[], cwd: string, bin: string): Promise<{ ok: boolea
   }
 }
 
+/** The task's own clone, everything it wrote there checked, and the GitHub repository it is of; or why it isn't one Ducter pushes from. */
+async function ownClone(at: CloneAt, scratchDir: string): Promise<{ topReal: string; gh0: { repo: string; address: string } } | string> {
+  if (!plainBranch(at.branch)) return `${at.branch || "That branch"} isn't a branch of the task's own that Ducter pushes: nothing was pushed.`;
+  const scratch = real(scratchDir);
+  const dir = real(resolve(scratchDir, at.dir));
+  if (!scratch || !dir || !isInside(dir, scratch)) return "That folder isn't inside this task's own scratch folder: nothing was pushed.";
+  const top = await git(dir, ["rev-parse", "--show-toplevel"]);
+  const gitDir = await git(dir, ["rev-parse", "--absolute-git-dir"]);
+  const topReal = top.ok ? real(top.out) : undefined;
+  const gitDirReal = gitDir.ok ? real(gitDir.out) : undefined;
+  if (!topReal || !gitDirReal || !isInside(topReal, scratch) || !isInside(gitDirReal, topReal)) return "That folder isn't a clone of the task's own (its repository must be inside the task's scratch folder): nothing was pushed.";
+  // At every level the clone itself can hold: its config, its worktree's, a file either includes.
+  const settings = await settingsOf(topReal);
+  const risky = settings ? placesOwn(settings).map((s) => s.key).filter((k) => RISKY_CONFIG.test(k)) : ["(unreadable)"];
+  if (risky.length) return `The clone's own git settings change how a push runs or where it goes (${risky.slice(0, 3).join(", ")}): nothing was pushed.`;
+  const origin = await git(topReal, ["config", "--local", "--get", "remote.origin.url"]);
+  const gh0 = origin.ok ? githubOrigin(origin.out) : undefined;
+  return gh0 ? { topReal, gh0 } : "The clone's origin isn't a GitHub repository: nothing was pushed.";
+}
+
+/** D1277: the repository a push from the task's clone would go to; undefined: it isn't one Ducter pushes from. */
+export async function cloneTarget(at: CloneAt, scratch: string): Promise<string | undefined> {
+  const c = await ownClone({ ...at, branch: at.branch.trim() }, scratch);
+  return typeof c === "string" ? undefined : pushTarget(c.topReal, c.gh0.address);
+}
+
 /**
  * Push the task's own clone's branch (and, with `pr`, open a draft PR for it), on the person's
  * Go. Refuses plainly, with nothing sent, when any check above fails.
  */
 export async function pushFromClone(at: CloneAt, o: { scratch: string; pr?: { title?: string; body?: string }; gh?: string; limit?: Limit; /** Only to this repository. */ to?: string }): Promise<ActionResult> {
   const branch = at.branch.trim();
-  if (!plainBranch(branch)) return { ok: false, message: `${branch || "That branch"} isn't a branch of the task's own that Ducter pushes: nothing was pushed.` };
-  const scratch = real(o.scratch);
-  const dir = real(resolve(o.scratch, at.dir));
-  if (!scratch || !dir || !isInside(dir, scratch)) return { ok: false, message: "That folder isn't inside this task's own scratch folder: nothing was pushed." };
-  const top = await git(dir, ["rev-parse", "--show-toplevel"]);
-  const gitDir = await git(dir, ["rev-parse", "--absolute-git-dir"]);
-  const topReal = top.ok ? real(top.out) : undefined;
-  const gitDirReal = gitDir.ok ? real(gitDir.out) : undefined;
-  if (!topReal || !gitDirReal || !isInside(topReal, scratch) || !isInside(gitDirReal, topReal))
-    return { ok: false, message: "That folder isn't a clone of the task's own (its repository must be inside the task's scratch folder): nothing was pushed." };
-  // At every level the clone itself can hold: its config, its worktree's, a file either includes.
-  const settings = await settingsOf(topReal);
-  const risky = settings ? placesOwn(settings).map((s) => s.key).filter((k) => RISKY_CONFIG.test(k)) : ["(unreadable)"];
-  if (risky.length) return { ok: false, message: `The clone's own git settings change how a push runs or where it goes (${risky.slice(0, 3).join(", ")}): nothing was pushed.` };
-  const origin = await git(topReal, ["config", "--local", "--get", "remote.origin.url"]);
-  const gh0 = origin.ok ? githubOrigin(origin.out) : undefined;
-  if (!gh0) return { ok: false, message: "The clone's origin isn't a GitHub repository: nothing was pushed." };
+  const c = await ownClone({ ...at, branch }, o.scratch);
+  if (typeof c === "string") return { ok: false, message: c };
+  const { topReal, gh0 } = c;
   // D1277: the one push. Never the remote's default branch, no hook of the clone's; a branch already on GitHub at the
   // clone's commit (the task pushed a ref its Auto's file allows, D939 A) isn't pushed again: the PR is opened for it as it is.
   const sent: Sent = await sendBranch({ cwd: topReal, branch, address: gh0.address, ...(o.to ? { to: o.to } : {}), limit: o.limit ?? homeLimit() }).catch((err: Error) => ({ ok: false, why: "git", err: err.message }));

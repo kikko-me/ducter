@@ -344,6 +344,8 @@ export interface TaskToolOptions {
   /** A done report's evidence with `check` set where Ducter can check it (the runner's
    *  checkEvidence): a commit on the task branch, a file in its place. */
   checkEvidence?(taskId: string, evidence: EvidenceRef[]): Promise<EvidenceRef[] | undefined>;
+  /** D1277: the repository a push the task asks for would go to now (its own branch, or the clone it named). */
+  pushTarget?(taskId: string, at?: { dir: string; branch: string }): Promise<string | undefined>;
   /** D142: a non-git folder task's changes and until when they can be undone (the runner's
    *  folderReport, which also starts the copy's 7 days). The partner's result says it. */
   folderChanges?(taskId: string): Promise<FolderSummary | undefined>;
@@ -567,6 +569,13 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
           docAgain = { words: dc.again, found: dc.againFound ?? dc.again };
         }
       }
+      // D1277: a push or a PR asked for: its card, and the Go on it, are for the repository it goes to now, as Ducter reads it.
+      if (opts.pushTarget && core.tasks.get(ctx.taskId)?.untrusted)
+        for (const q of body.questions)
+          if (q.step === "branch_push" || q.step === "pr_open") {
+            const to = await inTime(opts.pushTarget(ctx.taskId, q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined));
+            if (to) q.to = to;
+          }
       // The mechanical check of done? -> done; a check that can't finish in time leaves refs unchecked.
       // D1221: an Auto's new text is marked with what it was when handed in, whatever the state.
       if ((body.state === "done" || body.evidence.some((e) => e.auto)) && body.evidence.length && opts.checkEvidence) {
