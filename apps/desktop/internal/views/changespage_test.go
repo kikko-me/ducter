@@ -263,7 +263,7 @@ func TestStuckMergeOffersTheWayOn(t *testing.T) {
 		if hasText(tt, app.L.T("result.merge", "main")) {
 			t.Errorf("%s: Merge is offered and can't go through", lang)
 		}
-		if n := strings.Count(texts(tt), app.L.Stuck(r)); app.L.Stuck(r) == "" || n != 1 {
+		if n := strings.Count(texts(tt), app.L.Stuck(r)); app.L.Stuck(r) == "" || n != 2 { // by each of its two buttons: the result's, and the end of the page's
 			t.Errorf("%s: what is in the way is said %d times: %q", lang, n, texts(tt))
 		}
 		if way := app.L.RefusalWays(r); len(way) != 1 || !hasText(tt, way[0].Label) {
@@ -271,6 +271,115 @@ func TestStuckMergeOffersTheWayOn(t *testing.T) {
 		}
 		saidShot(t, tt, fmt.Sprintf("changes-%s-6-stuck", lang))
 	}
+}
+
+// D1285: the whole change by keyboard: a removed line too, from file to file, a
+// closed one stopped at by its name, a note and back to its line, and sent.
+func TestChangesByKeyboard(t *testing.T) {
+	ch, patch := changesFixture()
+	app, tt, step, _ := changesBench(t, i18n.ZH, false, ch, patch)
+	b := app.benchOf("t_tea")
+	k := &b.page.keys
+	k.start = true
+	step()
+	if k.here != (changesHere{id: "src/api/trash.ts", row: -1}) || !tt.Focused("src/api/trash.ts") {
+		t.Fatalf("opened by a press, the keyboard is at %+v", k.here)
+	}
+	press := func(mods ui.Modifiers, key ui.Key) {
+		t.Helper()
+		tt.Key(mods, key)
+		step()
+		step()
+	}
+	line := func() string {
+		d := b.page.files[k.here.id]
+		if k.here.row < 0 || d == nil {
+			return "name:" + k.here.id
+		}
+		r := d.pieces[k.here.piece].rows[k.here.row]
+		return r.K + ":" + strings.TrimSpace(r.Text)
+	}
+	want := func(what, is string) {
+		t.Helper()
+		if line() != is {
+			t.Fatalf("%s: at %q, want %q", what, line(), is)
+		}
+	}
+	press(0, ui.KeyDown)
+	want("into the file", "ctx:/** Moves a note to the trash. */")
+	for range 3 {
+		press(0, ui.KeyDown)
+	}
+	want("a removed line", "del:await this.notes.remove(id);")
+	tt.SetScale(2)
+	saidShot(t, tt, "keys-1-line")
+	press(0, ui.KeyEnter)
+	tt.Type("为什么不真的删？")
+	step()
+	saidShot(t, tt, "keys-2-writing")
+	press(0, ui.KeyEnter)
+	qs := app.lineQuotesOf("t_tea")
+	if len(qs) != 1 || qs[0].Lines.Side != "old" || qs[0].Lines.From != 15 || qs[0].Note != "为什么不真的删？" {
+		t.Fatalf("the note: %+v", qs[0])
+	}
+	press(0, ui.KeyDown)
+	want("on from the note's line", "add:if (!note) return undefined;")
+	press(ui.Shift, ui.KeyDown)
+	press(0, ui.KeyEnter)
+	press(0, ui.KeyEscape)
+	if qs = app.lineQuotesOf("t_tea"); len(qs) != 2 || qs[1].Lines.From != 15 || qs[1].Lines.To != 16 || app.Route != RouteTask {
+		t.Fatalf("two lines, and Esc closes the note only: %+v route %v", qs[len(qs)-1], app.Route)
+	}
+	at := line()
+	press(0, ui.KeyP)
+	want("P with nothing before it", at)
+	press(0, ui.KeyN)
+	want("N", "del:oldRow(1);")
+	press(0, ui.KeyUp)
+	want("over its first line", "ctx:}")
+	if k.here.id != "src/api/trash.ts" {
+		t.Fatalf("the file before: %+v", k.here)
+	}
+	// To the end, by files: closed ones and groups by their names.
+	var names []string
+	for range 20 {
+		was := k.here.id
+		press(0, ui.KeyN)
+		if k.here.id == was {
+			break
+		}
+		names = append(names, k.here.id)
+	}
+	if len(names) < 6 || !slices.Contains(names, "src/old/confirm.ts") || !strings.HasPrefix(names[len(names)-1], "made:") {
+		t.Errorf("N went by %v", names)
+	}
+	want("a group", "name:"+names[len(names)-1])
+	saidShot(t, tt, "keys-3b-name")
+	if !tt.Focused("bun.lock") {
+		t.Error("the group's name has no keyboard")
+	}
+	b.page.scroll.Y = b.page.scroll.MaxY
+	step()
+	saidShot(t, tt, "keys-3-end")
+	if !hasText(tt, app.L.T("lines.send.n", 2)) {
+		t.Errorf("no way to send at the end: %q", texts(tt))
+	}
+	press(ui.Cmd, ui.KeyEnter)
+	if len(app.lineQuotesOf("t_tea")) != 0 {
+		t.Error("not sent")
+	}
+	step()
+	merges := func() int { return strings.Count(texts(tt), app.L.T("result.merge", "main")) }
+	n := merges()
+	if b.page.told = false; true {
+		step()
+	}
+	if merges() <= n {
+		t.Error("Merge stands where Send was just pressed")
+	}
+	b.page.told = true
+	step()
+	saidShot(t, tt, "keys-4-sent")
 }
 
 // The page lays the grounds behind the viewer's lines: in the very frame a new

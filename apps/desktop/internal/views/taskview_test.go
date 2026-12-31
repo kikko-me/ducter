@@ -38,7 +38,11 @@ func TestTaskNavOrderAndKeys(t *testing.T) {
 		}
 	}
 	for _, k := range []string{"⌘K", "⌘N", "⌘1", "⌘2", "⌘3", "⌘Y", "⌘,", "⌃1–⌃9", "⌘/", "⌘⇧[ ⌘⇧]", "⌥⌘B", "⌘\r", "⌥\r", "⇧⌘\r"} {
-		if seen[k] != 1 {
+		want := 1
+		if k == "⌘\r" {
+			want = 2 // in Find anything, and in the changes (D1285)
+		}
+		if seen[k] != want {
 			t.Errorf("%q is listed %d times", k, seen[k])
 		}
 	}

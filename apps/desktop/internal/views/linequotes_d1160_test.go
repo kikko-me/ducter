@@ -195,8 +195,10 @@ func TestLineQuotesByKeyboard(t *testing.T) {
 	d := app.benchOf("t_tea").page.files["src/checkout/total.ts"].pieces[0].d
 	d.Focus()
 	step()
-	for range 3 { // line 5 is long: it takes two rows here
+	for range 3 { // from the caret on line 4: over the removed 5, the added 5, to 6
 		tt.Key(0, ui.KeyDown)
+		tt.Frame()
+		tt.Frame()
 	}
 	step()
 	tt.Key(0, ui.KeyEnter)

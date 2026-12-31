@@ -70,6 +70,8 @@ type changesPage struct {
 	put     float32
 	still   int
 	picking *editor.DiffState // its numbers are being pressed
+	keys    changesKeyboard
+	told    bool // notes were sent from here, and it isn't at work on them yet
 }
 
 func newChangesPage() changesPage {
@@ -333,6 +335,8 @@ func (a *App) benchChanges(c *ui.Context, task *store.Task, b *benchTask) {
 	if ch.More > 0 {
 		a.benchNote(c, a.L.T("wb.changes.more", ch.More))
 	}
+	a.changesEnd(c, task)
+	a.changesKeys(c, task, p)
 }
 
 // changesBar is the sum, held at the top: how many files (its list is the way
@@ -435,7 +439,7 @@ func (a *App) changeFile(c *ui.Context, task *store.Task, b *benchTask, f protoc
 	if at.H == 0 {
 		c.Invalidate() // where it stands is known once it is laid out
 	}
-	if p.aim == f.Path {
+	if p.aim == f.Path || p.keys.here.id == f.Path {
 		near = true
 	}
 	card.Children(func() {
@@ -457,6 +461,7 @@ func (a *App) changeFile(c *ui.Context, task *store.Task, b *benchTask, f protoc
 		if !f.Binary {
 			a.readChange(task.ID, f.Path)
 		}
+		changesInto(p, f.Path)
 		body := ui.Column(c.Key("body")).MinWidth(0).Radius(0, 0, t.RadiusLG, t.RadiusLG).Clip()
 		body.Children(func() { a.changeBody(c, task, p, f) })
 		// The page stays where it is as a file above turns out taller or shorter.
@@ -544,6 +549,7 @@ func (a *App) changeHead(c *ui.Context, task *store.Task, b *benchTask, f protoc
 			}
 			a.benchCounts(c, f.Adds, f.Dels, f.Binary)
 		})
+		a.changesName(c, p, changesStop{id: f.Path, shut: shut}, fold)
 		if fold.Clicked() {
 			p.folds[f.Path] = !shut
 		}
@@ -660,7 +666,7 @@ func (a *App) changeBody(c *ui.Context, task *store.Task, p *changesPage, f prot
 		}
 		box.Children(func() {
 			x.d.RenderSeparator = a.diffSeparator(d, x)
-			a.benchDiffLines(c, task, f.Path, x)
+			a.benchDiffLines(c, task, f.Path, i, x)
 		})
 	}
 	if d.tail == nil && d.rest <= 0 {
@@ -764,7 +770,13 @@ func (a *App) filePicture(c *ui.Context, id string, p *changesPage, file string,
 // what they are; opened, each file is there.
 func (a *App) changesGroup(c *ui.Context, p *changesPage, id, title, why string, fs []protocol.WbChange, once func(), files func([]protocol.WbChange)) {
 	t, open := a.T, p.groups[id]
-	ui.Column(c.Key(id)).Radius(t.RadiusLG).Background(t.Surface).Shadow(0, 2, 0, 0, t.Line).MinWidth(0).Children(func() {
+	card := ui.Column(c.Key(id)).Radius(t.RadiusLG).Background(t.Surface).Shadow(0, 2, 0, 0, t.Line).MinWidth(0)
+	if at := card.Bounds(); p.aim == id && at.H > 0 { // the keyboard came to it
+		p.scroll.Y = min(max(p.scroll.Y+at.Y-p.view.Y-changesBarH-6, 0), max(p.scroll.MaxY, 0))
+		p.aim = ""
+		c.Invalidate()
+	}
+	card.Children(func() {
 		fold := ui.Row(c.Key("fold")).Gap(t.S2).Padding(t.S2, t.S4, t.S2, t.S3).MinHeight(changesHeadH).AlignItems(ui.Center).MinWidth(0).
 			Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(title).Expanded(open).Focusable()
 		fold.Children(func() {
@@ -782,6 +794,7 @@ func (a *App) changesGroup(c *ui.Context, p *changesPage, id, title, why string,
 			adds, dels := sumChanges(fs)
 			a.benchCounts(c, adds, dels, false)
 		})
+		a.changesName(c, p, changesStop{id: id, group: true}, fold)
 		if fold.Clicked() {
 			p.groups[id] = !open
 		}
@@ -799,11 +812,11 @@ func (a *App) alikeOnce(c *ui.Context, g protocol.WbAlike) {
 	t := a.T
 	ui.Column(c.Key("once")).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Padding(t.S2, 0, t.S3, 0).MinWidth(0).Children(func() {
 		for i, l := range g.Lines {
-			mark, ink := "+", t.Done.Ink
+			mark, ink, ground := "+", t.AddedInk, t.Added
 			if l.K == "del" {
-				mark, ink = "−", t.Failed.Ink
+				mark, ink, ground = "−", t.DeletedInk, t.Deleted
 			}
-			ui.Row(c.Key(i)).Gap(t.S2).Padding(1, t.S4).AlignItems(ui.Start).Background(ink.Alpha(0.08)).MinWidth(0).Children(func() {
+			ui.Row(c.Key(i)).Gap(t.S2).Padding(1, t.S4).AlignItems(ui.Start).Background(ground).MinWidth(0).Children(func() {
 				uiText(c, mark).Font(t.Mono).FontSize(t.MonoSM).TextColor(ink).Width(12).Shrink(0)
 				uiText(c, l.Text).Font(t.Mono).FontSize(t.MonoSM).TextColor(t.Ink).Grow(1).Shrink(1).MinWidth(0)
 			})

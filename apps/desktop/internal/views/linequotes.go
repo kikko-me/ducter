@@ -280,7 +280,7 @@ const (
 
 // benchDiffLines is a stretch of a file's change with its lines quotable, the
 // notes on it under their lines.
-func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, x *diffPiece) {
+func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece int, x *diffPiece) {
 	t := a.T
 	d, rows, pg := x.d, x.rows, &a.benchOf(task.ID).page
 	quote := func(r editor.DiffLineRange, grow bool) {
@@ -294,6 +294,7 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, x *di
 		}
 	}
 	d.LineSelection = true
+	d.Bindings = arrowsOut
 	// The viewer would mix its grounds from the ink, which greys them: it leaves them out, clear, and
 	// lineGrounds lays the app's own behind it, the web's green and red.
 	d.NoBackground = true
@@ -335,7 +336,7 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, x *di
 			})
 		}
 	}
-	box := ui.Column(c.Key("diffbox")).Label("diff-lines").Background(t.Surface).
+	box := ui.Column(c.Key("diffbox")).Label("diff-lines").Focusable().FocusRing(false).Background(t.Surface).
 		Draw(func(p *ui.Painter, r ui.Rect) { lineGrounds(p, r, t, d, rows) })
 	px, py, over := box.PointerPosition()
 	box.Children(func() {
@@ -343,7 +344,9 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, x *di
 		if top, h, ok := lineUnder(d, rows, py); over && ok && px < lineGutter {
 			a.linePlus(c, top, h)
 		}
+		a.lineHere(c, pg, path, piece, x, box)
 	})
+	a.linesHere(c, pg, path, piece, x, box)
 	// The numbers were pressed or dragged over: quoted once let go. The open
 	// one's lines stay marked, so Shift and a click grow them.
 	if d.DraggingLines() {
@@ -359,8 +362,20 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, x *di
 		pg.picking = nil
 	}
 	d.SetSelectedLines(openAt, hasOpen)
-	// The keyboard in the diff: its caret is the line.
-	if box.FocusWithin() && !a.lines.focus && a.openNoteIdle() {
+	// The keyboard on a line (changeskeys.go), or the viewer's own caret.
+	if k := &pg.keys; box.Focused() && k.here.id == path && k.here.piece == piece && k.here.row >= 0 {
+		if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(ui.Shift, ui.KeyEnter) {
+			spans := lineSpans(d, rows)
+			r := editor.DiffLineRange{Side: spans[k.here.row].side, Start: spans[k.here.row].n, End: spans[k.here.row].n}
+			for i := min(k.here.from, k.here.row); i <= max(k.here.from, k.here.row); i++ {
+				if n := protocol.SideIndex(rows, sideOf(r.Side), lineOf(rows[i], r.Side)); lineOf(rows[i], r.Side) > 0 && n >= 0 {
+					r.Start, r.End = min(r.Start, n), max(r.End, n)
+				}
+			}
+			k.here.from, k.back = k.here.row, true
+			quote(r, false)
+		}
+	} else if box.FocusWithin() && !a.lines.focus && a.openNoteIdle() {
 		if c.Shortcut(0, ui.KeyEnter) {
 			line := d.CursorPos().Line
 			quote(editor.DiffLineRange{Side: editor.DiffNew, Start: line, End: line}, false)
@@ -395,6 +410,24 @@ func (a *App) lineNotesAway(c *ui.Context, task *store.Task, path string, rows [
 // lineGutter is how far in from the diff's edge the pointer still points at a line rather than its code.
 const lineGutter = 72
 
+// arrowsOut leaves the arrows to the page: from the caret's line they go on line by line, and from file to file.
+var arrowsOut = []editor.Binding{{Key: ui.KeyDown, Command: editor.NoCommand}, {Key: ui.KeyUp, Command: editor.NoCommand}}
+
+func sideOf(s editor.DiffSide) string {
+	if s == editor.DiffOld {
+		return "old"
+	}
+	return "new"
+}
+
+// lineOf is a row's number on a side, 0 when it isn't on it.
+func lineOf(r protocol.PatchLine, s editor.DiffSide) int {
+	if s == editor.DiffOld {
+		return r.A
+	}
+	return r.B
+}
+
 // lineUnder is the top and height of the line at y in a unified diff.
 func lineUnder(d *editor.DiffState, rows []protocol.PatchLine, y float32) (top, h float32, ok bool) {
 	a, b := -1, -1
@@ -427,55 +460,25 @@ func lineUnder(d *editor.DiffState, rows []protocol.PatchLine, y float32) (top, 
 // of the lines picked by their numbers.
 func lineGrounds(p *ui.Painter, r ui.Rect, t *theme.Tokens, d *editor.DiffState, rows []protocol.PatchLine) {
 	picked, some := d.SelectedLines()
-	a, b := -1, -1
-	type line struct {
-		top, under float32 // under: a note's room below it
-		ground     ui.Color
-	}
-	notes := map[editor.DiffLineRange]float32{}
-	for _, n := range d.Annotations {
-		notes[editor.DiffLineRange{Side: n.Side, Start: n.Line, End: n.Line}] += n.Height
-	}
-	var lines []line
-	for _, row := range rows {
-		if row.K == "hunk" {
-			if len(lines) > 0 { // its own room is over the lines after it
-				lines = append(lines, line{top: -1})
-			}
-			continue
-		}
-		if row.A > 0 {
-			a++
-		}
-		if row.B > 0 {
-			b++
-		}
-		side, n := editor.DiffNew, b
+	for i, s := range lineSpans(d, rows) {
 		var ground ui.Color
-		switch {
-		case row.B == 0:
-			side, n, ground = editor.DiffOld, a, t.Deleted
-		case row.A == 0:
+		switch rows[i].K {
+		case "hunk":
+			continue
+		case "del":
+			ground = t.Deleted
+		case "add":
 			ground = t.Added
 		}
-		if some && picked.Side == side && n >= picked.Start && n <= picked.End {
+		if some && picked.Side == s.side && s.n >= picked.Start && s.n <= picked.End {
 			if ground.A == 0 {
 				ground = t.Surface
 			}
 			ground = ground.Mix(t.Accent, 0.18)
 		}
-		lines = append(lines, line{float32(d.LineTop(side, n)), notes[editor.DiffLineRange{Side: side, Start: n, End: n}], ground})
-	}
-	end := float32(d.LineTop(editor.DiffNew, d.New.LineCount()))
-	for i := len(lines) - 1; i >= 0; i-- {
-		if lines[i].top < 0 {
-			end -= diffStrip
-			continue
+		if ground.A > 0 && s.h > 0 {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + s.top, W: r.W, H: s.h}, ground, 0)
 		}
-		if h := end - lines[i].under - lines[i].top; lines[i].ground.A > 0 && h > 0 {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + lines[i].top, W: r.W, H: h}, lines[i].ground, 0)
-		}
-		end = lines[i].top
 	}
 }
 
@@ -510,19 +513,16 @@ func (a *App) lineNote(c *ui.Context, task *store.Task, q *lineDraft, n int, gro
 	ui.Row(c.Key("line-note-row")).Gap(t.S2).AlignItems(ui.Center).MinWidth(0).FillWidth().Children(func() {
 		a.pointBead(c, "n", n)
 		if a.lines.open == q.ID {
-			done := func() { a.lines.open = "" }
+			done := func() { a.closeLineNote(task.ID) }
 			f := a.lineFieldW(c, "line-note", a.L.T("quote.note.place"), &q.Note, a.L.T("quote.note.place"), false, 0, done).MaxLength(protocol.QuoteNoteMax).Grow(1)
 			f.OnTextKey(func(k ui.TextKey) bool {
 				switch {
 				case k.Key == ui.KeyEnter && k.Mods == ui.Cmd:
 					q.Note = k.Text()
-					a.lines.open = ""
-					if a.SendToTaskMode(task.ID, a.taskDrafts[task.ID], a.steerMode(task)) {
-						a.taskDrafts[task.ID] = ""
-					}
+					a.sendLines(task)
 					return true
 				case k.Key == ui.KeyEscape && k.Mods == 0:
-					a.lines.open = "" // the chip stays
+					done() // the chip stays
 					return true
 				}
 				return false

@@ -44,6 +44,7 @@ export function sendLines(task: Task): boolean {
   A.openLineNote(undefined);
   if (!A.sendToTask(task.id, A.taskDrafts.get(task.id) ?? "")) return false;
   A.taskDrafts.set(task.id, "");
+  dataOf(task.id).told = true;
   A.changed();
   return true;
 }

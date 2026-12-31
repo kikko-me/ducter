@@ -15,7 +15,7 @@ import { CodeRows, sendLines } from "./line-quotes.tsx";
 import { Menu, MenuItem } from "./menu.tsx";
 import { usePhone } from "./wide.ts";
 import { Ways } from "./refusal.tsx";
-import { attention, placeOf, type Task } from "./store.ts";
+import { attention, finished, placeOf, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
 import { Counts, dataOf, FileMark, loadDiff, openInFiles, revert, split } from "./workbench.tsx";
 import { markHtml, rowMarks } from "./word-marks.ts";
@@ -285,7 +285,10 @@ function toFile(page: HTMLElement, path: string | HTMLElement) {
 function End({ task, phone }: { task: Task; phone: boolean }) {
   const n = A.lineQuotes.get(task.id)?.length ?? 0;
   if (n && phone) return null; // the sheet's foot has it
-  const acts = n ? null : benchTalk.acts?.(task);
+  const d = dataOf(task.id);
+  if (!finished(task)) d.told = false; // at work on it: what it says next is a new result
+  // Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
+  const acts = n || d.told ? null : benchTalk.acts?.(task);
   if (!n && !acts) return null;
   return (
     <div class="wb-end">

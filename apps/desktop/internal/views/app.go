@@ -966,7 +966,7 @@ func (a *App) shortcuts(c *ui.Context) {
 			break
 		}
 		if a.Route == RouteTask && a.lines.open != "" {
-			a.lines.open = "" // D1160: a quoted line's note closes; the chip stays
+			a.closeLineNote(a.TaskID) // D1160: a quoted line's note closes; the chip stays
 			break
 		}
 		if a.Route == RoutePast {

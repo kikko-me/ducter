@@ -24,6 +24,8 @@ var zhReply = Table{
 	"quote.clear.about": "清空全部引用",
 	"quote.max":         "一次最多引用 8 段",
 	// D1160: lines of a change.
+	"lines.send.one":     "把 %d 条发给它",
+	"lines.send.n":       "把 %d 条发给它",
 	"lines.quote":        "引用这一行",
 	"lines.changed":      "%s 这里的代码已经变了，原来是：",
 	"lines.changed.mark": "已变",
@@ -51,6 +53,8 @@ var enReply = Table{
 	"quote.clear.about": "Clear all quotes",
 	"quote.max":         "Up to 8 quotes at a time",
 	// D1160: lines of a change.
+	"lines.send.one":     "Send %d note",
+	"lines.send.n":       "Send %d notes",
 	"lines.quote":        "Quote this line",
 	"lines.changed":      "%s reads differently now. It was:",
 	"lines.changed.mark": "changed",
