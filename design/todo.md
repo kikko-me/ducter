@@ -29,6 +29,7 @@ line.
 - [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.
 - [ ] **How often the turn about quiet jobs was needless.** Count, a week after it is out, the turns whose job ended by itself within the next hour. Trigger: that week; more than one in four, and the hour is too short.
 - [ ] **A silent command inside a subagent sends nothing until it ends**, so one over an hour is asked about once. Trigger: a harness that says a job still runs.
+- [ ] **A finished task's check that still looks.** A task reported done, a check it had set before that is still armed, and All tasks shows it waiting hours later (1 of 34 waiting rows on a real home, 2026-12-31, D1280). A report of done should end the waits set before it, unless the report names them. Trigger: the next work on waits, or a second one seen.
 
 ## A call to carry on, for every task (after D1249, next for D1214)
 
@@ -5968,3 +5969,9 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
 - **Which repository a PR opens in (D1277):** `gh pr create` chooses it by its own rules, and `remote.*.gh-resolved` in the repository can change that. The branch is already held to one; name the PR's repository on the card and pass it with `--repo` (a fork's PR goes to its parent). *Trigger:* before a PR may open on an earlier Go.
+
+## A new session of the partner's, after D1281
+
+- [ ] **Drop `patches/@botiverse%2Foar@…patch`** when Ducter takes an OAR with oarstack/oar#1882 in it. Until then each OAR update has to
+  carry it: `scripts/check-patches.ts` says when it is gone, and `agent-leaves-d1281.test.ts` fails without. Trigger: the next OAR update.
+- [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.

@@ -53,10 +53,7 @@ func TestWaitWatchCard(t *testing.T) {
 		tt.Frame()
 		tt.Frame()
 		got := texts(tt)
-		back := app.tp("watch.back", i18n.Clock(next))
-		if next.Day() != now.Day() {
-			back = i18n.Clock(next) // run from 23:30, the card says tomorrow's time its own way
-		}
+		back := capital(app.L.T("row.waited.min", 15)) // D1280: the next look is no time it comes back at
 		for _, want := range []string{back, app.L.T("wait.look"), app.L.T("wait.cancel"), app.L.T("wait.every", 45)} {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: the watch card lacks %q in:\n%s", lang, want, got)
@@ -68,7 +65,7 @@ func TestWaitWatchCard(t *testing.T) {
 			}
 		}
 		// The end line says what it waits for and when it comes back.
-		if w, back := app.waitWords(app.S.WaiterFor(id)); !strings.Contains(back, i18n.Clock(next)) || w == "" || strings.Contains(w, "在等：") || strings.Contains(w, "Waiting:") {
+		if w, back := app.waitWords(app.S.WaiterFor(id)); back != app.L.T("row.waited.min", 15) || w == "" || strings.Contains(w, "在等：") || strings.Contains(w, "Waiting:") {
 			t.Errorf("%s: end line %q", lang, w)
 		}
 		// The wait comes true: the moment shows, then the task carries on.

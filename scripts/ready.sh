@@ -13,5 +13,6 @@ fi
 bun run typecheck >/dev/null 2>&1 || no "bun run typecheck"
 bun scripts/check-links.ts >/dev/null 2>&1 || no "bun scripts/check-links.ts"
 bun scripts/check-binaries.ts >/dev/null 2>&1 || no "bun scripts/check-binaries.ts"
+p=$(bun scripts/check-patches.ts 2>&1 >/dev/null) || no "$p"
 [ $bad = 0 ] && echo ready
 exit $bad

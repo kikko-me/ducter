@@ -805,6 +805,64 @@
      }
     }
    ]
+  },
+  {
+   "taskId": "behind",
+   "persona": "default",
+   "title": {
+    "en": "Search inside notes",
+    "zh": "笔记里也能搜"
+   },
+   "name": {
+    "en": "Search inside notes",
+    "zh": "笔记里也能搜"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/behind",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "done",
+   "residency": "parked",
+   "openedAt": "-900",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40",
+    "wait": {
+     "name": "",
+     "key": "pr:acme/reader#41"
+    }
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#52",
+     "url": "https://github.com/acme/reader/pull/52",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 9,
+       "passed": 8,
+       "failed": [
+        "lint"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ]
   }
  ],
  "want": {
@@ -944,6 +1002,16 @@
     "zh": "检查没全过，还没人在改"
    },
    "why": "it stopped and said nothing: what is known is said, by the head too",
+   "head": true
+  },
+  "behind": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; waiting for #41",
+    "zh": "检查没全过，等 #41"
+   },
+   "why": "it waits for another pull request (D1280): somebody's work comes first",
    "head": true
   }
  }

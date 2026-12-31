@@ -252,7 +252,7 @@ func (a *App) groupTrack(c *ui.Context, bg boardGroup) {
 // else its waiter's look, else nothing.
 func (a *App) waitCardWords(task *store.Task, words string) string {
 	core := strings.TrimSpace(words)
-	for _, p := range []string{"等 ", "等", "Waiting until ", "Waiting for "} {
+	for _, p := range []string{"等 ", "等", "Waiting until ", "Waiting for ", "Waiting: "} {
 		core = strings.TrimPrefix(core, p)
 	}
 	if core == "" || !strings.Contains(strings.ToLower(task.Title()), strings.ToLower(core)) {
@@ -263,7 +263,7 @@ func (a *App) waitCardWords(task *store.Task, words string) string {
 			return l
 		}
 	}
-	if w := a.S.WaiterFor(task.ID); w != nil {
+	if w := a.S.WaiterFor(task.ID); w != nil && (w.Until != "" || !a.comesOf(w).IsZero()) { // D1280: never its next look
 		return a.waitCaption(w)
 	}
 	return ""
