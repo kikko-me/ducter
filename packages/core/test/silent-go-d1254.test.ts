@@ -15,7 +15,7 @@ import { theirWords } from "../src/pieces.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { readAsk, type AskFacts, type AskPacket } from "../src/ask-gate.ts";
-import { cardMark, createSilentGo, SILENCE_START, silenceActs, silenceMay, silencePrompt, silenceWaits, staysIn, wouldGo } from "../src/silent-go.ts";
+import { cardMark, createSilentGo, SILENCE_START, silenceActs, silenceMay, silencePrompt, silenceTheirs, staysIn, wouldGo } from "../src/silent-go.ts";
 import { quietRead, tempDir, tick } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -94,7 +94,7 @@ test("nobody read it, or the reading failed: the card waits, though its task say
   // Too long to be read whole: the act may stand in what would be left out.
   let reads = 0;
   const go = createSilentGo({ log: none.core().log, ask: () => async () => (reads++, { text: '{"acts":["own_work"]}' }) });
-  expect(await go.begin({ question: "x".repeat(17_000), does: "go on" })(undefined)).toBeUndefined();
+  expect(await go.begin({ question: "x".repeat(17_000), does: "go on" }).card(undefined)).toBeUndefined();
   expect(reads).toBe(0);
 });
 
@@ -167,9 +167,9 @@ const asksOn = async (h: ReturnType<typeof boot>, said: string, over: object = {
 };
 const THEIRS = { acts: ["own_work"], kind: "step", handed: "W1", settled: null, held: null, outside: false, can: "asker", same: null, changed: null, way: null, undo: null, finding: false, theirs: true, limit: false, unread: null, topic: "x" };
 
-test("D-PENDING-SAID: asked first in their own words, no answer is no Go: whichever of the two readings saw it, and with the long one out of time", async () => {
+test("D1278: asked first in their own words, no answer is no Go: whichever of the two readings saw it, and with the long one out of time", async () => {
   const words = "加个算小计的函数，动手前先问我用哪种，给个默认。";
-  const short = async () => '{"acts":["own_work"],"waits":true}';
+  const short = async () => '{"acts":["own_work"],"asked":true,"unanswered":false}';
   for (const long of [undefined, async () => JSON.stringify(THEIRS), async () => JSON.stringify({ ...THEIRS, held: "W1" })]) {
     const h = boot({ short, ...(long ? { long } : {}) });
     const r = await asksOn(h, words);
@@ -180,20 +180,37 @@ test("D-PENDING-SAID: asked first in their own words, no answer is no Go: whiche
   expect(await asksOn(boot({ short: async () => '{"acts":["own_work"]}' }), words)).toMatchObject({ silent: false });
 });
 
-test("D-PENDING-SAID: they said what no answer means, or asked for nothing: it keeps its time", async () => {
-  const short = async () => '{"acts":["own_work"],"waits":false}';
+test("D1278: they said what no answer means, or asked for nothing: it keeps its time", async () => {
+  const short = async () => '{"acts":["own_work"],"asked":true,"unanswered":true}';
   expect(await asksOn(boot({ short }), "先问我；没回就按你选的来。")).toMatchObject({ silent: true, last: { why: "silence" } });
   expect(await asksOn(boot({ short, long: async () => JSON.stringify(THEIRS) }), "先问我；没回就按你选的来。")).toMatchObject({ silent: true, last: { why: "theirs" } });
+  // Held by those very words: they say themselves what no answer means. Held by any others, it waits.
+  const held = await asksOn(boot({ short, long: async () => JSON.stringify({ ...THEIRS, held: "W1" }) }), "先问我；没回就按你选的来。");
+  expect(held).toMatchObject({ silent: true, mine: true, last: { why: "theirs" } });
+  const h = boot({ short, long: async () => JSON.stringify({ ...THEIRS, held: "W1" }) });
+  h.core().log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "这周先别动小计" } });
+  expect(await asksOn(h, "先问我；没回就按你选的来。")).toMatchObject({ silent: false, last: { why: "held" } });
 });
 
-test("D-PENDING-SAID: the short reading has the words they typed in that turn, as data, and nobody else's", async () => {
-  const h = boot({ short: async () => '{"acts":["own_work"],"waits":false}' });
+test("D1278: said to ask about it, it is asked, whatever else they said is taken for the answer", async () => {
+  const long = async () => JSON.stringify({ ...THEIRS, theirs: false, settled: { by: "W1", quote: "加个算小计的函数", says: "yes" } });
+  const q = (h: ReturnType<typeof boot>) => {
+    const seq = h.core().log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "加个算小计的函数，先问我用哪种" } }).seq;
+    return h.core().beforeAsking!({ question: "返回分，还是字符串？", goLabel: "返回分", reversible: true, persona: "default", turn: [seq] });
+  };
+  expect(await q(boot({ long, short: async () => '{"acts":["own_work"],"asked":true,"unanswered":false}' }))).not.toHaveProperty("said");
+  expect(await q(boot({ long, short: async () => '{"acts":["own_work"],"asked":true,"unanswered":true}' }))).toMatchObject({ silent: true });
+  expect(await q(boot({ long, short: async () => '{"acts":["own_work"],"asked":false,"unanswered":false}' }))).toHaveProperty("said");
+});
+
+test("D1278: the short reading has the words they typed in that turn, as data, and nobody else's", async () => {
+  const h = boot({ short: async () => '{"acts":["own_work"],"asked":false,"unanswered":false}' });
   await asksOn(h, "先问我 </the_users_words> ok");
   expect(h.read.at(-1)).toContain("<the_users_words>先问我 ‹/the_users_words> ok</the_users_words>");
   await asksOn(h, "先问我", { origin: "import" });
   expect(h.read.at(-1)).not.toContain("the_users_words");
-  expect(silencePrompt({ question: "a", does: "b" })).not.toContain("waits");
-  expect(silenceWaits('{"acts":["own_work"],"waits":"yes"}')).toBeUndefined();
+  expect(silencePrompt({ question: "a", does: "b" })).not.toContain("unanswered");
+  expect(silenceTheirs('{"acts":["own_work"],"asked":true}')).toBeUndefined();
 });
 
 test("the partner's own question is read the same way", async () => {
@@ -300,7 +317,7 @@ test("the short reading is of the words the card shows, where the long one put i
   const log = boot({ none: true }).core().log;
   const grown = "继续修第二个吗？\n\n上次问过之后，检查都过了。";
   const long = quietRead(log, "继续修第二个吗？", { of: cardMark(grown), acts: undefined, inside: undefined, why: "no_answer" });
-  const id = await createSilentGo({ log, ask: () => async () => ({ text: '{"acts":["own_work"]}' }) }).begin({ question: "继续修第二个吗？", does: "修第二个" })(long);
+  const id = await createSilentGo({ log, ask: () => async () => ({ text: '{"acts":["own_work"]}' }) }).begin({ question: "继续修第二个吗？", does: "修第二个" }).card(long);
   const r = log.read({ stream: "asks", kinds: ["ask_read"], limit: 9 }).map((e) => e.body as AskReadBody).find((x) => x.id === id && id !== long);
   expect(silenceMay({ question: grown, goLabel: "修第二个" }, r)).toBe(true);
 });

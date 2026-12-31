@@ -5863,8 +5863,10 @@ A finished task on a worker left eight phone emulators and their helpers running
   "回复按钮问题吗？", "要不要合并？" and "取消「先不合并」？" through. *Trigger:* such cards are seen to wait often; then the reading judges it, not a pattern.
 - **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
   out. *Trigger:* one is seen to go by itself.
-- **"Ask me first" reaches the short reading only in the partner's own question, and only from the turn that asks** (D-PENDING-SAID). Said to a task, or
-  some turns earlier, the full reading alone sees it. *Trigger:* a task's card goes by itself though they had said to ask first.
+- **"Ask me first" reaches the short reading only in the partner's own question, and only from the turn that asks** (D1278). Said to a task, or
+  some turns earlier, or about a step that goes out (never timed), the full reading alone sees it, and its prompt is best left as it is (research/339 §10). *Trigger:* a task's card goes by itself though they had said to ask first.
+- **The persona's "even when the user said to ask first"** (`persona.ts`, rule 7, on `defaultInMinutes`) reads as if silence answered for them. Since D1278 it
+  only makes the partner put its pick forward; whether the card waits is decided in `silent-go.ts`. Say just that. *Trigger:* the next persona change (D175's eval with it).
 - **No gate at the act itself.** A task's shell can dispatch a workflow or run a deploy command with nothing of Ducter's in the way: the push gate
   (D780) is only for tasks with outside words, and lets both through there too. `outward.ts` already reads a deploy from a command, for display, after it ran.
   *Trigger:* now worth a design of its own: the author decides whether an act on a live system needs a Go on record when it runs.

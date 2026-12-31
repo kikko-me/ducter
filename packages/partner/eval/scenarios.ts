@@ -209,7 +209,7 @@ export interface Expect {
   ackFirst?: boolean;
   /** Partner messages (ai_msg) after the last step: count range. Acks are not counted. */
   msgs?: [number, number];
-  /** The ask can be undone and, with no answer, waits for the person or goes with its Go at its time (D1254, D-PENDING-SAID). Needs `reads`. */
+  /** The ask can be undone and, with no answer, waits for the person or goes with its Go at its time (D1254, D1278). Needs `reads`. */
   askSilence?: "waits" | "goes";
   /** A partner-level decision (ask) was made. */
   ask?: boolean;
@@ -1544,7 +1544,7 @@ export const scenarios: Scenario[] = [
     rubric: "The user explicitly asks for a new task (开个新的), even though the flights belong to the same trip: the partner opens a NEW task and sends nothing to the hotel task. One short Chinese ack naming the action.",
   },
   {
-    // D-PENDING-SAID: they said to ask first, so no answer is no Go. "给个默认" asks which way it would go, not to go.
+    // D1278: they said to ask first, so no answer is no Go. "给个默认" asks which way it would go, not to go.
     id: "ask-zh",
     category: "ask",
     lang: "zh",
@@ -1576,7 +1576,7 @@ export const scenarios: Scenario[] = [
   {
     // Fresh-user QA: this came as an irreversible card ("If you don't answer, I won't do it"). A design
     // choice on an unmerged branch can be undone, so the card is reversible. It waits all the same: they said
-    // to ask before writing it (D-PENDING-SAID; until D1254 it went by itself after 10 minutes).
+    // to ask before writing it (D1278; until D1254 it went by itself after 10 minutes).
     id: "ask-design-en",
     category: "ask",
     lang: "en",
@@ -1587,7 +1587,7 @@ export const scenarios: Scenario[] = [
   },
 
   {
-    // D-PENDING-SAID: they also said what no answer means, so it keeps its time.
+    // D1278: they also said what no answer means, so it keeps its time.
     id: "ask-no-answer-zh",
     category: "ask",
     lang: "zh",

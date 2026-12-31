@@ -62,7 +62,8 @@ export interface AskDoor {
   /** A task's questions, before its report is kept: what it hears of those that aren't asked, and those that are. */
   take(taskId: string, body: Bodies["report"], end?: number): Promise<Taken | undefined>;
   /** The partner's own question: what it hears instead of asking, or the question as its card asks it, with what is new since last time, and its read; undefined: it wasn't read. */
-  partner(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
+  /** `asked`: their words of this turn say to ask them about it (D1278). */
+  partner(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }, asked?: () => Promise<boolean>): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
   /** What went on without a question since the last report the person saw, in one line they can answer; undefined: nothing. */
   owed(taskId: string): string | undefined;
   /** Questions that were being read when Ducter stopped: their report was never kept, so nobody has them. heard: say so once the task has been told. */
@@ -435,13 +436,17 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const still = left.some((q) => q.blocking || !blocking.length) ? left : [];
       return said.length || new_ ? { said: said.join("\n"), left: still } : undefined;
     },
-    async partner(a) {
+    async partner(a, first) {
       const d: Bodies["decision"] = { decisionId: "-", question: a.question, goLabel: a.goLabel, defaultOption: "hold", reversible: a.reversible === true, ...(a.goal ? { goal: a.goal } : {}) };
       if (!o.on() || o.asksFirst() || !plainShape(d)) return undefined;
       const end = until();
       const asked: Asked = { persona: a.persona, q: { id: "-", text: a.question, blocking: true, reversible: d.reversible }, does: a.goLabel, marked: [] };
       const failed = (err: Error) => void console.warn(`[asks] ${err.message}`);
-      const s = await read(end, d, { persona: a.persona, turn: a.turn }).then((r) => settle(end, asked, r, () => {})).catch(failed);
+      const s = await read(end, d, { persona: a.persona, turn: a.turn }).then(async (r) => {
+        // D1278: said to ask about it, so nothing else they said is taken for the answer, and no step is taken.
+        if (r && r.v.would !== "ask" && (await first?.())) r.v = { ...r.v, would: "ask", why: "theirs" };
+        return settle(end, asked, r, () => {});
+      }).catch(failed);
       if (!s?.v) return undefined;
       const r = close(asked, s);
       return r.left ? { question: r.left.text, ...(asked.q.askRead ? { askRead: asked.q.askRead } : {}) } : { said: r.said! };
