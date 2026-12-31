@@ -4002,7 +4002,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const why = r.reason === "unavailable" ? "away" : (r.why ?? (/\boff\b/i.test(r.message ?? "") ? "off" : /installed/i.test(r.message ?? "") ? "missing" : "signed_out"));
     if (why === "missing") return UNAVAILABLE;
     const relyOn = "Only if the user is asking about, or counting on, something they told you before (\"我之前说过的…\", \"as I told you\", the usual way, a person or decision from earlier), don't act as if you forgot:";
-    const rest = "then ask for what you need in the same short message. Otherwise carry on as usual and say nothing about memory. Never error text, codes or commands, and never say you searched.";
+    const rest = "then ask for what you need in the same short message. Otherwise carry on as usual and say nothing about memory. Never error text, codes or commands, and never say you searched. You couldn't look, so whatever the other searches find, you don't know that there is no record: never say there is none, nor in a task's facts.";
     if (why === "off")
       return `Their long-term memory is switched off (their own choice, in Settings › Memory), so what they told you before can't be looked up. ${relyOn} say in a few words that memory is off right now so you can't look back (e.g. "记忆现在关着，我翻不到之前的。"), ${rest} Never say anything is broken.`;
     if (why === "signed_out")
