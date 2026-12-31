@@ -1,5 +1,6 @@
-// D1259 (design/tasks-page.md §6): a name they have seen stays. Only one that says nothing is replaced: a bare number, a
-// repository, the same as another open thing's (the newer of the two), or a whole instruction no row has room for. Once, and never again; with nothing
+// D1259 (design/tasks-page.md §6): a name they have seen stays. Only one that says nothing is replaced: a bare number or
+// a repository, with at most a verb beside it. Two alike and a whole instruction stay too, until the names given to such
+// are measured on a real board (D1287). Once, and never again; with nothing
 // better to say it stays as it is, and is looked at again when the work has said more. The new one comes from the
 // person's own sentence, or from what the work changes where Ducter opened it. The old one is kept: Find answers to it.
 import type { ThingView } from "@ducter/protocol";
@@ -76,17 +77,13 @@ export interface ThingNames {
 }
 
 const SETTLE_MS = 2_000;
-/** A task that came with no name gets one from its title by itself (task-names.ts): this long it is left to. */
-const OWN_NAME_MS = 10 * 60_000;
 export function createThingNames(o: {
   log: LogStore;
   /** What is known of a thing's own task; undefined: its name is the person's, or it was given one already. */
   work: (taskId: string) => (ThingWork & { name: string; project?: string }) | undefined;
   ask?: NameAsk;
   settleMs?: number;
-  now?: () => number;
 }): ThingNames {
-  const now = o.now ?? Date.now;
   let ask = o.ask;
   let list: readonly ThingView[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -96,17 +93,14 @@ export function createThingNames(o: {
   const tried = new Map<string, string>();
 
   const due = () => {
-    const seen: string[] = [];
     const out: { view: ThingView; work: ThingWork & { name: string } }[] = [];
     for (const t of [...list].sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {
-      // One that is done takes nobody's name: the one still under way keeps what they have seen. Done today, it is still read: only a name that says nothing is replaced.
-      const over = t.state === "done";
-      if (over && !t.doneToday) continue;
-      const double = !over && seen.some((n) => sameName(n, t.name));
-      if (!over) seen.push(t.name);
+      // Done today, it is still read; before that, left.
+      if (t.state === "done" && !t.doneToday) continue;
       if (t.auto || !t.main) continue;
       const w = o.work(t.main);
-      if (!w || !(double || saysNothing(t.name, w.project) || (!over && nameWidth(t.name) > TASK_NAME_MAX && now() - Date.parse(t.askedAt) >= OWN_NAME_MS))) continue;
+      // Two alike, and one no row has room for, are left (D1287).
+      if (!w || !saysNothing(t.name, w.project)) continue;
       if (tried.get(t.main) !== JSON.stringify([w.title, w.said, w.does])) out.push({ view: t, work: w });
     }
     return out;

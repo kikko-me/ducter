@@ -593,28 +593,37 @@ describe("D1259: what the home sends", () => {
 });
 
 describe("D1259: over the socket", () => {
-  test("a thing whose task checks other work still gets a short name, once, with the old one kept", async () => {
+  test("a thing whose task checks other work is still named where its name is a bare number, once, with the old one kept and no row moved", async () => {
     const t = tempDir();
     const clock = new FakeClock(T0);
     let asked = 0;
-    const long = "Compare the shop's new page with the old one and say what went missing";
+    const bare = "Review #12";
     const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5, clock, things: { names: async () => (asked++, JSON.stringify({ rows: { r: "What went missing" } })), settleMs: 0 } });
     stops.push(t.cleanup, () => core.stop());
     const x = writes(core.log as SqliteLog, clock);
     const work = (id: string) => core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_state", body: { taskId: id, attention: "working", residency: "hot" } as never });
     x.open("site", { title: "Redo the first page" }), work("site");
     core.log.append({ stream: "task:site", origin: "partner", kind: "task_named", body: { taskId: "site", name: "First page", by: "ducter" } as never });
-    x.open("r", { title: long, checks: ["site", "review"] }), work("r");
+    clock.advance(60_000);
+    x.open("r", { title: bare, checks: ["site", "review"] }), work("r");
+    clock.advance(60_000);
+    x.open("later", { title: "Visa papers" }), work("later");
     x.read("r", false, "user"); // its own card, and its row wears the work's name
     const card = () => core.tasks.onHand().things!.list.find((v) => v.id === "r")!;
-    expect(card().name).toBe(long);
+    const rows = () => {
+      const o = core.tasks.onHand();
+      return [o.tasks.map((c) => [c.taskId, c.updatedAt]), o.things!.list.map((v) => v.id)];
+    };
+    const before = rows();
+    expect(card().name).toBe(bare);
     clock.advance(11 * 60_000);
-    for (let i = 0; i < 20 && card().name === long; i++) await Bun.sleep(5);
-    expect(card()).toMatchObject({ name: "What went missing", was: [long] });
+    for (let i = 0; i < 100 && card().name === bare; i++) await Bun.sleep(5);
+    expect(card()).toMatchObject({ name: "What went missing", was: [bare] });
     await Bun.sleep(20);
     card();
     await Bun.sleep(20);
     expect(asked).toBe(1);
+    expect(rows()).toEqual(before);
   });
   test("put on its own and back; a look that ends when its device goes; who did it is the person", async () => {
     const t = tempDir();
