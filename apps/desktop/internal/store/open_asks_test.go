@@ -68,3 +68,26 @@ func TestOpenDecisionsDropsADueOffer(t *testing.T) {
 		t.Fatalf("open decisions %#v", open)
 	}
 }
+
+// D1292: a question set aside with its task is held and shown nowhere, never as answered; and one this
+// window closed only because the home once left it out is open again when the home lists it.
+func TestAsksSetAsideAndLostAskBack(t *testing.T) {
+	s := New()
+	s.Decisions["d_put"] = &DecisionState{Decision: protocol.Decision{DecisionID: "d_put", TaskID: "t_unknown", Question: "Merge it?", DefaultOption: "hold"}, Seq: 1}
+	s.reconcileAsks(&protocol.OpenAsks{IDs: []string{"d_put"}, AsOf: 2, Aside: []string{"d_put"}})
+	if n := len(s.OpenDecisions()); n != 0 || s.Decisions["d_put"].Resolved != nil {
+		t.Fatalf("aside: %d open, resolved %v", n, s.Decisions["d_put"].Resolved)
+	}
+	s.reconcileAsks(&protocol.OpenAsks{IDs: []string{"d_put"}, AsOf: 3})
+	if n := len(s.OpenDecisions()); n != 1 {
+		t.Fatalf("its task is back: %d open, want 1", n)
+	}
+	s.reconcileAsks(&protocol.OpenAsks{AsOf: 4})
+	if n := len(s.OpenDecisions()); n != 0 {
+		t.Fatalf("closed at the home: %d open", n)
+	}
+	s.reconcileAsks(&protocol.OpenAsks{IDs: []string{"d_put"}, AsOf: 5})
+	if n := len(s.OpenDecisions()); n != 1 {
+		t.Fatalf("listed again: %d open, want 1", n)
+	}
+}
