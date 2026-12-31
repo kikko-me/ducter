@@ -1,10 +1,10 @@
 {
-  "file": "2026-12-31-haiku-how-it-starts-3.md",
+  "file": "2026-12-31-haiku-how-it-starts-4.md",
   "date": "2026-12-31",
   "harness": "claude-code",
   "model": "haiku",
-  "pass": "382/454",
-  "against": "2026-12-31-haiku-how-it-starts-2.md",
+  "pass": "386/454",
+  "against": "2026-12-31-haiku-how-it-starts-3.md",
   "persona": "5f72013abedeedd4",
-  "tools": "ed722ca8e9f341a8"
+  "tools": "8e47bb5172cd2277"
 }
