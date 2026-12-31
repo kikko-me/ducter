@@ -358,6 +358,8 @@ starts with that +: nothing to turn on.
 - **Picking.** Changes and, on the web, a file's own view. Mouse: the line's number or its +; drag
   for a range. Keyboard: arrows move, Return quotes the line, ⇧ grows it, Esc lets go. Phone: a tap
   on a line, then another line to stretch it. A range stays on one side: the old lines or the new.
+- **Through a whole change** the arrows go from file to file, and the notes are sent from the page itself (D1285,
+  `workbench.md`, "Notes and keys").
 - **The note** opens under the lines; the chip in the task's composer holds the file, the lines and
   the note. Pressing the chip goes back to the lines. Up to 8 together, over any files.
 - **Anchored on the code, not the number.** While the task works, each quote is placed again

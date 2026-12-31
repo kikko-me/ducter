@@ -263,13 +263,184 @@ func TestStuckMergeOffersTheWayOn(t *testing.T) {
 		if hasText(tt, app.L.T("result.merge", "main")) {
 			t.Errorf("%s: Merge is offered and can't go through", lang)
 		}
-		if n := strings.Count(texts(tt), app.L.Stuck(r)); app.L.Stuck(r) == "" || n != 1 {
+		if n := strings.Count(texts(tt), app.L.Stuck(r)); app.L.Stuck(r) == "" || n != 2 { // by each of its two buttons: the result's, and the end of the page's
 			t.Errorf("%s: what is in the way is said %d times: %q", lang, n, texts(tt))
 		}
 		if way := app.L.RefusalWays(r); len(way) != 1 || !hasText(tt, way[0].Label) {
 			t.Errorf("%s: no way on", lang)
 		}
 		saidShot(t, tt, fmt.Sprintf("changes-%s-6-stuck", lang))
+	}
+}
+
+// D1285: the whole change by keyboard: a removed line too, from file to file, a
+// closed one stopped at by its name, a note and back to its line, and sent.
+func TestChangesByKeyboard(t *testing.T) {
+	ch, patch := changesFixture()
+	app, tt, step, _ := changesBench(t, i18n.ZH, false, ch, patch)
+	b := app.benchOf("t_tea")
+	k := &b.page.keys
+	k.start = true
+	step()
+	if k.here != (changesHere{id: "src/api/trash.ts", row: -1}) || !tt.Focused("src/api/trash.ts") {
+		t.Fatalf("opened by a press, the keyboard is at %+v", k.here)
+	}
+	press := func(mods ui.Modifiers, key ui.Key) {
+		t.Helper()
+		tt.Key(mods, key)
+		step()
+		step()
+	}
+	line := func() string {
+		d := b.page.files[k.here.id]
+		if k.here.row < 0 || d == nil {
+			return "name:" + k.here.id
+		}
+		r := d.pieces[k.here.piece].rows[k.here.row]
+		return r.K + ":" + strings.TrimSpace(r.Text)
+	}
+	want := func(what, is string) {
+		t.Helper()
+		if line() != is {
+			t.Fatalf("%s: at %q, want %q", what, line(), is)
+		}
+	}
+	press(0, ui.KeyDown)
+	want("into the file", "ctx:/** Moves a note to the trash. */")
+	for range 3 {
+		press(0, ui.KeyDown)
+	}
+	want("a removed line", "del:await this.notes.remove(id);")
+	tt.SetScale(2)
+	saidShot(t, tt, "keys-1-line")
+	press(0, ui.KeyEnter)
+	tt.Type("为什么不真的删？")
+	step()
+	saidShot(t, tt, "keys-2-writing")
+	press(0, ui.KeyEnter)
+	qs := app.lineQuotesOf("t_tea")
+	if len(qs) != 1 || qs[0].Lines.Side != "old" || qs[0].Lines.From != 15 || qs[0].Note != "为什么不真的删？" {
+		t.Fatalf("the note: %+v", qs[0])
+	}
+	press(0, ui.KeyDown)
+	want("on from the note's line", "add:if (!note) return undefined;")
+	press(ui.Shift, ui.KeyDown)
+	press(0, ui.KeyEnter)
+	press(0, ui.KeyEscape)
+	if qs = app.lineQuotesOf("t_tea"); len(qs) != 2 || qs[1].Lines.From != 15 || qs[1].Lines.To != 16 || app.Route != RouteTask {
+		t.Fatalf("two lines, and Esc closes the note only: %+v route %v", qs[len(qs)-1], app.Route)
+	}
+	at := line()
+	press(0, ui.KeyP)
+	want("P with nothing before it", at)
+	press(0, ui.KeyN)
+	want("N", "del:oldRow(1);")
+	press(0, ui.KeyUp)
+	want("over its first line", "ctx:}")
+	if k.here.id != "src/api/trash.ts" {
+		t.Fatalf("the file before: %+v", k.here)
+	}
+	// To the end, by files: closed ones and groups by their names.
+	var names []string
+	for range 20 {
+		was := k.here.id
+		press(0, ui.KeyN)
+		if k.here.id == was {
+			break
+		}
+		names = append(names, k.here.id)
+	}
+	if len(names) < 6 || !slices.Contains(names, "src/old/confirm.ts") || !strings.HasPrefix(names[len(names)-1], "made:") {
+		t.Errorf("N went by %v", names)
+	}
+	want("a group", "name:"+names[len(names)-1])
+	saidShot(t, tt, "keys-3b-name")
+	if !tt.Focused("bun.lock") {
+		t.Error("the group's name has no keyboard")
+	}
+	b.page.scroll.Y = b.page.scroll.MaxY
+	step()
+	saidShot(t, tt, "keys-3-end")
+	if !hasText(tt, app.L.T("lines.send.n", 2)) {
+		t.Errorf("no way to send at the end: %q", texts(tt))
+	}
+	press(ui.Cmd, ui.KeyEnter)
+	if len(app.lineQuotesOf("t_tea")) != 0 {
+		t.Error("not sent")
+	}
+	step()
+	saidShot(t, tt, "keys-4-sent")
+}
+
+// D1285: Merge never comes up where Send was pressed: not while the notes are on
+// their way, nor after they were refused, whichever way they went. It is back
+// once the task has worked on them.
+func TestSendTwiceNeverMerges(t *testing.T) {
+	for _, way := range []string{"end", "keys", "box"} {
+		ch, patch := changesFixture()
+		app, tt, step, _ := changesBench(t, i18n.EN, false, ch, patch)
+		var out []any
+		send := app.Send
+		app.Send = func(m any) error { out = append(out, m); return send(m) }
+		merged := func() bool {
+			for _, m := range out {
+				if x, ok := m.(protocol.TaskAction); ok && (x.Action == "merge" || x.Action == "open_pr") {
+					return true
+				}
+			}
+			return false
+		}
+		task, b := app.S.Task("t_tea"), app.benchOf("t_tea")
+		end := func() {
+			b.page.scroll.Y = b.page.scroll.MaxY
+			step()
+			b.page.scroll.Y = b.page.scroll.MaxY
+			step()
+		}
+		merges := func() int { return strings.Count(texts(tt), app.L.T("result.merge", "main")) }
+		end()
+		all := merges()
+		app.setLineQuotes("t_tea", []*lineDraft{{LineQuote: protocol.LineQuote{ID: "a", Lines: protocol.QuoteLines{Path: "src/api/trash.ts", Side: "new", From: 15, To: 15}, Part: "x", Note: "why?"}}})
+		end()
+		at, ok := tt.Access(app.L.T("lines.send.one", 1))
+		if !ok {
+			t.Fatalf("%s: no Send at the end: %q", way, texts(tt))
+		}
+		x, y := at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2
+		switch way {
+		case "end":
+			tt.ClickAt(x, y)
+		case "keys":
+			b.page.keys.here, b.page.keys.grab = changesHere{id: "made:lock", row: -1}, true
+			step()
+			tt.Key(ui.Cmd, ui.KeyEnter)
+		case "box":
+			app.SendToTaskMode("t_tea", "and this", "")
+		}
+		tt.Frame()
+		if len(app.lineQuotesOf("t_tea")) != 0 {
+			t.Fatalf("%s: not sent", way)
+		}
+		for range 3 { // the same place again, at once and as the page settles
+			tt.ClickAt(x, y)
+			tt.Advance(100 * time.Millisecond)
+			tt.Frame()
+		}
+		if merged() || merges() >= all {
+			t.Errorf("%s: the second press merges, or could", way)
+		}
+		for i := range task.Sends {
+			task.Sends[i].Failed = "no"
+		}
+		end()
+		if merges() >= all {
+			t.Errorf("%s: refused, and the old work is offered at the end", way)
+		}
+		app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{(&ascFixture{app: app, n: 9000}).at(time.Minute, protocol.TaskStream("t_tea"), protocol.OriginUser, protocol.KindTaskEvent, protocol.TaskEvent{TaskID: "t_tea", Role: "assistant", Text: "Fixed."})}})
+		end()
+		if merges() != all {
+			t.Errorf("%s: it answered, and Merge isn't back: %d, had %d", way, merges(), all)
+		}
 	}
 }
 

@@ -3,6 +3,7 @@ package views
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,5 +222,37 @@ func TestDrafts378Caps(t *testing.T) {
 	}
 	if _, ok := c.Tasks["aA"]; ok {
 		t.Errorf("the oldest task's words were kept past the cap")
+	}
+}
+
+// D1285: a note on a line of code survives a restart and a switch of task, and
+// once sent never comes back; what looks like a key is not written down.
+func TestDraftsKeepLineNotes(t *testing.T) {
+	dir := t.TempDir()
+	app, now := draftsApp(t, dir)
+	app.keepDraftsFrame(nil)
+	q := func(id, path, part, note string) *lineDraft {
+		return &lineDraft{LineQuote: protocol.LineQuote{ID: id, Lines: protocol.QuoteLines{Path: path, Side: "new", From: 5, To: 6}, Part: part, Note: note}}
+	}
+	app.setLineQuotes("t1", []*lineDraft{q("a", "src/a.ts", "const KEEP = 30;", "30 小时？")})
+	app.setLineQuotes("t2", []*lineDraft{q("b", "src/b.ts", "x()", ""), q("c", "src/b.ts", "token = \"ghp_"+strings.Repeat("a1B2", 9)+"\"", "")})
+	app.keepDraftsFrame(nil)
+	*now = now.Add(draftsWait)
+	app.keepDraftsFrame(nil)
+
+	back, _ := draftsApp(t, dir)
+	back.RestoreDrafts()
+	if got := back.lineQuotesOf("t1"); len(got) != 1 || got[0].Note != "30 小时？" || got[0].Lines.To != 6 {
+		t.Fatalf("after a restart: %+v", got)
+	}
+	if got := back.lineQuotesOf("t2"); len(got) != 1 || got[0].ID != "b" {
+		t.Fatalf("a key was written down: %+v", got)
+	}
+	back.takeLineQuotes("t1")
+	back.keepDraftsFrame(nil) // at once
+	third, _ := draftsApp(t, dir)
+	third.RestoreDrafts()
+	if got := third.lineQuotesOf("t1"); len(got) != 0 {
+		t.Fatalf("sent, it came back: %+v", got)
 	}
 }
