@@ -32,7 +32,7 @@ One cause: belonging was guessed from recency.
 | 8 | how a phone call went, with no known call | the latest call | an outcome written on another call | the only open one, else it says which are open |
 | 9 | the lines of a many-things message; an app's ask | the last of the turn's messages | lines under the wrong one | the message the lines were copied from |
 | 10 | a correction by a tap | any recent "that's wrong" | could correct another memory | this turn's tap |
-| 11 | the messages a task is given as its words | all the turn's messages | another matter's words given as its own | the messages its own lines were copied from; all, when nothing says |
+| 11 | the messages a task is given as its words | all the turn's messages | another matter's words given as its own | the messages the call names (§7) |
 
 Kept, as they attach nothing: the order of lists; the computer a new folder is offered on first (shown,
 one tap to change); a project's New task taking the branch and agent used there last.
@@ -57,9 +57,15 @@ words that name the folder; code checks they are really there. Anything else is 
 | Openings | Reads | Wrong folder | None where one was named |
 |---|---|---|---|
 | 51 made up (zh and en, developer and consumer, two matters interleaved) | 153 | 0 | 0 |
-| 32 real ones, clipped, on that home's 10 folders | 96 | 0 | 54 |
+| 32 real ones, clipped, on that home's 10 folders | 96 | 4, see below | 55 |
+| The same 32 with the second wording (computers, quoted words) | 96 | 3, see below | 57 |
+| 16 made up: a computer named, only talked about, a folder only quoted | 48 | 0 | 0 |
 
-Half answered within 3.4 s. Nearly all of the 54 are titles from to-do lists that name no folder.
+**What they get in all, on the 96:** the folder they picked, or rightly none, without a tap in 89; with one tap on the offered folder
+in 7; a wrong one in none. 60 of the 89 are to-dos of a GitHub repository, which start in that repository by the to-do's
+record, with no read: every wrong read and 50 of the 57 "none" are among those, so no read is made there. (An earlier count of the first run said 0 wrong; it had taken those four for right.)
+
+Half answered within 3.4 s. Nearly all of the 57 are titles from to-do lists that name no folder.
 The research opening of section 1 reads as product B, 6 of 6. A first wording took "install or update X on a computer"
 for work in X's repository, 14 of 64; using a finished program isn't work on its files.
 
@@ -85,6 +91,25 @@ The second is cheaper, and code can hold it: the message names its ask, code sen
   when several arrive at once, which is section 5.
 - **An asked question or a stand-in's answer:** reads the task's goal and own words, never the latest message.
 
+## 7. Several messages in one turn, after
+
+The first version gave a task the messages its lines were copied from and, when nothing said, all of them. An independent check found
+4 of 6 such tasks on Haiku holding another matter's words. Now the call names them (design/context.md). 22 made-up turns,
+12 with two things and 10 with three (new ones, words for running tasks, a task's news beside a message, one ask about two tasks
+beside something else; zh and en), each run twice, every run graded by itself:
+
+| | Haiku | Opus |
+|---|---|---|
+| Runs | 44 | 44 |
+| Tasks opened or messaged | 71 | 78 |
+| Holding another matter's words | 0 | 0 |
+| Calls that came back for not naming one | 1 | 0 |
+| Messages about two asks | 0 | 0 |
+| Told the same thing twice | 0 of 150 answers | 0 of 152 answers |
+
+Before the last fixes a thing was acknowledged twice in 7 of 52 on Haiku and 31 of 61 on Opus: Opus calls first and writes its
+line after, by which time code had said one of its own.
+
 ## Implications for Ducter
 
 - Record what started a thing when it starts; one reader; "no record" is an answer and shows nothing.
@@ -92,5 +117,5 @@ The second is cheaper, and code can hold it: the message names its ask, code sen
 - Where a wrong attachment reaches other people or states a fact about the world, refusing beats guessing.
 
 **Summary.** Eleven places attached things by recency. Each now reads a record or says nothing. On 14 days
-of real openings the origin is right or absent, never wrong, and the folder read chose no wrong folder in
-249 tries.
+of real openings the origin is right or absent, never wrong, no opening got a wrong folder, and in 88 runs of turns with several
+things no task got another matter's words.
