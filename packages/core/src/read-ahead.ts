@@ -5,6 +5,7 @@
 // home standing still. The same file in one go is seconds, and then everything the start reads is in memory.
 import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { totalmem } from "node:os";
+import { meminfo, memoryLimit } from "../../protocol/src/resources.ts";
 
 /** Never more than this, and never more than half of what is free: the newest part of a larger file, which starts read most. */
 export const AHEAD_MAX = 1024 * 1024 * 1024;
@@ -39,13 +40,16 @@ export function readAhead(io: AheadIo): { bytes: number; ms: number } {
   return { bytes, ms: io.now() - t0 };
 }
 
-function freeBytes(): number {
+const text = (path: string): string | undefined => {
   try {
-    const kb = /^MemAvailable:\s+(\d+) kB/m.exec(readFileSync("/proc/meminfo", "utf8"))?.[1];
-    if (kb) return Number(kb) * 1024;
-  } catch {}
-  return totalmem() / 4;
-}
+    return readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+};
+/** All the memory this process may use, a container's own limit counted. */
+export const memoryHere = (): number => (process.platform === "linux" ? memoryLimit(text, totalmem()) : totalmem());
+const freeBytes = (): number => Math.min(meminfo(text("/proc/meminfo"), "MemAvailable") ?? totalmem() / 4, memoryHere());
 
 /** The same for a file on this disk; a file that isn't there, or can't be read, is the opener's to say. */
 export function readAheadFile(path: string): { bytes: number; ms: number } {

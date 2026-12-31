@@ -89,6 +89,13 @@ export function ownCgroup(text: string | undefined): string | undefined {
   return m ? `/sys/fs/cgroup${m[1] === "/" ? "" : m[1]}` : undefined;
 }
 
+/** Linux: the memory this process may use in all: the container's own limit when it has one, else the computer's. */
+export function memoryLimit(read: (path: string) => string | undefined, total: number): number {
+  const cg = ownCgroup(read("/proc/self/cgroup"));
+  const max = cg ? Number(read(`${cg}/memory.max`)?.trim()) : NaN; // "max": no limit
+  return Number.isFinite(max) && max > 0 ? Math.min(max, total) : total;
+}
+
 /** cgroup v2 memory.events: how many programs the kernel stopped for memory in it so far. */
 export function oomKills(text: string | undefined): number | undefined {
   const m = text ? /^oom_kill\s+(\d+)/m.exec(text) : null;

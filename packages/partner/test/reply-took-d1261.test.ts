@@ -16,6 +16,11 @@ test("the parts of one reply add up to the wait, in order, with no word of their
   const fc = fakeCore(clock, dir);
   const fr = fakeRunner(async (_i, s) => {
     clock.advance(9_000); // the model thinks
+    s.emit({ role: "tool", tool: { name: "log_read", input: {} } });
+    await new Promise((r) => setImmediate(r));
+    clock.advance(4_000); // a tool of its works
+    s.emit({ role: "tool", tool: { name: "log_read", output: "x", ok: true } });
+    await new Promise((r) => setImmediate(r));
     s.say("好。");
     await new Promise((r) => setImmediate(r)); // it is heard before the rest comes
     clock.advance(1_000); // and says the rest
@@ -32,19 +37,19 @@ test("the parts of one reply add up to the wait, in order, with no word of their
     partner.onTrigger(said);
     await partner.idle();
     const used = fc.events.map((e) => e.body as Bodies["partner_session"]).find((b) => b.event === "turn_used")!;
-    expect(used.took).toEqual({ read: 2_000, behind: 3_000, ready: 0, first: 9_000, rest: 1_000 });
+    expect(used.took).toEqual({ read: 2_000, behind: 3_000, ready: 0, first: 9_000, rest: 5_000, tools: 4_000 });
     const line = lines.filter((l) => l.includes("a reply took"));
-    expect(line).toEqual(["[partner] a reply took 15.0 s: Claude Code 10.0 s (first sign after 9.0 s), Ducter 5.0 s (2.0 s seeing whether it was for a task, 3.0 s behind the turn before it)"]);
+    expect(line).toEqual(["[partner] a reply took 19.0 s: Claude Code 14.0 s (first sign after 9.0 s, 4.0 s looking things up), Ducter 5.0 s (2.0 s seeing whether it was for a task, 3.0 s behind the turn before it)"]);
     // A turn no message of theirs waits for says nothing.
     lines.length = 0;
     partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "system", kind: "report", body: { taskId: "t", state: "done", summary: "x", evidence: [], questions: [] } as never }));
     await partner.idle();
     expect(lines.filter((l) => l.includes("a reply took"))).toEqual([]);
     const r = usageReport(fc.events, { now: clock.now(), days: 1, tzOffsetMin: 0 });
-    expect(r.replies).toMatchObject({ n: 1, half: 15_000, most: 15_000 });
+    expect(r.replies).toMatchObject({ n: 1, half: 19_000, most: 19_000 });
     for (const lang of ["en", "zh"] as const) {
       const out = usageLines(translator(lang), r).join("\n");
-      expect(out).toContain("15.0");
+      expect(out).toContain("19.0");
       expect(out).not.toContain("a private word");
       expect(out).not.toContain("{");
     }

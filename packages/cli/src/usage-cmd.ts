@@ -74,7 +74,7 @@ export function usageLines(t: T, r: UsageReport): string[] {
     const s = (ms: number) => (ms / 1000).toFixed(1);
     const p = r.replies.parts;
     out.push("", t("usage.replies", { n: r.replies.n, half: s(r.replies.half), most: s(r.replies.most) }));
-    out.push(`  ${t("usage.replies.parts", { ai: s(p.first + p.rest), first: s(p.first), read: s(p.read), behind: s(p.behind), ready: s(p.ready) })}`);
+    out.push(`  ${t("usage.replies.parts", { ai: s(p.first + p.rest), first: s(p.first), tools: s(p.tools ?? 0), read: s(p.read), behind: s(p.behind), ready: s(p.ready) })}`);
     for (const x of r.replies.last) out.push(`  ${t("usage.replies.one", { at: new Date(x.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), all: s(tookAll(x.took)), who: who(x.harness, x.model), ai: s(x.took.first + x.took.rest), own: s(x.took.read + x.took.behind + x.took.ready) })}`);
     out.push(`  ${t("usage.replies.way")}`);
   }

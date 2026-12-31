@@ -90,6 +90,7 @@ type ReplyTook struct {
 	Ready  int `json:"ready"`
 	First  int `json:"first"`
 	Rest   int `json:"rest"`
+	Tools  int `json:"tools,omitempty"`
 }
 
 // UsageReplies is how long the replies of those days took: half within Half, nine in ten within Most.

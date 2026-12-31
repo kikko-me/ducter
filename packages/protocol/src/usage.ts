@@ -94,12 +94,14 @@ export interface ReplyTook {
   first: number;
   /** The agent, from there to its last word. */
   rest: number;
+  /** Of `rest`: with a tool of its at work (reading, looking up, asking Ducter). What is left is the AI thinking and writing. */
+  tools?: number;
 }
 /** One line for the home's log, no words of theirs in it: `a reply took 14.2 s: Pi 13.9 s (first sign after 13.5 s), Ducter 0.3 s (…)`. */
 export function tookLine(t: ReplyTook, agent: string): string {
   const s = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   const own = [t.read >= 50 ? `${s(t.read)} seeing whether it was for a task` : "", t.behind >= 50 ? `${s(t.behind)} behind the turn before it` : "", t.ready >= 50 ? `${s(t.ready)} getting ready` : ""].filter(Boolean);
-  return `a reply took ${s(tookAll(t))}: ${agent} ${s(t.first + t.rest)} (first sign after ${s(t.first)}), Ducter ${s(t.read + t.behind + t.ready)}${own.length ? ` (${own.join(", ")})` : ""}`;
+  return `a reply took ${s(tookAll(t))}: ${agent} ${s(t.first + t.rest)} (first sign after ${s(t.first)}${(t.tools ?? 0) >= 50 ? `, ${s(t.tools!)} looking things up` : ""}), Ducter ${s(t.read + t.behind + t.ready)}${own.length ? ` (${own.join(", ")})` : ""}`;
 }
 export const tookAll = (t: ReplyTook) => t.read + t.behind + t.ready + t.first + t.rest;
 
@@ -144,8 +146,8 @@ export interface UsageReport {
 function repliesOf(all: UsageReplies["last"]): UsageReplies {
   const by = all.map((r) => tookAll(r.took)).sort((a, b) => a - b);
   const at = (p: number) => by[Math.min(by.length - 1, Math.floor(p * by.length))]!;
-  const mean = (k: keyof ReplyTook) => Math.round(all.reduce((n, r) => n + r.took[k], 0) / all.length);
-  return { n: all.length, half: at(0.5), most: at(0.9), parts: { read: mean("read"), behind: mean("behind"), ready: mean("ready"), first: mean("first"), rest: mean("rest") }, last: all.slice(-5).reverse() };
+  const mean = (k: keyof ReplyTook) => Math.round(all.reduce((n, r) => n + (r.took[k] ?? 0), 0) / all.length);
+  return { n: all.length, half: at(0.5), most: at(0.9), parts: { read: mean("read"), behind: mean("behind"), ready: mean("ready"), first: mean("first"), rest: mean("rest"), tools: mean("tools") }, last: all.slice(-5).reverse() };
 }
 
 const zero = (): TokenSum => ({ input: 0, output: 0, cached: 0 });

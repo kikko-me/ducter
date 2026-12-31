@@ -303,6 +303,10 @@ interface TurnState {
   /** D1261: when this turn was taken up, and the first thing its agent wrote or did. */
   begunAt?: number;
   firstAt?: number;
+  /** D1261: the tools at work now, by name; since when one is; and the time with any, ms. */
+  toolsOpen?: Set<string>;
+  toolsSince?: number;
+  toolsMs?: number;
   /** D435: the limits the session said during the turn (Claude Code's rate_limit_event, Codex's rate limits). */
   limitsSeen?: HarnessEvent["limits"];
   /** D1224: anything at all came from the agent this turn, thinking included: it answered, however slowly. */
@@ -2450,6 +2454,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // context count: L0 + L1 + the seed), and `turn` carries the cache written too, so a cost
     // formula can be fitted offline.
     if (turn && !turn.firstAt && !ev.turnEnd && ((ev.role === "assistant" && ev.text) || ev.tool)) turn.firstAt = now();
+    if (turn && ev.tool) {
+      const open = (turn.toolsOpen ??= new Set());
+      if (ev.tool.output === undefined && ev.tool.ok === undefined) {
+        if (!open.size) turn.toolsSince = now();
+        open.add(ev.tool.name);
+      } else if (open.delete(ev.tool.name) && !open.size) turn.toolsMs = (turn.toolsMs ?? 0) + now() - turn.toolsSince!;
+    }
     const took = ev.turnEnd && turn ? tookOf(turn) : undefined;
     if (took) console.log(`[partner] ${tookLine(took, harnessName(liveHarness ?? partnerRun().harness))}`);
     if (ev.turnEnd && ev.usage?.turn && (ev.usage.turn.input > 0 || ev.usage.turn.output > 0)) {
@@ -3349,7 +3360,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const marks = [Date.parse(said.ts), read ? Date.parse(read.ts) : Date.parse(said.ts), t.begunAt, t.sentAt, t.firstAt ?? now(), now()];
     for (let i = 1; i < marks.length; i++) marks[i] = Math.max(marks[i]!, marks[i - 1]!);
     const [read_, behind, ready, first, rest] = marks.slice(1).map((m, i) => m - marks[i]!) as [number, number, number, number, number];
-    return { read: read_, behind, ready, first, rest };
+    return { read: read_, behind, ready, first, rest, ...(t.toolsMs ? { tools: Math.min(t.toolsMs, rest) } : {}) };
   }
 
   async function runTurn(batch: LogEvent[], behind: LogEvent[] = []): Promise<Unanswered | undefined> {

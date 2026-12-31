@@ -1,5 +1,7 @@
 // D1261: on a disk where every small read is a seek, the Log is read once in order before it is opened.
 import { expect, test } from "bun:test";
+import { memoryLimit } from "../../protocol/src/resources.ts";
+import { logCacheKb } from "../src/log.ts";
 import { AHEAD_MAX, readAhead } from "../src/read-ahead.ts";
 
 const MB = 1024 * 1024;
@@ -31,4 +33,13 @@ test("never more than half of what is free, nor 1 GB: the newest part of a large
   expect(readAhead(small).bytes).toBe(200 * MB);
   expect(small.reads.find(([, n]) => n > 4096)![0]).toBe(700 * MB);
   expect(readAhead(disk(4_400 * MB, 12)).bytes).toBe(AHEAD_MAX);
+});
+
+test("what the Log keeps in memory follows the memory there is, a container's own limit counted", () => {
+  const files = (max: string) => (p: string) => (p === "/proc/self/cgroup" ? "0::/\n" : p === "/sys/fs/cgroup/memory.max" ? max : undefined);
+  const GB = 1024 * MB;
+  expect(memoryLimit(files("1073741824\n"), 8 * GB)).toBe(GB);
+  expect(memoryLimit(files("max\n"), 8 * GB)).toBe(8 * GB);
+  expect(memoryLimit(() => undefined, 2 * GB)).toBe(2 * GB);
+  expect([GB / 8, GB, 2 * GB, 8 * GB, 64 * GB].map((m) => logCacheKb(m) / 1024)).toEqual([4, 16, 32, 64, 64]);
 });

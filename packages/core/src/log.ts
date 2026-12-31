@@ -4,6 +4,7 @@
 //
 // Migrations run on open, by PRAGMA user_version:
 //   1: the bigram index (back-filled from every indexed event) and the spine tables.
+import { memoryHere } from "./read-ahead.ts";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync } from "node:fs";
 import type { EventKind, LogEvent } from "@ducter/protocol";
@@ -131,9 +132,9 @@ export const watchReads: { fn?: (q: Parameters<LogStore["read"]>[0], got: LogEve
  * D1261: what the Log keeps of its own file in memory. SQLite's 2 MB held less than one turn reads (the last
  * lines of the conversation, one to a page, spread over the file), so every turn leaned on the system's file
  * cache. A backup on a NAS empties that, and each page then cost a seek with the whole home standing still.
- * A ceiling, filled as pages are read, not taken at the start.
+ * A ceiling, filled as pages are read, not taken at the start: a sixty-fourth of the memory there is, at most 64 MB.
  */
-export const LOG_CACHE_KB = 64 * 1024;
+export const logCacheKb = (memory: number) => Math.round(Math.min(64, Math.max(4, memory / 64 / 1024 / 1024)) * 1024);
 
 export function openLog(opts: { path: string; persona: string; clock?: Clock; /** D1242: a start goes on: what it reads whole is read once, until `started()`. */ starting?: boolean }): SqliteLog {
   const clock = opts.clock ?? realClock;
@@ -150,7 +151,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
   };
   if (opts.path !== ":memory:") ownerOnly();
   db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = ON;");
-  db.exec(`PRAGMA cache_size = -${LOG_CACHE_KB}`);
+  db.exec(`PRAGMA cache_size = -${logCacheKb(memoryHere())}`);
   db.exec(`
     CREATE TABLE IF NOT EXISTS events (
       seq INTEGER PRIMARY KEY,
