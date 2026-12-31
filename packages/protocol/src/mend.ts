@@ -119,4 +119,6 @@ export interface RepairReport {
   causes: Record<string, number>;
   /** D1279: times something kept for Tasks was old and made anew, by view, with what was missed the last time. */
   keptWrong?: { view: string; n: number; missed: string[]; at: string }[];
+  /** Times the person's older words couldn't be made shorter for the partner, why the last time, and how many lines were due then. */
+  wordsWhole?: { n: number; why: "call" | "answer"; lines: number; at: string };
 }
