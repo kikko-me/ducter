@@ -12,7 +12,7 @@ interface Go { d: Card; r: Answer; seq: number }
 
 export interface GoLastsDeps {
   log: Pick<LogStore, "read">;
-  tasks: { get(taskId: string): TaskCard | undefined };
+  tasks: { get(taskId: string): TaskCard | undefined; stoppedAt(taskId: string): number; wentOnAt(taskId: string): number };
   /** Every card, its answer, and where in the Log that answer is: what `decisions.ts` reads at its start anyway. */
   cards: ReadonlyMap<string, Card>;
   answers: ReadonlyMap<string, Answer>;
@@ -23,7 +23,7 @@ const ALL = Number.MAX_SAFE_INTEGER;
 /** The task is over: what it may do ends with it, also when it is taken up again. */
 const OVER = new Set(["done", "superseded", "dropped"]);
 const JOB: Record<GatedStep, string> = { branch_push: "push", pr_open: "pr", pr_ready: "ready" };
-interface Raw { effect?: unknown; what?: unknown; ref?: unknown; to?: unknown; stands?: unknown; endedByPerson?: unknown }
+interface Raw { effect?: unknown; what?: unknown; ref?: unknown; to?: unknown }
 
 export function createGoLasts(o: GoLastsDeps) {
   const newest = (taskId: string, fits: (d: Card) => boolean, upTo = ALL): Go | undefined => {
@@ -40,13 +40,14 @@ export function createGoLasts(o: GoLastsDeps) {
   const since = (taskId: string, seq: number) => o.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], fromSeq: seq + 1, limit: ALL, lines: true }).map((e) => e.body as Bodies["task_event"]);
 
   /** They said no since, took it back, stopped the task, or the task was over. */
-  const refused = (go: Go, lines = since(go.d.taskId!, go.seq)): boolean => {
+  const refused = (go: Go): boolean => {
     const taskId = go.d.taskId!;
     for (const d of o.cards.values()) {
       if (d.again === go.d.decisionId) return true;
       if (d.taskId === taskId && (o.answeredAt.get(d.decisionId) ?? 0) > go.seq && ((r) => r?.option === "hold" && r.by === "user")(o.answers.get(d.decisionId))) return true;
     }
-    if (lines.some((b) => ((raw) => raw?.stands === true || raw?.endedByPerson === true)(b.raw as Raw | undefined))) return true;
+    // D1229's one reading: a Stop or an end that stands since, or one they went on from since.
+    if (Math.max(o.tasks.stoppedAt(taskId), o.tasks.wentOnAt(taskId)) > go.seq) return true;
     return o.log.read({ stream: `task:${taskId}`, kinds: ["task_state"], fromSeq: go.seq + 1, limit: ALL }).some((e) => OVER.has((e.body as Bodies["task_state"]).attention));
   };
   /**
@@ -62,7 +63,7 @@ export function createGoLasts(o: GoLastsDeps) {
     const opens = o.log.read({ stream: `task:${taskId}`, kinds: ["task_open"], fromSeq: 0, limit: ALL }) as LogEvent<"task_open">[];
     const then = opens.findLast((e) => e.seq < go.seq);
     if (!then || where(then) !== where(opens.at(-1)!)) return true;
-    return refused(go, lines);
+    return refused(go);
   };
 
   return {
