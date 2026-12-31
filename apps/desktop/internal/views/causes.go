@@ -11,7 +11,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
 
-// D1279: what several waiting tasks wait for together, and how long one at work has been quiet: the web's
+// D1280: what several waiting tasks wait for together, and how long one at work has been quiet: the web's
 // CauseGroup and silentFor (apps/web/src/onhand.tsx), from what the home found in its records.
 
 // causeFrom is how many of a section's tasks make a shared cause.

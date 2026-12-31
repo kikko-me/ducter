@@ -1,4 +1,4 @@
-// D1279: what three or more tasks wait for is one group with what is being done about it; a task at work that has
+// D1280: what three or more tasks wait for is one group with what is being done about it; a task at work that has
 // been quiet for five minutes says so; Tasks opened is told once each time, and only to a home that keeps it.
 import { afterAll, expect, test } from "bun:test";
 import { A } from "../src/app.ts";

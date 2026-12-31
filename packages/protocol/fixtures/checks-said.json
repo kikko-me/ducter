@@ -1011,7 +1011,7 @@
     "en": "Some checks failed; waiting for #41",
     "zh": "检查没全过，等 #41"
    },
-   "why": "it waits for another pull request (D1279): somebody's work comes first",
+   "why": "it waits for another pull request (D1280): somebody's work comes first",
    "head": true
   }
  }

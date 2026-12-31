@@ -241,7 +241,7 @@ func (a *App) storyOf(task *store.Task) rowStory {
 		if w, ok := a.laterRow(task); ok {
 			return rowStory{words: w}
 		}
-		// D1279: what is left is theirs, though no question stands.
+		// D1280: what is left is theirs, though no question stands.
 		if t := task.TruthNow(); t != nil && t.Wait != nil && t.Wait.Yours != "" {
 			return rowStory{words: a.L.T("wait.yours", t.Wait.Yours)}
 		}
@@ -290,7 +290,7 @@ func (a *App) storyOf(task *store.Task) rowStory {
 				mark = "error"
 			} else if mark == "voice" {
 				if silent := a.silentFor(task); silent != "" {
-					return rowStory{words: silent} // D1279: its last words are old
+					return rowStory{words: silent} // D1280: its last words are old
 				}
 				mark = ""
 			}

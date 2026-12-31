@@ -32,7 +32,7 @@ func headChecks(task *store.Task) []string {
 // checksNext is what happens next about a pull request's failed checks: "on", a task that made it or took
 // it over is at work now (one opened to review or test it is looking, not mending; a role only read from
 // the titles proves neither); "again" or "look", what the home says goes on by itself; "after", its task waits for another pull request
-// (D1279), whose number comes with it; else "none".
+// (D1280), whose number comes with it; else "none".
 func (a *App) checksNext(pr string) (next, after string) {
 	next = "none"
 	if a.S.OnHand == nil {

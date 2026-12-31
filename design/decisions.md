@@ -8463,17 +8463,17 @@ cause said once in the data; one list at two widths beside the table (drawn, wai
 | D1276 (2) | **Esc only ever goes back**, on the web, the phone's keyboard and the Mac. **Pause is ⌘. and the button.** | D210 had Esc pause a task at work on the second press, so the same key left one page and stopped the work on another. A key that sometimes stops work can't be trusted. ⌘. has meant stop on the Mac since before Esc did. |
 | D1276 (3) | **A task's row and its ⋯ hold the same items** for the work: Pause, New task from a step…, Rename. The step is chosen in place, on any page. **新建 / New** takes the open task's place from every door, as ⌘N did. **"You've seen them" is said only of rows opened on this device, and one that didn't work out stays in sight until opened.** | The row, the task and the phone had three sets of verbs, and a new task from a step was in Find alone; on the Mac the `/` way to it opened a sheet drawn only on Past tasks; a failure nobody had opened was folded under "you've seen them". |
 
-## 2026-12-31: what several tasks wait for, said once (D1279; amends D661, D1260)
+## 2026-12-31: what several tasks wait for, said once (D1280; amends D661, D1260)
 
 Evidence: `research/349`, `research/350`. The tasks' own words for one pull request differ, so nobody sees that they wait
 for the same thing.
 
 | # | Decision | Why |
 |---|---|---|
-| D1279 (1) | **A wait carries a key two tasks can share** (a pull request, a computer, a usage limit, one check), and **three or more on one key stand under one line that names it:** 都在等 #482：… / All waiting for #482: …, with what is being done about it. The key comes from records alone (`shared-wait.ts`): the step already read, the wait's own check, the limit, the computer, the pull request it holds. Never likeness of words. | On the replayed Log records found 10 of 12 shared causes with none wrong. Two that share something are as quickly read apart. *Alternative:* a model reading the reasons; it finds more, and a wrong group hides a wait. |
-| D1279 (2) | **A row says when the next step is the person's:** 等你：… / Waiting for you: …, though no question stands. **Failed checks whose task waits for another pull request say so:** 检查没全过，等 #482, never 还没人在改. | Both were known to the home and said as something else. |
-| D1279 (3) | **A task's last sentence stands for five minutes.** With nothing after it the row says 在做，n 分钟没有新消息 / Working, nothing new for n min. | An older sentence was right in none of seven. Silence isn't trouble: the row keeps its place and its mark. |
-| D1279 (4) | **The home keeps when Tasks was opened, and on which face; nothing else.** `tasks-opened.jsonl`, on the home only, the newest 10,000. | Whether people look at it is what its design rests on, and nobody knows. |
+| D1280 (1) | **A wait carries a key two tasks can share** (a pull request, a computer, a usage limit, one check), and **three or more on one key stand under one line that names it:** 都在等 #482：… / All waiting for #482: …, with what is being done about it. The key comes from records alone (`shared-wait.ts`): the step already read, the wait's own check, the limit, the computer, the pull request it holds. Never likeness of words. | On the replayed Log records found 10 of 12 shared causes with none wrong. Two that share something are as quickly read apart. *Alternative:* a model reading the reasons; it finds more, and a wrong group hides a wait. |
+| D1280 (2) | **A row says when the next step is the person's:** 等你：… / Waiting for you: …, though no question stands. **Failed checks whose task waits for another pull request say so:** 检查没全过，等 #482, never 还没人在改. | Both were known to the home and said as something else. |
+| D1280 (3) | **A task's last sentence stands for five minutes.** With nothing after it the row says 在做，n 分钟没有新消息 / Working, nothing new for n min. | An older sentence was right in none of seven. Silence isn't trouble: the row keeps its place and its mark. |
+| D1280 (4) | **The home keeps when Tasks was opened, and on which face; nothing else.** `tasks-opened.jsonl`, on the home only, the newest 10,000. | Whether people look at it is what its design rests on, and nobody knows. |
 
 ## 2026-12-31: "ask me first" waits for the answer (D1278; amends D67, D1254)
 

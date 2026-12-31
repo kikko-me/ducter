@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTasksOpened, OPENED_MAX, TASKS_OPENED } from "../src/tasks-opened.ts";
 
-test("an opening of Tasks is its time and its face, and only the newest are kept (D1279)", () => {
+test("an opening of Tasks is its time and its face, and only the newest are kept (D1280)", () => {
   const dir = mkdtempSync(join(tmpdir(), "opened-"));
   const file = join(dir, TASKS_OPENED);
   const at = Date.parse("2026-12-31T09:00:00Z");

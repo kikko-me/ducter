@@ -4172,7 +4172,7 @@ class AppState {
     this.go(r.name === "task" ? { name: "task", id: r.id, full: false } : { name: "onhand" });
   }
 
-  /** D1279: Tasks was opened and the home doesn't know yet. */
+  /** D1280: Tasks was opened and the home doesn't know yet. */
   private openedOwed = false;
   private noteOpened() {
     if (!this.openedOwed || !this.homeCan?.includes("tasks_opened")) return;

@@ -305,7 +305,7 @@ export interface WsDeps {
   /** D285: 做过的事 / Past tasks (past.ts); absent in tests that don't need it. */
   /** D309: 伙伴们 / Partners (partners.ts); absent in tests that don't need them. */
   partners?: Partners;
-  /** D1279: notes that Tasks was opened (tasks-opened.ts). */
+  /** D1280: notes that Tasks was opened (tasks-opened.ts). */
   tasksOpened?: (face: "list") => void;
   /** #374: validated local custom clay figures under <dataDir>/figures/. */
   customFigures?: import("./partner-kit.ts").CustomFigures;

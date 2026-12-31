@@ -150,7 +150,7 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
     // D382: a question put off: when it asks again, and what.
     const later = A.S.pendingDecision(task.id);
     if (later?.later) return { words: t("later.row", soon(later.later), later.said || later.question) };
-    // D1279: what is left is theirs, though no question stands: the row says so, never only what else it waits for.
+    // D1280: what is left is theirs, though no question stands: the row says so, never only what else it waits for.
     if (task.card?.truth?.wait?.yours) return { words: t("wait.yours", task.card.truth.wait.yours) };
     // D261: a wait always says what it waits for: its waiter, the state's reason, what the task
     // last reported, or that it stopped without saying (true, and worth a look).
@@ -204,7 +204,7 @@ export function storyOf(task: Task): { mark?: string; words: string; code?: stri
   return { words: (ev && proofLabel(ev, A.readerLang(task))) || stateLabel(a), ...(failed ? { tone: "failed" as const } : {}) };
 }
 
-/** D1279: its last words are a bridge while they are fresh. With nothing after them for five minutes they no longer say
+/** D1280: its last words are a bridge while they are fresh. With nothing after them for five minutes they no longer say
  *  what it does now, so how long it has been quiet is said instead (research/350: none of seven such was right). */
 export const SILENT_MS = 5 * 60_000;
 function silentFor(task: Task, now = Date.now()): string {
@@ -791,7 +791,7 @@ function LimitGroup({ g, room }: { g: ReturnType<typeof groupLimits>[number]; ro
   );
 }
 
-/** D1279: a thing three or more of these tasks wait for by their own records, as the home found it, with only
+/** D1280: a thing three or more of these tasks wait for by their own records, as the home found it, with only
  *  the tasks that stand in this section. The limit has its own group, which knows when it ends. */
 export function groupCauses(tasks: Task[]): { cause: WaitCause; tasks: Task[] }[] {
   return (A.S.onHand?.truth?.causes ?? [])

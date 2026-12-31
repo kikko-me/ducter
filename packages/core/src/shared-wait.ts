@@ -1,4 +1,4 @@
-// D1279: what a waiting task waits for, as a key two tasks can share, and the things that three or more of
+// D1280: what a waiting task waits for, as a key two tasks can share, and the things that three or more of
 // them wait for. From records alone, never a model and never likeness of words: the next step read for the
 // facts that still stand (next-step.ts), the armed wait's own check, the usage limit, the computer, the open
 // pull request it holds. A pull request known to be merged or closed holds nobody.

@@ -8,7 +8,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
 
-// D1279: the home's shared causes gather a section's tasks from three on, and say what is being done about it.
+// D1280: the home's shared causes gather a section's tasks from three on, and say what is being done about it.
 func TestSharedCauses(t *testing.T) {
 	app, _, _ := limitApp(t, i18n.EN)
 	var tasks []*store.Task
@@ -29,7 +29,7 @@ func TestSharedCauses(t *testing.T) {
 	}
 }
 
-// D1279: the home hears that Tasks was opened once each time, and only a home that keeps it.
+// D1280: the home hears that Tasks was opened once each time, and only a home that keeps it.
 func TestTasksOpenedIsSaidOnce(t *testing.T) {
 	app, _, sent := limitApp(t, i18n.EN)
 	n := func() (k int) {
@@ -60,7 +60,7 @@ func TestTasksOpenedIsSaidOnce(t *testing.T) {
 	}
 }
 
-// D1279: what is left is theirs, and the row says so.
+// D1280: what is left is theirs, and the row says so.
 func TestAWaitThatIsTheirs(t *testing.T) {
 	app, _, _ := limitApp(t, i18n.EN)
 	task := app.S.Task("t_l1")
