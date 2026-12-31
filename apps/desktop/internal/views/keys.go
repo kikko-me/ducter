@@ -192,7 +192,7 @@ func (a *App) keyButtons(c *ui.Context, d *store.DecisionState, st decisionStyle
 		goLabel = a.L.T("key.go.once")
 	}
 	ui.Row(c.Key("key-go:" + d.DecisionID)).Gap(t.S3).Wrap().AlignItems(ui.Center).Children(func() {
-		if a.buttonFor(c, goLabel, k.Name, btnPrimary, st.height, st.quietBg) && strings.TrimSpace(v) != "" && a.asksAt.takes(d.DecisionID) {
+		if a.buttonFor(c, goLabel, k.Name, btnPrimary, st.height, st.quietBg) && strings.TrimSpace(v) != "" && a.answers(d.DecisionID) {
 			if dd := a.S.Decisions[d.DecisionID]; dd != nil {
 				dd.Pending, dd.AnsweredAt = "go", a.Now()
 				a.decideSent = append(a.decideSent, d.DecisionID)

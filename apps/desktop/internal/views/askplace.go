@@ -2,9 +2,13 @@ package views
 
 // D1291 (7): an answer goes to the question that was under the pointer, and to no other. Rows and cards that ask come,
 // go and change places by themselves, on every page; Decide and the few answers that don't go through it ask here first.
-// Where another question stood a moment ago nothing is answered yet: by time, whatever moves or doesn't. The web's ask-guard.ts.
+// Where another question stood a moment ago nothing is answered yet: by time, whatever moves or doesn't. Such a press is never
+// silent: the question it fell on is ringed and one line says that it didn't count. The web's ask-guard.ts.
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -30,11 +34,19 @@ type askPlaces struct {
 	now, next []askSpot
 	were      []askWere
 	x, y      float32
+	where     string    // the page it went down on
 	id        string    // the question under the pointer when it went down
 	at        time.Time // when it did
 	passes    int       // passes left in which an answer is that press's
 	scrolled  bool
+	heard     bool      // the press was asked for its question (takes)
+	refused   string    // the question a press fell on that didn't count
+	ringTo    time.Time // how long that is shown
+	say       string    // the line that is owed
 }
+
+// askRinged is how long a press that didn't count is seen on the question.
+const askRinged = 1600 * time.Millisecond
 
 func askAt(l []askSpot, id string, x, y float32) (mine bool, other string) {
 	for _, s := range l {
@@ -89,7 +101,7 @@ func (p *askPlaces) pass(now time.Time) bool {
 func (p *askPlaces) input(ev ui.InputEvent, now time.Time) {
 	switch ev.Kind {
 	case ui.InputPointerDown:
-		p.x, p.y, p.at, p.passes = ev.X, ev.Y, now, 0
+		p.x, p.y, p.at, p.passes, p.heard = ev.X, ev.Y, now, 0, false
 		_, p.id = askAt(p.now, "", ev.X, ev.Y)
 	case ui.InputPointerUp:
 		p.passes = 3
@@ -97,6 +109,63 @@ func (p *askPlaces) input(ev ui.InputEvent, now time.Time) {
 		p.passes = 0
 	case ui.InputScroll:
 		p.scrolled = true
+	}
+}
+
+// refuse has it seen and said that a press didn't count: on id, or with the question gone, on nothing.
+func (p *askPlaces) refuse(id string, now time.Time) {
+	p.refused, p.ringTo, p.say = id, now.Add(askRinged), "ask.press.other"
+	if id == "" {
+		p.say = "ask.press.gone"
+	}
+}
+
+// answers is takes for a press of a button: what it can't answer is seen and said.
+func (a *App) answers(id string) bool {
+	p := &a.asksAt
+	p.heard = true
+	if p.takes(id) {
+		return true
+	}
+	p.refuse(id, a.Now())
+	return false
+}
+
+// askWhere is the page in front.
+func (a *App) askWhere() string { return fmt.Sprint(a.Route, a.TaskID, a.oh.keep.open) }
+
+// askLost: the question went from under a pointer that was down on it, so no button heard the press.
+func (a *App) askLost() {
+	p := &a.asksAt
+	if p.passes != 1 || p.heard || p.id == "" {
+		return
+	}
+	mine, other := askAt(p.now, p.id, p.x, p.y)
+	if mine || p.where != a.askWhere() {
+		return // it is still there, or the press led elsewhere: what was pressed is no answer
+	}
+	if d := a.S.Decisions[p.id]; d != nil && d.Resolved == nil && !slices.ContainsFunc(p.now, func(s askSpot) bool { return s.id == p.id }) {
+		return // put off by that very press
+	}
+	p.refuse(other, a.Now())
+	if strings.HasPrefix(p.id, "all:") {
+		p.say = "ask.press.other" // the button changed, none of its questions is gone
+	}
+}
+
+// askSaysRefused says it, once however often it is pressed: the same toast stays.
+func (a *App) askSaysRefused(c *ui.Context) {
+	p := &a.asksAt
+	if p.say != "" {
+		c.AddToast(ui.Toast{ID: "ask-press", Title: a.L.T(p.say), Timeout: 4 * time.Second})
+		p.say = ""
+	}
+	if p.refused != "" {
+		if left := p.ringTo.Sub(a.Now()); left > 0 {
+			c.After(left)
+		} else {
+			p.refused = ""
+		}
 	}
 }
 
@@ -122,9 +191,21 @@ func (p *askPlaces) takes(id string) bool {
 	return true
 }
 
-// askStandsAt marks el as what holds d's answers.
-func (a *App) askStandsAt(el ui.Element, d *store.DecisionState) {
+// askStandsAt marks el, rounded by radius, as what holds d's answers.
+func (a *App) askStandsAt(el ui.Element, d *store.DecisionState, radius float32) {
 	if openAsk(d) {
-		a.asksAt.next = append(a.asksAt.next, askSpot{id: d.DecisionID, r: el.Bounds()})
+		a.askSpotAt(el, d.DecisionID, radius)
 	}
+}
+
+func (a *App) askSpotAt(el ui.Element, id string, radius float32) {
+	a.asksAt.next = append(a.asksAt.next, askSpot{id: id, r: el.Bounds()})
+	if a.asksAt.refused != id {
+		return
+	}
+	ink := a.T.NeedsYou.Ink
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		const out = 3
+		p.Stroke(ui.Rect{X: r.X - out, Y: r.Y - out, W: r.W + 2*out, H: r.H + 2*out}, ink, radius+out, 2)
+	})
 }

@@ -71,11 +71,11 @@ func (a *App) askDo(c *ui.Context, d *store.DecisionState, about string, acted *
 	reply, yes := a.L.T("decision.reply"), a.askGo(d)
 	return func() {
 		row := ui.Row(c.Key("ask:" + d.DecisionID)).Gap(t.S1).AlignItems(ui.Center).Shrink(0)
-		a.askStandsAt(row, d)
+		a.askStandsAt(row, d, t.RadiusSM)
 		row.Children(func() {
 			if a.buttonFor(c, reply, about, btnText, t.ControlSM, t.Surface) {
 				*acted = true
-				if a.asksAt.takes(d.DecisionID) {
+				if a.answers(d.DecisionID) {
 					a.replyOpen[d.DecisionID] = true
 				}
 			}

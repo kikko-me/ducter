@@ -565,9 +565,7 @@ func (a *App) lane(c *ui.Context, lane store.Lane, tasks []*store.Task, grow, ba
 			if lane == store.LaneNeedsYou {
 				ui.Spacer(c)
 				// 都按默认 / Go on all defaults: only worth it with two or more.
-				if open := a.defaultable(); len(open) >= 2 && a.button(c, a.L.T("decision.goall", len(open)), btnText, t.ControlSM, t.Bg) {
-					a.GoOnAllDefaults()
-				}
+				a.goAllButton(c, func(label string) bool { return a.button(c, label, btnText, t.ControlSM, t.Bg) })
 			}
 		})
 		waiters := []*protocol.Waiter(nil)
