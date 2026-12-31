@@ -49,6 +49,7 @@ import { comesOf, GoOn, Groove, heldStands, limitAt, limitState, longWait, until
 import { isNewResult, lookedAt, statusOf, type Status } from "./seen.ts";
 import { PartnerMark } from "./partners.tsx";
 import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type Aside, type BoardGroup, type MemberRow } from "./groups-view.ts";
+import { askMarkAll } from "./ask-guard.ts";
 import { answersInRow, askGo, defaultable, goOnAllDefaults } from "./ask-row.ts";
 import { linesOfPart } from "./asks.tsx";
 
@@ -580,8 +581,8 @@ function AskActs({ d, about, onOpen }: { d?: DecisionState; about: string; onOpe
   const go = askGo(d);
   return (
     <>
-      <Btn kind="secondary" size="sm" label={go} about={go.endsWith("…") ? spoken(A.L, d.goLabel, about) : about} onClick={() => A.decide(d.decisionId, "go")} />
-      <Btn kind="text" size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />
+      <Btn answers={d} kind="secondary" size="sm" label={go} about={go.endsWith("…") ? spoken(A.L, d.goLabel, about) : about} onClick={() => A.decide(d.decisionId, "go")} />
+      <Btn answers={d} kind="text" size="sm" label={t("decision.reply")} about={about} onClick={() => (A.replyOpen.add(d.decisionId), A.changed())} />
     </>
   );
 }
@@ -1995,7 +1996,7 @@ export function OnHandList({ room }: { room: Room }) {
   );
   const needsN = filtered || finding ? all.filter((x) => waitsForYou(x)).length + looseN : needsYouItems(lens).length;
   const openN = defaultable().length;
-  const goAll = openN >= 2 ? <Btn kind="text" size="sm" label={t("decision.goall", openN)} onClick={() => goOnAllDefaults()} /> : undefined;
+  const goAll = openN >= 2 ? <Btn answers={askMarkAll(defaultable())} kind="text" size="sm" label={t("decision.goall", openN)} onClick={() => goOnAllDefaults()} /> : undefined;
   const cls = `onhand-list room-${room}${entering ? " entering" : ""}`;
   // D1234: an Auto at work now is one row under its own name; its rounds at rest are no rows of what is on
   // its way. While finding, every match is a row.

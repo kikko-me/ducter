@@ -24,7 +24,8 @@ import (
 // a thing, so a new picture needs no new app and a land holds what it shows and
 // no more. Fetched once (the names carry their version) and unpacked off the
 // main thread, with the list shown until the whole land is there. One sky at a
-// time; nothing is kept once the page is left but the files on disk.
+// time, two only while one gives way to the other; nothing is kept once the page
+// is left but the files on disk.
 
 // landPic is one unpacked sheet: as it is, and for what waits, quieter.
 type landPic struct {
@@ -157,8 +158,10 @@ func (art *landArt) settle(names map[string]bool, window bool) {
 }
 
 // want asks for what isn't here yet, in one go, and says whether all is.
-func (a *App) landWant(names map[string]bool) bool {
-	art, missing := &a.land.art, []string{}
+func (a *App) landWant(names map[string]bool) bool { return a.landFetch(&a.land.art, names) }
+
+func (a *App) landFetch(art *landArt, names map[string]bool) bool {
+	missing := []string{}
 	for n := range names {
 		if art.pics[n] == nil {
 			missing = append(missing, n)

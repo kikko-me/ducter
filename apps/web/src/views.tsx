@@ -42,6 +42,7 @@ import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLin
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
 import { RenameLine } from "./rename-line.tsx";
+import { askMark, askMarkAll } from "./ask-guard.ts";
 import { giveAnswer, useAskKeys } from "./ask-keys.ts";
 import { Keys } from "./keymap.tsx";
 import { closingWords, computerApart, computerOf, computers, computerState, manyComputers, whereAsk, watchesBrowser, whereCandReason } from "./where.ts";
@@ -472,7 +473,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
     toggleReply();
   };
   return (
-    <div class="dk">
+    <div class="dk" {...askMark(d)}>
       {/* D601 (D61 GQ4): said go to this kind twice here: the offer leads, in one line. */}
       {d.always?.often && !replying && <div class="dl dk-often">{t("always.often")}</div>}
       {replying ? (
@@ -965,7 +966,7 @@ export function DecisionCard({ d, taskId, inTask }: { d: DecisionState; taskId?:
   const id = taskId || d.taskId;
   const task = id ? A.S.tasks.get(id) : undefined;
   return (
-    <div ref={ref} tabIndex={-1} class={`decision${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-look={task && !inTask ? A.lookOf(task.card?.persona) : undefined}>
+    <div ref={ref} tabIndex={-1} class={`decision${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-look={task && !inTask ? A.lookOf(task.card?.persona) : undefined}>
       {d.asker && <PeerAsker d={d} />}
       {task && title(task) && !inTask && (
         // Who asks and about what (D127): the agent's coin and the task's short title, the way into it.
@@ -1756,7 +1757,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // a question with buttons (the group review's comments).
   if (d.record && (d.resolved || d.pending))
     return (
-      <div ref={ref} class={`partner askq record${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq record${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class="ask-words">
           <AskText text={d.record} />
         </div>
@@ -1765,7 +1766,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D808: a partner drawn by another: its whole card (the figure in its states), in the conversation too.
   if (d.partnerDraft)
     return (
-      <div ref={ref} class={`partner askq pdraft${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq pdraft${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class="decision">
           <PartnerDraftBody d={d} />
         </div>
@@ -1774,7 +1775,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D869 phase 2: 从 ChatGPT 带进来: its whole card, in the conversation too.
   if (d.moveIn)
     return (
-      <div ref={ref} class={`partner askq movein${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq movein${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class="decision">
           <MoveInBody d={d} />
         </div>
@@ -1784,7 +1785,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D193: a call's Go card or a question from the line: the whole card, in the conversation too.
   if (d.call)
     return (
-      <div ref={ref} class={`partner askq call${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq call${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class="decision">
           <CallDecision d={d} />
         </div>
@@ -1793,7 +1794,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D1189: their own words lent it: one line saying so, never a question they had already answered.
   if (d.handset && d.resolved?.by === "said")
     return (
-      <div ref={ref} class="partner askq" id={`d-${d.decisionId}`} data-seq={seq}>
+      <div ref={ref} class="partner askq" id={`d-${d.decisionId}`} {...askMark(d)} data-seq={seq}>
         <div class="said-after" dir="auto" role="status">
           {handsetAskEnd(d)}
         </div>
@@ -1802,7 +1803,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D238: may this task borrow the person's own phone (one card, no default).
   if (d.handset)
     return (
-      <div ref={ref} class={`partner askq pay handset${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq pay handset${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">{d.said || handsetAskTitle(d)}</span>
@@ -1813,7 +1814,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
     );
   if (d.phone)
     return (
-      <div ref={ref} class={`partner askq ${d.phone.kind === "user" ? "signin" : "pay"}${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq ${d.phone.kind === "user" ? "signin" : "pay"}${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">{d.said || d.question}</span>
@@ -1825,7 +1826,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D436: 去付款 / Go to checkout, receipt-like, its picture on the card; a step that's theirs.
   if (d.checkout)
     return (
-      <div ref={ref} class={`partner askq pay checkout${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq pay checkout${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">{d.said || t("co.title", d.checkout.site)}</span>
@@ -1836,7 +1837,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
     );
   if (d.signIn?.step)
     return (
-      <div ref={ref} class={`partner askq signin${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq signin${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">{d.said || t("step.title", d.signIn.site)}</span>
@@ -1847,7 +1848,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
     );
   if (d.signIn)
     return (
-      <div ref={ref} class={`partner askq signin${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq signin${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">{d.said || t("signin.title", d.signIn.site)}</span>
@@ -1859,7 +1860,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D191: 付款 / Pay and a first use: the facts and the code on the card itself, never in prose.
   if (d.pay || d.fill)
     return (
-      <div ref={ref} class={`partner askq pay${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq pay${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">{d.said || (d.pay ? t(d.pay.app ? "pay.title.app" : "pay.title", d.pay.site) : fillTitle(d.fill!))}</span>
@@ -1871,7 +1872,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D233: {task} 需要一个密钥 / {task} needs a key, receipt-like, the field on the card.
   if (d.key)
     return (
-      <div ref={ref} class={`partner askq pay key${flash ? " flash" : ""}`} id={`d-${d.decisionId}`}>
+      <div ref={ref} class={`partner askq pay key${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">{t("key.title", keyTask(d))}</span>
@@ -1882,7 +1883,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D539: 复制密钥 / Copy a key, receipt-like: the facts and the two buttons on the card itself.
   if (d.copyKey)
     return (
-      <div ref={ref} class={`partner askq pay key copykey${flash ? " flash" : ""}`} id={`d-${d.decisionId}`}>
+      <div ref={ref} class={`partner askq pay key copykey${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">{copyKeyTitle(d)}</span>
@@ -1893,7 +1894,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   // D599: 登录 {service} with a one-time code: the partner's word, then the card (Open, the code, the wait).
   if (d.deviceSignIn)
     return (
-      <div ref={ref} class={`partner askq dsi-ask${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+      <div ref={ref} class={`partner askq dsi-ask${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
         <div class={askLine(d)} dir="auto">
           <AskHeadMark d={d} />
           <span class="ask-words">
@@ -1911,7 +1912,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       </div>
     );
   return (
-    <div ref={ref} class={`partner askq${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-reply={rk} data-seq={seq}>
+    <div ref={ref} class={`partner askq${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
       {d.asker && <PeerAsker d={d} />}
       {/* #379: a Keep's own ask names the Keep as the way to its page, as it does in Tasks. */}
       {d.keep && <KeepAsker d={d} />}
@@ -2116,7 +2117,7 @@ function Living({ e, items: given, chipOwner }: { e: Entry; items: LivingItem[];
           (D587: an ask still being put into words is never in head, so one is). */}
       {defaults >= 2 && head.length > 0 && (
         <div class="qrow gather">
-          <button class="tb" onClick={() => goOnAllDefaults()}>{t("decision.goall", defaultable().length)}</button>
+          <button class="tb" {...askMark(askMarkAll(defaultable()))} onClick={() => goOnAllDefaults()}>{t("decision.goall", defaultable().length)}</button>
         </div>
       )}
     </section>

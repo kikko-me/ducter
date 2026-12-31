@@ -277,6 +277,9 @@ const zh: Record<string, string> = {
   "decision.go.label": "好，%s",
   "decision.hold": "先不用",
   "decision.reply": "回复…",
+  // D1291 (7): a press meant for a question that had just made way for another, or gone.
+  "ask.press.other": "这里刚换成另一个问题，这一下没有算。看一眼再答。",
+  "ask.press.gone": "这个问题刚刚已经了结，这一下没有算。",
   // D482: the reply field's own two: its send stands where Go stood; Cancel (Esc) goes back to the buttons.
   "decision.reply.send": "发送",
   "form.sent": "已提交",
@@ -1625,6 +1628,8 @@ const en: Record<string, string> = {
   "decision.go.label": "%s",
   "decision.hold": "Not now",
   "decision.reply": "Reply…",
+  "ask.press.other": "Another question just took this place, so that press didn’t count. Have a look, then answer.",
+  "ask.press.gone": "That question was just settled, so your press didn’t count.",
   "decision.reply.send": "Send",
   "form.sent": "Sent",
   "form.on": "On",

@@ -7,11 +7,18 @@ zh: 预览：任务可以看成一张地图，谁在忙、谁在等你，一眼�
 en: Preview: see your tasks as a map, and who is busy or asks you at a glance
 -->
 
+**Your answer goes to the question you meant**
+
+- When a new question came in above another in the list, the rows moved down, and a press meant for one could land on the other's button. Now a question that has just taken another's place takes no press for a moment, and a press that began on one question never answers another.
+- A press that didn't count is never silent. The question it fell on gets a ring, and one line tells you, so you always know which ones you have answered.
+- Go on all defaults answers the ones that were there when you pressed it, never one that came in at that moment.
+- It is the same in the list, the conversation and an opened task: in the Mac app, in the browser and on the phone.
+
 **A preview: your tasks as a map**
 
 - In the browser and on the phone, All tasks has a new button, Show the map. It is off until you press it, each device remembers its own choice, and Show the list brings the list back.
 - Every task you asked for has its own little house and stays in its spot, among the others of its group or project. Lit windows and smoke mean it is being worked on. Closed shutters mean it waits for something. An orange name and a raised flag mean it asks you.
-- The first question stands open beside your partner with all its answers. Press a house to open its task, or a place to go near it.
+- The first question stands open beside your partner with all its answers, and stays there until you are done with it. Press a house to open its task, or a place to go near it.
 - When something is finished it is carried to the garden. If ten finish at once, you see one of them go and read one line about the rest. Come back later, and one line tells you what changed while you were away.
 - By day it is a day, and with the dark theme it is night. With Reduce Motion on, nothing moves.
 - The Mac app doesn't have the map yet.

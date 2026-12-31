@@ -3967,7 +3967,7 @@ export function createWsHandler(deps: WsDeps) {
         return;
       case "things_look":
         if (typeof f.on === "boolean" && ws.data.client !== "cli") {
-          if (f.on && ws.data.land) deps.land?.opened(); // D1288: the first time in a day it is tidied
+          if (f.on && !f.again && ws.data.land) deps.land?.opened(); // D1288: the first time in a day it is tidied
           deps.things?.look(ws, f.on);
         }
         return;

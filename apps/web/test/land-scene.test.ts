@@ -5,7 +5,7 @@ import { expect, test } from "bun:test";
 import type { LandView, ThingState, ThingView } from "@ducter/protocol";
 import type { Pack } from "../src/land/pack.ts";
 import { blocks, NAMED, plan, type Plan } from "../src/land/plan.ts";
-import { camFor, NARROW_LAND, panned, scene, unitOf, type SceneIn } from "../src/land/scene.ts";
+import { camFor, heldRows, NARROW_LAND, panned, scene, unitOf, type SceneIn } from "../src/land/scene.ts";
 
 const pack = (await Bun.file(`${import.meta.dir}/../static/land/index.json`).json()) as Pack;
 const thing = (id: string, state: ThingState = "working"): ThingView => ({ id, persona: "default", name: id, tasks: [id], state, asks: [], askedAt: "2027-01-01T00:00:00Z" }) as unknown as ThingView;
@@ -201,4 +201,29 @@ test("nothing on hand: the words stand on open ground, under all of the partner'
     expect(s.empty!).toBeGreaterThanOrEqual(rest.y + rest.h);
     expect(s.empty! + 100).toBeLessThan(h);
   }
+});
+
+test("above twenty a wide page has two lines for each name that stands alone, with the row as much deeper, and nothing moves when a row is taken while somebody looks", () => {
+  const b = board(9, 24);
+  for (const x of b.land.seats) if (x.id[0] === "a") x.at = [x.at[0], x.at[1] + 2]; // clear of the garden and the question
+  const s = at(1400, 900, b), lone = s.spots.filter((x) => x.kind === "thing" && x.lone), foot = (x: typeof s, id: string) => Math.round(x.spots.find((q) => q.id === id)!.foot);
+  expect(lone.length).toBeGreaterThan(20);
+  expect(lone.every((x) => x.two)).toBe(true);
+  const crowded = scene({ ...b, pack, env: "day", w: 1400, h: 900, asks: [], cause: false, text: 1, held: new Set(b.land.seats.map((x) => `${x.at[0]},${x.at[1]}`)) });
+  // Two lone rows in one column: a line deeper than if a place held them.
+  expect(foot(s, "a9") - foot(s, "a0") - (foot(crowded, "a9") - foot(crowded, "a0"))).toBe(14);
+  // A place that takes a row below keeps the depths of when the page was opened.
+  const held = heldRows(b.land), grown = { ...b, land: { ...b.land, places: b.land.places.map((p, n) => (n === 0 ? { ...p, rows: p.rows + 6 } : p)) } };
+  for (const id of ["a0", "a9", "a4", "a13"]) expect(foot(at(1400, 900, grown, { held }), id)).toBe(foot(at(1400, 900, b, { held }), id));
+});
+
+test("what stands in no place has its own spot in the row: a second and a third move nobody", () => {
+  let was: Plan | undefined;
+  const mids = [1, 2, 3].map((n) => {
+    const b = board(2, n);
+    was = plan(planIn(1110, 840, b), was);
+    return Object.fromEntries(scene({ ...b, pack, env: "day", w: 1110, h: 840, asks: [], cause: false, text: 1, plan: was! }).spots.map((x) => [x.id, Math.round(x.mid)]));
+  });
+  expect([mids[1]!.a0, mids[2]!.a0, mids[2]!.a1]).toEqual([mids[0]!.a0, mids[0]!.a0, mids[1]!.a1]);
+  expect(new Set(["a0", "a1", "a2"].map((id) => mids[2]![id])).size).toBe(3);
 });

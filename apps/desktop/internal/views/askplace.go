@@ -75,7 +75,7 @@ func (p *askPlaces) pass(now time.Time) bool {
 			break
 		}
 		a, b := next[i], p.now[i]
-		same = a.id == b.id && absf(a.r.X-b.r.X)+absf(a.r.Y-b.r.Y)+absf(a.r.W-b.r.W)+absf(a.r.H-b.r.H) < 2
+		same = a.id == b.id && max(a.r.X-b.r.X, b.r.X-a.r.X, a.r.Y-b.r.Y, b.r.Y-a.r.Y, a.r.W-b.r.W, b.r.W-a.r.W, a.r.H-b.r.H, b.r.H-a.r.H) < 1
 	}
 	if p.scrolled { // the person moved the page: nothing came under the pointer by itself
 		p.scrolled, p.were, p.now = false, nil, next

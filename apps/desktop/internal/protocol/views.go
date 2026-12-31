@@ -125,4 +125,6 @@ type LandShow struct {
 type ThingsLook struct {
 	T  string `json:"t"` // things_look
 	On bool   `json:"on"`
+	// Again: the link came back under a page they never left.
+	Again bool `json:"again,omitempty"`
 }

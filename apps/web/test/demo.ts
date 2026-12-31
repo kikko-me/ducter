@@ -8,6 +8,8 @@ import { join } from "node:path";
 
 export interface Demo {
   url: string;
+  /** A line on its stdin: what happens next, in a demo that plays (DEMO_PLAY). */
+  say(line: string): void;
   stop(): void;
 }
 
@@ -16,7 +18,7 @@ export async function startDemo(script: string, env: Record<string, string>): Pr
   const dir = mkdtempSync(join(tmpdir(), "demo-"));
   const kid = spawn("bun", [join(import.meta.dir, "..", script)], {
     env: { ...process.env, GH_CONFIG_DIR: dir, DUCTER_PORT: "0", DUCTER_DATA_DIR: mkdtempSync(join(dir, "home")), ...env },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["pipe", "pipe", "pipe"],
   });
   const stop = () => {
     kid.kill("SIGKILL");
@@ -35,7 +37,7 @@ export async function startDemo(script: string, env: Record<string, string>): Pr
       kid.stderr.on("data", hear);
       kid.once("exit", (code, sig) => (clearTimeout(late), bad(new Error(`the demo ended (code ${code}, signal ${sig})`))));
     });
-    return { url, stop };
+    return { url, say: (line) => void kid.stdin.write(`${line}\n`), stop };
   } catch (e) {
     stop();
     throw new Error(`${(e as Error).message}: ${said.slice(-800)}`);

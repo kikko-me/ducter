@@ -16,6 +16,7 @@ import { AnswerBox, ComposerBox } from "./composer.tsx";
 import { harnessName } from "./format.ts";
 import { TS } from "./todos.tsx";
 import { foundLine, quietBecause, readingChips, handState, oneRepoOf, planSections, planTasks, refLabel, refsLabel, reviewKeep, sections, setTicks, shapeChoices, shapeLine, suggestedShape, type ShapeChoice } from "./handover-view.ts";
+import { askMark } from "./ask-guard.ts";
 import type { DecisionState } from "./store.ts";
 import { FirstMeetLine, meet } from "./first-meet.tsx";
 
@@ -1369,7 +1370,7 @@ export function PlanCard({ d, seq, bare, inGroup }: { d: DecisionState; seq?: nu
     );
   }
   const body = (
-    <div class={`ho-plan${live ? " asks" : ""}${inGroup ? " in-group" : ""}`} id={`d-${d.decisionId}`} role="group" aria-label={t("ho.plan.title", groupName)}>
+    <div class={`ho-plan${live ? " asks" : ""}${inGroup ? " in-group" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} role="group" aria-label={t("ho.plan.title", groupName)}>
       <div class="ho-plan-h">
         <b>{t("ho.plan.title", groupName)}</b>
         <span>{plan?.read.repo ? t("ho.plan.read", plan.read.n, plan.read.repo) : t("ho.plan.read.plain", plan?.read.n ?? h?.items.length ?? 0)}</span>

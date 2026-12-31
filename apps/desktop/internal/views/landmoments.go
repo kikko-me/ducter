@@ -52,7 +52,6 @@ type landMoments struct {
 	saidTo time.Time
 	dusk   time.Time // the light goes
 	dawn   time.Time // and comes back
-	turned bool      // the pictures of the sky that comes are asked for
 }
 
 const (
@@ -535,14 +534,17 @@ func (l *landState) lampAt(x *land.Sprite, now time.Time) float32 {
 	return max(0, min(1, in/260))
 }
 
+// deepest: the land is still seen when the light is all gone.
+const deepest = 0.82
+
 // tint is how much of the light is gone, 0 to 1.
 func (l *landState) tint(now time.Time) float32 {
 	if m := &l.m; !m.dusk.IsZero() {
 		f := min(1, float32(now.Sub(m.dusk))/float32(l.duskLong()))
-		return f * f
+		return deepest * f * f
 	} else if !m.dawn.IsZero() {
 		f := 1 - min(1, float32(now.Sub(m.dawn))/float32(landGlow))
-		return f * f
+		return deepest * f * f
 	}
 	return 0
 }
@@ -555,23 +557,50 @@ func (l *landState) duskLong() time.Duration {
 	return 900 * time.Millisecond
 }
 
-// skyNow is the sky to draw: the theme's, but while the light goes still the one before.
-func (l *landState) skyNow(want string, now time.Time, still bool) string {
+// skyWait is how long the pictures of the sky that comes may take before the page goes on without them.
+const skyWait = 8 * time.Second
+
+// skyNow is the sky to draw: the theme's. While the pictures of the one that comes are unpacked, and until the light is at its
+// deepest, it is still the one before: the land is never empty.
+func (l *landState) skyNow(want string, now time.Time) string {
 	m := &l.m
-	if l.art.env == "" || l.art.env == want || still || l.paints == 0 {
-		if l.art.env == want && !m.dusk.IsZero() && !m.turned { // it turned back meanwhile
-			m.dusk = time.Time{}
-		}
+	if l.art.env == "" || l.art.env == want || l.paints == 0 {
+		l.next, m.dusk = nil, time.Time{} // the same, or it turned back meanwhile
 		return want
 	}
+	if l.next == nil || l.next.env != want {
+		l.next, l.nextAt, m.dusk = &landArt{pack: l.art.pack, env: want, pics: map[string]*landPic{}, busy: map[string]bool{}}, now, time.Time{}
+	}
+	return l.art.env
+}
+
+// skyTurns gets the other sky ready behind this one, lets the light go once it is, and says when to change over.
+func (a *App) skyTurns(in land.In, now time.Time, still bool) bool {
+	l, m := &a.land, &a.land.m
+	if l.next == nil {
+		return false
+	}
 	if m.dusk.IsZero() {
-		m.dusk, m.play, m.dawn, m.turned = now, nil, time.Time{}, false
+		in.Env = l.next.env
+		_, _, names := l.needs(land.New(in), in.Pack, in.Env, in.W)
+		if !a.landFetch(l.next, names) {
+			return now.Sub(l.nextAt) > skyWait
+		}
+		if still {
+			return true
+		}
+		m.dusk, m.play, m.dawn = now, nil, time.Time{}
 	}
-	if now.Sub(m.dusk) < l.duskLong() {
-		return l.art.env
+	return now.Sub(m.dusk) >= l.duskLong()
+}
+
+// skyChange: the other sky's pictures take the place of these, which go at once.
+func (l *landState) skyChange(now time.Time, still bool) {
+	l.next.gen = l.art.gen + 1
+	l.art, l.next = *l.next, nil
+	if l.m.dusk = (time.Time{}); !still {
+		l.m.dawn = now
 	}
-	m.turned = true
-	return want
 }
 
 func (l *landState) glow(p *ui.Painter, r ui.Rect, now time.Time) bool {

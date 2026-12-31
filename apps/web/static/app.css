@@ -121,6 +121,12 @@
   --floating: 0 10px 32px rgba(43, 33, 24, 0.14);
   /* Under a sheet the page only dims a little, in warm brown: grey at this weight reads as dark mode. */
   --scrim: rgba(60, 40, 20, 0.14);
+  /* D1291: the light over the map of tasks, as it goes, comes back, and lies near a place. */
+  --land-dusk: linear-gradient(#5b6ca6, #46708f 60%, #3f6a78);
+  --land-dawn: linear-gradient(#f6cfa0, #c9b48e);
+  --land-sun: radial-gradient(ellipse 75% 80% at 26% 18%, rgb(255 226 150 / 0.34), rgb(255 226 150 / 0.1) 55%, transparent 80%), radial-gradient(ellipse 85% 90% at 50% 52%, transparent 55%, rgb(74 58 30 / 0.2));
+  --land-night: #191925;
+  --land-lamp: radial-gradient(ellipse 62% 60% at 50% 54%, rgb(255 176 84 / 0.13), transparent 85%), radial-gradient(ellipse 80% 85% at 50% 52%, transparent 45%, rgb(8 14 34 / 0.46));
 
   --font: "Bricolage Grotesque", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, "Segoe UI", sans-serif;
   --head: "Bricolage Grotesque", "Ducter Rounded SC", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, sans-serif;
@@ -31774,7 +31780,7 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   --t-near: 620ms;
 }
 .land[data-sky="night"] {
-  --sky: #191925; /* the top of the night picture, which has no paper in it */
+  --sky: var(--land-night); /* the top of the night picture, which has no paper in it */
 }
 .land-roll {
   position: absolute;
@@ -32189,22 +32195,22 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   pointer-events: none;
 }
 .land-dusk {
-  background: linear-gradient(#5b6ca6, #46708f 60%, #3f6a78);
+  background: var(--land-dusk);
   mix-blend-mode: multiply;
 }
 .land-dusk.dawn {
-  background: linear-gradient(#f6cfa0, #c9b48e);
+  background: var(--land-dawn);
   mix-blend-mode: screen;
 }
 .land-light {
-  background: radial-gradient(ellipse 75% 80% at 26% 18%, rgb(255 226 150 / 0.34), rgb(255 226 150 / 0.1) 55%, transparent 80%), radial-gradient(ellipse 85% 90% at 50% 52%, transparent 55%, rgb(74 58 30 / 0.2));
+  background: var(--land-sun);
   transition: opacity 900ms;
 }
 .land-light.on {
   opacity: 1;
 }
 .land[data-sky="night"] .land-light {
-  background: radial-gradient(ellipse 62% 60% at 50% 54%, rgb(255 176 84 / 0.13), transparent 85%), radial-gradient(ellipse 80% 85% at 50% 52%, transparent 45%, rgb(8 14 34 / 0.46));
+  background: var(--land-lamp);
 }
 .land-grip {
   position: absolute;
@@ -32487,3 +32493,10 @@ button.lc-name span {
     display: none;
   }
 }
+
+/* D1291 (7): a press that answered nothing is seen where it fell. It stands and goes; nothing moves. */
+[data-refused] {
+  outline: 2px solid var(--needs-ink);
+  outline-offset: 3px;
+}
+:is(.dk, .partner)[data-refused] { border-radius: var(--r-md); }

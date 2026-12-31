@@ -29,11 +29,12 @@ export function told(l: readonly Happened[], t: (key: string, ...a: unknown[]) =
   const last = [...new Map(l.map((x) => [x.id, x])).values()], by = (k: Happened["kind"]) => last.filter((x) => x.kind === k);
   const d = by("done"), c = by("come"), a = by("ask");
   if (!away && last.length === a.length) return "";
+  const called = (name: string) => name.trim() || t("land.noname");
   const whole = (key: string, n: number) => t(key, n).replaceAll(" ", "\u00a0"); // a number never parts from its words
   const said = [
-    ...(d.length ? [d.length === 1 ? t("land.told.done", d[0]!.name) : whole("land.told.dones", d.length)] : []),
-    ...(c.length ? [c.length === 1 ? t("land.told.come", c[0]!.name) : whole("land.told.comes", c.length)] : []),
-    ...(a.length ? [a.length === 1 ? t("land.told.ask", a[0]!.name) : whole("land.told.asks", a.length)] : []),
+    ...(d.length ? [d.length === 1 ? t("land.told.done", called(d[0]!.name)) : whole("land.told.dones", d.length)] : []),
+    ...(c.length ? [c.length === 1 ? t("land.told.come", called(c[0]!.name)) : whole("land.told.comes", c.length)] : []),
+    ...(a.length ? [a.length === 1 ? t("land.told.ask", called(a[0]!.name)) : whole("land.told.asks", a.length)] : []),
   ].join(t("land.told.and"));
   return said && away ? t("land.told.away", said) : said;
 }

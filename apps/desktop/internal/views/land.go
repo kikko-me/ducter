@@ -46,7 +46,10 @@ type landState struct {
 	pressed  string
 	pressAt  time.Time
 	freeAt   time.Time
-	skip     string // the question turned to with 还有 n 个
+	up       string   // the question that is up: it stays until it is answered, put off, gone or turned
+	next     *landArt // the sky that comes, while it is made ready (skyNow)
+	nextAt   time.Time
+	stayed   bool   // the person has not looked away since the home was told
 	tip      string // what the pointer or the keyboard is on
 	looked   bool
 	paints   int // for tests: how often it was drawn
@@ -96,11 +99,13 @@ func (a *App) landTell(hidden bool) {
 	}
 	if look := on && !hidden; look != a.land.looked && a.Status == client.Connected && a.Send != nil {
 		a.land.looked = look
-		_ = a.Send(protocol.ThingsLook{T: "things_look", On: look})
+		_ = a.Send(protocol.ThingsLook{T: "things_look", On: look, Again: look && a.land.stayed})
 	}
+	a.land.stayed = on && !hidden && (a.land.stayed || a.land.looked)
 	if !on && (a.land.art.pack != nil || a.land.scene != nil) {
 		a.landKeepSeen(a.Now())
 		a.land.art.drop()
+		a.land.next, a.land.up = nil, ""
 		a.land = landState{art: a.land.art, kept: a.land.kept, looked: a.land.looked}
 	}
 }
@@ -207,8 +212,12 @@ func (a *App) landAsks() []landAsk {
 		return len(stops)
 	}
 	slices.SortStableFunc(out, func(x, y landAsk) int { return turn(x) - turn(y) })
-	if at := slices.IndexFunc(out, func(l landAsk) bool { return l.key == a.land.skip }); at > 0 {
+	if at := slices.IndexFunc(out, func(l landAsk) bool { return l.key == a.land.up }); at > 0 {
 		out = append(slices.Clone(out[at:]), out[:at]...)
+	}
+	a.land.up = ""
+	if len(out) > 0 {
+		a.land.up = out[0].key
 	}
 	return out
 }
@@ -279,7 +288,7 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool)
 		env = "night"
 	}
 	l.toDay = !a.T.Dark
-	env = l.skyNow(env, now, still)
+	env = l.skyNow(env, now)
 	l.art.sky(env)
 	pack := a.landPack()
 	if view == nil || pack == nil || w < 300 || h < 200 {
@@ -319,51 +328,27 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool)
 		l.plan = land.NewPlan(in, l.plan)
 		l.kept[key] = l.plan
 	}
-	l.scene = land.New(land.In{Land: view, Things: things, Pack: pack, Env: env, W: float64(w), H: float64(h), Autos: autos, Asks: ids, Cause: in.Cause, Rows: l.rows, Plan: l.plan, CardH: float64(l.cardH), RoomH: float64(l.roomH)})
+	is := land.In{Land: view, Things: things, Pack: pack, Env: env, W: float64(w), H: float64(h), Autos: autos, Asks: ids, Cause: in.Cause, Rows: l.rows, Plan: l.plan, CardH: float64(l.cardH), RoomH: float64(l.roomH)}
+	if a.skyTurns(is, now, still) {
+		l.skyChange(now, still)
+		is.Env = l.art.env
+	}
+	l.scene = land.New(is)
 	if _, ok := l.scene.Boxes[l.near]; !ok {
 		l.near = "" // the place that was open has nothing left
 	}
 	order, grounds := l.order, l.grounds
-	l.order = nil
-	names := map[string]bool{}
-	for i, x := range l.scene.Sprites {
-		l.order = append(l.order, i)
-		names[l.sheet(pack, &x)] = true
-	}
-	for _, x := range l.scene.Peek {
-		names[l.sheet(pack, &x)] = true
-	}
-	near := pack.Ground["near"].File(env) // the one that is solid to its edges
-	l.grounds = nil
-	for i, x := range l.scene.Tiles {
-		n := ""
-		if !slices.ContainsFunc(l.scene.Tiles[i+1:], func(o land.Tile) bool { // a later one hides it whole
-			return o.F == near && o.X <= 0 && o.Y <= 0 && o.X+o.W >= float64(w) && o.Y+o.H >= l.scene.Height
-		}) {
-			n = groundName(x, float64(w), l.scene.Height)
-			names[n] = true
-		}
-		l.grounds = append(l.grounds, n)
-	}
-	slices.SortStableFunc(l.order, func(i, j int) int {
-		x, y := &l.scene.Sprites[i], &l.scene.Sprites[j]
-		if x.Layer != y.Layer {
-			return x.Layer - y.Layer
-		}
-		return x.Z - y.Z
-	})
+	var names map[string]bool
+	l.order, l.grounds, names = l.needs(l.scene, pack, is.Env, float64(w))
 	ready := a.landWant(names)
 	l.whole = ready
 	if !ready {
-		if b := l.before; b != nil && len(l.art.pics) > 0 && l.m.dusk.IsZero() && time.Since(l.art.fail) > 20*time.Second && l.at == key {
+		if b := l.before; b != nil && len(l.art.pics) > 0 && time.Since(l.art.fail) > 20*time.Second && l.at == key {
 			l.scene, l.order, l.grounds = b, order, grounds // as it was, for the moment the new pictures take
 		}
-		return l.paints > 0 && (len(l.art.pics) > 0 || !l.m.dusk.IsZero())
+		return l.paints > 0 && len(l.art.pics) > 0
 	}
 	l.at = key
-	if !l.m.dusk.IsZero() && l.art.env == map[bool]string{false: "day", true: "night"}[a.T.Dark] {
-		l.m.dusk, l.m.dawn = time.Time{}, now
-	}
 	rests := now.Sub(l.since) > landWay
 	if l.near != "" && rests {
 		full := map[string]bool{}
@@ -379,6 +364,37 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool)
 		l.art.settle(names, a.Win != nil)
 	}
 	return true
+}
+
+// needs is how a scene is drawn: its sprites from the back, the part of each ground that shows, and the sheets all that takes.
+func (l *landState) needs(s *land.Scene, pack *land.Pack, env string, w float64) (order []int, grounds []string, names map[string]bool) {
+	names = map[string]bool{}
+	for i, x := range s.Sprites {
+		order = append(order, i)
+		names[l.sheet(pack, &x)] = true
+	}
+	for _, x := range s.Peek {
+		names[l.sheet(pack, &x)] = true
+	}
+	near := pack.Ground["near"].File(env) // the one that is solid to its edges
+	for i, x := range s.Tiles {
+		n := ""
+		if !slices.ContainsFunc(s.Tiles[i+1:], func(o land.Tile) bool { // a later one hides it whole
+			return o.F == near && o.X <= 0 && o.Y <= 0 && o.X+o.W >= w && o.Y+o.H >= s.Height
+		}) {
+			n = groundName(x, w, s.Height)
+			names[n] = true
+		}
+		grounds = append(grounds, n)
+	}
+	slices.SortStableFunc(order, func(i, j int) int {
+		x, y := &s.Sprites[i], &s.Sprites[j]
+		if x.Layer != y.Layer {
+			return x.Layer - y.Layer
+		}
+		return x.Z - y.Z
+	})
+	return order, grounds, names
 }
 
 func quietly(name string, rest bool) string {
@@ -692,7 +708,7 @@ func (a *App) landCard(c *ui.Context, asks []landAsk, at ui.Rect, h float32) {
 					uiText(c, q.name).FontSize(t.SM).FontWeight(600).TextColor(t.InkMuted).SingleLine().Shrink(1).MinWidth(0)
 					if n := len(asks) - 1; n > 0 {
 						if a.button(c, a.L.T("land.more", strconv.Itoa(n)), btnText, t.ControlSM, t.Surface) {
-							l.skip = asks[1].key
+							l.up = asks[1].key
 						}
 					}
 				})

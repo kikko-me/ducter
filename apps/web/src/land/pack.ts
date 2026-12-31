@@ -36,7 +36,7 @@ let asked: Promise<Pack | undefined> | undefined;
 export const packNow = () => pack;
 /** The pictures' index: once a page. Undefined: it can't be had now; the next call asks again. */
 export function getPack(): Promise<Pack | undefined> {
-  return (asked ??= fetch(`${AT}index.json`)
+  return (asked ??= fetch(`${AT}index.json`, { signal: AbortSignal.timeout(15_000) })
     .catch(() => fetch(`${AT}index.json`, { cache: "force-cache" }))
     .then((r) => (r.ok ? (r.json() as Promise<Pack>) : undefined))
     .then((p) => (p?.v === 1 ? (pack = p) : undefined))
