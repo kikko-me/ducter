@@ -71,7 +71,7 @@ Backing up, clearing old backups and starting again from one were tried from end
 - in iCloud Drive on a Mac,
 - in a bucket on [MinIO](https://github.com/minio/minio), a server that works like S3 and runs on your own computer.
 
-Not yet tried: an account at Cloudflare R2, Amazon S3 or another provider, the other cloud drives with their apps running, and a real NAS. If you use one of those,
+Not yet tried: an account at Cloudflare R2, Amazon S3 or another provider, the other cloud drives with their apps running, a real NAS, and Ducter on Windows. If you use one of those,
 [open a backup](#look-into-one) after the first night and see that it's all there.
 
 ## When a night doesn't work

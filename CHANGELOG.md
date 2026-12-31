@@ -30,7 +30,7 @@ en: Locked backups every night, where you choose. Lose the computer, carry on
 **What was tried, and what wasn't**
 
 - Tried from end to end, with made-up data: a folder, iCloud Drive on a Mac, and a bucket on MinIO.
-- Not yet tried: an account at Cloudflare R2 or Amazon S3, the other cloud drives with their apps running, and a real NAS. If you use one of those, open a backup after the first night and see that it's all there. More: [Backups](https://ducter.ai/docs/backup).
+- Not yet tried: an account at Cloudflare R2 or Amazon S3, the other cloud drives with their apps running, a real NAS, and Ducter on Windows. If you use one of those, open a backup after the first night and see that it's all there. More: [Backups](https://ducter.ai/docs/backup).
 
 ## 0.1.382 - 2027-01-01
 
