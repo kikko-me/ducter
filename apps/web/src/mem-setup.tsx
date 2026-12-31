@@ -170,8 +170,7 @@ export function MemSetupSteps({ v }: { v: MemSetupView }) {
 function MemTroubleRow() {
   const v = memStateView(A.mem, A.bridge);
   if (v?.state !== "trouble") return null;
-  const said = [v.line, v.facts].flatMap((x) => (x ? [word(x)] : []));
-  return <GRow title={word(v.title)} line={said.join(A.L.lang === "zh" ? "" : " ")} />;
+  return <GRow title={word(v.title)} line={v.facts ? t("mem.health.trouble.two", word(v.line), word(v.facts)) : word(v.line)} />;
 }
 
 export function MemSetup(p: { mailbox?: boolean; intro?: ComponentChildren; after?: (stepsShown: boolean) => ComponentChildren; foot?: ComponentChildren }) {

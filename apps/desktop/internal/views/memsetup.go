@@ -14,7 +14,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
 
@@ -562,10 +561,7 @@ func (a *App) memTroubleRow(c *ui.Context, key string) {
 	}
 	line := a.memWord(v.Line)
 	if v.Facts != nil {
-		if a.L.Lang != i18n.ZH {
-			line += " "
-		}
-		line += a.memWord(*v.Facts)
+		line = a.L.T("mem.health.trouble.two", line, a.memWord(*v.Facts))
 	}
 	a.tileRow(c, key+"-trouble", nil, a.memWord(v.Title), line, nil)
 }
