@@ -5853,6 +5853,13 @@ A finished task on a worker left eight phone emulators and their helpers running
   Several readers at once would use the disk better than one. *Trigger:* someone notices a slow start after a reboot.
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
+- **Updating from before 0.1.310 (2026-12-27) on such a disk** makes three indexes in one go before Ducter answers, each a walk of the whole Log
+  (D1273): 761,000 events weren't done after 23 minutes. A start needs `events_facts`; the other two only until the tasks' own lines are whole.
+  *Trigger:* before the next release that adds or changes an index of `events`, or a report of an update that doesn't come back.
+- **A cold start on a disk of 30 reads a second takes very long** (D1273): the kinds a start reads whole (`events_facts`) lie scattered once a Log has
+  grown for a while, 7 KB a read. A made-up Log of 761,000 events wasn't up after 18 minutes, one of 150,000 took 6 min 51 s. After it is up, a first
+  read of a few hundred questions and answers can still hold it for 20 s there. *Trigger:* someone on a NAS says a start after a reboot takes minutes.
+  Then those rows are kept together in the file, as the tasks' own lines are.
 
 ## What silence may let go, after D1254
 
@@ -5863,6 +5870,10 @@ A finished task on a worker left eight phone emulators and their helpers running
   "回复按钮问题吗？", "要不要合并？" and "取消「先不合并」？" through. *Trigger:* such cards are seen to wait often; then the reading judges it, not a pattern.
 - **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
   out. *Trigger:* one is seen to go by itself.
+- **"Ask me first" reaches the short reading only in the partner's own question, and only from the turn that asks** (D1278). Said to a task, or
+  some turns earlier, or about a step that goes out (never timed), the full reading alone sees it, and its prompt is best left as it is (research/339 §10). *Trigger:* a task's card goes by itself though they had said to ask first.
+- **The persona's "even when the user said to ask first"** (`persona.ts`, rule 7, on `defaultInMinutes`) reads as if silence answered for them. Since D1278 it
+  only makes the partner put its pick forward; whether the card waits is decided in `silent-go.ts`. Say just that. *Trigger:* the next persona change (D175's eval with it).
 - **No gate at the act itself.** A task's shell can dispatch a workflow or run a deploy command with nothing of Ducter's in the way: the push gate
   (D780) is only for tasks with outside words, and lets both through there too. `outward.ts` already reads a deploy from a command, for display, after it ran.
   *Trigger:* now worth a design of its own: the author decides whether an act on a live system needs a Go on record when it runs.

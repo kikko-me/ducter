@@ -127,6 +127,31 @@ test("a finished task's clean, pushed copy goes after 3 idle days: logged with i
   expect(core.past.item(taskId)?.tidied).toBeUndefined();
 });
 
+test("D1273: a task that goes on while its scratch is looked after keeps what its agent found there", async () => {
+  const repo = repoWithOrigin();
+  const { core, runner, open, finish } = await boot({ now: () => new Date(), ids: ["b1"] });
+  const b = await open("b1", repo);
+  await finish(b.taskId, b.place);
+  const root = join(dir, "data", "scratch", "b1");
+  const at = new Date(Date.now() - 30 * 3600_000);
+  const M = ["k1", "k2", "k3", "k4"];
+  const up = () => M.filter((m) => existsSync(join(root, m, "node_modules", "m1", "f1.js")));
+  for (const m of M) {
+    for (let i = 0; i < 400; i++) mkdirSync(join(root, m, "node_modules", `m${i % 20}`), { recursive: true }), writeFileSync(join(root, m, "node_modules", `m${i % 20}`, `f${i}.js`), "x");
+    for (const d of [...Array.from({ length: 20 }, (_, i) => `m${i}`), "."]) utimesSync(join(root, m, "node_modules", d), at, at);
+  }
+  core.tasks.setState("b1", "blocked", "parked", "looked");
+  const n = sent.length;
+  const sweep = runner.sweepArchive();
+  while (up().length === 4) await new Promise((r) => setImmediate(r));
+  await runner.send("b1", "go on, please");
+  while (sent.length === n) await Bun.sleep(1);
+  const had = up();
+  await sweep;
+  expect(up()).toEqual(had);
+  expect(had.length).toBeGreaterThan(0);
+});
+
 test("D522: a task from before with a CJK branch and folder tidies and continues as it is; a new one gets ASCII names that tidy the same", async () => {
   const repo = repoWithOrigin();
   let clock = Date.now();

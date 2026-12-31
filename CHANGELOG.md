@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.373 - 2026-12-31
+
+<!-- whats-new
+zh: 在慢的硬盘上，Ducter 刚启动后不再卡住不回应
+en: On a slow disk, Ducter answers right after it starts
+-->
+
+**Ducter keeps answering while it tidies up after itself**
+
+- On a computer with a slow disk, such as a NAS, Ducter could stop answering for a while just after it started, and again every hour, while it cleared old build folders and looked through past work. It now does this in small steps and answers in between.
+- If you ask a finished task to go on while its old build folders are being cleared, the clearing stops at once, and the task keeps everything it found there.
+
+## 0.1.372 - 2026-12-31
+
+<!-- whats-new
+zh: 说了「先问我」，就一直等你回，不会到点自己做
+en: Said "ask me first"? Then it waits for you, however long
+-->
+
+**Said "ask me first"? Then it waits for you, however long**
+
+- When you asked to be asked before something was done, the question could still go ahead with the suggested answer after ten minutes. Now it waits until you answer, and says so. Asking for a default with it ("ask me first, and give me a default") only changes what it suggests.
+- If you also say what to do when you don't answer ("if I don't reply, go with your pick"), it may do that once the time on the question is up. When something else you said could mean "wait", it waits. The question always says which.
+- When you didn't say to be asked, a choice that can be undone and stays on your side still goes with the suggestion if you don't answer. If Ducter can't tell whether you asked to be asked, it asks and waits.
+
 ## 0.1.371 - 2026-12-31
 
 <!-- whats-new
