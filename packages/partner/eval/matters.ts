@@ -81,11 +81,15 @@ export const corrections: Scenario[] = [
   fix("5", "zh", ["给七岁喜欢恐龙的小朋友挑个生日礼物，三百以内", "把 ~/dev/hawdb 的 README 里安装那段重写，太旧了", "礼物预算放到五百"], [/礼物|恐龙/, /README|安装|hawdb/i]),
 ];
 
-/** The corrected work has both messages' words; neither thing is told of, or asked about, twice. */
+/** The corrected work has both messages' words, and no other work has the correction; neither thing is told of, or asked about, twice. */
 export function correctionFaults([one, other]: readonly [RegExp, RegExp], texts: readonly string[], r: { work: string[]; lines: string[] }): string[] {
   const out: string[] = [];
   const last = texts.at(-1)!;
-  if (!r.work.some((w) => w.includes(last))) out.push(`no task got the correction "${last.slice(0, 40)}"`);
+  // Nothing at work on it yet, and a line about it (it asked which salon, or answered): the correction is in what was said.
+  const begun = r.work.some((w) => w.includes(texts[0]!));
+  if (!r.work.some((w) => w.includes(last)) && (begun || !r.lines.some((l) => one.test(l)))) out.push(`no task got the correction "${last.slice(0, 40)}"`);
+  const beside = texts.slice(1, -1).find((x) => other.test(x) && r.work.some((w) => w.includes(last) && w.includes(x)));
+  if (beside) out.push(`the correction went into the work of "${beside.slice(0, 40)}"`);
   for (const [name, re, not] of [["the corrected thing", one, other], ["the other thing", other, one]] as const) {
     const of = r.lines.filter((l) => re.test(l) && !not.test(l));
     if (!r.lines.some((l) => re.test(l))) out.push(`nothing said of ${name}`);

@@ -23,4 +23,7 @@ test("a correction: its work has both messages' words, and neither thing is told
   expect(correctionFaults(re, texts, { work: ["约周四的理发"], lines: ["理发我去约。", "理发按周五约。"] })).toEqual([
     'no task got the correction "理发改成周五"', 'the corrected thing is told 2 times: "理发我去约。", "理发按周五约。"', "nothing said of the other thing",
   ]);
+  // Asked which salon before anything began: the line has it. The correction in the other thing's work is a fault.
+  expect(correctionFaults(re, texts, { work: ["查 orchard 的超时"], lines: ["理发改约周五，去哪家？", "超时我去查。"] })).toEqual([]);
+  expect(correctionFaults(re, texts, { work: ["查 orchard 的超时\n理发改成周五"], lines: ["理发改约周五，去哪家？", "超时我去查。"] })).toEqual(['the correction went into the work of "查 orchard 的超时"']);
 });

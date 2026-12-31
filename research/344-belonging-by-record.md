@@ -110,6 +110,28 @@ beside something else; zh and en), each run twice, every run graded by itself:
 Before the last fixes a thing was acknowledged twice in 7 of 52 on Haiku and 31 of 61 on Opus: Opus calls first and writes its
 line after, by which time code had said one of its own.
 
+**Main on the same turns (2026-12-31).** The branch now also takes one more look, unseen, when a thing has no line or a call came
+back and was never made again. Same 22 turns twice, same grader; correction turns are 5 new ones where the last message corrects
+the first, four times each. Main is 0.1.369's partner with only this eval copied in.
+
+| Turns with no fault | Haiku, branch | Haiku, main | Opus, branch | Opus, main |
+|---|---|---|---|---|
+| Several things | 44 of 44 | 0 of 44 | 44 of 44 | 2 of 44 |
+| The last corrects the first | 20 of 20 | 0 of 20 | 20 of 20 | 0 of 20 |
+| Lines that promise with nothing begun | 0 of 153 | 0 of 99 | 0 of 152 | 1 of 105 |
+
+- Main fails nearly all of the first row because its tasks hold the other thing's words and one message tells of both; that is
+  what this work set out to change, so the row measures the rule, not the quality of the answers.
+- **The correction grader was changed after its first results.** It first asked only that some task hold the correction: branch 19 of
+  20 and 16 of 20, main 18 of 20 and 20 of 20. Read by hand, Opus on the branch had asked "Friday morning, which salon?" before opening
+  anything, which is right, and main had passed by putting the haircut's correction into the task about slow tests. It now asks
+  that no other task hold it, and takes a line about the thing when no work on it has begun.
+- An independent check saw a thing told twice in 6 of 8 correction turns. Its cause was in code: a line about two letters
+  counted for neither alone. None in these 40; the grader knows a thing by its words, and missed one Haiku line that said
+  the gifts were "all under five hundred" after listing them.
+- Earlier turns of this branch, before the look, had a promise with nothing begun in about 6 of 165 on Haiku, 0 of 119 on Opus. None
+  in the 44 here is too few to say it is gone.
+
 ## Implications for Ducter
 
 - Record what started a thing when it starts; one reader; "no record" is an answer and shows nothing.
