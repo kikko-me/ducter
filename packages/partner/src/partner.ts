@@ -260,6 +260,9 @@ interface TurnState {
   pendingFor?: string[];
   /** D1266: lines about the turn's other things, written before the calls they may be the first words of: said as that call's line, else when the partner goes on. */
   parked?: { ids: string[]; text: string; mark?: string; list?: true; stale?: true }[];
+  /** D1266: calls made with no line before them in a turn of several things: the partner's own words about that thing
+   *  are its line, however late in the turn; code's own goes out only when none came (`say`). */
+  owedLines?: { of: TurnState; say: () => void; timer: ReturnType<typeof setTimeout> }[];
   /** D1266: which messages of theirs went to which task this turn, and the parts of them it was told are its own. */
   given?: { taskId: string; title: string; said: number[]; asks: string[] }[];
   /** D1266: what it wrote without saying which one it is about (or as if two were one): asked about once. */
@@ -504,6 +507,8 @@ const FOLLOWS_HOURS = 12;
 const FINISHED = new Set(["done", "done_claimed", "failed"]);
 /** D939 (D): an Auto's run ended this recently is still its work's one task (a word to it takes it up again, D934). */
 const AUTO_RUN_RECENT_MS = 6 * 3_600_000;
+/** D1266: how long a call of a turn of several things waits for the partner's own line before code says one. */
+const OWED_LINE_MS = 30_000;
 /** D479: a start that failed on its place (CantStart.why): sending to it again would start it there again. */
 const PLACE_CANT = new Set(["no_folder", "no_repo", "clone_failed"]);
 /** A partner tool call as the step the user sees (D104); undefined keeps the current step. */
@@ -1846,7 +1851,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const appendAiMsg = (text: string, decisionId?: string, mark?: string, list?: true) => {
     const raw = decisionId ? text.trim() : dedupeUtterance(text, turn?.saidLines);
     if (!raw) return void (turn && text.trim() && (turn.repeated = true));
-    if (turn) turn.spoke = true;
+    if (turn) (turn.spoke = true), decisionId || takeOwed(turn);
     // research/244 §5.2: Ducter talking to itself is not conversation. A turn woken only by its
     // own local traffic acts (opens the helper's task) and writes no line of its own.
     if (!decisionId && turn?.internal) return;
@@ -2444,8 +2449,30 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     t.acked = true;
   };
   const replyToFor = (t: TurnState) => t.replyTo ?? t.triggers[t.triggers.length - 1]?.seq ?? core.log.head();
-  const appendAck = (t: TurnState, text: string): { jobId: string } => {
+  /** The first line of a call that came without one, in a turn of several things: code's own waits for the partner's. */
+  const oweLine = (t: TurnState, text: string): { jobId: string } => {
+    const w = wholeOf(t)!;
     const jobId = newId("job");
+    const owed = {
+      of: t,
+      say: () => {
+        w.owedLines = w.owedLines?.filter((o) => o !== owed);
+        clearTimeout(owed.timer);
+        if (!t.spoke && !t.acked && !t.failedOpens?.has(jobId)) appendAck(t, text, jobId);
+      },
+      timer: setTimeout(() => owed.say(), OWED_LINE_MS),
+    };
+    (w.owedLines ??= []).push(owed);
+    return { jobId };
+  };
+  const owedFor = (w: TurnState, of: readonly LogEvent[]) => (w.owedLines ?? []).filter((o) => o.of.triggers.some((e) => of.includes(e)));
+  /** The partner's own words about it are out: they are that call's first line. */
+  const takeOwed = (t: TurnState) => {
+    const w = wholeOf(t)!;
+    if (t !== w) for (const o of owedFor(w, t.triggers)) (o.of.acked = t.acked = true), o.say();
+  };
+  const sayOwed = (w: TurnState) => [...(w.owedLines ?? [])].forEach((o) => o.say());
+  const appendAck = (t: TurnState, text: string, jobId = newId("job")): { jobId: string } => {
     // research/244 §5.2: no ack line for Ducter's own local traffic (its task cards say it opened).
     if (t.internal) {
       t.acked = true;
@@ -2564,7 +2591,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (t.owes || !t.pending?.trim()) return void (t.pending = null);
       if (oneMatter(ids, t.matters!)) return void seenAs(faceOf(t, ids), flushPending), void (t.pending = null), void (t.pendingFor = undefined);
       // Everything in it was handed on: only what they are still owed, as after any ack.
-      if (!ids.length && t.matters!.every((m) => ((v) => v.acked || v.spoke)(faceOf(t, [m.id])))) notShown(t, t.pending!.trim());
+      if (!ids.length && t.matters!.every((m) => ((v) => v.acked || v.spoke)(faceOf(t, [m.id])) || owedFor(t, m.events).length > 0)) notShown(t, t.pending!.trim());
       else (t.unclear ??= []).push(`${ids.length ? `[[${ids.join(" ")}]] ` : ""}${t.pending!.trim()}`);
       (t.pending = null), (t.pendingFor = t.pendingMark = t.pendingList = undefined);
       return;
@@ -2642,7 +2669,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * the one ack; a later one gets its own job line and says nothing.
    */
   const openLine = (t: TurnState, title: string, held?: boolean): { jobId: string } => {
-    const ack = claimAck(t) ?? (t.openAcked || (t.spoke && several(t)) ? { jobId: newId("job") } : appendAck(t, ackFor(t, title, mine(), held)));
+    const ack = claimAck(t) ?? (t.openAcked || (t.spoke && several(t)) ? { jobId: newId("job") } : (several(t) ? oweLine : appendAck)(t, ackFor(t, title, mine(), held)));
     t.openAcked = true;
     return ack;
   };
@@ -3830,6 +3857,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (tasks.length) keepPromise({ at: new Date(now()).toISOString(), text: turn.later.slice(0, 200), tasks });
       }
       flushPending();
+      sayOwed(turn);
       if (turn.unclear?.length && !turn.internal && !end?.again) {
         const o: Owes = { text: turn.unclear.join("\n\n"), matters: turn.matters!, ...(turn.saidLines ? { saidLines: turn.saidLines } : {}) };
         if (batch.some((e) => clearing.has(e.seq))) void 0; // asked once already: below

@@ -226,3 +226,37 @@ test("everything said once by its mark, then said again with none: nobody hears 
     { text: "E27 的暖光灯泡就行。", to: s.seq(LAMP) },
   ]);
 });
+
+test("both calls first, then the partner's own lines: those are the first lines, and code adds none of its own", async () => {
+  const s = setup(async (_i, x, n) => {
+    if (n === 0) x.say("在。");
+    if (n === 1) {
+      await s.call("task_open", { for: ["A"], title: "查改签费", place: { kind: "none" }, asks: [] });
+      await s.call("task_open", { for: ["B"], title: "找暖光灯泡", place: { kind: "none" }, asks: [] });
+      x.say("[[A]] 改签费我去查，查到告诉你。\n\n[[B]] 灯泡我去找，找到告诉你。");
+    }
+    x.end();
+  });
+  await both(s);
+  expect(s.said().map(({ text, to }) => ({ text, to }))).toEqual([
+    { text: "改签费我去查，查到告诉你。", to: s.seq(FLIGHT) },
+    { text: "灯泡我去找，找到告诉你。", to: s.seq(LAMP) },
+  ]);
+});
+
+test("a call that never gets a line of the partner's still gets code's, once, with the one that has its own beside it", async () => {
+  const s = setup(async (_i, x, n) => {
+    if (n === 0) x.say("在。");
+    if (n === 1) {
+      await s.call("task_open", { for: ["A"], title: "查改签费", place: { kind: "none" }, asks: [] });
+      await s.call("task_open", { for: ["B"], title: "找暖光灯泡", place: { kind: "none" }, asks: [] });
+      x.say("[[B]] 灯泡我去找，找到告诉你。");
+    }
+    x.end();
+  });
+  await both(s);
+  const said = s.said();
+  expect(said).toHaveLength(2);
+  expect(said.find((m) => m.to === s.seq(FLIGHT))!.text).toContain("查改签费");
+  expect(said.find((m) => m.to === s.seq(LAMP))!.text).toBe("灯泡我去找，找到告诉你。");
+});
