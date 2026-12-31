@@ -251,9 +251,10 @@ model, and its harness compacts it at 160K (`Settings.windows.tasks`, env `DUCTE
    logged as the runner's own input), and only what the agent no longer has: the brief where its instructions are gone,
    what the person has said since where the message holding it is (D1220, "Said once per memory" below).
 3. **Logged.** Each compaction is a `task_event` (`raw.kind: "compaction_ended"`,
-   `compactions: n`, `before`, and `after` when the agent says it: Claude Code's
-   `pre_tokens`/`post_tokens`, pi's `tokensBefore`); otherwise the first reading after it is a
-   `context` line with `after: true` (D288). The transcript's hairline says
+   `compactions: n`, `before`, and `after` when the agent says the whole context's size: OAR's
+   `tokensBefore`/`tokensAfter`, D1255; Claude Code and pi say only the one before); otherwise the
+   main agent's first call after it is a `context` line with `after: true` (D288), never the turn's end, which
+   may be many calls later (D1255). The transcript's hairline says
    **压缩了上下文 · 152k → 31k / Context compacted · 152k → 31k**.
 
 **What the person has said that still holds (D1192, D1220; `core/src/said-so-far.ts`, `holds.ts`, `holds-ask.ts`;

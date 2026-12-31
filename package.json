@@ -20,8 +20,5 @@
   "devDependencies": {
     "typescript": "^5.9.0",
     "@types/bun": "latest"
-  },
-  "patchedDependencies": {
-    "@botiverse/oar@0.159.1": "patches/@botiverse%2Foar@0.159.1.patch"
   }
 }

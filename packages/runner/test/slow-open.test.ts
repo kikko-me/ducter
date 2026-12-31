@@ -7,11 +7,11 @@
 // claude adapter (the wait Ducter passes is the one OAR keeps); then the runner's ladder (a resume
 // waits longer, one retry waits longer still, then a new session of the same agent and model from
 // the brief, its checkpoints and its last report; only then the person), and the words.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claudeRuntime } from "@botiverse/oar";
+import { claudeRuntime, codexRuntime } from "@botiverse/oar";
 import type { Bodies, CantStart } from "@ducter/protocol";
 import { noteOf } from "@ducter/protocol/src/transcript.ts";
 import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@ducter/protocol/src/internal.ts";
@@ -34,7 +34,11 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-describe("OAR's claude adapter keeps the wait Ducter asks for (the patch)", () => {
+describe("OAR's claude adapter keeps the wait Ducter asks for (openReadbackTimeoutMs)", () => {
+  // OAR gives a closing agent 10 s; the fake has nothing to save.
+  const grace = process.env.OAR_KILL_GRACE_MS;
+  beforeAll(() => void (process.env.OAR_KILL_GRACE_MS = "200"));
+  afterAll(() => void (grace === undefined ? delete process.env.OAR_KILL_GRACE_MS : (process.env.OAR_KILL_GRACE_MS = grace)));
   /** A `claude` on disk that runs the fake, as OAR spawns an executable installation. */
   function fakeClaude(): { command: string; cwd: string } {
     const cwd = mkdtempSync(join(dir, "w-"));
@@ -43,16 +47,19 @@ describe("OAR's claude adapter keeps the wait Ducter asks for (the patch)", () =
     return { command, cwd };
   }
   const RESUMED = "11111111-1111-4111-8111-111111111111";
+  let openedMs = 0;
   async function open(extra: Record<string, unknown>, env: Record<string, string>) {
     const { command, cwd } = fakeClaude();
     const inst = { kind: "available", via: "executable", command, version: "2.1.331" };
+    const t0 = performance.now();
     const s = await (claudeRuntime as unknown as { session(i: unknown, o: unknown): Promise<{ id: string; dispose(): Promise<void> }> }).session(inst, { cwd, effort: "high", env, ...extra }).catch((e: Error) => e);
+    openedMs = performance.now() - t0;
     if (!(s instanceof Error)) await s.dispose();
     return s;
   }
 
   test("a resume that answers after the wait fails with OAR's words, read as slow, never as its settings", async () => {
-    const s = await open({ resume: RESUMED, openReadbackMs: 800 }, { FAKE_CLAUDE_RESUME_DELAY_MS: "2000" });
+    const s = await open({ resume: RESUMED, openReadbackTimeoutMs: 800 }, { FAKE_CLAUDE_RESUME_DELAY_MS: "2000" });
     expect(s).toBeInstanceOf(Error);
     const msg = (s as Error).message;
     expect(msg).toMatch(/^claude did not answer initialize within 800 ms/);
@@ -60,10 +67,28 @@ describe("OAR's claude adapter keeps the wait Ducter asks for (the patch)", () =
   }, 20_000);
 
   test("the same resume opens when it may wait longer: the wait covers every readback (initialize, get_settings, get_status, get_usage)", async () => {
-    const s = await open({ resume: RESUMED, openReadbackMs: 5_000 }, { FAKE_CLAUDE_RESUME_DELAY_MS: "2000" });
+    const s = await open({ resume: RESUMED, openReadbackTimeoutMs: 5_000 }, { FAKE_CLAUDE_RESUME_DELAY_MS: "2000" });
     expect(s).not.toBeInstanceOf(Error);
     expect((s as { id: string }).id).toBe(RESUMED);
   }, 20_000);
+
+  // What Ducter's own patch to OAR did for these two before 0.160.0 (D1255).
+  for (const only of ["get_settings", "get_status"])
+    test(`${only} alone answering late is held to the same wait`, async () => {
+      const env = { FAKE_CLAUDE_RESUME_DELAY_MS: "1500", FAKE_CLAUDE_SLOW_ONLY: only };
+      const s = await open({ resume: RESUMED, openReadbackTimeoutMs: 700 }, env);
+      expect(s).toBeInstanceOf(Error);
+      expect((s as Error).message).toMatch(new RegExp(`^claude did not answer ${only} within 700 ms`));
+      expect(isSlowStart(s)).toBe(true);
+      expect(await open({ resume: RESUMED, openReadbackTimeoutMs: 10_000 }, env)).not.toBeInstanceOf(Error);
+    }, 20_000);
+
+  test("get_usage answering late never fails the open: it is waited for that long, then left out", async () => {
+    const s = await open({ resume: RESUMED, openReadbackTimeoutMs: 700 }, { FAKE_CLAUDE_RESUME_DELAY_MS: "12000", FAKE_CLAUDE_SLOW_ONLY: "get_usage" });
+    expect(s).not.toBeInstanceOf(Error);
+    expect(openedMs).toBeGreaterThan(690);
+    expect(openedMs).toBeLessThan(10_000);
+  }, 40_000);
 
   test("a fresh open keeps OAR's own wait when none is asked for", async () => {
     const s = await open({}, { FAKE_CLAUDE_FRESH_DELAY_MS: "300" });
@@ -73,10 +98,16 @@ describe("OAR's claude adapter keeps the wait Ducter asks for (the patch)", () =
 
 describe("the spec carries the wait to OAR", () => {
   const base: SessionSpec = { harness: "claude-code", cwd: "/w", mcp: [], permissionMode: "bypass", resumeSessionId: "s1", effort: "high" };
-  test("Claude Code gets openReadbackMs; others never see it", () => {
-    expect((adaptSpec({ ...base, openWaitMs: RESUME_OPEN_MS }, { dataDir: dir }).options as { openReadbackMs?: number }).openReadbackMs).toBe(RESUME_OPEN_MS);
-    expect("openReadbackMs" in adaptSpec(base, { dataDir: dir }).options).toBe(false);
-    expect("openReadbackMs" in adaptSpec({ ...base, harness: "codex", openWaitMs: RESUME_OPEN_MS }, { dataDir: dir }).options).toBe(false);
+  test("Claude Code gets openReadbackTimeoutMs; others never see it", () => {
+    expect((adaptSpec({ ...base, openWaitMs: RESUME_OPEN_MS }, { dataDir: dir }).options as { openReadbackTimeoutMs?: number }).openReadbackTimeoutMs).toBe(RESUME_OPEN_MS);
+    expect("openReadbackTimeoutMs" in adaptSpec(base, { dataDir: dir }).options).toBe(false);
+    expect("openReadbackTimeoutMs" in adaptSpec({ ...base, harness: "codex", openWaitMs: RESUME_OPEN_MS }, { dataDir: dir }).options).toBe(false);
+  });
+  test("the installed OAR takes it for Claude Code; an adapter that refuses it is never sent it", () => {
+    const refusedBy = (rt: unknown) => (rt as { refusedSessionOptions?: Record<string, string> }).refusedSessionOptions ?? {};
+    expect(refusedBy(claudeRuntime).openReadbackTimeoutMs).toBeUndefined();
+    expect(refusedBy(codexRuntime).openReadbackTimeoutMs).toBeString();
+    expect("openReadbackTimeoutMs" in adaptSpec({ ...base, openWaitMs: RESUME_OPEN_MS }, { dataDir: dir, refused: { openReadbackTimeoutMs: "no" } }).options).toBe(false);
   });
   test("a worker's start waits for every readback at that wait", () => {
     expect(remoteStartMs(undefined)).toBe(5 * 60_000);
