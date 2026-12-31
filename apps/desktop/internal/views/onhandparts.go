@@ -56,6 +56,16 @@ func (a *App) stoppedWait(task *store.Task) bool {
 	return !at.IsZero() && a.Now().Sub(at) >= stopAfter
 }
 
+// stopIsYours (D1286): a stop that is the person's: the home says there is something in it to answer or
+// do. Any other is only stopped. The web's stopIsYours (onhand.tsx).
+func (a *App) stopIsYours(task *store.Task) bool {
+	if !a.stoppedWait(task) {
+		return false
+	}
+	needs, ok := a.needsUnderTruth(task)
+	return needs || !ok
+}
+
 // finishedToday: finished well (or being checked) on today's date.
 func (a *App) finishedToday(task *store.Task) bool {
 	att := task.Attention()

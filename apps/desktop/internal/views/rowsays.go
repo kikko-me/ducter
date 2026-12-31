@@ -392,6 +392,16 @@ func (a *App) rowSentence(task *store.Task, mark rowSign, room rowRoom) (words, 
 			}
 			return words, tone
 		}
+		// D1286: a stop that asks nothing says that it stopped, and what it said last.
+		if tr := task.TruthNow(); mark == signStopped && tr != nil && tr.State == protocol.TruthStopped {
+			if r := task.Report(); story.said && r != nil {
+				words = strings.SplitN(strings.TrimSpace(r.Summary), "\n", 2)[0]
+			}
+			if words == "" || words == a.unsaidStop(task) || words == a.stateLabel(att) {
+				return a.unsaidStop(task), tone
+			}
+			return a.L.T("onhand.wait.rests", words), tone
+		}
 		// D661 turn 2: its fact when core has one; else what to do, never the log (D467).
 		if t := task.Truth(); t == nil || t.Needs != "stopped" || strings.TrimSpace(t.WaitsFor) == "" {
 			f := a.stuckFix(task)

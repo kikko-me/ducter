@@ -71,6 +71,10 @@ const LINE = {
   en: { merged: "#{n} merged; this is done.", closed: "#{n} closed; this is done.", mergedOnly: "#{n} merged.", closedOnly: "#{n} closed." },
 } as const;
 
+/** The line that a merge ended a task, as its last step (D633): next-step.ts says it too (D1286). */
+export const mergedEnds = (ref: string, lang: LangTag): Bodies["task_event"]["raw"] & { settled: { ref: string; state: State; text: string; ended: true } } =>
+  ({ settled: { ref, state: "merged", text: fill(words(LINE, lang).merged, { n: num(ref) }), ended: true } });
+
 /** D667 (research/247 Brief A): the fact a holder's card carries once its outside thing ends.
  *  It is the artifact, not a summary of one: equal to D665's card line for a merged PR, so a card
  *  that already says the merge adds nothing. */

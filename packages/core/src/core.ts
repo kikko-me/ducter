@@ -257,7 +257,7 @@ import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
 import { createTaskNames, type NameAsk } from "./task-names.ts";
-import { countsOfTruth, longRun, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
+import { countsOfTruth, longRun, nextIn, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
 import { createReleaseWatch, type Fetch as ReleaseFetch, type ReleaseWatch } from "./release.ts";
@@ -1346,7 +1346,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
   };
   /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
-  const wordsHeld = (id: string) => whatHolds(keepsRef?.wordsOf(id, { atReport: true }) ?? []).map(({ at, text, seq }) => ({ at, text, seq })).reverse();
+  const holding = kept.view("their words that hold", (id) => whatHolds(keepsRef!.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(), { check: true });
+  // Kept: whose step a resting task's is goes by them (D1286), and that is asked for every row at every drawing.
+  const wordsHeld = (id: string) => (keepsRef ? holding(id) : []);
   /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
   const ownSaid = (id: string): OwnSaid[] => {
     const of = whose.ofTask(id);
@@ -1809,6 +1811,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       keepItemOf: (id) => keepItems.get(id),
       mendingOf: (id) => !!o.tasks.find((c) => c.taskId === id)?.mending,
       awayOf: (id) => !!runner?.runsThere?.(id),
+      nextOf: (id) => nextSteps?.turn(id),
       asOf: log.head(),
     });
     // D1229: a task the person stopped says what the Stop holds and what came in under it, finished or not,
@@ -1834,6 +1837,7 @@ export function startCore(opts: CoreOptions = {}): Core {
           ...(subjects.cardOf(c.taskId) ? { subject: subjects.cardOf(c.taskId) } : {}),
           ...(c.mending ? { mending: true } : {}),
           ...(runner?.runsThere?.(c.taskId) ? { away: true } : {}),
+          ...nextIn(c, (id) => nextSteps?.turn(id)),
         });
         return { ...c, truth: withHeld(c, t) };
       }
@@ -3804,6 +3808,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1214: work that isn't finished never rests without a next step and someone who takes it.
   const steps = (nextSteps = createNextSteps({
     log,
+    kept,
     tasks,
     runner: () => runner,
     clock: workClock,
@@ -3829,6 +3834,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
+    handing: (id) => handoffs.open().some((h) => h.taskId === id || h.from.task === id),
     finishes: (pr, head) => !!finishRef?.handles(pr, head), // D1227
   }));
   // D1220: each thing the person says to a task is read once for what of it still holds after its step.

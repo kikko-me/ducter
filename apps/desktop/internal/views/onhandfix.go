@@ -164,6 +164,10 @@ func (a *App) stuckFix(task *store.Task) stuckFix {
 	if s := a.prTrouble(task); strings.TrimSpace(report) == "" && s != "" {
 		line = s
 	}
+	// D1286: a rest that asks nothing says that it stopped; what it did last isn't why.
+	if tr := task.TruthNow(); tr != nil && tr.State == protocol.TruthStopped && pr == "" && (task.Report() == nil || task.Report().State != "blocked") {
+		line = a.unsaidStop(task)
+	}
 	words := a.L.T("onhand.quiet.go")
 	if pr != "" && ci {
 		words = a.L.T("onhand.stuck.pr_ci.words", pr)
