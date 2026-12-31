@@ -110,7 +110,8 @@ test("a repo task's changes against its base, a file's diff, and putting one bac
   const c = await op<"changes">(ctx, { op: "changes" });
   expect(c.kind).toBe("repo");
   expect(c.base).toBe("main");
-  expect(c.files).toEqual([
+  expect(c.files.every((f) => f.version)).toBe(true);
+  expect(c.files.map(({ version, ...f }) => f)).toEqual([
     { path: "index.html", status: "modified", adds: 2, dels: 1 },
     { path: "src/a.ts", status: "modified", adds: 1, dels: 1 },
     { path: "src/new.ts", status: "added", adds: 2, dels: 0 },
@@ -246,7 +247,8 @@ test("a folder task: changes and diffs against the copy kept before it wrote (D1
   const place = { kind: "folder", path: folder } as Place;
   const c = (await host.op({ taskId: "t1", cwd: folder, place, req: { op: "changes" } })) as Extract<WbAnswer, { op: "changes" }>;
   expect(c.kind).toBe("folder");
-  expect(c.files).toEqual([
+  expect(c.files.every((f) => f.version)).toBe(true);
+  expect(c.files.map(({ version, ...f }) => f)).toEqual([
     { path: "a.md", status: "modified", adds: 1, dels: 0 },
     { path: "c.md", status: "added", adds: 1, dels: 0 },
   ]);

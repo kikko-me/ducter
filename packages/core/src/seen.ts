@@ -119,7 +119,7 @@ export function createSeen(o: { dataDir: string; clock?: Pick<Clock, "now">; /**
       const run = async () => {
         const got: { path: string; version: string; text?: string }[] = [];
         for (const f of files.slice(0, 100)) {
-          if (cleanRel(f?.path) !== f?.path || !safe(f.version)) continue;
+          if (typeof f?.path !== "string" || cleanRel(f.path) !== f.path || !safe(f.version)) continue;
           // It moved on while they read: what they saw isn't there to keep, and they haven't seen what is.
           try {
             const r = await read(f.path);
