@@ -7,7 +7,8 @@ import { createDecisions, forwardFrom } from "../src/decisions.ts";
 import { createLiving } from "../src/living.ts";
 import { openLog } from "../src/log.ts";
 import { createRegistry } from "../src/registry.ts";
-import { openTask, report, tempDir, tick } from "./helpers.ts";
+import { defaultText } from "@ducter/protocol/src/by-default.ts";
+import { openTask, quietRead, report, tempDir, tick } from "./helpers.ts";
 
 let cleanup = () => {};
 afterEach(() => cleanup());
@@ -78,7 +79,7 @@ test("blocking question -> decision + needs_you; reversible default auto-resolve
   report(log, "t1", {
     state: "needs_input",
     summary: "main moved; rebase or merge?",
-    questions: [{ id: "q1", text: "Rebase onto main?", blocking: true, default: "Rebase", reversible: true }],
+    questions: [{ id: "q1", text: "Rebase onto main?", blocking: true, default: "Rebase", reversible: true, askRead: quietRead(log, "Rebase onto main?") }],
   });
   await tick();
   const [d] = kinds(log, "decision");
@@ -96,7 +97,7 @@ test("blocking question -> decision + needs_you; reversible default auto-resolve
   expect(tasks.get("t1")).toMatchObject({ attention: "working" });
   expect(tasks.get("t1")!.pendingDecisionId).toBeUndefined();
   await tick();
-  expect(forwarded).toEqual([["t1", "User says Go: Rebase."]]);
+  expect(forwarded).toEqual([["t1", defaultText("Rebase")]]);
   // D284: a Go is relayed in Ducter's words (the page draws a chip); a reply is the person's own.
   expect(forwardFrom(r!.body)).toBe("ducter");
   expect(forwardFrom({ decisionId: body.decisionId, option: "reply", text: "rebase onto main first", by: "user" })).toBe("user");
@@ -234,7 +235,7 @@ test("core hands the lost answer to the runner when it is wired", async () => {
 test("pending reversible defaults are re-armed after a restart", async () => {
   const { path, log, clock, decisions, living } = setup();
   openTask(log, "t1");
-  report(log, "t1", { state: "needs_input", summary: "?", questions: [{ id: "q", text: "Rebase?", blocking: true, default: "Rebase", reversible: true }] });
+  report(log, "t1", { state: "needs_input", summary: "?", questions: [{ id: "q", text: "Rebase?", blocking: true, default: "Rebase", reversible: true, askRead: quietRead(log, "Rebase?") }] });
   await tick();
   decisions.stop();
   living.stop();

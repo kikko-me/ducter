@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.361 - 2026-12-31
+
+<!-- whats-new
+zh: 部署、发送、退款这类事，不会再因为你没回就自己做。
+en: A deploy, a send or a refund no longer goes ahead because you didn't answer.
+-->
+
+**Silence is a Go only when the question was read**
+
+- A card with a default goes ahead by itself only after Ducter has read it and found nothing that reaches beyond your own work. A deploy, a restart of a server, a refund, a post or a message to everybody waits for you, however long that takes.
+- This holds wherever a question can be answered by its default: on the card, in a thread, from another task or by your partner. A few more cards may wait for you than before.
+
+**Whether to ask you is worked out sooner**
+
+- Before a question reaches you, Ducter looks at what you already said about it. Finding your words took long enough on a home with a long history that the look often ran out of time. It now takes well under a second, so far more questions are read before they reach you.
+
 ## 0.1.360 - 2026-12-31
 
 <!-- whats-new

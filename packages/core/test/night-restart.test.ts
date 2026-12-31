@@ -4,7 +4,8 @@ import { afterEach, expect, test } from "bun:test";
 import type { HarnessPort, Partner } from "@ducter/protocol/src/internal.ts";
 import { createRunner } from "../../runner/src/index.ts";
 import { startCore } from "../src/core.ts";
-import { tempDir } from "./helpers.ts";
+import { realSys } from "../src/update.ts";
+import { fromNoon, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -20,6 +21,7 @@ function boot(version: string, session?: object, restart?: () => void) {
     batchMs: 5,
     deviceProbes: { cua: async () => ({ missing: "test" }), native: async () => undefined, harnesses: async () => [], kind: async () => "server" },
     update: {
+      sys: { ...realSys, now: fromNoon() },
       fetch: async () => new Response(JSON.stringify({ tag_name: "v0.0.32" })),
       how: "self", version, autoEveryMs: 0, graceMs: 20,
       run: async (i) => {

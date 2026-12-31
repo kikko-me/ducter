@@ -35,7 +35,7 @@ func TestOutwardAskSharedFixture(t *testing.T) {
 		t.Fatal("no cases")
 	}
 	for _, c := range f.Cases {
-		if got := outwardAsk.MatchString(c.Question + "\n" + c.GoLabel); got != c.Outward {
+		if got := outwardWords(c.Question + "\n" + c.GoLabel); got != c.Outward {
 			t.Errorf("%q / %q: outward %v, want %v", c.Question, c.GoLabel, got, c.Outward)
 		}
 	}
@@ -49,15 +49,19 @@ func TestSettlesByDefaultHoldsAnOutwardGo(t *testing.T) {
 	}
 	outward := &DecisionState{Decision: protocol.Decision{Question: "现在把分支推上去并开 PR 吗？", GoLabel: "推上去并开 PR", DefaultOption: "go", DefaultAt: past, Reversible: true}}
 	if SettlesByDefault(outward) {
-		t.Error("an outward Go no look has read must never apply itself")
+		t.Error("an outward Go must never apply itself")
 	}
 	outward.Look = &protocol.DecisionLook{By: "codex", Left: []string{"还漏了一处"}}
 	if SettlesByDefault(outward) {
 		t.Error("an outward Go with findings still open must never apply itself")
 	}
 	outward.Look = &protocol.DecisionLook{By: "codex"}
-	if !SettlesByDefault(outward) {
-		t.Error("an outward Go a look read and found clean applies itself")
+	if SettlesByDefault(outward) {
+		t.Error("D1254: an outward Go a look read and found clean must never apply itself either")
+	}
+	deploy := &DecisionState{Decision: protocol.Decision{Question: "检查都过了，要触发官网的生产部署吗？", GoLabel: "触发部署", DefaultOption: "go", DefaultAt: past, Reversible: true}}
+	if SettlesByDefault(deploy) {
+		t.Error("D1254: a deploy must never apply itself")
 	}
 	hold := &DecisionState{Decision: protocol.Decision{Question: "要现在再跑一轮吗？", DefaultOption: "hold", DefaultAt: past}}
 	if !SettlesByDefault(hold) {

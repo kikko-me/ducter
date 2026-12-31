@@ -9,7 +9,7 @@ import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import type { Clock } from "./clock.ts";
-import { saidBySomeone } from "./said-so-far.ts";
+import { isAnswer, saidBySomeone } from "./said-so-far.ts";
 
 /** What they report about one pull request: a finding, the answer to it, the answer to that. */
 export const ANSWERS_MAX = 3;
@@ -87,7 +87,7 @@ export function createTalk(o: { log: LogStore; clock: Clock; persona?: (taskId: 
       const b = e.body as Bodies["task_event"];
       if (!saidBySomeone(b)) return;
       const raw = b.raw as { answer?: unknown; whole?: string } | undefined;
-      const own = b.from === "user" || raw?.answer === true || !!readMarks(raw?.whole ?? b.text ?? "")?.words.length;
+      const own = b.from === "user" || isAnswer(raw) || !!readMarks(raw?.whole ?? b.text ?? "")?.words.length;
       return own ? made(b.taskId) : partnerSaid(b.taskId);
     }
     if (e.kind !== "until_try") return;

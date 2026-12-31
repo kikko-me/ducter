@@ -12,6 +12,8 @@ import { FakeClock } from "../src/clock.ts";
 import { forwardText, plainShape } from "../src/decisions.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { openLog } from "../src/log.ts";
+import { createTalk } from "../src/talk.ts";
+import { defaultText } from "@ducter/protocol/src/by-default.ts";
 import { tempDir } from "./helpers.ts";
 
 const MIN = 60_000;
@@ -255,6 +257,29 @@ test("a word of the person's or a report between two stops starts the row over; 
     expect(b.mends(id).map((m) => m.inRow?.n ?? 1)).toEqual(between === "word" ? [1, 2] : [1, 2, 1, 2, 1, 2]);
     expect(b.cards(id).length).toBe(0);
   }
+});
+
+test("D1254: a default nobody answered is no word of the person's: the row goes on, and so does what two tasks may say to each other", async () => {
+  const b = await boot();
+  const id = await b.start();
+  for (let i = 1; i <= 3; i++) {
+    await until(`stop ${i}`, () => b.stalls(id) === i);
+    await settle();
+    expect(b.core.stalls!.run(id).n).toBe(i);
+    if (i < 3) await b.runner.send(id, defaultText("Go on"), undefined, "ducter", undefined, undefined, { cause: "result", answer: true });
+  }
+  expect(b.open(id).length).toBe(1);
+  // The two of them, held back after a dozen hand-overs with nothing made.
+  const talk = createTalk({ log: b.core.log, clock: b.clock });
+  stops.push(() => talk.stop());
+  for (let i = 0; i < 12; i++) talk.out("other", id);
+  expect(talk.due("other", id)).toBeGreaterThan(0);
+  const said = (from: string, raw: object) => void b.core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "user", from, text: "x", raw } } as never);
+  said("partner", { cause: "result", answer: true });
+  said("ducter", { cause: "result", answer: true });
+  expect(talk.due("other", id)).toBeGreaterThan(0);
+  said("partner", { cause: "answer", answer: true });
+  expect(talk.due("other", id)).toBe(0);
 });
 
 test("its card gone, a quiet task says it stopped, not that it needs you", async () => {
