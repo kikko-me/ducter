@@ -8,7 +8,7 @@
 import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { UnreadableAnswer, type HoldsAsk } from "./holds-ask.ts";
-import { OLDER_ROOM, tokensOf, whatHolds, wordId, type SaidWord } from "./said-so-far.ts";
+import { isAnswer, OLDER_ROOM, tokensOf, whatHolds, wordId, type SaidWord } from "./said-so-far.ts";
 
 const TRIES = 3;
 /** Wrong answers in a row, each to another message, that are the agent's own trouble (it says it is out of allowance, say). */
@@ -137,7 +137,7 @@ export function createHolds(o: {
     if (!ask || e.kind !== "task_event" || e.origin === "import") return;
     const b = e.body as Bodies["task_event"];
     if (b.role !== "user" || !b.text?.trim() || b.once) return;
-    if (b.from === "user" || (b.from === "partner" && (b.conversation || (b.raw as { answer?: unknown } | undefined)?.answer === true))) read(b.taskId);
+    if (b.from === "user" || (b.from === "partner" && (b.conversation || isAnswer(b.raw)))) read(b.taskId);
   });
 
   return {

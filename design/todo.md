@@ -5845,6 +5845,21 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **One hold of about 4 s before anything can connect.** The state is rebuilt in one go. *Trigger:* the Log doubles, or a start passes
   5 s again on hel; then the parts are started in slices, or the state is kept with the place in the Log it stands at.
 
+## What silence may let go, after D1254
+
+- **The long read can still run out of time**: with what it is shown gathered at once (D1258), 5 of 22 questions that had run out did so
+  again, all in the model's own time over two rounds. Its 20 seconds are the smallest any agent's call waits, for every agent.
+  *Trigger:* the next work on `ask-door.ts`: a budget by the asker's own agent.
+- **"The reply button" and "先不合并" make a card wait** though nothing goes out. Taking a thing's name or a "not" out of the words let
+  "回复按钮问题吗？", "要不要合并？" and "取消「先不合并」？" through. *Trigger:* such cards are seen to wait often; then the reading judges it, not a pattern.
+- **A yes that says what only the person knows** ("signed in?", "does it look right?") can still be given by silence when nothing in it goes
+  out. *Trigger:* one is seen to go by itself.
+- **No gate at the act itself.** A task's shell can dispatch a workflow or run a deploy command with nothing of Ducter's in the way: the push gate
+  (D780) is only for tasks with outside words, and lets both through there too. `outward.ts` already reads a deploy from a command, for display, after it ran.
+  *Trigger:* now worth a design of its own: the author decides whether an act on a live system needs a Go on record when it runs.
+- **How many wait now.** 19 of 30 past defaults would have. *Trigger:* a week after the release: cards that waited, by the act read, and which
+  of them the person only ever tapped Go on.
+
 ## An Auto that takes the person's own work, after D1252
 
 - **Undoing a first cap leaves 10, not none.** Undo puts back the number the page showed, and a file that says `max-per-day: 10`
