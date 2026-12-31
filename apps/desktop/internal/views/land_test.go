@@ -78,7 +78,7 @@ func TestLandNotOffered(t *testing.T) {
 func TestLandShows(t *testing.T) {
 	app, tt, sent := landApp(t, true, true)
 	tt.Frame()
-	if app.land.art.pack != nil {
+	if len(app.land.art.pics) != 0 || app.land.scene != nil { // its index and its small picture are all the switch itself brings
 		t.Fatal("the map's pictures were fetched before the person turned it on")
 	}
 	if err := tt.Click(app.L.T("land.show")); err != nil {
@@ -132,8 +132,18 @@ func TestLandShows(t *testing.T) {
 	if app.Route != RouteTask || app.TaskID != "b" {
 		t.Errorf("a house opened %v %q", app.Route, app.TaskID)
 	}
-	if tt.Frame(); app.land.art.pack != nil || app.land.scene != nil || len(app.land.art.pics) != 0 {
-		t.Error("the map's pictures are kept once it is left")
+	// Back: the same land, in the first frame.
+	app.Route = RouteOnHand
+	n = app.land.paints
+	if tt.Frame(); app.land.paints <= n || app.land.scene == nil || len(app.land.art.pics) == 0 {
+		t.Errorf("back: drawn %d times in the first frame, scene %v, %d pictures", app.land.paints-n, app.land.scene != nil, len(app.land.art.pics))
+	}
+	// Left for long it lets go.
+	app.Route = RouteConversation
+	tt.Frame()
+	tt.Advance(landHold + time.Second)
+	if tt.Frame(); app.land.scene != nil || len(app.land.art.pics) != 0 {
+		t.Error("the map is kept long after it is left")
 	}
 }
 

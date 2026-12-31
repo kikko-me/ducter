@@ -126,6 +126,8 @@
   --land-dawn: linear-gradient(#f6cfa0, #c9b48e);
   --land-sun: radial-gradient(ellipse 75% 80% at 26% 18%, rgb(255 226 150 / 0.34), rgb(255 226 150 / 0.1) 55%, transparent 80%), radial-gradient(ellipse 85% 90% at 50% 52%, transparent 55%, rgb(74 58 30 / 0.2));
   --land-night: #191925;
+  --land-first: linear-gradient(#f3eee3, #b0ce99 14%); /* the ground and its light, before any picture */
+  --land-first-night: linear-gradient(#262b3e, #406473 14%);
   --land-lamp: radial-gradient(ellipse 62% 60% at 50% 54%, rgb(255 176 84 / 0.13), transparent 85%), radial-gradient(ellipse 80% 85% at 50% 52%, transparent 45%, rgb(8 14 34 / 0.46));
 
   --font: "Bricolage Grotesque", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -15110,6 +15112,13 @@ button.chip-file {
 :root[data-navw="pane"][data-nav="back"]::view-transition-new(level) {
   animation: nav-in var(--t-push) var(--ease-push) both;
   --nav-in: calc(-1 * var(--nav-recede));
+}
+/* The list and the map are two faces of the same things: nobody goes anywhere, one comes up through the other. */
+:root[data-nav="face"]::view-transition-group(*),
+:root[data-nav="face"]::view-transition-old(*),
+:root[data-nav="face"]::view-transition-new(*) {
+  animation-duration: var(--t-across);
+  animation-timing-function: var(--ease);
 }
 ::view-transition-group(bar) {
   animation-duration: var(--t-across);
@@ -31822,6 +31831,12 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .land[data-sky="night"] {
   --sky: var(--land-night); /* the top of the night picture, which has no paper in it */
 }
+.land:not(.ready) {
+  background: var(--land-first);
+}
+.land[data-sky="night"]:not(.ready) {
+  background: var(--land-first-night);
+}
 .land-roll {
   position: absolute;
   inset: 0;
@@ -31907,6 +31922,14 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   50% {
     transform: rotate(3deg) translateY(-4%);
   }
+}
+/* What has come late sharpens where it stands: over its own shape out of focus, which goes once it is covered. */
+.land-world i.late {
+  animation: fade 420ms var(--ease) both;
+}
+.land-world i.soft.gone {
+  opacity: 0;
+  transition: opacity 260ms 320ms;
 }
 .land-world i.in {
   animation: fade var(--t-med) var(--ease) both;

@@ -197,11 +197,10 @@ func TestLandDusk(t *testing.T) {
 		tt.Frame()
 		time.Sleep(5 * time.Millisecond)
 	}
-	for n, p := range app.land.art.pics {
-		if p.gone || app.land.art.env != "night" {
-			t.Fatalf("%s has no pixels, in the %s", n, app.land.art.env)
-		}
+	if app.land.art.env != "night" || len(app.land.art.pics) == 0 {
+		t.Fatalf("it turned back, and the sky is the %s's", app.land.art.env)
 	}
+
 }
 
 // Dragging the window's edge: the land follows at every width, and what is kept for each stays small.

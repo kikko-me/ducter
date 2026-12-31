@@ -14,11 +14,12 @@ import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
 import { openPast } from "../past.tsx";
 import { needsStops } from "../sidebar.tsx";
 import type { DecisionState } from "../store.ts";
+import { navMove } from "../nav.ts";
 import { rootScale } from "../text-scale.ts";
 import { currentMode } from "../theme.ts";
 import { Avatar, DecisionBody } from "../views.tsx";
 import { AWAY, BREATH, FX, type Happened, happened, keepSeen, lastSeen, leads, looks, Moments, type Seen, told } from "./moments.ts";
-import { fileOf, getFile, getPack, hasFile, packNow, type Env, type Pack } from "./pack.ts";
+import { cameAt, fileOf, getFile, getPack, hasFile, packNow, softOf, type Env, type Pack } from "./pack.ts";
 import { holds, plan as planOf, type Plan, type PlanIn } from "./plan.ts";
 import { camFor, heldRows, NARROW_LAND, panned, placeKey, scene, unitOf, type Cam, type Scene, type Sprite } from "./scene.ts";
 
@@ -50,9 +51,11 @@ export function LandSwitch({ words }: { words?: boolean }) {
   const press = () => {
     const again = lost;
     lost = false;
-    if (again && A.landOn) A.changed();
-    else A.showLand(!on);
+    stays.clear();
+    navMove("face", () => (again && A.landOn ? A.changed() : A.showLand(!on)));
   };
+  // Where the way to the map is offered, what it opens with is at hand before it is pressed: a small index and one small picture.
+  useEffect(() => void soon(() => void Promise.all([getPack(), getFile(softOf(currentMode() === "dark" ? "night" : "day"))])), []);
   if (words) return <Btn kind="text" size="sm" label={label} onClick={press} />;
   return (
     <IconBtn cls="land-switch" label={label} onClick={press}>
@@ -70,6 +73,31 @@ let lost = false;
 /** Its pictures can't be had now: the list, with a word why, said once. Then it is tried again, quietly, until they are all here. */
 const PATIENCE = 8000, AGAIN = 20_000;
 let need: readonly string[] = [], toldLost = false, trying: (() => void) | undefined;
+/** When there is nothing else to do. */
+const soon = (f: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(() => f(), { timeout: 3000 }) : setTimeout(f, 1200));
+/** The sheets a set of pieces is drawn from. */
+const sheetsFor = (pack: Pack, env: Env, is: (key: string) => boolean) => [...new Set(Object.entries(pack.pieces).flatMap(([k, p]) => (is(k) ? [p[env]?.body, p[env]?.shade] : []).flatMap((e) => (e ? [pack.sheets[e.s]!.f] : []))))];
+let warmed = "";
+/** Who has the map on finds it whole at the first look, after an update too: what stands on it now is fetched while nothing else goes on. */
+export function warmLand() {
+  const land = A.S.onHand?.land;
+  if (!A.landOn || !land || A.status !== "connected" || typeof document === "undefined" || document.hidden) return;
+  const env: Env = currentMode() === "dark" ? "night" : "day", narrow = innerWidth < NARROW_LAND;
+  const names = [...land.seats.map((s) => `t/${s.look}`), ...land.garden.map((g) => `t/${g.look}`), ...land.places.flatMap((p) => [`g/${p.ground}/`, `mark/${p.mark}`])];
+  const key = `${env}${narrow}${[...new Set(names)].sort()}`;
+  if (key === warmed) return;
+  warmed = key;
+  soon(async () => {
+    const pack = await getPack();
+    if (!pack) return void (warmed = "");
+    await getFile(softOf(env));
+    const known = new Set(names), ground = (narrow ? ["phone", "phonemore"] : ["wide", "more"]).flatMap((k) => pack.ground[k]?.[env] ?? []);
+    const files = [...ground, ...sheetsFor(pack, env, (k) => !/^(t|g|mark)\//.test(k) || known.has(k) || known.has(k.replace(/-(lit|rest)$/, "")) || names.some((n) => n.endsWith("/") && k.startsWith(n)))];
+    // A few at a time: whatever the person does meanwhile comes first.
+    const l = files.filter((f) => !hasFile(f));
+    await Promise.all([0, 1, 2].map(async () => { for (let f = l.shift(); f; f = l.shift()) await getFile(f); }));
+  });
+}
 function giveUp() {
   if (lost) return;
   lost = true;
@@ -116,6 +144,10 @@ interface Ask {
 }
 /** How it was laid out when it was last seen, by window: shown so again while it fits. */
 const kept = new Map<string, Plan>();
+/** Where it was looked at when another page came: a person who comes back finds it as they left it. */
+interface Fit { w: number; h: number; rows: number; plan?: Plan; held: ReadonlySet<string> }
+const stays = new Map<string, { near?: string; cam: Cam; top: number; left: number; cardH: number; fit?: Fit }>();
+const winNow = (room: string) => `${room}/${innerWidth}/${innerHeight}`;
 /** Just touched, the page is somebody's: a question that comes then is only the line at the edge. */
 const BUSY = 1500;
 const taskOf = (x: ThingView) => x.asks?.find((a) => a.taskId)?.taskId ?? x.main ?? x.tasks[0];
@@ -153,20 +185,38 @@ const css = (n: number) => `${n.toFixed(2)}px`;
 const alive = (key: string) => (key.endsWith("/smoke/body") ? " puffs" : /\/(hammer|paint|read|carry)\/body$/.test(key) ? " busy" : "");
 
 /** One picture. It is the same element for as long as it stands, so that it can walk. */
-const Pic = memo(function Pic({ s, pack, here, sharp, far, fresh }: { s: Sprite; pack: Pack; /** Its sheet has come. */ here: boolean; sharp: boolean; far: boolean; fresh: boolean }) {
+const Pic = memo(function Pic({ s, pack, here, sharp, far, fresh, late = false }: { s: Sprite; pack: Pack; /** Its sheet has come. */ here: boolean; sharp: boolean; far: boolean; fresh: boolean; /** And while the page stood here. */ late?: boolean }) {
   const e = sharp && s.e.full ? s.e.full : s.e;
   const sheet = pack.sheets[e.s]!, r = s.w / e.pw;
   return (
     <i
       data-k={s.key}
-      class={`p-${s.kind}${s.rest ? " rest" : ""}${alive(s.key)}${far ? " far" : ""}${fresh ? " in" : ""}`}
+      class={`p-${s.kind}${s.rest ? " rest" : ""}${alive(s.key)}${far ? " far" : ""}${late ? " late" : fresh ? " in" : ""}`}
       style={{
         left: css(s.x), top: css(s.y), width: css(s.w), height: css(s.h), zIndex: s.z,
         ...(here ? { backgroundImage: `url(${fileOf(sheet.f)})`, backgroundSize: `${css(sheet.w * r)} ${css(sheet.h * r)}`, backgroundPosition: `${css(-e.u * r)} ${css(-e.v * r)}` } : {}),
       }}
     />
   );
-}, (a, b) => a.pack === b.pack && a.here === b.here && a.sharp === b.sharp && a.far === b.far && a.fresh === b.fresh && a.s.e === b.s.e && a.s.x === b.s.x && a.s.y === b.s.y && a.s.w === b.s.w && a.s.rest === b.s.rest && a.s.z === b.s.z);
+}, (a, b) => a.pack === b.pack && a.here === b.here && a.sharp === b.sharp && a.far === b.far && a.fresh === b.fresh && a.late === b.late && a.s.e === b.s.e && a.s.x === b.s.x && a.s.y === b.s.y && a.s.w === b.s.w && a.s.rest === b.s.rest && a.s.z === b.s.z);
+
+/** The same out of focus, until its picture has come and lies over it. */
+const Soft = memo(function Soft({ s, pack, env, gone }: { s: Sprite; pack: Pack; env: Env; gone: boolean }) {
+  const o = pack.soft!, q = pack.sheets[s.e.s]!.q;
+  if (!q) return null;
+  const r = s.w / s.e.pw;
+  return (
+    <i
+      class={`soft${s.rest ? " rest" : ""}${gone ? " gone" : ""}`}
+      style={{
+        left: css(s.x), top: css(s.y), width: css(s.w), height: css(s.h), zIndex: s.z, backgroundImage: `url(${fileOf(o[env].f)})`,
+        backgroundSize: `${css(o[env].W * o.k * r)} ${css(o[env].H * o.k * r)}`, backgroundPosition: `${css(-(q[0] * o.k + s.e.u) * r)} ${css(-(q[1] * o.k + s.e.v) * r)}`,
+      }}
+    />
+  );
+}, (a, b) => a.pack === b.pack && a.env === b.env && a.gone === b.gone && a.s.e === b.s.e && a.s.x === b.s.x && a.s.y === b.s.y && a.s.w === b.s.w && a.s.rest === b.s.rest && a.s.z === b.s.z);
+/** How long a picture takes to cover its shape. */
+const FOCUS = 700;
 
 /** Tasks as the land. `room`: the whole screen, beside the conversation, or a phone. */
 export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
@@ -179,8 +229,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const [line, setLine] = useState<{ said: string; on: boolean }>({ said: "", on: false });
   const [pack, setPack] = useState(packNow);
   const [, again] = useReducer((n: number) => n + 1, 0);
-  const [near, setNear] = useState<string>();
-  const [cam, setCam] = useState<Cam>({ x: 0, y: 0, k: 1 });
+  const [kept0] = useState(() => stays.get(winNow(room))), back = useRef(!kept0?.near || A.S.onHand?.land?.places.some((p) => placeKey(p) === kept0.near) ? kept0 : undefined);
+  const [near, setNear] = useState(back.current?.near);
+  const [cam, setCam] = useState<Cam>(back.current?.cam ?? { x: 0, y: 0, k: 1 });
   const [moving, setMoving] = useState(false);
   const [tip, setTip] = useState<string>();
   const [top, setTop] = useState(0);
@@ -248,9 +299,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const text = Math.min(2, rootScale());
   // The scale and the columns are chosen when the page opens and when the window changes, never while someone looks.
   const rows = land ? 1 + Math.max(0, ...land.seats.map((s) => s.at[1])) : 0;
-  const fitted = useRef<{ w: number; h: number; rows: number; plan?: Plan; held: ReadonlySet<string> }>();
+  const fitted = useRef<Fit | undefined>(kept0?.fit);
   const askIds = asks.map((a) => a.id).join("\n");
-  const [cardH, setCardH] = useState(210);
+  const [cardH, setCardH] = useState(kept0?.cardH ?? 210);
   const tallest = useRef(0), roomH = (tallest.current = Math.max(tallest.current, cardH));
   // Swiped down, near a place, or come while the page is in somebody's hands: the question is a line at the edge.
   const [down, setDown] = useState(false);
@@ -288,7 +339,24 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   useEffect(() => {
     if (near && land && !land.places.some((p) => placeKey(p) === near)) home();
   }, [land]);
-  useEffect(() => setNear((n) => (n ? (setCam({ x: 0, y: 0, k: 1 }), undefined) : n)), [w, h]);
+  const left = useRef(0);
+  const sized = useRef("");
+  useLayoutEffect(() => {
+    if (!w || !h) return;
+    const was = sized.current;
+    sized.current = `${w}/${h}`;
+    if (was && was !== sized.current) setNear((n) => (n ? (setCam({ x: 0, y: 0, k: 1 }), undefined) : n));
+  }, [w, h]);
+  // Come back to, it stands where it was left, before it is seen.
+  useLayoutEffect(() => {
+    if (!now || !back.current || !roll.current) return;
+    roll.current.scrollTop = back.current.top;
+    left.current = back.current.left;
+    back.current = undefined;
+  }, [!!now]);
+  const leave = useRef<() => void>();
+  leave.current = () => void (A.landOn && stays.set(winNow(room), { near, cam, top, left: left.current, cardH, fit: fitted.current }));
+  useLayoutEffect(() => () => leave.current!(), []);
 
   // ---------- pictures: drawn once they are all there, and later ones when they come
   const files = useMemo(() => {
@@ -300,9 +368,17 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   // What the moments need, and at a turn of the theme the other sky's pictures, both fetched before anything moves.
   const sheetsOf = (keys: readonly string[], e: Env) => [...new Set(keys.flatMap((k) => ((p) => (p ? [p.body, ...(p.shade ? [p.shade] : [])].map((x) => pack!.sheets[x.s]!.f) : []))(pack?.pieces[k]?.[e])))];
   const seen = useRef(false);
-  const ready = seen.current || (files.length > 0 && files.every(hasFile));
-  if (ready) (seen.current = true), (toldLost = false);
-  if (files.length) need = files;
+  // It stands as soon as its shapes do, out of focus; each picture then comes over its own, what asks first first.
+  const soft = pack?.soft?.[env].f;
+  const ready = seen.current || (files.length > 0 && ((!!soft && hasFile(soft)) || files.every(hasFile)));
+  const upAt = useRef(Infinity);
+  if (ready) {
+    if (!seen.current) upAt.current = performance.now();
+    (seen.current = true), (toldLost = false);
+  }
+  need = soft ? [soft] : files;
+  const lately = (f: string) => cameAt(f) > upAt.current;
+  const blur = (f: string) => !!soft && hasFile(soft) && (!hasFile(f) || (lately(f) && performance.now() - cameAt(f) < FOCUS));
   useEffect(() => {
     if (ready) return;
     const late = setTimeout(giveUp, PATIENCE);
@@ -333,9 +409,34 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   }, [want, env, ready]);
   const sharp = useMemo(() => (near && now && pack ? [...new Set(now.sprites.flatMap((s) => (s.place === near && s.e.full ? [pack.sheets[s.e.full.s]!.f] : [])))] : []), [now, near]);
   useEffect(() => {
+    if (!soft || hasFile(soft)) return;
     let gone = false;
-    for (const l of [files, moving ? [] : sharp]) if (l.some((f) => !hasFile(f))) void Promise.all(l.map(getFile)).then(() => gone || again(0));
+    void getFile(soft).then(() => gone || again(0));
     return () => void (gone = true);
+  }, [soft]);
+  useEffect(() => {
+    let gone = false, tick: ReturnType<typeof setTimeout> | undefined, tidy: ReturnType<typeof setTimeout> | undefined, retry: ReturnType<typeof setTimeout> | undefined;
+    // Those that come together are drawn together, and once the last has covered its shape the shapes go.
+    const came = () => {
+      if (gone) return;
+      tick ??= setTimeout(() => ((tick = undefined), again(0)), 60);
+      clearTimeout(tidy);
+      tidy = setTimeout(() => again(0), FOCUS + 80);
+    };
+    if (!moving && sharp.some((f) => !hasFile(f))) void Promise.all(sharp.map(getFile)).then(() => gone || again(0));
+    const wants = () => {
+      const l = files.filter((f) => !hasFile(f));
+      if (!l.length) return;
+      // From what asks first outward: a browser fetches them in the order it was asked.
+      const eye = nowRef.current?.sprites.find((s) => s.id && s.id === asks[0]?.id) ?? { x: w / 2, y: h / 3 }, far = new Map<string, number>();
+      for (const s of nowRef.current?.sprites ?? []) ((f, d) => d < (far.get(f) ?? Infinity) && far.set(f, d))(pack!.sheets[s.e.s]!.f, Math.hypot(s.x - eye.x, s.y - eye.y));
+      l.sort((a, b) => (far.get(a) ?? 0) - (far.get(b) ?? 0));
+      void Promise.all(l.map((f) => getFile(f).then(came))).then(() => {
+        if (!gone && files.some((f) => !hasFile(f))) retry = setTimeout(wants, AGAIN);
+      });
+    };
+    wants();
+    return () => ((gone = true), clearTimeout(tick), clearTimeout(tidy), clearTimeout(retry));
   }, [files, sharp, moving]);
   const crisp = !moving && sharp.length > 0 && sharp.every(hasFile);
 
@@ -431,7 +532,6 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
 
   // ---------- near, and back
   const focus = useRef<string>();
-  const left = useRef(0);
   const settle = useCallback((c: Cam) => {
     setCam(c);
     setTip(undefined);
@@ -592,14 +692,21 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
           <div class="land-in" style={{ height: css(now.height) }}>
             <div class="land-world" ref={world} aria-hidden="true" style={{ transform: cam.k === 1 ? undefined : `translate(${css(cam.x)},${css(cam.y)}) scale(${cam.k.toFixed(4)})` }}>
               <div class="lay">
+                {now.tiles.map((x, n) => {
+                  const g = blur(x.f) ? Object.values(pack.ground).find((g) => g[env] === x.f) : undefined, o = pack.soft;
+                  if (!g?.q || !o) return null;
+                  const kx = x.w / g.q[2], ky = x.h / g.q[3];
+                  return <i key={`soft${n}`} class={`tile soft${hasFile(x.f) ? " gone" : ""}`} style={{ left: css(x.x), top: css(x.y), width: css(x.w), height: css(x.h), backgroundImage: `url(${fileOf(o[env].f)})`, backgroundSize: `${css(o[env].W * kx)} ${css(o[env].H * ky)}`, backgroundPosition: `${css(-g.q[0] * kx)} ${css(-g.q[1] * ky)}` }} />;
+                })}
                 {now.tiles.map((x, n) => (
-                  <i key={`tile${n}`} class="tile" style={{ left: css(x.x), top: css(x.y), width: css(x.w), height: css(x.h), ...(hasFile(x.f) ? { backgroundImage: `url(${fileOf(x.f)})` } : {}) }} />
+                  <i key={`tile${n}`} class={`tile${lately(x.f) && hasFile(x.f) ? " late" : ""}`} style={{ left: css(x.x), top: css(x.y), width: css(x.w), height: css(x.h), ...(hasFile(x.f) ? { backgroundImage: `url(${fileOf(x.f)})` } : {}) }} />
                 ))}
               </div>
               {(["ground", "shade", "body"] as const).map((l) => (
                 <div class="lay" key={l}>
+                  {now.sprites.map((s) => ((f) => s.layer === l && !(near && s.place !== near) && blur(f) && <Soft key={`soft/${s.key}`} s={s} pack={pack} env={env} gone={hasFile(f)} />)(pack.sheets[s.e.s]!.f))}
                   {now.sprites.filter((s) => s.layer === l).map((s) => (
-                    <Pic key={s.key} s={s} pack={pack} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={crisp && s.place === near} far={!!near && s.place !== near} fresh={fresh(s.key)} />
+                    <Pic key={s.key} s={s} pack={pack} late={((f) => hasFile(f) && lately(f))(pack.sheets[s.e.s]!.f)} here={hasFile(pack.sheets[s.e.s]!.f)} sharp={crisp && s.place === near} far={!!near && s.place !== near} fresh={fresh(s.key)} />
                   ))}
                 </div>
               ))}

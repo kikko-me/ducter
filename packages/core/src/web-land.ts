@@ -548,106 +548,108 @@ import p544 from "../../../apps/web/static/land/shield-green-0-day.webp" with { 
 import p545 from "../../../apps/web/static/land/shield-green-0-full-day.webp" with { type: "file" };
 import p546 from "../../../apps/web/static/land/shield-green-0-full-night.webp" with { type: "file" };
 import p547 from "../../../apps/web/static/land/shield-green-0-night.webp" with { type: "file" };
-import p548 from "../../../apps/web/static/land/stilt-blue-0-day.webp" with { type: "file" };
-import p549 from "../../../apps/web/static/land/stilt-blue-0-full-day.webp" with { type: "file" };
-import p550 from "../../../apps/web/static/land/stilt-blue-0-full-night.webp" with { type: "file" };
-import p551 from "../../../apps/web/static/land/stilt-blue-0-night.webp" with { type: "file" };
-import p552 from "../../../apps/web/static/land/stilt-brown-0-day.webp" with { type: "file" };
-import p553 from "../../../apps/web/static/land/stilt-brown-0-full-day.webp" with { type: "file" };
-import p554 from "../../../apps/web/static/land/stilt-brown-0-full-night.webp" with { type: "file" };
-import p555 from "../../../apps/web/static/land/stilt-brown-0-night.webp" with { type: "file" };
-import p556 from "../../../apps/web/static/land/stilt-lime-0-day.webp" with { type: "file" };
-import p557 from "../../../apps/web/static/land/stilt-lime-0-full-day.webp" with { type: "file" };
-import p558 from "../../../apps/web/static/land/stilt-lime-0-full-night.webp" with { type: "file" };
-import p559 from "../../../apps/web/static/land/stilt-lime-0-night.webp" with { type: "file" };
-import p560 from "../../../apps/web/static/land/suitcase-brown-0-day.webp" with { type: "file" };
-import p561 from "../../../apps/web/static/land/suitcase-brown-0-full-day.webp" with { type: "file" };
-import p562 from "../../../apps/web/static/land/suitcase-brown-0-full-night.webp" with { type: "file" };
-import p563 from "../../../apps/web/static/land/suitcase-brown-0-night.webp" with { type: "file" };
-import p564 from "../../../apps/web/static/land/suitcase-teal-0-day.webp" with { type: "file" };
-import p565 from "../../../apps/web/static/land/suitcase-teal-0-full-day.webp" with { type: "file" };
-import p566 from "../../../apps/web/static/land/suitcase-teal-0-full-night.webp" with { type: "file" };
-import p567 from "../../../apps/web/static/land/suitcase-teal-0-night.webp" with { type: "file" };
-import p568 from "../../../apps/web/static/land/sync-teal-0-day.webp" with { type: "file" };
-import p569 from "../../../apps/web/static/land/sync-teal-0-full-day.webp" with { type: "file" };
-import p570 from "../../../apps/web/static/land/sync-teal-0-full-night.webp" with { type: "file" };
-import p571 from "../../../apps/web/static/land/sync-teal-0-night.webp" with { type: "file" };
-import p572 from "../../../apps/web/static/land/sync-violet-0-day.webp" with { type: "file" };
-import p573 from "../../../apps/web/static/land/sync-violet-0-full-day.webp" with { type: "file" };
-import p574 from "../../../apps/web/static/land/sync-violet-0-full-night.webp" with { type: "file" };
-import p575 from "../../../apps/web/static/land/sync-violet-0-night.webp" with { type: "file" };
-import p576 from "../../../apps/web/static/land/table-gold-0-day.webp" with { type: "file" };
-import p577 from "../../../apps/web/static/land/table-gold-0-full-day.webp" with { type: "file" };
-import p578 from "../../../apps/web/static/land/table-gold-0-full-night.webp" with { type: "file" };
-import p579 from "../../../apps/web/static/land/table-gold-0-night.webp" with { type: "file" };
-import p580 from "../../../apps/web/static/land/table-green-0-day.webp" with { type: "file" };
-import p581 from "../../../apps/web/static/land/table-green-0-full-day.webp" with { type: "file" };
-import p582 from "../../../apps/web/static/land/table-green-0-full-night.webp" with { type: "file" };
-import p583 from "../../../apps/web/static/land/table-green-0-night.webp" with { type: "file" };
-import p584 from "../../../apps/web/static/land/table-sky-0-day.webp" with { type: "file" };
-import p585 from "../../../apps/web/static/land/table-sky-0-full-day.webp" with { type: "file" };
-import p586 from "../../../apps/web/static/land/table-sky-0-full-night.webp" with { type: "file" };
-import p587 from "../../../apps/web/static/land/table-sky-0-night.webp" with { type: "file" };
-import p588 from "../../../apps/web/static/land/tall-blue-0-day.webp" with { type: "file" };
-import p589 from "../../../apps/web/static/land/tall-blue-0-full-day.webp" with { type: "file" };
-import p590 from "../../../apps/web/static/land/tall-blue-0-full-night.webp" with { type: "file" };
-import p591 from "../../../apps/web/static/land/tall-blue-0-night.webp" with { type: "file" };
-import p592 from "../../../apps/web/static/land/tall-gold-0-day.webp" with { type: "file" };
-import p593 from "../../../apps/web/static/land/tall-gold-0-full-day.webp" with { type: "file" };
-import p594 from "../../../apps/web/static/land/tall-gold-0-full-night.webp" with { type: "file" };
-import p595 from "../../../apps/web/static/land/tall-gold-0-night.webp" with { type: "file" };
-import p596 from "../../../apps/web/static/land/tall-red-0-day.webp" with { type: "file" };
-import p597 from "../../../apps/web/static/land/tall-red-0-full-day.webp" with { type: "file" };
-import p598 from "../../../apps/web/static/land/tall-red-0-full-night.webp" with { type: "file" };
-import p599 from "../../../apps/web/static/land/tall-red-0-night.webp" with { type: "file" };
-import p600 from "../../../apps/web/static/land/tent-lemon-0-day.webp" with { type: "file" };
-import p601 from "../../../apps/web/static/land/tent-lemon-0-full-day.webp" with { type: "file" };
-import p602 from "../../../apps/web/static/land/tent-lemon-0-full-night.webp" with { type: "file" };
-import p603 from "../../../apps/web/static/land/tent-lemon-0-night.webp" with { type: "file" };
-import p604 from "../../../apps/web/static/land/tent-pink-0-day.webp" with { type: "file" };
-import p605 from "../../../apps/web/static/land/tent-pink-0-full-day.webp" with { type: "file" };
-import p606 from "../../../apps/web/static/land/tent-pink-0-full-night.webp" with { type: "file" };
-import p607 from "../../../apps/web/static/land/tent-pink-0-night.webp" with { type: "file" };
-import p608 from "../../../apps/web/static/land/tent-teal-0-day.webp" with { type: "file" };
-import p609 from "../../../apps/web/static/land/tent-teal-0-full-day.webp" with { type: "file" };
-import p610 from "../../../apps/web/static/land/tent-teal-0-full-night.webp" with { type: "file" };
-import p611 from "../../../apps/web/static/land/tent-teal-0-night.webp" with { type: "file" };
-import p612 from "../../../apps/web/static/land/tiles-pink-0-day.webp" with { type: "file" };
-import p613 from "../../../apps/web/static/land/tiles-pink-0-full-day.webp" with { type: "file" };
-import p614 from "../../../apps/web/static/land/tiles-pink-0-full-night.webp" with { type: "file" };
-import p615 from "../../../apps/web/static/land/tiles-pink-0-night.webp" with { type: "file" };
-import p616 from "../../../apps/web/static/land/twin-gold-0-day.webp" with { type: "file" };
-import p617 from "../../../apps/web/static/land/twin-gold-0-full-day.webp" with { type: "file" };
-import p618 from "../../../apps/web/static/land/twin-gold-0-full-night.webp" with { type: "file" };
-import p619 from "../../../apps/web/static/land/twin-gold-0-night.webp" with { type: "file" };
-import p620 from "../../../apps/web/static/land/twin-plum-0-day.webp" with { type: "file" };
-import p621 from "../../../apps/web/static/land/twin-plum-0-full-day.webp" with { type: "file" };
-import p622 from "../../../apps/web/static/land/twin-plum-0-full-night.webp" with { type: "file" };
-import p623 from "../../../apps/web/static/land/twin-plum-0-night.webp" with { type: "file" };
-import p624 from "../../../apps/web/static/land/twin-teal-0-day.webp" with { type: "file" };
-import p625 from "../../../apps/web/static/land/twin-teal-0-full-day.webp" with { type: "file" };
-import p626 from "../../../apps/web/static/land/twin-teal-0-full-night.webp" with { type: "file" };
-import p627 from "../../../apps/web/static/land/twin-teal-0-night.webp" with { type: "file" };
-import p628 from "../../../apps/web/static/land/watch-red-0-day.webp" with { type: "file" };
-import p629 from "../../../apps/web/static/land/watch-red-0-full-day.webp" with { type: "file" };
-import p630 from "../../../apps/web/static/land/watch-red-0-full-night.webp" with { type: "file" };
-import p631 from "../../../apps/web/static/land/watch-red-0-night.webp" with { type: "file" };
-import p632 from "../../../apps/web/static/land/watch-teal-0-day.webp" with { type: "file" };
-import p633 from "../../../apps/web/static/land/watch-teal-0-full-day.webp" with { type: "file" };
-import p634 from "../../../apps/web/static/land/watch-teal-0-full-night.webp" with { type: "file" };
-import p635 from "../../../apps/web/static/land/watch-teal-0-night.webp" with { type: "file" };
-import p636 from "../../../apps/web/static/land/web-plum-0-day.webp" with { type: "file" };
-import p637 from "../../../apps/web/static/land/web-plum-0-full-day.webp" with { type: "file" };
-import p638 from "../../../apps/web/static/land/web-plum-0-full-night.webp" with { type: "file" };
-import p639 from "../../../apps/web/static/land/web-plum-0-night.webp" with { type: "file" };
-import p640 from "../../../apps/web/static/land/web-sky-0-day.webp" with { type: "file" };
-import p641 from "../../../apps/web/static/land/web-sky-0-full-day.webp" with { type: "file" };
-import p642 from "../../../apps/web/static/land/web-sky-0-full-night.webp" with { type: "file" };
-import p643 from "../../../apps/web/static/land/web-sky-0-night.webp" with { type: "file" };
-import p644 from "../../../apps/web/static/land/wide-day.webp" with { type: "file" };
-import p645 from "../../../apps/web/static/land/wide-night.webp" with { type: "file" };
-import p646 from "../../../apps/web/static/land/wood-day.webp" with { type: "file" };
-import p647 from "../../../apps/web/static/land/wood-night.webp" with { type: "file" };
+import p548 from "../../../apps/web/static/land/soft-day.webp" with { type: "file" };
+import p549 from "../../../apps/web/static/land/soft-night.webp" with { type: "file" };
+import p550 from "../../../apps/web/static/land/stilt-blue-0-day.webp" with { type: "file" };
+import p551 from "../../../apps/web/static/land/stilt-blue-0-full-day.webp" with { type: "file" };
+import p552 from "../../../apps/web/static/land/stilt-blue-0-full-night.webp" with { type: "file" };
+import p553 from "../../../apps/web/static/land/stilt-blue-0-night.webp" with { type: "file" };
+import p554 from "../../../apps/web/static/land/stilt-brown-0-day.webp" with { type: "file" };
+import p555 from "../../../apps/web/static/land/stilt-brown-0-full-day.webp" with { type: "file" };
+import p556 from "../../../apps/web/static/land/stilt-brown-0-full-night.webp" with { type: "file" };
+import p557 from "../../../apps/web/static/land/stilt-brown-0-night.webp" with { type: "file" };
+import p558 from "../../../apps/web/static/land/stilt-lime-0-day.webp" with { type: "file" };
+import p559 from "../../../apps/web/static/land/stilt-lime-0-full-day.webp" with { type: "file" };
+import p560 from "../../../apps/web/static/land/stilt-lime-0-full-night.webp" with { type: "file" };
+import p561 from "../../../apps/web/static/land/stilt-lime-0-night.webp" with { type: "file" };
+import p562 from "../../../apps/web/static/land/suitcase-brown-0-day.webp" with { type: "file" };
+import p563 from "../../../apps/web/static/land/suitcase-brown-0-full-day.webp" with { type: "file" };
+import p564 from "../../../apps/web/static/land/suitcase-brown-0-full-night.webp" with { type: "file" };
+import p565 from "../../../apps/web/static/land/suitcase-brown-0-night.webp" with { type: "file" };
+import p566 from "../../../apps/web/static/land/suitcase-teal-0-day.webp" with { type: "file" };
+import p567 from "../../../apps/web/static/land/suitcase-teal-0-full-day.webp" with { type: "file" };
+import p568 from "../../../apps/web/static/land/suitcase-teal-0-full-night.webp" with { type: "file" };
+import p569 from "../../../apps/web/static/land/suitcase-teal-0-night.webp" with { type: "file" };
+import p570 from "../../../apps/web/static/land/sync-teal-0-day.webp" with { type: "file" };
+import p571 from "../../../apps/web/static/land/sync-teal-0-full-day.webp" with { type: "file" };
+import p572 from "../../../apps/web/static/land/sync-teal-0-full-night.webp" with { type: "file" };
+import p573 from "../../../apps/web/static/land/sync-teal-0-night.webp" with { type: "file" };
+import p574 from "../../../apps/web/static/land/sync-violet-0-day.webp" with { type: "file" };
+import p575 from "../../../apps/web/static/land/sync-violet-0-full-day.webp" with { type: "file" };
+import p576 from "../../../apps/web/static/land/sync-violet-0-full-night.webp" with { type: "file" };
+import p577 from "../../../apps/web/static/land/sync-violet-0-night.webp" with { type: "file" };
+import p578 from "../../../apps/web/static/land/table-gold-0-day.webp" with { type: "file" };
+import p579 from "../../../apps/web/static/land/table-gold-0-full-day.webp" with { type: "file" };
+import p580 from "../../../apps/web/static/land/table-gold-0-full-night.webp" with { type: "file" };
+import p581 from "../../../apps/web/static/land/table-gold-0-night.webp" with { type: "file" };
+import p582 from "../../../apps/web/static/land/table-green-0-day.webp" with { type: "file" };
+import p583 from "../../../apps/web/static/land/table-green-0-full-day.webp" with { type: "file" };
+import p584 from "../../../apps/web/static/land/table-green-0-full-night.webp" with { type: "file" };
+import p585 from "../../../apps/web/static/land/table-green-0-night.webp" with { type: "file" };
+import p586 from "../../../apps/web/static/land/table-sky-0-day.webp" with { type: "file" };
+import p587 from "../../../apps/web/static/land/table-sky-0-full-day.webp" with { type: "file" };
+import p588 from "../../../apps/web/static/land/table-sky-0-full-night.webp" with { type: "file" };
+import p589 from "../../../apps/web/static/land/table-sky-0-night.webp" with { type: "file" };
+import p590 from "../../../apps/web/static/land/tall-blue-0-day.webp" with { type: "file" };
+import p591 from "../../../apps/web/static/land/tall-blue-0-full-day.webp" with { type: "file" };
+import p592 from "../../../apps/web/static/land/tall-blue-0-full-night.webp" with { type: "file" };
+import p593 from "../../../apps/web/static/land/tall-blue-0-night.webp" with { type: "file" };
+import p594 from "../../../apps/web/static/land/tall-gold-0-day.webp" with { type: "file" };
+import p595 from "../../../apps/web/static/land/tall-gold-0-full-day.webp" with { type: "file" };
+import p596 from "../../../apps/web/static/land/tall-gold-0-full-night.webp" with { type: "file" };
+import p597 from "../../../apps/web/static/land/tall-gold-0-night.webp" with { type: "file" };
+import p598 from "../../../apps/web/static/land/tall-red-0-day.webp" with { type: "file" };
+import p599 from "../../../apps/web/static/land/tall-red-0-full-day.webp" with { type: "file" };
+import p600 from "../../../apps/web/static/land/tall-red-0-full-night.webp" with { type: "file" };
+import p601 from "../../../apps/web/static/land/tall-red-0-night.webp" with { type: "file" };
+import p602 from "../../../apps/web/static/land/tent-lemon-0-day.webp" with { type: "file" };
+import p603 from "../../../apps/web/static/land/tent-lemon-0-full-day.webp" with { type: "file" };
+import p604 from "../../../apps/web/static/land/tent-lemon-0-full-night.webp" with { type: "file" };
+import p605 from "../../../apps/web/static/land/tent-lemon-0-night.webp" with { type: "file" };
+import p606 from "../../../apps/web/static/land/tent-pink-0-day.webp" with { type: "file" };
+import p607 from "../../../apps/web/static/land/tent-pink-0-full-day.webp" with { type: "file" };
+import p608 from "../../../apps/web/static/land/tent-pink-0-full-night.webp" with { type: "file" };
+import p609 from "../../../apps/web/static/land/tent-pink-0-night.webp" with { type: "file" };
+import p610 from "../../../apps/web/static/land/tent-teal-0-day.webp" with { type: "file" };
+import p611 from "../../../apps/web/static/land/tent-teal-0-full-day.webp" with { type: "file" };
+import p612 from "../../../apps/web/static/land/tent-teal-0-full-night.webp" with { type: "file" };
+import p613 from "../../../apps/web/static/land/tent-teal-0-night.webp" with { type: "file" };
+import p614 from "../../../apps/web/static/land/tiles-pink-0-day.webp" with { type: "file" };
+import p615 from "../../../apps/web/static/land/tiles-pink-0-full-day.webp" with { type: "file" };
+import p616 from "../../../apps/web/static/land/tiles-pink-0-full-night.webp" with { type: "file" };
+import p617 from "../../../apps/web/static/land/tiles-pink-0-night.webp" with { type: "file" };
+import p618 from "../../../apps/web/static/land/twin-gold-0-day.webp" with { type: "file" };
+import p619 from "../../../apps/web/static/land/twin-gold-0-full-day.webp" with { type: "file" };
+import p620 from "../../../apps/web/static/land/twin-gold-0-full-night.webp" with { type: "file" };
+import p621 from "../../../apps/web/static/land/twin-gold-0-night.webp" with { type: "file" };
+import p622 from "../../../apps/web/static/land/twin-plum-0-day.webp" with { type: "file" };
+import p623 from "../../../apps/web/static/land/twin-plum-0-full-day.webp" with { type: "file" };
+import p624 from "../../../apps/web/static/land/twin-plum-0-full-night.webp" with { type: "file" };
+import p625 from "../../../apps/web/static/land/twin-plum-0-night.webp" with { type: "file" };
+import p626 from "../../../apps/web/static/land/twin-teal-0-day.webp" with { type: "file" };
+import p627 from "../../../apps/web/static/land/twin-teal-0-full-day.webp" with { type: "file" };
+import p628 from "../../../apps/web/static/land/twin-teal-0-full-night.webp" with { type: "file" };
+import p629 from "../../../apps/web/static/land/twin-teal-0-night.webp" with { type: "file" };
+import p630 from "../../../apps/web/static/land/watch-red-0-day.webp" with { type: "file" };
+import p631 from "../../../apps/web/static/land/watch-red-0-full-day.webp" with { type: "file" };
+import p632 from "../../../apps/web/static/land/watch-red-0-full-night.webp" with { type: "file" };
+import p633 from "../../../apps/web/static/land/watch-red-0-night.webp" with { type: "file" };
+import p634 from "../../../apps/web/static/land/watch-teal-0-day.webp" with { type: "file" };
+import p635 from "../../../apps/web/static/land/watch-teal-0-full-day.webp" with { type: "file" };
+import p636 from "../../../apps/web/static/land/watch-teal-0-full-night.webp" with { type: "file" };
+import p637 from "../../../apps/web/static/land/watch-teal-0-night.webp" with { type: "file" };
+import p638 from "../../../apps/web/static/land/web-plum-0-day.webp" with { type: "file" };
+import p639 from "../../../apps/web/static/land/web-plum-0-full-day.webp" with { type: "file" };
+import p640 from "../../../apps/web/static/land/web-plum-0-full-night.webp" with { type: "file" };
+import p641 from "../../../apps/web/static/land/web-plum-0-night.webp" with { type: "file" };
+import p642 from "../../../apps/web/static/land/web-sky-0-day.webp" with { type: "file" };
+import p643 from "../../../apps/web/static/land/web-sky-0-full-day.webp" with { type: "file" };
+import p644 from "../../../apps/web/static/land/web-sky-0-full-night.webp" with { type: "file" };
+import p645 from "../../../apps/web/static/land/web-sky-0-night.webp" with { type: "file" };
+import p646 from "../../../apps/web/static/land/wide-day.webp" with { type: "file" };
+import p647 from "../../../apps/web/static/land/wide-night.webp" with { type: "file" };
+import p648 from "../../../apps/web/static/land/wood-day.webp" with { type: "file" };
+import p649 from "../../../apps/web/static/land/wood-night.webp" with { type: "file" };
 
 export const LAND: Record<string, [string, string]> = {
   "land/index.json": [index as unknown as string, "application/json; charset=utf-8"],
@@ -1199,104 +1201,106 @@ export const LAND: Record<string, [string, string]> = {
   "land/shield-green-0-full-day.webp": [p545, "image/webp"],
   "land/shield-green-0-full-night.webp": [p546, "image/webp"],
   "land/shield-green-0-night.webp": [p547, "image/webp"],
-  "land/stilt-blue-0-day.webp": [p548, "image/webp"],
-  "land/stilt-blue-0-full-day.webp": [p549, "image/webp"],
-  "land/stilt-blue-0-full-night.webp": [p550, "image/webp"],
-  "land/stilt-blue-0-night.webp": [p551, "image/webp"],
-  "land/stilt-brown-0-day.webp": [p552, "image/webp"],
-  "land/stilt-brown-0-full-day.webp": [p553, "image/webp"],
-  "land/stilt-brown-0-full-night.webp": [p554, "image/webp"],
-  "land/stilt-brown-0-night.webp": [p555, "image/webp"],
-  "land/stilt-lime-0-day.webp": [p556, "image/webp"],
-  "land/stilt-lime-0-full-day.webp": [p557, "image/webp"],
-  "land/stilt-lime-0-full-night.webp": [p558, "image/webp"],
-  "land/stilt-lime-0-night.webp": [p559, "image/webp"],
-  "land/suitcase-brown-0-day.webp": [p560, "image/webp"],
-  "land/suitcase-brown-0-full-day.webp": [p561, "image/webp"],
-  "land/suitcase-brown-0-full-night.webp": [p562, "image/webp"],
-  "land/suitcase-brown-0-night.webp": [p563, "image/webp"],
-  "land/suitcase-teal-0-day.webp": [p564, "image/webp"],
-  "land/suitcase-teal-0-full-day.webp": [p565, "image/webp"],
-  "land/suitcase-teal-0-full-night.webp": [p566, "image/webp"],
-  "land/suitcase-teal-0-night.webp": [p567, "image/webp"],
-  "land/sync-teal-0-day.webp": [p568, "image/webp"],
-  "land/sync-teal-0-full-day.webp": [p569, "image/webp"],
-  "land/sync-teal-0-full-night.webp": [p570, "image/webp"],
-  "land/sync-teal-0-night.webp": [p571, "image/webp"],
-  "land/sync-violet-0-day.webp": [p572, "image/webp"],
-  "land/sync-violet-0-full-day.webp": [p573, "image/webp"],
-  "land/sync-violet-0-full-night.webp": [p574, "image/webp"],
-  "land/sync-violet-0-night.webp": [p575, "image/webp"],
-  "land/table-gold-0-day.webp": [p576, "image/webp"],
-  "land/table-gold-0-full-day.webp": [p577, "image/webp"],
-  "land/table-gold-0-full-night.webp": [p578, "image/webp"],
-  "land/table-gold-0-night.webp": [p579, "image/webp"],
-  "land/table-green-0-day.webp": [p580, "image/webp"],
-  "land/table-green-0-full-day.webp": [p581, "image/webp"],
-  "land/table-green-0-full-night.webp": [p582, "image/webp"],
-  "land/table-green-0-night.webp": [p583, "image/webp"],
-  "land/table-sky-0-day.webp": [p584, "image/webp"],
-  "land/table-sky-0-full-day.webp": [p585, "image/webp"],
-  "land/table-sky-0-full-night.webp": [p586, "image/webp"],
-  "land/table-sky-0-night.webp": [p587, "image/webp"],
-  "land/tall-blue-0-day.webp": [p588, "image/webp"],
-  "land/tall-blue-0-full-day.webp": [p589, "image/webp"],
-  "land/tall-blue-0-full-night.webp": [p590, "image/webp"],
-  "land/tall-blue-0-night.webp": [p591, "image/webp"],
-  "land/tall-gold-0-day.webp": [p592, "image/webp"],
-  "land/tall-gold-0-full-day.webp": [p593, "image/webp"],
-  "land/tall-gold-0-full-night.webp": [p594, "image/webp"],
-  "land/tall-gold-0-night.webp": [p595, "image/webp"],
-  "land/tall-red-0-day.webp": [p596, "image/webp"],
-  "land/tall-red-0-full-day.webp": [p597, "image/webp"],
-  "land/tall-red-0-full-night.webp": [p598, "image/webp"],
-  "land/tall-red-0-night.webp": [p599, "image/webp"],
-  "land/tent-lemon-0-day.webp": [p600, "image/webp"],
-  "land/tent-lemon-0-full-day.webp": [p601, "image/webp"],
-  "land/tent-lemon-0-full-night.webp": [p602, "image/webp"],
-  "land/tent-lemon-0-night.webp": [p603, "image/webp"],
-  "land/tent-pink-0-day.webp": [p604, "image/webp"],
-  "land/tent-pink-0-full-day.webp": [p605, "image/webp"],
-  "land/tent-pink-0-full-night.webp": [p606, "image/webp"],
-  "land/tent-pink-0-night.webp": [p607, "image/webp"],
-  "land/tent-teal-0-day.webp": [p608, "image/webp"],
-  "land/tent-teal-0-full-day.webp": [p609, "image/webp"],
-  "land/tent-teal-0-full-night.webp": [p610, "image/webp"],
-  "land/tent-teal-0-night.webp": [p611, "image/webp"],
-  "land/tiles-pink-0-day.webp": [p612, "image/webp"],
-  "land/tiles-pink-0-full-day.webp": [p613, "image/webp"],
-  "land/tiles-pink-0-full-night.webp": [p614, "image/webp"],
-  "land/tiles-pink-0-night.webp": [p615, "image/webp"],
-  "land/twin-gold-0-day.webp": [p616, "image/webp"],
-  "land/twin-gold-0-full-day.webp": [p617, "image/webp"],
-  "land/twin-gold-0-full-night.webp": [p618, "image/webp"],
-  "land/twin-gold-0-night.webp": [p619, "image/webp"],
-  "land/twin-plum-0-day.webp": [p620, "image/webp"],
-  "land/twin-plum-0-full-day.webp": [p621, "image/webp"],
-  "land/twin-plum-0-full-night.webp": [p622, "image/webp"],
-  "land/twin-plum-0-night.webp": [p623, "image/webp"],
-  "land/twin-teal-0-day.webp": [p624, "image/webp"],
-  "land/twin-teal-0-full-day.webp": [p625, "image/webp"],
-  "land/twin-teal-0-full-night.webp": [p626, "image/webp"],
-  "land/twin-teal-0-night.webp": [p627, "image/webp"],
-  "land/watch-red-0-day.webp": [p628, "image/webp"],
-  "land/watch-red-0-full-day.webp": [p629, "image/webp"],
-  "land/watch-red-0-full-night.webp": [p630, "image/webp"],
-  "land/watch-red-0-night.webp": [p631, "image/webp"],
-  "land/watch-teal-0-day.webp": [p632, "image/webp"],
-  "land/watch-teal-0-full-day.webp": [p633, "image/webp"],
-  "land/watch-teal-0-full-night.webp": [p634, "image/webp"],
-  "land/watch-teal-0-night.webp": [p635, "image/webp"],
-  "land/web-plum-0-day.webp": [p636, "image/webp"],
-  "land/web-plum-0-full-day.webp": [p637, "image/webp"],
-  "land/web-plum-0-full-night.webp": [p638, "image/webp"],
-  "land/web-plum-0-night.webp": [p639, "image/webp"],
-  "land/web-sky-0-day.webp": [p640, "image/webp"],
-  "land/web-sky-0-full-day.webp": [p641, "image/webp"],
-  "land/web-sky-0-full-night.webp": [p642, "image/webp"],
-  "land/web-sky-0-night.webp": [p643, "image/webp"],
-  "land/wide-day.webp": [p644, "image/webp"],
-  "land/wide-night.webp": [p645, "image/webp"],
-  "land/wood-day.webp": [p646, "image/webp"],
-  "land/wood-night.webp": [p647, "image/webp"],
+  "land/soft-day.webp": [p548, "image/webp"],
+  "land/soft-night.webp": [p549, "image/webp"],
+  "land/stilt-blue-0-day.webp": [p550, "image/webp"],
+  "land/stilt-blue-0-full-day.webp": [p551, "image/webp"],
+  "land/stilt-blue-0-full-night.webp": [p552, "image/webp"],
+  "land/stilt-blue-0-night.webp": [p553, "image/webp"],
+  "land/stilt-brown-0-day.webp": [p554, "image/webp"],
+  "land/stilt-brown-0-full-day.webp": [p555, "image/webp"],
+  "land/stilt-brown-0-full-night.webp": [p556, "image/webp"],
+  "land/stilt-brown-0-night.webp": [p557, "image/webp"],
+  "land/stilt-lime-0-day.webp": [p558, "image/webp"],
+  "land/stilt-lime-0-full-day.webp": [p559, "image/webp"],
+  "land/stilt-lime-0-full-night.webp": [p560, "image/webp"],
+  "land/stilt-lime-0-night.webp": [p561, "image/webp"],
+  "land/suitcase-brown-0-day.webp": [p562, "image/webp"],
+  "land/suitcase-brown-0-full-day.webp": [p563, "image/webp"],
+  "land/suitcase-brown-0-full-night.webp": [p564, "image/webp"],
+  "land/suitcase-brown-0-night.webp": [p565, "image/webp"],
+  "land/suitcase-teal-0-day.webp": [p566, "image/webp"],
+  "land/suitcase-teal-0-full-day.webp": [p567, "image/webp"],
+  "land/suitcase-teal-0-full-night.webp": [p568, "image/webp"],
+  "land/suitcase-teal-0-night.webp": [p569, "image/webp"],
+  "land/sync-teal-0-day.webp": [p570, "image/webp"],
+  "land/sync-teal-0-full-day.webp": [p571, "image/webp"],
+  "land/sync-teal-0-full-night.webp": [p572, "image/webp"],
+  "land/sync-teal-0-night.webp": [p573, "image/webp"],
+  "land/sync-violet-0-day.webp": [p574, "image/webp"],
+  "land/sync-violet-0-full-day.webp": [p575, "image/webp"],
+  "land/sync-violet-0-full-night.webp": [p576, "image/webp"],
+  "land/sync-violet-0-night.webp": [p577, "image/webp"],
+  "land/table-gold-0-day.webp": [p578, "image/webp"],
+  "land/table-gold-0-full-day.webp": [p579, "image/webp"],
+  "land/table-gold-0-full-night.webp": [p580, "image/webp"],
+  "land/table-gold-0-night.webp": [p581, "image/webp"],
+  "land/table-green-0-day.webp": [p582, "image/webp"],
+  "land/table-green-0-full-day.webp": [p583, "image/webp"],
+  "land/table-green-0-full-night.webp": [p584, "image/webp"],
+  "land/table-green-0-night.webp": [p585, "image/webp"],
+  "land/table-sky-0-day.webp": [p586, "image/webp"],
+  "land/table-sky-0-full-day.webp": [p587, "image/webp"],
+  "land/table-sky-0-full-night.webp": [p588, "image/webp"],
+  "land/table-sky-0-night.webp": [p589, "image/webp"],
+  "land/tall-blue-0-day.webp": [p590, "image/webp"],
+  "land/tall-blue-0-full-day.webp": [p591, "image/webp"],
+  "land/tall-blue-0-full-night.webp": [p592, "image/webp"],
+  "land/tall-blue-0-night.webp": [p593, "image/webp"],
+  "land/tall-gold-0-day.webp": [p594, "image/webp"],
+  "land/tall-gold-0-full-day.webp": [p595, "image/webp"],
+  "land/tall-gold-0-full-night.webp": [p596, "image/webp"],
+  "land/tall-gold-0-night.webp": [p597, "image/webp"],
+  "land/tall-red-0-day.webp": [p598, "image/webp"],
+  "land/tall-red-0-full-day.webp": [p599, "image/webp"],
+  "land/tall-red-0-full-night.webp": [p600, "image/webp"],
+  "land/tall-red-0-night.webp": [p601, "image/webp"],
+  "land/tent-lemon-0-day.webp": [p602, "image/webp"],
+  "land/tent-lemon-0-full-day.webp": [p603, "image/webp"],
+  "land/tent-lemon-0-full-night.webp": [p604, "image/webp"],
+  "land/tent-lemon-0-night.webp": [p605, "image/webp"],
+  "land/tent-pink-0-day.webp": [p606, "image/webp"],
+  "land/tent-pink-0-full-day.webp": [p607, "image/webp"],
+  "land/tent-pink-0-full-night.webp": [p608, "image/webp"],
+  "land/tent-pink-0-night.webp": [p609, "image/webp"],
+  "land/tent-teal-0-day.webp": [p610, "image/webp"],
+  "land/tent-teal-0-full-day.webp": [p611, "image/webp"],
+  "land/tent-teal-0-full-night.webp": [p612, "image/webp"],
+  "land/tent-teal-0-night.webp": [p613, "image/webp"],
+  "land/tiles-pink-0-day.webp": [p614, "image/webp"],
+  "land/tiles-pink-0-full-day.webp": [p615, "image/webp"],
+  "land/tiles-pink-0-full-night.webp": [p616, "image/webp"],
+  "land/tiles-pink-0-night.webp": [p617, "image/webp"],
+  "land/twin-gold-0-day.webp": [p618, "image/webp"],
+  "land/twin-gold-0-full-day.webp": [p619, "image/webp"],
+  "land/twin-gold-0-full-night.webp": [p620, "image/webp"],
+  "land/twin-gold-0-night.webp": [p621, "image/webp"],
+  "land/twin-plum-0-day.webp": [p622, "image/webp"],
+  "land/twin-plum-0-full-day.webp": [p623, "image/webp"],
+  "land/twin-plum-0-full-night.webp": [p624, "image/webp"],
+  "land/twin-plum-0-night.webp": [p625, "image/webp"],
+  "land/twin-teal-0-day.webp": [p626, "image/webp"],
+  "land/twin-teal-0-full-day.webp": [p627, "image/webp"],
+  "land/twin-teal-0-full-night.webp": [p628, "image/webp"],
+  "land/twin-teal-0-night.webp": [p629, "image/webp"],
+  "land/watch-red-0-day.webp": [p630, "image/webp"],
+  "land/watch-red-0-full-day.webp": [p631, "image/webp"],
+  "land/watch-red-0-full-night.webp": [p632, "image/webp"],
+  "land/watch-red-0-night.webp": [p633, "image/webp"],
+  "land/watch-teal-0-day.webp": [p634, "image/webp"],
+  "land/watch-teal-0-full-day.webp": [p635, "image/webp"],
+  "land/watch-teal-0-full-night.webp": [p636, "image/webp"],
+  "land/watch-teal-0-night.webp": [p637, "image/webp"],
+  "land/web-plum-0-day.webp": [p638, "image/webp"],
+  "land/web-plum-0-full-day.webp": [p639, "image/webp"],
+  "land/web-plum-0-full-night.webp": [p640, "image/webp"],
+  "land/web-plum-0-night.webp": [p641, "image/webp"],
+  "land/web-sky-0-day.webp": [p642, "image/webp"],
+  "land/web-sky-0-full-day.webp": [p643, "image/webp"],
+  "land/web-sky-0-full-night.webp": [p644, "image/webp"],
+  "land/web-sky-0-night.webp": [p645, "image/webp"],
+  "land/wide-day.webp": [p646, "image/webp"],
+  "land/wide-night.webp": [p647, "image/webp"],
+  "land/wood-day.webp": [p648, "image/webp"],
+  "land/wood-night.webp": [p649, "image/webp"],
 };

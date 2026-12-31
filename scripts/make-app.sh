@@ -141,6 +141,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers" "$APP/Contents/Resources"
 cp "$WORK/app/$NAME" "$APP/Contents/MacOS/$NAME"
 cp "$WORK/cli/ducter" "$APP/Contents/Helpers/ducter"
 cp "$WORK/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+# The map's pictures (D1294): the first look at it waits for no link. Copied here, kept once in the repo.
+cp -R "$ROOT/apps/web/static/land" "$APP/Contents/Resources/land"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 cat >"$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
