@@ -24,6 +24,7 @@ import { Btn, Facts } from "./controls.tsx";
 import { spoken } from "./format.ts";
 import { hlLines, escHtml } from "./hl.ts";
 import { ChangesPage, revealFile } from "./changes-page.tsx";
+import { AWAY_MS, movedOn } from "./changes-since.ts";
 import { CodeRows, LineFoot } from "./line-quotes.tsx";
 import { markdownDoc } from "./markdown-doc.ts";
 import { MarkdownHtml } from "./mermaid-view.tsx";
@@ -119,6 +120,17 @@ interface Data {
   groups: Set<string>;
   tall: Map<string, number>;
   top?: number;
+  /** This stay at the page, the client's own word for it; since: only what changed since the one before is shown. */
+  visit?: string;
+  /** Its first answer, which says what is shown, hasn't come yet. */
+  arrived?: boolean;
+  since?: boolean;
+  /** When the page went out of sight; what was sent from it is done with: the next reading is a new stay. */
+  left?: number;
+  sent?: boolean;
+  /** Files whose end stood on the screen on this stay, by version; undefined kept: a home that keeps none. */
+  saw: Map<string, string>;
+  keepsSeen?: boolean;
   /** The file to go to next. */
   jump?: string;
   /** The file whose lines take the keyboard once they are here, at the first or the last. */
@@ -151,7 +163,7 @@ interface Data {
 const store = new Map<string, Data>();
 export const dataOf = (id: string): Data => {
   let d = store.get(id);
-  if (!d) store.set(id, (d = { seq: 0, got: new Map(), folds: new Map(), groups: new Set(), tall: new Map(), diffs: new Map(), dirs: new Map(), expanded: new Set([""]) }));
+  if (!d) store.set(id, (d = { seq: 0, saw: new Map(), got: new Map(), folds: new Map(), groups: new Set(), tall: new Map(), diffs: new Map(), dirs: new Map(), expanded: new Set([""]) }));
   return d;
 };
 
@@ -269,7 +281,20 @@ export function benchKey(e: KeyboardEvent): boolean {
 async function loadChanges(task: Task) {
   const d = dataOf(task.id);
   try {
-    d.changes = (await ask(task.id, { op: "changes" })) as Extract<WbAnswer, { op: "changes" }>;
+    if (!d.visit || d.sent || (d.left !== undefined && Date.now() - d.left > AWAY_MS)) (d.visit = Math.random().toString(36).slice(2, 12)), (d.arrived = true);
+    d.sent = d.left = undefined;
+    const c = (await ask(task.id, { op: "changes", visit: d.visit })) as Extract<WbAnswer, { op: "changes" }>;
+    if (d.arrived) {
+      d.arrived = false;
+      // Coming back to a change that moved on, what moved is shown, from its start.
+      d.saw = new Map();
+      for (const m of [d.got, d.diffs, d.tall]) for (const k of m.keys()) if (k.startsWith(SINCE)) m.delete(k);
+      const was = !!d.since;
+      d.since = movedOn(c.look) && !d.jump && !d.goto;
+      if (d.since || was) d.top = 0;
+    }
+    if (d.since && !c.look) d.since = false;
+    d.changes = c;
     d.changesErr = d.changesWhy = undefined;
     // The files in sight read their lines again (changes-page.tsx).
     d.seq++;
@@ -279,17 +304,20 @@ async function loadChanges(task: Task) {
   }
   A.changed();
 }
-export async function loadDiff(task: Task, path: string) {
+/** What is kept of a file's change against their last look, beside what is kept of its whole change. */
+export const SINCE = "since\0";
+export async function loadDiff(task: Task, path: string, since?: boolean) {
   const d = dataOf(task.id);
-  d.got.set(path, d.seq);
+  const key = (since ? SINCE : "") + path;
+  d.got.set(key, d.seq);
   try {
-    const was = d.diffs.get(path);
-    const now = (await ask(task.id, { op: "diff", path })) as Extract<WbAnswer, { op: "diff" }>;
+    const was = d.diffs.get(key);
+    const now = (await ask(task.id, { op: "diff", path, ...(since && d.visit ? { since: d.visit } : {}) })) as Extract<WbAnswer, { op: "diff" }>;
     // The same lines stay the ones drawn.
-    if (was && "patch" in was && was.patch === now.patch && !!was.binary === !!now.binary) return;
-    d.diffs.set(path, now);
+    if (was && "patch" in was && was.patch === now.patch && !!was.binary === !!now.binary) return void (was.version = now.version);
+    d.diffs.set(key, now);
   } catch (e) {
-    d.diffs.set(path, { err: errWords(e as { error: WbError }) });
+    d.diffs.set(key, { err: errWords(e as { error: WbError }) });
   }
   A.changed();
 }
@@ -682,6 +710,8 @@ export async function openLines(task: Task, l: QuoteLines) {
   d.goto = l;
   if (l.side === "new" && !d.changes) await loadChanges(task);
   if (l.side === "old" || d.changes?.files.some((f) => f.path === l.path)) {
+    // A line of the base is in the whole change only.
+    if (l.side === "old") d.since = false;
     revealFile(task, l.path);
     return openBenchAt(task, "changes");
   }
