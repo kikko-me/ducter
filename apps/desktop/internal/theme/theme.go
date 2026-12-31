@@ -78,6 +78,8 @@ type Tokens struct {
 	Chrome, ChromeLine ui.Color
 	// Diff colors.
 	Added, AddedInk, Deleted, DeletedInk ui.Color
+	// AddedWord is behind the words put into a line (the web's --code-add-word).
+	AddedWord ui.Color
 
 	// semantic states
 	NeedsYou, Working, Waiting, Done, Failed StateColors
@@ -386,10 +388,11 @@ func Pebble() *Tokens {
 		ChromeLine:      hex("#EEDFCA"),
 		Highlight:       hex("#FFE9A8"),
 		HighlightInk:    hex("#6B5000"),
-		Added:           hex("#DDF3E2"),
-		AddedInk:        hex("#1C5530"),
-		Deleted:         hex("#FCE3DF"),
-		DeletedInk:      hex("#7A1E14"),
+		Added:           hex("#E3F6E6"),
+		AddedInk:        hex("#1F5E2F"),
+		Deleted:         hex("#FBE3E9"),
+		DeletedInk:      hex("#8A1F3B"),
+		AddedWord:       hex("#B9E6C1"),
 
 		NeedsYou: StateColors{Dot: hex("#FF8A3D"), Surface: hex("#FFE3CF"), Ink: hex("#8A3A0C"), Strong: hex("#E06A1F"), Ledge: hex("#F0C29E")},
 		Working:  StateColors{Dot: hex("#4BA8F0"), Surface: hex("#DCEFFF"), Ink: hex("#174A75"), Strong: hex("#2F86C8"), Ledge: hex("#B9DBF5")},
@@ -589,4 +592,13 @@ func LoadFonts() {
 			}
 		}
 	})
+}
+
+// Comment is the ink of a comment in code, read on the grounds of added and
+// deleted lines too (the web's --tk-c).
+func (t *Tokens) Comment() ui.Color {
+	if t.Dark {
+		return t.InkMuted.Mix(t.InkSoft, 0.5)
+	}
+	return t.InkMuted
 }

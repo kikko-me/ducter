@@ -68,7 +68,8 @@ test("separate work opens on the second call", async () => {
 
 test("work that names the run is refused every time: never a second task for it", async () => {
   const tries: unknown[] = [];
-  const { fc, fr, partner, user, clock } = setup(async (_i, s) => {
+  const { fc, fr, partner, user, clock } = setup(async (i, s) => {
+    if (i.includes("came back and")) return s.end(); // asked once whether they know (D1266)
     s.say("好。");
     const named = { ...OPEN, brief: `接着 ${RUN} 的发布：建 rc 分支和 tag` };
     tries.push(await fc.callTool("task_open", named));
@@ -85,7 +86,8 @@ test("work that names the run is refused every time: never a second task for it"
 
 test("a reply to the run's card is on the run: refused, even on the second call", async () => {
   const tries: unknown[] = [];
-  const { fc, fr, partner, user, clock } = setup(async (_i, s) => {
+  const { fc, fr, partner, user, clock } = setup(async (i, s) => {
+    if (i.includes("came back and")) return s.end(); // asked once whether they know (D1266)
     s.say("好。");
     tries.push(await fc.callTool("task_open", OPEN));
     tries.push(await fc.callTool("task_open", OPEN));

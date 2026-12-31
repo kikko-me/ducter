@@ -287,19 +287,21 @@ func (a *App) onTheWayIn(b store.Board) []*store.Task {
 	return out
 }
 
-// waySplit is what is on its way in three: at work, waiting (a wait of no task too), and still going,
-// its round done with the person in it (D1154). They add up to wayCount.
-func (a *App) waySplit(b store.Board, lens string) (working, waiting, going int) {
+// waySplit is what is on its way in four: at work, waiting (a wait of no task too), still going, its round
+// done with the person in it (D1154), and stopped (D1286: it waits for nothing). They add up to wayCount.
+func (a *App) waySplit(b store.Board, lens string) (working, waiting, going, still int) {
 	for _, x := range a.onTheWayIn(b) {
 		switch {
 		case a.atWork(x):
 			working++
 		case stillGoing(x) && prStandsAt(x) == "" && !x.Lent():
 			going++
+		case a.signOf(x) == signStopped:
+			still++
 		}
 	}
 	working += len(a.autosAtWork(b)) + a.liveCalls(lens)
-	return working, a.wayCount(b, lens) - working - going, going
+	return working, a.wayCount(b, lens) - working - going - still, going, still
 }
 
 // liveCalls is how many calls are under way: at work, as the home's truth says (D1234).

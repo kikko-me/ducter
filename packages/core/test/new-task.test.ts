@@ -355,7 +355,7 @@ test("D186: a folder the user adds becomes a project: offered first, on On hand 
   c.send({ t: "task_new_options" });
   const o = await c.until<Extract<ServerFrame, { t: "task_new_options" }>>((f) => f.t === "task_new_options");
   expect(o.places.map((p) => p.name)).toEqual(["notes", "tinycart", ""]);
-  c.send({ t: "task_new", words: "Tidy the notes folder.", place: { kind: "folder", device: "local", path: notes }, clientId: "n1" });
+  c.send({ t: "task_new", words: "Tidy the notes folder.", place: { kind: "folder", device: "local", path: notes }, picked: true, clientId: "n1" });
   await c.until((f) => f.t === "task_new_result" && f.clientId === "n1");
   expect(opened[0]).toMatchObject({ project: "notes", place: { kind: "folder", path: notes } });
   // Not a folder: said plainly.

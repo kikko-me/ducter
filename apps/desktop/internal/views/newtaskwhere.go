@@ -41,6 +41,12 @@ func (a *App) ntComputer(cands []protocol.Candidate) string {
 	if a.nt.computer != "" && a.computerOf(a.nt.computer) != nil {
 		return a.nt.computer
 	}
+	// D1266: the computer their words name, which has no copy of what they are about.
+	if r := a.nt.read; r != nil && a.nt.placeKey == "" && r.Place.Kind == "none" && r.Place.Device != "" {
+		if d := a.computerOf(r.Place.Device); d != nil {
+			return d.ID
+		}
+	}
 	return a.ntSuggested(cands)
 }
 

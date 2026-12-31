@@ -251,6 +251,21 @@ describe("a calling connection, through a fake Tuwa", () => {
     expect(core.phone.get(s2.callId)!.state).toBe("no_answer");
     const res = core.log.read({ stream: "channel", kinds: ["decision_resolved"], limit: 50 }).find((e) => (e.body as Bodies["decision_resolved"]).decisionId === s2.card.decisionId)!;
     expect(res.origin).toBe("partner"); // the partner never wakes on its own events
+    // D1266: an outcome is never put on another call: an id that is no call, or none with two sheets it could be.
+    const two = [];
+    for (const [to, name] of [["+62 361 849 6001", "Vet"], ["+62 361 849 6002", "Baker"]] as const) {
+      const x = (await core.phone.draft({ to, name, goal: "ask the hours", open: "Hello." }, { lang: "en" })) as { ok: true; callId: string; card: Bodies["decision"] };
+      core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: x.card });
+      two.push(x.callId);
+    }
+    for (const id of ["", "call_nope"]) {
+      const no = core.phone.result(id, "they open at nine") as { ok: false; error: string };
+      expect([no.ok, two.every((c) => no.error.includes(c))]).toEqual([false, true]);
+    }
+    expect(two.map((c) => core.phone.get(c)!.outcome)).toEqual([undefined, undefined]);
+    expect(core.phone.result(two[0]!, "they open at nine")).toEqual({ ok: true });
+    expect(core.phone.result("", "closed on Mondays")).toEqual({ ok: true }); // one sheet left it can be
+    expect(core.phone.get(two[1]!)!.outcome).toBe("closed on Mondays");
     // Not now sets a sheet aside; nothing to record.
     const s3 = (await core.phone.draft({ to: "+234 1 271 0000", name: "张姐", goal: "问孩子周末补课", open: "张姐好。" }, { lang: "en" })) as { ok: true; callId: string; card: Bodies["decision"] };
     expect(s3.card).toMatchObject({ question: "Call sheet: 张姐", goLabel: "Done calling" });

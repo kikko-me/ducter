@@ -11,6 +11,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/redact"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
 
 // D1160: 引用 / Quote on lines of a change (design/remarks.md), at parity
@@ -293,13 +294,12 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, x *di
 		}
 	}
 	d.LineSelection = true
-	// On the card's own ground, in the app's green and red; the lines picked in its accent.
-	d.Theme = &editor.Theme{Background: t.Surface, Added: t.Done.Ink, Deleted: t.Failed.Ink, Modified: t.Accent}
-	comment := t.InkMuted
-	if t.Dark { // read on the green and the red too: 4.5:1 there
-		comment = comment.Mix(t.InkSoft, 0.5)
-	}
-	d.Theme.Tokens[editor.TokenComment].Color = comment
+	// The viewer would mix its grounds from the ink, which greys them: it leaves them out, clear, and
+	// lineGrounds lays the app's own behind it, the web's green and red.
+	d.NoBackground = true
+	d.Theme = &editor.Theme{Background: t.Surface.Alpha(0), Added: t.AddedInk, Deleted: t.DeletedInk, Modified: t.Accent,
+		Occurrence: t.AddedWord} // what it marks the words put into a line with
+	d.Theme.Tokens[editor.TokenComment].Color = t.Comment()
 	var on []editor.DiffAnnotation
 	var openAt editor.DiffLineRange
 	hasOpen := false
@@ -335,7 +335,8 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, x *di
 			})
 		}
 	}
-	box := ui.Column(c.Key("diffbox")).Label("diff-lines").Background(t.Surface)
+	box := ui.Column(c.Key("diffbox")).Label("diff-lines").Background(t.Surface).
+		Draw(func(p *ui.Painter, r ui.Rect) { lineGrounds(p, r, t, d, rows) })
 	px, py, over := box.PointerPosition()
 	box.Children(func() {
 		editor.DiffView(c, d).FillWidth()
@@ -420,6 +421,62 @@ func lineUnder(d *editor.DiffState, rows []protocol.PatchLine, y float32) (top, 
 	}
 	h = 20
 	return top, h, ok && y < top+h
+}
+
+// lineGrounds paints the grounds of the changed lines behind the viewer, and
+// of the lines picked by their numbers.
+func lineGrounds(p *ui.Painter, r ui.Rect, t *theme.Tokens, d *editor.DiffState, rows []protocol.PatchLine) {
+	picked, some := d.SelectedLines()
+	a, b := -1, -1
+	type line struct {
+		top, under float32 // under: a note's room below it
+		ground     ui.Color
+	}
+	notes := map[editor.DiffLineRange]float32{}
+	for _, n := range d.Annotations {
+		notes[editor.DiffLineRange{Side: n.Side, Start: n.Line, End: n.Line}] += n.Height
+	}
+	var lines []line
+	for _, row := range rows {
+		if row.K == "hunk" {
+			if len(lines) > 0 { // its own room is over the lines after it
+				lines = append(lines, line{top: -1})
+			}
+			continue
+		}
+		if row.A > 0 {
+			a++
+		}
+		if row.B > 0 {
+			b++
+		}
+		side, n := editor.DiffNew, b
+		var ground ui.Color
+		switch {
+		case row.B == 0:
+			side, n, ground = editor.DiffOld, a, t.Deleted
+		case row.A == 0:
+			ground = t.Added
+		}
+		if some && picked.Side == side && n >= picked.Start && n <= picked.End {
+			if ground.A == 0 {
+				ground = t.Surface
+			}
+			ground = ground.Mix(t.Accent, 0.18)
+		}
+		lines = append(lines, line{float32(d.LineTop(side, n)), notes[editor.DiffLineRange{Side: side, Start: n, End: n}], ground})
+	}
+	end := float32(d.LineTop(editor.DiffNew, d.New.LineCount()))
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i].top < 0 {
+			end -= diffStrip
+			continue
+		}
+		if h := end - lines[i].under - lines[i].top; lines[i].ground.A > 0 && h > 0 {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + lines[i].top, W: r.W, H: h}, lines[i].ground, 0)
+		}
+		end = lines[i].top
+	}
 }
 
 // linePlus is the + beside the line under the pointer. It is drawn only: the

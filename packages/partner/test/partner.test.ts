@@ -248,7 +248,7 @@ describe("turn loop", () => {
     const gate = new Promise<void>((r) => (release = r));
     const { fc, fr, partner, user } = setup(async (_i, s, n) => {
       if (n === 0) await gate;
-      s.say(`reply ${n}`);
+      s.say(n ? "[[A]] reply 1\n\n[[B]] rebasing\n\n[[C]] reply 3" : "reply 0");
       s.end();
     });
     user("first");
@@ -504,18 +504,18 @@ describe("restart mid-turn with two messages in one turn (soak regression)", () 
       if (hang) {
         // The turn opens A's task, then the process dies before B is handled.
         if (input.includes("[user] A")) {
-          s.say("On it: A");
+          s.say("[[A]] On it: A");
           await Bun.sleep(5);
-          await call("task_open", { title: "A", brief: "A" });
+          await call("task_open", { for: ["A"], title: "A", brief: "A" });
         }
         return;
       }
       if (input.includes("[user] A")) {
-        s.say("On it: A");
+        s.say("[[A]] On it: A");
         await Bun.sleep(5);
-        await call("task_open", { title: "A", brief: "A" });
+        await call("task_open", { for: ["A"], title: "A", brief: "A" });
       }
-      s.say("done");
+      s.say("[[B]] done");
       s.end();
     });
     fr.bindCards(fc.cards);

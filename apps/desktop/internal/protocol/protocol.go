@@ -294,6 +294,8 @@ type BackstoryOrigin struct {
 	Seq  int64  `json:"seq"`
 	At   string `json:"at"`
 	Text string `json:"text"`
+	// Own (D1266): typed when they opened the task themselves: no bubble to go to (Seq 0).
+	Own bool `json:"own,omitempty"`
 }
 
 type BackstoryStep struct {
@@ -1571,17 +1573,22 @@ type TaskCard struct {
 	Project string    `json:"project"`
 	// D654 (private research, 2026-11-27 §3.2): the project's identity and name, derived once in core. The
 	// Mac reads these; it never derives a project from a folder name again.
-	ProjectKey   string    `json:"projectKey,omitempty"`
-	ProjectName  string    `json:"projectName,omitempty"`
-	ProjectGroup string    `json:"projectGroup,omitempty"` // computer | none
-	WorkKind     string    `json:"workKind,omitempty"`
-	Place        Place     `json:"place"`
-	Harness      string    `json:"harness"`
-	HarnessName  string    `json:"harnessName,omitempty"` // issue #343: an ACP agent plugin's own name
-	Model        string    `json:"model,omitempty"`
-	Effort       string    `json:"effort,omitempty"` // D202: picked by the user, else the model's own
-	BodyReason   string    `json:"bodyReason,omitempty"`
-	Body         *TaskBody `json:"body,omitempty"` // who does it now and why (D89)
+	ProjectKey   string `json:"projectKey,omitempty"`
+	ProjectName  string `json:"projectName,omitempty"`
+	ProjectGroup string `json:"projectGroup,omitempty"` // computer | none
+	WorkKind     string `json:"workKind,omitempty"`
+	Place        Place  `json:"place"`
+	// D1266: Placing: its folder is still being read from the person's words;
+	// PlaceBy "words": it was taken from them, not picked.
+	Placing     bool      `json:"placing,omitempty"`
+	PlaceBy     string    `json:"placeBy,omitempty"`
+	PlaceGone   string    `json:"placeGone,omitempty"` // the folder it was for isn't there any more: its name
+	Harness     string    `json:"harness"`
+	HarnessName string    `json:"harnessName,omitempty"` // issue #343: an ACP agent plugin's own name
+	Model       string    `json:"model,omitempty"`
+	Effort      string    `json:"effort,omitempty"` // D202: picked by the user, else the model's own
+	BodyReason  string    `json:"bodyReason,omitempty"`
+	Body        *TaskBody `json:"body,omitempty"` // who does it now and why (D89)
 	// Acp (issue #343): an ACP plugin agent's observed capabilities as negotiated, for the
 	// task card's degraded line. Nil on every other agent.
 	Acp               *AcpCapabilities `json:"acp,omitempty"`
@@ -5204,7 +5211,7 @@ func DecodeServerFrame(data []byte) (ServerFrame, error) {
 	// D172: 试一下 sat at 正在打开 example.com…… forever).
 	case "welcome", "events", "channel_history", "on_hand", "task_history", "sent", "action_result", "error",
 		"devices", "ability_result", "pair_code", "lend", "rename_result", "disconnect_result", "update_result", "agent_update_result", "agent_setup_result", "mem_setup_result", "records_allow_result", "update_all_result", "mem_plugin_result", "anywhere_setup_result", "settings", "connections", "connection_result", "rules", "candidates", "account_usage", "activity",
-		"task_new_options", "task_new_result", "open_task", "open_result", "project_add_result", "project_clone_result", "folder_browse_result",
+		"task_new_options", "task_new_place", "task_new_result", "open_task", "open_result", "project_add_result", "project_clone_result", "folder_browse_result",
 		"project_new_result", "git_login_state",
 		"folder_change_result",
 		// D627: the move answers; only the CLI asks, the app decodes them so none is dropped.
@@ -5298,6 +5305,9 @@ type PlaceChoice struct {
 	// Found: a repo that computer reported, no task there yet and not
 	// added (D203); its branches come when it is asked for as the place.
 	Found bool `json:"found,omitempty"`
+	// Often: the folder most of the person's own work was in lately (D1266), at most one:
+	// offered beside No folder, never chosen for them.
+	Often bool `json:"often,omitempty"`
 }
 
 // BrowseFolder is one subfolder in a folder_browse_result (D203): its
@@ -5494,13 +5504,26 @@ type TaskNewOptions struct {
 	Place *Place `json:"place,omitempty"`
 }
 
+// TaskNewPlace asks which folder the words are about (D1266), after a pause
+// in typing while none was picked; answered with a task_new_place frame.
+type TaskNewPlace struct {
+	T        string `json:"t"` // "task_new_place"
+	Words    string `json:"words"`
+	ClientID string `json:"clientId"`
+	Device   string `json:"device,omitempty"`
+}
+
 // TaskNew opens a task with the user's words as they are (no rewrite).
 // Harness/Model only when the user picked someone other than the top
 // candidate. Answered with task_new_result.
 type TaskNew struct {
-	T       string `json:"t"` // "task_new"
-	Words   string `json:"words"`
-	Place   *Place `json:"place,omitempty"`
+	T     string `json:"t"` // "task_new"
+	Words string `json:"words"`
+	Place *Place `json:"place,omitempty"`
+	// Find (D1266): no folder was picked: true, or {device} to look only on that
+	// computer. With Place it is the folder the home read from these words.
+	Find    any    `json:"find,omitempty"`
+	Picked  bool   `json:"picked,omitempty"` // they picked this place themselves
 	Harness string `json:"harness,omitempty"`
 	Model   string `json:"model,omitempty"`
 	// Effort (D202): one of the model's own levels, only when it isn't the

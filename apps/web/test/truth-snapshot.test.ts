@@ -255,11 +255,11 @@ describe("D661 turn 2: a stopped task that needs you", () => {  test("stands as 
     expect(o.storyOf(task).words).toBe(fact);
     expect(o.storyOf(task).words).not.toContain("停下吗");
     expect(o.stateCounts("")).toEqual([1, 0, 0, 0]);
-    expect(o.headLine("")).toBe(A.L.t("onhand.line.stopped.one"));
+    expect(o.headLine("")).toBe(A.L.t("onhand.say.needs.one")); // D1286
     A.S.tasks.clear();
   });
 
-  test("a failure is named failed, and a stop plus a failure says both", async () => {
+  test("a failure is named failed, and what needs the person leads (D1286)", async () => {
     const { A } = await import("../src/app.ts");
     const o = await import("../src/onhand.tsx");
     const { Store } = await import("../src/store.ts");
@@ -272,7 +272,7 @@ describe("D661 turn 2: a stopped task that needs you", () => {  test("stands as 
     const stopNeeds = { state: "needs_you", needs: "stopped", taskId: "sn1", waitsFor: fact, since: iso(-40 * 60_000) };
     const boards = [
       { truth: { needsYou: [], working: [], waiting: [], stopped: [], done: [], failed, asOf: 1, at: iso(0) }, tasks: [card("f1", "failed", { truth: truth("failed") }), card("f2", "failed", { truth: truth("failed") })], want: A.L.t("onhand.line.failed", 2) },
-      { truth: { needsYou: [stopNeeds], working: [], waiting: [], stopped: [], done: [], failed: [truth("failed", { taskId: "f1" })], asOf: 1, at: iso(0) }, tasks: [card("sn1", "needs_you", { updatedAt: iso(-40 * 60_000), truth: truth("needs_you", { needs: "stopped", waitsFor: fact }) }), card("f1", "failed", { truth: truth("failed") })], want: A.L.t("onhand.line.stopped.failed", 1, 1) },
+      { truth: { needsYou: [stopNeeds], working: [], waiting: [], stopped: [], done: [], failed: [truth("failed", { taskId: "f1" })], asOf: 1, at: iso(0) }, tasks: [card("sn1", "needs_you", { updatedAt: iso(-40 * 60_000), truth: truth("needs_you", { needs: "stopped", waitsFor: fact }) }), card("f1", "failed", { truth: truth("failed") })], want: A.L.t("onhand.say.needs.one") },
     ];
     for (const b of boards) {
       A.receive({ t: "on_hand", onHand: { tasks: b.tasks, counts: { needs_you: 0, working: 0, waiting: 0, done_today: 0 }, waiters: [], groups: [], truth: b.truth } } as never);

@@ -24,16 +24,16 @@ describe("D661: the snapshot ships the one truth", () => {
     const core = boot();
     const log = core.log;
     log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "核对数据迁移设计", brief: "", place: { kind: "none" }, harness: "codex" } });
-    log.append({ stream: "task:t1", origin: "system", kind: "task_state", body: { taskId: "t1", attention: "needs_you", residency: "warm", waitsFor: "这个任务停下吗？" } });
+    log.append({ stream: "task:t1", origin: "system", kind: "task_state", body: { taskId: "t1", attention: "needs_you", residency: "warm", waitsFor: "先核对订单表，还是先核对用户表？" } });
     log.append({ stream: "task:t2", origin: "partner", kind: "task_open", body: { taskId: "t2", title: "Fix the login test", brief: "", place: { kind: "none" }, harness: "codex" } });
     log.append({ stream: "task:t2", origin: "system", kind: "task_state", body: { taskId: "t2", attention: "working", residency: "hot" } });
     const oh = core.tasks.onHand();
     expect(oh.truth).toBeTruthy();
     expect(oh.counts).toEqual({ needs_you: 1, working: 1, waiting: 0, done_today: 0 });
     expect(oh.truth!.needsYou.map((x) => x.taskId)).toEqual(["t1"]);
-    expect(oh.truth!.needsYou[0]!.needs).toBe("stopped");
-    expect(oh.truth!.needsYou[0]!.waitsFor).toContain("没说在等什么");
-    expect(oh.tasks.find((c) => c.taskId === "t1")?.truth).toMatchObject({ state: "needs_you", needs: "stopped" });
+    expect(oh.truth!.needsYou[0]!.needs).toBe("question");
+    expect(oh.truth!.needsYou[0]!.waitsFor).toContain("先核对订单表");
+    expect(oh.tasks.find((c) => c.taskId === "t1")?.truth).toMatchObject({ state: "needs_you", needs: "question" });
     expect(oh.tasks.find((c) => c.taskId === "t2")?.truth?.state).toBe("working");
   });
 
@@ -41,14 +41,13 @@ describe("D661: the snapshot ships the one truth", () => {
     const core = boot();
     const log = core.log;
     log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "核对数据迁移设计", brief: "", place: { kind: "none" }, harness: "codex" } });
-    log.append({ stream: "task:t1", origin: "system", kind: "task_state", body: { taskId: "t1", attention: "needs_you", residency: "warm", waitsFor: "这个任务停下吗？" } });
+    log.append({ stream: "task:t1", origin: "system", kind: "task_state", body: { taskId: "t1", attention: "needs_you", residency: "warm", waitsFor: "先核对订单表，还是先核对用户表？" } });
     // The false claim: a partner's own line on the task's stream, with no answer delivered.
     log.append({ stream: "task:t1", origin: "partner", kind: "task_event", body: { taskId: "t1", role: "system", from: "partner", text: "任务已经恢复。" } });
     const oh = core.tasks.onHand();
     expect(oh.truth!.needsYou.map((x) => x.taskId)).toEqual(["t1"]);
     expect(oh.tasks[0]!.truth?.state).toBe("needs_you");
-    expect(oh.tasks[0]!.truth?.needs).toBe("stopped");
-    expect(oh.tasks[0]!.truth?.waitsFor).toContain("没说在等什么");
+    expect(oh.tasks[0]!.truth?.waitsFor).toContain("先核对订单表");
   });
 
   test("a report's one line lands on the card, and the newest report's line wins", async () => {

@@ -135,6 +135,7 @@ var menuGlyphPaths = map[string]string{
 	"quote":  `<path d="M9.9 6.6c-3 1-5 3.6-5 6.9v3.9h4.5v-4.4h-3"/><path d="M19 6.6c-3 1-5 3.6-5 6.9v3.9h4.5v-4.4h-3"/>`,
 	"copy":   `<rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>`,
 	"read":   `<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 9a4 4 0 0 1 0 6"/><path d="M19 6.5a7.5 7.5 0 0 1 0 11"/>`,
+	"open":   `<path d="M5 4.5V11a3.5 3.5 0 0 0 3.5 3.5H19"/><path d="M14.5 10l4.5 4.5-4.5 4.5"/>`,
 	"rename": `<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>`,
 	"pin":    `<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>`,
 	"delete": `<path d="M5 7h14"/><path d="M10 7V5h4v2"/><path d="M7 7l1 12a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2l1-12"/>`,

@@ -340,7 +340,10 @@ func (a *App) peek(c *ui.Context) {
 		// itself last said follows under its own label, whole.
 		stuck := a.stoppedWait(task) || att == protocol.Failed
 		if stuck {
-			now, ink = keepWords(autospace(a.stuckFix(task).clause())), t.NeedsYou.Ink
+			now = keepWords(autospace(a.stuckFix(task).clause()))
+			if att == protocol.Failed || a.stopIsYours(task) {
+				ink = t.NeedsYou.Ink
+			}
 		}
 		// D584: a story that is only the state's own word (在做 / 做完了) is what the beat above
 		// already says: the status is said once.

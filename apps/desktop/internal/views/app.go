@@ -368,6 +368,11 @@ type App struct {
 	pressAll bool
 	// chipOwner is the entry that shows each task's chip.
 	chipOwner map[string]int64
+	// cardsStay: messages still showing a card that moved on, for the reader
+	// looking at it (D1266, cardsstay.go); cardsShown is what each showed in
+	// the last frame, and cardsAt where its row stood then.
+	cardsStay, cardsShown map[int64][]protocol.SubjectCard
+	cardsAt               map[int64]int
 	// join: the row being drawn stacks its first bubble on the one before (D129).
 	join    bool
 	uiTheme *ui.Theme

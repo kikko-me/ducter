@@ -93,6 +93,7 @@ export function fakeVoice(o: { key?: string; askFirst?: boolean; outcome?: strin
   };
   const server = Bun.serve({
     port: 0,
+    hostname: "127.0.0.1", // on all addresses, another program holding 127.0.0.1 on that port would answer instead
     fetch(req, srv) {
       const auth = req.headers.get("authorization");
       if (auth !== `Bearer ${o.key ?? "sk-test-0123456789abcdefghij"}`) return new Response("bad key", { status: 401 });

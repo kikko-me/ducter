@@ -15,6 +15,8 @@ const W = {
     toldTask: "已经告诉「{title}」了。",
     // They wrote, and the turn ended with nothing for them.
     noAnswer: "刚才那条我没写出回答。再跟我说一声，我重新看。",
+    // D1266: a hand-over that came back and was never made good.
+    notBegun: "「{title}」还没开始做，刚才没交出去。要我再试，跟我说一声。",
     // The ack when the task's title isn't in a language the person reads: it isn't quoted.
     ackPlain: "好，我去做。",
     // D380: a quick web look didn't settle it, so a browsing task takes it (when the model wrote no line).
@@ -129,6 +131,7 @@ const W = {
     dropped: "Dropped: {title}",
     toldTask: "Passed on to: {title}",
     noAnswer: "I didn't write you an answer to that. Say it again and I'll take another look.",
+    notBegun: "“{title}” hasn't started: it didn't go through. Say the word and I'll try again.",
     ackPlain: "On it.",
     lookAck: "A quick look didn't settle it, so a task is checking properly: {title}",
     trustedBrief: "(Your {agent} asked for this; you let its work start without asking.)",

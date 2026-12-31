@@ -130,13 +130,13 @@ import { AddSection, brainHeld, heldAt, MoreTier, noBrain, TasksSection, ThinksS
 import { ComposerReply, HoverReply, Imprint, ReplyMenu, replyKey, replyOf, replyOfAsk, SelectText, SentImprint, useReplyGestures, replyLabel } from "./reply.tsx";
 import { LineQuoteChips } from "./line-quotes.tsx";
 import { QuoteChips, QuotePill, SentQuotes } from "./quotes.tsx";
-import { dividerSeq, NewDivider, OlderWait, useFollow, useOlder, WayBack } from "./conv-follow.tsx";
+import { dividerSeq, NewDivider, OlderWait, useFollow, useCardsStay, useOlder, WayBack } from "./conv-follow.tsx";
 import { draftRedrawsApp, gapOf, type Hand, handDone, handOn, shiftUnder, stillFollowing, watchHand } from "./follow.ts";
 import { captureTaskPlace, readTaskPlace, resolveTaskLanding, saveTaskPlace, TASK_JUMP_GAP, taskPlaceEpoch, type TaskPlace, type TaskScrollBridge } from "./task-place.ts";
 import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
 import { FillButton } from "./board.tsx";
 import { StoppedBar } from "./onhand-brief.tsx";
-import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
+import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stopIsYours, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
 import { dateOf, PastSheet } from "./past.tsx";
 import { Palette } from "./palette.tsx";
 import { PV, RedoSheet } from "./past-preview.tsx";
@@ -2131,7 +2131,7 @@ function replyTasks(e: Entry, chipOwner: Map<string, number>): Task[] {
 /** A row ends on a bubble with nothing under it, so the next one of the same voice may stack on
  *  it (D129). */
 function bare(e: Entry, chipOwner: Map<string, number>): boolean {
-  if (e.user) return true;
+  if (e.user) return !A.cardsUnder(e).length;
   if (e.ai) return !e.ai.ui?.length && !e.ai.media?.length && !replyTasks(e, chipOwner).length && !A.notedFor(e).length && !setLinesFor(e).length && !A.recalledUnder(e.firstSeq);
   if (e.job) {
     const st = e.job.status;
@@ -2262,7 +2262,7 @@ function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (
   // D426: the several things a message asked for stand under its words, line by line.
   const a = p.e.user ? p.e.asks : undefined;
   // D653: the work that message started stands under it as one living card per subject.
-  const cards = p.e.cards;
+  const cards = A.cardsUnder(p.e);
   const asks = a && a.lines.length >= 2;
   const straight = !!a && straightShows(a);
   // D869 phase 2: a ChatGPT export it carried: reading now, or nothing to bring.
@@ -2270,7 +2270,7 @@ function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (
   const miLine = mi && (mi.state === "reading" || ((mi.state === "empty" || mi.state === "failed") && !!mi.line));
   // The person's words went to another partner: who has them now, under them.
   const po = p.e.user ? A.S.passedOn.get(p.e.firstSeq) : undefined;
-  if (asks || straight || cards?.length || miLine || po)
+  if (asks || straight || cards.length || miLine || po)
     return (
       <>
         <EntryBody {...p} />
@@ -2278,7 +2278,7 @@ function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (
         {miLine && <MoveInLine b={mi!} />}
         {asks && <AskLines a={a!} />}
         {straight && <StraightLine a={a!} />}
-        {!!cards?.length && <SubjectCards cards={cards} msgSeq={p.e.firstSeq} />}
+        {!!cards.length && <SubjectCards cards={cards} msgSeq={p.e.firstSeq} />}
       </>
     );
   return <EntryBody {...p} />;
@@ -3175,12 +3175,13 @@ function ConvBody() {
   const follow = useFollow(scroller, rows, A.pending.length);
   // D509: older messages page in as the reader nears the top, and the place is kept.
   const older = useOlder(scroller, rows);
+  const cardsHere = useCardsStay(scroller, rows); // D1266: a card in view never leaves from under the eyes
   const divider = dividerSeq();
   const empty = rows.length === 0 && A.pending.length === 0 && (A.S.welcomed || A.bare());
   // D305: the reply to a message sent by voice, read aloud (with the setting on).
   const lastRow = rows.at(-1);
   // What is sent here stacks on what was typed here, never on words from a chat app (D1209).
-  const typedHere = !!lastRow?.user && !saidApp(lastRow.user);
+  const typedHere = !!lastRow?.user && !saidApp(lastRow.user) && !A.cardsUnder(lastRow).length;
   useReadback(lastRow ? { seq: lastRow.firstSeq, ts: lastRow.ev.ts, text: lastRow.ai?.text ?? "", partner: !!lastRow.ai } : undefined);
   // D442: while talking hands-free, the partner's new messages and cards are said.
   useTalkFeed(rows);
@@ -3209,7 +3210,7 @@ function ConvBody() {
           <ChipButton label={fill(backstoryWords(A.L.lang).lensOnly, { t: lens.title })} about={t("conv.lens.off")} on close onClick={() => A.lensSet(undefined)} />
         </div>
       )}
-      <main class="scroll" ref={scroller} role="log" aria-label={t("conv.log", A.S.personaName || "Ducter")} onScroll={(e) => (unpan(e.currentTarget as HTMLElement), follow.onScroll(e.currentTarget as HTMLDivElement), older.onScroll(e.currentTarget as HTMLDivElement))}>
+      <main class="scroll" ref={scroller} role="log" aria-label={t("conv.log", A.S.personaName || "Ducter")} onScroll={(e) => (unpan(e.currentTarget as HTMLElement), follow.onScroll(e.currentTarget as HTMLDivElement), older.onScroll(e.currentTarget as HTMLDivElement), cardsHere.onScroll())}>
         <OlderWait />
         <div class="spacer" />
         <DropHint on={dropping} />
@@ -3675,7 +3676,7 @@ const stateWordOf = (task: Task): string => {
   if (leftStopped(task) || heldStands(task)) return t("subject.left"); // D1164
   // Waiting on you with nothing to answer: its turn (D152).
   if (yourTurn(task, !!A.S.pendingDecision(task.id))) return t("task.your.turn");
-  if (stoppedWait(task)) return tagLabel("needs_you"); // D1171: as the bar over its composer says
+  if (stoppedWait(task)) return stopIsYours(task) ? tagLabel("needs_you") : t("onhand.state.stopped"); // D1171, D1286: as the bar over its composer says
   return (a === "blocked" && backWords(A.S.waiterFor(task.id))) || (isGoing(task) ? t("going.state") : tagLabel(a));
 };
 /** D484: where it stands in one sentence, as Share sends it: what it waits for, else its state. */
@@ -3996,7 +3997,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             {/* Under its tab, which has the name, the head starts with where the task stands. */}
             {/* D1154: with the name in the bar over it, a task that waits has what it waits for as its title. */}
             <h1 class={column ? "sr" : undefined} title={safe(title(task))}>{safe(waitTitle ? heldFor(task) || storyOf(task).words : cutAtWord(shortTitle(title(task)), 90)) || t("task.unknown")}</h1>
-            <TaskMeta task={task} stateLabel={stateWord} needs={stoppedWait(task)} placed={placed} />
+            <TaskMeta task={task} stateLabel={stateWord} needs={stopIsYours(task)} placed={placed} />
             {/* D602: 结束任务 asks in place, one line under the meta line. */}
             <EndAsk task={task} />
             <RenameLine task={task} />

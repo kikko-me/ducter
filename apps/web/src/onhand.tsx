@@ -267,12 +267,14 @@ export function stoppedWait(task: Task, now = Date.now()): boolean {
   const at = lastChange(task);
   return Number.isFinite(at) && now - at >= STOPPED_AFTER;
 }
-/** D539: a group's part as its row reads it: a wait that stopped with nothing to bring it back is
- *  the person's (等你), never 在等, the same as the task's own row (stoppedWait). */
+/** D1286: a stop that is the person's: the home says there is something in it to answer or do. Any other is only stopped. */
+export const stopIsYours = (x: Task, now = Date.now()): boolean => stoppedWait(x, now) && (needsUnderTruth(x) ?? true);
+/** D539: a group's part as its row reads it: a stop that is the person's is 等你, the same as the
+ *  task's own row (stopIsYours). */
 function memberAttention(id: string) {
   const t = A.S.tasks.get(id);
   if (!t) return undefined;
-  return stoppedWait(t) ? "needs_you" : attention(t);
+  return stopIsYours(t) ? "needs_you" : attention(t);
 }
 /** D467: finished on today's local date, done (or done and being checked): 今天做完 lists these. */
 export function doneToday(task: Task, now = Date.now()): boolean {
@@ -922,7 +924,7 @@ export function lensGroups(): LensGroup[] {
       g.where = ids.map((id) => computerName(id));
     }
   }
-  const needsHere = (g: LensGroup) => g.tasks.some((x) => attention(x) === "needs_you" || attention(x) === "failed" || stoppedWait(x));
+  const needsHere = (g: LensGroup) => g.tasks.some((x) => attention(x) === "needs_you" || attention(x) === "failed" || stopIsYours(x));
   // The person hid this project: its tasks still count under All and needs-you; it shows again the
   // moment something there needs the person.
   const shown = out.filter((g) => !g.hidden || needsHere(g));
@@ -1110,12 +1112,13 @@ function lookWords(stopped: number, failed: number): string {
   return t("onhand.line.stopped.failed", stopped, failed);
 }
 
-/** What is on its way in a lens: at work (an Auto on a round and a live call too, D1234), and waiting (a wait of no task too). */
-function waySplit(lens: string): { working: number; waiting: number; going: number } {
+/** What is on its way in a lens: at work (an Auto on a round and a live call too, D1234), stopped (D1286: it waits for nothing), and waiting (a wait of no task too). */
+function waySplit(lens: string): { working: number; waiting: number; going: number; still: number } {
   const signs = onTheWayIn(lens).map(signOf);
   const working = signs.filter((s) => s === "working").length + autosAtWork(lens).length + liveCallsIn(lens).filter((c) => c.state !== "question").length;
   const going = signs.filter((s) => s === "going").length; // D1099: its round is done, nothing to wait for
-  return { working, going, waiting: wayCount(lens) - working - going };
+  const still = signs.filter((s) => s === "stopped").length;
+  return { working, going, still, waiting: wayCount(lens) - working - going - still };
 }
 
 /** D702: while a filter is on, the partner's line speaks of the filtered set, so the
@@ -1133,18 +1136,17 @@ export function filteredHeadLine(shown: Task[]): string {
 export function headLine(lens: string, n = stateCounts(lens), now = Date.now()): string {
   const truth = A.S.onHand?.truth;
   const p = SAY_MARKS[A.L.lang];
-  const { working, waiting, going } = waySplit(lens);
-  const parts = [working ? t("onhand.say.working", working) : "", waiting ? t("onhand.say.waiting", waiting) : "", going ? t("onhand.say.going", going) : ""].filter(Boolean);
+  const { working, waiting, going, still } = waySplit(lens);
+  const parts = [working ? t("onhand.say.working", working) : "", waiting ? t("onhand.say.waiting", waiting) : "", still ? t("onhand.say.stopped", still) : "", going ? t("onhand.say.going", going) : ""].filter(Boolean);
   const way = parts.length ? parts.join(p.comma) + p.stop + (A.L.style.spaced ? " " : "") : "";
   const needs = (k: number) => way + (k === 1 ? t("onhand.say.needs.one") : t("onhand.say.needs", k));
   let stopped = 0;
   let failed = 0;
   if (truth) {
-    // D661 turn 2: a needs-you stop counts in its stopped list; a real question leads. A failure
+    // D1286: whatever needs the person has something in it to answer or do, a stop too. A failure
     // stands in the truth's failed list, so it is named from there, never called a stop.
-    stopped = truthInLens(truth.needsYou, lens).filter((x) => x.needs === "stopped" && !browserHeldOn(reasonOfId(x.taskId))).length; // held for a browser, it waits: never called a stop
+    if (n[0]) return needs(n[0]);
     failed = truthInLens(truth.failed, lens).length;
-    if (n[0] && n[0] > stopped) return needs(n[0]);
   } else {
     // D467: the line is true to the body: what only stopped or didn't work out is said as it is,
     // never 没有要你定的 and never a failure called a stop.
@@ -1603,7 +1605,8 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings, cause 
   const failed = s.mark === "failed" && a === "failed";
   const quiet = s.mark === "waiting" && quietWait(task);
   const left = heldStands(task);
-  const hov = quiet || left; // D1164: a rest offers its two ways out on hover only
+  const rests = stopped && !stopIsYours(task);
+  const hov = quiet || left || rests; // D1164, D1286: a rest offers its two ways out on hover only
   const fresh = s.mark === "new" && !isGoing(task);
   const arrived = a !== "blocked" && A.S.justArrived(task.id);
   if (fresh && !cheered.has(task.id)) cheered.set(task.id, Date.now());
@@ -1629,7 +1632,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings, cause 
   const d = a === "needs_you" && s.mark === "needs" ? A.S.pendingDecision(task.id) : undefined;
   const acts = d ? (
     <AskActs d={d} about={s.title} onOpen={() => openRow(task.id, room)} />
-  ) : stuck ? (
+  ) : rests && room === "phone" ? null : stuck ? ( // no hover there: the opened task has them
     <StuckActs n={stuck} onRetry={fin ? () => runFinished("retry", fin, full) : undefined} />
   ) : stopped || quiet || left ? (
     <>
@@ -1765,7 +1768,7 @@ function HelperSheet({ h, room }: { h: HelperWork; room: Room }) {
   const stacked = room === "phone" || room === "side";
   const ts = h.items.flatMap((x) => (A.S.tasks.has(x.taskId) ? [A.S.tasks.get(x.taskId)!] : []));
   const loose = h.items.filter((x) => !A.S.tasks.has(x.taskId));
-  const you = h.items.filter((x) => x.at === "you" || (A.S.tasks.has(x.taskId) && stoppedWait(A.S.tasks.get(x.taskId)!))).length;
+  const you = h.items.filter((x) => x.at === "you" || (A.S.tasks.has(x.taskId) && stopIsYours(A.S.tasks.get(x.taskId)!))).length;
   const line = g === "address" ? t(`peers.helper.${h.mem}`) : you ? t("helper.you", you) : h.items.length ? t("peers.helper.open", h.items.length) : t("helper.idle");
   const beat = h.week > 0 ? t("peers.helper.week", h.week) : "";
   return (
@@ -2105,7 +2108,7 @@ export function OnHandList({ room }: { room: Room }) {
   const byKeep = ks.flatMap((k) => k.taskIds).filter((id) => !handedOn(id) && (!A.S.tasks.has(id) || !waitsForYou(A.S.tasks.get(id)!)));
   const hws = keepsOn || q || filtered || (lens && lens !== OTHER) ? [] : (A.S.onHand?.helpers ?? []);
   const kept = new Set([...hws.flatMap((h) => h.items.map((x) => x.taskId)), ...byKeep]);
-  const helperYou = (h: HelperWork) => helperGlance(h) === "you" || h.items.some((x) => A.S.tasks.has(x.taskId) && stoppedWait(A.S.tasks.get(x.taskId)!));
+  const helperYou = (h: HelperWork) => helperGlance(h) === "you" || h.items.some((x) => A.S.tasks.has(x.taskId) && stopIsYours(A.S.tasks.get(x.taskId)!));
   const hsYou = hws.filter(helperYou);
   const hsRest = hws.filter((h) => !helperYou(h));
   const hIds = (hs: HelperWork[]) => hs.flatMap((h) => h.items.filter((x) => A.S.tasks.has(x.taskId)).map((x) => x.taskId));
@@ -2919,7 +2922,7 @@ export function Peek() {
       </div>
       {beat && <p class={`pbeat k-${k}`}>{beat}</p>}
       {prr && <PrLine task={task} pr={prr.pr} said={prr.said} stands={prr.stands} />}
-      {stuck ? <p class="pnow needs">{stuckClause(stuck)}</p> : !finished(task) && <p class={`pnow${s.tone ? ` ${s.tone}` : ""}`}>{s.words}</p>}
+      {stuck ? <p class={a === "failed" || stopIsYours(task) ? "pnow needs" : "pnow"}>{stuckClause(stuck)}</p> : !finished(task) && <p class={`pnow${s.tone ? ` ${s.tone}` : ""}`}>{s.words}</p>}
       {said.length > 0 && (
         <div class="presult said">
           <p class="plabel">{t("onhand.peek.said")}</p>

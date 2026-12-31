@@ -7,11 +7,13 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -268,5 +270,43 @@ func TestStuckMergeOffersTheWayOn(t *testing.T) {
 			t.Errorf("%s: no way on", lang)
 		}
 		saidShot(t, tt, fmt.Sprintf("changes-%s-6-stuck", lang))
+	}
+}
+
+// The page lays the grounds behind the viewer's lines: in the very frame a new
+// width wraps the lines otherwise, they are where the lines are.
+func TestChangeGroundsFollowTheLines(t *testing.T) {
+	ch, patch := changesFixture()
+	app, tt, step, _ := changesBench(t, i18n.EN, false, ch, patch)
+	d := app.benchOf("t_tea").page.files["src/api/trash.ts"].pieces[0].d
+	grounds := func(img image.Image) (rows []int) {
+		m, _ := tt.Access("diff-lines")
+		box := m.Bounds
+		x := int(box.X+box.W) - 6
+		for y := int(box.Y); y < min(int(box.Y+box.H), img.Bounds().Dy()); y++ {
+			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			switch (ui.Color{R: c.R, G: c.G, B: c.B, A: 255}) {
+			case app.T.Added:
+				rows = append(rows, y)
+			case app.T.Deleted:
+				rows = append(rows, -y)
+			}
+		}
+		return rows
+	}
+	before := grounds(tt.Image())
+	if len(before) < 100 {
+		t.Fatalf("the grounds aren't the theme's own: %d rows", len(before))
+	}
+	tall := d.LineTop(editor.DiffNew, d.New.LineCount())
+	tt.SetSize(1000, 900)
+	tt.Frame()
+	first := grounds(tt.Image())
+	step()
+	if d.LineTop(editor.DiffNew, d.New.LineCount()) == tall {
+		t.Fatal("the lines wrap as before: this shows nothing")
+	}
+	if last := grounds(tt.Image()); !slices.Equal(first, last) {
+		t.Errorf("the grounds came a frame late: %d rows, then %d", len(first), len(last))
 	}
 }
