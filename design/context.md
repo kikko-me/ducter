@@ -247,7 +247,10 @@ Messages that arrive while the partner answers another, and news of tasks, share
 - **Their words passed on show it.** A message sent on to work that is there already (`sent_on`) gets that task's row under
   it, as opened work does. Drawn by code from the Log, once per task, and it leaves the message it stood under before.
 - **Bare words with several questions waiting.** The hint under "可以，就这么办" names every question that waits, never the
-  newest alone; no code answers one of them.
+  newest alone; no code answers one of them. Most words answer none: those get their own answer and the questions stay on
+  their cards.
+- **"Taken care of elsewhere" goes only to a task that heard another's part.** One that had a message cut to its own
+  quotes, or only the reply that was its own, is told nothing of the other's.
 
 One ask isn't one task: the answer to "how are they going?" stays one message. Measured in research/344 §7.
 

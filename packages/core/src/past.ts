@@ -359,7 +359,7 @@ export interface PastDeps {
 
 export interface Past {
   /** Reads the Log a part at a time, so the first look at past tasks doesn't hold the home for seconds. Returns its stop. */
-  warm(part?: number, gapMs?: number): () => void;
+  warm(part?: number, gapMs?: number, ms?: number): () => void;
   query(persona: string, q: PastQuery): { items: PastItem[]; total: number; facets: PastFacets; suggestions: string[]; range?: { since: string; before: string; words: string }; scores?: number[] };
   item(taskId: string): PastItem | undefined;
   /** D285: what a new task opened from this one carries, put after the person's words. */
@@ -555,10 +555,14 @@ export function createPast(d: PastDeps): Past {
   };
 
   return {
-    warm(part = 1000, gapMs = 50) {
+    // D1273: a part is about `ms` long, not a number of rows: on a slow disk 1,000 of them held Ducter for 42 s.
+    warm(part = 10, gapMs = 50, ms = 25) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const go = () => {
-        timer = readPart(part) ? undefined : setTimeout(go, gapMs);
+        const t = performance.now();
+        let all = readPart(part);
+        while (!all && performance.now() - t < ms) all = readPart(part);
+        timer = all ? undefined : setTimeout(go, Math.min(2_000, Math.max(gapMs, 3 * (performance.now() - t))));
         timer?.unref?.();
       };
       go();

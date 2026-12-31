@@ -12,6 +12,7 @@ import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
 import { compositeHarnessPort, type AcpAgentsPort } from "./acp-harness.ts";
 import type { AcpPermission } from "@ducter/protocol/src/acp.ts";
 import { autoFreshClone, cwdOf, expandHome, moveProblem, startProblem, type Provisioned, type ResolvedPlace } from "./places.ts";
+import { holdingScratch, takeScratch } from "./scratch-tidy.ts";
 import { warmWords } from "./warm-copy.ts";
 import { wordId } from "./word-id.ts";
 import { keepAwake } from "./awake.ts";
@@ -467,6 +468,8 @@ interface TaskRt {
   pushing?: number;
   /** D1159: Ducter is committing its work on the person's tap: no turn starts until it is over (`notYet`, `workFree`). */
   integrating?: Promise<void>;
+  /** Its scratch is being looked after, on its computer. */
+  tidying?: true;
   /** Whose tap that is: this task's, or another's on the same working copy. */
   integratingBy?: TaskRt;
   /** D1159: turns of Ducter's own being opened. */
@@ -851,7 +854,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   (folderTimer as { unref?: () => void }).unref?.();
   const home = opts.holders ? createHomeSessions({ open: opts.holders, local: harness, dataDir: core.dataDir }) : undefined;
   /** Where this task's sessions are opened. A browser task's stay in the home: the browser beside them ends with it. */
-  const harnessFor = (t: TaskRt): HarnessPort => (home && !t.ops.device && t.card.place?.kind !== "browser" ? home.harness : t.ops.harness);
+  const harnessFor = (t: TaskRt): HarnessPort => (t.ops.device ? t.ops.harness : holdingScratch(home && t.card.place?.kind !== "browser" ? home.harness : t.ops.harness, core.dataDir, t.id));
   /** The computer whose numbered journal keeps this task's session: a worker, or this one. */
   const keptOn = (t: TaskRt): string | undefined => t.ops.device?.id ?? (harnessFor(t).attach ? HOME : undefined);
   const here = createPlaceHost({
@@ -1179,6 +1182,9 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       await closed.catch(() => {});
     }
     if (!(await lastClosed(t).then(() => true, () => false))) return waits("away");
+    // Its scratch is looked after right now: here that ends at once, on another computer it is over in a moment.
+    if (t.tidying && t.ops.device) return waits("turn");
+    await takeScratch(core.dataDir, t.id);
     if (t.session || t.starting) return waits("turn");
     if (lent(t)) stayLent(t); // one that had ended by itself: nothing of it goes on either
     return { ok: true };
@@ -4440,7 +4446,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   const scratchIdleAt = new Map<string, string>();
   /** D1000: past its horizon, the rebuildable folders in the task's scratch go, on its computer (an older worker: nothing). */
   async function scratchTidied(t: TaskRt, since?: string, idleMs?: number): Promise<number> {
-    const r = await t.ops.scratchTidy(t.id, since, idleMs).catch(() => undefined);
+    t.tidying = true;
+    const r = lent(t) ? undefined : await t.ops.scratchTidy(t.id, since, idleMs).catch(() => undefined); // in the person's own terminal: theirs until it is back
+    delete t.tidying;
     // Something in it is too new to go, or no answer came (its computer was updating, D1111): looked at again.
     if (!r || r.live) scratchIdleAt.delete(t.id), scratchSeen.delete(t.id);
     if (r?.removed.length) console.warn(`[tidy] ${t.id}: ${r.removed.length} build folders in its scratch went (${Math.round(r.bytes / 1048576)} MB)`);
