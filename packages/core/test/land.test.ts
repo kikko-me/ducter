@@ -7,7 +7,7 @@ import { onHandParts, onHandWith, type OnHandParts } from "@ducter/protocol/src/
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { createLand, LAND_FILE } from "../src/land.ts";
-import { kindsIn, pictureFor } from "../src/land-looks.ts";
+import { kindsIn, NAMES, pictureFor } from "../src/land-looks.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => unknown)[] = [];
@@ -31,6 +31,7 @@ function boot() {
   return {
     file: join(t.dir, LAND_FILE),
     restart: () => (land = createLand({ dataDir: t.dir })),
+    put: (...ids: string[]) => land.put(ids),
     opens: (on?: string) => ((day = on ?? day), land.opened()),
     of: (things: ThingView[], autos: string[] = []) => land.of({ things, autos, day }),
   };
@@ -40,7 +41,7 @@ test("the first look lays it out; from then on nothing moves, whatever comes, go
   const x = boot();
   const a = thing("a", { place: site }), b = thing("b", { place: site }), c = thing("c", { place: trip }), d = thing("d");
   const v = x.of([a, b, c, d]);
-  expect(v.places).toEqual([{ ...site, at: [0, 0], rows: 1, look: 0 }]); // one thing alone founds no place
+  expect(v.places).toEqual([{ ...site, at: [0, 0], rows: 1, ground: "sand", mark: "acorn" }, { ...trip, at: [1, 0], rows: 1, ground: "lawn", mark: "snail" }]); // a group stands from its first thing on
   expect(v.seats).toHaveLength(4);
   expect(v.tidied).toBeUndefined();
   const was = ["a", "b", "c", "d"].map((id) => seatOf(v, id));
@@ -53,7 +54,7 @@ test("the first look lays it out; from then on nothing moves, whatever comes, go
 
 test("tidied at the first opening of a day, not at midnight and not twice", () => {
   const x = boot();
-  const c = thing("c", { place: trip }), c2 = thing("c2", { place: trip });
+  const c = thing("c", { place: site }), c2 = thing("c2", { place: site });
   x.of([c]);
   const evening = x.of([c, c2]);
   expect(evening.places).toEqual([]);
@@ -62,8 +63,8 @@ test("tidied at the first opening of a day, not at midnight and not twice", () =
   expect(x.of([c, c2], [])).toEqual(evening);
   x.opens("2027-01-02");
   const morning = x.of([c, c2]);
-  expect(morning.places.map((p) => p.id)).toEqual(["g1"]);
-  expect(morning.tidied?.moved.map((m) => [m.why, m.place, m.id])).toEqual([["found", "g1", undefined], ["home", "g1", "c"], ["home", "g1", "c2"]]);
+  expect(morning.places.map((p) => p.id)).toEqual([site.id]);
+  expect(morning.tidied?.moved.map((m) => [m.why, m.place, m.id])).toEqual([["found", site.id, undefined], ["home", site.id, "c"], ["home", site.id, "c2"]]);
   x.opens(), x.restart();
   expect(x.of([c, c2])).toEqual(morning); // on every device, the whole day
 });
@@ -103,6 +104,28 @@ test("its place known later, or another one: it walks there, and nothing else do
   expect(["a", "b"].map((id) => seatOf(w, id))).toEqual(["a", "b"].map((id) => seatOf(v, id)));
 });
 
+test("it belongs somewhere else now: it walks there in the morning, or at once when the person puts it there", () => {
+  const x = boot();
+  const [a, b, c] = ["a", "b", "c"].map((id) => thing(id, { place: site })) as [ThingView, ThingView, ThingView];
+  const v = x.of([a, b, c]);
+  const moved = [{ ...a, place: trip }, b, { ...c, place: { kind: "work", id: "w", name: "Big" } as const }];
+  const day = x.of(moved);
+  expect(["a", "b", "c"].map((id) => seatOf(day, id))).toEqual(["a", "b", "c"].map((id) => seatOf(v, id)));
+  expect(day.places.map((p) => p.name)).toEqual(["site"]);
+  x.restart();
+  x.opens("2027-01-02");
+  const w = x.of(moved);
+  expect(w.places.map((p) => p.name).sort()).toEqual(["Trip", "site"]);
+  const on = (o: LandView, name: string) => ((p) => o.seats.filter((q) => q.at[0] === p.at[0] && q.at[1] >= p.at[1] && q.at[1] < p.at[1] + p.rows).map((q) => q.id))(o.places.find((p) => p.name === name)!);
+  expect([on(w, "Trip"), on(w, "site")]).toEqual([["a"], ["b"]]); // one thing of a big work stands in the meadow
+  expect(w.tidied!.moved.find((m) => m.id === "c")?.why).toBe("aside");
+  // Put there by the person.
+  x.put("b");
+  const now = x.of([moved[0]!, { ...b, place: trip }, moved[2]!]);
+  expect(on(now, "Trip").sort()).toEqual(["a", "b"]);
+  expect(seatOf(now, "a")).toBe(seatOf(w, "a"));
+});
+
 test("an Auto that holds nothing is on the slope; the first thing it takes makes it a place", () => {
   const x = boot();
   const a = thing("a", { place: { kind: "auto", id: "k1", name: "Reviews" } });
@@ -132,14 +155,16 @@ test("a file that is gone, broken, someone else's or of another rule: laid out a
   expect(x.of(list)).toEqual(v);
 });
 
-test("a word that means one thing gives its picture; anything else a plain house, and never two alike", () => {
+test("a word that means one thing gives its picture; anything else a plain house, as unlike its neighbours as there are", () => {
   expect([kindsIn("Search is slow"), kindsIn("Offline search crashes"), kindsIn("春节回家的机票"), kindsIn("笔记本电脑换电池")]).toEqual([["search"], ["search", "bug"], ["suitcase"], ["laptop"]]);
   for (const name of ["Book a table", "Research the market", "The key decision", "Watch #12", "Take note", "docker image", "比较好的办法", "设置提醒之外的事".slice(0, 2), "debugger", "Carla", "health check"]) expect([name, kindsIn(name)]).toEqual([name, []]);
   const worn: string[] = [];
-  for (let i = 0; i < 20; i++) worn.push(pictureFor("Search", worn));
-  expect(worn.slice(0, 3)).toEqual(["search-blue-0", "search-red-1", "hut-blue-0"]);
-  expect(new Set(worn.slice(0, 10)).size).toBe(10);
-  expect(worn.at(-1)).toBe("slab-none-0");
+  for (let i = 0; i < 60; i++) worn.push(pictureFor("Search", worn, worn.slice(-3)));
+  expect(worn.slice(0, 2)).toEqual(["search-blue-0", "search-red-1"]);
+  const plain = NAMES.things.filter((k) => NAMES.plain.includes(k.split("-")[0]!));
+  expect(worn.slice(2).every((k) => plain.includes(k))).toBe(true); // never a tablet with a word on it
+  expect(new Set(worn.slice(2, 2 + plain.length)).size).toBe(plain.length); // each once before any comes twice
+  for (let i = 3; i < worn.length; i++) expect(worn.slice(i - 3, i)).not.toContain(worn[i]!);
 });
 
 /** A real home with a clock of its own, and windows onto it. */
@@ -213,21 +238,79 @@ test("a window that shows it: everything stands once, the same after a restart a
   expect(w.held!.land).toEqual(first);
   await h.core.taskGroups.frame({ t: "task_group", op: "make", name: "Trip", taskIds: ["a", "b"] });
   await w.until(() => w.held!.groups?.length);
-  expect(w.held!.land!.places).toEqual([]); // its ground comes in the morning
+  await w.until(() => w.held!.land!.places.length);
+  expect(w.held!.land!.places.map((p) => [p.kind, p.name, p.rows])).toEqual([["group", "Trip", 1]]); // a group's ground comes with it
+  h.core.log.append({ stream: "task:c", origin: "system", kind: "task_state", body: { taskId: "c", attention: "done", residency: "parked" } as never });
+  await w.until(() => w.held!.land!.garden.length);
   h.time.advance(24 * 3_600_000);
   const other = await h.window({});
   other.say({ t: "things_look", on: true }); // the list, opened: no morning for the land
   h.open("e");
-  await w.until(() => w.held!.tasks.length === 5);
-  expect(w.held!.land!.places).toEqual([]);
+  await w.until(() => w.held!.tasks.some((c) => c.taskId === "e"));
+  expect(w.held!.land!.seats.map((q) => q.id)).not.toContain("c");
+  const evening = readFileSync(h.file, "utf8");
   w.say({ t: "things_look", on: true });
-  await w.until(() => w.held!.land!.places.length);
-  expect(w.held!.land!.places.map((p) => [p.kind, p.name, p.rows])).toEqual([["group", "Trip", 1]]);
-  expect(w.held!.land!.tidied!.moved.map((m) => m.why)).toEqual(["found", "home", "home"]);
+  await w.until(() => JSON.parse(readFileSync(h.file, "utf8")).day !== JSON.parse(evening).day);
+  expect(w.held!.land!.garden).toEqual([]);
 
   w.say({ t: "land_show", on: false });
   await w.until(() => !w.held!.land);
   other.say({ t: "land_show", on: true });
   await other.until(() => other.held!.land);
   expect(plain.bytes).not.toContain('"land"');
+});
+
+test("moved to another computer or put back from a backup, it opens as it was, though the clock there is behind", () => {
+  const x = boot(), y = boot();
+  const things = [thing("a", { place: site }), thing("b", { place: site }), thing("c", { place: trip }), thing("d")];
+  expect(y.of([]).seats).toEqual([]);
+  expect(existsSync(y.file)).toBe(false); // an empty land writes nothing
+  x.opens("2027-01-02");
+  const was = x.of(things, ["k1"]);
+  writeFileSync(y.file, readFileSync(x.file)), y.restart();
+  for (const day of ["2027-01-01", "2027-01-02"]) {
+    y.opens(day);
+    const now = y.of(things, ["k1"]);
+    expect([now.seats, now.places, now.slope]).toEqual([was.seats, was.places, was.slope]);
+    expect(now.tidied).toEqual(was.tidied);
+  }
+});
+
+test("the day it was tidied never goes back: a clock behind and then right again is one morning, not two; one days ahead is let go", () => {
+  const h = boot();
+  const a = [thing("a", { place: site }), thing("b", { place: site })];
+  h.opens("2027-01-02");
+  h.of(a);
+  h.opens("2027-01-01");
+  h.of(a);
+  expect(JSON.parse(readFileSync(h.file, "utf8")).day).toBe("2027-01-02");
+  h.opens("2027-01-02");
+  h.of(a.slice(1)); // gone today: its spot is only closed up on a new morning
+  expect(h.of([...a.slice(1), thing("c", { place: site })]).tidied).toEqual(h.of([...a.slice(1), thing("c", { place: site })]).tidied);
+  expect(JSON.parse(readFileSync(h.file, "utf8")).day).toBe("2027-01-02");
+  h.opens("2026-12-20");
+  h.of(a.slice(1));
+  expect(JSON.parse(readFileSync(h.file, "utf8")).day).toBe("2026-12-20");
+});
+
+test("an Auto that was stopped stands no more, and the others keep their spots", () => {
+  const h = boot();
+  h.opens("2027-01-02");
+  const was = h.of([], ["k1", "k2", "k3"]).slope;
+  expect(h.of([], ["k1", "k3"]).slope).toEqual(was.filter((x) => x.keep !== "k2"));
+});
+
+test("a link that comes back under somebody's eyes just after midnight tidies nothing; looking away and back does", async () => {
+  const h = home();
+  h.open("a", "b");
+  const w = await h.window({ land: true });
+  const day = () => JSON.parse(readFileSync(h.file, "utf8")).day as string, was = day();
+  h.time.advance(24 * 3_600_000);
+  w.say({ t: "things_look", on: true, again: true });
+  h.open("c");
+  await w.until(() => w.held!.land!.seats.length === 3);
+  expect(day()).toBe(was);
+  w.say({ t: "things_look", on: false });
+  w.say({ t: "things_look", on: true });
+  await w.until(() => day() !== was);
 });

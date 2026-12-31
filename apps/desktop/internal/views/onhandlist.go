@@ -915,9 +915,7 @@ func (a *App) listSection(c *ui.Context, key, name string, body func()) {
 			uiText(c.Key("name"), name).FontSize(t.SM).FontWeight(700).LineHeight(1.4).TextColor(t.InkSoft).Role(ui.RoleHeading).SingleLine().Shrink(0)
 			if key == "needs" {
 				ui.Spacer(c)
-				if open := a.defaultable(); len(open) >= 2 && a.button(c, a.L.T("decision.goall", len(open)), btnText, t.ControlSM, t.Bg) {
-					a.GoOnAllDefaults()
-				}
+				a.goAllButton(c, func(label string) bool { return a.button(c, label, btnText, t.ControlSM, t.Bg) })
 			}
 		})
 		ui.Column(c.Key("body:" + key)).Gap(t.S5).Children(body)

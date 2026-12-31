@@ -673,14 +673,26 @@ describe("D1259: where a thing stands", () => {
     const links = { about: () => o.about ?? [], of: (i: string) => i, mainOf: (i: string) => i, openedAt: () => "", auto: () => ({ title: "Reviews" }), followed: () => undefined, apart: () => false, via: () => o.via };
     return thingsOf({ links, tasks: [{ ...c, truth: truthOf({ now: NOW, card: c }) }], truth, day: DAY, card: () => undefined, groupOf: () => (o.group ? { id: "g", name: o.group } : undefined), projectOf: (repo) => ({ key: `github.com/${repo}`, name: repo.split("/")[1]! }) }).list[0]!.place;
   };
-  test("the person's group, then its folder's repository, then its pull request's, then the Auto that took it; else nothing", () => {
+  test("its group, then the Auto that took it, then its folder's repository, then its pull request's; else nothing", () => {
     const all = { group: "Spring sale", key: "github.com/lin/shop", prs: ["lin/api#3"], about: ["lin/blog#9"], via: "k1" };
     expect(place(all)).toEqual({ kind: "group", id: "g", name: "Spring sale" });
-    expect(place({ ...all, group: undefined })).toEqual({ kind: "project", id: "github.com/lin/shop", name: "shop" });
-    expect(place({ ...all, group: undefined, key: undefined })).toEqual({ kind: "project", id: "github.com/lin/blog", name: "blog" });
-    expect(place({ prs: ["https://github.com/lin/api/pull/3"], via: "k1" })).toEqual({ kind: "project", id: "github.com/lin/api", name: "api" });
-    expect(place({ via: "k1" })).toEqual({ kind: "auto", id: "k1", name: "Reviews" });
+    expect(place({ ...all, group: undefined })).toEqual({ kind: "auto", id: "k1", name: "Reviews" });
+    expect(place({ ...all, group: undefined, via: undefined })).toEqual({ kind: "project", id: "github.com/lin/shop", name: "shop" });
+    expect(place({ ...all, group: undefined, via: undefined, key: undefined })).toEqual({ kind: "project", id: "github.com/lin/blog", name: "blog" });
+    expect(place({ prs: ["https://github.com/lin/api/pull/3"] })).toEqual({ kind: "project", id: "github.com/lin/api", name: "api" });
     expect(place({})).toBeUndefined();
+  });
+  test("what belongs to a big work stands with it, in its group when it has one; the person's own group before their partner's", () => {
+    const shop = { projectKey: "github.com/lin/shop", projectName: "shop" };
+    const board = (groupOf: (id: string) => { id: string; name: string; own?: boolean } | undefined) => {
+      const cards = [card({ taskId: "app", title: "The new app", ...shop } as never), card({ taskId: "icons", ...shop, heldUnder: { ref: "", taskId: "app" } } as never), card({ taskId: "fix", ...shop, heldUnder: { ref: "lin/shop#3", taskId: "app" } } as never)];
+      const links = { about: () => [], of: (i: string) => i, mainOf: (i: string) => i, openedAt: () => "", auto: () => undefined, followed: () => undefined, apart: () => false, via: () => undefined };
+      const list = thingsOf({ links, tasks: cards.map((c) => ({ ...c, truth: truthOf({ now: NOW, card: c }) })), truth: onHandTruth({ now: NOW, day: DAY, tasks: cards }), day: DAY, card: () => undefined, groupOf }).list;
+      return Object.fromEntries(list.map((t) => [t.id, `${t.place!.kind} ${t.place!.name}`]));
+    };
+    expect(board(() => undefined)).toEqual({ app: "work The new app", icons: "work The new app", fix: "project shop" });
+    expect(board((id) => (id === "app" ? { id: "g", name: "App", own: true } : undefined))).toEqual({ app: "group App", icons: "group App", fix: "project shop" });
+    expect(board((id) => (id === "icons" ? { id: "p", name: "Today" } : id === "app" ? { id: "g", name: "App", own: true } : undefined)).icons).toBe("group App");
   });
   test("put in a group by the person: the whole of it stands there, out from under its Auto, and stays out", async () => {
     const t = tempDir();

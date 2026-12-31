@@ -16,6 +16,7 @@ import { appWords } from "./i18n-apps.ts";
 import { voiceWords } from "./i18n-voice.ts";
 import { workbench } from "./i18n-workbench.ts";
 import { listWords } from "./i18n-list.ts";
+import { landWords } from "./i18n-land.ts";
 import { phoneuse } from "./i18n-phoneuse.ts";
 import { computeruse } from "./i18n-computeruse.ts";
 import { channelWords } from "./i18n-channels.ts";
@@ -276,6 +277,9 @@ const zh: Record<string, string> = {
   "decision.go.label": "好，%s",
   "decision.hold": "先不用",
   "decision.reply": "回复…",
+  // D1291 (7): a press meant for a question that had just made way for another, or gone.
+  "ask.press.other": "这里刚换成另一个问题，这一下没有算。看一眼再答。",
+  "ask.press.gone": "这个问题刚刚已经了结，这一下没有算。",
   // D482: the reply field's own two: its send stands where Go stood; Cancel (Esc) goes back to the buttons.
   "decision.reply.send": "发送",
   "form.sent": "已提交",
@@ -1624,6 +1628,8 @@ const en: Record<string, string> = {
   "decision.go.label": "%s",
   "decision.hold": "Not now",
   "decision.reply": "Reply…",
+  "ask.press.other": "Another question just took this place, so that press didn’t count. Have a look, then answer.",
+  "ask.press.gone": "That question was just settled, so your press didn’t count.",
   "decision.reply.send": "Send",
   "form.sent": "Sent",
   "form.on": "On",
@@ -4482,7 +4488,7 @@ const accounts: Record<Lang, Record<string, string>> = {
 import { autofill } from "./i18n-autofill.ts";
 import { errandWords } from "./i18n-errand.ts";
 import { signinCodeWords } from "./i18n-signin-code.ts";
-export const TABLES: Record<TableLang, Record<string, string>> = { zh: { ...zh, ...folder.zh, ...devup.zh, ...signin.zh, ...where.zh, ...devcard.zh, ...accounts.zh, ...starts.zh, ...autofill.zh, ...errandWords.zh, ...phone.zh, ...workbench.zh, ...onhandWords.zh, ...phoneuse.zh, ...computeruse.zh, ...handset.zh, ...fileWords.zh, ...memFilesWords.zh, ...memTalkWords.zh, ...calendarWords.zh, ...updateAllWords.zh, ...convWords.zh, ...memoryWords.zh, ...transcriptWords.zh, ...stepviewWords.zh, ...pastWords.zh, ...sessionWords.zh, ...didWords.zh, ...richWords.zh, ...appWords.zh, ...voiceWords.zh, ...contextWords.zh, ...firstWords.zh, ...limitWords.zh, ...settingsMore.zh, ...settingsHome.zh, ...partnersWords.zh, ...lendWords.zh, ...agentSetupWords.zh, ...workerMemWords.zh, ...workerRecordsWords.zh, ...delightWords.zh, ...d475Words.zh, ...d484Words.zh, ...keepWords.zh, ...bgWords.zh, ...outwardWords.zh, ...mentionWords.zh, ...usageWords.zh, ...signinCodeWords.zh, ...shadowWords.zh, ...quoteWords.zh, ...standInWords.zh, ...arriveWords.zh, ...backupWords.zh, ...listWords.zh }, en: { ...en, ...folder.en, ...devup.en, ...signin.en, ...where.en, ...devcard.en, ...accounts.en, ...starts.en, ...autofill.en, ...errandWords.en, ...phone.en, ...workbench.en, ...onhandWords.en, ...phoneuse.en, ...computeruse.en, ...handset.en, ...fileWords.en, ...memFilesWords.en, ...memTalkWords.en, ...calendarWords.en, ...updateAllWords.en, ...convWords.en, ...memoryWords.en, ...transcriptWords.en, ...stepviewWords.en, ...pastWords.en, ...sessionWords.en, ...didWords.en, ...richWords.en, ...appWords.en, ...voiceWords.en, ...contextWords.en, ...firstWords.en, ...limitWords.en, ...settingsMore.en, ...settingsHome.en, ...partnersWords.en, ...lendWords.en, ...agentSetupWords.en, ...workerMemWords.en, ...workerRecordsWords.en, ...delightWords.en, ...d475Words.en, ...d484Words.en, ...keepWords.en, ...bgWords.en, ...outwardWords.en, ...mentionWords.en, ...usageWords.en, ...signinCodeWords.en, ...shadowWords.en, ...quoteWords.en, ...standInWords.en, ...arriveWords.en, ...backupWords.en, ...listWords.en } };
+export const TABLES: Record<TableLang, Record<string, string>> = { zh: { ...zh, ...folder.zh, ...devup.zh, ...signin.zh, ...where.zh, ...devcard.zh, ...accounts.zh, ...starts.zh, ...autofill.zh, ...errandWords.zh, ...phone.zh, ...workbench.zh, ...onhandWords.zh, ...phoneuse.zh, ...computeruse.zh, ...handset.zh, ...fileWords.zh, ...memFilesWords.zh, ...memTalkWords.zh, ...calendarWords.zh, ...updateAllWords.zh, ...convWords.zh, ...memoryWords.zh, ...transcriptWords.zh, ...stepviewWords.zh, ...pastWords.zh, ...sessionWords.zh, ...didWords.zh, ...richWords.zh, ...appWords.zh, ...voiceWords.zh, ...contextWords.zh, ...firstWords.zh, ...limitWords.zh, ...settingsMore.zh, ...settingsHome.zh, ...partnersWords.zh, ...lendWords.zh, ...agentSetupWords.zh, ...workerMemWords.zh, ...workerRecordsWords.zh, ...delightWords.zh, ...d475Words.zh, ...d484Words.zh, ...keepWords.zh, ...bgWords.zh, ...outwardWords.zh, ...mentionWords.zh, ...usageWords.zh, ...signinCodeWords.zh, ...shadowWords.zh, ...quoteWords.zh, ...standInWords.zh, ...arriveWords.zh, ...backupWords.zh, ...listWords.zh, ...landWords.zh }, en: { ...en, ...folder.en, ...devup.en, ...signin.en, ...where.en, ...devcard.en, ...accounts.en, ...starts.en, ...autofill.en, ...errandWords.en, ...phone.en, ...workbench.en, ...onhandWords.en, ...phoneuse.en, ...computeruse.en, ...handset.en, ...fileWords.en, ...memFilesWords.en, ...memTalkWords.en, ...calendarWords.en, ...updateAllWords.en, ...convWords.en, ...memoryWords.en, ...transcriptWords.en, ...stepviewWords.en, ...pastWords.en, ...sessionWords.en, ...didWords.en, ...richWords.en, ...appWords.en, ...voiceWords.en, ...contextWords.en, ...firstWords.en, ...limitWords.en, ...settingsMore.en, ...settingsHome.en, ...partnersWords.en, ...lendWords.en, ...agentSetupWords.en, ...workerMemWords.en, ...workerRecordsWords.en, ...delightWords.en, ...d475Words.en, ...d484Words.en, ...keepWords.en, ...bgWords.en, ...outwardWords.en, ...mentionWords.en, ...usageWords.en, ...signinCodeWords.en, ...shadowWords.en, ...quoteWords.en, ...standInWords.en, ...arriveWords.en, ...backupWords.en, ...listWords.en, ...landWords.en } };
 // D276: 聊天软件 / Chat apps (i18n-channels.ts).
 Object.assign(TABLES.zh, channelWords.zh);
 Object.assign(TABLES.en, channelWords.en);

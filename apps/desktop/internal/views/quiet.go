@@ -754,9 +754,7 @@ func (a *App) livingQuiet(c *ui.Context, e *store.Entry, away bool) {
 		// (never alone under a presence still putting the ask into words).
 		if defaults >= 2 && asked {
 			ui.Row(c.Key("gather")).Gap(t.S4).Wrap().AlignItems(ui.Center).Children(func() {
-				if a.quietButton(c, "goall", a.L.T("decision.goall", len(a.defaultable())), "", false, 0) {
-					a.GoOnAllDefaults()
-				}
+				a.goAllButton(c, func(label string) bool { return a.quietButton(c, "goall", label, "", false, 0) })
 			})
 		}
 	})

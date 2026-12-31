@@ -121,6 +121,12 @@
   --floating: 0 10px 32px rgba(43, 33, 24, 0.14);
   /* Under a sheet the page only dims a little, in warm brown: grey at this weight reads as dark mode. */
   --scrim: rgba(60, 40, 20, 0.14);
+  /* D1291: the light over the map of tasks, as it goes, comes back, and lies near a place. */
+  --land-dusk: linear-gradient(#5b6ca6, #46708f 60%, #3f6a78);
+  --land-dawn: linear-gradient(#f6cfa0, #c9b48e);
+  --land-sun: radial-gradient(ellipse 75% 80% at 26% 18%, rgb(255 226 150 / 0.34), rgb(255 226 150 / 0.1) 55%, transparent 80%), radial-gradient(ellipse 85% 90% at 50% 52%, transparent 55%, rgb(74 58 30 / 0.2));
+  --land-night: #191925;
+  --land-lamp: radial-gradient(ellipse 62% 60% at 50% 54%, rgb(255 176 84 / 0.13), transparent 85%), radial-gradient(ellipse 80% 85% at 50% 52%, transparent 45%, rgb(8 14 34 / 0.46));
 
   --font: "Bricolage Grotesque", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, "Segoe UI", sans-serif;
   --head: "Bricolage Grotesque", "Ducter Rounded SC", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", system-ui, -apple-system, sans-serif;
@@ -31761,3 +31767,736 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   max-width: 420px;
   margin: var(--s2) 0 0 calc(-1 * var(--s1)); /* the field's own edge on the title's */
 }
+/* D1288: Tasks as a land (src/land/). Pictures below, words over them at their own size, then a list of clear buttons a key and
+   VoiceOver go through. The sky is the theme's: day on the light paper, night on the dark. */
+.land {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--sky);
+  --sky: var(--bg);
+  --t-near: 620ms;
+}
+.land[data-sky="night"] {
+  --sky: var(--land-night); /* the top of the night picture, which has no paper in it */
+}
+.land-roll {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.land-roll::-webkit-scrollbar {
+  display: none;
+}
+.land.near:not(.narrow) .land-roll {
+  overflow: hidden;
+  touch-action: none;
+}
+.land-in {
+  position: relative;
+  overflow: hidden;
+}
+.land-world,
+.land-world .lay {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.land-world {
+  transform-origin: 0 0;
+  opacity: 0;
+}
+.land.ready .land-world {
+  opacity: 1;
+  transition: opacity var(--t-med) var(--ease);
+}
+.land.ready.moving:not(.narrow) .land-world {
+  transition: transform var(--t-near) cubic-bezier(0.3, 0, 0.1, 1);
+}
+.land-world .lay {
+  isolation: isolate;
+}
+.land-world i {
+  position: absolute;
+  display: block;
+  background-repeat: no-repeat;
+  transition: opacity 500ms;
+}
+.land-world i.tile {
+  background-size: 100% 100%;
+}
+.land-world i.far {
+  opacity: 0.16;
+}
+/* What waits for something outside is quiet; what is at work moves, and so catches the eye. */
+.land-world i.rest {
+  filter: saturate(0.7) brightness(0.92);
+}
+.land[data-sky="night"] .land-world i.rest {
+  filter: saturate(0.72) brightness(0.88);
+}
+.land.ready:not(.moving) .land-world i.puffs {
+  animation: land-puff 3.4s ease-in-out infinite;
+}
+.land.ready:not(.moving) .land-world i.busy {
+  transform-origin: 50% 96%;
+  animation: land-busy 1.5s ease-in-out infinite;
+}
+@keyframes land-puff {
+  0% {
+    opacity: 0;
+    transform: translateY(16%) scale(0.86);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-22%) scale(1.12);
+  }
+}
+@keyframes land-busy {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(3deg) translateY(-4%);
+  }
+}
+.land-world i.in {
+  animation: fade var(--t-med) var(--ease) both;
+}
+.land-world i.p-thing.in {
+  animation: land-in 480ms var(--spring-soft) both;
+}
+@keyframes land-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.86);
+  }
+}
+.land-words > *,
+.land-list {
+  transition: opacity 220ms;
+}
+.land:not(.ready) :is(.land-words, .land-card, .land-list),
+.land.moving :is(.land-words, .land-card) {
+  opacity: 0;
+}
+.land-words {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.land-list {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+  z-index: 2;
+}
+.land-spot {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-btn);
+  background: none;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.land-spot:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+/* A place's name at its landmark, a thing's at its foot: small tags of the same clay. */
+.land-sign,
+.land-tag {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--head);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 2px 0 var(--line), 0 4px 8px -4px var(--scrim);
+}
+.land-sign {
+  text-align: center;
+  padding: 0 9px 2px;
+  border-radius: 10px;
+}
+.land-sign b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--body);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.land-sign:not(.mid) {
+  width: max-content;
+}
+.land-sign b[data-name] {
+  display: -webkit-box;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.land-sign small {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 7px;
+  max-height: 1.25em; /* what doesn't fit on its one line isn't said here; the place open says it */
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-family: var(--font);
+  font-size: var(--xs);
+  font-weight: 500;
+  line-height: 1.25;
+}
+.land-sign.mid {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  transform: translate(-100%, -50%); /* it ends before the first mill */
+}
+.land-sign.big {
+  padding: 2px 14px 4px;
+  border-radius: 13px;
+}
+.land-sign.big b {
+  font-size: var(--t20);
+  line-height: 1.3;
+}
+.land-tag {
+  transform: translateX(-50%);
+  padding: 0 7px 1px;
+  border-radius: var(--r-xs);
+  text-align: center;
+  font-size: var(--sm);
+  line-height: 1.23;
+}
+.land-tag:not(.tip) {
+  width: max-content;
+}
+.land-tag.tip {
+  transform: none;
+  max-width: min(320px, calc(100% - 12px));
+  z-index: 2;
+}
+.land-tag > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.land-tag .lt-s {
+  color: var(--ink-muted);
+  font-family: var(--font);
+  font-size: var(--xs);
+  font-weight: 500;
+  line-height: 1.2;
+}
+.land-tag.two {
+  padding: 1px 8px 2px;
+}
+.land.tiny .land-sign {
+  padding: 0 6px 1px;
+}
+.land.tiny .land-sign:not(.big) b {
+  font-size: var(--sm);
+}
+/* A name has two lines, broken and cut where a word ends. */
+.land .land-tag.two > * {
+  display: -webkit-box;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.land:not(.near) .land-tag.two .lt-s {
+  -webkit-line-clamp: 1;
+}
+/* A name at work is as strong as any; one that waits is read, not called out. */
+.land-tag.rests:not(.tip) {
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--ink-soft);
+  font-family: var(--font);
+  font-weight: 500;
+  box-shadow: none;
+}
+.land :is(.land-sign, .land-tag).asks {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 2px 0 var(--press-accent), 0 4px 8px -4px var(--scrim);
+}
+.land :is(.land-sign, .land-tag).asks :is(small, .lt-s) {
+  color: var(--on-accent);
+}
+.land-q {
+  position: absolute;
+  rotate: -45deg;
+  border-radius: 50% 50% 50% 6px;
+  background: var(--accent);
+  box-shadow: -2px 2px 0 var(--press-accent), 0 5px 10px -2px var(--scrim);
+}
+.land-q span {
+  display: block;
+  rotate: 45deg;
+  color: var(--on-accent);
+  font-family: var(--head);
+  font-weight: 800;
+  line-height: 1.5;
+  text-align: center;
+}
+.land-q.off {
+  visibility: hidden;
+}
+.land-card {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  padding: var(--s4) 18px var(--s4);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: 0 4px 0 var(--needs-ledge), var(--floating);
+}
+/* The partner looks over the card's edge, with what asks held up. */
+.land-peek {
+  position: absolute;
+  inset: 0 auto auto 0;
+  clip-path: inset(-200px -400px 0 -100px);
+}
+.land-peek i {
+  position: absolute;
+  background-repeat: no-repeat;
+}
+.land-card.pinned {
+  right: var(--s5);
+  bottom: var(--s5);
+  z-index: 6;
+}
+.land-card.pinned .lc-ask {
+  display: block;
+}
+.land-card .lc-in {
+  margin: 0 -18px calc(-1 * var(--s4));
+  padding: 0 18px var(--s4); /* a button's own edge is drawn whole */
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+/* The task's own card, on the ground of this one, which says whose it is. */
+.land-card .decision {
+  margin-top: var(--s1);
+  padding: 0 0 4px;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.land-card .decision .q {
+  font-size: var(--body);
+}
+.land-card .keep-ask {
+  display: none;
+}
+/* A phone: up from the lower edge; its buttons answer once it stands. */
+.land.narrow .land-in {
+  transition: height 320ms var(--ease); /* folding the card at the land's end settles the land, never jumps it */
+}
+.land.narrow .land-card.pinned {
+  right: 50%;
+  bottom: calc(12px + var(--safe-bottom));
+  padding-top: var(--s5);
+  translate: 50% 0;
+  animation: land-rise 460ms var(--spring-soft), land-hold 520ms;
+}
+@keyframes land-rise {
+  from {
+    transform: translateY(calc(100% + 90px));
+  }
+}
+@keyframes land-hold {
+  from,
+  99% {
+    pointer-events: none;
+  }
+}
+/* What happened, in one line: over the land for a few seconds, and for a reader. */
+.land-told {
+  position: absolute;
+  top: var(--s4);
+  left: 50%;
+  z-index: 8;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(460px, calc(100% - 48px));
+  margin: 0;
+  padding: 6px 14px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: 0 2px 0 var(--line), var(--floating);
+  color: var(--ink);
+  font-family: var(--head);
+  font-size: var(--body);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  translate: -50% -8px;
+  transition: opacity 200ms, translate 200ms var(--ease);
+  pointer-events: none;
+}
+.land-told.on {
+  opacity: 1;
+  translate: -50% 0;
+}
+.land-told.aside {
+  right: var(--s4);
+  left: auto; /* clear of the title */
+  max-width: min(380px, calc(100% - 280px));
+  translate: 0 -8px;
+}
+.land-told.aside.on {
+  translate: 0 0;
+}
+.land.narrow .land-told {
+  font-size: var(--md);
+}
+.land.narrow.near .land-told {
+  top: 72px;
+}
+.ls-told {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  animation: land-in 200ms both;
+}
+/* The light that goes when the theme turns, and the light that leans in over a place that is open. Below every word. */
+.land-dusk,
+.land-light {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.land-dusk {
+  background: var(--land-dusk);
+  mix-blend-mode: multiply;
+}
+.land-dusk.dawn {
+  background: var(--land-dawn);
+  mix-blend-mode: screen;
+}
+.land-light {
+  background: var(--land-sun);
+  transition: opacity 900ms;
+}
+.land-light.on {
+  opacity: 1;
+}
+.land[data-sky="night"] .land-light {
+  background: var(--land-lamp);
+}
+.land-grip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 96px;
+  height: 28px;
+  margin-left: -48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: none;
+}
+.land-grip::before {
+  content: "";
+  position: absolute;
+  inset: -8px 0; /* a finger's room */
+}
+.land-grip::after {
+  content: "";
+  position: absolute;
+  left: 30px;
+  top: 8px;
+  width: 36px;
+  height: 4px;
+  border-radius: var(--pill);
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+.land-grip:focus-visible {
+  outline: 3px solid var(--accent);
+  border-radius: var(--r-btn);
+}
+.land-edge .le-more {
+  flex: none;
+  margin-left: var(--s2);
+  font-weight: 500;
+}
+/* Nothing on hand: the partner at rest, one line, and the way to start. */
+.land-none {
+  position: absolute;
+  left: 50%;
+  display: grid;
+  gap: var(--s4);
+  justify-items: center;
+  width: min(420px, calc(100% - 48px));
+  transform: translateX(-50%);
+  text-align: center;
+  z-index: 3;
+}
+.land-none p {
+  margin: 0;
+  padding: var(--s2) var(--s4);
+  border-radius: var(--r-btn);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  font-family: var(--head);
+  font-size: var(--lg);
+  font-weight: 700;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+.lc-who {
+  display: flex;
+  gap: var(--s3);
+  justify-content: space-between;
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: var(--sm);
+  font-weight: 600;
+}
+button.lc-name {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin: -10px 0;
+  padding: 10px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+button.lc-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lc-more {
+  flex: none;
+  align-self: center;
+  margin: -10px -10px -10px 0; /* its words end where the card's do */
+  font-weight: 500;
+}
+.lc-ask {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: var(--s1) 0 var(--s3);
+  font-family: var(--head);
+  font-size: var(--lg);
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+/* What stands at the window's top: how things are, or the way back. */
+.land-veil {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 120px;
+  z-index: 3;
+  background: radial-gradient(ellipse 480px 110px at 0 0, color-mix(in srgb, var(--sky) 88%, transparent) 30%, transparent 100%);
+  pointer-events: none;
+}
+.land-head {
+  position: absolute;
+  top: var(--s4);
+  left: var(--s5);
+  right: var(--s5);
+  z-index: 4;
+  display: flex;
+  gap: var(--s4);
+  align-items: center;
+  pointer-events: none;
+}
+.land.narrow .land-head {
+  left: var(--s4);
+  right: var(--s4);
+  transition: left 200ms var(--ease) 320ms; /* once the partner that rested there has gone down to the question */
+}
+.land.narrow.rests .land-veil {
+  background: radial-gradient(ellipse 190px 56px at 200px 40px, color-mix(in srgb, var(--sky) 80%, transparent) 40%, transparent 100%);
+}
+.land.narrow.rests .land-head {
+  left: 104px; /* the partner rests there */
+  transition: none;
+}
+.land-at {
+  min-width: 0;
+}
+.land-at p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--md);
+  font-weight: 600;
+}
+.land-head h2 {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--head);
+  font-size: var(--t28);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.land-say {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  align-items: baseline;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--md);
+  font-weight: 600;
+}
+.land-say b {
+  flex-basis: 100%;
+  color: var(--ink);
+  font-family: var(--head);
+  font-size: var(--t28);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.land-back {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--s4) 0 var(--s3);
+  border: 0;
+  border-radius: var(--r-btn);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 3px 0 var(--line), var(--drop);
+  font-family: var(--head);
+  font-size: var(--md);
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.land-back:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--line);
+}
+.land-edge {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  left: 50%;
+  z-index: 5;
+  min-height: 44px;
+  max-width: calc(100% - 24px);
+  padding: 0 18px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 3px 0 var(--press-accent), var(--drop);
+  font-family: var(--head);
+  font-size: var(--md);
+  font-weight: 700;
+  white-space: pre;
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.land-edge b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: inherit;
+  text-overflow: ellipsis;
+}
+.land-edge.up {
+  top: var(--s4);
+}
+.land-edge.down {
+  bottom: calc(18px + var(--safe-bottom));
+}
+.land :is(.land-back, .land-edge):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.land-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  animation: fade var(--t-med) var(--ease) 500ms both; /* pictures already kept come before it shows */
+}
+@media (prefers-reduced-motion: reduce) {
+  .land-world,
+  .land.ready .land-world,
+  .land.ready.moving:not(.narrow) .land-world {
+    transition: none;
+  }
+  .land-world i.in,
+  .land-world i.p-thing.in,
+  .land.ready:not(.moving) .land-world i.puffs,
+  .land.ready:not(.moving) .land-world i.busy,
+  .land.narrow .land-card.pinned {
+    animation: none;
+  }
+}
+/* The land has no margins: on a page between a phone and two panes it takes the whole width. */
+#app:has(> .land) {
+  width: 100%;
+  margin: 0;
+}
+#app:has(> .land) > .top {
+  padding-left: max(var(--s4), var(--safe-left));
+  padding-right: max(var(--s4), var(--safe-right));
+}
+/* The narrowest phone has no room for the word beside the way to the list. */
+@media (max-width: 350px) {
+  .top:has(.land-switch) .btn.nav:not(.icon) .lbl {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  html[data-text-size="large"] .top:has(.land-switch) .btn.nav:not(.icon) .lbl {
+    display: none;
+  }
+}
+
+/* D1291 (7): a press that answered nothing is seen where it fell. It stands and goes; nothing moves. */
+[data-refused] {
+  outline: 2px solid var(--needs-ink);
+  outline-offset: 3px;
+}
+:is(.dk, .partner)[data-refused] { border-radius: var(--r-md); }

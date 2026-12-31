@@ -28,6 +28,7 @@ import { convFindKey } from "./conv-find.tsx";
 import { benchKey, benchOpen, benchShown, listBeside, tabOf, Workbench } from "./workbench.tsx";
 import { liveInBench } from "./live.tsx";
 import { nthKey, walkKey } from "./onhand.tsx";
+import { askPlacesSoon, watchAnswers } from "./ask-guard.ts";
 import { watchAskKeys } from "./ask-keys.ts";
 import { colsKey, composeKey, keysKey, pauseKey } from "./keymap.tsx";
 import { markSeen } from "./seen.ts";
@@ -80,6 +81,7 @@ function App() {
     bump();
     return () => void off();
   }, []);
+  useEffect(askPlacesSoon);
   useEffect(() => {
     document.documentElement.lang = A.L.style.intl;
   });
@@ -469,6 +471,13 @@ function run(me: Me, had: string | undefined, device: string, glance?: Glance) {
   // D344: the Android app's own update card opened a version's notes (its 看看都改了什么).
   (globalThis as { ducterNotesSeen?: (v: string) => void }).ducterNotesSeen = (v) => A.notesSeen(String(v));
   addEventListener("keydown", (e) => void benchKey(e));
+  // D1291 (7): before any button. One line at a time, however often it is pressed.
+  let said = -Infinity;
+  watchAnswers(window, (gone) => {
+    if (performance.now() - said < 2500) return;
+    said = performance.now();
+    A.toast(A.L.t(gone ? "ask.press.gone" : "ask.press.other"));
+  });
   watchAskKeys(window); // D1276: which Enter is still held
   addEventListener("keydown", escUp);
   addEventListener("keydown", pauseKey); // D1276: ⌘.

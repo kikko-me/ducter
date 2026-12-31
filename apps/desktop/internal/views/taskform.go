@@ -66,7 +66,7 @@ func (a *App) formValues(d *store.DecisionState) map[string]any {
 // DecideForm sends a form's values with its Send; the home writes the answer's words.
 func (a *App) DecideForm(id string, values map[string]any) {
 	d := a.S.Decisions[id]
-	if d == nil || d.Form == nil || !formReady(d.Form, values) {
+	if d == nil || d.Form == nil || !formReady(d.Form, values) || !a.answers(id) {
 		return
 	}
 	if a.formSent == nil {
