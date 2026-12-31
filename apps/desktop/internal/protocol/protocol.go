@@ -2013,10 +2013,12 @@ type AsksGet struct {
 // On hand; parts in one folder run one after another (the later ones held
 // by the home until the one before is done).
 type TaskGroup struct {
-	ID        string        `json:"id"`
-	Name      string        `json:"name"`
-	Order     string        `json:"order"` // "one_by_one" | "side_by_side"
-	By        string        `json:"by"`
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Order string `json:"order"` // "one_by_one" | "side_by_side"
+	By    string `json:"by"`
+	// Named (D1257): somebody gave it its name after it was made: the person's from then on.
+	Named     bool          `json:"named,omitempty"`
 	Persona   string        `json:"persona"`
 	Members   []GroupMember `json:"members"`
 	Stopped   *GroupStopped `json:"stopped,omitempty"`
@@ -2024,6 +2026,9 @@ type TaskGroup struct {
 	// Hand (D385): made by a hand-over of to-dos: its note, shape, plan and review.
 	Hand *GroupHandView `json:"hand,omitempty"`
 }
+
+// Own (D1257): a group the person made or named: its heading stays while anything in it is open.
+func (g *TaskGroup) Own() bool { return g.By == "you" || g.Named }
 
 // GroupMember is a task (TaskID) or a part held in line (Key, Title).
 type GroupMember struct {

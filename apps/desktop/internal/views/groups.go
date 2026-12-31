@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
@@ -26,6 +28,7 @@ type groupRow struct {
 	title  string
 	device string
 	att    protocol.Attention
+	as     string // of an aside: "review", "test" or "" (D1257)
 }
 
 // boardGroup is a group that stands on the board.
@@ -36,6 +39,8 @@ type boardGroup struct {
 	ids     map[string]bool
 	done    int
 	stopped *groupStop
+	// aside (D1257): its open tasks folded under the row of the work they check, counted on the card's last line.
+	aside []groupRow
 }
 
 type groupStop struct {
@@ -80,6 +85,9 @@ func (a *App) boardGroups(b store.Board) []boardGroup {
 					if a.waitsForYou(x) {
 						return int(store.LaneNeedsYou)
 					}
+					if i == int(store.LaneDone) && a.onTheWay(x) {
+						return int(store.LaneWaiting) // D1257: its pull request is still open, as its own row says
+					}
 					return i
 				}
 			}
@@ -88,12 +96,16 @@ func (a *App) boardGroups(b store.Board) []boardGroup {
 	}
 	var out []boardGroup
 	for _, g := range a.S.OnHand.Groups {
+		if lens := a.oh.sb.groupLens; lens != "" && lens != g.ID {
+			continue // the page is another group's
+		}
 		if a.S.AwayNow[g.ID] { // D454: removed here, before the home's next On hand says so
 			continue
 		}
 		// D385: a hand-over's group stands with one part (its plan, or as one task). D638: also
 		// with none when opening failed, so the failure is on the card.
-		if len(g.Members) < 2 && (g.Hand == nil || (len(g.Members) == 0 && g.Hand.Error == "")) {
+		// D1257: a heading the person gave stands while anything in it is open, with one row too.
+		if len(g.Members) < 2 && !g.Own() && (g.Hand == nil || (len(g.Members) == 0 && g.Hand.Error == "")) {
 			continue
 		}
 		bg := boardGroup{g: g, lane: 9, ids: map[string]bool{}}
@@ -112,6 +124,10 @@ func (a *App) boardGroups(b store.Board) []boardGroup {
 			part++
 			// D471: a part whose task is off the board (removed, gone) is no row: a lone number said nothing.
 			if m.TaskID != "" && laneOf(m.TaskID) < 0 {
+				if r, ok := a.asideRow(m.TaskID); ok {
+					r.part = part
+					bg.aside = append(bg.aside, r)
+				}
 				continue
 			}
 			r := groupRow{part: part, taskID: m.TaskID, key: m.Key, title: m.Title, device: m.Device}
@@ -129,7 +145,20 @@ func (a *App) boardGroups(b store.Board) []boardGroup {
 			}
 			bg.rows = append(bg.rows, r)
 		}
-		if g.Hand == nil && len(bg.rows) < 2 {
+		if g.Hand == nil && g.Own() {
+			bg.lane = min(bg.lane, 9)
+			if bg.lane >= int(store.LaneDone) && len(bg.aside) > 0 {
+				// D1257: all else is done and a check is still open: not done yet.
+				bg.lane = int(store.LaneWaiting)
+				if slices.ContainsFunc(bg.aside, func(r groupRow) bool { return r.att != protocol.Blocked }) {
+					bg.lane = int(store.LaneWorking)
+				}
+			}
+			if len(bg.rows) == 0 { // only a check is open, and the work it checks stands elsewhere: the check is its row
+				bg.rows, bg.aside = bg.aside, nil
+			}
+		}
+		if g.Hand == nil && len(bg.rows) < 2 && !(g.Own() && len(bg.rows) == 1 && bg.lane < int(store.LaneDone)) {
 			continue // D471: one part left is that task's own row, never a group of one
 		}
 		if hv := g.Hand; hv != nil {
@@ -153,7 +182,7 @@ func (a *App) boardGroups(b store.Board) []boardGroup {
 			case protocol.HandNone:
 				continue
 			}
-		} else if len(bg.ids) == 0 {
+		} else if len(bg.ids) == 0 && !g.Own() {
 			continue
 		}
 		if s := g.Stopped; s != nil {
@@ -179,6 +208,48 @@ func (a *App) boardGroups(b store.Board) []boardGroup {
 		out = append(out, bg)
 	}
 	return out
+}
+
+// asideRow is a group's open task that is folded under another row (D1257); false for any other, and for one
+// the page is narrowed past.
+func (a *App) asideRow(id string) (groupRow, bool) {
+	x := a.S.Task(id)
+	if x == nil || x.HeldUnder() == nil || a.S.AwayNow[id] || slices.Contains(a.S.OnHand.Away, id) || x.LeftStopped() {
+		return groupRow{}, false
+	}
+	if a.oh.source != "" || (a.oh.lens != "" && lensOf(x) != a.oh.lens) {
+		return groupRow{}, false
+	}
+	switch x.Attention() {
+	case protocol.Working, protocol.Queued, protocol.Blocked:
+	default:
+		return groupRow{}, false
+	}
+	r := groupRow{taskID: id, title: a.nameWords(x), att: x.Attention()}
+	if x.Card != nil && x.Card.Role != nil && (x.Card.Role.As == "review" || x.Card.Role.As == "test") {
+		r.as = x.Card.Role.As
+	}
+	return r, true
+}
+
+// checksWords says the open tasks a card folds by what they are: 5 个复审，1 个实测 / 5 reviews, 1 test (D1257).
+func (a *App) checksWords(aside []groupRow) string {
+	n := map[string]int{}
+	for _, r := range aside {
+		n[r.as]++
+	}
+	var out []string
+	for _, k := range []string{"review", "test"} {
+		if n[k] == 1 {
+			out = append(out, a.L.T("group.checks."+k+".one", 1))
+		} else if n[k] > 1 {
+			out = append(out, a.L.T("group.checks."+k, n[k]))
+		}
+	}
+	if n[""] > 0 {
+		out = append(out, a.L.T("group.more.tasks", n[""]))
+	}
+	return strings.Join(out, i18n.Pick(a.L, sayMarks).comma)
 }
 
 // groupCount is the card's count in the conversation's words (asks.count):
@@ -223,6 +294,9 @@ func (a *App) linesOfPart(taskID, held string) []protocol.AskLine {
 func (a *App) partWords(r groupRow) string {
 	if ls := a.linesOfPart(r.taskID, r.key); len(ls) == 1 {
 		return ls[0].Words
+	}
+	if x := a.S.Task(r.taskID); x != nil && a.roleWord(x) != "" {
+		return r.title // its name and what it is to that work, whole: the shorter form drops the word in brackets
 	}
 	return shortTitle(r.title)
 }
@@ -381,7 +455,13 @@ func (a *App) groupCard(c *ui.Context, bg boardGroup) {
 		if g.Hand != nil {
 			a.handGroupFacts(c, &g, len(held)) // D385: where it stands, the plan, review together
 		}
-		for _, r := range bg.rows {
+		one := len(bg.rows) == 1 // D1257: a lone number says nothing
+		checks := "checks:" + g.ID
+		rows := bg.rows
+		if len(bg.aside) > 0 && a.oh.groupChecks[checks] {
+			rows = append(slices.Clone(rows), bg.aside...)
+		}
+		for i, r := range rows {
 			r := r
 			key := r.taskID
 			if key == "" {
@@ -391,7 +471,13 @@ func (a *App) groupCard(c *ui.Context, bg boardGroup) {
 			ui.Column(c.Key("part:"+key)).Gap(t.S1).Padding(0, 0, 0, 40).Children(func() {
 				row := ui.Row(c.Key("row")).Gap(10).AlignItems(ui.Center).MinHeight(32)
 				row.Children(func() {
-					uiText(c, fmt.Sprint(r.part)).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").Width(16).AccessHidden(true)
+					if !one {
+						n := ""
+						if i < len(bg.rows) {
+							n = fmt.Sprint(r.part)
+						}
+						uiText(c, n).FontSize(t.XS).FontWeight(600).TextColor(t.InkSoft).FontFeatures("tnum").Width(16).AccessHidden(true)
+					}
 					task := a.S.Task(r.taskID)
 					ui.Box(c.Key("mark")).Size(20, 20).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).AccessHidden(true).Children(func() {
 						switch sign := a.partSign(r); {
@@ -448,8 +534,12 @@ func (a *App) groupCard(c *ui.Context, bg boardGroup) {
 						words += "  " + s.code
 					}
 					held, op := a.aliveHeld(c, "part:"+key, words)
+					inset := float32(56)
+					if one {
+						inset = 30 // no number before it
+					}
 					uiText(c.Key("now:"+held), held).FontSize(t.SM).LineHeight(1.45).TextColor(t.InkSoft).MaxLines(2).
-						Opacity(op).Padding(0, 0, 0, 56).Tooltip(s.words)
+						Opacity(op).Padding(0, 0, 0, inset).Tooltip(s.words)
 				}
 				// What needs you never folds: its question inside the card.
 				if k == "needs" {
@@ -460,6 +550,12 @@ func (a *App) groupCard(c *ui.Context, bg boardGroup) {
 					}
 				}
 			})
+		}
+		if len(bg.aside) > 0 && a.foldLine(c, checks, a.checksWords(bg.aside), a.oh.groupChecks[checks]) {
+			if a.oh.groupChecks == nil {
+				a.oh.groupChecks = map[string]bool{}
+			}
+			a.oh.groupChecks[checks] = !a.oh.groupChecks[checks]
 		}
 		if s := bg.stopped; s != nil {
 			ui.Column(c.Key("stop")).Gap(t.S2).Padding(10, 12).Radius(14).Background(t.NeedsYou.Surface).Children(func() {

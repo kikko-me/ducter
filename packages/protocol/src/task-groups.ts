@@ -27,6 +27,8 @@ export interface TaskGroupView {
   order: GroupOrder;
   /** Who made it: the partner (a split, the person's words) or the person by hand. */
   by: "partner" | "you";
+  /** D1257: somebody gave it its name after it was made: from then on it is the person's, whoever made it. */
+  named?: true;
   persona: string;
   members: GroupMember[];
   /**
@@ -80,5 +82,8 @@ export const GROUP_NAME_MAX = 40;
 export const GROUPS_MAX = 200;
 /** How many members a group holds. */
 export const GROUP_MEMBERS_MAX = 12;
+
+/** D1257: a group the person made or named: its heading stays while anything in it is open. */
+export const ownGroup = (g: Pick<TaskGroupView, "by" | "named">): boolean => g.by === "you" || !!g.named;
 
 export const isHeld = (m: GroupMember): m is Extract<GroupMember, { key: string }> => "key" in m;

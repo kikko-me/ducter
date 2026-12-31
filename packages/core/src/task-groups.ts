@@ -11,7 +11,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Bodies, GroupHandView, LogEvent, Place, SourceItemRef, TaskCard, TaskGroupFrame, TaskGroupView, GroupMember, GroupOrder } from "@ducter/protocol";
-import { GROUP_MEMBERS_MAX, GROUP_NAME_MAX, GROUPS_MAX, isHeld } from "@ducter/protocol";
+import { GROUP_MEMBERS_MAX, GROUP_NAME_MAX, GROUPS_MAX, isHeld, ownGroup } from "@ducter/protocol";
 import type { Runner, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import { isActive } from "./registry.ts";
 
@@ -121,6 +121,7 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     name: g.name,
     order: g.order,
     by: g.by,
+    ...(g.named ? { named: true as const } : {}),
     persona: g.persona,
     createdAt: g.createdAt,
     ...(g.stopped ? { stopped: g.stopped } : {}),
@@ -271,12 +272,12 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
     }
     // A group left with one member is no longer a group (a hand-over's keeps its record).
     // D966: a group the person made stays until they take it apart, even with one task or none.
-    groups = groups.filter((g) => g === into || g.hand || g.by === "you" || g.members.length >= 2 || g.members.some((m) => "key" in m));
+    groups = groups.filter((g) => g === into || g.hand || ownGroup(g) || g.members.length >= 2 || g.members.some((m) => "key" in m));
   }
 
   const api: TaskGroups = {
     // D638: a failed hand-over (nothing opened) keeps its card too, so the failure is said.
-    list: () => groups.filter((g) => g.by === "you" || g.members.length >= 2 || (g.hand && (g.members.length >= 1 || !!g.hand.error))).map(view),
+    list: () => groups.filter((g) => ownGroup(g) || g.members.length >= 2 || (g.hand && (g.members.length >= 1 || !!g.hand.error))).map(view),
     create(persona, name, o) {
       const g = make(persona, name, "you");
       g.order = o.order;
@@ -411,6 +412,7 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
           const n = clean(f.name);
           if (!n) return { ok: false, error: "A group needs a name." };
           g!.name = n;
+          g!.named = true;
           delete g!.titled;
           save();
           return { ok: true, group: view(g!) };
@@ -425,7 +427,7 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
             const r = d.runner();
             if (r) await r.openTask(m.open).catch((err) => console.warn(`[groups] couldn't open "${m.title}":`, (err as Error).message));
           }
-          if (g!.by !== "you" && g!.members.length < 2 && !g!.members.some((x) => "key" in x)) groups = groups.filter((x) => x !== g);
+          if (!ownGroup(g!) && g!.members.length < 2 && !g!.members.some((x) => "key" in x)) groups = groups.filter((x) => x !== g);
           save();
           await pump();
           return { ok: true };

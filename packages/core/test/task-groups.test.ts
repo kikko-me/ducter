@@ -239,3 +239,14 @@ test("a held part that couldn't open is reported, never left waiting in silence 
   // It stays held (and its line stopped by pump's break), but never silently: the card is told.
   expect(g.get(grp.id)!.members.length).toBe(1);
 });
+
+// D1257: a name the person gave makes the group theirs, whoever made it, also after a restart.
+test("a group of the partner's that was renamed keeps its one task; one that wasn't is let go", async () => {
+  const r = rig();
+  for (const name of ["Reading app", "Trip"]) for (const [i, at] of ["a", "b"].entries()) await r.g.open("p", name, r.input(`${name} ${i}`, repo(`~/dev/${name}-${at}`)));
+  const [read, trip] = r.g.list();
+  expect(read!.named).toBeUndefined();
+  await r.g.frame({ t: "task_group", op: "rename", groupId: read!.id, name: "Reader" });
+  for (const g of [read!, trip!]) await r.g.frame({ t: "task_group", op: "remove", groupId: g.id, member: (g.members[0] as { taskId: string }).taskId });
+  expect(r.make().list().map((g) => [g.name, g.named, g.members.length])).toEqual([["Reader", true, 1]]);
+});
