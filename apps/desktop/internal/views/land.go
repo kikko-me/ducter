@@ -32,7 +32,8 @@ type landState struct {
 	w, h  float32
 	rows  int
 	cardH float32
-	card  bool // the first question's card is being drawn: small buttons, small pictures
+	roomH float32 // the tallest it has been since the page was opened
+	card  bool    // the first question's card is being drawn: small buttons, small pictures
 	roll  ui.ScrollState
 
 	near     string // the place that is open, "" the whole land
@@ -302,7 +303,7 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time) bool {
 		l.plan = land.NewPlan(in, l.plan)
 		l.kept[key] = l.plan
 	}
-	l.scene = land.New(land.In{Land: view, Things: things, Pack: pack, Env: env, W: float64(w), H: float64(h), Autos: autos, Asks: ids, Cause: in.Cause, Rows: l.rows, Plan: l.plan, CardH: float64(l.cardH)})
+	l.scene = land.New(land.In{Land: view, Things: things, Pack: pack, Env: env, W: float64(w), H: float64(h), Autos: autos, Asks: ids, Cause: in.Cause, Rows: l.rows, Plan: l.plan, CardH: float64(l.cardH), RoomH: float64(l.roomH)})
 	if _, ok := l.scene.Boxes[l.near]; !ok {
 		l.near = "" // the place that was open has nothing left
 	}
@@ -645,7 +646,7 @@ func (a *App) landCard(c *ui.Context, asks []landAsk, at ui.Rect, h float32) {
 	card := ui.Column(c.Key("card:"+q.key)).Absolute().Left(at.X).Top(at.Y).Width(at.W).Radius(t.RadiusLG).Background(t.Surface).
 		Shadow(0, t.Raised.Y, 0, 0, t.NeedsYou.Ledge).Shadow(0, 18, 34, -14, t.Scrim)
 	if r := card.Bounds(); r.H > 0 && absf(r.H-l.cardH) > 2 {
-		l.cardH = r.H
+		l.cardH, l.roomH = r.H, max(l.roomH, r.H)
 		c.Invalidate()
 	}
 	settle := q.d != nil && a.askCard(c, card, q.d, t.RadiusLG)
@@ -865,10 +866,14 @@ func (l *landState) veil(p *ui.Painter, r ui.Rect, t *theme.Tokens) {
 	})
 }
 
-// twoLines breaks a name where a word ends, two lines at most, cut at a word's
-// end when there is more.
-func (l *landState) twoLines(p *ui.Painter, name string, sp ui.Span, room float32) []string {
-	key := name + "|" + sp.Font + strconv.Itoa(int(sp.Size)) + "|" + strconv.Itoa(int(room))
+// nameLines breaks a name where a word ends, two lines at most or one, cut at a
+// word's end when there is more.
+func (l *landState) nameLines(p *ui.Painter, name string, sp ui.Span, room float32, one bool) []string {
+	key, most := name+"|", 2
+	if one {
+		key, most = key+"1|", 1
+	}
+	key += sp.Font + strconv.Itoa(int(sp.Size)) + "|" + strconv.Itoa(int(room))
 	if got, ok := l.names[key]; ok {
 		return got
 	}
@@ -906,7 +911,7 @@ func (l *landState) twoLines(p *ui.Painter, name string, sp ui.Span, room float3
 				return out, false
 			}
 		}
-		return out, len(out) <= 2
+		return out, len(out) <= most
 	}
 	out, ok := lay(parts, "")
 	for n := len(parts) - 1; !ok && n > 0; n-- {
@@ -929,6 +934,7 @@ func (l *landState) twoLines(p *ui.Painter, name string, sp ui.Span, room float3
 type landPlate struct {
 	name        string
 	big         bool // a place's
+	one         bool // one line: another row stands right under it
 	small       []string
 	asks, quiet bool
 	cx, y       float32
@@ -949,7 +955,7 @@ func (l *landState) plate(p *ui.Painter, t *theme.Tokens, q landPlate, a float32
 		bg, ledge, ink, font, weight = t.Surface.Alpha(0.78), ui.Transparent, t.InkSoft, t.Body, 500
 	}
 	sp := ui.Span{Font: font, Size: size, Weight: weight, Color: ink.Alpha(a)}
-	lines := l.twoLines(p, q.name, sp, q.hi-q.lo-2*pad)
+	lines := l.nameLines(p, q.name, sp, q.hi-q.lo-2*pad, q.one)
 	w := float32(0)
 	for _, x := range lines {
 		sp.Text = x
@@ -1056,7 +1062,7 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		case sp.Lone:
 			x := say.things[sp.ID]
 			_, y := at(sp.Mid, sp.Foot)
-			l.plate(p, t, landPlate{name: x.name, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", cx: r.X + float32(sp.Mid), y: y, lo: r.X + float32(sp.Left), hi: r.X + float32(sp.Right)}, a)
+			l.plate(p, t, landPlate{name: x.name, one: true, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", cx: r.X + float32(sp.Mid), y: y, lo: r.X + float32(sp.Left), hi: r.X + float32(sp.Right)}, a)
 		}
 	}
 	if l.near != "" {

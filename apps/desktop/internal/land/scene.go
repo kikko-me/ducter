@@ -103,6 +103,7 @@ type In struct {
 	Rows   int // how many rows it was fitted to
 	Plan   *Plan
 	CardH  float64
+	RoomH  float64 // the tallest the card has been since the page was opened: turning to another question moves nothing
 }
 
 type opt struct {
@@ -162,12 +163,13 @@ func New(i In) *Scene {
 	if cardH == 0 {
 		cardH = 210
 	}
+	roomH := max(cardH, i.RoomH)
 	// More than have names at once: the things under the question make way for a
 	// card taller than its open ground.
 	from4, holds8 := Y(g.Z0+4*g.Dz)+1.4*S+6, Y(g.Z0+8*g.Dz)-1.9*S
 	push := 0.0
 	if plan == nil && asking && math.Floor(w-24-(X(g.Me[0]+4.994*g.Me[2])+10)) >= 300 {
-		push = max(0, from4-8+cardH+14-holds8)
+		push = max(0, from4-8+roomH+14-holds8)
 	}
 	rowZ := func(at [2]int) float64 {
 		z := g.Z0 + float64(at[1])*g.Dz
@@ -446,7 +448,7 @@ func New(i In) *Scene {
 			gu := min(u, wide/gw, most)
 			gy := y
 			if !beside { // no room beside the question: under it
-				gy = max(y+4, h-cardH-28-3.9*gu) + cardH + 28
+				gy = max(y+4, h-roomH-28-3.9*gu) + roomH + 28
 			}
 			gy = max(gy+2*gu, h-1.9*gu-14)
 			gardenAt = [3]float64{(left+gw/2*gu-w/2)/S + cx, Z(gy), gu / S}
