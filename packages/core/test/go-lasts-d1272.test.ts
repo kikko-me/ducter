@@ -96,10 +96,12 @@ async function covered(h: Home, taskId: string, at = clone(taskId)) {
 const types = (h: Home, taskId: string, text = "One more thing about this.") => h.core.log.append({ stream: `task:${taskId}`, origin: "user", kind: "task_event", body: { taskId, role: "user", from: "user", text } });
 
 // The 18 as they came, shape only: what lay between the Go and the card that asked again.
+// agent: they gave it to another agent.
 // handed: another task's words given to it.
 // other: a newer such Go was for another branch; typed: words of theirs to the task; reply: a push card answered in words.
-const SEEN: { n: number; between: ("later" | "other" | "typed" | "reply" | "plain" | "states" | "handed")[]; update: boolean; asks: boolean }[] = [
-  { n: 5, between: ["states"], update: true, asks: false },
+const SEEN: { n: number; between: ("later" | "other" | "typed" | "reply" | "plain" | "states" | "handed" | "agent")[]; update: boolean; asks: boolean }[] = [
+  { n: 4, between: ["states"], update: true, asks: false },
+  { n: 1, between: ["states", "agent"], update: true, asks: true },
   { n: 1, between: ["states", "handed"], update: true, asks: true },
   { n: 6, between: ["states", "plain", "later"], update: true, asks: false },
   { n: 1, between: ["typed", "states"], update: true, asks: true },
@@ -109,7 +111,7 @@ const SEEN: { n: number; between: ("later" | "other" | "typed" | "reply" | "plai
   { n: 2, between: ["other", "reply", "states"], update: true, asks: true },
 ];
 
-test("the 18 cards that asked again: 11 go on the Go they had, after the update too; 7 still ask, for words in between", async () => {
+test("the 18 cards that asked again: 10 go on the Go they had, after the update too; 8 still ask, for what was said or done in between", async () => {
   const h = home();
   const rows = SEEN.flatMap((s, i) => Array.from({ length: s.n }, (_, k) => ({ ...s, id: `t${i}x${k}` })));
   expect(rows.length).toBe(18);
@@ -119,6 +121,7 @@ test("the 18 cards that asked again: 11 go on the Go they had, after the update 
     const n = h.pushes.length;
     if (what === "states") for (const a of ["blocked", "working", "needs_you", "working"] as const) h.core.tasks.setState(id, a, "hot");
     if (what === "typed") types(h, id);
+    if (what === "agent") h.core.log.append({ stream: `task:${id}`, origin: "user", kind: "body_selected", body: { taskId: id, harness: "claude-code", reason: "their choice" } } as never);
     if (what === "handed") h.core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "user", from: "ducter", text: "From another task: the numbers.", raw: { delivered: "steered", cause: "handover" } } });
     if (what === "later") expect(asks(h, id)).toBeUndefined(), await until(() => h.pushes.length === n + 1), await rest();
     if (what === "other") await covered(h, id, clone(id, "fix/two"));
@@ -138,9 +141,9 @@ test("the 18 cards that asked again: 11 go on the Go they had, after the update 
   await h.again();
   const asked = [...live, ...rows.filter((r) => r.update && asks(h, r.id)).map((r) => r.id)];
   expect(asked.sort()).toEqual(rows.filter((r) => r.asks).map((r) => r.id).sort());
-  expect(asked.length).toBe(7);
+  expect(asked.length).toBe(8);
   await rest();
-  for (const p of h.pushes.slice(-11)) expect(p.to).toBe(REPO);
+  for (const p of h.pushes.slice(-10)) expect(p.to).toBe(REPO);
 }, 60_000);
 
 const OVERS: [string, (h: Home, id: string) => unknown][] = [

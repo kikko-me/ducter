@@ -1018,12 +1018,42 @@ S3  confirmed, sent, no answer, ≥ 2 h, user active in the last 15 min, not qui
 
 Every outgoing op (D106), logged before the CLI call:
     pending ─tap hold→ held
-    pending ─tap go→ sending ─→ sent | failed (refused, or Mem busy and not admitted: say once) | unknown
-         (D294: Mem's 503/busy is retried after 0.4 s and 1.2 s, a send only when Mem says it was not admitted;
-          reads retry the same way; a card whose agent has no mailbox is never offered)
-    unknown / sending left by a crash ─next check (and 30 s after)→ bridge outbox → inspect → resume (same op)
-         → sent | failed | still unknown ×3 → unconfirmed (say once; never resent)
+    pending ─tap go→ (Mem's outbox read, D1265) ─no answer→ waiting
+                                              ─answers→ sending ─→ sent | failed (refused) | unknown (no clear answer, 503 too)
+         (D294: a read is tried again after 0.4 s and 1.2 s on Mem's 503/busy; a send only on Local, with its request id;
+          a card whose agent has no mailbox is never offered)
+    unknown / sending left by a crash ─next check (and 30 s after)→ inspect its own operation or request id → resume (same op)
+         → sent | failed | after 3 looks Mem answered → unconfirmed (said once to the partner or the task; never resent)
+    waiting (D1265: written, never handed over) ─Mem answers, no pause, its turn in its thread→ sending (same op, same request id)
+         more than a day since the person's tap → the partner looks first (`letter_old`): same words go, changed ones replace it, else let go
+         撤回 / Take back (its row, or the partner in a turn of the person's own words; always said) → failed, `dropped: "back"`
+    this home moved, was taken back over, or its Log doesn't hold the last letter the mark beside it names
+         → every letter not settled → unconfirmed
 ```
+
+**Which letters end as unknown (D1265).** Only one handed to Mem that Mem can't account for. Numbers are what the
+rules allow, not yet measured in a real outage (`todo.md`):
+
+| When | On Local (Mem knows the request id) | On Cloud (the CLI takes none) |
+|---|---|---|
+| Mem is down altogether | none: nothing is tried | none |
+| Mem reads but takes no letters, or answers 500 or 503 | the first letter, then one try after 10, 30 and 60 minutes, so at most three in the first hour or so and one an hour after, only while letters wait; each settles if Mem later finds its request | the same, and each stays unknown unless Mem's failed answer named the operation |
+| Ducter is stopped, or the line drops, during the call (about a second) | settled by its request id | that one letter |
+| A move, or a Log put back from a copy, over the file or as another | every letter then waiting or under way: usually none | the same |
+
+**How an older Log is known.** Before each send Ducter writes the letter's id and place in the Log to two marks: one in the
+data folder, one beside it (`<data folder>.letters.json`). A Log that doesn't hold that letter at that place is older, also when
+it was copied over the file in place, or the same old copy put back twice.
+
+**What counts as an answer** (`letterOutcome` in `packages/partner/src/bridge.ts`): sent = Mem's word that this operation was
+taken, with a message id; refused = one of Mem's own
+refusal codes with its word that nothing was taken (`mailbox_message_unavailable` alone is enough); both closed lists. A gateway's
+or a timeout's code isn't Mem's. All else is unknown: no text, HTTP number or
+exit code decides.
+
+A whole computer put back from a snapshot, or the folder and the mark beside it both, looks the same from inside: a letter that waited in the snapshot and has gone
+since would go again. A card not yet tapped in such a copy still sends on a new tap. Cloud's own prepared
+originals with an idempotency key would settle the Cloud column; the CLI doesn't offer them (`todo.md`).
 
 **When the home reads its mailbox (D335, D400).** Before nmem 0.10.121 `bridge inbox` was pull-only; 0.10.121
 adds `inbox --watch` (changes as JSON lines, never acknowledges) and `inbox --wait` (1–5 s). One read is a short
@@ -1103,7 +1133,9 @@ Clients don't render the quiet lines yet. Unknown kinds are skipped.
 - **Idempotency.**
   - *Incoming:* the Log is the ledger. Ids already logged are never opened again, across restarts.
   - *Outgoing (D106):* every op is in the Log before its CLI call, once per state. An unknown outcome is recovered
-    with `bridge outbox` → `inspect` → `resume` on the same operation, never a second send or reply. The same
+    with `inspect` → `resume` on that same operation, by the id Mem gave it or the request id it went with, never a second
+    send or reply, and never by its words, a clock or what the outbox lacks (D1265). Only one never handed to Mem goes later;
+    later letters in its thread wait behind it, until it is settled or said as unknown. The same
     reply text to the same message goes once.
 - **What never crosses:**
   - the Log wholesale, transcripts, diffs, Working Memory, other tasks' content;
@@ -1467,7 +1499,7 @@ CLI, read from help and the binary only).
   `bridge` skill; Mem's to add; D448: one signed in on a computer of Ducter's reads **{name}开的 {tool} 任务能传话，你自己开的还不行**,
   below; D576: pi has its own row from its plugin 0.8.20, "pi, a Bridge tool" below). No `bridge contacts` call per view (31 to 40 s each).
 - **最近 says what hasn't gone.** Each outgoing message's latest word, by its op: **发送中**, **确认送达中**,
-  **未能确认送达**, **发送失败** in place of the time (D525).
+  **没确认送到 / Not confirmed** (D1265), **发送失败** in place of the time (D525).
 - **An away home.** `bridge connections list --include-activity` when the help offers it; Mem's `last_seen_at_ms`
   as `others[].seenAt`, read only when the list says `activity_available` (D461, VERIFIED read-only: the flag is on
   the list, `schema_version: 2`; the time is per connection and null until Mem has seen it, research/200); over a day quiet: **Ducter 的消息还在 hel 上收** / **hel 上次在线是 3 天前，消息会在
@@ -1761,7 +1793,7 @@ done or failed ─▶ the answer goes back from the helper's address (a wait is 
 - **Limits in code.** At most 6 helpers; a unique name; 10 pieces of work a day each without asking (the next
   asks; the person's own work has no such cap unless they set one, D1252); a teammate's agent writing to a helper gets its card as anywhere else; stopping ends its connection, so
   Mem tells senders its mailbox is closed, and work on hand finishes; a reply from a helper is recovered with its
-  own client by its operation, never resent.
+  own client by its operation, and kept like any letter when Mem can't take it (D1265).
 - **Shown** in Settings › Agent 通信 under **你的帮手 / Your helpers**, while there are any (words in the
   glossary), and (D507) on On hand as its own sheet with the work it keeps under it until each PR merges or
   closes (`on-hand.md` "A helper"). Its state is one home-side model (`HelperWork` in `OnHand.helpers`, built by

@@ -1,4 +1,5 @@
 // Client WebSocket protocol (ClientFrame / ServerFrame) over Bun's built-in WS.
+import { actOf } from "./said-since.ts";
 import { isPress } from "./go-on.ts";
 import { RefusedError, refuse, saidThere, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { importerInstalledLine, lookInstalledLine } from "./plugins/said.ts";
@@ -972,7 +973,7 @@ export function createWsHandler(deps: WsDeps) {
   const setActivity = (a: PartnerActivity | null, persona: string = DEFAULT_PARTNER) => {
     const was = activities.get(persona) ?? null;
     if (a === null && was === null) return;
-    if (a && was && a.step === was.step && a.since === was.since) return;
+    if (a && was && a.step === was.step && a.since === was.since && a.saying === was.saying) return;
     if (a) activities.set(persona, a);
     else activities.delete(persona);
     for (const ws of sockets) {
@@ -1129,6 +1130,11 @@ export function createWsHandler(deps: WsDeps) {
     // D255: the Android app's own link while its phone is lent speaks only handset frames, and is never
     // "live" (no conversation, no presence: the person isn't in Ducter because their phone is lent).
     if (f.t !== "hello" && f.t !== "ping" && !ws.data.live && !(ws.data.client === "handset" && f.t.startsWith("handset_"))) throw new Error("send hello first");
+    // D1277: whatever they do to a task that asks before it sends anything is in its record, whichever button it is:
+    // it ends what an earlier Go still allows.
+    const did = actOf(f);
+    for (const taskId of did?.tasks ?? [])
+      if (tasks.get(taskId)?.untrusted) log.append({ stream: `task:${taskId}`, origin: "user", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { did: did!.act } } });
     switch (f.t) {
       case "hello": {
         if (f.gzip === true) ws.data.gzip = true;
@@ -3648,6 +3654,13 @@ export function createWsHandler(deps: WsDeps) {
           const page = deps.past!.keeps!.page(keep.keepId);
           send(ws, { t: "keep_result", id: keep.keepId, ...(page ? { keep: page } : {}) });
         }
+        return;
+      }
+      case "letter_take_back": {
+        const id = String(f.id ?? "").slice(0, 64);
+        // Refused: it isn't waiting any more, and its row says what became of it.
+        const ok = !!deps.core.letters?.takeBack(id);
+        send(ws, { t: "action_result", taskId: id, action: "take_back", ok, ...(f.clientId ? { clientId: f.clientId } : {}) });
         return;
       }
       case "handoff_withdraw": {

@@ -196,14 +196,14 @@ export interface RunnerExt extends Runner {
   openPr(taskId: string, pr?: PrOptions): Promise<ActionResult>;
   /** D780: push the task's own branch (never the base, never --force), as Ducter. */
   /** fromClone: the clone even when the task has its own branch (core's other way, D973). */
-  pushBranch(taskId: string, clone?: { at: CloneAt; pr?: boolean; fromClone?: boolean }, /** D1272: the repository it may go to, and no other. */ to?: string): Promise<ActionResult>;
+  pushBranch(taskId: string, clone?: { at: CloneAt; pr?: boolean; fromClone?: boolean }, /** D1277: the repository it may go to, and no other. */ to?: string): Promise<ActionResult>;
   /** D1065: mark a PR the task owns ready for review, as Ducter (the task's gate refuses it). */
   markReady(taskId: string, pr: string, head?: string): Promise<ActionResult>;
   readPr(pr: string): Promise<PrNow | undefined>;
   /** What the task's branch holds that its base doesn't; undefined when not a repo task or unknown. */
   branchChanges(taskId: string): Promise<BranchChanges | undefined>;
   /** A done report's evidence with `check` set where it can be checked here (evidence.ts); a worker's task: unchecked. */
-  /** D1272: the repository a push the task asks for would go to now. */
+  /** D1277: the repository a push the task asks for would go to now. */
   pushTarget(taskId: string, at?: CloneAt): Promise<string | undefined>;
   checkEvidence(taskId: string, evidence: EvidenceRef[]): Promise<EvidenceRef[]>;
   /** Archives finished tasks idle past the archive horizon now; returns their ids (the timer runs it too). */

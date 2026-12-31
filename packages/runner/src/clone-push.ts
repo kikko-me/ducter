@@ -101,7 +101,7 @@ async function ownClone(at: CloneAt, scratchDir: string): Promise<{ topReal: str
   return gh0 ? { topReal, gh0 } : "The clone's origin isn't a GitHub repository: nothing was pushed.";
 }
 
-/** D1272: the repository a push from the task's clone would go to; undefined: it isn't one Ducter pushes from. */
+/** D1277: the repository a push from the task's clone would go to; undefined: it isn't one Ducter pushes from. */
 export async function cloneTarget(at: CloneAt, scratch: string): Promise<string | undefined> {
   const c = await ownClone({ ...at, branch: at.branch.trim() }, scratch);
   return typeof c === "string" ? undefined : pushTarget(c.topReal, c.gh0.address);

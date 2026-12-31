@@ -10,6 +10,7 @@ import { browserSidecar, type BrowserOptions } from "./browser.ts";
 import { carryHost, type CarryHostOptions } from "./carry-host.ts";
 import { cloneTarget, pushFromClone } from "./clone-push.ts";
 import { pushTarget } from "./one-push.ts";
+import { ownBranchAt } from "@ducter/protocol/src/untrusted.ts";
 import { copiesBack, madeHere } from "./copy-tidy.ts";
 import { checkEvidence } from "./evidence.ts";
 import type { FolderStore } from "./folder.ts";
@@ -64,9 +65,9 @@ export function createPlaceHost(o: PlaceHostOptions): PlaceHost {
       if (!/^[A-Za-z0-9_-]+$/.test(taskId)) return { ok: false, message: "That isn't a task of this computer's: nothing was pushed." };
       return pushFromClone(at, { scratch: join(dataDir, "scratch", taskId), ...(pr ? { pr: {} } : {}), ...(to ? { to } : {}), ...gh, ...limit() });
     },
-    // D1272: from the clone the question named when the task has no such branch of its own.
+    // D1277: from the clone the question named when the task has no such branch of its own.
     pushTarget: (taskId, place, at) => {
-      if (place.kind === "repo" && place.branch && (!at || at.branch === place.branch)) return pushTarget(place.worktree && existsSync(place.worktree) ? place.worktree : expandHome(place.repoPath));
+      if (place.kind === "repo" && place.branch && (!at || ownBranchAt(place, at))) return pushTarget(place.worktree && existsSync(place.worktree) ? place.worktree : expandHome(place.repoPath));
       return at && /^[A-Za-z0-9_-]+$/.test(taskId) ? cloneTarget(at, join(dataDir, "scratch", taskId)) : Promise.resolve(undefined);
     },
     remoteBranch: (place, branch) => remoteBranchAt(place, branch),

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
 import { TURN_CAUSES } from "@ducter/protocol/src/turn-door.ts";
 import { startCore } from "../src/core.ts";
-import { mayBeTheirs } from "../src/said-since.ts";
+import { actOf, mayBeTheirs } from "../src/said-since.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -51,7 +51,9 @@ function asks(core: Core, taskId: string, extra: object = {}): Bodies["decision"
 }
 const line = (taskId: string, b: Partial<Bodies["task_event"]>) => ({ stream: `task:${taskId}`, origin: "task" as const, kind: "task_event" as const, body: { taskId, role: "user" as const, text: "Wait with that.", ...b } as Bodies["task_event"] });
 
-/** Every door their words come by, as each writes the Log. */
+const noted = (taskId: string, raw: object) => ({ stream: `task:${taskId}`, origin: "task" as const, kind: "task_event" as const, body: { taskId, role: "system" as const, from: "runner" as const, raw } as Bodies["task_event"] });
+
+/** Every door their words and acts come by, as each writes the Log. */
 const DOORS: Record<string, (core: Core, taskId: string) => void> = {
   "typed in the task": (c, t) => c.log.append(line(t, { from: "user", raw: { delivered: "steered", cause: "person" } })),
   "passed on by the partner": (c, t) => c.log.append(line(t, { from: "partner", conversation: true, raw: { delivered: "steered", cause: "partner" } })),
@@ -62,6 +64,11 @@ const DOORS: Record<string, (core: Core, taskId: string) => void> = {
   "an answer to another of its questions": (c, t) => c.decisions.decide(asks(c, t, { id: "q2", step: undefined, text: "Which colour?" })!.decisionId, "reply", "Blue, and wait."),
   "Not now on another of its cards": (c, t) => c.decisions.decide(asks(c, t, { id: "q2", step: undefined, text: "Go on with the rest?" })!.decisionId, "hold"),
   "a change to what was agreed": (c, t) => c.log.append({ stream: `task:${t}`, origin: "user", kind: "agreed", body: { taskId: t, id: "a1", text: "Wait" } } as never),
+  "a Stop, gone on from since": (c, t) => [true, false].forEach((stands) => c.log.append(noted(t, { stands }))),
+  "ending it, taken up again since": (c, t) => c.log.append(noted(t, { endedByPerson: true })),
+  "a move to another computer and back": (c, t) => (open(c, t, { kind: "none", device: "w2" }), open(c, t)),
+  "a button nobody has built yet": (c, t) => c.log.append({ ...noted(t, { did: "task_shake" }), origin: "user" }),
+  "somebody else's words handed to it": (c, t) => c.log.append(line(t, { from: "ducter", raw: { delivered: "steered", cause: "handover" } })),
   "a door nobody has built yet": (c, t) => c.log.append(line(t, { from: "ducter", raw: { delivered: "steered", cause: "shouted" } })),
 };
 for (const [door, says] of Object.entries(DOORS))

@@ -412,6 +412,13 @@ Nowledge Mem, and answers in the place a message came from. If nothing came alth
 says it sent something, it didn't reach your partner: have your agent look your partner up again
 by its name and send it again.
 
+### What if Nowledge Mem is down when my partner writes to another agent?
+
+The message is kept and goes by itself once Nowledge Mem is back; until then it shows as **Written, not
+delivered yet**. One that waited more than a day is looked at again first, since it may be out of date.
+Changed your mind? Say so, or press **Take back** beside it in Settings › Agent messaging or in Done for you.
+If your partner can't tell whether a message you asked for arrived, it says so, and never sends the same one twice.
+
 ### Can a teammate's agent reach my partner?
 
 The first time a teammate's agent writes to your partner, you see one card: who wants to reach

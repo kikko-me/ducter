@@ -67,7 +67,7 @@ export interface PlaceOps {
   push(place: Place, o?: { open?: boolean; to?: string }): Promise<ActionResult>;
   /** D939: push (and with `pr`, open a draft PR for) the task's own clone in its scratch folder on that computer (clone-push.ts). */
   clonePush(taskId: string, at: CloneAt, pr: boolean, to?: string): Promise<ActionResult>;
-  /** D1272: the repository a push of the task's branch, or of the clone its question named, would go to now; undefined: it can't tell (an older worker). */
+  /** D1277: the repository a push of the task's branch, or of the clone its question named, would go to now; undefined: it can't tell (an older worker). */
   pushTarget(taskId: string, place: Place, at?: CloneAt): Promise<string | undefined>;
   /** #371: the branch on origin, read on the computer a task moves to (integrate.ts remoteBranchAt); undefined: it can't tell (an older worker). */
   remoteBranch(place: Place, branch: string): Promise<{ sha?: string; none?: true; error?: string } | undefined>;

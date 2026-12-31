@@ -183,7 +183,7 @@ test("on a worker: the clonePush op checks and opens the PR there, from that com
   expect((await call({ taskId: "../t1", dir: "widget", branch: "release/1.2" })).ok).toBe(false);
 });
 
-test("D1272: held to the repository its first push went to, it goes there or nowhere", async () => {
+test("D1277: held to the repository its first push went to, it goes there or nowhere", async () => {
   expect(await pushFromClone({ dir: clone, branch: "release/1.2" }, { scratch, to: "acme/other" })).toMatchObject({ ok: false, elsewhere: true, message: "Ducter didn't push release/1.2: it would go to acme/widget now, not to acme/other. Nothing was pushed." });
   expect(onOrigin("refs/heads/release/1.2")).toBe("");
   expect(await pushFromClone({ dir: clone, branch: "release/1.2" }, { scratch, to: "acme/widget" })).toMatchObject({ ok: true, to: "acme/widget" });

@@ -1,5 +1,74 @@
 # Changelog
 
+## 0.1.372 - 2026-12-31
+
+<!-- whats-new
+zh: 你点头的推送，只会去卡片上写的仓库和分支
+en: A push you say Go to goes only where its card says
+-->
+
+**A push goes where its card says**
+
+- When a task asks to push, the card now says which repository and branch it goes to. Your Go is for exactly that. If the task's git settings point somewhere else by then, nothing is pushed and you are asked again.
+- Your Go ends as soon as you say or do anything else to the task: "wait", Stop, moving it to another computer. Before, a push that had failed could still go out after you typed "wait".
+- A task's push never goes to the repository's main branch, and is never the first one into an empty repository, which would make it the main branch: do that one yourself.
+
+## 0.1.371 - 2026-12-31
+
+<!-- whats-new
+zh: 聊得再多，你的伙伴也不用动不动就从头再来
+en: On a home with a lot of talk, your partner starts over less often
+-->
+
+**Your partner starts over less often**
+
+- On a home with a lot of talk, your partner starts over less often. What it reads at each new start had grown so large that little room was left for the conversation after it. That room now grows with the start, up to a limit.
+- If you set that limit yourself, yours is still the one that counts.
+
+## 0.1.370 - 2026-12-31
+
+<!-- whats-new
+zh: 用得越久，更新后重新启动也不该越来越慢
+en: Restarting shouldn't get slower the longer you use Ducter
+-->
+
+**A shorter wait when Ducter restarts**
+
+- If you had used Ducter for weeks and kept Autos on, every update made you wait while it went through all the work those Autos had ever done, and nothing answered meanwhile. It now answers first and catches up on them after.
+- The first start after this update gains only part of this. Ducter then notes a few things down in the background, and the next start is quicker again.
+
+## 0.1.369 - 2026-12-31
+
+<!-- whats-new
+zh: Nowledge Mem 出问题时，给别的 agent 的消息先留着，好了自动送
+en: Messages to your other agents wait out Nowledge Mem's trouble, then go
+-->
+
+**A message to another agent is no longer lost when Nowledge Mem has trouble**
+
+- It is kept, and goes by itself once Nowledge Mem is back. You don't have to say it again, and what a task owes the agent that asked for it is kept the same way.
+- Until then it says **Written, not delivered yet**, in Agent messaging and in Done for you. **Take back** stops it, or tell your partner.
+- It says it was sent only when Nowledge Mem confirms it. When nobody can tell, it says **Not confirmed**, isn't counted as sent, and is never sent a second time by itself.
+- A card asking to send words more than a day old says when they were written.
+- Done for you names your agents the way Agent messaging does: "your Claude Code (terminal)", no longer "another agent".
+
+## 0.1.368 - 2026-12-31
+
+<!-- whats-new
+zh: 它先说的那句话，马上就能看到，不用等整件事做完
+en: See the first thing your partner says while it's still working
+-->
+
+**The first line comes while it works**
+
+- When your partner says what it's about to do and then goes and does it, you now see that line right away, where it said Thinking…. It makes way for the answer when that is ready. On the web, your phone and the Mac.
+- Only a short first line shows this way. It isn't a message, and it isn't kept.
+
+**The line under its name**
+
+- While your partner is answering you, it says Replying to you, no longer "Nothing on hand. Say anything."
+- On a narrow phone, the words there end before the search button instead of running under it.
+
 ## 0.1.367 - 2026-12-31
 
 <!-- whats-new

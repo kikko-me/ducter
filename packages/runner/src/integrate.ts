@@ -511,7 +511,7 @@ export interface PrOptions {
    */
   commit?: string;
   without?: boolean;
-  /** D1272: only to this repository. */
+  /** D1277: only to this repository. */
   to?: string;
 }
 

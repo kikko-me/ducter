@@ -580,7 +580,7 @@ func recentHandoffs(ch []*store.Entry, limit int, outOps ...map[string]*store.En
 		} else {
 			switch p.State {
 			case "", "sent", "followed":
-			case "sending", "unknown", "unconfirmed", "failed":
+			case "waiting", "sending", "unknown", "unconfirmed", "failed":
 				state = p.State
 			default:
 				continue

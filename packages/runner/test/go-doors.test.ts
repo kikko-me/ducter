@@ -1,4 +1,4 @@
-// D1272 with the real core, the real runner, real git and an agent that only listens: a Go on a push covers the later
+// D1277 with the real core, the real runner, real git and an agent that only listens: a Go on a push covers the later
 // ones to the repository its card named, until words come in by any of the runner's own doors. Nobody's words here.
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";

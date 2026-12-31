@@ -74,6 +74,11 @@ every removed line is in Details, On hand or the task.
 
 ## While it's busy: the waiting line
 
+**The partner's own first line (D1274).** When it writes a line and then goes on working, that line
+is held until its message is ready. Held 0.3 s or more, it stands in the waiting line in place of
+the step's words (我去看看 #402 的新留言。), and goes when the message comes. It is a passing sight,
+never a message: only a turn's first line, one plain line of up to 120 characters.
+
 While the user waits on a reply, the partner's own place in the conversation shows the clay
 partner acting out the step it is on (D425) and one plain line, updated in place and gone when
 the reply lands. It shows the moment the message is sent (the client's own state, 0 ms; web

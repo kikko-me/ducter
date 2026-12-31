@@ -36,6 +36,7 @@ import { reportMayWake } from "@ducter/protocol/src/report-wake.ts";
 import { outwardOf } from "@ducter/protocol/src/outward.ts";
 import { migrateKeys, readKeys, scrubKeysFromEnv } from "@ducter/protocol/src/keys.ts";
 import { HeldClock, realClock, type Clock } from "./clock.ts";
+import { targetOf, type Target } from "./go-stands.ts";
 import { createDecisions, forwardFrom, plainAsk, prNumbersIn, readyOnGo, type Decisions } from "./decisions.ts";
 import { createStandIn } from "./stand-in.ts";
 import { createStandInAgent } from "./stand-in-agent.ts";
@@ -226,7 +227,7 @@ import { briefOf, createTaskSources, placeForRepo, type TaskSources, type TaskSo
 import { dayKey } from "./proactive/detect.ts";
 import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
-import { cantRun, helpsAnother, hold, incomingStand, madePartners, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
+import { cantRun, helpsAnother, hold, incomingStand, lettersBefore, madePartners, markLetter, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
 import { createMoveDoor, type MoveDoor } from "./move-door.ts";
 import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
 import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
@@ -861,6 +862,7 @@ export function triggersPartner(e: LogEvent, decisionFor?: (id: string) => Bodie
   // D1182: an Auto whose rounds stay at one place: the partner looks into it before the person hears anything.
   if (e.kind === "keep_stuck") return true;
   if (e.kind === "keep_words_failed") return true; // D1221
+  if (e.kind === "letter_old") return true; // D1265
   // D1214: a task told twice what comes next, with nothing moved.
   if (e.kind === "next_step") return !!(e.body as Bodies["next_step"]).stuck;
   if (e.kind === "task_talk") return !!(e.body as Bodies["task_talk"]).stuck; // D1225
@@ -950,6 +952,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
   const log = openLog({ path: join(dataDir, "ducter.db"), persona: persona.id, clock, starting: true });
+  const lettersUpTo = lettersBefore(dataDir, log.head(), ({ opId, seq }) => log.read({ fromSeq: seq, limit: 1 }).some((e) => e.seq === seq && (e.body as { opId?: string }).opId === opId)); // D1265: before anything new is written
   // D591: every one of Ducter's own looks (judges, second looks, reads, Keep checks) says what it used.
   const lookUsed: LookUsed = (u) => void log.append({ stream: "looks", origin: "system", kind: "look_used", body: u });
   const tasks = createRegistry(log, clock, () => settings.get().quiet?.tz ?? opts.work?.defaultZone);
@@ -1029,7 +1032,11 @@ export function startCore(opts: CoreOptions = {}): Core {
   let alwaysRef: Always | undefined; // D601: set below, once the standing store and the tasks' owners are
   // D780, D939, D1065: a step Ducter takes for a task through its own git and gh, read back.
   // by: taken with no tap, on what they said before (D1222): its record and its task say so, and it stops when that no longer holds.
-  const takeStep = async (taskId: string, step: import("@ducter/protocol/src/untrusted.ts").GatedStep, at: { dir: string; branch: string } | undefined, words: string, by?: { quote?: string; still: () => boolean }, to?: string): Promise<{ ok: boolean; text: string; ref?: string; elsewhere?: true }> => {
+  const takeStep = async (taskId: string, step: import("@ducter/protocol/src/untrusted.ts").GatedStep, target: Target, words: string, still: () => boolean, by?: { quote?: string }): Promise<{ ok: boolean; text: string; ref?: string; over?: true }> => {
+    const { at, to } = target;
+    // Right before each try: what the person did meanwhile counts for the next one.
+    const ended = { ok: false, over: true as const, text: by ? "Nothing more was tried: the user said or changed something meanwhile." : `Nothing more goes out on that Go: the user did something to this task since they gave it. If the step is still right, ask with step ${step} again and they decide.` };
+    if (!still()) return ended;
     const on = by ? "with no tap, inside work the user handed over" : "on the user's Go";
     // D1065, D1118: ready for review: the open PRs of the task's own that the card named, by Ducter's gh, read back from GitHub.
     if (step === "pr_ready") {
@@ -1049,25 +1056,24 @@ export function startCore(opts: CoreOptions = {}): Core {
     }
     if (!runner?.pushBranch || !runner.openPr) return { ok: false, text: "Ducter couldn't push from here right now: nothing went out. Say so in your report." };
     const rn = runner as Required<Pick<Runner, "pushBranch" | "openPr">>;
-    // A PR on the Go always goes through openPr when the task has its own branch (whatever clone its
-    // question also named); only a task with no branch of Ducter's pushes and opens it from its clone.
     const place = tasks.get(taskId)?.place;
     const own = place?.kind === "repo" && !!place.branch;
     type Way = { what: string; run: () => Promise<{ ok: boolean; message: string; ref?: string; sha?: string; elsewhere?: true }> };
-    // D1272: a Go is for the branch its card named: the task's own one only when it is that one.
-    const branchWay: Way | undefined = (own && (!at || at.branch === place.branch)) || !at ? (step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false, ...(to ? { to } : {}) }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId, undefined, to) }) : undefined;
-    const cloneWay: Way | undefined = at ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }, to) } : undefined;
+    if (own && !at && target.branch !== place.branch) return { ok: false, over: true, text: `This task's branch is ${place.branch} now, not ${target.branch ?? "the one"} the user's Go was for: nothing was pushed. Ask with step ${step} again.` };
+    // D1277: one way, the target of the card: the clone the question named, or the task's own branch. Never the other in its place.
+    const way: Way = at
+      ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }, to) }
+      : step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false, ...(to ? { to } : {}) }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId, undefined, to) };
     // D973: done only with what came back (the PR's link, the commit the remote holds).
     const back = (r: { ok: boolean; ref?: string; sha?: string }) => (r.ok ? (step === "pr_open" ? prLink(r.ref) : readBack(r.sha)) : undefined);
-    // The ladder before anyone is asked again (self-repair.md, D473): the way once more (an open PR
-    // for the head is found, a branch already there isn't pushed twice), then the other way.
-    const ladder = [branchWay, branchWay, cloneWay].filter((w): w is Way => !!w);
+    // Before anyone is asked again (self-repair.md, D473): the same once more (an open PR for the head is found, a
+    // branch already there isn't pushed twice).
     const tried: { what: string; said: string }[] = [];
-    for (const way of ladder) {
-      if (by && !by.still()) return { ok: false, text: "Nothing more was tried: the user said or changed something meanwhile." };
+    for (let n = 0; n < 2; n++) {
+      if (!still()) return ended;
       const r = await way.run().catch((err: Error) => ({ ok: false, message: err.message }) as Awaited<ReturnType<Way["run"]>>);
-      // D1272: the Go was for the repository the first push went to.
-      if (r.elsewhere) return { ok: false, elsewhere: true, text: `${r.message} The user's Go was for the repository on its card, so it doesn't cover this. If it is meant to go there, ask with step ${step} again, naming the repository in the question.` };
+      // The Go was for the repository on its card.
+      if (r.elsewhere) return { ok: false, over: true, text: `${r.message} The user's Go was for the repository on its card, so it doesn't cover this. If it is meant to go there, ask with step ${step} again, naming the repository in the question.` };
       const got = back(r);
       if (got) {
         if (step === "pr_open") log.append({ stream: "channel", origin: "system", kind: "job_status", body: { jobId: `pr_${taskId}`, taskId, state: "done", text: `Ducter opened this task's draft PR ${on}: ${got}`, act: "open_pr", ref: got, ...(by ? { by: "rule" as const, ...(by.quote ? { said: by.quote } : {}) } : {}) } });
@@ -1103,7 +1109,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D780: a task that started from untrusted content: on the person's own Go, Ducter pushes its
     // branch (and opens a draft PR) through its own git, never the task's gated environment.
     // D939 (research/304 row 6): from the task's own clone in its scratch folder, when its question named one.
-    takeStep: (taskId, step, at, words, to) => takeStep(taskId, step, at, words, undefined, to),
+    takeStep: (taskId, step, target, words, still) => takeStep(taskId, step, target, words, still),
     // D939 (H): an Auto's run (a bound channel's item) hears that a card's answer never narrows its file.
     autoRun: (taskId) => !!channelDoorRef?.taskOf(taskId),
     onDecision: async (taskId, text, r) => {
@@ -3063,6 +3069,12 @@ export function startCore(opts: CoreOptions = {}): Core {
     const b = askRead ? (log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as Bodies["ask_read"]).id === askRead)?.body as Bodies["ask_read"] | undefined) : undefined;
     return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
   }, goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
+  // Each partner's own letters: a second partner never takes the first one's place.
+  const letterPorts = new Map<string, NonNullable<CoreApi["letters"]>>();
+  api.setLetters = (p, persona = DEFAULT_PARTNER) => void letterPorts.set(persona, p);
+  api.letters = { takeBack: (id) => [...letterPorts.values()].some((p) => p.takeBack(id)) };
+  api.letterGoing = (opId, seq) => markLetter(dataDir, { opId, seq });
+  api.lettersBefore = () => lettersUpTo; // D1265
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's
   api.taskAgentCheck = taskAgentCheck; // D763 phase 2: partner tools name installed & consented ACP agents
@@ -3503,7 +3515,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     marked: (id) => tasks.get(id)?.untrusted?.from ?? [],
     branchOf: branchOfTask,
     canWrite,
-    step: (id, step, at, words, by) => takeStep(id, step, at, words, by),
+    step: (id, step, q, words, by) => takeStep(id, step, targetOf(q, tasks.get(id)?.place), words, by.still, by.quote ? { quote: by.quote } : {}),
     pr: async (pr) => runner?.readPr?.(pr),
     ready: async (id, pr, head) => (await runner?.markReady?.(id, pr, head)) ?? { ok: false, message: "no runner" },
     readyJudge: () => readyJudgeAsk,
