@@ -372,6 +372,8 @@ interface TurnState {
   subject?: string;
   /** D462, D490: the pending line waited across a call that does something: a line written after the call says it instead. */
   heldAcross?: boolean;
+  /** D1274: this turn has written its first line: only that one is shown while it is held. */
+  heldLine?: boolean;
   /** D490: a line this turn carried the partner's [[later]] mark (it promised to come back), and its words. */
   later?: string;
   /** D490: something this turn will bring the partner back (a task opened or sent to, a wait, a routine, a card). */
@@ -392,6 +394,10 @@ interface TurnState {
  * preamble, said by the line written after the call. Tool names, never the words.
  */
 const SHOWS_ITSELF_RE = /(^|__)(ask|routine_propose)$/;
+/** D1274: a held line longer than this is an answer, not a word before the work. */
+const SAYING_MAX = 120;
+/** D1274: and one gone sooner than this never showed. */
+const SAYING_AFTER_MS = 300;
 /** D490: calls after which something brings the partner back to the person by itself (what keeps a [[later]]). */
 /**
  * D1224: Ducter's own tools that only look something up and show the person nothing: a turn that stopped
@@ -2424,7 +2430,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // ---------- what the user sees while waiting (D104) ----------
   // Only a turn the user is waiting on (it answers their message) shows; each tool call becomes a
   // plain step; the tool's name never leaves this process.
-  let shown: { since: string; step: ActivityStep; about?: string; source?: AliveSource } | null = null;
+  let shown: { since: string; step: ActivityStep; about?: string; source?: AliveSource; saying?: string } | null = null;
   /** D380: quick web looks out now, by id: when each started, its question (D425), and the promise the eval and tests wait on. */
   const looks = new Map<string, { since: string; question: string; done: Promise<void> }>();
   function endWaiting() {
@@ -2449,8 +2455,25 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (same && (!obj.about || obj.about === shown.about) && (!obj.source || obj.source === shown.source)) return;
     const about = obj.about ?? (same ? shown.about : undefined);
     const source = obj.source ?? (same ? shown.source : undefined);
-    shown = { since: shown.since, step, ...(about ? { about } : {}), ...(source ? { source } : {}) };
-    core.activity?.set({ step, since: shown.since, stepSince: new Date(now()).toISOString(), ...(about ? { about } : {}), ...(source ? { source } : {}) });
+    shown = { since: shown.since, step, ...(about ? { about } : {}), ...(source ? { source } : {}), ...(shown.saying ? { saying: shown.saying } : {}) };
+    core.activity?.set({ ...shown, stepSince: new Date(now()).toISOString() });
+  };
+  /**
+   * D1274: the turn's first line, shown in the waiting row while it is held (a task_send may take it as its ack, the
+   * line after the call may say it instead). One short line of plain words; an answer comes as its message at once.
+   */
+  const showSaying = (t: TurnState, text: string) => {
+    const first = !t.heldLine;
+    t.heldLine = true;
+    if (!shown || !first || t.quiet || t.internal || t.owes || t.acked || t.saidLines?.size) return;
+    const line = text.trim();
+    if (!line || line.length > SAYING_MAX || /\n|```|^[#>|*-]|\]\(|https?:/.test(line)) return;
+    // An answer ends its turn at once: only a line that is really held is worth showing.
+    setTimeout(() => {
+      if (!shown || turn !== t || t.acked || t.saidLines?.size) return;
+      shown = { ...shown, saying: line };
+      core.activity?.set({ ...shown, stepSince: new Date(now()).toISOString() });
+    }, SAYING_AFTER_MS).unref?.();
   };
 
   /** D1247: whoever waits sees that its agent is still being started: thinking, about that agent (an older client says only that it thinks). */
@@ -2572,6 +2595,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       turn.pending = words;
       turn.pendingMark = mark;
       turn.pendingList = list;
+      showSaying(turn, words);
       return;
     }
     if (ev.tool) {
