@@ -569,22 +569,21 @@ export function registerTaskTools(core: CoreApi, opts: TaskToolOptions = {}): vo
           docAgain = { words: dc.again, found: dc.againFound ?? dc.again };
         }
       }
-      // D1277: a push or a PR asked for: its card, and the Go on it, are for the branch and the repository Ducter reads now.
-      // Nobody is asked for a push that would go nowhere: the task hears why instead.
-      if (opts.pushTarget)
+      // D1277: a marked task asks for a push or a PR: its card, and the Go on it, are for the branch and the repository
+      // Ducter reads now. Nobody is asked for a push that would go nowhere: the task hears why instead. Any other task's
+      // question is asked as it is, and no repository is looked at for it.
+      if (opts.pushTarget && core.tasks.get(ctx.taskId)?.untrusted)
         for (const q of body.questions)
           if (q.step === "branch_push" || q.step === "pr_open") {
             const goes = await inTime(opts.pushTarget(ctx.taskId, q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined), 12_000);
-            if (goes?.own) delete q.repoDir;
-            else if (goes?.dir) q.repoDir = goes.dir;
-            if (core.tasks.get(ctx.taskId)?.untrusted) {
-              const not = (why: string) => `Not sent yet, so the user has not been asked: ${why}. If you can put that right, do, and ask again; if not, report blocked and say this. Never push it yourself.`;
-              if (!goes) return not("Ducter couldn't read where this would go (the computer it runs on didn't answer, or runs an older Ducter)");
-              if (!goes.to) return not(goes.why ?? "Ducter can't tell where this would go");
-              if (goes.empty && q.step === "pr_open") return not(`${goes.to} is empty, so there is no branch a pull request could go into. Ask with step branch_push instead: the user is told that this branch becomes its first one`);
-            }
-            if (goes?.to) q.to = goes.to;
-            if (goes?.empty) q.empty = true;
+            const not = (why: string) => `Not sent yet, so the user has not been asked: ${why}. If you can put that right, do, and ask again; if not, report blocked and say this. Never push it yourself.`;
+            if (!goes) return not("Ducter couldn't read where this would go (the computer it runs on didn't answer)");
+            if (!goes.to) return not(goes.why ?? "Ducter can't tell where this would go");
+            if (goes.first && q.step === "pr_open") return not(`${goes.first === "empty" ? `${goes.to} is empty` : `${goes.to} names a main branch that isn't there`}, so there is no branch a pull request could go into. Ask with step branch_push instead: the user is told what that makes of this branch`);
+            if (goes.own) delete q.repoDir;
+            else if (goes.dir) q.repoDir = goes.dir;
+            q.to = goes.to;
+            if (goes.first) q.first = goes.first;
           }
       // The mechanical check of done? -> done; a check that can't finish in time leaves refs unchecked.
       // D1221: an Auto's new text is marked with what it was when handed in, whatever the state.

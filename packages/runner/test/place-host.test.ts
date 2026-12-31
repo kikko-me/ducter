@@ -955,8 +955,11 @@ test("a session a restarted home can't take up is gone only once its computer sa
 test("a look at an older or silent computer says it can't tell; a browser there says to update it", async () => {
   for (const err of [new Error("unknown op x"), new UnansweredError("no answer")]) {
     const o = failing(() => err);
-    expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.pushTarget("t1", REPO), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(11).fill(undefined));
+    expect(await Promise.all([o.changes(REPO), o.copyFacts(REPO), o.copiesTidy({ busy: [], plan: true }), o.scratchSizes(0), o.scratchTidy("t1"), o.branchRules(REPO), o.evidence(REPO, "/w", []), o.remoteBranch(REPO, "b"), o.harness.models!("codex"), o.folder.changes("t1")])).toEqual(Array(10).fill(undefined));
   }
+  // Where a push goes: the task is told which computer to update, and only when that is why.
+  expect((await failing(() => new Error("unknown op pushTarget")).pushTarget("t1", REPO))?.why).toContain("Ducter on vps-2 has to be updated first");
+  expect(await failing(() => new UnansweredError("no answer")).pushTarget("t1", REPO)).toBeUndefined();
   const old = failing(() => new Error("unknown op browser"));
   const no = await old.browser({ place: { kind: "browser" }, taskId: "t1", dataDir: "/d" } as never).catch((e: Error) => e.message);
   expect(startProblem(String(no)).why).toBe("old");

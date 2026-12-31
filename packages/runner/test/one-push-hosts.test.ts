@@ -192,24 +192,24 @@ test("the first branch of an empty repository goes only when they were told so, 
   const main = refs(bare)["refs/heads/main"]!;
   // It has something in it: a Go to its first branch isn't for this.
   expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare });
-  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false, elsewhere: true });
+  expect(await pushForMove(p, { to: bare, first: "empty" })).toMatchObject({ ok: false, elsewhere: true });
   sh(bare, "update-ref", "-d", "refs/heads/main");
-  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare, empty: true });
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare, first: "empty" });
   expect(await pushForMove(p, { to: bare })).toMatchObject({ ok: false, elsewhere: true });
   expect(refs(bare)).toEqual({});
   // No branch its HEAD names, but not empty: what goes would be taken for its own.
   sh(p.repoPath, "push", "-q", bare, "main:refs/heads/other");
-  expect((await pushTarget(p.worktree!, p.branch!)).to).toBeUndefined();
-  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false });
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare, first: "unsure" });
+  expect(await pushForMove(p, { to: bare, first: "empty" })).toMatchObject({ ok: false });
   expect(refs(bare)).toEqual({ "refs/heads/other": main });
   sh(bare, "update-ref", "-d", "refs/heads/other");
-  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: true, to: bare });
+  expect(await pushForMove(p, { to: bare, first: "empty" })).toMatchObject({ ok: true, to: bare });
   expect(refs(bare)).toEqual({ [FIX]: sh(p.worktree!, "rev-parse", "HEAD") });
   // The try before went, and only its reading back failed.
   sh(bare, "symbolic-ref", "HEAD", FIX);
-  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: true });
+  expect(await pushForMove(p, { to: bare, first: "empty" })).toMatchObject({ ok: true });
   commit(p, "b.txt");
-  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false, elsewhere: true });
+  expect(await pushForMove(p, { to: bare, first: "empty" })).toMatchObject({ ok: false, elsewhere: true });
 });
 
 test("something put there while the hook ran: it isn't the first any more, and nothing goes", async () => {
@@ -217,7 +217,7 @@ test("something put there while the hook ran: it isn't the first any more, and n
   const main = refs(bare)["refs/heads/main"]!;
   sh(bare, "update-ref", "-d", "refs/heads/main");
   hook(p, `unset GIT_DIR\ngit -C ${p.repoPath} push -q --no-verify ${bare} main`);
-  expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false, elsewhere: true });
+  expect(await pushForMove(p, { to: bare, first: "empty" })).toMatchObject({ ok: false, elsewhere: true });
   expect(refs(bare)).toEqual({ "refs/heads/main": main });
 });
 
@@ -338,13 +338,71 @@ test("a company's https host whose certificate only the repository's own setting
   expect(await pushForMove(p)).toMatchObject({ ok: true });
 }, 40_000);
 
-test("a repository whose own branch isn't among those it has: not called empty, and nothing goes", async () => {
+test("a repository whose own branch can't be told: a Go that was told so sends it, and no other", async () => {
   const { p, bare } = place();
   sh(bare, "symbolic-ref", "HEAD", "refs/heads/master");
-  const r = await pushForMove(p, { to: bare, first: true });
-  expect(r.ok).toBe(false);
-  expect(r.message).toContain("the one it names as its own isn't among them");
-  expect((await pushTarget(p.worktree!, p.branch!)).why).toContain("isn't among them");
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare, first: "unsure" });
+  for (const first of [undefined, "empty"] as const) expect(await pushForMove(p, { to: bare, ...(first ? { first } : {}) })).toMatchObject({ ok: false, elsewhere: true });
+  expect(refs(bare)[FIX]).toBeUndefined();
+  expect(await pushForMove(p, { to: bare, first: "unsure" })).toMatchObject({ ok: true });
+  expect(refs(bare)[FIX]).toBeDefined();
+  // It has one by the next push: that Go was for something else.
+  commit(p, "b.txt");
+  sh(bare, "symbolic-ref", "HEAD", "refs/heads/main");
+  expect(await pushForMove(p, { to: bare, first: "unsure" })).toMatchObject({ ok: false, elsewhere: true });
+});
+
+// git 2.54 and later run these with `git push`; an older one has none, and its `git hook` says nothing of `list`.
+const KNOWS = ((r) => `${r.stdout}${r.stderr}`)(Bun.spawnSync(["git", "hook", "-h"], { stdout: "pipe", stderr: "pipe" })).includes("hook list");
+test.if(KNOWS)("a pre-push check kept in git's settings runs with the file's, and can say no", async () => {
+  const { p, bare } = place();
+  hook(p, `echo file >> ${dir}/ran`);
+  sh(p.repoPath, "config", "hook.lint.event", "pre-push");
+  sh(p.repoPath, "config", "hook.lint.command", `cat >> ${dir}/ran; false`);
+  expect(await pushForMove(p)).toMatchObject({ ok: false });
+  expect(refs(bare)[FIX]).toBeUndefined();
+  sh(p.repoPath, "config", "hook.lint.command", `cat >> ${dir}/ran; true`);
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  const ran = readFileSync(join(dir, "ran"), "utf8");
+  expect([ran.includes("file"), ran.includes(FIX)]).toEqual([true, true]);
+});
+
+test("a git without `git hook run`: the file still runs", async () => {
+  const { p, bare } = place();
+  const git = Bun.which("git")!;
+  mkdirSync(join(dir, "old"));
+  writeFileSync(join(dir, "old/git"), `#!/bin/sh\nfor a; do [ "$a" = hook ] && { echo "git: 'hook' is not a git command" >&2; exit 1; }; done\nexec ${git} "$@"\n`);
+  chmodSync(join(dir, "old/git"), 0o755);
+  env("PATH", `${join(dir, "old")}:${process.env.PATH}`);
+  hook(p, "exit 1");
+  expect(await pushForMove(p)).toMatchObject({ ok: false });
+  hook(p, `cat > ${dir}/ran`);
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  expect(readFileSync(join(dir, "ran"), "utf8")).toContain(FIX);
+  expect(refs(bare)[FIX]).toBeDefined();
+});
+
+test("a branch already there, in a repository that names a missing one as its own: later commits go the ordinary way", async () => {
+  const { p, bare } = place();
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  sh(bare, "symbolic-ref", "HEAD", "refs/heads/master");
+  commit(p, "b.txt");
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare });
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+});
+
+test("a move the person made: their branch goes into an empty repository, and into one whose own can't be told, as with git push", async () => {
+  const { p, bare } = place();
+  sh(bare, "symbolic-ref", "HEAD", "refs/heads/master");
+  expect(await pushForMove(p, { first: "any" })).toMatchObject({ ok: true });
+  for (const ref of Object.keys(refs(bare))) sh(bare, "update-ref", "-d", ref);
+  commit(p, "b.txt");
+  expect(await pushForMove(p)).toMatchObject({ ok: false, elsewhere: true });
+  expect(await pushForMove(p, { first: "any" })).toMatchObject({ ok: true });
+  // Never its own branch, whoever moves it.
+  sh(bare, "symbolic-ref", "HEAD", FIX);
+  commit(p, "c.txt");
+  expect(await pushForMove(p, { first: "any" })).toMatchObject({ ok: false });
 });
 
 test("no git that reads the place's settings speaks to a server: only the hook runs there", async () => {

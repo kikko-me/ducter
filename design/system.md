@@ -523,10 +523,11 @@ the containment is that the way out needs the person.
   address from an empty repository of Ducter's that borrows the objects and holds only the settings
   for signing in. No setting of the place chooses a branch, a refspec, a tag or force. Never the base
   or the repository's own branch. The first branch of an empty repository becomes its own, so it goes
-  only on a Go whose card said the repository is empty, and only while it still is; a pull request
+  only on a Go whose card said the repository is empty, and only while it still is; the same where
+  Ducter can't tell which branch is its own (it names one that isn't there); a pull request
   into one is not asked for at all. The place's pre-push hook runs first, started by Ducter with the
-  words git gives one, as the person and without Ducter's keys (a hook kept in git's settings, not
-  in a file, isn't run). Who answers for the host is not the place's to say either: how a
+  words git gives one, as the person and without Ducter's keys (`git hook run`, so one kept in
+  git's settings runs too where git has those). Who answers for the host is not the place's to say either: how a
   certificate is checked, and the proxy when it is http, come from the person's own settings; a certificate named only by the place is refused, with the
   line that puts it in their own.
 - **A Go is for one target, and ends with anything the person does (D1277, `go-stands.ts`).** The

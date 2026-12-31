@@ -1034,7 +1034,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // by: taken with no tap, on what they said before (D1222): its record and its task say so, and it stops when that no longer holds.
   const takeStep = async (taskId: string, step: import("@ducter/protocol/src/untrusted.ts").GatedStep, target: Target, words: string, still: () => boolean, by?: { quote?: string }): Promise<{ ok: boolean; text: string; ref?: string; over?: true }> => {
     const { at, to } = target;
-    const first = !!to && !!target.empty;
+    const first = to ? target.first : undefined;
     // Right before each try: what the person did meanwhile counts for the next one.
     const ended = { ok: false, over: true as const, text: by ? "Nothing more was tried: the user said or changed something meanwhile." : `Nothing more goes out on that Go: the user did something to this task since they gave it. If the step is still right, ask with step ${step} again and they decide.` };
     if (!still()) return ended;

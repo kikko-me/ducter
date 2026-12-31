@@ -40,7 +40,7 @@ const listens: HarnessPort = {
   },
 };
 
-async function boot(o: { empty?: boolean; /** Nothing asked yet. */ quiet?: boolean } = {}) {
+async function boot(o: { empty?: boolean; /** Nothing asked yet. */ quiet?: boolean; /** Not marked. */ plain?: boolean; reads?: () => void } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "ducter-go-doors-")));
   stops.push(() => rmSync(dir, { recursive: true, force: true }));
   const bare = join(dir, "origin.git");
@@ -54,10 +54,10 @@ async function boot(o: { empty?: boolean; /** Nothing asked yet. */ quiet?: bool
   const core = startCore({ dataDir: join(dir, "home"), port: 0, batchMs: 5, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true }], kind: async () => "desktop" } as never });
   core.setPartner({ onTrigger: () => {} });
   const runner = createRunner(core, { harness: listens, newId: () => "t1", archiveSweepMs: 0 });
-  registerTaskTools(core, { pushTarget: (id, at) => runner.pushTarget(id, at) });
+  registerTaskTools(core, { pushTarget: (id, at) => (o.reads?.(), runner.pushTarget(id, at)) });
   core.setRunner(runner);
   stops.push(async () => (await Bun.sleep(300), await runner.dispose(), await core.stop()));
-  await runner.openTask({ persona: "default", title: "Fix the widget", brief: "Fix it", place: { kind: "repo", device: "local", repoPath: repo }, harness: "claude-code", untrusted: { from: ["agent"] } } as never);
+  await runner.openTask({ persona: "default", title: "Fix the widget", brief: "Fix it", place: { kind: "repo", device: "local", repoPath: repo }, harness: "claude-code", ...(o.plain ? {} : { untrusted: { from: ["agent"] } }) } as never);
   await runner.whenStarted("t1");
   const place = () => core.tasks.get("t1")!.place as { worktree: string; branch: string };
   const cards = () => core.log.read({ stream: "channel", kinds: ["decision"], limit: 100 }).map((e) => e.body as Bodies["decision"]).filter((d) => d.taskId === "t1");
@@ -72,7 +72,7 @@ async function boot(o: { empty?: boolean; /** Nothing asked yet. */ quiet?: bool
     return sh(place().worktree, "rev-parse", "HEAD");
   };
   const place1 = () => ({ dir, wt: place().worktree, branch: place().branch });
-  if (o.empty || o.quiet) return { place: place1, core, runner, bare, repo, cards, there, asks, said: () => JSON.stringify(said) };
+  if (o.empty || o.quiet || o.plain) return { place: place1, core, runner, bare, repo, cards, there, asks, said: () => JSON.stringify(said) };
   const one = await asks(1);
   core.decisions.decide(cards()[0]!.decisionId, "go");
   await waitFor(() => there() === one, "the first push");
@@ -102,7 +102,7 @@ test("an empty repository: its card says this becomes the first branch, and a Go
   const t = await boot({ empty: true });
   const one = await t.asks(1);
   const card = t.cards()[0]!;
-  expect(card.untrusted).toMatchObject({ to: t.bare, empty: true });
+  expect(card.untrusted).toMatchObject({ to: t.bare, first: "empty" });
   expect(card.untrusted!.laterPushes).toBeUndefined();
   expect(card.question).toContain(`${t.bare} is empty: this branch becomes its first one.`);
   expect(t.there()).toBe("");
@@ -163,6 +163,16 @@ test("an origin that pushes to two places is nobody's to say Go to: the task hea
   sh(t.repo, "config", "--unset-all", "remote.origin.pushurl");
   await t.asks(2);
   expect(t.cards()).toHaveLength(1);
+}, 60_000);
+
+test("a task that isn't marked asks as it always did: no repository is looked at", async () => {
+  let looks = 0;
+  const t = await boot({ plain: true, reads: () => looks++ });
+  sh(t.repo, "remote", "set-url", "origin", join(t.bare, "..", "gone.git"));
+  await t.asks(1);
+  expect(looks).toBe(0);
+  expect(t.cards()).toHaveLength(1);
+  expect(t.cards()[0]!.question).not.toContain("Goes to");
 }, 60_000);
 
 test("a pull request into an empty repository is never asked of the person", async () => {
