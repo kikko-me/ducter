@@ -74,7 +74,7 @@ import { reportMayWake } from "../../protocol/src/report-wake.ts";
 import { diskLow, loadFull, roomFor } from "../../protocol/src/room.ts";
 import { inTables } from "../../protocol/src/said-in.ts";
 import type { DeviceResources } from "../../protocol/src/index.ts";
-import type { CoreApi, HarnessEvent, HarnessSession, Partner, Runner, SendImage, ToolHandler, TurnEnded, WebLookPort, WorkingMemoryView } from "../../protocol/src/internal.ts";
+import type { CoreApi, HarnessEvent, HarnessSession, OpenStep, Partner, Runner, SendImage, ToolHandler, TurnEnded, WebLookPort, WorkingMemoryView } from "../../protocol/src/internal.ts";
 import { createDid } from "../../core/src/did.ts";
 import { causeOf } from "../../core/src/cause.ts";
 import { cacheTtlMs, harnessAsksOneHour, resolveWindows, WINDOW_MAX, WINDOW_MIN } from "../../protocol/src/harness-facts.ts";
@@ -329,6 +329,10 @@ interface TurnState {
   sentAt?: number;
   /** D1261: when this turn was taken up, and the first thing its agent wrote or did. */
   begunAt?: number;
+  /** D1281: a session began with this turn: the steps so far, and what came from the agent since. */
+  began?: OpenStep[];
+  readAt?: number;
+  aliveAt?: number;
   firstAt?: number;
   /** D1261: the tools at work now, by name; since when one is; and the time with any, ms. */
   toolsOpen?: Set<string>;
@@ -2955,6 +2959,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D733: the first turn of a fresh session also logs the rebuild's size (the harness's own
     // context count: L0 + L1 + the seed), and `turn` carries the cache written too, so a cost
     // formula can be fitted offline.
+    if (turn?.began && !turn.firstAt) (ev.raw as { kind?: string } | undefined)?.kind === "user_echo" ? (turn.readAt ??= now()) : (turn.aliveAt ??= now());
     if (turn && !turn.firstAt && !ev.turnEnd && ((ev.role === "assistant" && ev.text) || ev.tool)) turn.firstAt = now();
     if (turn && ev.tool) {
       const open = (turn.toolsOpen ??= new Set());
@@ -2964,6 +2969,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       } else if (open.delete(ev.tool.name) && !open.size) turn.toolsMs = (turn.toolsMs ?? 0) + now() - turn.toolsSince!;
     }
     const took = ev.turnEnd && turn ? tookOf(turn) : undefined;
+    const began = ev.turnEnd && turn ? beganOf(turn) : undefined;
     if (took) console.log(`[partner] ${tookLine(took, harnessName(liveHarness ?? partnerRun().harness))}`);
     if (ev.turnEnd && ev.usage?.turn && (ev.usage.turn.input > 0 || ev.usage.turn.output > 0)) {
       const rebuildTokens = rebuildPending ? (ev.usage.contextTokens ?? contextTokens) : undefined;
@@ -2978,6 +2984,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         ...(liveModel ? { model: liveModel } : {}),
         turn: ev.usage.turn,
         ...(took ? { took } : {}),
+        ...(began ? { began } : {}),
         ...(rebuildTokens !== undefined && rebuildTokens > 0 ? { rebuildTokens } : {}),
         ...(ev.usage.contextTokens ? { contextTokens: ev.usage.contextTokens } : {}),
         ...(st ? { blocks: { time: st.time, ...st.sizes }, ...(st.held.length ? { blocksHeld: st.held } : {}) } : {}),
@@ -3288,31 +3295,44 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (closed) throw new StartLeftError();
     const run = partnerRun();
     const key = JSON.stringify(run);
-    const open = () => runner.harness.start({
-      harness: run.harness,
-      ...(run.model ? { model: run.model } : {}),
-      ...(run.effort ? { effort: run.effort } : {}),
-      cwd,
-      systemPrompt: buildSystemPrompt(core.persona), // built per start: identity may arrive after boot
-      mcp: [core.mcp.configFor("partner")],
-      permissionMode: "bypass",
-      // Never the user's own instructions, skills, plugins, hooks or MCP servers (live: zh
-      // replies, 20 s acks), on every harness by its own method (D85, runner/oar.ts).
-      isolateUserConfig: true,
-      // Principle 6: the partner reads and decides; writing and running belong to a task.
-      readOnly: true,
-      // D378: and no web tools of the harness's own: what the web says is a task's look-up, so no
-      // page reaches the one that holds the conversation, and a turn never waits on the network.
-      noWeb: true,
-      // Ducter's handful of tools load up front in an isolated session: the adapter sets each
-      // harness's switch for it (runner/oar.ts, harness-facts CLAUDE_SWITCHES).
-      // The harness's own compactor stays above the re-cut and never runs while idle, so the
-      // Log's digests, not the harness's summary, carry the long conversation (research/11 §7.3.7).
-      contextWindow,
-      harnessCompactAt,
-      ...(resumeSessionId ? { resumeSessionId } : {}),
-    });
-    const s = await startAgain(open, {
+    const open = async () => {
+      const door = core.mcp.partnerSession?.();
+      try {
+        const opened = await runner.harness.start({
+          harness: run.harness,
+          ...(run.model ? { model: run.model } : {}),
+          ...(run.effort ? { effort: run.effort } : {}),
+          cwd,
+          systemPrompt: buildSystemPrompt(core.persona), // built per start: identity may arrive after boot
+          mcp: [door?.config ?? core.mcp.configFor("partner")],
+          permissionMode: "bypass",
+          // Never the user's own instructions, skills, plugins, hooks or MCP servers (live: zh
+          // replies, 20 s acks), on every harness by its own method (D85, runner/oar.ts).
+          isolateUserConfig: true,
+          // Principle 6: the partner reads and decides; writing and running belong to a task.
+          readOnly: true,
+          // D378: and no web tools of the harness's own: what the web says is a task's look-up, so no
+          // page reaches the one that holds the conversation, and a turn never waits on the network.
+          noWeb: true,
+          // Ducter's handful of tools load up front in an isolated session: the adapter sets each
+          // harness's switch for it (runner/oar.ts, harness-facts CLAUDE_SWITCHES).
+          // The harness's own compactor stays above the re-cut and never runs while idle, so the
+          // Log's digests, not the harness's summary, carry the long conversation (research/11 §7.3.7).
+          contextWindow,
+          harnessCompactAt,
+          ...(resumeSessionId ? { resumeSessionId } : {}),
+        });
+        if (door) doors.set(opened, door.end);
+        return opened;
+      } catch (err) {
+        door?.end();
+        throw err;
+      }
+    };
+    // One transcript is never written by two: the same session goes on only when the old process is gone.
+    const before = resumeSessionId ? [...leaving].filter((o) => o.id === resumeSessionId) : [];
+    if (before.length) await lap("the old session closed", () => Promise.all(before.map((o) => o.gone)));
+    const s = await lap(resumeSessionId ? "resumed" : "started", () => startAgain(open, {
       ...(opening ? { opening } : {}),
       ...(resumeSessionId ? { keep: 1 } : {}),
       ...(opts.startNow ? { now: opts.startNow } : {}),
@@ -3321,10 +3341,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         console.log(`[partner] ${slowStartLine(harnessName(run.harness), t, (opts.pressure ?? pressureNow)())}`);
         if (t.again) (startingAgain = harnessName(run.harness)), showStarting();
       },
-      leave: (late) => void late.close().catch(() => {}),
+      leave: (late) => (doors.get(late)?.(), void late.close().catch(() => {})),
     }).finally(() => {
       if (startingAgain) (startingAgain = undefined), showStarting();
-    });
+    }));
+    for (const x of s.openSteps ?? []) if (x.ms >= 5) laps.push({ step: `of that: ${x.step}`, ms: x.ms });
     session = s;
     liveHarness = run.harness;
     iter = null;
@@ -3343,14 +3364,52 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   let liveHarness: string | undefined;
   /** D156: harnesses updated in place while a turn was running; dropped before the next turn. */
   const staleHarnesses = new Set<string>();
-  async function dropSession() {
+  /** D1281: the steps of the turn being got ready, one after another. */
+  let laps: OpenStep[] = [];
+  async function lap<T>(step: string, fn: () => Promise<T>): Promise<T> {
+    const at = now();
+    try {
+      return await fn();
+    } finally {
+      laps.push({ step, ms: now() - at });
+    }
+  }
+  /** What stood between a new session's turn and the agent's first word or tool; the rest of the time has no name yet, and is said as that. */
+  function beganOf(t: TurnState): OpenStep[] | undefined {
+    if (!t.began || !t.begunAt || !t.sentAt) return undefined;
+    const named = t.began.reduce((n, x) => n + (x.step.startsWith("of that: ") ? 0 : x.ms), 0);
+    const out = [...t.began, { step: "other", ms: Math.max(0, t.sentAt - t.begunAt - named) }];
+    let at = t.sentAt;
+    for (const [step, end] of [["read by the agent", t.readAt], ["its first sign", t.aliveAt], ["its first word or tool", t.firstAt]] as const) if (end) out.push({ step, ms: Math.max(0, end - at) }), (at = Math.max(at, end));
+    return out.filter((x) => x.ms >= 5);
+  }
+  /** D1281: how each session's way into Ducter is closed, and the old ones still on their way out, by session. */
+  const doors = new WeakMap<HarnessSession, () => void>();
+  const leaving = new Set<{ id: string; harness?: string; gone: Promise<void> }>();
+  /**
+   * D1281: the live session is let go, and nobody waits for its process. From here it can do nothing: its calls are
+   * refused, and nothing it says is read.
+   */
+  function partWithSession(): void {
     const s = session;
+    const harness = liveHarness;
     session = null;
     liveHarness = undefined;
     iter = null;
-    if (s) await s.close().catch(() => {});
+    if (!s) return;
+    doors.get(s)?.();
+    const one = { id: s.id || lastSessionId || "", ...(harness ? { harness } : {}), gone: Promise.resolve() };
+    leaving.add(one);
+    one.gone = s.close().catch(() => {}).then(() => void leaving.delete(one));
   }
+  /** The same, and no process of the partner's is left after it. */
+  async function dropSession() {
+    partWithSession();
+    await Promise.all([...leaving].map((o) => o.gone));
+  }
+  /** The agent `h` is about to be updated in place: none of its processes that were let go is left after this (D1281). */
   async function dropIdleHarness(h: string): Promise<void> {
+    const left = () => Promise.all([...leaving].filter((o) => o.harness === h).map((o) => o.gone)).then(() => {});
     if (warming) {
       const w = warming;
       await w.catch(() => {});
@@ -3358,15 +3417,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     if (running) {
       if (liveHarness === h || partnerRun().harness === h) staleHarnesses.add(h);
-      return;
+      return left();
     }
     staleHarnesses.delete(h);
     if (session && liveHarness === h) {
       const wasUnseeded = unseeded;
       unseeded = false;
       if (wasUnseeded) lastSessionId = undefined;
-      await dropSession();
+      partWithSession();
     }
+    await left();
   }
   /** Drop the live session and start a fresh one from the projection, logged before it applies. */
   /** The agent and model the live session runs on, as the sizes are kept by. */
@@ -3389,7 +3449,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   async function recut(): Promise<void> {
     logSession({ event: "recut", harness: partnerRun().harness, ...(lastSessionId ? { sessionId: lastSessionId } : {}), contextTokens, digested: !!spine?.digests().length });
-    await dropSession();
+    partWithSession();
     lastSessionId = undefined;
     await startSession();
     stats.freshStarts++;
@@ -3418,13 +3478,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const wasUnseeded = unseeded;
       unseeded = false;
       if (wasUnseeded) lastSessionId = undefined;
-      await dropSession();
+      partWithSession();
     }
     // What it thinks with changed (D89 Switch on Partner) while a session is live: that session
     // runs on the old harness or model. It ends here, and the next one starts fresh on the new
     // pick from the projection (principle 9: nothing moves but the Log).
     if (session && lastPromptHash !== promptHash() + runKey()) {
-      await dropSession();
+      partWithSession();
       unseeded = false;
       lastSessionId = undefined;
     }
@@ -3443,7 +3503,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       return true;
     }
     if (session && warm) return false;
-    if (session && !warm) await dropSession();
+    if (session && !warm) partWithSession();
     // Resuming a session past the re-cut size would only re-cut on the next turn.
     if (!session && warm && canResume() && dueForCut()) {
       await recut();
@@ -4004,6 +4064,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (startingAgain) showStarting(); // begun before they wrote
     let fresh: boolean;
     try {
+      laps = [];
       fresh = await ensureSession();
     } catch (err) {
       // D435: the agent wouldn't even start (signed out under us, gone): held like a failed turn.
@@ -4021,14 +4082,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const rest = redo ? [...redo.seqs].filter((n) => !batch.some((e) => e.seq === n)) : [];
     if (redo) carried = rest.length ? { ...redo, seqs: new Set(rest) } : undefined;
     const saidBefore = !!redo && redo.said.size > 0; // by the turn a restart cut off, which this one carries on
-    await readHomeWeb();
-    if (fresh) await known.ready(KNOWN_WAIT_MS);
+    await lap("the web on this computer", readHomeWeb);
+    if (fresh) await lap("what Mem knows", () => known.ready(KNOWN_WAIT_MS));
     // D669 (#4): 别记这个's undo is Mem's to answer. Hold this turn's input until it has, so the
     // fact under the person's words is the truth and never a guess; every other message resolves at once.
     for (const e of userEvents) await core.takenBackSettled?.(e.seq).catch(() => {});
     const inLine = redo ? ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, [...redo.seqs]) ?? []) : [];
+    const writing = now();
     const notBegun = personSaidOf({ triggers: batch }) ? leftOver : [];
     const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), notBegun.length ? leftNote() : undefined, waitingNote(behind)].filter(Boolean).join("\n"));
+    laps.push({ step: "the first message written", ms: now() - writing });
     contextTokens += estTokens(input);
     if (fresh) (startOurs = estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
     // A turn woken only by task questions: its words become each question's words (D129), and
@@ -4110,6 +4173,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     let left = false;
     const ranOn = liveHarness ?? partnerRun().harness; // before a dead session is let go
     try {
+      if (fresh) turn.began = laps;
       turn.sentAt = now();
       const reading = readTurn();
       try {

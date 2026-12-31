@@ -167,6 +167,8 @@ export interface McpHub {
   // MCP server config to inject into a harness session for this role. gen: the task's session
   // generation (D778 fencing), minted into the token; absent for a task that never moved.
   configFor(role: "partner" | { taskId: string; gen?: number }): { name: string; url: string; headers: Record<string, string> };
+  /** D1281: the partner's own way in for one session. Once `end` was called, nothing that session still asks for is done. */
+  partnerSession?(): { config: { name: string; url: string; headers: Record<string, string> }; end(): void };
   // D778 (fencing): the runner's word on each task-role call that came over HTTP: a refusal
   // (the reason the old session reads) for a session the task moved on from, else undefined.
   setTaskFence?(fn: (taskId: string, gen: number, tool: string) => string | undefined): void;
