@@ -545,7 +545,9 @@ its work. Tasks that don't need each other run side by side.
   Click a to-do when you're ready: it opens as a new task with its words, one **Start** away.
 - You don't have to choose a folder for a new task. Name the project in your words and Ducter picks its
   folder: you see it before you start, or on the task just after, with **Change** if it should be
-  another. If your words name none, the task starts with no folder.
+  another. If your words name none, the task starts with no folder, and the
+  folder you work in most is offered beside it, one tap away. Name a computer too (*on the server, fix…*) and the
+  task runs there.
 - Pinning, grouping, folding, moving and to-dos change in the list the moment you click. If your
   computer running Ducter says no, or doesn't answer within a few seconds, the list goes back and
   says so once.

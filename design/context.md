@@ -210,6 +210,25 @@ names the message without re-sending it.
 - **Pictures.** A reply to a message with pictures shows the partner those pictures again (after
   the reply's own), so "这个是不是上次那个问题" about a screenshot works without re-sending it.
 
+## One turn, several separate things (D1266)
+
+Messages that arrive while the partner answers another, and news of tasks, share its next turn. Each stays its own:
+
+- **Code groups them** (`packages/partner/src/matters.ts`) by the record, never by reading them: a message, with the news of
+  the tasks it started, is one thing; several tasks of one ask are one; a reply goes with its task. With more than one,
+  a `[matters]` line gives each a letter, the person's first.
+- **A call says which it is `for`.** task_open, task_send and web_look name letters; the task gets those messages whole and no
+  others. None named, or one there isn't, comes back at once with which there are, and nothing opens or goes.
+  One message may go to two tasks; each hears which part is the other's. `earlier` words that two messages hold
+  bring both back to choose from.
+- **A line says which it is about.** It begins with its letter (`[[A]]`); code sends each as its own message under
+  its own words, never the letter. An unmarked line, or one for two asks, is asked about once, unseen; still unclear, it goes
+  out attached to nothing.
+- **Each is said once.** The line written for a call is that call's first line, before or after it; code says one only
+  when the partner wrote none (at the end of the turn, 30 s at most).
+
+One ask isn't one task: the answer to "how are they going?" stays one message. Measured in research/344 §7.
+
 ## Working set and folds (principle 5)
 
 *Not built:* folds (read-fold, late fold) and forks. Today the only bound is the re-cut above.
