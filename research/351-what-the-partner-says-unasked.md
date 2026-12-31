@@ -5,7 +5,7 @@
 have been said, when and where?
 
 **Method.** Read only on the home's Log. Counts come from code (VERIFIED). What each message was *for* is one
-reader's judgement of its first 200 characters (JUDGED); nobody checked it a second time. What woke a turn is
+reader's judgement of its first 200 characters (JUDGED); a second, separate reading is further down. What woke a turn is
 worked out from the order of the Log (INFERRED; 17 of 204 stayed unknown). The quieter day is 2026-12-22, all
 24 hours, read at about 100 characters a message, so its split is rougher. No text is kept here.
 
@@ -113,16 +113,55 @@ a needed one); a digest every hour (more no-news); comparing sentences better (t
 - About a dozen of the 88 told of a piece finished (a pull request merged) inside larger work. The rule puts them
   on the card and in the coming-back lines, not in the conversation. That line is a matter of taste.
 
-## Before any build
+## The second reading: the bar is not met yet
 
-1. The model's part on its own: Haiku or the partner's model names the reason for these messages in turn, held
-   against a second, separate reading of both days. Bar: 0 needed hidden, and at most 1 in 20 kept for nothing.
-2. A few days in shadow on a real home: the reason is recorded, everything is still shown, and each held line that
-   the person then acted on or asked about counts as a miss.
+**How.** The partner's own model (`opus`), run on the home itself, no session kept, codes and counts only
+(VERIFIED counts, JUDGED readings; $8.41). Reading A names the reason, as the rule would. Reading B never sees A or
+the rule: had this message not been in the conversation and stood only on its card, would the person have missed
+something: something to do, an answer or outcome they waited for, or a wrong belief they'd act on? When unsure it
+says yes. Only the main conversation is read, so 12-22 has 80 messages here, not 111: a second partner wrote the
+rest. "Kept" is what A names plus what code passes: a card, their own words or tap, a clock, a file, a question mark.
+
+The first wording of the reasons hid 6 messages with something to do. Two were questions in prose; four were a
+step nobody had taken up, a reminder of an open choice, a fault about to go out, and a computer out of reach. The
+wording was widened to cover them, so the first three days below are the ones it was tuned on. 12-30 was not seen
+before, and B read it twice.
+
+| | Messages | Kept | Of these by code | Hidden though B would miss it | Something to do | Wrong belief | Waited for |
+|---|---|---|---|---|---|---|---|
+| 12-31, 5.5 h | 204 | 78 | 64 | 8 | 0 | 1 | 7 |
+| 12-22, 24 h | 80 | 32 | 23 | 3 | 0 | 1 | 2 |
+| 12-26, 24 h | 220 | 138 | 122 | 9 | 0 | 0 | 9 |
+| **12-30, 12 h, unseen** | 223 | 121 | 109 | **15** | **1** | **1** | 13 |
+
+- **Bar: 0 needed ones hidden, by either reading. Result: 35 of 727 hidden, 15 of them on the unseen half day.**
+- **Where they disagree, by shape** (one reader, from cut lines): most are a step inside larger work (a pull request
+  merged, sent back, or waiting for its checks) that B counts as waited for. A few are real: a step only
+  the person could do, at the end of a long status message; a thing they asked for that had gone public; an answer
+  to an earlier question; why a promised release had not come. A long message that mixes news with one needed line gets one
+  reason, and the needed line loses.
+- **A second look before hiding would catch them.** On 12-30, had B's first reading been asked about each message A
+  would hide, 14 of the 15 are shown (135 kept instead of 121) and the one left is a "waited for". With B's second
+  reading as the look, the same: 14 of 15. This is the same question asked twice, so it shows B is steady (it differs from itself on 7 of
+  223), not that B is right.
+- B imagines words that stand only on a card nobody opens. The coming-back lines are not in its picture, so
+  its "waited for" is stricter than the design.
+- The saving is smaller than the first replay said: 78 of 204, not 46, and 121 of 223 on a half day with much sent by the
+  person. The first replay counted what was *needed*; this counts what may not be *hidden*.
+
+**What follows.** Hiding is a second decision, not the lack of a reason: before words are held, a separate reading
+that doesn't see the stated reason is asked what the person would miss, and any yes, doubt or failure shows them. Not tested
+in place yet; the shadow release records both answers and hides nothing.
+
+## Before anything is hidden
+
+Three days in shadow on a real home: the reason and the second look are recorded, everything is still shown, and each
+line that would have been held and that the person then acted on or asked about counts as a miss.
 
 ## Implications for Ducter
 
 - The promise fails in the conversation, not in notifications, and it fails by default: what a model writes is posted.
 - A state must never be compared by its wording. Whose step comes next is a fact Ducter already reads.
-- **Summary:** 204 messages in 5.5 hours, 46 worth saying. Keep the partner's turns; let unasked words land on the
+- One stated reason is not enough to hide words on: a separate look has to agree that nothing would be missed.
+- **Summary:** 204 messages in 5.5 hours, 46 worth saying by one reading; a stricter one keeps 78. Keep the partner's turns; let unasked words land on the
   card unless they need the person, are the result, or correct what was said.
