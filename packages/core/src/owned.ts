@@ -596,10 +596,11 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
               const { ciFor, ...rest } = seen;
               const untold: OwnedSeen = { ...rest, ...(ciFor && !got.facts.some((f) => f.kind === "ci" || f.kind === "ci_failed") ? { ciFor } : {}), standing: got.next.standing };
               m.set(pr, untold);
+              // That it merged or closed is a fact others go by (its hand-off settles), so the Log has it at once.
               // D671: the standing is a fact of the card too, even while the news waits for the
               // turn to end — the partner's <tasks> line and task_read read it from the card, and a
               // stale report must not read as the PR's state in the meantime.
-              if (moved(seen, got.next)) log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen: untold } });
+              if (moved(seen, got.next)) log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen: { ...untold, ...(got.next.state ? { state: got.next.state } : {}) } } });
             }
             continue;
           }
