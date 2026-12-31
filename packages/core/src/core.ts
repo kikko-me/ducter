@@ -180,7 +180,7 @@ import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
 import { createSilentGo, silenceMay, wouldGo } from "./silent-go.ts";
 import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
-import { ownWordsOf, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
+import { ownWordsOf, personLine, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
 import { createFinishCard, type FinishCard } from "./finish-card.ts";
 import { createPrFinish, FINISH_WHY, finishJudge, whyWith, type FinishJudge, type PrFinish } from "./pr-finish.ts";
@@ -3055,7 +3055,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     if (r?.said && Date.now() - t0 > (opts.askCallMs ?? (h ? MCP_CALL_WAIT[h as HarnessId]?.value : undefined) ?? 50_000)) void runner?.send(id, r.said, "queue", "ducter", undefined, undefined, { cause: "result" }).catch((err: Error) => console.warn(`[asks] ${id}: ${err.message}`));
     return r;
   }, owedWords: (id: string) => askDoorRef?.owed(id), beforeAsking: async (a) => {
-    const read = a.reversible && !standing.asksFirst() && wouldGo({ id: "-", text: a.question, default: a.goLabel, blocking: true, reversible: true }) ? silentGo.begin({ question: a.question, does: a.goLabel }) : undefined;
+    const read = a.reversible && !standing.asksFirst() && wouldGo({ id: "-", text: a.question, default: a.goLabel, blocking: true, reversible: true }) ? silentGo.begin({ question: a.question, does: a.goLabel, said: a.turn.flatMap((seq) => log.read({ fromSeq: seq, limit: 1 }).flatMap((e) => ((w) => (e.seq === seq && w?.text.trim() ? [{ id: `log:${seq}`, text: w.text }] : []))(personLine(e)))) }) : undefined;
     const r = await askDoorRef?.partner(a);
     if (r && "said" in r) return r;
     const askRead = (await read?.(r?.askRead)) ?? r?.askRead;
