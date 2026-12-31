@@ -13804,6 +13804,7 @@ button.chip-file {
   .limit-group .limit-head .n {
     margin-left: 18px;
   }
+  .limit-group .limit-head.cause .n { margin-left: 0; } /* no ring before its words */
 }
 .tx-divider.limit span {
   color: var(--ink-soft);

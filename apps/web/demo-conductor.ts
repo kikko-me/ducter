@@ -70,9 +70,11 @@ function report(id: string, state: Bodies["report"]["state"], summary: string, g
 }
 function pr(id: string, r: R, n: number, state: "open" | "merged", passed: number, failed: string[] = [], total = 9) {
   const t = new Date(clock.now()).toISOString();
-  log.append({ stream: `task:${id}`, origin: "system", kind: "owned_news", body: { taskId: id, pr: `shanque/${REPOS[r as "app"]}#${n}`, news: [], seen: { since: t, state, standing: { at: t, title: id, head: "352a5bf1", checks: { total, passed, failed, pending: passed + failed.length < total ? ["build"] : [] } } } } } as never);
+  log.append({ stream: `task:${id}`, origin: "system", kind: "owned_news", body: { taskId: id, pr: `shanque/${REPOS[r as "app"]}#${n}`, news: [], seen: { since: t, state, standing: { at: t, title: names.get(id) ?? id, head: "352a5bf1", checks: { total, passed, failed, pending: passed + failed.length < total ? ["build"] : [] } } } } } as never);
 }
+const names = new Map<string, string>();
 async function open(id: string, title: string, r: R, ago: number, more: Partial<Bodies["task_open"]> = {}) {
+  names.set(id, title);
   await at(ago);
   log.append({ stream: `task:${id}`, origin: "partner", kind: "task_open", body: { taskId: id, title, project: r === "life" ? "" : REPOS[r], ...(r === "life" ? {} : { projectKey: `github.com/shanque/${REPOS[r]}`, projectName: REPOS[r] }), place: place(r, id), harness: "claude-code", model: "opus", brief: title, ...more } as Bodies["task_open"] });
   seed.tasks.setState(id, "working", "hot");
@@ -176,17 +178,17 @@ pr("gate", "server", 482, "open", 6, ["e2e"]);
 report("gate", "progress", w("找到了：测试等的是旧接口。改完在重跑。", "Found it: the test waits for the old endpoint. Fixed; running again."));
 says("gate", w("改完了，在重跑端到端测试。", "Fixed; running the end-to-end test again."));
 const held: [string, string, string, R, number, number, string, string][] = [
-  ["sync", "同步偶尔丢一条笔记", "Sync sometimes loses a note", "server", 471, 7, "#482 合进主干", "#482 to reach main"],
-  ["search", "笔记一多搜索就变慢", "Search slows down with many notes", "app", 466, 8, "主干的 e2e 修好", "main's e2e to be fixed"],
+  ["sync", "同步偶尔丢一条笔记", "Sync sometimes loses a note", "server", 471, 7, "shanque/shanque-server#482 合进主干", "shanque/shanque-server#482 to reach main"],
+  ["search", "笔记一多搜索就变慢", "Search slows down with many notes", "app", 466, 8, "shanque/shanque-server#482 修好主干的 e2e", "shanque/shanque-server#482 to fix main's e2e"],
   ["export", "笔记导出成表格", "Export notes as a spreadsheet", "app", 474, 8, "CI 变绿", "CI to go green"],
-  ["backup", "备份到网盘", "Back up to cloud storage", "server", 469, 7, "#482 合并后重跑检查", "#482 to merge, then the checks again"],
+  ["backup", "备份到网盘", "Back up to cloud storage", "server", 469, 7, "shanque/shanque-server#482 合并后重跑检查", "shanque/shanque-server#482 to merge, then the checks again"],
   ["split", "把订单队列拆出来", "Split out the order queue", "server", 478, 8, "端到端测试恢复", "the end-to-end test to recover"],
-  ["limit", "限制接口调用次数", "Limit calls to the API", "server", 480, 7, "shanque-server#482", "shanque-server#482"],
+  ["limit", "限制接口调用次数", "Limit calls to the API", "server", 480, 7, "shanque/shanque-server#482", "shanque/shanque-server#482"],
 ];
 const heldMore: typeof held = [
   ["tags", "标签可以合并", "Merge two tags", "app", 455, 8, "CI 变绿", "CI to go green"],
   ["share", "分享链接能设期限", "Share links that expire", "app", 458, 8, "主干的测试修好", "main's test to be fixed"],
-  ["queue2", "短信改走队列发", "Send texts through the queue", "server", 483, 7, "#482 合进主干", "#482 to reach main"],
+  ["queue2", "短信改走队列发", "Send texts through the queue", "server", 483, 7, "shanque/shanque-server#482 合进主干", "shanque/shanque-server#482 to reach main"],
   ["watchos", "手表上看今天的笔记", "Today's notes on the watch", "app", 461, 8, "检查全过", "every check to pass"],
 ];
 let k = 0;
