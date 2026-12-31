@@ -591,7 +591,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const last = report?.body as Bodies["report"] | undefined;
     const rest = !list && !r.steps.length && !!last && !done && !over && !r.standing && !round && !waits.length && !f.prs.length && !f.local?.unpushed;
     const quiet = rest && act?.waited === restOf(taskId); // asked, and it rests again just so
-    const ends = quiet && merged(taskId);
+    const ends = quiet && !raw!.steps.length && !f.local?.dirty && allDone(taskId);
     const text = rest ? (quiet ? undefined : words(W, langOfText(last!.summary)).rest) : nextWords(r, { ...(list ? { own: mine && at === 0 && !round, ready: mine && at === 0 && !round, list: list.words(taskId) } : { own: !soon && (over || !r.standing) && !round, ready: !soon }), person: person && !again, wait: alone }, langOfText((report?.body as Bodies["report"] | undefined)?.summary ?? f.closing ?? ""));
     const heard = () => !!handed[moved] || (again && !!handed[step]) || (full && !!handed[out]);
     const hand = () => ((handed[moved] = now), again && (handed[step] = now), full && (handed[out] = now));
@@ -636,21 +636,29 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       goingOn.delete(taskId);
       console.warn(`[next] could not tell ${taskId}: ${(err as Error).message}`);
       if (stopped || heard() || !rests(taskId)) return;
-      if (rest && merged(taskId)) return endsMerged(taskId);
       hand();
       note({ stuck: true });
     }
   }
 
-  /** Every pull request it had is merged, and no hand-off of its is open. */
-  const merged = (taskId: string): boolean => {
+  /**
+   * D1286: that every pull request it had is merged doesn't say that all they asked for is done. The task said so
+   * itself since the person's last words, to it or in the conversation it belongs to, and no report since names
+   * anything left. No hand-off of its is open.
+   */
+  const allDone = (taskId: string): boolean => {
     const prs = tasks.get(taskId)?.prs ?? [];
-    return prs.length > 0 && prs.every((p) => p.state === "merged") && !o.handing?.(taskId);
+    if (!prs.length || prs.some((p) => p.state !== "merged") || o.handing?.(taskId)) return false;
+    const reports = log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 200 });
+    const said = reports.findLast((e) => (e.body as Bodies["report"]).state === "done");
+    if (!said || Math.max(lastWord(taskId), o.chatAt?.(taskId) ?? 0) > said.seq || ownOf(taskId).some((x) => x.at > Date.parse(said.ts))) return false;
+    return !log.read({ stream: `task:${taskId}`, kinds: ["task_gist"], limit: 200 }).some((e) => ((b) => !!b.left && (b.reportSeq ?? 0) >= said.seq)(e.body as Bodies["task_gist"]));
   };
   /** D1286: nothing is left of it but the word "done", and it was asked for that: it is done, and says what ended it. */
   function endsMerged(taskId: string) {
     const c = tasks.get(taskId)!;
     tasks.setState(taskId, "done", c.residency);
+    if (tasks.get(taskId)?.attention !== "done") return; // a list with something open (registry.ts)
     const raw = mergedEnds(c.prs!.at(-1)!.pr, langOfText(c.title));
     log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", text: raw.settled.text, raw }, ...(c.persona ? { persona: c.persona } : {}) } as never);
   }

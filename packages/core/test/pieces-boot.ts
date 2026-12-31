@@ -32,14 +32,14 @@ const github: Exec = async (argv) => {
   if (/pulls\/\d+$/.test(path)) return out({ head: "6e40aaca4c0000000000000000000000000000aa", ref: "fix", base: "main", state: "open", merged: false, merge: "clean", draft: false });
   return out(/\/status$/.test(path) ? { state: "success", n: 0, failed: [], pending: [] } : []);
 };
-export async function boot(o: { read?: Read; on?: boolean; dir?: string; clock?: FakeClock; next?: Next; send?: (taskId: string, text: string) => void } = {}) {
+export async function boot(o: { exec?: Exec; read?: Read; on?: boolean; dir?: string; clock?: FakeClock; next?: Next; send?: (taskId: string, text: string) => void } = {}) {
   const t = o.dir ? { dir: o.dir, cleanup: () => {} } : tempDir();
   const clock = o.clock ?? new FakeClock(Date.parse("2026-12-29T08:00:00Z"));
   const facts: PiecesFacts[] = [];
   const nexts: NextFacts[] = [];
   const h = { read: o.read ?? (() => []), refuse: false, next: o.next ?? (() => own("the next one")) };
   const core = startCore({
-    dataDir: t.dir, port: 0, batchMs: 5, clock, work: { exec: github, ownedEveryMs: 24 * HOUR },
+    dataDir: t.dir, port: 0, batchMs: 5, clock, work: { exec: o.exec ?? github, ownedEveryMs: 24 * HOUR },
     nextAsk: async (f: NextFacts) => (nexts.push(f), h.next(f)),
     pieces: { on: o.on ?? true, ask: async (f: PiecesFacts) => (facts.push(f), ((r) => (Array.isArray(r) ? { things: r } : r))(h.read(f))) },
     deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" },
