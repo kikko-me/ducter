@@ -14,6 +14,7 @@ en: A long question no longer fills the screen; the conversation stays in view
 - Going to a question that needs you puts it low on the screen, with what was said before it above.
 - The button says the whole action when the question is shown short. On the Mac, a line above it does.
 - On the Mac, a question's card in Tasks also says what an independent check found, and where the task came from.
+- Pictures that come with a question now show in the conversation. They took no room there and were never seen.
 - A short question looks as it did.
 
 ## 0.1.390 - 2027-01-01

@@ -22,16 +22,17 @@ const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 export const ASK_SHARE = 0.45;
 /** What stands around the conversation on a phone: the bar over it and the composer under it. */
 const AROUND = 176;
-/** Lines of words a short card says; one fewer on a short screen. */
-export const linesFor = (screen: number) => (screen < 640 ? 2 : 3);
+/** The height a question may take on a screen, when what holds it doesn't say (`most`). Pure. */
+export const mostFor = (screen: number) => Math.max(120, screen - AROUND) * ASK_SHARE;
+/** Lines of words a short card says; one fewer where there is little room (a screen under 640 tall). Pure. */
+export const linesFor = (most: number) => (most < 208 ? 2 : 3);
 
 /** Whether a question is said short: it takes too much, and something would really be put away. Pure. */
-export function foldsAsk(p: { height: number; screen: number; lines: number; extras: boolean }): boolean {
-  if (p.height <= Math.max(120, p.screen - AROUND) * ASK_SHARE) return false;
-  return p.extras || p.lines > linesFor(p.screen) + 1;
+export function foldsAsk(p: { height: number; most: number; lines: number; extras: boolean }): boolean {
+  return p.height > p.most && (p.extras || p.lines > linesFor(p.most) + 1);
 }
 
-// Decided once for a question at a width, so a keyboard, a tick or its answer never folds or opens it by itself.
+// Decided once for a question in a place at a width, so a keyboard, a tick or its answer never folds or opens it by itself.
 const decided = new Map<string, { key: string; fold: boolean }>();
 const opened = new Set<string>();
 
@@ -70,12 +71,18 @@ export interface AskFold {
   toggle(): void;
 }
 
-export function useAskFold(d: DecisionState, asks: boolean): AskFold {
+/**
+ * `place` is what holds the card (the same question can stand in two at once); `most` is the height it may take there, for a
+ * holder that isn't the conversation or a task's composer (a tray on the map).
+ */
+export function useAskFold(d: DecisionState, asks: boolean, place: string, most?: number): AskFold {
   const id = d.decisionId;
+  const slot = `${id} ${place}`;
+  const room = () => most ?? mostFor(document.documentElement.clientHeight);
   const el = useRef<HTMLElement | null>(null);
   const [, redraw] = useState(0);
   const extras = hasMore(d);
-  const got = decided.get(id);
+  const got = decided.get(slot);
   const fold = !!got?.fold;
   const short = fold && !opened.has(id);
   useLayoutEffect(() => {
@@ -84,16 +91,16 @@ export function useAskFold(d: DecisionState, asks: boolean): AskFold {
     if (!asks || !w || !root || opened.has(id) || typeof getComputedStyle !== "function") return;
     const width = Math.round(root.clientWidth);
     if (!width) return;
-    const key = `${width}:${(d.said || d.question).length}:${extras}:${A.L.lang}`;
-    if (decided.get(id)?.key === key) return;
+    const key = `${width}:${(d.said || d.question).length}:${extras}:${A.L.lang}:${most ?? ""}`;
+    if (decided.get(slot)?.key === key) return;
     // Its whole height can only be read while it is drawn whole.
     if (fold) {
-      decided.delete(id);
+      decided.delete(slot);
       return redraw((n) => n + 1);
     }
     const lh = Number.parseFloat(getComputedStyle(w).lineHeight) || 24;
-    const now = foldsAsk({ height: root.getBoundingClientRect().height, screen: document.documentElement.clientHeight, lines: Math.round(w.scrollHeight / lh), extras });
-    decided.set(id, { key, fold: now });
+    const now = foldsAsk({ height: root.getBoundingClientRect().height, most: room(), lines: Math.round(w.scrollHeight / lh), extras });
+    decided.set(slot, { key, fold: now });
     if (now) redraw((n) => n + 1);
   });
   return {
@@ -102,7 +109,7 @@ export function useAskFold(d: DecisionState, asks: boolean): AskFold {
     words: {
       ref: (x) => void (el.current = x),
       class: short ? " ask-cut" : "",
-      ...(short ? { style: { "--ask-lines": `${linesFor(document.documentElement.clientHeight)}` } } : {}),
+      ...(short ? { style: { "--ask-lines": `${linesFor(room())}` } } : {}),
     },
     toggle() {
       const root = el.current?.closest<HTMLElement>(".askq, .decision");

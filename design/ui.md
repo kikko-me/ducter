@@ -81,6 +81,7 @@ brows when something needs you. Other themes render the same states in their own
 - **A long question (D1292):** one that would take over 45 % of the screen says three lines, pictures at 44 in one
   row, a line for each kind of thing put away, and **看全文 / Read it all** at the row's end, over the Go. The web's
   `useAskFold` and `AskRest` (`ask-fold.tsx`), the Mac's `askFoldOf` and `askRestRow` (`askfold.go`).
+  A holder of its own (a tray on the map) says the height it may take: `DecisionBody most={px}`.
 
 ## Components and tokens (canonical; polish pass 2026-11-09)
 

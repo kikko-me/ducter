@@ -846,10 +846,11 @@ function AskFiles({ d, inTask }: { d: DecisionState; inTask?: boolean }) {
   );
 }
 
-export function DecisionBody({ d, taskId, inTask, sm }: { d: DecisionState; taskId?: string; inTask?: boolean; sm?: boolean }) {
+/** A question's card, the same wherever it stands. `most`: the height it may take before it is said short (D1292 (2)). */
+export function DecisionBody({ d, taskId, inTask, sm, most }: { d: DecisionState; taskId?: string; inTask?: boolean; sm?: boolean; most?: number }) {
   useTick(1000);
   const open = !d.resolved && !d.pending;
-  const f = useAskFold(d, open); // D1292 (2)
+  const f = useAskFold(d, open, most ? "held" : inTask ? "task" : "card", most); // D1292 (2)
   const about = (() => {
     const task = d.taskId ? A.S.tasks.get(d.taskId) : undefined;
     return task && title(task) ? title(task) : d.cal ? calAsk(d.cal) : plainWords(d.question).slice(0, 40);
@@ -1751,7 +1752,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   const id = taskId || d.taskId;
   const task = id ? A.S.tasks.get(id) : undefined;
   const open = openAsk(d);
-  const f = useAskFold(d, open); // D1292 (2)
+  const f = useAskFold(d, open, "conv"); // D1292 (2)
   const k = `d${d.decisionId}`;
   const q = d.said || (d.cal ? calAsk(d.cal) : d.question);
   const about = task && title(task) ? title(task) : d.cal ? calAsk(d.cal) : d.keep ? d.keep.title : plainWords(d.question).slice(0, 40);

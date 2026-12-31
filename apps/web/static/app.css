@@ -32568,3 +32568,7 @@ button.lc-name span {
 .askq > .ask-rest { max-width: min(88%, var(--bubble-measure)); margin-block: 2px; }
 /* All of it is open, so all of its Go is said too. */
 .dk.whole > .dk-acts > .btn.two > .lbl { -webkit-line-clamp: none; }
+/* In the conversation what the task showed had no width of its own, so its pictures were never seen. */
+.askq > .ask-files { align-self: stretch; }
+/* What was found and where it came from end where the card under them ends. */
+.askq > :is(.look-line, .first-meet, .untrusted-line) { max-width: calc(min(88%, var(--bubble-measure)) - 14px); }
