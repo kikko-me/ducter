@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.392 - 2027-01-01
+## 0.1.393 - 2027-01-01
 
 <!-- whats-new
 zh: 长问题不再占满屏幕，前面的对话一直看得见
@@ -16,6 +16,24 @@ en: A long question no longer fills the screen; the conversation stays in view
 - On the Mac, a question's card in Tasks also says what an independent check found, and where the task came from.
 - Pictures that come with a question now show in the conversation. They took no room there and were never seen.
 - A short question looks as it did.
+
+## 0.1.391 - 2027-01-01
+
+<!-- whats-new
+zh: 在「文件」里改整个文件，你写的和它写的都不会丢
+en: Edit a whole file in Files, and neither your words nor its work get lost
+-->
+
+**Editing a file yourself loses nothing**
+
+- What you type while a save is on its way stays in the editor and says Not saved. Before, it looked saved and wasn't.
+- If the task changed other lines of the file since you opened it, both are kept. On the same lines, you see both and choose, place by place. Keep mine used to write over everything it had done.
+- When you choose, you see the line numbers and the lines around each place.
+- If you both added the same line, an import say, it is there once.
+- If the task deleted or renamed the file while you were in it, what you typed stays, and Put it back makes the file again.
+- Saving no longer depends on git. When git on that computer was broken, a save could be called saved without being written.
+- When no answer comes, Try again never writes twice and never blames the task for your own save.
+- Leave the file and come back: what you typed is still there, as long as the app or page stays open.
 
 ## 0.1.390 - 2027-01-01
 
