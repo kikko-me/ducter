@@ -541,6 +541,19 @@ func TestMoveArrivingStopsAndBackups(t *testing.T) {
 		d.arrive(move.Arriving{At: at, Got: 1, Size: 2}, nil)
 		h.says("Stop, and choose again")
 	}
+	// Nothing new for a while is said, until something comes.
+	stands := func(got int64, still bool) {
+		t.Helper()
+		d.arrive(move.Arriving{At: "receiving", Got: got << 20, Size: 20 << 20}, nil)
+		h.tt.Frame()
+		if hasText(h.tt, "Nothing new for a while") != still {
+			t.Errorf("%d MB: says that nothing comes: %v", got, !still)
+		}
+	}
+	stands(3, false)
+	*now = now.Add(21 * time.Second)
+	stands(3, true)
+	stands(4, false)
 	d.arrive(move.Arriving{At: "received", From: "studio-mini", Copy: true, AsOf: now.Add(-26 * time.Hour).Format(time.RFC3339)}, nil)
 	h.tt.Frame()
 	if hasText(h.tt, "Stop, and choose again") {

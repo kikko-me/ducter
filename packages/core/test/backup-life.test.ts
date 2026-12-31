@@ -210,6 +210,10 @@ Object.assign(ONCE, {
   "every key file is empty, again and again": [...quiet(1), ...Array.from({ length: 12 }, (): Step[] => [{ do: "hurt", what: "empty", of: "key", r: 0, every: true }, ...quiet(1, 0.2)]).flat(), { do: "relock" }, ...quiet(1, 0.2)],
   "two disks of one name in turn": [{ do: "place", r: 0.3 }, ...[1, 2, 3, 4].flatMap((i): Step[] => [...quiet(3, 0.2), ...(i === 2 ? [{ do: "relock" } as const] : []), { do: "otherdisk" }, { do: "say", n: 3 }]), ...quiet(3, 0.2)],
 } satisfies Record<string, Step[]>);
+/** Seed 1004's. */
+Object.assign(ONCE, {
+  "a drive's folder copied by hand and the first one deleted: what had left from that one isn't said of the copy": [{ do: "drive", slow: true }, { do: "say", n: 7 }, { do: "night", hours: 21 }, { do: "hand", what: "copy", r: 0.5157086204271764 }, { do: "night", hours: 24 }, { do: "hand", what: "delete", r: 0.7796947569586337 }, { do: "night", hours: 23 }],
+} satisfies Record<string, Step[]>);
 /** The sixth attack's: what a place is locked with, and what a home that came back counts as back. */
 const away = (days: number): Step[] => [0.1, 0.3, 0.5, 0.7, 0.9].map((r): Step => ({ do: "shut", of: "p", r, days }));
 const noList: Step = { do: "shut", of: "m", r: 0, every: true, days: 1 };

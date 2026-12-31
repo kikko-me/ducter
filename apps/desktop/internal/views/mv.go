@@ -52,6 +52,8 @@ type MoveHands struct {
 const (
 	// moveLetGo is how long a release usually takes at most; past it the page says so.
 	moveLetGo = 15 * time.Second
+	// moveStill is how long nothing new may come before the page says so.
+	moveStill = 20 * time.Second
 	// moveFollow is how long the window tries to go along before it says what is missing.
 	moveFollow = 25 * time.Second
 	// moveQuiet is how long a silent port is only waited for.
@@ -63,8 +65,10 @@ const (
 // moveState is this window's side: what was typed, which page inside a page is open, and when a state
 // was first seen. Never a state of the move itself.
 type moveState struct {
-	reread string  // the task whose coming back had the plan read again
-	subDir float32 // which way the page inside came: 1 deeper, -1 back
+	got    int64     // what had come when something last did
+	gotAt  time.Time // and when that was
+	reread string    // the task whose coming back had the plan read again
+	subDir float32   // which way the page inside came: 1 deeper, -1 back
 	backAt time.Time
 	sub    string // Settings › Where it runs: "", "letter", "address", "back"
 	// letter

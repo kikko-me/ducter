@@ -6,7 +6,7 @@
 //
 // And as an app takes away what is gone here while it sends nothing new (a full drive), nothing goes from such a folder
 // before what stands for it has left (`mayLeave`).
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Backed, Trouble, Up } from "@ducter/protocol/src/backup.ts";
 import { BACKUP_UP, type BackupConfig, type BackupStatus, type EngineOpts, readConfig, readStatus, TOO_LONG } from "./backup-home.ts";
@@ -24,6 +24,8 @@ interface UpRecord {
   /** Of which place, and of which backup (`at`). */
   mark: string;
   of: string;
+  /** Seen in this folder (`folderOf`). */
+  folder: string;
   at: Up["at"];
   /** So many files are still here. Absent: nobody can count them. */
   files?: number;
@@ -71,18 +73,32 @@ async function look(root: string, opens: string[], cloud: Cloud, alive?: () => v
   return here ? { how: "here", files: here } : { how: unsaid || !n ? "unseen" : "up" };
 }
 
+/** The folder itself, whatever it is called now. */
+const folderOf = (root: string): string => ((x) => `${x.dev}-${x.ino}`)(statSync(root, { bigint: true }));
+/**
+ * What is known of this very folder. A copy that somebody made by hand calls itself the same, and it goes on there when the first one was deleted;
+ * but a drive sends a copy from its beginning, so nothing that left from the first one is said of it.
+ */
+function knownOf(dataDir: string, at: { root: string; mark: string }): UpRecord | undefined {
+  const r = read(dataDir);
+  if (r?.mark !== at.mark) return undefined;
+  if (r.folder === folderOf(at.root)) return r;
+  const { last: _, ...rest } = r;
+  return { ...rest, at: "here" };
+}
+
 /** Looks, and writes down what it saw. Nothing to see in a place that is no drive. */
 export async function readUp(dataDir: string, o: Pick<EngineOpts, "now" | "cloud" | "alive" | "places"> = {}): Promise<void> {
   const at = here(dataDir);
   if (!at?.s.last || at.s.mark !== at.mark) return;
   const { last } = at.s;
-  const had = ((r) => (r?.mark === at.mark ? r : undefined))(read(dataDir));
+  const had = knownOf(dataDir, at);
   const opens = locks(at.c);
   // The system says nothing of a path that goes through a link.
   const is = await look(realpathSync(at.root), opens, o.cloud ?? systemCloud(), o.alive);
   const now = (o.now ?? Date.now)();
   const was = had?.seen === system_(o);
-  const up: UpRecord = { mark: at.mark, of: last.at, at: "here", opens, ...(was || is.how === "up" || is.how === "here" ? { seen: system_(o) } : {}), ...(had?.last ? { last: had.last } : {}) };
+  const up: UpRecord = { mark: at.mark, of: last.at, folder: folderOf(at.root), at: "here", opens, ...(was || is.how === "up" || is.how === "here" ? { seen: system_(o) } : {}), ...(had?.last ? { last: had.last } : {}) };
   if (is.how === "up") Object.assign(up, { at: "up", last });
   else if (is.how !== "here" && !was) up.at = "unseen";
   else {
@@ -97,10 +113,10 @@ export async function readUp(dataDir: string, o: Pick<EngineOpts, "now" | "cloud
 export function notYet(dataDir: string, last: { at: string; name: string }, o: Pick<EngineOpts, "cloud" | "places">): void {
   const at = here(dataDir);
   if (!at) return;
-  const had = ((r) => (r?.mark === at.mark ? r : undefined))(read(dataDir));
+  const had = knownOf(dataDir, at);
   if (had?.seen === system_(o) ? false : !(o.cloud ?? systemCloud())(realpathSync(at.root))?.synced) return;
   const since = had?.at === "here" && had.since ? had.since : last.at;
-  writeDurable(join(dataDir, BACKUP_UP), { mark: at.mark, of: last.at, at: "here", since, seen: system_(o), opens: locks(at.c), ...(had?.last ? { last: had.last } : {}) } satisfies UpRecord);
+  writeDurable(join(dataDir, BACKUP_UP), { mark: at.mark, of: last.at, folder: folderOf(at.root), at: "here", since, seen: system_(o), opens: locks(at.c), ...(had?.last ? { last: had.last } : {}) } satisfies UpRecord);
 }
 
 /** What may go from a place, asked once for everything that would. `sent`: the backups that have left whole. */

@@ -152,6 +152,10 @@ Most providers tell Ducter the **region** by themselves. If yours doesn't, Ducte
 
 **Keep the address and a key with your passphrase.** On a new computer you need all of them to open the backup. Your provider can make you a new key, as long as you can sign in there.
 
+**What was tried.** Backing up, clearing old backups and coming back were tried from end to end with [MinIO](https://github.com/minio/minio), a server of this kind that runs on your own computer. They were not yet tried with an account at Cloudflare R2, Amazon S3 or another provider. If you use one, [open a backup](#look-into-one) once after the first night to see that it's all there.
+
+**On a computer or NAS at home**, type its address as you see it there, such as `nas.local:9000` or `192.168.1.20:9000`. Ducter tries `https` first and then `http`. Over `http` your backups are locked all the same, and the secret key itself is never sent, but others on your network can see that something is sent. An `https` address needs a certificate your computer trusts: with one the NAS made for itself, Ducter only says that it can't reach the place. Use its `http` address then.
+
 For Cloudflare R2: make a bucket, then an API token with **Object Read & Write** for that one bucket. The address looks like
 `https://<account id>.r2.cloudflarestorage.com`.
 

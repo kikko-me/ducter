@@ -1115,6 +1115,8 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
       writeConfig(dataDir, config);
       writeBucketKey(dataDir, undefined);
       noNext(dataDir);
+      // Maybe a copy of the folder that was: what had left from that one isn't said of this one, from its first moment here.
+      if (stays && status.last && slow(config)) attemptTo("say that it is still here", () => notYet(dataDir, { at: newest!.b.at, name: newest!.name }, o));
       writeStatus(dataDir, status);
       if (was.on && !stays) writeSaid(dataDir, { ...readSaid(dataDir), tell: { what: "place", place: place.name, was: was.on.place.name } });
     }

@@ -326,8 +326,17 @@ function WaitBody({ s }: { s: Wait }) {
 type Going = Extract<MoveScreen, { id: "going" }>;
 /** The bar stands through all of it: empty until the first byte, full once everything is here. */
 const barAt = (s: Going) => (s.step === "connected" || s.step === "looking" ? 0 : s.step === "receiving" ? (s.size ? s.got! / s.size : 0) : 1);
+/** So long nothing new may come before that is said: the place is off, or the network is. */
+const STILL_MS = 20_000;
 function GoingBody({ s }: { s: Going }) {
-  const line = s.step === "receiving" ? t("arr.receiving.line", tidySize(s.got ?? 0), tidySize(s.size ?? 0)) : s.step === "looking" ? t("arr.looking.line", s.place) : t(`arr.${s.step}.line`);
+  const [still, setStill] = useState(false);
+  useEffect(() => {
+    setStill(false);
+    if (s.step !== "receiving") return;
+    const after = setTimeout(() => setStill(true), STILL_MS);
+    return () => clearTimeout(after);
+  }, [s.step, s.got]);
+  const line = s.step === "receiving" ? t(still ? "arr.receiving.still" : "arr.receiving.line", tidySize(s.got ?? 0), tidySize(s.size ?? 0)) : s.step === "looking" ? t("arr.looking.line", s.place) : t(`arr.${s.step}.line`);
   const canStop = s.step === "looking" || s.step === "connected" || s.step === "receiving" || s.step === "checking" || s.step === "opening";
   return (
     <>

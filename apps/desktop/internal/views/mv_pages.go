@@ -6,6 +6,7 @@ package views
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -690,6 +691,9 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		b = &move.Broke{}
 	}
 	again := func() { a.chooseAgain() }
+	if pg != "new.receiving" {
+		m.gotAt = time.Time{}
+	}
 	switch pg {
 	case "new.wait":
 		p := movePageIs{key: "wait", face: theme.Waiting, title: a.L.T("mv.new.wait"), leads: []string{a.L.T("mv.new.wait.lead")}, back: again}
@@ -751,7 +755,17 @@ func (a *App) moveNewPage(c *ui.Context, pg string, st move.State) movePageIs {
 		if r.Copy {
 			title = a.L.T("arr.restoring")
 		}
-		return a.moveIn(c, st, title, a.L.T("mv.new.receiving.line", moveSize(r.Got), moveSize(r.Size)), f, true)
+		// Nothing new for a while is said: the place is off, or the network is.
+		line := "mv.new.receiving.line"
+		if m.gotAt.IsZero() || m.got != r.Got {
+			m.got, m.gotAt = r.Got, a.Now()
+		}
+		if left := moveStill - a.Now().Sub(m.gotAt); left > 0 {
+			c.After(left)
+		} else {
+			line = "mv.new.receiving.still"
+		}
+		return a.moveIn(c, st, title, a.L.T(line, moveSize(r.Got), moveSize(r.Size)), f, true)
 	case "new.checking":
 		return a.moveIn(c, st, a.L.T("mv.new.checking"), a.L.T("mv.new.checking.line"), 1, true)
 	case "new.opening":
