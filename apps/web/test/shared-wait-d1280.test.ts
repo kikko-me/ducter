@@ -5,6 +5,7 @@ import { A } from "../src/app.ts";
 import { strings } from "../src/i18n.ts";
 import { causeWords, groupCauses, headLine, headSay, storyOf, waitNext } from "../src/onhand.tsx";
 import { rowSays } from "../src/row-says.ts";
+import { waitLine } from "../src/work.tsx";
 import { Store } from "../src/store.ts";
 
 const g = globalThis as never as { scrollTo?: unknown };
@@ -111,4 +112,11 @@ test("a time somebody set is still said", () => {
   home([card("a", { state: "waiting", wait: { name: "" } })], [], [{ waiterId: "w", taskId: "a", state: "armed", reason: "Friday's price", at: at(-60), wakes: "task", armedAt: at(3000) }]);
   expect(waitNext(A.S.waiterFor("a")).text).toMatch(/^back /);
   expect(rowSays(A.S.tasks.get("a")!, { room: "board" }).long).toBeUndefined();
+});
+
+test("a thing is waited for, a clause until; Chinese has one way", () => {
+  A.L = strings("en");
+  expect([waitLine("a new commit"), waitLine("acme/app#7 to merge"), waitLine("CI is green")]).toEqual(["Waiting for a new commit", "Waiting for acme/app#7 to merge", "Waiting until CI is green"]);
+  A.L = strings("zh");
+  expect([waitLine("新的提交"), waitLine("acme/app#482")]).toEqual(["等新的提交", "等 acme/app#482"]);
 });

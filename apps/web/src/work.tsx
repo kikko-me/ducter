@@ -54,8 +54,7 @@ export function waitLine(reason: string): string {
   if (d && !inLanguage(r, A.L.lang) && (d.sure || d.script !== scriptOfLang(A.L.lang))) return t("wait.quote", r);
   // "Waiting until the domain renewal email arrives": a capital that only starts the sentence goes.
   if (A.L.style.cased && /^[A-Z][a-z]/.test(r)) r = r[0]!.toLowerCase() + r.slice(1);
-  if (A.L.lang === "en" && awaitedThing(r)) return t("wait.quote", r); // "Waiting for a new commit"
-  return t("wait.line", !A.L.style.spaced && /^[A-Za-z0-9#]/.test(r) ? ` ${r}` : r);
+  return t(awaitedThing(r) ? "wait.thing" : "wait.line", !A.L.style.spaced && /^[A-Za-z0-9#]/.test(r) ? ` ${r}` : r);
 }
 
 /** What a task's own wait is for; the time of its next round says what the round does, which nothing waits for (D1229). */

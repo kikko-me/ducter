@@ -131,8 +131,8 @@ func (a *App) waitLine(reason string) string {
 	if a.L.Cased() && len(r) > 1 && r[0] >= 'A' && r[0] <= 'Z' && r[1] >= 'a' && r[1] <= 'z' {
 		r = strings.ToLower(r[:1]) + r[1:]
 	}
-	if a.L.Lang == i18n.EN && awaitedThing(r) {
-		return a.L.T("wait.quote", r) // "Waiting for a new commit"
+	if awaitedThing(r) {
+		return a.L.T("wait.thing", r) // "Waiting for a new commit"
 	}
 	return a.L.T("wait.line", r)
 }
