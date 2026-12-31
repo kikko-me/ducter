@@ -180,7 +180,9 @@ if (!few) {
 if (asks) {
   await open("n1", w("把演示数据换成新的一批", "Replace the demo data with a new set"), "orchard", "demo-data", 90 * MIN);
   await at(12 * MIN);
-  report("n1", { state: "needs_input", summary: w("新数据做好了，有中英文两套名字。", "The new set is ready, with names in both languages."), evidence: [], questions: [{ id: "q1", text: w("演示里先用中文名还是英文名？", "English names first in the demo, or Chinese ones?"), blocking: true, default: w("先用中文名。", "English first."), reversible: true }] });
+  // Read, and nothing in it goes out: only then has it a time (D1254).
+  seed.log.append({ stream: "asks", origin: "system", kind: "ask_read", body: { id: "a_n1", question: "", would: "ask", why: "silence", acts: ["own_work"], inside: true } });
+  report("n1", { state: "needs_input", summary: w("新数据做好了，有中英文两套名字。", "The new set is ready, with names in both languages."), evidence: [], questions: [{ id: "q1", text: w("演示里先用中文名还是英文名？", "English names first in the demo, or Chinese ones?"), blocking: true, default: w("先用中文名。", "English first."), reversible: true, askRead: "a_n1" }] });
   seed.tasks.setState("n1", "needs_you", "hot");
   await open("n4", w("给导出加上断点续传", "Let an export pick up where it stopped"), "orchard", "resume-export", 70 * MIN);
   await at(26 * MIN);
