@@ -8,6 +8,11 @@ import { shareParts } from "../../protocol/src/share.ts";
 const quoted = (s: string) => s.trim().split("\n").map((l) => `> ${l}`).join("\n");
 const flat = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
+const quotesFor = (b: Bodies["user_msg"], task?: string) => {
+  const ofTask = task !== undefined && (b.quotes ?? []).some((q) => q.taskIds?.includes(task));
+  return (b.quotes ?? []).filter((q) => !ofTask || !q.taskIds?.length || q.taskIds.includes(task!));
+};
+
 /** One message's own words (with the lines they answered or quoted), and what in it is somebody else's. */
 export function wordsOfMessage(b: Bodies["user_msg"], task?: string): { text: string; came: string[] } {
   if (b.forwarded || b.app?.ask) return { text: "", came: [b.text] };
@@ -21,8 +26,7 @@ export function wordsOfMessage(b: Bodies["user_msg"], task?: string): { text: st
   const outside = [b.externalQuote?.title, b.externalQuote?.text].filter((x) => x?.trim()).join("\n");
   if (outside) came.push(outside);
   // Several parts of the conversation quoted in one message, some about this task: a note on another task's stays that one's.
-  const ofTask = task !== undefined && (b.quotes ?? []).some((q) => q.taskIds?.includes(task));
-  const quotes = (b.quotes ?? []).filter((q) => !ofTask || !q.taskIds?.length || q.taskIds.includes(task!));
+  const quotes = quotesFor(b, task);
   const parts = quotes.map((q) => [quoted(q.quote), q.note?.trim()].filter(Boolean).join("\n"));
   if (b.reply?.quote?.trim()) parts.unshift(quoted(b.reply.quote));
   // A quote alone, with none of their words, says nothing yet.
@@ -30,14 +34,30 @@ export function wordsOfMessage(b: Bodies["user_msg"], task?: string): { text: st
   return { text: [...parts, text.trim()].filter(Boolean).join("\n\n"), came };
 }
 
+/** Messages read in one turn, one of them a reply on this task's words: a reply on another task's is that one's. */
+const repliesToOthers = (triggers: readonly LogEvent[], task?: string) => {
+  const replyOf = (e: LogEvent) => (e.kind === "user_msg" ? ((e.body as Bodies["user_msg"]).reply?.taskIds ?? []) : []);
+  const mine = task !== undefined && triggers.some((e) => replyOf(e).includes(task));
+  return (e: LogEvent) => mine && replyOf(e).length > 0 && !replyOf(e).includes(task!);
+};
+
+/** Which of the turn's messages a task hears, and in which of them it hears words that may be another's: not in one cut to its own quotes. */
+export function heardBy(triggers: readonly LogEvent[], task?: string): { said: number[]; open: number[] } {
+  const anothers = repliesToOthers(triggers, task);
+  const heard = triggers.filter((e) => e.kind === "user_msg" && e.origin === "user" && !anothers(e));
+  const cut = (b: Bodies["user_msg"]) => {
+    const mine = quotesFor(b, task);
+    return mine.length < (b.quotes?.length ?? 0) && !b.text.trim() && mine.every((q) => q.taskIds?.length);
+  };
+  return { said: heard.map((e) => e.seq), open: heard.filter((e) => !cut(e.body as Bodies["user_msg"])).map((e) => e.seq) };
+}
+
 /** What the person said in the events a turn answers: their messages, and their press on a card of the partner's. */
 export function turnWords(triggers: readonly LogEvent[], decision: (id: string) => Bodies["decision"] | undefined, message?: (seq: number) => LogEvent | undefined, task?: string): { words: MarkedWords[]; came: string[] } {
   const words: MarkedWords[] = [];
   const came: string[] = [];
   const has = new Set(triggers.map((e) => e.seq));
-  // Messages read in one turn, one of them a reply on this task's words: a reply on another task's is that one's.
-  const replyOf = (e: LogEvent) => (e.kind === "user_msg" ? ((e.body as Bodies["user_msg"]).reply?.taskIds ?? []) : []);
-  const mine = task !== undefined && triggers.some((e) => replyOf(e).includes(task));
+  const anothers = repliesToOthers(triggers, task);
   for (const e of triggers) {
     // A quick look that didn't settle it (D380): the question it was for is what the task is about.
     if (e.kind === "web_look") {
@@ -49,7 +69,7 @@ export function turnWords(triggers: readonly LogEvent[], decision: (id: string) 
     }
     if (e.origin !== "user") continue;
     if (e.kind === "user_msg") {
-      if (mine && replyOf(e).length && !replyOf(e).includes(task!)) continue;
+      if (anothers(e)) continue;
       const w = wordsOfMessage(e.body as Bodies["user_msg"], task);
       if (w.text) words.push({ text: w.text, at: e.ts });
       came.push(...w.came);

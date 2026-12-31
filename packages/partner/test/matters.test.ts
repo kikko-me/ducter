@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies, LogEvent } from "../../protocol/src/index.ts";
 import { createAsks } from "../../core/src/asks.ts";
+import { heardBy } from "../src/own-words.ts";
 import { partsOf, mattersOf, saidOnce, type Matter } from "../src/matters.ts";
 import { createPartner } from "../src/partner.ts";
 import { FakeClock, fakeCore, fakeRunner, type FakeSession, type Script } from "./fakes.ts";
@@ -89,6 +90,32 @@ test("one message for two tasks: each hears which part of it isn't its own, by t
   expect(s.fr.opened.map((o) => elsewhere(o.brief))).toEqual([undefined, '"改签"', undefined, undefined]);
   expect(s.fr.opened[2]!.brief).toContain("1. 靠窗的座位");
   expect(s.fr.sent.map((x) => [x.taskId, elsewhere(x.text)])).toEqual([["t1", '"行李"'], ["t1", '"靠窗的座位"'], ["t2", '"靠窗的座位"']]);
+});
+
+test("a message cut to each task's own part, or a reply that is another's: neither hears of the other's; one that had it whole does", async () => {
+  const elsewhere = (t: string | undefined) => /taken care of elsewhere: (.*?)\. Leave/.exec(t ?? "")?.[1];
+  const run = async (say: (s: ReturnType<typeof setup>) => void, act: (s: ReturnType<typeof setup>) => Promise<unknown>) => {
+    const s = setup(async (_i, x, n) => {
+      if (n === 0) for (const title of ["机票", "灯"]) await s.call("task_open", { title, place: { kind: "none" }, asks: [], facts: ["f"] });
+      if (n === 2) await act(s);
+      x.end();
+    });
+    s.user("两件事"), await s.partner.idle();
+    const before = s.fr.sent.length;
+    s.user("在吗"), say(s), await s.partner.idle();
+    return s.fr.sent.slice(before).map((x) => [x.taskId, elsewhere(x.text)]);
+  };
+  const quotes = [{ seq: 1, quote: "机票 300 元", note: "靠窗", taskIds: ["t1"] }, { seq: 2, quote: "灯是 E27", note: "暖光", taskIds: ["t2"] }];
+  const toBoth = async (s: ReturnType<typeof setup>) => (await s.call("task_send", { taskId: "t1", text: "a" }), await s.call("task_send", { taskId: "t2", text: "b" }));
+  expect(await run((s) => s.user("", { quotes }), toBoth)).toEqual([["t1", undefined], ["t2", undefined]]);
+  // Two replies read in one turn: each task hears its own, a task of neither hears both.
+  const reply = (seq: number, id: string) => ({ seq, kind: "user_msg", origin: "user", body: { text: "改一下", reply: { seq: 1, taskIds: [id] } } }) as unknown as LogEvent;
+  expect(["t1", "t2", "t3"].map((id) => heardBy([reply(5, "t1"), reply(6, "t2")], id).open)).toEqual([[5], [6], [5, 6]]);
+  // Words with the quotes are read by both: either may be the other's.
+  expect(await run((s) => s.user("也看看行李", { quotes }), toBoth)).toEqual([["t1", undefined], ["t2", '"机票"'], ["t1", '"灯"']]);
+  // A new task has the message whole: it hears whose the rest is. The one that had only its part hears nothing.
+  const s = await run((s) => s.user("", { quotes }), async (s) => (await s.call("task_send", { taskId: "t1", text: "a" }), await s.call("task_open", { title: "新的", place: { kind: "none" }, asks: [], facts: ["f"] }), expect(elsewhere(s.fr.opened[2]!.brief)).toBe('"机票"')));
+  expect(s).toEqual([["t1", undefined]]);
 });
 
 test("a task's news and an unrelated message in one turn: the task hears the message only when the call names it", async () => {

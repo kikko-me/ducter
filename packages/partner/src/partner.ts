@@ -52,7 +52,7 @@
 //   that arrived while down) are queued again; user messages that already got a reply are not.
 import { offer } from "@ducter/protocol/src/offer.ts";
 import { carriedWords } from "./carried-words.ts";
-import { type Earlier, namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
+import { type Earlier, heardBy, namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
 import { type Matter, mattersLine, mattersOf, namedMatters, oneMatter, partsOf, viewOf, wholeOf } from "./matters.ts";
 import { type MarkedWords, markWords, noMarks } from "../../protocol/src/marked-note.ts";
 import { APP_GUIDE } from "./app-guide.ts";
@@ -272,7 +272,7 @@ interface TurnState {
    *  are its line, however late in the turn; code's own goes out only when none came (`say`). */
   owedLines?: { of: TurnState; say: () => void; timer: ReturnType<typeof setTimeout> }[];
   /** D1266: which messages of theirs went to which task this turn, and the parts of them it was told are its own. */
-  given?: { taskId: string; title: string; said: number[]; asks: string[] }[];
+  given?: { taskId: string; title: string; said: number[]; open: number[]; asks: string[] }[];
   /** D1266: what it wrote without saying which one it is about (or as if two were one): asked about once. */
   unclear?: string[];
   sayAsked?: true;
@@ -2317,17 +2317,18 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   /** What of the same message is another task's, for one that wasn't told which part is its own: by their parts, else by what each is called. */
   const othersPart = (gs: readonly { title: string; asks: string[] }[]) =>
     gs.length ? `Part of the user's message is taken care of elsewhere: ${gs.flatMap((g) => (g.asks.length ? g.asks : [g.title])).map((x) => `"${clipLine(x, 80)}"`).join(", ")}. Leave that to those tasks; yours is the rest.` : "";
+  /** The tasks that have a part of what this one hears. */
   const sharedWith = (t: TurnState | null, not?: string) => {
-    const said = new Set(t ? saidIn(t) : []);
-    return (wholeOf(t)?.given ?? []).filter((g) => g.taskId !== not && g.said.some((n) => said.has(n)));
+    const open = new Set(t ? heardBy(t.triggers, not).open : []);
+    return (wholeOf(t)?.given ?? []).filter((g) => g.taskId !== not && g.said.some((n) => open.has(n)));
   };
   /** What went to a task this turn. One that had the whole message, before part of it was another's, is told so. */
   const gave = (t: TurnState | null, id: string, title: string, asks: string[]) => {
-    const said = t ? saidIn(t) : [];
-    if (!t || !said.length) return;
-    const now = { taskId: id, title, said, asks };
-    for (const g of sharedWith(t, id)) {
-      if (g.asks.length) continue; // it knows which part is its own
+    const heard = heardBy(t?.triggers ?? [], id);
+    if (!t || !heard.said.length) return;
+    const now = { taskId: id, title, ...heard, asks };
+    for (const g of wholeOf(t).given ?? []) {
+      if (g.taskId === id || g.asks.length || !g.open.some((n) => heard.said.includes(n))) continue; // it knows which part is its own
       const text = markWords({ words: [], came: [], note: othersPart([now]), who: partnerName() });
       if (core.tasks.get(g.taskId)) void runner.send(g.taskId, text, undefined, undefined, undefined, undefined, { cause: "partner", keep: true }).catch(onError);
       else groupsNow()?.addToHeld(core.persona.id, g.taskId, text);
