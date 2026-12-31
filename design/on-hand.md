@@ -137,7 +137,7 @@ Enter and Space are both up, and the card has stood in view for 40 ms a characte
 card starts that moment again; a repeated Enter answers nothing on any card. ← → go between the answers. An answer given
 by key goes on to the next question; one that can be taken back waits 6 s on this device with **撤销 / Undo** (leaving the
 page or quitting sends it). One that can't is never picked: its card says **→ 选一个回答 / choose an answer**. **The focus ring always
-means that Enter presses this.** While the keyboard rests on the card it is a thin line inside it, in the card's own ink. The rule is
+means that Enter presses this.** While the keyboard rests on the card it is a thin line on the card's own edge, in its own ink. The rule is
 `ask-run.ts` on the web and `askrun.go` on the Mac, step for step.
 
 Another question of the same task, or new words, bring the keyboard back to the card and start the moment again. The 6 s are

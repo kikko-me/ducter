@@ -31536,10 +31536,10 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   outline: none;
 }
 /* On the card Enter answers nothing (its moment isn't over, or it can't be taken back), so it isn't the focus ring,
-   which always means "Enter presses this": a thin line inside the card, in its own ink. */
+   which always means "Enter presses this": a thin line on the card's own edge, in its own ink. */
 .decision.has-keys:focus {
   outline: 1.5px solid color-mix(in srgb, var(--needs-ink) 70%, transparent);
-  outline-offset: -7px;
+  outline-offset: -1.5px;
 }
 /* A press of the pointer brought the keyboard here (下一个, 撤销): the answer Enter gives is ringed all the same. */
 .decision.has-keys .btn:focus {

@@ -138,7 +138,7 @@ func (a *App) askFrame(c *ui.Context) {
 }
 
 // askCard gives a question's card the keyboard while the run is on it. Reports whether it is.
-func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState) bool {
+func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState, radius float32) bool {
 	r := &a.answering
 	if r.bound || !openAsk(d) {
 		return false
@@ -162,7 +162,7 @@ func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState) bool
 	}
 	r.bound, r.n, r.goAt = true, 0, -1
 	el.Focusable().Bind(r.card)
-	a.askRest(c, el, r.card)
+	a.askRest(c, el, r.card, radius)
 	born := false
 	ui.Local(el, "askrun", func() bool { born = true; return true })
 	if born {
@@ -198,17 +198,19 @@ func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState) bool
 }
 
 // askRest marks the card the keyboard rests on. Enter answers nothing there (its moment isn't over, or it can't be
-// taken back), so it isn't the focus ring, which always means that Enter presses this: a thin line inside the
-// card, in its own ink. The web's .decision.has-keys:focus.
-func (a *App) askRest(c *ui.Context, el ui.Element, h *ui.Handle) {
+// taken back), so it isn't the focus ring, which always means that Enter presses this: a thin line on the
+// card's own edge, in its own ink. radius is the card's; 0 is a row with no card, whose line stands clear of it. The web's .decision.has-keys:focus.
+func (a *App) askRest(c *ui.Context, el ui.Element, h *ui.Handle, radius float32) {
 	el.FocusRing(false)
 	if !h.Focused(c) {
 		return
 	}
 	t := a.T
 	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		const in = 7
-		p.Stroke(ui.Rect{X: r.X + in, Y: r.Y + in, W: r.W - 2*in, H: r.H - 2*in}, t.NeedsYou.Ink.Alpha(0.7), max(0, t.RadiusLG-in), 1.5)
+		if radius == 0 {
+			r, radius = ui.Rect{X: r.X - t.S2, Y: r.Y - t.S2, W: r.W + 2*t.S2, H: r.H + 2*t.S2}, t.RadiusMD
+		}
+		p.Stroke(r, t.NeedsYou.Ink.Alpha(0.7), radius, 1.5)
 	})
 }
 
@@ -508,7 +510,7 @@ func (a *App) nextNeeds(b store.Board) {
 func (a *App) askAnswers(c *ui.Context, d *store.DecisionState, body func()) {
 	r := &a.answering
 	el := ui.Column(c.Key("dk:" + d.DecisionID)).Gap(a.T.S3)
-	mine := a.askCard(c, el, d)
+	mine := a.askCard(c, el, d, 0)
 	el.Children(func() {
 		was := r.row
 		r.row = d.DecisionID
