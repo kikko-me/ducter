@@ -180,3 +180,23 @@ test("a finished thing is carried to the garden along the lanes, and never over 
     }
   }
 });
+
+test("with more than have names at once, nothing stands under the question's card, however tall it is", () => {
+  const b = board(6, 54);
+  b.land.seats = b.land.seats.filter((x) => x.at[0] !== 2 || x.at[1] < 5 || x.at[1] > 7); // the home keeps the question's ground free
+  expect(b.land.seats.some((x) => x.at[0] === 2 && x.at[1] > 7)).toBe(true);
+  for (const [w, h] of [[1400, 840], [1100, 760], [1800, 1000]] as const) for (const cardH of [150, 210, 260, 340]) {
+    const s = at(w, h, b, { asks: ["p0t1"], cardH });
+    if (s.card.pinned) continue;
+    for (const x of s.spots) if (x.kind === "thing" && !x.done && x.mid > s.card.x && x.mid < s.card.x + s.card.w && x.foot > s.card.y + 60) expect(x.y).toBeGreaterThanOrEqual(s.card.y + cardH);
+    expect(s.height).toBeGreaterThan(Math.max(...s.spots.map((x) => x.foot)));
+  }
+});
+
+test("nothing on hand: the words stand on open ground, under all of the partner's picnic", () => {
+  for (const [w, h] of [[390, 844], [1000, 620], [1400, 900]] as const) for (const env of ["day", "night"] as const) {
+    const s = at(w, h, board(0, 0), { env, land: { places: [], seats: [], slope: [], garden: [] } }), rest = s.sprites.find((x) => x.key === "rest/body")!;
+    expect(s.empty!).toBeGreaterThanOrEqual(rest.y + rest.h);
+    expect(s.empty! + 100).toBeLessThan(h);
+  }
+});

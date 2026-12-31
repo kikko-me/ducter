@@ -32167,10 +32167,17 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 }
 .land.narrow .land-told {
   font-size: var(--md);
-  top: 4.7rem; /* between how things are and the first row's roofs */
 }
 .land.narrow.near .land-told {
   top: 72px;
+}
+.ls-told {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  animation: land-in 200ms both;
 }
 /* The light that goes when the theme turns, and the light that leans in over a place that is open. Below every word. */
 .land-dusk,
@@ -32331,12 +32338,26 @@ button.lc-name span {
 .land.narrow .land-head {
   left: var(--s4);
   right: var(--s4);
+  transition: left 200ms var(--ease) 320ms; /* once the partner that rested there has gone down to the question */
 }
 .land.narrow.rests .land-veil {
   background: radial-gradient(ellipse 190px 56px at 200px 40px, color-mix(in srgb, var(--sky) 80%, transparent) 40%, transparent 100%);
 }
 .land.narrow.rests .land-head {
   left: 104px; /* the partner rests there */
+  transition: none;
+}
+.land-at {
+  min-width: 0;
+}
+.land-at p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s3);
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--md);
+  font-weight: 600;
 }
 .land-head h2 {
   margin: 0;

@@ -160,10 +160,14 @@ export function scene(i: SceneIn): Scene {
     for (const at of meadow) order.set(at.join(), z), (z += g.dz);
   }
   const end = { mill: z - 0.4 + GAP, isle: z + 7.4 + GAP, garden: z + (i.cause ? 15.4 : 9.4) + GAP, bottom: z + (i.cause ? 20.5 : 14.5) + GAP };
+  // More than have names at once: the things under the question make way for a card taller than its open ground.
+  const holds8 = Y(g.z0 + 8 * g.dz) - 1.9 * S, from4 = Y(g.z0 + 4 * g.dz) + 1.4 * S + 6, room3 = Math.floor(w - 24 - (X(g.me[0]! + 4.994 * g.me[2]!) + 10));
+  const push = !narrow && !plan && asking && room3 >= 300 ? Math.max(0, from4 - 8 + cardH + 14 - holds8) : 0;
+  const lower = (c: number, r: number) => (c === 2 && r > 7 ? push / (g.k * S) : 0);
   const near3 = top + 232 / (g.k * S), step = g.dz * 1.25 + Math.max(0, i.text - 1) * 1.5; // names have two lines there
   const inNear = near ? land.seats.filter((x) => onGround(near, x)) : [];
   const rowAt = (c: number, r: number, p?: LandPlace) =>
-    close ? { x: 0, z: near3 } : !narrow ? { x: g.colX[c]!, z: g.z0 + r * g.dz } : p ? { x: g.colX[1]!, z: order.get(placeKey(p))! + (r - p.at[1]) * g.dz } : { x: g.colX[1]!, z: order.get(`${c},${r}`)! };
+    close ? { x: 0, z: near3 } : !narrow ? { x: g.colX[c]!, z: g.z0 + r * g.dz + lower(c, r) } : p ? { x: g.colX[1]!, z: order.get(placeKey(p))! + (r - p.at[1]) * g.dz } : { x: g.colX[1]!, z: order.get(`${c},${r}`)! };
   const isAuto = (p?: LandPlace) => p?.kind === "auto";
   /** Where a planned block's spots are. */
   const colX = (b: Block) => (narrow || plan?.cols === 1 ? -g.W / 2 : g.colX[1 + b.c]!);
@@ -259,7 +263,7 @@ export function scene(i: SceneIn): Scene {
     const n = Math.ceil((Math.ceil(inNear.length / 3) * step + 1) / g.dz);
     plate(near, 0, near3, n + 1);
     mark(near, 0, near3, 108);
-    signs.push({ place: placeKey(near), left: 12, right: w - 12, mid: w / 2, y: signY(near3), big: true, two: false });
+    signs.push({ place: placeKey(near), left: 12, right: w - 12, mid: w / 2, y: signY(near3), big: true, two: true });
     if (asking) (pinned = true), partner(0, near3, 1);
   } else {
     for (const p of places) {
@@ -282,9 +286,9 @@ export function scene(i: SceneIn): Scene {
       boxes.set(key, { x: X(a.x), y: Y(a.z) - 2.1 * S, w: g.W * S, h: (p.rows - 1) * pitch + 3.35 * S });
     }
     if (none) {
-      const y = h * (narrow ? 0.5 : 0.54), scene = pack.pieces["scene/rest"]?.[env] ? "scene/rest" : "rest";
-      stand("rest", scene, cx, Z(y), { sc: (scene === "rest" ? Math.min(62, h / 9) : Math.min(62, h / 11)) / S });
-      empty = y + (scene === "rest" ? 44 : 64);
+      const y = h * (narrow ? 0.46 : 0.5), scene = pack.pieces["scene/rest"]?.[env] ? "scene/rest" : "rest", u = scene === "rest" ? Math.min(62, h / 9) : Math.min(62, h / 11), e = pack.pieces[scene]?.[env]?.body;
+      stand("rest", scene, cx, Z(y), { sc: u / S });
+      empty = y + (e ? e.y + e.h : 1) * u + 8; // on open ground, under all of the picture
       bottom = h;
     }
     if (narrow) {
@@ -325,7 +329,7 @@ export function scene(i: SceneIn): Scene {
         for (let q = 0, yy = from; yy < to; q++, yy += 2.7 * S) if (q % 2 === 0) stand(`wood/${c},${q}`, woods[(c + q * 2) % woods.length]!, (one ? -g.W / 2 : g.colX[1 + c]!) + g.W / 2 + ((hash(`${c}${q}`) % 5) - 2) * 0.9, Z(yy), {}, "ground");
       }
     } else {
-      const [mx, mz, msc] = g.me, right = X(mx + 3.05 * msc + 1.2 * 1.62 * msc) + 10;
+      const [mx, mz, msc] = g.me, right = X(mx + 3.05 * msc + 1.2 * 1.62 * msc) + 10; // as room3
       room = Math.floor(w - 24 - right);
       pinned = asking && room < 300;
       if (!none) partner(mx, mz, msc);
@@ -437,11 +441,11 @@ export function scene(i: SceneIn): Scene {
 
   const wide = Math.max(0, (w - 40 * S) / 2 - 220);
   const cw = narrow ? Math.min(460, w - 24) : pinned ? Math.min(384, w - 48) : Math.min(384, room);
-  const card = card0 ?? { x: w - cw - 24 - wide, y: asking && !pinned ? ((from, to) => from + Math.max(-8, (to - from - cardH) / 2))(Y(g.z0 + 4 * g.dz) + 1.4 * S + 6, Y(g.z0 + 8 * g.dz) - 1.9 * S) : 0, w: cw, ...(pinned ? { pinned: true as const } : {}) };
+  const card = card0 ?? { x: w - cw - 24 - wide, y: asking && !pinned ? ((from, to) => from + Math.max(-8, (to - from - cardH) / 2))(from4, holds8) : 0, w: cw, ...(pinned ? { pinned: true as const } : {}) };
   /** The land's end can be scrolled clear of a card at the edge; folded, of the question's one line. */
   const clear = asks && (narrow || pinned) ? (i.folded ? 68 : cardH + 60) : 0;
 
-  const height = Math.max(h, close ? Y(near3 + Math.ceil(inNear.length / 3) * step + 5.4) + 40 + clear : narrow ? (none && !land.garden.length && !land.slope.length ? h : Y(land.garden.length ? end.bottom : i.cause ? end.garden : land.slope.length ? end.mill + 1.6 : z) + clear + (asks ? 0 : 24)) : plan ? bottom : need * s + (g.crop - crop) * s + clear);
+  const height = Math.max(h, close ? Y(near3 + Math.ceil(inNear.length / 3) * step + 5.4) + 40 + clear : narrow ? (none && !land.garden.length && !land.slope.length ? h : Y(land.garden.length ? end.bottom : i.cause ? end.garden : land.slope.length ? end.mill + 1.6 : z) + clear + (asks ? 0 : 24)) : plan ? bottom : need * s + (g.crop - crop) * s + clear + push);
 
   // ---------- the ground: one picture, and meadow under it as often as the land is deep
   const base = narrow ? "phone" : "wide", more = narrow ? "phonemore" : "more", t0 = pack.ground[base]!, t1 = pack.ground[more]!;
