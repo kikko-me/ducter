@@ -21,7 +21,8 @@ open("t_table", w("订下周六的火锅位子", "Book the table for next Saturd
 const b = log("user_msg", { text: w("~/dev/lumen 加个暗色模式", "Add dark mode to ~/dev/lumen") }, "user");
 log("ack", { jobId: "j2", text: w("我来加暗色模式。", "I'll add dark mode."), replyTo: b });
 open("t_dark", w("Lumen 加暗色模式", "Dark mode for Lumen"), b);
-log("task_state", { taskId: "t_table", attention: "working", residency: "live", reason: w("海边路那家六点半有位，在问靠窗的", "Harbour Road has 6:30 free; asking for the window") }, "system", "task:t_table");
+core.tasks.setState("t_table", "working", "hot", w("海边路那家六点半有位，在问靠窗的", "Harbour Road has 6:30 free; asking for the window"));
+core.tasks.setState("t_dark", "working", "hot");
 const c = log("user_msg", { text: w("位子改成六个人。还有，那家得能停车。", "Make the table for six. And they need parking.") }, "user");
 if (after) log("sent_on", { msgSeq: c, taskId: "t_table" }), log("sent_on", { msgSeq: c, taskId: "t_table" });
 const d = log("user_msg", { text: w("一英里是多少公里？", "How many km in a mile?") }, "user");

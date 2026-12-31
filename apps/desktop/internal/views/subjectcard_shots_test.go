@@ -13,6 +13,7 @@ import (
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
 
 // D653 (research/244 rules 1 and 8): before and after, on the Mac. Before:
@@ -244,6 +245,7 @@ func TestSentOnShots(t *testing.T) {
 			app := sentOnShotApp(t, lang, side == "after")
 			for _, w := range []int{1000, 1400} {
 				for _, paper := range []string{"light", "dark"} {
+					app.T = map[string]*theme.Tokens{"light": theme.Pebble(), "dark": theme.PebbleDark()}[paper]
 					tt := ui.NewTesterWith(app.View, w, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 					tt.SetScale(2)
 					tt.SetDark(paper == "dark")
