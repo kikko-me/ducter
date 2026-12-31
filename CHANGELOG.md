@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.358 - 2026-12-31
+
+<!-- whats-new
+zh: 停了的任务不再一直显示“进行中”
+en: A task that has stopped no longer says it is working
+-->
+
+**A task that has stopped says so**
+- A task could stand as working for hours because one helper in the background never said it had finished. Now, when nothing
+  has been heard from its background work for an hour, the task is asked to look at it. After another quiet hour it shows
+  what it waits for, or that it has stopped. Nothing in the background is closed for this, and a late result still counts.
+- A check that can't come true any more no longer keeps a repeating task from its rounds for days: after three hours, or three
+  rounds' time, one round comes and says which check has seen nothing new.
+- A task can end a check it set itself.
+
 ## 0.1.357 - 2026-12-31
 
 <!-- whats-new

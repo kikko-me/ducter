@@ -5,7 +5,7 @@ import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
 import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { empties, Memory } from "./told.ts";
-import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, type BackgroundEnd, askLost, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterClear, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
+import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, jobsQuiet, type BackgroundEnd, askLost, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterClear, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
 import { inPlaceOfRetired } from "./pi-default.ts";
 import { createOarHarnessPort, INVENTORY_MS, toolsDown } from "./oar.ts";
@@ -173,6 +173,12 @@ export interface RunnerOptions {
    * env DUCTER_BACKGROUND_CEILING_MS.
    */
   backgroundCeilingMs?: number;
+  /**
+   * D1253: background work holds its task at work only while it shows life. After this long with none (from
+   * its last sign, or the last turn's end) the task is asked about it once; after as long again it holds
+   * nothing. The session stays open for it all the same, up to the ceiling. Default 1 h; env DUCTER_BACKGROUND_QUIET_MS.
+   */
+  backgroundQuietMs?: number;
 }
 
 /** Runner plus test/ops helpers that are not part of the contract. */
@@ -435,7 +441,9 @@ interface TaskRt {
    * background subagents), by its task id: what it is and when the harness last said anything
    * of it. Counted from the events, so a worker's session counts the same.
    */
-  bg?: Map<string, { what?: string; seen: number }>;
+  bg?: Map<string, Job>;
+  /** D1253: the look at background work that shows no life. */
+  bgQuiet?: ReturnType<typeof setTimeout>;
   /** D1216: when each of the agent's own tool calls under way began, by call id. */
   calls?: Map<string, number>;
   /** D1216: one of its commands took long, or what it was told of its computer is gone: how busy that is, looked at with its next step. */
@@ -701,6 +709,20 @@ const WHERE_WORDS = {
   },
 };
 
+/**
+ * D266: one background job of the session's own. seen: its last sign of life. D1253: since: the last turn's
+ * end (the hour is counted from the later of the two); asked: the task was asked about it and it showed no
+ * life after; quiet: it holds its task no more (wasWork: the task read as at work until then).
+ */
+interface Job {
+  what?: string;
+  seen: number;
+  since?: number;
+  asked?: true;
+  quiet?: true;
+  wasWork?: true;
+}
+
 const FINISHED: Attention[] = ["done_claimed", "done", "failed", "dropped"];
 /** D585: where a card goes back to after the person's own turn in the task ends with no report. */
 const BACK_AFTER_ASKED = new Set<Attention>(["done", "done_claimed", "failed", "blocked", "needs_you"]);
@@ -781,6 +803,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   const bgSettleMs = opts.backgroundSettleMs ?? 60_000;
   const bgCeilingMs = opts.backgroundCeilingMs ?? Number(process.env.DUCTER_BACKGROUND_CEILING_MS || 12 * 3600_000);
   // D142: copies of non-git folders, kept 7 days after their task finished. Swept hourly.
+  const bgQuietMs = opts.backgroundQuietMs ?? Number(process.env.DUCTER_BACKGROUND_QUIET_MS || 3600_000);
   const folders = createFolderStore({ root: join(core.dataDir, "snapshots"), now: () => now().getTime() });
   const sweepFolders = () => {
     try {
@@ -962,7 +985,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
       // D437: the report went to another AI's look first (core logs it after): it was reported.
       const look = lookStepOf((e.body as { taskId: string; raw?: unknown }).raw);
       const t = look && (look.phase === "looking" || look.phase === "checking") ? tasks.get((e.body as { taskId: string }).taskId) : undefined;
-      if (t) t.reportedThisTurn = true;
+      if (t) wasReported(t);
       return;
     }
     if (e.kind === "task_state") {
@@ -978,7 +1001,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     const body = e.body as Bodies["report"];
     const t = tasks.get(body.taskId);
     if (!t) return;
-    t.reportedThisTurn = true;
+    wasReported(t);
     if (t.dropped || currentAttention(t) === "dropped") return; // it stays put down
     t.attention = body.state === "done" && core.askedAside?.(body.taskId) ? "needs_you" : (REPORT_ATTENTION[body.state] ?? t.attention);
   });
@@ -1204,7 +1227,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   /**
    * D266: the harness's background work still running in this session. A task the harness has
    * said nothing of for bgCeilingMs stops counting (said once in the task's log): a background
-   * job that never ends must not keep a harness process forever.
+   * job that never ends must not keep a harness process forever. Closing the session would kill these;
+   * whether they still make the task one at work is bgHolds.
    */
   function bgLive(t: TaskRt): number {
     if (!t.bg?.size) return 0;
@@ -1215,6 +1239,83 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
         logEvent(t, { role: "system", from: "runner", text: `background work quiet for ${Math.round(bgCeilingMs / 3600_000)} h${b.what ? ` (${b.what})` : ""}; no longer keeping the session open for it`, raw: { backgroundCeiling: true, bgId: id, ...(b.what ? { bgWhat: b.what } : {}) } });
       }
     return t.bg.size;
+  }
+
+  // ---------- D1253: a background job holds its task only while it shows life ----------
+  const holding = (t: TaskRt) => (bgLive(t) ? [...t.bg!.values()].filter((b) => !b.quiet) : []);
+  const bgHolds = (t: TaskRt): number => holding(t).length;
+  const quietFrom = (b: Job) => Math.max(b.seen, b.since ?? 0);
+
+  /** Looked at again when the last of its jobs to show life has been quiet for bgQuietMs. */
+  function watchQuiet(t: TaskRt) {
+    clearTimeout(t.bgQuiet);
+    t.bgQuiet = undefined;
+    // A computer whose Ducter is from before D1253 says nothing of life: its jobs hold as they did.
+    if (t.ops.device && !t.ops.device.life?.()) return;
+    const jobs = holding(t);
+    if (!(bgQuietMs > 0) || !jobs.length || t.dropped || disposed) return;
+    const due = Math.max(...jobs.map(quietFrom)) + bgQuietMs - now().getTime();
+    t.bgQuiet = setTimeout(() => goneQuiet(t), Math.max(due, Math.min(5_000, bgQuietMs))); // what comes in as it is taken up again is heard first
+    t.bgQuiet.unref?.();
+  }
+
+  function goneQuiet(t: TaskRt) {
+    t.bgQuiet = undefined;
+    // A turn's end, and its computer coming back, look again.
+    if (t.dropped || disposed || isBusy(t) || !t.session || t.awaySince !== undefined) return;
+    const jobs = holding(t);
+    const at = now().getTime();
+    if (!jobs.length) return;
+    if (at - Math.max(...jobs.map(quietFrom)) < bgQuietMs) return watchQuiet(t);
+    const att = currentAttention(t);
+    const fresh = jobs.filter((b) => !b.asked);
+    if (att === "working" && fresh.length) {
+      const text = jobsQuiet(fresh.map((b) => ({ ...(b.what ? { what: b.what } : {}), minutes: Math.round((at - b.seen) / 60_000) })), core.waitsStuck?.(t.id, bgQuietMs));
+      for (const b of jobs) (b.asked = true), (b.since = at);
+      t.bgOwed = false; // kept with the turn this opens
+      watchQuiet(t);
+      return void byItself(t, text, "background", "asking about its background work failed");
+    }
+    // Asked, and nothing since: it may run on, but nobody can say that it does.
+    for (const b of jobs) (b.quiet = true), att === "working" && (b.wasWork = true);
+    const card = core.tasks.get(t.id);
+    const end = card ? turnEndAttention(card) : undefined;
+    setState(t, end?.attention ?? att, "warm", undefined, end?.waitsFor);
+    armPark(t);
+    const owed = t.bgOwed;
+    t.bgOwed = false;
+    keepTurn(t);
+    if (owed && !end?.waitsFor && !t.waits?.size) stalled(t);
+  }
+
+  /** Signs of life (normalize.ts): not logged. One that had gone quiet holds its task again. */
+  function jobsAlive(t: TaskRt, ids: readonly string[]) {
+    const held = bgHolds(t);
+    let back = false;
+    for (const id of ids) {
+      const b = t.bg?.get(id);
+      if (!b) continue;
+      if (b.wasWork) back = true;
+      b.seen = now().getTime();
+      delete b.asked;
+      delete b.quiet;
+      delete b.wasWork;
+    }
+    if (isBusy(t) || t.dropped || stood(t) || !bgHolds(t)) return; // after their Stop it stays stopped
+    if (!held && core.tasks.get(t.id)?.residency === "warm") setState(t, back && currentAttention(t) === "blocked" ? "working" : currentAttention(t), "hot");
+    if (!t.bgQuiet) watchQuiet(t);
+  }
+
+  /** It said itself where it stands: a step of a job that had gone quiet doesn't put it back to work. */
+  function wasReported(t: TaskRt) {
+    t.reportedThisTurn = true;
+    for (const b of t.bg?.values() ?? []) delete b.wasWork;
+  }
+
+  /** What is kept beside the session's number, written now: no event of it says so (D1100). */
+  function keepTurn(t: TaskRt) {
+    const row = t.session?.linkKey ? links?.get(t.id) : undefined;
+    if (row) links!.advance(t.id, row.key, row.n, () => turnOf(t));
   }
 
   /**
@@ -1235,7 +1336,8 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
   function onBackground(t: TaskRt, ev: HarnessEvent) {
     const b = (ev.raw as { background?: { id?: string; act?: string; what?: string; type?: string; tool?: string; stop?: boolean } & Omit<BackgroundEnd, "act" | "what"> }).background;
     if (!b?.id) return;
-    const wasLive = bgLive(t);
+    bgLive(t); // one past the ceiling is let go of first
+    const itsEnd = b.act !== "started" && !!t.bg?.has(b.id);
     if (b.act === "started") (t.bg ??= new Map()).set(b.id, { ...(b.what ? { what: b.what } : {}), seen: now().getTime() });
     else if (t.bg?.has(b.id)) {
       if (now().getTime() - t.bg.get(b.id)!.seen >= SLOW_STEP_MS) t.loadLook = true; // D1216
@@ -1252,10 +1354,11 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     // tail, so core folds the task's background list from the Log (protocol background.ts).
     const said = typeof b.output === "string" && b.output.trim() ? { output: tailLines(b.output) } : typeof b.summary === "string" && b.summary.trim() ? { summary: b.summary.slice(0, 500) } : {};
     logEvent(t, { role: "system", text: preview(ev.text ?? "", 500), raw: { background: { id: b.id, act: b.act, ...(b.type ? { type: b.type } : {}), ...(b.tool ? { tool: b.tool } : {}), ...(b.what ? { what: b.what } : {}), ...(typeof b.exitCode === "number" ? { exitCode: b.exitCode } : {}), ...said, ...(b.stop ? { stop: true } : {}), ...(by ? { by } : {}) } } });
-    const live = bgLive(t);
-    if (live > 0 || wasLive === 0 || t.dropped || isBusy(t)) return;
+    if (t.dropped || isBusy(t)) return;
+    if (bgHolds(t) > 0) return watchQuiet(t);
+    if (!itsEnd) return;
     // The last one ended between turns: the session may idle and park again.
-    if (t.archiveWhenQuiet) {
+    if (t.archiveWhenQuiet && !bgLive(t)) {
       const place = t.archiveWhenQuiet;
       t.archiveWhenQuiet = undefined;
       void archiveAfterMerge(t, place);
@@ -1280,7 +1383,7 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     t.bgSettle = setTimeout(
       () => {
         t.bgSettle = undefined;
-        if (t.dropped || isBusy(t) || bgLive(t) > 0 || !t.session) return;
+        if (t.dropped || isBusy(t) || bgHolds(t) > 0 || !t.session) return;
         t.bgOwed = false;
         const ends = t.bgDone ?? [];
         t.bgDone = undefined;
@@ -2658,7 +2761,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     reported?: true;
     nudged?: true;
     stalled?: true;
-    bg?: [string, { what?: string; seen: number }][];
+    bg?: [string, Job][];
     bgOwed?: true;
     /** D1220: which brief its instructions hold (told.ts): the spec made again from the Log can't say. */
     brief?: string;
@@ -2735,7 +2838,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.heard = row.n;
     // Its computer kept count of what it was asked (SendOnce). Words this home accepted itself were never asked before.
     for (const o of t.owed) (o.reasked = !o.had && !!o.maybe), (o.maybe = o.had);
-    setState(t, currentAttention(t), t.running || got.more || bgLive(t) ? "hot" : "warm");
+    setState(t, currentAttention(t), t.running || got.more || bgHolds(t) ? "hot" : "warm");
+    watchQuiet(t);
     logEvent(t, { role: "system", from: "runner", text: `Ducter restarted; carrying on in the same session${d ? ` on ${d.name}` : ""}`, raw: { attached: { key: row.key, n: row.n } } });
     if (stood(t)) stopThere(t); // it ran on while its computer, or this home, was away
     void (async () => {
@@ -2848,6 +2952,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (!t.dropped) setState(t, was && currentAttention(t) === "blocked" ? was : currentAttention(t), t.awayFrom ?? "hot");
     for (const o of t.owed) (o.maybe = o.had), (o.reasked = o.asked); // the same session, asked again under the same id
     if (t.owed.length) void drain(t);
+    // D1253: what they did meanwhile couldn't be heard: their hour counts from now.
+    for (const b of t.bg?.values() ?? []) b.since = now().getTime();
+    watchQuiet(t);
   }
 
   /** Every checkpoint the task saved, oldest first: what a new session is seeded with. */
@@ -3756,6 +3863,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     }
     if (early === "tool_call_started" || early === "tool_call_title" || early === "tool_call_head") return; // the ended event logs the call
     if (early === "background") return onBackground(t, ev);
+    if (early === "job_alive") return jobsAlive(t, (ev.raw as { jobs: string[] }).jobs);
     // D325: the agent took words in (its own echo): a steer of the person's was read.
     if (early === "input_dropped" && own) inputDropped(t, ev.raw as { reason?: string; message?: string; inputId?: string });
     if (early === "user_echo") {
@@ -3987,7 +4095,9 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return void drain(t);
     }
     // D266: its background shells and subagents still run: the session is at work, not idle.
-    const bg = busy ? 0 : bgLive(t);
+    if (!busy) for (const b of t.bg?.values() ?? []) b.since = now().getTime();
+    const bg = busy ? 0 : bgHolds(t);
+    if (bg) watchQuiet(t);
     // With no report tool, a completed turn's own conclusion is the done report. Settle it
     // before the generic unreported-turn rule, which would otherwise call this clean end blocked.
     if (!busy && !t.dropped && bg === 0 && !compactTurn && !asked && t.noReportTool && currentAttention(t) !== "needs_you" && outcome === "completed" && t.wordsThisTurn?.trim()) {
@@ -5852,7 +5962,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         endStopping(t);
         if (!isBusy(t)) {
           t.running = t.midTurn = t.interruptRequested = false;
-          if (!t.dropped && currentAttention(t) === "working") setState(t, "blocked", bgLive(t) > 0 ? "hot" : "warm");
+          if (!t.dropped && currentAttention(t) === "working") setState(t, "blocked", bgHolds(t) > 0 ? "hot" : "warm");
         }
         void drain(t);
       }, STOP_TICK_MS);

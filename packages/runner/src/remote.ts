@@ -30,7 +30,7 @@ import type { DucterBrowserPort } from "@ducter/protocol/src/internal.ts";
  */
 export interface PlaceOps {
   /** Set for a worker; undefined for this machine. */
-  device?: { id: string; name: string; online(): boolean; onOnline(fn: () => void): () => void };
+  device?: { id: string; name: string; online(): boolean; onOnline(fn: () => void): () => void; life?(): boolean };
   /** D807: `move`: a task moved here, planned and proven as places.ts planMove (a worker that answers without `fetch` is older and can't). */
   plan(place: Place | undefined, taskId: string, title: string, move?: { origin?: string }): Promise<ResolvedPlace>;
   /** D908: what it did beyond making the place (an older worker answers nothing). */
