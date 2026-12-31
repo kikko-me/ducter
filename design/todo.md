@@ -5975,6 +5975,16 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A session's token file is counted per process** (`bridgeUses`), and the holder and Ducter share the folder: one can remove a file
   the other's session still has. It matters only to an agent that starts its bridge again. Trigger: DeepSeek Harness losing Ducter's tools.
 - [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.
+
+## The partner eval's own footprint (2026-12-31)
+
+- [x] Every scenario's core asked this computer which agents are here, so a whole run started the real `opencode`,
+  `agy`, `kimi`, `claude` and `codex` programs once per scenario. Read once per run now (`packages/partner/eval/home-probe.ts`);
+  the rows the partner reads are the same real ones.
+- [ ] **What a run still leaves behind.** `opencode auth list` starts an `opencode serve --service` that outlives it (one a
+  run now, one a scenario before), and an eval stopped halfway leaves the headless Chromes of its page checks
+  (`app-check.ts`, `media-look.ts`) running. *Do:* end the eval's own process group on a signal, and sign-in checks that
+  start no server, for the home too. *Trigger:* the next change to the eval runner or to `harness-probe.ts`.
 - **D1287, an Auto's own page and its card disagree about one kind of task.** One the person only gave an instruction or an answer stays in the Auto's card on Tasks, but leaves the Auto's page (D1028 lets it go on any word). *Trigger:* the first drawing of `ThingView.place`.
 - **D1287, a better name for two alike and for one too wide for a row.** Left as they are: the names given to such were never judged on a real board. *Trigger:* the weekly limit's reset, 2027-01-04 21:00 UTC: each kind apart, how many good of how many, bare numbers and repositories too.
 - **D1287, sorting a heap that is really the person's own** (`on-hand.md` "Sorting a heap"). *Trigger:* the weekly limit's reset, 2027-01-04 21:00 UTC, for the measuring named there; then the build.

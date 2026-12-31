@@ -66,6 +66,7 @@ import { lineCount, sentenceCount } from "./counts.ts";
 import { SPOKEN_UNITS, weight } from "../../protocol/src/talk.ts";
 import { speakable } from "../../protocol/src/voice.ts";
 import { parseRun, type Verdicts } from "./compare.ts";
+import { sharedHome } from "./home-probe.ts";
 import { against, majority, toConfirm } from "./stable.ts";
 import { checklist, verdictOf, type Answer } from "./checklist.ts";
 import { checkLife, type LifeResult } from "./pale/check-life.ts";
@@ -838,7 +839,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
         return { code, out, err };
       }
     : async () => ({ missing: true as const });
-  const core = startCore({ ...brainHome, memFiles: { run: memFilesRun }, ...(sc.id.startsWith("past-import-offer") ? { importsOffer: { mention() {}, offerLine: () => ({ app: "Lody", total: 2 }) } } : {}), ...(sc.world ? worldCoreOptions(sc, dataDir) : {}), dataDir, port: 0, persona, webLook, clock, keeps: { ...inertAutoSeams(), wordsAsk: async () => ({ theirs: true, wider: [] }) }, work: { exec: ownedExec(sc) }, ...(sc.reads ? { askRead: readQuestion(dataDir) } : {}), ...(sc.history ? { git: fakeGit } : {}), localAgents: createLocalAgents({ home: ownHome, env: {}, uid: null }), workingMemory: { run: async () => ({ code: 0, out: wmOut, err: "" }) }, // D341: never the machine's own gh (the person's real issues) nor its Obsidian vault list.
+  const core = startCore({ ...sharedHome(dataDir), ...brainHome, memFiles: { run: memFilesRun }, ...(sc.id.startsWith("past-import-offer") ? { importsOffer: { mention() {}, offerLine: () => ({ app: "Lody", total: 2 }) } } : {}), ...(sc.world ? worldCoreOptions(sc, dataDir) : {}), dataDir, port: 0, persona, webLook, clock, keeps: { ...inertAutoSeams(), wordsAsk: async () => ({ theirs: true, wider: [] }) }, work: { exec: ownedExec(sc) }, ...(sc.reads ? { askRead: readQuestion(dataDir) } : {}), ...(sc.history ? { git: fakeGit } : {}), localAgents: createLocalAgents({ home: ownHome, env: {}, uid: null }), workingMemory: { run: async () => ({ code: 0, out: wmOut, err: "" }) }, // D341: never the machine's own gh (the person's real issues) nor its Obsidian vault list.
     taskSources: { ghRun: todoGh?.run ?? (async () => ({ code: 127, out: "", err: "", missing: true as const })), ghEnv: {}, home: join(dataDir, "no-home"), pollMs: 3_600_000, ask: sc.todosPile ? pileAsk : async () => ({ text: "[]", tokens: 1 }) }, ...(sc.second ? { partners: true } : {}), ownPhone: { platform: "darwin", arch: "arm64" }, ...(calOo ? { ooSource: calOo.source } : sc.phone ? { ooSource: { detect: () => ({ installed: false, account: false }), read: () => undefined } } : {}) });
   undo.push(() => core.stop());
   // D376: the home's name as the records' computer: a fixed fake one, never this machine's own name.
