@@ -1,0 +1,166 @@
+[
+ {
+  "home": "a home with no code",
+  "own": 6,
+  "hidden": 0,
+  "hiddenByOne": 0.16666666666666666,
+  "parts": 6,
+  "split": 0,
+  "rows": [
+   {
+    "id": "h1",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "h2",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "h3",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "h4",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "h5",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "h6",
+    "own": true,
+    "joined": 0,
+    "said": "pooooo"
+   },
+   {
+    "id": "h7",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "h8",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "h11",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "h12",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "h15",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "h16",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   }
+  ]
+ },
+ {
+  "home": "a home that builds software",
+  "own": 5,
+  "hidden": 0,
+  "hiddenByOne": 0,
+  "parts": 7,
+  "split": 3,
+  "rows": [
+   {
+    "id": "d1",
+    "own": false,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "d2",
+    "own": false,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "d3",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "d4",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "d5",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "d10",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "d11",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "d12",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "d13",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "d14",
+    "own": false,
+    "joined": 1,
+    "said": "pppppp"
+   },
+   {
+    "id": "d15",
+    "own": true,
+    "joined": 0,
+    "said": "oooooo"
+   },
+   {
+    "id": "d16",
+    "own": false,
+    "joined": 0,
+    "said": "oooooo"
+   }
+  ]
+ }
+]

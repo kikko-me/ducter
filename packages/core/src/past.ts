@@ -517,6 +517,7 @@ export function createPast(d: PastDeps): Past {
     const out: [PastField, string][] = [];
     const called = it.mark?.name ?? c.name; // D1226: found by what the lists called it
     if (called) out.push(["name", called.toLowerCase()]);
+    for (const w of c.was ?? []) out.push(["name", w.toLowerCase()]); // D1259
     out.push(["title", (it.original ?? (it.mark?.name ? "" : it.title)).toLowerCase() || (c.original ?? c.title).toLowerCase()]);
     if (it.mark?.tags?.length) out.push(["tag", it.mark.tags.join("\n").toLowerCase()]);
     if (it.branch || it.integrated?.ref) out.push(["branch", `${it.branch ?? ""} ${it.integrated?.ref ?? ""}`.toLowerCase()]);

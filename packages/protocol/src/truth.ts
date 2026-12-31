@@ -33,6 +33,18 @@ export interface TruthWait {
   name: string;
   back?: string;
   blind?: boolean;
+  /** D1259: only the thing, with no "waiting for" and no full stop, when what waits says it itself: "#12's checks". */
+  what?: string;
+  /** D1259: the words of the wait itself, as they were set: a card says them short (wait-words.ts). */
+  says?: string;
+  /** D1259: `back` is only when it is looked at again, not when it goes on. */
+  look?: true;
+  /** D1259: it is known, and no short words say it. */
+  long?: true;
+  /** D1259: the pull request it is about. */
+  pr?: string;
+  /** D1259: `name` is how it stands, not something it waits for ("Paused…"): said as it is. */
+  whole?: true;
   /** The way on when `blind`: where it can be read, or what to install. */
   fix?: string;
   /** D1280: the first thing it waits for, as a key two tasks can share: pr:<repo>#<n>, limit:<agent>:<computer>, device:<id>, check:<…>, or person. */
@@ -174,6 +186,12 @@ export interface TaskGist {
   at: string;
   /** The report event it reads (its Log seq); a later report's gist replaces it. */
   reportSeq: number;
+  /** D1259: what the report says the work now waits for, a few words; absent: nothing, or the person (that is asked, never shown). */
+  waits?: string;
+  /** D1259: it waits for the person: what they can do, as a bare action. */
+  act?: string;
+  /** D1259, of a progress report: what is being done now. */
+  doing?: string;
 }
 
 /** Where a task's outside thing is held by another row (one holder per repo#n). */

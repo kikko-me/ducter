@@ -210,6 +210,21 @@ and `apps/desktop/internal/views/changespage.go` draw it.
 - **Merge is raised only where it can go through.** With a conflict, a PR in the way or its folder gone, the
   raised button is the way on (D1159) and one line says why. Merge comes back when that is over.
 
+**Notes and keys (the second part).**
+
+- **By keyboard from the first line to the last.** ↑ ↓ go line by line, over a removed line too, and on into the
+  file beside; N and P go by file; ⇧ takes more lines; Return writes a note there and comes back to the line; ⌘Return
+  sends. A closed file is stopped at by its name, where Return opens it. Esc closes a note, then is the way back. The
+  keys are listed under 看改动时 / In the changes (⌘/). Opened by a press, the page has the keyboard.
+- **A note stays until it is sent:** over a restart and a switch of task, on the web, the phone and the Mac, with its
+  code. What looks like a key is not written down. Lines that changed meanwhile say so (D1160).
+- **The end of the scroll has what comes next:** 把 {n} 条发给它 / Send {n} notes, or, with none, the result's own
+  buttons. Just after sending there are none: Merge must not come up under a second press, for work they just said
+  isn't right. They are back once it has worked on it.
+- **On a phone** the foot says {n} 条，还没发 / Not sent yet: {n}, with 发给它 / Send, and the task opens on the
+  message. With something begun in the message box it is 回去写 / Back to your message instead: words that can't be seen
+  from here never go along.
+
 **How the order was chosen.** 30 merged pull requests of this repository, each with a later fix that shows
 which file held the mistake. Where that file stood: its middle place, and how often in the first 3 and first 5.
 
