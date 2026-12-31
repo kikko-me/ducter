@@ -257,6 +257,16 @@ task waits).
 New task never parses the words for needs (it is the power path, words unchanged, D128); the
 user who wants their Chrome picks the MacBook.
 
+**Which folder (D1266).** The card opens on **不用文件夹 / No folder**, never on the folder used last.
+700 ms after the typing stops, the home reads the words against the folders it knows (names and paths
+only, the cheap model behind every small read) and the Where pill takes the answer; the pill turns
+while it reads. A folder picked by hand, or a computer picked for No folder, is never overruled. Start never
+waits: pressed first, `task_new.find` lets the home settle the place before the agent opens
+(`task_open.placing`, then `placeBy: "words"`), at most 15 s, and the opened task says, under the
+words, **在找你的话里说的那个文件夹… / Finding the folder your words are about…**, then **照你的话，在
+{folder} 里做 / Working in {folder}, from your words** with **换一个 / Change** (the folder sheet, with
+No folder in it). Unsure, no model, no known folder: no folder, and nothing is said. ⌘N in a task takes that task's place.
+
 ## 7. Moving (E3, reconciled)
 
 A repo's branch moves by being pushed (E3); its conversation and what isn't committed go along by

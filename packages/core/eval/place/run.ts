@@ -42,4 +42,5 @@ cases.forEach((c, i) => {
   if (w || m) console.log(`${w ? "WRONG " : "no folder"} want ${c.want}: ${got[i]!.join(", ")}  (${c.words.slice(0, 80)})`);
 });
 took.sort((a, b) => a - b);
+if (cases.length === 1) console.log(got[0]!.join(", "));
 console.log(`${cases.length} openings × ${runs}: wrong folder ${wrong}, none where one was named ${missed}, unread ${unread}; half within ${Math.round(took[took.length >> 1]!)} ms`);

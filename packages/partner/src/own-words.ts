@@ -65,6 +65,22 @@ export function turnWords(triggers: readonly LogEvent[], decision: (id: string) 
   return { words, came };
 }
 
+/**
+ * D1266: messages read in one turn may be about different work. The ones the lines handed to this task
+ * were copied from are its own; when a line is in none of them, all go with it, as nothing says which.
+ */
+export function messagesOf(triggers: readonly LogEvent[], lines: readonly string[], has: (line: string, text: string) => boolean): readonly LogEvent[] {
+  const msgs = triggers.filter((e) => e.kind === "user_msg" && e.origin === "user");
+  if (msgs.length < 2 || !lines.length) return triggers;
+  const from = new Set<LogEvent>();
+  for (const l of lines) {
+    const m = msgs.filter((e) => has(l, wordsOfMessage(e.body as Bodies["user_msg"]).text));
+    if (!m.length) return triggers;
+    for (const e of m) from.add(e);
+  }
+  return triggers.filter((e) => !msgs.includes(e) || from.has(e));
+}
+
 /** How far back a message the partner points at is looked for. */
 const LOOKBACK = 500;
 export const EARLIER_MAX = 6;

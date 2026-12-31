@@ -78,3 +78,41 @@ test("the lines as the partner reads them", () => {
   );
   expect(s).toBe('1. "我下周有什么预约" task t1: done (下周三 10:00 看牙); 2. "20 号北京 agibar 分享" task t1: didn\'t work; 3. "第三个" held in line: still at work');
 });
+
+test("D1266: two messages read in one turn: each task's lines stand under the message they are from, and it gets that message alone", async () => {
+  const FIRST = "帮我查一下机票改签要多少钱，再看看行李额";
+  const SECOND = "阳台的灯坏了，找个能换的型号";
+  const { fc, fr, partner, user } = setup(async (_i, s, n) => {
+    if (n === 1) {
+      await fc.callTool("task_open", { title: "机票改签", place: { kind: "none" }, asks: ["机票改签要多少钱", "看看行李额"] });
+      await fc.callTool("task_open", { title: "阳台灯", place: { kind: "none" }, asks: ["找个能换的型号"] });
+    }
+    s.end();
+  });
+  user("在吗"); // the next two come in while it answers this one
+  user(FIRST);
+  user(SECOND);
+  await partner.idle();
+  const [a, b] = fr.opened.map((o) => o.brief);
+  expect(a).toContain(FIRST);
+  expect(a).not.toContain(SECOND);
+  expect(b).toContain(SECOND);
+  expect(b).not.toContain(FIRST);
+  const seqOf = (text: string) => fc.events.find((e) => e.kind === "user_msg" && (e.body as { text: string }).text === text)!.seq;
+  const under = (seq: number) => (fc.events.filter((e) => e.kind === "asks" && (e.body as AsksBody).msgSeq === seq).at(-1)?.body as AsksBody | undefined)?.lines.map((l) => l.words);
+  expect(under(seqOf(FIRST))).toEqual(["机票改签要多少钱", "看看行李额"]);
+  expect(under(seqOf(SECOND))).toEqual(["找个能换的型号"]);
+});
+
+test("D1266: a line in none of the messages: every message goes with the task, as nothing says which is its own", async () => {
+  const { fc, fr, partner, user } = setup(async (_i, s, n) => {
+    if (n === 1) await fc.callTool("task_open", { title: "机票", place: { kind: "none" }, asks: ["something nobody wrote"] });
+    s.end();
+  });
+  user("在吗");
+  user("帮我查一下机票改签");
+  user("还有行李额");
+  await partner.idle();
+  expect(fr.opened[0]!.brief).toContain("帮我查一下机票改签");
+  expect(fr.opened[0]!.brief).toContain("还有行李额");
+});

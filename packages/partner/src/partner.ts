@@ -52,7 +52,7 @@
 //   that arrived while down) are queued again; user messages that already got a reply are not.
 import { offer } from "@ducter/protocol/src/offer.ts";
 import { carriedWords } from "./carried-words.ts";
-import { namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
+import { messagesOf, namedEarlier, turnWords, wordFor, wordsOfMessage } from "./own-words.ts";
 import { type MarkedWords, markWords, noMarks } from "../../protocol/src/marked-note.ts";
 import { APP_GUIDE } from "./app-guide.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -4135,9 +4135,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   // D1198: what a task is told has two voices. The person's words come from the Log, whole; the
   // partner's own go beside them as a note marked as its own (protocol/src/marked-note.ts).
-  const wordsOfTurn = (t: TurnState | null | undefined, earlier: unknown, task?: string): { words: MarkedWords[]; came: string[]; missing: string[] } => {
+  const wordsOfTurn = (t: TurnState | null | undefined, earlier: unknown, task?: string, asks: readonly string[] = []): { words: MarkedWords[]; came: string[]; missing: string[] } => {
     const messageAt = (seq: number) => core.log.read({ fromSeq: seq, limit: 1 }).find((e) => e.seq === seq && e.kind === "user_msg");
-    const now = turnWords(t?.triggers ?? [], ctx.decision, messageAt, task);
+    const now = turnWords(messagesOf(t?.triggers ?? [], asks, (l, text) => saidInConversation(l, [text])), ctx.decision, messageAt, task);
     const before = namedEarlier(core.log, "channel", earlier, new Set((t?.triggers ?? []).map((e) => e.seq)));
     const clean = (s: string) => redactSecrets(s, t?.userTexts ?? []);
     return { words: [...before.words, ...now.words].map((w) => ({ ...w, text: clean(w.text) })), came: now.came.map(clean), missing: before.missing };
@@ -4413,7 +4413,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const briefIn = typeof raw?.brief === "string" ? raw.brief.trim() : "";
       const trimmedHarness = typeof raw?.harness === "string" ? raw.harness.trim() : undefined;
       if (trimmedHarness) { const bad = taskAgentError(trimmedHarness, core.taskAgentCheck ?? {}); if (bad) return { ok: false, error: bad }; }
-      const told = wordsOfTurn(turn, raw?.earlier);
+      const told = wordsOfTurn(turn, raw?.earlier, undefined, askList(raw?.asks));
       if (!briefIn && !told.words.length) return { ok: false, error: "task_open needs `facts` here (what the task is to do, and what you know that helps) and `title`: no words of the user's go with it this turn." };
       const firstLine = ((told.words.at(-1)?.text ?? briefIn).split("\n").find((l) => l.trim() && !l.startsWith(">")) ?? "").replace(/^[#>*\-\s"“]+/, "").trim();
       const title = (typeof raw.title === "string" && raw.title.trim()) || (firstLine.length > 60 ? firstLine.slice(0, 59) + "…" : firstLine);
@@ -4855,7 +4855,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         // The partner's own words in the conversation: the one partner-origin input that answers
         // the task's open decision. Every automated wake or watcher news leaves this unset.
         const text = redactSecrets(args.text ?? "", t?.userTexts ?? []).trim();
-        const told = t?.wordsTo?.has(args.taskId) ? wordsOfTurn(null, args.earlier) : wordsOfTurn(t, args.earlier, args.taskId);
+        const told = t?.wordsTo?.has(args.taskId) ? wordsOfTurn(null, args.earlier) : wordsOfTurn(t, args.earlier, args.taskId, sendWords);
         if (!text && !told.words.length && !told.came.length && !named.media.length) return { ok: false, error: "Nothing to send: this task has the user's words of this turn already, or none go with it. Say what you add in text." };
         // A command for its agent goes as typed (D534).
         const marked = /^\/\S+$/.test(text) ? text : markWords({ words: told.words, came: told.came, note: text, who: partnerName() });
