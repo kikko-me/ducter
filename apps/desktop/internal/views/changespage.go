@@ -799,11 +799,11 @@ func (a *App) alikeOnce(c *ui.Context, g protocol.WbAlike) {
 	t := a.T
 	ui.Column(c.Key("once")).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Padding(t.S2, 0, t.S3, 0).MinWidth(0).Children(func() {
 		for i, l := range g.Lines {
-			mark, ink := "+", t.Done.Ink
+			mark, ink, ground := "+", t.AddedInk, t.Added
 			if l.K == "del" {
-				mark, ink = "−", t.Failed.Ink
+				mark, ink, ground = "−", t.DeletedInk, t.Deleted
 			}
-			ui.Row(c.Key(i)).Gap(t.S2).Padding(1, t.S4).AlignItems(ui.Start).Background(ink.Alpha(0.08)).MinWidth(0).Children(func() {
+			ui.Row(c.Key(i)).Gap(t.S2).Padding(1, t.S4).AlignItems(ui.Start).Background(ground).MinWidth(0).Children(func() {
 				uiText(c, mark).Font(t.Mono).FontSize(t.MonoSM).TextColor(ink).Width(12).Shrink(0)
 				uiText(c, l.Text).Font(t.Mono).FontSize(t.MonoSM).TextColor(t.Ink).Grow(1).Shrink(1).MinWidth(0)
 			})
