@@ -49,6 +49,19 @@ export function startRoom(o: { cutAt: number; window: number; base: number; rati
   return Math.max(START_MIN, Math.round((left / 2 / o.ratio) * (o.shrink ?? 1)));
 }
 
+/** What the turns after a start are given before the next cut: about fifteen ordinary ones (3,600 tokens each on a busy home). */
+export const TURNS_ROOM = 55_000;
+/** Never past this much of the window: what is left is for the turn that goes over, before the agent sums the session up itself. */
+export const WINDOW_SHARE = 0.8;
+/**
+ * D1267: when a session is cut. Principle 2's budget (`floor`) is for a home whose start is small; one whose
+ * start is most of that got four turns out of each. So the turns have room of their own after the start,
+ * within the window: the window wins over both. What the person set themselves is always what holds.
+ */
+export function cutLimit(o: { set?: number; floor: number; window: number; start: number }): number {
+  return o.set ?? Math.round(Math.min(o.window * WINDOW_SHARE, Math.max(o.floor, o.start + TURNS_ROOM)));
+}
+
 /**
  * The parts' shares. `always` and `fixed` are never left out, whatever they take: the person's own words, what holds
  * now, the tasks under way. Of what they leave, the window comes first (never under `WINDOW_MIN`), then items

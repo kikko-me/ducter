@@ -1,6 +1,8 @@
 // D1262: does a smaller start still know what it should? One long home (made up), its real first
 // message for a new session, the real persona and the real log_search / log_read, one question a run.
 //   bun packages/partner/eval/start-size/run.ts [--repeat 1] [--only a,b] [--budget 1.5] [--sizes]
+// `--after 55000` puts that many more of the model's tokens of talk between the start and the question: a session near its limit.
+// `--turns 16` lets one real session go on instead, 3,600 tokens a turn, and prints when it is cut and what each turn cost.
 // Copied into a tree from before D1262 it measures that start: the home and the questions are the same.
 // Graded by code: what the answer must say and must not. `--sizes` builds and prints, no model called.
 // Needs a claude sign-in in EVAL_HOME (or HOME). No tool that does anything is offered.
@@ -15,7 +17,8 @@ import { fakeRunner } from "../../test/fakes.ts";
 
 const argv = process.argv.slice(2);
 const arg = (n: string, d: string) => (argv.includes(`--${n}`) ? argv[argv.indexOf(`--${n}`) + 1]! : d);
-const PARTS = 100;
+/** 100 parts is a talkative home of months, 2 a new one. */
+const PARTS = Number(arg("parts", "100"));
 const MODEL = "claude-haiku-5-5";
 
 /** What the questions are about, by the part of the conversation it was said in. */
@@ -118,6 +121,8 @@ const asked = new Map<string, Promise<string>>();
 const ask = (prompt: string) => {
   const had = asked.get(prompt);
   if (had) return had;
+  // `--long-words`: every line lasts as it was said, so the home begins as large as the most talkative one seen. No model asked.
+  if (argv.includes("--long-words")) return Promise.resolve(JSON.stringify({ lines: [...prompt.slice(prompt.lastIndexOf("LINES\n")).matchAll(/^#(\d+) (.*)$/gm)].map((m) => ({ n: +m[1]!, keep: m[2]!.slice(0, 380) })) }));
   const p = (async () => {
     const c = Bun.spawn([...CLAUDE, "--output-format", "json", "--system-prompt", "You answer with one JSON object and nothing else. You never use tools."], { stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe", cwd: tmpdir(), env: claudeEnv });
     const j = JSON.parse(await new Response(c.stdout).text());
@@ -155,6 +160,86 @@ async function start(question: string) {
   };
 }
 
+/** Talk of about `tokens` of Haiku's own (1.5 to one of ours): what a work day pastes in, nothing the questions ask about. */
+function talk(tokens: number, from = 0): string {
+  const out: string[] = [];
+  for (let i = from, n = 0; n < tokens / 1.5; i++) {
+    const l = `${i % 9 ? "输出" : "用户"} ${i}：${WHERE[i % 10]}${WHAT[(i * 3) % 8]}，第 ${i * 7} 行的检查跑了 ${(i * 37) % 900} 毫秒，通过了，没有新的警告，图和上一版一样大。`;
+    out.push(l);
+    n += estTokens(l);
+  }
+  return out.join("\n");
+}
+
+/** One real conversation on this home: every session of the partner's is a real one of Haiku's, kept going until the partner cuts it. */
+async function goOn(turns: number) {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-start-size-"));
+  const { core, ch } = home(dir);
+  (core as { brainHold?: unknown }).brainHold = undefined;
+  const cfg = core.mcp.configFor("partner");
+  const mcp = JSON.stringify({ mcpServers: { [cfg.name]: { type: "http", url: cfg.url, headers: cfg.headers } } });
+  let live: { p: Bun.Subprocess<"pipe", "pipe", "ignore">; next: () => Promise<any>; cost: number; turns: number } | undefined;
+  const all: { session: number; turn: number; context: number; cost: number; kept: number }[] = [];
+  let sessions = 0;
+  const open = () => {
+    live?.p.kill();
+    const p = Bun.spawn([...CLAUDE, "--mcp-config", mcp, "--allowedTools", "mcp__ducter__log_search,mcp__ducter__log_read", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--system-prompt", buildSystemPrompt(core.persona as never)], { stdin: "pipe", stdout: "pipe", stderr: "ignore", cwd: tmpdir(), env: claudeEnv });
+    const lines = (async function* () {
+      let left = "";
+      for await (const b of p.stdout) {
+        const parts = (left + new TextDecoder().decode(b)).split("\n");
+        left = parts.pop()!;
+        for (const l of parts) if (l.startsWith("{")) yield JSON.parse(l);
+      }
+    })();
+    sessions++;
+    live = { p, cost: 0, turns: 0, next: async () => (await lines.next()).value };
+  };
+  const fr = fakeRunner(async (input, s) => {
+    if (s.inputs.length === 1) open();
+    const l = live!;
+    l.p.stdin.write(`${JSON.stringify({ type: "user", message: { role: "user", content: input } })}\n`);
+    l.p.stdin.flush();
+    let u: any = {};
+    for (let e = await l.next(); e; e = await l.next()) {
+      if (e.type === "assistant") u = e.message.usage;
+      if (e.type === "result") {
+        const cost = (e.total_cost_usd ?? 0) - l.cost;
+        l.cost += cost;
+        spent += cost;
+        const contextTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0);
+        all.push({ session: sessions, turn: ++l.turns, context: contextTokens, cost, kept: u.cache_read_input_tokens ?? 0 });
+        s.say("好。");
+        s.emit({ role: "system", turnEnd: true, usage: { inputTokens: 10, contextTokens, turn: { input: contextTokens, output: u.output_tokens ?? 1 } } } as never);
+        return;
+      }
+    }
+    throw new Error("the session ended");
+  });
+  const partner = createPartner(core as never, fr.runner, {
+    prewarm: false, persistState: false, onError: (e) => console.error("[partner]", String(e).slice(0, 200)),
+    spine: { writer: { name: "none", write: async () => "", ask } as never, pokeMs: 0, cut: { hiTokens: 1e9, minTokens: 1e9, quietMs: 1e15 } },
+  });
+  for (let n = -1; n !== asked.size; ) (n = asked.size), await Promise.allSettled([...asked.values()]), await new Promise((r) => setTimeout(r, 300));
+  const before = spent;
+  for (let i = 0; i < turns && spent < Number(arg("budget", "1.5")); i++) {
+    const seq = ch("user", "user_msg", { text: `这是第 ${i} 段记录，看过回一个“好”就行，不用查什么。\n${talk(3_600, i * 500)}` });
+    partner.onTrigger(core.log.read({ fromSeq: seq, limit: 1 })[0]! as never);
+    await partner.idle();
+  }
+  live?.p.kill();
+  for (const x of all) console.log(`session ${x.session} turn ${x.turn}: ${Math.round(x.context / 1000)}K (${Math.round(x.kept / 1000)}K of it kept from before), $${x.cost.toFixed(4)}`);
+  console.log(`${all.length} turns, ${sessions} sessions, $${(spent - before).toFixed(3)}: $${((spent - before) / all.length).toFixed(4)} a turn; the words condensed: $${before.toFixed(3)}`);
+  await partner.close();
+  await core.stop();
+  rmSync(dir, { recursive: true, force: true });
+}
+
+if (argv.includes("--turns")) {
+  await goOn(Number(arg("turns", "16")));
+  process.exit(0);
+}
+const after = Number(arg("after", "0"));
 const budget = Number(arg("budget", "1.5"));
 const only = arg("only", "").split(",").filter(Boolean);
 const tally = new Map<string, boolean[]>();
@@ -165,6 +250,12 @@ run: for (let r = 0; r < Number(arg("repeat", "1")); r++)
       break run;
     }
     const s = await start(q.ask);
+    // The talk goes in front of what was just asked: the question stays the last thing said.
+    if (after) {
+      const at = s.input.lastIndexOf(q.ask);
+      const cut = s.input.lastIndexOf("\n", at) + 1;
+      s.input = `${s.input.slice(0, cut)}<later_in_this_session>\n${talk(after)}\n</later_in_this_session>\n${s.input.slice(cut)}`;
+    }
     if (argv.includes("--sizes")) {
       const part = (tag: string) => estTokens(new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`).exec(s.input)?.[0] ?? "");
       const has = QS.map((x) => `${x.id}: ${(x.said ? [x.said] : x.must).every((m) => m.test(s.input.replace(q.ask, ""))) ? "in the start" : "to be looked up"}`);
