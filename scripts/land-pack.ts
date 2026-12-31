@@ -44,4 +44,6 @@ await Bun.write(
   join(root, "packages/core/src/web-land.ts"),
   `// The land's pictures (D1288), as files so that the compiled binary holds them. Written by scripts/land-pack.ts.\nimport index from "../../../apps/web/static/land/index.json" with { type: "file" };\n${list.map((f, i) => `import p${i} from "../../../apps/web/static/land/${f}" with { type: "file" };`).join("\n")}\n\nexport const LAND: Record<string, [string, string]> = {\n  "land/index.json": [index as unknown as string, "application/json; charset=utf-8"],\n${list.map((f, i) => `  "land/${f}": [p${i}, "image/webp"],`).join("\n")}\n};\n`,
 );
+// The Mac works the page out by itself: what it should answer with these sizes.
+if (Bun.spawnSync(["bun", join(root, "scripts/land-scenes.ts")], { stdout: "inherit", stderr: "inherit" }).exitCode) process.exit(1);
 console.log(`${list.length} files, ${(bytes / 1048576).toFixed(1)} MB`);

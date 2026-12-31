@@ -742,6 +742,11 @@ func (a *App) mediaGrid(c *ui.Context, key string, items []mediaItem, end bool, 
 			w, h = w*f, h*f
 		}
 	}
+	if a.land.card {
+		if f := min(300/w, 168/h, 1); f < 1 { // D1288: the map's card is narrow, and the answers stay in sight
+			w, h = w*f, h*f
+		}
+	}
 	gap := t.MediaGap
 	r := t.BubbleRadius
 	box := ui.Box(c.Key("grid:"+key)).Size(w, h).Shrink(0).Clip()

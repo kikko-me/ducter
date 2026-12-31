@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.389 - 2027-01-01
+
+<!-- whats-new
+zh: 预览：Mac 应用里也能把任务看成一张地图
+en: Preview: your tasks as a map, now in the Mac app too
+-->
+
+**A preview: the map comes to the Mac app**
+
+- All tasks in the Mac app has the button Show the map, as in the browser. It is off until you press it, and Show the list brings the list back.
+- It is the same map as on your other devices: every task has its house in the same place among the others of its group or project, lit while it is worked on, with a raised flag when it asks you. The first question stands open with its answers.
+- When you switch to the dark theme, the night comes in over the day and the lamps go on one after another.
+- Every house has its name and state for VoiceOver, and with Reduce Motion on, nothing moves.
+- It needs Ducter 0.1.387 or later at home.
+
 ## 0.1.388 - 2027-01-01
 
 <!-- whats-new
