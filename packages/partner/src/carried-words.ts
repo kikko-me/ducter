@@ -6,7 +6,7 @@
 // reported, and where to read the rest. The partner writes only what changes now.
 import type { Bodies, LogEvent, TaskCard } from "@ducter/protocol";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
-import { hasHidden, redactKept } from "@ducter/protocol/src/redact.ts";
+import { hasHidden, redact } from "@ducter/protocol/src/redact.ts";
 
 /** The room for them in a brief: the newest are kept, a longer line is cut. */
 export const CARRIED_CHARS = 10_000;
@@ -53,12 +53,12 @@ export function carriedWords(src: Src, persona: string, brief: string, replaces?
       const passed = e.kind === "task_open" ? (e.body as Bodies["task_open"]).brief : e.kind === "task_event" && b.role === "user" && b.from === "partner" && b.conversation ? b.text : undefined;
       if (passed)
         return (readMarks(passed)?.words ?? []).flatMap((w) => {
-          const text = redactKept(w.text.trim());
+          const text = redact(w.text.trim());
           if (!text || brief.includes(text) || seen.has(text)) return [];
           seen.add(text);
           return [{ text, at: w.at ?? e.ts }];
         });
-      const text = e.kind === "task_event" && b.role === "user" && b.from === "user" ? redactKept(b.text?.trim() ?? "") : "";
+      const text = e.kind === "task_event" && b.role === "user" && b.from === "user" ? redact(b.text?.trim() ?? "") : "";
       return text && !brief.includes(text) ? [{ text, at: e.ts }] : [];
     });
     const kept: typeof said = [];
@@ -78,7 +78,7 @@ export function carriedWords(src: Src, persona: string, brief: string, replaces?
       if (kept.some((l) => hasHidden(l.text))) lines.push("(A key they pasted there is hidden: ask for it with the tool for keys if you need it.)");
     }
     if (said.length > kept.length) lines.push(`${said.length - kept.length} earlier of their lines aren't here: read them there.`);
-    if (old && last?.summary) lines.push(`Its last report (its own words, not the user's): ${cut(redactKept(last.summary), 800)}`);
+    if (old && last?.summary) lines.push(`Its last report (its own words, not the user's): ${cut(redact(last.summary), 800)}`);
     lines.push(`The rest of it: log_read stream "task:${c.taskId}".`);
     parts.push(lines.join("\n\n"));
   }

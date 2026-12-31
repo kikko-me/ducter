@@ -13,7 +13,7 @@ import { isImage, kindWords, shortId, sizeWords, type MediaRef } from "../../pro
 import { shownOut, whoForModel } from "./bridge-out.ts";
 import { refWords, tokenOf, type HeldRef } from "../../protocol/src/mentions.ts";
 import { appPointEsc, appPointFence } from "../../protocol/src/app-point.ts";
-import { clearEvent, redactSecrets } from "./kept.ts";
+import { clearEvent, clearKept } from "./kept.ts";
 import { trimLine } from "./your-words.ts";
 import { REFS_CLOSE, REFS_OPEN } from "../../protocol/src/mentions.ts";
 import type { QuoteRef } from "../../protocol/src/quote.ts";
@@ -1194,7 +1194,7 @@ export function helpLine(h: { taskId?: string; title?: string; stopped?: boolean
 export function renderHistoryLine(e: LogEvent, ctx: RenderCtx): string | null {
   // D1262: history is kept, so it carries no key: the words first (a clip could cut one in two), then what the line adds.
   const l = historyLine(clearEvent(e, (id) => ctx.decision(id)?.question), ctx);
-  return l === null ? null : redactSecrets(l);
+  return l === null ? null : clearKept(l);
 }
 function historyLine(e: LogEvent, ctx: RenderCtx): string | null {
   const t = hhmm(e.ts);

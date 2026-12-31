@@ -89,8 +89,8 @@ function months(w: { ratio: number; perTurn?: number; window: number; recutAt: n
   Object.assign(process.env, { DUCTER_PARTNER_WINDOW: String(w.window), DUCTER_PARTNER_RECUT_AT: String(w.recutAt) });
   const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, persistState: false, onError: (e) => log(String((e as Error)?.stack ?? e).slice(0, 400)), spine: { store, writer: {
     name: "fake", write: async () => "",
-    // Condenses as a model does: what lasts of each line, or that it asked for one thing.
-    ask: async (p: string) => JSON.stringify({ lines: [...p.slice(p.lastIndexOf("LINES\n")).matchAll(/^#(\d+) (.*)$/gm)].map((m) => (m[2]!.includes("条规矩") ? { n: +m[1]!, keep: m[2]!.slice(0, 40) } : { n: +m[1]!, once: true })) }),
+    // Shortens as a model does.
+    ask: async (p: string) => JSON.stringify({ lines: [...p.slice(p.lastIndexOf("LINES\n")).matchAll(/^#(\d+) (.*)$/gm)].map((m) => ({ n: +m[1]!, short: m[2]!.slice(0, 40) })) }),
   }, pokeMs: 0, cut: { hiTokens: 24_000, minTokens: 1e9, quietMs: 1e15 } } });
   const say = async (text: string) => {
     await new Promise((r) => setTimeout(r, 20)); // what runs behind a start: the words condensed

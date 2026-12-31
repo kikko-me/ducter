@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { fill, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { harnessName, type Bodies, type OnHand, type WaiterView } from "@ducter/protocol";
 import { isOldOp, type LogStore, type Runner, type WorkerLinks } from "@ducter/protocol/src/internal.ts";
-import { redactKept } from "@ducter/protocol/src/redact.ts";
+import { redact } from "@ducter/protocol/src/redact.ts";
 import { LOCAL_AGENTS, type LocalAgent, type LocalAgents } from "./local-agents/index.ts";
 import type { Outside } from "./outside.ts";
 
@@ -68,7 +68,7 @@ export function cleanHandover(h: Omit<Partial<HandoverFile>, "agent"> & { agent:
   const clip = (s: string | undefined, n: number) => {
     const t = s?.trim();
     if (!t) return undefined;
-    return redactKept([...t].length > n ? `${[...t].slice(0, n - 1).join("")}…` : t);
+    return redact([...t].length > n ? `${[...t].slice(0, n - 1).join("")}…` : t);
   };
   const note = clip(h.note, NOTE_MAX);
   const ongoing = clip(h.ongoing, ONGOING_MAX);

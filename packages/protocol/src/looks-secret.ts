@@ -2,9 +2,9 @@
 // one, and a provider's next format is on no list. Three signs, none of them a list of providers:
 // - how random it is, for its length: "x.y" of two random parts, or one long random run;
 // - what stands beside it: a word for a key, or an Authorization header;
-// - what it answers: a question that asked for one (answersKey).
+// - what it answers: a card that asked for one (asksForKey), whatever it looks like.
 // File names, commit ids, versions, domains, uuids, dates and our own ids are no keys and stay as they are.
-// Only the strict reading uses this (redact.ts): a screen's frames carry tokens of ours that must arrive.
+// Only what lives on in a start or a digest is read so (redactWith's `looks`): a key given for a job must arrive.
 
 const VOWEL = /[aeiouy]/i;
 const HEX = /^(?:[0-9a-f]+|[0-9A-F]+)$/;
@@ -14,6 +14,8 @@ const NAMED = /^(?:[a-z]{2,}[-_:])+(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12
 /** 26 characters of time and chance that name a thing (a ULID). */
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const EXT = /\.(?:[cm]?[jt]sx?|json|ya?ml|toml|md|txt|csv|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|webp|svg|mp[34]|mov|heic|zip|t?gz|tar|dmg|apk|ipa|exe|sh|py|go|rs|swift|java|kt|html?|css|sql|db|log|lock|env|pem|key|conf|ini|wasm|map|plist)$/i;
+/** Ids that open nothing: a tool call's or a message's, an address on a chain, a line of a diff, a build's stamp, a checksum. */
+const ID = /^(?:(?:srv)?toolu|msg|msgbatch|req|resp|call|chatcmpl|run|evt|event|file|session|cse|agent|env|thread|item|rs|fc|prj|dpl|team)[-_][A-Za-z0-9]{6,}$|^0x[0-9a-f]+$|^diff-[0-9a-f]{32,64}(?:[LR]\d+(?:-[LR]?\d+)?)?$|^sha\d{3}[-:]|^v?\d+\.\d+[.\d]*(?:[-+].*)?$|^(?:\d{8}T?\d{4,6}Z?|\d{4}-\d\d-\d\d(?:T.*)?)(?:[-_.+][A-Za-z0-9]{1,16})*$/i;
 /** Names of ours: t_0097, kp_1a2b3c4d5e, act_t_0097_merge. */
 const OURS = /^(?:t|kp|n|q|w|s|m|job|act|dec|art|app|msg|cmd|wt)_[a-z0-9]+(?:_[a-z0-9]+)*$/;
 
@@ -65,7 +67,7 @@ const half = (p: string) => p.length >= 8 && /[A-Za-z]/.test(p) && (/\d/.test(p)
 
 /** Whether a word of a text is a key by its looks alone. */
 export function randomKey(t: string): boolean {
-  if (/^sha\d{3}[-:]/i.test(t) || EXT.test(t) || OURS.test(t)) return false;
+  if (ID.test(t) || EXT.test(t) || OURS.test(t)) return false;
   if (t.includes(".")) {
     const ps = t.split(".");
     const odd = ps.some(part) ? ps.filter((p) => part(p) || half(p)) : [];
@@ -77,13 +79,15 @@ export function randomKey(t: string): boolean {
 
 /** Whether a word reads as a name, a file, a version, an address or an id: no key even beside a word for one. */
 function plain(t: string): boolean {
-  if (EXT.test(t) || UUID.test(t) || NAMED.test(t) || /^\d{4}-\d\d-\d\d(?:T|$)/.test(t) || /[<>$|\\]/.test(t) || OURS.test(t) || /^v?\d+(?:\.\d+)+/.test(t)) return true;
+  if (ID.test(t) || EXT.test(t) || UUID.test(t) || NAMED.test(t) || /^\d{4}-\d\d-\d\d(?:T|$)/.test(t) || /[<>$|\\]/.test(t) || OURS.test(t) || /^v?\d+(?:\.\d+)+/.test(t)) return true;
   if (HEX.test(t)) return t.length <= 12 || !/[a-f]/i.test(t);
   return wordShare(t) >= 0.75;
 }
 
 /** A word for a key, in the languages they write in. */
 const KEY_WORD = /(?:api[ _-]?|access[ _-]?|private[ _-]?|secret[ _-]?)?\bkeys?\b|\bsecrets?\b|\btokens?\b|\bpass(?:word|wd|phrase|code)s?\b|\bpwd\b|\bcredentials?\b|密钥|密匙|秘钥|钥匙|私钥|口令|密码|令牌|凭证|授权码/gi;
+/** The same, to ask with: `test` on a /g pattern leaves its place in it, and the next text would be read from there. */
+const HAS_KEY_WORD = new RegExp(KEY_WORD.source, "i");
 const PASS_WORD = /^(?:pass|pwd|密码|口令)/i;
 const VALUE = /[^\s"'`“”‘’「」，。；：、,;<>()（）\[\]{}\uE000-\uE001]+/g;
 /** Said between the word and what isn't a key: "the token bug is in commit 4f4f…". */
@@ -101,16 +105,20 @@ const bare = (t: string) => t.replace(/^[=:]+|[.:!?！？]+$/g, "");
 /** An Authorization header's value, whatever its shape, and the key headers' beside it. */
 const HEADER = /((?:proxy-)?authorization["']?\s*[:=]\s*["']?(?:(?:bearer|basic|token|digest|apikey)\s+)?|x-[a-z-]*(?:key|token|secret)["']?\s*[:=]\s*["']?)([^\s"'`,;\uE000\uE001]{6,})/gi;
 
+/** What an address says in the open: a sign-in's own marks (OAuth's state, nonce, client_id and challenge open nothing by themselves), a document's id, a line of a diff. */
+const OPEN_PARAM = /^(?:[?&#](?:state|nonce|client_id|code_challenge|user_code|id|v|list)=|#diff-)/i;
+
 /** The whole text with each key of no known format given to `mark`, which says what stands in its place. */
 export function markUnknownKeys(s: string, mark: (key: string) => string): string {
   let out = s.replace(HEADER, (m, head: string, v: string) => (/^(?:bearer|basic|token|digest)$|^[<$]/i.test(v) ? m : head + mark(v)));
-  // An address: ids in its path are places, not keys, except a web hook's. What follows ? and # is read like any word.
+  // An address: ids in its path are places, not keys, except a web hook's. What follows ? and # is read like any word, but for what an address says in the open.
   out = out.replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|(?:[a-z0-9-]+\.)+[a-z]{2,8}\/)[^\s"'`<>，。）)\]]*/gi, (url) => {
     const at = url.search(/[?#]/);
     const path = at < 0 ? url : url.slice(0, at);
     const hook = /\bhooks?\b|webhook|\/bot\d+:/i.test(path);
     const words = (t: string) => t.replace(/[A-Za-z0-9_.~+-]{16,}/g, (w) => (randomKey(w) ? mark(w) : w));
-    return `\uE002${(hook ? words(path) : path) + (at < 0 ? "" : words(url.slice(at)))}\uE003`;
+    const after = (t: string) => t.split(/(?=[?&#])/).map((x) => (OPEN_PARAM.test(x) ? x : words(x))).join("");
+    return `\uE002${(hook ? words(path) : path) + (at < 0 ? "" : after(url.slice(at)))}\uE003`;
   });
   // Outside the addresses: by looks, then by what stands beside.
   return out
@@ -148,7 +156,8 @@ function beside(s: string, mark: (key: string) => string): string {
       const own = t.replace(/^(?:是|为|改成|换成)/, "");
       if (/[\u3400-\u9fff]/.test(own) ) continue;
       const said = /^\s*(?:是|为|is|are|was|改成|换成|to)?\s*["'“‘「`]?\s*(?:[:：=]|是|为|is|改成|换成)?\s*["'“‘「`]?\s*$/i.test(near.slice(0, v.index) + t.slice(0, t.length - own.length));
-      if (odd(own) || (pass && said && own.length >= 6 && /[\d!@#$%^&*]/.test(own) && !own.includes("/") && !EXT.test(own))) {
+      // A bare hash or an id near the word is what they talk about; said to be the key, it is the key.
+      if ((odd(own) && (said || !(/^[0-9a-f-]+$/i.test(own) || ULID.test(own)))) || (pass && said && own.length >= 6 && /[\d!@#$%^&*]/.test(own) && !own.includes("/") && !EXT.test(own))) {
         take(at + t.length - own.length, own);
         break;
       }
@@ -165,14 +174,11 @@ function beside(s: string, mark: (key: string) => string): string {
 }
 
 const ASKS = /(?:发|贴|粘贴|填|输|给|提供|告诉|写|paste|enter|type|give|send|provide|fill|share|what(?:'s| is| are)|need|是什么|是多少|多少|哪个)/i;
-/** Whether a question asks for a key itself: what they type on it is one, whatever its shape. */
+/** "Shall I give Ann the key?" asks for a yes, and what they answer is a rule or a permission, no key. */
+const YES_NO = /吗|么[?？]|是否|要不要|能不能|可不可以|^\s*(?:shall|should|may|can|could|do|does|did|is|are|was|has|have|will|would) (?:i|we|it|they|he|she|the|this|that|ann|there)\b/i;
+const HAND_OVER = /粘贴|贴|输入|填|\b(?:paste|enter|type|fill)\b/i;
+/** Whether a card asked for a key, a password or a code itself: what they typed on it is one, whatever it looks like. */
 export function asksForKey(question: string): boolean {
-  KEY_WORD.lastIndex = 0;
-  return /\b(?:connect|one-time|verification) code\b|验证码|连接码|配对码/i.test(question) || (KEY_WORD.test(question) && ASKS.test(question));
-}
-/** An answer to it with no word of theirs in it: "none yet" and "用 1Password 里那个" are words, and stay. */
-export function answersKey(question: string, answer: string): boolean {
-  if (!asksForKey(question)) return false;
-  const words = answer.trim().split(/\s+/);
-  return words.some((w) => w.length >= 4 && !/[\u3400-\u9fff]/.test(w) && (/\d/.test(w) || /[^A-Za-z.,!?'’-]/.test(w) || (words.length === 1 && w.length >= 8)));
+  if (!/\b(?:connect|one-time|verification|sign-?in|login) code\b|验证码|连接码|配对码/i.test(question) && !(HAS_KEY_WORD.test(question) && ASKS.test(question))) return false;
+  return !YES_NO.test(question) || HAND_OVER.test(question);
 }

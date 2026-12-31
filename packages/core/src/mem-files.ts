@@ -44,7 +44,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { fileFamily, memAutoKeeps, memKeeps, secretFileName, type Bodies, type LogEvent, type MediaRef, type MemFileSaved, type MemFileShared, type MemFilesPlace, type MemFileTrouble, type MemFileWhy } from "@ducter/protocol";
-import { redactKept } from "@ducter/protocol/src/redact.ts";
+import { redact } from "@ducter/protocol/src/redact.ts";
 import { nmemEnv } from "@ducter/protocol/src/tool-env.ts";
 import { placeFrom, spacesFrom, writeTargetFrom, type SpaceSeen } from "./mem-place.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
@@ -401,7 +401,7 @@ export function createMemFiles(d: MemFilesDeps): MemFiles {
     try {
       const buf = readFileSync(path);
       const text = new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(0, TEXT_CHECK_BYTES));
-      return redactKept(text) !== text;
+      return redact(text) !== text;
     } catch {
       return false;
     }

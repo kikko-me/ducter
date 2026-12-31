@@ -97,7 +97,7 @@ function keyLike(v: string): boolean {
 
 /** One key found in a text: its format, its head (a prefixed key's "nmem_ct_", kept on screen; else the label before it, "Bearer ", "token="), and the key (a prefixed one with its head). */
 export interface FoundKey {
-  /** "random" (strict only): no known format, told by its looks or by what stands beside it. */
+  /** "random" (looks only): no known format, told by its looks or by what stands beside it. */
   kind: "pem" | "prefixed" | "jwt" | "bearer" | "url" | "field" | "card" | "random";
   head: string;
   key: string;
@@ -113,7 +113,7 @@ const MARK = /\uE000(\d+)\uE001/g;
  * The one detector: `redact` (what renders, D152) and the partner's brief guard (what reaches a
  * task, G-safety G3; research/48 F7, D175) both use it.
  */
-export function redactWith(s: string, hide: (k: FoundKey) => string | undefined, o: { strict?: boolean } = {}): string {
+export function redactWith(s: string, hide: (k: FoundKey) => string | undefined, o: { strict?: boolean; /** Keys of no known format too (looks-secret.ts): for what is kept for weeks, where a wrong find costs little. */ looks?: boolean } = {}): string {
   if (!s || s.length < 8) return s;
   const found: FoundKey[] = [];
   const mark = (k: FoundKey) => `\uE000${found.push(k) - 1}\uE001`;
@@ -128,7 +128,7 @@ export function redactWith(s: string, hide: (k: FoundKey) => string | undefined,
   out = out.replace(URL_CRED, (m, head: string) => `${head}${mark({ kind: "url", head, key: m.slice(head.length, -1) })}@`);
   // A value already found by a pattern above ("sk-ant-api03-" + its marker) keeps its head.
   out = replaceField(out, (m, head, v, at, all) => (keyLike(v) && !all.startsWith("\uE000", at + m.length) ? head + mark({ kind: "field", head, key: v }) : m));
-  if (o.strict) out = markUnknownKeys(out, (key) => mark({ kind: "random", head: "", key }));
+  if (o.looks) out = markUnknownKeys(out, (key) => mark({ kind: "random", head: "", key }));
   if (!found.length) return s;
   return out.replace(MARK, (_m, i: string) => {
     const k = found[Number(i)]!;
@@ -138,13 +138,10 @@ export function redactWith(s: string, hide: (k: FoundKey) => string | undefined,
   });
 }
 
-/** What stands for a key: enough of it to tell which one it was. */
-const shown = (k: FoundKey) => (k.kind === "pem" ? `-----BEGIN PRIVATE KEY-----${HIDDEN}-----END PRIVATE KEY-----` : k.kind === "prefixed" ? k.head + HIDDEN : k.kind === "card" ? HIDDEN + k.key.replace(/\D+/g, "").slice(-4) : HIDDEN);
-
 /** The text with every key in it hidden. */
-export const redact = (s: string): string => redactWith(s, shown);
-/** The same for what is kept, condensed or sent on (D1262): keys of no known format too. */
-export const redactKept = (s: string): string => redactWith(s, shown, { strict: true });
+export function redact(s: string): string {
+  return redactWith(s, (k) => (k.kind === "pem" ? `-----BEGIN PRIVATE KEY-----${HIDDEN}-----END PRIVATE KEY-----` : k.kind === "prefixed" ? k.head + HIDDEN : k.kind === "card" ? HIDDEN + k.key.replace(/\D+/g, "").slice(-4) : HIDDEN));
+}
 
 /** A Nowledge Mem connect code ("nmem_ct_…"): the one key a user may hand a task on purpose (D152's scenario, D175). */
 export const isConnectCode = (k: FoundKey) => k.kind === "prefixed" && /^nmem_[a-z]{2,4}_$/.test(k.head);

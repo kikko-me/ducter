@@ -1,10 +1,10 @@
 // D1262: a key of no known format goes wherever the person's words are kept, condensed or sent on, and
 // what only looks odd (files, commits, versions, addresses, ids) stays. Every key here is made on the spot.
 import { expect, test } from "bun:test";
-import { answersKey } from "../src/looks-secret.ts";
+import { asksForKey } from "../src/looks-secret.ts";
 import { redactWith } from "../src/redact.ts";
 
-const strict = (s: string) => redactWith(s, () => "[gone]", { strict: true });
+const strict = (s: string) => redactWith(s, () => "[gone]", { strict: true, looks: true });
 let seed = 7;
 const rnd = (n: number) => ((seed = (seed * 48271) % 2147483647), seed % n);
 const B62 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -91,11 +91,43 @@ test("what is no key stays exactly as it was", () => {
   for (const s of plain) expect(strict(s)).toBe(s);
 });
 
-test("what they type on a question for a key is one whatever its shape; words of theirs are not", () => {
-  const q = "把 API 密钥贴在这里，我来接上";
-  for (const a of ["abcd-1234", "correcthorse", "x9!k", of(B62, 9) + "4", `${of(HEX, 8)}.${of(HEX, 8)}`]) expect(answersKey(q, a)).toBe(true);
-  for (const a of ["先不接", "用旧的那个", "no, not now", "skip it"]) expect(answersKey(q, a)).toBe(false);
-  expect(answersKey("Paste the access token for the new account", "plainwordtoken")).toBe(true);
-  expect(answersKey("哪天发布？", "2026-12-31")).toBe(false);
-  expect(answersKey("Which model for the review?", "claude-opus-5-6")).toBe(false);
+test("ids, hashes, addresses, diff lines and build stamps stay, near a word for a key too", () => {
+  const ids: (() => string)[] = [
+    () => `toolu_01${of(B62, 22)}`,
+    () => `msg_01${of(B62, 22)}`,
+    () => `chatcmpl-${of(B62, 29)}`,
+    () => of(HEX, 40),
+    () => of(HEX, 64),
+    () => `0x${of(HEX, 40)}`,
+    () => `0x${of(HEX, 64)}`,
+    () => `https://github.com/a/b/pull/12/files#diff-${of(HEX, 64)}R${rnd(400)}`,
+    () => `diff-${of(HEX, 64)}R7-R19`,
+    () => `20261231T0412Z-${of(HEX, 9)}`,
+    () => `0.1.360-canary.20261231+${of(HEX, 9)}`,
+    () => `sha512-${of(B62, 86)}==`,
+    () => `ghcr.io/a/b@sha256:${of(HEX, 64)}`,
+    () => `00-${of(HEX, 32)}-${of(HEX, 16)}-01`,
+  ];
+  for (const make of ids)
+    for (let i = 0; i < 40; i++)
+      for (const s of [`看下 ${make()} 这个`, `the token bug, see ${make()}`]) expect(strict(s)).toBe(s);
+  const h = of(HEX, 32);
+  expect(strict(`密钥是 ${h}`)).toBe("密钥是 [gone]");
+});
+
+test("a sign-in link still opens; a token in an address goes", () => {
+  const link = `https://auth.example.com/authorize?client_id=${of(B62, 32)}&state=${of(B62, 43)}&code_challenge=${of(B62, 43)}`;
+  expect(strict(`打开登录：${link}`)).toBe(`打开登录：${link}`);
+  const k = "qR7vK2mX9tB4nL6wZ3pH8sD5fG1jC0yT";
+  for (const u of [`https://x.example.com/f?token=${k}`, `https://x.example.com/f?id=7&k=${k}`, `https://x.example.com/#t=${k}`]) expect(strict(u)).not.toContain(k);
+});
+
+test("a card that asks for a key itself is known by its question; one that asks for a yes about a key is not", () => {
+  for (const q of ["把 API 密钥贴在这里，我来接上", "Paste the access token for the new account", "What's the password for the router?", "Do you have the key? Paste it here", "短信验证码是多少？"]) expect(asksForKey(q)).toBe(true);
+  for (const q of ["哪天发布？", "要不要把密钥给小李？", "Should I give Ann the API key?", "这个密钥能不能删？", "Which model for the review?"]) expect(asksForKey(q)).toBe(false);
+});
+
+test("asking about one question changes nothing for the next text", () => {
+  expect(asksForKey("Could you please find and then paste the new API key")).toBe(true);
+  expect(strict(`key: ${of(HEX, 31)}7`)).toBe("key: [gone]");
 });

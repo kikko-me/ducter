@@ -2,7 +2,6 @@
 // the Log by code, whole and as they said them. The partner never copies or retells them.
 import type { Bodies, LogEvent } from "../../protocol/src/index.ts";
 import type { LogStore } from "../../protocol/src/internal.ts";
-import { redactAnswer } from "./kept.ts";
 import type { MarkedWords } from "../../protocol/src/marked-note.ts";
 import { shareParts } from "../../protocol/src/share.ts";
 
@@ -59,7 +58,7 @@ export function turnWords(triggers: readonly LogEvent[], decision: (id: string) 
       const d = decision(r.decisionId);
       // A task's own question: its answer went to that task already. A reply typed as a message is above.
       if (!d || d.taskId || r.by !== "user" || (r.msgSeq !== undefined && has.has(r.msgSeq))) continue;
-      const answer = r.option === "reply" ? r.text && redactAnswer(d.question, r.text.trim(), [r.text]) : r.option === "go" ? (d.goLabel ?? "Go") : (d.holdLabel ?? "Hold");
+      const answer = r.option === "reply" ? r.text?.trim() : r.option === "go" ? (d.goLabel ?? "Go") : (d.holdLabel ?? "Hold");
       if (answer) words.push({ text: `${quoted(d.question)}\n\n${answer}`, at: e.ts, ...(r.option === "reply" ? {} : { tap: true as const }) });
     }
   }

@@ -11,9 +11,9 @@ line.
 
 ## The person's words over months, after D1262
 
-- [ ] **What lasts of their older lines only grows** (15K tokens after seven weeks), and nothing condenses it a second time. Trigger: a start whose words pass 30K tokens.
-- [ ] **A home that talkative at the default limit of 120K** gets about four turns between cuts on Claude Code; persona and tools (26K) are as large as the words. Trigger: the log line "is left as it is" on a home at the default.
-- [ ] **A key of no listed format still shows on a screen and in a chat app's message** (D152's check there knows the listed ones; the strict one would also hide tokens of ours the clients need). It needs the frames' own fields named first, and the Go port. Trigger: next.
+- [ ] **Their older lines only grow** (37K tokens after seven weeks, 23% shorter than exact), and nothing shortens them a second time. Trigger: a start whose words pass 45K tokens.
+- [ ] **A home that talkative at the default limit of 120K** begins over it on Opus: cut twice, then left alone. The limit has to follow the start's size. Trigger: next, D1267.
+- [ ] **Keys, everywhere else.** `log_read`, `log_search` and `task_read` give a model the Log as it is; side models and chat apps get what the listed formats miss, and so do screens. `looks-secret.ts` always misses: a password of letters only, "the API key is" and a uuid, a bare 64 characters of hex, a token in an address's path, 16 characters written against Chinese, a key's second line; about half of the keys in groups with dashes. A key given for a job must still arrive in the session and turn it was given to, and a sign-in link must still open. Trigger: next, its own decision.
 - [ ] **Seen live:** turns between cuts and the seconds to an answer, a week after it is out.
 
 ## While Nowledge Mem is in trouble, after D1264

@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { RoutineTrigger } from "@ducter/protocol";
-import { redactKept } from "@ducter/protocol/src/redact.ts";
+import { redact } from "@ducter/protocol/src/redact.ts";
 import { unzip } from "../doc-check.ts";
 
 type TimeTrigger = Extract<RoutineTrigger, { kind: "time" }>;
@@ -136,7 +136,7 @@ function messagesOf(conv: any): any[] {
 
 /** A string that held a secret is kept out whole, never stored with a hole in it. */
 export function safe(s: string): string | undefined {
-  return redactKept(s) === s ? s : undefined;
+  return redact(s) === s ? s : undefined;
 }
 
 /**

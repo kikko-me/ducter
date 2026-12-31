@@ -116,7 +116,7 @@ interface RedoPort {
 import { detect, inYourLanguages, langName, languageOfTexts, normalizeTag, words, yourLanguagesFor, type LangTag } from "../../protocol/src/lang.ts";
 import { clockWords, NO_WORDS_YET, said } from "./words.ts";
 import { limitHit, mergeLimits } from "../../protocol/src/limit-hit.ts";
-import { clearDeep, redactSecrets } from "./kept.ts";
+import { clearDeep, clearKept, redactSecrets } from "./kept.ts";
 import { isSlowStart, isStartLeft, slowStartLine, startAgain, StartLeftError, anOpening, type Opening } from "../../protocol/src/start-again.ts";
 import { pressureNow } from "../../protocol/src/pressure.ts";
 import type { SpineStore } from "../../protocol/src/internal.ts";
@@ -127,7 +127,7 @@ import { createStatusGate, type StatusBlock, type StatusPass } from "./status-bl
 import { createSpine, type Spine } from "./spine/spine.ts";
 import { createToMem, type ToMem } from "./spine/to-mem.ts";
 import { earlierUserWords, fillTrimmed, YOUR_WORDS_CAP } from "./your-words.ts";
-import { condense, dueToCondense, holding, type HeldBlock, type SaidLine } from "./held-words.ts";
+import { condense, dueToCondense, holding, type HeldBlock } from "./held-words.ts";
 import { CLIPPED_CHARS, learned, mayCut, ratioNow, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
 import { createKnown, KNOWN_WAIT_MS, renderKnown, type KnownItem } from "./known.ts";
 import { createHarnessWriter, type DigestWriter } from "./spine/writer.ts";
@@ -2958,13 +2958,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    */
   function earlierWords(beforeSeq: number, skip?: ReadonlySet<number>) {
     const pinned = new Set((core.pins?.list() ?? []).map((p) => p.seq));
-    return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: (t) => redactSecrets(t), protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length, question: (id) => ctx.decision(id)?.question, day: (ts) => hhmm(ts).slice(0, 10) });
+    return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: clearKept, protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length, question: (id) => ctx.decision(id)?.question, day: (ts) => hhmm(ts).slice(0, 10) });
   }
-  /** D733, D1262: the `<your_words>` block for this fresh start: all of them, the older ones as what lasts of each once they no longer fit. */
+  /** D733, D1262: the `<your_words>` block for this fresh start: all of them, the older long ones shorter once they no longer fit. */
   function yourWordsBlock(beforeSeq: number, skip?: ReadonlySet<number>): string | undefined {
     if (yourWordsCap <= 0) return undefined;
     const got = earlierWords(beforeSeq, skip);
-    return renderYourWords(got.lines, got.protect, holding(lastingWords, new Set(got.lines.map((l) => l.seq))), yourWordsCap) || undefined;
+    return renderYourWords(got.lines, got.protect, holding(lastingWords), yourWordsCap) || undefined;
   }
   /** D1262: condenses what no longer fits, after the digests, a stretch at a time. A failure leaves the words exact and is tried again at the next poke. */
   let condensing: Promise<void> | undefined;
@@ -2976,14 +2976,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const there = new Set(got.lines.map((l) => l.seq));
         // A line that has left the Log leaves nothing here either.
         lastingWords = lastingWords.map((b) => ({ ...b, held: b.held.filter((h) => there.has(h.at)) }));
-        const due: SaidLine[] = dueToCondense(got.lines, lastingWords, yourWordsCap, going);
+        const due = dueToCondense(got.lines, lastingWords, yourWordsCap, going);
         if (!due.length) return;
-        for (const l of due) {
-          const said = core.log.read({ stream: "channel", beforeSeq: l.seq, limit: 1, kinds: ["user_msg", "ai_msg", "ack"] })[0];
-          const text = said && said.kind !== "user_msg" ? (said.body as { text?: string }).text : undefined;
-          if (text && !l.to) l.after = redactSecrets(text.replace(/\s+/g, " ")).slice(-200);
-        }
-        const block = await condense(due, holding(lastingWords, there).held, ask);
+        const block = await condense(due, ask);
         if (closed) return;
         lastingWords = [...lastingWords, block];
         saveState();

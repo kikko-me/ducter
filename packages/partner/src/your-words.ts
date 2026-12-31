@@ -8,7 +8,7 @@
 // verbatim budget holds more of the person's words.
 import type { Bodies, EventKind, LogEvent } from "../../protocol/src/index.ts";
 import type { LogStore } from "../../protocol/src/internal.ts";
-import { redactAnswer } from "./kept.ts";
+import { clearAnswer } from "./kept.ts";
 import { estTokens } from "./spine/digest.ts";
 import { SPINE_KINDS } from "./spine/segment.ts";
 
@@ -56,7 +56,7 @@ export function earlierUserWords(
         const d = e.body as Bodies["decision_resolved"];
         if (e.origin === "user" && d.by === "user" && d.text?.trim() && !d.form && !d.relayed && !d.standin) {
           const asked = o.question!(d.decisionId);
-          lines.push({ seq: e.seq, text: redactAnswer(asked, o.redact(d.text)), to: [...(asked ?? "a question on a card").replace(/\s+/g, " ")].slice(0, 100).join(""), ...day(e) });
+          lines.push({ seq: e.seq, text: clearAnswer(asked, o.redact(d.text)), to: [...(asked ?? "a question on a card").replace(/\s+/g, " ")].slice(0, 100).join(""), ...day(e) });
         }
         continue;
       }
@@ -81,21 +81,14 @@ export function wordLine(l: WordLine, maxChars = YOUR_WORDS_LINE_CHARS, tailChar
   return `#${l.seq} ${chars.slice(0, maxChars).join("")} …[${cut} characters cut here: log_read #${l.seq}]… ${chars.slice(chars.length - tailChars).join("")}${to}`;
 }
 
-/** D1262: what lasts of one line (held-words.ts). */
+/** D1262: one older line, made shorter (held-words.ts). */
 export interface HeldLine {
   at: number;
   text: string;
-  /** It says how the partner is to answer or work, whatever the work is: shown first. */
-  always?: true;
-  /** It holds for one time or until something ("once", "now", "until Friday"): never shown as a standing rule. */
-  when?: string;
-  /** It orders or allows something deleted, sent, paid or published: always their own words. */
-  act?: true;
 }
-/** D1262: what lasts of the older lines, condensed, up to the line `to`. */
+/** D1262: the shorter texts there are, and the last line that was read for them. */
 export interface HeldWords {
   held: HeldLine[];
-  once: number;
   to: number;
 }
 
@@ -122,6 +115,8 @@ function told(l: WordLine): string {
   return `#${l.seq} ${out}${gap()}${l.to ? ` (typed on the card: ${l.to})` : ""}`;
 }
 
+const shorter = (a: string, b: string) => (estTokens(b) < estTokens(a) ? b : a);
+
 /**
  * The exact lines, one each. Over `cap` they are waiting to be condensed (it runs behind a turn, and may
  * fail). Until then the oldest long ones keep less: first those with nothing in them to follow, down to
@@ -137,36 +132,33 @@ function shorten(own: WordLine[], exact: ReadonlySet<number>, cap: number): stri
       const won = estTokens(out[i]!) - estTokens(less);
       if (won > 0) (out[i] = less), (over -= won);
     }
-  // The day once, before the first line of it.
-  return out.map((t, i) => (own[i]!.day && own[i]!.day !== own[i - 1]?.day ? `[${own[i]!.day}]\n${t}` : t));
+  return out;
 }
 
 /**
- * The `<your_words>` block, or "" when no line is left. Every line of theirs is in it: exactly, or, once
- * they no longer fit, the older ones as what lasts of each. None goes for its age (D1262; until then the
- * oldest yielded past a cap, and a rule nobody sees is one nobody looks up).
+ * The `<your_words>` block, or "" when no line is left. Every line of theirs is in it, in one list by day:
+ * exactly, or, once they no longer fit, the older long ones shorter. None goes for its age (D1262; until
+ * then the oldest yielded past a cap, and a rule nobody sees is one nobody looks up), and none is called a
+ * rule or an order here: that can't be told from the words alone, and an order shown as a rule is done again.
  */
 export function renderYourWords(lines: WordLine[], exact: ReadonlySet<number>, held?: HeldWords, cap = YOUR_WORDS_CAP): string {
   if (!lines.length) return "";
   const safe = (t: string) => t.replace(/<\/your_words/gi, "‹/your_words").replace(/<your_words/gi, "‹your_words");
   const to = held?.to ?? 0;
-  const own = lines.filter((l) => l.seq > to || exact.has(l.seq));
-  const old = (held?.held ?? []).filter((h) => !exact.has(h.at) && lines.some((l) => l.seq === h.at));
-  const intro = `#n names a line of the conversation: log_read (stream "channel", fromSeq n) shows it whole, log_search finds anything else.`;
-  const days = new Map(lines.map((l) => [l.seq, l.day]));
-  const say = (h: HeldLine) => safe(`#${h.at} ${[days.get(h.at), h.when && `said for: ${h.when}`].filter(Boolean).map((x) => `(${x}) `).join("")}${h.text}`);
-  const then = old.filter((h) => h.when);
-  const every = old.filter((h) => h.always && !h.when);
-  const rest = old.filter((h) => !h.always && !h.when);
-  const part = (head: string, hs: HeldLine[]) => (hs.length ? `${head}\n\n${hs.map(say).join("\n")}\n\n` : "");
-  const older = old.length || held?.once
-    ? `What they said earlier, with the day they said it, most of it shortened from the line it names. A newer line wins over an older one, here and further down, and some of it may be over by now: read the line itself before you act on one that matters. An order for one thing was for then: never carry it out again from here.${held!.once ? ` ${held!.once} other lines asked for one piece of work only and are not here.` : ""}\n\n` +
-      part("How they want you to answer and work, whatever it is about. Go through these for every reply before you send it:", every) +
-      part(every.length ? "The rest of what they said that lasts:" : "What they said that lasts:", rest) +
-      part("Said for that time only. None of these is a standing rule, a permission for now, or something still to do:", then)
-    : "";
-  return `<your_words>\nThe person's own words from earlier in this conversation, ${older ? "" : "copied exactly, "}oldest first; a very long one keeps its start and end and is cut where it says so. ${intro} What they say here about how you answer or work holds in every reply, the next one too, until they take it back.\n\n${older}${older && own.length ? "Their newer words, exactly:\n\n" : ""}${shorten(own, exact, cap).map(safe).join("\n")}\n</your_words>`;
+  const less = new Map((held?.held ?? []).map((h) => [h.at, h.text]));
+  const fresh = lines.filter((l) => l.seq > to);
+  const newer = new Map(shorten(fresh, exact, cap).map((t, i) => [fresh[i]!.seq, t]));
+  const some = lines.some((l) => less.has(l.seq) && !exact.has(l.seq));
+  // An older line without a shorter text keeps, word for word, each sentence of it that may carry a rule or an order.
+  const text = (l: WordLine) => newer.get(l.seq) ?? (exact.has(l.seq) ? wordLine(l) : less.has(l.seq) ? `#${l.seq} ${less.get(l.seq)}` : shorter(wordLine(l), told(l)));
+  // The day once, before the first line of it.
+  const list = lines.map((l, i) => (l.day && l.day !== lines[i - 1]?.day ? `[${l.day}]\n${text(l)}` : text(l)));
+  return `<your_words>\nThe person's own words from earlier in this conversation, ${some ? "newest last, older long ones shortened" : "copied exactly, newest last"}; a very long one keeps its start and end and is cut where it says so. #n names a line of the conversation: log_read (stream "channel", fromSeq n) shows it whole, log_search finds anything else.\n${YOUR_WORDS_ARE}\n\n${list.map(safe).join("\n")}\n</your_words>`;
 }
+
+/** What these lines are, said once above them: what stands and what was for then is for the reader to judge. */
+export const YOUR_WORDS_ARE =
+  "These are things they said on those days. A rule, or a wish about how you answer and work, stands until newer words of theirs change it: go through those for every reply before you send it. An order was for then, and may be done, put down or changed since: look at the state of its work before you act on it, and never act on an old one by itself.";
 
 // ---------- the trimmed window (D762, an experiment behind a setting) ----------
 

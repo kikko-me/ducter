@@ -189,15 +189,14 @@ test("no line of theirs goes for room, however many and however old (D1262)", ()
   expect(YOUR_WORDS_CAP).toBe(16_000);
 });
 
-test("the older lines as what lasts of them, the newer exact; a pinned one exact wherever it is (D1262)", () => {
+test("the older lines shorter where there is a shorter text, the newer exact; a pinned one exact wherever it is (D1262)", () => {
   const lines = [{ seq: 1, text: "钉住的原话" }, { seq: 2, text: "嗯，表格就算了吧，以后都别用。" }, { seq: 3, text: "看下这个" }, { seq: 9, text: "新的一句" }];
-  const out = renderYourWords(lines, new Set([1]), { held: [{ at: 1, text: "钉" }, { at: 2, text: "回复里不用表格" }, { at: 7, text: "它的原话已经不在了" }], once: 1, to: 3 });
+  const out = renderYourWords(lines, new Set([1]), { held: [{ at: 1, text: "钉" }, { at: 2, text: "回复里不用表格" }, { at: 7, text: "它的原话已经不在了" }], to: 3 });
   expect(out).toContain("#2 回复里不用表格");
   expect(out).toContain("#1 钉住的原话");
   expect(out).not.toContain("#1 钉\n");
   expect(out).toContain("#9 新的一句");
-  expect(out).not.toContain("看下这个");
-  expect(out).toContain("1 other lines asked for one piece of work only");
+  expect(out).toContain("#3 看下这个");
   expect(out).not.toContain("已经不在了");
 });
 
@@ -337,7 +336,7 @@ test("a key of no known format is in no part of a fresh start: their words, a ca
   const dir = tmp();
   const { mkdirSync, writeFileSync } = await import("node:fs");
   mkdirSync(join(dir, "partner"), { recursive: true });
-  writeFileSync(join(dir, "partner", "state.json"), JSON.stringify({ lastingWords: [{ from: 1, to: 1, held: [{ at: 1, text: `用这个 ${key} 连` }], once: [], replaced: [] }] }));
+  writeFileSync(join(dir, "partner", "state.json"), JSON.stringify({ lastingWords: [{ from: 1, to: 1, held: [{ at: 1, text: `用这个 ${key} 连` }] }] }));
   const clock = new FakeClock();
   const fc = fakeCore(clock, dir);
   const user = (text: string) => fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });

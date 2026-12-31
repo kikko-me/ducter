@@ -119,7 +119,7 @@ The design:
   person's own words around a paste or a long note sit at its two ends). The block is capped at
   about 16K tokens, half the seed's window budget (`Settings.windows.partner.yourWords`, env
   `DUCTER_PARTNER_YOUR_WORDS`; 0 turns it off, as `DUCTER_YOUR_WORDS=off` still does). Past the
-  cap the older lines are condensed, never left out, and none of the block carries a key (D1262;
+  cap the older long lines are made shorter, never left out, and none of the block carries a key (D1262;
   how, and what stays word for word: `memory.md`). It costs tokens only at a cut, never in a
   warm turn.
 - **The trimmed window (D762, an experiment, off).** `Settings.windows.partner.trimReplies`
