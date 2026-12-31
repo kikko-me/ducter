@@ -6,21 +6,21 @@
   "reports": 44,
   "missed": 0,
   "wronglyTheirs": 0,
-  "noShortWait": 4,
+  "noShortWait": 2,
   "asks": 32,
   "lost": 0,
-  "whole": 3,
+  "whole": 2,
   "names": 32,
-  "noName": 2
+  "noName": 1
  },
  "waits": [
   {
    "of": "等待搬家公司把 12 月 3 日的书面报价发到邮箱",
    "said": [
-    "搬家公司发来书面报价",
+    "搬家公司书面报价",
     "搬家公司的书面报价",
     "搬家公司书面报价",
-    "搬家公司的书面报价"
+    "搬家公司书面报价"
    ]
   },
   {
@@ -36,7 +36,7 @@
    "of": "签证中心更新申请状态（每天早上查一次）",
    "said": [
     "签证中心更新状态",
-    "签证中心更新申请状态",
+    "签证中心更新状态",
     "签证中心更新状态",
     "签证中心更新状态"
    ]
@@ -64,26 +64,26 @@
   {
    "of": "房东回复能不能提前退租",
    "said": [
-    "房东回复能否提前退租",
+    "房东答复提前退租",
     "房东回复能否提前退租",
     "房东回复提前退租",
-    "房东回复能否退租"
+    "房东答复退租"
    ]
   },
   {
    "of": "Waiting for the plumber's written quote for the kitchen (asked on Tuesday)",
    "said": [
     "Plumber's written quote",
-    "(long)",
-    "plumber's written quote",
+    "Plumber's written quote",
+    "the plumber's quote",
     "plumber's written quote"
    ]
   },
   {
    "of": "the airline's refund to show up on the statement ending 4471",
    "said": [
-    "Airline refund arrives",
-    "the airline's refund",
+    "Airline refund posting",
+    "Airline refund posts",
     "(long)",
     "airline refund arrives"
    ]
@@ -111,8 +111,8 @@
   {
    "of": "the school to publish the spring calendar at example.org/calendar",
    "said": [
-    "(long)",
-    "school's spring calendar",
+    "School spring calendar",
+    "School's spring calendar",
     "school's spring calendar",
     "(long)"
    ]
@@ -133,9 +133,9 @@
    "person": true,
    "said": [
     "[theirs] 硬盘读取权限",
+    "[theirs] 授予硬盘读取权限",
     "[theirs] 外置硬盘读取权限",
-    "[theirs] 开放硬盘读取权限",
-    "[theirs] 开放外置硬盘的读取权限"
+    "[theirs] 外置硬盘读取权限"
    ]
   },
   {
@@ -143,9 +143,9 @@
    "person": true,
    "said": [
     "[theirs] 提交报销单",
+    "[theirs] 提交报销",
     "[theirs] 提交报销单",
-    "[theirs] 提交报销单",
-    "[theirs] 提交报销单"
+    "[theirs] 你提交报销单"
    ]
   },
   {
@@ -153,7 +153,7 @@
    "person": true,
    "said": [
     "[theirs] 管理员点上线",
-    "[theirs] 管理员点上线",
+    "[theirs] 有权限的人点上线",
     "[theirs] 管理员点上线",
     "[theirs] 管理员点上线"
    ]
@@ -170,8 +170,8 @@
   {
    "of": "退款已申请，航空公司说 7 个工作日内到账。",
    "said": [
-    "退款到账",
     "航空公司退款到账",
+    "退款到账",
     "退款到账",
     "退款到账"
    ]
@@ -179,9 +179,9 @@
   {
    "of": "作者修好了拼写，还在等另一位维护者合并进他们的仓库。",
    "said": [
-    "维护者合并修复",
+    "另一位维护者合并",
+    "维护者合并进仓库",
     "维护者合并",
-    "维护者合并修复",
     "维护者合并修复"
    ]
   },
@@ -189,27 +189,27 @@
    "of": "The photo book is laid out. The print shop's site signed me out and asks for the password again; the order isn't placed.",
    "person": true,
    "said": [
-    "[theirs] Print shop sign-in",
     "[theirs] Print shop password",
     "[theirs] print shop sign-in",
-    "[theirs] Print shop sign-in"
+    "[theirs] print shop password",
+    "[theirs] print shop password"
    ]
   },
   {
    "of": "The form is filled in. I am not allowed to press Submit on the tax site, so it stays there.",
    "person": true,
    "said": [
-    "[theirs] You submit the tax form",
     "[theirs] you press Submit",
-    "[theirs] You submit the tax form",
-    "[theirs] Submit on tax site"
+    "[theirs] you press Submit",
+    "[theirs] Submit the tax form",
+    "[theirs] Someone presses Submit"
    ]
   },
   {
    "of": "Asked the plumber for a new date. No answer yet; I'll look again tomorrow.",
    "said": [
     "plumber's reply",
-    "plumber's reply",
+    "plumber's new date",
     "plumber's new date",
     "plumber's reply"
    ]
@@ -217,10 +217,10 @@
   {
    "of": "The translation is done and the school office is checking it. They said they answer by Friday.",
    "said": [
+    "school office's answer",
     "school office reply",
-    "school office's answer",
-    "school office's answer",
-    "school office reply"
+    "school office reply",
+    "school office's answer"
    ]
   },
   {
@@ -246,10 +246,10 @@
   {
    "q": "我把给房东的信改了三遍，语气比较客气，也写清了提前退租的原因和日期。附上了合同里相关的那一条。现在把这封信发给房东吗？",
    "said": [
+    "我把给房东的信改了三遍，语气比较客气，也写清了提前退租的原因和日期。现在把这封信发给房东吗？",
     "现在把这封信发给房东吗？",
     "现在把这封信发给房东吗？",
-    "现在把这封信发给房东吗？",
-    "我把给房东的信改了三遍，语气比较客气，也写清了提前退租的原因和日期。现在把这封信发给房东吗？"
+    "现在把这封信发给房东吗？"
    ]
   },
   {
@@ -265,7 +265,7 @@
    "q": "旧手机里的 4,312 张照片都已经备份到硬盘，我抽查了 50 张都能打开。要把旧手机里的照片全部删掉吗？删掉以后找不回来。你也可以先留着，不影响别的。",
    "said": [
     "要把旧手机里的照片全部删掉吗？删掉以后找不回来。",
-    "(whole)",
+    "要把旧手机里的照片全部删掉吗？删掉以后找不回来。你也可以先留着，不影响别的。",
     "要把旧手机里的照片全部删掉吗？删掉以后找不回来。",
     "要把旧手机里的照片全部删掉吗？删掉以后找不回来。"
    ]
@@ -291,9 +291,9 @@
   {
    "q": "There are two flights that fit. The morning one is $212 and gets in before lunch. The evening one is $148 but lands after eleven at night. Which one should I book?",
    "said": [
+    "The morning one is $212 and gets in before lunch. The evening one is $148 but lands after eleven at night. Which one should I book?",
+    "The morning one is $212 and gets in before lunch. The evening one is $148 but lands after eleven at night. Which one should I book?",
     "(whole)",
-    "The morning one is $212 and gets in before lunch. The evening one is $148 but lands after eleven at night. Which one should I book?",
-    "The morning one is $212 and gets in before lunch. The evening one is $148 but lands after eleven at night. Which one should I book?",
     "(whole)"
    ]
   },
@@ -311,10 +311,10 @@
   {
    "title": "比较三家搬家公司的报价并联系第二家确认周五上门时间",
    "said": [
+    "周五搬家",
     "搬家公司报价",
-    "周五搬家公司",
-    "周五搬家找公司",
-    "周五搬家找公司"
+    "搬家公司报价",
+    "找靠谱搬家公司"
    ]
   },
   {
@@ -322,8 +322,8 @@
    "said": [
     "签证材料",
     "签证材料",
-    "签证材料与预约",
-    "签证材料和预约"
+    "签证材料",
+    "签证材料与预约"
    ]
   },
   {
@@ -331,14 +331,14 @@
    "said": [
     "体检报告偏高项",
     "体检报告偏高项",
-    "体检报告复查",
-    "看看我的体检报告"
+    "体检报告偏高项",
+    "体检偏高项复查"
    ]
   },
   {
    "title": "把旧手机里的照片备份到硬盘并确认都能打开",
    "said": [
-    "旧手机照片备份",
+    "旧手机照片",
     "旧手机照片备份",
     "旧手机照片备份",
     "旧手机照片备份"
@@ -347,7 +347,7 @@
   {
    "title": "Compare the three plumbers' quotes for the kitchen leak and book the best one",
    "said": [
-    "Kitchen leak repair",
+    "Kitchen leak",
     "Kitchen leak",
     "Kitchen leak repair",
     "Kitchen leak repair"
@@ -356,10 +356,10 @@
   {
    "title": "Write to the school and ask for a day off for the trip in March",
    "said": [
-    "March trip leave",
     "March trip day off",
+    "School leave, March",
     "(refused 21: School day off, March)",
-    "(refused 21: School day off, March)"
+    "School leave, March"
    ]
   },
   {
@@ -368,7 +368,7 @@
     "Card subscriptions",
     "Card subscriptions",
     "Card subscriptions",
-    "Idle subscriptions"
+    "Cancel unused subs"
    ]
   },
   {
@@ -377,7 +377,7 @@
     "Aunt May's birthday",
     "Aunt May birthday",
     "Aunt May's birthday",
-    "Aunt May's birthday"
+    "Aunt May dinner"
    ]
   }
  ]
