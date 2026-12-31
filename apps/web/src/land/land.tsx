@@ -8,7 +8,7 @@ import type { ThingView } from "@ducter/protocol";
 import { A } from "../app.ts";
 import { BackGlyph, Btn, Chev, IconBtn } from "../controls.tsx";
 import { spoken, when } from "../format.ts";
-import { askMark, STANDS } from "../ask-guard.ts";
+import { askMark, pressRefused, STANDS } from "../ask-guard.ts";
 import { K, openKeep } from "../keep.tsx";
 import { askedOfNoThing, causeWords, narrowedTo } from "../onhand.tsx";
 import { openPast } from "../past.tsx";
@@ -565,7 +565,7 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
           )}
         </p>
         {/* It has only just come: by time, whatever moves. ask-guard.ts sees to one question in another's place. */}
-        <div class="lc-body" onClickCapture={(e) => performance.now() - since.current < STANDS && (e.preventDefault(), e.stopPropagation())}>
+        <div class="lc-body" onClickCapture={(e) => performance.now() - since.current < STANDS && (e.preventDefault(), e.stopPropagation(), pressRefused(e.currentTarget.closest(".land-card")))}>
           <AskBody a={first} />
         </div>
       </div>
@@ -741,7 +741,7 @@ interface WordsIn {
 
 /** A name's words, so that a line, and the name itself, ends with a whole one: Chinese has no spaces to say where. */
 const pieces = (name: string): string[] => {
-  const by = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(A.L.lang === "zh" ? "zh" : "en", { granularity: "word" }) : undefined;
+  const by = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(A.L.style.intl, { granularity: "word" }) : undefined;
   if (!by) return name.split(/(?<= )/);
   const out: string[] = [];
   // Punctuation stays with the word before it.

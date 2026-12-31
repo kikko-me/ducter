@@ -9,7 +9,10 @@ en: Preview: see your tasks as a map, and who is busy or asks you at a glance
 
 **Your answer goes to the question you meant**
 
-- When a new question came in above another in the list, the rows moved down, and a press meant for one could land on the other's button. Now a question that has just taken another's place takes no press for a moment, and a press that began on one question never answers another. It is the same in the list, the conversation and an opened task, in the browser and on the phone.
+- When a new question came in above another in the list, the rows moved down, and a press meant for one could land on the other's button. Now a question that has just taken another's place takes no press for a moment, and a press that began on one question never answers another.
+- A press that didn't count is never silent. The question it fell on gets a ring, and one line tells you, so you always know which ones you have answered.
+- Go on all defaults answers the ones that were there when you pressed it, never one that came in at that moment.
+- It is the same in the list, the conversation and an opened task: in the Mac app, in the browser and on the phone.
 
 **A preview: your tasks as a map**
 

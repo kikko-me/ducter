@@ -32493,3 +32493,10 @@ button.lc-name span {
     display: none;
   }
 }
+
+/* D1291 (7): a press that answered nothing is seen where it fell. It stands and goes; nothing moves. */
+[data-refused] {
+  outline: 2px solid var(--needs-ink);
+  outline-offset: 3px;
+}
+:is(.dk, .partner)[data-refused] { border-radius: var(--r-md); }

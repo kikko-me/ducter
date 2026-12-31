@@ -28,61 +28,62 @@ test("whatever can answer a question says whose answer it is", () => {
   const inside = new Set(["autofill.tsx", "calendar.tsx", "device-signin.tsx", "errand.tsx", "handset.tsx", "move-in.tsx", "partner-draft.tsx", "phone-use.tsx", "phone.tsx", "task-form.tsx"]);
   const bare = readdirSync(src).filter((f) => f.endsWith(".tsx") && !inside.has(f)).filter((f) => {
     const s = readFileSync(join(src, f), "utf8");
-    return /\bA\.(decide|decideAlways|decideHeld|pay|giveKey|copyKey)\(/.test(s) && !/askMark\(|answers=\{/.test(s);
+    return /\bA\.(decide|decideAlways|decideHeld|pay|giveKey|copyKey)\(|goOnAllDefaults\(\)/.test(s) && !/askMark\(|answers=\{/.test(s);
   });
-  expect(bare).toEqual(["talk.tsx"]); // by voice: nothing under a finger
+  expect(bare).toEqual([]);
 });
 
-describe.if(!!CHROME)("in the real client", () => {
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const HOOK = `(() => { window.__sent = []; window.__err = []; addEventListener("error", (e) => __err.push(e.message)); const s = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { __sent.push(String(d)); return s.call(this, d); }; })()`;
-  const until = async (tab: Tab, what: string, js: string) => {
-    for (const end = performance.now() + 15_000; performance.now() < end; await sleep(30)) if (await tab.probe<boolean>(`!!(${js})`).catch(() => false)) return;
-    throw new Error(`${what}: ${await tab.probe("location.hash + ' ' + document.body.innerText.slice(-900)")}`);
-  };
-  const words = "((e) => (e?.innerText ?? '').replace(/[\\u200b\\u2060]/g, '').trim())";
-  /** Where a button with these words is, on top. */
-  const spot = (tab: Tab, label: string, within = "document") => tab.probe<{ x: number; y: number } | null>(`(() => { for (const b of ${within}.querySelectorAll("button")) { if (${words}(b) !== ${JSON.stringify(label)}) continue; const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; if (r.width && b.contains(document.elementFromPoint(x, y))) return { x, y }; } return null; })()`);
-  const steady = async (tab: Tab, label: string) => {
-    let was: { x: number; y: number } | null = null;
-    for (let i = 0; i < 200; i++, await sleep(60)) {
-      const now = await spot(tab, label);
-      if (now && was && Math.abs(now.x - was.x) + Math.abs(now.y - was.y) < 1) return now;
-      was = now;
-    }
-    throw new Error(`no "${label}" to press: ${await tab.probe("document.body.innerText.slice(0, 600)")}`);
-  };
-  const mouse = (tab: Tab, type: "mousePressed" | "mouseReleased", p: { x: number; y: number }) => tab.send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
-  const click = async (tab: Tab, p: { x: number; y: number }) => (await mouse(tab, "mousePressed", p), await mouse(tab, "mouseReleased", p));
-  const decides = (tab: Tab) => tab.probe<string[]>(`__sent.filter((s) => /"t":"decide"/.test(s)).map((s) => JSON.parse(s)).map((f) => f.decisionId + ":" + f.option)`);
-  const says = (tab: Tab, text: string) => until(tab, text, `document.body.innerText.replace(/[\\u200b\\u2060]/g, "").includes(${JSON.stringify(text)})`);
-  const elsewhere = async (demo: Demo, decisionId: string) => {
-    const ws = new WebSocket(`${demo.url.replace("http", "ws")}/ws`);
-    await new Promise((ok) => (ws.onopen = ok));
-    ws.send(JSON.stringify({ t: "hello", client: "web", locale: "en" }));
-    await sleep(150);
-    ws.send(JSON.stringify({ t: "decide", decisionId, option: "go" }));
-    await sleep(150);
-    ws.close();
-  };
-  const open = async (o: { w: number; hash: string; land?: boolean; still?: boolean }, fn: (tab: Tab, demo: Demo) => Promise<void>) => {
-    const demo = await startDemo("demo-land.ts", { DEMO_LANG: "en", DEMO_PLAY: "1", DUCTER_SAVED_KEY: "file" });
-    try {
-      await withChrome(async (tab) => {
-        await tab.send("Emulation.setDeviceMetricsOverride", { width: o.w, height: o.w < 700 ? 780 : 1000, deviceScaleFactor: 1, mobile: o.w < 700 });
-        await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: o.still ? "reduce" : "no-preference" }] });
-        await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: `${HOOK};localStorage.setItem("ducter.lang","en");${o.land ? `localStorage.setItem("ducter.tasks.land","1")` : ""}` });
-        await tab.open(`${demo.url}/app#${o.hash}`, o.land ? `!!document.querySelector(".land.ready")` : `!!document.querySelector("header.top")`);
-        await fn(tab, demo);
-        expect(await tab.probe<string[]>("__err")).toEqual([]);
-      });
-    } finally {
-      demo.stop();
-    }
-  };
-  const FLOOR = { id: "n1", title: "Clear the old data", ask: "Delete all of the old data?", go: "Delete it all", floor: true };
-  const asks = (tab: Tab) => tab.probe<string>(`document.querySelector(".land-card")?.getAttribute("aria-label")`);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const HOOK = `(() => { window.__sent = []; window.__err = []; addEventListener("error", (e) => __err.push(e.message)); const s = WebSocket.prototype.send; WebSocket.prototype.send = function (d) { __sent.push(String(d)); return s.call(this, d); }; })()`;
+const until = async (tab: Tab, what: string, js: string) => {
+  for (const end = performance.now() + 15_000; performance.now() < end; await sleep(30)) if (await tab.probe<boolean>(`!!(${js})`).catch(() => false)) return;
+  throw new Error(`${what}: ${await tab.probe("location.hash + ' ' + document.body.innerText.slice(-900)")}`);
+};
+const words = "((e) => (e?.innerText ?? '').replace(/[\\u200b\\u2060]/g, '').trim())";
+/** Where a button with these words is, on top. */
+const spot = (tab: Tab, label: string, within = "document") => tab.probe<{ x: number; y: number } | null>(`(() => { for (const b of ${within}.querySelectorAll("button")) { if (${words}(b) !== ${JSON.stringify(label)}) continue; const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; if (r.width && b.contains(document.elementFromPoint(x, y))) return { x, y }; } return null; })()`);
+const steady = async (tab: Tab, label: string) => {
+  let was: { x: number; y: number } | null = null;
+  for (let i = 0; i < 200; i++, await sleep(60)) {
+    const now = await spot(tab, label);
+    if (now && was && Math.abs(now.x - was.x) + Math.abs(now.y - was.y) < 1) return now;
+    was = now;
+    if (!now && i % 10 === 9) await tab.probe(`[...document.querySelectorAll("button")].find((b) => ${words}(b) === ${JSON.stringify(label)})?.scrollIntoView({ block: "center" })`);
+  }
+  throw new Error(`no "${label}" to press: ${await tab.probe("document.body.innerText.slice(0, 600)")}`);
+};
+const mouse = (tab: Tab, type: "mousePressed" | "mouseReleased", p: { x: number; y: number }) => tab.send("Input.dispatchMouseEvent", { type, ...p, button: "left", clickCount: 1 });
+const click = async (tab: Tab, p: { x: number; y: number }) => (await mouse(tab, "mousePressed", p), await mouse(tab, "mouseReleased", p));
+const decides = (tab: Tab) => tab.probe<string[]>(`__sent.filter((s) => /"t":"decide"/.test(s)).map((s) => JSON.parse(s)).map((f) => f.decisionId + ":" + f.option)`);
+const says = (tab: Tab, text: string) => until(tab, text, `document.body.innerText.replace(/[\\u200b\\u2060]/g, "").includes(${JSON.stringify(text)})`);
+const elsewhere = async (demo: Demo, decisionId: string) => {
+  const ws = new WebSocket(`${demo.url.replace("http", "ws")}/ws`);
+  await new Promise((ok) => (ws.onopen = ok));
+  ws.send(JSON.stringify({ t: "hello", client: "web", locale: "en" }));
+  await sleep(150);
+  ws.send(JSON.stringify({ t: "decide", decisionId, option: "go" }));
+  await sleep(150);
+  ws.close();
+};
+const open = async (o: { w: number; hash: string; land?: boolean; still?: boolean }, fn: (tab: Tab, demo: Demo) => Promise<void>) => {
+  const demo = await startDemo("demo-land.ts", { DEMO_LANG: "en", DEMO_PLAY: "1", DUCTER_SAVED_KEY: "file" });
+  try {
+    await withChrome(async (tab) => {
+      await tab.send("Emulation.setDeviceMetricsOverride", { width: o.w, height: o.w < 700 ? 780 : 1000, deviceScaleFactor: 1, mobile: o.w < 700 });
+      await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: o.still ? "reduce" : "no-preference" }] });
+      await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: `${HOOK};localStorage.setItem("ducter.lang","en");${o.land ? `localStorage.setItem("ducter.tasks.land","1")` : ""}` });
+      await tab.open(`${demo.url}/app#${o.hash}`, o.land ? `!!document.querySelector(".land.ready")` : `!!document.querySelector("header.top")`);
+      await fn(tab, demo);
+      expect(await tab.probe<string[]>("__err")).toEqual([]);
+    });
+  } finally {
+    demo.stop();
+  }
+};
+const FLOOR = { id: "n1", title: "Clear the old data", ask: "Delete all of the old data?", go: "Delete it all", floor: true };
+const asks = (tab: Tab) => tab.probe<string>(`document.querySelector(".land-card")?.getAttribute("aria-label")`);
 
+describe.if(!!CHROME)("in the real client", () => {
   for (const [w, still] of [[1400, false], [390, true], [390, false]] as const)
     rendered(`on the map at ${w}${still ? ", nothing moving" : ""}: the question that is up stays; the one after it takes no press for a moment`, () =>
       open({ w, hash: w < 700 ? "onhand" : "onhand/full", land: true, still }, async (tab, demo) => {
@@ -135,6 +136,34 @@ describe.if(!!CHROME)("in the real client", () => {
       await click(tab, await steady(tab, "Delete it all"));
       await until(tab, "its answer", `__sent.some((s) => s.includes("q_n1"))`);
     }));
+
+  // Somebody who answers one after another, as fast as the next comes: every press is an answer or is seen not to be one.
+  for (const [w, land] of [[390, false], [1400, false], [390, true]] as const)
+    rendered(`five in a row at ${w} on the ${land ? "map" : "list"}: no press is lost without a sign`, () =>
+      open({ w, hash: w < 700 ? "onhand" : "onhand/full", land }, async (tab, demo) => {
+        for (let n = 1; n <= 5; n++) demo.say(JSON.stringify({ id: `n${n}`, title: `Errand ${n}`, ask: `Keep number ${n}?`, go: `Keep ${n}` }));
+        await until(tab, "all five", `/[67] /.test(document.body.innerText) && ${land} || document.querySelectorAll('[data-answers^="q_n"]').length >= 5`);
+        await sleep(1500);
+        const first = `(() => { for (const b of document.querySelectorAll('[data-answers] button.primary, button[data-answers].secondary, [data-answers] .dk-acts button')) { const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; if (r.width && y > 60 && b.contains(document.elementFromPoint(x, y))) return { x, y }; } return null; })()`;
+        let refused = 0, presses = 0;
+        for (const end = performance.now() + 25_000; performance.now() < end && (await decides(tab)).length < 5; presses++) {
+          if (!land) await sleep(100); // on the map as fast as it goes, so that some come too soon
+          const p = await tab.probe<{ x: number; y: number } | null>(first);
+          if (!p) {
+            await tab.probe(`document.querySelector('[data-answers^="q_n"]')?.scrollIntoView({ block: "center" })`);
+            continue;
+          }
+          await tab.probe(`document.querySelectorAll("[data-refused]").forEach((e) => e.removeAttribute("data-refused"))`);
+          const was = (await decides(tab)).length;
+          await click(tab, p);
+          if ((await decides(tab)).length > was) continue;
+          refused++;
+          const seen = await tab.probe<number>(`document.querySelectorAll("[data-refused]").length`);
+          expect({ presses, seen: seen > 0 || (await tab.probe<string>(`document.querySelector(".toasts").textContent`)).includes("count") }).toEqual({ presses, seen: true });
+        }
+        expect((await decides(tab)).length).toBe(5);
+        if (land) expect(refused).toBeGreaterThan(0); // the next one comes to the very same place
+      }));
 
   rendered("in the opened task: the button under the finger turned into another question's", () =>
     open({ w: 1000, hash: "task=d1/full" }, async (tab, demo) => {

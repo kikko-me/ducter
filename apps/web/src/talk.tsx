@@ -18,6 +18,7 @@ import { A } from "./app.ts";
 import { figArt } from "./partners.tsx";
 import { LinkBtn, Btn } from "./controls.tsx";
 import { haptic } from "./native.ts";
+import { askMark } from "./ask-guard.ts";
 import { noBrain } from "./partner-story.tsx";
 import { shownAi } from "./shown.ts";
 import type { DecisionState } from "./store.ts";
@@ -505,7 +506,7 @@ export function TalkPanel() {
         </div>
       </div>
       {card && (
-        <div class="talk-card">
+        <div class="talk-card" {...askMark({ decisionId: card.id, goLabel: "" })}>
           <p class="talk-q" dir="auto">
             {card.question}
           </p>

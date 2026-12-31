@@ -42,7 +42,7 @@ import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLin
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
 import { RenameLine } from "./rename-line.tsx";
-import { askMark } from "./ask-guard.ts";
+import { askMark, askMarkAll } from "./ask-guard.ts";
 import { giveAnswer, useAskKeys } from "./ask-keys.ts";
 import { Keys } from "./keymap.tsx";
 import { closingWords, computerApart, computerOf, computers, computerState, manyComputers, whereAsk, watchesBrowser, whereCandReason } from "./where.ts";
@@ -2117,7 +2117,7 @@ function Living({ e, items: given, chipOwner }: { e: Entry; items: LivingItem[];
           (D587: an ask still being put into words is never in head, so one is). */}
       {defaults >= 2 && head.length > 0 && (
         <div class="qrow gather">
-          <button class="tb" onClick={() => goOnAllDefaults()}>{t("decision.goall", defaultable().length)}</button>
+          <button class="tb" {...askMark(askMarkAll(defaultable()))} onClick={() => goOnAllDefaults()}>{t("decision.goall", defaultable().length)}</button>
         </div>
       )}
     </section>
