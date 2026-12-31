@@ -11,7 +11,7 @@ import { benchTalk } from "./bench-talk.ts";
 import { copyAndSay } from "./conv-copy.ts";
 import { Btn, Chev, MoreButton, SectionHead } from "./controls.tsx";
 import { escHtml, hlLines } from "./hl.ts";
-import { CodeRows } from "./line-quotes.tsx";
+import { CodeRows, sendLines, toldAndQuiet } from "./line-quotes.tsx";
 import { Menu, MenuItem } from "./menu.tsx";
 import { usePhone } from "./wide.ts";
 import { Ways } from "./refusal.tsx";
@@ -273,12 +273,61 @@ function Alike({ task, a, i, files, aim }: { task: Task; a: WbAlike; i: number; 
   );
 }
 
-function toFile(page: HTMLElement, path: string) {
-  const el = [...page.querySelectorAll<HTMLElement>("[data-file]")].find((x) => x.dataset.file === path);
+function toFile(page: HTMLElement, path: string | HTMLElement) {
+  const el = typeof path !== "string" ? path : [...page.querySelectorAll<HTMLElement>("[data-file]")].find((x) => x.dataset.file === path);
   if (!el) return false;
   const bar = page.querySelector<HTMLElement>(".wb-sum")?.offsetHeight ?? 0;
   page.scrollTop += el.getBoundingClientRect().top - page.getBoundingClientRect().top - bar - 6;
   return true;
+}
+
+/** The end of the scroll: what is quoted goes from here, else the result's own buttons. */
+function End({ task, phone }: { task: Task; phone: boolean }) {
+  const n = A.lineQuotes.get(task.id)?.length ?? 0;
+  if (n && phone) return null; // the sheet's foot has it
+  // Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
+  const acts = n || toldAndQuiet(task, A.linesTold.get(task.id)) ? null : benchTalk.acts?.(task);
+  if (!n && !acts) return null;
+  return (
+    <div class="wb-end">
+      {n > 0 ? <Btn kind="primary" size="sm" label={t(n === 1 ? "lines.send.one" : "lines.send.n", n)} onClick={() => void sendLines(task)} /> : acts}
+    </div>
+  );
+}
+
+/** The keyboard through the whole change: the arrows go on from file to file, N and P by file, ⌘Return
+ *  sends what is quoted. A closed file is stopped at by its name, and Return opens it. */
+function pageKeys(e: KeyboardEvent, page: HTMLElement, task: Task) {
+  const at = e.target as HTMLElement;
+  if (e.defaultPrevented || e.altKey || at.closest("input, textarea, select, [contenteditable], [role=menu], .wb-jump, .line-note")) return;
+  const own = () => (e.preventDefault(), e.stopPropagation());
+  if (e.metaKey || e.ctrlKey) {
+    if (e.key === "Enter" && !e.shiftKey && A.lineQuotes.get(task.id)?.length) own(), sendLines(task);
+    return;
+  }
+  const by = e.shiftKey ? 0 : e.key === "n" || e.key === "ArrowDown" ? 1 : e.key === "p" || e.key === "ArrowUp" ? -1 : 0;
+  if (!by) return;
+  const step = e.key === "n" || e.key === "p";
+  const cards = [...page.querySelectorAll<HTMLElement>(".fc")];
+  const here = at.closest<HTMLElement>(".fc");
+  const onName = !!at.closest(".fh-fold");
+  if (!step && here && !onName && !at.classList.contains("code")) return; // a button inside: its own
+  const d = dataOf(task.id);
+  const enter = (fc: HTMLElement, last: boolean) => {
+    const path = fc.dataset.file, fold = fc.querySelector<HTMLElement>(".fh-fold");
+    if (!fold) return;
+    if (step || !last) toFile(page.closest<HTMLElement>(".bench-page")!, fc);
+    // By its name first; its lines take over once they are here.
+    fold.focus({ preventScroll: step || !last });
+    d.keyTo = path && !fc.classList.contains("shut") ? { path, last } : undefined;
+    A.changed();
+  };
+  let i = here ? cards.indexOf(here) + by : by > 0 ? 0 : -1;
+  if (!step && here && onName && by > 0 && here.dataset.file && !here.classList.contains("shut") && here.querySelector(".code.pickable")) i = cards.indexOf(here);
+  const to = cards[i];
+  if (!to) return step ? own() : undefined;
+  own();
+  enter(to, !step && by < 0);
 }
 
 export function ChangesPage({ task }: { task: Task }) {
@@ -314,6 +363,10 @@ export function ChangesPage({ task }: { task: Task }) {
     const id = setTimeout(() => void (aim.current === to && (aim.current = undefined)), 1500);
     return () => clearTimeout(id);
   });
+  // Opened by a press whose button is gone with it: the keyboard is here, not nowhere.
+  useEffect(() => {
+    if (c?.files.length && !phone && (document.activeElement ?? document.body) === document.body) box.current?.focus({ preventScroll: true });
+  }, [task.id, !!c]);
   if (d.changesErr && !c)
     return (
       <div class="bench-note">
@@ -332,7 +385,7 @@ export function ChangesPage({ task }: { task: Task }) {
   // A few files need no headings.
   const heads = c.files.length > 6 && [first.length, tests.length, closed].filter(Boolean).length > 1;
   return (
-    <div class="wb-changes scroll-all" ref={box}>
+    <div class="wb-changes scroll-all" ref={box} tabIndex={-1} onKeyDown={(e) => pageKeys(e, e.currentTarget, task)}>
       <Asked task={task} />
       <div class="wb-sum">
         <button type="button" class="wb-all" aria-expanded={list} onClick={() => setList(!list)}>
@@ -354,6 +407,7 @@ export function ChangesPage({ task }: { task: Task }) {
         <Shut key={g.k} task={task} id={`made:${g.k}`} files={g.files} aim={aim} title={g.files.length === 1 ? split(g.files[0]!.path)[1]! : t(`changes.made.n.${g.k}`, g.files.length)} why={t(`changes.made.${g.k}`)} />
       ))}
       {c.more > 0 && <p class="bench-note quiet">{t("wb.changes.more", c.more)}</p>}
+      <End task={task} phone={phone} />
     </div>
   );
 }

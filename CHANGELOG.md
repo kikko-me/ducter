@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.384 - 2027-01-01
+
+<!-- whats-new
+zh: 看改动全用键盘，看到不对就在那一行写，一次发给它
+en: Read changes by keyboard, note what's wrong, send at once
+-->
+
+**Say what isn't right, on the line, and send it from there**
+
+- In Changes, the arrow keys go line by line and from file to file, N and P go by file, and Return writes a note on the line.
+- Your notes are sent from the end of the page, or with ⌘Return. On a phone, Send is at the bottom.
+- On the Mac, a note on a line of code now stays after you quit. It also reaches removed lines by keyboard.
+- With no notes, the end of the page has the buttons to merge or open a draft PR.
+
+**On the Mac, the opening scene in its own colours**
+
+- The colours of the opening scene are the ones it was drawn with.
+
 ## 0.1.383 - 2027-01-01
 
 <!-- whats-new

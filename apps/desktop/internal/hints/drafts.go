@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
 
 // #378: what the composers held and the person didn't send yet survives the
@@ -69,10 +71,18 @@ type KeptText struct {
 	At   string `json:"at,omitempty"`
 }
 
+// KeptLines is one task's quoted lines.
+type KeptLines struct {
+	Quotes []protocol.LineQuote `json:"quotes"`
+	At     string               `json:"at,omitempty"`
+}
+
 // Drafts is the file.
 type Drafts struct {
 	Partners map[string]KeptCompose `json:"partners,omitempty"`
 	Tasks    map[string]KeptText    `json:"tasks,omitempty"`
+	// Lines are the lines of code quoted into each task's composer, with their notes (D1285).
+	Lines map[string]KeptLines `json:"lines,omitempty"`
 }
 
 // Empty reports whether there is nothing to keep.
@@ -159,6 +169,30 @@ func (d Drafts) Clean() Drafts {
 			delete(out.Tasks, id)
 		}
 	}
+	at = map[string]string{}
+	for id, l := range d.Lines {
+		var qs []protocol.LineQuote
+		for _, q := range l.Quotes {
+			if q.ID == "" || q.Lines.Path == "" || q.Part == "" || (q.Lines.Side != "old" && q.Lines.Side != "new") || q.Lines.From < 1 || q.Lines.To < q.Lines.From || len(qs) >= protocol.QuotesMax {
+				continue
+			}
+			q.Note = clipRunes(q.Note, protocol.QuoteNoteMax)
+			qs = append(qs, q)
+		}
+		if id == "" || len(qs) == 0 {
+			continue
+		}
+		if out.Lines == nil {
+			out.Lines = map[string]KeptLines{}
+		}
+		out.Lines[id], at[id] = KeptLines{Quotes: qs, At: l.At}, l.At
+	}
+	keep = newest(at, draftTasksMax)
+	for id := range out.Lines {
+		if !keep[id] {
+			delete(out.Lines, id)
+		}
+	}
 	return out
 }
 
@@ -187,7 +221,7 @@ func WriteDrafts(dir string, d Drafts) error {
 	}
 	d = d.Clean()
 	path := filepath.Join(dir, DraftsFile)
-	if len(d.Partners) == 0 && len(d.Tasks) == 0 {
+	if len(d.Partners) == 0 && len(d.Tasks) == 0 && len(d.Lines) == 0 {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}

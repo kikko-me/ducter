@@ -10395,6 +10395,11 @@ dl.call-summary dd { margin: 0; }
 @media (max-width: 699px) { .btn.off-phone { display: none; } }
 /* D1285: every change in one scroll. The bar and the name of the file under the eye stay at the top. */
 .wb-changes.scroll-all { display: flex; flex-direction: column; gap: 14px; padding-bottom: 28px; }
+.wb-changes:focus { outline: none; }
+/* The end of the scroll: what comes next. */
+.wb-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 6px 4px 0; font-size: var(--sm); color: var(--ink-soft); }
+.wb-end > :not(.btn, .btns) { flex: 1 1 12em; min-width: 0; margin: 0; }
+.wb-end > .btns { order: 1; margin: 0; }
 .wb-changes .sec-head { margin: 4px 4px -4px; padding: 0; min-height: 0; }
 .wb-asked { display: grid; gap: 2px; padding: 0 4px; text-align: start; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-soft); }
 .wb-asked > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -10433,8 +10438,11 @@ dl.call-summary dd { margin: 0; }
 .fc .code .wl.hunk .tx { font-size: 0.86em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 0; text-indent: 0; }
 .fc .code .wl.hunk:first-child { display: none; }
 .fc.st-added .code .wl.add:not(.quoted, .picked) { background: none; }
+.fc.st-added .code.pickable .wl.add.quoted:not(.picked) { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 .fc.st-added .code .sg { width: 0.6em; visibility: hidden; }
 .fc-once .wl .sg { width: 3em; }
+/* Walked to by the keyboard, a line stands clear of the two names held at the top. */
+.fc .code.pickable [data-i] { scroll-margin: 84px 0 24px; }
 /* On its deeper ground a changed word is in the plain ink: no token colour is dark enough there. */
 .wl mark.wd { background: var(--code-add-word); color: var(--ink); border-radius: 3px; }
 .wl.del mark.wd { background: var(--code-del-word); }
