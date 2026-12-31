@@ -290,3 +290,18 @@ test("said of a thing, then its work handed over, then said again: the first lin
   await both(s);
   expect(s.said().map((m) => m.text)).toEqual(["改签费我去查。", "灯是 E27 口的吗？"]);
 });
+
+test("asked about a line on one thing that wasn't shown, it tells another again: they don't hear that", async () => {
+  const s = setup(async (i, x, n) => {
+    if (n === 0) x.say("在。");
+    if (n === 1) {
+      x.say("[[B]] 灯泡我去找。");
+      await s.call("task_open", { for: ["B"], title: "找暖光灯泡", place: { kind: "none" }, asks: [] });
+      x.say("[[A]] 改签一般收两成。\n\n[[B]] 灯泡在找了，要 E27 的。");
+    }
+    if (i.includes("so it wasn't shown")) await s.call("say", { text: "[[A]] 改签费大约是票价的两成。\n\n[[B]] 你那盏是 E27 口。" });
+    x.end();
+  });
+  await both(s);
+  expect(s.said().map((m) => m.text)).toEqual(["灯泡我去找。", "改签一般收两成。", "你那盏是 E27 口。"]);
+});

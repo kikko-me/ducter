@@ -4565,7 +4565,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           return { ok: false, error: `Not said: it doesn't say which of this turn's things it is about. ${mattersNow(t)}. Say each in a call of its own, its text beginning with the mark, like [[${t.matters![0]!.id}]].` };
         }
         if (t.owes) (t.owes.said = true), saveState();
+        // Asked what of the unshown words they still need: only the things those were about, never another told again.
+        const asked = t.owes ? new Set(partsOf(t.owes.text, t.matters!).flatMap((p) => p.ids)) : undefined;
         for (const p of parts) {
+          if (asked?.size && p.ids.length && !p.ids.some((id) => asked.has(id))) continue;
           const { text, mark } = takeRecallMark(p.text);
           const v = faceOf(t, oneMatter(p.ids, t.matters!) ? p.ids : []);
           t.unshown = t.unshown?.filter((u) => !u.endsWith(text.trim()));
