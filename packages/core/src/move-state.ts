@@ -3,7 +3,7 @@
 // and a kill leaves the state before or the one after. Only "home" may run (startCore asks here).
 // D1211 (design/box.md): what arrives is checked beside this folder, in `<folder>.incoming`, and let in by one
 // rename there; whoever starts next puts it in this one's place (settleMove).
-import { createHash, randomInt } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync, type Stats } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { constants, Database } from "bun:sqlite";
@@ -508,7 +508,11 @@ export function arrive(dataDir: string, now = Date.now()): boolean {
 /** Another copy of this Log ran, or may have: the next start here counts none of its letters as unsent. */
 const otherRan = (dataDir: string) => writeDurable(join(dataDir, MOVE_LETTERS), { v: 1 });
 interface LetterMark {
+  /** The Log's file: its inode, and when it was made. Linux gives a deleted file's number to the next one. */
   file?: string;
+  born?: string;
+  /** Where files have no time they were made: this start's own mark, here and beside the folder. */
+  run?: string;
   upTo?: number;
   /** The last letter handed to Mem, and the Log's event that says so. */
   last?: { opId: string; seq: number };
@@ -519,10 +523,26 @@ interface LetterMark {
 const lettersBeside = (dataDir: string) => `${real(dataDir)}.letters.json`;
 /** D1265: written before each letter goes, outside the Log: a Log that doesn't know this letter is an older one. */
 export function markLetter(dataDir: string, last: { opId: string; seq: number }): void {
-  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, ...read<LetterMark>(dataDir, MOVE_LETTERS), last });
+  const was = read<LetterMark>(dataDir, MOVE_LETTERS);
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, ...was, last });
   try {
-    writeDurable(lettersBeside(dataDir), { v: 1, last });
+    writeDurable(lettersBeside(dataDir), { v: 1, ...(was?.run ? { run: was.run } : {}), last });
   } catch {} // a folder whose parent can't be written (a container's volume): the one inside stands alone
+}
+export interface LogFile {
+  file: string;
+  born: string;
+  /** `born` is really that. Some systems say 0, or the last change, which moves with every write. */
+  sure: boolean;
+}
+/** Not the device's number: that can be another one after a restart. */
+export function logFile(dataDir: string): LogFile {
+  try {
+    const { ino, birthtimeNs, ctimeNs } = statSync(join(dataDir, "ducter.db"), { bigint: true });
+    return { file: String(ino), born: String(birthtimeNs), sure: birthtimeNs > 0n && birthtimeNs !== ctimeNs };
+  } catch {
+    return { file: "", born: "", sure: false };
+  }
 }
 /**
  * D1265: the last event at which this folder may be a copy of one that ran on: what was on its way to another
@@ -530,22 +550,29 @@ export function markLetter(dataDir: string, last: { opId: string; seq: number })
  * back, whichever way it was copied); and when it is another file than the one that ran here. A whole computer
  * put back from a snapshot brings the marks back too: nothing here can tell.
  */
-export function lettersBefore(dataDir: string, head: number, knows: (last: { opId: string; seq: number }) => boolean): number {
+export function lettersBefore(dataDir: string, head: number, knows: (last: { opId: string; seq: number }) => boolean, now = logFile(dataDir)): number {
   const was = read<LetterMark>(dataDir, MOVE_LETTERS);
   let beside: LetterMark | undefined;
   try {
     beside = JSON.parse(readFileSync(lettersBeside(dataDir), "utf8")) as LetterMark;
   } catch {}
-  let file = "";
-  try {
-    file = String(statSync(join(dataDir, "ducter.db"), { bigint: true }).ino);
-  } catch {}
   const lost = [beside?.last, was?.last].find((l) => !!l && !knows(l));
   const older = !!lost && lost.opId !== was?.over;
-  if (was && was.file === file && !older) return was.upTo ?? 0;
-  const upTo = was || older ? head : 0; // none: the first start that writes it down
-  // The mark beside the folder stays: it names what this computer sent last, whatever is copied back into the folder.
-  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, file, upTo, ...(lost ? { over: lost.opId } : {}) });
+  // One written down before there was more than the number has only that.
+  const itself = !!was && was.file === now.file && (was.born ? was.born === now.born : !was.run || was.run === beside?.run);
+  const same = itself && !older;
+  if (same && was.born) return was.upTo ?? 0;
+  const upTo = same ? (was.upTo ?? 0) : was || older ? head : 0; // none: the first start that writes it down
+  let run = now.sure ? undefined : randomUUID();
+  // The letter beside the folder stays: it names what this computer sent last, whatever is copied back into the folder.
+  if (run)
+    try {
+      writeDurable(lettersBeside(dataDir), { v: 1, ...(beside?.last ? { last: beside.last } : {}), run });
+    } catch {
+      run = undefined; // no place beside: the number alone
+    }
+  const kept = same ? { ...(was.last ? { last: was.last } : {}), ...(was.over ? { over: was.over } : {}) } : lost ? { over: lost.opId } : {};
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, file: now.file, ...(now.sure ? { born: now.born } : {}), ...(run ? { run } : {}), upTo, ...kept });
   return upTo;
 }
 /** The release for a received folder: the right one lets it in. */
