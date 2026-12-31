@@ -52,7 +52,7 @@ test("a second partner's own session answers in its name, on its own role and fo
   // Its own partner role: the token names it.
   const auth = home.spec.mcp![0]!.headers.Authorization!.slice(7);
   expect(core.mcp.verify(auth)).toEqual({ role: "partner", persona: "p2", session: expect.any(String) as never });
-  expect(core.mcp.verify((mainRunner.sessions[0] as FakeSession).spec.mcp![0]!.headers.Authorization!.slice(7))).toEqual({ role: "partner" });
+  expect(core.mcp.verify((mainRunner.sessions[0] as FakeSession).spec.mcp![0]!.headers.Authorization!.slice(7))).toEqual({ role: "partner", session: expect.any(String) as never });
   // Its folder, apart from the default's.
   expect(existsSync(join(dir, "partners", "p2", "state.json"))).toBe(true);
   expect(home.spec.cwd).toBe(join(dir, "partners", "p2"));

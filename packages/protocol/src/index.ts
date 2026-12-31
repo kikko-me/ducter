@@ -1480,6 +1480,9 @@ export interface Bodies {
     turn: TurnTokens;
     what: string;
   };
+  // D1279: what Tasks kept (core/src/kept.ts) wasn't as it is when made anew: which view, and what it had missed (names, never a
+  // content). On the "looks" stream, never shown; `ducter repairs` counts it.
+  kept_wrong: { view: string; missed: string[] };
   // D969: one read through the decision port at a chat-app door (core/src/decide.ts):
   // which door asked, which backend answered, the pick and its confidence, how long it took, and
   // whether it fell back to today's behaviour (and why). Never the words read. On the "looks"

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.376 - 2026-12-31
+
+<!-- whats-new
+zh: 开着很多 Auto 的时候，Ducter 应得更快
+en: With many Autos on, Ducter answers faster
+-->
+
+**Faster with many Autos on**
+
+- Tasks used to go through every Auto's whole past again after each change, wherever it was, and everything else waited meanwhile. Now it reads only what changed. On a test home with 20 Autos and 790,000 events, that takes about 25 ms instead of 400.
+- A question you put off no longer stays hidden when the computer's clock was set back.
+- `ducter repairs` also counts the times Tasks showed something old. Please report any it finds.
+
 ## 0.1.375 - 2026-12-31
 
 <!-- whats-new

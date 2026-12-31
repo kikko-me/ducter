@@ -23,7 +23,7 @@
     },
     "packages/cli": {
       "name": "@ducter/cli",
-      "version": "0.1.375",
+      "version": "0.1.376",
       "bin": {
         "ducter": "src/main.ts",
       },
