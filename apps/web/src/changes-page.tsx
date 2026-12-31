@@ -19,7 +19,7 @@ import { allSeen, byRule, endsInView, movedOn, STILL_MS, THERE_MS, toRead } from
 import { stamp } from "./format.ts";
 import { attention, placeOf, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
-import { Counts, dataOf, FileMark, loadDiff, openInFiles, revert, SINCE, split } from "./workbench.tsx";
+import { Counts, dataOf, FileMark, loadChanges, loadDiff, openInFiles, revert, SINCE, split } from "./workbench.tsx";
 import { markHtml, rowMarks } from "./word-marks.ts";
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
@@ -369,7 +369,8 @@ function useSeen(task: Task, box: { current: HTMLElement | null }, on: boolean) 
     const again = () => (clearTimeout(timer), (timer = window.setTimeout(look, STILL_MS)));
     const moved = () => ((was = endsInView(page)), again());
     const here = () => ((touched = Date.now()), timer || again());
-    const hid = () => document.visibilityState === "hidden" ? void (d.left = Date.now()) : here();
+    // Out of sight nothing is read: back, what moved meanwhile is.
+    const hid = () => (document.visibilityState === "hidden" ? void (d.left = Date.now()) : (here(), void loadChanges(task)));
     // Lines arriving move nothing: looked at again as the page grows.
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(again) : undefined;
     ro?.observe(box.current!);

@@ -255,11 +255,14 @@ func (a *App) benchLoad(task *store.Task) {
 	if !benchHasFiles(task) {
 		return
 	}
-	a.wbAsk(id, protocol.WbRequest{Op: "changes"}, func(ans *protocol.WbAnswer, _, refusal string) {
+	if s := &b.page.seen; s.visit == "" {
+		b.page.newVisit()
+	}
+	a.wbAsk(id, protocol.WbRequest{Op: "changes", Visit: b.page.seen.visit}, func(ans *protocol.WbAnswer, _, refusal string) {
 		b.changesErr, b.changesWhy = refusal, a.bench.why
 		if ans != nil {
 			b.changes = ans
-			b.page.seq++
+			b.page.readChanges(ans)
 		}
 	})
 	for p := range b.expanded {
@@ -450,6 +453,8 @@ func (a *App) workbench(c *ui.Context, task *store.Task, width float32) {
 		page := ui.Scroll(c.Key("bench-page:" + a.bench.tab)).Grow(1).MinHeight(0)
 		if a.bench.tab == "changes" {
 			page.TrackScroll(&b.page.scroll)
+			x, y, over := page.PointerPosition()
+			a.changesPoint(&b.page, x, y, over)
 			b.page.view = page.Bounds()
 		}
 		page.Children(func() {

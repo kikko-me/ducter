@@ -87,6 +87,7 @@ type diffPiece struct {
 	rows  []protocol.PatchLine
 	cut   *rowCut
 	d     *editor.DiffState
+	mute  bool // against their last look: a removed line is in neither the file nor the base, nothing is said on it
 }
 
 // startOf is a long file's change as far as it is shown: its pieces, a cut

@@ -87,9 +87,10 @@ func lineSpans(d *editor.DiffState, rows []protocol.PatchLine) []lineSpan {
 }
 
 // nextRow is the row before or after i that is a line, or -1.
-func nextRow(rows []protocol.PatchLine, i, by int) int {
+func nextRow(x *diffPiece, i, by int) int {
+	rows := x.rows
 	for i += by; i >= 0 && i < len(rows); i += by {
-		if rows[i].K != "hunk" {
+		if rows[i].K != "hunk" && !(x.mute && rows[i].K == "del") {
 			return i
 		}
 	}
@@ -144,7 +145,7 @@ func (a *App) linesHere(c *ui.Context, p *changesPage, path string, piece int, x
 	}
 	k.has = true
 	if on && !mine { // tabbed to
-		k.here, k.into = changesHere{path, piece, nextRow(rows, -1, 1), nextRow(rows, -1, 1)}, 0
+		k.here, k.into = changesHere{path, piece, nextRow(x, -1, 1), nextRow(x, -1, 1)}, 0
 	}
 	if !on { // the caret, set by the mouse, is where the arrows go on from
 		line := x.d.CursorPos().Line
@@ -204,7 +205,7 @@ func changesInto(p *changesPage, file string) {
 		i = len(d.pieces) - 1
 		from = len(d.pieces[i].rows)
 	}
-	if row := nextRow(d.pieces[i].rows, from, by); row >= 0 {
+	if row := nextRow(d.pieces[i], from, by); row >= 0 {
 		k.here, k.grab, k.follow = changesHere{file, i, row, row}, true, by < 0
 	}
 }
@@ -250,7 +251,7 @@ func (k *changesKeyboard) move(p *changesPage, by int, step, more bool) {
 	d := p.files[k.here.id]
 	if !step && k.here.row >= 0 && d != nil && k.here.piece < len(d.pieces) {
 		h := k.here
-		row := nextRow(d.pieces[h.piece].rows, h.row, by)
+		row := nextRow(d.pieces[h.piece], h.row, by)
 		if row < 0 && !more {
 			if next := h.piece + by; next >= 0 && next < len(d.pieces) {
 				h.piece = next
@@ -258,7 +259,7 @@ func (k *changesKeyboard) move(p *changesPage, by int, step, more bool) {
 				if by < 0 {
 					from = len(d.pieces[next].rows)
 				}
-				row = nextRow(d.pieces[next].rows, from, by)
+				row = nextRow(d.pieces[next], from, by)
 			}
 		}
 		if row >= 0 {
@@ -297,22 +298,30 @@ func (k *changesKeyboard) move(p *changesPage, by int, step, more bool) {
 func (a *App) changesEnd(c *ui.Context, task *store.Task) {
 	t := a.T
 	n := len(a.lines.by[task.ID])
+	b := a.benchOf(task.ID)
+	done := allSeen(b.changes, b.page.seen.saw)
 	// Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
-	if n == 0 && (a.linesQuiet(task) || !offersResult(task)) {
+	acts := n == 0 && !a.linesQuiet(task) && offersResult(task)
+	if n == 0 && !acts && !done {
 		return
 	}
-	ui.Column(c.Key("changes-end")).Gap(t.S2).Padding(t.S2, 0, t.S3, 0).AlignItems(ui.End).MinWidth(0).Children(func() {
-		if n == 0 {
-			a.resultActions(c, task, false)
-			return
+	ui.Row(c.Key("changes-end")).Gap(t.S3).Padding(t.S2, 0, t.S3, t.S1).AlignItems(ui.Center).MinWidth(0).Children(func() {
+		if done {
+			uiText(c, a.L.T("changes.done")).FontSize(t.SM).TextColor(t.InkSoft).SingleLine().Shrink(0)
 		}
-		key := "lines.send.n"
-		if n == 1 {
-			key = "lines.send.one"
-		}
-		if a.button(c, a.L.T(key, n), btnPrimary, t.ControlMD, t.BgDeep) {
-			a.sendLines(task)
-		}
+		ui.Column(c.Key("next")).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.End).Children(func() {
+			if acts {
+				a.resultActions(c, task, false)
+				return
+			}
+			key := "lines.send.n"
+			if n == 1 {
+				key = "lines.send.one"
+			}
+			if n > 0 && a.button(c, a.L.T(key, n), btnPrimary, t.ControlMD, t.BgDeep) {
+				a.sendLines(task)
+			}
+		})
 	})
 }
 

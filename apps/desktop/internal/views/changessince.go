@@ -1,0 +1,233 @@
+package views
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/store"
+)
+
+// D1285: 你看过之后 / Since you looked: what is worth reading again of a task's
+// change, and when a file has been seen. The home keeps what was seen (core
+// seen.ts); the web's twin is changes-since.ts.
+
+const (
+	seenStill = 800 * time.Millisecond // how long a file's end stands still before it was seen
+	seenThere = 2 * time.Minute        // without a touch this long, nobody is there
+	seenAway  = time.Minute            // away this long, coming back is a new visit
+)
+
+// changesSeen is one stay at a task's changes.
+type changesSeen struct {
+	visit   string // the client's own word for this stay
+	arrived bool   // its first answer, which says what is shown, hasn't come yet
+	since   bool   // only what changed since the stay before is shown
+	left    time.Time
+	saw     map[string]string // files whose end stood on the screen, by version
+	none    bool              // a home that keeps none
+	ends    []string          // whose end stands in view, this frame
+	still   []string          // and since when the same ones did, at the same place
+	stillY  float32
+	stillAt time.Time
+	touched time.Time
+	px, py  float32
+	// The other view's files, kept while this one is shown.
+	otherFiles map[string]*fileDiff
+	otherTall  map[string]float32
+}
+
+// newVisit begins a stay: what changed is told against the one before it.
+func (p *changesPage) newVisit() {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	p.seen.visit, p.seen.arrived = hex.EncodeToString(b), true
+}
+
+// showSince turns between what changed since they looked and all of it.
+func (p *changesPage) showSince(on bool) {
+	if p.seen.since == on {
+		return
+	}
+	s := &p.seen
+	if s.otherFiles == nil {
+		s.otherFiles, s.otherTall = map[string]*fileDiff{}, map[string]float32{}
+	}
+	p.files, s.otherFiles = s.otherFiles, p.files
+	p.tall, s.otherTall = s.otherTall, p.tall
+	s.since = on
+	p.scroll.Y, p.list = 0, false
+	p.keys.here = changesHere{row: -1}
+}
+
+// readChanges takes in the change as the home tells it.
+func (p *changesPage) readChanges(ans *protocol.WbAnswer) {
+	s := &p.seen
+	p.seq++
+	if s.arrived {
+		s.arrived, s.saw = false, map[string]string{}
+		moved := movedOn(ans.Look) && p.aim == ""
+		if s.since {
+			p.files, p.tall = map[string]*fileDiff{}, map[string]float32{}
+			p.scroll.Y = 0
+		} else {
+			s.otherFiles, s.otherTall = nil, nil
+		}
+		p.showSince(moved)
+	}
+	if ans.Look == nil {
+		p.showSince(false)
+	}
+}
+
+// movedOn: the change isn't what it was when they looked; only then is there a
+// choice to make.
+func movedOn(l *protocol.WbLook) bool {
+	return l != nil && len(l.Changed)+len(l.Fresh)+len(l.Gone) > 0
+}
+
+// toRead is what to read since they looked: what changed, what is new, and
+// what they never got to; same is the rest.
+func toRead(files []protocol.WbChange, l *protocol.WbLook) (read, same []protocol.WbChange) {
+	for _, f := range files {
+		if slices.Contains(l.Changed, f.Path) || slices.Contains(l.Fresh, f.Path) || slices.Contains(l.Unseen, f.Path) && !startsShut(f) {
+			read = append(read, f)
+		} else {
+			same = append(same, f)
+		}
+	}
+	return read, same
+}
+
+// allSeen: every file that is read by hand was seen as it is now, on this stay
+// or before it.
+func allSeen(ch *protocol.WbAnswer, saw map[string]string) bool {
+	hand := 0
+	for _, f := range ch.Files {
+		if startsShut(f) {
+			continue
+		}
+		hand++
+		l := ch.Look
+		before := l != nil && !slices.Contains(l.Changed, f.Path) && !slices.Contains(l.Fresh, f.Path) && !slices.Contains(l.Unseen, f.Path)
+		if f.Version == "" || saw[f.Path] != f.Version && !before {
+			return false
+		}
+	}
+	return hand > 0 && ch.More == 0
+}
+
+// changesPoint is where the pointer stands on the page: moved, somebody is there.
+func (a *App) changesPoint(p *changesPage, x, y float32, over bool) {
+	if s := &p.seen; over && (x != s.px || y != s.py) {
+		s.px, s.py, s.touched = x, y, a.Now()
+	}
+}
+
+// changesTurn notes, once a frame, the page that went out of sight.
+func (a *App) changesTurn(c *ui.Context) {
+	now := a.changesNow
+	if c.WindowHidden() {
+		now = ""
+	}
+	if a.changesWas != "" && a.changesWas != now {
+		a.benchOf(a.changesWas).page.seen.left = a.Now()
+	}
+	a.changesWas, a.changesNow = now, ""
+}
+
+// changesBack: the page is in sight; after a while away it is a new stay.
+func (a *App) changesBack(c *ui.Context, task *store.Task, p *changesPage) {
+	a.changesNow = task.ID
+	s := &p.seen
+	if s.left.IsZero() || c.WindowHidden() {
+		return
+	}
+	away := a.Now().Sub(s.left)
+	s.left, s.touched = time.Time{}, a.Now()
+	if away > seenAway {
+		p.newVisit()
+		a.benchLoad(task)
+	}
+}
+
+// changesSaw notes the files whose end stood still in view while somebody was
+// there: open, all of it shown, between the page's bar and its foot.
+func (a *App) changesSaw(c *ui.Context, task *store.Task, b *benchTask) {
+	p := &b.page
+	s, now := &p.seen, a.Now()
+	ends := s.ends
+	s.ends = nil
+	if p.scroll.Y != s.stillY || p.keys.has && p.keys.keyed || s.touched.IsZero() {
+		s.touched = now
+	}
+	if p.scroll.Y != s.stillY || !slices.Equal(ends, s.still) {
+		s.still, s.stillY, s.stillAt = ends, p.scroll.Y, now
+	}
+	if s.none || s.visit == "" || len(ends) == 0 || !c.WindowActive() || c.WindowHidden() || now.Sub(s.touched) > seenThere {
+		return
+	}
+	var files []protocol.WbSeen
+	for _, f := range b.changes.Files {
+		if !slices.Contains(ends, f.Path) {
+			continue
+		}
+		version := f.Version
+		if d := p.files[f.Path]; d != nil && !f.Binary {
+			version = d.version
+		}
+		if version != "" && s.saw[f.Path] != version {
+			files = append(files, protocol.WbSeen{Path: f.Path, Version: version})
+		}
+	}
+	if len(files) == 0 {
+		return
+	}
+	if wait := seenStill - now.Sub(s.stillAt); wait > 0 {
+		c.After(wait)
+		return
+	}
+	if s.saw == nil {
+		s.saw = map[string]string{}
+	}
+	saw := s.saw
+	for _, f := range files {
+		saw[f.Path] = f.Version // asked once; taken back when it isn't kept
+	}
+	a.wbAskHome(task.ID, protocol.WbRequest{Op: "seen", Visit: s.visit, Files: files}, func(ans *protocol.WbAnswer, code, _ string) {
+		s.none = s.none || code == "unsupported"
+		for _, f := range files {
+			if (ans == nil || !slices.Contains(ans.Kept, f.Path)) && saw[f.Path] == f.Version {
+				delete(saw, f.Path)
+			}
+		}
+	})
+}
+
+var clockOnly = regexp.MustCompile(`^\d+:\d+$`)
+
+func (a *App) lookedAt(iso string) string {
+	at, err := time.Parse(time.RFC3339, iso)
+	if err != nil {
+		return ""
+	}
+	when := a.when(at)
+	if clockOnly.MatchString(when) {
+		return a.tp("changes.looked.at", when)
+	}
+	return a.tp("changes.looked", when)
+}
+
+// backAsItWas is a file they saw changed that is as the base has it again.
+func (a *App) backAsItWas(c *ui.Context, file string) {
+	t := a.T
+	ui.Row(c.Key("back:"+file)).Height(changesHeadH).Gap(t.S2).Padding(0, t.S4, 0, t.S3+12+t.S2).AlignItems(ui.Center).Radius(t.RadiusLG).Background(t.Surface).Shadow(0, 2, 0, 0, t.Line).MinWidth(0).Children(func() {
+		a.changeName(c, protocol.WbChange{Path: file}, false)
+		uiText(c, a.L.T("changes.back")).FontSize(t.XS).TextColor(t.InkMuted).SingleLine().Shrink(0)
+	})
+}

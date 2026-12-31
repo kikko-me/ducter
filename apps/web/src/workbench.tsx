@@ -125,9 +125,9 @@ interface Data {
   /** Its first answer, which says what is shown, hasn't come yet. */
   arrived?: boolean;
   since?: boolean;
-  /** When the page went out of sight; what was sent from it is done with: the next reading is a new stay. */
+  /** When the page went out of sight, and the last notes it was sent: after either, a new stay. */
   left?: number;
-  sent?: boolean;
+  told?: number;
   /** Files whose end stood on the screen on this stay, by version; undefined kept: a home that keeps none. */
   saw: Map<string, string>;
   keepsSeen?: boolean;
@@ -278,11 +278,13 @@ export function benchKey(e: KeyboardEvent): boolean {
 
 // ---------- loading, only while open and in sight ----------
 
-async function loadChanges(task: Task) {
+export async function loadChanges(task: Task) {
   const d = dataOf(task.id);
   try {
-    if (!d.visit || d.sent || (d.left !== undefined && Date.now() - d.left > AWAY_MS)) (d.visit = Math.random().toString(36).slice(2, 12)), (d.arrived = true);
-    d.sent = d.left = undefined;
+    const told = A.linesTold.get(task.id);
+    if (!d.visit || d.told !== told || (d.left !== undefined && Date.now() - d.left > AWAY_MS)) (d.visit = Math.random().toString(36).slice(2, 12)), (d.arrived = true);
+    d.told = told;
+    d.left = undefined;
     const c = (await ask(task.id, { op: "changes", visit: d.visit })) as Extract<WbAnswer, { op: "changes" }>;
     if (d.arrived) {
       d.arrived = false;

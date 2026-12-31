@@ -43,7 +43,6 @@ export function rowsOfLines(rows: readonly PatchLine[], l: QuoteLines): [number,
 export function sendLines(task: Task): boolean {
   A.openLineNote(undefined);
   if (!A.sendToTask(task.id, A.taskDrafts.get(task.id) ?? "")) return false;
-  dataOf(task.id).sent = true;
   A.taskDrafts.set(task.id, "");
   A.changed();
   return true;
