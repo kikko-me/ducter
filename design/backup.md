@@ -1,7 +1,7 @@
 # Backups
 
 > 2026-12-28 · **Agreed by the author with all five defaults, and the drives decided (D1212); the contract with the place rewritten (D1256).** Phase 1's engine, doors and command line are built and
-> tested on made-up data ("As built" below); its screens for the web, the phone and the Mac app too. Not yet tried on a real bucket, drive, NAS, Windows or a real home. Evidence, prices and
+> tested on made-up data ("As built" below); its screens for the web, the phone and the Mac app too. Tried on a real MinIO and a real iCloud Drive, not yet on a provider's bucket, another drive, a NAS, Windows or a real home. Evidence, prices and
 > measurements: [research/335](../research/335-off-site-backups.md), and for the drives [research/336](../research/336-backups-to-personal-drives.md). Restoring is the arrival of [box.md](box.md) and the
 > switch-over of [move.md](move.md) §5a, not a second way in. Labels: **VERIFIED**, **DOCUMENTED**, **INFERRED**.
 
@@ -527,7 +527,7 @@ passphrase, a file that can't be read, a piece and a file gone for good, a newes
 
 **Tried against a real server** (MinIO, 2026-12-31, D1256): set up, nights over made-up months with clearing and a new passphrase, restores compared row by row and file by file, the server stopped in the middle of an upload and of a restore, the bucket gone, a quota reached, pieces changed and removed, a key that may only read and one that may not delete, Object Lock, a clock 20 minutes off, plain http and a certificate nobody trusts.
 
-**Not tried:** a provider's own bucket (R2, S3, B2, Aliyun, Tencent: their TLS, limits and account permissions), a real drive's folder and its evictions, a real NAS, the Mac's own question, Windows, a real sleep, a real home. Once by hand, on small made-up volumes: the backups' disk really full, this computer's own disk really full, a folder that is read only.
+**Not tried:** a provider's own bucket (R2, S3, B2, Aliyun, Tencent: their TLS, limits and account permissions), any real drive but iCloud Drive on one Mac (set up, gone up, brought back into a second home on that Mac), a drive's evictions, a real NAS, the Mac's own question, Windows, a real sleep, a real home. Once by hand, on small made-up volumes: the backups' disk really full, this computer's own disk really full, a folder that is read only.
 
 ## One system, not two
 

@@ -63,6 +63,17 @@ bad is sent again from this computer. If it isn't here any more either, Ducter l
 The same goes for older backups that somebody deletes there. A file that is there but can't be read (its drive keeps it only in the cloud, or its
 rights are wrong) may be perfectly good, so Ducter waits a month for it before it counts as lost, and goes on with everything else. If Ducter can't finish this reading for some days, the Backup page says so.
 
+## What was tried
+
+Backing up, clearing old backups and starting again from one were tried from end to end, on made-up conversations and files:
+
+- in a folder,
+- in iCloud Drive on a Mac,
+- in a bucket on [MinIO](https://github.com/minio/minio), a server that works like S3 and runs on your own computer.
+
+Not yet tried: an account at Cloudflare R2, Amazon S3 or another provider, the other cloud drives with their apps running, and a real NAS. If you use one of those,
+[open a backup](#look-into-one) after the first night and see that it's all there.
+
 ## When a night doesn't work
 
 A laptop that was asleep or a disk in a drawer is nothing to hear about. A laptop that sleeps at night makes its backup once it is awake and the last one is a day old. Otherwise there is one every night, also when you made one by hand in the evening. Ducter tries again, and goes on where it stopped. After seven days without a backup your
@@ -151,8 +162,6 @@ Your provider gives you four things: the **address**, the **bucket**'s name, an 
 Most providers tell Ducter the **region** by themselves. If yours doesn't, Ducter asks for it, and your provider's page shows it.
 
 **Keep the address and a key with your passphrase.** On a new computer you need all of them to open the backup. Your provider can make you a new key, as long as you can sign in there.
-
-**What was tried.** Backing up, clearing old backups and coming back were tried from end to end with [MinIO](https://github.com/minio/minio), a server of this kind that runs on your own computer. They were not yet tried with an account at Cloudflare R2, Amazon S3 or another provider. If you use one, [open a backup](#look-into-one) once after the first night to see that it's all there.
 
 **On a computer or NAS at home**, type its address as you see it there, such as `nas.local:9000` or `192.168.1.20:9000`. Ducter tries `https` first and then `http`. Over `http` your backups are locked all the same, and the secret key itself is never sent, but others on your network can see that something is sent. An `https` address needs a certificate your computer trusts: with one the NAS made for itself, Ducter only says that it can't reach the place. Use its `http` address then.
 
