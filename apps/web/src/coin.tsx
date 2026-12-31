@@ -50,6 +50,15 @@ export function coinSrc(harness: string, off = false, dark = false): string {
   return `app/art/coin_${id}${off ? "_off" : dark && DARK.has(coinKey(harness)) ? "_dark" : ""}.webp`;
 }
 
+/** Ducter's server is away for a moment when it starts anew, and a picture asked for just then would stay blank: asked for again, a few times. */
+function again(e: Event): void {
+  const img = e.currentTarget as HTMLImageElement;
+  const n = Number(img.dataset.again ?? 0);
+  if (n >= 5) return;
+  img.dataset.again = String(n + 1);
+  setTimeout(() => (img.src = img.src), 500 * 2 ** n);
+}
+
 /** An agent's coin, only where it stands as an object: 28 points and up (D213). Smaller, beside a
  *  line of text, it reads as an emoji; there the agent's name alone says who. */
 export function Coin({ harness, size, off = false, motion = "still" }: { harness: string; size: number; off?: boolean; motion?: CoinMotion }) {
@@ -58,9 +67,9 @@ export function Coin({ harness, size, off = false, motion = "still" }: { harness
   const dk = known ? !off && DARK.has(coinKey(harness)) : true;
   return (
     <span class={`coin-art${known ? "" : " generic"}${off ? " off" : ""}${dk ? " has-dark" : ""}${m !== "still" ? ` m-${m}` : ""}`} style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true">
-      <img src={coinSrc(harness, off)} alt="" width={size} height={size} />
+      <img src={coinSrc(harness, off)} alt="" width={size} height={size} onError={again} />
       {/* The theme shows one of the two (static/app.css). */}
-      {dk && <img class="dk" src={coinSrc(harness, off, true)} alt="" width={size} height={size} />}
+      {dk && <img class="dk" src={coinSrc(harness, off, true)} alt="" width={size} height={size} onError={again} />}
     </span>
   );
 }

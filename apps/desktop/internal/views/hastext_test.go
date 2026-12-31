@@ -3,6 +3,7 @@ package views
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -48,6 +49,23 @@ func TestViewsTestsUseHasText(t *testing.T) {
 		}
 		if f != "hastext_test.go" && strings.Contains(string(b), ".Has"+"Text(") {
 			t.Errorf("%s: find words with hasText(tt, s), not tt.HasText(s)", f)
+		}
+	}
+}
+
+// The web's own cases (zh-breaks.test.ts), and a name of two words that closes a sentence.
+func TestKeepClausesShortEnds(t *testing.T) {
+	for in, want := range map[string]string{
+		"Ada's MacBook Air 上的任何一个。":                          "Ada's MacBook Air~上的|任何一个。",
+		"Cloudflare R2，或别的兼容 S3 的。":                          "Cloudflare R2，或别的兼容~S3~的。",
+		"在那之前，备份还是放在 Google Drive。":                          "在那之前，备份还是放在 Google~Drive。",
+		"If both are lost, nobody can open it, me included.": "If both are lost, nobody can open~it, me~included.",
+	} {
+		// Every two characters of a run are joined but where it may break.
+		got := regexp.MustCompile(`(\p{Han})(\p{Han})`).ReplaceAllString(keepClauses(in), "$1|$2")
+		got = strings.NewReplacer(string(wordJoiner), "", "\u00a0", "~").Replace(got)
+		if got != want {
+			t.Errorf("%s\n got %s\nwant %s", in, got, want)
 		}
 	}
 }

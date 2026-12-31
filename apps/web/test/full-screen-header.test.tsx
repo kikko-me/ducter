@@ -740,6 +740,27 @@ describe("a resume draws the page again, never an empty shell", () => {
     expect(painted).toBe(1);
   });
 
+  // Back from the window the passphrase was copied in: drawn again, what was typed is gone, and so is the click that came back.
+  test("a new Ducter's first page has no bar, and is left alone", async () => {
+    const A = await mainRig();
+    let painted = 0;
+    A.onRepaint = () => void painted++;
+    const [doc, page] = [document as unknown as { querySelector(q: string): unknown }, { textContent: "从备份开始" }];
+    const was = doc.querySelector;
+    doc.querySelector = (q) => (q === "#app > .mv" ? page : null);
+    try {
+      A.resume("focus");
+      await new Promise((r) => setTimeout(r, 5));
+      expect(painted).toBe(0);
+      page.textContent = ""; // nothing drawn in it: as with the bar
+      A.resume("focus");
+      await new Promise((r) => setTimeout(r, 5));
+      expect(painted).toBe(1);
+    } finally {
+      doc.querySelector = was;
+    }
+  });
+
   test("a socket's empty partners answer never blanks the list it already has", async () => {
     const A = await mainRig();
     const before = A.partners;

@@ -41,6 +41,8 @@ var sharedControls = map[string]bool{
 	"addRow": true, "addRowIn": true, "addRowEdge": true, "quietDanger": true, "openRow": true, "openRowOn": true, "openRowAt": true, // addRowEdge (D847): an add row whose words sit on the group's text edge
 	// D296: a row that goes elsewhere with its tile
 	"tileLinkRow": true,
+	// D1212: a row that goes on to its own page, with facts; one day in a list to choose from
+	"onwardRowOpt": true, "selectRowOpt": true,
 	// Batch B: a row whose whole body is the act (伙伴们's rows switch to that partner)
 	"actRow": true,
 	// D398: a card's foot that folds what can wait, and an optional step as a row
@@ -99,7 +101,7 @@ var controlFiles = []string{
 	"devicecard.go", "devupdate.go", "computers.go", "sites.go", "abilities.go", "agentversion.go",
 	"settings.go", "settings_panels.go", "settings_update.go", "partner.go", "loadout.go", "whereswitch.go", "shared.go", "memplugin.go",
 	"accounts.go", "finds.go", "newtask.go", "newtaskwhere.go", "byproject.go", "phone.go", "chats.go", "imessage.go",
-	"settings_rows.go", "ownphone.go", "devguard.go", "handset.go", "reach.go", "agentsetup.go", "components.go", "bgtray.go", "onhandtable.go", "setfind.go", "library.go", // D847: Accounts' source tiles
+	"settings_rows.go", "ownphone.go", "devguard.go", "handset.go", "reach.go", "agentsetup.go", "components.go", "bgtray.go", "onhandtable.go", "setfind.go", "library.go", "backup.go", "backup_places.go", "backup_settings.go", "mv_backup.go", // D847: Accounts' source tiles
 }
 
 // adHoc reports a call that makes a control by hand.

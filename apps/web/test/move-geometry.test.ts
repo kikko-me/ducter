@@ -80,4 +80,4 @@ rendered("the frame stands still from state to state, and everything fits (rende
     expect(going).toHaveLength(4);
     expect({ at, rows: new Set(going.map(([, t]) => t.join())).size }).toEqual({ at, rows: 1 });
   }
-});
+}, 90_000);

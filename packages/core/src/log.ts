@@ -7,12 +7,14 @@
 import { memoryHere } from "./memory-here.ts";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync } from "node:fs";
+import { dirname } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { AppendInput, LogStore, SpineStore } from "@ducter/protocol/src/internal.ts";
 import { realClock, type Clock } from "./clock.ts";
 import { createReadLog } from "./kept.ts";
 import { bigramQuery, fuseRanks, indexText } from "@ducter/protocol/src/search.ts";
 import { movedReader, readMoves } from "./home-moves.ts";
+import { type Forget, forgetAgain, forgetsIn, goneIn, leftOf, newForget, noteForgets, wordsIn, UNREAD } from "./forget.ts";
 import { FROM_LINES, FROM_TYPED, fromMarks, LINES, openTaskLines, schemaOf, TYPED_TEXT } from "./log-lines.ts";
 import { createStartReads, type Row, type StartReads } from "./log-start.ts";
 import { openSpine, SPINE_SCHEMA } from "./spine.ts";
@@ -25,13 +27,13 @@ export interface SqliteLog extends LogStore {
   close(): void;
 }
 
-const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 2;
 const CANDIDATES = 50; // per ranked list, before fusion
 
 const MAX_INDEXED_CHARS = 16_000;
 
 /** Views with no words of their own to search: a hit lands on the source (D667's info line has none). D838: a task card's title and line are searchable in the conversation. */
-const DERIVED_KINDS = new Set(["subject_info"]);
+const DERIVED_KINDS = new Set(["subject_info", /* D1212: a number held for an entry that was lost */ "missing"]);
 
 /** Collects searchable text from an event body (skips raw harness payloads). */
 export function textOf(body: unknown): string {
@@ -47,6 +49,74 @@ export function textOf(body: unknown): string {
   };
   walk(body);
   return out.join("\n").slice(0, MAX_INDEXED_CHARS);
+}
+
+/** What the search indexes hold of one event; empty: nothing. */
+const indexed = (kind: string, body: unknown) => (DERIVED_KINDS.has(kind) ? "" : textOf(body));
+
+/** Rows in place of ones that only held their number (`held`: that kind), search too. Some at a time: Ducter may be writing. */
+export function putRows(db: Database, rows: [number, ...(string | number | null)[]][], held: string): void {
+  const put = db.prepare("UPDATE events SET ts = ?, persona = ?, stream = ?, origin = ?, kind = ?, body = ?, supersedes = ? WHERE seq = ? AND kind = ?");
+  const fts = db.prepare("INSERT INTO events_fts (rowid, text) VALUES (?, ?)");
+  const bg = db.prepare("INSERT INTO events_bg (rowid, text) VALUES (?, ?)");
+  for (let i = 0; i < rows.length; i += 200)
+    db.transaction(() => {
+      for (const [seq, ...r] of rows.slice(i, i + 200)) {
+        if (!put.run(...r, seq, held).changes) continue;
+        const text = indexed(r[4] as string, JSON.parse(r[5] as string));
+        if (text) fts.run(seq, text), bg.run(seq, indexText(text));
+      }
+    })();
+}
+
+/** Forgotten: written down for good (forget.ts), and gone from every entry here it holds for, search and digests too. `done`: what an entry is after already; `had`: what all that was here is. */
+export function forgetIn(db: Database, some: Forget[], now = new Date().toISOString(), had: string[] = [], done = new Map<number, string[]>()): void {
+  for (const { seq, ...w } of wordsIn(db).now) {
+    const body = leftOf({ ...w, done: done.get(seq) ?? had }, some.filter((f) => f.until !== UNREAD), now)!.body;
+    if (body === w.body) continue;
+    db.query("UPDATE events SET body = ? WHERE seq = ?").run(body, seq);
+    db.query("DELETE FROM events_fts WHERE rowid = ?").run(seq);
+    db.query("DELETE FROM events_bg WHERE rowid = ?").run(seq);
+    const text = textOf(JSON.parse(body));
+    if (text) db.query("INSERT INTO events_fts (rowid, text) VALUES (?, ?)").run(seq, text), db.query("INSERT INTO events_bg (rowid, text) VALUES (?, ?)").run(seq, indexText(text));
+  }
+  noteForgets(db, some, now, had);
+}
+
+/**
+ * The one way words from outside come into a Log (a backup that comes back, Try again): `put`, and in the same step everything that
+ * was ever forgotten, as it is in this Log and as the place has it (`told`), is done to all that isn't after it. What is after a forget
+ * is never judged by a clock: what was here is after all this Log knew (`had`), and what comes says for itself what it is after
+ * (`Apart.done`; `put` returns it by number), and a forget what was missing when it was said (`Forget.also`). Only between two ways of one home, which have no order, does the time decide; by the
+ * newest entry when the clock is behind it.
+ */
+export function bringWords(db: Database, put: () => Map<number, string[]>, told: Forget[], had = forgetsIn(db).map((f) => f.id)): void {
+  db.transaction(() => {
+    const done = put();
+    const own = forgetsIn(db);
+    const last = (db.query("SELECT max(ts) AS ts FROM events").get() as { ts: string | null }).ts ?? "";
+    const now = new Date().toISOString();
+    forgetIn(db, [...own, ...told.filter((f) => !own.some((x) => x.id === f.id))], last > now ? last : now, had, done);
+  })();
+}
+
+/** Search made again for a Log whose events were put in by themselves (D1212, a backup). Nothing else has it open. */
+export function indexEvents(db: Database, said?: (seq: number) => void): void {
+  const fts = db.prepare("INSERT INTO events_fts (rowid, text) VALUES (?, ?)");
+  const bg = db.prepare("INSERT INTO events_bg (rowid, text) VALUES (?, ?)");
+  const next = db.query("SELECT seq, kind, body FROM events WHERE seq > ? ORDER BY seq LIMIT 2000");
+  for (let at = 0; ; ) {
+    const rows = next.all(at) as Pick<Row, "seq" | "kind" | "body">[];
+    if (!rows.length) return;
+    db.transaction(() => {
+      for (const r of rows) {
+        const text = indexed(r.kind, JSON.parse(r.body));
+        if (text) fts.run(r.seq, text), bg.run(r.seq, indexText(text));
+      }
+    })();
+    at = rows.at(-1)!.seq;
+    said?.(at);
+  }
 }
 
 /**
@@ -233,6 +303,8 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     washing.unref?.();
   };
 
+  const washSoon = () => ((toWash = true), washLater(0));
+
   const hasMarked = ownIndex(db, "events_marked", MARKED_INDEX);
   const hasFacts = ownIndex(db, "events_facts", FACTS_INDEX);
   const hasWords = ownIndex(db, "events_words", WORDS_INDEX);
@@ -326,7 +398,7 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
     // Seq is taken inside the write transaction, so it stays gapless and unique.
     e.seq = (maxSeq.get() as { h: number }).h + 1;
     insert.run(e.seq, e.ts, e.persona, e.stream, e.origin, e.kind, json, e.supersedes ?? null);
-    const text = DERIVED_KINDS.has(e.kind) ? "" : textOf(e.body);
+    const text = indexed(e.kind, e.body);
     if (text) {
       insertFts.run(e.seq, text);
       insertBg.run(e.seq, indexText(text));
@@ -499,27 +571,21 @@ export function openLog(opts: { path: string; persona: string; clock?: Clock; /*
       drop: (taskId, key) => void db.prepare("DELETE FROM session_links WHERE task = ? AND key = ?").run(taskId, key),
     },
 
-    forgetIn(seq, body) {
+    forget(o) {
       // D327: the one exception to append-only. The person told Ducter to forget what it read from
       // outside the conversation (their agents' records) and showed them; their words and the
       // partner's are never rewritten. D651 (private research, 2026-11-28): content brought in from another
       // app is the one further case — it is the person's own words said elsewhere, read from
       // outside, so removing that source forgets them too (phase 2's removal). The search
       // indexes forget it too.
-      db.transaction(() => {
-        db.prepare("UPDATE events SET body = ? WHERE seq = ?").run(JSON.stringify(body), seq);
-        db.prepare("DELETE FROM events_fts WHERE rowid = ?").run(seq);
-        db.prepare("DELETE FROM events_bg WHERE rowid = ?").run(seq);
-        const text = textOf(body);
-        if (text) {
-          insertFts.run(seq, text);
-          insertBg.run(seq, indexText(text));
-        }
-      })();
+      const now = new Date(clock.now()).toISOString();
+      // What Try again found and waits for a start has words of before.
+      const lies = () => void (opts.path !== ":memory:" && forgetAgain(dirname(opts.path), forgetsIn(db), now));
+      if ("again" in o) return lines.through(() => bringWords(db, () => new Map(), o.again)), start?.forget(), reads.redone(), lies(), washSoon();
+      const until = wordsIn(db).now.reduce((t, w) => (w.ts > t ? w.ts : t), now);
+      lines.through(() => db.transaction(() => forgetIn(db, [newForget(until, { ...o, also: goneIn(db) })], now))());
       start?.forget();
-      reads.redone();
-      toWash = true;
-      washLater(0);
+      reads.redone(), lies(), washSoon();
     },
 
     spine,

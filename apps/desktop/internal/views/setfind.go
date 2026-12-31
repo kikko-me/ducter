@@ -192,6 +192,7 @@ var setIndex = []setEntry{
 	{id: "lend", tab: TabRun, key: "lend.entry"},
 	{id: "bring", tab: TabRun, key: "mv.new.bring", shown: func(a *App) bool { return moveAt(a.moveHome()).View.Arrive() == "choose" }}, // D1211
 	{id: "move", tab: TabRun, key: "mv.row", shown: func(a *App) bool { return a.moveCan() }},                                           // D1211
+	{id: "backup", tab: TabRun, key: "bk.row", value: func(a *App) string { return a.backupValue() }, shown: (*App).backupKnown},        // D1212
 	{id: "folder", tab: TabRun, key: "settings.folder.row"},
 	{id: "ghsign", tab: TabRun, key: "devgh.row"}, // D1145: the home's; another computer's is on its card
 	{id: "logs", tab: TabRun, key: "settings.data.logs.row", near: "settings.data.title"},

@@ -19,6 +19,8 @@ import { homeThinks } from "./settings-home.tsx";
 import { savedDensity, savedPaper } from "./settings-more.tsx";
 import { readbackOn } from "./voice.tsx";
 import { peersPageShown } from "./memory.tsx";
+import { theBackup } from "./backup-settings.tsx";
+import { rowValue } from "./backup-words.ts";
 import { theMove } from "./move.tsx";
 import { colleaguesShown } from "./partner-story.tsx";
 
@@ -136,6 +138,7 @@ export const SET_INDEX: SetEntry[] = [
   // 你的设备 / Your devices
   { id: "autoupdate", page: "devices", key: "settings.versions.night", near: "settings.versions.title", value: () => (S() ? onOff(!!S()!.autoUpdate) : "") },
   { id: "versions", page: "devices", key: "settings.versions.title" },
+  { id: "backup", page: "devices", key: "bk.row", value: () => rowValue(A.L, theBackup()?.view), shown: () => !!theBackup()?.view },
   { id: "move", page: "devices", key: "mv.row", shown: () => theMove()?.view?.leaving?.at === "idle" },
   { id: "bring", page: "devices", key: "arr.bring", shown: () => !!theMove()?.view?.arriving },
   { id: "folder", page: "devices", key: "settings.folder.row", open: () => A.focusHomeCard() },
