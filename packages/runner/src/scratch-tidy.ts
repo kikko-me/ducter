@@ -140,6 +140,17 @@ export function takeScratch(dataDir: string, taskId: string): Promise<unknown> |
   return w?.moving;
 }
 
+/** The same thing with some of its functions done another way; `it` itself isn't touched. */
+const over = <T extends object>(it: T, own: Partial<T>): T =>
+  new Proxy(it, {
+    get(t, name) {
+      if (Object.hasOwn(own, name)) return Reflect.get(own, name) as unknown;
+      const v = Reflect.get(t, name, t) as unknown;
+      return typeof v === "function" ? (v.bind(t) as unknown) : v;
+    },
+    set: (_t, name, v) => Reflect.set(own, name, v), // the runner puts a close of its own over a session's: over ours too, not under it
+  });
+
 /** An agent port whose sessions take their task's scratch when they start, are taken up again or are spoken to. `taskId`: whose they all are; else each start says it (`tmpFor`). */
 export function holdingScratch(port: HarnessPort, dataDir: string, taskId?: string): HarnessPort {
   /** Kept from the tidy until `fn` is through; at once when nothing is being moved. */
@@ -163,28 +174,21 @@ export function holdingScratch(port: HarnessPort, dataDir: string, taskId?: stri
     const h = heldAt(root);
     const busy = () => s.busy();
     h.turns.add(busy);
-    const { send, close } = s;
-    s.send = (...a) => taken(id, () => send.apply(s, a));
-    s.close = () => {
-      h.turns.delete(busy);
-      letGo(root, h);
-      return close.apply(s);
-    };
-    return s;
+    return over(s, {
+      send: (...a: Parameters<HarnessSession["send"]>) => taken(id, () => s.send(...a)),
+      close: () => {
+        h.turns.delete(busy);
+        letGo(root, h);
+        return s.close();
+      },
+    });
   };
-  return new Proxy(port, {
-    get(t, name) {
-      const v = Reflect.get(t, name, t) as unknown;
-      if (typeof v !== "function") return v;
-      if (name === "start")
-        return (spec: Parameters<HarnessPort["start"]>[0]) => {
-          const id = taskId ?? spec.tmpFor;
-          return id ? taken(id, async () => held(id, await t.start(spec))) : t.start(spec);
-        };
-      if (name === "attach" && taskId)
-        return (...a: Parameters<NonNullable<HarnessPort["attach"]>>) => taken(taskId, async () => ((got) => got && { ...got, session: held(taskId, got.session) })(await t.attach!(...a)));
-      return v.bind(t) as unknown;
+  return over(port, {
+    start: (spec: Parameters<HarnessPort["start"]>[0]) => {
+      const id = taskId ?? spec.tmpFor;
+      return id ? taken(id, async () => held(id, await port.start(spec))) : port.start(spec);
     },
+    ...(taskId && port.attach ? { attach: (...a: Parameters<NonNullable<HarnessPort["attach"]>>) => taken(taskId, async () => ((got) => got && { ...got, session: held(taskId, got.session) })(await port.attach!(...a))) } : {}),
   });
 }
 
