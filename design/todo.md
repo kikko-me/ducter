@@ -5992,4 +5992,4 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 ## The land (D1288)
 
 - **A model says what a thing is about**, for the picture it wears: from its name and first words, once, when it arrives. Trigger: the web or the Mac draws the land, and calls are allowed again (2027-01-04 21:00 UTC). Those already in a plain house keep it.
-- **The rule and the list of pictures** (`land-rule.ts`, `land-looks.ts`) are taken from the design again once it says they are settled.
+- **Landmarks for a place whose name says nothing.** The design is drawing neutral ones and says which `look` number is which; until then `look` is only a number. Trigger: the new ground pieces.

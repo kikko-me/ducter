@@ -239,12 +239,17 @@ export class LandRule {
   private tidy(): void {
     for (const k in this.t.meadow) if (![0, 1, 2].some((i) => this.t.seat[`${k},${i}`])) delete this.t.meadow[k];
   }
-  /** An empty land's first day: every place of two or more gets its ground before anything stands in the meadow. */
+  /** An empty land's first day: every place of two or more gets its ground, the largest first, and its own things on it at
+   * once (ground with nothing on it is free for the next place); then the single ones. */
   fill(things: readonly { id: string; p: string }[]): void {
     const many = new Map<string, number>();
     for (const { p } of things) if (p !== NOPLACE && p !== SLOPE) many.set(p, (many.get(p) ?? 0) + 1);
-    for (const [p, n] of [...many].sort((a, b) => b[1] - a[1])) if (n > 1) this.found(p, rowsFor(p, n + (isAuto(p) ? 0 : SPARE)));
-    for (const { id, p } of things) this.arrive(id, p);
+    const placed = [...many].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]);
+    for (const [p, n] of placed) {
+      this.found(p, rowsFor(p, n + (isAuto(p) ? 0 : SPARE)));
+      for (const t of things) if (t.p === p) this.arrive(t.id, p);
+    }
+    for (const { id, p } of things) if (!((many.get(p) ?? 0) > 1)) this.arrive(id, p);
   }
   /** Gives what moved. */
   morning(): LandMove[] {

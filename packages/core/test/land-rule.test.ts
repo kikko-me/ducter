@@ -87,3 +87,13 @@ test("the first land has its places from the top, each on its own ground, and no
   expect(Object.entries(land.t.place).map(([p, P]) => [p, P.c, P.r, P.h])).toEqual([["a", 0, 0, 2], ["b", 1, 0, 2], ["d", 2, 0, 2]]);
   expect(["a", "b", "d"].flatMap((p) => land.away(p))).toEqual([]);
 });
+
+test("many places at once: none is founded on another's ground", () => {
+  const sizes = { a: 6, b: 6, c: 6, d: 3, e: 3, f: 3, "auto:k": 8 };
+  const things = Object.entries(sizes).flatMap(([p, n]) => Array.from({ length: n }, (_, i) => ({ id: `${p}${i}`, p })));
+  const land = new LandRule();
+  land.fill(things);
+  expect(Object.keys(land.t.place).sort()).toEqual(Object.keys(sizes).sort());
+  for (const [p, n] of Object.entries(sizes)) expect([p, land.on(p).length, land.away(p).length]).toEqual([p, n, 0]);
+  expect(isLandTable(land.t)).toBe(true);
+});

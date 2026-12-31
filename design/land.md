@@ -43,4 +43,4 @@ The app draws it itself: one element, a few sheets of pictures, one transform fo
 - Nothing is drawn while nothing changes (60 s, no frame).
 - Building a frame while going near takes about 0.05 ms and encoding it 0.5 ms. The graphics time was 3.2 ms (95% under 7.1) in the quiet moments of a busy computer. **60 frames a second in a real window is not checked yet.**
 - Unpacking one sky took 0.9 s, so it happens in the background with the list shown until it is ready. One sky is in memory at a time.
-- The goal: under 150 MB of graphics memory while the page is open (the proof took 165 MB), and nothing once it closes.
+- The goal: under 150 MB of graphics memory while the page is open (the proof took 165 MB), and nothing once it closes. The way there: the whole land is drawn from one small sheet per sky (34 to 39 MB by the design's count, not measured in the app), and full-size pictures are loaded only for the place that is open.

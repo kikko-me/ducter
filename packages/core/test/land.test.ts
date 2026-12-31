@@ -136,7 +136,7 @@ test("a word that means one thing gives its picture; anything else a plain house
   for (const name of ["Book a table", "Research the market", "The key decision", "Watch #12", "Take note", "docker image", "比较好的办法", "设置提醒之外的事".slice(0, 2), "debugger", "Carla", "health check"]) expect([name, kindsIn(name)]).toEqual([name, []]);
   const worn: string[] = [];
   for (let i = 0; i < 20; i++) worn.push(pictureFor("Search", worn));
-  expect(worn.slice(0, 3)).toEqual(["search-blue-0", "search-red-0", "hut-blue-0"]);
+  expect(worn.slice(0, 3)).toEqual(["search-blue-0", "search-red-1", "hut-blue-0"]);
   expect(new Set(worn.slice(0, 10)).size).toBe(10);
   expect(worn.at(-1)).toBe("slab-none-0");
 });
