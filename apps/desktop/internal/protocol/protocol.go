@@ -1568,9 +1568,15 @@ type TaskCard struct {
 	Title   string `json:"title"`
 	// D1226: what lists call it (the person's own, its work's, its Auto's, or the one written for
 	// it), and what it is to that work.
-	Name    string    `json:"name,omitempty"`
-	Role    *TaskRole `json:"role,omitempty"`
-	Project string    `json:"project"`
+	Name string    `json:"name,omitempty"`
+	Role *TaskRole `json:"role,omitempty"`
+	// Thing (D1259) is the thing it belongs to, by record; OnHand.Things
+	// has those with something to show.
+	Thing string `json:"thing,omitempty"`
+	// Was (D1259): the names it had before, the last one first; Find
+	// answers to them.
+	Was     []string `json:"was,omitempty"`
+	Project string   `json:"project"`
 	// D654 (private research, 2026-11-27 §3.2): the project's identity and name, derived once in core. The
 	// Mac reads these; it never derives a project from a folder name again.
 	ProjectKey   string `json:"projectKey,omitempty"`
@@ -1702,6 +1708,10 @@ type TruthWait struct {
 	Back  string `json:"back,omitempty"`
 	Blind bool   `json:"blind,omitempty"`
 	Fix   string `json:"fix,omitempty"`
+	// What (D1259) is only the thing, with no "waiting for"; Whole: Name is
+	// how it stands, said as it is.
+	What  string `json:"what,omitempty"`
+	Whole bool   `json:"whole,omitempty"`
 	// Key (D1280) is the first thing it waits for, as two tasks can share it; Yours, with key "person", the step
 	// that is theirs.
 	Key   string `json:"key,omitempty"`
@@ -1789,6 +1799,12 @@ type TaskGist struct {
 	Text      string `json:"text"`
 	At        string `json:"at"`
 	ReportSeq int64  `json:"reportSeq"`
+	// Waits (D1259) is what the report says the work now waits for.
+	Waits string `json:"waits,omitempty"`
+	// Act is what the person can do, when it waits for them; Doing is what a
+	// progress report says is being done now (D1259).
+	Act   string `json:"act,omitempty"`
+	Doing string `json:"doing,omitempty"`
 }
 
 // HeldUnder says which row shows a task's outside thing (D661 §3.3 rule 5).
@@ -1984,6 +2000,9 @@ type OnHand struct {
 	// Truth (D661, private research, 2026-11-27 §3.3): the one computed state every
 	// surface reads.
 	Truth *OnHandTruth `json:"truth,omitempty"`
+	// Things (D1259): the things the person asked for, over these tasks.
+	// Nil: an older home, never an empty one.
+	Things *Things `json:"things,omitempty"`
 	// Views (D662): the person's saved views, kept on the home.
 	Views []BoardView `json:"views,omitempty"`
 }

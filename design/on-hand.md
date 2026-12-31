@@ -1053,6 +1053,50 @@ the peek; `{mac,web}-r2-…` and the frame sequences `{mac,web}-r2-motion-01..06
 A task's `wait_for` is refused when its reason reads as notes (`shorthand` in `core/src/work.ts`)
 or its check only reads the clock (`clockCheck`). The reason is shown to the person as written.
 
+## The things behind the tasks (D1259)
+
+`OnHand.things` is what the person asked for, over the tasks that do it: per thing its tasks, how it
+stands, what is at work on it, its open questions, its pull requests with failed checks and who is on
+them, and the counts of cards. Each card's `thing` says which one it belongs to. Core works it out from
+records (`core/src/things.ts`, whose head lists each link and what is none); a client never does.
+Missing means an older home, never "nothing on hand". Nothing is drawn by it yet.
+
+- **A join that could hide something they asked for** stands alone until the cheap model has read the titles
+  twice and both times called it a part (`thing-ask.ts`). So a card may join another moments after it came:
+  a client holds it where it is while somebody looks. **单独放 / Show on its own** (`thing_apart`) stands over
+  everything.
+- **What it waits for** (`wait`): the newest wait's own words, short (`wait-words.ts`, once per wording), else
+  the last report's (`gists.ts`, in the call that writes its line); at most 24 columns, with the pull request
+  and the check apart. A wait for the person is never shown as one: the thing needs them, the task is told to
+  ask (`next-step.ts`), or, when they said to leave it, 你说过先放着.
+- **A long question** (`asks[].short`): its own whole sentences, word for word (`short.ts` guards them), only for
+  reading; a yes that goes out, pays or can't be undone opens the whole.
+- **What it needs of them** (`asks[].act`, no decision yet): a bare action after 要你 / Needs you to. A rewrite, so it only
+  opens the task. **What it does now** (`doing`): from a progress report, or not said at all.
+- **What they gave an Auto** is a card of its own with `via`: 交给了 {Auto} / Given to {Auto}.
+- **Since they last looked** (`back`, `things-back.ts`): one time per person, across devices. A client says
+  `things_look` when the page comes in front of them and when it leaves.
+- **Names** (`thing-names.ts`): only one that says nothing is replaced, once; `was` keeps the old ones.
+
+**Where a thing stands (D1287).** `ThingView.place` is the one answer for the list and the land: the person's own group, its
+repository (its folder's, else its pull request's), else the Auto that took it. An Auto's own work stands inside that Auto's
+card, whatever the person answers or tells it there; only a request of their own, or their putting it in a group
+(放进分组… / Put in a group…, on the thing's main task), takes it out, and it stays out.
+
+**Sorting a heap (planned, not built).** Naming one thing gives a name; only a heap seen whole gives headings (one real board:
+17 things read by themselves made 13 headings, the 16 of one repository read together made 4). So a heap is sorted, never a thing:
+- only over eight open things of one repository with no heading and no group of the person's;
+- read twice, in two different orders. Only what stands together both times gets a heading, two things or more; when the two
+  readings call it differently, three or more, by the first name. Everything else stands apart, and that is a good answer;
+- at most six headings, each a plain noun for a part of the person's world, never a step of the work, a number, a
+  repository or the product they all share;
+- what has a heading keeps it. No later reading moves it; the person does, with 放进分组… / Put in a group…, which stands over all;
+- one that comes later joins a heading that is there or stands apart, and never makes one;
+- what is left is sorted again only when it is over eight again.
+
+Its place in the order is after the person's group and before the repository. To measure first: the two orders, on a real board
+and on everyday ones (home, a trip, a small shop, zh and en), and on one where nothing belongs together and no heading may come.
+
 ## 列表 / List (D662, private research, 2026-11-27 §3.5; D702: the one toolbar, the filter-on head, adaptive columns, one PR fact, the keys behind ?, the places in the rail)
 
 **Who.** The heavy multi-agent developer: 20 to 100 tasks over four to six repositories, three

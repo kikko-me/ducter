@@ -58,16 +58,29 @@ function unquoted(s: string): string {
 
 const HAN = /\p{Script=Han}/u;
 
+const REPO = /[\w.-]+\/[\w.-]+/g;
+const NUMBER = /(?:\b(?:PRs?|issues?)\s*)?#\s?\d+(?:\s*[–-]\s*#?\d+)?|\b(?:PRs?|issues?)\s*\d+|^\d+$/gi;
+/** The name tells nobody what the thing is: a number, or a repository or project, with at most a verb beside it. */
+export function saysNothing(name: string, project = ""): boolean {
+  const bare = name.replace(REPO, " ").replace(NUMBER, " ");
+  const short = project.split("/").at(-1) ?? "";
+  const rest = (short ? bare.replace(new RegExp(short.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), " ") : bare).replace(/[^\p{L}\p{N}]+/gu, "");
+  if (!rest) return true;
+  // "接手 #12", "Mem #12": what is left beside the number is a verb or a product, never the thing.
+  return new RegExp(NUMBER.source, "i").test(name) && nameWidth(rest) <= 7;
+}
+
 /**
- * A name as kept, or undefined when it can't be one: empty, cut, too wide for a row, or in Han characters
- * for a person whose own title has none. Meaning is the writer's; nothing here reads it.
+ * A name as kept, or undefined when it can't be one: empty, cut, too wide for a row, in Han characters
+ * for a person whose own title has none, or a bare number or repository (D1259), which tells nobody what the thing is:
+ * lists say the title until a better one comes. Meaning is the writer's; nothing else here reads it.
  */
 export function cleanName(raw: unknown, title: string): string | undefined {
   if (typeof raw !== "string") return undefined;
   const s = unquoted(raw.replace(/\s+/g, " ").trim().replace(END, "")).replace(END, "");
   if (!s || /…|\.\.\./.test(s) || nameWidth(s) > TASK_NAME_MAX) return undefined;
   if (HAN.test(s) && title && !HAN.test(title)) return undefined;
-  return s;
+  return saysNothing(s) ? undefined : s;
 }
 
 /** The same name to a person's eye. */
