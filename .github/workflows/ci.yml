@@ -151,7 +151,7 @@ jobs:
     needs: what
     if: ${{ needs.what.outputs.link == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -159,6 +159,10 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - run: bun install --frozen-lockfile
       - run: sh scripts/backup-lives.sh 1000 3 10
+      # The long ones that found something once.
+      - env:
+          LINK_FAULTS: all
+        run: bun test --timeout 120000 packages/core/test/backup-life.test.ts
 
   # Another site's frame in a real Chrome, the runner's own, on pages the test serves (D1186): half a minute,
   # only where Ducter's browser or its fills change, and for a release. No fake has frames in a process apart.

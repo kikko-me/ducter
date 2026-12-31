@@ -317,17 +317,19 @@ Object.assign(ONCE, {
 } satisfies Record<string, Step[]>);
 for (const [what, steps] of Object.entries(ONCE)) test(what, async () => expect(await live(steps)).toBeUndefined(), 60_000);
 
-// Not to be had with fewer steps.
+// Not to be had with fewer steps. Two minutes together, so they run where the engine changes and for a release
+// (.github/workflows/ci.yml, "backup lives"), and here with LINK_FAULTS=all.
+const more = test.if(process.env.LINK_FAULTS === "all");
 /** One forgotten in three times over, on a drive that keeps the old pieces for a week each time, with a list that is mended in between. */
-test("what a stretch was, and was before that, goes in its time", async () => expect(await live(lifeOf(12162, 40))).toBeUndefined(), 60_000);
+more("what a stretch was, and was before that, goes in its time", async () => expect(await live(lifeOf(12162, 40))).toBeUndefined(), 60_000);
 /** Forgotten in, put back by an older copy of the home, and forgotten in again. */
-test("a stretch that becomes what it was before", async () => expect(await live(lifeOf(200128, 50, true))).toBeUndefined(), 60_000);
+more("a stretch that becomes what it was before", async () => expect(await live(lifeOf(200128, 50, true))).toBeUndefined(), 60_000);
 
 /** Ten entries missing in one stretch, a list that is taken away and comes back: each of them is asked for by the one Try again (the eleventh check). */
-test("every entry that is missing is called back", async () => expect(await live(lifeOf(1003, 60))).toBeUndefined(), 120_000);
+more("every entry that is missing is called back", async () => expect(await live(lifeOf(1003, 60))).toBeUndefined(), 120_000);
 
 /** Two of the lives with a drive that found something: what is above, on the way they came to it. */
-for (const seed of [810008, 810009]) test(`a life with a drive, seed ${seed}`, async () => expect(await live(lifeOf(seed, 60, false, true))).toBeUndefined(), 120_000);
+for (const seed of [810008, 810009]) more(`a life with a drive, seed ${seed}`, async () => expect(await live(lifeOf(seed, 60, false, true))).toBeUndefined(), 120_000);
 
 const [from, many] = (process.env.DUCTER_LIVES ?? "").split("+").map(Number);
 const long = Boolean(from && many);

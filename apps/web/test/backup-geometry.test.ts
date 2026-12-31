@@ -30,7 +30,8 @@ describe("D1212 backups, drawn", () => {
 html,body{height:auto!important;overflow:visible!important;position:static!important}</style></head><body style="margin:0;padding:24px 0"><div id="app"></div><script type="module">${js}</script></body></html>`);
         await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
         await tab.open(`file://${join(tab.dir, `${l}.html`)}#${l}`, "measure");
-        for (const w of [320, 390, 1000]) {
+        // Chinese is the shorter of the two: where it fits at 320, it fits wider.
+        for (const w of l === "zh" ? [320, 1000] : [320, 390, 1000]) {
           await tab.send("Emulation.setDeviceMetricsOverride", { width: w, height: 844, deviceScaleFactor: 1, mobile: w < 800 });
           await tab.send("Emulation.setTouchEmulationEnabled", { enabled: w < 800 });
           const at: Record<string, Got> = {};
