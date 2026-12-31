@@ -43,7 +43,7 @@ export async function wordsFor(onHand: OnHand, ask: (prompt: string) => Promise<
     const twice = !over && seen.some((n) => sameName(n, t.name));
     if (!over) seen.push(t.name);
     if (t.auto || !t.main || !(twice || saysNothing(t.name, c?.projectName) || (!over && nameWidth(t.name) > TASK_NAME_MAX))) continue;
-    due.push({ id: t.main, name: t.name, title: c?.title ?? t.name, ...(c?.gist ? { does: c.gist.text } : {}) });
+    due.push({ id: t.main, name: t.name, title: c?.title ?? t.name, ...((d) => (d ? { does: d } : {}))([c?.gist?.text, c?.lastReport?.summary].filter(Boolean).join(" | ")) });
   }
   for (let n = 0; n < due.length; n += 12) {
     for (const [id, name] of await askNames(due.slice(n, n + 12), [...old.list.map((t) => t.name), ...names.values()], ask)) names.set(id, name);

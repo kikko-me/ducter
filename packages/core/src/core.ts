@@ -1850,7 +1850,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       const c = tasks.mayRename(id) ? tasks.get(id) : undefined;
       if (!c) return undefined;
       const said = ownSaid(id)[0]?.text;
-      const does = [...(workRef?.owned.standings(id) ?? []).flatMap((p) => p.standing?.title ?? []), ...(c.gist ? [c.gist.text] : [])].join(" | ");
+      const does = [...(workRef?.owned.standings(id) ?? []).flatMap((p) => p.standing?.title ?? []), ...(c.gist ? [c.gist.text] : []), ...(c.lastReport?.summary ? [c.lastReport.summary] : [])].join(" | ");
       return { id, title: c.title, name: nameOf(c), ...(said ? { said } : {}), ...(does ? { does } : {}), ...(c.projectName ? { project: c.projectName } : {}) };
     },
   });

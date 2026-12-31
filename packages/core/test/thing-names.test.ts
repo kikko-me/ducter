@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Bodies, ThingView } from "@ducter/protocol";
 import { openLog } from "../src/log.ts";
 import { createRegistry } from "../src/registry.ts";
-import { createThingNames, saysNothing, thingNamesPrompt } from "../src/thing-names.ts";
+import { askNames, createThingNames, saysNothing, thingNamesPrompt } from "../src/thing-names.ts";
 import { tempDir } from "./helpers.ts";
 
 let stops: (() => void)[] = [];
@@ -32,7 +32,7 @@ function boot(answers: Record<string, unknown>[], during?: (name: (id: string, n
 }
 
 test("what says nothing: a number or a repository, with at most a verb beside it", () => {
-  for (const n of ["#16642", "lin/shop#12", "PR 12", "接手 #12", "lin/shop", "shop", "Shop #12"]) expect([n, saysNothing(n, "lin/shop")]).toEqual([n, true]);
+  for (const n of ["#16642", "lin/shop#12", "PR 12", "接手 #12", "lin/shop", "shop", "Shop #12", "Mem #12返工", "Mem #15217–15221"]) expect([n, saysNothing(n, "lin/shop")]).toEqual([n, true]);
   for (const n of ["草稿覆盖", "Sign-in page", "设置页箭头 #12", "shop checkout", "Visa"]) expect([n, saysNothing(n, "lin/shop")]).toEqual([n, false]);
 });
 
@@ -70,6 +70,14 @@ test("done today with a name that says nothing: it gets one, once; done before t
   await x.see();
   await x.see();
   expect([x.card("today"), x.card("old")[1], x.card("long")[1], x.prompts.length]).toEqual([["Header arrow", ["Shop #12"]], undefined, undefined, 1]);
+});
+
+test("no name for a number is asked for again only when something says what it is about", async () => {
+  const prompts: string[] = [];
+  const ask = async (p: string) => (prompts.push(p), JSON.stringify({ rows: prompts.length === 1 ? { a: null, b: null } : { a: "Header arrow" } }));
+  const got = await askNames([{ id: "a", title: "Take #12", does: "The arrow in the header points the right way again" }, { id: "b", title: "Take #13" }], [], ask);
+  expect([[...got], prompts.length]).toEqual([[["a", "Header arrow"]], 2]);
+  expect(prompts[1]).not.toContain("Take #13");
 });
 
 test("once: a name given in place of one is never replaced again, whatever it is later", async () => {
