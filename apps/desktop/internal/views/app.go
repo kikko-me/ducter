@@ -1549,7 +1549,7 @@ func (a *App) Receive(f protocol.ServerFrame) {
 		a.keepAhead = nil
 	}
 	if f.T == "sidebar_result" || f.T == "task_group_result" {
-		a.aheadAnswered(f.ClientID, f.OK) // D1036: settles the change it names
+		a.aheadAnswered(f.ClientID, f.OK, f.WbError) // D1036: settles the change it names
 		a.aheadShow()
 		return
 	}

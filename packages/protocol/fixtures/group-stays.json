@@ -1,0 +1,576 @@
+{
+ "about": "D1257: when a group the person made or named stands on Tasks, read by the web and the Mac. Made up. A time of -N is N minutes ago; {en, zh} is a text in each language. `heldUnder`: folded under the row of the work it checks. `want` null: no card; `lane`: 0 needs you, 1 working, 2 waiting, 3 done; `review` and `test`: how many open checks the card counts.",
+ "tasks": [
+  {
+   "taskId": "ios",
+   "persona": "default",
+   "title": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "name": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/ios",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "working",
+   "residency": "parked",
+   "openedAt": "-300",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "working",
+    "since": "-5"
+   }
+  },
+  {
+   "taskId": "asks",
+   "persona": "default",
+   "title": {
+    "en": "Share sheet",
+    "zh": "分享面板"
+   },
+   "name": {
+    "en": "Share sheet",
+    "zh": "分享面板"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/asks",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "needs_you",
+   "residency": "parked",
+   "openedAt": "-300",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "needs_you",
+    "since": "-5",
+    "needs": "question"
+   }
+  },
+  {
+   "taskId": "web",
+   "persona": "default",
+   "title": {
+    "en": "Web reading page",
+    "zh": "网页阅读页"
+   },
+   "name": {
+    "en": "Web reading page",
+    "zh": "网页阅读页"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/web",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "done",
+   "residency": "parked",
+   "openedAt": "-300",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "done",
+    "since": "-5"
+   }
+  },
+  {
+   "taskId": "print",
+   "persona": "default",
+   "title": {
+    "en": "Print layout",
+    "zh": "打印版式"
+   },
+   "name": {
+    "en": "Print layout",
+    "zh": "打印版式"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/print",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "done",
+   "residency": "parked",
+   "openedAt": "-300",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "done",
+    "since": "-5"
+   }
+  },
+  {
+   "taskId": "pr",
+   "persona": "default",
+   "title": {
+    "en": "Offline reading",
+    "zh": "离线阅读"
+   },
+   "name": {
+    "en": "Offline reading",
+    "zh": "离线阅读"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/pr",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "done",
+   "residency": "parked",
+   "openedAt": "-300",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "done",
+    "since": "-5"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#12",
+     "url": "https://github.com/acme/reader/pull/12",
+     "state": "open",
+     "at": "-6",
+     "standing": {
+      "at": "-5",
+      "title": "Read offline",
+      "head": "a1",
+      "base": "main",
+      "checks": {
+       "total": 3,
+       "passed": 1,
+       "failed": [],
+       "pending": [
+        "build"
+       ]
+      },
+      "merge": "unknown"
+     }
+    }
+   ]
+  },
+  {
+   "taskId": "r1",
+   "persona": "default",
+   "title": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "name": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/r1",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-200",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "waiting",
+    "since": "-5",
+    "wait": {
+     "name": {
+      "en": "the checks finish",
+      "zh": "检查跑完"
+     }
+    }
+   },
+   "role": {
+    "as": "review",
+    "of": "ios"
+   },
+   "heldUnder": {
+    "ref": "",
+    "taskId": "ios"
+   }
+  },
+  {
+   "taskId": "r2",
+   "persona": "default",
+   "title": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "name": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/r2",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-100",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "waiting",
+    "since": "-5",
+    "wait": {
+     "name": {
+      "en": "the checks finish",
+      "zh": "检查跑完"
+     }
+    }
+   },
+   "role": {
+    "as": "review",
+    "of": "ios",
+    "n": 2
+   },
+   "heldUnder": {
+    "ref": "",
+    "taskId": "ios"
+   }
+  },
+  {
+   "taskId": "r3",
+   "persona": "default",
+   "title": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "name": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/r3",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "done",
+   "residency": "parked",
+   "openedAt": "-250",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "done",
+    "since": "-5"
+   },
+   "role": {
+    "as": "review",
+    "of": "ios",
+    "n": 3
+   },
+   "heldUnder": {
+    "ref": "",
+    "taskId": "ios"
+   }
+  },
+  {
+   "taskId": "t1",
+   "persona": "default",
+   "title": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "name": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/t1",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-90",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "waiting",
+    "since": "-5",
+    "wait": {
+     "name": {
+      "en": "the checks finish",
+      "zh": "检查跑完"
+     }
+    }
+   },
+   "role": {
+    "as": "test",
+    "of": "ios"
+   },
+   "heldUnder": {
+    "ref": "",
+    "taskId": "ios"
+   }
+  },
+  {
+   "taskId": "android",
+   "persona": "default",
+   "title": {
+    "en": "Android reading page",
+    "zh": "Android 阅读页"
+   },
+   "name": {
+    "en": "Android reading page",
+    "zh": "Android 阅读页"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/android",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-300",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "waiting",
+    "since": "-5",
+    "wait": {
+     "name": {
+      "en": "the checks finish",
+      "zh": "检查跑完"
+     }
+    }
+   }
+  },
+  {
+   "taskId": "ra",
+   "persona": "default",
+   "title": {
+    "en": "Android reading page",
+    "zh": "Android 阅读页"
+   },
+   "name": {
+    "en": "Android reading page",
+    "zh": "Android 阅读页"
+   },
+   "project": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/ra",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-80",
+   "updatedAt": "-5",
+   "truth": {
+    "state": "waiting",
+    "since": "-5",
+    "wait": {
+     "name": {
+      "en": "the checks finish",
+      "zh": "检查跑完"
+     }
+    }
+   },
+   "role": {
+    "as": "review",
+    "of": "android"
+   },
+   "heldUnder": {
+    "ref": "",
+    "taskId": "android"
+   }
+  }
+ ],
+ "cases": [
+  {
+   "what": "one task at work and its checks folded under it: the heading stays, the open ones counted",
+   "by": "you",
+   "members": [
+    "ios",
+    "r1",
+    "r2",
+    "r3",
+    "t1",
+    "gone"
+   ],
+   "want": {
+    "lane": 1,
+    "rows": [
+     "ios"
+    ],
+    "review": 2,
+    "test": 1
+   }
+  },
+  {
+   "what": "the partner's own group left with one task is that task's own row",
+   "by": "partner",
+   "members": [
+    "ios",
+    "r1",
+    "r2",
+    "r3",
+    "t1",
+    "gone"
+   ],
+   "want": null
+  },
+  {
+   "what": "the partner's group the person named is theirs",
+   "by": "partner",
+   "named": true,
+   "members": [
+    "ios",
+    "r1",
+    "r2",
+    "r3",
+    "t1",
+    "gone"
+   ],
+   "want": {
+    "lane": 1,
+    "rows": [
+     "ios"
+    ],
+    "review": 2,
+    "test": 1
+   }
+  },
+  {
+   "what": "one task alone, nothing folded",
+   "by": "you",
+   "members": [
+    "ios",
+    "gone"
+   ],
+   "want": {
+    "lane": 1,
+    "rows": [
+     "ios"
+    ],
+    "review": 0,
+    "test": 0
+   }
+  },
+  {
+   "what": "it asks: the heading stands with what needs the person",
+   "by": "you",
+   "members": [
+    "asks",
+    "gone"
+   ],
+   "want": {
+    "lane": 0,
+    "rows": [
+     "asks"
+    ],
+    "review": 0,
+    "test": 0
+   }
+  },
+  {
+   "what": "done with its pull request open is not done",
+   "by": "you",
+   "members": [
+    "pr",
+    "gone"
+   ],
+   "want": {
+    "lane": 2,
+    "rows": [
+     "pr"
+    ],
+    "review": 0,
+    "test": 0
+   }
+  },
+  {
+   "what": "only a check is open, of work that is in no group: the check is its row",
+   "by": "you",
+   "members": [
+    "ra",
+    "gone"
+   ],
+   "want": {
+    "lane": 2,
+    "rows": [
+     "ra"
+    ],
+    "review": 0,
+    "test": 0
+   }
+  },
+  {
+   "what": "all done, a check still open: not done yet",
+   "by": "you",
+   "members": [
+    "web",
+    "print",
+    "r1"
+   ],
+   "want": {
+    "lane": 2,
+    "rows": [
+     "web",
+     "print"
+    ],
+    "review": 1,
+    "test": 0
+   }
+  },
+  {
+   "what": "one done task and nothing open is its own row",
+   "by": "you",
+   "members": [
+    "web",
+    "gone"
+   ],
+   "want": null
+  },
+  {
+   "what": "nothing on the board",
+   "by": "you",
+   "members": [
+    "gone",
+    "r3"
+   ],
+   "want": null
+  }
+ ]
+}

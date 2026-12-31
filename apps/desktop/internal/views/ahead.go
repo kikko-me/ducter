@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -67,7 +68,7 @@ func (a *App) groupSend(f protocol.TaskGroupFrame) {
 
 // aheadAnswered settles the change with this id: a yes waits for the next On hand, a no goes
 // back with its one line.
-func (a *App) aheadAnswered(id string, ok bool) {
+func (a *App) aheadAnswered(id string, ok bool, why string) {
 	i := slices.IndexFunc(a.ahead, func(o aheadOp) bool { return o.id == id })
 	if i < 0 {
 		if !ok {
@@ -80,6 +81,11 @@ func (a *App) aheadAnswered(id string, ok bool) {
 		return
 	}
 	a.ahead = slices.Delete(a.ahead, i, i+1)
+	if strings.HasPrefix(why, "group_full:") { // D1257: more than a group holds
+		a.deskRefused()
+		a.toast(a.L.T("group.full"))
+		return
+	}
 	a.sidebarRefused()
 }
 
