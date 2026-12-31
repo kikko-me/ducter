@@ -16,6 +16,18 @@ en: Say Go to a push once: no asking again, and it goes only where the card says
 - When a push couldn't go anywhere, the task hears why and you aren't asked.
 - A Stop on a task using your own apps, and a no to lending it your phone, also last over an update.
 
+## 0.1.373 - 2026-12-31
+
+<!-- whats-new
+zh: 在慢的硬盘上，Ducter 刚启动后不再卡住不回应
+en: On a slow disk, Ducter answers right after it starts
+-->
+
+**Ducter keeps answering while it tidies up after itself**
+
+- On a computer with a slow disk, such as a NAS, Ducter could stop answering for a while just after it started, and again every hour, while it cleared old build folders and looked through past work. It now does this in small steps and answers in between.
+- If you ask a finished task to go on while its old build folders are being cleared, the clearing stops at once, and the task keeps everything it found there.
+
 ## 0.1.372 - 2026-12-31
 
 <!-- whats-new

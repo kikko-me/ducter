@@ -10,6 +10,7 @@ import { MERGE_HOWS, refuse } from "@ducter/protocol/src/refusals.ts";
 import { saidError } from "@ducter/protocol/src/internal.ts";
 import { runCheck } from "@ducter/protocol/src/checks-run.ts";
 import { folderInfo, realGit, type GitRun } from "@ducter/protocol/src/folder-info.ts";
+import { holdingScratch } from "./scratch-tidy.ts";
 import { createSessionHost, type SessionHostOptions } from "./session-host.ts";
 import type { PrOptions } from "./integrate.ts";
 import { createPlaceHost } from "./place-host.ts";
@@ -91,7 +92,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
   const thisHome = () => o.home ?? homedir();
   const folderNow = () => ducterFolder({ home: thisHome(), dataDir: o.dataDir, ...(o.platform ? { platform: o.platform } : {}), ...(o.env ? { env: o.env } : {}) });
   // The agents' sessions here (session-host.ts).
-  const sessions = createSessionHost(o);
+  const sessions = createSessionHost({ ...o, harness: holdingScratch(o.harness, o.dataDir) });
   // D157: each browser place's browser here, by task (the main reads its tool events).
   const browsers = new Map<string, BrowserSidecar>();
   // D142: the copy of a non-git folder lives here, beside the folder (folder.ts).

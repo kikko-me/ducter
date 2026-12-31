@@ -142,8 +142,8 @@ describe("adaptSpec: the partner's clean setup per harness", () => {
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, "config.toml"), 'model = "x"\n');
     const args = ["-c", "features.plugins=false"];
-    expect(codexLeftoverServers("/bin/codex", args, { CODEX_HOME: home }, ["ducter"], list)).toEqual([{ name: "nowledge-mem", enabled: true }]);
-    expect(codexLeftoverServers("/bin/codex", args, { CODEX_HOME: home }, ["ducter"], list)).toEqual([{ name: "nowledge-mem", enabled: true }]);
+    expect(await codexLeftoverServers("/bin/codex", args, { CODEX_HOME: home }, ["ducter"], list)).toEqual([{ name: "nowledge-mem", enabled: true }]);
+    expect(await codexLeftoverServers("/bin/codex", args, { CODEX_HOME: home }, ["ducter"], list)).toEqual([{ name: "nowledge-mem", enabled: true }]);
     expect(calls).toBe(1); // once per command, args and config file
     // Each with a transport: Codex 0.180 won't start on an entry that has none.
     expect(codexServersOff([{ name: "nowledge-mem", enabled: true, http: true }, { name: "my.server", enabled: true }])).toEqual([
@@ -151,7 +151,39 @@ describe("adaptSpec: the partner's clean setup per harness", () => {
       "-c", 'mcp_servers."my.server".command="true"', "-c", 'mcp_servers."my.server".enabled=false',
     ]);
     // Codex didn't answer: the args as they were.
-    expect(codexLeftoverServers("/bin/codex", ["-c", "x=1"], { CODEX_HOME: home }, ["ducter"], () => undefined)).toEqual([]);
+    expect(await codexLeftoverServers("/bin/codex", ["-c", "x=1"], { CODEX_HOME: home }, ["ducter"], () => undefined)).toEqual([]);
+  });
+
+  test("D1273: while Codex lists its servers, everything else goes on, and starts that ask the same share the answer", async () => {
+    const { codexLeftoverServers } = await import("../src/oar.ts");
+    const slow = join(dir, "slow-codex");
+    writeFileSync(slow, `#!/bin/sh\necho x >> "${join(dir, "asked")}"\nsleep 0.6\necho '[{"name":"theirs","enabled":true}]'\n`, { mode: 0o755 });
+    let asked = false;
+    let turns = 0; // of the thread, while it is asked
+    const beat = setInterval(() => asked || turns++, 10);
+    const both = Promise.all([1, 2].map(() => codexLeftoverServers(slow, [], { CODEX_HOME: dir }, ["ducter"])));
+    const got = await both;
+    asked = true;
+    clearInterval(beat);
+    expect(got).toEqual([[{ name: "theirs", enabled: true }], [{ name: "theirs", enabled: true }]]);
+    expect(turns).toBeGreaterThan(5);
+    expect(readFileSync(join(dir, "asked"), "utf8")).toBe("x\n");
+  });
+
+  test("D1273: a list that was printed counts though a program of Codex's own still holds the pipe; one that won't stop is stopped", async () => {
+    const { codexMcpList } = await import("../src/oar.ts");
+    const run = (name: string, text: string) => (writeFileSync(join(dir, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 }), join(dir, name));
+    const env = { PATH: process.env.PATH! };
+    const holds = run("holds", `echo '[{"name":"theirs","enabled":true}]'\nsleep 5 &`);
+    let t = performance.now();
+    expect(await codexMcpList(holds, [], env)).toEqual([{ name: "theirs", enabled: true }]);
+    expect(performance.now() - t).toBeLessThan(4500);
+    const deaf = run("deaf", "trap '' TERM\nwhile :; do sleep 0.2; done");
+    t = performance.now();
+    expect(await codexMcpList(deaf, [], env, 200)).toBeUndefined();
+    expect(Bun.spawnSync(["pgrep", "-f", deaf]).stdout.toString()).toBe("");
+    const mute = run("mute", "trap '' TERM\nexec 1>&-\nwhile :; do sleep 0.2; done"); // its output closed, and it goes on
+    expect(await codexMcpList(mute, [], env, 200)).toBeUndefined();
   });
 
   test("D333: the port adds those overrides to a clean Codex session's launch, and only to a clean one", async () => {
