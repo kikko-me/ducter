@@ -203,6 +203,10 @@ line that would have been held and that the person then acted on or asked about 
 - The promise fails in the conversation, not in notifications, and it fails by default: what a model writes is posted.
 - A state must never be compared by its wording. Whose step comes next is a fact Ducter already reads.
 - One stated reason is not enough to hide words on: a separate look has to agree that nothing would be missed.
-- Fold, never hide: with one kept line per subject, 35 losses in 727 become 1 in 443 on the two days run with the last rule.
+- Fold, never hide: a wrong call should cost a glance, not a loss. With one kept line per subject and the last rule, 1 of 443
+  messages was lost on the two days replayed (VERIFIED). The earlier 35 lost in 727 was another rule read by another reader on
+  other days, so the two numbers are not a before and after.
+- Facts alone catch few repeats: over five days (two of them half days) 43 of 937 messages came with nothing newer in what
+  Ducter holds, counted without a model (VERIFIED, a dry run). Too few to be a change of its own.
 - **Summary:** 204 messages in 5.5 hours, 46 worth saying by one reading; a stricter one keeps 78. Keep the partner's turns; let unasked words fold into
   their subject's one line unless they need the person, are the result, or correct what was said.
