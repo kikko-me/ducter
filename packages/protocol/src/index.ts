@@ -246,6 +246,8 @@ export interface BranchChanges {
   files?: number;
   adds?: number;
   dels?: number;
+  /** D1285: why a merge can't go through as the branch stands now; absent: nothing known against it. */
+  stuck?: import("./refusals.ts").Refusal;
 }
 
 /** What a task changed so far, for On hand by project and the opened task's Changes header
@@ -255,6 +257,8 @@ export interface DiffStat {
   adds: number;
   dels: number;
   at: string;
+  /** D1285: BranchChanges.stuck, counted with the rest. */
+  stuck?: import("./refusals.ts").Refusal;
 }
 
 /** D142: one thing a task did to a folder that isn't a git repo, against the copy Ducter kept

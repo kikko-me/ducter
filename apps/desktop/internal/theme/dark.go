@@ -47,6 +47,7 @@ func PebbleDark() *Tokens {
 	t.AddedInk = hex("#9FE3B1")
 	t.Deleted = hex("#3A1C24")
 	t.DeletedInk = hex("#FFB3C4")
+	t.AddedWord = hex("#2F5B3C")
 
 	// A state's surface is deep and its ink light; the dot keeps its hue,
 	// Strong (big numbers, a pebble's shadow) is the dot a little brighter

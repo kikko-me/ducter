@@ -52,7 +52,7 @@ with while an agent works, hidden until asked for.
 
 | Page | Shows | Acts |
 |---|---|---|
-| 改动 / Changes | Files changed, against where the branch left its base (D471's fork point: the newer of the merge bases with the local base and origin's) (repo) or the copy kept before it wrote (folder, D142): status, +adds −dels; a file opens its diff (both line numbers, colour per side) | 还原 / Undo one file, asked first (repo: back to that fork point, a new file removed; folder: D142's per-file undo); 查看完整文件 / See the whole file. Not while it works |
+| 改动 / Changes | Files changed, against where the branch left its base (D471's fork point: the newer of the merge bases with the local base and origin's) (repo) or the copy kept before it wrote (folder, D142): every file in one scroll, in the order worth reading (D1285, "The changes page" below) | 还原 / Undo one file, asked first (repo: back to that fork point, a new file removed; folder: D142's per-file undo); 查看完整文件 / See the whole file. Not while it works |
 | 文件 / Files | The working copy as a tree, listed a folder at a time, windowed (thousands of rows draw only what is in view), changed files in their status ink, dependency folders muted and listed only when opened | A file opens with its colours; 编辑 / Edit, 保存 / Save (⌘S). Pictures show; binary and files over 1 MB say so |
 | 预览 / Preview | The page the task serves: its title, its computer and port, the page itself in a frame; 手机 / 平板 / 全宽 widths (wide only) | 刷新 / Reload, 在浏览器中打开 / Open in browser; when this device can't reach the page directly, 在 Ducter 的浏览器中查看 / View in Ducter's browser; **点选 / Point** (D706, #294 Phase 2 — its own bullet below) |
 | 浏览器 / Browser | Ducter's own browser while the task uses it: the D190 live view, inside the workbench. D339: a task on the person's own phone (it asked for it) shows this page, and the header's 看它上网, only once it opened a page in Ducter's browser; a phone task that never browsed has none. The person's phone keeps no screenshot in the Log, so there is no phone page for it either | 接手 / My turn, 还给它 / Hand it back, as in D190 |
@@ -178,6 +178,55 @@ a {base} that moves meanwhile is worked out again, never overwritten. It refuses
 the same lines, when an edit of theirs would be overwritten, while a merge or rebase is under way there
 (also one that rebases {base} in another working copy), and while another task works in that checkout or a
 folder of it. No push is ever forced, and one that names a submodule commit no remote has is refused.
+
+## The changes page (D1285)
+
+**Who:** the heavy developer with ten finished tasks, who wants to know in a minute whether one is
+right. *Before:* a list of paths by the alphabet, a press for each, and a lock file as loud as the
+one line that matters. *After:* one scroll that starts with the code, and what was asked over it.
+
+`protocol/src/read-order.ts` puts the files in order where the task works; `apps/web/src/changes-page.tsx`
+and `apps/desktop/internal/views/changespage.go` draw it.
+
+- **What was asked stands first:** 你要的 / You asked, and the person's last words since, so the change
+  is read against it with the conversation scrolled away.
+- **The order, by rule, from the patch alone:** a file with a conflict; code; notes and settings; tests;
+  then, closed, the files with one and the same change and those a tool wrote. In each part the most
+  changed lines first. It says what to read first, never where a mistake is.
+- **Closed, and why:** three files or more with exactly the same changed lines *and* the same lines
+  around them are one row that shows the change once. It says when another file has that change and
+  something besides; that file stays above. Lock files, snapshots, packed files and files that say they
+  are generated each say which they are. Nothing is hidden: a press opens it. A person's fold stays.
+- **A file's head stays at the top** while its lines go by: name, folder, what happened to it, its counts,
+  ⋯ (see the whole file, copy path, undo). On a phone the folder shows only where two files share a name,
+  as the shortest part that tells them apart.
+- **A long file shows both its sides.** Over 300 lines, a removed block shows its first 40 and an added one
+  its first 80, each saying how many more, so a file written anew shows what is new without a press. One
+  with lines of one kind alone shows its first 120.
+- **States said in place:** new, empty, deleted, renamed, moved, a picture (shown), another binary (said),
+  a conflict. A patch neither viewer can read is drawn by the lines there are, never as "the same".
+- **Colour isn't the only sign:** + and − stay, and the changed words in a line are marked. Comments keep
+  4.5:1 on the green and the red, in light and dark.
+- **Merge is raised only where it can go through.** With a conflict, a PR in the way or its folder gone, the
+  raised button is the way on (D1159) and one line says why. Merge comes back when that is over.
+
+**How the order was chosen.** 30 merged pull requests of this repository, each with a later fix that shows
+which file held the mistake. Where that file stood: its middle place, and how often in the first 3 and first 5.
+
+| Order | Middle | First 3 | First 5 |
+|---|---|---|---|
+| by path | 24 | 0 | 1 |
+| most changed lines | 6 | 7 | 13 |
+| the same and generated last, then lines | 6 | 8 | 14 |
+| **code first, tests after, then lines (built)** | **4** | **14** | **19** |
+| what the others import first | 7 | 7 | 10 |
+
+One repository, and larger files hold more mistakes in any order: a start, not a proof.
+
+**Measured** in headless Chrome at a phone's size, 60 files: a middle frame of 16.7 ms; with the processor
+slowed four times, 2 of 368 frames over 50 ms, the worst 117 ms. Not measured on a real phone or in Safari.
+
+**Next, each by itself:** notes and keys all the way; what changed since you last looked; a small edit in place.
 
 ## Merging a PR (D1159)
 
@@ -421,7 +470,7 @@ Code: `packages/protocol/src/subagent.ts` (the op, its answer, who opens), `pack
 - Nothing is asked for while the workbench is closed, except the one look for pages when a task
   opens (so the toggle knows whether to show Preview). Closed, the task opens exactly as fast as
   before (D209).
-- Lists are windowed; diffs draw 600 lines and the rest on request; highlighting is one pass per
+- Lists are windowed; the changes page draws a file's lines as it comes near (D1285); highlighting is one pass per
   line (`apps/web/src/hl.ts`, plain past 300 KB); the editor is a textarea over its coloured copy
   (no editor library; the Mac uses MyGo's editor).
 - Measured on a scratch home, Bun dev server on the same Mac: a save to the page reloading in

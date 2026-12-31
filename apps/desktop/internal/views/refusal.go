@@ -291,6 +291,15 @@ func (a *App) mergeLines(c *ui.Context, key string, task *store.Task) {
 		})
 	}
 	f := stopped(task)
+	// Tried or not, what is in the way is said once.
+	if r := stuckNow(task); r != nil {
+		if why := a.L.Stuck(r); why != "" {
+			uiText(c.Key("stuck:"+key), why).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkSoft).MinWidth(0).Selectable()
+			if f != nil && f.Refusal != nil && (f.Refusal.Code == r.Code || f.Action == "merge") {
+				f = nil
+			}
+		}
+	}
 	switch {
 	case f != nil && f.Action == "open_pr" && noRemote(task):
 		// How the repository is, not something that went wrong: muted.
@@ -308,6 +317,34 @@ func (a *App) refusedWords(f *protocol.ServerFrame) string {
 		return a.L.T("result.pr.failed", f.Message)
 	}
 	return a.L.T("result.action.failed", f.Message)
+}
+
+// stuckNow is what keeps a finished task's branch from being merged as it
+// stands, or nil: nothing is known against it, or a PR says it itself (D1285).
+func stuckNow(task *store.Task) *protocol.Refusal {
+	if !finished(task) || !task.CanIntegrate() || task.Acting != "" || hasPR(task) || task.Card == nil || task.Card.Changes == nil {
+		return nil
+	}
+	return task.Card.Changes.Stuck
+}
+
+// canDraft: a draft PR takes a branch that conflicts with its base; it takes
+// no half-merged copy.
+func canDraft(task *store.Task) bool {
+	r := stuckNow(task)
+	return !noRemote(task) && (r == nil || strings.HasPrefix(r.Code, "conflict"))
+}
+
+// stuckButton stands in the merge's place: the task settling what is in the way.
+func (a *App) stuckButton(c *ui.Context, task *store.Task, r *protocol.Refusal, kind btnKind, height float32) {
+	for _, w := range a.L.RefusalWays(r) {
+		if w.Do == "ask" {
+			if a.buttonFor(c, w.Label, task.Title(), kind, height, a.T.Surface) {
+				a.takeWay(task.ID, r, w.RefusalWay)
+			}
+			return
+		}
+	}
 }
 
 // saysWhy notes that e, in view in this frame, is where the task's own line

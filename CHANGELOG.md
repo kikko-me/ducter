@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.382 - 2027-01-01
+
+<!-- whats-new
+zh: 一个任务改了什么，一页从头看到尾，代码排在最前
+en: Everything a task changed on one page, code first
+-->
+
+**What a task changed, on one page**
+
+- See changes now shows every file in one scroll, with what you asked at the top. No more opening files one at a time.
+- Code comes first, then notes and settings, then tests. In each part, the files with the most changed lines come first.
+- Files that all got exactly the same change, and files a tool wrote, are closed at the end and say why. Press one to open it.
+- A long file that was rewritten shows the start of what was removed and of what is new.
+- On the web and the phone, the words that changed inside a line are marked, as on the Mac.
+
+**Merge is offered when it can work**
+
+- While a file has a conflict, the button asks the task to fix it and one line says what is in the way. Merge comes back after that.
+
 ## 0.1.381 - 2027-01-01
 
 <!-- whats-new

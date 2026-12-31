@@ -22,8 +22,8 @@ var refusalsJSON []byte
 type refusalList struct{ Sep, More string }
 
 var refusalWords = func() (w struct {
-	Say, Way, Ask map[string]map[string]string
-	List          map[string]refusalList
+	Say, Way, Ask, Stands map[string]map[string]string
+	List                  map[string]refusalList
 }) {
 	if err := json.Unmarshal(refusalsJSON, &w); err != nil {
 		panic(err) // embedded: a test's failure, never a person's
@@ -66,6 +66,15 @@ func (s *Strings) Refusal(r *protocol.Refusal) string {
 		return ""
 	}
 	return s.refusalFill(lang.Words(refusalWords.Say, string(s.Lang))[r.Code], r.Facts)
+}
+
+// Stuck is what keeps a branch from being merged, nobody having tried (D1285);
+// "" for a code this app doesn't know.
+func (s *Strings) Stuck(r *protocol.Refusal) string {
+	if r == nil {
+		return ""
+	}
+	return s.refusalFill(lang.Words(refusalWords.Stands, string(s.Lang))[r.Code], r.Facts)
 }
 
 // RefusalAsk is what "Ask the task to fix it" sends the task.

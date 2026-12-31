@@ -11,6 +11,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/redact"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
 
 // D1160: 引用 / Quote on lines of a change (design/remarks.md), at parity
@@ -192,8 +193,8 @@ func (a *App) watchLineQuotes(c *ui.Context, task *store.Task) {
 	}
 	delete(a.lines.due, task.ID)
 	a.placeLineQuotes(task.ID)
-	if b := a.benchOf(task.ID); b.sel != "" && a.benchShown(task) {
-		a.benchDiff(task.ID, b.sel) // the open diff moved on with it
+	if a.benchShown(task) && a.bench.tab == "changes" {
+		a.benchLoad(task) // what is on screen moved on with it
 	}
 }
 
@@ -242,9 +243,8 @@ func (a *App) showLines(task *store.Task, l protocol.QuoteLines) {
 		}
 	}
 	if change {
-		b.sel = l.Path
 		a.benchShow(task, "changes")
-		a.benchDiff(task.ID, l.Path)
+		b.page.reveal(b.changes, l.Path, &l)
 		return
 	}
 	a.benchShow(task, "files")
@@ -278,11 +278,11 @@ const (
 	lineNoteOpenH = 60 // with its field
 )
 
-// benchDiffLines is a change's diff with its lines quotable, the notes on it
-// under their lines, and above it those whose lines aren't in it.
-func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path string, d *editor.DiffState) {
+// benchDiffLines is a stretch of a file's change with its lines quotable, the
+// notes on it under their lines.
+func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, x *diffPiece) {
 	t := a.T
-	rows := b.rows[path]
+	d, rows, pg := x.d, x.rows, &a.benchOf(task.ID).page
 	quote := func(r editor.DiffLineRange, grow bool) {
 		side := "new"
 		if r.Side == editor.DiffOld {
@@ -293,9 +293,13 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path
 			a.quoteLines(c, task.ID, l, code, near, grow)
 		}
 	}
-	a.lineNoteFocused = false
 	d.LineSelection = true
-	d.Theme = &editor.Theme{Modified: t.Accent} // the lines picked, in the app's own colour
+	// The viewer would mix its grounds from the ink, which greys them: it leaves them out, clear, and
+	// lineGrounds lays the app's own behind it, the web's green and red.
+	d.NoBackground = true
+	d.Theme = &editor.Theme{Background: t.Surface.Alpha(0), Added: t.AddedInk, Deleted: t.DeletedInk, Modified: t.Accent,
+		Occurrence: t.AddedWord} // what it marks the words put into a line with
+	d.Theme.Tokens[editor.TokenComment].Color = t.Comment()
 	var on []editor.DiffAnnotation
 	var openAt editor.DiffLineRange
 	hasOpen := false
@@ -313,18 +317,7 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path
 		}
 		first, last := protocol.SideIndex(rows, q.Lines.Side, q.Lines.From), protocol.SideIndex(rows, q.Lines.Side, q.Lines.To)
 		if q.gone || last < 0 {
-			q := q
-			num := n + i + 1
-			ui.Column(c.Key("line-away:"+q.ID)).Gap(t.S1).Padding(t.S2, t.S3).Radius(t.RadiusMD).Background(t.SurfaceSunken).MinWidth(0).Children(func() {
-				a.lineNote(c, task, q, num, t.SurfaceSunken)
-				key := "lines.away"
-				if q.gone {
-					key = "lines.changed"
-				}
-				uiText(c, a.L.T(key, protocol.LineLabel(q.Lines))).FontSize(t.XS).TextColor(t.InkMuted).Padding(0, 0, 0, 26)
-				uiText(c, strings.TrimSpace(firstWritten(q.Part))).Font(t.Mono).FontSize(t.XS).TextColor(t.InkSoft).SingleLine().MinWidth(0).Padding(0, 0, 0, 26)
-			})
-			continue
+			continue // said over the file (lineNotesAway), or in another stretch of it
 		}
 		h := float32(lineNoteH)
 		if q.ID == a.lines.open {
@@ -342,7 +335,8 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path
 			})
 		}
 	}
-	box := ui.Column(c.Key("diffbox")).Label("diff-lines").Radius(t.RadiusMD).Background(t.Surface).Clip().BorderWidth(1, 1, 1, 1).BorderColor(t.Line)
+	box := ui.Column(c.Key("diffbox")).Label("diff-lines").Background(t.Surface).
+		Draw(func(p *ui.Painter, r ui.Rect) { lineGrounds(p, r, t, d, rows) })
 	px, py, over := box.PointerPosition()
 	box.Children(func() {
 		editor.DiffView(c, d).FillWidth()
@@ -353,15 +347,17 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path
 	// The numbers were pressed or dragged over: quoted once let go. The open
 	// one's lines stay marked, so Shift and a click grow them.
 	if d.DraggingLines() {
-		b.linePick = true
+		pg.picking = d
 		return
 	}
-	if r, ok := d.SelectedLines(); b.linePick && ok {
+	if r, ok := d.SelectedLines(); pg.picking == d && ok {
 		grow := hasOpen && r.Side == openAt.Side && r.Start <= openAt.Start && r.End >= openAt.End && r != openAt
 		quote(r, grow)
 		c.Invalidate()
 	}
-	b.linePick = false
+	if pg.picking == d {
+		pg.picking = nil
+	}
 	d.SetSelectedLines(openAt, hasOpen)
 	// The keyboard in the diff: its caret is the line.
 	if box.FocusWithin() && !a.lines.focus && a.openNoteIdle() {
@@ -372,6 +368,27 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path
 			line := d.CursorPos().Line
 			quote(editor.DiffLineRange{Side: editor.DiffNew, Start: min(line, openAt.Start), End: max(line, openAt.End)}, true)
 		}
+	}
+}
+
+// lineNotesAway are the notes on a file whose lines aren't in its change as
+// it stands, each with the words it was written on.
+func (a *App) lineNotesAway(c *ui.Context, task *store.Task, path string, rows []protocol.PatchLine) {
+	t := a.T
+	n := len(a.taskPoints[task.ID])
+	for i, q := range a.lines.by[task.ID] {
+		if q.Lines.Path != path || !q.gone && protocol.SideIndex(rows, q.Lines.Side, q.Lines.To) >= 0 {
+			continue
+		}
+		ui.Column(c.Key("line-away:"+q.ID)).Gap(t.S1).Margin(0, t.S3, t.S2, t.S3).Padding(t.S2, t.S3).Radius(t.RadiusMD).Background(t.SurfaceSunken).MinWidth(0).Children(func() {
+			a.lineNote(c, task, q, n+i+1, t.SurfaceSunken)
+			key := "lines.away"
+			if q.gone {
+				key = "lines.changed"
+			}
+			uiText(c, a.L.T(key, protocol.LineLabel(q.Lines))).FontSize(t.XS).TextColor(t.InkMuted).Padding(0, 0, 0, 26)
+			uiText(c, strings.TrimSpace(firstWritten(q.Part))).Font(t.Mono).FontSize(t.XS).TextColor(t.InkSoft).SingleLine().MinWidth(0).Padding(0, 0, 0, 26)
+		})
 	}
 }
 
@@ -404,6 +421,62 @@ func lineUnder(d *editor.DiffState, rows []protocol.PatchLine, y float32) (top, 
 	}
 	h = 20
 	return top, h, ok && y < top+h
+}
+
+// lineGrounds paints the grounds of the changed lines behind the viewer, and
+// of the lines picked by their numbers.
+func lineGrounds(p *ui.Painter, r ui.Rect, t *theme.Tokens, d *editor.DiffState, rows []protocol.PatchLine) {
+	picked, some := d.SelectedLines()
+	a, b := -1, -1
+	type line struct {
+		top, under float32 // under: a note's room below it
+		ground     ui.Color
+	}
+	notes := map[editor.DiffLineRange]float32{}
+	for _, n := range d.Annotations {
+		notes[editor.DiffLineRange{Side: n.Side, Start: n.Line, End: n.Line}] += n.Height
+	}
+	var lines []line
+	for _, row := range rows {
+		if row.K == "hunk" {
+			if len(lines) > 0 { // its own room is over the lines after it
+				lines = append(lines, line{top: -1})
+			}
+			continue
+		}
+		if row.A > 0 {
+			a++
+		}
+		if row.B > 0 {
+			b++
+		}
+		side, n := editor.DiffNew, b
+		var ground ui.Color
+		switch {
+		case row.B == 0:
+			side, n, ground = editor.DiffOld, a, t.Deleted
+		case row.A == 0:
+			ground = t.Added
+		}
+		if some && picked.Side == side && n >= picked.Start && n <= picked.End {
+			if ground.A == 0 {
+				ground = t.Surface
+			}
+			ground = ground.Mix(t.Accent, 0.18)
+		}
+		lines = append(lines, line{float32(d.LineTop(side, n)), notes[editor.DiffLineRange{Side: side, Start: n, End: n}], ground})
+	}
+	end := float32(d.LineTop(editor.DiffNew, d.New.LineCount()))
+	for i := len(lines) - 1; i >= 0; i-- {
+		if lines[i].top < 0 {
+			end -= diffStrip
+			continue
+		}
+		if h := end - lines[i].under - lines[i].top; lines[i].ground.A > 0 && h > 0 {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + lines[i].top, W: r.W, H: h}, lines[i].ground, 0)
+		}
+		end = lines[i].top
+	}
 }
 
 // linePlus is the + beside the line under the pointer. It is drawn only: the

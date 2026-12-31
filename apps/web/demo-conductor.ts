@@ -9,7 +9,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Bodies, Place, Runner, WbRequest } from "@ducter/protocol";
 import { createSilentGo } from "../../packages/core/src/silent-go.ts";
-import { wbOp } from "../../packages/runner/src/workbench.ts";
+import { odd, trash, zoned } from "./demo-changes.ts";
+import { branchChanges } from "../../packages/runner/src/integrate.ts";
+import { repoChanges, wbOp } from "../../packages/runner/src/workbench.ts";
 import { startCore, stubRunner } from "./demo-core.ts";
 import { noOo } from "./demo-oo.ts";
 
@@ -45,6 +47,8 @@ put("src/auth/limits.ts", `export const perHour = 5;\n`);
 put("src/sms.ts", `export const sms = {\n  async send(phone: string, code: string) {\n    await fetch("https://sms.example.invalid/send", { method: "POST", body: JSON.stringify({ phone, code }) });\n  },\n};\n`);
 put("src/ui/SignIn.tsx", `export function SignIn() {\n  return (\n    <form>\n      <label>Phone</label>\n      <input type="tel" name="phone" autocomplete="tel" />\n      <button>Send code</button>\n      <a href="#email">Use my email instead</a>\n    </form>\n  );\n}\n`);
 put("test/signin.test.ts", `import { start } from "../src/auth/signin";\n\ntest("sends a code to a phone", async () => {\n  await start({ phone: "+15550100" });\n});\n\ntest("an old account still signs in by mail", async () => {\n  await start({ email: "a@example.invalid" });\n});\n`);
+// DEMO_CHANGES=1: two finished tasks to read through, of 3 files and of 60 (demo-changes.ts).
+const big: Record<string, { dir: string; branch: string }> = process.env.DEMO_CHANGES ? { trash: { dir: trash(), branch: "ducter/trash" }, zoned: { dir: zoned(), branch: "ducter/zoned-times" }, odd: { dir: odd(), branch: "ducter/cities" } } : {};
 
 const seed = startCore({ dataDir, port: 0, push: false, persona, ooSource: noOo, clock, work: work as never, hostname: "127.0.0.1" });
 seed.setRunner(stubRunner(seed));
@@ -59,7 +63,7 @@ const at = async (ago: number) => {
 type R = "app" | "server" | "life";
 const REPOS = { app: "shanque-app", server: "shanque-server" } as const;
 const place = (r: R, id: string): Place =>
-  r === "life" ? { kind: "none" } : id === "sign" ? { kind: "repo", device: "local", repoPath: repo, path: repo, branch: "ducter/phone-signin", baseBranch: "main" } as Place : { kind: "repo", device: "local", repoPath: `/Users/demo/code/${REPOS[r]}`, branch: `ducter/${id}`, baseBranch: "main" };
+  r === "life" ? { kind: "none" } : big[id] ? { kind: "repo", device: "local", repoPath: big[id].dir, path: big[id].dir, branch: big[id].branch, baseBranch: "main" } as Place : id === "sign" ? { kind: "repo", device: "local", repoPath: repo, path: repo, branch: "ducter/phone-signin", baseBranch: "main" } as Place : { kind: "repo", device: "local", repoPath: `/Users/demo/code/${REPOS[r]}`, branch: `ducter/${id}`, baseBranch: "main" };
 const ev = (id: string, b: Omit<Bodies["task_event"], "taskId">) => log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, ...b } as Bodies["task_event"] });
 const said = (id: string, text: string) => ev(id, { role: "user", from: "user", text });
 const says = (id: string, text: string) => ev(id, { role: "assistant", text });
@@ -203,6 +207,27 @@ for (const [id, z, e, r, n, ok, rz, re] of [...held, ...(many ? heldMore : [])])
   wait(id, w(rz, re), w(`改好了，也复查过了，就差端到端测试。`, `Done and reviewed; only the end-to-end test is left.`));
 }
 
+if (process.env.DEMO_CHANGES) {
+  await open("trash", w("删掉的笔记能找回来", "Deleted notes can be brought back"), "app", 3 * HOUR);
+  said("trash", w("删掉的笔记先放回收站，留 30 天，到期再真删。", "Put deleted notes in a trash first. Keep them 30 days, then delete them for good."));
+  tool("trash", "Edit", { file_path: `${big.trash!.dir}/src/notes/trash.ts` });
+  await at(50 * MIN);
+  report("trash", "done", w("删掉的笔记现在先进回收站，30 天内能找回来，过期每晚清掉。测试都过了。", "Deleted notes go to a trash now and can be brought back for 30 days; what is older goes every night. Tests pass."));
+  seed.tasks.setState("trash", "done", "parked");
+  await open("zoned", w("所有时间都带上时区", "Keep every time with its zone"), "app", 9 * HOUR);
+  said("zoned", w("提醒定在早上 9 点，换了夏令时还得是 9 点。所有时间都带时区存。", "A reminder set for 9 in the morning must stay at 9 when the clocks change. Store every time with its zone."));
+  tool("zoned", "Edit", { file_path: `${big.zoned!.dir}/src/time/zoned.ts` });
+  await at(40 * MIN);
+  report("zoned", "done", w("时间都带时区存了，旧数据有迁移。提醒按设定时的时区算下一次。60 个文件，测试都过了。", "Every time is stored with its zone, with a migration for old data. Reminders come next in the zone they were set in. 60 files; tests pass."));
+  seed.tasks.setState("zoned", "done", "parked");
+  await open("odd", w("地图按城市画", "Draw the map by city"), "app", 5 * HOUR);
+  said("odd", w("地图上的地名换成城市名，图块重画。", "Name the places on the map by city, and draw the tiles again."));
+  said("odd", w("顺手把最低收费提到 1 块。", "And raise the smallest charge to 1 dollar while you are there."));
+  await at(30 * MIN);
+  report("odd", "done", w("地名都换成城市了，图块重画过。和主干有一处冲突还没解决。", "Places are named by city and the tiles are redrawn. One conflict with main is still open."));
+  seed.tasks.setState("odd", "done", "parked");
+}
+
 // ---- DEMO_LONG=<n>: so many that have waited for days, some with a tool that looked and found nothing ----
 for (let i = 0; i < Number(process.env.DEMO_LONG ?? 0); i++) {
   await open(`long${i}`, w(`等了很久的第 ${i + 1} 件事`, `A long wait, number ${i + 1}`), i % 2 ? "app" : "server", (100 + i * 24) * HOUR);
@@ -293,12 +318,20 @@ if (!process.env.DEMO_BARE) writeFileSync(join(dataDir, "sidebar.json"), JSON.st
 const probes = { cua: async () => ({ missing: "demo" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true, canBePartner: true, billing: "plan" }, { harness: "codex", installed: true, loggedIn: true }], kind: async () => "laptop" };
 const core = startCore({ deviceProbes: probes as never, dataDir, persona, push: false, ooSource: noOo, work: work as never, hostname: "127.0.0.1", ...(process.env.DUCTER_PORT ? { port: Number(process.env.DUCTER_PORT) } : {}) });
 const runner = stubRunner(core) as Runner;
-runner.workbench = async (taskId: string, req: WbRequest) => wbOp({ taskId, cwd: repo, place: place("app", "sign"), dataDir }, req);
+runner.workbench = async (taskId: string, req: WbRequest) => wbOp({ taskId, cwd: big[taskId]?.dir ?? repo, place: place("app", big[taskId] ? taskId : "sign"), dataDir }, req);
 // What the person says to a task is taken as the runner takes it, and the task goes to work on it.
 runner.send = async (id, text, _mode, _from, clientId) => {
   core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "user", from: "user", text, ...(clientId ? { clientId } : {}), raw: { delivered: "turn" } } } as never);
   core.tasks.setState(id, "working", "hot");
   return { delivered: "prompted" as const };
+};
+runner.branchChanges = async (id: string) => {
+  if (!big[id]) return undefined;
+  const dir = big[id].dir;
+  const { files } = await repoChanges(dir, "main");
+  const branch = Bun.spawnSync(["git", "-C", dir, "branch", "--show-current"]).stdout.toString().trim();
+  const stuck = (await branchChanges({ kind: "repo", device: "local", repoPath: dir, worktree: dir, branch, baseBranch: "main" }))?.stuck;
+  return { commits: 1, uncommitted: true, files: files.length, adds: files.reduce((n, f) => n + (f.adds ?? 0), 0), dels: files.reduce((n, f) => n + (f.dels ?? 0), 0), ...(stuck ? { stuck } : {}) };
 };
 core.setRunner(runner);
 core.setPartner({ onTrigger() {} });

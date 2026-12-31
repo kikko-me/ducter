@@ -210,6 +210,8 @@ export interface WsDeps {
   loadout?: Loadout;
   /** D1159 */
   prMerges?: import("./pr-merges.ts").PrMerges;
+  /** D1285: a merge was refused: what the branch holds, and what is in its way, counted again. */
+  recount?: (taskId: string) => void;
   /** D390: each agent's live models (models.ts, D202): the partner's on the home, for Settings › Partner; absent in tests that don't need it. */
   models?: import("./models.ts").ModelCatalog;
   /** D288: each agent's account usage limits (account-usage.ts); absent in tests that don't need it. */
@@ -1777,6 +1779,7 @@ export function createWsHandler(deps: WsDeps) {
               if (card.attention === "dropped") return no(refuse("task_dropped", undefined, PUT_BACK));
               if (card.attention === "working") return no(refuse("still_working"));
               const m = await r.merge(f.taskId, { commit: card.title, ...(f.how === "without" ? { without: true } : {}) });
+              if (!m.ok) deps.recount?.(f.taskId);
               // D973: merged only with the merge commit git gave back.
               const merged = m.ok ? readBack(m.ref) : undefined;
               if (merged) noteUserAction(f.taskId, `the user merged this task's branch into its base branch (${merged.slice(0, 7)})`, { act: "merge", ref: merged });

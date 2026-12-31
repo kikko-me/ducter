@@ -97,7 +97,22 @@ export async function branchChanges(place: Place): Promise<BranchChanges | undef
   if (!ahead.ok || !status.ok) return undefined;
   const commits = Number(ahead.out);
   if (!Number.isFinite(commits)) return undefined;
-  return { commits, uncommitted: status.out.length > 0, ...(await diffStat(p.worktree!, p.baseBranch, fork)) };
+  const uncommitted = status.out.length > 0;
+  const stuck = commits || uncommitted ? await stuckOf(p, uncommitted) : undefined;
+  return { commits, uncommitted, ...(await diffStat(p.worktree!, p.baseBranch, fork)), ...(stuck ? { stuck } : {}) };
+}
+
+/** D1285: why a merge would be refused as things stand, read without touching anything. What passes
+ *  by itself (another git at work) isn't said, nor a conflict with the base while there is work not
+ *  committed, which may be what settles it. */
+async function stuckOf(p: RepoPlace, uncommitted: boolean): Promise<Refusal | undefined> {
+  const no = (await copyStands(p))?.refusal;
+  if (no) return no.code === "index_locked" || no.code === "checkout_gone" ? undefined : no;
+  if (uncommitted) return undefined;
+  const plan = await mergeAhead(p.repoPath, `refs/heads/${p.baseBranch}`, `refs/heads/${p.branch}`);
+  if (!plan || !("conflicts" in plan)) return undefined;
+  const at = { branch: p.branch!, base: p.baseBranch! };
+  return (plan.conflicts.length ? refuse("conflict", { ...at, files: plan.conflicts }, [ASK, SEE]) : refuse("conflict_any", at, [ASK, SEE])).refusal;
 }
 
 /** D128: files, lines added and removed since the branch left its base, committed or not
@@ -167,8 +182,8 @@ async function copyStands(p: RepoPlace): Promise<ReturnType<typeof refuse> | und
   if (g.unread) return refuse("checkout_gone", { path: wt });
   // What is in conflict first: it says which files, whatever left them so (a stash applied leaves no merge behind).
   const left = [...new Set((await git(wt, ["ls-files", "-z", "-u"])).out.split("\0").filter(Boolean).map((l) => l.slice(l.indexOf("\t") + 1)))];
-  if (g.busy) return refuse("git_busy", undefined, [ASK]);
   if (left.length) return refuse("unmerged", { files: left }, [ASK, SEE]);
+  if (g.busy) return refuse("git_busy", undefined, [ASK]);
   if (g.otherBranch) return refuse("other_branch", { branch: p.branch!, on: g.otherBranch }, [ASK]);
   if (g.detached) return refuse("detached", { branch: p.branch! }, [ASK]);
   return undefined;

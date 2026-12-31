@@ -90,4 +90,24 @@ describe("a finished task stands under its PR (D508)", () => {
     expect(finishedMenu(f)).toEqual(["merge", "open_pr", "open", "remove"]);
     expect(o.bulkOf(["haspr"]).merge).toEqual([]);
   });
+
+  test("D1285: a branch that can't merge as it stands is offered no merge anywhere; a half-merged copy no draft PR either", async () => {
+    const at = { files: 2, adds: 3, dels: 1, at: "2026-12-31T00:00:00Z" };
+    const ways = [{ do: "ask" }, { do: "changes" }];
+    const conflict = { code: "conflict", facts: { branch: "b", base: "main", files: ["a.ts"] }, ways };
+    const half = { code: "unmerged", facts: { files: ["a.ts"] }, ways };
+    const { o, A } = await board([card("base", undefined, { changes: { ...at, stuck: conflict } }), card("half", undefined, { changes: { ...at, stuck: half } })]);
+    for (const id of ["base", "half"]) (A.S.tasks.get(id) as any).card.lastReport = { taskId: id, state: "done", summary: "改好了。", questions: [], evidence: [], branch: { commits: 2, uncommitted: false } };
+    const { finishedMenu } = await import("../src/away.tsx");
+    const { outcomeActions } = await import("../src/views.tsx");
+    const { stuckNow } = await import("../src/refusal.tsx");
+    const of = (id: string) => A.S.tasks.get(id)!;
+    expect(finishedMenu(o.finishedOf(of("base"))!)).toEqual(["open_pr", "open", "remove"]);
+    expect(finishedMenu(o.finishedOf(of("half"))!)).toEqual(["open", "remove"]);
+    expect(outcomeActions(of("base"))).toMatchObject({ merge: false, draft: true });
+    expect(outcomeActions(of("half"))).toMatchObject({ merge: false, draft: false });
+    expect(stuckNow(of("base"))?.code).toBe("conflict");
+    const many = o.bulkOf(["base", "half"]);
+    expect([many.merge.length, many.pr.map((x: any) => x.id)]).toEqual([0, ["base"]]);
+  });
 });
