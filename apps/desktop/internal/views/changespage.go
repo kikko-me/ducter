@@ -391,7 +391,11 @@ func (a *App) changesBar(c *ui.Context, task *store.Task, b *benchTask) {
 			if since {
 				sel = 0
 			}
-			if hit := a.choices(c, "since", a.L.T("wb.tab.changes"), []string{a.L.T("changes.since"), a.L.T("changes.all")}, sel); hit >= 0 {
+			bar, keep := a.ctlBar, a.ctlKeep
+			a.ctlBar, a.ctlKeep = true, true // as tall as the bar takes, its words in one line
+			hit := a.choices(c, "since", a.L.T("wb.tab.changes"), []string{a.L.T("changes.since"), a.L.T("changes.all")}, sel)
+			a.ctlBar, a.ctlKeep = bar, keep
+			if hit >= 0 {
 				p.showSince(hit == 0)
 				c.Invalidate()
 			}

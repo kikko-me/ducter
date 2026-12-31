@@ -353,17 +353,21 @@ function useSeen(task: Task, box: { current: HTMLElement | null }, on: boolean) 
       const files = still.flatMap((path) => {
         const f = d.changes?.files.find((x) => x.path === path), diff = d.diffs.get(path), since = d.diffs.get(SINCE + path);
         const version = f?.binary ? f.version : [d.since ? since : undefined, diff].map((x) => (x && "patch" in x ? x.version : undefined)).find(Boolean);
-        return version && d.saw.get(path) !== version ? [{ path, version }] : [];
+        return version && d.toldSeen.get(path) !== version ? [{ path, version }] : [];
       });
       if (now.length > still.length) again();
       if (!files.length || !d.visit) return;
-      const saw = d.saw;
+      const saw = d.saw, asked = d.toldSeen;
+      for (const f of files) asked.set(f.path, f.version);
       void ask(task.id, { op: "seen", visit: d.visit, files }).then(
         (a) => {
           for (const p of (a as Extract<WbAnswer, { op: "seen" }>).kept) saw.set(p, files.find((f) => f.path === p)!.version);
           A.changed();
         },
-        (e) => void ((e as { error?: string }).error === "unsupported" && (d.keepsSeen = false)),
+        (e) => {
+          if ((e as { error?: string }).error === "unsupported") d.keepsSeen = false;
+          for (const f of files) asked.delete(f.path); // told again when it stands still once more
+        },
       );
     };
     const again = () => (clearTimeout(timer), (timer = window.setTimeout(look, STILL_MS)));

@@ -226,6 +226,28 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   message. With something begun in the message box it is 回去写 / Back to your message instead: words that can't be seen
   from here never go along.
 
+**Since you looked (the third part).**
+
+- **Who:** the person who read it, sent two notes and is back ten minutes later. *Before:* the whole change again, to
+  find what moved. *After:* the few lines that did, and one line for all the rest.
+- **你看过之后 / Since you looked | 全部改动 / All changes** stands over the change only when something moved since the
+  last look, and then the first is shown, with **你 {when} 看过 / You looked at {when}**. Nothing moved, or a first look:
+  no choice, nothing said.
+- **What it shows:** a file seen before, against what it was *then*, not against the base; a file **新改的 / Newly
+  changed**, and one **还没看过 / Not seen yet**, whole; a file **改回原样了 / Back as it was**, as a row; all the others
+  folded in **{n} 个文件，你看过之后没再变**. A removed line there is in neither the file nor the base, so it takes no
+  note, and the arrows pass over it. A note's chip that points at a line of the base opens the whole change.
+- **A file is seen** once its end stood still on the screen for 0.8 s, with the window in front and a touch in the
+  last two minutes. A closed one is seen only when opened. There is no tick to keep.
+- **A look is one stay.** A minute away, or notes sent, begins the next one. Two devices share the looks: the home
+  keeps them.
+- **都看完了 / You've seen it all** stands beside the buttons at the end once every file read by hand was seen as it is
+  now. Files closed because a tool wrote them, or because they hold the same change, are not waited for.
+- **Kept on the home** (`core/src/seen.ts`): `<home>/seen/<task>/`, the last two looks and the text of the files seen,
+  readable by the person's own account only, at most 20 MB a task; gone a day after the task is closed, or a month after
+  the last look. It is never sent anywhere. A text that was not kept shows the whole change of that file.
+- **A task on a computer with an older Ducter** has no versions to tell by: the page is as before, with no choice.
+
 **How the order was chosen.** 30 merged pull requests of this repository, each with a later fix that shows
 which file held the mistake. Where that file stood: its middle place, and how often in the first 3 and first 5.
 
@@ -242,7 +264,7 @@ One repository, and larger files hold more mistakes in any order: a start, not a
 **Measured** in headless Chrome at a phone's size, 60 files: a middle frame of 16.7 ms; with the processor
 slowed four times, 2 of 368 frames over 50 ms, the worst 117 ms. Not measured on a real phone or in Safari.
 
-**Next, each by itself:** notes and keys all the way; what changed since you last looked; a small edit in place.
+**Next:** a small edit in place.
 
 ## Merging a PR (D1159)
 

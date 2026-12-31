@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.385 - 2027-01-01
+
+<!-- whats-new
+zh: 回来再看改动，只看你看过之后变了的那几行
+en: Back at a task's changes, see only what moved since
+-->
+
+**Back at a change, only what is new since you looked**
+
+- When a task has changed something since you read it, Changes opens on just that. All changes is one press away.
+- Files you hadn't got to are listed as not seen yet. The ones that stayed the same fold into one line.
+- A file counts as seen once its end has been on the screen for a moment. There is nothing to tick.
+- At the end, it says when you've seen it all.
+
 ## 0.1.384 - 2027-01-01
 
 <!-- whats-new

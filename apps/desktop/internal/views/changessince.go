@@ -3,12 +3,12 @@ package views
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"regexp"
 	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
 )
@@ -30,6 +30,7 @@ type changesSeen struct {
 	since   bool   // only what changed since the stay before is shown
 	left    time.Time
 	saw     map[string]string // files whose end stood on the screen, by version
+	asked   map[string]string // and those the home was told of
 	none    bool              // a home that keeps none
 	ends    []string          // whose end stands in view, this frame
 	still   []string          // and since when the same ones did, at the same place
@@ -70,7 +71,7 @@ func (p *changesPage) readChanges(ans *protocol.WbAnswer) {
 	s := &p.seen
 	p.seq++
 	if s.arrived {
-		s.arrived, s.saw = false, map[string]string{}
+		s.arrived, s.saw, s.asked = false, map[string]string{}, map[string]string{}
 		moved := movedOn(ans.Look) && p.aim == ""
 		if s.since {
 			p.files, p.tall = map[string]*fileDiff{}, map[string]float32{}
@@ -169,7 +170,7 @@ func (a *App) changesSaw(c *ui.Context, task *store.Task, b *benchTask) {
 	if p.scroll.Y != s.stillY || !slices.Equal(ends, s.still) {
 		s.still, s.stillY, s.stillAt = ends, p.scroll.Y, now
 	}
-	if s.none || s.visit == "" || len(ends) == 0 || !c.WindowActive() || c.WindowHidden() || now.Sub(s.touched) > seenThere {
+	if s.none || s.saw == nil || len(ends) == 0 || !c.WindowActive() || c.WindowHidden() || now.Sub(s.touched) > seenThere {
 		return
 	}
 	var files []protocol.WbSeen
@@ -181,7 +182,7 @@ func (a *App) changesSaw(c *ui.Context, task *store.Task, b *benchTask) {
 		if d := p.files[f.Path]; d != nil && !f.Binary {
 			version = d.version
 		}
-		if version != "" && s.saw[f.Path] != version {
+		if version != "" && s.asked[f.Path] != version {
 			files = append(files, protocol.WbSeen{Path: f.Path, Version: version})
 		}
 	}
@@ -192,35 +193,33 @@ func (a *App) changesSaw(c *ui.Context, task *store.Task, b *benchTask) {
 		c.After(wait)
 		return
 	}
-	if s.saw == nil {
-		s.saw = map[string]string{}
-	}
-	saw := s.saw
+	saw, asked := s.saw, s.asked
 	for _, f := range files {
-		saw[f.Path] = f.Version // asked once; taken back when it isn't kept
+		asked[f.Path] = f.Version
 	}
 	a.wbAskHome(task.ID, protocol.WbRequest{Op: "seen", Visit: s.visit, Files: files}, func(ans *protocol.WbAnswer, code, _ string) {
 		s.none = s.none || code == "unsupported"
 		for _, f := range files {
-			if (ans == nil || !slices.Contains(ans.Kept, f.Path)) && saw[f.Path] == f.Version {
-				delete(saw, f.Path)
+			switch {
+			case ans == nil: // told again when it stands still once more
+				delete(asked, f.Path)
+			case slices.Contains(ans.Kept, f.Path):
+				saw[f.Path] = f.Version
 			}
 		}
 	})
 }
-
-var clockOnly = regexp.MustCompile(`^\d+:\d+$`)
 
 func (a *App) lookedAt(iso string) string {
 	at, err := time.Parse(time.RFC3339, iso)
 	if err != nil {
 		return ""
 	}
-	when := a.when(at)
-	if clockOnly.MatchString(when) {
-		return a.tp("changes.looked.at", when)
+	at = at.Local()
+	if y, m, d := a.Now().Local().Date(); at.Year() == y && at.Month() == m && at.Day() == d {
+		return a.tp("changes.looked.at", i18n.Clock(at))
 	}
-	return a.tp("changes.looked", when)
+	return a.tp("changes.looked", a.when(at))
 }
 
 // backAsItWas is a file they saw changed that is as the base has it again.

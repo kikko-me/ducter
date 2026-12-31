@@ -130,6 +130,8 @@ interface Data {
   told?: number;
   /** Files whose end stood on the screen on this stay, by version; undefined kept: a home that keeps none. */
   saw: Map<string, string>;
+  /** And those the home was told of. */
+  toldSeen: Map<string, string>;
   keepsSeen?: boolean;
   /** The file to go to next. */
   jump?: string;
@@ -163,7 +165,7 @@ interface Data {
 const store = new Map<string, Data>();
 export const dataOf = (id: string): Data => {
   let d = store.get(id);
-  if (!d) store.set(id, (d = { seq: 0, saw: new Map(), got: new Map(), folds: new Map(), groups: new Set(), tall: new Map(), diffs: new Map(), dirs: new Map(), expanded: new Set([""]) }));
+  if (!d) store.set(id, (d = { seq: 0, saw: new Map(), toldSeen: new Map(), got: new Map(), folds: new Map(), groups: new Set(), tall: new Map(), diffs: new Map(), dirs: new Map(), expanded: new Set([""]) }));
   return d;
 };
 
@@ -290,6 +292,7 @@ export async function loadChanges(task: Task) {
       d.arrived = false;
       // Coming back to a change that moved on, what moved is shown, from its start.
       d.saw = new Map();
+      d.toldSeen = new Map();
       for (const m of [d.got, d.diffs, d.tall]) for (const k of m.keys()) if (k.startsWith(SINCE)) m.delete(k);
       const was = !!d.since;
       d.since = movedOn(c.look) && !d.jump && !d.goto;
