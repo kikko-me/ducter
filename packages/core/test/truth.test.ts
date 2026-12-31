@@ -42,6 +42,14 @@ describe("D661: one state per task, derived once", () => {
     expect(item).toBeTruthy();
   });
 
+  test("D1259: a wait says the bare thing, or that its line is how it stands", () => {
+    const waiter = (reason: string) => ({ reason, nextLookAt: new Date(now + 5 * 60_000).toISOString(), at: new Date(now + 5 * 60_000).toISOString(), check: {} as never });
+    expect(truthOf({ now, card: TM, waiter: waiter("#11230 的 CI。") }).wait).toMatchObject({ says: "#11230 的 CI。" });
+    const paused = truthOf({ now, card: { ...TM, attention: "blocked", residency: "parked", rounds: { paused: true } } as never });
+    expect(paused.wait).toMatchObject({ whole: true });
+    expect(paused.wait?.what).toBeUndefined();
+  });
+
   test("4rg2ebi7's GitHub read was blind for hours: needs_you with its fix", () => {
     const t = truthOf({ now, card: PR, keepItem: KEEPS[1]!.items[0]! });
     expect(t.state).toBe("needs_you");
@@ -139,18 +147,35 @@ describe("D661: one state per task, derived once", () => {
     expect(call?.waitsFor).toContain("Sushi Saito");
   });
 
-  test("a fresh stop is stopped; after half an hour it is the person's, with the fact and no bare question", () => {
-    const fresh = { ...TM, attention: "blocked" as const, prs: undefined, lastReport: undefined, updatedAt: new Date(now - 5 * 60_000).toISOString() };
-    expect(truthOf({ now, card: fresh }).state).toBe("stopped");
-    const old = { ...fresh, title: "核对数据迁移设计", updatedAt: new Date(now - 40 * 60_000).toISOString(), waitsFor: "这个任务停下吗？" };
-    const t = truthOf({ now, card: old });
-    expect(t.state).toBe("needs_you");
-    expect(t.needs).toBe("stopped");
-    expect(t.waitsFor).toBe("它停下了，没说在等什么。"); // the time is the row's right edge, never twice
-    expect(t.waitsFor).not.toContain("停下吗");
-    // D1171: its report said why it stopped: that is the fact, never "didn't say".
-    const why = truthOf({ now, card: { ...old, lastReport: { taskId: old.taskId, state: "blocked", summary: "复审通过，但这里没有合并权限，请维护者合并。细节在报告里。", questions: [], evidence: [] } as never } });
-    expect(why.waitsFor).toBe("复审通过，但这里没有合并权限，请维护者合并。");
+  // D1286: on a real board both tasks that "needed you" had nothing to answer: finished work whose pull request
+  // merged, woken by that news, said "progress" and rested.
+  test("a task needs the person only with something to answer or do, in words; else it is stopped, however long", () => {
+    const at = new Date(now - 3 * 3_600_000).toISOString();
+    const rest = { ...TM, title: "核对数据迁移设计", attention: "blocked" as const, prs: undefined, lastReport: undefined, updatedAt: at };
+    const said = (state: string, summary: string) => ({ ...rest, lastReport: { taskId: rest.taskId, state, summary, questions: [], evidence: [] } as never });
+    const quiet = { state: "stopped", since: truthOf({ now, card: rest }).since };
+    expect(truthOf({ now, card: { ...rest, updatedAt: new Date(now - 5 * 60_000).toISOString() } }).state).toBe("stopped");
+    // It said nothing, or what it did last: nothing to answer. Not after three hours either.
+    expect(truthOf({ now, card: rest })).toEqual(quiet as never);
+    expect(truthOf({ now, card: said("progress", "合并已确认，没有新的事。") })).toEqual(quiet as never);
+    expect(truthOf({ now, card: { ...rest, attention: "needs_you" } }).state).toBe("stopped");
+    // The old template asks nothing.
+    expect(truthOf({ now, card: { ...rest, waitsFor: "这个任务停下吗？" } }).state).toBe("stopped");
+    // D1171: it said what it is stuck on, and nobody has read whose step that is: its words stand.
+    const stuck = said("blocked", "复审通过，但这里没有合并权限，请维护者合并。细节在报告里。");
+    expect(truthOf({ now, card: stuck })).toMatchObject({ state: "needs_you", needs: "stopped", waitsFor: "复审通过，但这里没有合并权限，请维护者合并。" });
+    // Read: the step is somebody else's, or nobody's. Not the person's.
+    expect(truthOf({ now, card: stuck, next: {} })).toEqual(quiet as never);
+    // Read: theirs, and the step is what the row says, also when its report didn't.
+    for (const card of [stuck, rest]) expect(truthOf({ now, card, next: { yours: "同意合并 #42" } })).toMatchObject({ state: "needs_you", needs: "stopped", waitsFor: "同意合并 #42" });
+  });
+
+  test("what a Keep holds is the person's only with words of its own: a failed one is failed, a rested one rests", () => {
+    const rest = { ...TM, attention: "blocked" as const, prs: undefined, lastReport: undefined, updatedAt: new Date(now - 40 * 60_000).toISOString() };
+    const item = { at: "you" as const };
+    expect(truthOf({ now, card: rest, keepItem: item, keepName: "评审" }).state).toBe("stopped");
+    expect(truthOf({ now, card: { ...rest, attention: "failed" }, keepItem: item, keepName: "评审" }).state).toBe("failed");
+    expect(truthOf({ now, card: rest, keepItem: { ...item, yours: "要不要先发 0.3？" }, keepName: "评审" })).toMatchObject({ state: "needs_you", needs: "keep" });
   });
 
   test("issue #293: a task put down or superseded is an ending, never a rest, and counts nowhere", () => {

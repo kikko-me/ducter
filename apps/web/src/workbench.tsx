@@ -23,6 +23,8 @@ import { figArt } from "./partners.tsx";
 import { Btn, Facts } from "./controls.tsx";
 import { spoken } from "./format.ts";
 import { hlLines, escHtml } from "./hl.ts";
+import { ChangesPage, revealFile } from "./changes-page.tsx";
+import { AWAY_MS, movedOn } from "./changes-since.ts";
 import { CodeRows, LineFoot } from "./line-quotes.tsx";
 import { markdownDoc } from "./markdown-doc.ts";
 import { MarkdownHtml } from "./mermaid-view.tsx";
@@ -110,8 +112,33 @@ interface Data {
   changesErr?: string;
   /** D1159: the ways on from it. */
   changesWhy?: Refusal;
-  /** The change whose diff is open (Changes). */
-  sel?: string;
+  /** D1285: how many times the changes were read, and at which of them each file's lines were. */
+  seq: number;
+  got: Map<string, number>;
+  /** Files folded or unfolded by hand, groups opened, how tall each file's change is, and where the page stood. */
+  folds: Map<string, boolean>;
+  groups: Set<string>;
+  tall: Map<string, number>;
+  top?: number;
+  /** This stay at the page, the client's own word for it; since: only what changed since the one before is shown. */
+  visit?: string;
+  /** Its first answer, which says what is shown, hasn't come yet. */
+  arrived?: boolean;
+  since?: boolean;
+  /** When the page went out of sight, and the last notes it was sent: after either, a new stay. */
+  left?: number;
+  told?: number;
+  /** Files whose end stood on the screen on this stay, by version; undefined kept: a home that keeps none. */
+  saw: Map<string, string>;
+  /** And those the home was told of. */
+  toldSeen: Map<string, string>;
+  /** Gone past, with lines left out at the end: reached, and still not seen. */
+  past: Map<string, string>;
+  keepsSeen?: boolean;
+  /** The file to go to next. */
+  jump?: string;
+  /** The file whose lines take the keyboard once they are here, at the first or the last. */
+  keyTo?: { path: string; last: boolean };
   diffs: Map<string, Extract<WbAnswer, { op: "diff" }> | { err: string }>;
   dirs: Map<string, Extract<WbAnswer, { op: "files" }> | { err: string }>;
   expanded: Set<string>;
@@ -140,7 +167,7 @@ interface Data {
 const store = new Map<string, Data>();
 export const dataOf = (id: string): Data => {
   let d = store.get(id);
-  if (!d) store.set(id, (d = { diffs: new Map(), dirs: new Map(), expanded: new Set([""]) }));
+  if (!d) store.set(id, (d = { seq: 0, saw: new Map(), toldSeen: new Map(), past: new Map(), got: new Map(), folds: new Map(), groups: new Set(), tall: new Map(), diffs: new Map(), dirs: new Map(), expanded: new Set([""]) }));
   return d;
 };
 
@@ -255,25 +282,50 @@ export function benchKey(e: KeyboardEvent): boolean {
 
 // ---------- loading, only while open and in sight ----------
 
-async function loadChanges(task: Task) {
+export async function loadChanges(task: Task) {
   const d = dataOf(task.id);
   try {
-    d.changes = (await ask(task.id, { op: "changes" })) as Extract<WbAnswer, { op: "changes" }>;
+    const told = A.linesTold.get(task.id);
+    if (!d.visit || d.told !== told || (d.left !== undefined && Date.now() - d.left > AWAY_MS)) (d.visit = Math.random().toString(36).slice(2, 12)), (d.arrived = true);
+    d.told = told;
+    d.left = undefined;
+    const c = (await ask(task.id, { op: "changes", visit: d.visit })) as Extract<WbAnswer, { op: "changes" }>;
+    if (d.arrived) {
+      d.arrived = false;
+      // Coming back to a change that moved on, what moved is shown, from its start.
+      d.saw = new Map();
+      d.toldSeen = new Map();
+      d.past = new Map();
+      for (const m of [d.got, d.diffs, d.tall]) for (const k of m.keys()) if (k.startsWith(SINCE)) m.delete(k);
+      const was = !!d.since;
+      d.since = movedOn(c.look) && !d.jump && !d.goto;
+      if (d.since || was) d.top = 0;
+    }
+    if (d.since && !c.look) d.since = false;
+    d.changes = c;
     d.changesErr = d.changesWhy = undefined;
-    // A diff that is open is read again (it moved on).
-    if (d.sel) void loadDiff(task, d.sel);
+    // The files in sight read their lines again (changes-page.tsx).
+    d.seq++;
   } catch (e) {
     d.changesErr = errWords(e as { error: WbError });
     d.changesWhy = (e as { refusal?: Refusal }).refusal;
   }
   A.changed();
 }
-async function loadDiff(task: Task, path: string) {
+/** What is kept of a file's change against their last look, beside what is kept of its whole change. */
+export const SINCE = "since\0";
+export async function loadDiff(task: Task, path: string, since?: boolean) {
   const d = dataOf(task.id);
+  const key = (since ? SINCE : "") + path;
+  d.got.set(key, d.seq);
   try {
-    d.diffs.set(path, (await ask(task.id, { op: "diff", path })) as Extract<WbAnswer, { op: "diff" }>);
+    const was = d.diffs.get(key);
+    const now = (await ask(task.id, { op: "diff", path, ...(since && d.visit ? { since: d.visit } : {}) })) as Extract<WbAnswer, { op: "diff" }>;
+    // The same lines stay the ones drawn.
+    if (was && "patch" in was && was.patch === now.patch && !!was.binary === !!now.binary) return void (was.version = now.version);
+    d.diffs.set(key, now);
   } catch (e) {
-    d.diffs.set(path, { err: errWords(e as { error: WbError }) });
+    d.diffs.set(key, { err: errWords(e as { error: WbError }) });
   }
   A.changed();
 }
@@ -443,6 +495,7 @@ export function Workbench({ task, sheet, over }: { task: Task; sheet?: boolean; 
         </div>
         <LineFoot
           task={task}
+          onSent={() => toggleBench(task.id, false)}
           onBack={() => {
             A.openLineNote(undefined);
             toggleBench(task.id, false);
@@ -605,9 +658,7 @@ function Page({ task, tab }: { task: Task; tab: BenchTab }) {
 
 // ---------- 改动 / Changes ----------
 
-const statusWord = (c: WbChange) => (c.status === "added" ? t("wb.status.added") : c.status === "deleted" ? t("wb.status.deleted") : c.status === "renamed" && c.from ? t("wb.status.renamed", c.from) : "");
-
-function Counts({ c }: { c: { adds?: number; dels?: number; binary?: boolean } }) {
+export function Counts({ c }: { c: { adds?: number; dels?: number; binary?: boolean } }) {
   if (c.binary) return <span class="wb-n">{t("wb.status.binary")}</span>;
   return (
     <span class="wb-n">
@@ -617,59 +668,13 @@ function Counts({ c }: { c: { adds?: number; dels?: number; binary?: boolean } }
   );
 }
 
-const split = (p: string) => {
+export const split = (p: string) => {
   const i = p.lastIndexOf("/");
   return i < 0 ? ["", p] : [p.slice(0, i + 1), p.slice(i + 1)];
 };
 
-function ChangesPage({ task }: { task: Task }) {
-  const d = dataOf(task.id);
-  const c = d.changes;
-  if (d.changesErr && !c)
-    return (
-      <div class="bench-note">
-        <p>{d.changesErr}</p>
-        {d.changesWhy && <Ways taskId={task.id} r={d.changesWhy} />}
-      </div>
-    );
-  if (!c) return <p class="bench-note quiet">{t("task.loading")}</p>;
-  if (d.sel) return <DiffView task={task} path={d.sel} change={c.files.find((f) => f.path === d.sel)} />;
-  if (!c.files.length) return <p class="bench-note">{t("wb.changes.none")}</p>;
-  const adds = c.files.reduce((s, f) => s + (f.adds ?? 0), 0);
-  const dels = c.files.reduce((s, f) => s + (f.dels ?? 0), 0);
-  return (
-    <div class="wb-changes">
-      <div class="wb-sum">
-        <span>{t("wb.changes.files", c.files.length + c.more)}</span>
-        <Counts c={{ adds, dels }} />
-        <span class="grow" />
-        <span class="wb-base">{c.kind === "repo" && c.base ? t("wb.changes.base", c.base) : t("wb.changes.folder")}</span>
-      </div>
-      <ul class="wb-list">
-        {c.files.map((f) => {
-          const [dir, name] = split(f.path);
-          return (
-            <li key={f.path}>
-              <button class={`wb-row st-${f.status}`} onClick={() => ((d.sel = f.path), A.changed(), loadDiff(task, f.path))}>
-                <FileMark status={f.status} />
-                <span class="wb-path">
-                  <span class="nm">{name}</span>
-                  {dir && <span class="dir">{dir.replace(/\/$/, "")}</span>}
-                </span>
-                {statusWord(f) && <span class="wb-st">{statusWord(f)}</span>}
-                <Counts c={f} />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      {c.more > 0 && <p class="bench-note quiet">{t("wb.changes.more", c.more)}</p>}
-    </div>
-  );
-}
-
 /** A file's mark: a page, with a corner for new and a stroke through for deleted. Drawn, never a character. */
-function FileMark({ status, dir }: { status?: WbChange["status"]; dir?: boolean }) {
+export function FileMark({ status, dir }: { status?: WbChange["status"]; dir?: boolean }) {
   if (dir)
     return (
       <svg class="fmark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
@@ -694,71 +699,12 @@ const Back = () => (
   </svg>
 );
 
-function DiffView({ task, path, change }: { task: Task; path: string; change?: WbChange }) {
-  const d = dataOf(task.id);
-  const diff = d.diffs.get(path);
-  const lines = useMemo(() => (diff && "patch" in diff ? patchLines(diff.patch) : []), [diff]);
-  const html = useMemo(() => {
-    // Colours per side: the old text and the new each read as code.
-    const olds = hlLines(lines.filter((l) => l.k !== "add" && l.k !== "hunk").map((l) => l.text).join("\n"), path);
-    const news = hlLines(lines.filter((l) => l.k !== "del" && l.k !== "hunk").map((l) => l.text).join("\n"), path);
-    let i = 0,
-      j = 0;
-    return lines.map((l) => (l.k === "hunk" ? escHtml(l.text) : l.k === "del" ? olds[i++]! : l.k === "add" ? news[j++]! : (i++, news[j++]!)));
-  }, [lines, path]);
-  const [dir, name] = split(path);
-  const canRevert = !!change && (kindOf(task) === "repo" || kindOf(task) === "folder") && attention(task) !== "working";
-  return (
-    <div class="wb-diff">
-      <div class="wb-crumb">
-        <button class="wb-back" onClick={() => ((d.sel = undefined), (d.revert = undefined), A.changed())}>
-          <Back />
-          <span>{t("wb.changes.back")}</span>
-        </button>
-      </div>
-      <div class="wb-file-head">
-        <div class="wb-path big">
-          <span class="nm">{name}</span>
-          {dir && <span class="dir">{dir.replace(/\/$/, "")}</span>}
-        </div>
-        {change && <Counts c={change} />}
-      </div>
-      <div class="wb-acts">
-        {change?.status !== "deleted" && <Btn kind="text" size="sm" label={t("wb.open.file")} onClick={() => openInFiles(task, path)} />}
-        {canRevert && d.revert !== path && <Btn kind="secondary" size="sm" label={t("wb.revert")} about={name} onClick={() => ((d.revert = path), A.changed())} />}
-      </div>
-      {d.revert === path && (
-        <div class="card confirm wb-confirm" role="alert">
-          <div class="said">{t("wb.revert.ask", name)}</div>
-          <div class="btns">
-            <Btn kind="primary" label={t("wb.revert.go")} onClick={() => void revert(task, path)} />
-            <Btn kind="text" label={t("wb.cancel")} onClick={() => ((d.revert = undefined), A.changed())} />
-          </div>
-        </div>
-      )}
-      {!diff ? (
-        <p class="bench-note quiet">{t("task.loading")}</p>
-      ) : "err" in diff ? (
-        <p class="bench-note">{diff.err}</p>
-      ) : diff.binary ? (
-        <p class="bench-note">{t("wb.diff.binary")}</p>
-      ) : !lines.length ? (
-        <p class="bench-note">{t("wb.diff.same")}</p>
-      ) : (
-        <CodeRows key={path} task={task} path={path} rows={lines} html={html} />
-      )}
-      {diff && "truncated" in diff && diff.truncated && <p class="bench-note quiet">{t("wb.diff.cut")}</p>}
-    </div>
-  );
-}
-
-async function revert(task: Task, path: string) {
+export async function revert(task: Task, path: string) {
   const d = dataOf(task.id);
   d.revert = undefined;
   try {
     await ask(task.id, { op: "revert", path });
     A.toast(t("wb.revert.done", split(path)[1]));
-    d.sel = undefined;
   } catch (e) {
     A.toast(errWords(e as { error: WbError }));
   }
@@ -772,16 +718,17 @@ export async function openLines(task: Task, l: QuoteLines) {
   d.goto = l;
   if (l.side === "new" && !d.changes) await loadChanges(task);
   if (l.side === "old" || d.changes?.files.some((f) => f.path === l.path)) {
-    d.sel = l.path;
-    openBenchAt(task, "changes");
-    return loadDiff(task, l.path);
+    // A line of the base is in the whole change only.
+    if (l.side === "old") d.since = false;
+    revealFile(task, l.path);
+    return openBenchAt(task, "changes");
   }
   openBenchAt(task, "files");
   openInFiles(task, l.path);
   if (d.file) d.file.source = true;
 }
 
-function openInFiles(task: Task, path: string) {
+export function openInFiles(task: Task, path: string) {
   const d = dataOf(task.id);
   // Open its folders on the way.
   const parts = path.split("/");

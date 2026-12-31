@@ -383,3 +383,19 @@ func TestAnsweredCardKeepsQuiet(t *testing.T) {
 		t.Errorf("an answered card still carries its backstory line: %q", texts(tt))
 	}
 }
+
+// D1266: a task they opened themselves: its line quotes what they typed there, and there is no bubble to go to.
+func TestBackstoryOwnWords(t *testing.T) {
+	app, tt, _ := bkApp(t, i18n.EN, 1100, 1180)
+	d := app.S.Decisions["d_rev"]
+	d.Backstory.Origin = protocol.BackstoryOrigin{At: d.Backstory.Origin.At, Text: "Compare three hydrangeas", Own: true}
+	tt.Frame()
+	if all := texts(tt); !strings.Contains(all, "Compare three hydrangeas") {
+		t.Errorf("the words they opened the task with aren't quoted: %q", all)
+	}
+	d.Backstory.Origin.Own = false
+	tt.Frame()
+	if all := texts(tt); strings.Contains(all, "Compare three hydrangeas") {
+		t.Errorf("a start nobody said is quoted: %q", all)
+	}
+}

@@ -63,14 +63,15 @@ test("model ids: aliases as concrete ids, never a 1M variant on a standard windo
 });
 
 test("settings: defaults, env over the file, out-of-range values named and not used", () => {
-  expect(resolveWindows(undefined, {})).toEqual({ windows: WINDOW_DEFAULTS, problems: [] });
+  expect(resolveWindows(undefined, {})).toEqual({ windows: { ...WINDOW_DEFAULTS, partner: { ...WINDOW_DEFAULTS.partner, recutAuto: true } }, problems: [] });
   expect(WINDOW_DEFAULTS).toEqual({ partner: { window: 200_000, recutAt: 120_000, compactAt: 200_000, yourWords: 16_000, trimReplies: false }, tasks: { window: 200_000, compactAt: 160_000 } });
   const r = resolveWindows({ tasks: { window: 300_000 } }, { DUCTER_TASK_COMPACT_AT: "200k", DUCTER_PARTNER_RECUT_AT: "100000" });
   expect(r.windows.tasks).toEqual({ window: 300_000, compactAt: 200_000 });
-  expect(r.windows.partner.recutAt).toBe(100_000);
+  expect(r.windows.partner).toMatchObject({ recutAt: 100_000 });
+  expect(r.windows.partner.recutAuto).toBeUndefined();
   expect(resolveWindows({ tasks: { window: 300_000 } }).windows.tasks.compactAt).toBe(240_000); // 80% when unset
   const bad = resolveWindows({ partner: { window: 2_000_000, recutAt: 5 }, tasks: { compactAt: 250_000 } }, { DUCTER_TASK_WINDOW: "abc" });
-  expect(bad.windows).toEqual(WINDOW_DEFAULTS);
+  expect(bad.windows).toEqual({ ...WINDOW_DEFAULTS, partner: { ...WINDOW_DEFAULTS.partner, recutAuto: true } }); // a number not used is not set (D1269)
   expect(bad.problems).toHaveLength(4);
   // The partner's cap can't sit at or below the re-cut.
   expect(resolveWindows({ partner: { recutAt: 150_000, compactAt: 140_000 } }).windows.partner.compactAt).toBe(200_000);

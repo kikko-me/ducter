@@ -34,8 +34,8 @@ function world(o: { home: HarnessId[]; plan: Partial<Record<HarnessId, ("slow" |
   const fc = fakeCore(new PartnerClock(), dir);
   let askedKnown = 0;
   if (o.known) fc.core.agentsKnown = () => (askedKnown++, o.known!());
-  const fr = fakeRunner(async (_input: string, s: FakeSession) => {
-    s.say(`(${s.spec.harness}) 好的`);
+  const fr = fakeRunner(async (input: string, s: FakeSession) => {
+    s.say(`${input.includes("[matters]") ? "[[A B]] " : ""}(${s.spec.harness}) 好的`);
     s.end();
   });
   const starts: string[] = [];

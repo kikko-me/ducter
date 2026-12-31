@@ -14,16 +14,17 @@ import { ago, day, harnessName } from "./format.ts";
 import { isGoing } from "./going.tsx";
 import { handsetAskLine } from "./handset.tsx";
 import { echoes, failedReport, firstSentence, lastStepAt, outcomeOf, QUIET_STEP_MS, saidOf, stuckClause, stuckOf, turnStart } from "./onhand-brief.tsx";
-import { COMPUTERS, holderFacts, lensName, lensOf, mendingOf, mendWords, OTHER, prTrouble, quietWait, roundsBeat, roundsLine, soon, stoppedWait, stopSaid, storyOf, timeOf, waitNext, waitsForYou } from "./onhand.tsx";
+import { COMPUTERS, holderFacts, lensName, lensOf, mendingOf, mendWords, OTHER, prTrouble, quietWait, roundsBeat, roundsLine, soon, stoppedWait, stopSaid, storyOf, timeOf, unsaidStop, waitNext, waitsForYou } from "./onhand.tsx";
 import { prFacts, prRowOf, prWords } from "./onhand-pr.tsx";
 import { openPrOf, refusalLine } from "./refusal.tsx";
 import { rhythm } from "./past.tsx";
 import { isNewResult } from "./seen.ts";
-import { attention, finished, harnessOf, leftStopped, placeOf, projectNameOf, reportOf, title, type Task } from "./store.ts";
+import { attention, finished, harnessOf, leftStopped, placeOf, projectNameOf, reportOf, title, truthNow, type Task } from "./store.ts";
 import { nameOf, roleWord, wholeTitle } from "./task-name.tsx";
 import { computerName, manyComputers } from "./where.ts";
 import { stateLabel } from "./views.tsx";
-import { waitCaption } from "./work.tsx";
+import { comesOf, waitCaption, waitsLong, waitSaid } from "./work.tsx";
+import { checksNext } from "@ducter/protocol/src/failing-checks.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
@@ -44,6 +45,8 @@ export type RowCtx = {
   computer?: string;
   /** The partner the person is with. */
   partner?: string;
+  /** D1280: what the rows here all wait for (WaitCause.key), said over them: a row says only what is its own. */
+  cause?: string;
   /** Two lines a row in the List: a PR's state is the sentence's, so the chip is its number. */
   short?: boolean;
   /** All tasks at its full width: there is room for the whole title under a short name (D1226). */
@@ -62,6 +65,8 @@ export type RowSays = {
   /** The whole title, for the tooltip. */
   whole: string;
   time: string;
+  /** It has waited for two days or more: its time stands out. */
+  long?: boolean;
   sentence: string;
   ink: "" | "needs" | "failed" | "muted";
   /** The sentence is the whole title, for want of any news: cut at a word's end. */
@@ -122,15 +127,18 @@ export function signStill(x: Task, now = Date.now()): boolean {
 export function rowSays(x: Task, ctx: RowCtx, now = Date.now()): RowSays {
   const mark = signOf(x);
   const s: RowSays = { mark, title: nameOf(x) || t("task.unknown"), role: roleWord(x, now), whole: wholeTitle(x), time: rowWhen(x, mark, now), ...rowSentence(x, mark), facts: [], left: [] };
+  if (mark === "waiting" && s.time && !(Date.parse(comesOf(A.S.waiterFor(x.id)) ?? "") > now) && waitsLong(A.S.waiterFor(x.id), now)) s.long = true;
+  const shared = !!ctx.cause && mark === "waiting" && !x.card?.pendingDecision;
+  if (shared) (s.sentence = besides(x, ctx.cause!)), (s.ink = "");
   if (s.mark === "done" && !s.ink) s.ink = "muted"; // what you have seen recedes
   // D1226: 「Slack 连接」 alone doesn't say what is being done. An Auto's round has only its Auto's name to say.
   const full = shortTitle(s.whole) || s.whole;
-  if (ctx.wide && !s.sentence && x.card?.role?.as !== "round" && full && !sameName(full, shortTitle(s.title) || s.title)) (s.sentence = full), (s.ink = "muted"), (s.titled = true);
+  if (!shared && ctx.wide && !s.sentence && x.card?.role?.as !== "round" && full && !sameName(full, shortTitle(s.title) || s.title)) (s.sentence = full), (s.ink = "muted"), (s.titled = true);
   // D1260: a name over nothing leaves one unable to say how it is; the sidebar is for finding.
-  if (!s.sentence && ctx.room !== "sidebar") (s.sentence = unsaid(x, mark, now)), (s.ink ||= "muted");
+  if (!s.sentence && !shared && ctx.room !== "sidebar") (s.sentence = unsaid(x, mark, now)), (s.ink ||= "muted");
   if (ctx.room === "sidebar" || ctx.room === "phone") {
     // The mark says it waits; the title gets the room.
-    if (mark === "waiting" || mark === "rounds") s.time = "";
+    if (mark === "waiting" || mark === "rounds") (s.time = ""), delete s.long;
     // D1226: two short words fit beside a name in the sidebar, not three.
     if (ctx.room === "sidebar" && s.role) s.time = "";
     // The sidebar is for finding: a second line only for what asks or why it stopped.
@@ -147,7 +155,7 @@ export function rowSays(x: Task, ctx: RowCtx, now = Date.now()): RowSays {
   };
   const chip = prFact(x);
   // Where the sentence is the PR's own state already (who it waits for, what failed), the chip is its number.
-  add(chip?.pr && (ctx.room !== "list" || ctx.short) && (prSaidAlready(x, mark) || (!!s.sentence && s.sentence === prTrouble(x))) ? { ...chip, words: chip.pr, state: "" } : chip);
+  add(chip?.pr && (ctx.room !== "list" || ctx.short) && (shared || prSaidAlready(x, mark) || (!!s.sentence && s.sentence === prTrouble(x))) ? { ...chip, words: chip.pr, state: "" } : chip);
   add(countFact(x));
   // The project or the computer, whichever isn't the usual one; never both.
   const k = lensOf(x);
@@ -209,6 +217,8 @@ function rowSentence(x: Task, mark: RowSign): Pick<RowSays, "sentence" | "ink"> 
   if (mark === "needs" || mark === "stopped" || a === "failed") {
     // D661 turn 2: its own fact when core has one; else what to do about it, never the log.
     const truth = x.card?.truth;
+    // D1286: a stop that asks nothing says that it stopped, and what it said last.
+    if (mark === "stopped" && truthNow(x)?.state === "stopped") return says(!words || words === unsaidStop(x) || words === stateLabel(a) ? unsaidStop(x) : t("onhand.wait.rests", words));
     const fix = stuckOf(x);
     // A failure is only why: the mark says it didn't work out.
     const why = truth?.needs === "stopped" && truth.waitsFor?.trim() ? words : fix.kind === "failed" ? firstSentence(sayable(failedReport(x), A.readerLang(x))) : stuckClause(fix);
@@ -235,7 +245,7 @@ function rowSentence(x: Task, mark: RowSign): Pick<RowSays, "sentence" | "ink"> 
     // D467: a wait that only says the title again gives way to what the task last said, or its deadline.
     if (a === "blocked" && echoes(title(x), words)) {
       const w = A.S.waiterFor(x.id);
-      return says(firstSentence(sayable(reportOf(x)?.summary ?? "", A.readerLang(x))) || (w ? waitCaption(w) : ""));
+      return says(firstSentence(sayable(reportOf(x)?.summary ?? "", A.readerLang(x))) || (w && (w.until || comesOf(w)) ? waitCaption(w) : ""));
     }
   }
   // D584: a sentence that is only the state's own word is what the mark already says.
@@ -267,11 +277,25 @@ function rowWhen(x: Task, mark: RowSign, now: number): string {
   if (mark === "working") return timeOf(x, now) === t("time.now") ? t("onhand.card.started") : timeOf(x, now);
   if (!c?.updatedAt) return "";
   if (mark === "waiting") {
-    if (attention(x) !== "blocked" || quietWait(x, now)) return "";
-    return waitNext(A.S.waiterFor(x.id), now).text; // when it last changed is not when it is back
+    // D1280: a time only where one is known, else how long it has waited; nothing when the records don't say.
+    return attention(x) === "blocked" ? waitNext(A.S.waiterFor(x.id), now).text : "";
   }
   if ((mark === "going" || mark === "new" || mark === "done") && day(A.L, c.updatedAt, now) === day(A.L, new Date(now).toISOString(), now)) return soon(c.updatedAt, now);
   return ago(A.L, c.updatedAt, now);
+}
+
+/** D1280: under the line that says what several wait for, a row's sentence is only what it waits for besides: something
+ *  wrong with its own pull request that nobody is on, its review, or a wait of its own for something else. */
+function besides(x: Task, cause: string): string {
+  const p = prOf(x.card?.prs);
+  if (p?.state === "open" && !p.letGo && cause !== `pr:${p.pr.toLowerCase()}`) {
+    const s = prSaid(p);
+    if (s.phase === "conflict" || s.phase === "changes") return prWords(x, s);
+    if (s.phase === "failing" && checksNext(p.pr, A.S.onHand?.tasks ?? []) === "none") return prWords(x, s);
+    if (s.phase === "review" && s.by?.length) return t("onhand.prs.review.by", namesAnd(s.by));
+  }
+  const w = x.card?.truth?.wait?.besides ? A.S.waiterFor(x.id) : undefined;
+  return w?.reason?.trim() ? waitSaid(w) : "";
 }
 
 /** The task's PR in one chip: its number and where it stands (#15773 已合并). */

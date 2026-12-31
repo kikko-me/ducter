@@ -1,5 +1,284 @@
 # Changelog
 
+## 0.1.385 - 2027-01-01
+
+<!-- whats-new
+zh: 回来再看改动，只看你看过之后变了的那几行
+en: Back at a task's changes, see only what moved since
+-->
+
+**Back at a change, only what is new since you looked**
+
+- When a task has changed something since you looked, Changes opens on just that. All changes is one press away.
+- Files you hadn't got to are listed as not seen yet. The ones that stayed the same fold into one line.
+- A file counts as seen once its end has been on the screen for a moment. There is nothing to tick.
+- At the end of a long change, it says how many files you haven't reached, and takes you to the first.
+- On the Mac, Merge is now the last button in its row, as in the browser.
+- Ducter does less work when many tasks are open: two of its most frequent lookups no longer copy every task.
+
+**One answer to "what needs me"**
+
+- The number on Tasks, the list and Next now count the same things. A task that waits for something only you can do says so, and what it is; it used to be listed as waiting.
+
+## 0.1.384 - 2027-01-01
+
+<!-- whats-new
+zh: 看改动全用键盘，看到不对就在那一行写，一次发给它
+en: Read changes by keyboard, note what's wrong, send at once
+-->
+
+**Say what isn't right, on the line, and send it from there**
+
+- In Changes, the arrow keys go line by line and from file to file, N and P go by file, and Return writes a note on the line.
+- Your notes are sent from the end of the page, or with ⌘Return. On a phone, Send is at the bottom.
+- On the Mac, a note on a line of code now stays after you quit. It also reaches removed lines by keyboard.
+- With no notes, the end of the page has the buttons to merge or open a draft PR.
+
+**On the Mac, the opening scene in its own colours**
+
+- The colours of the opening scene are the ones it was drawn with.
+
+## 0.1.383 - 2027-01-01
+
+<!-- whats-new
+zh: 可以每天夜里自动备份，上了锁，放到你选的地方；换台电脑也能接着来。
+en: Locked backups every night, where you choose. Lose the computer, carry on
+-->
+
+**Every night, a locked backup of your Ducter**
+
+- Choose a place in Settings › Your devices › Backup (in the Mac app, Settings › Where it runs › Backup): the folder of a cloud drive whose app is on that computer, a disk, a NAS, any folder, or a bucket of your own that works like S3. Only what is new is sent. It's off until you turn it on.
+- In it: the conversation, every task's record, settings, Autos, and the passwords and cards you saved with Ducter. Not in it: your code repositories, work you haven't pushed, and your AI agents' sign-ins.
+- You get a passphrase, once. Write it down, and not only on that computer. Nobody can open the backups without it, Ducter included.
+- Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest.
+
+**Lost the computer? Start again on another one**
+
+- Choose "The old computer is gone, I have a backup", type the passphrase, and take the latest one or an earlier one. Every piece is checked first, and anything that is missing is named.
+- Only want one file back? Look into a backup opens it as a folder and changes nothing.
+
+**On a server or in a container**
+
+- `ducter backup to` and `ducter backup restore` do the same from a terminal. In a container, mount a folder of your NAS beside Ducter's own, or use a bucket.
+
+**You hear about it when something is wrong**
+
+- After seven days without a backup your partner tells you once, and why. On a Mac, Ducter also sees whether a backup has really gone up to the drive. On Windows and Linux it can't, and says so.
+
+**What was tried, and what wasn't**
+
+- Tried from end to end, with made-up data: a folder, iCloud Drive on a Mac, and a bucket on MinIO.
+- Not yet tried: an account at Cloudflare R2 or Amazon S3, the other cloud drives with their apps running, a real NAS, and Ducter on Windows. If you use one of those, open a backup after the first night and see that it's all there. More: [Backups](https://ducter.ai/docs/backup).
+
+## 0.1.382 - 2027-01-01
+
+<!-- whats-new
+zh: 一个任务改了什么，一页从头看到尾，代码排在最前
+en: Everything a task changed on one page, code first
+-->
+
+**What a task changed, on one page**
+
+- See changes now shows every file in one scroll, with what you asked at the top. No more opening files one at a time.
+- Code comes first, then notes and settings, then tests. In each part, the files with the most changed lines come first.
+- Files that all got exactly the same change, and files a tool wrote, are closed at the end and say why. Press one to open it.
+- A long file that was rewritten shows the start of what was removed and of what is new.
+- On the web and the phone, the words that changed inside a line are marked, as on the Mac.
+
+**Merge is offered when it can work**
+
+- While a file has a conflict, the button asks the task to fix it and one line says what is in the way. Merge comes back after that.
+
+## 0.1.381 - 2027-01-01
+
+<!-- whats-new
+zh: 任务的名字不再只是一个编号，一眼看出是什么事
+en: Tasks named only by a number now say what they are
+-->
+
+**Names that say what it is**
+
+- A task called only by a number or a repository gets a name that says what the work is, once. It stays where it was in the list, the old name still finds it, and a name you gave is never changed.
+- When a task waits for something only you can do and hasn't asked you, Ducter tells it to ask, once.
+
+## 0.1.380 - 2026-12-31
+
+<!-- whats-new
+zh: 任务停下了，但没有事要你做，就不再算「待你处理」
+en: Needs you now means there is something to answer or do
+-->
+
+**Needs you means there is something to answer or do**
+
+- A task that stopped without a question, or without naming a step that is yours, no longer counts under Needs you. It stands under In progress and says that it stopped, with the last thing it said. Continue and Put down are still there; on a phone, open the task for them.
+- When nothing seems left in such a task, Ducter asks it once what it waits for. If it still doesn't say, your partner takes a look. It is closed as done only when it had already said so after your last words, every pull request it had is merged, and nothing of it is open.
+- A question, or a step only you can do, still comes to you as before.
+- The line at the top of All tasks counts stopped tasks as stopped, not as waiting.
+
+## 0.1.379 - 2026-12-31
+
+<!-- whats-new
+zh: 一次说几件事，每件各归各的任务，不再混在一起
+en: Say several things at once and each goes to its own task
+-->
+
+**Each thing in its own place**
+
+- When you say several things at once, each gets its own task, holding only your words about it, and its own reply. When you correct yourself, the change goes to the work it is about.
+- A new task no longer takes its folder, its subject or where it came from out of whatever you used last. Ducter goes by what you said and what it recorded; when it doesn't know, it leaves it empty.
+- If something you said got no answer, your partner looks once more before it finishes. If you write again first, your new words go ahead of that.
+- With several questions open, a bare "yes" that could mean more than one is asked back in one short line.
+
+**The conversation keeps still**
+
+- When your words go to a task already under way, that task's card moves under them, so it is never there twice. From the older message, the menu still opens the task.
+- If you have scrolled up, what you are reading stays where it is when something above it changes.
+- A card says the same as Tasks: one that stopped to wait says Waiting or Stopped, not Needs you.
+
+## 0.1.378 - 2026-12-31
+
+<!-- whats-new
+zh: 几个任务在等同一件事，「全部任务」里只说一次
+en: When several tasks wait for one thing, All tasks says it once
+-->
+
+**What several tasks wait for is said once**
+
+- Three or more tasks waiting for the same thing now stand under one line in All tasks. It names the thing, such as a pull request or a computer that isn't connected, and says whether a task is already working on it.
+- A task whose checks failed only because it waits for another pull request says so.
+
+**Waiting rows say what is so**
+
+- A row gives a time only when one is really known, such as when a usage limit resets. Otherwise it says how long the task has been waiting, and a restart no longer starts that count again.
+- A task that has waited two days or more with no known end stays in sight: the three oldest, with the rest one press away.
+- When the next step is yours, the row says so, even if no question is open.
+- A working task that has said nothing for over five minutes shows how long it has been quiet, not its old sentence.
+
+**One thing Ducter writes down**
+
+- Your Ducter now notes when you open Tasks and which view you were on, to learn how the page is used. The notes stay in Ducter's folder on your own computer or server, and only the newest 10,000 are kept.
+
+## 0.1.377 - 2026-12-31
+
+<!-- whats-new
+zh: 你的伙伴重开一段对话时，不再先白等十秒
+en: No more ten-second wait when your partner starts a new session
+-->
+
+**Your partner answers sooner**
+
+- When your partner began a new session, your message first waited ten seconds for the old one to close. Now it starts at once. In a test with Claude Code, one such message went from about 11 seconds to between 1 and 1.6, without the time the model itself takes.
+- From that moment the old session can start nothing new: what it asks for is refused, and what it says is not read. A step already under way still finishes.
+
+**Tasks change over at once**
+
+- Giving a Claude Code task another model, starting it afresh or dropping it also waited ten seconds. In the same test each now takes less than a tenth of a second. A task whose agent still has a job of its own running in the background can still take the ten seconds.
+
+**An update stops Ducter cleanly**
+
+- With a Claude Code task open on the same computer, Ducter never finished stopping: after five seconds it was cut off, before it had closed its Log. In the test, with no background job running, it now stops by itself in 0.2 seconds.
+
+## 0.1.376 - 2026-12-31
+
+<!-- whats-new
+zh: 开着很多 Auto 的时候，Ducter 应得更快
+en: With many Autos on, Ducter answers faster
+-->
+
+**Faster with many Autos on**
+
+- Tasks used to go through every Auto's whole past again after each change, wherever it was, and everything else waited meanwhile. Now it reads only what changed. On a test home with 20 Autos and 790,000 events, that takes about 25 ms instead of 400.
+- A question you put off no longer stays hidden when the computer's clock was set back.
+- `ducter repairs` also counts the times Tasks showed something old. Please report any it finds.
+
+## 0.1.375 - 2026-12-31
+
+<!-- whats-new
+zh: 按 ⌘J 到下一个问题，回车就答；Esc 只会返回，不再让任务停下
+en: ⌘J goes to the next question, Enter answers it; Esc only goes back
+-->
+
+**Answer without the mouse**
+
+- ⌘J takes you to the next question. Once you have had a moment to read it, its suggested answer is ready: Enter gives it and moves on to the next one. Holding Enter down never answers a question you haven't seen.
+- An answer you can take back shows Undo for 6 seconds before it is sent. One that can't be undone is never chosen for you: press → first, and the card says so.
+- ⌘J also stops at each question inside a group.
+
+**Esc only goes back**
+
+- In an opened task, Esc used to pause the work when pressed twice. Now it only goes back, everywhere. To pause, press ⌘. or use the button beside Send.
+
+**The same menu for a task everywhere**
+
+- A task's row and its ⋯ now hold the same things on the Mac, the web and the phone: Pause, New task from a step, Rename. New is in the same place whichever way you came.
+- "You've seen them" counts only tasks you opened on this device. One that didn't work out stays in sight until you open it.
+- On the Mac, New task from a step now opens from any task; before, nothing appeared. On the web, its list of steps is wide enough to read.
+
+## 0.1.374 - 2026-12-31
+
+<!-- whats-new
+zh: 推送点头一次就够，更新之后也不再问；只推到卡片上写的地方
+en: Say Go to a push once: no asking again, and it goes only where the card says
+-->
+
+**One Go for a push, and it goes only where the card said**
+
+- When a task's card says your Go covers its later pushes to the same branch, you are asked once, not again for the same repository and branch. An update of Ducter no longer makes it forget.
+- The card names the repository and the branch, and your Go is for exactly that. If the task would push anywhere else by then, nothing goes out and you are asked again. It never goes to the repository's main branch.
+- "Don't push any more" ends it, said in the task or in any conversation where you mention the task with @. So does Stop, or anything else you do to the task. Looking at it or pinning it doesn't.
+- Into an empty repository, the card says that this branch becomes its first one. If Ducter can't tell which branch is the main one, the card says that too. Your Go is then for that one push.
+- When a push couldn't go anywhere, the task hears why and you aren't asked.
+- A Stop on a task using your own apps, and a no to lending it your phone, also last over an update.
+
+## 0.1.373 - 2026-12-31
+
+<!-- whats-new
+zh: 在慢的硬盘上，Ducter 刚启动后不再卡住不回应
+en: On a slow disk, Ducter answers right after it starts
+-->
+
+**Ducter keeps answering while it tidies up after itself**
+
+- On a computer with a slow disk, such as a NAS, Ducter could stop answering for a while just after it started, and again every hour, while it cleared old build folders and looked through past work. It now does this in small steps and answers in between.
+- If you ask a finished task to go on while its old build folders are being cleared, the clearing stops at once, and the task keeps everything it found there.
+
+## 0.1.372 - 2026-12-31
+
+<!-- whats-new
+zh: 说了「先问我」，就一直等你回，不会到点自己做
+en: Said "ask me first"? Then it waits for you, however long
+-->
+
+**Said "ask me first"? Then it waits for you, however long**
+
+- When you asked to be asked before something was done, the question could still go ahead with the suggested answer after ten minutes. Now it waits until you answer, and says so. Asking for a default with it ("ask me first, and give me a default") only changes what it suggests.
+- If you also say what to do when you don't answer ("if I don't reply, go with your pick"), it may do that once the time on the question is up. When something else you said could mean "wait", it waits. The question always says which.
+- When you didn't say to be asked, a choice that can be undone and stays on your side still goes with the suggestion if you don't answer. If Ducter can't tell whether you asked to be asked, it asks and waits.
+
+## 0.1.371 - 2026-12-31
+
+<!-- whats-new
+zh: 聊得再多，你的伙伴也不用动不动就从头再来
+en: On a home with a lot of talk, your partner starts over less often
+-->
+
+**Your partner starts over less often**
+
+- On a home with a lot of talk, your partner starts over less often. What it reads at each new start had grown so large that little room was left for the conversation after it. That room now grows with the start, up to a limit.
+- If you set that limit yourself, yours is still the one that counts.
+
+## 0.1.370 - 2026-12-31
+
+<!-- whats-new
+zh: 用得越久，更新后重新启动也不该越来越慢
+en: Restarting shouldn't get slower the longer you use Ducter
+-->
+
+**A shorter wait when Ducter restarts**
+
+- If you had used Ducter for weeks and kept Autos on, every update made you wait while it went through all the work those Autos had ever done, and nothing answered meanwhile. It now answers first and catches up on them after.
+- The first start after this update gains only part of this. Ducter then notes a few things down in the background, and the next start is quicker again.
+
 ## 0.1.369 - 2026-12-31
 
 <!-- whats-new

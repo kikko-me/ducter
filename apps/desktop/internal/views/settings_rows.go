@@ -366,6 +366,33 @@ func (a *App) confirmRow(c *ui.Context, key, ask, keep, goLabel, about string) (
 	return k, g
 }
 
+// confirmRowTitled is confirmRow that takes a onwardRow's place (D1212): the title stays where it was and the
+// question stands in its line, so the row doesn't move under the pointer.
+func (a *App) confirmRowTitled(c *ui.Context, key, title, ask, strong, more, keep, goLabel string) (bool, bool) {
+	t := a.T
+	var k, g bool
+	a.sep(c)
+	ui.Row(c.Key("confirm:"+key)).Padding(t.S4, t.S5).MinHeight(64).AlignItems(ui.Center).Children(func() {
+		a.wordsThenControl(c, func() {
+			uiText(c, keepClauses(title)).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4))
+			uiText(c, keepClauses(ask)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+			if strong != "" { // what a yes could cost, in a paragraph of its own
+				uiText(c.Key("strong"), keepClauses(strong)).FontSize(t.SM).FontWeight(700).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+			}
+			if more != "" { // for whoever needs more than the question
+				uiText(c.Key("more"), keepClauses(more)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+			}
+		}, func() {
+			k = a.quietButton(c, "confirm-keep:"+key, keep, title, false, 0)
+			prev := a.settings.trailAlign
+			a.settings.trailAlign = true
+			g = a.dangerText(c, "confirm-go:"+key, goLabel, title)
+			a.settings.trailAlign = prev
+		})
+	})
+	return k, g
+}
+
 // confirmLine is confirmRow outside a settings group (D602: 结束任务 under a
 // task's head): the question, then the quiet Keep and the action in the
 // failed ink, on one line with no rule and no tile column.
@@ -678,20 +705,50 @@ func (a *App) quietDanger(c *ui.Context, key, label, about string) bool {
 // elsewhere with (AI accounts to Devices, your details to their sheet) is
 // this one, never a bare link or a title with its list in brackets.
 func (a *App) tileLinkRow(c *ui.Context, key string, tile func(), title, line string, out bool) bool {
+	var facts []string
+	if line != "" {
+		facts = []string{line}
+	}
+	return a.onwardRowOpt(c, "tlink:"+key, title, tile, false, title, facts, false, out, ui.RoleLink)
+}
+
+// onwardRow is a row that goes on to its own page or next step (D1212): its tile, or none and the words on the
+// card's text edge, its title, a few short facts side by side, the chevron; bad, the facts in the failed ink:
+// only for what has been wrong for long. The web's OnwardRow.
+func (a *App) onwardRow(c *ui.Context, key string, tile func(), title string, facts []string, bad bool) bool {
+	return a.onwardRowOpt(c, "go:"+key, spoken(a.L, append([]string{title}, facts...)...), tile, tile == nil, title, facts, bad, false, ui.RoleButton)
+}
+
+func (a *App) onwardRowOpt(c *ui.Context, key, label string, tile func(), bare bool, title string, facts []string, bad, out bool, role ui.Role) bool {
 	t := a.T
 	a.sep(c)
-	b := ui.Row(c.Key("tlink:"+key)).Gap(t.S3).Padding(t.S4, t.S5).MinHeight(64).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Role(ui.RoleLink).Label(title).Focusable()
+	b := ui.Row(c.Key(key)).Gap(t.S3).Padding(t.S4, t.S5).MinHeight(64).AlignItems(ui.Center).
+		Cursor(ui.CursorPointer).Role(role).Label(label).Focusable()
 	a.rowHover(c, b, groundNeutral().in(t.S4, t.S5), false) // D529
 	if a.sfMark(c, b, title) {                              // D663
 		b.Focus()
 	}
+	ink := t.InkMuted
+	if bad {
+		ink = t.Failed.Ink
+	}
 	b.Children(func() {
-		a.tileCol(c, tile)
+		if !bare {
+			a.tileCol(c, tile)
+		}
 		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).AccessHidden(true).Children(func() {
 			uiText(c, keepClauses(title)).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4))
-			if line != "" {
-				uiText(c, keepClauses(line)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+			say := func(s string) {
+				uiText(c.Key("fact:"+s), keepClauses(s)).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(ink)
+			}
+			if len(facts) == 1 {
+				say(facts[0])
+			} else if len(facts) > 1 {
+				ui.Row(c.Key("facts")).Wrap().Gap(t.S3).Children(func() {
+					for _, s := range facts {
+						say(s)
+					}
+				})
 			}
 		})
 		mark := drawChevron(t.InkMuted, false)
@@ -701,6 +758,28 @@ func (a *App) tileLinkRow(c *ui.Context, key string, tile func(), title, line st
 		a.glyph(c, 16, mark)
 	})
 	return b.Clicked()
+}
+
+// tileRowOver is a row whose name has what it is above it and one fact under it (最近一份 over its time).
+// lacks: what is missing from it, after the facts, in the ink that is read first.
+func (a *App) tileRowOver(c *ui.Context, key string, tile func(), over, title string, facts, lacks []string) {
+	t := a.T
+	a.sep(c)
+	ui.Row(c.Key("trow:"+key)).Gap(t.S3).Padding(t.S4, t.S5).AlignItems(ui.Center).Children(func() {
+		a.tileCol(c, tile)
+		ui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(2).Children(func() {
+			uiText(c, over).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+			uiText(c, title).FontSize(t.MD).FontWeight(700).LineHeight(a.leading(1.4))
+			ui.Row(c.Key("facts")).Gap(t.S3).Wrap().Children(func() {
+				for i, s := range facts {
+					uiText(c.Key(i), s).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted)
+				}
+				for i, s := range lacks {
+					uiText(c.Key("lacks:"+itoa(int64(i))), s).FontSize(t.SM).FontWeight(600).LineHeight(a.leading(1.5)).TextColor(t.Ink)
+				}
+			})
+		})
+	})
 }
 
 // listWords is a list of names of one kind in the reader's language

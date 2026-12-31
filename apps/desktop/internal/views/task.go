@@ -3,6 +3,7 @@ package views
 import (
 	"encoding/json"
 	"fmt"
+	keycaps "github.com/wey-gu/ducter/apps/desktop/internal/keys"
 	"strings"
 	"time"
 
@@ -236,11 +237,13 @@ func (a *App) taskMenuItems(c *ui.Context, m *ui.Menu, task *store.Task, tab fun
 		a.standItems(c, m, task, tab == nil)
 		sep = true
 	}
-	if a.canTerminal(task) {
-		if m.Item(a.L.T("term.go")).Chosen() {
-			a.terminalAsk = task.ID
-		}
-		sep = true
+	if sep {
+		m.Separator()
+	}
+	a.workItems(m, task, func() { a.naming, a.nameDraft = task.ID, task.Name() })
+	sep = true
+	if a.canTerminal(task) && m.Item(a.L.T("term.go")).Chosen() {
+		a.terminalAsk = task.ID
 	}
 	if tab != nil {
 		if sep {
@@ -257,6 +260,22 @@ func (a *App) taskMenuItems(c *ui.Context, m *ui.Menu, task *store.Task, tab fun
 	} else if !sep {
 		a.dropItem(c, m, task) // its one quiet, disabled line
 	}
+}
+
+// nameLine is 重命名 / Rename from the opened task's ⋯ (D1276): the name is typed in one line under the
+// task's head, at any width, as 结束任务 asks there. The sidebar's row keeps its own field.
+func (a *App) nameLine(c *ui.Context, task *store.Task) {
+	if a.naming != task.ID {
+		return
+	}
+	// The field's own edge stands on the title's.
+	ui.Column(c.Key("naming")).MaxWidth(420).Margin(0, -a.T.S2).Children(func() {
+		a.sbInline(c, "task-naming:"+task.ID, a.L.T("sidebar.task.rename"), &a.nameDraft, shortTitle(task.Name()), func(text string) {
+			if text != task.Name() {
+				a.renameTask(task.ID, text)
+			}
+		}, func() { a.naming = "" })
+	})
 }
 
 // dropless: a finished task with nothing to end: ⋯ has no cancel or end.
@@ -341,8 +360,10 @@ func (a *App) taskStanding(c *ui.Context, task *store.Task) {
 		state, tone = a.L.T("subject.left"), tagPlain // D1164
 	} else if a.yourTurn(task) {
 		state = a.L.T("task.your.turn")
-	} else if a.stoppedWait(task) {
+	} else if a.stopIsYours(task) {
 		state, tone = a.tagLabel(protocol.NeedsYou), tagNeeds // D1171: as the bar over its composer says
+	} else if a.stoppedWait(task) {
+		state = a.L.T("onhand.state.stopped") // D1286
 	} else if stillGoing(task) {
 		state = a.L.T("going.state") // D1099
 	} else if att == protocol.Blocked {
@@ -857,7 +878,7 @@ func (a *App) taskComposer(c *ui.Context, task *store.Task) {
 							a.composerHints(c)
 						}
 						// D1229: one resting on its own wait too: what it waits for would start it again.
-						if (working || a.waitStands(task)) && a.roundButton(c, a.L.T("task.action.pause"), btnSecondary, drawStop) {
+						if a.pausable(task) && a.roundButtonTip(c, a.L.T("task.action.pause"), a.L.T("task.action.pause")+" ("+keycaps.Hint("⌘.")+")", btnSecondary, drawStop) {
 							a.TaskAction(task.ID, "interrupt")
 						}
 					},

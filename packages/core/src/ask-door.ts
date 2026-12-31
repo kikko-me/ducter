@@ -62,13 +62,16 @@ export interface AskDoor {
   /** A task's questions, before its report is kept: what it hears of those that aren't asked, and those that are. */
   take(taskId: string, body: Bodies["report"], end?: number): Promise<Taken | undefined>;
   /** The partner's own question: what it hears instead of asking, or the question as its card asks it, with what is new since last time, and its read; undefined: it wasn't read. */
-  partner(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
+  /** `asked`: their words of this turn say to ask them about it (D1278); undefined: nobody could read whether they do. */
+  partner(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }, asked?: () => Promise<boolean | undefined>): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
   /** What went on without a question since the last report the person saw, in one line they can answer; undefined: nothing. */
   owed(taskId: string): string | undefined;
   /** Questions that were being read when Ducter stopped: their report was never kept, so nobody has them. heard: say so once the task has been told. */
   lost(): { taskId: string; text: string; heard: () => void }[];
   /** This question was read and is the person's: the stand-in needn't read it again. */
   read(d: Bodies["decision"]): boolean;
+  /** A read made beside this one that found its question to be the person's (D1278). */
+  noted(b: AskReadBody): void;
 }
 
 export interface AskDoorDeps extends AskWordsDeps {
@@ -85,7 +88,7 @@ export interface AskDoorDeps extends AskWordsDeps {
   /** The task is still at it: not ended, dropped, or stopped by the person. */
   live?: (taskId: string) => boolean;
   /** Ducter's own push or draft pull request for a task that can't (D780), read back. by: the person's words it is taken on, and whether they still hold (asked before every try). */
-  step: (taskId: string, step: "branch_push" | "pr_open", at: { dir: string; branch: string } | undefined, words: string, by: { quote?: string; still: () => boolean }) => Promise<{ ok: boolean; text: string; ref?: string }>;
+  step: (taskId: string, step: "branch_push" | "pr_open", q: Question, words: string, by: { quote?: string; still: () => boolean }) => Promise<{ ok: boolean; text: string; ref?: string }>;
   pr: (pr: string) => Promise<PrNow | undefined>;
   ready: (taskId: string, pr: string, head: string) => Promise<{ ok: boolean; message: string; ref?: string }>;
   readyJudge: () => ReadyJudge | undefined;
@@ -235,7 +238,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     const branch = q.branch ?? o.branchOf(taskId);
     const d: Bodies["decision"] = { decisionId: "-", taskId, question: q.text, goLabel: does || "Go", defaultOption: "hold", reversible: q.reversible, ...(body.look ? { look: { by: body.look.by, left: body.look.left } } : {}) };
     // The rest of a report's own kinds of question (a form, a payment, a sign-in, a device) are read by nobody.
-    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
+    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
     if (!plain || body.stop || body.media?.length || !plainShape({ ...d, look: undefined }) || o.asksFirst(taskId) || (q.step && !marked.length && o.covered(taskId, q.step))) return undefined;
     return read(end, marked.length ? { ...d, untrusted: { from: [...marked] as never } } : d, { persona: a.persona, report: body, ...(q.step ? { step: q.step } : {}), ...(branch ? { branch } : {}) });
   }
@@ -323,7 +326,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     if (steps.length && Date.now() > end) stop("no_answer");
     if (taskId && steps.length && going()) {
       taking(steps);
-      const got = await o.step(taskId, steps.includes("open_pr") ? "pr_open" : "branch_push", q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined, text, { ...(v.quote ? { quote: v.quote } : {}), still: going }).catch((err: Error) => ({ ok: false, text: err.message, ref: undefined }));
+      const got = await o.step(taskId, steps.includes("open_pr") ? "pr_open" : "branch_push", q, text, { ...(v.quote ? { quote: v.quote } : {}), still: going }).catch((err: Error) => ({ ok: false, text: err.message, ref: undefined }));
       if (!got.ok) stop("failed");
       else went1(steps, `${got.text} Don't push or open it yourself. `, got.ref);
     }
@@ -435,7 +438,8 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const still = left.some((q) => q.blocking || !blocking.length) ? left : [];
       return said.length || new_ ? { said: said.join("\n"), left: still } : undefined;
     },
-    async partner(a) {
+    noted: theirsNow,
+    async partner(a, first) {
       const d: Bodies["decision"] = { decisionId: "-", question: a.question, goLabel: a.goLabel, defaultOption: "hold", reversible: a.reversible === true, ...(a.goal ? { goal: a.goal } : {}) };
       if (!o.on() || o.asksFirst() || !plainShape(d)) return undefined;
       const end = until();
@@ -443,6 +447,12 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const failed = (err: Error) => void console.warn(`[asks] ${err.message}`);
       const s = await read(end, d, { persona: a.persona, turn: a.turn }).then((r) => settle(end, asked, r, () => {})).catch(failed);
       if (!s?.v) return undefined;
+      // D1278: said to ask about it, so nothing else they said is taken for the go. Last, and only for what would go
+      // on without them: a no of theirs, a card that waits already and any hold stand as they were read.
+      const goes = s.v.would === "go" || s.v.would === "own" || (s.v.would === "answer" && !s.v.no);
+      // Not knowing whether they said so is no no: that is asked too.
+      const theySaid = goes && !s.did && first ? await first() : false;
+      if (theySaid !== false) (s.v = { ...s.v, would: "ask", why: theySaid ? "held" : "unread" }), delete s.said;
       const r = close(asked, s);
       return r.left ? { question: r.left.text, ...(asked.q.askRead ? { askRead: asked.q.askRead } : {}) } : { said: r.said! };
     },

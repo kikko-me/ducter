@@ -361,6 +361,9 @@ export interface RenderCtx {
   taskSource?(taskId: string): { kind: string; where?: string; label: string; title: string; whenDone?: string; wrote?: string[] } | undefined;
   /** D373: the task the conversation was on just before this user message (seq), if recent. */
   follows?(seq: number): Follows | undefined;
+  /** D1266: the questions waiting for them when this message (seq) came. */
+  /** `yours`: the partner put it up, not Ducter's own code (a Keep, a loop, a routine). */
+  openQuestions?(seq: number): { question: string; taskId?: string; yours?: true }[];
   /** D401: the rules Ducter kept from this user message by itself (who does which work), still kept. */
   kept?(seq: number): { text: string; harness: string; never?: boolean; kinds?: string[] }[];
   /** D499: a task's questions still open on their cards (id and words). */
@@ -432,6 +435,19 @@ export function followsLine(f: Follows): string {
   if (state === "still working" || state === "waiting for the user") return `${head}${say})`;
   return `${head}. More of that work goes there with task_send, even done; anything else, even in the same repo, or a new one asked for: task_open${say})`;
 }
+
+/** D1266: more than one question was waiting for them: which one the words answer is in the words, or nowhere. Most words answer none. */
+export function questionsLine(all: readonly { question: string; taskId?: string }[], inHand?: string): string {
+  // The newest are last in the Log; the subject in hand goes first. Bounded: old offers left alone pile up.
+  const newest = [...all].reverse();
+  const qs = [...newest.filter((q) => q.taskId && q.taskId === inHand), ...newest.filter((q) => !q.taskId || q.taskId !== inHand)].slice(0, QUESTIONS_SHOWN);
+  const more = all.length - qs.length;
+  return `  (${all.length} questions were waiting for them: ${qs.map((q) => `"${clip(q.question, 120)}"${q.taskId ? ` (task ${q.taskId})` : ""}`).join("; ")}${more ? `; and ${more} more, older` : ""}. Read their words for which of these they answer. None (news, thanks, something new): answer just those words, and don't bring these up. One by name, or all in so many words: act on that. A bare "yes" or "do that" says neither which nor all: ask which, in one short line, and call nothing that answers or sends, for any of them)`;
+}
+const QUESTIONS_SHOWN = 6;
+/** One offer of the partner's left alone may stand before the window begins: unseen, it said "nothing needs you" over it (research/344). A task's question is in the live lines. */
+const offerLine = (q: { question: string }): string =>
+  `  (one offer of yours still stands: "${clip(q.question, 120)}". Words that take it up or turn it down answer it. Any others: answer just those words, don't bring it up, and never say that nothing needs them)`;
 
 /** D236: who said the message a reply answers, and what it was, as the head of the user's line. */
 function replyHead(r: ReplyRef, short: boolean): string {
@@ -695,7 +711,10 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       const external = b.externalQuote ? `\n\n${externalQuoteBlock(b.externalQuote, ctx)}` : "";
       if (b.reply) return [`[user, ${replyHead(b.reply, false)}] ${b.text}${pics}`, ...replyAbout(b.reply, ctx)].join("\n") + quoted;
       // D373: what the conversation was on just before, so a follow-up carries that task on.
-      const f = e.seq > 0 ? ctx.follows?.(e.seq) : undefined;
+      // D1266: with several questions waiting, which one bare words answer is not known, and never the newest by default.
+      const waiting = e.seq > 0 ? (ctx.openQuestions?.(e.seq) ?? []) : [];
+      const before = e.seq > 0 ? ctx.follows?.(e.seq) : undefined;
+      const f = waiting.length > 1 && waiting.some((q) => q.taskId === before?.taskId) ? undefined : before;
       // D401: what Ducter kept from these words as the user's rule, by itself.
       const kept = e.seq > 0 ? (ctx.kept?.(e.seq) ?? []) : [];
       // D426: the lines a recent many-things message asked for, so "第二个改一下" lands on its task.
@@ -706,7 +725,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
       const said = quoted && !b.text.trim() ? "(no words: only the quotes below)" : b.text;
       // D1022: the first words in a while in a chat app's DM, read as for this partner (or an Auto it keeps).
       const rt = b.routed ? `\n${routedLine(b.routed, ctx)}` : "";
-      return `${b.thread ? `${threadBlock(b.thread)}\n` : ""}[user] ${said}${pics}${rt}${external}${quoted}${kept.length ? `\n${keptLine(kept)}` : ""}${tb.length ? `\n${takenBackLine(tb)}` : ""}${al}${f ? `\n${followsLine(f)}` : ""}`;
+      return `${b.thread ? `${threadBlock(b.thread)}\n` : ""}[user] ${said}${pics}${rt}${external}${quoted}${kept.length ? `\n${keptLine(kept)}` : ""}${tb.length ? `\n${takenBackLine(tb)}` : ""}${al}${f ? `\n${followsLine(f)}` : ""}${waiting.length > 1 ? `\n${questionsLine(waiting, before?.taskId)}` : waiting[0]?.yours && !waiting[0].taskId ? `\n${offerLine(waiting[0])}` : ""}`;
     }
     case "report": {
       const r = e.body as Bodies["report"];
@@ -983,7 +1002,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         ].join("\n");
       return [
         `[a task stopped short, and telling it so changed nothing: look into it] ${name}. What a quick reading says comes next, and whose step it is (it may be wrong; the task's record counts more):`,
-        ...b.steps.map((s) => `- ${whose[s.who]}: ${s.what}${s.pr ? ` (${s.pr})` : ""}`),
+        ...(b.steps.length ? b.steps.map((s) => `- ${whose[s.who]}: ${s.what}${s.pr ? ` (${s.pr})` : ""}`) : ["- nothing seems left; it didn't say done, nor what it waits for, when it was asked"]),
         `Look at the task (task_read) and the thing itself. If you or a task can take the step within what is already allowed, do it or tell that task exactly what to do. Only what the user alone can do is asked, once, with its link and what goes on after; not if a card already asks it or they answered it. If nothing is left to do, say nothing at all. Never ask whether to stop it.`,
       ].join("\n");
     }
@@ -1189,6 +1208,14 @@ export function renderAside(events: LogEvent[], at: (seq: number) => LogEvent | 
   }
   if (!lines.length) return back.join("\n");
   return `${back.length ? `${back.join("\n")}\n\n` : ""}[said straight to a task] While you weren't asked, the user spoke with the task that does the work and it answered them here, on their screen. For you to know: don't answer these, pass them on or say them again.\n${lines.join("\n")}`;
+}
+
+/** D1212: a line without what the person can still have forgotten (core's forget.ts): what was read of their agents' records. */
+export function lasting(e: LogEvent): LogEvent {
+  const b = e.body as Bodies["ai_msg"];
+  if (e.kind !== "ai_msg" || !b.first) return e;
+  const { looked, look } = b.first;
+  return { ...e, body: { ...b, text: looked || look ? "" : b.text, first: { starts: [], ...(look ? { look } : {}) } } } as LogEvent;
 }
 
 /**

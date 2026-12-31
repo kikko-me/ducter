@@ -32,6 +32,7 @@ import {
 } from "@ducter/protocol";
 import { fill, initialsIn, nearIn, words, type LangTag } from "@ducter/protocol";
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
+import { source } from "./kept.ts";
 import { neverStarted } from "./registry.ts";
 
 // ---------- marks ----------
@@ -60,6 +61,7 @@ export function createMarks(opts: { dataDir: string; now?: () => number }): Mark
   const file = join(opts.dataDir, "marks.json");
   const now = opts.now ?? Date.now;
   let all: Record<string, Record<string, PastMark>> = {};
+  const moved = source("the person's marks");
   try {
     if (existsSync(file)) {
       const j = JSON.parse(readFileSync(file, "utf8")) as { personas?: Record<string, Record<string, PastMark>> };
@@ -76,6 +78,7 @@ export function createMarks(opts: { dataDir: string; now?: () => number }): Mark
   };
   return {
     get: (persona, taskId) => {
+      moved.read(taskId);
       const m = all[persona]?.[taskId];
       return m ? structuredClone(m) : undefined;
     },
@@ -116,6 +119,7 @@ export function createMarks(opts: { dataDir: string; now?: () => number }): Mark
       all[persona] ??= {};
       if (empty) delete all[persona]![taskId];
       else all[persona]![taskId] = m;
+      moved.changed(taskId);
       save();
       return empty ? undefined : structuredClone(m);
     },
@@ -359,7 +363,7 @@ export interface PastDeps {
 
 export interface Past {
   /** Reads the Log a part at a time, so the first look at past tasks doesn't hold the home for seconds. Returns its stop. */
-  warm(part?: number, gapMs?: number): () => void;
+  warm(part?: number, gapMs?: number, ms?: number): () => void;
   query(persona: string, q: PastQuery): { items: PastItem[]; total: number; facets: PastFacets; suggestions: string[]; range?: { since: string; before: string; words: string }; scores?: number[] };
   item(taskId: string): PastItem | undefined;
   /** D285: what a new task opened from this one carries, put after the person's words. */
@@ -513,6 +517,7 @@ export function createPast(d: PastDeps): Past {
     const out: [PastField, string][] = [];
     const called = it.mark?.name ?? c.name; // D1226: found by what the lists called it
     if (called) out.push(["name", called.toLowerCase()]);
+    for (const w of c.was ?? []) out.push(["name", w.toLowerCase()]); // D1259
     out.push(["title", (it.original ?? (it.mark?.name ? "" : it.title)).toLowerCase() || (c.original ?? c.title).toLowerCase()]);
     if (it.mark?.tags?.length) out.push(["tag", it.mark.tags.join("\n").toLowerCase()]);
     if (it.branch || it.integrated?.ref) out.push(["branch", `${it.branch ?? ""} ${it.integrated?.ref ?? ""}`.toLowerCase()]);
@@ -555,10 +560,14 @@ export function createPast(d: PastDeps): Past {
   };
 
   return {
-    warm(part = 1000, gapMs = 50) {
+    // D1273: a part is about `ms` long, not a number of rows: on a slow disk 1,000 of them held Ducter for 42 s.
+    warm(part = 10, gapMs = 50, ms = 25) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const go = () => {
-        timer = readPart(part) ? undefined : setTimeout(go, gapMs);
+        const t = performance.now();
+        let all = readPart(part);
+        while (!all && performance.now() - t < ms) all = readPart(part);
+        timer = all ? undefined : setTimeout(go, Math.min(2_000, Math.max(gapMs, 3 * (performance.now() - t))));
         timer?.unref?.();
       };
       go();

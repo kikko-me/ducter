@@ -36,8 +36,6 @@ const (
 	historyLimit = 2000
 	// outputLines of a step's output show before "n more lines".
 	outputLines = 12
-	// escWindow is how long a first Esc waits for the second (D210).
-	escWindow = 3 * time.Second
 	// groupMax is how many of an opened run's steps show before "n more
 	// steps" (D271: it grows in place, never a scroller of its own).
 	groupMax = 60
@@ -164,6 +162,7 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 			if !briefIsTitle(task, p) {
 				a.promptCard(c, task, p, label)
 			}
+			a.placedLine(c, task)
 			a.recalledLine(c, task)
 		case "partner":
 			// D677: what Ducter told it, one line in the person's words; what it read opens under it.
@@ -346,6 +345,50 @@ func (a *App) promptCard(c *ui.Context, task *store.Task, b *Block, label string
 			})
 		}
 	})
+}
+
+// placedLine is the folder Ducter took from their words, under those words, with
+// one tap to another while the task is open; before that, that it is being
+// looked for (D1266). Nothing for a folder they picked, or for none.
+func (a *App) placedLine(c *ui.Context, task *store.Task) {
+	t := a.T
+	card := task.Card
+	if card == nil || !(card.PlaceBy == "words" || card.PlaceGone != "" || card.Placing && card.Attention == protocol.Queued) {
+		return
+	}
+	switch card.Attention {
+	case protocol.Queued, protocol.Working, protocol.NeedsYou, protocol.Blocked:
+	default:
+		return
+	}
+	ui.Row(c.Key("placed:"+task.ID)).FillWidth().Gap(t.S2).Padding(0, t.S4).MinHeight(28).Wrap().AlignItems(ui.Center).Children(func() {
+		line := a.L.T("task.placing")
+		if card.PlaceGone != "" {
+			line = a.L.T("task.placed.gone", card.PlaceGone)
+		} else if card.PlaceBy == "words" {
+			line = a.L.T("task.placed", placedName(card))
+			if a.manyComputers() {
+				line = a.L.T("task.placed.on", placedName(card), a.computerName(card.Place.Device))
+			}
+		}
+		uiText(c, line).FontSize(t.SM).TextColor(t.InkMuted).Shrink(1).MinWidth(0)
+		if a.quietLink(c, "placed-change:"+task.ID, a.L.T("task.placed.change"), spoken(a.L, a.L.T("task.placed.change"), a.L.T("cant.pick.title"))) {
+			a.openFolderFor(task.ID, card.Place.Device)
+		}
+	})
+}
+
+func placedName(card *protocol.TaskCard) string {
+	return firstNonEmpty(lastPath(placePath(card.Place)), card.Project) // the folder's own name, as the head says it
+}
+
+// leftIn is the folder a task that has begun would leave its work in when it
+// starts over in another (D1266); "" for one that hasn't.
+func leftIn(task *store.Task) string {
+	if c := task.Card; c != nil && c.PlaceBy != "" && c.Attention != protocol.Queued {
+		return placedName(c)
+	}
+	return ""
 }
 
 // recalledLine is D617's quiet line under the brief: what memory brought into
@@ -954,40 +997,7 @@ func (a *App) shimmerText(c *ui.Context, text string, size float32, col ui.Color
 	return tx
 }
 
-// ---------- Esc, the foot ----------
-
-// escArmed reports whether a first Esc is waiting for the second on this task.
-func (a *App) escArmed(c *ui.Context, id string) bool {
-	if a.escTask != id || a.escAt.IsZero() {
-		return false
-	}
-	left := escWindow - a.Now().Sub(a.escAt)
-	if left <= 0 {
-		a.escAt, a.escTask = time.Time{}, ""
-		return false
-	}
-	c.After(left)
-	return true
-}
-
-// taskEsc is Esc on an opened task: while it works, the first asks and the
-// second pauses it (D210); otherwise false, and Esc goes up a level.
-func (a *App) taskEsc(c *ui.Context) bool {
-	if a.Route != RouteTask {
-		return false
-	}
-	task := a.S.Task(a.TaskID)
-	if task == nil || task.Attention() != protocol.Working {
-		return false
-	}
-	if a.escArmed(c, task.ID) {
-		a.escAt, a.escTask = time.Time{}, ""
-		a.TaskAction(task.ID, "interrupt")
-		return true
-	}
-	a.escAt, a.escTask = a.Now(), task.ID
-	return true
-}
+// ---------- the foot ----------
 
 // taskFoot is what only the moment over the composer says (D268): a first
 // Esc waiting for the second, or that it is over to the user. Where it is at
@@ -1004,21 +1014,6 @@ func (a *App) taskFoot(c *ui.Context, task *store.Task, blocks []Block) {
 			})
 		})
 		return
-	}
-	if task.Attention() == protocol.Working && a.escArmed(c, task.ID) {
-		a.aboveComposer(c, func() {
-			ui.Row(c.Key("foot")).Gap(t.S2).MinHeight(t.ControlSM).Padding(0, t.S3).AlignItems(ui.Center).MinWidth(0).Role(ui.RoleStatus).Children(func() {
-				uiText(c, a.L.T("foot.esc")).FontSize(t.SM).TextColor(t.InkMuted).MinWidth(0).Shrink(1)
-				ui.Spacer(c)
-				if a.button(c, a.L.T("foot.keep"), btnText, t.ControlSM, t.Bg) {
-					a.escAt, a.escTask = time.Time{}, ""
-				}
-				if a.button(c, a.L.T("task.action.pause"), btnSecondary, t.ControlSM, t.Bg) {
-					a.escAt, a.escTask = time.Time{}, ""
-					a.TaskAction(task.ID, "interrupt")
-				}
-			})
-		})
 	}
 }
 

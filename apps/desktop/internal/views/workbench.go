@@ -50,12 +50,8 @@ type benchTask struct {
 	// D1159: why the changes couldn't be read, and its ways on.
 	changesErr string
 	changesWhy *protocol.Refusal
-	sel        string
-	diff       map[string]*editor.DiffState
-	diffErr    map[string]string
-	// rows (D1160): each open diff's lines with both numbers; linePick: its numbers are being pressed.
-	rows     map[string][]protocol.PatchLine
-	linePick bool
+	// page (D1285): the changes as one scroll (changespage.go).
+	page     changesPage
 	revert   string
 	dirs     map[string]*protocol.WbAnswer
 	expanded map[string]bool
@@ -101,7 +97,7 @@ func (a *App) benchOf(id string) *benchTask {
 	}
 	b := a.bench.tasks[id]
 	if b == nil {
-		b = &benchTask{diff: map[string]*editor.DiffState{}, diffErr: map[string]string{}, rows: map[string][]protocol.PatchLine{}, dirs: map[string]*protocol.WbAnswer{}, expanded: map[string]bool{"": true}}
+		b = &benchTask{page: newChangesPage(), dirs: map[string]*protocol.WbAnswer{}, expanded: map[string]bool{"": true}}
 		a.bench.tasks[id] = b
 	}
 	return b
@@ -259,10 +255,14 @@ func (a *App) benchLoad(task *store.Task) {
 	if !benchHasFiles(task) {
 		return
 	}
-	a.wbAsk(id, protocol.WbRequest{Op: "changes"}, func(ans *protocol.WbAnswer, _, refusal string) {
+	if s := &b.page.seen; s.visit == "" {
+		b.page.newVisit()
+	}
+	a.wbAsk(id, protocol.WbRequest{Op: "changes", Visit: b.page.seen.visit}, func(ans *protocol.WbAnswer, _, refusal string) {
 		b.changesErr, b.changesWhy = refusal, a.bench.why
 		if ans != nil {
 			b.changes = ans
+			b.page.readChanges(ans)
 		}
 	})
 	for p := range b.expanded {
@@ -276,30 +276,6 @@ func (a *App) benchDir(id, path string) {
 		if ans != nil {
 			b.dirs[path] = ans
 		}
-	})
-}
-
-func (a *App) benchDiff(id, path string) {
-	b := a.benchOf(id)
-	a.wbAsk(id, protocol.WbRequest{Op: "diff", Path: path}, func(ans *protocol.WbAnswer, code, refusal string) {
-		if ans == nil {
-			b.diffErr[path] = refusal
-			return
-		}
-		delete(b.diffErr, path)
-		if ans.Binary || ans.Patch == "" {
-			b.diff[path] = nil
-			return
-		}
-		fps, err := editor.ParsePatch(ans.Patch)
-		if err != nil || len(fps) == 0 {
-			b.diff[path] = nil
-			return
-		}
-		d := &editor.DiffState{Layout: editor.DiffUnified, FitContent: true, NoScrollbars: true}
-		d.SetPatch(fps[0])
-		b.rows[path] = protocol.PatchLines(ans.Patch)
-		b.diff[path] = d
 	})
 }
 
@@ -474,7 +450,14 @@ func (a *App) workbench(c *ui.Context, task *store.Task, width float32) {
 			a.listPage(c, task)
 			return
 		}
-		ui.Scroll(c.Key("bench-page:" + a.bench.tab)).Grow(1).MinHeight(0).Children(func() {
+		page := ui.Scroll(c.Key("bench-page:" + a.bench.tab)).Grow(1).MinHeight(0)
+		if a.bench.tab == "changes" {
+			page.TrackScroll(&b.page.scroll)
+			x, y, over := page.PointerPosition()
+			a.changesPoint(&b.page, x, y, over)
+			b.page.view = page.Bounds()
+		}
+		page.Children(func() {
 			ui.Column(c).Padding(t.S4).Gap(t.S3).Children(func() {
 				switch a.bench.tab {
 				case "changes":
@@ -528,148 +511,6 @@ func (a *App) benchBack(c *ui.Context, label string) bool {
 		uiText(c, label).FontSize(t.SM).FontWeight(700).TextColor(t.InkSoft)
 	})
 	return r.Clicked()
-}
-
-func (a *App) benchChanges(c *ui.Context, task *store.Task, b *benchTask) {
-	t := a.T
-	ch := b.changes
-	if ch == nil {
-		if b.changesErr != "" { // D1159: why, with its ways on
-			a.benchNote(c, b.changesErr)
-			ui.Column(c.Key("changes-why")).Padding(t.S2, t.S4).Children(func() { a.ways(c, "changes", task.ID, b.changesWhy) })
-			return
-		}
-		a.benchNote(c, a.L.T("task.loading"))
-		return
-	}
-	if b.sel != "" {
-		a.benchDiffView(c, task, b)
-		return
-	}
-	if len(ch.Files) == 0 {
-		a.benchNote(c, a.L.T("wb.changes.none"))
-		return
-	}
-	adds, dels := 0, 0
-	for _, f := range ch.Files {
-		adds += f.Adds
-		dels += f.Dels
-	}
-	ui.Row(c.Key("sum")).Gap(t.S2).AlignItems(ui.Center).Children(func() {
-		uiText(c, a.L.T("wb.changes.files", len(ch.Files)+ch.More)).FontSize(t.SM).FontWeight(700).TextColor(t.Ink)
-		a.benchCounts(c, adds, dels, false)
-		ui.Spacer(c)
-		base := a.L.T("wb.changes.folder")
-		if ch.Kind == "repo" && ch.Base != "" {
-			base = a.L.T("wb.changes.base", ch.Base)
-		}
-		uiText(c, base).FontSize(t.XS).TextColor(t.InkMuted)
-	})
-	ui.Column(c.Key("files")).Radius(t.RadiusLG).Background(t.Surface).Shadow(0, t.Raised.Y, t.Raised.Blur, 0, t.Raised.Color).Clip().
-		Dividers(1, t.LineSoft).Children(func() {
-		for _, f := range ch.Files {
-			f := f
-			row := ui.Row(c.Key("chg:"+f.Path)).Gap(t.S3).Padding(t.S3, t.S4).AlignItems(ui.Center).Cursor(ui.CursorPointer).
-				Role(ui.RoleButton).Label(f.Path).Focusable()
-			a.rowHover(c, row, groundNeutral().in(t.S3, t.S4), false)
-			row.Children(func() {
-				ink := t.Working.Ink
-				switch f.Status {
-				case "added":
-					ink = t.Done.Ink
-				case "deleted":
-					ink = t.Failed.Ink
-				}
-				ui.Box(c).Size(6, 6).Radius(3).Background(ink).Shrink(0)
-				uiText(c, f.Path).Font(t.Mono).FontSize(t.MonoSM).TextColor(t.Ink).Grow(1).MinWidth(0).SingleLine()
-				switch f.Status {
-				case "added":
-					uiText(c, a.L.T("wb.status.added")).FontSize(t.XS).TextColor(t.InkMuted)
-				case "deleted":
-					uiText(c, a.L.T("wb.status.deleted")).FontSize(t.XS).TextColor(t.InkMuted)
-				}
-				a.benchCounts(c, f.Adds, f.Dels, f.Binary)
-			})
-			if row.Clicked() {
-				b.sel = f.Path
-				a.benchDiff(task.ID, f.Path)
-			}
-		}
-	})
-	if ch.More > 0 {
-		a.benchNote(c, a.L.T("wb.changes.more", ch.More))
-	}
-}
-
-func (a *App) benchDiffView(c *ui.Context, task *store.Task, b *benchTask) {
-	t := a.T
-	path := b.sel
-	var change *protocol.WbChange
-	for i := range b.changes.Files {
-		if b.changes.Files[i].Path == path {
-			change = &b.changes.Files[i]
-		}
-	}
-	if a.benchBack(c, a.L.T("wb.changes.back")) {
-		b.sel, b.revert = "", ""
-		return
-	}
-	ui.Row(c.Key("dhead")).Gap(t.S2).AlignItems(ui.Center).Children(func() {
-		uiText(c, path).Font(t.Mono).FontSize(t.MD).FontWeight(800).TextColor(t.Ink).Grow(1).MinWidth(0).SingleLine()
-		if change != nil {
-			a.benchCounts(c, change.Adds, change.Dels, change.Binary)
-		}
-	})
-	ui.Row(c.Key("dacts")).Gap(t.S2).Children(func() {
-		if change == nil || change.Status != "deleted" {
-			if a.button(c, a.L.T("wb.open.file"), btnText, t.ControlSM, t.BgDeep) {
-				a.bench.tab = "files"
-				a.benchOpenFile(task.ID, path)
-			}
-		}
-		if change != nil && task.Attention() != protocol.Working && b.revert != path {
-			if a.button(c, a.L.T("wb.revert"), btnSecondary, t.ControlSM, t.BgDeep) {
-				b.revert = path
-			}
-		}
-	})
-	if b.revert == path {
-		ui.Column(c.Key("confirm")).Gap(t.S2).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.Surface).Children(func() {
-			uiText(c, a.L.T("wb.revert.ask", path)).FontSize(t.SM).TextColor(t.Ink)
-			ui.Row(c).Gap(t.S2).Children(func() {
-				ui.Spacer(c)
-				if a.button(c, a.L.T("wb.revert.go"), btnPrimary, t.ControlSM, t.Surface) {
-					b.revert = ""
-					id := task.ID
-					a.wbAsk(id, protocol.WbRequest{Op: "revert", Path: path}, func(ans *protocol.WbAnswer, code, refusal string) {
-						if ans == nil {
-							a.benchToast(refusal)
-							return
-						}
-						a.benchToast(a.L.T("wb.revert.done", path))
-						b.sel = ""
-						a.benchLoad(a.S.Task(id))
-					})
-				}
-				if a.button(c, a.L.T("wb.cancel"), btnText, t.ControlSM, t.Surface) {
-					b.revert = ""
-				}
-			})
-		})
-	}
-	if e := b.diffErr[path]; e != "" {
-		a.benchNote(c, e)
-		return
-	}
-	d, ok := b.diff[path]
-	switch {
-	case !ok:
-		a.benchNote(c, a.L.T("task.loading"))
-	case d == nil:
-		a.benchNote(c, a.L.T("wb.diff.same"))
-	default:
-		a.benchDiffLines(c, task, b, path, d)
-	}
 }
 
 func (a *App) benchFiles(c *ui.Context, task *store.Task, b *benchTask) {

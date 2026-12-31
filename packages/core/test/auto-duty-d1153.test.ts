@@ -61,5 +61,5 @@ test("a follower the person paused waits for them to resume it: it never asks as
   const now = Date.parse("2026-12-25T12:00:00Z");
   const card = { taskId: "t", title: "跟进 #12", attention: "blocked", residency: "parked", openedAt: "2026-12-20T00:00:00Z", updatedAt: "2026-12-20T00:00:00Z", place: { kind: "none" }, rounds: { everyMs: 900_000, paused: true } };
   expect(truthOf({ now, card: card as never }).state).toBe("waiting");
-  expect(truthOf({ now, card: { ...card, rounds: undefined } as never }).state).toBe("needs_you");
+  expect(truthOf({ now, card: { ...card, rounds: undefined } as never }).state).toBe("stopped"); // D1286: it said nothing, so it asks nothing either
 });

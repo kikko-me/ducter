@@ -28,6 +28,8 @@ const (
 	// foldFrom is from how many a fold folds: one or two quiet waits or
 	// seen results stay in sight (a fold of one hides more than it saves).
 	foldFrom = 3
+	// longInSight: of those that have waited for two days or more, so many stand in sight.
+	longInSight = 3
 	// cardGap is the room between cards.
 	cardGap = 12
 )
@@ -49,17 +51,6 @@ func moodOf(n [4]int) theme.Presence {
 	return theme.Idle
 }
 
-// nextAt is when a wait comes back on its own: its next look, or its time.
-func nextAt(w *protocol.Waiter) time.Time {
-	if w == nil {
-		return time.Time{}
-	}
-	if w.Check != nil || w.Event != nil {
-		return store.ParseTime(w.NextLookAt)
-	}
-	return store.ParseTime(w.At)
-}
-
 // waitsAhead is when the soonest of the board's waits comes back, and how
 // many of them have gone quiet.
 func (a *App) waitsAhead(b store.Board, lens string) (first time.Time, quiet int) {
@@ -77,11 +68,11 @@ func (a *App) waitsAhead(b store.Board, lens string) (first time.Time, quiet int
 			quiet++
 			continue
 		}
-		soonest(nextAt(a.S.WaiterFor(task.ID)))
+		soonest(a.comesOf(a.S.WaiterFor(task.ID)))
 	}
 	if loose(lens) {
 		for _, w := range a.looseWaiters() {
-			soonest(nextAt(w))
+			soonest(a.comesOf(w))
 		}
 	}
 	return
@@ -150,13 +141,16 @@ var sayMarks = map[string]struct{ colon, comma, semi, stop, gap string }{
 // fact, never a failure called a stop (D661). The full sentence (headSay) stays the menu bar's.
 func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 	p := i18n.Pick(a.L, sayMarks)
-	working, waiting, going := a.waySplit(b, lens)
+	working, waiting, going, still := a.waySplit(b, lens)
 	var parts []string
 	if working > 0 {
 		parts = append(parts, a.L.T("onhand.say.working", working))
 	}
 	if waiting > 0 {
 		parts = append(parts, a.L.T("onhand.say.waiting", waiting))
+	}
+	if still > 0 {
+		parts = append(parts, a.L.T("onhand.say.stopped", still))
 	}
 	if going > 0 {
 		parts = append(parts, a.L.T("onhand.say.going", going))
@@ -167,19 +161,14 @@ func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 	}
 	var stopped, failed int
 	if a.S.OnHand != nil && a.S.OnHand.Truth != nil {
-		th := a.S.OnHand.Truth
-		for _, it := range th.NeedsYou {
-			if it.Needs == "stopped" && browserHeldOn(a.S.Task(it.TaskID)) == "" && a.truthInLens(it, lens) { // held for a browser, it waits: never called a stop
-				stopped++
-			}
+		// D1286: whatever needs the person has something in it to answer or do, a stop too.
+		if n[0] > 0 {
+			return way + a.needsWords(n[0])
 		}
-		for _, it := range th.Failed {
+		for _, it := range a.S.OnHand.Truth.Failed {
 			if a.truthInLens(it, lens) {
 				failed++
 			}
-		}
-		if n[0] > stopped {
-			return way + a.needsWords(n[0])
 		}
 	} else {
 		sp := a.splitOf(b)
@@ -202,6 +191,9 @@ func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 			return a.tp("onhand.line.one", a.soon(at))
 		case !at.IsZero():
 			return a.tp("onhand.line.first", a.soon(at))
+		}
+		if quiet < n[2] {
+			return a.L.T("onhand.line.waiting")
 		}
 		return a.L.T("onhand.line.quiet")
 	case n[3] > 0:
@@ -250,6 +242,13 @@ func (a *App) lookWords(stopped, failed int) string {
 // what is on it stopped or didn't work out.
 func (a *App) taskCards(c *ui.Context, tasks []*store.Task) { a.rowSheet(c, nil, tasks) }
 
+// causeCards is that sheet under the line that says what they all wait for (D1280).
+func (a *App) causeCards(c *ui.Context, g causeGroup) {
+	a.oh.cause = g.cause.Key
+	defer func() { a.oh.cause = "" }()
+	a.rowSheet(c, nil, g.tasks)
+}
+
 // rowSheet is that sheet, led by what waits for the person and belongs to no task.
 func (a *App) rowSheet(c *ui.Context, asks []looseAsk, tasks []*store.Task) {
 	if len(asks)+len(tasks) == 0 {
@@ -271,7 +270,7 @@ func (a *App) rowSheet(c *ui.Context, asks []looseAsk, tasks []*store.Task) {
 		if _, _, mending := mendingOf(x); mending {
 			continue // D473: at work, not the person's
 		}
-		if a.stoppedWait(x) || x.Attention() == protocol.Failed || x.Attention() == protocol.NeedsYou {
+		if a.stopIsYours(x) || x.Attention() == protocol.Failed || x.Attention() == protocol.NeedsYou {
 			ledge = t.NeedsYou.Ledge
 		}
 	}
@@ -294,7 +293,7 @@ func (a *App) rowSheet(c *ui.Context, asks []looseAsk, tasks []*store.Task) {
 // taskCard is one task as a row of its sheet (D467, D1152): the mark, the title and one time; then
 // one sentence with its facts at the end, or the facts on a line under it when they don't fit.
 // What it says is rowSays'; here it is only drawn. What the person can do stands on the sentence's
-// line, ending on the time's edge: a stop's, a failure's and a quiet wait's always, the rest under
+// line, ending on the time's edge: a stop's that is theirs (D1286), a failure's and a quiet wait's always, the rest under
 // the pointer (D508: never over the time).
 func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	t := a.T
@@ -352,6 +351,7 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 	}
 	acted := false
 	do, labels := a.rowDo(c, task, s.mark, &acted)
+	rests := s.mark == signStopped && a.stoppedWait(task) && !a.stopIsYours(task) // D1286: nobody has to answer it: its ways on come with the pointer
 	reveal := finishedOf(task) != nil || att == protocol.Working && auto == nil
 	words := keepWords(autospace(s.sentence))
 	// The facts stand at the sentence's end where both fit on its line, else on one line under it.
@@ -390,6 +390,8 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 		acts := ui.Row(c.Key("acts")).Gap(t.S1).AlignItems(ui.Center).Justify(ui.End).Shrink(0)
 		if do == nil {
 			acts.Width(hoverW).Height(prChipH)
+		} else if rests {
+			acts.Height(prChipH) // no taller than a row that waits
 		}
 		acts.Children(func() {
 			if reveal {
@@ -402,7 +404,9 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 					}
 				})
 			}
-			if do != nil {
+			if rests {
+				a.revealSlot(c, "rests", hover, do)
+			} else if do != nil {
 				do()
 			}
 		})
@@ -422,6 +426,10 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 				}
 				ui.Spacer(c)
 				when, ink := s.time, t.InkMuted
+				weight := 400
+				if s.long { // D1280: two days or more: it stands out
+					ink, weight = t.InkSoft, 600
+				}
 				if s.mark == signNeeds {
 					ink = t.NeedsYou.Ink
 				}
@@ -432,7 +440,7 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 					acts()
 				}
 				if when != "" {
-					uiText(c.Key("when"), when).FontSize(t.XS).TextColor(ink).FontFeatures("tnum").SingleLine().Shrink(0)
+					uiText(c.Key("when"), when).FontSize(t.XS).FontWeight(weight).TextColor(ink).FontFeatures("tnum").SingleLine().Shrink(0)
 				}
 			})
 			if bare {

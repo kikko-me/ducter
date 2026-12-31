@@ -44,8 +44,6 @@ type MoveHands struct {
 	// NewHere: no Ducter was ever on this Mac. Away: its folder is one that may not run now. StandIn:
 	// what answers on its port is no home, only the one that says where it stands.
 	NewHere, Away, StandIn func() bool
-	// Copies are the backup files in Ducter's folder, before there is a Ducter to say so.
-	Copies func() []move.Copy
 	// WithApp: what stands in for the moved Ducter here runs only while this app does (macOS keeps it from
 	// running in the background, or the app is still on its disk image).
 	WithApp bool
@@ -54,6 +52,8 @@ type MoveHands struct {
 const (
 	// moveLetGo is how long a release usually takes at most; past it the page says so.
 	moveLetGo = 15 * time.Second
+	// moveStill is how long nothing new may come before the page says so.
+	moveStill = 20 * time.Second
 	// moveFollow is how long the window tries to go along before it says what is missing.
 	moveFollow = 25 * time.Second
 	// moveQuiet is how long a silent port is only waited for.
@@ -62,9 +62,29 @@ const (
 	moveBack = 30 * time.Second
 )
 
+// stillness is how far something had come when it last moved, and when that was.
+type stillness struct {
+	of string
+	n  int64
+	at time.Time
+}
+
+// stands is whether nothing has moved for a while, which is said then: the place is off, or the network is.
+func (a *App) stands(c *ui.Context, s *stillness, of string, n int64) bool {
+	if s.at.IsZero() || s.of != of || s.n != n {
+		*s = stillness{of, n, a.Now()}
+	}
+	left := moveStill - a.Now().Sub(s.at)
+	if left > 0 {
+		c.After(left)
+	}
+	return left <= 0
+}
+
 // moveState is this window's side: what was typed, which page inside a page is open, and when a state
 // was first seen. Never a state of the move itself.
 type moveState struct {
+	stood  stillness
 	reread string  // the task whose coming back had the plan read again
 	subDir float32 // which way the page inside came: 1 deeper, -1 back
 	backAt time.Time
@@ -81,9 +101,8 @@ type moveState struct {
 	// moments, on this window's clock
 	last      string // the last page's own state, to see it change
 	since     time.Time
-	wantBack  bool // Move back was pressed before the window was over there
-	nowAsked  bool // Don't wait, pressed
-	copies    []move.Copy
+	wantBack  bool      // Move back was pressed before the window was over there
+	nowAsked  bool      // Don't wait, pressed
 	settling  time.Time // stayed: until the home answers again
 	followed  bool      // the window went along; the new one hasn't said it runs yet
 	followAt  time.Time
@@ -103,7 +122,7 @@ type moveState struct {
 	yes     bool
 	refused bool // the refusal was read
 	copying string
-	asOf    string // the moment the backup it starts from was made
+	from    fromState // back from a backup in a place (mv_backup.go)
 	pick    string
 	pass    string
 	release string
@@ -163,9 +182,6 @@ func (a *App) moveAway() bool {
 // movePage is the page a move has for the whole window, "" for none.
 func (a *App) movePage() string {
 	if a.setup.phase == setupChoose {
-		if a.mv.file {
-			return "new.copy"
-		}
 		return "new.choose"
 	}
 	m := &a.mv
@@ -182,6 +198,9 @@ func (a *App) movePage() string {
 	if !st.Known {
 		if m.chose == "bring" && a.setup.phase != setupFailed {
 			return "new.wait" // its Ducter is starting
+		}
+		if m.chose == "backup" && a.setup.phase != setupFailed {
+			return "new.from"
 		}
 		if m.copying != "" && a.setup.phase != setupFailed {
 			return "new.opening"
@@ -239,16 +258,20 @@ func (a *App) arrivePage(r *move.Arriving, broke *move.Broke) string {
 	switch r.At {
 	case "choose":
 		switch {
-		case r.Fresh || m.chose == "fresh":
-			return ""
 		case m.chose == "bring":
 			return "new.wait"
-		case m.chose == "copy":
-			return "new.opening"
-		case m.file && len(r.Copies) > 0:
+		case m.file && len(r.Copies) > 0 && !(broke != nil && broke.Place != nil):
 			return "new.copy"
+		case a.fromBroke(r, broke), m.from.on && m.chose != "fresh":
+			return "new.from"
+		case r.Fresh || m.chose == "fresh":
+			return ""
 		}
 		return "new.choose"
+	case "looking":
+		return "new.looking"
+	case "found":
+		return "new.found"
 	case "waiting":
 		switch why {
 		case "broke_off", "no_space", "damaged", "older", "failed":
@@ -308,11 +331,6 @@ func (a *App) MoveTick() {
 				}
 			}
 			m.code = ""
-		case "received":
-			m.asOf = ""
-			if r := st.View.Arriving; r.Copy {
-				m.asOf = r.AsOf
-			}
 		case "starting", "arrived":
 			// The empty Ducter that stood here is another one from now on: nothing of its screen or its
 			// place in the Log carries over.
@@ -320,9 +338,12 @@ func (a *App) MoveTick() {
 				m.forgot = true
 				a.forgetShown()
 			}
-			m.chose, m.file, m.yes, m.pass, m.release = "", false, false, "", ""
+			m.chose, m.file, m.yes, m.pass, m.release, m.from = "", false, false, "", "", fromState{}
 		case "waiting", "choose":
 			m.yes, m.refused, m.forgot = false, false, false
+			if at == "waiting" {
+				m.from = fromState{}
+			}
 		}
 	}
 	if l := st.View.Leaving; l != nil && l.At == "held" && m.address == "" {
@@ -334,9 +355,7 @@ func (a *App) MoveTick() {
 	if !m.settling.IsZero() && (a.Status == client.Connected || a.Now().Sub(m.settling) > moveBack) {
 		m.settling = time.Time{}
 	}
-	if m.chose == "copy" && m.told && !st.Sending {
-		m.chose = ""
-	}
+	a.fromTick(st)
 	if r := st.View.Arriving; r != nil && r.At == "choose" && home != nil {
 		// Picked on the first page, before there was a Ducter to tell.
 		switch {
@@ -348,9 +367,8 @@ func (a *App) MoveTick() {
 		case m.chose == "bring" && !m.told:
 			m.told = true
 			home.Do(move.Verb{Do: "wait", Address: a.moveAddress()})
-		case m.chose == "copy" && !m.told:
-			m.told = true
-			home.Do(move.Verb{Do: "copy", Name: m.copying, Passphrase: strings.TrimSpace(m.pass)})
+		case m.chose == "backup": // nothing to tell yet: it has its places now
+			m.chose = ""
 		}
 	}
 	if at == "waiting" && m.chose == "bring" {
@@ -511,6 +529,9 @@ func (a *App) moveEsc() bool {
 }
 
 func (a *App) moveUp() {
+	if a.mv.sub == "backup" && a.backupUp() {
+		return
+	}
 	a.mv.subDir = -1
 	if a.mv.sub == "address" {
 		a.mv.sub = "letter"
@@ -566,7 +587,7 @@ func (a *App) chooseFresh() {
 }
 
 func (a *App) chooseBring() {
-	a.mv.file, a.mv.yes, a.mv.copying = false, false, ""
+	a.mv.file, a.mv.yes, a.mv.copying, a.mv.from = false, false, "", fromState{}
 	if a.setup.phase == setupChoose {
 		// The Ducter that waits for the move needs no AI agent and no name: both come along.
 		a.mv.chose, a.mv.told, a.setup.bringing = "bring", false, true
@@ -576,21 +597,15 @@ func (a *App) chooseBring() {
 	a.moveDo(move.Verb{Do: "wait", Address: a.moveAddress()})
 }
 
-// chooseCopy opens a backup file. A new Mac's Ducter is started for it first: like a move that comes here,
-// it needs no AI agent and no name.
+// chooseCopy opens a backup file.
 func (a *App) chooseCopy(name, pass string) {
 	a.mv.copying, a.mv.refused = name, false
-	if a.setup.phase == setupChoose {
-		a.mv.chose, a.mv.told, a.setup.bringing = "copy", false, true
-		a.launch()
-		return
-	}
 	a.moveDo(move.Verb{Do: "copy", Name: name, Passphrase: pass})
 }
 
 func (a *App) chooseAgain() {
-	a.mv.file, a.mv.yes, a.setup.bringing = false, false, false
-	if a.mv.chose == "bring" {
+	a.mv.file, a.mv.yes, a.setup.bringing, a.mv.from = false, false, false, fromState{}
+	if a.mv.chose == "bring" || a.mv.chose == "backup" {
 		a.mv.chose = ""
 		if a.Backend != nil && !moveAt(a.moveHome()).Known {
 			a.setup.phase = setupChoose
@@ -641,7 +656,12 @@ func (a *App) moveKeys(c *ui.Context) bool {
 		case a.mv.dead:
 			a.mv.dead = false
 		case a.mv.file, a.mv.yes:
-			a.mv.file, a.mv.yes = false, false
+			a.mv.yes = false
+			if a.mv.file {
+				a.fileUp()
+			}
+		case a.movePage() == "new.from", a.movePage() == "new.found":
+			a.fromUp()
 		}
 	}
 	return true

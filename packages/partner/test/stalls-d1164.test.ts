@@ -121,7 +121,8 @@ test("D1229: under the person's Stop the partner's own idea is turned back; what
   const fc = fakeCore(clock, dir);
   const said: string[] = [];
   const answers: { ok: boolean; error?: string }[] = [];
-  const fr = fakeRunner(async (_i, s) => {
+  const fr = fakeRunner(async (i, s) => {
+    if (i.includes("came back and")) return s.end(); // asked once whether they know (D1266)
     answers.push((await fc.callTool("task_send", { taskId: "t_rel", text: "go on" })) as { ok: boolean });
     s.say("OK.");
     s.end();
@@ -151,7 +152,8 @@ test("D1229: what they asked for after their Stop goes when it comes, in a turn 
   const said: string[] = [];
   let args: object = {};
   let answer: { ok: boolean; error?: string } | undefined;
-  const fr = fakeRunner(async (_i, s) => {
+  const fr = fakeRunner(async (i, s) => {
+    if (i.includes("came back and")) return s.end(); // asked once whether they know (D1266)
     answer = (await fc.callTool("task_send", { taskId: "t_rel", text: "go on", ...args })) as never;
     s.say("OK.");
     s.end();
@@ -238,7 +240,8 @@ test("D1229: the partner stops a task on the person's word, and the Stop says wh
   const fc = fakeCore(clock, dir);
   const asked: unknown[] = [];
   let answer: { ok: boolean; error?: string; note?: string } | undefined;
-  const fr = fakeRunner(async (_i, s) => {
+  const fr = fakeRunner(async (i, s) => {
+    if (i.includes("came back and")) return s.end(); // asked once whether they know (D1266)
     answer = (await fc.callTool("task_send", { taskId: "t_rel", mode: "pause" })) as never;
     s.end();
   });

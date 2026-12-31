@@ -22,7 +22,7 @@ const PANE_FILES: Record<string, string[]> = {
   import: ["imports.tsx"],
   chats: ["channels.tsx"],
   autofill: ["autofill.tsx"],
-  devices: ["devcard.tsx", "move-settings.tsx", "folder-row.tsx", "gh-row.tsx", "updateall.tsx", "views.tsx"],
+  devices: ["devcard.tsx", "move-settings.tsx", "backup-settings.tsx", "folder-row.tsx", "gh-row.tsx", "updateall.tsx", "views.tsx"],
   phone: ["views.tsx", "settings-more.tsx", "voice.tsx", "app-update.tsx", "settings-delight.tsx", "plugins.tsx"],
   plugins: ["plugins.tsx", "market.tsx"],
 };
@@ -33,6 +33,7 @@ const PANE_FILES: Record<string, string[]> = {
  * same setting under another key. A new switch or row in a pane must be indexed or named here.
  */
 const NOT_SETTINGS: Record<string, string> = {
+  "bk.with.new": "asked once, as Backup's place is changed; Backup itself is indexed",
   "imports.consent.online.unreviewed": "the second yes on one plugin's consent card (D668), asked when it is brought in, not kept as a setting",
   "loadout.default.errand": "a line that says who errands go to, under Who does the tasks",
   "loadout.default.rest": "the same, for everything else",

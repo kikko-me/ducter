@@ -10,7 +10,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 const DAY = 86_400_000;
 export const REPAIR_WEEKS_DEFAULT = 2;
 export const REPAIR_WEEKS_MAX = 12;
-const KINDS = ["task_state", "mend", "task_event", "task_open", "job_status", "decision"] as const;
+const KINDS = ["task_state", "mend", "task_event", "task_open", "job_status", "decision", "kept_wrong", "words_whole"] as const;
 const HOWS: MendHow[] = ["reopen", "clone_here", "start_at", "clear_lock"];
 
 const mondayUtc = (ms: number) => {
@@ -57,6 +57,8 @@ export function repairReport(events: LogEvent[], o: { now: number; weeks: number
   }
   const weekOf = (ts: string) => out.get(mondayUtc(Date.parse(ts)));
   const causes: Record<string, number> = {};
+  const wrong = new Map<string, NonNullable<RepairReport["keptWrong"]>[number]>();
+  let whole: RepairReport["wordsWhole"];
   const open = new Map<string, Episode>();
   /** A try going per task, waiting for the next state to say whether it started. */
   const trying = new Map<string, { week: RepairWeek; how: MendHow }>();
@@ -72,6 +74,16 @@ export function repairReport(events: LogEvent[], o: { now: number; weeks: number
   };
   for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
     if (Date.parse(e.ts) < since) continue;
+    if (e.kind === "kept_wrong") {
+      const { view, missed } = e.body as Bodies["kept_wrong"];
+      wrong.set(view, { view, n: (wrong.get(view)?.n ?? 0) + 1, missed, at: e.ts });
+      continue;
+    }
+    if (e.kind === "words_whole") {
+      const { tries, why, lines } = e.body as Bodies["words_whole"];
+      whole = { n: (whole?.n ?? 0) + tries, why, lines, at: e.ts };
+      continue;
+    }
     const taskId = (e.body as { taskId?: string }).taskId;
     if (!taskId) continue;
     const ep = open.get(taskId);
@@ -148,7 +160,7 @@ export function repairReport(events: LogEvent[], o: { now: number; weeks: number
     const w = out.get(ep.week);
     if (w) w.reachedPerson++;
   }
-  return { weeks: [...out.values()], causes };
+  return { weeks: [...out.values()], causes, ...(wrong.size ? { keptWrong: [...wrong.values()] } : {}), ...(whole ? { wordsWhole: whole } : {}) };
 }
 
 /** The events the count needs since `since` (ms), paged back from the newest, every stream. */

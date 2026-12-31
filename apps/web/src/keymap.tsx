@@ -9,6 +9,9 @@ import { walk, walkOrder } from "./onhand.tsx";
 import { SheetFrame } from "./sheet-frame.tsx";
 import { useSheetMotion } from "./sheetmotion.ts";
 import { IS_APPLE, keyHint } from "./keys-label.ts";
+import { attention } from "./store.ts";
+import { layerUp } from "./wide.ts";
+import { waitStands } from "./work.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
@@ -39,6 +42,16 @@ export const KEYMAP: [string, [string, string][]][] = [
       ["keys.cols", "⌃Tab"],
       ["keys.beside", "⌘\\"],
       ["keys.bench", "⌥⌘B"],
+      ["keys.pause", "⌘."],
+    ],
+  ],
+  [
+    "keys.g.changes",
+    [
+      ["keys.ch.line", "up down"],
+      ["keys.ch.file", "n p"],
+      ["keys.ch.note", "enter"],
+      ["keys.ch.send", "⌘enter"],
     ],
   ],
   [
@@ -64,6 +77,7 @@ export const KEYMAP: [string, [string, string][]][] = [
     "sidebar.keys",
     [
       ["keys.sb.next", "⌘J"],
+      ["keys.sb.answer", "right enter"],
       ["keys.sb.pin", "⇧P"],
       ["keys.sb.group", "⇧G"],
       ["keys.sb.todo", "⇧T"],
@@ -103,6 +117,15 @@ export function composeKey(e: KeyboardEvent) {
   el.setSelectionRange(el.value.length, el.value.length);
 }
 
+/** D1276: ⌘. (Ctrl+. elsewhere) is the Pause button of the opened task, also while its box is being typed in. */
+export function pauseKey(e: KeyboardEvent) {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key !== "." || e.repeat || A.route.name !== "task" || layerUp()) return;
+  const task = A.S.tasks.get(A.route.id);
+  if (!task || !(attention(task) === "working" || waitStands(task))) return;
+  e.preventDefault();
+  A.taskAction(task.id, "interrupt");
+}
+
 /** D685, D1154: ⌃Tab / ⌃⇧Tab move the keyboard between a group's columns; ⌘\ (Ctrl+\ off a Mac) opens
  *  the list of tasks to put beside the open one. In Tasks at the whole screen ⌘1 is the conversation
  *  and ⌘2 全部任务 / All tasks, where the browser leaves them to the page (an installed app does). */
@@ -137,15 +160,16 @@ export function Keys({ keys }: { keys: string }) {
     <span class="keys-caps">
       {keys.split(" ").map((k) => {
         const ret = k.endsWith("enter");
+        const right = k === "right";
         const up = !ret && k.endsWith("up");
         const down = !ret && k.endsWith("down");
-        const mods = ret ? k.slice(0, -5) : up ? k.slice(0, -2) : down ? k.slice(0, -4) : k;
+        const mods = ret ? k.slice(0, -5) : up ? k.slice(0, -2) : down ? k.slice(0, -4) : right ? "" : k;
         return (
           <kbd key={k}>
             {mods}
-            {(up || down) && (
-              <svg class="k-ret" width="10" height="10" viewBox="0 0 10 10" aria-label={up ? "up" : "down"}>
-                <path d={up ? "M5 8.5V2.5M2.5 5L5 2.5 7.5 5" : "M5 1.5v6M2.5 5L5 7.5 7.5 5"} fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            {(up || down || right) && (
+              <svg class="k-ret" width="10" height="10" viewBox="0 0 10 10" aria-label={up ? "up" : down ? "down" : "right"}>
+                <path d={up ? "M5 8.5V2.5M2.5 5L5 2.5 7.5 5" : down ? "M5 1.5v6M2.5 5L5 7.5 7.5 5" : "M1.5 5h6M5 2.5L7.5 5 5 7.5"} fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             )}
             {ret && (

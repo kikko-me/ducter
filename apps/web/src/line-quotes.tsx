@@ -7,11 +7,12 @@
 // the composer. While the task works the lines are looked at again: moved ones follow, changed ones
 // say so above the code instead of standing at a line that isn't theirs.
 import { lineLabel, pickLines, placeQuotes, QUOTE_NOTE_MAX, type PatchLine, type QuoteLines, type SentLine } from "@ducter/protocol";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Fragment, type JSX } from "preact";
 import { A } from "./app.ts";
 import { Btn, Field } from "./controls.tsx";
 import type { LineDraft } from "./follow.ts";
+import { endOf, longRuns, LONG, START } from "./long-runs.ts";
 import { PointChips, type ChipWords } from "./point-chips.tsx";
 import type { Task } from "./store.ts";
 import { dataOf, openLines } from "./workbench.tsx";
@@ -36,6 +37,28 @@ export function rowsOfLines(rows: readonly PatchLine[], l: QuoteLines): [number,
     b = i;
   });
   return a < 0 ? undefined : [a, b];
+}
+
+/** The quoted lines go as the composer would send them: with what is written there. */
+export function sendLines(task: Task): boolean {
+  A.openLineNote(undefined);
+  if (!A.sendToTask(task.id, A.taskDrafts.get(task.id) ?? "")) return false;
+  A.taskDrafts.set(task.id, "");
+  A.changed();
+  return true;
+}
+
+/** Lines went to it, from here or the message box, and nothing has come back since: still on their way,
+ *  refused, or not begun on. told: the newest event it had when they were sent. */
+export function toldAndQuiet(task: Pick<Task, "events" | "lastReportSeq" | "sends">, told: number | undefined): boolean {
+  if (task.sends.some((s) => s.quotes?.length && !s.seq)) return true;
+  if (told === undefined) return false;
+  if ((task.lastReportSeq ?? 0) > told) return false;
+  for (let i = task.events.length - 1; i >= 0 && task.events[i]!.seq > told; i--) {
+    const e = task.events[i]!;
+    if (e.kind === "report" || (e.kind === "task_event" && ["assistant", "tool"].includes((e.body as { role?: string }).role ?? ""))) return false;
+  }
+  return true;
 }
 
 /** One quote's note, where its lines are: written here, read here, taken off here. */
@@ -68,8 +91,8 @@ function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines a
               if (ev.isComposing || ev.keyCode === 229) return; // an IME's Enter and Esc are its own
               if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
                 ev.preventDefault();
-                A.openLineNote(undefined);
-                if (A.sendToTask(task.id, A.taskDrafts.get(task.id) ?? "")) A.taskDrafts.set(task.id, ""), A.changed();
+                sendLines(task);
+                done();
               } else if (ev.key === "Enter" || ev.key === "Escape") ev.preventDefault(), ev.stopPropagation(), done();
             }}
           />
@@ -95,19 +118,23 @@ function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines a
 }
 
 /** Code as rows whose lines can be quoted: a change's (both numbers) or a file's (its own). */
-export function CodeRows({ task, path, rows, html, file }: { task: Task; path: string; rows: PatchLine[]; html: string[]; file?: boolean }) {
+export function CodeRows({ task, path, rows, html, file, among, since }: { task: Task; path: string; rows: PatchLine[]; html: string[]; file?: boolean; among?: boolean; /** Against their last look: a removed line is in neither the file nor the base, so nothing is said on it here. */ since?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
-  const [shown, setShown] = useState(PAGE);
+  const [shown, setShown] = useState(among && rows.length > LONG ? START + 1 : PAGE);
   // The lines being picked: where it began and where it is now (a drag's, the keyboard's).
   const [pick, setPick] = useState<[number, number] | undefined>();
   const dragging = useRef<[number, number] | undefined>();
   // The line the arrows go on from, and whether the keyboard is what brought it there: only then is it marked.
   const cursor = useRef(-1);
   const keyed = useRef(false);
-  const end = file ? rows.length : Math.min(shown, rows.length);
+  const [more, setMore] = useState<Record<number, number>>({});
+  const cuts = useMemo(() => (among ? longRuns(rows, more) : []), [among, rows, more]);
+  const end = file ? rows.length : endOf(rows.length, cuts, shown);
+  const cutAt = (i: number) => cuts.find((c) => i >= c.from && i < c.to);
   const mine = (A.lineQuotes.get(task.id) ?? []).filter((q) => q.lines.path === path);
-  const at = mine.map((q) => ({ q, rows: q.gone ? undefined : rowsOfLines(rows, q.lines) }));
+  const still = (r: PatchLine | undefined) => r?.k === "hunk" || (!!since && r?.k === "del");
+  const at = mine.map((q) => ({ q, rows: q.gone || (since && q.lines.side === "old") ? undefined : rowsOfLines(rows, q.lines) }));
   const picked = pick && pickLines(rows, pick[0], pick[1])?.rows;
 
   const quote = (from: number, to: number, extend = false) => {
@@ -123,7 +150,7 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
   const rowAt = (el: EventTarget | null) => {
     const r = (el as HTMLElement | null)?.closest?.<HTMLElement>("[data-i]");
     const i = r && box.current?.contains(r) ? Number(r.dataset.i) : -1;
-    return rows[i] && rows[i]!.k !== "hunk" ? i : -1;
+    return rows[i] && !still(rows[i]) ? i : -1;
   };
   const start = (i: number, e: PointerEvent) => {
     e.preventDefault();
@@ -167,11 +194,12 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
     if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
     const dir = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (dir) {
+      let j = pick ? pick[1] + dir : cursor.current >= 0 ? cursor.current : dir > 0 ? 0 : end - 1;
+      for (let c; (still(rows[j]) && j < end) || (c = cutAt(j)); ) j = c ? (dir > 0 ? c.to : c.from - 1) : j + dir;
+      // Past its last line or over its first: on to the file beside it, where there is one (changes-page.tsx).
+      if (j < 0 || j >= end) return among ? setPick(undefined) : e.preventDefault();
       e.preventDefault();
       keyed.current = true;
-      let j = pick ? pick[1] + dir : cursor.current >= 0 ? cursor.current : dir > 0 ? 0 : end - 1;
-      while (rows[j]?.k === "hunk" && j < end) j += dir;
-      if (j < 0 || j >= end) return;
       setPick(e.shiftKey && pick ? [pick[0], j] : [j, j]);
       cursor.current = j;
       requestAnimationFrame(() => box.current?.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: "nearest" }));
@@ -184,10 +212,29 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
   const goal = d.goto?.path === path ? rowsOfLines(rows, d.goto) : undefined;
   useEffect(() => {
     if (!d.goto || d.goto.path !== path || !rows.length) return;
+    const under = goal && cutAt(goal[1]);
+    if (under) return setMore({ ...more, [under.run]: (more[under.run] ?? 0) + goal[1] - under.from + PAGE });
     if (goal && goal[1] >= end) return setShown(goal[1] + PAGE);
     const to = goal?.[0];
     d.goto = undefined;
     if (to !== undefined) requestAnimationFrame(() => box.current?.querySelector(`[data-i="${to}"]`)?.scrollIntoView({ block: "center" }));
+  });
+
+  // The keyboard comes from the file beside it, or by its name: its first line, or its last.
+  useEffect(() => {
+    const k = d.keyTo, el = box.current;
+    if (!k || k.path !== path || !el || !rows.length) return;
+    d.keyTo = undefined;
+    const at = document.activeElement;
+    if (at && at !== document.body && !el.closest(".fc")?.contains(at)) return; // it went on elsewhere
+    let j = k.last ? end - 1 : 0;
+    for (let c; j >= 0 && j < end && (still(rows[j]) || (c = cutAt(j))); ) j = c ? (k.last ? c.from - 1 : c.to) : j + (k.last ? -1 : 1);
+    if (j < 0 || j >= end) return;
+    cursor.current = j;
+    el.focus({ preventScroll: true });
+    keyed.current = true;
+    setPick([j, j]);
+    requestAnimationFrame(() => el.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: "nearest" }));
   });
 
   const quotedRow = (i: number) => at.some((x) => x.rows && i >= x.rows[0] && i <= x.rows[1] && inSide(rows[i]!, x.q.lines));
@@ -201,13 +248,13 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
         aria-multiselectable="true"
         aria-label={t("lines.grid", path.split("/").pop())}
         tabIndex={0}
-        aria-activedescendant={pick ? `ln-${task.id}-${pick[1]}` : undefined}
+        aria-activedescendant={pick ? `ln-${task.id}-${path}-${pick[1]}` : undefined}
         onKeyDown={keys}
         onFocus={(e) => {
           if (e.target !== e.currentTarget) return;
           // Tabbed to: its line shows where the keys are. Back from a note: as it was before it.
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) keyed.current = e.currentTarget.matches(":focus-visible");
-          const i = Math.max(cursor.current, rows.findIndex((r) => r.k !== "hunk"));
+          const i = Math.max(cursor.current, rows.findIndex((r) => !still(r)));
           if (keyed.current && !pick && i >= 0 && i < end) setPick([i, i]);
         }}
         onBlur={() => !dragging.current && pick && setPick(undefined)}
@@ -229,13 +276,19 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
         }}
       >
         {rows.slice(0, end).map((l, i) => {
+          const cut = cutAt(i);
+          if (cut)
+            return i !== cut.from ? null : (
+              <button key={i} class={`qlink wb-more in ${cut.k}`} onClick={() => setMore({ ...more, [cut.run]: (more[cut.run] ?? 0) + PAGE })}>
+                {t(`lines.rest.${cut.k}`, cut.to - cut.from)}
+              </button>
+            );
           const on = picked && i >= picked[0] && i <= picked[1];
           return (
             <Fragment key={i}>
-              <div id={`ln-${task.id}-${i}`} data-i={i} role="row" aria-selected={!!on || undefined} class={`${file ? "cl" : `wl ${l.k}`}${l.k === "hunk" && !l.text ? " bare" : ""}${on ? " picked" : quotedRow(i) ? " quoted" : ""}${on && keyed.current && i === pick![1] ? " here" : ""}`}>
-                {!file && <span class="ln" aria-hidden="true">{l.a ?? ""}</span>}
-                <span class="ln" aria-hidden="true">{l.b ?? ""}</span>
-                {!file && <span class="sg" aria-hidden="true">{l.k === "add" ? "+" : l.k === "del" ? "-" : ""}</span>}
+              <div id={`ln-${task.id}-${path}-${i}`} data-i={i} role="row" aria-selected={!!on || undefined} class={`${file ? "cl" : `wl ${l.k}`}${l.k === "hunk" && !l.text ? " bare" : ""}${on ? " picked" : quotedRow(i) ? " quoted" : ""}${on && keyed.current && i === pick![1] ? " here" : ""}`}>
+                <span class="ln" aria-hidden="true">{l.b ?? l.a ?? ""}</span>
+                {!file && <span class="sg" aria-hidden="true">{l.k === "add" ? "+" : l.k === "del" ? "−" : ""}</span>}
                 <span class="tx" role="gridcell" dangerouslySetInnerHTML={{ __html: html[i] || " " }} />
               </div>
               {at.filter((x) => x.rows?.[1] === i).map((x) => <LineNote key={x.q.id} task={task} q={x.q} />)}
@@ -261,7 +314,7 @@ export function CodeRows({ task, path, rows, html, file }: { task: Task; path: s
         </button>
         {rows.length > end && (
           <button class="qlink wb-more" onClick={() => setShown(shown + PAGE)}>
-            {t("wb.files.more", rows.length - end)}
+            {t("lines.rest", rows.length - end)}
           </button>
         )}
       </div>
@@ -313,14 +366,16 @@ export function SentLines({ task, lines }: { task: Task; lines?: SentLine[] }) {
   );
 }
 
-/** On a phone the workbench covers the composer: what is quoted so far, and the way back to say it. */
-export function LineFoot({ task, onBack }: { task: Task; onBack: () => void }) {
+/** On a phone the workbench covers the composer: what is quoted and not sent, and Send. With something
+ *  begun in the composer it is the way back to it instead: what can't be seen here never goes with them. */
+export function LineFoot({ task, onBack, onSent }: { task: Task; onBack: () => void; onSent: () => void }) {
   const n = A.lineQuotes.get(task.id)?.length ?? 0;
   if (!n) return null;
+  const begun = !!A.taskDrafts.get(task.id)?.trim() || !!A.picks.get(task.id)?.length || !!A.previewPoints.get(task.id)?.length;
   return (
     <div class="line-foot">
-      <span>{t("lines.count", n)}</span>
-      <Btn kind="primary" size="sm" label={t("lines.back")} onClick={onBack} />
+      <span>{t("lines.unsent", n)}</span>
+      <Btn kind="primary" size="sm" label={t(begun ? "lines.back" : "lines.send")} onClick={() => (begun ? onBack() : sendLines(task) && onSent())} />
     </div>
   );
 }

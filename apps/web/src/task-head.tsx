@@ -13,7 +13,7 @@ import { A } from "./app.ts";
 import { Btn, Chev } from "./controls.tsx";
 import { spoken } from "./format.ts";
 import { prWords } from "./onhand-pr.tsx";
-import { placeOf, title, type Task } from "./store.ts";
+import { finished, placeOf, type Task, title } from "./store.ts";
 import { mergeOffer } from "./refusal.tsx";
 import { PrMark, TaskInfo } from "./task-info.tsx";
 import { benchable, benchShown, BenchToggle, dataOf, openBenchAt } from "./workbench.tsx";
@@ -79,7 +79,8 @@ export function headVerb(task: Task): "merge" | "changes" | undefined {
   if (headPrs(task) && mergeOffer(task) === "now") return "merge";
   const live = dataOf(task.id).changes;
   const files = live ? live.files.length + live.more : (task.card?.changes?.files ?? 0);
-  if (files > 0 && benchable(task) && benchShown.taskId !== task.id) return "changes";
+  // D1285: a finished one has it beside its result.
+  if (files > 0 && !finished(task) && benchable(task) && benchShown.taskId !== task.id) return "changes";
   return undefined;
 }
 
@@ -163,7 +164,7 @@ export function barKey(task: Task | undefined): string {
 /** A neighbour's short title, cut at a word's end. */
 export function neighbourTitle(id: string): string {
   const x = A.S.tasks.get(id);
-  return x ? cutAtWord(nameWords(x), 36) : "";
+  return x ? cutAtWord(nameWords(x), A.L.style.cased ? 28 : 16) : "";
 }
 
 /** The tasks before and after this one in On hand's order. */

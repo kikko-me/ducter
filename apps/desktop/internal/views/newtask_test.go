@@ -120,6 +120,11 @@ func click(t *testing.T, tt *ui.Tester, what string) {
 	tt.Frame()
 }
 
+// pickedPlace is the first folder offered, picked by hand: none is chosen by itself (D1266).
+func pickedPlace(app *App) {
+	app.nt.placeKey = placeKey(app.S.NewTaskOptions.Places[0].Place)
+}
+
 func TestNewTaskCard(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		app, sent, tt := newTaskApp(t, lang)
@@ -135,6 +140,11 @@ func TestNewTaskCard(t *testing.T) {
 			t.Fatalf("%s: the card asked for nothing", lang)
 		}
 		app.Receive(newTaskOptions(lang))
+		tt.Frame()
+		if nowhere := spoken(L, L.T("newtask.where"), L.T("newtask.nowhere")); !strings.Contains(strings.Join(tt.Texts(), " "), nowhere) {
+			t.Errorf("%s: with no words and no pick, not %q: %q", lang, nowhere, tt.Texts())
+		}
+		pickedPlace(app)
 		tt.Frame()
 		tt.Frame()
 		all := strings.Join(tt.Texts(), " ")
@@ -340,6 +350,7 @@ func TestNewTaskAddFolder(t *testing.T) {
 	app.PickFolder = func(title, button string) (string, error) { return "/Users/someone/dev/notes", nil }
 	app.OpenNewTask(nil)
 	app.Receive(newTaskOptions(i18n.EN))
+	pickedPlace(app)
 	tt.Frame()
 	click(t, tt, "Where, ducter")
 	if !hasText(tt, app.L.T("newtask.add")) {
@@ -414,6 +425,7 @@ func TestNewTaskAddFolderOnThisMacForAHomeElsewhere(t *testing.T) {
 				{Place: protocol.Place{Kind: "none"}},
 			}
 			app.Receive(opts)
+			pickedPlace(app)
 			tt.Frame()
 			click(t, tt, spoken(L, L.T("newtask.where"), "hawdb"))
 			// The worker's repo has its branch pill; each row says its computer.
@@ -608,6 +620,7 @@ func TestNewTaskWordsMentions(t *testing.T) {
 		app, sent, tt := newTaskApp(t, lang)
 		app.OpenNewTask(nil)
 		app.Receive(newTaskOptions(lang))
+		pickedPlace(app)
 		tt.Frame()
 		tt.Frame()
 		*sent = nil

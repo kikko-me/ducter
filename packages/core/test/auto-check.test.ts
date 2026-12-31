@@ -39,7 +39,7 @@ function gateWorld(check: { path: string; timeout?: number; blob?: string }, nee
     keeps: { get: (id) => (id === "k1" ? keep : undefined), all: () => [keep], fileLine: (_id, f) => void notes.push(f.note ?? "") },
     exec,
     memory: { get: (id) => memo.get(id) ?? {}, set: (id, m) => void memo.set(id, m) },
-    keys: () => ({ GITHUB_TOKEN: "t0k-for-tests", OTHER_SECRET: "never" }),
+    keys: () => ({ GITHUB_TOKEN: "t0k-for-tests", OTHER_SECRET: "never", DUCTER_BACKUP_SECRET: "never, whoever names it" }),
     env: () => ({ PATH: "/usr/bin" }),
   });
   return { gate, notes, calls, memo, say: (r: Awaited<ReturnType<CheckExec>>) => void (next = r) };
@@ -63,7 +63,7 @@ describe("the gate", () => {
   });
 
   test("AUTO_CHECK_LAST carries the last output that started a round; only the keys accounts names enter", async () => {
-    const w = gateWorld({ path: "auto/checks/my-prs.sh", blob: "b1", timeout: 5 }, ["github", "key:GITHUB_TOKEN"]);
+    const w = gateWorld({ path: "auto/checks/my-prs.sh", blob: "b1", timeout: 5 }, ["github", "key:GITHUB_TOKEN", "key:DUCTER_BACKUP_SECRET"]);
     w.say({ exitCode: 0, stdout: "first", stderr: "" });
     await w.gate.run("k1");
     w.say({ exitCode: 0, stdout: "", stderr: "" });

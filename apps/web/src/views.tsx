@@ -1,7 +1,7 @@
 // The phone's screens: the conversation (default), 任务 / On hand, an opened task, and the
 // sheets (a decision opened from a notification; this phone's settings). Behavior follows the
 // desktop client (apps/desktop/internal/views); copy comes only from i18n.ts.
-import { MergeLines, MergePrBtn, PrNext } from "./refusal.tsx";
+import { MergeLines, MergePrBtn, PrNext, StuckBtn, stuckNow } from "./refusal.tsx";
 import { PinTabs, pinTabsShown, useTabSwipe } from "./desk.tsx";
 import { answersInRow, defaultable, goOnAllDefaults } from "./ask-row.ts";
 import { PicksBlock } from "./picks.tsx";
@@ -41,6 +41,9 @@ import { formCanSend, sendForm, TaskFormFields } from "./task-form.tsx";
 import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLineQuotes, splitRefs, TRY_LIVE, wordsRecipient, type HeldMsg } from "@ducter/protocol";
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
+import { RenameLine } from "./rename-line.tsx";
+import { giveAnswer, useAskKeys } from "./ask-keys.ts";
+import { Keys } from "./keymap.tsx";
 import { closingWords, computerApart, computerOf, computers, computerState, manyComputers, whereAsk, watchesBrowser, whereCandReason } from "./where.ts";
 import { ago, behind, cjkPad, clock, colTime, dateWords, day, deviceLabel, duration, harnessName, inPlaceTune, keepClauses, modelName, padEnd, phaseLine as phaseWords, receiptWords, sameWords, splitOutcome, spoken, when } from "./format.ts";
 import { markdown } from "./markdown.ts";
@@ -85,9 +88,10 @@ import { FileLinkSheet, FileViewer } from "./fileview.tsx";
 import { NewTaskSheet } from "./newtask.tsx";
 import { AddFolderSheet } from "./addfolder.tsx";
 import { MemoryPage, Notebook, PeersPage, peersPageShown } from "./memory.tsx";
+import { railShow } from "./set-land.ts";
 import { homeThinks, memLasting, PaneSays, SetBrief, SetFoot, speakerThinks } from "./settings-home.tsx";
 import { memBadge, memUpdate, peerCalled, peerInConversation } from "./mem-view.ts";
-import { benchable, benchShown, openBenchAt, syncPreviewPoint } from "./workbench.tsx";
+import { benchable, benchShown, dataOf, openBenchAt, syncPreviewPoint } from "./workbench.tsx";
 import { PointChips } from "./point-chips.tsx";
 import { PhoneMore, ShareButton, taskPr } from "./task-sheet.tsx";
 import { isGoing } from "./going.tsx";
@@ -125,15 +129,16 @@ import { LookThemes, PluginsSettings } from "./plugins.tsx";
 import "./market.tsx"; // D678 (D677 part 4): Plugins' marketplace registers itself with plugins.tsx
 import { AddSection, brainHeld, heldAt, MoreTier, noBrain, TasksSection, ThinksSection, TroubleWhy } from "./partner-story.tsx";
 import { ComposerReply, HoverReply, Imprint, ReplyMenu, replyKey, replyOf, replyOfAsk, SelectText, SentImprint, useReplyGestures, replyLabel } from "./reply.tsx";
+import { benchTalk } from "./bench-talk.ts";
 import { LineQuoteChips } from "./line-quotes.tsx";
 import { QuoteChips, QuotePill, SentQuotes } from "./quotes.tsx";
-import { dividerSeq, NewDivider, OlderWait, useFollow, useOlder, WayBack } from "./conv-follow.tsx";
+import { dividerSeq, NewDivider, OlderWait, useFollow, useCardsStay, useOlder, WayBack } from "./conv-follow.tsx";
 import { draftRedrawsApp, gapOf, type Hand, handDone, handOn, shiftUnder, stillFollowing, watchHand } from "./follow.ts";
 import { captureTaskPlace, readTaskPlace, resolveTaskLanding, saveTaskPlace, TASK_JUMP_GAP, taskPlaceEpoch, type TaskPlace, type TaskScrollBridge } from "./task-place.ts";
 import { isImage, isLent, plainWords, type MediaRef } from "@ducter/protocol";
 import { FillButton } from "./board.tsx";
 import { StoppedBar } from "./onhand-brief.tsx";
-import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
+import { barDoorPartner, centerIn, doorItems, doorLineWords, L as OnHandState, OnHandList, settledLine, stopIsYours, stoppedWait, storyOf, taskNext } from "./onhand.tsx";
 import { dateOf, PastSheet } from "./past.tsx";
 import { Palette } from "./palette.tsx";
 import { PV, RedoSheet } from "./past-preview.tsx";
@@ -175,7 +180,9 @@ import {
   effortOf,
   outsideActs,
   placeOf,
+  canDraft,
   canIntegrate,
+  canMerge,
   noRemote,
   countsChanges,
   reportOf,
@@ -447,8 +454,8 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
   const send = () => {
     const v = draft.trim();
     if (!v) return;
-    A.decide(id, "reply", v);
     A.replyDraft.delete(id);
+    giveAnswer(d, "reply", v);
   };
   const toggleReply = () => {
     A.replyOpen.add(id);
@@ -473,21 +480,21 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
         <div class="dk-acts" role="group" aria-describedby={lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => A.decide(id, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => A.decide(id, "go")} />)}
+          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => giveAnswer(d, "go")} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
               letters at the card's edge (never one word alone on a line, indented by its padding). */}
           {/* D1227: a question of fact: two equal answers, neither suggested. */}
-          {d.deploys && <Btn kind="secondary" size={size} two label={holdWords(d)} about={about} onClick={() => A.decide(id, "hold")} />}
+          {d.deploys && <Btn kind="secondary" size={size} two label={holdWords(d)} about={about} onClick={() => giveAnswer(d, "hold")} />}
           <span class="dk-quiet">
             {d.deploys ? null : sr ? (
               <Btn kind="text" size={size} label={t("standin.ready.edit")} about={about} onClick={change} />
             ) : d.asker?.other ? (
               // X1: its second option, answered in its own words (a reply), never Hold.
-              <Btn kind="text" size={size} two label={d.asker.other} about={about} onClick={() => A.decide(id, "reply", d.asker!.other)} />
+              <Btn kind="text" size={size} two label={d.asker.other} about={about} onClick={() => giveAnswer(d, "reply", d.asker!.other)} />
             ) : (
-              <Btn kind="text" size={size} two label={holdWords(d)} about={about} onClick={() => A.decide(id, "hold")} />
+              <Btn kind="text" size={size} two label={holdWords(d)} about={about} onClick={() => giveAnswer(d, "hold")} />
             )}
             {/* D650: the stall ask's third choice: change when it ends, on the Keep's own page. */}
             {d.keep?.ask === "stall" && <Btn kind="text" size={size} label={t("keep.ask.changeEnd")} about={about} onClick={() => openKeep(d.keep!.id, "until")} />}
@@ -499,6 +506,10 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
               </button>
             )}
             {!d.keep && !d.budget && <LaterButton d={d} about={about} size={size} />}
+            <span class="ask-keys" aria-hidden="true">
+              <Keys keys="right" />
+              {t("ask.keys.choose")}
+            </span>
           </span>
         </div>
       )}
@@ -949,10 +960,11 @@ export function DecisionCard({ d, taskId, inTask }: { d: DecisionState; taskId?:
       A.flash = undefined;
     }
   }, [flash]);
+  useAskKeys(ref, d); // D1276
   const id = taskId || d.taskId;
   const task = id ? A.S.tasks.get(id) : undefined;
   return (
-    <div ref={ref} class={`decision${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-look={task && !inTask ? A.lookOf(task.card?.persona) : undefined}>
+    <div ref={ref} tabIndex={-1} class={`decision${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} data-look={task && !inTask ? A.lookOf(task.card?.persona) : undefined}>
       {d.asker && <PeerAsker d={d} />}
       {task && title(task) && !inTask && (
         // Who asks and about what (D127): the agent's coin and the task's short title, the way into it.
@@ -1224,7 +1236,7 @@ export function outcomeActions(task: Task): { pr?: string; merge: boolean; draft
   }
   if (!canIntegrate(task)) return { merge: false, draft: false };
   const pr = taskPr(task);
-  return { pr, merge: true, draft: !pr && !noRemote(task) };
+  return { pr, merge: canMerge(task), draft: !pr && canDraft(task) };
 }
 
 /** D685 (9): one PR control per outcome. When the outcome offers a PR action (看 PR / 看草稿 PR,
@@ -1249,6 +1261,14 @@ const heldActs = (task: Task): HeldActs => (go, rest) =>
     <ResultActions task={task} go={go} rest={rest} />
   );
 
+/** D1285: the way into what it changed, beside the result; gone while the changes are open. */
+function SeeChanges({ task }: { task: Task }) {
+  const live = dataOf(task.id).changes;
+  const n = live ? live.files.length + live.more : (task.card?.changes?.files ?? 0);
+  if (!n || !benchable(task) || benchShown.taskId === task.id) return null;
+  return <Btn kind="secondary" label={t("changes.see")} about={title(task)} onClick={() => openBenchAt(task, "changes")} />;
+}
+
 /** go and rest: the person's Stop stands on it, so its Continue is first in this row and the quiet rest last (HeldCard). */
 export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?: boolean; go?: preact.ComponentChildren; rest?: preact.ComponentChildren }) {
   const p = placeOf(task);
@@ -1256,6 +1276,7 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
   if (!h && (!canIntegrate(task) || p.kind !== "repo")) return go ? <div class="btns">{go}{rest}</div> : null;
   const base = (p.kind === "repo" ? p.baseBranch : "") || "main";
   const offer = outcomeActions(task);
+  const stuck = h ? undefined : stuckNow(task);
   const size = go ? ({ size: "sm" } as const) : {};
   return (
     <>
@@ -1277,8 +1298,11 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
         </span>
       ) : (
         <>
+          {inTask && <SeeChanges task={task} />}
           {offer.pr && !(h && mergedElsewhere(h.pr)) && <Btn kind="secondary" {...size} label={t(h && prSaid(h.pr).draft ? "info.pr.draft" : "info.pr.open")} about={title(task)} onClick={() => window.open(offer.pr, "_blank", "noopener")} />}
-          {offer.draft && <Btn kind="secondary" {...size} label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
+          {/* D1285: on a phone the row is one line: the draft PR is under the bar's ⋯, where the copy is. */}
+          {offer.draft && <Btn kind="secondary" {...size} class={inTask ? "off-phone" : undefined} label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />}
+          {stuck && <StuckBtn task={task} r={stuck} {...size} />}
           {h ? <MergePrBtn task={task} {...size} /> : offer.merge && <Btn kind="primary" {...size} label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
         </>
       )}
@@ -1288,6 +1312,8 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
     </>
   );
 }
+
+benchTalk.acts = (task) => (finished(task) && !["failed", "dropped", "superseded"].includes(attention(task)) ? <ResultActions task={task} /> : null);
 
 /** What went out, only when something did: a drawn ↗ and the literal action. */
 function SentLine({ task }: { task: Task }) {
@@ -1337,6 +1363,7 @@ function MergeAction({ task }: { task: Task }) {
         {t("result.merged", base)}
       </span>
     );
+  if (!h && !offer.merge) return null; // what is in the way is on the task's page
   const label = h ? t("onhand.prs.merge") : t("result.merge", base);
   return <button class="tb act" aria-label={spoken(A.L, label, title(task))} onClick={() => A.taskAction(task.id, h ? "merge_pr" : "merge")}>{label}</button>;
 }
@@ -1346,11 +1373,11 @@ function MergeAction({ task }: { task: Task }) {
 function ResultDetails({ task, detail }: { task: Task; detail?: string }) {
   if (!finished(task)) return <TaskLine task={task} detail={detail} />;
   A.history(task.id);
-  const pr = !headPrs(task) && canIntegrate(task) && !task.acting && !(task.acted?.ok && task.acted.action === "merge");
+  const pr = !headPrs(task) && canDraft(task) && !task.acting && !(task.acted?.ok && task.acted.action === "merge");
   return (
     <>
       <ProofLine task={task} evs={resultEvidence(task)} withTitle />
-      {pr && !noRemote(task) && (
+      {pr && (
         <div class="proof">
           <button class="qlink" onClick={() => A.taskAction(task.id, "open_pr")}>
             {t("result.pr")}
@@ -2108,7 +2135,7 @@ function replyTasks(e: Entry, chipOwner: Map<string, number>): Task[] {
 /** A row ends on a bubble with nothing under it, so the next one of the same voice may stack on
  *  it (D129). */
 function bare(e: Entry, chipOwner: Map<string, number>): boolean {
-  if (e.user) return true;
+  if (e.user) return !A.cardsUnder(e).length;
   if (e.ai) return !e.ai.ui?.length && !e.ai.media?.length && !replyTasks(e, chipOwner).length && !A.notedFor(e).length && !setLinesFor(e).length && !A.recalledUnder(e.firstSeq);
   if (e.job) {
     const st = e.job.status;
@@ -2239,7 +2266,7 @@ function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (
   // D426: the several things a message asked for stand under its words, line by line.
   const a = p.e.user ? p.e.asks : undefined;
   // D653: the work that message started stands under it as one living card per subject.
-  const cards = p.e.cards;
+  const cards = A.cardsUnder(p.e);
   const asks = a && a.lines.length >= 2;
   const straight = !!a && straightShows(a);
   // D869 phase 2: a ChatGPT export it carried: reading now, or nothing to bring.
@@ -2247,7 +2274,7 @@ function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (
   const miLine = mi && (mi.state === "reading" || ((mi.state === "empty" || mi.state === "failed") && !!mi.line));
   // The person's words went to another partner: who has them now, under them.
   const po = p.e.user ? A.S.passedOn.get(p.e.firstSeq) : undefined;
-  if (asks || straight || cards?.length || miLine || po)
+  if (asks || straight || cards.length || miLine || po)
     return (
       <>
         <EntryBody {...p} />
@@ -2255,7 +2282,7 @@ function EntryView(p: { e: Entry; chipOwner: Map<string, number>; livingItems: (
         {miLine && <MoveInLine b={mi!} />}
         {asks && <AskLines a={a!} />}
         {straight && <StraightLine a={a!} />}
-        {!!cards?.length && <SubjectCards cards={cards} msgSeq={p.e.firstSeq} />}
+        {!!cards.length && <SubjectCards cards={cards} msgSeq={p.e.firstSeq} />}
       </>
     );
   return <EntryBody {...p} />;
@@ -2650,7 +2677,7 @@ export function Top({ back, plus, level, extra, own, up }: { back?: string; plus
         )}
         <span style={{ flex: 1 }} />
         {/* 新建 / New task (D128): the place's own action, the bar's clay button, never a floating one. */}
-        {plus && <NavBtn label={t("newtask.button")} about={`${t("newtask.button")} (${keyHint("⌘N")})`} glyph={<PlusMark />} onClick={() => A.openNewTask()} />}
+        {plus && <NavBtn label={t("newtask.button")} about={`${t("newtask.button")} (${keyHint("⌘N")})`} glyph={<PlusMark />} onClick={() => A.command("new")} />}
         {extra}
         {/* D184: wide, the level can take the whole screen; the same button brings it back. */}
         {wide && <FillButton level={level ? "onhand" : "task"} />}
@@ -2880,7 +2907,7 @@ export function Composer({ taskId }: { taskId?: string }) {
             {/* D677: the caps give way to the warm ring's offer. */}
             {task && !warmOf(task, meterOf(task)) && <ComposerHints value={value} />}
             {(busy || waits) && (
-              <button type="button" class="btn secondary icon stop" aria-label={t("task.action.pause")} title={busy ? `${t("task.action.pause")} (Esc Esc)` : t("task.action.pause")} onClick={() => A.taskAction(taskId!, "interrupt")}>
+              <button type="button" class="btn secondary icon stop" aria-label={t("task.action.pause")} title={`${t("task.action.pause")} (${keyHint("⌘.")})`} onClick={() => A.taskAction(taskId!, "interrupt")}>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
                   <rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="currentColor" />
                 </svg>
@@ -3152,12 +3179,13 @@ function ConvBody() {
   const follow = useFollow(scroller, rows, A.pending.length);
   // D509: older messages page in as the reader nears the top, and the place is kept.
   const older = useOlder(scroller, rows);
+  const cardsHere = useCardsStay(scroller, rows); // D1266: a card in view never leaves from under the eyes
   const divider = dividerSeq();
   const empty = rows.length === 0 && A.pending.length === 0 && (A.S.welcomed || A.bare());
   // D305: the reply to a message sent by voice, read aloud (with the setting on).
   const lastRow = rows.at(-1);
   // What is sent here stacks on what was typed here, never on words from a chat app (D1209).
-  const typedHere = !!lastRow?.user && !saidApp(lastRow.user);
+  const typedHere = !!lastRow?.user && !saidApp(lastRow.user) && !A.cardsUnder(lastRow).length;
   useReadback(lastRow ? { seq: lastRow.firstSeq, ts: lastRow.ev.ts, text: lastRow.ai?.text ?? "", partner: !!lastRow.ai } : undefined);
   // D442: while talking hands-free, the partner's new messages and cards are said.
   useTalkFeed(rows);
@@ -3186,7 +3214,7 @@ function ConvBody() {
           <ChipButton label={fill(backstoryWords(A.L.lang).lensOnly, { t: lens.title })} about={t("conv.lens.off")} on close onClick={() => A.lensSet(undefined)} />
         </div>
       )}
-      <main class="scroll" ref={scroller} role="log" aria-label={t("conv.log", A.S.personaName || "Ducter")} onScroll={(e) => (unpan(e.currentTarget as HTMLElement), follow.onScroll(e.currentTarget as HTMLDivElement), older.onScroll(e.currentTarget as HTMLDivElement))}>
+      <main class="scroll" ref={scroller} role="log" aria-label={t("conv.log", A.S.personaName || "Ducter")} onScroll={(e) => (unpan(e.currentTarget as HTMLElement), follow.onScroll(e.currentTarget as HTMLDivElement), older.onScroll(e.currentTarget as HTMLDivElement), cardsHere.onScroll())}>
         <OlderWait />
         <div class="spacer" />
         <DropHint on={dropping} />
@@ -3652,7 +3680,7 @@ const stateWordOf = (task: Task): string => {
   if (leftStopped(task) || heldStands(task)) return t("subject.left"); // D1164
   // Waiting on you with nothing to answer: its turn (D152).
   if (yourTurn(task, !!A.S.pendingDecision(task.id))) return t("task.your.turn");
-  if (stoppedWait(task)) return tagLabel("needs_you"); // D1171: as the bar over its composer says
+  if (stoppedWait(task)) return stopIsYours(task) ? tagLabel("needs_you") : t("onhand.state.stopped"); // D1171, D1286: as the bar over its composer says
   return (a === "blocked" && backWords(A.S.waiterFor(task.id))) || (isGoing(task) ? t("going.state") : tagLabel(a));
 };
 /** D484: where it stands in one sentence, as Share sends it: what it waits for, else its state. */
@@ -3973,9 +4001,10 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
             {/* Under its tab, which has the name, the head starts with where the task stands. */}
             {/* D1154: with the name in the bar over it, a task that waits has what it waits for as its title. */}
             <h1 class={column ? "sr" : undefined} title={safe(title(task))}>{safe(waitTitle ? heldFor(task) || storyOf(task).words : cutAtWord(shortTitle(title(task)), 90)) || t("task.unknown")}</h1>
-            <TaskMeta task={task} stateLabel={stateWord} needs={stoppedWait(task)} placed={placed} />
+            <TaskMeta task={task} stateLabel={stateWord} needs={stopIsYours(task)} placed={placed} />
             {/* D602: 结束任务 asks in place, one line under the meta line. */}
             <EndAsk task={task} />
+            <RenameLine task={task} />
             {/* D261: what it waits for, always (its waiter, its reason, what it last reported, or
                 that it stopped without saying), then when it looks again or since when it's quiet. */}
             {a === "blocked" && !isLent(task.card) && !heldStands(task) && !waitStands(task) && <p class="waitline">{storyOf(task).words}</p>}
@@ -4963,6 +4992,17 @@ function SettingsRail({ page, go, close }: { page: SettingsPage; go: (p: Setting
   // can use it) lights no tab either; the knob fell back on 概览.
   const finding = (!page && !!SF.q.trim()) || found < 0;
   const badge = (p: string) => (p === "memory" ? memWaiting() : p === "devices" ? updatesWaiting() : "");
+  // In a short window the chosen tab may be out of the list's sight: brought in as it is chosen, and as the list gets shorter.
+  const tabs = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = tabs.current;
+    if (!box || finding) return;
+    const show = () => railShow(box, at * 64, 56);
+    show();
+    const o = new ResizeObserver(show);
+    o.observe(box);
+    return () => o.disconnect();
+  }, [at, finding]);
   return (
     <aside class="settings-rail" aria-label={t("nav.settings")}>
       <div class="sr-head">
@@ -4975,7 +5015,7 @@ function SettingsRail({ page, go, close }: { page: SettingsPage; go: (p: Setting
         <h2 class="sr-title">{t("settings.title")}</h2>
         <SetFindBox />
       </div>
-      <div class="sr-tabs">
+      <div class="sr-tabs" ref={tabs}>
         {/* The chosen tab's knob slides to it on Across's spring, as the Mac's rail knob (D296). */}
         <span class={`sr-knob${finding ? " off" : ""}`} style={{ transform: `translateY(${at * 64}px)` }} aria-hidden="true" />
         {rows.map((x) => (
@@ -5028,7 +5068,7 @@ function SheetsMain() {
 
 export function Toasts() {
   return (
-    <div class="toasts" aria-live="polite">
+    <div class={`toasts${A.route.name === "conv" ? "" : " up"}`} aria-live="polite">
       {A.toasts.map((x) => (
         <div class={`toast${x.lines?.length ? " has-lines" : ""}`} key={x.id}>
           {x.lines?.length ? (

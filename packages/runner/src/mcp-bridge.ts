@@ -5,9 +5,9 @@
 //
 //   <bun> mcp-bridge.ts <file>        (from source)
 //   ducter mcp-bridge <file>          (the single binary)
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export interface BridgeTarget {
   url: string;
@@ -22,6 +22,31 @@ export function writeBridgeTarget(dir: string, target: BridgeTarget): string {
   writeFileSync(file, body, { mode: 0o600 });
   chmodSync(file, 0o600);
   return file;
+}
+
+/** The target files under dataDir that a session's MCP servers are started with. */
+export function bridgeFilesOf(dataDir: string, servers: readonly object[] | undefined): string[] {
+  return (servers ?? []).flatMap((s) => ("args" in s && Array.isArray(s.args) ? (s.args as string[]) : [])).filter((f) => dirname(f) === join(dataDir, "mcp-bridge"));
+}
+
+/** Who uses which target file: a file is removed with its last user (a task's next session has the same file as its last). */
+export function bridgeUses(): { use(files: readonly string[]): () => void } {
+  const users = new Map<string, number>();
+  return {
+    use(files) {
+      for (const f of files) users.set(f, (users.get(f) ?? 0) + 1);
+      let left = false;
+      return () => {
+        if (left) return;
+        left = true;
+        for (const f of files) {
+          const n = users.get(f)! - 1;
+          if (n) users.set(f, n);
+          else users.delete(f), rmSync(f, { force: true });
+        }
+      };
+    },
+  };
 }
 
 /** The command a harness runs to reach this bridge: this file under the running Bun, or the binary's subcommand. */

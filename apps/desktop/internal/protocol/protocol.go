@@ -294,6 +294,8 @@ type BackstoryOrigin struct {
 	Seq  int64  `json:"seq"`
 	At   string `json:"at"`
 	Text string `json:"text"`
+	// Own (D1266): typed when they opened the task themselves: no bubble to go to (Seq 0).
+	Own bool `json:"own,omitempty"`
 }
 
 type BackstoryStep struct {
@@ -919,7 +921,9 @@ type Waiter struct {
 	// EndedAt is set on OnHand.Missed entries: when it ended.
 	EndedAt string `json:"endedAt,omitempty"`
 	// From the On hand snapshot (WaiterView).
-	ArmedAt     string `json:"armedAt,omitempty"`
+	ArmedAt string `json:"armedAt,omitempty"`
+	// WaitedFrom (D1280): when it began to wait for the same thing, when that was before this wait.
+	WaitedFrom  string `json:"waitedFrom,omitempty"`
 	LastLookAt  string `json:"lastLookAt,omitempty"`
 	LastSummary string `json:"lastSummary,omitempty"`
 	Looks       int    `json:"looks,omitempty"`
@@ -1564,22 +1568,33 @@ type TaskCard struct {
 	Title   string `json:"title"`
 	// D1226: what lists call it (the person's own, its work's, its Auto's, or the one written for
 	// it), and what it is to that work.
-	Name    string    `json:"name,omitempty"`
-	Role    *TaskRole `json:"role,omitempty"`
-	Project string    `json:"project"`
+	Name string    `json:"name,omitempty"`
+	Role *TaskRole `json:"role,omitempty"`
+	// Thing (D1259) is the thing it belongs to, by record; OnHand.Things
+	// has those with something to show.
+	Thing string `json:"thing,omitempty"`
+	// Was (D1259): the names it had before, the last one first; Find
+	// answers to them.
+	Was     []string `json:"was,omitempty"`
+	Project string   `json:"project"`
 	// D654 (private research, 2026-11-27 §3.2): the project's identity and name, derived once in core. The
 	// Mac reads these; it never derives a project from a folder name again.
-	ProjectKey   string    `json:"projectKey,omitempty"`
-	ProjectName  string    `json:"projectName,omitempty"`
-	ProjectGroup string    `json:"projectGroup,omitempty"` // computer | none
-	WorkKind     string    `json:"workKind,omitempty"`
-	Place        Place     `json:"place"`
-	Harness      string    `json:"harness"`
-	HarnessName  string    `json:"harnessName,omitempty"` // issue #343: an ACP agent plugin's own name
-	Model        string    `json:"model,omitempty"`
-	Effort       string    `json:"effort,omitempty"` // D202: picked by the user, else the model's own
-	BodyReason   string    `json:"bodyReason,omitempty"`
-	Body         *TaskBody `json:"body,omitempty"` // who does it now and why (D89)
+	ProjectKey   string `json:"projectKey,omitempty"`
+	ProjectName  string `json:"projectName,omitempty"`
+	ProjectGroup string `json:"projectGroup,omitempty"` // computer | none
+	WorkKind     string `json:"workKind,omitempty"`
+	Place        Place  `json:"place"`
+	// D1266: Placing: its folder is still being read from the person's words;
+	// PlaceBy "words": it was taken from them, not picked.
+	Placing     bool      `json:"placing,omitempty"`
+	PlaceBy     string    `json:"placeBy,omitempty"`
+	PlaceGone   string    `json:"placeGone,omitempty"` // the folder it was for isn't there any more: its name
+	Harness     string    `json:"harness"`
+	HarnessName string    `json:"harnessName,omitempty"` // issue #343: an ACP agent plugin's own name
+	Model       string    `json:"model,omitempty"`
+	Effort      string    `json:"effort,omitempty"` // D202: picked by the user, else the model's own
+	BodyReason  string    `json:"bodyReason,omitempty"`
+	Body        *TaskBody `json:"body,omitempty"` // who does it now and why (D89)
 	// Acp (issue #343): an ACP plugin agent's observed capabilities as negotiated, for the
 	// task card's degraded line. Nil on every other agent.
 	Acp               *AcpCapabilities `json:"acp,omitempty"`
@@ -1693,6 +1708,31 @@ type TruthWait struct {
 	Back  string `json:"back,omitempty"`
 	Blind bool   `json:"blind,omitempty"`
 	Fix   string `json:"fix,omitempty"`
+	// What (D1259) is only the thing, with no "waiting for"; Whole: Name is
+	// how it stands, said as it is.
+	What  string `json:"what,omitempty"`
+	Whole bool   `json:"whole,omitempty"`
+	// Key (D1280) is the first thing it waits for, as two tasks can share it; Yours, with key "person", the step
+	// that is theirs.
+	Key   string `json:"key,omitempty"`
+	Yours string `json:"yours,omitempty"`
+	// Besides: its own wait is about something else than Key, and not only its own pull request.
+	Besides bool `json:"besides,omitempty"`
+}
+
+// WaitCause (D1280) is one thing three or more tasks wait for, from the home's records alone.
+type WaitCause struct {
+	Key   string   `json:"key"`
+	Kind  string   `json:"kind"` // pr | limit | device | check
+	What  string   `json:"what"`
+	Tasks []string `json:"tasks"`
+	Mend  string   `json:"mend,omitempty"` // on | checks | none
+}
+
+// TasksOpened (D1280) tells the home that Tasks was opened, and on which face: nothing else.
+type TasksOpened struct {
+	T    string `json:"t"`
+	Face string `json:"face"`
 }
 
 // TaskTruth is one task's derived state (D661).
@@ -1759,6 +1799,12 @@ type TaskGist struct {
 	Text      string `json:"text"`
 	At        string `json:"at"`
 	ReportSeq int64  `json:"reportSeq"`
+	// Waits (D1259) is what the report says the work now waits for.
+	Waits string `json:"waits,omitempty"`
+	// Act is what the person can do, when it waits for them; Doing is what a
+	// progress report says is being done now (D1259).
+	Act   string `json:"act,omitempty"`
+	Doing string `json:"doing,omitempty"`
 }
 
 // HeldUnder says which row shows a task's outside thing (D661 §3.3 rule 5).
@@ -1794,6 +1840,7 @@ type OnHandTruth struct {
 	Stopped  []TruthItem `json:"stopped"`
 	Done     []TruthItem `json:"done"`
 	Failed   []TruthItem `json:"failed"`
+	Causes   []WaitCause `json:"causes,omitempty"`
 	AsOf     int64       `json:"asOf"`
 	At       string      `json:"at"`
 }
@@ -1953,6 +2000,9 @@ type OnHand struct {
 	// Truth (D661, private research, 2026-11-27 §3.3): the one computed state every
 	// surface reads.
 	Truth *OnHandTruth `json:"truth,omitempty"`
+	// Things (D1259): the things the person asked for, over these tasks.
+	// Nil: an older home, never an empty one.
+	Things *Things `json:"things,omitempty"`
 	// Views (D662): the person's saved views, kept on the home.
 	Views []BoardView `json:"views,omitempty"`
 }
@@ -5180,7 +5230,7 @@ func DecodeServerFrame(data []byte) (ServerFrame, error) {
 	// D172: 试一下 sat at 正在打开 example.com…… forever).
 	case "welcome", "events", "channel_history", "on_hand", "task_history", "sent", "action_result", "error",
 		"devices", "ability_result", "pair_code", "lend", "rename_result", "disconnect_result", "update_result", "agent_update_result", "agent_setup_result", "mem_setup_result", "records_allow_result", "update_all_result", "mem_plugin_result", "anywhere_setup_result", "settings", "connections", "connection_result", "rules", "candidates", "account_usage", "activity",
-		"task_new_options", "task_new_result", "open_task", "open_result", "project_add_result", "project_clone_result", "folder_browse_result",
+		"task_new_options", "task_new_place", "task_new_result", "open_task", "open_result", "project_add_result", "project_clone_result", "folder_browse_result",
 		"project_new_result", "git_login_state",
 		"folder_change_result",
 		// D627: the move answers; only the CLI asks, the app decodes them so none is dropped.
@@ -5250,6 +5300,9 @@ type DiffStat struct {
 	Adds  int    `json:"adds"`
 	Dels  int    `json:"dels"`
 	At    string `json:"at"`
+	// Stuck (D1285): what keeps the branch from being merged as it stands,
+	// before anyone tried.
+	Stuck *Refusal `json:"stuck,omitempty"`
 }
 
 // PlaceChoice is one place the New task card offers. Kind "none" is
@@ -5271,6 +5324,9 @@ type PlaceChoice struct {
 	// Found: a repo that computer reported, no task there yet and not
 	// added (D203); its branches come when it is asked for as the place.
 	Found bool `json:"found,omitempty"`
+	// Often: the folder most of the person's own work was in lately (D1266), at most one:
+	// offered beside No folder, never chosen for them.
+	Often bool `json:"often,omitempty"`
 }
 
 // BrowseFolder is one subfolder in a folder_browse_result (D203): its
@@ -5467,13 +5523,26 @@ type TaskNewOptions struct {
 	Place *Place `json:"place,omitempty"`
 }
 
+// TaskNewPlace asks which folder the words are about (D1266), after a pause
+// in typing while none was picked; answered with a task_new_place frame.
+type TaskNewPlace struct {
+	T        string `json:"t"` // "task_new_place"
+	Words    string `json:"words"`
+	ClientID string `json:"clientId"`
+	Device   string `json:"device,omitempty"`
+}
+
 // TaskNew opens a task with the user's words as they are (no rewrite).
 // Harness/Model only when the user picked someone other than the top
 // candidate. Answered with task_new_result.
 type TaskNew struct {
-	T       string `json:"t"` // "task_new"
-	Words   string `json:"words"`
-	Place   *Place `json:"place,omitempty"`
+	T     string `json:"t"` // "task_new"
+	Words string `json:"words"`
+	Place *Place `json:"place,omitempty"`
+	// Find (D1266): no folder was picked: true, or {device} to look only on that
+	// computer. With Place it is the folder the home read from these words.
+	Find    any    `json:"find,omitempty"`
+	Picked  bool   `json:"picked,omitempty"` // they picked this place themselves
 	Harness string `json:"harness,omitempty"`
 	Model   string `json:"model,omitempty"`
 	// Effort (D202): one of the model's own levels, only when it isn't the
@@ -5570,4 +5639,295 @@ type FormField struct {
 	Label   string   `json:"label"`
 	Options []string `json:"options,omitempty"`
 	Value   any      `json:"value,omitempty"`
+}
+
+// ---------- D1212: backups (packages/protocol/src/backup.ts), over HTTP on the home's own port ----------
+
+// BackupPath is the door: GET says where backups stand, POST is one verb and answers with the same view.
+const BackupPath = "/backup"
+
+// PlaceOffer is a place a computer already has, by its name: Kind is drive, disk or share.
+type PlaceOffer struct {
+	ID      string  `json:"id"`
+	Kind    string  `json:"kind"`
+	Name    string  `json:"name"`
+	App     string  `json:"app,omitempty"`     // google_drive, dropbox, onedrive, icloud, box, nutstore, synology
+	Account string  `json:"account,omitempty"` // only when the same app has two there
+	Free    float64 `json:"free,omitempty"`    // bytes, when the system knows
+}
+
+// BackupPlace is a place that was chosen: Kind is an offer's, folder or bucket. At is where exactly, never a
+// key; Here, on that computer's own disk.
+type BackupPlace struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	App     string `json:"app,omitempty"`
+	Account string `json:"account,omitempty"`
+	At      string `json:"at"`
+	Here    bool   `json:"here,omitempty"`
+	// Unsure: nobody can tell whether it is on another disk than the home's own (a container).
+	Unsure bool `json:"unsure,omitempty"`
+}
+
+// PlacePick is which place, as a verb says it: exactly one of the three.
+type PlacePick struct {
+	Offer  string      `json:"offer,omitempty"`
+	Folder string      `json:"folder,omitempty"`
+	Bucket *BucketPick `json:"bucket,omitempty"`
+}
+
+// BucketPick is the person's own bucket. Secret goes to that computer's key file and is never in a view again.
+type BucketPick struct {
+	Address string `json:"address"`
+	Bucket  string `json:"bucket"`
+	ID      string `json:"id"`
+	Secret  string `json:"secret"`
+	// Region: only when a store wants one it doesn't say itself.
+	Region string `json:"region,omitempty"`
+}
+
+// Some is how many, and the first few by name (a folder ends in "/").
+type Some struct {
+	N    int      `json:"n"`
+	Some []string `json:"some"`
+	// Known: what a person knows of those that came up in a conversation or a task, by path.
+	Known map[string]Known `json:"known,omitempty"`
+}
+
+// Known is a file by its own name, or by what it is (picture, video, sound, file, or about: what was noted of one), and when it came up first (ISO; "" when
+// no entry shows it any more). Task: in a task, not in the conversation.
+type Known struct {
+	Kind string `json:"kind"`
+	At   string `json:"at,omitempty"`
+	Task bool   `json:"task,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+// BackupFlaws is what isn't as it should be although backups go on: Skipped can't be read here; Lost went bad in
+// the place for good; Gone are earlier backups that went bad for good (ISO); Kept, since when
+// something that was to be forgotten can't be deleted there. Again didn't come back right at the last look and is
+// looked at again every night: it may only be on its way still.
+type BackupFlaws struct {
+	Skipped *Some        `json:"skipped,omitempty"`
+	Lost    *Some        `json:"lost,omitempty"`
+	Gone    []string     `json:"gone,omitempty"`
+	Kept    string       `json:"kept,omitempty"`
+	Again   *BackupAgain `json:"again,omitempty"`
+	Unread  string       `json:"unread,omitempty"` // ISO: no night has read its share back to the end since
+	Newer   *BackupNewer `json:"newer,omitempty"`
+	Note    string       `json:"note,omitempty"` // ISO: a note of something forgotten can't be read there for good
+	Here    *BackupHere  `json:"here,omitempty"`
+	Grows   string       `json:"grows,omitempty"` // ISO: since then the key may not delete there, so nothing old is cleared
+	Opens   string       `json:"opens,omitempty"` // ISO: a replaced passphrase still opens it since, as its key file can't be deleted there
+}
+
+// BackupHere is what was forgotten once and is in this home again, as its folder was put back as it was before: how many,
+// and the days (2026-11-02) it was said on.
+type BackupHere struct {
+	N    int      `json:"n"`
+	Days []string `json:"days"`
+}
+
+// Left is what a home came back, or moved, without, by its own record of it. Whole: the record says that everything
+// came along; without it no page says so.
+type Left struct {
+	Whole   bool      `json:"whole,omitempty"`
+	Damaged bool      `json:"damaged,omitempty"`
+	Without *Some     `json:"without,omitempty"`
+	Missing []Missing `json:"missing,omitempty"`
+	// Older: here as they were at another time (packages/protocol/src/backup.ts). In: the places it is in, when backups go
+	// elsewhere now. Came: what Try again found and its own place was taken. Again: Try again can look for some of it. Ready:
+	// found, and it goes in at the next start.
+	// Damaged: the record itself is, so nobody can say what came along.
+	Older *Older   `json:"older,omitempty"`
+	In    []string `json:"in,omitempty"`
+	// Old: in backups made with another key, that open only with the passphrase from then. Stuck: found, and this computer couldn't take it.
+	Old   []OldPlace `json:"old,omitempty"`
+	Stuck bool       `json:"stuck,omitempty"`
+	Came  *Came      `json:"came,omitempty"`
+	Again bool       `json:"again,omitempty"`
+	Ready *Ready     `json:"ready,omitempty"`
+}
+
+// OldPlace is where those lie.
+type OldPlace struct {
+	Name string `json:"name"`
+	At   string `json:"at"`
+}
+
+// Older is files as they were At another time (ISO), or Torn, parts of several.
+type Older struct {
+	N    int       `json:"n"`
+	Some []OldFile `json:"some"`
+}
+type OldFile struct {
+	Path string `json:"path"`
+	At   string `json:"at,omitempty"`
+	Torn bool   `json:"torn,omitempty"`
+}
+
+// Ready is how many of each Try again found.
+type Ready struct {
+	Files   int `json:"files"`
+	Entries int `json:"entries"`
+}
+
+// Came is what lies in "From the backup" in Ducter's folder, Path with that folder; At (ISO), how it was then. What it is:
+// "keys", "saved" (sign-ins this computer locked), "own" (a file of Ducter's), or "", somebody's.
+type Came struct {
+	N    int        `json:"n"`
+	Some []CameFile `json:"some"`
+}
+type CameFile struct {
+	Path string `json:"path"`
+	At   string `json:"at,omitempty"`
+	Torn bool   `json:"torn,omitempty"`
+	What string `json:"what,omitempty"`
+}
+
+// BackupNewer is a backup that turned up only after this Ducter had come back from the older one Of (ISO).
+type BackupNewer struct {
+	At string `json:"at"`
+	Of string `json:"of"`
+}
+
+// BackupAgain is files, and backups by when they were made (ISO).
+type BackupAgain struct {
+	Files   *Some    `json:"files,omitempty"`
+	Backups []string `json:"backups,omitempty"`
+}
+
+// Backed is the last backup; BackupGoing the one being made, in bytes (Size 0: not counted yet); BackupTrouble the tries that failed
+// since the last (Long: seven days of them).
+type Backed struct {
+	At   string  `json:"at"`
+	Sent float64 `json:"sent"`
+}
+type BackupGoing struct {
+	Done float64 `json:"done"`
+	Size float64 `json:"size"`
+}
+type BackupTrouble struct {
+	Why   string `json:"why"`
+	Since string `json:"since"`
+	Long  bool   `json:"long,omitempty"`
+}
+
+// BackupLeft is what backups that were turned off left where they were.
+type BackupLeft struct {
+	Place BackupPlace `json:"place"`
+	Last  string      `json:"last,omitempty"`
+}
+
+// Backing is where backups stand: At is off, shut (its settings are there and say nothing), checking, passphrase, first or on.
+type Backing struct {
+	At     string       `json:"at"`
+	Offers []PlaceOffer `json:"offers,omitempty"`
+	Left   *BackupLeft  `json:"left,omitempty"`
+	Place  *BackupPlace `json:"place,omitempty"`
+	// Asks: that Mac may be showing its own question about the folder. Was: backups go on there meanwhile.
+	Asks bool         `json:"asks,omitempty"`
+	Was  *BackupPlace `json:"was,omitempty"`
+	// Passphrase is only in the answer to the device that asked for it.
+	Passphrase string `json:"passphrase,omitempty"`
+	Anew       bool   `json:"anew,omitempty"`
+	// Fresh: Place is a new one with a passphrase of its own, and until it is written down backups go on to Was
+	// (nil: they were off).
+	Fresh   bool           `json:"fresh,omitempty"`
+	Last    *Backed        `json:"last,omitempty"`
+	Going   *BackupGoing   `json:"going,omitempty"`
+	Trouble *BackupTrouble `json:"trouble,omitempty"`
+	Flaws   *BackupFlaws   `json:"flaws,omitempty"`
+	// Up, a drive's only: whether the last one made has left that computer (D1256). Last is the last one that did.
+	Up *BackupUp `json:"up,omitempty"`
+}
+
+// BackupUp: At is up, unseen (nobody can see it from there) or here: the one made at Of hasn't all been sent up by the
+// drive's app, Files of it still to go (0: not known).
+type BackupUp struct {
+	At    string `json:"at"`
+	Of    string `json:"of,omitempty"`
+	Files int    `json:"files,omitempty"`
+}
+
+// BackupBroke is what ended the last thing asked for; Last, with another Ducter's, the newest there.
+type BackupBroke struct {
+	Why   string       `json:"why"`
+	Place *BackupPlace `json:"place,omitempty"`
+	Last  string       `json:"last,omitempty"`
+}
+
+// BackupLook is looking into one of the backups as a folder: At is listing, days (Backups), opening (Of, Done, Size) or
+// opened (Folder on the computer Ducter runs on, Of, and what isn't in it).
+type BackupLook struct {
+	At      string      `json:"at"`
+	Backups []BackupDay `json:"backups,omitempty"`
+	Of      string      `json:"of,omitempty"`
+	Done    float64     `json:"done,omitempty"`
+	Size    float64     `json:"size,omitempty"`
+	Folder  string      `json:"folder,omitempty"`
+	Without *Some       `json:"without,omitempty"`
+	Older   *Some       `json:"older,omitempty"`
+	Shut    *Some       `json:"shut,omitempty"` // Ducter's own files: they stay in the backup
+	Missing int         `json:"missing,omitempty"`
+}
+
+type BackupView struct {
+	Backup Backing      `json:"backup"`
+	Left   *Left        `json:"left,omitempty"`   // whatever becomes of its backups
+	Former []OldPlace   `json:"former,omitempty"` // where they went before: only the passphrase from then opens those
+	Aside  float64      `json:"aside,omitempty"`  // bytes left there from earlier backups; only when it is a lot
+	Look   *BackupLook  `json:"look,omitempty"`
+	Broke  *BackupBroke `json:"broke,omitempty"`
+	Again  *BackupTried `json:"again,omitempty"`
+}
+
+// BackupTried is Try again: At asking, or asked with what it found.
+type BackupTried struct {
+	At      string `json:"at"`
+	Files   int    `json:"files,omitempty"`
+	Entries int    `json:"entries,omitempty"`
+}
+
+// BackupVerb is one thing asked of it: use, cancel, written, new_passphrase, now, again, forget, days, open, close or stop.
+type BackupVerb struct {
+	Do    string     `json:"do"`
+	Place *PlacePick `json:"place,omitempty"`
+	// Fresh, with use: a new passphrase of its own there.
+	Fresh bool `json:"fresh,omitempty"`
+	// ID and Lang, with open: which one, and the language of the text in it.
+	ID   string `json:"id,omitempty"`
+	Lang string `json:"lang,omitempty"`
+}
+
+// BackupDay is one backup as it can be brought back (packages/protocol/src/arrive.ts). Damaged: tried, and a
+// piece of it was missing or wrong.
+type BackupDay struct {
+	ID      string  `json:"id"`
+	At      string  `json:"at"`
+	Entries int64   `json:"entries"`
+	Bytes   float64 `json:"bytes"`
+	Damaged bool    `json:"damaged,omitempty"`
+	// Without: how many files it can't bring back.
+	Without int `json:"without,omitempty"`
+	// Older: how many it has only as they were at another time.
+	Older int `json:"older,omitempty"`
+	// Missing: how many entries of the conversation and the tasks it can't.
+	Missing int `json:"missing,omitempty"`
+}
+
+// Missing is a stretch of entries that couldn't be brought back, and between which moments it was. From empty:
+// from the beginning.
+type Missing struct {
+	Entries int    `json:"entries"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to"`
+}
+
+// FoundBackups is one folder of backups in a place, and whose they are.
+type FoundBackups struct {
+	Place   *BackupPlace `json:"place"`
+	From    string       `json:"from"`
+	Backups []BackupDay  `json:"backups"`
+	Unread  string       `json:"unread,omitempty"`
 }

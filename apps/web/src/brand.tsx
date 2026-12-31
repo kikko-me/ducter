@@ -4,15 +4,19 @@
 // light on the dark paper as the owners' own marks do. Each file says where its mark comes from;
 // design/art/LOGOS.md has the usage notes. Nowledge Mem's mark is its app icon, a picture.
 import { useMemo } from "preact/hooks";
+import box from "./brand/box.svg" with { type: "text" };
 import cline from "./brand/cline.svg" with { type: "text" };
 import cursor from "./brand/cursor.svg" with { type: "text" };
 import dingtalk from "./brand/dingtalk.svg" with { type: "text" };
 import discord from "./brand/discord.svg" with { type: "text" };
+import dropbox from "./brand/dropbox.svg" with { type: "text" };
 import feishu from "./brand/feishu.svg" with { type: "text" };
 import gemini from "./brand/gemini.svg" with { type: "text" };
 import github from "./brand/github.svg" with { type: "text" };
 import gmail from "./brand/gmail.svg" with { type: "text" };
 import googlecalendar from "./brand/googlecalendar.svg" with { type: "text" };
+import googledrive from "./brand/googledrive.svg" with { type: "text" };
+import icloud from "./brand/icloud.svg" with { type: "text" };
 import imessage from "./brand/imessage.svg" with { type: "text" };
 import jira from "./brand/jira.svg" with { type: "text" };
 import obsidian from "./brand/obsidian.svg" with { type: "text" };
@@ -27,7 +31,7 @@ import windsurf from "./brand/windsurf.svg" with { type: "text" };
 import zed from "./brand/zed.svg" with { type: "text" };
 
 // The marks; a gradient's id is made unique per drawn copy (BrandMark).
-const SVGS: Record<string, string> = { cline, cursor, dingtalk, discord, feishu, gemini, github, gmail, googlecalendar, imessage, jira, obsidian, oomol, raycast, slack, telegram, tuwa, wechat, wecom, windsurf, zed };
+const SVGS: Record<string, string> = { box, cline, cursor, dingtalk, discord, dropbox, feishu, gemini, github, gmail, googlecalendar, googledrive, icloud, imessage, jira, obsidian, oomol, raycast, slack, telegram, tuwa, wechat, wecom, windsurf, zed };
 
 let seq = 0;
 

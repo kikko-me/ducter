@@ -310,6 +310,7 @@ steps left, each with whose it is, or that this is standing work. It assumes no 
 | the person's | told to ask them now, one question: what is done, what Go does, the link |
 | another task's, or something outside, on a pull request it looks after | nothing is said. Its own timer is held at the steps of a wait on the person (30, 60, 120 min); news of the pull request wakes it |
 | another's or something outside, with no pull request watched and no wait set | told once to set a wait, or to say who has it |
+| nobody's: nothing is left, no pull request is open, no wait is set, and it never said done (D1286) | asked once to say done, or what it waits for, or to ask the person its question. Resting again just so (a report or none): done, about ten minutes later, when every pull request it had is merged, it said done itself after the person's last words, and nothing of it is open (a step, a wait, a reminder, a hand-off, an item on its list, a change only in its copy); otherwise the partner looks, once, and it stays stopped |
 | nobody's | nothing is said; for an Auto that says done, this is its end |
 
 **Done, and nothing open (D1237).** A done report is read too, in two steps. The line the small model writes for its row (`gists.ts`)
@@ -378,3 +379,6 @@ by itself, the partner found another way, it reached the person: they wrote, tap
 is still failed); hand-overs and the guard's holds; each repair tried and how often it worked;
 start failures by cause. On the home of research/205, before D473: 3 failures, 0 mended, 3
 reached the person. The line to watch: the share mended without the person, week over week.
+It also counts the times Tasks showed something kept too long, by what it was and what it had missed (D1279), and the times the
+person's older words couldn't be made shorter for the partner (D1262; `words_whole`, at most one an hour with its tries): until that works they
+stay whole and each of its sessions begins larger, which nothing else says.

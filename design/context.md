@@ -53,7 +53,7 @@
 
 *As built: a heuristic, not the expected-cost model below.* A session within its harness's own
 cache TTL counts as warm and is kept (or resumed by id after a restart); a colder one starts
-fresh from the projection; a warm one past 120K re-cuts (the size is the harness's own count,
+fresh from the projection; a warm one past its limit (120K, more after a large start: D1269) re-cuts (the size is the harness's own count,
 with the estimate as the fallback; "as built" below). The TTL follows the harness and the
 sign-in (D733): Claude Code 5 minutes on an API key, 1 hour on a subscription, 1 hour on an
 API key when the harness asks for it, Codex thread-cached, 55 minutes when unknown. P(warm) from
@@ -104,9 +104,13 @@ The design:
   tool inputs and thinking: a one-line hello measured 41K on Claude Code (haiku, the partner's
   prompt and tools) and 19K on Codex. The size is kept in `partner/state.json`, so a resumed
   session keeps it; a fresh one starts at zero.
-- **Re-cut.** Between turns, a warm session past 120K is dropped and a fresh one starts from
-  the projection. A restart that would resume a session already past 120K starts fresh
-  instead. With no digest (`DUCTER_DIGEST=off`, or a writer that is behind or failing), it
+- **The limit follows the start (D1269).** A session is cut past 120K, or 55K after what it began with where that is
+  more, never past 140K (the most it was measured at) or 80% of the agent's window (the window it says it has, when smaller than ours). 55K is about fifteen turns at
+  the 3.6K a turn takes on a busy home. A limit the person set is always the limit (`cutLimit`, `start-size.ts`).
+- **Re-cut.** Between turns, a warm session past its limit is dropped and a fresh one starts from
+  the projection. The fresh one doesn't wait for the old one's process, which can start nothing new
+  from that moment: its calls are refused and its words not read; one already under way still finishes (D1281). A restart that would resume a
+  session already past it starts fresh instead. With no digest (`DUCTER_DIGEST=off`, or a writer that is behind or failing), it
   re-cuts all the same. The spine's view gives the verbatim window and names the lines before
   it as not shown, with how to read them. With digests off, it gives the last 40 lines and the
   same pointer.
@@ -130,7 +134,7 @@ The design:
   33/36; without the block 14/36), and the memory eval was even (D762).
 - **A small window (D135).** The partner runs on a 200K window with a standard-window model,
   never a 1M variant, and its harness's own compactor is capped at that window, so Ducter's
-  re-cut at 120K always comes first. Values come from `Settings.windows` (settings.json, env
+  re-cut always comes first. Values come from `Settings.windows` (settings.json, env
   `DUCTER_PARTNER_WINDOW` / `_RECUT_AT` / `_COMPACT_AT`); the per-harness knobs come from
   `packages/protocol/src/harness-facts.ts` (readable twin: `design/harnesses.md`):
   - Claude Code (2.1.319): `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` (without it every model name,
@@ -217,6 +221,45 @@ names the message without re-sending it.
   to two things are two turns that never see each other early. Plain messages still batch.
 - **Pictures.** A reply to a message with pictures shows the partner those pictures again (after
   the reply's own), so "这个是不是上次那个问题" about a screenshot works without re-sending it.
+
+## One turn, several separate things (D1266)
+
+Messages that arrive while the partner answers another, and news of tasks, share its next turn. Each stays its own:
+
+- **Code groups them** (`packages/partner/src/matters.ts`) by the record, never by reading them: a message, with the news of
+  the tasks it started, is one thing; several tasks of one ask are one; a reply goes with its task. With more than one,
+  a `[matters]` line gives each a letter, the person's first.
+- **A call says which it is `for`.** task_open, task_send and web_look name letters; the task gets those messages whole and no
+  others. None named, or one there isn't, comes back at once with which there are, and nothing opens or goes.
+  One message may go to two tasks; each hears which part is the other's. `earlier` words that two messages hold
+  bring both back to choose from.
+- **A line says which it is about.** It begins with its letter (`[[A]]`); code sends each as its own message under
+  its own words, never the letter. An unmarked line, or one for two asks, is asked about once, unseen; still unclear, it goes
+  out attached to nothing.
+- **Each is said once.** The line written for a call is that call's first line, before or after it; code says one only
+  when the partner wrote none (at the end of the turn, 30 s at most).
+- **None goes missing.** Code counts, the model writes. At the end of the turn it looks at each letter's record: a line, a
+  call that did something for it, a row or card on the person's screen. One with none of these is asked about in one unseen
+  look. So is a call that came back and was never made again, whatever was written: it ends in a call that works, in a line
+  that takes the promise back, or in Ducter's own 还没开始做 / hasn't started. "Nothing to tell, because …" is an answer too;
+  it goes in the Log (`partner_session`, `untold`) and is never shown. At most one extra look a turn.
+- **A look never goes round a guard.** It may make a call only when the turn was the person's own words with nothing from
+  outside in it, and only the call's form was wrong. After any other refusal only `say` works there.
+- **Newer words of theirs come first.** When they have written again before a look starts, or while it runs, whatever came with
+  those words, the look makes no call. The turn that reads them is told once how it stood ("this call came back, nothing was
+  opened by it; it was about ..., they had read ..."), their words come first, and the partner judges. Nothing of it is kept
+  after that turn: code can't tell from words when a thing is over (tried as records, `todo.md`).
+- **Their words passed on show it.** A message sent on to work that is there already (`sent_on`) gets that task's row under
+  it, as opened work does. Drawn by code from the Log, once per task, and it leaves the message it stood under before.
+- **Bare words with several questions waiting.** The hint under "可以，就这么办" names every question that waits, all of one task's
+  too, never the newest alone: the task in hand first, then the newest, six at most and the rest counted. No code answers one of
+  them, and a bare "yes" is asked back in one line. Most words answer none: those get their own answer and the questions stay on
+  their cards. One offer left alone has a line of its own, because the window may start after it: without it the partner said
+  that nothing needed them.
+- **"Taken care of elsewhere" goes only to a task that heard another's part.** One that had a message cut to its own
+  quotes, or only the reply that was its own, is told nothing of the other's.
+
+One ask isn't one task: the answer to "how are they going?" stays one message. Measured in research/344 §7.
 
 ## Working set and folds (principle 5)
 

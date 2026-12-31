@@ -22,8 +22,17 @@ the small number on a partner's face, or the line **2 waiting on you ›** just 
 partner asked scrolls into view in the conversation; anything else opens Tasks with that task
 picked out and briefly lit up. Tap again for the next one; after the last, it starts over.
 
+On a keyboard, **⌘J** goes to the next thing that needs you and puts the keyboard on its question. Once it has stood
+there for a moment, the suggested answer is picked: **Enter** gives it, or the arrow keys pick another. You go straight
+on to the next question, and **Undo** is there for six seconds. Holding Enter down never answers the next one. A question
+that can't be taken back has no answer picked for you: press **→** first, then Enter.
+
 The way back is always at the top: **Conversation / All tasks / …** on a Mac or a wide screen, **‹**
-on a phone or a narrow window. Esc goes back one step.
+on a phone or a narrow window. Esc goes back one step, and does nothing else: a task you leave goes on working.
+
+A task's menu is the same in the list on the left and behind **⋯** in the task itself: **Pin**, **Keep it going**, **Pause**
+while it works, **New task from a step…** (it lists the steps; pick one, change the words if you like, and the original
+stays as it is), **Rename** and **Cancel task**.
 
 ## What a question remembers
 
@@ -361,6 +370,18 @@ look at. **Open draft PR** is by the result. The panel mark next to it puts
 the workbench beside the conversation (**⌥⌘B**); on a phone it opens as a sheet. The steps it took to
 answer fold into one line you can open; what it says to you never folds away.
 
+**See changes** shows everything the task changed in one scroll, with what you asked at the top. Code
+comes first, then notes and settings, then tests, and in each part the files with the most changed lines
+come first. Files that all got exactly the same change, and files a tool wrote (a lock file, for example),
+are closed at the end, each saying why; press one to open it. A file with a conflict comes before
+everything else, and while there is one, the button offers to have the task fix it instead of merging.
+
+When you come back and the task has changed something, you see **Since you looked** first: only the lines
+that changed since you read them, and the files you hadn't got to. **All changes** is beside it. A file
+counts as seen once its end has been on the screen for a moment, so there is nothing to tick. At the end of a
+long change you see how many files you haven't reached; press that to go to the first. Ducter keeps
+what you saw where it runs, sends it nowhere, and removes it after the task is closed.
+
 **Point at what to change.** In the workbench's **Preview** (the page the task serves) and its
 **Browser** page (the page the task has open in Ducter's browser), press **Point** and click or tap
 the spots you mean. Each one becomes a numbered chip in the task's message box; say what to change
@@ -374,7 +395,8 @@ its number (drag for several lines; on a phone, tap a line, then another to take
 Write a short note if you like. It waits as a numbered chip in the task's message box, so you can go on
 reading and quote more, in other files too, up to 8, then send once. The task gets the file, the lines,
 the code and your notes. If it has changed those lines since, the chip says **changed** and the task is
-told what you saw. In a browser you can quote lines of a file you open in **Files** the same way.
+told what you saw. What you wrote stays until you send it, also after you quit or open another task. At the end
+of the page, **Send 1 note** sends it; on a phone, press **Send** at the bottom. In a browser you can quote lines of a file you open in **Files** the same way.
 
 **Continue in your terminal.** For a task done by Claude Code or Codex, choose **Continue in your
 terminal** in its **⋯** menu, then **Hand it to me**. Ducter closes its side first, usually within
@@ -403,6 +425,8 @@ closed it, or that computer can't be reached any more, press **It's closed** and
 - **/** jumps to Find. **Esc** clears what you typed.
 - **⌘O** opens any task by a few words of its title. If nothing matches, Enter starts a new task
   with those words.
+- In **Changes**, the **up and down arrows** go line by line and from file to file, **n** and **p** go to the next or
+  previous file, **Enter** writes a note on the line, and **⌘Enter** sends your notes.
 - A finished task with a branch and no pull request has **Merge into main** and **Open draft PR**
   in its **⋯**. **Pause** shows when you hover over a task at work; for one that waits, open it, and Pause is
   by the message box. What shows on hover never
@@ -545,6 +569,11 @@ its work. Tasks that don't need each other run side by side.
 - **New task** at the top is where anything new starts. Write what you want, then **Start**; or, if
   it's an idea for later, **Keep for later** puts it in the list as a to-do without starting it.
   Click a to-do when you're ready: it opens as a new task with its words, one **Start** away.
+- You don't have to choose a folder for a new task. Name the project in your words and Ducter picks its
+  folder: you see it before you start, or on the task just after, with **Change** if it should be
+  another. If your words name none, the task starts with no folder, and the
+  folder you work in most is offered beside it, one tap away. Name a computer too (*on the server, fix…*) and the
+  task runs there.
 - Pinning, grouping, folding, moving and to-dos change in the list the moment you click. If your
   computer running Ducter says no, or doesn't answer within a few seconds, the list goes back and
   says so once.

@@ -40,8 +40,8 @@ export interface BackstoryStep {
 export interface Backstory {
   /** The subject key the Log uses (`task:<id>`, `pr:owner/repo#n`, `handoff:<key>`): the lens filters by it. */
   key?: string;
-  /** The person's words that started the work, verbatim, cut. seq 0: the work began with Ducter's own line. */
-  origin: { seq: number; at: string; text: string };
+  /** The person's words that started the work, verbatim, cut. `own`: typed when they opened the task themselves, so there is no bubble to go to (seq 0). */
+  origin: { seq: number; at: string; text: string; own?: true };
   /** Steps after the origin, oldest first (the client shows the newest four by default, the middle counted). */
   steps: BackstoryStep[];
   /** The true count of steps since the origin (steps is a capped sample when the subject is long). */
@@ -101,7 +101,7 @@ function untrail(s: string): string {
  * the backstory stays quiet until it is needed.
  */
 export function needsBackstory(b: Backstory | undefined, prevSeq?: number): boolean {
-  if (!b || b.origin.seq <= 0) return false;
+  if (!b || (b.origin.seq <= 0 && !b.origin.own)) return false;
   if (b.total > 0) return true;
   return prevSeq !== undefined && prevSeq !== b.origin.seq;
 }

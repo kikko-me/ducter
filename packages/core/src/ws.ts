@@ -1,4 +1,5 @@
 // Client WebSocket protocol (ClientFrame / ServerFrame) over Bun's built-in WS.
+import { actOf } from "./said-since.ts";
 import { isPress } from "./go-on.ts";
 import { RefusedError, refuse, saidThere, type Refusal, type RefusalWay } from "@ducter/protocol/src/refusals.ts";
 import { importerInstalledLine, lookInstalledLine } from "./plugins/said.ts";
@@ -36,7 +37,7 @@ import { MAX_RULES, tidyRules, placeRuleText, type RulesStore } from "./rules.ts
 import type { Loadout } from "./loadout.ts";
 import type { ConnectionsStore } from "./connections.ts";
 import { firstScreen, partnerScreen, starters, type FirstScreenInput } from "./first-screen.ts";
-import { firstWords, forgetFirstWordsIn, lookWords } from "./first-words.ts";
+import { firstWords, lookWords } from "./first-words.ts";
 import { addKey } from "./api-key.ts";
 import { KEY_PROVIDER_INFO, keyProviderOf, keyWords, normalizeTag } from "@ducter/protocol";
 import type { FirstFolder } from "./first-words.ts";
@@ -55,6 +56,8 @@ import { cleanQuotes } from "@ducter/protocol/src/quote.ts";
 import { onHandChange, onHandParts, type OnHandParts } from "@ducter/protocol/src/on-hand-change.ts";
 import { appIdeas } from "./app-ideas.ts";
 
+const firstOffer = (places: readonly { place: Place }[]): Place | undefined => places.find((p) => !(p.place.kind === "repo" && p.place.clone))?.place;
+const samePlace = (a: Place, b: Place | undefined): boolean => !!b && a.kind === b.kind && ("device" in a ? a.device || "local" : "local") === ("device" in b ? b.device || "local" : "local") && (a.kind === "repo" ? a.repoPath === (b as typeof a).repoPath : a.kind === "folder" && a.path === (b as typeof a).path);
 export interface WsData {
   live: boolean;
   /** D309: the partner whose conversation this socket shows (hello.persona); absent: the default. */
@@ -63,6 +66,8 @@ export interface WsData {
   onHandDirty: boolean;
   /** Asked for devices: gets a fresh devices frame whenever one changes. */
   devices?: boolean;
+  /** D1266: the first folder New task last offered here: what an app from before sends when nobody picked one. */
+  firstOffer?: Place;
   /** Asked for settings: gets a fresh settings frame whenever they change. */
   settings?: boolean;
   /** Asked for rules: gets a fresh rules frame whenever they change. */
@@ -96,6 +101,8 @@ export interface WsData {
   /** D1095: the client reads On hand as changes (hello.changes), and On hand as it was last sent it. */
   changes?: boolean;
   onHandWas?: OnHandParts;
+  /** D1288: it shows the land, so its On hand has it. */
+  land?: boolean;
   /** D1183: the last conversation event sent to this socket in order (hello's replay, then live). */
   sentTo?: number;
   /** D1105: what the small app open here read of Ducter's, and what it said then (app id + name → its stamp). */
@@ -128,7 +135,7 @@ export interface WsData {
 // D988: a checkpoint changes what an Auto's round at work says it is doing now.
 /** D1159: the way on from a task put down. */
 const PUT_BACK: RefusalWay[] = [{ do: "act", action: "undrop" }];
-const ON_HAND_KINDS = new Set<string>([...PROJECTED_KINDS, "phone_call", "checkpoint", "next_step"]);
+const ON_HAND_KINDS = new Set<string>([...PROJECTED_KINDS, "phone_call", "checkpoint", "thing_link", "next_step", "wait_said"]);
 /** D284: frames longer than this go gzipped to a client that asked (hello.gzip). */
 const GZIP_MIN = 16 * 1024;
 const REDACTED = new Set<string>(["events", "channel_history", "task_history", "task_index", "on_hand", "on_hand_change", "task_new_result", "action_result"]);
@@ -205,6 +212,8 @@ export interface WsDeps {
   loadout?: Loadout;
   /** D1159 */
   prMerges?: import("./pr-merges.ts").PrMerges;
+  /** D1285: a merge was refused: what the branch holds, and what is in its way, counted again. */
+  recount?: (taskId: string) => void;
   /** D390: each agent's live models (models.ts, D202): the partner's on the home, for Settings › Partner; absent in tests that don't need it. */
   models?: import("./models.ts").ModelCatalog;
   /** D288: each agent's account usage limits (account-usage.ts); absent in tests that don't need it. */
@@ -291,6 +300,10 @@ export interface WsDeps {
   /** D360: groups of tasks that are one piece of work (task-groups.ts). */
   taskGroups?: () => import("./task-groups.ts").TaskGroups | undefined;
   /** The list of a task with many things in it (pieces.ts). whole: the task whose list this one's news change. */
+  /** D1259: the Tasks page came in front of the person or left, and a task put on its own. */
+  things?: { look(who: object, on: boolean): void; apart(taskId: string, on: boolean): boolean; placed(taskIds: readonly string[]): void };
+  land?: { of(o: OnHand): import("@ducter/protocol").LandView; opened(): void };
+
   taskList?: { of(taskId: string): import("@ducter/protocol").TaskListView | undefined; whole(taskId: string): string; visit(taskId: string): void; /** How the work stands changed with no line of the Log: a wait ran out, its computer went. */ onRest(fn: () => void): () => void; act(taskId: string, op: "off" | "on" | "good" | "again" | "rest", id?: string): boolean | Promise<boolean>; /** The person's change on 说好的 / What we agreed (agreed.ts), or their answer to a line Ducter suggests. */ agreed(taskId: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }): boolean };
   /** D966: the person's sidebar of Tasks. */
   sidebar?: import("./sidebar.ts").Sidebar;
@@ -305,6 +318,8 @@ export interface WsDeps {
   /** D285: 做过的事 / Past tasks (past.ts); absent in tests that don't need it. */
   /** D309: 伙伴们 / Partners (partners.ts); absent in tests that don't need them. */
   partners?: Partners;
+  /** D1280: notes that Tasks was opened (tasks-opened.ts). */
+  tasksOpened?: (face: "list") => void;
   /** #374: validated local custom clay figures under <dataDir>/figures/. */
   customFigures?: import("./partner-kit.ts").CustomFigures;
   /** D486: removes another partner (core's: its session ends too); absent: partners.remove alone. */
@@ -339,6 +354,10 @@ export interface WsDeps {
 /** What the New task frames do (core.ts wires them to newtask.ts). */
 export interface NewTaskFrames {
   open(input: NewTaskInput): Promise<NewTaskResult>;
+placeOf?(words: string, device?: string): Promise<import("@ducter/protocol").PlaceChoice | undefined>;
+  /** D1266: a repository's copy on one computer; undefined: none there. */
+  placeOfRepo?(repo: string, device: string): Promise<import("@ducter/protocol").Place | undefined>;
+  changePlace?(taskId: string, place: Place): Promise<{ ok: boolean; message?: string }>;
   options(place?: Place): Promise<Omit<Extract<ServerFrame, { t: "task_new_options" }>, "t">>;
   /** D186: add a folder as a project; absent where projects aren't kept. device (D197): a worker it is on. */
   addProject?(path: string, device?: string): Promise<Omit<Extract<ServerFrame, { t: "project_add_result" }>, "t" | "clientId">>;
@@ -452,10 +471,15 @@ export function createWsHandler(deps: WsDeps) {
     return p;
   };
   const send = (ws: ServerWebSocket<WsData>, f: ServerFrame) => {
-    if (f.t === "on_hand" && ws.data.changes) {
-      const was = ws.data.onHandWas;
-      const now = (ws.data.onHandWas = partsOf(f.onHand));
-      if (was) f = onHandChange(f.onHand, was, now);
+    if (f.t === "on_hand") {
+      const { onHand } = f;
+      const land = ws.data.land ? deps.land?.of(onHand) : undefined; // D1288
+      if (land) f = { t: "on_hand", onHand: { ...onHand, land } };
+      if (ws.data.changes) {
+        const was = ws.data.onHandWas, all = partsOf(onHand);
+        const now = (ws.data.onHandWas = land ? { ...all, keys: new Map(all.keys).set("land", JSON.stringify(land)) } : all);
+        if (was) f = onHandChange(f.onHand, was, now);
+      }
     }
     const s = JSON.stringify(fresh(REDACTED.has(f.t) ? redactDeep(f) : f));
     // D284: a task's history over a slow link (a VPS behind a tunnel) is mostly tool output that
@@ -1079,19 +1103,12 @@ export function createWsHandler(deps: WsDeps) {
     log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: out.text, first: out.first, ...(out.inLang ? { inLang: out.inLang } : {}) } });
   };
 
-  /** The channel's messages that hold what the records said (the first words of D298, the answers to a look). */
-  const fromRecords = () => log.read({ stream: "channel", kinds: ["ai_msg"], fromSeq: 0, limit: Number.MAX_SAFE_INTEGER }).filter((e) => (e.body as Bodies["ai_msg"]).first?.starts.some((s) => s.from !== "everyday" && s.from !== "look") || (e.body as Bodies["ai_msg"]).first?.look);
-
   /**
    * D327: forget what the records said: every message holding it is rewritten without it (the Log's
    * one exception to append-only), and every summary read is dropped. `folder`: only that folder's.
    */
   const forgetRecords = (folder?: string) => {
-    for (const e of fromRecords()) {
-      const b = e.body as Bodies["ai_msg"];
-      const next = forgetFirstWordsIn({ text: b.text, ...(b.first ? { first: b.first } : {}), ...(b.inLang ? { inLang: b.inLang } : {}) }, { ...(folder ? { folder } : {}), ...(deps.firstWords?.home ? { home: deps.firstWords.home } : {}) });
-      if (next) log.forgetIn?.(e.seq, { ...b, ...next });
-    }
+    log.forget?.({ ...(folder ? { folder } : {}), ...(deps.firstWords?.home ? { home: deps.firstWords.home } : {}) });
     if (!folder) deps.firstWords?.forget?.();
   };
 
@@ -1129,10 +1146,16 @@ export function createWsHandler(deps: WsDeps) {
     // D255: the Android app's own link while its phone is lent speaks only handset frames, and is never
     // "live" (no conversation, no presence: the person isn't in Ducter because their phone is lent).
     if (f.t !== "hello" && f.t !== "ping" && !ws.data.live && !(ws.data.client === "handset" && f.t.startsWith("handset_"))) throw new Error("send hello first");
+    // D1277: whatever they do to a task that asks before it sends anything is in its record, whichever button it is:
+    // it ends what an earlier Go still allows.
+    const did = actOf(f);
+    for (const taskId of did?.tasks ?? [])
+      if (tasks.get(taskId)?.untrusted) log.append({ stream: `task:${taskId}`, origin: "user", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { did: did!.act } } });
     switch (f.t) {
       case "hello": {
         if (f.gzip === true) ws.data.gzip = true;
         ws.data.changes = f.changes === true;
+        ws.data.land = f.land === true;
         ws.data.onHandWas = undefined; // each hello starts from the whole
         if (typeof f.missed === "string" && f.missed) clientLine(`${deviceName(ws)}: asks again for what it missed (${f.missed.replace(/\s+/g, " ").slice(0, 160)})`); // D1183
         if (f.client === "handset") {
@@ -1177,7 +1200,7 @@ export function createWsHandler(deps: WsDeps) {
         const shownId = ws.data.partner ?? core.persona.id;
         const shownName = ws.data.partner ? (deps.partners?.nameOf(ws.data.partner) ?? core.persona.name) : core.persona.name;
         ws.data.buf.length = 0; // a hello again (a switch, D309): what was queued was for the other conversation
-        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
+        send(ws, { t: "welcome", persona: shownId, personaName: shownName, headSeq: log.head(), ...(machine ? { machine } : {}), version: DUCTER_VERSION, ping: true, can: ["terminal", "line_quotes", "tasks_per_computer", "tasks_opened", "land"], ...(deps.home ? { fp: deps.home.fp } : {}), ...((m) => (m ? { moving: m } : {}))(f.client === "cli" ? undefined : deps.home?.move?.()) });
         if (deps.partners?.on()) send(ws, partnersFrame(ws));
         // D293: the ways to reach the home, so a device can follow it to another one.
         if (deps.home) send(ws, { ...deps.home.ways(), ...((was) => (was ? { was } : {}))(deps.home.was?.(ws.data.device?.id)) });
@@ -1722,6 +1745,12 @@ export function createWsHandler(deps: WsDeps) {
             case "start_in": {
               // D472: 选 {computer} 上的文件夹: the folder the person chose there (D455's sheet) is where it starts.
               const pl = f.place;
+              // D1266: one whose folder Ducter took from the person's words starts over where they say, no folder too.
+              if ((card.placeBy || card.placing || card.placeGone) && isActive(card.attention) && deps.newTask?.changePlace) {
+                if (!pl) return result(false, "Choose a folder for it.");
+                const s = await deps.newTask.changePlace(f.taskId, pl);
+                return result(s.ok, s.message);
+              }
               if (!card.cant || !r?.restartAt) return result(false, "That only applies to a task that couldn't start.");
               if (!pl || (pl.kind !== "repo" && pl.kind !== "folder")) return result(false, "Choose a folder for it.");
               const s = await r.restartAt(f.taskId, pl);
@@ -1753,6 +1782,7 @@ export function createWsHandler(deps: WsDeps) {
               if (card.attention === "dropped") return no(refuse("task_dropped", undefined, PUT_BACK));
               if (card.attention === "working") return no(refuse("still_working"));
               const m = await r.merge(f.taskId, { commit: card.title, ...(f.how === "without" ? { without: true } : {}) });
+              if (!m.ok) deps.recount?.(f.taskId);
               // D973: merged only with the merge commit git gave back.
               const merged = m.ok ? readBack(m.ref) : undefined;
               if (merged) noteUserAction(f.taskId, `the user merged this task's branch into its base branch (${merged.slice(0, 7)})`, { act: "merge", ref: merged });
@@ -2417,7 +2447,7 @@ export function createWsHandler(deps: WsDeps) {
         if (!deps.loadout) throw new Error("switching is not available");
         let r: { ok: boolean; message?: string; refused?: MoveRefused; refusal?: Refusal };
         try {
-          r = await deps.loadout.switchTask(f.taskId, String(f.harness ?? ""), f.model || undefined, deps.runner(), typeof f.device === "string" && f.device ? f.device : undefined, typeof f.effort === "string" && f.effort ? f.effort : undefined);
+          r = await deps.loadout.switchTask(f.taskId, String(f.harness ?? ""), f.model || undefined, deps.runner(), typeof f.device === "string" && f.device ? f.device : undefined, typeof f.effort === "string" && f.effort ? f.effort : undefined, undefined, { byPerson: true });
         } catch (err) {
           r = { ok: false, message: (err as Error).message };
         }
@@ -2837,9 +2867,16 @@ export function createWsHandler(deps: WsDeps) {
         if (f.t === "waiter_action") send(ws, { t: "on_hand", onHand: tasks.onHand() });
         return;
       }
+      case "task_new_place": {
+        const words = typeof f.words === "string" ? f.words.slice(0, 40_000) : "";
+        const place = await deps.newTask?.placeOf?.(words, typeof f.device === "string" && f.device ? f.device : undefined);
+        return send(ws, { t: "task_new_place", clientId: String(f.clientId ?? ""), ...(place ? { place } : {}) });
+      }
       case "task_new_options": {
         if (!deps.newTask) throw new Error("new tasks are not available");
-        send(ws, { t: "task_new_options", ...(await deps.newTask.options(f.place)) });
+        const offered = await deps.newTask.options(f.place);
+        ws.data.firstOffer = firstOffer(offered.places);
+        send(ws, { t: "task_new_options", ...offered });
         return;
       }
       case "task_new": {
@@ -2855,10 +2892,17 @@ export function createWsHandler(deps: WsDeps) {
         // D357: handed over from Tasks (no place given): the repository's own folder when there is one.
         // D395: the one resolver task_open uses: the computer with its code (or a clone there first).
         const handedTo = async () => {
+          // D1266: on the computer they picked, only a copy there.
+          if (typeof f.find === "object" && f.find.device) return pick?.where ? deps.newTask!.placeOfRepo?.(pick.where, f.find.device).catch(() => undefined) : undefined;
           const r = pick?.where ? await core.places?.preflight({ place: { kind: "none" }, remote: pick.where, texts: [pick.title ?? ""], userTexts: [] }).catch(() => undefined) : undefined;
           return r?.ok && r.place.kind === "repo" ? r.place : placeForRepo((await deps.newTask!.options().catch(() => ({ places: [] }))).places, pick?.where)?.place;
         };
-        const place = f.place ?? (pick?.kind === "github" && f.handed === true ? await handedTo() : undefined);
+        // D1266: an app from before sent the first folder on the list as if a hand had picked it. A place that isn't
+        // that one was picked; with the first, nobody can tell: the words decide, and the task says so.
+        const given = f.place;
+        if (given && !f.picked && !f.find && !pick && ws.data.client !== "cli" && (given.kind === "repo" || given.kind === "folder") && !(given.kind === "repo" && (given.clone || given.baseBranch)))
+          if (samePlace(given, ws.data.firstOffer ?? firstOffer((await deps.newTask.options().catch(() => ({ places: [] }))).places))) (f.place = undefined), (f.find = true);
+        const place = f.place ?? (pick?.kind === "github" && (f.handed === true || f.find) ? await handedTo() : undefined);
         // #295: what the words refer to with @ and / in a New task (a skill as a reference): the
         // brief carries it fenced after the words, as a task's message does.
         const wordsIn = String(f.words ?? "");
@@ -2874,6 +2918,8 @@ export function createWsHandler(deps: WsDeps) {
             words: wordsIn,
             ...(!pick && ws.data.client !== "cli" ? { typed: true as const } : {}),
             ...(place ? { place } : {}),
+            // D1266: a to-do from a repository says which one it is; with no copy of that here, its title is not read for another.
+            ...(f.find && (f.place || !place) && !(pick?.kind === "github" && pick.where) ? { find: typeof f.find === "object" && typeof f.find.device === "string" ? { device: f.find.device } : (true as const) } : {}),
             ...(typeof f.harness === "string" && f.harness ? { harness: f.harness } : {}),
             ...(typeof f.model === "string" && f.model ? { model: f.model } : {}),
             ...(typeof f.effort === "string" && f.effort ? { effort: f.effort } : {}),
@@ -3098,6 +3144,7 @@ export function createWsHandler(deps: WsDeps) {
         // D966: a group taken apart lets go of its pin and its place; its to-dos go back to 最近.
         if (f.op === "dissolve" && f.groupId) deps.sidebar?.forget({ kind: "group", id: f.groupId });
         else await deps.settlePins?.();
+        if ((f.op === "make" || f.op === "add") && Array.isArray(f.taskIds)) deps.things?.placed(f.taskIds.filter((x) => typeof x === "string"));
         if (gcid) send(ws, { t: "task_group_result", ok: true, clientId: gcid, ...("group" in r && r.group ? { groupId: (r.group as { id: string }).id } : {}) });
         return;
       }
@@ -3910,6 +3957,21 @@ export function createWsHandler(deps: WsDeps) {
         sendList(ws);
         return;
       }
+      case "land_show":
+        if (typeof f.on !== "boolean" || ws.data.client === "cli") return;
+        ws.data.land = f.on;
+        if (f.on) deps.land?.opened();
+        send(ws, { t: "on_hand", onHand: tasks.onHand() });
+        return;
+      case "things_look":
+        if (typeof f.on === "boolean" && ws.data.client !== "cli") {
+          if (f.on && ws.data.land) deps.land?.opened(); // D1288: the first time in a day it is tidied
+          deps.things?.look(ws, f.on);
+        }
+        return;
+      case "thing_apart":
+        if (typeof f.taskId === "string" && typeof f.on === "boolean") deps.things?.apart(f.taskId, f.on);
+        return;
       case "task_list_act": {
         const op = (["off", "on", "good", "again", "rest"] as const).find((x) => x === f.op);
         if (!op || typeof f.taskId !== "string") return;
@@ -4254,6 +4316,9 @@ export function createWsHandler(deps: WsDeps) {
         return;
       }
       // D293: liveness, and the Mac app's "going to sleep" (its socket closes right after).
+      case "tasks_opened":
+        if (ws.data.client !== "cli" && f.face === "list") deps.tasksOpened?.(f.face);
+        return;
       case "ping":
         send(ws, { t: "pong" });
         return;
@@ -4298,6 +4363,7 @@ export function createWsHandler(deps: WsDeps) {
       },
       close(ws: ServerWebSocket<WsData>, code?: number, reason?: string) {
         sockets.delete(ws);
+        deps.things?.look(ws, false);
         if (ws.data.device) clientLine(`${deviceName(ws)}${ws.data.client ? ` (${ws.data.client})` : ""}: closed (${code ?? "?"}${reason ? ` ${reason.slice(0, 60)}` : ""}) after ${ws.data.openedAt ? spanText(Date.now() - ws.data.openedAt) : "?"}`);
         if (ws.data.sink) void deps.browser?.live.drop(ws.data.sink);
         if (ws.data.phoneSink) void deps.ownPhone?.drop(ws.data.phoneSink);

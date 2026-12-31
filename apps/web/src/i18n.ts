@@ -51,6 +51,7 @@ import { limitWords } from "./i18n-limits.ts";
 import { usageWords } from "./i18n-usage.ts";
 import { firstWords } from "./i18n-first.ts";
 import { arriveWords } from "./i18n-arrive.ts";
+import { backupWords } from "./i18n-backup.ts";
 import { settingsHome, settingsMore } from "./i18n-settings.ts";
 import { delightWords } from "./i18n-delight.ts";
 import { d475Words } from "./i18n-d475.ts";
@@ -548,6 +549,8 @@ const zh: Record<string, string> = {
   // Work over time (D112-D115)
   "face.waiting": "%s 等结果",
   "wait.line": "等%s",
+  "wait.thing": "等%s",
+  "wait.named": "等%s",
   "wait.quote": "等 %s",
   "wait.browser": "%s 上的浏览器打不开，修好它就接着做。",
   "wait.native_missing": "Claude in Chrome 没连上，连上了它就接着做",
@@ -794,8 +797,6 @@ const zh: Record<string, string> = {
   "look.searches.one": "搜了 1 次",
   "look.and": "，",
   "step.lines.more": "还有 %d 行",
-  "foot.esc": "再按一次 Esc 就暂停",
-  "foot.keep": "继续",
   "jump.latest": "回到最新",
   "delivery.queued.tag": "排队中",
   "task.now": "正在",
@@ -897,7 +898,15 @@ const zh: Record<string, string> = {
   "cant.clone_to": "拉一份到 %s 上",
   "cant.pick": "选 %s 上的文件夹",
   "cant.pick.title": "它在哪个文件夹里做",
+  "task.placing": "在找你的话里说的那个文件夹…",
+  "task.placed": "照你的话，在 %s 里做",
+  "task.placed.on": "照你的话，在 %[2]s 的 %[1]s 里做",
+  "task.placed.gone": "%s 这个文件夹不在了，先不用文件夹做",
+  "task.placed.change": "换文件夹",
   "cant.pick.sub": "选好，「%s」就在那里开始。",
+  "cant.pick.over": "选好，「%s」就在那里从头开始。它已经改过的东西会留在 %s。",
+  "newtask.often": "%s？",
+  "newtask.often.about": "在 %s 里做",
   "cant.place.hint": "拉一份会把 %s 的代码放进 %s 上的 Ducter 文件夹，再从那里开始；也可以选它上面已有的文件夹。",
   "cant.pick.hint": "选一个 %s 上已有的文件夹，它就在那里开始。",
   "cant.install": "在 %[2]s 上装 %[1]s",
@@ -1885,6 +1894,8 @@ const en: Record<string, string> = {
   // Work over time (D112-D115)
   "face.waiting": "%s is waiting",
   "wait.line": "Waiting until %s",
+  "wait.thing": "Waiting for %s",
+  "wait.named": "Waiting: %s",
   "wait.quote": "Waiting for %s",
   "wait.browser": "The browser on %s can't start. This carries on by itself once it's mended.",
   "wait.native_missing": "Claude in Chrome isn't connected; it carries on once it is",
@@ -2129,8 +2140,6 @@ const en: Record<string, string> = {
   "look.searches.one": "1 search",
   "look.and": ", ",
   "step.lines.more": "%d more lines",
-  "foot.esc": "Press Esc again to pause",
-  "foot.keep": "Keep going",
   "jump.latest": "Jump to latest",
   "delivery.queued.tag": "Queued",
   "task.now": "Now",
@@ -2229,7 +2238,15 @@ const en: Record<string, string> = {
   "cant.clone_to": "Clone it onto %s",
   "cant.pick": "Choose a folder on %s",
   "cant.pick.title": "Which folder it works in",
+  "task.placing": "Finding the folder your words are about…",
+  "task.placed": "Working in %s, from your words",
+  "task.placed.on": "Working in %s on %s, from your words",
+  "task.placed.gone": "The %s folder isn't there any more, so this works without one",
+  "task.placed.change": "Change",
   "cant.pick.sub": "Once you choose, “%s” starts there.",
+  "cant.pick.over": "Once you choose, “%s” starts over there. What it has already changed stays in %s.",
+  "newtask.often": "%s?",
+  "newtask.often.about": "Work in %s",
   "cant.place.hint": "Cloning puts %s's code in the Ducter folder on %s and starts there; or choose a folder that's already on it.",
   "cant.pick.hint": "Choose a folder that's already on %s, and it starts there.",
   "cant.install": "Install %[1]s on %[2]s",
@@ -4465,7 +4482,7 @@ const accounts: Record<Lang, Record<string, string>> = {
 import { autofill } from "./i18n-autofill.ts";
 import { errandWords } from "./i18n-errand.ts";
 import { signinCodeWords } from "./i18n-signin-code.ts";
-export const TABLES: Record<TableLang, Record<string, string>> = { zh: { ...zh, ...folder.zh, ...devup.zh, ...signin.zh, ...where.zh, ...devcard.zh, ...accounts.zh, ...starts.zh, ...autofill.zh, ...errandWords.zh, ...phone.zh, ...workbench.zh, ...onhandWords.zh, ...phoneuse.zh, ...computeruse.zh, ...handset.zh, ...fileWords.zh, ...memFilesWords.zh, ...memTalkWords.zh, ...calendarWords.zh, ...updateAllWords.zh, ...convWords.zh, ...memoryWords.zh, ...transcriptWords.zh, ...stepviewWords.zh, ...pastWords.zh, ...sessionWords.zh, ...didWords.zh, ...richWords.zh, ...appWords.zh, ...voiceWords.zh, ...contextWords.zh, ...firstWords.zh, ...limitWords.zh, ...settingsMore.zh, ...settingsHome.zh, ...partnersWords.zh, ...lendWords.zh, ...agentSetupWords.zh, ...workerMemWords.zh, ...workerRecordsWords.zh, ...delightWords.zh, ...d475Words.zh, ...d484Words.zh, ...keepWords.zh, ...bgWords.zh, ...outwardWords.zh, ...mentionWords.zh, ...usageWords.zh, ...signinCodeWords.zh, ...shadowWords.zh, ...quoteWords.zh, ...standInWords.zh, ...arriveWords.zh, ...listWords.zh }, en: { ...en, ...folder.en, ...devup.en, ...signin.en, ...where.en, ...devcard.en, ...accounts.en, ...starts.en, ...autofill.en, ...errandWords.en, ...phone.en, ...workbench.en, ...onhandWords.en, ...phoneuse.en, ...computeruse.en, ...handset.en, ...fileWords.en, ...memFilesWords.en, ...memTalkWords.en, ...calendarWords.en, ...updateAllWords.en, ...convWords.en, ...memoryWords.en, ...transcriptWords.en, ...stepviewWords.en, ...pastWords.en, ...sessionWords.en, ...didWords.en, ...richWords.en, ...appWords.en, ...voiceWords.en, ...contextWords.en, ...firstWords.en, ...limitWords.en, ...settingsMore.en, ...settingsHome.en, ...partnersWords.en, ...lendWords.en, ...agentSetupWords.en, ...workerMemWords.en, ...workerRecordsWords.en, ...delightWords.en, ...d475Words.en, ...d484Words.en, ...keepWords.en, ...bgWords.en, ...outwardWords.en, ...mentionWords.en, ...usageWords.en, ...signinCodeWords.en, ...shadowWords.en, ...quoteWords.en, ...standInWords.en, ...arriveWords.en, ...listWords.en } };
+export const TABLES: Record<TableLang, Record<string, string>> = { zh: { ...zh, ...folder.zh, ...devup.zh, ...signin.zh, ...where.zh, ...devcard.zh, ...accounts.zh, ...starts.zh, ...autofill.zh, ...errandWords.zh, ...phone.zh, ...workbench.zh, ...onhandWords.zh, ...phoneuse.zh, ...computeruse.zh, ...handset.zh, ...fileWords.zh, ...memFilesWords.zh, ...memTalkWords.zh, ...calendarWords.zh, ...updateAllWords.zh, ...convWords.zh, ...memoryWords.zh, ...transcriptWords.zh, ...stepviewWords.zh, ...pastWords.zh, ...sessionWords.zh, ...didWords.zh, ...richWords.zh, ...appWords.zh, ...voiceWords.zh, ...contextWords.zh, ...firstWords.zh, ...limitWords.zh, ...settingsMore.zh, ...settingsHome.zh, ...partnersWords.zh, ...lendWords.zh, ...agentSetupWords.zh, ...workerMemWords.zh, ...workerRecordsWords.zh, ...delightWords.zh, ...d475Words.zh, ...d484Words.zh, ...keepWords.zh, ...bgWords.zh, ...outwardWords.zh, ...mentionWords.zh, ...usageWords.zh, ...signinCodeWords.zh, ...shadowWords.zh, ...quoteWords.zh, ...standInWords.zh, ...arriveWords.zh, ...backupWords.zh, ...listWords.zh }, en: { ...en, ...folder.en, ...devup.en, ...signin.en, ...where.en, ...devcard.en, ...accounts.en, ...starts.en, ...autofill.en, ...errandWords.en, ...phone.en, ...workbench.en, ...onhandWords.en, ...phoneuse.en, ...computeruse.en, ...handset.en, ...fileWords.en, ...memFilesWords.en, ...memTalkWords.en, ...calendarWords.en, ...updateAllWords.en, ...convWords.en, ...memoryWords.en, ...transcriptWords.en, ...stepviewWords.en, ...pastWords.en, ...sessionWords.en, ...didWords.en, ...richWords.en, ...appWords.en, ...voiceWords.en, ...contextWords.en, ...firstWords.en, ...limitWords.en, ...settingsMore.en, ...settingsHome.en, ...partnersWords.en, ...lendWords.en, ...agentSetupWords.en, ...workerMemWords.en, ...workerRecordsWords.en, ...delightWords.en, ...d475Words.en, ...d484Words.en, ...keepWords.en, ...bgWords.en, ...outwardWords.en, ...mentionWords.en, ...usageWords.en, ...signinCodeWords.en, ...shadowWords.en, ...quoteWords.en, ...standInWords.en, ...arriveWords.en, ...backupWords.en, ...listWords.en } };
 // D276: 聊天软件 / Chat apps (i18n-channels.ts).
 Object.assign(TABLES.zh, channelWords.zh);
 Object.assign(TABLES.en, channelWords.en);

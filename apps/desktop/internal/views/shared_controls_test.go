@@ -18,7 +18,7 @@ var sharedControls = map[string]bool{
 	// the button family (components.go, quiet.go)
 	"buttonFor": true, "buttonForState": true, "busyButton": true, "iconButton": true, "iconButtonTip": true, "navButton": true, "barFact": true, "quietButton": true, "quietLink": true,
 	// switches, choices and rows (shared.go, partner.go, settings.go)
-	"switchControl": true, "switchControlDisabled": true, "choices": true, "selectRow": true, "disclosureRow": true, "linkRow": true, "stackFold": true,
+	"switchControl": true, "switchControlDisabled": true, "choices": true, "selectRow": true, "disclosureRow": true, "linkRow": true, "stackFold": true, "goRow": true,
 	"markRow": true, "listLineRow": true, "pageLine": true, // big work: a thing on its list, the line on top of its talk (shared.go), a line of the page (components.go)
 	"dangerText": true, "moreButton": true, "railTab": true, "sideLink": true,
 	"factPill":    true, // D544: a task in rounds' line under the bar (shared.go)
@@ -41,6 +41,8 @@ var sharedControls = map[string]bool{
 	"addRow": true, "addRowIn": true, "addRowEdge": true, "quietDanger": true, "openRow": true, "openRowOn": true, "openRowAt": true, // addRowEdge (D847): an add row whose words sit on the group's text edge
 	// D296: a row that goes elsewhere with its tile
 	"tileLinkRow": true,
+	// D1212: a row that goes on to its own page, with facts; one day in a list to choose from
+	"onwardRowOpt": true, "selectRowOpt": true,
 	// Batch B: a row whose whole body is the act (伙伴们's rows switch to that partner)
 	"actRow": true,
 	// D398: a card's foot that folds what can wait, and an optional step as a row
@@ -61,6 +63,8 @@ var sharedControls = map[string]bool{
 	"workHeadFacts": true, "relayLine": true, "againLine": true,
 	// D1160: the note under quoted lines: its words at rest open the field (linequotes.go)
 	"lineNote": true,
+	// D1285: a change's page: a card folded by its own head, a count that opens its list and that list's rows, words shown whole, lines left out
+	"cardFold": true, "listOpener": true, "listGo": true, "wordsFold": true, "restLine": true,
 	// D519: the one composer and its send, the section head, the tag, the time column, a menu's opener
 	"composerBox": true, "sendButton": true, "secHead": true, "tag": true, "timeCol": true, "menuOpener": true,
 	// D533: a rule row edited in place, a line of words, a number with its unit
@@ -97,7 +101,7 @@ var controlFiles = []string{
 	"devicecard.go", "devupdate.go", "computers.go", "sites.go", "abilities.go", "agentversion.go",
 	"settings.go", "settings_panels.go", "settings_update.go", "partner.go", "loadout.go", "whereswitch.go", "shared.go", "memplugin.go",
 	"accounts.go", "finds.go", "newtask.go", "newtaskwhere.go", "byproject.go", "phone.go", "chats.go", "imessage.go",
-	"settings_rows.go", "ownphone.go", "devguard.go", "handset.go", "reach.go", "agentsetup.go", "components.go", "bgtray.go", "onhandtable.go", "setfind.go", "library.go", // D847: Accounts' source tiles
+	"settings_rows.go", "ownphone.go", "devguard.go", "handset.go", "reach.go", "agentsetup.go", "components.go", "bgtray.go", "onhandtable.go", "setfind.go", "library.go", "backup.go", "backup_places.go", "backup_settings.go", "mv_backup.go", // D847: Accounts' source tiles
 }
 
 // adHoc reports a call that makes a control by hand.

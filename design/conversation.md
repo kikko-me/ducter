@@ -739,6 +739,15 @@ than needs-you: it rides in the card or as a quiet line; a pure-information line
 tomorrow leaves the scroll (the card and the task keep it; the living message's 24-hour window
 retires its own items the same way). Needs-you keeps the card shape and the count. The rules below are the living message's own items;
 the subject card is drawn under its message, not inside that message.
+When a later message is passed on to that task, the card stands under that message from then on (D1266, `sent_on`), one card
+however many parts of the message went there.
+
+Nothing moves under someone who has scrolled up (D1266): a card on their screen stays where they see it, saying what it says
+now, until it is out of their sight or they are back at the end; what changes above the screen never moves the line they
+read (the web's `useOlder` and `useCardsStay`, the Mac's list and `cardsstay.go`). The words the card left keep a way to the
+task: **打开这个任务 / Open this task** in their menu, never a second card. The small copy of a card in a reply says the same
+word as the card, read from the same place. After a card the next words stand 16 below, whoever
+says them.
 
 | State | Meaning |
 |---|---|

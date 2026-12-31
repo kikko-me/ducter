@@ -58,18 +58,20 @@ export interface LogStore {
    *  text: only events whose body holds this plain text somewhere (D1058; a tool name with its server's prefix). The caller still checks what it reads.
    *  lines (D1242): of a task's events, only what was said to it (role user) or noted by Ducter (role system), and a review's report, never its agent's other steps: read from a place of their own, so a long task costs no more than a short one. A step that quotes such a line may come along. */
   read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string; lines?: boolean }): LogEvent[];
+  /** D1279 (core's kept.ts): said by whoever answers a view from memory instead of reading this. */
+  wouldRead?(opts: Parameters<LogStore["read"]>[0]): void;
   // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
   search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
   head(): number;
   subscribe(fn: (e: LogEvent) => void): () => void;
   /**
-   * D327: the one exception to append-only: replaces one event's body (and its search text) with
-   * what is left after the person said to forget something Ducter read from outside the
-   * conversation. Never used for the person's words or the partner's, except content brought in
+   * D327: the one exception to append-only: what Ducter read from outside the conversation and said is
+   * forgotten: all of it, or what was read in one folder. Written down for good, so it holds for whatever
+   * comes back later too (D1212). Never the person's words or the partner's, except content brought in
    * from another app (D651, private research, 2026-11-28): said elsewhere and read from outside, it is
    * forgotten when the person removes that source.
    */
-  forgetIn?(seq: number, body: LogEvent["body"]): void;
+  forget?(o: { folder?: string; home?: string } | { /** What was forgotten before, exactly as it was written down then (forget.ts). */ again: { id: string; until: string; folder?: string; home?: string }[] }): void;
   /** D1100: which session each task has on another computer, and how far the Log got in it. */
   sessionLinks?: SessionLinks;
 }
@@ -165,6 +167,8 @@ export interface McpHub {
   // MCP server config to inject into a harness session for this role. gen: the task's session
   // generation (D778 fencing), minted into the token; absent for a task that never moved.
   configFor(role: "partner" | { taskId: string; gen?: number }): { name: string; url: string; headers: Record<string, string> };
+  /** D1281: the partner's own way in for one session. Once `end` was called, nothing that session still asks for is done. */
+  partnerSession?(): { config: { name: string; url: string; headers: Record<string, string> }; end(): void };
   // D778 (fencing): the runner's word on each task-role call that came over HTTP: a refusal
   // (the reason the old session reads) for a session the task moved on from, else undefined.
   setTaskFence?(fn: (taskId: string, gen: number, tool: string) => string | undefined): void;
@@ -232,6 +236,8 @@ export interface CoreApi {
    */
   pushAllowFor?(taskId: string, forAuto?: string): string[] | undefined;
   /** D1135: the person's goal a task about to open is part of, from facts its door knows (goal.ts). Absent in tests and stubs. */
+  /** D1266: what started a task about to open, from what its door knows (core/src/cause.ts). */
+  causeFor?(input: { own?: string; origin?: "you"; goalFrom?: import("./goal.ts").GoalFrom }): import("./cause.ts").TaskCause | undefined;
   goalFor?(taskId: string, input: { own?: string; origin?: "you"; from?: string; adopt?: unknown; untrusted?: unknown; goalFrom?: import("./goal.ts").GoalFrom }): string | undefined;
   /** D1135: the partner's turn began, woken by these events; its goal, for its own question. */
   goalTurn?(persona: string, seqs: number[]): void;
@@ -1533,6 +1539,16 @@ export interface SendOpts {
   thing?: string;
 }
 
+/** D1266: a folder read from the person's words, with the project it belongs to. */
+export interface PlaceFound {
+  place: Place;
+  project?: string;
+  projectKey?: string;
+  projectName?: string;
+  /** The folder's name, when it isn't there any more: the place is none. */
+  gone?: string;
+}
+
 export interface Runner {
   harness: HarnessPort;
   /** D1227: notes the commits made in this task's own copies until now (`commits_made`), none too; also done as each of its turns ends. */
@@ -1545,7 +1561,7 @@ export interface Runner {
   // adopt (D299): a session the person ran in their own agent outside Ducter, carried on as this
   // task in its own folder: its conversation (the person's words and the agent's) goes into the
   // task's history; the same agent resumes it by id, another agent starts from what it said.
-  openTask(input: { persona: string; title: string; brief: string; /** D1198: its brief was put together by markWords; any other's marks are made plain text */ marked?: true; place?: Place; project?: string; /** D654 private research, 2026-11-27 §3.2): core's project identity, stamped at open. */ projectKey?: string; projectName?: string; projectGroup?: "computer" | "none"; harness?: string; model?: string; effort?: string; language?: LangTag; origin?: "you"; /** D1221: the person's own words in its brief, when code knows them */ own?: string; needs?: TaskNeeds; workKind?: WorkKind; media?: MediaRef[]; from?: string; fromStep?: number; fromCommit?: string; adopt?: AdoptSession; /** D476 */ bound?: import("./index.ts").TaskBound; /** D479 */ replaces?: string; /** D1226: what lists call it, and the work it reviews or tests */ name?: string; checks?: import("./task-name.ts").TaskChecks; /** D522: the to-do's number(s) its branch starts with (`11028`, `11028-11029`) */ todo?: string; /** D770: a run nobody asked for in the moment (a routine's, a Keep's): never on an agent that works only when asked (D594) */ unattended?: true; /** D780: its brief carries untrusted content (set by code) */ untrusted?: import("./untrusted.ts").TaskUntrusted; /** D890: an Auto's Ready check: it changes nothing outside its scratch folder */ readyCheck?: true; /** D939 (research/304 row 16): work for an Auto (its run, or an item opened for it): never in the person's own copy of a repository; it clones fresh in its scratch folder */ forAuto?: string; /** D1135: what its door knows of where the work came from */ goalFrom?: import("./goal.ts").GoalFrom }): Promise<TaskCard>;
+  openTask(input: { persona: string; title: string; brief: string; /** D1198: its brief was put together by markWords; any other's marks are made plain text */ marked?: true; place?: Place; project?: string; /** D654 private research, 2026-11-27 §3.2): core's project identity, stamped at open. */ projectKey?: string; projectName?: string; projectGroup?: "computer" | "none"; harness?: string; model?: string; effort?: string; language?: LangTag; origin?: "you"; /** D1221: the person's own words in its brief, when code knows them */ own?: string; needs?: TaskNeeds; workKind?: WorkKind; media?: MediaRef[]; from?: string; fromStep?: number; fromCommit?: string; adopt?: AdoptSession; /** D476 */ bound?: import("./index.ts").TaskBound; /** D479 */ replaces?: string; /** D1226: what lists call it, and the work it reviews or tests */ name?: string; checks?: import("./task-name.ts").TaskChecks; /** D522: the to-do's number(s) its branch starts with (`11028`, `11028-11029`) */ todo?: string; /** D770: a run nobody asked for in the moment (a routine's, a Keep's): never on an agent that works only when asked (D594) */ unattended?: true; /** D780: its brief carries untrusted content (set by code) */ untrusted?: import("./untrusted.ts").TaskUntrusted; /** D890: an Auto's Ready check: it changes nothing outside its scratch folder */ readyCheck?: true; /** D939 (research/304 row 16): work for an Auto (its run, or an item opened for it): never in the person's own copy of a repository; it clones fresh in its scratch folder */ forAuto?: string; /** D1135: what its door knows of where the work came from */ /** D1266: its folder, still being read from the person's words: it is shown at once and opens there when it is known */ placing?: Promise<PlaceFound | undefined>; /** D1266: the folder it was for is gone (its name) */ placeGone?: string; placeBy?: "words"; goalFrom?: import("./goal.ts").GoalFrom }): Promise<TaskCard>;
   // Optional (D120, ack and go): open a task while its brief is still being written. The card,
   // the place and the session start now; the brief becomes the session's first turn when it
   // settles. If it rejects, the task is dropped before it did anything.
@@ -1587,7 +1603,8 @@ export interface Runner {
   reopen?(taskId: string): Promise<{ delivered: Delivery }>;
   /** D395: a task that couldn't start starts in this place instead (its brief and agent stay). */
   /** D415: clearLock: 清掉旧的再试, the lock git left there is cleared first (when no git is running). */
-  restartAt?(taskId: string, place: Place, o?: { clearLock?: boolean }): Promise<{ ok: boolean; message?: string }>;
+  /** over (D1266): it runs already, in a folder the person changed: its session ends and it starts over from its brief. */
+  restartAt?(taskId: string, place: Place, o?: { clearLock?: boolean; over?: Omit<PlaceFound, "place"> }): Promise<{ ok: boolean; message?: string }>;
   // Optional: Undo a drop; merge the task branch into its base in the user's checkout; push +
   // open a draft PR (an outside effect). Each resolves with a user-facing message.
   undrop?(taskId: string): Promise<{ ok: boolean; message: string; ref?: string }>;
@@ -1597,9 +1614,9 @@ export interface Runner {
   onlyHere?(taskId: string): Promise<{ unpushed: number; dirty: number; commits?: string[]; head?: string } | undefined>;
   merge?(taskId: string, how?: { /** D1202: the task asked, in its own turn. */ byTask?: true; /** D1159: what is uncommitted goes in under this title. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
   /** D596: pr: the title, body and ready-for-review of a PR opened under the person's standing go. */
-  openPr?(taskId: string, pr?: { title?: string; body?: string; ready?: boolean; /** D1159: the person tapped: what is uncommitted is committed under this first. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
+  openPr?(taskId: string, pr?: { title?: string; body?: string; ready?: boolean; /** D1277: only to this repository. */ to?: string; /** D1159: the person tapped: what is uncommitted is committed under this first. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
   /** D780: push the task's own branch to origin (never the base, never --force), as Ducter, in its own environment. D939: `clone`, the task's own clone in its scratch folder its question named (and, with pr, a draft PR too). */
-  pushBranch?(taskId: string, clone?: { at: { dir: string; branch: string }; pr?: boolean; fromClone?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; sha?: string }>;
+  pushBranch?(taskId: string, clone?: { at: { dir: string; branch: string }; pr?: boolean; fromClone?: boolean }, /** D1277: the repository it may go to, and no other; first: what the card said of it. */ to?: string, first?: import("./untrusted.ts").FirstPush): Promise<{ ok: boolean; message: string; ref?: string; sha?: string; elsewhere?: true }>;
   /** D1120: a PR as GitHub has it now. */
   readPr?(pr: string): Promise<{ open: boolean; draft: boolean; head: string; labels: string[]; branch?: string } | undefined>;
   /** D1065: mark a PR the task owns (owner/repo#n) ready for review, as Ducter, on the person's Go. */
@@ -1626,7 +1643,7 @@ export interface Runner {
    * #371: fromPushed: the person's Go to move a repo task from its branch as origin has it, when the
    * computer it leaves can't push; ok:false with `behind` asks for that Go (what would stay behind).
    */
-  moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
+  moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
   drop(taskId: string): Promise<void>;
   /**
    * D1161: a task that is lent (CoreApi.lent) closes its session, so the person can open it: ok only once

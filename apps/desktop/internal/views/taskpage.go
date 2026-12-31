@@ -548,9 +548,9 @@ func (a *App) waitWords(w *protocol.Waiter) (words, back string) {
 		return words, ""
 	}
 	reason := strings.TrimSpace(w.Reason)
-	next := store.ParseTime(w.At)
-	if w.Check != nil || w.Event != nil {
-		next = store.ParseTime(w.NextLookAt)
+	next := a.comesOf(w)
+	if s := a.waitedWords(w); next.IsZero() && s != "" {
+		return a.waitSaid(reason, w.Round), s
 	}
 	if !next.IsZero() {
 		return a.waitSaid(reason, w.Round), a.L.T("end.wait", hhmm(next))
@@ -1488,6 +1488,7 @@ func (a *App) headMeta(c *ui.Context, task *store.Task) {
 		}
 		// D602: 结束任务 asks in place, one line under the meta line.
 		a.endAsk(c, task)
+		a.nameLine(c, task)
 		// D549: the title, its meta line, then why it couldn't start and the fix.
 		if k := task.Cant(); finished(task) && task.Attention() == protocol.Failed && k != nil {
 			ui.Column(c.Key("cantblock")).Gap(t.S3).Padding(t.S3, 0, 0, 0).MinWidth(0).Children(func() { a.cantStart(c, task, k) })

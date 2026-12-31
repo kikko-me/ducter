@@ -33,8 +33,37 @@ export interface TruthWait {
   name: string;
   back?: string;
   blind?: boolean;
+  /** D1259: only the thing, with no "waiting for" and no full stop, when what waits says it itself: "#12's checks". */
+  what?: string;
+  /** D1259: the words of the wait itself, as they were set: a card says them short (wait-words.ts). */
+  says?: string;
+  /** D1259: `back` is only when it is looked at again, not when it goes on. */
+  look?: true;
+  /** D1259: it is known, and no short words say it. */
+  long?: true;
+  /** D1259: the pull request it is about. */
+  pr?: string;
+  /** D1259: `name` is how it stands, not something it waits for ("Paused…"): said as it is. */
+  whole?: true;
   /** The way on when `blind`: where it can be read, or what to install. */
   fix?: string;
+  /** D1280: the first thing it waits for, as a key two tasks can share: pr:<repo>#<n>, limit:<agent>:<computer>, device:<id>, check:<…>, or person. */
+  key?: string;
+  /** With key "person": the step that is theirs, in the work's language. */
+  yours?: string;
+  /** Its own wait is about something else than `key`, and not only its own pull request: a row under the shared line says it. */
+  besides?: true;
+}
+
+/** D1280: one thing three or more tasks wait for, from records alone (core's shared-wait.ts). */
+export interface WaitCause {
+  key: string;
+  kind: "pr" | "limit" | "device" | "check";
+  /** pr: its title, "" when nobody read one. limit: the agent. device: its id. check: the wait's own words. */
+  what: string;
+  tasks: string[];
+  /** pr: a task is at work on it; its checks run; or they failed and nobody is on it. Absent: not known. */
+  mend?: "on" | "checks" | "none";
 }
 
 /** One task's derived state (on its card, and inside an OnHandTruth item). */
@@ -143,6 +172,8 @@ export interface OnHandTruth {
   /** Done and failed are listed too, so a lens can count today without a second rule. */
   done: TruthItem[];
   failed: TruthItem[];
+  /** D1280: what three or more of the tasks wait for together, the one that holds the most first. */
+  causes?: WaitCause[];
   /** The Log sequence this was read at (a client can tell a newer snapshot). */
   asOf: number;
   /** The clock time it was read at. */
@@ -155,6 +186,12 @@ export interface TaskGist {
   at: string;
   /** The report event it reads (its Log seq); a later report's gist replaces it. */
   reportSeq: number;
+  /** D1259: what the report says the work now waits for, a few words; absent: nothing, or the person (that is asked, never shown). */
+  waits?: string;
+  /** D1259: it waits for the person: what they can do, as a bare action. */
+  act?: string;
+  /** D1259, of a progress report: what is being done now. */
+  doing?: string;
 }
 
 /** Where a task's outside thing is held by another row (one holder per repo#n). */

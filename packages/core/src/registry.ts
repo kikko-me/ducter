@@ -1,4 +1,5 @@
 // TaskRegistry: the TaskCard projection, rebuilt from the Log and kept live by subscription.
+import { sameName } from "@ducter/protocol/src/task-name.ts";
 import { createStands, readStands } from "@ducter/protocol/src/stands.ts";
 import { plainCopy } from "./plain-copy.ts";
 import { wakesTask } from "./waiters.ts";
@@ -10,6 +11,7 @@ import { handoffLine, type HandoffBody, type HandoffLine } from "@ducter/protoco
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { CheckKind, TaskChecks } from "@ducter/protocol/src/task-name.ts";
 import { realClock, type Clock } from "./clock.ts";
+import { source } from "./kept.ts";
 
 /** D120: the partner's call changed before its brief arrived, so this early open was dropped unstarted (runner.ts). */
 export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.attention === "dropped" && c.reason === "not started";
@@ -17,7 +19,9 @@ export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.att
 /** D1226: a title no name came of this many times keeps it: never asked about at every start for ever. */
 export const NAME_TRIES = 3;
 
-export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "import_run", "import_removed"] as const;
+export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "task_gist", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "import_run", "import_removed"] as const;
+
+const PROJECTED = new Set<string>(PROJECTED_KINDS);
 
 /** D216: a step or the agent's words, the kind On hand's latest line is made from. */
 export const isStepEvent = (b: Bodies["task_event"]) =>
@@ -60,6 +64,10 @@ export const taskStream = (taskId: string) => `task:${taskId}`;
 export const isActive = (a: Attention) => ACTIVE.includes(a);
 
 export interface CoreRegistry extends TaskRegistry {
+  /** The tasks that have this pull request ("owner/name#12"), ended ones too, without copying a card. */
+  onPr(pr: string): string[];
+  /** Every repository a task works in or has a pull request in ("owner/name", small letters), without copying a card. */
+  repos(): ReadonlySet<string>;
   /** D1229: where in the Log they last stopped or ended it, and have not gone on since; 0: nowhere. */
   stoppedAt(taskId: string): number;
   /** Where in the Log a Stop of theirs last ended; 0: never. */
@@ -90,6 +98,12 @@ export interface CoreRegistry extends TaskRegistry {
   /** D1226: every task of a partner's under way, as its lists have it now (`as`: a check of other work). */
   nameRows(persona: string): { taskId: string; title: string; name?: string; as?: string }[];
   titleOf(taskId: string): string | undefined;
+  /** D1259: its name is no word of the person's, and it was never replaced before. */
+  mayRename(taskId: string): boolean;
+  /** D1259: the name it was given then, if none came after it. */
+  givenName(taskId: string): string | undefined;
+  /** D1259: the sentences of its last report's long questions that are the question itself. */
+  asksOf(taskId: string): string[][] | undefined;
   /** D1226: what lists call the tasks under way now, each once; `not`: leave that task's out. */
   namesNow(persona: string, not?: string): string[];
   /** Work with a list and things left on it (piece-check.ts): nothing but the person, or the list's own end, ends it. */
@@ -132,6 +146,9 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   const checkOf = (id: string) => saidChecks.get(id) ?? readChecks.get(id);
   const nameTries = new Map<string, { title: string; n: number }>();
   const partnerNamed = new Set<string>();
+  /** D1259: given a name in the place of one that said nothing: once. */
+  const renamed = new Set<string>();
+  const askWords = new Map<string, string[][]>();
   const readOf = new Map<string, string>(); // the title core's call last read each task by
   /** The work each check is about in the end (a review of a review is about the same work), with its checks in the order they were opened. */
   let byWork: { of: Map<string, string>; checks: Map<string, { id: string; as: CheckKind }[]> } | undefined;
@@ -238,6 +255,9 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           // D780: sticky: once marked untrusted, a later task_open (a retitle, a switch) never clears it.
           ...((u) => (u ? { untrusted: u } : {}))(untrustedJoin(prev?.untrusted, untrustedOf(b.untrusted))),
           place: movedPlace(b.place),
+          ...(b.placing ? { placing: true as const } : {}),
+          ...(b.placeBy ? { placeBy: b.placeBy } : {}),
+          ...(b.placeGone ? { placeGone: b.placeGone } : {}),
           harness: b.harness,
           model: b.model,
           ...(b.effort ? { effort: b.effort } : {}),
@@ -278,7 +298,15 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const b = e.body as Bodies["task_named"];
         const c = cards.get(b.taskId);
         if (!c) break;
-        if (b.name) c.name = b.name;
+        if (b.name && b.name !== c.name) {
+          const old = [b.was ?? c.name, ...(c.was ?? [])].filter((x): x is string => !!x && !sameName(x, b.name!));
+          if (old.length) c.was = [...new Set(old)].slice(0, 5);
+          c.name = b.name;
+        }
+        if (b.was) {
+          renamed.add(b.taskId);
+          break; // it says nothing of what the task is
+        }
         // What the partner calls it stands over a name it would only borrow by a reading.
         if (b.by === "partner") partnerNamed.add(b.taskId);
         else if (b.name || b.as || b.none) {
@@ -492,6 +520,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         delete c.acting;
         delete c.reportAnswered;
         c.updatedAt = e.ts;
+        if (c.gist) (({ waits: _w, act: _a, doing: _d, ...rest }) => (c.gist = rest))(c.gist); // D1259: what the last one waited for is over, or said anew
         reportSeqOf.set(b.taskId, e.seq);
         break;
       }
@@ -502,7 +531,8 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const c = cards.get(b.taskId);
         if (!c || b.reportSeq < (reportSeqOf.get(b.taskId) ?? 0)) break;
         if (c.reportAnswered && c.lastReport?.state === "needs_input" && b.reportSeq === reportSeqOf.get(b.taskId)) break;
-        c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq };
+        b.asks ? askWords.set(b.taskId, b.asks) : askWords.delete(b.taskId);
+        c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq, ...(b.waits && !b.person ? { waits: b.waits } : {}), ...(b.person && b.act ? { act: b.act } : {}), ...(b.doing ? { doing: b.doing } : {}) };
         break;
       }
       case "decision": {
@@ -590,15 +620,61 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
     }
   };
 
-  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: [...PROJECTED_KINDS] })) apply(e);
+  for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: PROJECTED_KINDS.filter((k) => k !== "task_gist") })) apply(e);
+  // Each card's line (task_gist), one for every report there ever was, is read when the card is first shown:
+  // the newest in one go, the rest each by its task.
+  const lineRead = new Set<string>();
+  const readLines = (shown: readonly TaskCard[]) => {
+    const left = shown.filter((c) => c.lastReport && !lineRead.has(c.taskId));
+    if (!left.length) return;
+    const newest = new Map<string, LogEvent>();
+    if (!lineRead.size && left.length > 5) for (const e of log.read({ kinds: ["task_gist"], limit: 200 })) newest.set((e.body as Bodies["task_gist"]).taskId, e);
+    for (const c of left) {
+      lineRead.add(c.taskId);
+      const e = newest.get(c.taskId) ?? log.read({ stream: taskStream(c.taskId), kinds: ["task_gist"], limit: 1 })[0];
+      if (!e || c.gist) continue;
+      apply(e);
+      // Of an earlier report: what it says stands, what it waited for is over.
+      const b = e.body as Bodies["task_gist"];
+      if (!c.gist && !c.reportAnswered && b.reportSeq < (reportSeqOf.get(c.taskId) ?? 0)) c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq };
+    }
+  };
   // D1229: before anybody else hears of an event, so whoever asks because of it is told what is so now.
   const stands = createStands();
   readStands(stands, (r) => log.read(r));
   const stopHeard = new Set<(taskId: string) => void>();
+  // D1279: what `get` answered may be another card now. A step of its agent changes none of it (`latest` is On hand's own).
+  const cardMoved = source("a task's card");
+  const touched = (e: LogEvent) => {
+    const b = e.body as { taskId?: string; decisionId?: string; from?: { task?: string }; raw?: { acp?: unknown } };
+    switch (e.kind) {
+      case "task_event":
+        if (b.taskId && (b.raw?.acp || cards.get(b.taskId)?.imported)) cardMoved.changed(b.taskId);
+        return;
+      case "handoff":
+        return void (b.from?.task && cardMoved.changed(b.from.task));
+      case "decision_resolved":
+      case "decision_later":
+      case "decision_back":
+      case "decision_seen":
+        return void (decisionTask.has(b.decisionId!) && cardMoved.changed(decisionTask.get(b.decisionId!)!));
+      // Its name, and what another's borrows or was seeded from.
+      case "task_open":
+      case "task_named":
+      case "folder_moved":
+        return cardMoved.changed();
+      default:
+        if (b.taskId && PROJECTED.has(e.kind)) cardMoved.changed(b.taskId);
+    }
+  };
   log.subscribe((e) => {
     apply(e);
+    touched(e);
     const moved = stands.fold(e);
-    if (moved) for (const fn of stopHeard) fn(moved);
+    if (moved) {
+      cardMoved.changed(moved);
+      for (const fn of stopHeard) fn(moved);
+    }
   });
   /** They stopped it, and nothing they asked for since comes by itself. */
   const isLeft = (c: TaskCard): boolean => {
@@ -680,10 +756,14 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       return [...cards.values()].filter((c) => c.persona === persona && underWay(c)).map((c) => ({ taskId: c.taskId, title: c.title, ...((n) => ({ ...(n.name ? { name: n.name } : {}), ...(n.role ? { as: n.role.as } : {}) }))(nameIn(c)) }));
     },
     titleOf: (id) => cards.get(id)?.title,
+    mayRename: (id) => ((c) => !!c && !renamed.has(id) && !markOf(c.persona, id)?.name)(cards.get(id)),
+    givenName: (id) => ((c) => (c && renamed.has(id) && !markOf(c.persona, id)?.name ? c.name : undefined))(cards.get(id)),
+    asksOf: (id) => askWords.get(id),
     namesNow(persona, not) {
       return [...new Set([...cards.values()].flatMap((c) => (c.persona === persona && c.taskId !== not && underWay(c) ? (nameIn(c).name ?? []) : [])))];
     },
     get: (id) => {
+      cardMoved.read(id);
       const c = cards.get(id);
       return c && copy(c);
     },
@@ -698,12 +778,29 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       for (const c of cards.values()) if (c.source && (ref === undefined || c.source.ref === ref) && !hidden.has(c.taskId)) out.push(copy(c));
       return out;
     },
+    // Asked once for every task in every list Ducter draws: copying each card for it was 37% of its work (hel, 2027-01-01).
+    onPr: (pr) => {
+      const want = pr.toLowerCase();
+      const out: string[] = [];
+      for (const c of cards.values()) if (c.prs?.some((x) => x.pr.toLowerCase() === want) && !hidden.has(c.taskId)) out.push(c.taskId);
+      return out;
+    },
+    repos: () => {
+      const out = new Set<string>();
+      for (const c of cards.values()) {
+        if (hidden.has(c.taskId)) continue;
+        const own = /^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(c.projectKey ?? "")?.[1];
+        if (own) out.add(own.toLowerCase());
+        for (const x of c.prs ?? []) if (x.pr.split("#")[0]) out.add(x.pr.split("#")[0]!.toLowerCase());
+      }
+      return out;
+    },
     places: () => {
       const out: { taskId: string; place?: TaskCard["place"] }[] = [];
       for (const c of cards.values()) if (!hidden.has(c.taskId)) out.push({ taskId: c.taskId, ...(c.place ? { place: plainCopy(c.place) } : {}) });
       return out;
     },
-    stopOf: (id) => stands.of(id),
+    stopOf: (id) => (cardMoved.read(id), stands.of(id)),
     stoppedAt: (id) => stands.place(id),
     wentOnAt: (id) => stands.wentOn(id),
     onStop: (fn) => (stopHeard.add(fn), () => void stopHeard.delete(fn)),
@@ -721,6 +818,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       const day = zone();
       const counts = { needs_you: 0, working: 0, waiting: 0, done_today: 0 };
       const tasks: TaskCard[] = [];
+      const shown: { c: TaskCard; here: boolean; going: boolean; terminal: ReturnType<typeof terminalOf> }[] = [];
       for (const c of cards.values()) {
         // A speculative open the partner replaced before it was briefed never was a task (D120).
         if (neverStarted(c)) continue;
@@ -738,15 +836,17 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const going = goingOf(c.taskId) && c.attention !== "dropped" && c.attention !== "superseded";
         const terminal = terminalOf(c.taskId); // D1161: in the person's hands, it stays in front
         const here = isActive(c.attention) || age < DAY_MS || !!pr || going || !!terminal;
-        if (here || pinnedOf(c.taskId)) {
-          const card = copy(c);
-          if (!here) card.aside = true;
-          if (going) card.going = true;
-          if (terminal) card.terminal = terminal;
-          const l = latestOf(c.taskId);
-          if (l) card.latest = plainCopy(l);
-          tasks.push(card);
-        }
+        if (here || pinnedOf(c.taskId)) shown.push({ c, here, going, terminal });
+      }
+      readLines(shown.map((x) => x.c));
+      for (const { c, here, going, terminal } of shown) {
+        const card = copy(c);
+        if (!here) card.aside = true;
+        if (going) card.going = true;
+        if (terminal) card.terminal = terminal;
+        const l = latestOf(c.taskId);
+        if (l) card.latest = plainCopy(l);
+        tasks.push(card);
       }
       tasks.sort(
         (a, b) => ORDER.indexOf(a.attention) - ORDER.indexOf(b.attention) || b.updatedAt.localeCompare(a.updatedAt),

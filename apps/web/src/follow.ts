@@ -1,7 +1,7 @@
 // D254: the conversation keeps its place like a messaging app (design/conversation.md "Keeping
 // your place", research/83). Pure rules, so they are tested without a browser; views.tsx wires
 // them to the scroller. The Mac app keeps the same rules in Go (apps/desktop/internal/views/follow.go).
-import { cleanLineQuotes, type LineQuote } from "@ducter/protocol";
+import { cleanLineQuotes, type LineQuote, type SubjectCard } from "@ducter/protocol";
 
 /** How close to the end still counts as at the end (a finger never lands on the exact pixel). */
 export const AT_END = 80;
@@ -80,12 +80,33 @@ export function shiftUnder(el: HTMLElement, box: HTMLElement, px: number): boole
   return false;
 }
 
+/** The part of its place `el` still owes (see shiftUnder): what stands in the margin, not yet in scrollTop. */
+export const owedPx = (el: HTMLElement): number => owed.get(el)?.px ?? 0;
+
 function settleShift(el: HTMLElement): void {
   const o = owed.get(el);
   if (!o) return;
   owed.delete(el);
   o.box.style.marginTop = "";
   el.scrollTop += o.px;
+}
+
+/**
+ * D1266: the cards messages keep showing though their work went on under other words: `shown` is what
+ * each showed last, `seen` whether that is on the reader's screen. A card is as it is now wherever it
+ * stands; one taken back for good (`gone`) leaves at once.
+ */
+export function cardsStay(shown: ReadonlyMap<number, readonly SubjectCard[]>, rows: readonly { firstSeq: number; cards?: SubjectCard[] }[], seen: (seq: number) => boolean, gone: ReadonlySet<string> = new Set()): Map<number, SubjectCard[]> {
+  const same = (x: SubjectCard, y: SubjectCard) => x.key === y.key || (!!x.taskId && x.taskId === y.taskId);
+  const stay = new Map<number, SubjectCard[]>();
+  for (const e of rows) {
+    const was = shown.get(e.firstSeq);
+    const now = e.cards ?? [];
+    if (!was || was.every((c) => gone.has(c.key) || now.some((x) => same(x, c))) || !seen(e.firstSeq)) continue;
+    const live = (c: SubjectCard) => [now, ...rows.map((r) => r.cards ?? [])].flat().find((x) => same(x, c)) ?? c;
+    stay.set(e.firstSeq, [...was.filter((c) => !gone.has(c.key)).map(live), ...now.filter((c) => !was.some((x) => same(x, c)))]);
+  }
+  return stay;
 }
 
 /** Watches the person's hand on a scroller; `rest(wentDown)` once it is lifted and the list stands still. */

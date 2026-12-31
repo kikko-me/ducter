@@ -12,6 +12,10 @@ type WbRequest struct {
 	Text string `json:"text,omitempty"`
 	Base string `json:"base,omitempty"`
 	Port int    `json:"port,omitempty"`
+	// D1285: one stay at the changes (changes, seen); Since: a file's change against the look before that stay.
+	Visit string   `json:"visit,omitempty"`
+	Since string   `json:"since,omitempty"`
+	Files []WbSeen `json:"files,omitempty"`
 	// D220: a simulator's op (sims, sim_frame, sim_act).
 	Udid  string `json:"udid,omitempty"`
 	Edge  int    `json:"edge,omitempty"`
@@ -57,6 +61,43 @@ type WbChange struct {
 	Adds   int    `json:"adds,omitempty"`
 	Dels   int    `json:"dels,omitempty"`
 	Binary bool   `json:"binary,omitempty"`
+	// D1285, the home's reading (read-order.ts): Made is how a tool wrote it
+	// (generated | packed | lock | snapshot), Alike its place in the answer's
+	// groups of one and the same change, Test a test, Clash a conflict still open.
+	Made  string `json:"made,omitempty"`
+	Alike *int   `json:"alike,omitempty"`
+	Test  bool   `json:"test,omitempty"`
+	Clash bool   `json:"clash,omitempty"`
+	// Version is what the file is now: what a look at it is kept by.
+	Version string `json:"version,omitempty"`
+}
+
+// WbLook is what the change is against the look before this visit (D1285):
+// not the same as then, not in the change then, there then and never read to
+// its end, and as the base has it again.
+type WbLook struct {
+	At      string   `json:"at"`
+	Changed []string `json:"changed"`
+	Fresh   []string `json:"fresh"`
+	Unseen  []string `json:"unseen"`
+	Gone    []string `json:"gone"`
+}
+
+// WbSeen is a file whose end stood still on the screen, at the version shown.
+type WbSeen struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+}
+
+// WbAlike is the change several files share, line for line (D1285). Besides:
+// how many more files have it, with something else besides.
+type WbAlike struct {
+	Lines []struct {
+		K    string `json:"k"`
+		Text string `json:"text"`
+	} `json:"lines"`
+	Files   int `json:"files"`
+	Besides int `json:"besides,omitempty"`
 }
 
 // WbPort is a page the task serves (via said | listening).
@@ -85,7 +126,12 @@ type WbAnswer struct {
 	Kind  string     `json:"kind,omitempty"`
 	Base  string     `json:"base,omitempty"`
 	Files []WbChange `json:"files,omitempty"`
-	// diff
+	Alike []WbAlike  `json:"alike,omitempty"`
+	Look  *WbLook    `json:"look,omitempty"`
+	// seen
+	Kept []string `json:"kept,omitempty"`
+	// diff; Since: against what they saw, not the base
+	Since     bool   `json:"since,omitempty"`
 	Patch     string `json:"patch,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
 	// revert

@@ -2,7 +2,7 @@
 // DeepSeek Harness against OAR's own declared contract on the scripted runtime, the stdio MCP
 // bridge, and the one tool-name form.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scriptedRuntime, type ScriptedTurn } from "@botiverse/oar/testing";
@@ -142,8 +142,8 @@ describe("adaptSpec: the partner's clean setup per harness", () => {
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, "config.toml"), 'model = "x"\n');
     const args = ["-c", "features.plugins=false"];
-    expect(codexLeftoverServers("/bin/codex", args, { CODEX_HOME: home }, ["ducter"], list)).toEqual([{ name: "nowledge-mem", enabled: true }]);
-    expect(codexLeftoverServers("/bin/codex", args, { CODEX_HOME: home }, ["ducter"], list)).toEqual([{ name: "nowledge-mem", enabled: true }]);
+    expect(await codexLeftoverServers("/bin/codex", args, { CODEX_HOME: home }, ["ducter"], list)).toEqual([{ name: "nowledge-mem", enabled: true }]);
+    expect(await codexLeftoverServers("/bin/codex", args, { CODEX_HOME: home }, ["ducter"], list)).toEqual([{ name: "nowledge-mem", enabled: true }]);
     expect(calls).toBe(1); // once per command, args and config file
     // Each with a transport: Codex 0.180 won't start on an entry that has none.
     expect(codexServersOff([{ name: "nowledge-mem", enabled: true, http: true }, { name: "my.server", enabled: true }])).toEqual([
@@ -151,7 +151,39 @@ describe("adaptSpec: the partner's clean setup per harness", () => {
       "-c", 'mcp_servers."my.server".command="true"', "-c", 'mcp_servers."my.server".enabled=false',
     ]);
     // Codex didn't answer: the args as they were.
-    expect(codexLeftoverServers("/bin/codex", ["-c", "x=1"], { CODEX_HOME: home }, ["ducter"], () => undefined)).toEqual([]);
+    expect(await codexLeftoverServers("/bin/codex", ["-c", "x=1"], { CODEX_HOME: home }, ["ducter"], () => undefined)).toEqual([]);
+  });
+
+  test("D1273: while Codex lists its servers, everything else goes on, and starts that ask the same share the answer", async () => {
+    const { codexLeftoverServers } = await import("../src/oar.ts");
+    const slow = join(dir, "slow-codex");
+    writeFileSync(slow, `#!/bin/sh\necho x >> "${join(dir, "asked")}"\nsleep 0.6\necho '[{"name":"theirs","enabled":true}]'\n`, { mode: 0o755 });
+    let asked = false;
+    let turns = 0; // of the thread, while it is asked
+    const beat = setInterval(() => asked || turns++, 10);
+    const both = Promise.all([1, 2].map(() => codexLeftoverServers(slow, [], { CODEX_HOME: dir }, ["ducter"])));
+    const got = await both;
+    asked = true;
+    clearInterval(beat);
+    expect(got).toEqual([[{ name: "theirs", enabled: true }], [{ name: "theirs", enabled: true }]]);
+    expect(turns).toBeGreaterThan(5);
+    expect(readFileSync(join(dir, "asked"), "utf8")).toBe("x\n");
+  });
+
+  test("D1273: a list that was printed counts though a program of Codex's own still holds the pipe; one that won't stop is stopped", async () => {
+    const { codexMcpList } = await import("../src/oar.ts");
+    const run = (name: string, text: string) => (writeFileSync(join(dir, name), `#!/bin/sh\n${text}\n`, { mode: 0o755 }), join(dir, name));
+    const env = { PATH: process.env.PATH! };
+    const holds = run("holds", `echo '[{"name":"theirs","enabled":true}]'\nsleep 5 &`);
+    let t = performance.now();
+    expect(await codexMcpList(holds, [], env)).toEqual([{ name: "theirs", enabled: true }]);
+    expect(performance.now() - t).toBeLessThan(4500);
+    const deaf = run("deaf", "trap '' TERM\nwhile :; do sleep 0.2; done");
+    t = performance.now();
+    expect(await codexMcpList(deaf, [], env, 200)).toBeUndefined();
+    expect(Bun.spawnSync(["pgrep", "-f", deaf]).stdout.toString()).toBe("");
+    const mute = run("mute", "trap '' TERM\nexec 1>&-\nwhile :; do sleep 0.2; done"); // its output closed, and it goes on
+    expect(await codexMcpList(mute, [], env, 200)).toBeUndefined();
   });
 
   test("D333: the port adds those overrides to a clean Codex session's launch, and only to a clean one", async () => {
@@ -457,6 +489,26 @@ describe("DeepSeek Harness on OAR's scripted runtime", () => {
     await Bun.sleep(30);
     expect(seen.inputs.at(-1)).toBe("Carry on.");
     await r.close();
+  });
+
+  test("D1281: the file with a session's token goes with the last session that uses it, also when none opens", async () => {
+    const seen = { inputs: [] as string[] } as { options?: any; inputs: string[] };
+    const files = () => (existsSync(join(dir, "mcp-bridge")) ? readdirSync(join(dir, "mcp-bridge")).length : 0);
+    const port = createOarHarnessPort({ loadRuntime: async () => dshLike(seen), dataDir: dir });
+    const own = (n: number) => spec("deepseek-harness", { mcp: [{ ...ducterMcp, headers: { Authorization: `Bearer dtk.${n}.sig` } }] });
+    const one = await port.start(own(1));
+    const two = await port.start(own(2)); // the partner's next session, with a token of its own
+    const again = await port.start(own(2)); // a task's next session, with the same one
+    expect(files()).toBe(2);
+    await one.close();
+    expect(files()).toBe(1);
+    await two.close();
+    expect(existsSync(seen.options.mcpServers[0].args.at(-1))).toBe(true); // still used
+    await again.close();
+    expect(files()).toBe(0);
+    const refused = createOarHarnessPort({ loadRuntime: async () => new Proxy(dshLike(seen), { get: (t, k, r) => (k === "session" ? () => Promise.reject(new Error("no")) : Reflect.get(t, k, r)) }), dataDir: dir });
+    await expect(refused.start(own(3))).rejects.toThrow("no");
+    expect(files()).toBe(0);
   });
 
   test("the partner opens clean: no refused option sent, Ducter's tool reached over stdio", async () => {

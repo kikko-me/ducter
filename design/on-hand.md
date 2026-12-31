@@ -130,6 +130,42 @@ phone: 待你处理's cards, then the same tree, each item said once.
 ⌃⌘S the sidebar, ⌘⇧] ⌘⇧[ in the sidebar's order, ⌘K. Listed in the keys sheet under **在任务栏里 / In
 the sidebar**.
 
+**⌘J ends in the answer (D1276).** It stops at each task that asks, also inside a group the count says once, and at each
+question of no task, and puts the keyboard on the question's card. The card has it first, where Enter does nothing. It
+moves onto the suggested answer when the question can be taken back and may be answered on its row (`goInRow`, D1154),
+Enter and Space are both up, and the card has stood in view for 40 ms a character, between 0.7 and 1.5 s. An Enter on the
+card starts that moment again; a repeated Enter answers nothing on any card. ← → go between the answers. An answer given
+by key goes on to the next question; one that can be taken back waits 6 s on this device with **撤销 / Undo** (leaving the
+page or quitting sends it). One that can't is never picked: its card says **→ 选一个回答 / choose an answer**. **The focus ring always
+means that Enter presses this.** While the keyboard rests on the card it is a thin line on the card's own edge, in its own ink. The rule is
+`ask-run.ts` on the web and `askrun.go` on the Mac, step for step.
+
+Another question of the same task, or new words, bring the keyboard back to the card and start the moment again. The 6 s are
+shorter when the question answers itself sooner (under 2 s left: the answer goes at once), and end at once when the person
+goes to another partner. Settled from another device meanwhile, 撤销 goes too.
+
+**Esc only goes back (D1276);** menus, sheets and open editors close first, also when the keyboard is no longer in them. Under a
+sheet ⌘J and ⌘. do nothing. Pause is ⌘. and the button by Send.
+
+**One menu.** A task's row and its ⋯ hold the same items for the work itself: 暂停 / Pause (while it works, or rests on its
+own wait), 从某一步开新任务… / New task from a step… (one sheet on every screen, 从哪一步开新任务？ / New task from which step?: the steps, newest first, each row its own button), 重命名 / Rename (from the ⋯, typed
+under the task's head).
+
+**The fold of what finished** says **还有 n 个，你都看过了** only when every row in it was opened on this device; else
+**还有 n 个 / n more**. One that didn't work out stays out of the fold until it was opened.
+
+**What several wait for is said once (D1280).** Three or more waiting tasks on one key stand together under **都在等 #{n}：{title} /
+All waiting for #{n}: {title}** (or a computer to connect, or one check), at its right **有任务正在做它 / A task is working on
+it**, **检查正在跑 / Checks running**, **检查没全过，还没人在改 / Some checks failed; nobody is on it yet**, else how many they are.
+A usage limit keeps its own group (D297). The sidebar's rows don't change. A row at work whose last words are over five
+minutes old says **在做，{n} 分钟没有新消息 / Working, nothing new for {n} min**. Under the shared line a row says only what is its own:
+its PR, and a sentence only when it waits for something besides.
+
+**A time is a promise (D1280).** A waiting row says **{time} 回来 / back at {time}** only where the time is really known: a limit's
+known reset, a round, a time somebody set. Ducter's next look is none, and neither is a task's own timer to look at a PR again.
+Else it says how long it has waited for that same thing, **等了 3 小时 / waiting 3 h**, in the stronger ink from two days on, and
+nothing when the records don't say. When Ducter looks next stays on the opened task's wait card.
+
 **Where the stand-in would surface** (another design, not decided here): an answer given for the person
 is a line in the task's 经过, its row's mark unchanged; nothing of its own in the sidebar.
 
@@ -237,7 +273,7 @@ row under the head line; the section heads are h2 under the page's h1.
    要你看一眼。**; failed **有 n 个没做成。 / n didn't work out.**; a mix **有 n 个停下了，m 个没做成，
    要你看一眼。 / n stopped and m didn't work out; they need a look.**); else **没有待你处理的，我在做。**
    while anything works; else, when all waits, **没有待你处理的。最早 9:06 回来。** (one wait: **等结果的那个
-   9:06 回来。**; none coming back on its own: **等结果的都没有新动静。**); else **今天就这些，都做完了。** or
+   9:06 回来。**; no time known (D1280): **没有待你处理的，都在等结果。**; all quiet: **等结果的都没有新动静。**); else **今天就这些，都做完了。** or
    **手上没有事。** It never repeats a count. The long sentence (`headSay`, D287) stays the menu bar's.
    D471: nothing more under it. D467's lines (刚才, 待你处理 with the first two stuck tasks, 接下来) named
    tasks the rows named again, and on the author's real board the two disagreed; every task is now its
@@ -253,7 +289,9 @@ row under the head line; the section heads are h2 under the page's h1.
    **等你** carries `waitsFor`, one line of what the person owes it, until the answer is delivered to
    that task; **等结果** waits on a named thing that comes back by itself, says when it is blind, and
    after half an hour becomes **等你** with its fix; **停下了** is a rest with nothing running and
-   nothing asked (D467), and after its half hour it is 等你. A Keep's held item and a routine Ducter
+   nothing asked (D467). **It is 等你 only with something in it to answer or do, in words (D1286);** any other
+   stop stays 停下了 however long, stands with 等结果 without the needs-you colour, says what it said last, its ways on shown on hover (on a phone in the opened task),
+   while Ducter asks it once what it waits for (`self-repair.md`). A Keep's held item and a routine Ducter
    paused for a budget or a sign-in count as 等你 through the same function. D584: a row whose story
    is only the state's own word (**在做 / 做完了**, a task that said nothing yet) has no second line:
    its time (**在做 3 分钟了 / 7:52 做完**) says it. D661 turn 2: a stopped task that now needs the
@@ -334,7 +372,7 @@ row under the head line; the section heads are h2 under the page's h1.
    nine of them in the needs-you wash read as a list to work through, and the partner's one line at
    the head is what stands out. The card itself (wash, ledge, radius, buttons) is unchanged.
    Sections by attention (D467): 待你处理, 在做, 等结果, D507's **你的帮手 / Your helpers**, D498's **一直在跑的 / Ongoing**, 今天做完. 待你处理 answers in place (decision cards),
-   then what **stopped** (a wait nothing brings back on its own: no waiter of any kind, not a
+   then what **stopped** and is theirs (D1286; a wait nothing brings back on its own: no waiter of any kind, not a
    question put off, not a computer that will come back, quiet for 30 minutes or more; D796,
    issue #387: when the card carries core's state, a wait core named, such as a PR on CI or a
    reviewer or the next round, is never a stop, and only core's fresh stop is aged by the clock) with
@@ -586,7 +624,7 @@ empty circle in the List, "20:19" at the left and "back at 20:34" on the right.
   quiet fact in the bar (its glyph and word, no raised key), raised only when the person can press it to do something.
 
 **As built on the Mac** (`views/rowsays.go`, one function for the overview, the list, the sidebar and Focus):
-- Waiting wears one mark, a small clock. Its time is **back at 20:49** when a return is known, else none: when it last changed is not when it is back.
+- Waiting wears one mark, a small clock. Its time is **back at 20:49** when a return is known, else how long it has waited (D1280): when it last changed is not when it is back.
 - A task whose round is done and is still going (D1099) wears a ring with its centre lit, never the tick.
 - Where the sentence is already the PR's own state (who it waits for, what failed), the chip is the number alone; else it says the state too.
 - With nothing better to say than the mark does, a row at work has no sentence, only its facts; with no facts either it is one line. A tool step
@@ -684,6 +722,7 @@ Owed: a live picture inside the peek (a second live stream per client).
 | Fold | What goes in | Line | Opens |
 |---|---|---|---|
 | Quiet waits | A waiting task that still looks on its own, whose card and looks haven't changed for 24 h (D467: one with nothing to bring it back has stopped and stands in 待你处理) | 还有 n 个，一天多没有动静 / n more, quiet for over a day | Tap (this session), Find, or 等结果 in the strip |
+| Long waits (D1280) | Waiting for two days or more with no known end; never in the fold above. The oldest first, after the other waits, three in sight | 还有 n 个，也等了两天以上 / n more, waiting for over two days | Tap (this session), Find, or 等结果 in the strip |
 | Seen results | Done today that isn't a new result, missed waits, ended calls | 还有 n 个，你都看过了 / n more you've seen | Tap (kept per device), Find, or 今天做完 in the strip |
 | Yesterday (D467) | Finished before today, still in the home's day window | 还有 n 个是昨天做完的 / n more done yesterday | Tap (this session), Find; from one |
 
@@ -1013,6 +1052,51 @@ the peek; `{mac,web}-r2-…` and the frame sequences `{mac,web}-r2-motion-01..06
 
 A task's `wait_for` is refused when its reason reads as notes (`shorthand` in `core/src/work.ts`)
 or its check only reads the clock (`clockCheck`). The reason is shown to the person as written.
+
+## The things behind the tasks (D1259)
+
+`OnHand.things` is what the person asked for, over the tasks that do it: per thing its tasks, how it
+stands, what is at work on it, its open questions, its pull requests with failed checks and who is on
+them, and the counts: cards, but what needs the person is counted by the question, as the list and 下一个 / Next do. Each card's `thing` says which one it belongs to. Core works it out from
+records (`core/src/things.ts`, whose head lists each link and what is none); a client never does.
+Missing means an older home, never "nothing on hand". Nothing is drawn by it yet.
+
+- **A join that could hide something they asked for** stands alone until the cheap model has read the titles
+  twice and both times called it a part (`thing-ask.ts`). So a card may join another moments after it came:
+  a client holds it where it is while somebody looks. **单独放 / Show on its own** (`thing_apart`) stands over
+  everything.
+- **What it waits for** (`wait`): the newest wait's own words, short (`wait-words.ts`, once per wording), else
+  the last report's (`gists.ts`, in the call that writes its line); at most 24 columns, with the pull request
+  and the check apart. A wait for the person is never shown as one: the task needs them (`truthOf`, D1289, so the
+  list, 下一个 / Next, the counts, the things and the land all have it), it is told to
+  ask (`next-step.ts`), or, when they said to leave it, 你说过先放着.
+- **A long question** (`asks[].short`): its own whole sentences, word for word (`short.ts` guards them), only for
+  reading; a yes that goes out, pays or can't be undone opens the whole.
+- **What it needs of them** (`asks[].act`, no decision yet): a bare action after 要你 / Needs you to. A rewrite, so it only
+  opens the task. **What it does now** (`doing`): from a progress report, or not said at all.
+- **What they gave an Auto** is a card of its own with `via`: 交给了 {Auto} / Given to {Auto}.
+- **Since they last looked** (`back`, `things-back.ts`): one time per person, across devices. A client says
+  `things_look` when the page comes in front of them and when it leaves.
+- **Names** (`thing-names.ts`): only one that says nothing is replaced, once; `was` keeps the old ones.
+
+**Where a thing stands (D1287).** `ThingView.place` is the one answer for the list and the land: the person's own group, its
+repository (its folder's, else its pull request's), else the Auto that took it. An Auto's own work stands inside that Auto's
+card, whatever the person answers or tells it there; only a request of their own, or their putting it in a group
+(放进分组… / Put in a group…, on the thing's main task), takes it out, and it stays out.
+
+**Sorting a heap (planned, not built).** Naming one thing gives a name; only a heap seen whole gives headings (one real board:
+17 things read by themselves made 13 headings, the 16 of one repository read together made 4). So a heap is sorted, never a thing:
+- only over eight open things of one repository with no heading and no group of the person's;
+- read twice, in two different orders. Only what stands together both times gets a heading, two things or more; when the two
+  readings call it differently, three or more, by the first name. Everything else stands apart, and that is a good answer;
+- at most six headings, each a plain noun for a part of the person's world, never a step of the work, a number, a
+  repository or the product they all share;
+- what has a heading keeps it. No later reading moves it; the person does, with 放进分组… / Put in a group…, which stands over all;
+- one that comes later joins a heading that is there or stands apart, and never makes one;
+- what is left is sorted again only when it is over eight again.
+
+Its place in the order is after the person's group and before the repository. To measure first: the two orders, on a real board
+and on everyday ones (home, a trip, a small shop, zh and en), and on one where nothing belongs together and no heading may come.
 
 ## 列表 / List (D662, private research, 2026-11-27 §3.5; D702: the one toolbar, the filter-on head, adaptive columns, one PR fact, the keys behind ?, the places in the rail)
 

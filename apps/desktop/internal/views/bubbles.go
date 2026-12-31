@@ -102,7 +102,7 @@ func (a *App) bare(r row) bool {
 	case e == nil:
 		return false
 	case e.User != nil:
-		return true
+		return len(a.cardsUnder(e)) == 0 // D1266: its card stands between
 	case e.AI != nil:
 		return e.AI.Cal == nil && len(e.AI.UI) == 0 && len(e.AI.Media) == 0 && len(a.replyTasks(e)) == 0 && len(a.notedFor(e)) == 0 && len(a.setLinesFor(e)) == 0 && a.S.RecalledFor(e.Event.Seq) == nil
 	case e.Job != nil:
@@ -273,6 +273,9 @@ func (a *App) decisionTray(c *ui.Context, d *store.DecisionState, task *store.Ta
 		a.laterBack(c, d)
 		card := ui.Column(c).Gap(t.S2).Padding(t.S2, t.S2, t.S2+2, t.S2).Radius(t.RadiusMD).Background(t.Surface).
 			Border(1, t.Line).Shadow(0, t.Raised.Y-1, 0, 0, t.Raised.Color)
+		if a.askCard(c, card, d, t.RadiusMD) {
+			defer a.askSettle(c, card) // D1276
+		}
 		if a.autoAskLead(d) != "" {
 			card.Padding(t.S2, t.S4, t.S2+2, a.askInset())
 		}

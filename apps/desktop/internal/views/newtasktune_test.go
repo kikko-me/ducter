@@ -89,6 +89,7 @@ func tuneAppUI(t *testing.T, lang i18n.Lang, places []protocol.PlaceChoice, cand
 	}})
 	app.OpenNewTask(nil)
 	app.Receive(protocol.ServerFrame{T: "task_new_options", Places: places, Candidates: cands, Models: tuneModels()})
+	pickedPlace(app)
 	tt.Frame()
 	return app, sent, tt
 }

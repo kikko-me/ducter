@@ -9,7 +9,7 @@ import { useRef, useState } from "preact/hooks";
 import type { Task } from "./store.ts";
 import { attention, endable, finished } from "./store.ts";
 import { A } from "./app.ts";
-import { StandItems } from "./going.tsx";
+import { StandItems, WorkItems } from "./going.tsx";
 import { canTerminal } from "./in-terminal.tsx";
 import { Menu, MenuHead, MenuItem, MenuSep } from "./menu.tsx";
 import { MoreButton } from "./controls.tsx";
@@ -17,6 +17,7 @@ import { hasCopy, TaskInfo } from "./task-info.tsx";
 import { neighbourTitle } from "./task-head.tsx";
 import { benchable, benchShown, toggleBench } from "./workbench.tsx";
 import { walk, walkOrder } from "./onhand.tsx";
+import { nameTask } from "./rename-line.tsx";
 import { ShareSheet, startShare } from "./task-sheet.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -56,12 +57,12 @@ export function TaskMenu({ task, state, out }: { task: Task; state: string; /** 
           )}
           <StandItems task={task} close={close} pin={!out} />
           <MenuSep />
+          <WorkItems task={task} close={close} rename={() => nameTask(task)} />
+          <MenuSep />
           {hasCopy(task) && <MenuItem onClick={() => (close(), setInfo(true))}>{t("info.about")}</MenuItem>}
           {/* The bar's panel mark too; a pane's narrow bar keeps it only here. */}
           {bench && (
-            <MenuItem checked={on} onClick={() => (close(), toggleBench(task.id))}>
-              {t("wb.toggle")}
-            </MenuItem>
+            <MenuItem onClick={() => (close(), toggleBench(task.id))}>{t(on ? "wb.menu.close" : "tsheet.bench")}</MenuItem>
           )}
           {canTerminal(task) && <MenuItem onClick={() => (close(), A.askTerminal(task.id))}>{t("term.go")}</MenuItem>}
           <MenuItem onClick={() => (close(), void startShare(task, state, () => setShare(true)))}>{t("share.button")}</MenuItem>

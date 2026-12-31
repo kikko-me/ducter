@@ -5,18 +5,20 @@
 // parts come from sidebar-model.ts; the Mac draws the same (apps/desktop/internal/views/sidebar.go).
 // design/on-hand.md "One place, laid out by the person".
 import { leftOf } from "./work-list.tsx";
+import { coveredUp } from "./wide.ts";
 import { Fragment, type ComponentChildren } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useRef } from "preact/hooks";
 import { cutAtWord, keepBeat, type SidebarFrame, type SidebarRef, type SidebarView, type TaskGroupView } from "@ducter/protocol";
 import { A, routeHash } from "./app.ts";
-import { isGoing, StandItems } from "./going.tsx";
+import { isGoing, StandItems, WorkItems } from "./going.tsx";
 import { Btn, Chev, CrossMark, Field, FindOpener, IconBtn, MoreButton, OnHandMark, PlusMark, SidebarHead, SidebarPlace, SidebarRow, SidebarSub } from "./controls.tsx";
 import { Menu, MenuHead, MenuItem, MenuSep } from "./menu.tsx";
 import { attention, finished, title, type Task } from "./store.ts";
 import { nameOf, nameWords } from "./task-name.tsx";
 import { shortTitle } from "./transcript.tsx";
 import { AutoPlaceMark, K, KeepMark, keepBeatWords, openKeep, prefetchKeep, runOf, runWords } from "./keep.tsx";
+import { wantAsk } from "./ask-run.ts";
 import { atHandCount, autosAtWork, COMPUTERS, doorItems, goAllTasks, L, lensGroups, lensName, lensOf, ongoingCount, onTheWay, OTHER, projectStart, readLens, setLens, staysInSight, waitsForYou, workSeen, soon } from "./onhand.tsx";
 import { openPast } from "./past.tsx";
 import { openDid } from "./did.tsx";
@@ -298,23 +300,49 @@ const fold = (key: string) => {
   A.changed();
 };
 
-/** ⌘J: the next thing that needs the person after the one open. */
-export function nextNeeds() {
-  const items = doorItems();
-  if (!items.length) return;
-  const cur = A.route.name === "task" ? A.route.id : "";
-  const at = items.findIndex((i) => i.taskId === cur);
-  for (let n = 1; n <= items.length; n++) {
-    const it = items[(at + n + items.length) % items.length]!;
-    if (it.taskId && A.S.tasks.has(it.taskId)) return void A.go({ name: "task", id: it.taskId, full: true });
-    const k = it.keepId ?? it.keepOf;
-    if (k) {
-      A.go({ name: "onhand", full: true });
-      return void openKeep(k);
-    }
-  }
-  A.go({ name: "onhand", full: true });
+type Stop = { key: string; taskId?: string; decisionId?: string; keepId?: string };
+/** The stops of ⌘J, in the count's order: each task that asks, also inside a group (one item of the
+ *  count), and each question of no task. */
+export function needsStops(): Stop[] {
+  return doorItems("", true).flatMap((i): Stop[] => {
+    const ids = i.groupId
+      ? (A.S.onHand?.groups?.find((g) => g.id === i.groupId)?.members ?? []).flatMap((m) => ("taskId" in m && A.S.tasks.has(m.taskId) && waitsForYou(A.S.tasks.get(m.taskId)!) ? [m.taskId] : []))
+      : i.taskId && A.S.tasks.has(i.taskId)
+        ? [i.taskId]
+        : [];
+    if (i.groupId || i.taskId) return ids.map((id) => ({ key: `t:${id}`, taskId: id }));
+    const d = i.decisionId ?? i.askId;
+    const k = i.keepId ?? i.keepOf;
+    return [{ key: i.key, ...(d ? { decisionId: d } : {}), ...(k ? { keepId: k } : {}) }];
+  });
 }
+const askOf = (s: Stop) => (s.taskId ? A.S.pendingDecision(s.taskId) : s.decisionId ? A.S.decisions.get(s.decisionId) : undefined);
+let lastStop = "";
+
+/** ⌘J: the next thing that needs the person after the one open, the keyboard on its question (D1276, ask-run.ts).
+ *  One just answered is passed over, though the home has yet to say so; with nothing left it stays where it is. */
+export function nextNeeds() {
+  const all = needsStops();
+  const cur = A.route.name === "task" ? `t:${A.route.id}` : lastStop;
+  const at = all.findIndex((s) => s.key === cur);
+  const it = [...all.slice(at + 1), ...all.slice(0, at + 1)].find((s) => {
+    const d = askOf(s);
+    return !d?.pending && !d?.resolved;
+  });
+  if (!it) return;
+  lastStop = it.key;
+  const d = askOf(it)?.decisionId;
+  wantAsk(d ?? "");
+  if (it.taskId) return void (A.route.name === "task" && A.route.id === it.taskId ? A.changed() : A.go({ name: "task", id: it.taskId, full: true }));
+  if (it.keepId) {
+    A.go({ name: "onhand", full: true });
+    return openKeep(it.keepId);
+  }
+  if (!d) return A.go({ name: "onhand", full: true }); // another partner's: its row stands on Tasks
+  A.flash = d;
+  A.go({ name: "conv" });
+}
+A.nextNeeds = nextNeeds;
 
 function todoMove(id: string, part: string) {
   send({ op: "todo_move", todoId: id, ...(part.startsWith("group:") ? { groupId: part.slice(6) } : part.startsWith("project:") ? { projectKey: part.slice(8) } : {}) });
@@ -346,7 +374,7 @@ const typing = () => {
 /** D966 (7): ⌃⌘S shows or hides the sidebar; ⌘J the next that needs you; ⇧P pin, ⇧G group, ⇧T
  *  to-do; in the sidebar ↑↓ / j k walk the rows, → ← fold, ⌥↑ ⌥↓ move. Installed once (main.tsx). */
 export function sidebarKey(e: KeyboardEvent) {
-  if (e.defaultPrevented || A.sheet) return;
+  if (e.defaultPrevented || coveredUp()) return;
   const r = A.route;
   const there = r.name === "onhand" || r.name === "task";
   if (!there || !r.full) return;
@@ -592,7 +620,7 @@ function RowMenu({ it, close }: { it: SbItem; close: () => void }) {
             ))}
           {inG && <MenuItem onClick={go(() => takeOut(it.task!.id))}>{t("focus.out")}</MenuItem>}
           <MenuSep />
-          <MenuItem onClick={go(() => ((SB.taskName = it.task!.id), (SB.taskNameDraft = nameOf(it.task!)), A.changed()))}>{t("sidebar.task.rename")}</MenuItem>
+          <WorkItems task={it.task} close={close} rename={() => ((SB.taskName = it.task!.id), (SB.taskNameDraft = nameOf(it.task!)), A.changed())} />
           {/* D966: 放下 / Put down from any state it still runs or waits in; the toast undoes it. */}
           {!finished(it.task) && !["dropped", "superseded", "done"].includes(attention(it.task)) && (
             <>
@@ -694,12 +722,13 @@ const menuAt = (key: string) => (e: MouseEvent) => {
 /** D1023: every field the sidebar opens in place closes the same ways: Enter keeps it, Esc or its ✕
  *  leaves things as they were, and leaving it (a click elsewhere, Tab) keeps what was written; an
  *  empty one just closes. The Mac's `sbInline`. */
-function SbInline(p: { label: string; placeholder?: string; value: string; maxLength: number; onInput: (v: string) => void; keep: (text: string) => void; close: () => void; again?: boolean }) {
+export function SbInline(p: { label: string; placeholder?: string; value: string; maxLength: number; onInput: (v: string) => void; keep: (text: string) => void; close: () => void; again?: boolean }) {
   let ended = false;
+  let written = p.value; // what is typed doesn't draw the field anew
   const end = (save: boolean) => {
     if (ended) return;
     ended = true;
-    const s = p.value.trim();
+    const s = written.trim();
     if (save && s) p.keep(s);
     p.close();
     A.changed();
@@ -712,16 +741,16 @@ function SbInline(p: { label: string; placeholder?: string; value: string; maxLe
         placeholder={p.placeholder}
         autoFocus
         maxLength={p.maxLength}
-        onInput={p.onInput}
+        onInput={(v) => ((written = v), p.onInput(v))}
         onBlur={() => end(true)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.isComposing) {
             e.preventDefault();
             // A new to-do stays open for the next one (again); the rest close.
-            if (p.again && p.value.trim()) return void (p.keep(p.value.trim()), p.onInput(""), A.changed());
+            if (p.again && written.trim()) return void (p.keep(written.trim()), p.onInput(""), A.changed());
             return void end(true);
           }
-          if (e.key === "Escape") return void (e.preventDefault(), e.stopPropagation(), end(false));
+          if (e.key === "Escape" && !e.isComposing) return void (e.preventDefault(), e.stopPropagation(), end(false));
         }}
       />
       {/* Pressing the ✕ keeps the focus in the field, so its blur does not keep the words first. */}
@@ -1005,7 +1034,7 @@ export function Sidebar() {
         {needs > 0 && (
           <div class="sb-needs">
             <span>{A.L.n("sidebar.needs", needs, needs)}</span>
-            <Btn kind="text" size="sm" chev label={t("sidebar.next")} about={`${t("sidebar.next")} (${keyHint("⌘J")})`} onClick={nextNeeds} />
+            <Btn kind="text" size="sm" chev label={t("sidebar.next")} about={`${t("sidebar.next")} (${keyHint("⌘J")})`} onClick={() => nextNeeds()} />
           </div>
         )}
         <SidebarApps />
@@ -1015,11 +1044,12 @@ export function Sidebar() {
         </div>
       </div>
       <div class="sb-list" ref={list}>
-        <div class="sb-in">
+        <div class="sb-in" onScroll={(e) => void list.current?.classList.toggle("under", e.currentTarget.scrollTop > 4)}>
           {nothing ? <p class="sb-empty">{t("sidebar.empty", A.S.personaName)}</p> : <SidebarParts parts={parts} raised={raised} />}
           {/* D455: a folder on any computer of the home, at the end of the parts. */}
           {A.ntBrowsable().length > 0 && <Btn kind="text" size="sm" class="sb-add-folder" label={`＋ ${t("onhand.addfolder")}`} about={t("addfolder.about")} onClick={() => A.openAddFolder()} />}
         </div>
+        <span class="sb-fade top" aria-hidden="true" />
         <span class="sb-fade" aria-hidden="true" />
       </div>
       <div class="sb-foot">

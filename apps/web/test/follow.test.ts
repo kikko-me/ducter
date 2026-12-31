@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { copy, copyByField } from "../src/conv-copy.ts";
-import { AT_END, countWords, dividerAt, gapOf, handDone, keepDraft, landing, newSince, readDraft, showWayBack, stillFollowing } from "../src/follow.ts";
+import { AT_END, countWords, dividerAt, gapOf, handDone, keepDraft, landing, newSince, cardsStay, readDraft, showWayBack, stillFollowing } from "../src/follow.ts";
 import { strings } from "../src/i18n.ts";
 import { markdown, readingWords } from "../src/markdown.ts";
 
@@ -176,4 +176,18 @@ describe("words", () => {
     expect(strings("en").t("conv.new.n", countWords(120))).toBe("99+ new messages");
     expect(strings("zh").t("reply.copy")).toBe("拷贝");
   });
+});
+
+// D1266: a card that went to newer words stays under the old ones while it is on the reader's screen.
+test("a card that moved on stays where it is seen, as it is now; one taken back for good goes", () => {
+  const card = (taskId: string, msgSeq: number, line = "") => ({ key: `task:${taskId}`, taskId, msgSeq, title: taskId, state: "working" as const, line, at: "" });
+  const was = new Map([[1, [card("a", 1), card("b", 1)]]]);
+  const rows = [{ firstSeq: 1, cards: [card("b", 1, "newer")] }, { firstSeq: 9, cards: [card("a", 9, "six people")] }];
+  const stay = cardsStay(was, rows, () => true);
+  expect([...stay.keys()]).toEqual([1]);
+  expect(stay.get(1)!.map((c) => [c.taskId, c.msgSeq, c.line])).toEqual([["a", 9, "six people"], ["b", 1, "newer"]]);
+  expect(cardsStay(was, rows, () => false).size).toBe(0); // out of sight, or at the end
+  expect(cardsStay(was, [{ firstSeq: 1, cards: [card("b", 1)] }], () => true, new Set(["task:a"])).size).toBe(0);
+  // Its new place comes in the next frame: it doesn't blink out in between.
+  expect(cardsStay(was, [{ firstSeq: 1, cards: [card("b", 1)] }], () => true).get(1)!.map((c) => c.taskId)).toEqual(["a", "b"]);
 });

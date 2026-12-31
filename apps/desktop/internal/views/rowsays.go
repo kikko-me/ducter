@@ -49,6 +49,7 @@ type rowCtx struct {
 	project  string // the project most of the board is in ("" when none is)
 	computer string // the computer most of the board runs on
 	partner  string // the partner the person is with
+	cause    string // what the rows here all wait for, said over them (D1280): a row says only what is its own
 }
 
 // rowFacts is the budget.
@@ -66,6 +67,7 @@ type rowSays struct {
 	role     string // what it is to that work: 复审 / Review
 	whole    string // the whole title, for the tooltip
 	time     string
+	long     bool // it has waited two days or more: its time stands out (D1280)
 	sentence string
 	titled   bool   // the sentence is the whole title, for want of any news: cut at a word's end
 	tone     string // "needs", "failed", "muted" (seen, or the report's own words) or ""
@@ -84,7 +86,7 @@ func (s rowSays) lines() int {
 
 // rowCtxHere is the context of the overview's rows.
 func (a *App) rowCtxHere() rowCtx {
-	return rowCtx{room: roomBoard, heading: a.oh.heading, projects: a.oh.showProj, project: a.oh.usualProj, computer: a.oh.usual, partner: a.shownPartnerID()}
+	return rowCtx{room: roomBoard, heading: a.oh.heading, projects: a.oh.showProj, project: a.oh.usualProj, computer: a.oh.usual, partner: a.shownPartnerID(), cause: a.oh.cause}
 }
 
 // signOf is a task's one state.
@@ -128,16 +130,23 @@ func (a *App) rowSays(task *store.Task, in rowCtx) rowSays {
 	if s.mark == signDone && s.tone == "" {
 		s.tone = "muted" // what you have seen recedes
 	}
+	shared := in.cause != "" && s.mark == signWaiting && task.Card.PendingDecision == nil
+	if shared {
+		s.sentence, s.tone = a.besides(task, in.cause), ""
+	}
 	// D1226: 「Slack 连接」 alone doesn't say what is being done. An Auto's round has only its Auto's name to say.
 	round := task.Card != nil && task.Card.Role != nil && task.Card.Role.As == "round"
-	if full := shortTitle(s.whole); in.wide && s.sentence == "" && !round && full != "" && !sameName(full, shortTitle(s.title)) {
+	if full := shortTitle(s.whole); in.wide && !shared && s.sentence == "" && !round && full != "" && !sameName(full, shortTitle(s.title)) {
 		s.sentence, s.tone, s.titled = full, "muted", true
 	}
 	// D1260: a name over nothing leaves one unable to say how it is; the sidebar is for finding.
-	if s.sentence == "" && in.room != roomSidebar {
+	if s.sentence == "" && !shared && in.room != roomSidebar {
 		s.sentence, s.tone = a.unsaid(task, s.mark), firstNonEmpty(s.tone, "muted")
 	}
 	s.time = a.rowWhen(task, s.mark)
+	if w := a.S.WaiterFor(task.ID); s.mark == signWaiting && a.waitsLong(w) && !a.comesOf(w).After(a.Now()) {
+		s.long = true
+	}
 	if in.room == roomSidebar {
 		// The sidebar is for finding: a second line only for what asks or why it stopped, and a
 		// waiting row's ring already says how long.
@@ -161,7 +170,7 @@ func (a *App) rowSays(task *store.Task, in rowCtx) rowSays {
 		}
 	}
 	pr := a.prFact(task)
-	if num, _ := prChipParts(pr); num != "" && in.room == roomBoard && (a.prSaid(task, s.mark) || (s.sentence != "" && s.sentence == a.prTrouble(task))) {
+	if num, _ := prChipParts(pr); num != "" && in.room == roomBoard && (shared || a.prSaid(task, s.mark) || (s.sentence != "" && s.sentence == a.prTrouble(task))) {
 		pr.words = num // the sentence is that word already, with who or what
 	}
 	add(pr)
@@ -383,6 +392,16 @@ func (a *App) rowSentence(task *store.Task, mark rowSign, room rowRoom) (words, 
 			}
 			return words, tone
 		}
+		// D1286: a stop that asks nothing says that it stopped, and what it said last.
+		if tr := task.TruthNow(); mark == signStopped && tr != nil && tr.State == protocol.TruthStopped {
+			if r := task.Report(); story.said && r != nil {
+				words = strings.SplitN(strings.TrimSpace(r.Summary), "\n", 2)[0]
+			}
+			if words == "" || words == a.unsaidStop(task) || words == a.stateLabel(att) {
+				return a.unsaidStop(task), tone
+			}
+			return a.L.T("onhand.wait.rests", words), tone
+		}
 		// D661 turn 2: its fact when core has one; else what to do, never the log (D467).
 		if t := task.Truth(); t == nil || t.Needs != "stopped" || strings.TrimSpace(t.WaitsFor) == "" {
 			f := a.stuckFix(task)
@@ -504,12 +523,13 @@ func (a *App) rowWhen(task *store.Task, mark rowSign) string {
 		}
 		return a.L.T("onhand.card.started")
 	case signWaiting:
-		if task.Attention() == protocol.Blocked && !a.quietWait(task) {
+		// D1280: a time only where one is known, else how long it has waited.
+		if task.Attention() == protocol.Blocked {
 			if next, _ := a.waitNext(a.S.WaiterFor(task.ID)); next != "" {
 				return next
 			}
 		}
-		return "" // when it last changed is not when it is back
+		return "" // the records don't say
 	case signGoing, signNew, signDone:
 		if at := store.ParseTime(task.Card.UpdatedAt); !at.IsZero() {
 			if onDay(at, a.Now()) {

@@ -52,7 +52,7 @@ with while an agent works, hidden until asked for.
 
 | Page | Shows | Acts |
 |---|---|---|
-| 改动 / Changes | Files changed, against where the branch left its base (D471's fork point: the newer of the merge bases with the local base and origin's) (repo) or the copy kept before it wrote (folder, D142): status, +adds −dels; a file opens its diff (both line numbers, colour per side) | 还原 / Undo one file, asked first (repo: back to that fork point, a new file removed; folder: D142's per-file undo); 查看完整文件 / See the whole file. Not while it works |
+| 改动 / Changes | Files changed, against where the branch left its base (D471's fork point: the newer of the merge bases with the local base and origin's) (repo) or the copy kept before it wrote (folder, D142): every file in one scroll, in the order worth reading (D1285, "The changes page" below) | 还原 / Undo one file, asked first (repo: back to that fork point, a new file removed; folder: D142's per-file undo); 查看完整文件 / See the whole file. Not while it works |
 | 文件 / Files | The working copy as a tree, listed a folder at a time, windowed (thousands of rows draw only what is in view), changed files in their status ink, dependency folders muted and listed only when opened | A file opens with its colours; 编辑 / Edit, 保存 / Save (⌘S). Pictures show; binary and files over 1 MB say so |
 | 预览 / Preview | The page the task serves: its title, its computer and port, the page itself in a frame; 手机 / 平板 / 全宽 widths (wide only) | 刷新 / Reload, 在浏览器中打开 / Open in browser; when this device can't reach the page directly, 在 Ducter 的浏览器中查看 / View in Ducter's browser; **点选 / Point** (D706, #294 Phase 2 — its own bullet below) |
 | 浏览器 / Browser | Ducter's own browser while the task uses it: the D190 live view, inside the workbench. D339: a task on the person's own phone (it asked for it) shows this page, and the header's 看它上网, only once it opened a page in Ducter's browser; a phone task that never browsed has none. The person's phone keeps no screenshot in the Log, so there is no phone page for it either | 接手 / My turn, 还给它 / Hand it back, as in D190 |
@@ -178,6 +178,100 @@ a {base} that moves meanwhile is worked out again, never overwritten. It refuses
 the same lines, when an edit of theirs would be overwritten, while a merge or rebase is under way there
 (also one that rebases {base} in another working copy), and while another task works in that checkout or a
 folder of it. No push is ever forced, and one that names a submodule commit no remote has is refused.
+
+## The changes page (D1285)
+
+**Who:** the heavy developer with ten finished tasks, who wants to know in a minute whether one is
+right. *Before:* a list of paths by the alphabet, a press for each, and a lock file as loud as the
+one line that matters. *After:* one scroll that starts with the code, and what was asked over it.
+
+`protocol/src/read-order.ts` puts the files in order where the task works; `apps/web/src/changes-page.tsx`
+and `apps/desktop/internal/views/changespage.go` draw it.
+
+- **What was asked stands first:** 你要的 / You asked, and the person's last words since, so the change
+  is read against it with the conversation scrolled away.
+- **The order, by rule, from the patch alone:** a file with a conflict; code; notes and settings; tests;
+  then, closed, the files with one and the same change and those a tool wrote. In each part the most
+  changed lines first. It says what to read first, never where a mistake is.
+- **Closed, and why:** three files or more with exactly the same changed lines *and* the same lines
+  around them are one row that shows the change once. It says when another file has that change and
+  something besides; that file stays above. Lock files, snapshots, packed files and files that say they
+  are generated each say which they are. Nothing is hidden: a press opens it. A person's fold stays.
+- **A file's head stays at the top** while its lines go by: name, folder, what happened to it, its counts,
+  ⋯ (see the whole file, copy path, undo). On a phone the folder shows only where two files share a name,
+  as the shortest part that tells them apart.
+- **A long file shows both its sides.** Over 300 lines, a removed block shows its first 40 and an added one
+  its first 80, each saying how many more, so a file written anew shows what is new without a press. One
+  with lines of one kind alone shows its first 120.
+- **States said in place:** new, empty, deleted, renamed, moved, a picture (shown), another binary (said),
+  a conflict. A patch neither viewer can read is drawn by the lines there are, never as "the same".
+- **Colour isn't the only sign:** + and − stay, and the changed words in a line are marked. Comments keep
+  4.5:1 on the green and the red, in light and dark.
+- **Merge is raised only where it can go through.** With a conflict, a PR in the way or its folder gone, the
+  raised button is the way on (D1159) and one line says why. Merge comes back when that is over.
+
+**Notes and keys (the second part).**
+
+- **By keyboard from the first line to the last.** ↑ ↓ go line by line, over a removed line too, and on into the
+  file beside; N and P go by file; ⇧ takes more lines; Return writes a note there and comes back to the line; ⌘Return
+  sends. A closed file is stopped at by its name, where Return opens it. Esc closes a note, then is the way back. The
+  keys are listed under 看改动时 / In the changes (⌘/). Opened by a press, the page has the keyboard.
+- **A note stays until it is sent:** over a restart and a switch of task, on the web, the phone and the Mac, with its
+  code. What looks like a key is not written down. Lines that changed meanwhile say so (D1160).
+- **The end of the scroll has what comes next:** 把 {n} 条发给它 / Send {n} notes, or, with none, the result's own
+  buttons. From the moment notes go out, by the button, ⌘Return or the message box, there are none, also while they are
+  on their way or were refused: Merge must not come up under a second press, for work they just said isn't right. They
+  are back once it has worked on it.
+- **On a phone** the foot says {n} 条，还没发 / Not sent yet: {n}, with 发给它 / Send, and the task opens on the
+  message. With something begun in the message box it is 回去写 / Back to your message instead: words that can't be seen
+  from here never go along.
+
+**Since you looked (the third part).**
+
+- **Who:** the person who read it, sent two notes and is back ten minutes later. *Before:* the whole change again, to
+  find what moved. *After:* the few lines that did, and one line for all the rest.
+- **你看过之后 / Since you looked | 全部改动 / All changes** stands over the change only when something moved since the
+  last look, and then the first is shown, with **你 {when} 看过 / You looked at {when}**. Nothing moved, or a first look:
+  no choice, nothing said.
+- **What it shows:** a file seen before, against what it was *then*, not against the base; a file **新改的 / Newly
+  changed**, and one **还没看过 / Not seen yet**, whole; a file **改回原样了 / Back as it was**, as a row; all the others
+  folded in **{n} 个文件，你看过之后没再变**. A removed line there is in neither the file nor the base, so it takes no
+  note, and the arrows pass over it. A note's chip that points at a line of the base opens the whole change.
+- **A file is seen** once its end was on the screen for 0.8 s, with the window in front and a touch in the last two
+  minutes. Counted by time, not by standing still: slow reading scrolls all the way, a flick past the end is no look.
+  A closed file is seen only when opened. There is no tick to keep.
+- **A look is one stay.** A minute away, or notes sent, begins the next one. Two devices share the looks: the home
+  keeps them.
+- **At the end, what was passed by, and only where there was something to miss** (more than one screen): **还有 {n}
+  个文件没翻到 / {n} files you haven't reached**, which leads to the first; else **每个文件都翻到了 / You've been through
+  every file**, or **打开着的文件都翻到了 / You've been through every open file** where some are closed by rule. It says
+  what was on the screen, never that it was read: it stands beside Merge. A file with lines folded at its end counts as
+  reached there, and is still not seen: the next look says 还没看过.
+- **Kept on the home** (`core/src/seen.ts`): `<home>/seen/<task>/`, the last two looks and the text of the files seen,
+  readable by the person's own account only, at most 20 MB a task; gone a day after the task is closed, or a month after
+  the last look. It is never sent anywhere, so a move and a backup leave it out:
+  there the next look shows the whole change once. A text that was not kept shows the whole change of that file.
+- **Never claimed:** a task on a computer with an older Ducter has no versions to tell by, so the page is the whole
+  change, with no choice and nothing at the end, also when they looked before. One file that can't be told is shown. In
+  a list cut short, a file past its end is not called back as it was.
+
+**How the order was chosen.** 30 merged pull requests of this repository, each with a later fix that shows
+which file held the mistake. Where that file stood: its middle place, and how often in the first 3 and first 5.
+
+| Order | Middle | First 3 | First 5 |
+|---|---|---|---|
+| by path | 24 | 0 | 1 |
+| most changed lines | 6 | 7 | 13 |
+| the same and generated last, then lines | 6 | 8 | 14 |
+| **code first, tests after, then lines (built)** | **4** | **14** | **19** |
+| what the others import first | 7 | 7 | 10 |
+
+One repository, and larger files hold more mistakes in any order: a start, not a proof.
+
+**Measured** in headless Chrome at a phone's size, 60 files: a middle frame of 16.7 ms; with the processor
+slowed four times, 2 of 368 frames over 50 ms, the worst 117 ms. Not measured on a real phone or in Safari.
+
+**Next:** a small edit in place.
 
 ## Merging a PR (D1159)
 
@@ -421,7 +515,7 @@ Code: `packages/protocol/src/subagent.ts` (the op, its answer, who opens), `pack
 - Nothing is asked for while the workbench is closed, except the one look for pages when a task
   opens (so the toggle knows whether to show Preview). Closed, the task opens exactly as fast as
   before (D209).
-- Lists are windowed; diffs draw 600 lines and the rest on request; highlighting is one pass per
+- Lists are windowed; the changes page draws a file's lines as it comes near (D1285); highlighting is one pass per
   line (`apps/web/src/hl.ts`, plain past 300 KB); the editor is a textarea over its coloured copy
   (no editor library; the Mac uses MyGo's editor).
 - Measured on a scratch home, Bun dev server on the same Mac: a save to the page reloading in

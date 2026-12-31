@@ -1,6 +1,7 @@
 package views
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/redact"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
 
 // D1160: 引用 / Quote on lines of a change (design/remarks.md), at parity
@@ -35,6 +37,7 @@ type linesState struct {
 	open  string // the one whose note is open
 	focus bool   // the open note takes the keyboard
 	next  int
+	told  map[string]int64 // a task's newest event when lines last went to it (linesQuiet)
 	// seen and due: the task's last event when its lines were looked at, and when to look again.
 	seen map[string]int
 	due  map[string]time.Time
@@ -118,7 +121,46 @@ func (a *App) takeLineQuotes(id string) []protocol.LineQuote {
 		out = append(out, w)
 	}
 	a.setLineQuotes(id, nil)
+	if task := a.S.Task(id); task != nil && len(out) > 0 {
+		if a.lines.told == nil {
+			a.lines.told = map[string]int64{}
+		}
+		a.lines.told[id] = newestSeq(task)
+		a.benchOf(id).page.newVisit() // what it does about them is new to them
+	}
 	return out
+}
+
+func newestSeq(task *store.Task) int64 {
+	if n := len(task.Events); n > 0 {
+		return task.Events[n-1].Seq
+	}
+	return 0
+}
+
+// linesQuiet: lines went to it, from its changes or the message box, and
+// nothing has come back since: still on their way, refused, or not begun on.
+func (a *App) linesQuiet(task *store.Task) bool {
+	told, ok := a.lines.told[task.ID]
+	if !ok {
+		return false
+	}
+	for i := len(task.Events) - 1; i >= 0 && task.Events[i].Seq > told; i-- {
+		ev := task.Events[i]
+		if ev.Kind == protocol.KindReport {
+			return false
+		}
+		if ev.Kind != protocol.KindTaskEvent {
+			continue
+		}
+		var b struct {
+			Role string `json:"role"`
+		}
+		if json.Unmarshal(ev.Body, &b) == nil && (b.Role == "assistant" || b.Role == "tool") {
+			return false
+		}
+	}
+	return true
 }
 
 // placeLineQuotes looks at a task's quoted lines again, each text once.
@@ -192,8 +234,8 @@ func (a *App) watchLineQuotes(c *ui.Context, task *store.Task) {
 	}
 	delete(a.lines.due, task.ID)
 	a.placeLineQuotes(task.ID)
-	if b := a.benchOf(task.ID); b.sel != "" && a.benchShown(task) {
-		a.benchDiff(task.ID, b.sel) // the open diff moved on with it
+	if a.benchShown(task) && a.bench.tab == "changes" {
+		a.benchLoad(task) // what is on screen moved on with it
 	}
 }
 
@@ -242,9 +284,8 @@ func (a *App) showLines(task *store.Task, l protocol.QuoteLines) {
 		}
 	}
 	if change {
-		b.sel = l.Path
 		a.benchShow(task, "changes")
-		a.benchDiff(task.ID, l.Path)
+		b.page.reveal(b.changes, l.Path, &l)
 		return
 	}
 	a.benchShow(task, "files")
@@ -278,24 +319,32 @@ const (
 	lineNoteOpenH = 60 // with its field
 )
 
-// benchDiffLines is a change's diff with its lines quotable, the notes on it
-// under their lines, and above it those whose lines aren't in it.
-func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path string, d *editor.DiffState) {
+// benchDiffLines is a stretch of a file's change with its lines quotable, the
+// notes on it under their lines.
+func (a *App) benchDiffLines(c *ui.Context, task *store.Task, path string, piece int, x *diffPiece) {
 	t := a.T
-	rows := b.rows[path]
+	d, rows, pg := x.d, x.rows, &a.benchOf(task.ID).page
 	quote := func(r editor.DiffLineRange, grow bool) {
 		side := "new"
 		if r.Side == editor.DiffOld {
 			side = "old"
+		}
+		if x.mute && side == "old" {
+			return
 		}
 		if l, code, near, ok := protocol.PickLines(rows, side, r.Start, r.End); ok {
 			l.Path = path
 			a.quoteLines(c, task.ID, l, code, near, grow)
 		}
 	}
-	a.lineNoteFocused = false
 	d.LineSelection = true
-	d.Theme = &editor.Theme{Modified: t.Accent} // the lines picked, in the app's own colour
+	d.Bindings = arrowsOut
+	// The viewer would mix its grounds from the ink, which greys them: it leaves them out, clear, and
+	// lineGrounds lays the app's own behind it, the web's green and red.
+	d.NoBackground = true
+	d.Theme = &editor.Theme{Background: t.Surface.Alpha(0), Added: t.AddedInk, Deleted: t.DeletedInk, Modified: t.Accent,
+		Occurrence: t.AddedWord} // what it marks the words put into a line with
+	d.Theme.Tokens[editor.TokenComment].Color = t.Comment()
 	var on []editor.DiffAnnotation
 	var openAt editor.DiffLineRange
 	hasOpen := false
@@ -312,19 +361,8 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path
 			side = editor.DiffOld
 		}
 		first, last := protocol.SideIndex(rows, q.Lines.Side, q.Lines.From), protocol.SideIndex(rows, q.Lines.Side, q.Lines.To)
-		if q.gone || last < 0 {
-			q := q
-			num := n + i + 1
-			ui.Column(c.Key("line-away:"+q.ID)).Gap(t.S1).Padding(t.S2, t.S3).Radius(t.RadiusMD).Background(t.SurfaceSunken).MinWidth(0).Children(func() {
-				a.lineNote(c, task, q, num, t.SurfaceSunken)
-				key := "lines.away"
-				if q.gone {
-					key = "lines.changed"
-				}
-				uiText(c, a.L.T(key, protocol.LineLabel(q.Lines))).FontSize(t.XS).TextColor(t.InkMuted).Padding(0, 0, 0, 26)
-				uiText(c, strings.TrimSpace(firstWritten(q.Part))).Font(t.Mono).FontSize(t.XS).TextColor(t.InkSoft).SingleLine().MinWidth(0).Padding(0, 0, 0, 26)
-			})
-			continue
+		if q.gone || last < 0 || x.mute && q.Lines.Side == "old" {
+			continue // said over the file (lineNotesAway), or in another stretch of it
 		}
 		h := float32(lineNoteH)
 		if q.ID == a.lines.open {
@@ -342,29 +380,46 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path
 			})
 		}
 	}
-	box := ui.Column(c.Key("diffbox")).Label("diff-lines").Radius(t.RadiusMD).Background(t.Surface).Clip().BorderWidth(1, 1, 1, 1).BorderColor(t.Line)
+	box := ui.Column(c.Key("diffbox")).Label("diff-lines").Focusable().FocusRing(false).Background(t.Surface).
+		Draw(func(p *ui.Painter, r ui.Rect) { lineGrounds(p, r, t, d, rows) })
 	px, py, over := box.PointerPosition()
 	box.Children(func() {
 		editor.DiffView(c, d).FillWidth()
-		if top, h, ok := lineUnder(d, rows, py); over && ok && px < lineGutter {
+		if top, h, ok := lineUnder(d, rows, py); over && ok && px < lineGutter && !(x.mute && oldUnder(d, rows, top)) {
 			a.linePlus(c, top, h)
 		}
+		a.lineHere(c, pg, path, piece, x, box)
 	})
+	a.linesHere(c, pg, path, piece, x, box)
 	// The numbers were pressed or dragged over: quoted once let go. The open
 	// one's lines stay marked, so Shift and a click grow them.
 	if d.DraggingLines() {
-		b.linePick = true
+		pg.picking = d
 		return
 	}
-	if r, ok := d.SelectedLines(); b.linePick && ok {
+	if r, ok := d.SelectedLines(); pg.picking == d && ok {
 		grow := hasOpen && r.Side == openAt.Side && r.Start <= openAt.Start && r.End >= openAt.End && r != openAt
 		quote(r, grow)
 		c.Invalidate()
 	}
-	b.linePick = false
+	if pg.picking == d {
+		pg.picking = nil
+	}
 	d.SetSelectedLines(openAt, hasOpen)
-	// The keyboard in the diff: its caret is the line.
-	if box.FocusWithin() && !a.lines.focus && a.openNoteIdle() {
+	// The keyboard on a line (changeskeys.go), or the viewer's own caret.
+	if k := &pg.keys; box.Focused() && k.here.id == path && k.here.piece == piece && k.here.row >= 0 {
+		if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(ui.Shift, ui.KeyEnter) {
+			spans := lineSpans(d, rows)
+			r := editor.DiffLineRange{Side: spans[k.here.row].side, Start: spans[k.here.row].n, End: spans[k.here.row].n}
+			for i := min(k.here.from, k.here.row); i <= max(k.here.from, k.here.row); i++ {
+				if n := protocol.SideIndex(rows, sideOf(r.Side), lineOf(rows[i], r.Side)); lineOf(rows[i], r.Side) > 0 && n >= 0 {
+					r.Start, r.End = min(r.Start, n), max(r.End, n)
+				}
+			}
+			k.here.from, k.back = k.here.row, true
+			quote(r, false)
+		}
+	} else if box.FocusWithin() && !a.lines.focus && a.openNoteIdle() {
 		if c.Shortcut(0, ui.KeyEnter) {
 			line := d.CursorPos().Line
 			quote(editor.DiffLineRange{Side: editor.DiffNew, Start: line, End: line}, false)
@@ -375,8 +430,47 @@ func (a *App) benchDiffLines(c *ui.Context, task *store.Task, b *benchTask, path
 	}
 }
 
+// lineNotesAway are the notes on a file whose lines aren't in its change as
+// it stands, each with the words it was written on.
+func (a *App) lineNotesAway(c *ui.Context, task *store.Task, path string, rows []protocol.PatchLine, mute bool) {
+	t := a.T
+	n := len(a.taskPoints[task.ID])
+	for i, q := range a.lines.by[task.ID] {
+		if q.Lines.Path != path || !q.gone && !(mute && q.Lines.Side == "old") && protocol.SideIndex(rows, q.Lines.Side, q.Lines.To) >= 0 {
+			continue
+		}
+		ui.Column(c.Key("line-away:"+q.ID)).Gap(t.S1).Margin(0, t.S3, t.S2, t.S3).Padding(t.S2, t.S3).Radius(t.RadiusMD).Background(t.SurfaceSunken).MinWidth(0).Children(func() {
+			a.lineNote(c, task, q, n+i+1, t.SurfaceSunken)
+			key := "lines.away"
+			if q.gone {
+				key = "lines.changed"
+			}
+			uiText(c, a.L.T(key, protocol.LineLabel(q.Lines))).FontSize(t.XS).TextColor(t.InkMuted).Padding(0, 0, 0, 26)
+			uiText(c, strings.TrimSpace(firstWritten(q.Part))).Font(t.Mono).FontSize(t.XS).TextColor(t.InkSoft).SingleLine().MinWidth(0).Padding(0, 0, 0, 26)
+		})
+	}
+}
+
 // lineGutter is how far in from the diff's edge the pointer still points at a line rather than its code.
 const lineGutter = 72
+
+// arrowsOut leaves the arrows to the page: from the caret's line they go on line by line, and from file to file.
+var arrowsOut = []editor.Binding{{Key: ui.KeyDown, Command: editor.NoCommand}, {Key: ui.KeyUp, Command: editor.NoCommand}}
+
+func sideOf(s editor.DiffSide) string {
+	if s == editor.DiffOld {
+		return "old"
+	}
+	return "new"
+}
+
+// lineOf is a row's number on a side, 0 when it isn't on it.
+func lineOf(r protocol.PatchLine, s editor.DiffSide) int {
+	if s == editor.DiffOld {
+		return r.A
+	}
+	return r.B
+}
 
 // lineUnder is the top and height of the line at y in a unified diff.
 func lineUnder(d *editor.DiffState, rows []protocol.PatchLine, y float32) (top, h float32, ok bool) {
@@ -404,6 +498,42 @@ func lineUnder(d *editor.DiffState, rows []protocol.PatchLine, y float32) (top, 
 	}
 	h = 20
 	return top, h, ok && y < top+h
+}
+
+// oldUnder: the line that stands at top is a removed one.
+func oldUnder(d *editor.DiffState, rows []protocol.PatchLine, top float32) bool {
+	for i, s := range lineSpans(d, rows) {
+		if rows[i].K == "del" && s.top == top {
+			return true
+		}
+	}
+	return false
+}
+
+// lineGrounds paints the grounds of the changed lines behind the viewer, and
+// of the lines picked by their numbers.
+func lineGrounds(p *ui.Painter, r ui.Rect, t *theme.Tokens, d *editor.DiffState, rows []protocol.PatchLine) {
+	picked, some := d.SelectedLines()
+	for i, s := range lineSpans(d, rows) {
+		var ground ui.Color
+		switch rows[i].K {
+		case "hunk":
+			continue
+		case "del":
+			ground = t.Deleted
+		case "add":
+			ground = t.Added
+		}
+		if some && picked.Side == s.side && s.n >= picked.Start && s.n <= picked.End {
+			if ground.A == 0 {
+				ground = t.Surface
+			}
+			ground = ground.Mix(t.Accent, 0.18)
+		}
+		if ground.A > 0 && s.h > 0 {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + s.top, W: r.W, H: s.h}, ground, 0)
+		}
+	}
 }
 
 // linePlus is the + beside the line under the pointer. It is drawn only: the
@@ -437,19 +567,16 @@ func (a *App) lineNote(c *ui.Context, task *store.Task, q *lineDraft, n int, gro
 	ui.Row(c.Key("line-note-row")).Gap(t.S2).AlignItems(ui.Center).MinWidth(0).FillWidth().Children(func() {
 		a.pointBead(c, "n", n)
 		if a.lines.open == q.ID {
-			done := func() { a.lines.open = "" }
+			done := func() { a.closeLineNote(task.ID) }
 			f := a.lineFieldW(c, "line-note", a.L.T("quote.note.place"), &q.Note, a.L.T("quote.note.place"), false, 0, done).MaxLength(protocol.QuoteNoteMax).Grow(1)
 			f.OnTextKey(func(k ui.TextKey) bool {
 				switch {
 				case k.Key == ui.KeyEnter && k.Mods == ui.Cmd:
 					q.Note = k.Text()
-					a.lines.open = ""
-					if a.SendToTaskMode(task.ID, a.taskDrafts[task.ID], a.steerMode(task)) {
-						a.taskDrafts[task.ID] = ""
-					}
+					a.sendLines(task)
 					return true
 				case k.Key == ui.KeyEscape && k.Mods == 0:
-					a.lines.open = "" // the chip stays
+					done() // the chip stays
 					return true
 				}
 				return false

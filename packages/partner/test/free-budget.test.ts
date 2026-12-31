@@ -51,7 +51,7 @@ function world(lang: "zh" | "en") {
     s.emit({ role: "tool", tool: { name: "memory_search", input: {}, output: "[]", ok: true } });
     s.emit({ role: "tool", tool: { name: "log_search", input: {}, output: "[]", ok: true } });
     const lines = [...input.matchAll(/\[user\] ([^\n]+)/g)].map((m) => m[1]!);
-    s.say(`答：${lines.join(" / ")}`);
+    s.say(lines.map((l, i) => `${lines.length > 1 ? `[[${"ABCDE"[i]}]] ` : ""}答：${l}`).join("\n") || "答：");
     s.end();
   });
   const budget = createFreeBudget({ dataDir: dir, clock, log: fc.core.log, brain: () => ({ harness: "pi", model: "openrouter/google/gemma-4-31b-it:free" }), lang: () => lang });
@@ -105,8 +105,7 @@ test("a free OpenRouter key: turns counted; the day's cap said with OpenRouter's
   await settle(w.partner);
   expect(w.state.ran).toBe(3);
   const answers = partnerSaid(w.fc.events).slice(2);
-  expect(answers).toHaveLength(1);
-  expect(answers[0]!.replyTo).toBe(m3.seq);
+  expect(answers.map((a) => a.replyTo)).toEqual([m2.seq, m3.seq]); // D1266: each under its own message
   const input = w.fr.sessions.at(-1)!.inputs.at(-1)!;
   expect(input.indexOf("明天下午有空吗？")).toBeLessThan(input.indexOf("还有，周五呢？"));
   expect(m2.seq).toBeLessThan(m3.seq);

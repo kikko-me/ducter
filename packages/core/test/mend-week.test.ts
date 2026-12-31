@@ -55,3 +55,17 @@ test("weeks before the span are left out; an empty week says nothing went wrong"
   const r = repairReport([failed(0, "a", other)], { now: Date.parse("2026-11-30T00:00:00Z"), weeks: 1 });
   expect(r.weeks).toEqual([expect.objectContaining({ week: "2026-11-30", failures: { start: 0, stall: 0 } })]);
 });
+
+test("D1279: what Tasks had kept too long is counted by view, with what it missed last", () => {
+  const w = (min: number, view: string, missed: string[]) => ({ ...ev(min, "kept_wrong", { view, missed }), stream: "looks" }) as LogEvent;
+  const r = repairReport([w(0, "a sheet", ["x"]), w(5, "a sheet", ["y"]), w(6, "a card", ["z"])], { now: Date.parse(at(60)), weeks: 1 });
+  expect(r.keptWrong).toEqual([{ view: "a sheet", n: 2, missed: ["y"], at: at(5) }, { view: "a card", n: 1, missed: ["z"], at: at(6) }]);
+  expect(repairReport([], { now: Date.parse(at(60)), weeks: 1 }).keptWrong).toBeUndefined();
+});
+
+test("D1262: the times the person's older words stayed whole are added up, with why the last time", () => {
+  const w = (min: number, b: object) => ({ ...ev(min, "words_whole", b), stream: "looks" }) as LogEvent;
+  const r = repairReport([w(0, { lines: 40, why: "call", tries: 1 }), w(5, { lines: 41, why: "answer", tries: 6 })], { now: Date.parse(at(60)), weeks: 1 });
+  expect(r.wordsWhole).toEqual({ n: 7, why: "answer", lines: 41, at: at(5) });
+  expect(repairReport([], { now: Date.parse(at(60)), weeks: 1 }).wordsWhole).toBeUndefined();
+});

@@ -37,4 +37,6 @@ type SubjectCardBody struct {
 	Card SubjectCard `json:"card"`
 	// Removed (#304): the card is withdrawn (an early open that never started); clients remove it.
 	Removed bool `json:"removed,omitempty"`
+	// To (D1266): it isn't gone, it stands under this message now (its own event follows).
+	To int64 `json:"to,omitempty"`
 }

@@ -27,7 +27,9 @@ var keymap = []struct {
 		{"keys.find", "⌘K"}, {"keys.compose", "⌘L"}, {"keys.new", "⌘N"}, {"keys.conv", "⌘1"}, {"keys.onhand", "⌘2"}, {"keys.devices", "⌘3"},
 		{"keys.past", "⌘Y"}, {"keys.settings", "⌘,"}, {"keys.nth", "⌃1–⌃9"}, {"keys.partner", "⌥⌘1–⌥⌘8"}, {"keys.up", "esc"}, {"keys.this", "⌘/"}, {"keys.density", "⌘⇧D"},
 	}},
-	{"keys.g.task", []keymapRow{{"keys.walk", "⌘⇧[ ⌘⇧]"}, {"keys.cols", "⌃Tab"}, {"keys.beside", "⌘\\"}, {"keys.bench", "⌥⌘B"}}},
+	{"keys.g.task", []keymapRow{{"keys.walk", "⌘⇧[ ⌘⇧]"}, {"keys.cols", "⌃Tab"}, {"keys.beside", "⌘\\"}, {"keys.bench", "⌥⌘B"}, {"keys.pause", "⌘."}}},
+	// D1285: the changes page.
+	{"keys.g.changes", []keymapRow{{"keys.ch.line", "\x1e \x1f"}, {"keys.ch.file", "n p"}, {"keys.ch.note", "\r"}, {"keys.ch.send", "⌘\r"}}},
 	{"keys.g.list", []keymapRow{
 		{"keys.list.walk", "j k \x1e \x1f"}, {"keys.list.open", "\r"}, {"keys.list.pick", "x"}, {"keys.list.extend", "⇧\x1e ⇧\x1f"}, {"keys.list.all", "⌘A"},
 		{"keys.list.find", "/"}, {"keys.list.project", "g p"}, {"keys.list.state", "g s"}, {"keys.list.end", "e"}, {"keys.list.pause", "p"},
@@ -35,14 +37,14 @@ var keymap = []struct {
 	}},
 	// D966: 在任务栏里 / In the sidebar.
 	{"sidebar.keys", []keymapRow{
-		{"keys.sb.next", "⌘J"}, {"keys.sb.pin", "⇧P"}, {"keys.sb.group", "⇧G"}, {"keys.sb.todo", "⇧T"}, {"keys.sb.move", "⌥\x1e ⌥\x1f"}, {"keys.sb.toggle", "⌃⌘S"},
+		{"keys.sb.next", "⌘J"}, {"keys.sb.answer", "\x1d \r"}, {"keys.sb.pin", "⇧P"}, {"keys.sb.group", "⇧G"}, {"keys.sb.todo", "⇧T"}, {"keys.sb.move", "⌥\x1e ⌥\x1f"}, {"keys.sb.toggle", "⌃⌘S"},
 	}},
 	{"keys.g.find", []keymapRow{
 		{"keys.rows", "⌃N ⌃P"}, {"keys.open", "\r"}, {"keys.continue", "⌘\r"}, {"keys.redo", "⌥\r"}, {"keys.seed", "⇧⌘\r"},
 	}},
 }
 
-// taskKeys: ⌃1–⌃9 open the nth thing pinned (a group is its layout); ⌘/ shows or hides the keys.
+// taskKeys: ⌘. pauses the opened task; ⌃1–⌃9 open the nth thing pinned (a group is its layout); ⌘/ shows or hides the keys.
 func (a *App) taskKeys(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeySlash) {
 		a.keysOpen = !a.keysOpen
@@ -52,6 +54,11 @@ func (a *App) taskKeys(c *ui.Context) {
 	// menu's 去输入框 item carries the key; this is the same for the view).
 	if c.Shortcut(ui.Cmd, ui.KeyL) {
 		a.FocusComposer()
+		return
+	}
+	// D1276: pause is ⌘. and the button; Esc only ever goes back.
+	if task := a.S.Task(a.TaskID); a.Route == RouteTask && a.pausable(task) && c.Shortcut(ui.Cmd, ui.KeyPeriod) {
+		a.TaskAction(task.ID, "interrupt")
 		return
 	}
 	nums := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}

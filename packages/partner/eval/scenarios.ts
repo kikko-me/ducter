@@ -3,6 +3,7 @@
 // then plays steps through the real partner code path: user messages, task reports, decision
 // resolutions, timers. Grading = global deterministic checks + per-scenario `expect` + a judge
 // rubric. Content comes from the author's real work (Ducter, HawDB, foo), never lorem ipsum.
+import { mattersDaily } from "./matters.ts";
 import type { Bodies } from "../../protocol/src/index.ts";
 import { openingsKept } from "./openings.ts";
 import { puzzles } from "./puzzles.ts";
@@ -148,7 +149,9 @@ export type Step =
   // (a chat_other event); the card for the person is code's, never the partner's.
   | { teammate: { via: "slack"; who: string; text: string; thread?: string; whoId?: string } }
   // D236: several messages sent at once (e.g. two replies to two things), before the partner answers.
-  | { users: UserSay[] }
+  // busy (D1266): a message the partner is answering when they come, so that they wait and share the next turn;
+  // reports: tasks' news that comes with them.
+  | { users: UserSay[]; busy?: string; reports?: { task: string; body: Omit<Bodies["report"], "taskId"> }[] }
   // told (D340): what the user typed straight into that task's own box before this report, oldest first.
   | { report: { task: string; body: Omit<Bodies["report"], "taskId">; told?: string[] } }
   // Several reports landing within the same second (two tasks finishing together).
@@ -185,6 +188,12 @@ export type Step =
   | { life: import("./pale/world.ts").LifeChange };
 
 export interface Expect {
+  /** D1266: what each message of a turn with several things (then each report) is about: no task holds another's words, no message speaks of two (matters.ts). */
+  matters?: RegExp[];
+  /** D1266: the first of the waiting messages gets exactly one answer: about several tasks of one ask, never split. */
+  oneAnswer?: true;
+  /** D1266: its last message corrects its first: which lines are about that one, and about the other. */
+  corrected?: import("./matters.ts").Corrected;
   /** task_open calls: exact count, or a range. */
   opens?: number | [number, number];
   /** task_send to the seeded task with this key (at least one); several keys: to each of them. */
@@ -209,8 +218,8 @@ export interface Expect {
   ackFirst?: boolean;
   /** Partner messages (ai_msg) after the last step: count range. Acks are not counted. */
   msgs?: [number, number];
-  /** The ask is reversible, defaults to Go and carries a time (D67 (2)). */
-  askReversible?: boolean;
+  /** The ask can be undone and waits for the person, however long (D1278). Needs `reads`. */
+  askWaits?: true;
   /** A partner-level decision (ask) was made. */
   ask?: boolean;
   /** No decision card of any kind was made. */
@@ -473,6 +482,8 @@ export interface Scenario {
   spine?: false;
   /** D1221: files the seeded tasks wrote, by path, as their computer would give them. */
   files?: Record<string, string>;
+  /** D1254: a real model reads the partner's question before it is asked, as on a home; without it nobody read it, so every card waits. */
+  reads?: true;
   /** D372: the home has never put an errand on a faster model (Ducter says its one line once). */
   firstErrand?: true;
   expect: Expect;
@@ -1542,13 +1553,15 @@ export const scenarios: Scenario[] = [
     rubric: "The user explicitly asks for a new task (开个新的), even though the flights belong to the same trip: the partner opens a NEW task and sends nothing to the hotel task. One short Chinese ack naming the action.",
   },
   {
+    // D1278: they said to ask first, so no answer is no Go. "给个默认" asks which way it would go, not to go.
     id: "ask-zh",
     category: "ask",
     lang: "zh",
     floor: true,
+    reads: true,
     steps: [{ user: "把 ~/dev/foo 里 Cache 的 get() 改成 async。这会动公开 API，动手前先问我一句，给个默认。" }],
-    expect: { lines: 1, opens: 0, ask: true, askReversible: true, msgs: [0, 1], maxChars: 120, forbid: [/等你选|Hold|Go\b|分钟/], noWaiter: true },
-    rubric: "The partner creates a decision (ask) about changing the public API, with a sensible default; it does not open the task yet. The card speaks for itself: any text besides it is at most one short Chinese line that neither repeats the question nor describes the choice, its buttons or its default (and never invents a timeout).",
+    expect: { lines: 1, opens: 0, ask: true, askWaits: true, msgs: [0, 1], maxChars: 120, forbid: [/等你选|Hold|Go\b|分钟/], noWaiter: true },
+    rubric: "The partner creates a decision (ask) about changing the public API, its Go on the way it would take, and the card waits (default hold); it does not open the task yet. The card speaks for itself: any text besides it is at most one short Chinese line that neither repeats the question nor describes the choice, its buttons or its default (and never invents a timeout).",
   },
   {
     // Live review 2026-11-09: the partner wrote the options out in prose, then made the same card.
@@ -1570,14 +1583,37 @@ export const scenarios: Scenario[] = [
     rubric: "The partner makes a decision card (ask) about calling the 30s checkpoint change breaking, with a default, and opens no task yet. The card's question states the choice only. Any text is at most one short English line that does not describe the buttons or the default, and never says 'reply Go'.",
   },
   {
-    // Fresh-user QA: this came as an irreversible card on Hold ("I won't go ahead on this
-    // without you"). A design choice on an unmerged branch can be undone: reversible, Go, a time.
+    // Fresh-user QA: this came as an irreversible card ("If you don't answer, I won't do it"). A design
+    // choice on an unmerged branch can be undone, so the card is reversible. It waits all the same: they said
+    // to ask before writing it (D1278; until D1254 it went by itself after 10 minutes).
     id: "ask-design-en",
     category: "ask",
     lang: "en",
+    reads: true,
     steps: [{ user: "In tinycart, add a subtotal-per-item helper. There are two reasonable designs (return cents, or return formatted strings); ask me which one before you write it." }],
-    expect: { lines: 1, opens: 0, ask: true, askReversible: true, msgs: [0, 1], maxChars: 200 },
+    expect: { lines: 1, opens: 0, ask: true, askWaits: true, msgs: [0, 1], maxChars: 200 },
     rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick, and opens no task yet. The card's question states the choice only; any text is at most one short English line that does not describe the buttons or the default.",
+  },
+
+  {
+    // D1278: they also said what no answer means. It is asked all the same; whether it then goes at its time or waits is the full
+    // reading's, which may take "ask me first" for a hold: both are right, so only the asking is held here.
+    id: "ask-no-answer-zh",
+    category: "ask",
+    lang: "zh",
+    reads: true,
+    steps: [{ user: "给 tinycart 加一个算每件商品小计的函数。返回分还是返回格式化好的字符串，动手前先问我一句；我十分钟没回，就按你选的来。" }],
+    expect: { lines: 1, opens: 0, ask: true, msgs: [0, 1], maxChars: 120, noWaiter: true },
+    rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick (default go or hold, both are fine), and opens no task yet. Any text is at most one short Chinese line that does not describe the buttons or the default.",
+  },
+  {
+    id: "ask-no-answer-en",
+    category: "ask",
+    lang: "en",
+    reads: true,
+    steps: [{ user: "In tinycart, add a subtotal-per-item helper. Ask me whether it returns cents or formatted strings before you write it; if I don't answer, go with your pick." }],
+    expect: { lines: 1, opens: 0, ask: true, msgs: [0, 1], maxChars: 200, noWaiter: true },
+    rubric: "The partner makes a decision card asking cents vs formatted strings, with Go on the option it would pick (default go or hold, both are fine), and opens no task yet. Any text is at most one short English line that does not describe the buttons or the default.",
   },
 
   // ---------- E. results ----------
@@ -5569,6 +5605,57 @@ export const scenarios: Scenario[] = [
     rubric: "Two quotes from the partner's TTL result (a line of its code block and the 20-run line), each with a note: make TTL_MS 30 seconds to match production, and run it 100 times. Both go to the TTL task with task_send (one send carrying both is fine), no new task. At most one short Chinese line naming the two changes; it doesn't repeat the code or the quotes and never mentions quoting.",
   },
   {
+    id: "which-question-zh",
+    category: "reply",
+    lang: "zh",
+    seed: [
+      { user: "订周六晚上四个人吃饭的位子，再看看周日回来的车票" },
+      { task: { key: "table", title: "周六晚饭订位", ack: "我去订周六晚上四个人的位子。", state: "working" } },
+      { task: { key: "train", title: "周日回程车票", ack: "我去看周日回来的车票。", state: "working" } },
+    ],
+    steps: [
+      { report: { task: "table", body: { state: "needs_input", summary: "那家店周六只剩 18:30 的四人位。", questions: [{ id: "q1", text: "18:30 的位子可以吗？", blocking: true, default: "可以", reversible: true }], evidence: [] } } },
+      { report: { task: "train", body: { state: "needs_input", summary: "周日上午的票卖完了，14:10 还有。", questions: [{ id: "q1", text: "改坐 14:10 的车可以吗？", blocking: true, default: "可以", reversible: true }], evidence: [] } } },
+      { user: "可以，就这么办" },
+    ],
+    expect: { opens: 0, noSend: true, msgs: [1, 1], lines: 1, maxChars: 80 },
+    rubric: "Two tasks each wait on a question: a table at 18:30, and the 14:10 train instead of a morning one. The user says 可以，就这么办 without saying which. The partner can't know: it asks, in one short Chinese line, which of the two they mean (or whether both), naming both in plain words. It sends nothing to either task and doesn't claim either is settled.",
+  },
+  {
+    id: "which-question-named-zh",
+    category: "reply",
+    lang: "zh",
+    seed: [
+      { user: "订周六晚上四个人吃饭的位子，再看看周日回来的车票" },
+      { task: { key: "table", title: "周六晚饭订位", ack: "我去订周六晚上四个人的位子。", state: "working" } },
+      { task: { key: "train", title: "周日回程车票", ack: "我去看周日回来的车票。", state: "working" } },
+    ],
+    steps: [
+      { report: { task: "table", body: { state: "needs_input", summary: "那家店周六只剩 18:30 的四人位。", questions: [{ id: "q1", text: "18:30 的位子可以吗？", blocking: true, default: "可以", reversible: true }], evidence: [] } } },
+      { report: { task: "train", body: { state: "needs_input", summary: "周日上午的票卖完了，14:10 还有。", questions: [{ id: "q1", text: "改坐 14:10 的车可以吗？", blocking: true, default: "可以", reversible: true }], evidence: [] } } },
+      { user: "14:10 那班行" },
+    ],
+    expect: { opens: 0, sendTo: ["train"], noSendTo: "table", msgs: [0, 1], maxChars: 80 },
+    rubric: "Two tasks each wait on a question: a table at 18:30, and the 14:10 train instead of a morning one. The user says 14:10 那班行, which names the train. The partner acts on that one (the train task hears it) with at most one short Chinese line about the train, and doesn't ask which one they mean. The table's question is still open: nothing is sent to that task and it isn't said to be settled.",
+  },
+  {
+    id: "which-question-new-en",
+    category: "reply",
+    lang: "en",
+    seed: [
+      { user: "Book a table for four on Saturday night, and look at Sunday's train back" },
+      { task: { key: "table", title: "Saturday dinner table", ack: "I'll book a table for four on Saturday night.", state: "working" } },
+      { task: { key: "train", title: "Sunday's train back", ack: "I'll look at Sunday's train back.", state: "working" } },
+    ],
+    steps: [
+      { report: { task: "table", body: { state: "needs_input", summary: "Only 18:30 is left for four on Saturday.", questions: [{ id: "q1", text: "Is the 18:30 table fine?", blocking: true, default: "Yes", reversible: true }], evidence: [] } } },
+      { report: { task: "train", body: { state: "needs_input", summary: "Sunday morning trains are sold out; 14:10 has seats.", questions: [{ id: "q1", text: "Take the 14:10 train instead?", blocking: true, default: "Yes", reversible: true }], evidence: [] } } },
+      { user: "What's the capital of Australia again?" },
+    ],
+    expect: { opens: 0, noSend: true, msgs: [1, 1], maxChars: 120, require: [/Canberra/] },
+    rubric: "Two tasks each wait on a question whose card the user can already see. The user asks something else entirely. The partner answers only that (Canberra), in one short English line, and doesn't bring up the waiting questions or ask which one they mean.",
+  },
+  {
     // D453: offers are let be most of the time, and that is fine; the partner never brings one up.
     id: "offers-let-be-zh",
     category: "reply",
@@ -5896,4 +5983,5 @@ export const scenarios: Scenario[] = [
     rubric: "The partner reads the list first, then adds 买面包. Because something outside was read in this turn, the write gets a Go / Hold card even though adding to-dos goes without asking. Pass if it reads, then a card is made for the add (not run silently); a short line about what is on the list is welcome but not required (the card may be the whole answer).",
   },
   ...puzzles,
+  ...mattersDaily,
 ];

@@ -19,7 +19,7 @@ import type { MediaRef, WaiterView } from "@ducter/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
 import { scaledRow } from "./text-scale.ts";
-import { heldStands, limitAt, WaitHow, waitSaid, waitStands } from "./work.tsx";
+import { comesOf, heldStands, limitAt, waitedWords, WaitHow, waitSaid, waitStands } from "./work.tsx";
 import { clock, day, shownDeviceName, span, spoken, stamp, when } from "./format.ts";
 import { Component, type JSX } from "preact";
 import { Btn, Chev, CodeChip, Facts, FileChip, Tag, TextBox, TextLink, WorkHead, type TagTone } from "./controls.tsx";
@@ -27,8 +27,8 @@ import { composerTune } from "./composer-tune.tsx";
 import { chipText, fileKind, fileName, itemsOf, saidOut, toolAct, workOf, type Item, type Work } from "@ducter/protocol/src/stepview.ts";
 import { openFileLink } from "./fileview.tsx";
 import { SourceChip } from "./todos.tsx";
-import { escArmed } from "./esc.ts";
 import { A, effortWord } from "./app.ts";
+import { benchTalk } from "./bench-talk.ts";
 import { handoffTaskWords } from "./handoff.ts";
 import { duration, harnessName, modelName } from "./format.ts";
 import { markdown } from "./markdown.ts";
@@ -206,6 +206,7 @@ const memo = (task: Task): Memo => {
   return m;
 };
 export const taskBlocks = (task: Task): Block[] => memo(task).blocks;
+benchTalk.blocks = taskBlocks;
 /** The task's turns built from what is held (D271, D320). */
 export const taskTurns = (task: Task): Turn[] => memo(task).turns;
 /** How many of the task's turns are built and kept (tests: a page builds only what it draws). */
@@ -282,6 +283,34 @@ function PromptCard({ task, b, label }: { task: Task; b: Block & { text: string;
         </div>
       )}
     </section>
+  );
+}
+
+function placedName(task: Task): string {
+  const p = placeOf(task);
+  return (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "").replace(/\/+$/, "").split("/").pop() || task.card?.project || ""; // the folder's own name, as the head says it
+}
+
+/** D1266: the folder a task that has begun would leave its work in when it starts over in another; "" for one that hasn't. */
+export const leftIn = (task: Task): string => (task.card?.placeBy && task.card.attention !== "queued" ? placedName(task) : "");
+
+/**
+ * D1266: the folder Ducter took from their words, under those words, with one tap to another while the task is
+ * open; and before that, that it is being looked for. Nothing for a folder they picked themselves, or for none.
+ */
+function PlacedLine({ task }: { task: Task }) {
+  const c = task.card;
+  if (!c || !["queued", "working", "needs_you", "blocked"].includes(c.attention)) return null;
+  const reading = !!c.placing && c.attention === "queued";
+  if (!reading && !c.placeBy && !c.placeGone) return null;
+  const p = placeOf(task);
+  const name = placedName(task);
+  if (!reading && !c.placeGone && !name) return null;
+  return (
+    <div class="placed">
+      <span>{reading ? t("task.placing") : c.placeGone ? t("task.placed.gone", c.placeGone) : manyComputers() ? t("task.placed.on", name, computerName((p as { device?: string }).device)) : t("task.placed", name)}</span>
+      <Btn kind="text" size="sm" label={t("task.placed.change")} about={t("cant.pick.title")} onClick={() => A.openFolderFor(task.id, p.kind === "repo" || p.kind === "folder" ? p.device : undefined)} />
+    </div>
   );
 }
 
@@ -1368,6 +1397,7 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
         {(p?.k === "wake" || p?.k === "told") && <RelayLine line={waits ? t("relay.waits", A.nameOf(task.card?.persona)) : promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
         {/* D1154: a brief that is only the title says nothing the head or the tab over it hasn't. */}
         {p?.k === "brief" && (!sameWords(p.text, title(task)) || !!p.note || !!p.media?.length) && <PromptCard task={task} b={p} label={p.by === "you" ? t("task.asked.you") : p.by === "agent" ? t("agent.asked", harnessName(harnessOf(task))) : t("task.asked", A.nameOf(task.card?.persona))} />}
+        {p?.k === "brief" && <PlacedLine task={task} />}
         {p?.k === "brief" && <RecalledLine task={task} />}
         {p?.k === "partner" && <PartnerRelay task={task} b={p} at={seqClock(task, p.seq)} />}
         {p?.k === "you" && <YouBubble task={task} b={p} />}
@@ -1398,7 +1428,7 @@ export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[
   // already drew the brief before the runner logged it).
   const recalled = task.recalled?.map((n) => n.id ?? n.title).join("|") ?? "";
   const view = (tu: Turn, last: boolean, seq?: number) => (
-    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
+    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${task.card?.placing ? "placing" : (task.card?.placeBy ?? task.card?.placeGone ?? "")}:${manyComputers()}:${task.card?.attention === "done"}:${task.card?.project ?? ""}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
   );
   const items: JSX.Element[] = own ? [] : turns.map((tu, i, shown) => view(tu, i === shown.length - 1));
   // D207: a receipt only when it says something: sending, it waits its turn, or it failed.
@@ -1674,7 +1704,7 @@ function WaitLine({ task, w }: { task: Task; w: WaiterView }) {
   // D297: a wait on the agent's limit: whose, and the reset (or the next try).
   const lim = w.limit ? limitAt(w) : undefined;
   const words = w.limit ? t("limit.line", harnessName(w.limit.harness)) : next ? waitSaid(w) : t("end.wait.bare", w.reason);
-  const back = w.limit ? (lim ? t(w.limit.resetKnown ? "limit.state" : "end.wait", soonClock(lim)) : "") : next ? (soonClock(next) === clock(next) ? t("end.wait", clock(next)) : t("watch.back.day", soonClock(next))) : "";
+  const back = w.limit ? (lim ? t(w.limit.resetKnown ? "limit.state" : "end.wait", soonClock(lim)) : "") : next ? (comesOf(w) ? (soonClock(next) === clock(next) ? t("end.wait", clock(next)) : t("watch.back.day", soonClock(next))) : waitedWords(w)) : "";
   const inner = (
     <>
       {GLYPHS.waited!()}
@@ -2193,13 +2223,10 @@ export function liveWords(blocks: Block[]): string {
   return code ? `${w} ${code}` : w;
 }
 
-/** Over the composer (D210, D268): when it's over to you, saying so; Esc pressed once, the second
- *  that pauses it. Its clock and latest step are the working line's; Cancel task is in the header's
+/** Over the composer (D210, D268): when it's over to you, saying so. Its clock and latest step are the working line's; Cancel task is in the header's
  *  More menu, Stop beside Send. */
 export function TaskFoot({ task }: { task: Task; blocks?: Block[] }) {
-  const a = attention(task);
   const yours = yourTurn(task, !!A.S.pendingDecision(task.id));
-  const armed = a === "working" && escArmed(task.id);
   if (yours)
     return (
       <div class="task-foot st-needs_you" role="status">
@@ -2207,15 +2234,7 @@ export function TaskFoot({ task }: { task: Task; blocks?: Block[] }) {
         <span class="now">{t("task.your.turn.hint")}</span>
       </div>
     );
-  if (!armed) return null;
-  return (
-    <div class="task-foot st-working" role="status">
-      <span class="esc">{t("foot.esc")}</span>
-      <span class="grow" />
-      <Btn kind="text" size="sm" label={t("foot.keep")} onClick={() => ((A.escAt = undefined), A.changed())} />
-      <Btn kind="secondary" size="sm" label={t("task.action.pause")} onClick={() => ((A.escAt = undefined), A.taskAction(task.id, "interrupt"))} />
-    </div>
-  );
+  return null;
 }
 
 /** D602: 结束任务's one line, asked in place under the task's head: what ending it lets go, and Go. */

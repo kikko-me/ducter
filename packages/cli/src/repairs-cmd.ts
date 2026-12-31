@@ -51,6 +51,8 @@ export function repairLines(t: T, r: RepairReport): string[] {
   for (const w of r.weeks) out.push("", ...weekLines(t, w));
   const causes = Object.entries(r.causes).sort((a, b) => b[1] - a[1]);
   if (causes.length) out.push("", t("repairs.causes", { list: causes.map(([k, n]) => `${k} ${n}`).join(", ") }));
+  for (const w of r.keptWrong ?? []) out.push("", t("repairs.kept", { n: w.n, view: w.view, missed: w.missed.join("; ") }));
+  if (r.wordsWhole) out.push("", t(`repairs.words.${r.wordsWhole.why}`, { n: r.wordsWhole.n, lines: r.wordsWhole.lines, at: r.wordsWhole.at.slice(0, 16).replace("T", " ") }));
   return out;
 }
 

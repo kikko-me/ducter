@@ -963,6 +963,10 @@ textarea,
 .scroll > :not(.user):not(.user-m):not(.when):not(.spacer) + .said-in {
   margin-top: 4px;
 }
+/* D1266: after the work's card, the partner's words stand as far as the person's next ones do. */
+.scroll > .subjects + :not(.user) {
+  margin-top: 4px;
+}
 .scroll > .join {
   margin-top: -8px;
 }
@@ -2983,7 +2987,8 @@ textarea,
 }
 /* A pending ask over the task's composer (D152). */
 .ask-dock {
-  padding: 8px 16px 0;
+  padding: 8px 16px 4px; /* 4: the card's ledge, which the scroller would cut flat */
+  margin-bottom: -4px;
   max-height: 55vh;
   overflow-y: auto;
 }
@@ -3050,6 +3055,27 @@ textarea,
 .brief-foot .qlink {
   font-size: var(--xs);
   min-height: 28px;
+}
+/* D1266: the folder taken from the person's words, on the brief card's text edge. */
+.placed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 18px;
+  min-height: 36px;
+  padding-left: 16px;
+  color: var(--ink-muted);
+  font-size: var(--sm);
+}
+/* Its words start where the line's do, also when a narrow screen puts the button under them. */
+.placed .btn.text.sm {
+  margin-inline-start: -10px;
+}
+.af-foot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
 }
 /* D617: what memory brought in, under the brief: one muted line that unfolds.
    The head and the rows share the brief card's text edge; the action is one right column. */
@@ -3926,7 +3952,8 @@ textarea,
   overscroll-behavior: contain;
 }
 /* Close is a secondary button, not a full-width bar (tapping outside closes too). */
-.sheet > .sheet-close {
+.sheet > .sheet-close,
+.af-foot > .sheet-close {
   align-self: center;
   min-width: 120px;
 }
@@ -5231,8 +5258,11 @@ a.btn {
 }
 /* D1154: centred in the room beside the sidebar, where what it says happened. */
 .full:not(.book):has(> .sb-board > .sb) ~ .toasts { left: var(--sb-w); }
-/* Over an opened task it stands clear of the composer. */
-.full:has(.desk-row) ~ .toasts { bottom: calc(var(--safe-bottom) + 126px); }
+/* D1276: on Tasks and an opened task a toast stands under the bar, never over an answer or the composer. */
+.toasts.up {
+  top: calc(var(--safe-top) + 64px);
+  bottom: auto;
+}
 .toast {
   pointer-events: auto;
   max-width: 100%;
@@ -6335,7 +6365,8 @@ ol.tries b {
 }
 /* #295: the New task's words are the shared composer (its @ and / pops), dressed as the sheet's
    box: no send button (the sheet's Start), a taller bordered field, Enter makes a new line. */
-.composer.nt-words {
+.composer.nt-words,
+.composer.nt-words.bare {
   display: block;
   padding: 0;
   border-radius: var(--r-md);
@@ -6362,6 +6393,10 @@ ol.tries b {
 .composer.nt-words textarea:focus {
   outline: none;
   border-color: var(--accent);
+}
+/* The field's own edge says it has the keyboard; the composer's ring would be a second one round it. */
+.composer.nt-words:has(textarea:focus-visible) {
+  box-shadow: none;
 }
 .composer.nt-words textarea::placeholder {
   color: var(--ink-muted);
@@ -6438,6 +6473,14 @@ ol.tries b {
   height: 15px;
   color: var(--ink-muted);
   flex: none;
+}
+.nt-reading {
+  display: inline-grid;
+  place-items: center;
+}
+/* D1266: the folder they often work in, to tap: words beside the pill, no fill, so nothing looks chosen. */
+.nt-often {
+  max-width: 220px;
 }
 .nt-glyph.faint {
   color: var(--faint);
@@ -6848,7 +6891,8 @@ ol.tries b {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  border: 1.5px solid var(--line-2);
+  /* 3:1 and over on every ground, light and dark: --line-2 is a ledge's shade, near black in the dark. */
+  border: 1.5px solid color-mix(in srgb, var(--ink-muted) 75%, transparent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9754,28 +9798,32 @@ dl.call-summary dd { margin: 0; }
   --code-bg: var(--surface);
   --code-ln: var(--faint);
   --code-add: #e3f6e6;
+  --code-add-word: #b9e6c1;
+  --code-del-word: #f3bccb;
   --code-add-ink: #1f5e2f;
   --code-del: #fbe3e9;
   --code-del-ink: #8a1f3b;
   --code-hunk: var(--sunken);
-  --tk-k: #b4511b;
-  --tk-s: #2f7a46;
-  --tk-c: #9a8a73;
+  --tk-k: #a84a17;
+  --tk-s: #2b7040;
+  --tk-c: #75664f;
   --tk-n: #7a4fb8;
-  --tk-t: #1e6fb0;
+  --tk-t: #1b66a3;
   --tk-y: #8a5a12;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --code-bg: #1d1712;
     --code-add: #1b3322;
+    --code-add-word: #2f5b3c;
+    --code-del-word: #6a2f40;
     --code-add-ink: #9fe3b1;
     --code-del: #3a1c24;
     --code-del-ink: #ffb3c4;
     --code-hunk: #231c16;
     --tk-k: #ffab73;
     --tk-s: #93d9a6;
-    --tk-c: #8a7a66;
+    --tk-c: #b3a28b;
     --tk-n: #c9a7ff;
     --tk-t: #8cc8ff;
     --tk-y: #f2cf8a;
@@ -9784,13 +9832,15 @@ dl.call-summary dd { margin: 0; }
 :root[data-theme="dark"] {
   --code-bg: #1d1712;
   --code-add: #1b3322;
+  --code-add-word: #2f5b3c;
+  --code-del-word: #6a2f40;
   --code-add-ink: #9fe3b1;
   --code-del: #3a1c24;
   --code-del-ink: #ffb3c4;
   --code-hunk: #231c16;
   --tk-k: #ffab73;
   --tk-s: #93d9a6;
-  --tk-c: #8a7a66;
+  --tk-c: #b3a28b;
   --tk-n: #c9a7ff;
   --tk-t: #8cc8ff;
   --tk-y: #f2cf8a;
@@ -10095,6 +10145,9 @@ dl.call-summary dd { margin: 0; }
 .code :is(.wl, .cl).hunk .tx { color: var(--ink-muted); font-style: italic; }
 .code .wl.hunk .ln { min-height: 20px; }
 .wb-more { margin: 8px 16px; }
+.wb-more.in { display: block; margin: 0; padding: 8px 16px; width: 100%; text-align: start; }
+.wb-more.in.del { background: var(--code-del); }
+.wb-more.in.add { background: var(--code-add); }
 /* D1160: 引用 / Quote on a line. The numbers are the handle for a mouse, the whole line for a finger;
    quoted lines keep the accent's tint, and the note stands under them, still as wide as the well
    while the code scrolls sideways. */
@@ -10338,7 +10391,82 @@ dl.call-summary dd { margin: 0; }
 .code .cl, .code .wl { align-items: baseline; }
 .code .ln { font-variant-numeric: tabular-nums; }
 .as-sheet .wb-bar .seg { display: none; }
-.as-sheet .code .wl .ln:first-child { display: none; }
+/* D1285: on a phone a result's buttons are one line; what isn't in it is under the bar's ⋯. */
+@media (max-width: 699px) { .btn.off-phone { display: none; } }
+/* D1285: every change in one scroll. The bar and the name of the file under the eye stay at the top. */
+.wb-changes.scroll-all { display: flex; flex-direction: column; gap: 14px; padding-bottom: 28px; }
+.wb-changes:focus { outline: none; }
+/* The end of the scroll: what comes next. */
+.wb-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding: 6px 4px 0; font-size: var(--sm); color: var(--ink-soft); }
+.wb-end > :not(.btn, .btns) { flex: 1 1 12em; min-width: 0; margin: 0; }
+.wb-end > .btns { order: 1; margin: 0; }
+.wb-end > .wb-reached { flex: 1 1 auto; }
+@media (max-width: 700px), (pointer: coarse) {
+  .wb-reached .btn { min-height: 44px; }
+}
+/* Since they looked: the choice stands where the sum does. */
+.wb-sum > .seg { align-self: center; flex: none; }
+.wb-sum > .seg button { flex: 1 0 auto; } /* each as wide as its own words: equal halves ran the longer one into its edge */
+.wb-sum:has(> .seg) { align-items: center; padding-left: 16px; }
+.fc .wb-st.note { margin-left: auto; }
+.fc.back > .fh { gap: 8px; padding: 0 16px 0 36px; }
+.fc.back .nm { color: var(--ink-muted); }
+.wb-changes .sec-head { margin: 4px 4px -4px; padding: 0; min-height: 0; }
+.wb-asked { display: grid; gap: 2px; padding: 0 4px; text-align: start; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-soft); }
+.wb-asked > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.wb-asked.open > span { -webkit-line-clamp: none; }
+.wb-asked b { font-weight: 600; color: var(--ink-muted); }
+/* Stuck at the page's edge, past its 16 of padding. */
+.scroll-all .wb-sum { position: sticky; top: -16px; z-index: 4; min-height: 44px; margin: 0 -16px; padding: 0 20px; background: var(--bg-deep); }
+.wb-all { display: inline-flex; align-items: center; flex: none; white-space: nowrap; gap: 4px; min-height: 44px; font: inherit; font-size: var(--sm); font-weight: 700; color: var(--ink); }
+.wb-jump { position: absolute; z-index: 5; top: 100%; left: 16px; right: 16px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain; box-shadow: var(--floating), 0 0 0 1px var(--line-soft); }
+.fc { position: relative; background: var(--surface); border-radius: var(--r-lg); box-shadow: 0 2px 0 var(--line); }
+.fc > .fh { position: sticky; top: 28px; z-index: 3; display: flex; align-items: center; min-height: 44px; padding-right: 8px; background: var(--surface); border-radius: var(--r-lg); }
+.fc:not(.shut) > .fh, .fc.whole:has(.fc-once) > .fh { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* Held at the top, its lines go by under it: the page's own ground stands behind its round corners. */
+.fc:not(.shut) > .fh { border-radius: 0; background: linear-gradient(var(--bg-deep) 24px, transparent 0); }
+.fc:not(.shut) > .fh::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--surface); }
+.fc.whole > .fh { padding-right: 14px; }
+.fh-fold { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 12px; text-align: start; border-radius: var(--r-lg); }
+.fh .more-btn { min-width: 32px; min-height: 32px; }
+.fh .wb-path .nm { font-weight: 700; flex: 0 1 auto; max-width: 100%; }
+.fh .wb-path .dir { flex: 1 2 0; }
+.fc.st-deleted .nm { text-decoration: line-through; text-decoration-color: var(--ink-muted); }
+.fc.clash .wb-st { color: var(--failed-ink); font-weight: 700; }
+.fh-words { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.fh .st-t { font-size: var(--sm); font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.fh .st-w { font-size: var(--xs); line-height: 1.4; color: var(--ink-muted); }
+.fc-in { display: flex; flex-direction: column; gap: 10px; padding-left: 14px; }
+.fc-say { padding: 4px 16px 14px; }
+.fc .wb-confirm { margin: 0 12px 12px; }
+.fc-pic { margin: 0 12px 12px; }
+.fc .code { border-radius: 0 0 var(--r-lg) var(--r-lg); background: var(--surface); box-shadow: inset 0 1px 0 var(--line-soft); padding: 6px 0 10px; overflow: visible; }
+.fc .code .wl { min-width: 0; align-items: baseline; }
+.fc .code .wl .ln { width: 3.4em; padding-right: 8px; font-size: 0.86em; color: var(--tk-c); }
+.fc .code .wl .tx { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 14px 0 2ch; text-indent: -2ch; }
+.fc .code .wl.hunk { height: auto; min-height: 10px; margin: 4px 0; background: var(--surface-sunken); }
+.fc .code .wl.hunk .ln { min-height: 0; }
+.fc .code .wl.hunk .tx { font-size: 0.86em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 0; text-indent: 0; }
+.fc .code .wl.hunk:first-child { display: none; }
+.fc.st-added .code .wl.add:not(.quoted, .picked) { background: none; }
+.fc.st-added .code.pickable .wl.add.quoted:not(.picked) { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.fc.st-added .code .sg { width: 0.6em; visibility: hidden; }
+.fc-once .wl .sg { width: 3em; }
+/* Walked to by the keyboard, a line stands clear of the two names held at the top. */
+.fc .code.pickable [data-i] { scroll-margin: 84px 0 24px; }
+/* On its deeper ground a changed word is in the plain ink: no token colour is dark enough there. */
+.wl mark.wd { background: var(--code-add-word); color: var(--ink); border-radius: 3px; }
+.wl.del mark.wd { background: var(--code-del-word); }
+.fc .line-note { margin-left: 3.4em; width: auto; max-width: calc(100% - 3.4em - 14px); }
+/* On a phone the lines take the whole width: no numbers. */
+.as-sheet .fc .code .wl .ln { display: none; }
+.as-sheet .fc .code { font-size: 0.875rem; line-height: 1.3125rem; }
+.as-sheet .fc .code .wl .sg { width: 1.6em; }
+.as-sheet .fc.st-added .code .sg { width: 0.8em; }
+.as-sheet .fc .line-note { margin-left: 12px; max-width: calc(100% - 26px); }
+.fh .tell { display: none; }
+.as-sheet .fh .wb-path .dir { display: none; }
+.as-sheet .fh .tell { display: inline; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--xs); color: var(--ink-muted); }
 .as-sheet .bench-tab { padding: 0 12px; }
 /* D217 · Ducter's phone. The live view is D190's (.live) with the screen shown as a phone's: its
    own rounded glass on the sunken page, the Android keys under it in the user's turn. */
@@ -10832,7 +10960,7 @@ a.cal-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
   font-weight: 700;
   color: var(--ink-muted);
 }
-.imprint .card-state.s-waiting {
+.imprint .card-state.s-needs_you {
   color: var(--needs-ink);
 }
 .imprint .card-state.s-done {
@@ -13797,6 +13925,7 @@ button.chip-file {
   .limit-group .limit-head .n {
     margin-left: 18px;
   }
+  .limit-group .limit-head.cause .n { margin-left: 0; } /* no ring before its words */
 }
 .tx-divider.limit span {
   color: var(--ink-soft);
@@ -18345,8 +18474,9 @@ svg .wave.w2.on {
 }
 .tgroup .gask {
   flex: 1 0 100%;
-  padding: 0 0 6px 56px;
+  padding: 0 0 6px 58px; /* the title's own edge, as its line's (.gnow) */
 }
+.tgroup.one .gask { padding-left: 30px; }
 .tgroup .gask p { margin: 0 0 6px; font-size: var(--sm); line-height: 1.25rem; color: var(--needs-ink); }
 .tgroup .gfoot {
   display: flex;
@@ -18379,9 +18509,6 @@ svg .wave.w2.on {
 
 .room-phone .tgroup {
   padding: 12px 12px 10px;
-}
-.room-phone .tgroup .gask {
-  padding-left: 0;
 }
 /* D365, the Settings pass: To-do sources' add rows are rows, not group heads (the title at the row
    size, as the Mac's tileRow); who owns what sits close under the lede. */
@@ -18849,9 +18976,9 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
 .redo-sheet {
   position: fixed;
   z-index: 31;
-  top: max(10vh, calc(var(--safe-top) + 24px));
+  top: 50%;
   left: 50%;
-  translate: -50% 0; /* not transform: the rise animation owns transform */
+  translate: -50% -50%; /* not transform: the rise animation owns transform; the middle, as the Mac's */
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - max(20vh, 48px));
   display: flex;
@@ -18862,15 +18989,12 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
   overflow: hidden;
   animation: rise 180ms var(--ease);
 }
-.redo-head { display: flex; align-items: flex-start; gap: 12px; padding: 20px 20px 8px 22px; }
-.redo-head .grow { flex: 1; min-width: 0; }
+.redo-head { padding: 22px 22px 8px; }
 .redo-head h2 { margin: 0; font-family: var(--head); font-size: 1.25rem; font-weight: 700; }
 .redo-of { margin: 4px 0 0; font-size: var(--sm); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.redo-mark { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 38%; background: var(--surface); box-shadow: 0 2px 0 var(--line); color: var(--ink-soft); }
-.redo-mark svg { width: 18px; height: 18px; }
 .redo-pick, .redo-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 22px 12px; }
 .redo-pick .pv-steps { gap: 6px; }
-.redo-step {
+.go-row {
   width: 100%;
   display: flex;
   gap: 12px;
@@ -18886,8 +19010,9 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
   cursor: pointer;
   transition: transform 140ms var(--ease), box-shadow 140ms var(--ease);
 }
-.redo-step .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.redo-step:hover, .redo-step:focus-visible { transform: translateY(-1px); box-shadow: 0 3px 0 var(--line), inset 0 0 0 2px var(--accent); outline: 0; }
+.go-row .chev-g { align-self: center; flex: none; color: var(--ink-muted); }
+.go-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.go-row:hover, .go-row:focus-visible { transform: translateY(-1px); box-shadow: 0 3px 0 var(--line), inset 0 0 0 2px var(--accent); outline: 0; }
 .redo-k { display: block; margin: 12px 0 6px; font-size: var(--xs); font-weight: 700; letter-spacing: 0.02em; color: var(--ink-muted); }
 .redo-k:first-child { margin-top: 4px; }
 .redo-words {
@@ -18921,10 +19046,10 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
   .past-sheet, .pv-sheet, .redo-sheet { overflow-x: clip; }
   .redo-head { padding: 18px 16px 6px 16px; }
   .redo-pick, .redo-body { padding: 6px 16px 10px; }
-  .redo-foot { padding: 10px 16px max(14px, var(--safe-bottom)); }
+  .redo-foot { padding: 10px 16px max(14px, var(--safe-bottom)) 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .redo-sheet, .pv-sheet, .redo-step, .pv-redo { animation: none; transition: none; }
+  .redo-sheet, .pv-sheet, .go-row, .pv-redo { animation: none; transition: none; }
 }
 /* D391 designer pass: the step's way on sits at its head on hover (no empty row under each step); the preview's foot stays one line. */
 .pv { width: 420px; }
@@ -20153,8 +20278,10 @@ a.pr:hover { box-shadow: inset 0 0 0 1px var(--line-2); }
   background: var(--surface);
 }
 .subject-row {
-  display: flex;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  align-content: center; /* a card of one line sits in the middle of a finger's height */
   gap: 8px;
   width: 100%;
   min-height: 34px;
@@ -27208,6 +27335,14 @@ button.fd-link,
 .top .task-menu [role^="menuitem"] {
   min-height: 44px;
 }
+/* The task it goes to on one line; its name is cut at a word's end already (neighbourTitle). */
+.menu.task-menu {
+  min-width: 232px;
+  max-width: min(380px, calc(100vw - 24px));
+}
+.menu.task-menu .dmenu-w {
+  white-space: nowrap;
+}
 .top .task-more .more-btn {
   width: 44px;
   height: 44px;
@@ -29957,6 +30092,9 @@ button.bk-step:hover, button.bk-step:focus-visible { background: var(--row-hover
   pointer-events: none;
   background: linear-gradient(to bottom, color-mix(in srgb, var(--bg-deep) 0%, transparent), var(--bg-deep));
 }
+/* And under what stays above the list, once a row has gone beneath it. */
+.sb-fade.top { top: 0; bottom: auto; transform: scaleY(-1); opacity: 0; transition: opacity 120ms; z-index: 1; }
+.sb-list.under > .sb-fade.top { opacity: 1; }
 .sb-foot {
   flex: none;
   display: flex;
@@ -30571,11 +30709,15 @@ button.sb-name:hover {
 /* The way to everything never scrolls out of sight. */
 .pin-tabs .ftab.all { position: sticky; left: 0; z-index: 2; }
 .pin-tabs .ftab.all:not(.on) { background: var(--bg); border-radius: 0; }
+/* One that runs under it goes whole: never half a name beside it (tuckUnder, desk.tsx). */
+.pin-tabs .ftab:not(.all) { transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.pin-tabs .ftab.under { opacity: 0; pointer-events: none; }
 .pin-tabs .ftab.on .ftab-b { padding-right: 12px; }
 @media (max-width: 999px), (pointer: coarse) {
   .ftab { flex: none; height: 44px; min-height: 44px; max-width: 172px; }
   .pin-tabs .ftab.on { max-width: 196px; }
   .pin-tabs { padding: 0 4px 0 12px; }
+  .pin-tabs .ftabs-in { scroll-padding-left: 76px; } /* what is brought into view stops beside 全部 */
   /* D1132: a pinned group's tabs stand together in the one row of everything pinned. */
 }
   .ftab.start { margin-left: 9px; }
@@ -30817,6 +30959,7 @@ button.sb-name:hover {
   transition: opacity var(--t-hover) var(--ease);
 }
 .tr-1 .tm.needs { color: var(--needs-ink); }
+.tr-1 .tm.long { color: var(--ink-soft); font-weight: 600; } /* D1280: it has waited two days or more */
 .tr-2 {
   display: flex;
   flex-wrap: wrap;
@@ -31213,6 +31356,8 @@ html.kb body { touch-action: none; }
   font-size: var(--sm);
   line-height: 1.5;
 }
+/* D1286: it stopped and asks nothing: said, never in the colour of what needs you. */
+.stopped-bar.rests { background: var(--surface-sunken); color: var(--ink-muted); }
 .stopped-bar .why { flex: 1 1 240px; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .stopped-bar .do { display: flex; flex: none; flex-direction: row-reverse; align-items: center; gap: 4px; }
 /* issue 895: the websites a 1Password item names, under the words that say it fills only there. */
@@ -31319,7 +31464,7 @@ html.kb body { touch-action: none; }
 @keyframes mv-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes mv-fade { from { opacity: 0; } }
 .mv-lead { margin: 0; text-align: center; font-size: var(--body); line-height: var(--lh-read); color: var(--ink-soft); text-wrap: pretty; }
-.mv-small { margin: 0; text-align: center; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); text-wrap: pretty; }
+.mv-small { margin: 0; text-align: center; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); text-wrap: pretty; overflow-wrap: anywhere; }
 .mv-acts { display: flex; flex-direction: column; align-items: center; gap: var(--s1); }
 .mv-acts .btn, .mv-acts .btn.sm.two { min-height: 44px; }
 .mv-acts .btn.lg { align-self: stretch; margin-bottom: var(--s2); }
@@ -31368,8 +31513,8 @@ html.kb body { touch-action: none; }
 .acct-field .field-note { font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
 .mv .g-group { margin: 0; border-radius: var(--r-lg); }
 .mv .g-group > * + *,
-.mv-copies .select-row + .select-row { border-top: 1px solid var(--line-soft); }
-.mv-copies b { overflow-wrap: anywhere; font-size: var(--md); }
+.mv-copies .select-row + .select-row, .mv-whose .select-row + .select-row { border-top: 1px solid var(--line-soft); }
+.mv-copies b, .mv-whose b { overflow-wrap: anywhere; font-size: var(--md); }
 .mv-facts { display: flex; flex-wrap: wrap; gap: 0 var(--s3); font-variant-numeric: tabular-nums; }
 .mv-redo .ag-row { padding: var(--s2) var(--s4); box-sizing: border-box; }
 .mv-redo .ag-row .btn, .mv-redo .chat-row .btn { min-height: 44px; }
@@ -31409,9 +31554,11 @@ html.kb body { touch-action: none; }
 .mv-items h4 { margin: 0 0 4px; font-size: var(--sm); color: var(--ink); }
 .mv-items ul { list-style: none; margin: 0; padding: 0; }
 .mv-items li { padding: 3px 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
-.mv-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s4); }
+.mv-next { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3) var(--s4); }
 .mv-next .btn { min-height: 44px; }
-.mv-next small { flex: 1 1 12em; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
+.mv-next .btn ~ .btn ~ small { flex-basis: 100%; }
+/* Beside the buttons only where it is a line or two there; else the whole width under them. */
+.mv-next small { flex: 1 1 24em; font-size: var(--sm); line-height: 1.5; color: var(--ink-muted); }
 .mv-two { display: grid; grid-template-columns: 1.25fr 1fr; gap: var(--s3); }
 .mv-two .acct-field input { width: 100%; max-width: none; box-sizing: border-box; font-family: var(--mono); font-variant-ligatures: none; }
 .chat-step .mv-why { color: var(--failed-ink); font-size: var(--sm); font-weight: 600; line-height: 1.5; }
@@ -31423,8 +31570,75 @@ html.kb body { touch-action: none; }
 @media (max-width: 389px) {
   .mv-two, .chat-step .mv-why { margin-inline-start: -40px; }
 }
+/* D1212: backups. The row, its page, and the same places on a new Ducter's first page. One title, one line and
+   one card keep their height from the first look at a place to every night after. */
+.mv-facts.tone-bad small { color: var(--failed-ink); }
+.mv-row .grow > b { display: block; }
+.bkp-set .set-title:focus { outline: none; }
+.set-page.pushed .bkp-body .set-card, .set-page.pushed .bkp-body .set-card + .set-card { margin: 0; }
+.bkp-body { display: flex; flex-direction: column; gap: var(--s3); animation: mv-in 220ms var(--ease) both; }
+.bkp-lead { margin: 0; font-size: var(--body); line-height: var(--lh-read); color: var(--ink-soft); text-wrap: pretty; }
+.bkp-lead .btn { display: flex; width: fit-content; min-height: 44px; margin-inline-start: calc(-1 * var(--btn-text-in, var(--s2))); }
+.bkp-set[data-doing="use"] .bkp-places { pointer-events: none; }
+.bkp-what { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s1) var(--set-in, var(--s4)); }
+.bkp-what p { margin: 0; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-muted); text-wrap: pretty; }
+.bkp-what p.strong { color: var(--ink); font-weight: 700; }
+.bkp-what p b { display: block; color: var(--ink-soft); font-weight: 700; }
+.bkp-what.in { padding: var(--s1) var(--set-in, var(--s4)) var(--s3); }
+.bkp-path { overflow-wrap: anywhere; user-select: text; }
+.set-page.pushed .set-card.bkp-form { padding: var(--s4) var(--set-in, var(--s4)); display: flex; flex-direction: column; gap: var(--s4); }
+.set-page.pushed .set-card.bkp-form > * { border: 0; }
+.bkp-form .acct-field { max-width: none; }
+.bkp-form .acct-field > span { font-size: var(--sm); font-weight: 700; color: var(--ink-muted); }
+.bkp-form .acct-field input { width: 100%; max-width: none; min-height: 44px; box-sizing: border-box; font-family: var(--mono); font-variant-ligatures: none; }
+.bkp-form .acct-field input::placeholder { color: var(--faint); }
+.bkp-now { position: relative; }
+.bkp-now b { font-variant-numeric: tabular-nums; }
+.bkp-now small { font-variant-numeric: tabular-nums; }
+.bkp-now b .spin { display: inline-block; margin-inline-end: var(--s2); vertical-align: -1px; }
+/* While one is made, the size stands at the title's end and the bar where the line was: the row keeps its height and
+   its edges, so a backup that starts or ends moves nothing. */
+.bkp-now.going b { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
+.bkp-now.going b small { flex: none; font-weight: 500; }
+.bkp-now .mv-bar { width: 100%; max-width: none; height: 6px; margin: calc((1.5 * var(--sm) - 6px) / 2) 0; }
+.bkp-bad.long b { color: var(--failed-ink); }
+/* What isn't as it should be: a loss in the title's own weight, a file that can't be read as a quiet line. */
+.bkp-flaw.quiet b { font-weight: 500; color: var(--ink-soft); }
+/* Its words are what is seen: the room to press under them is the row's own air. */
+.bkp-which:last-child { margin-bottom: calc(-1 * var(--s2)); }
+.bkp-names { list-style: none; margin: 0 0 var(--s1); padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--sm); line-height: var(--lh-read); color: var(--ink-muted); overflow-wrap: anywhere; user-select: text; }
+/* On the narrowest phone its button is always under the words, so a spinner in it moves nothing. */
+@media (max-width: 360px) { .bkp-flaw:has(> .btn) > .grow { flex: 1 1 100%; } }
+/* The passphrase is read off the screen: it keeps one whole line, and Copy goes under it when both do not fit. */
+@container (max-width: 300px) { .bkp-pass .otc { flex-direction: column; align-items: stretch; gap: var(--s3); } }
+.bkp-acts { --chat-col: 0px; }
+/* A day in the title is long: the size goes under it where both don't fit. */
+.bkp-look .bkp-now.going b { flex-wrap: wrap; row-gap: 0; }
+.bkp-acts > .g-confirm { flex-wrap: wrap; justify-content: flex-end; }
+.bkp-acts > .g-confirm > .grow { flex: 1 1 100%; }
+.bkp-acts > .g-confirm small.strong { margin-block: var(--s1); color: var(--ink); font-weight: 700; }
+.bkp-acts > .g-confirm b { display: block; font-size: var(--md); font-weight: 700; line-height: 1.5; }
+.bkp-body .notice { margin: 0; }
+.bkp-set .dc-fold-row { padding-inline: var(--set-in, var(--s4)); }
+.mv .bkp-lead .btn { margin-inline: auto; }
+.mv .notice { margin: 0; border-radius: var(--r-md); }
+.mv-less { text-align: start; }
+.mv-less .bkp-which { align-self: flex-start; }
+/* Under what is said over them, with the button still in sight. */
+.mv .notice ~ .mv-copies.all > div { max-height: calc(3.5 * var(--copy-h)); }
+/* Many of them scroll in the card, so what uses one stays in sight. */
+.mv-copies.all > div { max-height: calc(5.5 * var(--copy-h)); overflow-y: auto; overscroll-behavior: contain; }
+.mv-copies { --copy-h: 57px; }
+.mv-copies.all .select-row { height: var(--copy-h); box-sizing: border-box; }
+.mv-copies .select-row:disabled { cursor: default; }
+.mv-copies .select-row:disabled b { color: var(--ink-muted); }
+.mv-copies small.bad { color: var(--failed-ink); }
+.mv-gap { display: flex; flex-direction: column; align-items: center; gap: var(--s1); }
+.mv-gap .btn { margin-top: var(--s2); }
+.mv-copies small.lacks { color: var(--ink); font-weight: 600; }
+.bkp-heard { margin: 0; font-size: var(--sm); line-height: 1.5; color: var(--ink-soft); }
 @media (prefers-reduced-motion: reduce) {
-  .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set { animation: none; }
+  .mv-title, .mv-body, .mv-code, .mv-cmd, .mv-set, .bkp-body { animation: none; }
   .mv-bar i, .mv-heard { transition: none; }
 }
 /* ---------- A task's list (one-work.md §13): the line on top of its talk, the panel's page, what the talk says ---------- */
@@ -31515,3 +31729,35 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 /* On a phone the list covers the talk, never the box: speaking stays in the one place it always was. */
 :has(> .bench.by-box) > .composer-wrap { position: relative; z-index: 51; background: var(--bg-deep); }
 .bench.by-box .page-list { padding-bottom: 140px; }
+
+/* D1276: the question the keyboard is on (⌘J), until its answer has it. */
+.decision:focus {
+  outline: none;
+}
+/* On the card Enter answers nothing (its moment isn't over, or it can't be taken back), so it isn't the focus ring,
+   which always means "Enter presses this": a thin line on the card's own edge, in its own ink. */
+.decision.has-keys:focus {
+  outline: 1.5px solid color-mix(in srgb, var(--needs-ink) 70%, transparent);
+  outline-offset: -1.5px;
+}
+/* A press of the pointer brought the keyboard here (下一个, 撤销): the answer Enter gives is ringed all the same. */
+.decision.has-keys .btn:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+/* One that can't be taken back says how to choose; Enter alone gives nothing there. */
+.ask-keys {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: var(--sm);
+}
+.decision.has-keys.choose:focus .ask-keys {
+  display: inline-flex;
+}
+/* D1276: 重命名 under an opened task's head. */
+.task-naming {
+  max-width: 420px;
+  margin: var(--s2) 0 0 calc(-1 * var(--s1)); /* the field's own edge on the title's */
+}

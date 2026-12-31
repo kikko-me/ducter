@@ -75,8 +75,14 @@ type App struct {
 	// saidHere (D866, setsaid.go): the messages this Mac sent and the device
 	// lines it changed by itself, for a device's own setting said in the chat.
 	saidHere saidHere
-	// railSeen is the Settings tab last brought into the rail's view (settings.go railTab).
-	railSeen string
+	// railSeen is the Settings tab last brought into the rail's view, where it stood and how tall the rail was
+	// (settings.go railShow); railBox is how tall it is.
+	railSeen struct {
+		tab string
+		at  int
+		box float32
+	}
+	railBox float32
 	// railScroll is where the Settings rail's tabs are scrolled (D851: their edges fade
 	// where more tabs are out of view, so a tab never runs cut under the version).
 	railScroll ui.ScrollState
@@ -99,6 +105,8 @@ type App struct {
 	L      *i18n.Strings
 	// Send sends a client frame; nil drops it (tests may set it).
 	Send func(frame any) error
+	// D1285: the task whose changes are on the screen, this frame and the one before.
+	changesNow, changesWas string
 	// actBook (D715, tapnow): the taps that sent an action and await its outcome, by key
 	// (actions.go). Nil until the first tap.
 	actBook map[string]*actState
@@ -288,6 +296,9 @@ type App struct {
 	// Move is what main does for a move to another computer, or here from one (D1211, mv.go).
 	Move MoveHands
 	mv   moveState
+	// Backup is the home's backup door (D1212, backup.go).
+	Backup BackupDoor
+	bk     backupState
 	// Backend is the Ducter this app runs itself (Ducter.app); nil when
 	// the window only connects.
 	Backend Backend
@@ -358,16 +369,21 @@ type App struct {
 	// tp is the opened task's page (D271): its transcript made once per
 	// change of its events, the locator's state, the turn being drawn.
 	tpage taskPage
-	// escAt is when Esc asked to pause the opened task (D210): a second
-	// Esc within escWindow pauses it.
-	escAt   time.Time
-	escTask string
-	mdLang  i18n.Lang // the language md's themes were made for
+	// answering is the question the keyboard is on (D1276, askrun.go).
+	answering askRun
+	// naming is the opened task whose name is being typed under its head (D1276).
+	naming, nameDraft string
+	mdLang            i18n.Lang // the language md's themes were made for
 	// pressAll draws every button as pressed: the button specimen's
 	// pressed row (tests only).
 	pressAll bool
 	// chipOwner is the entry that shows each task's chip.
 	chipOwner map[string]int64
+	// cardsStay: messages still showing a card that moved on, for the reader
+	// looking at it (D1266, cardsstay.go); cardsShown is what each showed in
+	// the last frame, and cardsAt where its row stood then.
+	cardsStay, cardsShown map[int64][]protocol.SubjectCard
+	cardsAt               map[int64]int
 	// join: the row being drawn stacks its first bubble on the one before (D129).
 	join    bool
 	uiTheme *ui.Theme
@@ -595,6 +611,7 @@ type App struct {
 	OpenCommand func(line string) error
 	// What this home can do that an older one can't (welcome.can), once one has said hello.
 	homeCan     []string
+	openedSaid  bool // D1280: the home knows Tasks is open (causes.go)
 	homeSaid    bool
 	terminalAsk string // the task whose 在你的终端里接着做 / Continue in your terminal is asked
 	copiedAt    time.Time
@@ -762,9 +779,12 @@ func (a *App) flushOutbox() {
 
 // View is the window's content.
 func (a *App) View(c *ui.Context) {
+	a.changesTurn(c)
 	a.leaveWorkSeen(c.WindowHidden()) // D1234
 	a.convFrame(c)                    // D573: the layers counted, the place noted, the zoom
+	a.noteOpened()                    // D1280: the home counts that Tasks was opened
 	a.talkFeed(c)                     // D442: while talking hands-free, what came is said, on any page
+	a.nameLeft()                      // D1276: a name typed and left by a key is kept
 	defer a.keepDraftsFrame(c)        // #378: what the composers hold, kept once this frame has typed it
 	if a.followAppearance(c) {
 		a.uiTheme = nil
@@ -809,8 +829,10 @@ func (a *App) View(c *ui.Context) {
 	a.winW, a.winH = c.Size()
 	a.actSweep(c) // D715 (tapnow): no tap stays busy past actWait without a word
 	a.drainActionResults(c)
+	a.askFrame(c)      // D1276
 	a.watchStopAfter() // D161: 做完再停 lands wherever the window is
 	a.MoveTick()       // D1211: what the move's door said
+	a.BackupTick()     // D1212: and the backup's
 	a.shortcuts(c)
 	a.deskSettle(c) // D1154: a group two tasks just made is pinned and laid out
 	a.settleNav()   // D535: a Keep's page lives only while On hand is shown
@@ -865,7 +887,10 @@ func (a *App) View(c *ui.Context) {
 		a.pileSheet(c)         // D359
 		a.handSheet(c)         // D385
 		a.reviewSheet(c)       // D385
-		a.pinsSheet(c)         // D381
+		if a.Route != RoutePast {
+			a.redoSheet(c) // D1276: from a task's menu or /, wherever it was opened
+		}
+		a.pinsSheet(c) // D381
 		a.phoneView(c)
 	}
 	a.viewer(c)     // D206: a picture, over everything
@@ -936,6 +961,9 @@ func (a *App) shortcuts(c *ui.Context) {
 		if a.sbEsc() {
 			break // D1023: a sidebar field written in place closes, as it was
 		}
+		if a.taskEsc() {
+			break // D1276
+		}
 		if a.moveEsc() {
 			break // D1211: a step back inside Where it runs
 		}
@@ -951,7 +979,7 @@ func (a *App) shortcuts(c *ui.Context) {
 			break
 		}
 		if a.Route == RouteTask && a.lines.open != "" {
-			a.lines.open = "" // D1160: a quoted line's note closes; the chip stays
+			a.closeLineNote(a.TaskID) // D1160: a quoted line's note closes; the chip stays
 			break
 		}
 		if a.Route == RoutePast {
@@ -996,7 +1024,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		if a.Route == RouteOnHand && a.tableEsc() {
 			break // D662: the list's ask, then its selection, then its filter
 		}
-		if !a.taskEsc(c) && !a.escDevice() {
+		if !a.escDevice() {
 			a.Up()
 		}
 	}

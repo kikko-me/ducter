@@ -882,11 +882,23 @@ export function ChoiceMark(p: { on: boolean }) {
 /** D705 (issue 284): a choice row — one of several, a quiet row whose trailing mark is an empty
  *  ring at rest and a filled check once picked (the Mac's `selectRow` quiet). quiet keeps its words
  *  on the surrounding text's edge. */
-export function SelectRow(p: { label: string; on: boolean; onClick: () => void; quiet?: boolean; children: ComponentChildren }) {
+/** `off`: listed, but not to be chosen; the row itself says why. */
+export function SelectRow(p: { label: string; on: boolean; off?: boolean; onClick: () => void; quiet?: boolean; children: ComponentChildren }) {
   return (
-    <button type="button" class={`select-row${p.on ? " on" : ""}${p.quiet ? " quiet" : ""}`} role="radio" aria-checked={p.on} aria-label={p.label} onClick={() => !p.on && p.onClick()}>
+    <button type="button" class={`select-row${p.on ? " on" : ""}${p.quiet ? " quiet" : ""}`} role="radio" aria-checked={p.on} aria-label={p.label} disabled={p.off} onClick={() => !p.on && p.onClick()}>
       <span class="select-row-words">{p.children}</span>
-      <ChoiceMark on={p.on} />
+      {!p.off && <ChoiceMark on={p.on} />}
+    </button>
+  );
+}
+
+/** D1276: one of a few to go on from (the step a new task starts at), the whole row its button, its chevron saying
+ *  that it leads on. The Mac's `goRow`. */
+export function GoRow(p: { onClick: () => void; autoFocus?: boolean; children: ComponentChildren }) {
+  return (
+    <button type="button" class="go-row" onClick={p.onClick} autoFocus={p.autoFocus}>
+      {p.children}
+      <Chev />
     </button>
   );
 }
@@ -1503,7 +1515,7 @@ export function TrayRow(p: { mark?: ComponentChildren; markAbout?: string; words
  * just above the composer, a sunken tint (done, alert: their own surfaces), a drawn glyph at its
  * start, 13/12px words, small buttons at its end.
  */
-export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; title?: string; body?: string; sub?: string; actions?: ComponentChildren; class?: string }) {
+export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; title?: string; body?: string; sub?: string; /** D1212: what opens under its words (which ones). */ more?: ComponentChildren; actions?: ComponentChildren; class?: string }) {
   return (
     <div class={`notice ${p.tone ?? "info"}${p.class ? ` ${p.class}` : ""}`} role={p.tone === "alert" ? "alert" : "status"}>
       {p.glyph === "pebble" && (
@@ -1517,6 +1529,7 @@ export function Notice(p: { tone?: "info" | "done" | "alert"; glyph?: "pebble"; 
         {p.title && <b>{p.title}</b>}
         {p.body && <span>{p.body}</span>}
         {p.sub && <small>{p.sub}</small>}
+        {p.more}
       </div>
       {p.actions && <div class="notice-a">{p.actions}</div>}
     </div>

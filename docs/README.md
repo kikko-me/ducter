@@ -98,6 +98,8 @@ These pages are for using Ducter. If you want to build it or change it, start wi
   (experimental).
 - **[Move Ducter to another computer](move.md):** move to a new Mac or a Linux server with
   everything in it, move back, or keep an encrypted backup file you can start from.
+- **[Backups](backup.md):** a locked backup every night in your cloud drive, on a disk or a NAS, or in
+  your own bucket, and a way to start again from one on a new computer.
 - **[Your phone](phone.md):** connect your iPhone, iPad or Android phone, get a nudge when
   something needs you, keep your nights quiet, and let a task borrow your Android phone.
 - **[iMessage](imessage.md):** text your partner from Messages on your iPhone, through a Mac,

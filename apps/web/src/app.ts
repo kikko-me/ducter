@@ -12,7 +12,7 @@ import { onAppsFrame, openApp } from "./apps.tsx";
 import { onDidFrame, openDid } from "./did.tsx";
 import { onUsageFrame } from "./usage-week.tsx";
 import { say } from "./set-grid.tsx";
-import type { AgentModels, AgentReason, MemPluginReason, BrainNow, BrainOption, Brain, BridgeView, HarnessId, Candidate, ModelChoice, ClientFrame, Place, PlaceChoice, ConnectionReason, ConnectionView, DeviceHarness, DeviceView, DucterFolderView, GhInstallPlan, GitLoginState, MemCheckAnswer, MemDoneOp, MemDoneWhy, MemItem, MemView, OoDetect, Reach, KindDefault, RuleView, ServerFrame, StandingView, ConnNever, Settings, StandInKindView, StandInPrepared, SettingsPatch, UpdateAllView, UpdateReason } from "@ducter/protocol";
+import type { AgentModels, AgentReason, MemPluginReason, BrainNow, BrainOption, Brain, BridgeView, HarnessId, Candidate, ModelChoice, ClientFrame, Place, PlaceChoice, ConnectionReason, ConnectionView, DeviceHarness, DeviceView, DucterFolderView, GhInstallPlan, GitLoginState, MemCheckAnswer, MemDoneOp, MemDoneWhy, MemItem, MemView, OoDetect, Reach, SubjectCard, KindDefault, RuleView, ServerFrame, StandingView, ConnNever, Settings, StandInKindView, StandInPrepared, SettingsPatch, UpdateAllView, UpdateReason } from "@ducter/protocol";
 import { GROUP_FULL, patchTaskAccount, tasksDevice, type TaskAccounts, APP_POINTS_MAX, MEDIA_LIMITS, QUOTES_MAX, TUWA_MCP, WATCH_LIVE, liveRefs, type MediaRef, type FileOpenError, type LineNear, type LinePlace, linePart, type QuoteLines, type QuoteWant } from "@ducter/protocol";
 import { PINS_MAX, type PinView } from "@ducter/protocol/src/pins.ts";
 import { keepLocal, noteFlights, prepare, tooBigWords, upload, type Pic, type ViewerState } from "./media-up.ts";
@@ -21,6 +21,7 @@ import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import type { View } from "@ducter/protocol/src/session.ts";
 import { Api, Connection, deviceName, movePin, myShape, pinFp, type ConnStatus, type Me, wsUrl } from "./conn.ts";
 import { heard, LINK_QUIET_MS, LONG_OUTAGE_MS, linkState, memoStore, type LinkState } from "./link.ts";
+import { undoLeft, wantAsk } from "./ask-run.ts"; // never ask-keys.ts: it draws, and the views need A first
 import { ANSWER_TTL_MS, frameOf, Outbox, type OutItem } from "./outbox.ts";
 import { taskWindows } from "./taskwin.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
@@ -136,6 +137,9 @@ export interface ReplyCard {
   title: string;
   state: import("@ducter/protocol").SubjectState;
   line?: string;
+  /** The card and its task, to say how it is now. */
+  key?: string;
+  taskId?: string;
 }
 /** #307 (D737): 引用 / Quote: a part of a message, quoted into the conversation's composer
  *  with an optional note (quotes.tsx), until the send carries it. */
@@ -230,7 +234,9 @@ export interface NewTaskDraft {
   from?: { taskId: string; title: string };
   /** D341: picked from 待办来源 / To-do sources: the task is bound to this to-do. */
   item?: import("@ducter/protocol").SourceItemRef;
-  placeKey: string; // "" = the first offered; "none" = no particular place
+  placeKey: string; // the folder picked by hand; "none" = No folder picked; "" = nothing picked: their words decide
+  /** D1266: the folder their words are about, as the home read it: the words it answers, the ask in flight, the answer. */
+  read?: { words: string; ask: string; place?: PlaceChoice };
   prefill?: Place;
   branch: string; // "" = the repo's default
   branchOpen: boolean;
@@ -386,6 +392,8 @@ const rememberedWho = () => {
     return lastWho;
   }
 };
+/** D1266: fewer letters than this name nothing yet. */
+const PLACE_WORDS_MIN = 4;
 const freshDraft = (words = ""): NewTaskDraft => ({ words, placeKey: "", branch: "", branchOpen: false, pick: asAgentKey(rememberedWho()), sending: "", err: "", when: "", atDay: 1, atTime: "9:00", every: 0, weekday: 1, hours: 1, condition: "" });
 
 export interface Toast {
@@ -675,6 +683,8 @@ class AppState {
   /** D1160: the lines quoted in each task's composer, not sent yet; and the one whose note is open. */
   lineQuotes = new Map<string, LineDraft[]>(readLineQuotes());
   lineNote?: string;
+  /** By task, its newest event when quoted lines last went to it (toldAndQuiet). */
+  linesTold = new Map<string, number>();
   /** D534: the home's answers to the composers' @ and / lists (mentions.ts sets this; no import cycle). */
   mentionFrame?: (f: Extract<ServerFrame, { t: "mention_list" } | { t: "slash_list" }>) => void;
   /** #378: the quotes and the reply this partner's composer held when the page last closed. */
@@ -732,8 +742,8 @@ class AppState {
   /** D1077: what this device sent, shown locked until the home's answer comes back. */
   formSent = new Map<string, FormValues>();
   held?: { taskId?: string; text: string };
-  /** Esc asked to pause this opened task (D210); a second Esc within 3 s pauses it. */
-  escAt?: { id: string; at: number };
+  /** D1276: the next thing that needs the person (sidebar.tsx). */
+  nextNeeds?: () => void;
   toasts: Toast[] = [];
   historyAsked = new Set<string>();
   livingAway = new Map<number, boolean>();
@@ -884,7 +894,7 @@ class AppState {
     // again for the frames a fresh open gets; a bfcache restore is a resume too.
     if (typeof document === "object") document.addEventListener("visibilitychange", this.onVisibility);
     if (typeof addEventListener === "function") {
-      addEventListener("pagehide", () => this.keepGlance(true));
+      addEventListener("pagehide", () => (this.sendAllHeld(), this.keepGlance(true)));
       addEventListener("pageshow", this.onPageShow);
       addEventListener("focus", this.onFocus);
     }
@@ -948,6 +958,8 @@ class AppState {
    *  conversation gone, is an empty shell. */
   private shellAlive(): boolean {
     if (typeof document !== "object") return true;
+    // D1211: the page of a move or a backup has the whole screen, and no bar.
+    if (document.querySelector("#app > .mv")?.textContent?.trim()) return true;
     const top = document.querySelector("#app .top");
     if (!top || !top.textContent?.trim()) return false;
     const wantsList = this.route.name === "conv" && this.manyPartners() && this.railMode !== "hidden" && !this.partnersOpen && !currentSplit() && typeof innerWidth === "number" && innerWidth >= 700;
@@ -1422,6 +1434,16 @@ class AppState {
     if (f.t === "disconnect_result" || f.t === "rename_result") return void ((this.deviceAnswer = f.ok ? undefined : { device: f.device, reason: f.reason === "name_taken" ? "name_taken" : "failed" }), this.changed());
     if (f.t === "candidates") return void (this.candidates.set(f.taskId, f.candidates), this.changed());
     if (f.t === "account_usage") return void (this.accountUsage.set(usageKey(f.harness, f.device), { ...(f.usage ? { usage: f.usage } : {}), ...(f.why ? { why: f.why } : {}), asked: this.accountUsage.get(usageKey(f.harness, f.device))?.asked ?? Date.now() }), this.changed());
+    if (f.t === "task_new_place") {
+      const nt = this.nt;
+      if (nt.read?.ask !== f.clientId || nt.placeKey) return;
+      const was = placeKey(this.chosenPlace().place);
+      nt.read = { words: nt.read.words, ask: "", ...(f.place ? { place: f.place } : {}) };
+      const now = this.chosenPlace().place;
+      // The folder's branches, and who can work on its computer, are asked for as after a pick.
+      if (placeKey(now) !== was) (nt.branch = ""), this.send({ t: "task_new_options", ...(now.kind === "none" ? {} : { place: now }) });
+      return this.changed();
+    }
     if (f.t === "task_new_options") {
       this.newTaskOptions = { places: f.places, candidates: f.candidates, ...(f.models ? { models: f.models } : {}), ...(f.ducterFolders ? { ducterFolders: f.ducterFolders } : {}) };
       learnModelLabels(f.models);
@@ -1524,6 +1546,7 @@ class AppState {
     }
     const before = new Map([...this.S.tasks].map(([id, t]) => [id, attention(t)]));
     this.S.apply(f);
+    if (this.heldAnswers.size) this.dropSettledAnswers();
     // D866: a device's own setting said from this page changes it here.
     if (f.t === "events") this.ownLines?.(f.events);
     this.settleOutbox(f);
@@ -1573,6 +1596,7 @@ class AppState {
       if (f.fp) pinFp(f.fp);
       if (f.moving) this.onMove?.(); // D1211: a move began, or ended, on another screen
       this.homeCan = f.can ?? [];
+      this.noteOpened();
       heard(this.linkMemo);
       this.onLinkHeard?.();
       if (typeof f.version === "string" && f.version !== DUCTER_VERSION) this.staleFor = f.version;
@@ -1934,12 +1958,52 @@ class AppState {
     if (pre && (pre.kind === "repo" || pre.kind === "folder") && !places.some((p) => placeKey(p.place) === placeKey(pre)))
       places.unshift({ place: pre, name: (pre.kind === "repo" ? pre.repoPath : pre.path).replace(/\/+$/, "").split("/").pop() ?? "" });
     if (this.nt.clonePlace) places.unshift(this.nt.clonePlace);
+    const read = this.nt.read?.place;
+    if (read && !places.some((p) => placeKey(p.place) === placeKey(read.place))) places.unshift(read);
     if (!places.length || places[places.length - 1]!.place.kind !== "none") places.push({ place: { kind: "none" }, name: "" });
     return places;
   }
 
+  /** D1266: the folder picked by hand; else the one their words are about; else none. Never the last one used. */
   chosenPlace(places = this.newTaskPlaces()): PlaceChoice {
-    return places.find((p) => this.nt.placeKey && placeKey(p.place) === this.nt.placeKey) ?? places.find((p) => !(p.place.kind === "repo" && p.place.clone)) ?? places[0]!;
+    const key = this.nt.placeKey || (this.nt.read?.place ? placeKey(this.nt.read.place.place) : "none");
+    return places.find((p) => placeKey(p.place) === key) ?? places.find((p) => p.place.kind === "none") ?? places[0]!;
+  }
+
+  /** D1266: the folder most of their own work was in lately, to tap while there is none; never chosen for them. */
+  ntOften(places = this.newTaskPlaces()): PlaceChoice | undefined {
+    const on = this.nt.computer;
+    if (this.nt.placeKey || this.nt.read?.place || this.nt.item?.where) return undefined;
+    return places.find((p) => p.often && (!on || this.placeComputer(p.place) === on));
+  }
+
+  /** D1266: the computer they picked themselves for No folder, as a place names it: a folder is read only there. */
+  private ntReadOn(): string | undefined {
+    const d = this.nt.computer ? (this.devices ?? []).find((x) => x.id === this.nt.computer) : undefined;
+    return d && (d.home ? "local" : d.name);
+  }
+
+  /** D1266: their words paused: which folder they are about. Nothing is asked once they picked one. */
+  readPlaceOfWords() {
+    const nt = this.nt;
+    const words = nt.words.trim();
+    if (nt.placeKey) return;
+    // A to-do from a repository says which one it is; its title is never read for another.
+    const repo = nt.item?.kind === "github" && nt.item.where ? nt.item.where.toLowerCase() : "";
+    if (repo) {
+      const on = nt.computer;
+      const place = (this.newTaskOptions?.places ?? []).find((p) => p.remote?.toLowerCase().endsWith(`/${repo}`) && (!on || this.placeComputer(p.place) === on));
+      if (nt.read?.words === words && !nt.read.ask && placeKey(nt.read.place?.place ?? { kind: "none" }) === placeKey(place?.place ?? { kind: "none" })) return;
+      return (nt.read = { words, ask: "", ...(place ? { place } : {}) }), this.changed();
+    }
+    if (nt.read?.words === words) return;
+    if (words.length < PLACE_WORDS_MIN || this.status !== "connected") return void (nt.read && !words && ((nt.read = undefined), this.changed()));
+    const ask = `p${++this.nextClient}`;
+    nt.read = { words, ask, ...(nt.read?.place ? { place: nt.read.place } : {}) };
+    const device = this.ntReadOn();
+    this.send({ t: "task_new_place", words, clientId: ask, ...(device ? { device } : {}) });
+    setTimeout(() => nt.read?.ask === ask && ((nt.read.ask = ""), this.changed()), 20_000); // no answer: no folder, and nothing goes on turning
+    this.changed();
   }
 
   /** D202: the computer a place is on (a device id): "local" is the home; else the worker by id or name. */
@@ -1958,6 +2022,10 @@ class AppState {
     if ((cp.kind === "repo" || cp.kind === "folder") && list.some((c) => c.device)) return this.placeComputer(cp);
     const pick = this.nt.computer;
     if (pick && (this.devices ?? []).some((d) => d.id === pick)) return pick;
+    // D1266: the computer their words name, which has no copy of what they are about.
+    const said = !this.nt.placeKey ? this.nt.read?.place?.place : undefined;
+    const on = said?.kind === "none" && said.device ? (this.devices ?? []).find((d) => (said.device === "local" ? d.home : d.id === said.device || d.name === said.device)) : undefined;
+    if (on) return on.id;
     return list.find((c) => !c.blocked && !c.waits && c.device)?.device ?? (this.devices ?? []).find((d) => d.home)?.id ?? "";
   }
 
@@ -2435,7 +2503,7 @@ class AppState {
     const forTask = this.addf.forTask;
     this.closeAddFolder();
     // D472: chosen for a task that couldn't start: it starts there; the lens stays where it was.
-    if (forTask && (p.place.kind === "repo" || p.place.kind === "folder")) {
+    if (forTask) {
       this.addf.forTask = undefined;
       this.cantAction(forTask, "start_in", undefined, p.place);
       return;
@@ -2737,7 +2805,8 @@ class AppState {
     }
     nt.pending = nt.placeOnly = undefined;
     nt.wantBranch = "";
-    if (placeKey(p.place) === placeKey(this.chosenPlace().place)) return this.changed();
+    // D1266: the folder their words gave, tapped, is their pick from here on.
+    if (nt.placeKey ? placeKey(p.place) === nt.placeKey : p.place.kind !== "none" && placeKey(p.place) === placeKey(this.chosenPlace().place)) return (nt.placeKey = placeKey(p.place)), this.changed();
     nt.placeKey = placeKey(p.place);
     nt.branch = "";
     nt.branchOpen = false;
@@ -2844,10 +2913,17 @@ class AppState {
     nt.branchOpen = nt.computerOpen = false;
     const chosen = this.chosenPlace();
     const cp = chosen.place;
+    // D1266: nothing picked: the folder the sheet shows for these very words, else the home takes it from them
+    // once the task has started. Start never waits for it.
+    const known = !nt.placeKey && nt.read?.words === words && !nt.read.ask;
+    const on = this.ntReadOn();
+    const find = nt.placeKey ? undefined : on ? { device: on } : (true as const);
     // D157: No folder with two or more computers: the chosen (or suggested) computer goes with it.
     const comp = cp.kind !== "repo" && (this.newTaskOptions?.candidates ?? []).some((c) => c.device) ? (this.devices ?? []).find((d) => d.id === this.ntComputer()) : undefined;
     const place: Place | undefined =
-      cp.kind === "repo"
+      find && !(known && cp.kind !== "none")
+        ? undefined
+        : cp.kind === "repo"
         ? { kind: "repo", device: cp.device, repoPath: cp.repoPath, ...(cp.clone ? { clone: cp.clone } : {}), ...(nt.branch && nt.branch !== chosen.defaultBranch ? { baseBranch: nt.branch } : {}) }
         : cp.kind === "folder"
           ? { kind: "folder", device: cp.device || "local", path: cp.path }
@@ -2868,7 +2944,7 @@ class AppState {
     // D206: the pictures on the What row go with the words, once they are up.
     this.afterUpload(
       this.picks.get("new") ?? [],
-      (media) => nt.sending === sending && this.send({ t: "task_new", words, ...(place ? { place } : {}), ...who, clientId: sending, ...(when ? { when } : {}), ...(media.length ? { media } : {}), ...(nt.from ? { from: nt.from.taskId } : {}), ...(nt.item ? { item: nt.item } : {}), ...(refs.length ? { refs } : {}) }),
+      (media) => nt.sending === sending && this.send({ t: "task_new", words, ...(place ? { place } : {}), ...(find ? { find } : place ? { picked: true as const } : {}), ...who, clientId: sending, ...(when ? { when } : {}), ...(media.length ? { media } : {}), ...(nt.from ? { from: nt.from.taskId } : {}), ...(nt.item ? { item: nt.item } : {}), ...(refs.length ? { refs } : {}) }),
       () => nt.sending === sending && ((nt.sending = ""), (nt.err = this.L.t("media.failed")), this.changed()),
     );
     this.changed();
@@ -2884,6 +2960,7 @@ class AppState {
         // ⇧⌘⏎ (D185): the sheet stays, empty, with the same place, who and when, saying what started.
         if (nt.beside && f.taskId) this.deskPut?.(nt.beside.with, f.taskId, nt.beside.to);
         nt.words = nt.condition = nt.err = "";
+        nt.read = undefined;
         this.picks.delete("new");
         if (f.routine) nt.started = this.L.t("newtask.scheduled", f.routine.triggerWords, f.routine.name);
         else (nt.started = this.L.t("newtask.opened", f.card?.title ?? "")), (nt.startedTask = f.taskId ?? "");
@@ -3264,6 +3341,7 @@ class AppState {
    *  this frame, and the hello carries its cursor, so the home sends only what is newer. */
   switchPartner(id: string) {
     if (id === (this.S.persona || this.partnerShown) || !this.partners?.some((p) => p.id === id)) return;
+    this.sendAllHeld(); // D1276: an answer that waits belongs to the partner being left
     this.partnersOpen = false;
     // D722: a lens is about one partner's subject: a switch leaves it.
     this.lens = undefined;
@@ -4068,6 +4146,7 @@ class AppState {
       this.changed();
     }, ms);
     this.changed();
+    return id;
   }
 
   // ---------- reading ----------
@@ -4084,6 +4163,12 @@ class AppState {
   /** The conversation, in front and visible, counts as read after READ_AFTER_MS. */
   /** D254: the reader is scrolled up the conversation (conv-follow.tsx): nothing new is read yet. */
   convAway = false;
+  /** D1266: messages still showing a card that moved on, for the reader looking at it (conv-follow.tsx). */
+  cardsStay: ReadonlyMap<number, SubjectCard[]> = new Map();
+  /** The cards of work drawn under a message. */
+  cardsUnder(e: Entry): SubjectCard[] {
+    return this.cardsStay.get(e.firstSeq) ?? e.cards ?? [];
+  }
   /**
    * D722 — the subject lens: while it is on, the one conversation keeps only this subject's
    * lines (everything else folds to a count in place, never removed). It is a lens on the one
@@ -4167,7 +4252,20 @@ class AppState {
     this.go(r.name === "task" ? { name: "task", id: r.id, full: false } : { name: "onhand" });
   }
 
+  /** D1280: Tasks was opened and the home doesn't know yet. */
+  private openedOwed = false;
+  private noteOpened() {
+    if (!this.openedOwed || !this.homeCan?.includes("tasks_opened")) return;
+    this.openedOwed = false;
+    this.send({ t: "tasks_opened", face: "list" });
+  }
+
   applyRoute(r: Route) {
+    if (r.name !== "onhand") this.openedOwed = false;
+    else if (this.route.name !== "onhand") {
+      this.openedOwed = true;
+      this.noteOpened();
+    }
     // D535: the drill-ins are true to the place shown: once On hand is left, a Keep's page open
     // there closes, so On hand opens on its overview next time (a deep link opens the page straight).
     if (r.name !== "onhand") this.leftOnHand?.();
@@ -4634,7 +4732,7 @@ class AppState {
     // A card shown as answered whose answer isn't kept (a payment, a key, a call, lost with the old
     // socket) opens again: the replay closes it if the home did get it.
     const kept = new Set(this.outbox.items.flatMap((i) => (i.kind === "decide" ? [i.decisionId] : [])));
-    for (const d of this.S.decisions.values()) if (d.pending && !d.resolved && !kept.has(d.decisionId)) d.pending = undefined;
+    for (const d of this.S.decisions.values()) if (d.pending && !d.resolved && !kept.has(d.decisionId) && !this.heldAnswers.has(d.decisionId)) d.pending = undefined;
     for (const i of this.outbox.items) {
       if (i.kind === "decide") {
         if (now - i.at > ANSWER_TTL_MS) {
@@ -5010,7 +5108,11 @@ class AppState {
     // D706 (#294, Phase 2): the pins leave the composer with the words; a resend carries them too
     // (they are the anchors the task lands the edit on, never left to dangle).
     if (points.length) (sd.points = points), this.previewPoints.delete(id);
-    if (quotes.length) (sd.quotes = quotes), this.setLineQuotes(id, []);
+    if (quotes.length) {
+      const had = this.S.tasks.get(id);
+      this.linesTold.set(id, Math.max(had?.events.at(-1)?.seq ?? 0, had?.lastReportSeq ?? 0));
+      (sd.quotes = quotes), this.setLineQuotes(id, []);
+    }
     const refs = liveRefs(text, this.refsFor.get(id) ?? []);
     this.refsFor.delete(id);
     if (refs.length) sd.refs = refs;
@@ -5303,6 +5405,59 @@ class AppState {
     this.changed();
   }
 
+  /** D1276: answers given by key that can still be taken back: they stay on this device until the moment is over. */
+  private heldAnswers = new Map<string, { option: "go" | "hold"; toast: number; timer: ReturnType<typeof setTimeout> }>();
+  decideHeld(id: string, option: "go" | "hold", said: () => { words: string; name?: string }) {
+    const d = this.S.decisions.get(id);
+    if (!d) return;
+    const ms = undoLeft(d.defaultAt, Date.now());
+    if (!ms) return this.decide(id, option);
+    d.pending = option;
+    d.answeredAt = Date.now();
+    this.replyOpen.delete(id);
+    haptic(option === "go" ? "success" : "light");
+    this.markRead();
+    const { words, name } = said();
+    const toast = this.toast(words, { label: this.L.t("undo.action"), run: () => this.takeBackAnswer(id) }, ms, name ? [name] : undefined);
+    this.heldAnswers.set(id, { option, toast, timer: setTimeout(() => this.letAnswerGo(id), ms) });
+  }
+  /** Settled from elsewhere meanwhile: there is nothing left to take back. */
+  private dropSettledAnswers() {
+    for (const [id, h] of this.heldAnswers) {
+      if (!this.S.decisions.get(id)?.resolved) continue;
+      clearTimeout(h.timer);
+      this.heldAnswers.delete(id);
+      this.toasts = this.toasts.filter((x) => x.id !== h.toast);
+    }
+  }
+  private letAnswerGo(id: string) {
+    const h = this.heldAnswers.get(id);
+    if (!h) return;
+    clearTimeout(h.timer);
+    this.heldAnswers.delete(id);
+    const d = this.S.decisions.get(id);
+    if (!d || d.resolved) return;
+    delete d.pending; // decide() may still refuse (the link went): the question then stands open again
+    this.decide(id, h.option);
+  }
+  /** The page is going: nothing waits any longer. */
+  sendAllHeld() {
+    for (const id of [...this.heldAnswers.keys()]) this.letAnswerGo(id);
+  }
+  takeBackAnswer(id: string) {
+    const h = this.heldAnswers.get(id);
+    const d = this.S.decisions.get(id);
+    if (!h || !d) return;
+    clearTimeout(h.timer);
+    this.heldAnswers.delete(id);
+    delete d.pending;
+    delete d.answeredAt;
+    wantAsk(id);
+    if (d.taskId) return this.go({ name: "task", id: d.taskId, full: true });
+    this.flash = id;
+    this.go({ name: d.keep ? "onhand" : "conv" });
+  }
+
   /**
    * D601: 以后这类直接做 / Always do this: Go now, and the home keeps a standing permission where the
    * card acted. Never kept for later in the outbox: a lasting choice is made with the link up.
@@ -5351,6 +5506,8 @@ class AppState {
 
   /** D602: the task whose 结束任务 asks in place (its one line under the head), or none. */
   ending?: string;
+  /** D1276: the opened task being renamed under its head, and the words so far. */
+  naming?: { id: string; draft: string };
   /** What this home can do that an older one can't (welcome.can); undefined until one has answered. */
   homeCan?: readonly string[];
   /** An older home would drop it without a word: said instead. */
