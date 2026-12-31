@@ -146,7 +146,9 @@ export type Step =
   // (a chat_other event); the card for the person is code's, never the partner's.
   | { teammate: { via: "slack"; who: string; text: string; thread?: string; whoId?: string } }
   // D236: several messages sent at once (e.g. two replies to two things), before the partner answers.
-  | { users: UserSay[] }
+  // busy (D1266): a message the partner is answering when they come, so that they wait and share the next turn;
+  // reports: tasks' news that comes with them.
+  | { users: UserSay[]; busy?: string; reports?: { task: string; body: Omit<Bodies["report"], "taskId"> }[] }
   // told (D340): what the user typed straight into that task's own box before this report, oldest first.
   | { report: { task: string; body: Omit<Bodies["report"], "taskId">; told?: string[] } }
   // Several reports landing within the same second (two tasks finishing together).
@@ -183,6 +185,8 @@ export type Step =
   | { life: import("./pale/world.ts").LifeChange };
 
 export interface Expect {
+  /** D1266: what each message of a turn with several things (then each report) is about: no task holds another's words, no message speaks of two (matters.ts). */
+  matters?: RegExp[];
   /** task_open calls: exact count, or a range. */
   opens?: number | [number, number];
   /** task_send to the seeded task with this key (at least one); several keys: to each of them. */

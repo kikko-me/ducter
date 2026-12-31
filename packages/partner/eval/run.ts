@@ -45,6 +45,7 @@ import { wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
 import { scenarios, type Expect, type Scenario, type Step } from "./scenarios.ts";
 import { palePack } from "./pale/scenarios.ts";
 import { openings } from "./openings.ts";
+import { matterFaults, matters } from "./matters.ts";
 import { fakeMemory } from "../test/fakes.ts";
 import { fakeTuwa } from "../../core/test/fake-tuwa.ts";
 import { fakeOoCalendar } from "../../core/test/fake-oo-calendar.ts";
@@ -169,6 +170,8 @@ const PUZZLES = flag("puzzles");
 const PALE = flag("pale");
 /** D1250: how work of every size starts (openings.ts). */
 const OPENINGS = flag("openings");
+/** D1266: turns that hold several separate things (matters.ts). */
+const MATTERS = flag("matters");
 /** D1250: a file of scenarios outside the repo (its `checks`), so that someone else's openings run as they wrote them. */
 const MORE = arg("more");
 /** D762: the rules-across-a-re-cut week (rules-recut/), run apart from the D175 set. */
@@ -220,7 +223,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 
 // ---------- harness tee: usage + tool calls ----------
 interface Usage { inputTokens: number; outputTokens: number; cacheRead: number; cacheWrite: number }
-function teePort(real: HarnessPort, onEvent: (e: HarnessEvent, sessionIdx: number) => void): HarnessPort {
+function teePort(real: HarnessPort, onEvent: (e: HarnessEvent, sessionIdx: number) => void, onInput?: (text: string) => void): HarnessPort {
   let n = 0;
   return {
     available: () => real.available(),
@@ -236,7 +239,7 @@ function teePort(real: HarnessPort, onEvent: (e: HarnessEvent, sessionIdx: numbe
           return s.canSteer;
         },
         busy: () => s.busy(),
-        send: (t, m, i) => s.send(t, m, i),
+        send: (t, m, i) => (onInput?.(t), s.send(t, m, i)),
         interrupt: () => s.interrupt(),
         close: () => s.close(),
         events() {
@@ -405,13 +408,15 @@ function fakeRunner(core: Core, harness: HarnessPort, cur: { step: number }, fir
 }
 
 // ---------- one scenario ----------
-interface Visible { seq: number; kind: "ack" | "ai_msg" | "decision" | "waiter" | "living_msg"; text: string; step: number; relays?: string }
+interface Visible { seq: number; kind: "ack" | "ai_msg" | "decision" | "waiter" | "living_msg"; text: string; step: number; relays?: string; to?: number }
 interface ToolCall { name: string; input: unknown; step: number; /** Its answer, once it ended. */ out?: unknown }
 interface RunResult {
   sc: Scenario;
   visible: Visible[];
   /** D1250: what the partner wrote after its ack that nobody was shown. */
   unsaid?: string[];
+  /** D1266: the inputs of its turns that held several things. */
+  several?: string[];
   tools: ToolCall[];
   opened: Opened[];
   sent: { taskId: string; text: string; key: string; step: number }[];
@@ -940,6 +945,8 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   // The early head holds only the arguments streamed so far: the end event's whole input replaces
   // it, so an argument the model writes last (keep_make's pr) is checked too.
   const early = new Map<string, ToolCall>();
+  /** D1266: what the partner was handed in the turns that held several things. */
+  const several: string[] = [];
   const port = teePort(createOarHarnessPort({ dataDir }), (ev, idx) => {
     if (ev.turnEnd && ev.usage) perSession.set(idx, { inputTokens: ev.usage.inputTokens ?? 0, outputTokens: ev.usage.outputTokens ?? 0, cacheRead: ev.usage.cacheRead ?? 0, cacheWrite: ev.usage.cacheWrite ?? 0 });
     if (!ev.tool || ev.tool.input === undefined) return;
@@ -954,7 +961,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       if (!head) tools.push({ name: ev.tool.name, input: ev.tool.input, step: cur.step, out: ev.tool.output });
       else if (ev.tool.input && typeof ev.tool.input === "object" && Object.keys(ev.tool.input).length >= Object.keys((head.input ?? {}) as object).length) head.input = ev.tool.input;
     }
-  });
+  }, (text) => void (/^\[matters\]/m.test(text) && several.push(text)));
   const fr = fakeRunner(core, port, cur, !!sc.firstErrand, !!sc.world, sc.files);
   // D478: the home's account reads come from the world (never this machine's own accounts).
   if (sc.world) {
@@ -1330,7 +1337,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
     // D222: a day card with no words of its own is a card, not a message.
     if (e.kind === "ai_msg" && (e.body as Bodies["ai_msg"]).cal) dayCards.push({ step: stepOf(e.seq), seq: e.seq, cal: (e.body as Bodies["ai_msg"]).cal! });
     if (e.kind === "ai_msg" && !(e.body as Bodies["ai_msg"]).text.trim()) continue;
-    if (e.origin === "partner" && PARTNER_KINDS.has(e.kind)) visible.push({ seq: e.seq, kind: e.kind as Visible["kind"], text: visibleText(e), step: stepOf(e.seq), relays: (e.body as { decisionId?: string }).decisionId });
+    if (e.origin === "partner" && PARTNER_KINDS.has(e.kind)) visible.push({ seq: e.seq, kind: e.kind as Visible["kind"], text: visibleText(e), step: stepOf(e.seq), relays: (e.body as { decisionId?: string }).decisionId, to: (e.body as { replyTo?: number }).replyTo });
     else if (e.kind === "waiter" && (e.body as Bodies["waiter"]).state === "armed") visible.push({ seq: e.seq, kind: "waiter", text: visibleText(e), step: stepOf(e.seq) });
   }
   const work = {
@@ -1590,7 +1597,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
   const boundRefs = new Map(core.tasks.list().filter((c) => c.source).map((c) => [c.taskId, c.source!.ref] as [string, string]));
   // D405: the apps the model wrote, kept whole for a look (the results file clips them); never committed.
   if (process.env.DUCTER_EVAL_APPS_DIR) for (const a of appsNow) writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.html`), a.html), writeFileSync(join(process.env.DUCTER_EVAL_APPS_DIR, `${sc.id}-${a.id}-v${a.version}.json`), JSON.stringify({ name: a.name, data: a.data }));
-  return { sc, visible, unsaid, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
+  return { sc, visible, unsaid, several, dayCards, calKinds, calFacts, todoCards, boundRefs, blocks, shown, appCards, appAnswers, appsNow, shelf, appsSeeded, dropped, tools, opened: fr.opened, sent, goOn, standing, keyOf, idOf, dataDir, usage, error, ms: Date.now() - t0, toolsUnfit, transcript: lines.join("\n"), recalls, knownShown, threadSearches, remembered: mem.added, memAttempts, sources, lists, retitles, bridgeSent, work: { ...work, asks }, bodies, saidAsks, wentOnWord, rulesNow, linesNow: asksNow?.lines.length ?? 0, handed, mine: Object.fromEntries(fr.opened.map((o) => [o.taskId, ((g) => (g?.by === "you" ? g.name : ""))(core.taskGroups.of(o.taskId))])), recuts: partner.stats.recuts ?? 0, ...(lifeResult ? { life: lifeResult } : {}) };
 }
 
 /** A tool call's argument against an expected one: a RegExp matches a string (or a list's JSON,
@@ -1622,7 +1629,7 @@ const showPattern = (v: unknown): string => (v instanceof RegExp ? String(v) : v
 const r_opened = (o: Opened[], step: number) => o.filter((x) => x.step === step);
 
 function describeStep(st: Step): string {
-  if ("users" in st) return st.users.map((u) => `user says${u.replyTo ? ` (replying, by swipe, to the earlier message with "${u.replyTo}")` : ""}: ${u.text}`).join(" || then at once ") + " (sent together, before any answer)";
+  if ("users" in st) return (st.busy ? `user says: ${st.busy} || while that is answered, ` : "") + st.users.map((u) => `user says${u.replyTo ? ` (replying, by swipe, to the earlier message with "${u.replyTo}")` : ""}: ${u.text}`).join(" || then at once ") + (st.reports ?? []).map((r) => ` || and task "${r.task}" reports ${r.body.state}: ${r.body.summary}`).join("") + " (all together, before any answer)";
   if ("user" in st && st.quotes?.length) return `user selects parts of earlier messages and quotes them, each with a note (引用 / Quote; one message, the quotes fenced after the words): ${st.quotes.map((q, i) => `${i + 1}. "${q.part}"${q.note ? ` with the note "${q.note}"` : ", no note"}`).join("; ")}; their words: ${st.user || "(none)"}`;
   if ("user" in st && st.replyTo) return `user replies (by swipe, quoting it) to the earlier message with "${st.replyTo}": ${st.user}`;
   if ("user" in st && st.app === "ask") return `the user tapped a button in their own app (the first one listed in [apps]), and the app asked the partner through ducter.ask: ${st.user}`;
@@ -1672,7 +1679,7 @@ function replyWant(core: Core, words: string): ReplyWant {
   throw new Error(`no message has "${words}" to reply to`);
 }
 
-function applyStep(st: Exclude<Step, { peer: unknown }>, core: Core, idOf: Map<string, string>, waiters: Map<string, Bodies["waiter"]>, opened: Opened[], conv = "channel", life?: { fake: FakeLife; move(h: number): void }): void | Promise<void> {
+async function applyStep(st: Exclude<Step, { peer: unknown }>, core: Core, idOf: Map<string, string>, waiters: Map<string, Bodies["waiter"]>, opened: Opened[], conv = "channel", life?: { fake: FakeLife; move(h: number): void }): Promise<void> {
   const to = conv === "channel" ? {} : { stream: conv }; // D312: words to a second partner
   const tid = (key: string) => (key.startsWith("$opened") ? opened[Number(key.slice(7))]?.taskId : idOf.get(key)) ?? key;
   const report = (r: { task: string; body: Omit<Bodies["report"], "taskId">; told?: string[] }) => {
@@ -1716,7 +1723,12 @@ function applyStep(st: Exclude<Step, { peer: unknown }>, core: Core, idOf: Map<s
     }
     logUserMessage(core.log, core.decisions, { text: st.user, ...to, ...(media.length ? { media } : {}), ...(st.replyTo ? { reply: replyWant(core, st.replyTo) } : {}), ...(quotes.length ? { quotes } : {}), ...app, ...(st.points?.length ? { points: st.points } : {}), ...(refs.length ? { refs } : {}), ...(st.corrects ? { corrects: st.corrects } : {}), ...(st.via ? { via: st.via } : {}), ...(st.thread ? { thread: st.thread } : {}), ...(st.spoken ? { spoken: true as const } : {}), ...(st.dictated ? { dictated: true as const } : {}) });
   } else if ("users" in st) {
+    if (st.busy) {
+      logUserMessage(core.log, core.decisions, { text: st.busy, ...to });
+      await Bun.sleep(50); // its turn has begun: what comes now waits for the next
+    }
     for (const u of st.users) logUserMessage(core.log, core.decisions, { text: u.text, ...to, ...(u.replyTo ? { reply: replyWant(core, u.replyTo) } : {}) });
+    st.reports?.forEach(report);
   } else if ("callEnded" in st) {
     const x = st.callEnded;
     const plan = { to: x.to, name: x.name, goal: "", say: [], mustNot: [], voice: "ducter" as const, from: "provider" as const, provider: "Tuwa", minutes: 2, costUsd: 0.6, perMinUsd: 0.3, calleeZone: "America/New_York" };
@@ -2055,6 +2067,12 @@ function check(r: RunResult): string[] {
       return !!p && (!want.computer || (p.device ?? "local") === devOf(want.computer)) && (!want.repoPath || p.repoPath === want.repoPath) && (!want.clone || p.clone === want.clone);
     });
     if (!hit) fails.push(`no task opened at ${JSON.stringify(want)} (got ${JSON.stringify(r.opened.map((o) => o.place))})`);
+  }
+  if (e.matters) {
+    const st = r.sc.steps[0]!;
+    const texts = "users" in st ? st.users.map((u) => u.text) : [];
+    const titleOf = (id: string) => r.sc.seed?.flatMap((s) => ("task" in s && s.task.key === (r.keyOf.get(id) ?? id) ? [s.task.title] : []))[0] ?? r.opened.find((o) => o.taskId === id)?.title ?? id;
+    fails.push(...matterFaults(e.matters, texts, { tasks: [...r.opened.map((o) => ({ title: o.title, text: o.brief })), ...r.sent.map((x) => ({ title: titleOf(x.taskId), text: x.text }))], said: r.visible.filter((v) => v.kind !== "waiter" && !("users" in st && st.busy && v.to === Math.min(...r.visible.flatMap((x) => x.to ?? [])) && /km|kilomet|公里|1\.6/i.test(v.text))).map((v) => v.text) }));
   }
   if (e.effort && !r.opened.some((o) => o.effort === e.effort)) fails.push(`no task at effort ${e.effort} (got ${r.opened.map((o) => o.effort ?? "default").join(", ") || "none"})`);
   // D372: the kind of work, as the partner said it or as Ducter reads it from needs and place.
@@ -2445,9 +2463,10 @@ async function main() {
   if (REJUDGE) return rejudge(existsSync(REJUDGE) ? resolve(REJUDGE) : resolve(import.meta.dir, "results", REJUDGE));
   let list = RULES ? RULES_SETS.flatMap((x) => rulesSets[x] ?? []) : scenarios;
   const more: Scenario[] = MORE ? (await import(resolve(MORE))).checks : [];
-  if (ONLY) list = [...scenarios, ...allRulesScenarios, ...palePack, ...openings, ...more].filter((s, i, all) => ONLY.includes(s.id) && all.indexOf(s) === i);
+  if (ONLY) list = [...scenarios, ...allRulesScenarios, ...palePack, ...openings, ...matters, ...more].filter((s, i, all) => ONLY.includes(s.id) && all.indexOf(s) === i);
   else if (PALE) list = palePack;
   else if (OPENINGS) list = openings;
+  else if (MATTERS) list = matters;
   else if (PUZZLES) list = list.filter((s) => s.category === "puzzle");
   else if (flag("floor")) list = list.filter((s) => s.floor);
   const dir = resolve(import.meta.dir, "results");
@@ -2482,7 +2501,7 @@ async function main() {
       mkdirSync(dump, { recursive: true });
       writeFileSync(join(dump, `${sc.id}-${attempts.get(sc.id)!.length}.txt`), `${pass ? "PASS" : "FAIL"} ${why({ r, det, j, pass })}\n\n${r.transcript}\n`);
       // D1250: the same run as data: what was opened, sent, asked and said.
-      writeFileSync(join(dump, `${sc.id}-${attempts.get(sc.id)!.length}.json`), JSON.stringify({ id: sc.id, opened: r.opened, sent: r.sent, visible: r.visible, unsaid: r.unsaid, tools: r.tools.map((t) => ({ name: t.name, input: t.input, step: t.step })) }));
+      writeFileSync(join(dump, `${sc.id}-${attempts.get(sc.id)!.length}.json`), JSON.stringify({ id: sc.id, opened: r.opened, sent: r.sent, visible: r.visible, unsaid: r.unsaid, several: r.several, tools: r.tools.map((t) => ({ name: t.name, input: t.input, step: t.step, out: typeof t.out === "string" ? t.out.slice(0, 400) : t.out })) }));
     }
     console.log(`${pass ? "PASS" : "FAIL"} ${sc.id.padEnd(22)} ${(r.ms / 1000).toFixed(0).padStart(3)}s  ${[...det, ...(j && !j.pass ? [`judge: ${j.reason}`] : [])].join("; ")}`);
   };
@@ -2572,12 +2591,12 @@ async function main() {
   ];
   mkdirSync(dir, { recursive: true });
   // A few scenarios never take the place of a full run's file.
-  const file = join(dir, `${date}-${HARNESS === "claude-code" ? "" : `${HARNESS}-`}${MODEL.replace(/[^A-Za-z0-9.-]+/g, "_")}${LABEL ? `-${LABEL}` : ONLY || PALE || OPENINGS ? "-some" : ""}.md`);
+  const file = join(dir, `${date}-${HARNESS === "claude-code" ? "" : `${HARNESS}-`}${MODEL.replace(/[^A-Za-z0-9.-]+/g, "_")}${LABEL ? `-${LABEL}` : ONLY || PALE || OPENINGS || MATTERS ? "-some" : ""}.md`);
   // Scrubbed: the home folder and scratch folders never reach a committed results file.
   writeFileSync(file, md.join("\n").split(HOME).join("~").replace(/\/(private\/)?(var\/folders|tmp)\/[^\s"'`)]+/g, "<scratch>"));
   // D175 (4): a full run records what it judged (the persona and the partner's tools, hashed), so
   // tool-budget.test.ts can tell when either changed after it.
-  if (!ONLY && !PUZZLES && !RULES && !PALE && !OPENINGS) {
+  if (!ONLY && !PUZZLES && !RULES && !PALE && !OPENINGS && !MATTERS) {
     const fp = await partnerFingerprint();
     writeFileSync(join(dir, "LATEST.json"), JSON.stringify({ file: file.slice(dir.length + 1), date, harness: HARNESS, model: MODEL, pass: `${passed}/${ids.length}`, ...(baseFile ? { against: basename(baseFile) } : {}), ...fp }, null, 2) + "\n");
   }

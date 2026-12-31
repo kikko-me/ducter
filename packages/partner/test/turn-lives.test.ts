@@ -67,8 +67,18 @@ async function life(seed: number): Promise<string[]> {
     if (r() >= sick) {
       for (const i of mine) i.woken = true;
       if (/^\[system\] You told the user .*\[\[later\]\]/m.test(input)) return s.say("OK"), s.end(), void answers.push(said().length + 1); // it needed no tool: the held line goes out
+      const again = /^\[system\] You wrote this in a turn that holds several[^]*?wasn't shown: "([^]*?)"\. They are/m.exec(input)?.[1];
+      if (again) {
+        // D1266: asked which of the turn's things that was about: said again by its letters, or not said.
+        const of = items.filter((i) => again.includes(i.name)).map((i) => ({ i, l: [...input.matchAll(/([A-Z]{1,2}): ([^;]*)/g)].find((m) => m[2]!.includes(i.name))?.[1] }));
+        s.say(r() < 0.8 && of.every((x) => x.l) ? of.map((x) => `[[${x.l}]] Answer to ${x.i.name}.`).join("\n") : "Said.");
+        return s.end(), void answers.push(said().length + 1);
+      }
       story.push(`answers ${mine.map((i) => i.name)}`);
-      const text = `Answer to ${mine.map((i) => i.name).join(" and ") || "that"}.`;
+      // D1266: several things in one turn are answered apart, each by its letter; now and then it forgets to.
+      const letterOf = (i: Item) => /^\[([A-Z]{1,2})\] /.exec(input.split("\n").find((l) => l.includes(i.name) && /^\[[A-Z]{1,2}\] /.test(l)) ?? "")?.[1];
+      const parts = mine.some(letterOf) && r() < 0.9 ? mine.map((i) => `[[${letterOf(i)}]] Answer to ${i.name}.`) : [`Answer to ${mine.map((i) => i.name).join(" and ") || "that"}.`];
+      const text = parts.join("\n\n");
       s.say(mine.length && r() < 0.15 ? `${text} I'll look further. [[later]]` : mine.length && r() < 0.1 ? `${text} Tap Go to keep it.` : text);
       s.end();
       answers.push(said().length + 1);

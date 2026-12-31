@@ -65,44 +65,44 @@ export function turnWords(triggers: readonly LogEvent[], decision: (id: string) 
   return { words, came };
 }
 
-/**
- * D1266: messages read in one turn may be about different work. The ones the lines handed to this task
- * were copied from are its own; when a line is in none of them, all go with it, as nothing says which.
- */
-export function messagesOf(triggers: readonly LogEvent[], lines: readonly string[], has: (line: string, text: string) => boolean): readonly LogEvent[] {
-  const msgs = triggers.filter((e) => e.kind === "user_msg" && e.origin === "user");
-  if (msgs.length < 2 || !lines.length) return triggers;
-  const from = new Set<LogEvent>();
-  for (const l of lines) {
-    const m = msgs.filter((e) => has(l, wordsOfMessage(e.body as Bodies["user_msg"]).text));
-    if (!m.length) return triggers;
-    for (const e of m) from.add(e);
-  }
-  return triggers.filter((e) => !msgs.includes(e) || from.has(e));
-}
-
 /** How far back a message the partner points at is looked for. */
 const LOOKBACK = 500;
 export const EARLIER_MAX = 6;
 
+export interface Earlier {
+  words: MarkedWords[];
+  /** Words no message of theirs has. */
+  missing: string[];
+  at?: number;
+  /** D1266: words that several of their messages have, with those messages, newest first: the partner says which. */
+  several: { named: string; fits: { seq: number; at: string; text: string }[] }[];
+}
+
 /**
- * The earlier messages this work rests on, each named by some words copied from it: found in the
- * conversation and given whole, oldest first. `missing`: words no message of theirs has.
+ * The earlier messages this work rests on, each named by the words it begins with (or by `seq:`, when it was
+ * asked which): found in the conversation and given whole, oldest first. One that several fit is given as none.
  */
-export function namedEarlier(log: Pick<LogStore, "read" | "head">, stream: string, named: unknown, skip: ReadonlySet<number>): { words: MarkedWords[]; missing: string[]; at?: number } {
+export function namedEarlier(log: Pick<LogStore, "read" | "head">, stream: string, named: unknown, skip: ReadonlySet<number>): Earlier {
   const asked = (Array.isArray(named) ? named : typeof named === "string" ? [named] : []).filter((x): x is string => typeof x === "string" && !!flat(x)).slice(0, EARLIER_MAX);
-  if (!asked.length) return { words: [], missing: [] };
-  const msgs = log.read({ stream, beforeSeq: log.head() + 1, kinds: ["user_msg"], limit: LOOKBACK }).filter((e) => e.origin === "user");
+  if (!asked.length) return { words: [], missing: [], several: [] };
+  const msgs = log.read({ stream, beforeSeq: log.head() + 1, kinds: ["user_msg"], limit: LOOKBACK }).filter((e) => e.origin === "user").map((e) => ({ seq: e.seq, at: e.ts, text: wordsOfMessage(e.body as Bodies["user_msg"]).text }));
   const found = new Map<number, MarkedWords>();
   const missing: string[] = [];
+  const several: Earlier["several"] = [];
   for (const q of asked) {
     // The model may end a start it copied with dots.
     const want = flat(q.replace(/(\.{3}|…)+\s*$/, "").replace(/^["“「]+|["”」]+$/g, ""));
-    const e = want ? msgs.findLast((x) => flat(wordsOfMessage(x.body as Bodies["user_msg"]).text).includes(want)) : undefined;
-    if (!e) missing.push(q);
-    else if (!skip.has(e.seq)) found.set(e.seq, { text: wordsOfMessage(e.body as Bodies["user_msg"]).text, at: e.ts, earlier: true });
+    const by = /^seq:\s*(\d+)$/.exec(want)?.[1];
+    const has = by ? msgs.filter((m) => m.seq === Number(by)) : want ? msgs.filter((m) => flat(m.text).includes(want)) : [];
+    // The same words said twice are the same words: the newest, or the one that goes anyway.
+    const apart = new Map<string, (typeof msgs)[number]>();
+    for (const m of has) if (!apart.has(flat(m.text)) || !skip.has(apart.get(flat(m.text))!.seq)) apart.set(flat(m.text), m);
+    const fits = [...apart.values()].filter((m) => !skip.has(m.seq)).sort((a, b) => a.seq - b.seq);
+    if (!has.length) missing.push(q);
+    else if (apart.size > 1 && fits.length) several.push({ named: q, fits: fits.slice(-5).reverse() });
+    else for (const m of fits) found.set(m.seq, { text: m.text, at: m.at, earlier: true });
   }
-  return { words: [...found].sort((a, b) => a[0] - b[0]).map((x) => x[1]), missing, ...(found.size ? { at: Math.max(...found.keys()) } : {}) };
+  return { words: [...found].sort((a, b) => a[0] - b[0]).map((x) => x[1]), missing, several, ...(found.size ? { at: Math.max(...found.keys()) } : {}) };
 }
 
 /**
