@@ -1024,7 +1024,7 @@ Every outgoing op (D106), logged before the CLI call:
     unknown / sending left by a crash ─next check (and 30 s after)→ bridge outbox → inspect → resume (same op)
          → sent | failed | never arrived (whole outbox read, ≥ 2 min after the try) → waiting
          | still unknown after 3 looks Mem answered → unconfirmed (say once; never resent)
-    waiting (D1265: written, not delivered yet) ─Mem answers, its turn per recipient→ sending (same op, same request id)
+    waiting (D1265: written, not delivered yet) ─Mem answers, its turn in its thread→ sending (same op, same request id)
          older than a day → the partner looks first (`letter_old`): same words go, changed ones replace it, else let go
 ```
 
@@ -1108,7 +1108,7 @@ Clients don't render the quiet lines yet. Unknown kinds are skipped.
   - *Outgoing (D106):* every op is in the Log before its CLI call, once per state. An unknown outcome is recovered
     with `bridge outbox` → `inspect` → `resume` on the same operation, never a second send or reply. Only one Mem's whole
     outbox shows never arrived, and one Mem said it didn't admit, is tried again, as the same operation with the request id the
-    Log kept for it (D1265); later letters to that agent wait behind it. The same
+    Log kept for it (D1265); later letters in its thread wait behind it, until it is settled or said as unknown. The same
     reply text to the same message goes once.
 - **What never crosses:**
   - the Log wholesale, transcripts, diffs, Working Memory, other tasks' content;

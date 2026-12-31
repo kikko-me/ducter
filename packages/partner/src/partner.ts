@@ -7375,8 +7375,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   /**
    * One outgoing message (D106): logged as "sending" before the CLI runs, then "sent", "failed"
-   * (refused: definitely not sent), "waiting" (Mem said it didn't take it, or an earlier letter to
-   * the same agent isn't settled: sent by itself later, D1265) or "unknown" (no answer: looked up).
+   * (refused: definitely not sent), "waiting" (Mem said it didn't take it, or an earlier letter in
+   * its thread isn't settled: sent by itself later, D1265) or "unknown" (no answer: looked up).
    */
   /** What an op is, for the one line the user hears if it can't go out. */
   function outKind(o: OutOp): OutKind {
@@ -7404,7 +7404,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     let landed = () => {};
     inFlight.set(op.opId, new Promise<void>((r) => (landed = r)));
     try {
-      // D1265: in order for each agent. Behind one still on its way, it is written down and waits its turn.
+      // D1265: in order inside a thread. Behind one still on its way, it is written down and waits its turn.
       if (!op.ack && earlier(op).length) {
         logOut(op, "waiting", { still: true });
         for (let on = earlier(op); on.length; on = earlier(op)) {
@@ -7443,15 +7443,30 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       landed();
     }
   }
-  /** D1265: one letter goes after another to the same agent, from the same address. */
-  const laneOf = (b: Pick<Bodies["bridge_msg"], "helper" | "agent" | "to" | "contact">) => `${b.helper ?? ""}|${b.agent || b.to || b.contact || ""}`;
+  /** D1265: one letter goes after another inside one thread, never across: answers under one message of
+   * theirs (or under theirs to ours) are one, and new messages to an agent, about one task or none, are one. */
+  function laneOf(b: LaneBase, ops: Map<string, OutOp>): string {
+    const seen = new Set<string>();
+    for (let at = b; ; ) {
+      const id = at.inReplyTo;
+      if (!id) return `${at.helper ?? ""}|${at.agent || at.to || at.contact || ""}|${at.taskId ?? ""}`;
+      if (seen.has(id)) return id;
+      seen.add(id);
+      const theirs = bridgeIn(id)?.inReplyTo;
+      const ours = theirs ? [...ops.values()].find((o) => o.last.messageId === theirs)?.last : undefined;
+      if (!ours) return id;
+      at = ours;
+    }
+  }
+  type LaneBase = Pick<Bodies["bridge_msg"], "helper" | "agent" | "to" | "contact" | "inReplyTo" | "taskId">;
   const inHand = (b: Pick<Bodies["bridge_msg"], "inReplyTo">) => !b.inReplyTo?.startsWith(BOUND_MSG) && !b.inReplyTo?.startsWith(LOCAL_MSG); // Mem's to carry
   const UNSETTLED: OutState[] = ["waiting", "sending", "unknown"];
-  /** The letters to the same agent that were written before this one and haven't settled. */
+  /** The letters in the same thread that were written before this one and haven't settled. */
   function earlier(op: OutBase & { opId: string }): OutOp[] {
     const ops = foldOut(loggedBridge());
     const mine = ops.get(op.opId)?.queued ?? Infinity;
-    return [...ops.values()].filter((o) => o.opId !== op.opId && UNSETTLED.includes(o.state) && !o.last.ack && inHand(o.last) && laneOf(o.last) === laneOf(op) && (o.queued ?? Infinity) < mine);
+    const lane = laneOf(op, ops);
+    return [...ops.values()].filter((o) => o.opId !== op.opId && UNSETTLED.includes(o.state) && !o.last.ack && inHand(o.last) && (o.queued ?? Infinity) < mine && laneOf(o.last, ops) === lane);
   }
   /** What the person themself has going: their message behind a Go, or a task's. The rest is Ducter's own to keep. */
   const theirLetter = (b: Pick<Bodies["bridge_msg"], "decisionId" | "by">) => !!b.decisionId || b.by === "task";
@@ -7525,9 +7540,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * What hasn't settled, on the Log's word alone, so a restart changes nothing (D106, J-Q6, D1265).
    * Unknown: the original is looked up by its own id, or found in Mem's outbox, and resumed there;
    * only Mem's whole outbox without it means it never arrived, and then it waits to go like any other.
-   * Waiting: sent once Mem answers, one at a time for each agent, in the order they were written.
+   * Waiting: sent once Mem answers, one at a time in each thread, in the order they were written.
    */
   let recovering: Promise<void> | null = null;
+  let lastRound = Infinity; // when the round before this one ran
   let dryRounds = 0; // rounds in a row that left something unsettled
   let gosRead = false; // whether a Go a restart cut off was looked for
   function recoverOutbox(): Promise<void> {
@@ -7547,8 +7563,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       // D856: a post into a bound channel's thread is never Mem's to recover (nor sent twice).
       const loose = () => folded().filter((o) => UNSETTLED.includes(o.state) && !inFlight.has(o.opId) && inHand(o.last));
       const ops = loose();
+      // Mail read since the last round: Mem answers, so an outbox that doesn't is a look that can't tell,
+      // not an outage. Without this one unreadable outbox would hold a thread for good.
+      const mailCame = inboxReadAt >= lastRound;
+      lastRound = now();
       const boxes = new Map<BridgeClient, { ok: boolean; ops: BridgeOp[]; complete: boolean }>();
-      /** Mem's outbox at one address, read once a round. It not answering is Mem not answering. */
+      /** Mem's outbox at one address, read once a round. */
       const boxOf = async (c: BridgeClient) => {
         let b = boxes.get(c);
         if (!b) {
@@ -7565,7 +7585,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         const c = clientFor(o.last.helper); // D494: a helper's letter is looked up at the helper's own address
         if (!c) continue;
         const box = await boxOf(c);
-        if (!box.ok) continue; // D1265: Mem isn't answering: nothing learned, and no try used up
+        if (!box.ok && !mailCame) continue; // D1265: Mem isn't answering: nothing learned, and no try used up
         const base = { ...o.last, opId: o.opId };
         const text = sentBody(o.last).trim();
         const listed = box.ops.find((x) => x.operation === (o.last.operation ?? o.last.request));
@@ -7643,9 +7663,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (o.last.by === "task") taskOpSettled(o.last, "unconfirmed"); // D448
         }
       }
-      // D1265: what waits goes now, each agent's in the order written; one that doesn't go holds those behind it.
+      // D1265: what waits goes now, each thread's in the order written; one that doesn't go holds those behind it.
       const lanes = new Map<string, string[]>();
-      for (const o of loose().filter((x) => x.state === "waiting").sort((a, b) => a.queued! - b.queued!)) lanes.set(laneOf(o.last), [...(lanes.get(laneOf(o.last)) ?? []), o.opId]);
+      const all = foldOut(loggedBridge());
+      for (const o of loose().filter((x) => x.state === "waiting").sort((a, b) => a.queued! - b.queued!)) {
+        const lane = laneOf(o.last, all);
+        lanes.set(lane, [...(lanes.get(lane) ?? []), o.opId]);
+      }
       for (const ids of lanes.values())
         for (const id of ids) {
           if (closed || core.frozen?.()) return;
@@ -7656,13 +7680,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           if (aged(o)) {
             // Over a day old: it may no longer hold, so the partner reads it again first.
             if (o.last.look && now() - Date.parse(o.last.look) < LOOK_AGAIN_MS) break;
-            if (c && !(await boxOf(c)).ok) break;
+            if (c && !mailCame && !(await boxOf(c)).ok) break;
             const e = core.log.append({ stream: "channel", origin: "system", kind: "letter_old", body: { opId: id, to: whoForModel({ ...o.last, label: o.last.to }), since: new Date(waitedSince(o)).toISOString(), text: o.last.text, ...(o.last.inReplyTo ? { inReplyTo: o.last.inReplyTo } : { contact: o.last.contact! }), ...(o.last.taskId ? { taskId: o.last.taskId } : {}) } });
             logOut({ ...base, look: new Date(now()).toISOString() }, "waiting", { still: true });
             api.onTrigger(e as LogEvent);
             break;
           }
-          if (!c || !(await boxOf(c)).ok) break;
+          if (!c || (!mailCame && !(await boxOf(c)).ok)) break;
           let landed = () => {};
           inFlight.set(id, new Promise<void>((r) => (landed = r)));
           let st: OutState;
