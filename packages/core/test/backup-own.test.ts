@@ -7,7 +7,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { bringBack, lookBack } from "../src/backup-back.ts";
-import { confirmLock, copyTables, type EngineOpts, handOver, newLock, readConfig, readStatus, runBackup, setUpBackup } from "../src/backup-home.ts";
+import { confirmLock, copyTables, type EngineOpts, handOver, newLock, readConfig, readNext, readStatus, runBackup, setUpBackup, writeConfig } from "../src/backup-home.ts";
+import { anewWriter } from "../src/backup-writer.ts";
 import { readLeft, writeLeft } from "../src/left-out.ts";
 import { openLog } from "../src/log.ts";
 import { readBundle, writeBundle } from "../src/move-bundle.ts";
@@ -400,6 +401,7 @@ for (const [how, shows, cut] of [["elsewhere", 5], ["elsewhere", 12], ["elsewher
     expect(now).toEqual(expect.arrayContaining(had));
   }, 60_000);
 
+const missing = async (where: string, words: string, had: number[]) => { const now = await whole(where, words); return had.filter((x) => !now.includes(x)); };
 /** The same, and the first night after it may go to another place. */
 for (const by of ["straight", "by another place"] as const)
   test(`an older copy put back goes on ${by}; the first place's drive shows the newer backups after 30 days`, async () => {
@@ -433,6 +435,79 @@ for (const by of ["straight", "by another place"] as const)
     for (let day = S + 1 + shows; day < S + 7 + shows; day++) say(n, `on ${day}`), await night(n, day);
     const lost = await missing("a", words, had);
     expect(lost).toEqual([]);
+  }, 120_000);
+
+const itsOwn = (d: string, mark: string) => { const p = join(d, "backup-work", `wrote-${mark}`), all = new Set<string>(); if (existsSync(p)) for (const x of readFileSync(p, "utf8").split("\n")) x[0] === "+" ? all.add(x.slice(1)) : all.delete(x.slice(1)); return all; };
+const sums = (r: string) => Object.fromEntries(files(r).sort().map((f) => [f, Bun.hash(readFileSync(join(r, f))).toString(36)]));
+
+test("the first night of an older copy is cut at every request: it is still known as one, or has begun anew with nothing from before as its own", async () => {
+  const d = join(dir, "home"), n = join(dir, "again");
+  mkdirSync(d), say(d, "blue door", 30);
+  const words = await setUp(d, "a", 0);
+  put(d, "photo.jpg", 1);
+  for (let day = 1; day <= 3; day++) say(d, `day ${day}`, 5), await night(d, day);
+  cpSync(d, n, { recursive: true, preserveTimestamps: true });
+  const at = root(d), mark = readConfig(d)!.on!.mark, who = readConfig(d)!.writer, early = files(at);
+  cpSync(at, join(dir, "early"), { recursive: true, preserveTimestamps: true });
+  let half = 0;
+  for (let k = 0; ; k++) {
+    // k = 0: killed inside the note itself, with the mark beside written and the settings not.
+    const x = join(dir, `try${k}`);
+    cpSync(n, x, { recursive: true, preserveTimestamps: true });
+    rmSync(at, { recursive: true }), cpSync(join(dir, "early"), at, { recursive: true, preserveTimestamps: true });
+    if (!k) writeFileSync(`${x}.backups.json`, JSON.stringify({ night: "0123456789ab" }));
+    let i = 0;
+    const r = k ? await runBackup(x, opts({ now: () => T0 + 7 * DAY, step: () => { if (++i >= k) throw Object.assign(new Error("cut"), { code: "EIO" }); } })) : undefined;
+    if (k && i < k) break;
+    if (readConfig(x)!.writer !== who) half++;
+    for (let day = 8; day <= 9; day++) say(x, `on ${day}`), await night(x, day);
+    expect([k, readConfig(x)!.writer === who]).toEqual([k, false]);
+    const own = itsOwn(x, mark);
+    expect([k, early.filter((f) => own.has(f))]).toEqual([k, []]);
+    expect([k, await missing("a", words, [1, 2, 3])]).toEqual([k, []]);
+    rmSync(x, { recursive: true });
+  }
+  expect(half).toBeGreaterThan(0);
+}, 120_000);
+
+for (const early of [false, true])
+  test(`its twin goes on there: the copy writes nothing, and Start its own ${early ? "before any night" : "after two such nights"} leaves the twin's place alone`, async () => {
+    const d = join(dir, "home"), n = join(dir, "again");
+    mkdirSync(d), say(d, "blue door", 30);
+    const words = await setUp(d, "a", 0);
+    put(d, "photo.jpg", 1);
+    for (let day = 1; day <= 3; day++) say(d, `day ${day}`, 5), await night(d, day);
+    cpSync(d, n, { recursive: true, preserveTimestamps: true });
+    // The twin has another name since, as after any copy put back.
+    writeConfig(d, { ...anewWriter(readConfig(d)!, T0 + 3.5 * DAY), ran: readConfig(d)!.ran });
+    for (let day = 4; day <= 6; day++) say(d, `day ${day}`, 5), await night(d, day);
+    const was = sums(root(d)), who = readConfig(n)!.writer;
+    rmSync(join(n, "media", "photo.jpg"));
+    if (!early)
+      for (let day = 7; day <= 8; day++) {
+        say(n, "beside", 5);
+        expect(await runBackup(n, opts({ now: () => T0 + day * DAY }))).toMatchObject({ ok: false, why: "another" });
+        expect(sums(root(d))).toEqual(was);
+        expect(readConfig(n)!.writer).toBe(who);
+      }
+    const s = await setUpBackup(n, { folder: join(dir, "a") }, { ...opts({ now: () => T0 + 9 * DAY }), fresh: true });
+    if (!s.ok) throw new Error(s.why);
+    // As the door does once the person has written it down.
+    handOver(n), confirmLock(n), readNext(n);
+    expect(root(n)).not.toBe(root(d));
+    for (let day = 10; day <= 24; day++) say(n, `on ${day}`), await night(n, day);
+    expect(sums(root(d))).toEqual(was);
+    expect(await missing("a", words, [1, 2, 3, 4, 5, 6])).toEqual([]);
+    // Chosen once more, by the folder both are in: its own, never the twin's.
+    await setUp(n, "a", 25), await night(n, 25);
+    expect(root(n)).not.toBe(root(d));
+    expect(sums(root(d))).toEqual(was);
+    // And the twin goes on undisturbed.
+    say(d, "twin"), await night(d, 26);
+    const own = s.passphrase!;
+    expect((await look("a", own)).length).toBeGreaterThan(3);
+    const l = await lookBack(join(dir, "nobody"), { folder: join(dir, "a") }, words, opts());
+    expect(l.ok && l.backups.some((b) => b.at > new Date(T0 + 25.5 * DAY).toISOString())).toBe(true);
   }, 120_000);
 
 test("a home that is only itself goes on as itself: started again, its folder given another name, a night cut off, nothing to be written beside it", async () => {

@@ -77,7 +77,7 @@ func bkAt(now time.Time, h, m, days int) string {
 	return time.Date(now.Year(), now.Month(), now.Day()-days, h, m, 0, 0, time.Local).Format(time.RFC3339)
 }
 
-var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "in_drive", "clock_here", "too_many_keys", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"}
+var bkWhys = []string{"unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "damaged", "bad_place", "clock_here", "too_many_keys", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"}
 
 func bkAbout(why string) *protocol.BackupPlace {
 	switch why {

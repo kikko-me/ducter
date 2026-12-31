@@ -243,11 +243,7 @@ async function nowNext(dataDir: string): Promise<void> {
   for (const until = performance.now() + 30_000; !takeNext(dataDir) && performance.now() < until; ) await Bun.sleep(50);
 }
 
-/** Whether a cloud drive's folder can be chosen for backups. False: drives aren't offered, and a folder in one is refused in one sentence. */
-export const DRIVES = true;
 export interface EngineOpts {
-  /** For a test: instead of DRIVES. */
-  drives?: boolean;
   store?: BucketOpts;
   /** How long to wait for a file that is only in the cloud (a test's own). */
   folder?: { waitMs?: number };
@@ -1099,7 +1095,6 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
   try {
     const now = (o.now ?? Date.now)();
     const at = await spotsOf(dataDir, pick, o);
-    if (at.place.kind === "drive" && !(o.drives ?? DRIVES)) throw new PlaceError("in_drive");
     // The key first, on this disk: one that is there and not here opens nothing.
     readNext(dataDir);
     const was = readConfig(dataDir);

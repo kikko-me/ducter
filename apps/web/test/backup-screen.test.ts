@@ -12,7 +12,7 @@ const drive: BackupPlace = { kind: "drive", app: "google_drive", name: "Google D
 const disk: BackupPlace = { kind: "disk", name: "Backup Disk", at: "/Volumes/Backup Disk/Ducter Backup" };
 const folder: BackupPlace = { kind: "folder", name: "Backups", at: "/Users/ada/Backups" };
 const bucket: BackupPlace = { kind: "bucket", name: "ducter-backup", at: "https://example.r2.cloudflarestorage.com" };
-const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "in_drive", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"];
+const WHYS: BackupWhy[] = ["unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "full", "clock", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "region", "no_space", "not_up", "key_gone", "key_shut", "settings_shut", "failed"];
 const V = (backup: object, broke?: object) => ({ backup, ...(broke ? { broke } : {}) }) as BackupView;
 const now = Date.parse("2026-12-28T09:00:00");
 const last = { at: "2026-12-28T03:12:00", sent: 1 };

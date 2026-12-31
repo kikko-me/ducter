@@ -41,8 +41,6 @@ export type BackupWhy =
   | "damaged"
   /** What was typed isn't an address, a bucket's name or a folder. */
   | "bad_place"
-  /** The folder is a cloud drive's, while those aren't offered (`DRIVES`, backup-home.ts). */
-  | "in_drive"
   /** The key of these backups isn't on this computer any more: nobody can go on with them from here. `use` with `fresh` and no place starts again beside them. */
   | "key_gone"
   /** That key is there, and can't be read just now. */

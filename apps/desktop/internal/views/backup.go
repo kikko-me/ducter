@@ -781,7 +781,7 @@ func placeFieldOf(why, kind string) string {
 		}
 	case "folder":
 		switch why {
-		case "bad_place", "in_drive", "not_there", "not_allowed":
+		case "bad_place", "not_there", "not_allowed":
 			return "folder"
 		}
 	}

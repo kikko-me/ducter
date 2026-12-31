@@ -172,13 +172,6 @@ test("one that can't be taken out is said after some days", async () => {
   expect(flawsOf(readStatus(d), clock.now)).toBeUndefined();
 });
 
-test("with drives left out, a folder in one is refused and nothing changes; any other folder can be chosen", async () => {
-  const d = home("nd");
-  expect(await setUpBackup(d, drive(), { ...fast, drives: false })).toEqual({ ok: false, why: "in_drive" });
-  expect(readConfig(d)).toBeUndefined();
-  expect((await setUpBackup(d, disk("nd-disk"), { ...fast, drives: false })).ok).toBe(true);
-});
-
 test("in a drive's folder what was replaced stays for a week: its app sends each thing in its own time, and whoever comes back from half of it gets in", async () => {
   const [d, p] = [home("s"), drive()];
   const one = await shown(d, p);
