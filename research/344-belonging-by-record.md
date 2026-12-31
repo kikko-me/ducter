@@ -132,6 +132,15 @@ the first, four times each. Main is 0.1.369's partner with only this eval copied
 - Earlier turns of this branch, before the look, had a promise with nothing begun in about 6 of 165 on Haiku, 0 of 119 on Opus. None
   in the 44 here is too few to say it is gone.
 
+
+## The whole partner eval on the final commit
+
+VERIFIED (2026-12-31, Haiku, `2026-12-31-haiku-own-context.md`): 395 of 465, against 385 of 455 before; `matters` 5 of 5. Eleven
+scenarios went from failing to passing every time, five the other way (0 of 3 each): a long answer said aloud, "what do you know
+about me", a sign-up, a task that stopped partway, "back after lunch". None is about whose task something is. Run five times each
+on this branch and on a tree without this change, they passed 13 of 25 on both, so they are coin tosses the first run had won, not
+an effect of this change.
+
 ## Implications for Ducter
 
 - Record what started a thing when it starts; one reader; "no record" is an answer and shows nothing.
