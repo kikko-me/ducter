@@ -164,6 +164,7 @@ func (a *App) turn(c *ui.Context, task *store.Task, tu *Turn, queued, live bool)
 			if !briefIsTitle(task, p) {
 				a.promptCard(c, task, p, label)
 			}
+			a.placedLine(c, task)
 			a.recalledLine(c, task)
 		case "partner":
 			// D677: what Ducter told it, one line in the person's words; what it read opens under it.
@@ -344,6 +345,39 @@ func (a *App) promptCard(c *ui.Context, task *store.Task, b *Block, label string
 					}
 				}
 			})
+		}
+	})
+}
+
+// placedLine is the folder Ducter took from their words, under those words, with
+// one tap to another while the task is open; before that, that it is being
+// looked for (D1266). Nothing for a folder they picked, or for none.
+func (a *App) placedLine(c *ui.Context, task *store.Task) {
+	t := a.T
+	card := task.Card
+	if card == nil || !(card.Placing || card.PlaceBy == "words") {
+		return
+	}
+	switch card.Attention {
+	case protocol.Queued, protocol.Working, protocol.NeedsYou, protocol.Blocked:
+	default:
+		return
+	}
+	ui.Row(c.Key("placed:"+task.ID)).FillWidth().Gap(t.S2).Padding(0, t.S4).MinHeight(28).Wrap().AlignItems(ui.Center).Children(func() {
+		if card.PlaceBy != "words" {
+			if card.Attention == protocol.Queued {
+				ui.Spinner(c).Size(12, 12)
+				uiText(c, a.L.T("task.placing")).FontSize(t.SM).TextColor(t.InkMuted)
+			}
+			return
+		}
+		name := card.Project
+		if name == "" {
+			name = lastPath(placePath(card.Place))
+		}
+		uiText(c, a.L.T("task.placed", name)).FontSize(t.SM).TextColor(t.InkMuted).Shrink(1).MinWidth(0)
+		if a.quietLink(c, "placed-change:"+task.ID, a.L.T("task.placed.change"), spoken(a.L, a.L.T("task.placed.change"), a.L.T("cant.pick.title"))) {
+			a.openFolderFor(task.ID, card.Place.Device)
 		}
 	})
 }

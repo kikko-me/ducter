@@ -286,6 +286,26 @@ function PromptCard({ task, b, label }: { task: Task; b: Block & { text: string;
 }
 
 /**
+ * D1266: the folder Ducter took from their words, under those words, with one tap to another while the task is
+ * open; and before that, that it is being looked for. Nothing for a folder they picked themselves, or for none.
+ */
+function PlacedLine({ task }: { task: Task }) {
+  const c = task.card;
+  if (!c || !["queued", "working", "needs_you", "blocked"].includes(c.attention)) return null;
+  if (c.placing && c.attention === "queued") return <div class="placed"><span class="spin sm" aria-hidden="true" />{t("task.placing")}</div>;
+  if (!c.placeBy) return null;
+  const p = placeOf(task);
+  const name = c.project || (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "").replace(/\/+$/, "").split("/").pop();
+  if (!name) return null;
+  return (
+    <div class="placed">
+      <span>{t("task.placed", name)}</span>
+      <Btn kind="text" size="sm" label={t("task.placed.change")} about={t("cant.pick.title")} onClick={() => A.openFolderFor(task.id, p.kind === "repo" || p.kind === "folder" ? p.device : undefined)} />
+    </div>
+  );
+}
+
+/**
  * D617 (D590's leftover): what memory brought into this task's first turn, under the brief:
  * one muted line that unfolds into the memories' titles (each opens Settings › Memory on it) and
  * 修正这条记忆 / Correct this memory. D895 (#529): that fixes the memory in place, as the 想起了
@@ -1368,6 +1388,7 @@ class TurnView extends Component<{ task: Task; turn: Turn; queued: boolean; live
         {(p?.k === "wake" || p?.k === "told") && <RelayLine line={waits ? t("relay.waits", A.nameOf(task.card?.persona)) : promptLine(p, A.nameOf(task.card?.persona))} at={seqClock(task, p.seq)} raw={p.text || undefined} persona={task.card?.persona} figure={p.k === "told"} />}
         {/* D1154: a brief that is only the title says nothing the head or the tab over it hasn't. */}
         {p?.k === "brief" && (!sameWords(p.text, title(task)) || !!p.note || !!p.media?.length) && <PromptCard task={task} b={p} label={p.by === "you" ? t("task.asked.you") : p.by === "agent" ? t("agent.asked", harnessName(harnessOf(task))) : t("task.asked", A.nameOf(task.card?.persona))} />}
+        {p?.k === "brief" && <PlacedLine task={task} />}
         {p?.k === "brief" && <RecalledLine task={task} />}
         {p?.k === "partner" && <PartnerRelay task={task} b={p} at={seqClock(task, p.seq)} />}
         {p?.k === "you" && <YouBubble task={task} b={p} />}
@@ -1398,7 +1419,7 @@ export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[
   // already drew the brief before the runner logged it).
   const recalled = task.recalled?.map((n) => n.id ?? n.title).join("|") ?? "";
   const view = (tu: Turn, last: boolean, seq?: number) => (
-    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
+    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${task.card?.placing ? "placing" : (task.card?.placeBy ?? "")}:${task.card?.attention === "done"}:${task.card?.project ?? ""}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
   );
   const items: JSX.Element[] = own ? [] : turns.map((tu, i, shown) => view(tu, i === shown.length - 1));
   // D207: a receipt only when it says something: sending, it waits its turn, or it failed.

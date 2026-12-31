@@ -11,7 +11,7 @@ import { ducterFolder, writeChosenFolder } from "@ducter/protocol/src/ducter-fol
 import { moveDucterFolder, underFolder, type FolderMoveResult } from "@ducter/protocol/src/folder-move.ts";
 import { cutAtWord, detect, fill, sameComputer, words as wordsIn } from "@ducter/protocol";
 import { expandHome, projectKeyOf, projectShortName, type FolderInfo, type GitRun, realGit, repoBranches, repoRemote, repoTop } from "@ducter/protocol/src/folder-info.ts";
-import type { LogStore, Runner, SettingsApi, TaskRegistry } from "@ducter/protocol/src/internal.ts";
+import type { LogStore, PlaceFound, Runner, SettingsApi, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import { BODY_NOTE_PREFIX, type Loadout } from "./loadout.ts";
 import type { Projects } from "./projects.ts";
 import type { Routines } from "./routines.ts";
@@ -23,6 +23,7 @@ import type { NewFolderResult } from "@ducter/protocol/src/new-folder.ts";
 import type { GitLogin, GitLoginState } from "@ducter/protocol/src/git-login.ts";
 import type { GhInstaller } from "./gh-install.ts";
 import { actingPersona } from "./acting.ts";
+import type { PlaceRead } from "./place-read.ts";
 
 // D197: the git reads are shared with a worker's folderInfo op (protocol/src/folder-info.ts).
 export { realGit, repoBranches, repoTop, type GitRun };
@@ -191,6 +192,10 @@ export interface NewTaskDeps {
   gitLoginHome?: GitLogin;
   /** D345: puts gh on the home when it isn't there (the person's 装上 gh). */
   ghInstaller?: GhInstaller;
+  /** D1266: which folder their words are about (place-read.ts); absent: nobody reads, and there is none. */
+  readPlace?: PlaceRead;
+  /** D1266: whether the person's own words opened a task: a folder only Ducter's own work used is listed after theirs. */
+  theirs?: (taskId: string) => boolean;
 }
 
 /** D204, D1127: how long the home waits for a clone on a worker without word from it (an older one says nothing and stops by itself at 10 minutes). */
@@ -386,6 +391,8 @@ export interface NewTaskInput {
   /** D1221: they typed these words themselves: not a to-do's title, a step's text, or a program's through the CLI. */
   typed?: true;
   place?: Place;
+  /** D1266: they picked no folder: it comes from their words, on this computer only when one is named. */
+  find?: true | { device: string };
   harness?: import("@ducter/protocol").TaskAgentId;
   model?: string;
   /** D202: one of the model's own effort levels (checked where the task runs; dropped with a line if it isn't). */
@@ -530,6 +537,60 @@ async function projectOfPlace(d: NewTaskDeps, place: Place): Promise<{ key: stri
   return { key: projectKeyOf(remote, dev, place.repoPath), name: remote ? projectShortName(remote) : basename(place.repoPath.replace(/\/+$/, "")) };
 }
 
+/** D1266: a folder read while they typed is there within this; past it the task starts first. */
+const PLACE_KNOWN_MS = 100;
+const deviceOf = (p: Place) => (p.kind === "repo" || p.kind === "folder" ? p.device || "local" : undefined);
+const pathOf = (p: Place) => (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "");
+
+/**
+ * D1266: the folder the person's words are about, as the card offers it; undefined: none, or it can't be told.
+ * Copies of one repository are one folder to the reader; which copy is where they last worked themselves, or
+ * the one on the computer they picked. Never slower than the read's own limit, never an error.
+ */
+export function placeOfWords(d: NewTaskDeps, words: string, device?: string): Promise<PlaceChoice | undefined> {
+  if (!d.readPlace || !words.trim()) return Promise.resolve(undefined);
+  // The same words are read once: while they type, and again when they press Start.
+  let kept = wordsRead.get(d);
+  if (!kept) wordsRead.set(d, (kept = new Map()));
+  const key = JSON.stringify([words.trim(), device ?? ""]);
+  const had = kept.get(key);
+  if (had && Date.now() - had.at < 5 * 60_000) return had.read;
+  const read = readWords(d, d.readPlace, words, device).catch(() => undefined);
+  kept.delete(key);
+  kept.set(key, { at: Date.now(), read });
+  if (kept.size > 50) kept.delete(kept.keys().next().value!);
+  return read;
+}
+const wordsRead = new WeakMap<NewTaskDeps, Map<string, { at: number; read: Promise<PlaceChoice | undefined> }>>();
+async function readWords(d: NewTaskDeps, readPlace: PlaceRead, words: string, device?: string): Promise<PlaceChoice | undefined> {
+  const { places } = await listPlaces(d, undefined, 30);
+  const on = device === undefined ? places : places.filter((p) => sameDevice(d, deviceOf(p.place), device));
+  const byRepo = new Map<string, PlaceChoice[]>();
+  for (const p of on) {
+    if (p.place.kind === "none") continue;
+    const k = p.remote ?? `${deviceOf(p.place)} ${pathOf(p.place)}`;
+    byRepo.set(k, [...(byRepo.get(k) ?? []), p]);
+  }
+  const groups = [...byRepo.values()];
+  const folders = groups.map(([first, ...rest]) => {
+    const also = [...new Set(rest.map((p) => p.name))].filter((n) => n !== first!.name);
+    return { name: first!.name, path: pathOf(first!.place), place: first!.place, ...(also.length ? { also } : {}) };
+  });
+  const r = await readPlace(words, folders);
+  return r && groups.map((g) => g[0]!).find((p) => p.place === r.place || JSON.stringify(p.place) === JSON.stringify(r.place));
+}
+const sameDevice = (d: NewTaskDeps, a: string | undefined, b: string): boolean => {
+  const id = (x: string | undefined) => (isLocal(x) || (d.computers && sameComputer(x!, d.computers.homeName())) ? "local" : (d.computers?.workers?.().find((w) => w.id === x || w.name === x)?.id ?? x!));
+  return id(a) === id(b);
+};
+
+/** D1266: a chosen folder with its project, as a task's opening records it. */
+export async function placedAt(d: NewTaskDeps, place: Place): Promise<PlaceFound> {
+  const pid = await projectOfPlace(d, place).catch(() => undefined);
+  const project = d.projects?.of(place)?.name ?? pid?.name ?? basename(pathOf(place));
+  return { place, ...(project ? { project } : {}), ...(pid ? { projectKey: pid.key, projectName: pid.name } : {}) };
+}
+
 /** Opens a task with the user's own words. The one path the card and `ducter task` share. */
 export async function openYourTask(d: NewTaskDeps, input: NewTaskInput): Promise<NewTaskResult> {
   const git = d.git ?? realGit;
@@ -546,6 +607,19 @@ export async function openYourTask(d: NewTaskDeps, input: NewTaskInput): Promise
   if (!runner) return { ok: false, reason: "failed", message: languageOf(words, d.settings).startsWith("zh") ? "现在开不了任务。" : "Tasks can't run right now." };
   let place: Place = input.place ?? { kind: "none" };
   let project = "";
+  // D1266: they picked none: their words decide. Read already while they typed: it is known now. Else the task
+  // starts and the folder follows; one for later has time, so it waits for the answer here.
+  let placing: Promise<PlaceFound | undefined> | undefined;
+  let placeBy: "words" | undefined;
+  if (input.find && input.place) placeBy = "words"; // read while they typed, and shown on the sheet
+  else if (input.find && d.readPlace) {
+    const read = placeOfWords(d, words, typeof input.find === "object" ? input.find.device : undefined).catch(() => undefined);
+    const SOON = Symbol();
+    const now = triggerOf(input.when) ? await read : await Promise.race([read, new Promise<typeof SOON>((r) => setTimeout(() => r(SOON), PLACE_KNOWN_MS))]);
+    if (now === SOON) placing = read.then((p) => (p ? placedAt(d, p.place) : undefined));
+    else if (now) (place = now.place), (placeBy = "words");
+  }
+  if (typeof input.find === "object" && place.kind === "none") place = { kind: "none", device: input.find.device };
   if (place.kind === "repo" && place.clone) {
     // D1142: that computer is asked first: it may have a copy the card didn't list, or no way to read it.
     const W = wordsIn(CLONE_WORDS, languageOf(words, d.settings));
@@ -629,6 +703,8 @@ export async function openYourTask(d: NewTaskDeps, input: NewTaskInput): Promise
       ...(input.from && input.brief && input.fromStep ? { fromStep: input.fromStep, ...(input.fromCommit ? { fromCommit: input.fromCommit } : {}) } : {}),
       ...(input.todo ? { todo: input.todo } : {}),
       ...(input.needs ? { needs: input.needs } : {}),
+      ...(placing ? { placing } : {}),
+      ...(placeBy ? { placeBy } : {}),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -685,22 +761,42 @@ export async function workerFolder(c: NewTaskComputers | undefined, device: stri
  * particular place is always last. Who could do it: the candidates at `place` (or this machine).
  */
 export async function newTaskOptions(d: NewTaskDeps, at?: Place, limit = 12): Promise<{ places: PlaceChoice[]; candidates: Candidate[]; models?: AgentModels[]; ducterFolders?: DucterFolderView[] }> {
+  // D202: who could do it (every agent on every computer) and their models, read alongside the branches.
+  const who = (async () => {
+    const candidates = d.loadout ? await d.loadout.candidatesFor({ title: "", place: at }, { every: true }).catch(() => [] as Candidate[]) : [];
+    const models = d.models ? await newTaskModels(d.models, candidates).catch(() => undefined) : undefined;
+    return { candidates, models };
+  })();
+  const { places, folders } = await listPlaces(d, at, limit);
+  // D202: who could do it, every agent on every computer (one on another computer than the
+  // folder's is offered there, with its own copy of the repo); and each one's models.
+  const { candidates, models } = await who;
+  return { places, candidates, ...(models?.length ? { models } : {}), ...(folders.length ? { ducterFolders: folders } : {}) };
+}
+
+/** The folders alone, with where each computer's Ducter folder is. */
+async function listPlaces(d: NewTaskDeps, at?: Place, limit = 12): Promise<{ places: PlaceChoice[]; folders: DucterFolderView[] }> {
   const git = d.git ?? realGit;
   const seen = new Map<string, PlaceChoice>();
   const key = (device: string, path: string) => `${device} ${resolve(expandHome(path))}`;
-  const cards = d.tasks.list().filter((c) => c.place.kind === "repo" || c.place.kind === "folder").sort((a, b) => b.openedAt.localeCompare(a.openedAt));
+  // D1266: where the person's own work went comes first. What Ducter's own rounds, checks and repairs used is
+  // still offered, after it: it says nothing about what they want next.
+  const theirs = new Map<string, boolean>();
+  const isTheirs = (id: string) => theirs.get(id) ?? (theirs.set(id, d.theirs?.(id) ?? true), theirs.get(id)!);
+  const cards = d.tasks.list().filter((c) => c.place.kind === "repo" || c.place.kind === "folder").sort((a, b) => Number(isTheirs(b.taskId)) - Number(isTheirs(a.taskId)) || b.openedAt.localeCompare(a.openedAt));
+  const own = new Set<PlaceChoice>();
   const nameOf = (p: Place, fallback: string) => d.projects?.of(p)?.name ?? fallback;
   for (const c of cards) {
     if (c.place.kind === "repo") {
       const p = c.place;
       const k = key(p.device || "local", p.repoPath);
       const place: Place = { kind: "repo", device: p.device || "local", repoPath: p.repoPath };
-      if (!seen.has(k)) seen.set(k, { place, name: nameOf(place, basename(p.repoPath)), usedAt: c.openedAt });
+      if (!seen.has(k)) seen.set(k, { place, name: nameOf(place, basename(p.repoPath)), usedAt: c.openedAt }), isTheirs(c.taskId) && own.add(seen.get(k)!);
     } else if (c.place.kind === "folder") {
       const p = c.place;
       const k = key(p.device || "local", p.path);
       const place: Place = { kind: "folder", device: p.device || "local", path: p.path };
-      if (!seen.has(k)) seen.set(k, { place, name: nameOf(place, basename(p.path)), usedAt: c.openedAt });
+      if (!seen.has(k)) seen.set(k, { place, name: nameOf(place, basename(p.path)), usedAt: c.openedAt }), isTheirs(c.taskId) && own.add(seen.get(k)!);
     }
   }
   // D186: the projects the user added, by when they were added or last used.
@@ -710,8 +806,9 @@ export async function newTaskOptions(d: NewTaskDeps, at?: Place, limit = 12): Pr
     const had = seen.get(k);
     if (had) {
       had.added = true;
-      if (!had.usedAt || pr.addedAt > had.usedAt) had.usedAt = pr.addedAt;
-    } else seen.set(k, { place: pr.place, name: pr.name, usedAt: pr.addedAt, added: true });
+      if (!had.usedAt || !own.has(had) || pr.addedAt > had.usedAt) had.usedAt = pr.addedAt;
+      own.add(had);
+    } else seen.set(k, { place: pr.place, name: pr.name, usedAt: pr.addedAt, added: true }), own.add(seen.get(k)!);
   }
   // A place on a computer this home no longer knows (a name that isn't the home's or a worker's,
   // 2026-11-11: "/Users/weyl" on "Siweis-MacBook-Pro") can't be started there: it isn't offered.
@@ -721,14 +818,8 @@ export async function newTaskOptions(d: NewTaskDeps, at?: Place, limit = 12): Pr
     const ws = d.computers.workers?.(); // away ones too: their places stay listed
     return ws ? ws.some((w) => w.id === dev || w.name === dev) : d.computers.nameOf(dev!) !== undefined;
   };
-  const used = [...seen.values()].filter(known).sort((a, b) => (b.usedAt ?? "").localeCompare(a.usedAt ?? ""));
+  const used = [...seen.values()].filter(known).sort((a, b) => Number(own.has(b)) - Number(own.has(a)) || (b.usedAt ?? "").localeCompare(a.usedAt ?? ""));
   const places = used.slice(0, limit);
-  // D202: who could do it (every agent on every computer) and their models, read alongside the branches.
-  const who = (async () => {
-    const candidates = d.loadout ? await d.loadout.candidatesFor({ title: "", place: at }, { every: true }).catch(() => [] as Candidate[]) : [];
-    const models = d.models ? await newTaskModels(d.models, candidates).catch(() => undefined) : undefined;
-    return { candidates, models };
-  })();
   // D203, D204: the projects in each computer's Ducter folder (the home's own, each worker's
   // report), after the ones used or added, most recently touched first; a worker away or slow adds none. Their branches
   // are read only for the one asked about (`at`): a card lists them, a pick reads them.
@@ -788,10 +879,7 @@ export async function newTaskOptions(d: NewTaskDeps, at?: Place, limit = 12): Pr
     // why only where the person must see it: the env can't be changed here, a chosen path is theirs.
     if (f?.path || f?.old) folders.push({ device: dev, ...(f.path ? { path: f.path } : {}), ...(f.why === "env" || f.why === "chosen" ? { why: f.why } : {}), ...(f.old ? { old: true as const } : {}) });
   }
-  // D202: who could do it, every agent on every computer (one on another computer than the
-  // folder's is offered there, with its own copy of the repo); and each one's models.
-  const { candidates, models } = await who;
-  return { places, candidates, ...(models?.length ? { models } : {}), ...(folders.length ? { ducterFolders: folders } : {}) };
+  return { places, folders };
 }
 
 // D203: deps without their own FoundRepos keep one made from their computers (no home scan).

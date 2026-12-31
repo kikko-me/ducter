@@ -1,10 +1,10 @@
 // D1247 (#980): an agent too slow to start on a busy disk is started again at once: the same agent, the
 // same open, its brief said once. The port here fails as OAR does, with its own sentence and nothing else.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Bodies, CantStart } from "@ducter/protocol";
+import type { Bodies, CantStart, Place } from "@ducter/protocol";
 import { noteOf } from "@ducter/protocol/src/transcript.ts";
 import type { HarnessEvent, HarnessPort, HarnessSession, SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { until } from "../../../scripts/test/wait.ts";
@@ -463,4 +463,81 @@ test("Ducter's own ACP agent that never answers session/new is marked too slow, 
   };
   const err = await acpStart({ command: "x", args: [], cwd: dir, prefer: 1, env: {}, mcp: [], pluginName: "Mine", startTimeoutMs: 20, spawn: () => child as never } as never).catch((e) => e);
   expect([String(err.message), err.code, killed]).toEqual(["session/new timed out after 20 ms", "slow_start", 1]);
+});
+
+// D1266: a New task whose folder is still being read from the person's words.
+const git = (cwd: string, ...a: string[]) => {
+  const r = Bun.spawnSync(["git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a]);
+  if (r.exitCode) throw new Error(r.stderr.toString());
+  return r.stdout.toString().trim();
+};
+const repoAt = (name: string) => {
+  const r = join(dir, name);
+  mkdirSync(r);
+  git(r, "init", "-q", "-b", "main");
+  git(r, "commit", "-q", "--allow-empty", "-m", "first");
+  return r;
+};
+const opensOf = () => core.log.read({ stream: `task:${id}`, kinds: ["task_open"] }).map((e) => e.body as Bodies["task_open"]);
+
+test("D1266: a task started before its folder is known opens in it, with one session, there", async () => {
+  const h = port();
+  const runner = make(h);
+  const garden = repoAt("garden");
+  let say!: (f: { place: Place; project: string } | undefined) => void;
+  const c = await task(runner, { origin: "you", own: "sort the garden notes", placing: new Promise((r) => (say = r)) });
+  expect([c.attention, c.place.kind, opensOf()[0]!.placing, h.specs.length]).toEqual(["queued", "none", true, 0]);
+  say({ place: { kind: "repo", device: "local", repoPath: garden }, project: "garden" });
+  await until("its session", () => h.sessions.length);
+  expect(h.specs).toHaveLength(1);
+  const last = opensOf().at(-1)!;
+  expect(last).toMatchObject({ placeBy: "words", project: "garden", place: { kind: "repo", repoPath: garden } });
+  expect(last.placing).toBeUndefined();
+  expect(h.specs[0]!.cwd).toBe((last.place as { worktree: string }).worktree);
+  await runner.dispose();
+});
+
+test("D1266: no folder in the words, a failed read, or a drop meanwhile", async () => {
+  for (const read of [async () => undefined, async () => Promise.reject(new Error("late"))]) {
+    const h = port();
+    const runner = make(h);
+    await task(runner, { origin: "you", placing: read() });
+    await until("its session", () => h.sessions.length);
+    expect(h.specs).toHaveLength(1);
+    expect(opensOf().at(-1)).toMatchObject({ place: { kind: "none" } });
+    expect([opensOf().at(-1)!.placing, opensOf().at(-1)!.placeBy]).toEqual([undefined, undefined]);
+    await runner.dispose();
+    anew();
+  }
+  const h = port();
+  const runner = make(h);
+  let say!: (f: undefined) => void;
+  await task(runner, { origin: "you", placing: new Promise((r) => (say = r)) });
+  await runner.drop(id);
+  say(undefined);
+  await Bun.sleep(20);
+  expect(h.specs).toHaveLength(0);
+  await runner.dispose();
+});
+
+test("D1266: the folder changed on a running task: its session ends, it starts over there from its brief, and an untouched copy goes", async () => {
+  const h = port();
+  const runner = make(h);
+  const [garden, choir] = [repoAt("garden"), repoAt("choir")];
+  await task(runner, { origin: "you", place: { kind: "repo", device: "local", repoPath: garden }, placeBy: "words", project: "garden" });
+  await runner.whenStarted(id);
+  const was = (opensOf().at(-1)!.place as { worktree: string }).worktree;
+  expect(await runner.restartAt!(id, { kind: "repo", device: "local", repoPath: choir }, { over: { project: "choir" } })).toMatchObject({ ok: true });
+  await until("the second session", () => h.sessions.length === 2);
+  await runner.whenStarted(id);
+  expect(h.sessions[0]!.closed).toBe(true);
+  expect(h.specs[1]!.resumeSessionId).toBeUndefined();
+  const last = opensOf().at(-1)!;
+  expect(last).toMatchObject({ project: "choir", place: { repoPath: choir }, brief: "Look at it well." });
+  expect(last.placeBy).toBeUndefined();
+  expect(heard(h.sessions[1]!)).toContain("Look at it well.");
+  expect(existsSync(was)).toBe(false);
+  // Without that, a started task keeps its folder.
+  expect(await runner.restartAt!(id, { kind: "repo", device: "local", repoPath: garden })).toMatchObject({ ok: false });
+  await runner.dispose();
 });

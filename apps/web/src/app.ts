@@ -230,7 +230,9 @@ export interface NewTaskDraft {
   from?: { taskId: string; title: string };
   /** D341: picked from 待办来源 / To-do sources: the task is bound to this to-do. */
   item?: import("@ducter/protocol").SourceItemRef;
-  placeKey: string; // "" = the first offered; "none" = no particular place
+  placeKey: string; // the folder picked by hand; "none" = No folder picked; "" = nothing picked: their words decide
+  /** D1266: the folder their words are about, as the home read it: the words it answers, the ask in flight, the answer. */
+  read?: { words: string; ask: string; place?: PlaceChoice };
   prefill?: Place;
   branch: string; // "" = the repo's default
   branchOpen: boolean;
@@ -386,6 +388,8 @@ const rememberedWho = () => {
     return lastWho;
   }
 };
+/** D1266: fewer letters than this name nothing yet. */
+const PLACE_WORDS_MIN = 4;
 const freshDraft = (words = ""): NewTaskDraft => ({ words, placeKey: "", branch: "", branchOpen: false, pick: asAgentKey(rememberedWho()), sending: "", err: "", when: "", atDay: 1, atTime: "9:00", every: 0, weekday: 1, hours: 1, condition: "" });
 
 export interface Toast {
@@ -1415,6 +1419,16 @@ class AppState {
     if (f.t === "disconnect_result" || f.t === "rename_result") return void ((this.deviceAnswer = f.ok ? undefined : { device: f.device, reason: f.reason === "name_taken" ? "name_taken" : "failed" }), this.changed());
     if (f.t === "candidates") return void (this.candidates.set(f.taskId, f.candidates), this.changed());
     if (f.t === "account_usage") return void (this.accountUsage.set(usageKey(f.harness, f.device), { ...(f.usage ? { usage: f.usage } : {}), ...(f.why ? { why: f.why } : {}), asked: this.accountUsage.get(usageKey(f.harness, f.device))?.asked ?? Date.now() }), this.changed());
+    if (f.t === "task_new_place") {
+      const nt = this.nt;
+      if (nt.read?.ask !== f.clientId || nt.placeKey) return;
+      const was = placeKey(this.chosenPlace().place);
+      nt.read = { words: nt.read.words, ask: "", ...(f.place ? { place: f.place } : {}) };
+      const now = this.chosenPlace().place;
+      // The folder's branches, and who can work on its computer, are asked for as after a pick.
+      if (placeKey(now) !== was) (nt.branch = ""), this.send({ t: "task_new_options", ...(now.kind === "none" ? {} : { place: now }) });
+      return this.changed();
+    }
     if (f.t === "task_new_options") {
       this.newTaskOptions = { places: f.places, candidates: f.candidates, ...(f.models ? { models: f.models } : {}), ...(f.ducterFolders ? { ducterFolders: f.ducterFolders } : {}) };
       learnModelLabels(f.models);
@@ -1927,12 +1941,42 @@ class AppState {
     if (pre && (pre.kind === "repo" || pre.kind === "folder") && !places.some((p) => placeKey(p.place) === placeKey(pre)))
       places.unshift({ place: pre, name: (pre.kind === "repo" ? pre.repoPath : pre.path).replace(/\/+$/, "").split("/").pop() ?? "" });
     if (this.nt.clonePlace) places.unshift(this.nt.clonePlace);
+    const read = this.nt.read?.place;
+    if (read && !places.some((p) => placeKey(p.place) === placeKey(read.place))) places.unshift(read);
     if (!places.length || places[places.length - 1]!.place.kind !== "none") places.push({ place: { kind: "none" }, name: "" });
     return places;
   }
 
+  /** D1266: the folder picked by hand; else the one their words are about; else none. Never the last one used. */
   chosenPlace(places = this.newTaskPlaces()): PlaceChoice {
-    return places.find((p) => this.nt.placeKey && placeKey(p.place) === this.nt.placeKey) ?? places.find((p) => !(p.place.kind === "repo" && p.place.clone)) ?? places[0]!;
+    const key = this.nt.placeKey || (this.nt.read?.place ? placeKey(this.nt.read.place.place) : "none");
+    return places.find((p) => placeKey(p.place) === key) ?? places.find((p) => p.place.kind === "none") ?? places[0]!;
+  }
+
+  /** D1266: the computer they picked themselves for No folder, as a place names it: a folder is read only there. */
+  private ntReadOn(): string | undefined {
+    const d = this.nt.computer ? (this.devices ?? []).find((x) => x.id === this.nt.computer) : undefined;
+    return d && (d.home ? "local" : d.name);
+  }
+
+  /** D1266: their words paused: which folder they are about. Nothing is asked once they picked one. */
+  readPlaceOfWords() {
+    const nt = this.nt;
+    const words = nt.words.trim();
+    if (nt.placeKey || nt.read?.words === words) return;
+    // A to-do from a repository says which one it is.
+    const repo = nt.item?.kind === "github" && nt.item.where ? nt.item.where.toLowerCase() : "";
+    if (repo) {
+      const place = (this.newTaskOptions?.places ?? []).find((p) => p.remote?.toLowerCase().endsWith(`/${repo}`));
+      if (place) return (nt.read = { words, ask: "", place }), this.changed();
+    }
+    if (words.length < PLACE_WORDS_MIN || this.status !== "connected") return void (nt.read && !words && ((nt.read = undefined), this.changed()));
+    const ask = `p${++this.nextClient}`;
+    nt.read = { words, ask, ...(nt.read?.place ? { place: nt.read.place } : {}) };
+    const device = this.ntReadOn();
+    this.send({ t: "task_new_place", words, clientId: ask, ...(device ? { device } : {}) });
+    setTimeout(() => nt.read?.ask === ask && ((nt.read.ask = ""), this.changed()), 20_000); // no answer: no folder, and nothing goes on turning
+    this.changed();
   }
 
   /** D202: the computer a place is on (a device id): "local" is the home; else the worker by id or name. */
@@ -2428,7 +2472,7 @@ class AppState {
     const forTask = this.addf.forTask;
     this.closeAddFolder();
     // D472: chosen for a task that couldn't start: it starts there; the lens stays where it was.
-    if (forTask && (p.place.kind === "repo" || p.place.kind === "folder")) {
+    if (forTask) {
       this.addf.forTask = undefined;
       this.cantAction(forTask, "start_in", undefined, p.place);
       return;
@@ -2730,7 +2774,8 @@ class AppState {
     }
     nt.pending = nt.placeOnly = undefined;
     nt.wantBranch = "";
-    if (placeKey(p.place) === placeKey(this.chosenPlace().place)) return this.changed();
+    // D1266: the folder their words gave, tapped, is their pick from here on.
+    if (nt.placeKey ? placeKey(p.place) === nt.placeKey : p.place.kind !== "none" && placeKey(p.place) === placeKey(this.chosenPlace().place)) return (nt.placeKey = placeKey(p.place)), this.changed();
     nt.placeKey = placeKey(p.place);
     nt.branch = "";
     nt.branchOpen = false;
@@ -2837,10 +2882,17 @@ class AppState {
     nt.branchOpen = nt.computerOpen = false;
     const chosen = this.chosenPlace();
     const cp = chosen.place;
+    // D1266: nothing picked: the folder the sheet shows for these very words, else the home takes it from them
+    // once the task has started. Start never waits for it.
+    const known = !nt.placeKey && nt.read?.words === words && !nt.read.ask;
+    const on = this.ntReadOn();
+    const find = nt.placeKey ? undefined : on ? { device: on } : (true as const);
     // D157: No folder with two or more computers: the chosen (or suggested) computer goes with it.
     const comp = cp.kind !== "repo" && (this.newTaskOptions?.candidates ?? []).some((c) => c.device) ? (this.devices ?? []).find((d) => d.id === this.ntComputer()) : undefined;
     const place: Place | undefined =
-      cp.kind === "repo"
+      find && !(known && cp.kind !== "none")
+        ? undefined
+        : cp.kind === "repo"
         ? { kind: "repo", device: cp.device, repoPath: cp.repoPath, ...(cp.clone ? { clone: cp.clone } : {}), ...(nt.branch && nt.branch !== chosen.defaultBranch ? { baseBranch: nt.branch } : {}) }
         : cp.kind === "folder"
           ? { kind: "folder", device: cp.device || "local", path: cp.path }
@@ -2861,7 +2913,7 @@ class AppState {
     // D206: the pictures on the What row go with the words, once they are up.
     this.afterUpload(
       this.picks.get("new") ?? [],
-      (media) => nt.sending === sending && this.send({ t: "task_new", words, ...(place ? { place } : {}), ...who, clientId: sending, ...(when ? { when } : {}), ...(media.length ? { media } : {}), ...(nt.from ? { from: nt.from.taskId } : {}), ...(nt.item ? { item: nt.item } : {}), ...(refs.length ? { refs } : {}) }),
+      (media) => nt.sending === sending && this.send({ t: "task_new", words, ...(place ? { place } : {}), ...(find ? { find } : {}), ...who, clientId: sending, ...(when ? { when } : {}), ...(media.length ? { media } : {}), ...(nt.from ? { from: nt.from.taskId } : {}), ...(nt.item ? { item: nt.item } : {}), ...(refs.length ? { refs } : {}) }),
       () => nt.sending === sending && ((nt.sending = ""), (nt.err = this.L.t("media.failed")), this.changed()),
     );
     this.changed();
@@ -2877,6 +2929,7 @@ class AppState {
         // ⇧⌘⏎ (D185): the sheet stays, empty, with the same place, who and when, saying what started.
         if (nt.beside && f.taskId) this.deskPut?.(nt.beside.with, f.taskId, nt.beside.to);
         nt.words = nt.condition = nt.err = "";
+        nt.read = undefined;
         this.picks.delete("new");
         if (f.routine) nt.started = this.L.t("newtask.scheduled", f.routine.triggerWords, f.routine.name);
         else (nt.started = this.L.t("newtask.opened", f.card?.title ?? "")), (nt.startedTask = f.taskId ?? "");

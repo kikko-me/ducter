@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { docAsk, prLink, readBack, pathUnder, tailLines, lookStepOf, HARNESS_IDS, HARNESSES as HARNESS_INFO, isHarnessId, accountKey, moreAccounts, tasksOn, harnessName, isImage, kindWords, sizeWords, type MediaRef, type FileOpenError, type Attention, type Bodies, type BranchChanges, type CantStart, type Delivery, type EvidenceRef, type FolderChanges, type FolderSummary, type FreshBase, type HeldMsg, type UndoConfirm, type LogEvent, type MoveRefused, type MoveWhy, type Place, type Question, type Residency, type TaskCard, type TaskNeeds, type WhereAsk } from "@ducter/protocol";
 import { PUSH_ALLOW_ENV, UNTRUSTED_ENV, untrustedEnvValue, untrustedOf } from "@ducter/protocol/src/untrusted.ts";
 import { LENT } from "@ducter/protocol/src/in-terminal.ts";
-import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
+import { UnclosedError, isGone, isNotNow, isUnanswered, SessionGoneError, UnansweredError, spanText, stepsText, type CoreApi, type HarnessEvent, type HarnessPort, type HarnessSession, type MoveBehind, type OpenStep, type PlaceFound, type Runner, type SendFile, type SendImage, type SessionSpec } from "@ducter/protocol/src/internal.ts";
 import { empties, Memory } from "./told.ts";
 import { ADOPTED, carriedOn, overloadedNote, APPS_HEADING, handedNote, outsideOver, NUDGE, failedNote, backgroundEnded, jobsQuiet, type BackgroundEnd, askLost, PRECOMPACT_NOTE, REOPENED, RESUME_AFTER_RESTART, resumeAfterExit, resumeAfterRestart, ON_ANOTHER_ACCOUNT, SAVE_BEFORE_COMPACT, afterClear, afterCompaction, briefTurn, knownTurn, recalledFacts, othersTurn, OTHERS_MAX, handedBack, handedOver, kickoff, movedOver, noCopyAnswer, seedThen, startedAfresh, freshRound, freshRoundAfter, freshBaseNote, taskBrief, type CarryOver } from "./brief.ts";
 import { HARNESS_FACTS, resolveModel, resolveWindows, saveBeforeAt } from "@ducter/protocol/src/harness-facts.ts";
@@ -4973,7 +4973,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (open.language) t.lang = open.language;
     let asked = 0; // D142: it asked before changing a folder it couldn't copy
     for (const ev of recoveryEvents.get(stream(open.taskId)) ?? []) {
-      const raw = (ev.body as Bodies["task_event"]).raw as { sessionId?: string; harness?: string; cwd?: string; kind?: string; compactions?: number; switched?: { from: string; to?: string; back?: boolean }; moved?: unknown; folder?: { ask?: string; direct?: boolean }; accountMoved?: { to?: number }; arrived?: { moved: TaskRt["movedFrom"]; was: TaskRt["was"]; session?: string; first?: string } } | undefined;
+      const raw = (ev.body as Bodies["task_event"]).raw as { restarted?: { over?: true }; sessionId?: string; harness?: string; cwd?: string; kind?: string; compactions?: number; switched?: { from: string; to?: string; back?: boolean }; moved?: unknown; folder?: { ask?: string; direct?: boolean }; accountMoved?: { to?: number }; arrived?: { moved: TaskRt["movedFrom"]; was: TaskRt["was"]; session?: string; first?: string } } | undefined;
       // D820: moved to another account of the same agent: it resumes there (the same session id).
       if (raw?.accountMoved) {
         const to = raw.accountMoved.to;
@@ -5006,6 +5006,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         t.was = raw.arrived.was;
         if (raw.arrived.session) (t.sessionId = raw.arrived.session), (t.carried = raw.arrived.first);
       }
+      if (raw?.restarted?.over) t.sessionId = t.loggedSessionId = t.carried = t.past = t.movedFrom = t.was = undefined; // D1266: over, in another folder
       if (raw?.folder?.ask) asked = ev.seq;
       if (raw?.folder?.direct) (asked = 0), (t.direct = true);
     }
@@ -5095,6 +5096,15 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
           await carryOn(t, resumeAfterRestart(t.noReportTool), "main process restarted", "resuming the session");
         } else {
           if (atDoor(t, "brief")) return restsHeld(t);
+          const { placing, ...body } = opens.get(t.id)!.body as Bodies["task_open"];
+          if (placing) {
+            // D1266: this home stopped before its folder was known: it works without one.
+            const r = await t.ops.plan(t.card.place, t.id, t.card.title);
+            core.log.append({ persona: t.persona, stream: stream(t.id), origin: "system", kind: "task_open", body: { ...body, place: r.place } });
+            t.card = { ...t.card, place: r.place };
+            t.base = { ...t.base, cwd: r.cwd };
+            t.spec = withBrowser(t.base, t.sidecar, partnerNameOf(t.persona));
+          }
           tellWarm(t, await t.ops.provision({ place: t.card.place, cwd: t.spec.cwd }));
           await openFresh(t);
           await sendTurn(t, kickoff(t.card.title, t.noReportTool), "runner", "brief", false, briefMedia(t));
@@ -5126,6 +5136,44 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
   const withBranch = (place: Place | undefined, branch: string | undefined): Place | undefined => (branch && place?.kind === "repo" && !place.branch && !place.worktree ? { ...place, branch } : place);
 
+  /**
+   * D1266: the folder of a task that started before it was known. Who does it was chosen for no folder, so it is
+   * chosen again for this one, with what the person asked for; nobody can there, or no answer: no folder.
+   */
+  async function settlePlace(t: TaskRt, c: StartCtx, placing: Promise<PlaceFound | undefined>, input: Parameters<Runner["openTask"]>[0], asked: Parameters<Runner["openTask"]>[0]): Promise<void> {
+    const found = await placing.catch(() => undefined);
+    if (disposed || t.dropped || t.waiting !== c) return;
+    const { placing: _, ...body } = c.body;
+    c.body = body;
+    if (found) {
+      const picked = await core.bodies?.choose({ title: asked.title, brief: asked.brief, place: found.place, harness: asked.harness, model: asked.model, ...(asked.effort ? { effort: asked.effort } : {}), ...(asked.needs ? { needs: asked.needs } : {}), by: "you" }).catch(() => ({ none: "" }));
+      if (disposed || t.dropped || t.waiting !== c) return;
+      if (!picked || !("none" in picked)) {
+        const ops = opsFor(found.place);
+        const named = await nameFor(found.place, ops, t.id, c.title, input.todo);
+        if (disposed || t.dropped || t.waiting !== c) return;
+        const { projectGroup: __, ...rest } = c.body;
+        c.body = { ...rest, place: byId(withBranch(found.place, named?.branch)) ?? found.place, placeBy: "words", ...(found.project ? { project: found.project } : {}), ...(found.projectKey ? { projectKey: found.projectKey } : {}), ...(found.projectName ? { projectName: found.projectName } : {}) };
+        t.card = { ...t.card, project: c.body.project, place: c.body.place };
+        t.ops = ops;
+        if (picked && (picked.harness !== t.base.harness || (picked.model ?? "") !== (t.base.model ?? "")) && (HARNESSES.includes(picked.harness as HarnessId) || acpAgentOn(picked.harness, picked.device))) {
+          t.base = { ...t.base, harness: picked.harness as HarnessId, ...(picked.model ? { model: picked.model } : {}) };
+          if (!picked.model) delete t.base.model;
+          if (picked.effort) t.base.effort = picked.effort;
+          else delete t.base.effort, delete c.body.effort;
+          c.body = { ...c.body, harness: picked.harness, ...(picked.model ? { model: picked.model } : {}), ...(picked.effort ? { effort: picked.effort } : {}) };
+          core.log.append({ persona: t.persona, stream: stream(t.id), origin: "system", kind: "body_selected", body: { taskId: t.id, harness: picked.harness, ...(agentNameOf(picked.harness) ? { name: agentNameOf(picked.harness) } : {}), ...(picked.model ? { model: picked.model } : {}), ...(picked.effort ? { effort: picked.effort } : {}), why: picked.why } });
+        }
+      }
+    }
+    if (t.ops.device && !t.ops.device.online()) {
+      core.log.append({ persona: c.persona, stream: stream(t.id), origin: "system", kind: "task_open", body: c.body });
+      setState(t, "blocked", "offline", unreachableReason(t.ops.device.name));
+      return waitThere(t, c);
+    }
+    await beginThere(t, false, found && c.body.placeBy ? `starting in ${c.body.project || "the folder"}, from the words` : "starting without a folder");
+  }
+
   async function open(input: Parameters<Runner["openTask"]>[0], briefIn: string | Promise<string>, mediaIn?: Promise<MediaRef[]>): Promise<TaskCard> {
     // D1198: what a page, a comment or another agent wrote can't pass for the person's words.
     if (!input.marked) briefIn = typeof briefIn === "string" ? noMarks(briefIn) : briefIn.then(noMarks);
@@ -5137,6 +5185,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       input = { ...input, place: fresh.place };
       if (line) briefIn = typeof briefIn === "string" ? `${line}\n\n${briefIn}` : briefIn.then((b) => `${line}\n\n${b}`);
     }
+    const asked = input; // D1266: what was asked for, before a computer and an agent were put to it
     const id = newId();
     // D522: the branch's words are written while who does it is chosen (a repo stays where it is).
     const naming = nameFor(input.place, opsFor(input.place), id, input.title.trim() || "Untitled task", input.todo);
@@ -5198,7 +5247,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     let resolved: ResolvedPlace = { place: input.place ?? { kind: "none" }, cwd: "" };
     let sidecar: BrowserSidecar | undefined;
     let sidecarInput: SidecarInput | undefined;
-    if (!away && !roomy) {
+    if (!away && !roomy && !input.placing) {
       resolved = await ops.plan(input.place, id, title);
       // A worker plans its own place; it can't turn it into something this machine then runs
       // (a browser place's browser is the worker's own, D157).
@@ -5235,6 +5284,8 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (goal) body.goal = goal;
     const cause = core.causeFor?.(input);
     if (cause) body.cause = cause;
+    if (input.placing) body.placing = true;
+    if (input.placeBy) body.placeBy = input.placeBy;
     const opened = core.log.append({ persona, stream: stream(id), origin: "system", kind: "task_open", body });
     core.log.append({ persona, stream: stream(id), origin: "system", kind: "body_selected", body: { taskId: id, harness: h, ...(agentNameOf(h) ? { name: agentNameOf(h) } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), why: pick?.why ?? { kind: input.harness ? (you ? "you" : "partner") : "default" } } });
     // D1226: its name goes with it, so no list ever draws the title first. Guarded where it was written.
@@ -5268,6 +5319,13 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       logEvent(t, { role: "system", from: "runner", text: effortDropped, raw: { effortDropped: input.effort } });
     }
     const start: StartCtx = { body, later, briefIn, ...(mediaIn ? { mediaIn } : {}), title, persona, partnerName };
+    if (input.placing) {
+      // D1266: shown at once; it opens in the folder their words are about once that is read.
+      core.tasks.setState(id, "queued", "provisioning");
+      t.waiting = start;
+      void settlePlace(t, start, input.placing, input, asked).catch((err) => startFailed(t, err)); // like a wait for a computer: a drop never waits for it
+      return core.tasks.get(id) ?? card;
+    }
     if (away) {
       // D157: 在等 · MacBook 睡着了. It starts there when the computer is back (no push, A3).
       const asleep = pick?.waits === "asleep" || !!core.workers?.list().find((w) => w.id === away.id || w.name === away.name)?.asleep;
@@ -5549,18 +5607,31 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.spec = withBrowser(t.base, t.sidecar, c.partnerName);
   }
 
+  /** D1266: it stops working where it was put; its own copy goes when nothing was done in it, and stays when something was. */
+  async function leavePlace(t: TaskRt): Promise<void> {
+    const { ops, session } = t;
+    const place = core.tasks.get(t.id)?.place ?? t.card.place;
+    t.session = undefined;
+    t.running = false;
+    t.sessionId = t.loggedSessionId = t.carried = t.past = t.backFrom = t.handedFrom = undefined;
+    await session?.close().catch(() => {});
+    await t.sidecar?.close().catch(() => false);
+    t.sidecar = t.sidecarInput = undefined;
+    if (place.kind === "repo") await ops.archive(place, { unstarted: true }).catch(() => undefined);
+  }
+
   /** D395: the start again itself (restartAt's and reopen's), under t.restarting. */
-  async function restartNow(t: TaskRt, place: Place, o?: { clearLock?: boolean }): Promise<{ ok: boolean; message?: string }> {
+  async function restartNow(t: TaskRt, place: Place, o?: { clearLock?: boolean; over?: Omit<PlaceFound, "place"> }): Promise<{ ok: boolean; message?: string }> {
     const taskId = t.id;
     await t.started.catch(() => {});
     if (t.integrating) await workFree(t);
-    if (t.session || t.sessionId) return { ok: false, message: "It has started already; move it to another computer instead." };
+    if (!o?.over && (t.session || t.sessionId)) return { ok: false, message: "It has started already; move it to another computer instead." };
     const ops = opsFor(place);
     if (ops.device && !ops.device.online()) return { ok: false, message: `${ops.device.name} can't be reached right now.` };
     const opened = core.log.read({ stream: stream(taskId), kinds: ["task_open"], limit: 50 }).at(-1)?.body as Bodies["task_open"] | undefined;
     if (!opened) return { ok: false, message: "This task's brief isn't in the Log." };
     // D522: a start again keeps the name it had (never planned twice into two names), else names it now.
-    const had = opened.place?.kind === "repo" ? opened.place.branch : undefined;
+    const had = !o?.over && opened.place?.kind === "repo" ? opened.place.branch : undefined;
     place = withBranch(place, had ?? (await nameFor(place, ops, taskId, t.card.title))?.branch) ?? place;
     let resolved: ResolvedPlace;
     try {
@@ -5569,14 +5640,20 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       return { ok: false, message: (err as Error).message };
     }
     if (o?.clearLock) resolved = { ...resolved, clearLock: true };
+    if (o?.over) await leavePlace(t);
     t.ops = ops;
     t.dropped = false;
     const body: Bodies["task_open"] = { ...opened, place: resolved.place, harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}) };
-    core.log.append({ persona: t.persona, stream: stream(taskId), origin: "system", kind: "task_open", body });
-    t.card = { ...t.card, place: resolved.place };
+    if (o?.over) {
+      // D1266: the person's pick now, so nothing says it came from their words; its project is this folder's.
+      for (const k of ["placeBy", "placing", "projectKey", "projectName", "projectGroup"] as const) delete body[k];
+      Object.assign(body, { project: "" }, o.over);
+    }
+    core.log.append({ persona: t.persona, stream: stream(taskId), origin: o?.over ? "user" : "system", kind: "task_open", body });
+    t.card = { ...t.card, place: resolved.place, project: body.project };
     t.base = { ...specFor(taskId, body, resolved.cwd, true), harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}), ...(t.base.effort ? { effort: t.base.effort } : {}) };
     t.spec = withBrowser(t.base, t.sidecar, partnerNameOf(t.persona));
-    logEvent(t, { role: "system", from: "runner", text: `starting again on ${ops.device?.name ?? "this computer"}`, raw: { restarted: { device: ops.device?.id ?? "local", ...(resolved.clone ? { clone: true } : {}) } } });
+    logEvent(t, { role: "system", from: "runner", text: `starting again on ${ops.device?.name ?? "this computer"}`, raw: { restarted: { device: ops.device?.id ?? "local", ...(resolved.clone ? { clone: true } : {}), ...(o?.over ? { over: true } : {}) } } });
     setState(t, "queued", "provisioning");
     t.started = launch(t, { body, later: false, briefIn: body.brief, title: t.card.title, persona: t.persona, partnerName: partnerNameOf(t.persona) }, resolved);
     return { ok: true };
@@ -5633,7 +5710,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
   }
 
   /** D157: the computer a waiting task waits for is here (or the user moved it): plan and start. */
-  async function beginThere(t: TaskRt, fromAlreadyOnline = false) {
+  async function beginThere(t: TaskRt, fromAlreadyOnline = false, why?: string) {
     const c = t.waiting;
     if (disposed || !c || t.dropped || t.session) return;
     t.waiting = undefined;
@@ -5661,7 +5738,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     t.card = { ...t.card, place: resolved.place };
     t.base = { ...specFor(t.id, body, resolved.cwd, !c.later), harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}) };
     t.spec = withBrowser(t.base, t.sidecar, c.partnerName);
-    logEvent(t, { role: "system", from: "runner", text: `${t.ops.device?.name ?? "this machine"} is here; starting`, raw: { device: t.ops.device?.id ?? "local", waits: false } });
+    logEvent(t, { role: "system", from: "runner", text: why ?? `${t.ops.device?.name ?? "this machine"} is here; starting`, raw: { device: t.ops.device?.id ?? "local", waits: false } });
     t.started = launch(t, { ...c, body }, resolved);
   }
 

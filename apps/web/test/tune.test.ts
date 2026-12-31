@@ -65,6 +65,7 @@ async function sheet(places: any[], candidates: any[], models: any[]) {
   A.openNewTask();
   A.receive(devices);
   A.receive({ t: "task_new_options", places, candidates, models } as any);
+  if (places[0]!.place.kind !== "none") (A.pickPlace(places[0]! as any), (sent.length = 0)); // D1266: nothing is picked for them; these start from a folder they picked
   return { A, sent };
 }
 

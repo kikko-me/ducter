@@ -217,6 +217,11 @@ export function NewTaskSheet() {
     if (!nt.started) return;
     if (!coarse()) ref.current?.focus();
   }, [nt.started]);
+  // D1266: a pause in typing: which folder the words are about, shown on the pill before they start.
+  useEffect(() => {
+    const id = setTimeout(() => A.readPlaceOfWords(), 700);
+    return () => clearTimeout(id);
+  }, [nt.words, nt.placeKey, nt.computer, nt.item?.ref, A.status]);
   const toggle = (name: string) => ((nt.list = nt.list === name ? "" : name), (nt.branchOpen = nt.computerOpen = false), A.changed());
   const opts = A.newTaskOptions;
   const places = A.newTaskPlaces();
@@ -329,6 +334,7 @@ export function NewTaskSheet() {
         <Pill label={placeName() ?? ""} about={t("newtask.where")} open={nt.list === "place"} onClick={() => A.togglePlaces()}>
           <Folder />
           <b>{placeName()}</b>
+          {!nt.placeKey && !!nt.read?.ask && <span class="spin sm" aria-hidden="true" />}
         </Pill>
         {branch && (
           <Pill label={branch} about={t("newtask.branch.title")} open={!!nt.branchOpen} onClick={() => ((nt.list = ""), (nt.computerOpen = false), (nt.branchOpen = !nt.branchOpen), A.changed())}>

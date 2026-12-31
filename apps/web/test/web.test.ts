@@ -397,6 +397,9 @@ describe("New task (D128)", () => {
     expect(A.sheet).toEqual({ kind: "newtask" });
     expect(sent.at(-1)).toEqual({ t: "task_new_options" });
     A.receive(options);
+    // D1266: nothing picked, no words: no folder, never the first one offered.
+    expect(A.chosenPlace().place.kind).toBe("none");
+    A.pickPlace(A.newTaskPlaces()[0]!);
     expect(A.chosenPlace().name).toBe("ducter");
     expect(A.chosenCandidate()).toMatchObject({ c: { harness: "claude-code" }, picked: false });
     expect(A.startNewTask()).toBe(false);
@@ -409,6 +412,7 @@ describe("New task (D128)", () => {
     A.openNewTask();
     expect(A.newTaskError()).toBe("");
     A.receive(options);
+    A.pickPlace(A.newTaskPlaces()[0]!);
     A.nt.words = "  把结算按钮藏起来  ";
     A.nt.pick = "codex";
     A.nt.branch = "release/0.0.1";

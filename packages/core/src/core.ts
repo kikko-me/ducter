@@ -148,6 +148,7 @@ import { createStraight } from "./straight.ts";
 import { LARGE_WORK } from "@ducter/protocol/src/large-work.ts";
 import { createAgreed, onPage, pageNews, pageOf, pageRules, pageText, withThings, type Agreed } from "./agreed.ts";
 import { createRouteRead } from "./route-read.ts";
+import { createPlaceRead } from "./place-read.ts";
 import { createHoldings, HOLDINGS_EVERY_MS, type Holdings } from "./holdings.ts";
 import { createCloseLoopRepair } from "./close-loop-repair.ts";
 import { isHelperWork } from "@ducter/protocol/src/helpers.ts";
@@ -189,7 +190,7 @@ import { holdingWords } from "./ask-gate.ts";
 import { approvePr, earlierCommits, finishFacts, glance, mergeWay, unapprovePr } from "@ducter/protocol/src/pr-finish.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
-import { recordCause, saidOf as startedOn } from "./cause.ts";
+import { causeOf, recordCause, saidOf as startedOn } from "./cause.ts";
 import { createGoals } from "./goals.ts";
 import { createWriteGoes } from "./write-goes.ts";
 import { createOwnWords, peopleOfLedger } from "./own-words.ts";
@@ -228,7 +229,7 @@ import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
 import { cantRun, helpsAnother, hold, incomingStand, madePartners, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
 import { createMoveDoor, type MoveDoor } from "./move-door.ts";
-import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
+import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, placedAt, placeOfWords, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
 import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
 import { answerClones, remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
@@ -3170,7 +3171,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D345: gh Ducter put in its own folder is first on its PATH (its gh calls and every task's).
   useOwnTools(dataDir);
   const ghInstaller = opts.ghInstaller ?? (process.env.NODE_ENV === "test" ? { plan: () => undefined, install: async () => ({ ok: false as const, how: "release" as const, where: "", reason: "unsupported" as const, message: "not in tests" }) } : createGhInstaller({ dataDir }));
-  const newTaskDeps: NewTaskDeps = { repoOn: (remote, device, given) => repoWhere.resolve({ remote, named: device, given }), log, tasks, runner: () => runner, persona, dataDir, loadout, settings, routines: work.routines, untils: work.untils, projects, computers, models: modelCatalog, found, cloneHome, newFolderHome, gitLoginHome, ghInstaller, held: () => frozen, browseHome: opts.browseHome ?? ((p: string | undefined) => listFolders(p, homedir(), realFs, BROWSE_MAX, homeRoots.roots)), ...(opts.git ? { git: opts.git } : {}) };
+  const newTaskDeps: NewTaskDeps = { repoOn: (remote, device, given) => repoWhere.resolve({ remote, named: device, given }), log, tasks, runner: () => runner, persona, dataDir, loadout, settings, routines: work.routines, untils: work.untils, projects, computers, models: modelCatalog, found, cloneHome, newFolderHome, gitLoginHome, ghInstaller, held: () => frozen, readPlace: createPlaceRead(decide), theirs: (id) => tasks.get(id)?.openedBy === "you" || !!((c) => c && ("said" in c || "own" in c))(causeOf(log, id)), browseHome: opts.browseHome ?? ((p: string | undefined) => listFolders(p, homedir(), realFs, BROWSE_MAX, homeRoots.roots)), ...(opts.git ? { git: opts.git } : {}) };
   // D395: where a repository task works, from the repository itself: every computer is asked
   // which clones of it it has (the home here, a worker by its clones op), the best one wins, and
   // with none anywhere it is cloned where git can read it. task_open checks its place with it first.
@@ -4536,6 +4537,13 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D285: 带着它开新任务 / New task from this: the brief carries what that task found.
     open: (i: NewTaskInput) => openYourTask(newTaskDeps, i.from && tasks.get(i.from) ? { ...i, brief: past.seed(i.from, i.words, languageOf(i.words, settings)) } : i),
     options: (p?: Place) => newTaskOptions(newTaskDeps, p),
+    // D1266: the folder their words are about, while they type; and another one for a task that runs already.
+    placeOf: (words: string, device?: string) => placeOfWords(newTaskDeps, words, device),
+    async changePlace(taskId: string, place: Place) {
+      if (!runner?.restartAt) return { ok: false, message: "Its folder can't be changed here." };
+      const { place: at, ...over } = await placedAt(newTaskDeps, place);
+      return runner.restartAt(taskId, at, { over });
+    },
     // D186: a folder becomes a project; answered as the place the card then offers.
     async addProject(path: string, device?: string) {
       const r = await projects.add(path, device);

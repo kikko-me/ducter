@@ -3051,6 +3051,17 @@ textarea,
   font-size: var(--xs);
   min-height: 28px;
 }
+/* D1266: the folder taken from the person's words, on the brief card's text edge. */
+.placed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 28px;
+  padding-left: 16px;
+  color: var(--ink-muted);
+  font-size: var(--sm);
+}
 /* D617: what memory brought in, under the brief: one muted line that unfolds.
    The head and the rows share the brief card's text edge; the action is one right column. */
 .recalled {

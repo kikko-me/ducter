@@ -339,6 +339,8 @@ export interface WsDeps {
 /** What the New task frames do (core.ts wires them to newtask.ts). */
 export interface NewTaskFrames {
   open(input: NewTaskInput): Promise<NewTaskResult>;
+placeOf?(words: string, device?: string): Promise<import("@ducter/protocol").PlaceChoice | undefined>;
+  changePlace?(taskId: string, place: Place): Promise<{ ok: boolean; message?: string }>;
   options(place?: Place): Promise<Omit<Extract<ServerFrame, { t: "task_new_options" }>, "t">>;
   /** D186: add a folder as a project; absent where projects aren't kept. device (D197): a worker it is on. */
   addProject?(path: string, device?: string): Promise<Omit<Extract<ServerFrame, { t: "project_add_result" }>, "t" | "clientId">>;
@@ -1722,6 +1724,12 @@ export function createWsHandler(deps: WsDeps) {
             case "start_in": {
               // D472: 选 {computer} 上的文件夹: the folder the person chose there (D455's sheet) is where it starts.
               const pl = f.place;
+              // D1266: one whose folder Ducter took from the person's words starts over where they say, no folder too.
+              if (card.placeBy && isActive(card.attention) && deps.newTask?.changePlace) {
+                if (!pl) return result(false, "Choose a folder for it.");
+                const s = await deps.newTask.changePlace(f.taskId, pl);
+                return result(s.ok, s.message);
+              }
               if (!card.cant || !r?.restartAt) return result(false, "That only applies to a task that couldn't start.");
               if (!pl || (pl.kind !== "repo" && pl.kind !== "folder")) return result(false, "Choose a folder for it.");
               const s = await r.restartAt(f.taskId, pl);
@@ -2837,6 +2845,11 @@ export function createWsHandler(deps: WsDeps) {
         if (f.t === "waiter_action") send(ws, { t: "on_hand", onHand: tasks.onHand() });
         return;
       }
+      case "task_new_place": {
+        const words = typeof f.words === "string" ? f.words.slice(0, 40_000) : "";
+        const place = await deps.newTask?.placeOf?.(words, typeof f.device === "string" && f.device ? f.device : undefined);
+        return send(ws, { t: "task_new_place", clientId: String(f.clientId ?? ""), ...(place ? { place } : {}) });
+      }
       case "task_new_options": {
         if (!deps.newTask) throw new Error("new tasks are not available");
         send(ws, { t: "task_new_options", ...(await deps.newTask.options(f.place)) });
@@ -2858,7 +2871,7 @@ export function createWsHandler(deps: WsDeps) {
           const r = pick?.where ? await core.places?.preflight({ place: { kind: "none" }, remote: pick.where, texts: [pick.title ?? ""], userTexts: [] }).catch(() => undefined) : undefined;
           return r?.ok && r.place.kind === "repo" ? r.place : placeForRepo((await deps.newTask!.options().catch(() => ({ places: [] }))).places, pick?.where)?.place;
         };
-        const place = f.place ?? (pick?.kind === "github" && f.handed === true ? await handedTo() : undefined);
+        const place = f.place ?? (pick?.kind === "github" && (f.handed === true || f.find) ? await handedTo() : undefined);
         // #295: what the words refer to with @ and / in a New task (a skill as a reference): the
         // brief carries it fenced after the words, as a task's message does.
         const wordsIn = String(f.words ?? "");
@@ -2874,6 +2887,7 @@ export function createWsHandler(deps: WsDeps) {
             words: wordsIn,
             ...(!pick && ws.data.client !== "cli" ? { typed: true as const } : {}),
             ...(place ? { place } : {}),
+            ...(f.find && (f.place || !place) ? { find: typeof f.find === "object" && typeof f.find.device === "string" ? { device: f.find.device } : (true as const) } : {}),
             ...(typeof f.harness === "string" && f.harness ? { harness: f.harness } : {}),
             ...(typeof f.model === "string" && f.model ? { model: f.model } : {}),
             ...(typeof f.effort === "string" && f.effort ? { effort: f.effort } : {}),

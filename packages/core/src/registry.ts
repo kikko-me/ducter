@@ -238,6 +238,8 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           // D780: sticky: once marked untrusted, a later task_open (a retitle, a switch) never clears it.
           ...((u) => (u ? { untrusted: u } : {}))(untrustedJoin(prev?.untrusted, untrustedOf(b.untrusted))),
           place: movedPlace(b.place),
+          ...(b.placing ? { placing: true as const } : {}),
+          ...(b.placeBy ? { placeBy: b.placeBy } : {}),
           harness: b.harness,
           model: b.model,
           ...(b.effort ? { effort: b.effort } : {}),
