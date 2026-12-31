@@ -1,4 +1,5 @@
 // Regressions from the live runs (2026-11-09): language, ack latency (prewarm).
+import { renderTrigger } from "../src/render.ts";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -95,6 +96,7 @@ describe("live-run regressions", () => {
       }
       s.end();
     });
+    (fc.core as unknown as { beforeAsking: unknown }).beforeAsking = async (a: { question: string }) => ({ question: a.question, askRead: "a_quiet", silent: true }); // D1254: read, and nothing goes out
     user("改之前先问我要不要改公开签名，给个默认");
     await partner.idle();
     const d = fc.events.find((e) => e.kind === "decision")!;
@@ -141,13 +143,14 @@ describe("live-run regressions", () => {
 
   // Fresh-user QA: "return cents or formatted strings? ask me first" came as an irreversible
   // card on Hold. A choice about how to do the work is reversible and carries a time (D67 (2)).
-  test("a reversible ask always carries a default time; an irreversible one waits", async () => {
+  test("a reversible ask that was read carries a default time; an irreversible one waits", async () => {
     const r = setup(async (_i, s, n) => {
       if (n === 0) await r.fc.callTool("ask", { question: "Should the subtotal helper return cents or formatted strings?", goLabel: "Return cents", default: "go", reversible: true });
       if (n === 1) await r.fc.callTool("ask", { question: "Open a draft PR to origin/main?", goLabel: "Open it", default: "go", reversible: false });
       s.end();
     });
     const { fc, partner, user } = r;
+    (fc.core as unknown as { beforeAsking: unknown }).beforeAsking = async (a: { question: string }) => ({ question: a.question, askRead: "a_quiet", silent: true }); // D1254: read, and nothing goes out
     user("In ~/dev/tinycart, add a subtotal-per-item helper. Ask me cents or strings before you write it.");
     await partner.idle();
     user("And then open a PR.");
@@ -164,13 +167,14 @@ describe("live-run regressions", () => {
 
   // D67 (2): a reversible ask whose default the model left out is Go in 10 min, never a
   // timeless Hold; an explicit hold stays hold.
-  test("a reversible ask with no default is Go in 10 min; an explicit hold stays", async () => {
+  test("a reversible ask with no default, once read, is Go in 10 min; an explicit hold stays", async () => {
     const r = setup(async (_i, s, n) => {
       if (n === 0) await r.fc.callTool("ask", { question: "Name the helper subtotal or lineTotal?", goLabel: "Use subtotal", reversible: true });
       if (n === 1) await r.fc.callTool("ask", { question: "Use tabs or spaces?", goLabel: "Use spaces", default: "hold", reversible: true });
       s.end();
     });
     const { fc, partner, user } = r;
+    (fc.core as unknown as { beforeAsking: unknown }).beforeAsking = async (a: { question: string }) => ({ question: a.question, askRead: "a_quiet", silent: true }); // D1254: read, and nothing goes out
     user("In ~/dev/tinycart, add a subtotal-per-item helper. Ask me the name first.");
     await partner.idle();
     user("And ask me about indentation.");
@@ -180,6 +184,35 @@ describe("live-run regressions", () => {
     expect(Date.parse(a!.defaultAt!) - Date.parse("2026-11-08T14:00:00Z")).toBe(10 * 60_000);
     expect(b).toMatchObject({ defaultOption: "hold", reversible: true });
     expect(b!.defaultAt).toBeUndefined();
+  });
+
+  test("D1254: a default, and the stand-in's, are told to the partner as nobody's yes", () => {
+    const d = { decisionId: "d1", question: "Show it?", goLabel: "Show it", defaultOption: "go", reversible: true };
+    const say = (r: object, card: object = d) => renderTrigger({ seq: 1, ts: "2026-12-31T00:00:00Z", persona: "default", stream: "channel", origin: "system", kind: "decision_resolved", body: { decisionId: "d1", ...r } } as never, { decision: () => card } as never);
+    for (const card of [d, { ...d, taskId: "t1" }]) {
+      const s = say({ option: "go", by: "default" }, card);
+      expect(s).toContain("no answer came");
+      expect(s).toContain("Nobody confirmed it");
+      expect(say({ option: "go", by: "user" }, card)).not.toContain("Nobody confirmed");
+    }
+    expect(say({ option: "reply", by: "standin", text: "Use pnpm.", standin: { quote: "" } })).toContain("Nobody confirmed it");
+    expect(say({ option: "reply", by: "standin", text: "Use pnpm.", standin: { quote: "pnpm please" } })).toContain("no permission of theirs for anything further");
+  });
+
+  // D1254: the model's word that it can be undone is no proof that nothing goes out.
+  test("a reversible ask nobody read, or whose reading found something going out, waits", async () => {
+    for (const read of [undefined, async (a: { question: string }) => ({ question: a.question, askRead: "a_out" })]) {
+      const r = setup(async (_i, s) => {
+        await r.fc.callTool("ask", { question: "Show everybody the new page?", goLabel: "Show it", default: "go", reversible: true });
+        s.end();
+      });
+      (r.fc.core as unknown as { beforeAsking: unknown }).beforeAsking = read;
+      r.user("Fix the page and ask me before anybody sees it.");
+      await r.partner.idle();
+      const d = r.fc.events.find((e) => e.kind === "decision")!.body as import("@ducter/protocol").Bodies["decision"];
+      expect(d).toMatchObject({ defaultOption: "hold", reversible: true });
+      expect(d.defaultAt).toBeUndefined();
+    }
   });
 
   test("persona: result anatomy, no internals, ask for choices, silence after the ack", () => {

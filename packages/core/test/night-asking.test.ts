@@ -6,7 +6,8 @@ import type { Bodies } from "@ducter/protocol";
 import type { HarnessPort, HarnessSession, Partner } from "@ducter/protocol/src/internal.ts";
 import { createRunner } from "../../runner/src/index.ts";
 import { startCore } from "../src/core.ts";
-import { tempDir } from "./helpers.ts";
+import { realSys } from "../src/update.ts";
+import { fromNoon, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -52,6 +53,7 @@ test("held for 12 hours; after the restart the agent asks again, and the answer 
       dataDir: t.dir, port: 0, batchMs: 5,
       deviceProbes: { cua: async () => ({ missing: "test" }), native: async () => undefined, harnesses: async () => [], kind: async () => "server" },
       update: {
+        sys: { ...realSys, now: fromNoon() },
         fetch: async () => new Response(JSON.stringify({ tag_name: "v0.0.32" })), how: "self", version, autoEveryMs: 0, graceMs: 20,
         run: async (i) => (await i.settle?.()) ?? (restarts++, { ok: true, restarting: true, target: "/x" }),
       },

@@ -3,6 +3,7 @@
 // The script still uses Ducter's real MCP tools over HTTP (task_open, report_to_main), so the
 // partner → runner → task → report path is the real one; only the model's words are canned.
 import { scriptedRuntime, type ScriptedTurn } from "@botiverse/oar/testing";
+import { SILENCE_START } from "../../core/src/silent-go.ts";
 import { soakPartnerTurn, soakTaskTurn } from "./scripted-soak.ts";
 
 type Mcp = { url: string; headers: Record<string, string> };
@@ -47,6 +48,7 @@ export function lastTrigger(input: string): { kind: "user" | "report" | "other";
 const zh = (s: string) => /[\u4e00-\u9fff]/.test(s);
 
 async function turn(t: ScriptedTurn) {
+  if (t.input.trimStart().startsWith(SILENCE_START)) return t.say('{"acts":["own_work"]}'); // D1254: the soak's questions send nothing
   const mcp = ducterMcp(t);
   const role = roleOf(mcp);
   if (role.startsWith("task:")) {

@@ -6,6 +6,7 @@
 // Go port (apps/desktop/internal/views/transcript.go) passes the same cases
 // (fixtures/transcript.json). Every text in a block has its keys hidden (redact.ts): the home
 // already hides them in what it sends, this is the second wall.
+import { defaultTold } from "./by-default.ts";
 import type { Bodies, CantStart, LogEvent, OwnedFact } from "./index.ts";
 import type { MediaRef } from "./media.ts";
 import { redact } from "./redact.ts";
@@ -317,6 +318,9 @@ const TOLD: [RegExp, ToldSay][] = [
 export function toldOf(text: string, from?: string): { say: ToldSay; name?: string } | undefined {
   // D967: the stand-in's answer as the task heard it (decisions.ts standInForward): the line in the
   // task's 经过 says who answered and what, never "gave it a note"; a default rests on no quote.
+  // D1254: a default nobody answered, the question's own or the stand-in's, is said as one: never as a Go they pressed.
+  const took = defaultTold(text);
+  if (took) return { say: "standin_default", name: took };
   const si = STANDIN_TOLD.exec(text.trim());
   if (si) return { say: si[1] ? "standin" : "standin_default", name: si[2]!.trim() };
   const back = STANDIN_BACK.exec(text.trim());
