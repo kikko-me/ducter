@@ -5963,3 +5963,13 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 - [ ] **A session's token file is counted per process** (`bridgeUses`), and the holder and Ducter share the folder: one can remove a file
   the other's session still has. It matters only to an agent that starts its bridge again. Trigger: DeepSeek Harness losing Ducter's tools.
 - [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.
+
+## The partner eval's own footprint (2026-12-31)
+
+- [x] Every scenario's core asked this computer which agents are here, so a whole run started the real `opencode`,
+  `agy`, `kimi`, `claude` and `codex` programs once per scenario. Read once per run now (`packages/partner/eval/home-probe.ts`);
+  the rows the partner reads are the same real ones.
+- [ ] **What a run still leaves behind.** `opencode auth list` starts an `opencode serve --service` that outlives it (one a
+  run now, one a scenario before), and an eval stopped halfway leaves the headless Chromes of its page checks
+  (`app-check.ts`, `media-look.ts`) running. *Do:* end the eval's own process group on a signal, and sign-in checks that
+  start no server, for the home too. *Trigger:* the next change to the eval runner or to `harness-probe.ts`.
