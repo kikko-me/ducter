@@ -100,6 +100,13 @@ func bkDays(now time.Time) (out []protocol.BackupDay) {
 	return out
 }
 
+// bkFolder is one of two lots of backups in the same bucket.
+func bkFolder(name string) *protocol.BackupPlace {
+	p := *bkPlace("bucket")
+	p.At += "/ducter-backup/" + name
+	return &p
+}
+
 // backupScenes are the states the shots and the checks share, by the web demo's names.
 var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 	type scene = func(*App, *fakeBackup, time.Time)
@@ -212,6 +219,7 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 		"passphrase_anew":            at(protocol.Backing{At: "passphrase", Place: bkPlace(""), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Anew: true}),
 		"passphrase_elsewhere":       at(protocol.Backing{At: "passphrase", Place: bkPlace("")}),
 		"passphrase_fresh":           at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Fresh: true, Was: bkPlace("")}),
+		"passphrase_fresh_same":      at(protocol.Backing{At: "passphrase", Place: bkFolder("ducter-backup-quiet-otter-lamp"), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Fresh: true, Was: bkFolder("ducter-backup-quick-pika-comet")}),
 		"passphrase_fresh_off":       at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Passphrase: "W8CE-6JYA-Q2VX-T5GK", Fresh: true}),
 		"passphrase_fresh_elsewhere": at(protocol.Backing{At: "passphrase", Place: bkPlace("bucket"), Fresh: true, Was: bkPlace("")}),
 		"on_former":                  former(on(bkPlace(""), nil), false),
@@ -234,25 +242,26 @@ var backupScenes = func() map[string]func(*App, *fakeBackup, time.Time) {
 		"first_waiting": func(a *App, d *fakeBackup, now time.Time) {
 			d.put(protocol.Backing{At: "first", Place: bkPlace("disk"), Trouble: &protocol.BackupTrouble{Why: "not_there", Since: bkAt(now, 2, 0, 0)}}, nil)
 		},
-		"on":                on(bkPlace(""), nil),
-		"on_bucket":         on(bkPlace("bucket"), nil),
-		"on_here":           on(bkPlace("folder"), nil),
-		"on_now":            on(bkPlace(""), func(b *protocol.Backing, _ time.Time) { b.Going = &protocol.BackupGoing{Done: size * 0.8, Size: size} }),
-		"flaws_skipped":     on(bkPlace(""), flaws("skipped")),
-		"flaws_lost":        on(bkPlace(""), flaws("lost")),
-		"flaws_gone":        on(bkPlace(""), flaws("gone")),
-		"flaws_note":        on(bkPlace("disk"), flaws("note")),
-		"flaws_kept":        on(bkPlace("disk"), flaws("kept")),
-		"flaws_kept_bucket": on(bkPlace("bucket"), flaws("kept")),
-		"flaws_all":         on(bkPlace(""), flaws("gone", "lost", "kept", "again", "skipped")),
-		"flaws_again":       on(bkPlace(""), flaws("again")),
-		"flaws_unread":      on(bkPlace(""), flaws("unread")),
-		"flaws_left":        left("left", on(bkPlace(""), nil)),
-		"flaws_older":       left("older", on(bkPlace("disk"), nil)),
-		"flaws_ended":       left("ended", on(bkPlace(""), nil)),
-		"flaws_late":        left("late", on(bkPlace(""), nil)),
-		"flaws_ready":       left("ready", on(bkPlace(""), nil)),
-		"flaws_here":        on(bkPlace(""), flaws("here")),
+		"on":                 on(bkPlace(""), nil),
+		"on_bucket":          on(bkPlace("bucket"), nil),
+		"on_here":            on(bkPlace("folder"), nil),
+		"on_now":             on(bkPlace(""), func(b *protocol.Backing, _ time.Time) { b.Going = &protocol.BackupGoing{Done: size * 0.8, Size: size} }),
+		"flaws_skipped":      on(bkPlace(""), flaws("skipped")),
+		"flaws_lost":         on(bkPlace(""), flaws("lost")),
+		"flaws_gone":         on(bkPlace(""), flaws("gone")),
+		"flaws_note":         on(bkPlace("disk"), flaws("note")),
+		"flaws_kept":         on(bkPlace("disk"), flaws("kept")),
+		"flaws_kept_bucket":  on(bkPlace("bucket"), flaws("kept")),
+		"flaws_all":          on(bkPlace(""), flaws("gone", "lost", "kept", "again", "skipped")),
+		"flaws_again":        on(bkPlace(""), flaws("again")),
+		"flaws_again_bucket": on(bkPlace("bucket"), flaws("again")),
+		"flaws_unread":       on(bkPlace(""), flaws("unread")),
+		"flaws_left":         left("left", on(bkPlace(""), nil)),
+		"flaws_older":        left("older", on(bkPlace("disk"), nil)),
+		"flaws_ended":        left("ended", on(bkPlace(""), nil)),
+		"flaws_late":         left("late", on(bkPlace(""), nil)),
+		"flaws_ready":        left("ready", on(bkPlace(""), nil)),
+		"flaws_here":         on(bkPlace(""), flaws("here")),
 		"again_asking": func(a *App, d *fakeBackup, now time.Time) {
 			left("left", on(bkPlace(""), nil))(a, d, now)
 			d.st.View.Again = &protocol.BackupTried{At: "asking"}
@@ -712,6 +721,12 @@ func TestBackupFlawAgain(t *testing.T) {
 	if f, bad := h.app.backupFacts(d.st.View); bad || f[1] != "Google Drive" {
 		t.Errorf("the row says %q, %v", f, bad)
 	}
+	// A bucket has what it was given at once: nothing is on its way there.
+	scene(h, d, now, "flaws_again_bucket")
+	h.says("Damaged or gone in ducter-backup, and I can't make it whole from here. I look again every night.")
+	// Two lots in one bucket are told apart by their folder.
+	scene(h, d, now, "passphrase_fresh_same")
+	h.says("Until then, backups stay in “ducter-backup-quick-pika-comet” in ducter-backup.")
 }
 
 // What helps is one press away: Try again, the start that puts in what it found, and forgetting once more.
