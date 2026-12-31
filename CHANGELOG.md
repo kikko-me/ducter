@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.377 - 2026-12-31
+
+<!-- whats-new
+zh: 你的伙伴重开一段对话时，不再先白等十秒
+en: No more ten-second wait when your partner starts a new session
+-->
+
+**Your partner answers sooner**
+
+- When your partner began a new session, your message first waited ten seconds for the old one to close. Now it starts at once. In a test with Claude Code, one such message went from about 11 seconds to between 1 and 1.6, without the time the model itself takes.
+- From that moment the old session can do nothing: what it still tries is refused, and what it says is not read.
+
+**Tasks change over at once**
+
+- Giving a Claude Code task another model, starting it afresh or dropping it also waited ten seconds. In the same test each now takes less than a tenth of a second.
+
+**An update stops Ducter cleanly**
+
+- With a Claude Code task open on the same computer, Ducter never finished stopping: after five seconds it was cut off, before it had closed its Log. It now stops by itself, in 0.2 seconds in the test.
+
 ## 0.1.376 - 2026-12-31
 
 <!-- whats-new
