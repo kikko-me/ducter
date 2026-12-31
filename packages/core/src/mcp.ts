@@ -1,7 +1,7 @@
 // McpHub: role-scoped Ducter tools served over stateless Streamable HTTP at /mcp.
 // Tokens are self-describing and HMAC-signed (secret in <dataDir>/mcp.secret), so a task
 // session resumed after a restart keeps working. Tokens are never logged.
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
@@ -27,6 +27,8 @@ interface Tool {
 }
 export interface Ctx {
   role: Role;
+  /** D1281: which of the partner's sessions asks. */
+  session?: string;
   taskId?: string;
   /** D312: another partner than the default (its own partner role), or the partner a task is for. */
   persona?: string;
@@ -161,6 +163,17 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
   // D778 (fencing): the runner's word on a task-role call over HTTP: a refusal for a session
   // the task has moved on from, else undefined.
   let taskFence: (taskId: string, gen: number, tool: string) => string | undefined = () => undefined;
+  // D1281: the partner's sessions that may ask for something. One that was let go lives on for a moment (and one from before
+  // a restart may too): what it asks for is not done.
+  const letIn = new Set<string>();
+  const partnerSession = (persona?: string) => {
+    const session = randomBytes(9).toString("base64url");
+    letIn.add(session);
+    return {
+      config: { name: "ducter", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${tokenFor(`partner${persona ? `:${persona}` : ""}~${session}`)}` } },
+      end: () => void letIn.delete(session),
+    };
+  };
   /** A task's token payload: `task:<id>`, or `task:<id>@<gen>` for a session after a move. */
   const taskPayload = (role: { taskId: string; gen?: number }) => `task:${role.taskId}${role.gen ? `@${role.gen}` : ""}`;
   /** Every tool this caller may have: its partner's own over the shared ones. */
@@ -187,6 +200,8 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
     const got = Buffer.from(sig);
     if (want.length !== got.length || !timingSafeEqual(want, got)) return;
     if (payload === "partner") return { role: "partner" };
+    const own = /^partner(?::([^~]+))?~(.+)$/.exec(payload);
+    if (own) return { role: "partner", ...(own[1] ? { persona: own[1] } : {}), session: own[2]! };
     if (payload.startsWith("partner:") && payload.length > 8) return { role: "partner", persona: payload.slice(8) };
     if (payload.startsWith("standin:") && payload.length > 8) return { role: "standin", questionId: payload.slice(8) };
     if (payload.startsWith("task:") && payload.length > 5) {
@@ -266,7 +281,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
       try {
         // A session the task moved on from (another agent or computer took it) is refused on
         // every call: its late report or event never lands as the task's (the runner logs it once).
-        const fenced = ctx.role === "task" && ctx.taskId ? taskFence(ctx.taskId, ctx.gen ?? 0, req.params.name) : undefined;
+        const fenced = ctx.session && !letIn.has(ctx.session) ? "the conversation goes on in another session, so this was not done and nothing you do here counts. Stop here." : ctx.role === "task" && ctx.taskId ? taskFence(ctx.taskId, ctx.gen ?? 0, req.params.name) : undefined;
         if (fenced) return { content: [{ type: "text", text: `Error: ${fenced}` }], isError: true };
         const out = await call(ctx, req.params.name, req.params.arguments);
         // D217: a tool may answer with MCP content itself (text and a picture of the phone's screen).
@@ -296,6 +311,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         headers: { Authorization: `Bearer ${tokenFor(payload)}` },
       };
     },
+    partnerSession: () => partnerSession(),
     registerStandIn(name, description, inputSchema, handler) {
       registry.standin.set(name, { description, inputSchema, handler: handler as ToolHandler });
     },
@@ -334,6 +350,7 @@ export function createMcpHub(opts: { secret: string; port?: number; version?: st
         // a second one's teammate turns weren't held to D846, nor its person's own words known as theirs).
         ...{ setTurnPersonSaid, setTurnOutside, setTurnHands, setTurnTeammate },
         described: () => describe({ role: "partner", persona }),
+        partnerSession: () => partnerSession(persona),
         configFor(role) {
           const payload = role === "partner" ? `partner:${persona}` : taskPayload(role);
           return { name: "ducter", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${tokenFor(payload)}` } };
