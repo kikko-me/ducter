@@ -43,6 +43,11 @@ const HELD_LOOK_MS = 60_000;
 const OTHER_SOON_MS = 5_000;
 const OTHER_GAP_MS = 4 * 60_000;
 
+/** D1260: how long checks that ended with a failure rest before each next read of the same commit; the last one holds from then on. */
+const RED_AGAIN_MS = [5, 10, 20, 30].map((m) => m * 60_000);
+/** A look comes a moment early or late: it still counts as the one five minutes on. */
+const LOOK_SLACK_MS = 60_000;
+
 const OUTPUT_MAX = 512 * 1024;
 const SEEN_IDS = 300;
 const GONE = new Set(["dropped", "superseded"]);
@@ -295,6 +300,13 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     return JSON.parse(r.output ?? "");
   };
 
+  /** D1260: failed checks read again and still the same, by task and PR: how often, when last, and what GitHub said of the merge then. */
+  const stillRed = new Map<string, { sha: string; times: number; at: number; merge?: string }>();
+  /** Its task did something: what it did may have started them again, so the next look reads them. */
+  const readSoon = (taskId: string) => {
+    for (const pr of owns.get(taskId)?.keys() ?? []) stillRed.delete(`${taskId}|${pr}`);
+  };
+
   /** One look at one PR: the news since what was told, where it stands now, and what is told after it. */
   async function lookAt(taskId: string, pr: string, seen: OwnedSeen): Promise<{ lines: string[]; facts: OwnedFact[]; next: OwnedSeen; /** D1214: it came into conflict on this head: said in the middle of a turn too. */ conflict?: { line: string; id: string } }> {
     const [repo, n] = pr.split("#") as [string, string];
@@ -344,7 +356,15 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
     if (sha && sha !== seen.head) next.failedTold = [];
     if (sha) next.head = sha;
     let checks = seen.standing?.head === sha ? seen.standing?.checks : undefined;
-    if (sha && next.ciFor !== sha) {
+    // D1260: checks that ended with a failure may be run once more on the same commit: looked at until they
+    // pass, less and less often, and at once when their task did something or the merge stands differently.
+    const before = seen.standing?.checks;
+    const redKey = `${taskId}|${pr}`;
+    const red = stillRed.get(redKey);
+    const merge = head?.merge && head.merge !== "unknown" ? String(head.merge) : red?.merge;
+    const rested = !red || red.sha !== sha || merge !== red.merge || clock.now() - red.at >= RED_AGAIN_MS[Math.min(red.times, RED_AGAIN_MS.length - 1)]! - LOOK_SLACK_MS;
+    const reread = !!sha && next.ciFor === sha && !!checks?.failed.length && rested;
+    if (sha && (next.ciFor !== sha || reread)) {
       const runs = ((await call(taskId, ["gh", "api", `repos/${repo}/commits/${sha}/check-runs?per_page=100`, "--jq", "[.check_runs[] | {name, status, conclusion}]"])) as { name?: string; status?: string; conclusion?: string }[]) ?? [];
       const st = (await call(taskId, ["gh", "api", `repos/${repo}/commits/${sha}/status`, "--jq", '{state, n: (.statuses | length), failed: [.statuses[] | select(.state == "failure" or .state == "error") | .context], pending: [.statuses[] | select(.state == "pending") | .context]}'])) as { state?: string; n?: number; failed?: string[]; pending?: string[] };
       const statuses = Number(st?.n ?? 0);
@@ -352,14 +372,23 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
       const failed = [...runs.filter((r) => bad.has(String(r.conclusion))).map((r) => String(r.name)), ...(st?.failed ?? [])];
       const waiting = [...runs.filter((r) => r.status !== "completed").map((r) => String(r.name)), ...(st?.pending ?? [])];
       const total = runs.length + statuses;
-      if (total) checks = { total, passed: Math.max(0, total - failed.length - waiting.length), failed, pending: waiting };
+      const again = waiting.filter((x) => before?.failed.includes(x) || before?.again?.includes(x));
+      if (total) checks = { total, passed: Math.max(0, total - failed.length - waiting.length), failed, pending: waiting, ...(again.length ? { again } : {}) };
       const runsDone = runs.every((r) => r.status === "completed");
       const statusDone = !statuses || st?.state !== "pending";
-      if (total > 0 && runsDone && statusDone) {
+      const done = total > 0 && runsDone && statusDone;
+      // It runs again: how that ends is news, and so is a check that fails in it once more.
+      if (reread && !done && waiting.length) delete next.ciFor, (next.failedTold = before!.failed.filter((x) => !again.includes(x)).slice(-40));
+      // The same failures as told: nothing new.
+      if (reread && done && failed.length === before!.failed.length && failed.every((x) => before!.failed.includes(x))) {
+        stillRed.set(redKey, { sha, times: red?.sha === sha && red.merge === merge ? red.times + 1 : 0, at: clock.now(), ...(merge ? { merge } : {}) });
+      } else if (done) {
         const counts = fill(w.counts, { total: String(total), ok: String(total - failed.length) });
         lines.push(fill(w.ci, { head: sha.slice(0, 10), counts, failed: failed.length ? fill(w.failed, { names: failed.slice(0, 8).join(w.sep) }) : "" }));
         facts.push({ kind: failed.length ? "ci_failed" : "ci", passed: total - failed.length, total });
         next.ciFor = sha;
+        if (failed.length) stillRed.set(redKey, { sha, times: 0, at: clock.now(), ...(merge ? { merge } : {}) });
+        else stillRed.delete(redKey);
       } else {
         // D496: a check that failed is news before the others end (a merge bot's status can wait
         // on an approval and never end by itself).
@@ -563,11 +592,15 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
           if (busy || awaitingDecision(taskId) || couldnt(taskId) || waits(taskId)) {
             if (busy) held = true;
             if (got.next.standing) {
-              m.set(pr, { ...seen, standing: got.next.standing });
+              // The news itself stays untold, over a restart too: how the checks ended is read again until it is told.
+              const { ciFor, ...rest } = seen;
+              const untold: OwnedSeen = { ...rest, ...(ciFor && !got.facts.some((f) => f.kind === "ci" || f.kind === "ci_failed") ? { ciFor } : {}), standing: got.next.standing };
+              m.set(pr, untold);
+              // That it merged or closed is a fact others go by (its hand-off settles), so the Log has it at once.
               // D671: the standing is a fact of the card too, even while the news waits for the
               // turn to end — the partner's <tasks> line and task_read read it from the card, and a
               // stale report must not read as the PR's state in the meantime.
-              if (moved(seen, got.next)) log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen: got.next } });
+              if (moved(seen, got.next)) log.append({ stream: `task:${taskId}`, origin: "system", kind: "owned_news", body: { taskId, pr, news: [], seen: { ...untold, ...(got.next.state ? { state: got.next.state } : {}) } } });
             }
             continue;
           }
@@ -584,6 +617,8 @@ export function createOwned(o: { log: LogStore; tasks: CoreRegistry; runner: () 
   }
 
   const onEvent = (e: LogEvent) => {
+    if (e.kind === "checkpoint" || e.kind === "report") readSoon((e.body as Bodies["checkpoint"]).taskId);
+    if (e.kind === "task_state" && (e.body as Bodies["task_state"]).attention !== "working") readSoon((e.body as Bodies["task_state"]).taskId);
     if (e.kind === "owned_news") {
       // D602: a PR the task (or the person, ending it) let go is never looked at again.
       const b = e.body as Bodies["owned_news"];

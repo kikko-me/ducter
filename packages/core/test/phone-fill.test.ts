@@ -2,7 +2,7 @@
 // Log, the clients' socket) with a fake phone: the first use in each app asks once, by the app the
 // phone names; a card only after a Go for that app; nothing in a browser app; what was filled is
 // hidden in every later read and never pictured; no secret in the Log or any answer.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { Bodies } from "@ducter/protocol";
 import type { PhoneDevice } from "../src/android/device.ts";
 import { parseDump, screenText } from "../src/android/screen.ts";
@@ -82,10 +82,14 @@ beforeEach(() => {
   core.log.append({ stream: "task:t1", origin: "partner", kind: "task_open", body: { taskId: "t1", title: "Dinner for two", project: "", place: { kind: "none" }, harness: "codex", brief: "Book it.", needs: { phone: "mine" } } as never });
   const saved = core.autofill.attachPhone((id) => id === "t1", (async () => (links === undefined ? new Response("", { status: 404 }) : Response.json(links))) as unknown as typeof fetch);
   registerPhoneTools({ mcp: core.mcp, device, log: core.log, tasks: core.tasks, attached: () => true, blind: () => false, evidenceDir: () => td.dir, on: () => ({ device: "d1", name: "Pixel Fold" }), settleMs: 1, saved, recording: () => recording });
+  // What is saved has fixed ids: a random one held the card's three digits by chance (fd6d737eb62e).
+  let n = 0;
+  const ids = spyOn(crypto, "randomUUID").mockImplementation(() => `5a5a5a5a-000${++n}-4000-8000-000000000000`);
   const s = core.autofill.store;
   s.put({ kind: "signin", site: "forge.example.com", username: "ada@example.com", password: PASSWORD });
   s.put({ kind: "card", name: "Ada Lovelace", number: PAN, expMonth: 8, expYear: 2029 });
   s.put({ kind: "detail", values: { name: "Ada Lovelace", passport_number: "E12345678" } });
+  ids.mockRestore();
 });
 afterEach(async () => {
   const all = JSON.stringify(core.log.read({ fromSeq: 0, limit: 100_000 })) + answers.join("\n");
