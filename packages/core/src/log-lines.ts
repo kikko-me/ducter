@@ -36,6 +36,18 @@ const TYPED = `instr(body, '${TYPED_TEXT}') > 0`;
 const TYPED_INDEX = `CREATE INDEX task_lines_typed ON task_lines(seq) WHERE ${TYPED}`;
 /** The same, of the typed lines alone. */
 export const FROM_TYPED = `(SELECT seq, ts, persona, stream, origin, 'task_event' AS kind, body, supersedes FROM task_lines INDEXED BY task_lines_typed WHERE ${TYPED})`;
+/**
+ * D1273: marks a start asks every task's lines for, each on a few of them (a hundred thousand lines, two hundred stops).
+ * Each has its own small index, so what is gone through is what is found, however long Ducter has been used. One that
+ * most lines carry (a session's id) gains nothing from it and stays with `events_marked`.
+ */
+export const LINE_MARKS: readonly string[] = [...["stands", "endedByPerson", "stall", "freshLook", "secondLook"].map((k) => JSON.stringify(k)), REVIEW];
+const markIndex = (mark: string) => `task_lines_has_${mark.replaceAll('"', "")}`;
+const hasMark = (mark: string) => `instr(body, '${mark}') > 0`;
+const markSql = (mark: string) => `CREATE INDEX ${markIndex(mark)} ON task_lines(seq) WHERE ${hasMark(mark)}`;
+/** The same, of the lines that carry one of these marks. */
+export const fromMarks = (marks: string[]) =>
+  `(SELECT seq, ts, persona, stream, origin, 'task_event' AS kind, body, supersedes FROM task_lines WHERE seq IN (${marks.map((m) => `SELECT seq FROM task_lines INDEXED BY ${markIndex(m)} WHERE ${hasMark(m)}`).join(" UNION ")}))`;
 /** How many of the newest lines are checked against the events when the Log is opened. */
 const LOOK = 200;
 
@@ -46,6 +58,8 @@ export interface TaskLines {
   whole(): boolean;
   /** The typed lines have their index: asked inside `read`. */
   typed(): boolean;
+  /** Each of these marks has its index: asked inside `read`. */
+  marked(marks: string[]): boolean;
   /** One step of filling it, about `ms` long. True: there is more to do. */
   fill(ms?: number): boolean;
 }
@@ -61,6 +75,7 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
   let looked: number | undefined; // the schema last compared
   let meant = false;
   let typed = false;
+  let marks = new Set<string>();
   /** Its tables and triggers are the ones this version makes. Compared again only when somebody changed the schema. */
   const ours = (): boolean => {
     const v = schemaNow();
@@ -68,6 +83,7 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
       const now = new Map((db.query("SELECT name, sql FROM sqlite_master WHERE name LIKE 'task_lines%'").all() as { name: string; sql: string }[]).map((r) => [r.name, r.sql]));
       meant = Object.entries(SCHEMA).every(([name, sql]) => now.get(name) === sql);
       typed = now.get("task_lines_typed") === TYPED_INDEX;
+      marks = new Set(LINE_MARKS.filter((m) => now.get(markIndex(m)) === markSql(m)));
       looked = v;
     }
     return meant;
@@ -114,10 +130,18 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
     return from;
   });
   const seen = db.transaction((read: () => unknown) => (whole() ? read() : undefined));
+  /** Once the lines are whole: the next mark's index, one a step (a tenth of a second on a big Log). */
+  const index = db.transaction((): boolean => {
+    if (!whole()) return false;
+    const m = LINE_MARKS.find((x) => !marks.has(x));
+    if (m) db.exec(`DROP INDEX IF EXISTS ${markIndex(m)}; ${markSql(m)}`);
+    return !!m;
+  });
   let by = 200;
   return {
     whole,
     typed: () => ours() && typed,
+    marked: (want) => ours() && want.length > 0 && want.every((m) => marks.has(m)),
     read: <T>(read: () => T) => seen(read) as T | undefined,
     fill(ms = 25) {
       if (!home) return false;
@@ -125,7 +149,7 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
       const left = step.immediate(by);
       const took = performance.now() - t;
       by = took > ms ? Math.max(50, by >> 1) : took < ms / 2 ? Math.min(5000, by * 2) : by;
-      return left > 0;
+      return left > 0 || index.immediate();
     },
   };
 }

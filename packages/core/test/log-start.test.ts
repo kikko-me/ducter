@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { EventKind, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { fileURLToPath } from "node:url";
-import { FROM_LINES, LINES, TYPED_TEXT } from "../src/log-lines.ts";
+import { FROM_LINES, LINE_MARKS, LINES, TYPED_TEXT } from "../src/log-lines.ts";
 import { openLog, readAhead, type SqliteLog } from "../src/log.ts";
 import { rng } from "./fixtures/big-log.ts";
 
@@ -172,6 +172,40 @@ test("the tasks' own lines come back whole from the Log: missing, half made, cut
     look.close();
     linesRight(path);
   }
+}, 30_000);
+
+test("a mark few lines carry is found by its own index, and the answer is the events' own", async () => {
+  const path = at();
+  const log = openIt(path, true);
+  const r = rng(3);
+  const keys = LINE_MARKS.map((m) => m.replaceAll('"', ""));
+  const add = (i: number) => {
+    const k = keys[Math.floor(r() * keys.length)]!;
+    const x = r();
+    // A line with one, one with two, an agent's step that only quotes it, and lines with none.
+    const body = x < 0.1 ? { role: "system", raw: { [k]: true } } : x < 0.13 ? { role: "system", raw: { stall: true, stands: false } } : x < 0.2 ? { role: "tool", tool: { name: "Bash", input: {}, output: `"${k}"`, ok: true } } : { role: r() < 0.5 ? "user" : "assistant", text: `line ${i}` };
+    log.append({ stream: `task:t${i % 5}`, origin: "task", kind: "task_event", body: { taskId: `t${i % 5}`, ...body } } as never);
+  };
+  for (let i = 0; i < 1500; i++) add(i);
+  const look = new Database(path);
+  const both = () => {
+    for (const has of [["stall"], ["stands", "endedByPerson"], ["freshLook", "secondLook"], ["stall", "sessionId"]])
+      for (const more of [{ limit: 20 }, { fromSeq: 0, limit: Number.MAX_SAFE_INTEGER }, { fromSeq: 700, limit: 5 }, { beforeSeq: 900, limit: 30 }]) {
+        const q: Q = { kinds: ["task_event"], has, lines: true, ...more };
+        same(log.read(q), plainly(look, q), q, 3);
+      }
+    const q: Q = { kinds: ["task_event"], text: "review_report", lines: true, fromSeq: 0, limit: Number.MAX_SAFE_INTEGER };
+    same(log.read(q), plainly(look, q), q, 3);
+  };
+  both(); // before the indexes are made
+  log.started();
+  const made = () => (look.query("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'task_lines_has_%'").get() as { n: number }).n;
+  for (let i = 0; i < 500 && made() < LINE_MARKS.length; i++) await Bun.sleep(10);
+  expect(made()).toBe(LINE_MARKS.length);
+  both();
+  for (let i = 1500; i < 1800; i++) add(i); // written since
+  both();
+  look.close();
 }, 30_000);
 
 test("an older Ducter that knows nothing of the lines keeps them right all the same", async () => {

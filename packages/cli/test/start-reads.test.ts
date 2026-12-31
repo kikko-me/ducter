@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import { startCore } from "@ducter/core";
+import { LINE_MARKS } from "@ducter/core/src/log-lines.ts";
 import { MARKED_KEYS, MARKED_TEXT, openLog, watchReads, WORDS_TEXTS } from "@ducter/core/src/log.ts";
 import { createPartner, noMemory } from "@ducter/partner";
 import type { LogEvent } from "@ducter/protocol";
@@ -134,12 +135,8 @@ test("a start reads little of the Log, and nobody reads it alone", async () => {
  * taken out, and one that isn't here is a part that will hold somebody's start for half a minute in a year.
  */
 const STILL_GROWS = new Set<string>([
-  // Every mark of every task, to find the newest of each.
-  "readStands (protocol/src/stands.ts) < createRegistry (core/src/registry.ts)",
-  "restore (core/src/fresh-look.ts) < createFreshLook (core/src/fresh-look.ts)",
-  "createOwned (core/src/owned.ts) < createWork (core/src/work.ts)",
+  // Every task's marks and words, those of finished tasks too.
   "createRunner (runner/src/runner.ts)",
-  "<anonymous> (core/src/stalls.ts)",
   "createDecisions (core/src/decisions.ts) < startCore (core/src/core.ts)",
   // A kind's whole history, most of it for the newest of each thing.
   ...["task_state", "connection_call", "subject_card", "living_msg", "waiter", "checkpoint", "report", "keep_round"].map((k) => `all of ${k}`),
@@ -157,6 +154,9 @@ async function walkedBy(name: string, past: number): Promise<Map<string, number>
   before.started();
   const db = new Database(path, { readonly: true });
   for (let i = 0; i < 2000 && (db.query("SELECT left FROM task_lines_fill").get() as { left: number }).left; i++) await Bun.sleep(10);
+  const indexed = () => (db.query("SELECT count(*) AS n FROM sqlite_master WHERE name LIKE 'task_lines_has_%'").get() as { n: number }).n;
+  for (let i = 0; i < 1000 && indexed() < LINE_MARKS.length; i++) await Bun.sleep(10);
+  expect(indexed()).toBe(LINE_MARKS.length);
   before.close();
   const by = new Map<string, number>();
   const kinds = new Set<string>();
@@ -178,6 +178,8 @@ async function walkedBy(name: string, past: number): Promise<Map<string, number>
     const ofTasks = q.kinds?.length === 1 && q.kinds[0] === "task_event";
     // The indexes that hold only what is asked for (log.ts): a task's words, and every task's marks.
     if (ofTasks && q.stream && (WORDS_TEXTS as readonly string[]).includes(q.text ?? "")) return add(caller(), got.length);
+    const few = q.has?.map((k) => JSON.stringify(k)) ?? (q.text ? [q.text] : []);
+    if (ofTasks && q.lines && !q.stream && few.length && few.every((m) => LINE_MARKS.includes(m))) return add(caller(), got.length);
     const marked = ofTasks && !q.stream && (q.has?.length ? q.has.every((k) => (MARKED_KEYS as readonly string[]).includes(k)) : q.text === MARKED_TEXT);
     add(caller(), filtered ? count(marked ? "marks" : q.lines ? "task_lines" : "events", q, stopped) : got.length);
   };
