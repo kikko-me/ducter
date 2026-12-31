@@ -47,7 +47,7 @@ import { HandBlock } from "./handover.tsx";
 import { GoOn, Groove, heldStands, limitAt, limitState, untilLine, WaitBubble, waitCaption, waitLine, waitSaid } from "./work.tsx";
 import { isNewResult, lookedAt, statusOf, type Status } from "./seen.ts";
 import { PartnerMark } from "./partners.tsx";
-import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type BoardGroup, type MemberRow } from "./groups-view.ts";
+import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type Aside, type BoardGroup, type MemberRow } from "./groups-view.ts";
 import { answersInRow, askGo, defaultable, goOnAllDefaults } from "./ask-row.ts";
 import { linesOfPart } from "./asks.tsx";
 
@@ -396,13 +396,28 @@ export function wayCount(lens: string, lanes = lensLanes(lens)): number {
 const CALL_LIVE = ["waiting", "calling", "talking", "question"];
 const liveCallsIn = (lens: string) => (looseIn(lens) ? (A.S.onHand?.calls ?? []).filter((c) => CALL_LIVE.includes(c.state)) : []);
 
-/** D517: where a group card stands: 等你 when a part waits for the person, else its parts' first lane. */
+/** D517: where a group card stands: 等你 when a part waits for the person, else its parts' first lane. D1257: a
+ *  part that came back with its pull request still open is on its way, as its own row would be. */
 export function groupLaneOf(lanes: Task[][]) {
   return (id: string) => {
     const at = lanes.findIndex((l) => l.some((x) => x.id === id));
     const task = at >= 0 ? A.S.tasks.get(id) : undefined;
-    return task && waitsForYou(task) ? LANE.needs : at;
+    if (task && waitsForYou(task)) return LANE.needs;
+    return task && at === LANE.done && onTheWay(task) ? LANE.waiting : at;
   };
+}
+
+/** The group cards of a board narrowed to a lens. */
+export function groupsOn(lens: string, lanes = lensLanes(lens)) {
+  // D1257: an open task folded under the row of the work it checks is counted on its group's card.
+  const asideOf = (id: string): Aside | undefined => {
+    const x = A.S.tasks.get(id);
+    if (!x?.card?.heldUnder || !["working", "queued", "blocked"].includes(attention(x)) || leftStopped(x) || A.S.awayNow.has(id) || A.S.onHand?.away?.includes(id)) return undefined;
+    if (L.source || filterCount(L.tfilter, "") > 0 || (lens && lensOf(x) !== lens)) return undefined;
+    const as = x.card.role?.as;
+    return { as: as === "review" || as === "test" ? as : "other", attention: attention(x) };
+  };
+  return boardGroups(A.S.onHand?.groups?.filter((g) => !A.S.awayNow.has(g.id) && (!L.group || L.group === g.id)), groupLaneOf(lanes), memberAttention, undefined, asideOf);
 }
 
 /** D517: the person's one count's items, from one source: the Dock and app badge, the conversation's
@@ -425,7 +440,7 @@ export function needsYouItems(lens = "", now = Date.now()): NeedItem[] {
     for (const x of onBoard) if (needsUnderTruth(x)) taskIds.add(x.id);
     // A stopped line counts once: a group with a part in needs-you is its own card, and its parts
     // stand aside (D385, D517).
-    for (const g of boardGroups(A.S.onHand?.groups?.filter((x) => !A.S.awayNow.has(x.id)), groupLaneOf(lensLanes(lens)), (id) => memberAttention(id))) {
+    for (const g of groupsOn(lens)) {
       if (![...g.ids].some((id) => taskIds.has(id))) continue;
       for (const id of g.ids) inLine.add(id);
       const first = [...g.ids].map((id) => A.S.tasks.get(id)).find(Boolean);
@@ -477,7 +492,7 @@ export function needsYouItems(lens = "", now = Date.now()): NeedItem[] {
   const parts = boardParts(l, now);
   const out: NeedItem[] = [];
   const inLine = new Set<string>();
-  for (const g of boardGroups(A.S.onHand?.groups?.filter((x) => !A.S.awayNow.has(x.id)), groupLaneOf(l), (id) => memberAttention(id))) {
+  for (const g of groupsOn(lens, l)) {
     if (!g.stopped) continue;
     for (const id of g.ids) inLine.add(id);
     const first = [...g.ids].map((id) => A.S.tasks.get(id)).find(Boolean);
@@ -2025,7 +2040,7 @@ export function OnHandList({ room }: { room: Room }) {
   // with a filter, only in its own section). Counts stay per task.
   // D517: a group with a part that waits for the person stands in 等你, where the head counts it.
   const laneOf = groupLaneOf(lanes);
-  const bgs = (q ? [] : boardGroups(A.S.onHand?.groups?.filter((g) => !A.S.awayNow.has(g.id)), laneOf, (id) => memberAttention(id))).filter((b) => show(b.lane + 1));
+  const bgs = (q ? [] : groupsOn(lens, lanes)).filter((b) => show(b.lane + 1));
   const inGroup = new Set(bgs.flatMap((b) => [...b.ids]));
   // D507: each helper that is on is its own sheet, its work under it until it lets go (the task ended
   // and its PR merged or closed): never scattered into 在做 or 今天做完. A helper whose work waits for
@@ -2304,7 +2319,11 @@ function GroupCard({ b, room }: { b: BoardGroup; room: Room }) {
     if (n && n !== b.g.name) send("rename", { name: n });
     setDraft(null);
   };
-  const toggle = () => (open ? groupOpen.delete(b.g.id) : groupOpen.add(b.g.id), A.changed());
+  const flip = (key: string) => (groupOpen.has(key) ? groupOpen.delete(key) : groupOpen.add(key), A.changed());
+  const toggle = () => flip(b.g.id);
+  const checksKey = `checks:${b.g.id}`;
+  const checksOpen = groupOpen.has(checksKey);
+  const one = b.rows.length === 1; // D1257: a lone number, and a track of one, say nothing
   // D454: a group none of whose parts is at work can leave On hand (what waits after a stopped part goes with it).
   const fin = finishedGroup(b);
   const finItems = fin ? finishedMenu(fin) : [];
@@ -2319,7 +2338,7 @@ function GroupCard({ b, room }: { b: BoardGroup; room: Room }) {
     }
   }, [atWork.join(","), A.S.welcomed]);
   return (
-    <div ref={ref} class={`tgroup${live ? " at-work" : ""}${b.stopped ? " stopped" : ""}${fin ? " fin" : ""}`} data-group={b.g.id} data-look={A.lookOf(b.g.persona)} role="group" aria-label={countWords ? spoken(A.L, b.g.name, countWords) : b.g.name}>
+    <div ref={ref} class={`tgroup${live ? " at-work" : ""}${one ? " one" : ""}${b.stopped ? " stopped" : ""}${fin ? " fin" : ""}`} data-group={b.g.id} data-look={A.lookOf(b.g.persona)} role="group" aria-label={countWords ? spoken(A.L, b.g.name, countWords) : b.g.name}>
       <div class="ghead">
         {/* D546: whose line of work it is, once there is more than one partner (a part's own row says it again only when another's). */}
         <PartnerMark persona={b.g.persona} />
@@ -2345,11 +2364,13 @@ function GroupCard({ b, room }: { b: BoardGroup; room: Room }) {
         <MoreButton label={t("group.menu")} open={menu} onClick={() => setMenu(!menu)} />
       </div>
       {/* D467: the parts as one track: done, at work (breathing), needs you, didn't work, in line. */}
-      <span class="gtrack" aria-hidden="true">
-        {b.rows.map((r) => (
-          <i key={r.kind === "task" ? r.taskId : r.key} class={`gseg b-${markOf(r)}`} />
-        ))}
-      </span>
+      {!one && (
+        <span class="gtrack" aria-hidden="true">
+          {b.rows.map((r) => (
+            <i key={r.kind === "task" ? r.taskId : r.key} class={`gseg b-${markOf(r)}`} />
+          ))}
+        </span>
+      )}
       {/* D385: a hand-over's plan, its making, review together. */}
       {b.g.hand && <HandBlock g={b.g} />}
       {menu && (
@@ -2378,16 +2399,18 @@ function GroupCard({ b, room }: { b: BoardGroup; room: Room }) {
         </Menu>
       )}
       <ol class="gparts">
-        {shown.map((r) => {
+        {[...shown, ...(checksOpen ? b.aside : [])].map((r) => {
           const task = r.kind === "task" ? A.S.tasks.get(r.taskId) : undefined;
           const k = markOf(r);
           const d = task && k === "needs" ? A.S.pendingDecision(task.id) : undefined;
           const hi = r.kind === "held" ? held.indexOf(r) : -1;
           return (
             <li key={r.kind === "task" ? r.taskId : r.key} class={`gpart m-${k}${task && L.focus === task.id && room !== "phone" ? " kfocus" : ""}`} data-row={task?.id}>
-              <span class="gidx" aria-hidden="true">
-                {r.part}
-              </span>
+              {!one && (
+                <span class="gidx" aria-hidden="true">
+                  {"as" in r ? "" : r.part}
+                </span>
+              )}
               <PartMark task={task} k={k} />
               {task ? (
                 <TaskLink class="gtitle" id={task.id} full={room === "full"} title={wholeTitle(task)} onOpen={() => ((L.focus = task.id), A.go({ name: "task", id: task.id, full: room === "full" }))}>
@@ -2412,6 +2435,7 @@ function GroupCard({ b, room }: { b: BoardGroup; room: Room }) {
       </ol>
       {rest > 0 && <FoldLine words={t("group.more.tasks", rest)} open={false} onToggle={toggle} />}
       {open && b.rows.length > 3 && <FoldLine words={t("onhand.fold.close")} open onToggle={toggle} />}
+      {b.aside.length > 0 && <FoldLine words={checksWords(b.aside)} open={checksOpen} onToggle={() => flip(checksKey)} />}
       {b.stopped ? (
         <div class="gstop">
           <p>{b.stopped.waiting > 1 ? t(`group.stopped.${b.stopped.why}.many`, stopWords!.ended) : t(`group.stopped.${b.stopped.why}`, stopWords!.ended, stopWords!.next)}</p>
@@ -2431,6 +2455,14 @@ function GroupCard({ b, room }: { b: BoardGroup; room: Room }) {
       )}
     </div>
   );
+}
+
+/** D1257: the open tasks a card folds, by what they are: 5 个复审，1 个实测 / 5 reviews, 1 test. */
+export function checksWords(aside: BoardGroup["aside"]): string {
+  const n = (as: Aside["as"]) => aside.filter((r) => r.as === as).length;
+  const said = (key: string, k: number) => (k ? [t(k === 1 ? `${key}.one` : key, k)] : []);
+  const rest = n("other");
+  return [...said("group.checks.review", n("review")), ...said("group.checks.test", n("test")), ...(rest ? [t("group.more.tasks", rest)] : [])].join(SAY_MARKS[A.L.lang].comma);
 }
 
 /** How the parts run, drawn: three beads on one thread (one after another) or side by side. */

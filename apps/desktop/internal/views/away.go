@@ -75,6 +75,9 @@ func finishedOf(task *store.Task) *finishedCard {
 // behind a stopped part (it is dropped with it).
 func finishedGroup(bg boardGroup) *finishedCard {
 	f := &finishedCard{name: bg.g.Name, groupID: bg.g.ID}
+	if len(bg.aside) > 0 {
+		return nil // D1257: a check of it is still open
+	}
 	// D638: a hand-over that failed with nothing opened can still be taken off On hand.
 	if len(bg.rows) == 0 {
 		if bg.g.Hand != nil && bg.g.Hand.Error != "" {

@@ -64,6 +64,8 @@ type onHandState struct {
 	// D467: whether yesterday's results are unfolded (this session), and
 	// whether a to-do source's whole sort is open behind its summary.
 	earlierOn, srcAll bool
+	// D1257: the groups whose folded checks are open (this session).
+	groupChecks map[string]bool
 	// D467 round 2: what stands in the brief with its fix (never also a card).
 	briefed map[string]bool
 	// D287: the list's width this frame (the cards' room), and the new

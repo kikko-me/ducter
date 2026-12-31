@@ -18249,6 +18249,13 @@ svg .wave.w2.on {
   border-radius: 1px;
   background: var(--line-soft);
 }
+/* D1257: one part has no number: its thread runs at the edge, and only when its checks are open. */
+.tgroup.one .gparts::before {
+  left: 9px;
+}
+.tgroup.one .gparts:not(:has(.gpart + .gpart))::before {
+  content: none;
+}
 .tgroup .gpart {
   position: relative;
   display: flex;
@@ -21582,6 +21589,9 @@ html[data-text-size="large"] .brand-mark > svg {
   white-space: nowrap;
   font-size: var(--xs);
   color: var(--ink-soft);
+}
+.tgroup.one .gpart .gnow {
+  padding-left: 30px;
 }
 .room-phone .ocard {
   flex-wrap: wrap;
