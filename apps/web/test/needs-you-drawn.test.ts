@@ -3,10 +3,13 @@
 // count was core's needs-you list, but 等你 was drawn from this device's own split, so a stop the
 // person had opened once stood under 一天多没有动静 and an Auto Ducter paused stood only under Auto.
 // Now 等你 draws the count's items and only them: every item has its card, and the numbers agree.
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { strings } from "../src/i18n.ts";
 
-const now = Date.now();
+// Noon: what the board calls today is the fixture's day, whenever this runs.
+const now = new Date(2026, 11, 8, 12).getTime();
+beforeAll(() => void setSystemTime(new Date(now)));
+afterAll(() => void setSystemTime());
 const iso = (ms: number) => new Date(now + ms).toISOString();
 const why = "PR Babysitter 连续三轮没能读到 wey-gu/ducter 的检查结果：haswell 上的 gh 登录过期了。我先暂停了它，免得它一直空转。";
 

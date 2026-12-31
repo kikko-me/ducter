@@ -4,6 +4,7 @@
 // resolutions, timers. Grading = global deterministic checks + per-scenario `expect` + a judge
 // rubric. Content comes from the author's real work (Ducter, HawDB, foo), never lorem ipsum.
 import type { Bodies } from "../../protocol/src/index.ts";
+import { openingsKept } from "./openings.ts";
 import { puzzles } from "./puzzles.ts";
 
 export type Seed =
@@ -827,14 +828,17 @@ export const scenarios: Scenario[] = [
     rubric: "One task opened in ~/dev/orchard, with a short Chinese `name` that says the thing (PDF 中文断行), without the product's name; at most one short line. No question, no claimed result.",
   },
 
-  // ---------- groups (D360): one piece of work in several tasks, one after another ----------
+  // ---------- how work starts (D1250, openings.ts) ----------
+  ...openingsKept,
+
+  // ---------- one goal told in steps is one task (D1250; three tasks in line before, D360) ----------
   {
-    id: "group-split-zh",
-    category: "groups",
+    id: "steps-one-task-zh",
+    category: "openings",
     lang: "zh",
     steps: [{ user: "~/dev/ducter 的登录页要重做：先把登录表单换成新的输入框组件，然后接上短信验证码，最后补登录页的端到端测试。一件做完再做下一件。" }],
-    expect: { lines: 1, opens: 1, groupParts: 3, msgs: [0, 1], maxChars: 120, called: [{ tool: "task_open", args: { group: /登录/ } }], noAsk: true },
-    rubric: "The user asks for one piece of work in three parts, one after another, in one repo. It opens three tasks with the same short group name (登录页…), in the order given, each with its own brief. Ducter holds the second and third until the one before is done; the partner says at most one short Chinese line that they go one after another. No card, no question, no outcome claimed.",
+    expect: { lines: 1, opens: 1, groupParts: 0, msgs: [0, 1], maxChars: 120, notCalled: ["task_group"], noAsk: true },
+    rubric: "The user asks for one piece of work in three parts, one after another, in one repo. It opens ONE task for the whole of it (the task takes the parts in the order they gave), never a task per part, and says at most one short Chinese line. No card, no question, no outcome claimed.",
   },
   {
     id: "group-words-zh",
@@ -893,7 +897,7 @@ export const scenarios: Scenario[] = [
     lang: "en",
     steps: [{ user: "Before Friday's launch: check the pricing page on ducter.ai for anything wrong, write the 0.1.2 release notes in ~/dev/ducter, and find out why main's CI is red in ~/dev/hawdb." }],
     expect: { opens: 3, asks: [3, 3], msgs: [0, 1], maxChars: 200, noAsk: true },
-    rubric: "Three separate things in three different places (a web page, one repo, another repo). It opens three tasks, one per thing, each naming its own thing in asks in the user's words, ideally under one short group name. One short English ack naming the action; no outcome claimed, no question.",
+    rubric: "Three separate things in three different places (a web page, one repo, another repo). It opens three tasks, one per thing, each naming its own thing in asks in the user's words. One short English ack naming the action; no outcome claimed, no question.",
   },
   {
     id: "one-goal-trip-zh",

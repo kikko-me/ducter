@@ -1591,7 +1591,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D360: groups of tasks that are one piece of work; the later members of a line are held here.
   // D426: the lines one message asked for; a held part that opens takes its lines with it.
   let asksRef: Asks | undefined;
-  const taskGroups = createTaskGroups({ dataDir, tasks, runner: () => runner, now: () => clock.now(), changed: () => onHandChanged(), opened: (taskId, bind, group) => taskSourcesRef?.handover?.opened(taskId, bind, group), heldOpened: (key, taskId) => asksRef?.heldOpened(key, taskId), heldFailed: (groupId, key, error, bind) => taskSourcesRef?.handover?.heldFailed(groupId, key, error, bind) });
+  const taskGroups = createTaskGroups({ dataDir, tasks, runner: () => runner, remoteOf: (p) => projectIdentities.of(p).remote, now: () => clock.now(), changed: () => onHandChanged(), opened: (taskId, bind, group) => taskSourcesRef?.handover?.opened(taskId, bind, group), heldOpened: (key, taskId) => asksRef?.heldOpened(key, taskId), heldDropped: (key) => asksRef?.heldDropped(key), heldFailed: (groupId, key, error, bind, held) => taskSourcesRef?.handover?.heldFailed(groupId, key, error, bind, held && { title: held.title, ...(held.device !== "local" && !workers.online().some((w) => w.deviceId === held.device) ? { away: computers.nameOf(held.device) ?? held.device } : {}) }) });
   log.subscribe((e) => taskGroups.onEvent(e));
   // D454: 移走 / Remove: finished cards and groups the person took off On hand.
   const onHandAway = createOnHandAway({ dataDir, now: () => clock.now(), groupOf: (id) => taskGroups.of(id)?.id, changed: () => onHandChanged() });
@@ -4768,7 +4768,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     onHandovers: (id, items) => void handovers.fromWorker(id, items).catch(() => undefined),
     // D227: a worker back after its Ducter restarted: an agent update it no longer runs died with it.
     // Its own Ducter's update is judged by the version it came back on, outcome said or not (D167).
-    onHello: (id, name, hello, o) => (lendRef?.hello(id), updatesRef?.reconnected(id, name, hello.version, { restarted: o.restarted }), agentsRef?.reconnected(id, name, { restarted: o.restarted, running: Array.isArray(hello.agentUpdates) ? hello.agentUpdates : [], harnesses: (hello.harnesses ?? []).map((h) => ({ id: h.id, ...(h.version ? { version: h.version } : {}) })) })),
+    // D1250: a task held for that computer that couldn't start there is tried again.
+    onHello: (id, name, hello, o) => (lendRef?.hello(id), setTimeout(() => void taskGroups.pump(), 0), updatesRef?.reconnected(id, name, hello.version, { restarted: o.restarted }), agentsRef?.reconnected(id, name, { restarted: o.restarted, running: Array.isArray(hello.agentUpdates) ? hello.agentUpdates : [], harnesses: (hello.harnesses ?? []).map((h) => ({ id: h.id, ...(h.version ? { version: h.version } : {}) })) })),
     // A disconnected (revoked) worker still resolves, as a link that is never online: its tasks
     // show 连不上 / Can't reach and new ones are refused, instead of silently running here.
     find: (d) => {

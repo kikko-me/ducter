@@ -429,7 +429,7 @@ export function followsLine(f: Follows): string {
   // D581: a follow-up's line said the task ("I'll pass it to the running HawDB task"), echoing this line's "task ckpt".
   const say = "; a follow-up's line says the change itself, never the task";
   if (state === "still working" || state === "waiting for the user") return `${head}${say})`;
-  return `${head}. More of that work goes there with task_send, even done; separate work, or a new one asked for: task_open${say})`;
+  return `${head}. More of that work goes there with task_send, even done; anything else, even in the same repo, or a new one asked for: task_open${say})`;
 }
 
 /** D236: who said the message a reply answers, and what it was, as the head of the user's line. */
