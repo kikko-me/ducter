@@ -43,21 +43,27 @@ model and provider (INFERRED).
 ## 3. A slow disk
 
 VERIFIED: with the disk held to 30 reads a second, a start took 61 to 94 s with the whole home standing still, and the
-minutes after it were slow too. Two changes, measured together, **one run each on a loaded server**:
+minutes after it were slow too. Two changes were then measured apart, in turn, three rounds each, with the disk held to 300
+reads a second. The server was loaded, so **reads are counted, not seconds**: the count doesn't move with the load.
 
-| 258 MB Log, 30 reads a second | Before | Both changes |
-|---|---|---|
-| Up after a cold start | 80 s | 78 s |
-| First screen right after it | 47.8 s | 7.8 s |
-| First three replies | the connection dropped | 7.1 s p50 |
-| A reply with the file cache emptied before every turn | 19.2 s p50 | 8.5 s p50 |
+| 258 MB Log, reads from the disk for one turn, file cache emptied | Three rounds |
+|---|---|
+| Neither | 3,136, 3,555, 1,385 |
+| The Log's own cache up to 64 MB, from 2 MB | 366, 349, 345 |
+| The Log read once in order before the start | 1,145, 1,096, 1,201 |
+| Both | 369, 1,197, 440 |
+| Both, in a container of 1 GB (the cache is then 16 MB) | 389, 361, 756 |
 
-1. **The Log is read once in order before a start opens it**, only when a dozen small reads average over 2 ms: up to 1 GB,
-   never over half of what is free. The hold counts reads, not bytes, so the read in one go took 67 s here. A real hard disk
-   reads in order at 100 MB/s or more, so the start itself should gain there (INFERRED, not measured).
-2. **The Log's own cache is up to 64 MB, from 2 MB.** One turn read more pages than the old one held.
+- **The cache is the gain.** Reading ahead adds nothing to it, so it was left out.
+- **The start is no quicker**: about 3,400 to 3,760 reads until it is up in every arm (one 5,464). Its largest single read is a scan
+  of the tasks' steps, 2.9 s.
+- **Memory:** Ducter used 109 to 170 MB in every arm, with no cost to be seen from the cache.
+- **The first screen** took 4.4 to 4.8 s mostly (6.5 to 11.5 s at worst). About 3.6 s of that was 40 reads in a row, the last
+  twelve steps of each open task to find one. It now reads newest first and usually takes one row. Counted in turn on the settled home, with
+  the first reply: 2,416 to 2,528 reads before, 732 to 828 after; the screen alone 2.8 to 3.1 s before, 0.3 to 0.4 s after.
 
-What each gives alone was not separated, and the memory after it was not read.
+An earlier single run of both together (first screen 47.8 to 7.8 s) can't be told from the load and is withdrawn. No real hard
+disk was used.
 
 ## 4. The wire
 
@@ -81,16 +87,16 @@ It saves the trip only: a few tenths of a second a reply.
 
 ## Implications for Ducter
 
-Built (D1261): the time of every reply in the log and in `ducter usage`; the slow-disk start; the docs for the direct way.
+Built (D1261): the time of every reply in the log and in `ducter usage`; the Log's larger cache for a slow disk; the docs for the direct way.
 
 Proposed, by what a person would feel:
 
-1. **Words as they are written.** The one change that shortens every wait. The checks on a reply run on the whole reply
-   today; showing words before them is the author's to decide.
+1. **Words as they are written.** Less than it sounds: writing the last answer takes about 1.2 s. The gain is a line said before
+   the work, which is held today because a task may take it as its acknowledgement or a later line may replace it.
 2. **Less waiting behind another turn**, 12 % of the seconds.
 3. **One compression window per connection**, after a try through a real tunnel: 70 % fewer bytes.
 4. **A task's steps only to a window that shows the task.**
 5. **The home's own address offered by itself** to a device in the same network.
 
-**Summary.** Pick a quicker model first; the tunnel is not what makes a reply slow. A hard disk makes the minutes after a
-start slow, and that part is now better.
+**Summary.** Pick a quicker model first; the tunnel is not what makes a reply slow. On a hard
+disk a reply now reads about a ninth of what it did; the start itself is as slow as before.

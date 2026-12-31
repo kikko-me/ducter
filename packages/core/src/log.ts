@@ -4,7 +4,7 @@
 //
 // Migrations run on open, by PRAGMA user_version:
 //   1: the bigram index (back-filled from every indexed event) and the spine tables.
-import { memoryHere } from "./read-ahead.ts";
+import { memoryHere } from "./memory-here.ts";
 import { Database } from "bun:sqlite";
 import { chmodSync, existsSync } from "node:fs";
 import type { EventKind, LogEvent } from "@ducter/protocol";

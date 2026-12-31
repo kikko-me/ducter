@@ -5900,8 +5900,8 @@ A finished task on a worker left eight phone emulators and their helpers running
 
 ## Where a reply's seconds go, after D1261 (research/343)
 
-- [ ] **On a real hard disk.** The read in order and the 64 MB cache were measured together, once, in a lab that counts
-  reads rather than bytes. Trigger: the first NAS user's `start took` lines before and after, with the memory it uses.
+- [ ] **On a real hard disk.** The 64 MB cache was measured in a lab that holds reads per second, and a start is as slow as
+  before. Trigger: the first NAS user's `start took` lines before and after, with the memory it uses.
 - [ ] **One compression window per connection** (70 % fewer bytes). Trigger: a try through a real Cloudflare tunnel.
 - [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
 - [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
