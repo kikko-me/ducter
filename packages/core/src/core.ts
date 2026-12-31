@@ -74,6 +74,7 @@ import { recentFolders } from "./first-words.ts";
 import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
+import { withSharedWaits } from "./shared-wait.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
 import { chatFor, nextAsk, type NextAsk } from "./next-ask.ts";
 import { withChecksNext } from "./checks-next.ts";
@@ -1819,7 +1820,10 @@ export function startCore(opts: CoreOptions = {}): Core {
       const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.unsaid ? { unsaid: true as const } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
       return { ...c, truth: withHeld(c, t) };
     });
-    return { ...o, tasks: withChecksNext(tasks, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)), truth, counts: countsOfTruth(truth) };
+    return withSharedWaits(
+      { ...o, tasks: withChecksNext(tasks, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)), truth, counts: countsOfTruth(truth) },
+      { waiterOf: (id) => waitShown(o.waiters, id, () => !!withHolders.find((c) => c.taskId === id)?.left), stepOf: (id) => nextSteps?.first(id) },
+    );
   };
   tasks.setDecorator((o0) => {
     const awayIds = onHandAway.tasks();
