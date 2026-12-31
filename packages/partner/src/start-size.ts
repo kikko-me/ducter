@@ -53,13 +53,15 @@ export function startRoom(o: { cutAt: number; window: number; base: number; rati
 export const TURNS_ROOM = 55_000;
 /** Never past this much of the window: what is left is for the turn that goes over, before the agent sums the session up itself. */
 export const WINDOW_SHARE = 0.8;
+/** Nor past this many, the most at which their rules were seen to be kept (D1269; what lifting it needs is in todo.md). */
+export const MEASURED_TO = 140_000;
 /**
  * D1269: when a session is cut. Principle 2's budget (`floor`) is for a home whose start is small; one whose
  * start is most of that got four turns out of each. So the turns have room of their own after the start,
- * within the window: the window wins over both. What the person set themselves is always what holds.
+ * within the window and what was measured: those win over both. What the person set themselves is always what holds.
  */
 export function cutLimit(o: { set?: number; floor: number; window: number; start: number }): number {
-  return o.set ?? Math.round(Math.min(o.window * WINDOW_SHARE, Math.max(o.floor, o.start + TURNS_ROOM)));
+  return o.set ?? Math.round(Math.min(o.window * WINDOW_SHARE, MEASURED_TO, Math.max(o.floor, o.start + TURNS_ROOM)));
 }
 
 /**

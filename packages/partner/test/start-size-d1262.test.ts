@@ -172,8 +172,8 @@ test("a home of a day starts as it did: nothing left out, nothing said about it"
 test("the limit: room after a large start, the window over both, and the person's own number over all (D1269)", () => {
   const at = (start: number, window = 200_000, set?: number) => cutLimit({ floor: 120_000, window, start, ...(set ? { set } : {}) });
   expect(at(50_000)).toBe(120_000); // a new home: principle 2's budget, as before
-  expect(at(100_000)).toBe(155_000);
-  expect(at(140_000)).toBe(160_000); // never past four fifths of the window
+  expect(at(80_000)).toBe(135_000);
+  expect(at(100_000)).toBe(140_000); // never past what was measured
   expect(at(50_000, 128_000)).toBe(102_400); // a small window: its four fifths, though that is under 120K
   expect(at(100_000, 128_000)).toBe(102_400);
   expect(at(100_000, 128_000, 90_000)).toBe(90_000);
@@ -189,10 +189,10 @@ async function lasts(w: { ratio: number; window: number; parts?: number; recutAt
   return { turns, start: h.sizes[0]!, start2: h.sizes[turns[0]!], most: Math.max(...h.sizes) };
 }
 for (const [name, w, least, most] of [
-  ["Claude, talkative", { ratio: 1.6, window: 200_000 }, 12, 165_000],
+  ["Claude, talkative", { ratio: 1.6, window: 200_000 }, 12, 145_000],
   ["Claude, talkative, the person set 120K", { ratio: 1.6, window: 200_000, recutAt: 120_000 }, 1, 125_000],
   ["Claude, new", { ratio: 1.6, window: 200_000, parts: 2 }, 12, 125_000],
-  ["Codex, talkative", { ratio: 1.2, window: 200_000, says: 190_000 }, 12, 157_000],
+  ["Codex, talkative", { ratio: 1.2, window: 200_000, says: 190_000 }, 12, 145_000],
   ["Codex, new", { ratio: 1.2, window: 200_000, parts: 2, says: 190_000 }, 15, 125_000],
   ["a model with 128K, talkative", { ratio: 1.2, window: 200_000, says: 128_000 }, 1, 128_000],
   ["a model with 128K, new", { ratio: 1.2, window: 200_000, parts: 2, says: 128_000 }, 8, 107_000],

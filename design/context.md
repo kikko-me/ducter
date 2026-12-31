@@ -105,7 +105,7 @@ The design:
   prompt and tools) and 19K on Codex. The size is kept in `partner/state.json`, so a resumed
   session keeps it; a fresh one starts at zero.
 - **The limit follows the start (D1269).** A session is cut past 120K, or 55K after what it began with where that is
-  more, never past 80% of the agent's window (the window it says it has, when smaller than ours). 55K is about fifteen turns at
+  more, never past 140K (the most it was measured at) or 80% of the agent's window (the window it says it has, when smaller than ours). 55K is about fifteen turns at
   the 3.6K a turn takes on a busy home. A limit the person set is always the limit (`cutLimit`, `start-size.ts`).
 - **Re-cut.** Between turns, a warm session past its limit is dropped and a fresh one starts from
   the projection. A restart that would resume a session already past it starts fresh
