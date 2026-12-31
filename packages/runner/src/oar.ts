@@ -375,9 +375,10 @@ export async function codexMcpList(command: string, args: string[], env: Record<
     })().catch(() => {});
     // A program of its own may go on holding the pipe: a moment after it ended, what it printed is the answer.
     await Promise.race([all, r.exited.then(() => Bun.sleep(500))]);
-    clearTimeout(hard);
     void reader.cancel().catch(() => {});
-    if ((await r.exited) !== 0) return undefined;
+    const code = await r.exited; // it may have closed its output and go on
+    clearTimeout(hard);
+    if (code !== 0) return undefined;
     const j = JSON.parse(out) as unknown;
     if (!Array.isArray(j)) return undefined;
     return j.flatMap((s) => (s && typeof s.name === "string" ? [{ name: s.name as string, enabled: s.enabled !== false, ...(typeof s.transport?.url === "string" ? { http: true } : {}) }] : []));

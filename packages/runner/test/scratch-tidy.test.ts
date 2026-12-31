@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { taskTmp } from "../src/oar.ts";
 import { startProblem } from "../src/places.ts";
+import { createSessionHost } from "../src/session-host.ts";
 import { holdingScratch, takeScratch, tidyScratch } from "../src/scratch-tidy.ts";
 
 /** The fixtures were just written: a build is over an hour later (D1107). */
@@ -190,6 +191,55 @@ test("D1273: two sweeps at once: one goes through it, the other finds it done", 
   const [a, b] = await Promise.all([tidyScratch(data, "t1", undefined, LATER()), tidyScratch(data, "t1", undefined, LATER())]);
   expect(a.removed.sort()).toEqual(["a/node_modules", "b/node_modules"]);
   expect(b).toEqual({ removed: [], bytes: 0 });
+  end();
+});
+
+test("D1273: a start ends the second of two sweeps too, whose first let the scratch go", async () => {
+  const { data, put, end } = folder();
+  const dirs = ["a", "b", "c", "d", "e", "f"];
+  const at = new Date(Date.now() - 2 * 3600_000);
+  for (const d of dirs) {
+    for (let i = 0; i < 40; i++) put(`scratch/t1/${d}/node_modules/m${i % 4}/f${i}.js`);
+    for (const m of ["m0", "m1", "m2", "m3", "."]) utimesSync(join(data, "scratch/t1", d, "node_modules", m), at, at);
+  }
+  const up = () => dirs.filter((d) => existsSync(join(data, "scratch/t1", d, "node_modules")));
+  const port = holdingScratch({ start: async () => ({ busy: () => false, send: async () => {}, close: async () => {} }), available: async () => [] } as never, data, "t1");
+  const hourly = tidyScratch(data, "t1", undefined, undefined, 6 * 3600_000); // two hours old: they stay, and nothing is marked
+  const lowDisk = tidyScratch(data, "t1", undefined, undefined, 3600_000);
+  await hourly;
+  while (up().length === dirs.length) await new Promise((r) => setImmediate(r));
+  await port.start({} as never);
+  const found = up();
+  await lowDisk;
+  expect(found.length).toBeGreaterThan(0);
+  expect(up()).toEqual(found);
+  end();
+});
+
+test("D1273: on a worker, words end the walk; a session that ended by itself in a turn doesn't keep the scratch", async () => {
+  const { data, put, end } = folder();
+  const dirs = ["a", "b", "c", "d"];
+  for (const d of dirs) for (let i = 0; i < 40; i++) put(`scratch/t1/${d}/node_modules/f${i}.js`);
+  const up = () => dirs.filter((d) => existsSync(join(data, "scratch/t1", d, "node_modules")));
+  let exit = () => {};
+  const exited = new Promise<void>((r) => (exit = r));
+  let busy = false;
+  let found: string[] = [];
+  const session = { id: "s", canSteer: true, busy: () => busy, send: async () => void ((found = up()), (busy = true)), interrupt: async () => {}, close: async () => {}, async *events() { await exited; } };
+  const out: { t?: string }[] = [];
+  const host = createSessionHost({ harness: holdingScratch({ start: async () => session, available: async () => [] } as never, data), send: (x: never) => out.push(x), mainBase: "http://127.0.0.1:1", deviceToken: "zz" } as never);
+  const ops = host.ops as unknown as Record<"start" | "send", (a: object) => Promise<unknown>>;
+  await ops.start({ key: "k", spec: { harness: "claude-code", cwd: data, tmpFor: "t1", mcp: [] } });
+  const walk = tidyScratch(data, "t1", undefined, LATER());
+  while (up().length === dirs.length) await new Promise((r) => setImmediate(r));
+  await ops.send({ key: "k", text: "go" });
+  await walk;
+  expect(found.length).toBeGreaterThan(0);
+  expect(up()).toEqual(found);
+  exit();
+  while (!out.some((x) => x.t === "end")) await Bun.sleep(5);
+  await tidyScratch(data, "t1", undefined, LATER());
+  expect(up()).toEqual([]);
   end();
 });
 

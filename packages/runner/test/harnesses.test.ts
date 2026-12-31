@@ -182,6 +182,8 @@ describe("adaptSpec: the partner's clean setup per harness", () => {
     t = performance.now();
     expect(await codexMcpList(deaf, [], env, 200)).toBeUndefined();
     expect(Bun.spawnSync(["pgrep", "-f", deaf]).stdout.toString()).toBe("");
+    const mute = run("mute", "trap '' TERM\nexec 1>&-\nwhile :; do sleep 0.2; done"); // its output closed, and it goes on
+    expect(await codexMcpList(mute, [], env, 200)).toBeUndefined();
   });
 
   test("D333: the port adds those overrides to a clean Codex session's launch, and only to a clean one", async () => {

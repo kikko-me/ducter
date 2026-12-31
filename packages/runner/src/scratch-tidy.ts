@@ -174,11 +174,24 @@ export function holdingScratch(port: HarnessPort, dataDir: string, taskId?: stri
     const h = heldAt(root);
     const busy = () => s.busy();
     h.turns.add(busy);
+    const ended = () => (h.turns.delete(busy), letGo(root, h));
     return over(s, {
+      // One that ends by itself is closed by nobody.
+      events: () => {
+        const all = s.events();
+        return (async function* () {
+          try {
+            yield* all;
+          } catch (err) {
+            ended();
+            throw err;
+          }
+          ended();
+        })();
+      },
       send: (...a: Parameters<HarnessSession["send"]>) => taken(id, () => s.send(...a)),
       close: () => {
-        h.turns.delete(busy);
-        letGo(root, h);
+        ended();
         return s.close();
       },
     });
@@ -199,8 +212,8 @@ export function holdingScratch(port: HarnessPort, dataDir: string, taskId?: stri
 export async function tidyScratch(dataDir: string, taskId: string, since?: string, now = Date.now(), idleMs = LIVE_MS): Promise<{ removed: string[]; bytes: number; live?: number }> {
   if (!/^[A-Za-z0-9_-]+$/.test(taskId)) return { removed: [], bytes: 0 };
   const root = rootOf(dataDir, taskId);
-  const h = heldAt(root);
-  while (h.walk) await h.walk.over; // another one goes through it: it says what there is to say, and this one finds its marker
+  let h: Held;
+  while ((h = heldAt(root)).walk) await h.walk.over; // another one goes through it: this one finds its marker. It may have let the scratch go: looked up again each time
   let end = () => {};
   const me: NonNullable<Held["walk"]> = { stop: false, over: new Promise<void>((r) => (end = r)) };
   h.walk = me;
