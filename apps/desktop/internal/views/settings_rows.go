@@ -366,7 +366,7 @@ func (a *App) confirmRow(c *ui.Context, key, ask, keep, goLabel, about string) (
 	return k, g
 }
 
-// confirmRowTitled is confirmRow that takes a goRow's place (D1212): the title stays where it was and the
+// confirmRowTitled is confirmRow that takes a onwardRow's place (D1212): the title stays where it was and the
 // question stands in its line, so the row doesn't move under the pointer.
 func (a *App) confirmRowTitled(c *ui.Context, key, title, ask, strong, more, keep, goLabel string) (bool, bool) {
 	t := a.T
@@ -709,17 +709,17 @@ func (a *App) tileLinkRow(c *ui.Context, key string, tile func(), title, line st
 	if line != "" {
 		facts = []string{line}
 	}
-	return a.goRowOpt(c, "tlink:"+key, title, tile, false, title, facts, false, out, ui.RoleLink)
+	return a.onwardRowOpt(c, "tlink:"+key, title, tile, false, title, facts, false, out, ui.RoleLink)
 }
 
-// goRow is a row that goes on to its own page or next step (D1212): its tile, or none and the words on the
+// onwardRow is a row that goes on to its own page or next step (D1212): its tile, or none and the words on the
 // card's text edge, its title, a few short facts side by side, the chevron; bad, the facts in the failed ink:
-// only for what has been wrong for long. The web's GoRow.
-func (a *App) goRow(c *ui.Context, key string, tile func(), title string, facts []string, bad bool) bool {
-	return a.goRowOpt(c, "go:"+key, spoken(a.L, append([]string{title}, facts...)...), tile, tile == nil, title, facts, bad, false, ui.RoleButton)
+// only for what has been wrong for long. The web's OnwardRow.
+func (a *App) onwardRow(c *ui.Context, key string, tile func(), title string, facts []string, bad bool) bool {
+	return a.onwardRowOpt(c, "go:"+key, spoken(a.L, append([]string{title}, facts...)...), tile, tile == nil, title, facts, bad, false, ui.RoleButton)
 }
 
-func (a *App) goRowOpt(c *ui.Context, key, label string, tile func(), bare bool, title string, facts []string, bad, out bool, role ui.Role) bool {
+func (a *App) onwardRowOpt(c *ui.Context, key, label string, tile func(), bare bool, title string, facts []string, bad, out bool, role ui.Role) bool {
 	t := a.T
 	a.sep(c)
 	b := ui.Row(c.Key(key)).Gap(t.S3).Padding(t.S4, t.S5).MinHeight(64).AlignItems(ui.Center).

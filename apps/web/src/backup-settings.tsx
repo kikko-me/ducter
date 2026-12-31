@@ -12,7 +12,7 @@ import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, PlaceTile, Which
 import { addressOf, backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, waitsSaid, upSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
 import { BackRow, Btn, CodeToCopy, Fold, Notice, Toggle } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
-import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
+import { GConfirm, OnwardRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 export const BACKUP_PANE = "backup";
@@ -75,7 +75,7 @@ export function BackupRow({ open }: { open: () => void }) {
   if (!v) return null;
   return (
     <Group label={t("bk.row")}>
-      <GoRow tile={<Tile art="app/art/set_folders.webp" />} title={t("bk.row")} {...rowFacts(A.L, v)} onClick={open} />
+      <OnwardRow tile={<Tile art="app/art/set_folders.webp" />} title={t("bk.row")} {...rowFacts(A.L, v)} onClick={open} />
     </Group>
   );
 }
@@ -367,7 +367,7 @@ function LookIn({ look, broke }: { look?: Look; broke: Ended }) {
         !!days.length && (
           <Group label={t("bk.look.which")} class="bkp-days">
             {(all ? days : days.slice(0, DAYS)).map((x) => (
-              <GoRow key={x.id} tile={null} title={backupWhen(A.L, x.at)} facts={[...lacksSaid(A.L, x), tidySize(x.bytes)].slice(0, 2)} onClick={() => void say({ do: "open", id: x.id, lang: A.L.lang })} />
+              <OnwardRow key={x.id} tile={null} title={backupWhen(A.L, x.at)} facts={[...lacksSaid(A.L, x), tidySize(x.bytes)].slice(0, 2)} onClick={() => void say({ do: "open", id: x.id, lang: A.L.lang })} />
             ))}
           </Group>
         )
@@ -487,17 +487,17 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
       <NotAnew w={broke} />
       {here && <Notice body={keepClauses(here)} />}
       <Group label={t("bk.row")} class="bkp-acts">
-        {!first && <GoRow tile={null} title={t("bk.look")} line={t("bk.look.line")} onClick={() => (put({ ask: { open: "look", shut: brokeKey(client?.view) }, sure: "" }), client?.view?.look || void say({ do: "days" }))} />}
+        {!first && <OnwardRow tile={null} title={t("bk.look")} line={t("bk.look.line")} onClick={() => (put({ ask: { open: "look", shut: brokeKey(client?.view) }, sure: "" }), client?.view?.look || void say({ do: "days" }))} />}
         {BK.sure === "new" ? (
           <GConfirm title={t("bk.new")} ask={newAsk(A.L, b.place, client?.view?.former)} strong={formerKeep(A.L, b.place, client?.view?.former)} more={t("bk.new.leak")} keep={t("bk.new.keep")} go={t("bk.new.go")} onKeep={() => put({ sure: "" })} onGo={anew} />
         ) : (
-          <GoRow tile={null} title={t("bk.new")} line={t("bk.new.line")} onClick={() => put({ sure: "new" })} />
+          <OnwardRow tile={null} title={t("bk.new")} line={t("bk.new.line")} onClick={() => put({ sure: "new" })} />
         )}
-        <GoRow tile={null} title={t("bk.change")} line={t("bk.change.line")} onClick={() => put({ ask: { open: "places", shut: brokeKey(client?.view) }, fresh: false, sure: "" })} />
+        <OnwardRow tile={null} title={t("bk.change")} line={t("bk.change.line")} onClick={() => put({ ask: { open: "places", shut: brokeKey(client?.view) }, fresh: false, sure: "" })} />
         {BK.sure === "stop" ? (
           <GConfirm title={t("bk.stop")} ask={t("bk.stop.ask", b.place.name)} keep={t("bk.stop.keep")} go={t("bk.stop.go")} onKeep={() => put({ sure: "" })} onGo={() => (put({ sure: "", ask: {} }), void say({ do: "stop" }))} />
         ) : (
-          <GoRow tile={null} title={t("bk.stop")} line={t("bk.stop.line", b.place.name)} onClick={() => put({ sure: "stop" })} />
+          <OnwardRow tile={null} title={t("bk.stop")} line={t("bk.stop.line", b.place.name)} onClick={() => put({ sure: "stop" })} />
         )}
       </Group>
       {(client?.view?.former || client?.view?.aside) && (

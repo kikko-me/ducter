@@ -212,7 +212,7 @@ func (a *App) moveFrom(c *ui.Context, st move.State, r *move.Arriving, b *move.B
 					}
 				}, func() { a.fromTo("folder") })
 			}, func() { a.fromTo("bucket") }, func() {
-				if len(r.Copies) > 0 && a.goRow(c, "files", a.placeTile(c, "file", ""), a.L.T("arr.from.files"), []string{a.L.T("arr.from.files.line")}, false) {
+				if len(r.Copies) > 0 && a.onwardRow(c, "files", a.placeTile(c, "file", ""), a.L.T("arr.from.files"), []string{a.L.T("arr.from.files.line")}, false) {
 					a.mv.file, a.mv.pass = true, ""
 					a.fromTo("")
 				}

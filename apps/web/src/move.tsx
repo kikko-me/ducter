@@ -21,7 +21,7 @@ import { ClayCard, CopyLine } from "./lend.tsx";
 import { memSetupNow } from "./mem-setup.tsx";
 import { MoveClient, movePage, stageOf } from "./move-client.ts";
 import { addressTyped, bodyOf, codeTyped, foundIn, HAND_MS, loopback, phoneAddress, screenOf, type GoingStep, type MoveAsk, type MoveScreen, type Picked } from "./move-screen.ts";
-import { GField, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
+import { GField, OnwardRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
 import { keepClauses, shownDeviceName, spoken } from "./format.ts";
 import { Avatar, type Face } from "./views.tsx";
 
@@ -513,7 +513,7 @@ function FromBody({ s }: { s: Extract<MoveScreen, { id: "from" }> }) {
         </Lead>
         {said}
         <Places offers={s.places} onOffer={pick} onFolder={() => pick("folder")} onBucket={() => pick("bucket")}>
-          {s.copies.length > 0 && <GoRow tile={<PlaceTile kind="file" />} title={t("arr.from.files")} line={t("arr.from.files.line")} onClick={() => ask({ file: true })} />}
+          {s.copies.length > 0 && <OnwardRow tile={<PlaceTile kind="file" />} title={t("arr.from.files")} line={t("arr.from.files.line")} onClick={() => ask({ file: true })} />}
         </Places>
       </>
     );

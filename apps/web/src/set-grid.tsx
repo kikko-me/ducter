@@ -99,7 +99,7 @@ export function GRow(p: { tile?: ComponentChildren; title?: string; line?: strin
 
 /** D1212: a row that goes on to its own page or next step: the whole row one press, its tile, its title, its line (or
  *  a few short facts), the chevron. Several stand in one group. */
-export function GoRow(p: { tile: ComponentChildren; title: string; line?: string; facts?: string[]; bad?: boolean; onClick: () => void }) {
+export function OnwardRow(p: { tile: ComponentChildren; title: string; line?: string; facts?: string[]; bad?: boolean; onClick: () => void }) {
   return (
     <div class="mv-row">
       <RowAct label={spoken(A.L, p.title, p.line, ...(p.facts ?? []))} onClick={p.onClick}>

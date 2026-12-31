@@ -19,7 +19,7 @@ func (a *App) backupRow(c *ui.Context) {
 	}
 	a.group(c, "backup", "", "", func() {
 		facts, bad := a.backupFacts(st.View)
-		if a.goRow(c, "backup", a.clayTile(c, "set_folders", false), a.L.T("bk.row"), facts, bad) {
+		if a.onwardRow(c, "backup", a.clayTile(c, "set_folders", false), a.L.T("bk.row"), facts, bad) {
 			a.openMove("backup")
 			a.Backup.Nudge()
 		}
@@ -486,7 +486,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 	a.backupNotAnew(c, broke)
 	a.backupHereNote(c, place)
 	a.group(c, "bk-acts", "", "", func() {
-		if !first && a.goRow(c, "bk-look", nil, a.L.T("bk.look"), []string{a.L.T("bk.look.line")}, false) {
+		if !first && a.onwardRow(c, "bk-look", nil, a.L.T("bk.look"), []string{a.L.T("bk.look.line")}, false) {
 			a.backupOpen("look", 1)
 			if st.View.Look == nil {
 				a.backupDo(protocol.BackupVerb{Do: "days"})
@@ -500,10 +500,10 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 			if yes {
 				a.backupAnew()
 			}
-		} else if a.goRow(c, "bk-new", nil, a.L.T("bk.new"), []string{a.L.T("bk.new.line")}, false) {
+		} else if a.onwardRow(c, "bk-new", nil, a.L.T("bk.new"), []string{a.L.T("bk.new.line")}, false) {
 			b.sure = "new"
 		}
-		if a.goRow(c, "bk-change", nil, a.L.T("bk.change"), []string{a.L.T("bk.change.line")}, false) {
+		if a.onwardRow(c, "bk-change", nil, a.L.T("bk.change"), []string{a.L.T("bk.change.line")}, false) {
 			b.fresh = false
 			a.backupOpen("places", 1)
 		}
@@ -516,7 +516,7 @@ func (a *App) backupStatus(c *ui.Context, st backup.State, broke *protocol.Backu
 				b.open = ""
 				a.backupDo(protocol.BackupVerb{Do: "stop"})
 			}
-		} else if a.goRow(c, "bk-stop", nil, a.L.T("bk.stop"), []string{a.bkT("bk.stop.line", place.Name)}, false) {
+		} else if a.onwardRow(c, "bk-stop", nil, a.L.T("bk.stop"), []string{a.bkT("bk.stop.line", place.Name)}, false) {
 			b.sure = "stop"
 		}
 	})
@@ -649,7 +649,7 @@ func (a *App) backupLook(c *ui.Context, st backup.State, broke *protocol.BackupB
 			row := 2*t.S4 + t.MD*a.leading(1.4) + t.SM*a.leading(1.5) + 4
 			a.dayList(c, len(l.Backups), 5.6*row/(dayLineH+1), func(i int) {
 				x := l.Backups[i]
-				if a.goRow(c, "bk-day:"+x.ID, nil, a.backupWhen(x.At), append(a.lacksSaid(x), tidySize(x.Bytes)), false) {
+				if a.onwardRow(c, "bk-day:"+x.ID, nil, a.backupWhen(x.At), append(a.lacksSaid(x), tidySize(x.Bytes)), false) {
 					a.backupDo(protocol.BackupVerb{Do: "open", ID: x.ID, Lang: string(a.L.Lang)})
 				}
 			})

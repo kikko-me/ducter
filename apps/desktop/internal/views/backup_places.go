@@ -64,7 +64,7 @@ func (a *App) backupPlaces(c *ui.Context, offers []protocol.PlaceOffer, offer fu
 			if o.Account == "" && o.Free > 0 {
 				facts = append(facts, a.bkT("bk.free", tidySize(o.Free)))
 			}
-			if a.goRow(c, "offer:"+o.ID, a.placeTile(c, o.Kind, o.App), o.Name, facts, false) {
+			if a.onwardRow(c, "offer:"+o.ID, a.placeTile(c, o.Kind, o.App), o.Name, facts, false) {
 				offer(o)
 			}
 		}
@@ -73,10 +73,10 @@ func (a *App) backupPlaces(c *ui.Context, offers []protocol.PlaceOffer, offer fu
 			home, _ := a.backupHome()
 			title, line = a.L.T("bk.folder.more"), upperFirst(a.bkT("bk.folder.more.line", home))
 		}
-		if a.goRow(c, "folder", a.placeTile(c, "folder", ""), title, []string{line}, false) {
+		if a.onwardRow(c, "folder", a.placeTile(c, "folder", ""), title, []string{line}, false) {
 			folder()
 		}
-		if a.goRow(c, "bucket", a.placeTile(c, "bucket", ""), a.L.T("bk.bucket"), []string{a.L.T("bk.bucket.line")}, false) {
+		if a.onwardRow(c, "bucket", a.placeTile(c, "bucket", ""), a.L.T("bk.bucket"), []string{a.L.T("bk.bucket.line")}, false) {
 			bucket()
 		}
 		if more != nil {

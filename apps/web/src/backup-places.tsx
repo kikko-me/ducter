@@ -9,7 +9,7 @@ import { fieldOf, wantsRegion, whySaid, type PlaceForm, type WhyFacts } from "./
 import { BrandTile } from "./brand.tsx";
 import { Btn, LinkBtn } from "./controls.tsx";
 import { shownDeviceName } from "./format.ts";
-import { GField, GoRow, Group, Kept, Tile } from "./set-grid.tsx";
+import { GField, OnwardRow, Group, Kept, Tile } from "./set-grid.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 const R2_KEYS = "https://developers.cloudflare.com/r2/api/tokens/";
@@ -60,10 +60,10 @@ export function Places(p: { offers: PlaceOffer[]; onOffer: (o: PlaceOffer) => vo
   return (
     <Group label={t("bk.places")} class="bkp-places">
       {p.offers.map((o) => (
-        <GoRow key={o.id} tile={<PlaceTile kind={o.kind} app={o.app} />} title={o.name} facts={offerFacts(o)} onClick={() => p.onOffer(o)} />
+        <OnwardRow key={o.id} tile={<PlaceTile kind={o.kind} app={o.app} />} title={o.name} facts={offerFacts(o)} onClick={() => p.onOffer(o)} />
       ))}
-      <GoRow tile={<PlaceTile kind="folder" />} title={t(some ? "bk.folder.more" : "bk.folder")} line={some ? t("bk.folder.more.line", homeFacts().computer) : t("bk.folder.line")} onClick={p.onFolder} />
-      <GoRow tile={<PlaceTile kind="bucket" />} title={t("bk.bucket")} line={t("bk.bucket.line")} onClick={p.onBucket} />
+      <OnwardRow tile={<PlaceTile kind="folder" />} title={t(some ? "bk.folder.more" : "bk.folder")} line={some ? t("bk.folder.more.line", homeFacts().computer) : t("bk.folder.line")} onClick={p.onFolder} />
+      <OnwardRow tile={<PlaceTile kind="bucket" />} title={t("bk.bucket")} line={t("bk.bucket.line")} onClick={p.onBucket} />
       {p.children}
     </Group>
   );

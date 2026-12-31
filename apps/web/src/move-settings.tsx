@@ -7,7 +7,7 @@ import { A } from "./app.ts";
 import { BackRow, Btn, Fold, LinkBtn } from "./controls.tsx";
 import { harnessName } from "./format.ts";
 import { goTo, MV, oldName, say, theMove, whyWords } from "./move.tsx";
-import { GField, GoRow, Group, Kept, Step, Tile } from "./set-grid.tsx";
+import { GField, OnwardRow, Group, Kept, Step, Tile } from "./set-grid.tsx";
 import { Avatar } from "./views.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
@@ -28,7 +28,7 @@ export function MoveRow({ open }: { open: () => void }) {
   const title = t(fresh ? "arr.bring" : "mv.row");
   return (
     <Group label={title}>
-      <GoRow tile={<Tile art={`app/art/${fresh ? "dev_laptop_awake" : "dev_server_awake"}.webp`} />} title={title} line={t(fresh ? "mv.bring.row.line" : "mv.row.line")} onClick={() => (fresh ? say({ do: "choose" }) : open())} />
+      <OnwardRow tile={<Tile art={`app/art/${fresh ? "dev_laptop_awake" : "dev_server_awake"}.webp`} />} title={title} line={t(fresh ? "mv.bring.row.line" : "mv.row.line")} onClick={() => (fresh ? say({ do: "choose" }) : open())} />
     </Group>
   );
 }
