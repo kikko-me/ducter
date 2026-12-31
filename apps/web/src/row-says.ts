@@ -14,7 +14,7 @@ import { ago, day, harnessName } from "./format.ts";
 import { isGoing } from "./going.tsx";
 import { handsetAskLine } from "./handset.tsx";
 import { echoes, failedReport, firstSentence, lastStepAt, outcomeOf, QUIET_STEP_MS, saidOf, stuckClause, stuckOf, turnStart } from "./onhand-brief.tsx";
-import { COMPUTERS, holderFacts, lensName, lensOf, mendingOf, mendWords, onTheWay, OTHER, prTrouble, quietWait, roundsBeat, roundsLine, soon, stoppedWait, storyOf, timeOf, waitNext, waitsForYou } from "./onhand.tsx";
+import { COMPUTERS, holderFacts, lensName, lensOf, mendingOf, mendWords, OTHER, prTrouble, quietWait, roundsBeat, roundsLine, soon, stoppedWait, storyOf, timeOf, waitNext, waitsForYou } from "./onhand.tsx";
 import { prFacts, prRowOf, prWords } from "./onhand-pr.tsx";
 import { openPrOf, refusalLine } from "./refusal.tsx";
 import { rhythm } from "./past.tsx";
@@ -51,7 +51,7 @@ export type RowCtx = {
 };
 
 /** One fact beside the sentence. */
-export type RowFact = { kind: "pr" | "count" | "where"; words: string; pr?: string; state?: string; tone?: "done" | "bad" | ""; url?: string };
+export type RowFact = { kind: "pr" | "count" | "where"; words: string; pr?: string; state?: string; tone?: "done" | ""; url?: string };
 
 export type RowSays = {
   mark: RowSign;
@@ -107,7 +107,6 @@ export function signOf(x: Task): RowSign {
   if (a === "needs_you" || waitsForYou(x)) return "needs";
   if (a === "working" || a === "queued") return "working";
   if (leftStopped(x)) return "stopped"; // D1164
-  if (prTrouble(x) && onTheWay(x)) return "failed"; // D1122: red at a glance, never a calm ring
   if (prRowOf(x)) return "waiting";
   if (a === "blocked") return stoppedWait(x) ? "stopped" : x.card?.rounds ? "rounds" : "waiting";
   return isGoing(x) ? "going" : isNewResult(x.id, a, x.card?.updatedAt) ? "new" : "done";
@@ -122,11 +121,13 @@ export function signStill(x: Task, now = Date.now()): boolean {
 /** Decides a task's row. */
 export function rowSays(x: Task, ctx: RowCtx, now = Date.now()): RowSays {
   const mark = signOf(x);
-  const s: RowSays = { mark, title: nameOf(x) || t("task.unknown"), role: roleWord(x, now), whole: wholeTitle(x), time: rowWhen(x, mark, now), ...rowSentence(x, mark, ctx.room), facts: [], left: [] };
+  const s: RowSays = { mark, title: nameOf(x) || t("task.unknown"), role: roleWord(x, now), whole: wholeTitle(x), time: rowWhen(x, mark, now), ...rowSentence(x, mark), facts: [], left: [] };
   if (s.mark === "done" && !s.ink) s.ink = "muted"; // what you have seen recedes
   // D1226: 「Slack 连接」 alone doesn't say what is being done. An Auto's round has only its Auto's name to say.
   const full = shortTitle(s.whole) || s.whole;
   if (ctx.wide && !s.sentence && x.card?.role?.as !== "round" && full && !sameName(full, shortTitle(s.title) || s.title)) (s.sentence = full), (s.ink = "muted"), (s.titled = true);
+  // D1260: a name over nothing leaves one unable to say how it is; the sidebar is for finding.
+  if (!s.sentence && ctx.room !== "sidebar") (s.sentence = unsaid(x, mark, now)), (s.ink ||= "muted");
   if (ctx.room === "sidebar" || ctx.room === "phone") {
     // The mark says it waits; the title gets the room.
     if (mark === "waiting" || mark === "rounds") s.time = "";
@@ -146,7 +147,7 @@ export function rowSays(x: Task, ctx: RowCtx, now = Date.now()): RowSays {
   };
   const chip = prFact(x);
   // Where the sentence is the PR's own state already (who it waits for, what failed), the chip is its number.
-  add(chip?.pr && (ctx.room !== "list" || ctx.short) && prSaidAlready(x, mark) ? { ...chip, words: chip.pr, state: "" } : chip);
+  add(chip?.pr && (ctx.room !== "list" || ctx.short) && (prSaidAlready(x, mark) || (!!s.sentence && s.sentence === prTrouble(x))) ? { ...chip, words: chip.pr, state: "" } : chip);
   add(countFact(x));
   // The project or the computer, whichever isn't the usual one; never both.
   const k = lensOf(x);
@@ -167,10 +168,9 @@ export function rowSays(x: Task, ctx: RowCtx, now = Date.now()): RowSays {
 /** The row's tooltip: the whole title, then what the row left out, each on its own line. */
 export const rowTip = (s: Pick<RowSays, "whole" | "title" | "left">) => [s.whole || s.title, ...s.left].join("\n");
 
-/** The row's sentence is its PR's own state. */
+/** The row's sentence is who its PR waits for. */
 function prSaidAlready(x: Task, mark: RowSign): boolean {
-  const phase = mark !== "working" ? (prRowOf(x)?.said ?? waitedPr(x))?.phase : "";
-  return phase === "failing" || phase === "review";
+  return mark !== "working" && (prRowOf(x)?.said ?? waitedPr(x))?.phase === "review";
 }
 
 /** A task that waits on its own PR's review: said as any PR in review is, its number in the chip alone. */
@@ -186,7 +186,7 @@ function waitedPr(x: Task): PrSaid | undefined {
 const namesAnd = (names: string[]) => (names.length < 2 ? names.join("") : names.slice(0, -1).join(t("onhand.prs.sep")) + t("flow.and") + names.at(-1));
 
 /** What it is on, what it waits for, why it stopped, or what came of it. */
-function rowSentence(x: Task, mark: RowSign, room: RowRoom): Pick<RowSays, "sentence" | "ink"> {
+function rowSentence(x: Task, mark: RowSign): Pick<RowSays, "sentence" | "ink"> {
   const says = (sentence: string, ink: RowSays["ink"] = "") => ({ sentence: sentence.trim(), ink });
   const mend = mendingOf(x);
   if (mend) return says(mendWords(mend));
@@ -215,10 +215,11 @@ function rowSentence(x: Task, mark: RowSign, room: RowRoom): Pick<RowSays, "sent
     return says(why, a === "failed" ? "failed" : mark === "stopped" ? "" : "needs");
   }
   if (openPrOf(x)?.merge?.state === "waiting" && a !== "working" && a !== "queued") return says(t("pr.merge.waiting")); // D1159
+  // D1154: 执行了 1 条命令 is what the mark says already: the task's own last words, or none.
+  const own = () => (story.mark ? (saidOf(x, turnStart(x)).filter((y) => y.k === "voice").at(-1)?.words ?? "") : words === stateLabel(a) ? "" : words);
   if (prTrouble(x)) {
-    if (a === "working" || a === "queued") return says(words); // it is on it; the chip says what is wrong
-    const said = prSaid(prOf(x.card?.prs)!);
-    return says(room !== "sidebar" && said.phase === "failing" && said.failed?.length ? t("onhand.prs.failing.of", said.failed.join(t("onhand.prs.sep"))) : prTrouble(x), "failed");
+    if (a === "working" || a === "queued") return says(own() || (prSaid(prOf(x.card?.prs)!).phase === "failing" ? prTrouble(x) : "")); // it is on it; the chip says what is wrong
+    return says(prTrouble(x)); // D1260: quiet, with what happens next; which checks is in the opened task
   }
   if (pr?.said.phase === "draft" && words) return says(words, story.tone === "said" ? "muted" : ""); // the chip says it is a draft
   const asked = waitedPr(x);
@@ -230,8 +231,7 @@ function rowSentence(x: Task, mark: RowSign, room: RowRoom): Pick<RowSays, "sent
     if (run?.state === "away") return says(t("keep.beat.awayShort"));
     if (run?.now) return says(run.now);
     if (mark === "rounds") return says(roundsLine(x.card!.rounds!)[0] ?? words);
-    // D1154: 执行了 1 条命令 is what the mark says already: the task's own last words, or none.
-    if (mark === "working" && story.mark) return says(saidOf(x, turnStart(x)).filter((y) => y.k === "voice").at(-1)?.words ?? "");
+    if (mark === "working" && story.mark) return says(own());
     // D467: a wait that only says the title again gives way to what the task last said, or its deadline.
     if (a === "blocked" && echoes(title(x), words)) {
       const w = A.S.waiterFor(x.id);
@@ -240,6 +240,17 @@ function rowSentence(x: Task, mark: RowSign, room: RowRoom): Pick<RowSays, "sent
   }
   // D584: a sentence that is only the state's own word is what the mark already says.
   return says(words === stateLabel(a) ? "" : words, story.tone === "said" ? "muted" : "");
+}
+
+/** A task at work that has said nothing yet has only just started for this long. */
+const JUST_MS = 5 * 60_000;
+
+/** What a row with no news says: its last report, or that there is none yet; at rest, how it stands. */
+function unsaid(x: Task, mark: RowSign, now: number): string {
+  const last = firstLine(x);
+  if (last && !echoes(title(x), last)) return last;
+  if (mark === "working" && attention(x) !== "queued") return t(now - turnStart(x) < JUST_MS ? "onhand.unsaid.new" : "onhand.unsaid");
+  return mark === "stopped" ? t("onhand.state.stopped") : x.card?.truth?.waitsFor?.trim() || stateLabel(attention(x));
 }
 
 const firstLine = (x: Task) => sayable((x.card?.lastReport?.summary ?? reportOf(x)?.summary ?? "").trim().split("\n")[0], A.readerLang(x)) ?? "";
@@ -275,7 +286,7 @@ export function prFact(x: Task): RowFact | undefined {
   }
   // A number an earlier report mentioned is not where the work under way stands.
   if (!state && (!o || !finished(x))) return undefined;
-  const tone = !said ? "" : said.phase === "merged" || said.phase === "ready" ? "done" : ["failing", "changes", "conflict"].includes(said.phase) ? "bad" : "";
+  const tone = !said ? "" : said.phase === "merged" || said.phase === "ready" ? "done" : "";
   return { kind: "pr", words: [o?.label, state].filter(Boolean).join(" "), pr: o?.label, state, tone, url: o?.url };
 }
 

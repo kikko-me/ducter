@@ -11,9 +11,11 @@ import { Coin } from "./coin.tsx";
 import { Btn, Chev, Facts } from "./controls.tsx";
 import { harnessName, modelName, spoken } from "./format.ts";
 import { attention, canIntegrate, finished, noRemote, placeOf, title, type Task } from "./store.ts";
+import { fixing } from "./onhand-pr.tsx";
 import { MergeLines, MergePrBtn } from "./refusal.tsx";
 import { computerName, taskWhere } from "./where.ts";
 import { benchable, dataOf, openBenchAt } from "./workbench.tsx";
+import { failedChecks } from "@ducter/protocol/src/failing-checks.ts";
 import { mergedInto, prOf, prSaid } from "@ducter/protocol/src/pr-state.ts";
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
@@ -55,6 +57,15 @@ export const BranchMark = () => (
     <circle cx="11.5" cy="5.4" r="1.6" />
     <path d="M4.5 5.2v5.6M11.5 7c0 2.6-2.4 3-5.4 4" />
   </Mk>
+);
+/** A pull request's drawn mark (D484): two branches meeting, never a font glyph. */
+export const PrMark = () => (
+  <svg class="info-mk" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="4" cy="3.5" r="1.6" />
+    <circle cx="4" cy="12.5" r="1.6" />
+    <circle cx="12" cy="12.5" r="1.6" />
+    <path d="M4 5.1v5.8M12 10.9V6.5c0-1.1-.9-2-2-2H7.5" />
+  </svg>
 );
 const FolderMark = () => (
   <Mk>
@@ -136,6 +147,7 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
   // offers the merge again.
   const livePr = task.card?.prs?.length ? prOf(task.card.prs) : undefined;
   const liveSaid = livePr ? prSaid(livePr) : undefined;
+  const broken = livePr ? failedChecks(livePr) : [];
   const prMerged = livePr?.state === "merged" || merged;
   const prLink = livePr?.url || pr;
   const copy = () => {
@@ -196,6 +208,19 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
             )}
           </dd>
         </div>
+        {livePr && broken.length > 0 && (
+          <div class="info-row">
+            <dt>
+              <PrMark />
+              <span>{t("head.pr.label")}</span>
+            </dt>
+            <dd>
+              <b>{livePr.pr.replace(/^.*#/, "#")}</b>
+              <span>{t(fixing(livePr.pr) ? "onhand.prs.failing.on" : "onhand.prs.failing.none")}</span>
+              <span class="info-sub">{t("onhand.prs.failed", broken.join(t("onhand.prs.sep")))}</span>
+            </dd>
+          </div>
+        )}
       </dl>
       {p.kind === "repo" && (canAct || task.acting || prLink || merged) && (
         <div class="info-acts">

@@ -4,7 +4,8 @@
 // is done. Its row says the phase in plain words with its facts, each its own element, and never
 // offers a local merge or a new draft PR. D1159: a merge asked for that waits says so; one that stopped waiting is 等你 with why. The Mac reads the same (views/onhandpr.go); the phase is
 // the protocol's prSaid, over its shared fixture.
-import { prGoesOn, type PrSaid, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
+import { workerOn } from "@ducter/protocol/src/failing-checks.ts";
+import { prGoesOn, prOf, type PrSaid, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
 import { A } from "./app.ts";
 import { refusalLine } from "./refusal.tsx";
 import { attention, placeOf, type Task } from "./store.ts";
@@ -24,8 +25,13 @@ export function hasPR(task: Task): boolean {
   return !!task.card?.prs?.length || !!outcomeOf(task);
 }
 
-/** A PR's phase in the person's words (base: the branch it merges into). */
-export function prPhaseWords(s: PrSaid, base = "main"): string {
+/** D1260: a task is at work on that pull request now (one that made it or took it over, never its reviewer). */
+export const fixing = (pr: string | undefined): boolean => !!pr && !!workerOn(pr, A.S.onHand?.tasks ?? []);
+
+/** A PR's phase in the person's words (base: the branch it merges into; pr: which one, so failed checks say
+ *  what happens next). */
+export function prPhaseWords(s: PrSaid, base = "main", pr?: string): string {
+  if (s.phase === "failing" && pr) return t(fixing(pr) ? "onhand.prs.failing.on" : "onhand.prs.failing.none");
   // D519: every name filled, or the words without it (a babysitter's row read 「%s 要求修改」).
   if (s.phase === "changes") {
     const by = (s.by ?? []).filter((x) => x.trim());
@@ -40,7 +46,7 @@ export function prPhaseWords(s: PrSaid, base = "main"): string {
 /** A task's PR phase in the person's words, its base from the task's place. */
 export function prWords(task: Task, s: PrSaid): string {
   const p = placeOf(task);
-  return prPhaseWords(s, (p.kind === "repo" && p.baseBranch) || "main");
+  return prPhaseWords(s, (p.kind === "repo" && p.baseBranch) || "main", prOf(task.card?.prs)?.pr);
 }
 
 /** What a row says beside the phase, each its own element: who it waits on or who signed off, what

@@ -179,8 +179,6 @@ func prTone(phase string) tagTone {
 		return tagOn
 	case store.PRReady:
 		return tagNeeds
-	case store.PRFailing, store.PRChanges, store.PRConflict:
-		return tagFailed
 	case store.PRClosed:
 		return tagPlain
 	}

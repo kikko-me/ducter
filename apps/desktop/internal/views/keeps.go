@@ -404,7 +404,7 @@ func (a *App) keepItemWords(x protocol.KeepItem) (string, ui.Color) {
 	case x.At == "you":
 		return a.L.T("keep.item.you"), t.NeedsYou.Ink
 	case x.Said != nil:
-		return a.prPhaseWords(*x.Said, ""), t.Working.Ink
+		return a.prStandsWords(*x.Said, "", x.PR), t.Working.Ink
 	case x.Run != nil:
 		return a.keepRunWords(x.Run)
 	case x.At == "work":

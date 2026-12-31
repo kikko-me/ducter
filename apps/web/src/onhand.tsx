@@ -338,8 +338,8 @@ export function onTheWay(x: Task): boolean {
   return a === "working" || a === "queued" || a === "blocked" || !!mendingOf(x) || !!prRowOf(x) || isGoing(x) || isLent(x.card);
 }
 
-/** D1122: what is wrong with a task's open PR, in the person's words: failing CI, a conflict, changes
- *  asked for; "" when nothing is. */
+/** D1122: what is wrong with a task's open PR, in the person's words: failed checks and whether anyone is on
+ *  them (D1260), a conflict, changes asked for; "" when nothing is. */
 export function prTrouble(x: Task): string {
   const p = prOf(x.card?.prs);
   if (!p || p.state !== "open" || p.letGo) return "";
@@ -1762,7 +1762,7 @@ function HelperSheet({ h, room }: { h: HelperWork; room: Room }) {
               {/* D508: where its PR stands in the one model's words; else what waits for the person. */}
               {x.said && !x.yours ? (
                 <span class={`o2 prl ${x.at === "ready" ? "needs" : "waiting"}`}>
-                  <span class="ph">{prPhaseWords(x.said)}</span>
+                  <span class="ph">{prPhaseWords(x.said, undefined, x.pr)}</span>
                   {prFacts(x.said).map((f) => (
                     <span key={f} class="pf">
                       {f}

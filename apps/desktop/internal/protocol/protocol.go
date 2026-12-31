@@ -1549,6 +1549,8 @@ type TaskRole struct {
 	Of string `json:"of,omitempty"`
 	N  int    `json:"n,omitempty"`
 	At string `json:"at,omitempty"`
+	// Read: only read from the titles; no proof of what it is.
+	Read bool `json:"read,omitempty"`
 }
 
 type TaskCard struct {

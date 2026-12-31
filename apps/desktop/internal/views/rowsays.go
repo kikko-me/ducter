@@ -22,7 +22,7 @@ type rowSign string
 const (
 	signNeeds   rowSign = "needs"   // it asks, it stopped, or its PR is the person's to merge
 	signStopped rowSign = "stopped" // it stopped and the person has looked: nothing brings it back
-	signFailed  rowSign = "failed"  // it didn't work out, or its PR is in trouble with nobody on it
+	signFailed  rowSign = "failed"  // it didn't work out
 	signWorking rowSign = "working"
 	signWaiting rowSign = "waiting"
 	signRounds  rowSign = "rounds" // between two rounds
@@ -105,8 +105,6 @@ func (a *App) signOf(task *store.Task) rowSign {
 		return signWorking
 	case task.LeftStopped():
 		return signStopped // D1164
-	case a.prTrouble(task) != "" && a.onTheWay(task):
-		return signFailed // D1122: red at a glance, never a calm ring
 	case prStandsAt(task) != "":
 		return signWaiting
 	case att == protocol.Blocked && a.stoppedWait(task):
@@ -135,6 +133,10 @@ func (a *App) rowSays(task *store.Task, in rowCtx) rowSays {
 	if full := shortTitle(s.whole); in.wide && s.sentence == "" && !round && full != "" && !sameName(full, shortTitle(s.title)) {
 		s.sentence, s.tone, s.titled = full, "muted", true
 	}
+	// D1260: a name over nothing leaves one unable to say how it is; the sidebar is for finding.
+	if s.sentence == "" && in.room != roomSidebar {
+		s.sentence, s.tone = a.unsaid(task, s.mark), firstNonEmpty(s.tone, "muted")
+	}
 	s.time = a.rowWhen(task, s.mark)
 	if in.room == roomSidebar {
 		// The sidebar is for finding: a second line only for what asks or why it stopped, and a
@@ -159,7 +161,7 @@ func (a *App) rowSays(task *store.Task, in rowCtx) rowSays {
 		}
 	}
 	pr := a.prFact(task)
-	if num, _ := prChipParts(pr); num != "" && in.room == roomBoard && a.prSaid(task, s.mark) {
+	if num, _ := prChipParts(pr); num != "" && in.room == roomBoard && (a.prSaid(task, s.mark) || (s.sentence != "" && s.sentence == a.prTrouble(task))) {
 		pr.words = num // the sentence is that word already, with who or what
 	}
 	add(pr)
@@ -244,14 +246,13 @@ func (a *App) prFact(task *store.Task) rowFact {
 	return rowFact{kind: "pr", words: strings.TrimSpace(num + " " + word), url: url}
 }
 
-// prSaid: the row's sentence is its PR's own state (who it waits for, what failed), so the chip is
-// the number alone.
+// prSaid: the row's sentence is who its PR waits for, so the chip is the number alone.
 func (a *App) prSaid(task *store.Task, mark rowSign) bool {
 	_, said, stands := prRow(task)
 	if stands == "" || mark == signWorking {
 		return false
 	}
-	return said.Phase == store.PRFailing || said.Phase == store.PRReview
+	return said.Phase == store.PRReview
 }
 
 // countFact is how much of a countable goal holds (12 处里好了 0 处).
@@ -394,14 +395,17 @@ func (a *App) rowSentence(task *store.Task, mark rowSign, room rowRoom) (words, 
 	case mergeWaits(task): // D1159
 		return a.L.T("pr.merge.waiting"), ""
 	case a.prTrouble(task) != "":
-		tone = "failed"
+		// D1260: quiet, with what happens next; which checks is in the opened task.
 		if att == protocol.Working || att == protocol.Queued {
+			if words == a.stateLabel(att) {
+				words = ""
+			}
+			if words == "" && len(headChecks(task)) > 0 {
+				words = a.prTrouble(task)
+			}
 			return words, "" // it is on it: what it is doing; the chip says what is wrong
 		}
-		if said.Phase == store.PRFailing && len(said.Failed) > 0 && room != roomSidebar {
-			return a.L.T("onhand.prs.failing.of", strings.Join(said.Failed, a.L.T("onhand.prs.sep"))), tone
-		}
-		return a.prTrouble(task), tone
+		return a.prTrouble(task), ""
 	case pr != nil && said.Phase == store.PRDraft && story.words != "":
 		return words, tone // the chip says it is a draft; the sentence, what came of it
 	case pr != nil:
@@ -430,6 +434,33 @@ func (a *App) rowSentence(task *store.Task, mark rowSign, room rowRoom) (words, 
 		return a.waitCardWords(task, words), tone // D467: never the title again
 	}
 	return words, tone
+}
+
+// justStarted is how long a task at work that has said nothing yet has only just started.
+const justStarted = 5 * time.Minute
+
+// unsaid is what a row with no news says: its last report, or that there is none yet; at rest, how it
+// stands.
+func (a *App) unsaid(task *store.Task, mark rowSign) string {
+	att := task.Attention()
+	if r := task.Report(); r != nil {
+		if last := strings.TrimSpace(strings.SplitN(strings.TrimSpace(r.Summary), "\n", 2)[0]); last != "" && last != task.Title() {
+			return last
+		}
+	}
+	if mark == signWorking && att != protocol.Queued {
+		if at := turnStart(task); !at.IsZero() && a.Now().Sub(at) < justStarted {
+			return a.L.T("onhand.unsaid.new")
+		}
+		return a.L.T("onhand.unsaid")
+	}
+	if mark == signStopped {
+		return a.L.T("onhand.state.stopped")
+	}
+	if tr := task.Truth(); tr != nil && strings.TrimSpace(tr.WaitsFor) != "" {
+		return strings.TrimSpace(tr.WaitsFor)
+	}
+	return a.stateLabel(att)
 }
 
 // ownWords is the latest thing a task at work said this turn, in its own words; "" while it has only
