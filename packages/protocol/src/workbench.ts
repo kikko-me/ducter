@@ -29,6 +29,23 @@ export interface WbChange {
   test?: true;
   /** Two sides changed the same lines and nobody has settled it yet: the marks are still in the file. */
   clash?: true;
+  /** What the file is now (a hash of it; "gone" when it was deleted): what a look at it is kept by. */
+  version?: string;
+}
+
+/** D1285: what the change is against the look before this one. Paths of files; a file in none of the lists is as it
+ *  was then, and was seen. */
+export interface WbLook {
+  /** When they last looked. */
+  at: string;
+  /** Not the same as when they looked. */
+  changed: string[];
+  /** Not in the change when they looked. */
+  fresh: string[];
+  /** There when they looked, as it is now, and never read to its end. */
+  unseen: string[];
+  /** In the change when they looked, and as the base has it again. */
+  gone: string[];
 }
 
 /** A web page the task runs: a port listening on the task's computer. */
@@ -47,8 +64,13 @@ export type WbRequest =
   | { op: "read"; path: string }
   // base: the version the editor opened (read's `version`); a file changed since is refused with `conflict`.
   | { op: "write"; path: string; text: string; base: string }
-  | { op: "changes" }
-  | { op: "diff"; path: string }
+  // visit: one stay at the page, the client's own word for it. What changed is told against the look before it.
+  | { op: "changes"; visit?: string }
+  // since: against what they saw before this visit, not against the base; was: that text, from the home to the
+  // computer the file is on.
+  | { op: "diff"; path: string; since?: string; was?: string }
+  // Files whose end stood still on their screen, by the version that was shown.
+  | { op: "seen"; visit: string; files: { path: string; version: string }[] }
   // Puts one file back as its base has it (repo: the merge base; a folder: D142's per-file undo).
   | { op: "revert"; path: string }
   | { op: "ports" }
@@ -91,8 +113,9 @@ export type WbAnswer =
       tooBig?: boolean;
     }
   | { op: "write"; path: string; version: string }
-  | { op: "changes"; kind: "repo" | "folder" | "none"; base?: string; /** D1285: in the order to read them; an older computer sends them by path, without `alike`. */ files: WbChange[]; more: number; alike?: import("./read-order.ts").WbAlike[] }
-  | { op: "diff"; path: string; patch: string; binary?: boolean; truncated?: boolean }
+  | { op: "changes"; kind: "repo" | "folder" | "none"; base?: string; /** D1285: in the order to read them; an older computer sends them by path, without `alike`. */ files: WbChange[]; more: number; alike?: import("./read-order.ts").WbAlike[]; /** Only when they looked before. */ look?: WbLook }
+  | { op: "diff"; path: string; patch: string; binary?: boolean; truncated?: boolean; /** The version it leads to. */ version?: string; /** It is against what they saw (`since`), not the base. */ since?: true }
+  | { op: "seen"; kept: string[] }
   | { op: "revert"; path: string; message: string }
   | { op: "ports"; ports: WbPort[] }
   | { op: "preview"; port: number; /** Where the page is, from the client's own address: a port of its own. */ previewPort: number; token: string }
