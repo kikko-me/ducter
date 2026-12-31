@@ -4,6 +4,7 @@
 // events stream back up. The task's MCP tools still live on the main: their URL is rewritten to
 // the main's address and the worker's device token is added (the main's gate accepts a worker
 // token beside the task's role token on /mcp, nowhere else).
+import { firstPush } from "@ducter/protocol/src/untrusted.ts";
 import { dequeuePr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { MERGE_HOWS, refuse } from "@ducter/protocol/src/refusals.ts";
 import { saidError } from "@ducter/protocol/src/internal.ts";
@@ -153,7 +154,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
       return a.queued === true ? ((await dequeuePr(String(a.pr ?? ""), o.ghRun ? { run: o.ghRun } : {})) ?? null) : null;
     },
     // D157: a repo task leaving this computer pushes its branch first (E3).
-    push: (a) => here.push(a.place, a.open === true ? { open: true } : undefined),
+    push: (a) => here.push(a.place, { ...(a.open === true ? { open: true } : {}), ...(typeof a.to === "string" ? { to: a.to } : {}), ...(a.first === "any" ? { first: "any" as const } : firstPush(a.first) ? { first: firstPush(a.first) } : {}) }),
     // D1146: a task's conversation and unfinished work, leaving here or coming here.
     carry: (a) => here.carry(a.act, a.args ?? {}),
     // #371: a task moving here reads its branch on origin from here (its old computer couldn't push).
@@ -161,7 +162,9 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     openPr: (a) => here.openPr(a.place, options(a.pr)),
     // D939: on the person's Go, the task's own clone in its scratch folder here, checked here
     // (clone-push.ts); a branch already on GitHub at its commit is only given its PR.
-    clonePush: (a) => here.clonePush(String(a.taskId ?? ""), { dir: String(a.dir ?? ""), branch: String(a.branch ?? "") }, a.pr === true),
+    clonePush: (a) => here.clonePush(String(a.taskId ?? ""), { dir: String(a.dir ?? ""), branch: String(a.branch ?? "") }, a.pr === true, typeof a.to === "string" ? a.to : undefined, firstPush(a.first)),
+    // D1277: where a push would go, for the card that asks for it.
+    pushTarget: (a) => here.pushTarget(String(a.taskId ?? ""), a.place, a.at && typeof a.at.dir === "string" && typeof a.at.branch === "string" ? { dir: a.at.dir, branch: a.at.branch } : undefined),
     // D1150: a done report's refs, looked at in this computer's own copy.
     evidence: async (a) => (Array.isArray(a.evidence) ? here.evidence(a.place, String(a.cwd ?? ""), a.evidence) : undefined),
     changes: (a) => here.changes(a.place),

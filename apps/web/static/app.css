@@ -2987,7 +2987,8 @@ textarea,
 }
 /* A pending ask over the task's composer (D152). */
 .ask-dock {
-  padding: 8px 16px 0;
+  padding: 8px 16px 4px; /* 4: the card's ledge, which the scroller would cut flat */
+  margin-bottom: -4px;
   max-height: 55vh;
   overflow-y: auto;
 }
@@ -5257,8 +5258,11 @@ a.btn {
 }
 /* D1154: centred in the room beside the sidebar, where what it says happened. */
 .full:not(.book):has(> .sb-board > .sb) ~ .toasts { left: var(--sb-w); }
-/* Over an opened task it stands clear of the composer. */
-.full:has(.desk-row) ~ .toasts { bottom: calc(var(--safe-bottom) + 126px); }
+/* D1276: on Tasks and an opened task a toast stands under the bar, never over an answer or the composer. */
+.toasts.up {
+  top: calc(var(--safe-top) + 64px);
+  bottom: auto;
+}
 .toast {
   pointer-events: auto;
   max-width: 100%;
@@ -6389,6 +6393,10 @@ ol.tries b {
 .composer.nt-words textarea:focus {
   outline: none;
   border-color: var(--accent);
+}
+/* The field's own edge says it has the keyboard; the composer's ring would be a second one round it. */
+.composer.nt-words:has(textarea:focus-visible) {
+  box-shadow: none;
 }
 .composer.nt-words textarea::placeholder {
   color: var(--ink-muted);
@@ -18380,8 +18388,9 @@ svg .wave.w2.on {
 }
 .tgroup .gask {
   flex: 1 0 100%;
-  padding: 0 0 6px 56px;
+  padding: 0 0 6px 58px; /* the title's own edge, as its line's (.gnow) */
 }
+.tgroup.one .gask { padding-left: 30px; }
 .tgroup .gask p { margin: 0 0 6px; font-size: var(--sm); line-height: 1.25rem; color: var(--needs-ink); }
 .tgroup .gfoot {
   display: flex;
@@ -18414,9 +18423,6 @@ svg .wave.w2.on {
 
 .room-phone .tgroup {
   padding: 12px 12px 10px;
-}
-.room-phone .tgroup .gask {
-  padding-left: 0;
 }
 /* D365, the Settings pass: To-do sources' add rows are rows, not group heads (the title at the row
    size, as the Mac's tileRow); who owns what sits close under the lede. */
@@ -18884,9 +18890,9 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
 .redo-sheet {
   position: fixed;
   z-index: 31;
-  top: max(10vh, calc(var(--safe-top) + 24px));
+  top: 50%;
   left: 50%;
-  translate: -50% 0; /* not transform: the rise animation owns transform */
+  translate: -50% -50%; /* not transform: the rise animation owns transform; the middle, as the Mac's */
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - max(20vh, 48px));
   display: flex;
@@ -18897,15 +18903,12 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
   overflow: hidden;
   animation: rise 180ms var(--ease);
 }
-.redo-head { display: flex; align-items: flex-start; gap: 12px; padding: 20px 20px 8px 22px; }
-.redo-head .grow { flex: 1; min-width: 0; }
+.redo-head { padding: 22px 22px 8px; }
 .redo-head h2 { margin: 0; font-family: var(--head); font-size: 1.25rem; font-weight: 700; }
 .redo-of { margin: 4px 0 0; font-size: var(--sm); color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.redo-mark { flex: none; width: 36px; height: 36px; display: inline-grid; place-items: center; border-radius: 38%; background: var(--surface); box-shadow: 0 2px 0 var(--line); color: var(--ink-soft); }
-.redo-mark svg { width: 18px; height: 18px; }
 .redo-pick, .redo-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 22px 12px; }
 .redo-pick .pv-steps { gap: 6px; }
-.redo-step {
+.go-row {
   width: 100%;
   display: flex;
   gap: 12px;
@@ -18921,8 +18924,9 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
   cursor: pointer;
   transition: transform 140ms var(--ease), box-shadow 140ms var(--ease);
 }
-.redo-step .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.redo-step:hover, .redo-step:focus-visible { transform: translateY(-1px); box-shadow: 0 3px 0 var(--line), inset 0 0 0 2px var(--accent); outline: 0; }
+.go-row .chev-g { align-self: center; flex: none; color: var(--ink-muted); }
+.go-row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.go-row:hover, .go-row:focus-visible { transform: translateY(-1px); box-shadow: 0 3px 0 var(--line), inset 0 0 0 2px var(--accent); outline: 0; }
 .redo-k { display: block; margin: 12px 0 6px; font-size: var(--xs); font-weight: 700; letter-spacing: 0.02em; color: var(--ink-muted); }
 .redo-k:first-child { margin-top: 4px; }
 .redo-words {
@@ -18956,10 +18960,10 @@ textarea.wmem-paste { display: block; box-sizing: border-box; height: auto; widt
   .past-sheet, .pv-sheet, .redo-sheet { overflow-x: clip; }
   .redo-head { padding: 18px 16px 6px 16px; }
   .redo-pick, .redo-body { padding: 6px 16px 10px; }
-  .redo-foot { padding: 10px 16px max(14px, var(--safe-bottom)); }
+  .redo-foot { padding: 10px 16px max(14px, var(--safe-bottom)) 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .redo-sheet, .pv-sheet, .redo-step, .pv-redo { animation: none; transition: none; }
+  .redo-sheet, .pv-sheet, .go-row, .pv-redo { animation: none; transition: none; }
 }
 /* D391 designer pass: the step's way on sits at its head on hover (no empty row under each step); the preview's foot stays one line. */
 .pv { width: 420px; }
@@ -27245,6 +27249,14 @@ button.fd-link,
 .top .task-menu [role^="menuitem"] {
   min-height: 44px;
 }
+/* The task it goes to on one line; its name is cut at a word's end already (neighbourTitle). */
+.menu.task-menu {
+  min-width: 232px;
+  max-width: min(380px, calc(100vw - 24px));
+}
+.menu.task-menu .dmenu-w {
+  white-space: nowrap;
+}
 .top .task-more .more-btn {
   width: 44px;
   height: 44px;
@@ -30608,11 +30620,15 @@ button.sb-name:hover {
 /* The way to everything never scrolls out of sight. */
 .pin-tabs .ftab.all { position: sticky; left: 0; z-index: 2; }
 .pin-tabs .ftab.all:not(.on) { background: var(--bg); border-radius: 0; }
+/* One that runs under it goes whole: never half a name beside it (tuckUnder, desk.tsx). */
+.pin-tabs .ftab:not(.all) { transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.pin-tabs .ftab.under { opacity: 0; pointer-events: none; }
 .pin-tabs .ftab.on .ftab-b { padding-right: 12px; }
 @media (max-width: 999px), (pointer: coarse) {
   .ftab { flex: none; height: 44px; min-height: 44px; max-width: 172px; }
   .pin-tabs .ftab.on { max-width: 196px; }
   .pin-tabs { padding: 0 4px 0 12px; }
+  .pin-tabs .ftabs-in { scroll-padding-left: 76px; } /* what is brought into view stops beside 全部 */
   /* D1132: a pinned group's tabs stand together in the one row of everything pinned. */
 }
   .ftab.start { margin-left: 9px; }
@@ -31552,3 +31568,35 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 /* On a phone the list covers the talk, never the box: speaking stays in the one place it always was. */
 :has(> .bench.by-box) > .composer-wrap { position: relative; z-index: 51; background: var(--bg-deep); }
 .bench.by-box .page-list { padding-bottom: 140px; }
+
+/* D1276: the question the keyboard is on (⌘J), until its answer has it. */
+.decision:focus {
+  outline: none;
+}
+/* On the card Enter answers nothing (its moment isn't over, or it can't be taken back), so it isn't the focus ring,
+   which always means "Enter presses this": a thin line on the card's own edge, in its own ink. */
+.decision.has-keys:focus {
+  outline: 1.5px solid color-mix(in srgb, var(--needs-ink) 70%, transparent);
+  outline-offset: -1.5px;
+}
+/* A press of the pointer brought the keyboard here (下一个, 撤销): the answer Enter gives is ringed all the same. */
+.decision.has-keys .btn:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+/* One that can't be taken back says how to choose; Enter alone gives nothing there. */
+.ask-keys {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-muted);
+  font-size: var(--sm);
+}
+.decision.has-keys.choose:focus .ask-keys {
+  display: inline-flex;
+}
+/* D1276: 重命名 under an opened task's head. */
+.task-naming {
+  max-width: 420px;
+  margin: var(--s2) 0 0 calc(-1 * var(--s1)); /* the field's own edge on the title's */
+}

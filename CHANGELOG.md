@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.1.376 - 2026-12-31
+
+<!-- whats-new
+zh: 开着很多 Auto 的时候，Ducter 应得更快
+en: With many Autos on, Ducter answers faster
+-->
+
+**Faster with many Autos on**
+
+- Tasks used to go through every Auto's whole past again after each change, wherever it was, and everything else waited meanwhile. Now it reads only what changed. On a test home with 20 Autos and 790,000 events, that takes about 25 ms instead of 400.
+- A question you put off no longer stays hidden when the computer's clock was set back.
+- `ducter repairs` also counts the times Tasks showed something old. Please report any it finds.
+
+## 0.1.375 - 2026-12-31
+
+<!-- whats-new
+zh: 按 ⌘J 到下一个问题，回车就答；Esc 只会返回，不再让任务停下
+en: ⌘J goes to the next question, Enter answers it; Esc only goes back
+-->
+
+**Answer without the mouse**
+
+- ⌘J takes you to the next question. Once you have had a moment to read it, its suggested answer is ready: Enter gives it and moves on to the next one. Holding Enter down never answers a question you haven't seen.
+- An answer you can take back shows Undo for 6 seconds before it is sent. One that can't be undone is never chosen for you: press → first, and the card says so.
+- ⌘J also stops at each question inside a group.
+
+**Esc only goes back**
+
+- In an opened task, Esc used to pause the work when pressed twice. Now it only goes back, everywhere. To pause, press ⌘. or use the button beside Send.
+
+**The same menu for a task everywhere**
+
+- A task's row and its ⋯ now hold the same things on the Mac, the web and the phone: Pause, New task from a step, Rename. New is in the same place whichever way you came.
+- "You've seen them" counts only tasks you opened on this device. One that didn't work out stays in sight until you open it.
+- On the Mac, New task from a step now opens from any task; before, nothing appeared. On the web, its list of steps is wide enough to read.
+
+## 0.1.374 - 2026-12-31
+
+<!-- whats-new
+zh: 推送点头一次就够，更新之后也不再问；只推到卡片上写的地方
+en: Say Go to a push once: no asking again, and it goes only where the card says
+-->
+
+**One Go for a push, and it goes only where the card said**
+
+- When a task's card says your Go covers its later pushes to the same branch, you are asked once, not again for the same repository and branch. An update of Ducter no longer makes it forget.
+- The card names the repository and the branch, and your Go is for exactly that. If the task would push anywhere else by then, nothing goes out and you are asked again. It never goes to the repository's main branch.
+- "Don't push any more" ends it, said in the task or in any conversation where you mention the task with @. So does Stop, or anything else you do to the task. Looking at it or pinning it doesn't.
+- Into an empty repository, the card says that this branch becomes its first one. If Ducter can't tell which branch is the main one, the card says that too. Your Go is then for that one push.
+- When a push couldn't go anywhere, the task hears why and you aren't asked.
+- A Stop on a task using your own apps, and a no to lending it your phone, also last over an update.
+
 ## 0.1.373 - 2026-12-31
 
 <!-- whats-new

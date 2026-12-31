@@ -382,6 +382,37 @@ describe("after Stop, the person's own message lets the task ask again (D339)", 
     p.ws.close();
   });
 
+  test("D1272: a Stop or a no is in the task's Log: after an update it still stands, and their own words still lift it", async () => {
+    const p = await native();
+    const marks = (taskId: string) => core.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], limit: 100, has: ["takenOff"] }).map((e) => (e.body as Bodies["task_event"]).raw);
+    openTask("off1");
+    await rejection(call("off1", "phone_look"));
+    core.decisions.decide(askOf("off1")[0]!.decisionId, "hold");
+    expect(await until(() => marks("off1").length === 1)).toBe(true);
+    expect(marks("off1")).toEqual([{ takenOff: "phone", why: HANDSET_MINE_NO, may: true }]);
+    done("off1");
+    // Tasks this start knows nothing of but their Log, as after an update.
+    const left = (taskId: string, may: boolean, words?: string) => {
+      openTask(taskId);
+      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "ducter", raw: { takenOff: "phone", why: "They took it back.", ...(may ? { may } : {}) } } });
+      if (words) say(taskId, "user", words);
+    };
+    left("off2", true);
+    expect(await rejection(call("off2", "phone_look"))).toBe("They took it back.");
+    expect(askOf("off2")).toEqual([]);
+    say("off2", "user", "Use it after all.");
+    expect(await rejection(call("off2", "phone_look"))).toBe(HANDSET_ASK_AGAIN("Pixel Fold"));
+    done("off2");
+    left("off3", true, "Use it after all.");
+    expect(await rejection(call("off3", "phone_look"))).toBe(HANDSET_ASK_AGAIN("Pixel Fold"));
+    done("off3");
+    left("off4", false, "Go on.");
+    expect(await rejection(call("off4", "phone_look"))).toBe("They took it back.");
+    expect(askOf("off4")).toEqual([]);
+    done("off4");
+    p.ws.close();
+  });
+
   test("不借 on the card: the same; Android's switch off stays off whatever they write", async () => {
     const p = await native();
     openTask("r2");

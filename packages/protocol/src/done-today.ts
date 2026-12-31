@@ -22,7 +22,8 @@ const DAY_FMT = new Map<string, Intl.DateTimeFormat>();
 export function isDoneToday(attention: string, finishedAt: string | undefined, now: number, zone?: string, prOpen = false): boolean {
   if ((attention !== "done" && attention !== "done_claimed") || !finishedAt || prOpen) return false;
   const at = Date.parse(finishedAt);
-  return Number.isFinite(at) && dayOf(at, zone) === dayOf(now, zone);
+  // Two days apart is never the same day anywhere: a board of old finished tasks is counted at every drawing (D1279).
+  return Math.abs(at - now) < 48 * 3_600_000 && dayOf(at, zone) === dayOf(now, zone);
 }
 
 /** How many of these tasks are done today. */

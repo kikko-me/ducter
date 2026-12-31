@@ -10,7 +10,8 @@
 import { createPortal } from "preact/compat";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
-import { pinTask, setGoing, taskPinned } from "./going.tsx";
+import { nameTask } from "./rename-line.tsx";
+import { forkable, forkTask, pausable, pinTask, setGoing, taskPinned } from "./going.tsx";
 import { canTerminal } from "./in-terminal.tsx";
 import { takeOut } from "./desk.tsx";
 import { groupOfTask } from "./sidebar.tsx";
@@ -198,6 +199,19 @@ function TaskSheet({ task, canSwitch, onClose }: { task: Task; canSwitch: boolea
             <span>{t("term.go")}</span>
           </button>
         )}
+        {pausable(task) && (
+          <button class="ts-row" onClick={then(() => A.taskAction(task.id, "interrupt"))}>
+            <span>{t("task.action.pause")}</span>
+          </button>
+        )}
+        {forkable(task) && (
+          <button class="ts-row" onClick={then(() => forkTask(task))}>
+            <span>{t("pv.redo.any")}</span>
+          </button>
+        )}
+        <button class="ts-row" onClick={then(() => nameTask(task))}>
+          <span>{t("sidebar.task.rename")}</span>
+        </button>
         {/* D1099: the same two as every task menu's. */}
         <button class="ts-row" onClick={then(() => pinTask(task.id, !taskPinned(task.id)))}>
           <span>{t(taskPinned(task.id) ? "sidebar.unpin" : "sidebar.pin")}</span>

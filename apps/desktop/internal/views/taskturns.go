@@ -36,8 +36,6 @@ const (
 	historyLimit = 2000
 	// outputLines of a step's output show before "n more lines".
 	outputLines = 12
-	// escWindow is how long a first Esc waits for the second (D210).
-	escWindow = 3 * time.Second
 	// groupMax is how many of an opened run's steps show before "n more
 	// steps" (D271: it grows in place, never a scroller of its own).
 	groupMax = 60
@@ -999,40 +997,7 @@ func (a *App) shimmerText(c *ui.Context, text string, size float32, col ui.Color
 	return tx
 }
 
-// ---------- Esc, the foot ----------
-
-// escArmed reports whether a first Esc is waiting for the second on this task.
-func (a *App) escArmed(c *ui.Context, id string) bool {
-	if a.escTask != id || a.escAt.IsZero() {
-		return false
-	}
-	left := escWindow - a.Now().Sub(a.escAt)
-	if left <= 0 {
-		a.escAt, a.escTask = time.Time{}, ""
-		return false
-	}
-	c.After(left)
-	return true
-}
-
-// taskEsc is Esc on an opened task: while it works, the first asks and the
-// second pauses it (D210); otherwise false, and Esc goes up a level.
-func (a *App) taskEsc(c *ui.Context) bool {
-	if a.Route != RouteTask {
-		return false
-	}
-	task := a.S.Task(a.TaskID)
-	if task == nil || task.Attention() != protocol.Working {
-		return false
-	}
-	if a.escArmed(c, task.ID) {
-		a.escAt, a.escTask = time.Time{}, ""
-		a.TaskAction(task.ID, "interrupt")
-		return true
-	}
-	a.escAt, a.escTask = a.Now(), task.ID
-	return true
-}
+// ---------- the foot ----------
 
 // taskFoot is what only the moment over the composer says (D268): a first
 // Esc waiting for the second, or that it is over to the user. Where it is at
@@ -1049,21 +1014,6 @@ func (a *App) taskFoot(c *ui.Context, task *store.Task, blocks []Block) {
 			})
 		})
 		return
-	}
-	if task.Attention() == protocol.Working && a.escArmed(c, task.ID) {
-		a.aboveComposer(c, func() {
-			ui.Row(c.Key("foot")).Gap(t.S2).MinHeight(t.ControlSM).Padding(0, t.S3).AlignItems(ui.Center).MinWidth(0).Role(ui.RoleStatus).Children(func() {
-				uiText(c, a.L.T("foot.esc")).FontSize(t.SM).TextColor(t.InkMuted).MinWidth(0).Shrink(1)
-				ui.Spacer(c)
-				if a.button(c, a.L.T("foot.keep"), btnText, t.ControlSM, t.Bg) {
-					a.escAt, a.escTask = time.Time{}, ""
-				}
-				if a.button(c, a.L.T("task.action.pause"), btnSecondary, t.ControlSM, t.Bg) {
-					a.escAt, a.escTask = time.Time{}, ""
-					a.TaskAction(task.ID, "interrupt")
-				}
-			})
-		})
 	}
 }
 

@@ -794,7 +794,7 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 						a.subHead(c, "seen", a.L.T("onhand.done.seen.head"))
 					}
 				}
-				if seenFolds && f != 4 && q == "" && a.foldLine(c, "seen", a.L.T("onhand.done.seen", len(seen)+len(missed)), doneOpen) {
+				if seenFolds && f != 4 && q == "" && a.foldLine(c, "seen", a.foldWords(seen, len(missed)), doneOpen) {
 					a.Local.SetFolded(doneOpenKey, !doneOpen)
 				}
 				if doneOpen {
@@ -830,6 +830,15 @@ func concat(runs ...[]*store.Task) []*store.Task {
 		out = append(out, r...)
 	}
 	return out
+}
+
+// foldWords is the fold of what finished: "you've seen" only when every row in it was opened on this Mac (D1276).
+func (a *App) foldWords(tasks []*store.Task, others int) string {
+	key := "onhand.done.seen"
+	if others > 0 || slices.ContainsFunc(tasks, func(x *store.Task) bool { return !a.looked(x) }) {
+		key = "onhand.done.more"
+	}
+	return a.L.T(key, len(tasks)+others)
 }
 
 // doneOpenKey is how this Mac remembers that 今天做完's seen results are

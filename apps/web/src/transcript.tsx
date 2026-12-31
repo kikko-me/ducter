@@ -27,7 +27,6 @@ import { composerTune } from "./composer-tune.tsx";
 import { chipText, fileKind, fileName, itemsOf, saidOut, toolAct, workOf, type Item, type Work } from "@ducter/protocol/src/stepview.ts";
 import { openFileLink } from "./fileview.tsx";
 import { SourceChip } from "./todos.tsx";
-import { escArmed } from "./esc.ts";
 import { A, effortWord } from "./app.ts";
 import { handoffTaskWords } from "./handoff.ts";
 import { duration, harnessName, modelName } from "./format.ts";
@@ -2222,13 +2221,10 @@ export function liveWords(blocks: Block[]): string {
   return code ? `${w} ${code}` : w;
 }
 
-/** Over the composer (D210, D268): when it's over to you, saying so; Esc pressed once, the second
- *  that pauses it. Its clock and latest step are the working line's; Cancel task is in the header's
+/** Over the composer (D210, D268): when it's over to you, saying so. Its clock and latest step are the working line's; Cancel task is in the header's
  *  More menu, Stop beside Send. */
 export function TaskFoot({ task }: { task: Task; blocks?: Block[] }) {
-  const a = attention(task);
   const yours = yourTurn(task, !!A.S.pendingDecision(task.id));
-  const armed = a === "working" && escArmed(task.id);
   if (yours)
     return (
       <div class="task-foot st-needs_you" role="status">
@@ -2236,15 +2232,7 @@ export function TaskFoot({ task }: { task: Task; blocks?: Block[] }) {
         <span class="now">{t("task.your.turn.hint")}</span>
       </div>
     );
-  if (!armed) return null;
-  return (
-    <div class="task-foot st-working" role="status">
-      <span class="esc">{t("foot.esc")}</span>
-      <span class="grow" />
-      <Btn kind="text" size="sm" label={t("foot.keep")} onClick={() => ((A.escAt = undefined), A.changed())} />
-      <Btn kind="secondary" size="sm" label={t("task.action.pause")} onClick={() => ((A.escAt = undefined), A.taskAction(task.id, "interrupt"))} />
-    </div>
-  );
+  return null;
 }
 
 /** D602: 结束任务's one line, asked in place under the task's head: what ending it lets go, and Go. */

@@ -58,6 +58,8 @@ export interface LogStore {
    *  text: only events whose body holds this plain text somewhere (D1058; a tool name with its server's prefix). The caller still checks what it reads.
    *  lines (D1242): of a task's events, only what was said to it (role user) or noted by Ducter (role system), and a review's report, never its agent's other steps: read from a place of their own, so a long task costs no more than a short one. A step that quotes such a line may come along. */
   read(opts: { stream?: string; fromSeq?: number; beforeSeq?: number; limit?: number; kinds?: EventKind[]; /** Written by this one only. */ origin?: LogEvent["origin"]; has?: string[]; text?: string; lines?: boolean }): LogEvent[];
+  /** D1279 (core's kept.ts): said by whoever answers a view from memory instead of reading this. */
+  wouldRead?(opts: Parameters<LogStore["read"]>[0]): void;
   // FTS5 over CJK bigrams + exact substrings, rank-fused (core/src/search.ts); best match first.
   search(query: string, opts?: { stream?: string; limit?: number; beforeSeq?: number }): LogEvent[];
   head(): number;
@@ -1610,9 +1612,9 @@ export interface Runner {
   onlyHere?(taskId: string): Promise<{ unpushed: number; dirty: number; commits?: string[]; head?: string } | undefined>;
   merge?(taskId: string, how?: { /** D1202: the task asked, in its own turn. */ byTask?: true; /** D1159: what is uncommitted goes in under this title. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
   /** D596: pr: the title, body and ready-for-review of a PR opened under the person's standing go. */
-  openPr?(taskId: string, pr?: { title?: string; body?: string; ready?: boolean; /** D1159: the person tapped: what is uncommitted is committed under this first. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
+  openPr?(taskId: string, pr?: { title?: string; body?: string; ready?: boolean; /** D1277: only to this repository. */ to?: string; /** D1159: the person tapped: what is uncommitted is committed under this first. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
   /** D780: push the task's own branch to origin (never the base, never --force), as Ducter, in its own environment. D939: `clone`, the task's own clone in its scratch folder its question named (and, with pr, a draft PR too). */
-  pushBranch?(taskId: string, clone?: { at: { dir: string; branch: string }; pr?: boolean; fromClone?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; sha?: string }>;
+  pushBranch?(taskId: string, clone?: { at: { dir: string; branch: string }; pr?: boolean; fromClone?: boolean }, /** D1277: the repository it may go to, and no other; first: what the card said of it. */ to?: string, first?: import("./untrusted.ts").FirstPush): Promise<{ ok: boolean; message: string; ref?: string; sha?: string; elsewhere?: true }>;
   /** D1120: a PR as GitHub has it now. */
   readPr?(pr: string): Promise<{ open: boolean; draft: boolean; head: string; labels: string[]; branch?: string } | undefined>;
   /** D1065: mark a PR the task owns (owner/repo#n) ready for review, as Ducter, on the person's Go. */
@@ -1639,7 +1641,7 @@ export interface Runner {
    * #371: fromPushed: the person's Go to move a repo task from its branch as origin has it, when the
    * computer it leaves can't push; ok:false with `behind` asks for that Go (what would stay behind).
    */
-  moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
+  moveTask?(taskId: string, to: { device: string; name: string; homeName?: string; signIn?: { site: string; uses: "chrome" | "ducter"; always?: boolean }; fromPushed?: boolean; /** D1277: the person moved it themselves: its branch may be the first of an empty repository. */ byPerson?: boolean }, harness?: string, model?: string): Promise<{ ok: boolean; message?: string; behind?: MoveBehind; refused?: import("./index.ts").MoveRefused }>;
   drop(taskId: string): Promise<void>;
   /**
    * D1161: a task that is lent (CoreApi.lent) closes its session, so the person can open it: ok only once

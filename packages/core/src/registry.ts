@@ -10,6 +10,7 @@ import { handoffLine, type HandoffBody, type HandoffLine } from "@ducter/protoco
 import type { LogStore, TaskRegistry } from "@ducter/protocol/src/internal.ts";
 import type { CheckKind, TaskChecks } from "@ducter/protocol/src/task-name.ts";
 import { realClock, type Clock } from "./clock.ts";
+import { source } from "./kept.ts";
 
 /** D120: the partner's call changed before its brief arrived, so this early open was dropped unstarted (runner.ts). */
 export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.attention === "dropped" && c.reason === "not started";
@@ -18,6 +19,8 @@ export const neverStarted = (c: Pick<TaskCard, "attention" | "reason">) => c.att
 export const NAME_TRIES = 3;
 
 export const PROJECTED_KINDS = ["task_open", "task_named", "pr_merge", "task_state", "body_selected", "report", "decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "waiter", "waiter_look", "until", "until_try", "routine", "routine_run", "job_status", "task_held", "task_bound", "source_seen", "source_write", "owned_news", "folder_moved", "handoff", "import_run", "import_removed"] as const;
+
+const PROJECTED = new Set<string>(PROJECTED_KINDS);
 
 /** D216: a step or the agent's words, the kind On hand's latest line is made from. */
 export const isStepEvent = (b: Bodies["task_event"]) =>
@@ -598,10 +601,38 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   const stands = createStands();
   readStands(stands, (r) => log.read(r));
   const stopHeard = new Set<(taskId: string) => void>();
+  // D1279: what `get` answered may be another card now. A step of its agent changes none of it (`latest` is On hand's own).
+  const cardMoved = source("a task's card");
+  const touched = (e: LogEvent) => {
+    const b = e.body as { taskId?: string; decisionId?: string; from?: { task?: string }; raw?: { acp?: unknown } };
+    switch (e.kind) {
+      case "task_event":
+        if (b.taskId && (b.raw?.acp || cards.get(b.taskId)?.imported)) cardMoved.changed(b.taskId);
+        return;
+      case "handoff":
+        return void (b.from?.task && cardMoved.changed(b.from.task));
+      case "decision_resolved":
+      case "decision_later":
+      case "decision_back":
+      case "decision_seen":
+        return void (decisionTask.has(b.decisionId!) && cardMoved.changed(decisionTask.get(b.decisionId!)!));
+      // Its name, and what another's borrows or was seeded from.
+      case "task_open":
+      case "task_named":
+      case "folder_moved":
+        return cardMoved.changed();
+      default:
+        if (b.taskId && PROJECTED.has(e.kind)) cardMoved.changed(b.taskId);
+    }
+  };
   log.subscribe((e) => {
     apply(e);
+    touched(e);
     const moved = stands.fold(e);
-    if (moved) for (const fn of stopHeard) fn(moved);
+    if (moved) {
+      cardMoved.changed(moved);
+      for (const fn of stopHeard) fn(moved);
+    }
   });
   /** They stopped it, and nothing they asked for since comes by itself. */
   const isLeft = (c: TaskCard): boolean => {
@@ -687,6 +718,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       return [...new Set([...cards.values()].flatMap((c) => (c.persona === persona && c.taskId !== not && underWay(c) ? (nameIn(c).name ?? []) : [])))];
     },
     get: (id) => {
+      cardMoved.read(id);
       const c = cards.get(id);
       return c && copy(c);
     },
@@ -706,7 +738,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       for (const c of cards.values()) if (!hidden.has(c.taskId)) out.push({ taskId: c.taskId, ...(c.place ? { place: plainCopy(c.place) } : {}) });
       return out;
     },
-    stopOf: (id) => stands.of(id),
+    stopOf: (id) => (cardMoved.read(id), stands.of(id)),
     stoppedAt: (id) => stands.place(id),
     wentOnAt: (id) => stands.wentOn(id),
     onStop: (fn) => (stopHeard.add(fn), () => void stopHeard.delete(fn)),

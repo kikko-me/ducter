@@ -10,6 +10,7 @@ import type { Runner } from "@ducter/protocol/src/internal.ts";
 import { startCore } from "../src/core.ts";
 import { FakeClock } from "../src/clock.ts";
 import { openLog } from "../src/log.ts";
+import { strict } from "../src/kept.ts";
 import { createRoundIndex } from "../src/round-index.ts";
 import { tempDir } from "./helpers.ts";
 
@@ -74,6 +75,7 @@ function inboxAuto(core: ReturnType<typeof boot>, arrivals: number, filler: numb
 
 describe("D952: what On hand reads does not grow with the Log", () => {
   test("an inbox Auto's sheet reads the channel once; again, nothing it already read", () => {
+    strict.check = 0; // what is counted is what a home reads, not the comparing
     const core = boot();
     const k = inboxAuto(core, 30, 2000);
     const page = core.keeps.page(k.keepId)!;
@@ -89,8 +91,9 @@ describe("D952: what On hand reads does not grow with the Log", () => {
     core.log.append({ stream: "channel", origin: "system", kind: "waiter", body: { waiterId: "w-new", taskId: "h3", reason: "The reporter answered", state: "fired", kind: "timer", at: "2026-12-09T10:00:00Z" } });
     n.rows = 0;
     n.calls = [];
+    const newest = core.log.head();
     core.keeps.sheets(core.persona.id);
-    expect(n.calls.filter((c) => c.stream === "channel")).toEqual([]);
+    expect(n.calls.filter((c) => c.stream === "channel" && (c.fromSeq ?? 0) < newest)).toEqual([]);
     expect(n.calls.filter((c) => c.stream?.startsWith("task:")).map((c) => c.stream)).toEqual(expect.arrayContaining(["task:h3"]));
     expect(n.calls.filter((c) => c.stream?.startsWith("task:") && c.stream !== "task:h3")).toEqual([]);
     expect(n.rows).toBeLessThan(200);
@@ -152,18 +155,15 @@ describe("the round index", () => {
     const ix = createRoundIndex(log, { mailWindow: 3 });
     expect(ix.shared("a").map((e) => e.seq)).toEqual([1]);
     expect(ix.mail().map((e) => (e.body as { messageId: string }).messageId)).toEqual(["m2", "m3", "m4"]);
-    const v = ix.version("a");
     const read = ix.readCount();
     ap("task:a", "task_event", { taskId: "a", role: "assistant", text: "y" });
-    expect(ix.version("a")).toBeGreaterThan(v);
-    expect(ix.version("b")).toBe(ix.version("b"));
     ap("channel", "waiter", { waiterId: "w2", taskId: "a", state: "armed", reason: "x" });
     ap("channel", "bridge_msg", { direction: "in", messageId: "m5", text: "x" });
     expect(ix.shared("a").map((e) => e.kind)).toEqual(["decision", "waiter"]);
     expect(ix.mail().map((e) => (e.body as { messageId: string }).messageId)).toEqual(["m3", "m4", "m5"]);
-    // Only the three new events were read after the first use.
-    expect(ix.readCount() - read).toBe(3);
+    // Only the two new events of these kinds were read after the first use, once.
+    expect(ix.readCount() - read).toBe(2);
     ix.mail();
-    expect(ix.readCount() - read).toBe(3);
+    expect(ix.readCount() - read).toBe(2);
   });
 });

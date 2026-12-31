@@ -123,8 +123,16 @@ const W = {
 
 /** The task's own language (its title, then its report), the table's branch. */
 function langOf(c: Pick<TaskCard, "title" | "lastReport">): LangTag {
-  return (detect(`${c.title} ${c.lastReport?.summary ?? ""}`)?.lang ?? "en") as LangTag;
+  const text = `${c.title} ${c.lastReport?.summary ?? ""}`;
+  const known = LANGS.get(text);
+  if (known) return known;
+  const lang = (detect(text)?.lang ?? "en") as LangTag;
+  if (LANGS.size >= 500) LANGS.clear();
+  LANGS.set(text, lang);
+  return lang;
 }
+/** The same words are in the same language: every task's are asked for at every drawing (D1279). */
+const LANGS = new Map<string, LangTag>();
 
 const prShort = (ref: string) => `#${ref.split("#")[1] ?? ref}`;
 

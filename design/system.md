@@ -494,11 +494,11 @@ the containment is that the way out needs the person.
   from gh; a push with no link is told as "pushed, but the PR didn't open", with gh's words.
 - **Mended before anyone is asked again (D973, research/312).** A Go'd push or PR
   that didn't go out (no PR link, the remote not at the task's commit) is tried once more the same
-  way, then the other way (the task's own branch ↔ the clone its question named). Only then does
+  way, never from the task's other folder or branch (D1277). Only then does
   the task hear it is Ducter's to mend and what was tried, and the partner sees one `job_status`
   failed line. The person's Go stands for that step and target for 24 h: the task asking again
   (after a commit, say) is taken on it with no new card, once; a second failure is reported
-  blocked, never asked again. In memory only: a restart asks again (the floor).
+  blocked, never asked again. After a restart the Log says whether it went out (D1272).
 - **One Go for a branch's later pushes (D1004).** When the person's own words already handed a
   branch's fixes to the task, its `branch_push` question may carry `later_pushes`. The task judges
   from its repo how it merges (a merge bot that merges once approval is on the PR, a queue), asks
@@ -506,7 +506,13 @@ the containment is that the way out needs the person.
   the card adds Ducter's own line (this Go covers this task's later plain pushes to `<branch>`;
   a PR, a comment, `/lgtm` or `/approve`, a merge still ask one at a time), and on the person's
   own Go a later `branch_push` from the same task to the same branch and clone is taken on it with
-  no new card. Another branch, another task, `pr_open` and anything after a restart ask again.
+  no new card. Another branch, another task and `pr_open` ask again.
+- **What a Go still covers is read from the Log at each ask (D1272, `go-lasts.ts`),** so an update changes nothing.
+  It is for one target: the repository (read by Ducter from git as the task asks, on the card, and held to at
+  every push), the folder and branch, and the computer. It is over once the person said or did anything to the task, by
+  any door (`said-since.ts`), or stopped or ended it, or took the answer back; once the task was done, dropped or
+  set aside; once somebody else's words were handed to it; and once a newer such Go covers another branch. News of
+  its own pull request doesn't end it. What can't be read is asked.
 - **From the task's own clone** (D939, research/304 row 6). A task with no branch of Ducter's (a
   fresh clone in its scratch folder, as an Auto's repository work always is) names the clone with
   its push question (`repo_dir`, `branch`); on the Go `clone-push.ts` checks the folder, the
@@ -517,6 +523,31 @@ the containment is that the way out needs the person.
   pushed an allowed ref itself) isn't pushed again: the PR is opened for it as it is, and a PR for
   it that is open already is the answer. On a worker the same checks and steps run there (the
   worker's `clonePush` op, against its own scratch folder).
+- **One push (D1277).** Every push Ducter makes, on a Go or for a move, is `one-push.ts`
+  `sendBranch`: git works out once where the place's origin goes, with every level of settings and
+  every rewrite; that is read as host + owner + repository; then the branch goes to that literal
+  address from an empty repository of Ducter's that borrows the objects and holds only the settings
+  for signing in. No setting of the place chooses a branch, a refspec, a tag or force. Never the base
+  or the repository's own branch. The first branch of an empty repository becomes its own, so it goes
+  only on a Go whose card said the repository is empty, and only while it still is; the same where
+  Ducter can't tell which branch is its own (it names one that isn't there); a pull request
+  into one is not asked for at all. The place's pre-push hook runs first, started by Ducter with the
+  words git gives one, as the person and without Ducter's keys (`git hook run`, so one kept in
+  git's settings runs too where git has those). Who answers for the host is not the place's to say either: how a
+  certificate is checked, and the proxy when it is http, come from the person's own settings; a certificate named only by the place is refused, with the
+  line that puts it in their own.
+- **A Go is for one target, and ends with anything the person does (D1277, `go-stands.ts`).** The
+  target is the repository (read by Ducter from git, on the card, with whether it is empty), the
+  branch and the folder (its real path, read once as the task asks). Where nothing would go, the
+  task hears why and nobody is asked. The Go is over once they said or did anything to the task
+  (`said-since.ts`: words by any door, also in the conversation with the task named, a Stop, an end,
+  a move, any button that does more than look; one nobody has listed counts, looking and pinning
+  don't), or somebody else's words were handed to it. A Go said in words covers one push. Ducter
+  asks this again right before each try.
+- **What this doesn't do.** It keeps a Go from going somewhere else than its card says. It isn't a
+  fence around the task: a task runs as the person, so it can write the person's own git and ssh
+  settings (`~/.gitconfig`, `~/.ssh/config`), which count here as theirs, and it can run programs,
+  a pre-push hook among them, that send things by themselves.
 - **Not a wall.** The agent runs as the person: `git push --no-verify`, its own
   `-c core.hooksPath=`, the real gh by its full path, or curl step around it. The gate stops the ordinary path, makes any
   other a deliberate step around an explicit refusal, and that step shows in the transcript.
@@ -592,6 +623,15 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
   (less where there is less memory: `logCacheKb`), so a turn doesn't lean on the system's file cache. A lookup for one
   screen reads newest first and only as far as it takes. Reading the whole file ahead was measured and left out: with
   the cache it saved nothing (`research/343`).
+- **What is worked out for Tasks is kept with what it was read from (D1279, `packages/core/src/kept.ts`).** Whoever adds to a sheet
+  or an item of Ongoing:
+  - *Read the Log as always*: it is noted, and only an event that read would have found makes the view again. Name the stream and the kinds;
+    a read of every kind of a stream is made again at each of its agent's steps.
+  - *Never ask what time it is.* `past(clock, at)` says whether a moment is over, and the view is made again when it is.
+  - *Something in memory* is a `source` (or a `keptMap`) whose owner says when it moves, or a `look`, which is asked at every drawing: small, and never the Log.
+    A new function of `tasks`, `routines` and the like fails in the tests until it goes one of these ways.
+  - *What a view gives is shared*: copy it before changing it (frozen in tests).
+  - A line `[kept] … wasn't as it is when made anew` in Ducter's own log names the view and the input it missed.
 - **What a start reads (D1242).** Every part rebuilds its state from the Log when Ducter starts, so what the parts read
   together decides how long an update is felt. Three rules for a part that reads at the start:
   - *Read a kind whole* (`fromSeq: 0, limit: Number.MAX_SAFE_INTEGER`). The first such read holds the kind
@@ -1139,7 +1179,7 @@ One function for the home and a worker, unless the last column says otherwise. A
 | Asked | Done by | Home and worker |
 |---|---|---|
 | plan, provision (clone, copy, branch) | `places.ts` | same; each looks for its own copy of the repository |
-| merge, open a PR, push, push a task's clone | `integrate.ts`, `clone-push.ts` | same; a worker's merge, PR and push have 4 minutes in all, inside the home's 5-minute wait |
+| merge, open a PR, push, push a task's clone | `integrate.ts`, `clone-push.ts`, `one-push.ts` | same; a worker's merge, PR and push have 4 minutes in all, inside the home's 5-minute wait |
 | branch on origin, branch rules, changes, evidence | `integrate.ts`, `branch-name.ts`, `evidence.ts` | same |
 | archive, copy facts, tidy copies and scratch, put copies back | `integrate.ts`, `copy-tidy.ts`, `scratch-tidy.ts` | same |
 | a plain folder's copy: prepare, finish, changes, undo, keep | `folder.ts` | same |
