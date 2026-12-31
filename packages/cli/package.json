@@ -11,7 +11,7 @@
     "build": "sh ./build.sh"
   },
   "dependencies": {
-    "@botiverse/oar": "0.159.1",
+    "@botiverse/oar": "0.161.0",
     "@ducter/core": "workspace:*",
     "@ducter/partner": "workspace:*",
     "@ducter/protocol": "workspace:*",

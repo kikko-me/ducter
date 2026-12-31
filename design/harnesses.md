@@ -55,7 +55,10 @@ plan). The values live in `packages/protocol/src/harness-facts.ts` (`cacheTtl`, 
   appended to the compact instructions; exit 2 blocks compaction (binary's hook catalog).
 - **Events through OAR 0.124.0 (D416).** `compact_boundary` becomes `compaction_ended`; a system
   `status: compacting` frame becomes `compaction_started`, once per agent (OAR #984; read in
-  OAR's source, not run live). Through 0.95.1 there was no `compaction_started`.
+  OAR's source). Through 0.95.1 there was no `compaction_started`. Both seen live through OAR 0.161.0 on a
+  `/compact` (2026-12-31), the size before with them (D1255). `post_tokens` is not the size after: it counts the
+  kept messages alone. VERIFIED on 15 compactions of real sessions (2.1.354, 2.1.358): 17k to 45k where the next
+  call read 75k to 142k.
 - **Context reading.** The last request's input + cache read + cache write; unknown right
   after a compaction.
 - **What a compaction leaves (D1220).** The instructions the session was started with, and none of the messages: every

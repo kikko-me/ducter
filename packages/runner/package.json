@@ -9,7 +9,7 @@
     "test:live": "DUCTER_LIVE=1 bun test test/live.test.ts"
   },
   "dependencies": {
-    "@botiverse/oar": "0.159.1",
+    "@botiverse/oar": "0.161.0",
     "@ducter/protocol": "workspace:*"
   },
   "devDependencies": {

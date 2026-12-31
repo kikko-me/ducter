@@ -4368,12 +4368,20 @@ Codex first, once OAR is near 1.0. See `research/17`.
 - [ ] **A worker's limits and Compact now on a worker's session.** The card shows the home's own
       read; a worker's agents need a worker op (`account_usage`, like `models`) and its session's
       `compact`. Trigger: the author running tasks on hel daily.
-- [ ] **Live checks**: a real Claude Code auto-compaction (its `post_tokens` present?), a real Codex
+- [ ] **Live checks**: a real Codex
       `account/rateLimits/updated` (its params as assumed), pi's `tokensBefore`, a real limit hit's
       `rate_limit_event`, and Claude Code's `get_usage` on a Max account (the card's words).
       Trigger: the author's first day of daily work in Ducter.
-- [ ] **OAR upstream**: the sizes on `compaction_ended`, a `rate_limit` event (Claude Code), the
-      Codex rate-limit update, per-turn usage. Trigger: the next OAR release window.
+- [ ] **OAR upstream**: a `rate_limit` event (Claude Code), the Codex rate-limit update, per-turn
+      usage. Trigger: the next OAR release window. (The sizes on `compaction_ended` came with 0.160.0, D1255.)
+- [ ] **A model that refuses a turn, in the person's words** (D1255). OAR says `model_refused` for Codex's policy
+      refusals too since 0.160.0; `ai-trouble.ts` has no kind for it, so the provider's own sentence is all that is shown.
+      Trigger: the first `failure: "model_refused"` in a Log.
+- [ ] **The tools a session really has** (OAR's `Session.tools()`, 0.160.0; D1255). Claude Code, pi and DSH say them at open:
+      they could hold the read-only partner's denied tools to what the agent says. Trigger: a tool that was denied is used,
+      or the next change to `READ_ONLY_DENY`.
+- [ ] **Oh My Pi (`omp`)** (OAR's community runtime; D1255). It takes no MCP server for one session (`mcpTransports: []`),
+      so a task on it could not report, save progress or ask. Trigger: OAR gives it MCP, or a person asks for it.
 - [ ] **A human comprehension pass** on the ring (does a fresh user read it as "how full", and the
       butter as "soon, and fine"?) and on 压缩 / compact. LLM proxies first. Trigger: the next
       comprehension round.
@@ -5350,9 +5358,8 @@ its scripts never. Each later stage of the RFC waits on its trigger; none change
 - [ ] **A first open that times out.** It reads as `slow` and climbs D473's start ladder at the
   runtime's 30 s again. *Trigger:* a `slow` start (not a resume) in `ducter repairs`; then its retry
   waits `RESUME_OPEN_MS` too.
-- [ ] **OAR takes the wait upstream.** `openReadbackMs` lives in Ducter's patch to OAR 0.159.1. Sent as
-  botiverse/oar#1787 (`openReadbackTimeoutMs`, 2026-12-25). When a release has it: use that name in
-  `runner/src/oar.ts` and drop the patch.
+- [x] **OAR takes the wait upstream.** In OAR 0.160.0 (botiverse/oar#1787, `openReadbackTimeoutMs`); the
+  patch is gone (D1255).
   D483's `sameDirectory` hunk is already gone (D996: OAR fixed it at agy's listing).
 
 ## A review request while the covering Keep is paused, after the D806 review-offer decision (`task-sources.md`)

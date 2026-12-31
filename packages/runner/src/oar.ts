@@ -1158,8 +1158,8 @@ export function adaptSpec(spec: SessionSpec, ctx0: { env?: Record<string, string
     // may ask for it too (spec.userConfiguration, claude only).
     userConfiguration: h === "claude-code" ? (clean ? "exclude" : spec.userConfiguration) : h === "cursor" ? (clean ? "exclude" : spec.userConfiguration) : undefined,
     // D804: how long the open's readbacks may take (a resume loads its whole session first);
-    // Claude Code only, through Ducter's patch to OAR (patches/@botiverse%2Foar@0.141.3.patch).
-    openReadbackMs: h === "claude-code" && spec.openWaitMs ? spec.openWaitMs : undefined,
+    // Claude Code only: the other agents Ducter runs refuse the option (refusedSessionOptions), so it is never sent to them.
+    openReadbackTimeoutMs: h === "claude-code" && !refused.openReadbackTimeoutMs && spec.openWaitMs ? spec.openWaitMs : undefined,
   };
   for (const k of Object.keys(options) as (keyof SessionOptions)[]) if (options[k] === undefined) delete (options as any)[k];
   return { options, ...(preamble ? { preamble } : {}), clean };
@@ -1637,16 +1637,6 @@ function wrapSession(s: Session, preamble?: string, harness?: HarnessId, mem: { 
     const n = nativeUsage(r.body.type, r.body.native);
     if (n?.limits || n?.error) push(normalizer.native(n.limits ? { limits: n.limits } : { error: n.error! }));
   });
-  /** D288: a compaction's sizes, from the native frame its compaction_ended was read from. */
-  const nativeOf = (seq: number) => {
-    const rs = s.records?.() ?? [];
-    for (let i = rs.length - 1; i >= 0 && i >= rs.length - 64; i--) {
-      const r = rs[i]!;
-      if (r.seq === seq) return r.kind === "frame" ? nativeUsage(r.body.type, r.body.native) : undefined;
-      if (r.seq < seq) break;
-    }
-    return undefined;
-  };
   // D1024: Ducter's own MCP servers, as the session reports their startup.
   const own = new Set(mem.servers ?? []);
   const startup = new Map<string, string>();
@@ -1668,7 +1658,6 @@ function wrapSession(s: Session, preamble?: string, harness?: HarnessId, mem: { 
       startup.set(String((ev as { server?: unknown }).server), String((ev as { status?: unknown }).status));
       startupWake?.();
     }
-    if (ev.kind === "compaction_ended" && !ev.agentPath.length) normalizer.native({ compact: nativeOf(ev.seq)?.compact });
     if (ev.kind === "turn_ended" && !ev.agentPath.length) mem.turnEnded?.();
     push(normalizer.push(ev as any));
     if (ev.kind === "exited") {

@@ -1,20 +1,13 @@
-// D288 (research/94): the facts a native frame carries that OAR 0.95.1's events drop: a
-// compaction's sizes and the account's limits as a running session says them. Pure: oar.ts taps
+// D288 (research/94): the facts a native frame carries that OAR's events drop: the account's
+// limits as a running session says them, and Claude Code's own name for an error. Pure: oar.ts taps
 // each frame (Session.rawEvents) and hands what it read to the Normalizer before the frame's events.
+// A compaction's sizes come on OAR's own event since 0.160.0 (D1255).
 import type { HarnessEvent } from "@ducter/protocol/src/internal.ts";
-
-/** A compaction's sizes as the native frame gave them. */
-export interface NativeCompact {
-  before?: number;
-  after?: number;
-  trigger?: string;
-}
 
 /** What Ducter reads from a native frame that OAR's events leave out. */
 export interface NativeUsage {
   /** D1224: Claude Code's own name for the error on its turn's last message. */
   error?: string;
-  compact?: NativeCompact;
   limits?: NonNullable<HarnessEvent["limits"]>;
 }
 
@@ -35,26 +28,16 @@ const CLAUDE_LIMITS: Record<string, { label: string; durationMs: number }> = {
 };
 
 /**
- *  - Claude Code `system/compact_boundary`: `compact_metadata.pre_tokens`, and `post_tokens` when
- *    it says (2.1.325's schema; OAR keeps only `trigger`); a subagent's own boundary is skipped;
  *  - Claude Code `rate_limit_event`: `rate_limit_info.status` "rejected" (no paid overage taking
  *    over) with `resetsAt` (unix s) and `rateLimitType`: that limit refuses requests until then.
  *    Its `utilization` is not read: its scale is not documented;
  *  - Codex `account/rateLimits/updated`: a `rateLimits` bucket shaped as `account/rateLimits/read`
- *    answers it (usedPercent 0..100, windowDurationMins, resetsAt unix s);
- *  - pi `compaction_end`: `result.tokensBefore`.
+ *    answers it (usedPercent 0..100, windowDurationMins, resetsAt unix s).
  */
 export function nativeUsage(type: string, native: unknown): NativeUsage | undefined {
   const n = rec(native);
   if (!n) return undefined;
   if (n.type === "assistant" && typeof n.error === "string" && !n.parent_tool_use_id) return { error: n.error };
-  if ((n.type === "system" && n.subtype === "compact_boundary") || type === "system/compact_boundary") {
-    if (n.parent_tool_use_id) return undefined;
-    const m = rec(n.compact_metadata);
-    const before = posInt(m?.pre_tokens);
-    const after = posInt(m?.post_tokens);
-    return { compact: { ...(before ? { before } : {}), ...(after ? { after } : {}), ...(typeof m?.trigger === "string" ? { trigger: m.trigger } : {}) } };
-  }
   if (n.type === "rate_limit_event" || type === "rate_limit_event") {
     const i = rec(n.rate_limit_info);
     if (!i) return undefined;
@@ -64,10 +47,6 @@ export function nativeUsage(type: string, native: unknown): NativeUsage | undefi
     const at = posInt(i.resetsAt);
     const windows: Win[] = known ? [{ id: kind, label: known.label, used: 1, ...(at ? { resetsAt: new Date(at * 1000).toISOString() } : {}), durationMs: known.durationMs }] : [];
     return { limits: { windows, limited: true } };
-  }
-  if (n.type === "compaction_end" || type === "compaction_end") {
-    const before = posInt(rec(n.result)?.tokensBefore) ?? posInt(n.tokensBefore);
-    return { compact: { ...(before ? { before } : {}), ...(typeof n.reason === "string" ? { trigger: n.reason } : {}) } };
   }
   if (n.method === "account/rateLimits/updated" || type === "account/rateLimits/updated") {
     const p = rec(n.params) ?? n;
