@@ -62,9 +62,7 @@ export function TaskMenu({ task, state, out }: { task: Task; state: string; /** 
           {hasCopy(task) && <MenuItem onClick={() => (close(), setInfo(true))}>{t("info.about")}</MenuItem>}
           {/* The bar's panel mark too; a pane's narrow bar keeps it only here. */}
           {bench && (
-            <MenuItem checked={on} onClick={() => (close(), toggleBench(task.id))}>
-              {t("wb.toggle")}
-            </MenuItem>
+            <MenuItem onClick={() => (close(), toggleBench(task.id))}>{t(on ? "wb.menu.close" : "tsheet.bench")}</MenuItem>
           )}
           {canTerminal(task) && <MenuItem onClick={() => (close(), A.askTerminal(task.id))}>{t("term.go")}</MenuItem>}
           <MenuItem onClick={() => (close(), void startShare(task, state, () => setShare(true)))}>{t("share.button")}</MenuItem>

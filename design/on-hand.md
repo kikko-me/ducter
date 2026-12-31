@@ -136,13 +136,14 @@ moves onto the suggested answer when the question can be taken back and may be a
 Enter and Space are both up, and the card has stood in view for 40 ms a character, between 0.7 and 1.5 s. An Enter on the
 card starts that moment again; a repeated Enter answers nothing on any card. ← → go between the answers. An answer given
 by key goes on to the next question; one that can be taken back waits 6 s on this device with **撤销 / Undo** (leaving the
-page or quitting sends it). One that can't is never picked: its card says **→ 选一个回答 / choose an answer**. The rule is
+page or quitting sends it). One that can't is never picked: its card says **→ 选一个回答 / choose an answer**. **The focus ring always
+means that Enter presses this.** While the keyboard rests on the card it is a thin line inside it, in the card's own ink. The rule is
 `ask-run.ts` on the web and `askrun.go` on the Mac, step for step.
 
 **Esc only goes back (D1276);** menus, sheets and open editors close first. Pause is ⌘. and the button by Send.
 
 **One menu.** A task's row and its ⋯ hold the same items for the work itself: 暂停 / Pause (while it works, or rests on its
-own wait), 从某一步开新任务… / New task from a step… (the sheet lists the steps, newest first), 重命名 / Rename (from the ⋯, typed
+own wait), 从某一步开新任务… / New task from a step… (one sheet on every screen, 从哪一步开新任务？ / New task from which step?: the steps, newest first, each row its own button), 重命名 / Rename (from the ⋯, typed
 under the task's head).
 
 **The fold of what finished** says **还有 n 个，你都看过了** only when every row in it was opened on this device; else

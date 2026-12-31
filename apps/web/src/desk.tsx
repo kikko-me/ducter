@@ -628,7 +628,7 @@ export function PinTabs() {
   const show = (id: string) => (id === "" ? toAll() : open ? A.showTab(id) : A.go({ name: "task", id }));
   return (
     <div class="ftabs pin-tabs">
-      <div class="ftabs-in" role="tablist" aria-label={t("sidebar.pinned")} onKeyDown={tabKeys(["", ...row.tabs], open, show)}>
+      <div class="ftabs-in" role="tablist" aria-label={t("sidebar.pinned")} onScroll={(e) => e.currentTarget.classList.toggle("gone-under", e.currentTarget.scrollLeft > 1)} onKeyDown={tabKeys(["", ...row.tabs], open, show)}>
         <div class={`ftab all${all ? " on" : ""}`} data-tab="">
           <button type="button" class="ftab-b" role="tab" aria-selected={all} tabIndex={all || !row.tabs.includes(open) ? 0 : -1} aria-label={t("onhand.all")} onClick={toAll}>
             <span class="ftab-t">{t("onhand.lens.all")}</span>

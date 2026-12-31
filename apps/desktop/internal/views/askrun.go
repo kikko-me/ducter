@@ -130,7 +130,7 @@ func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState) bool
 	}
 	r.bound, r.n, r.goAt = true, 0, -1
 	el.Focusable().Bind(r.card)
-	a.askRing(c, el, r.card, a.T.RadiusLG, -3)
+	a.askRest(c, el, r.card)
 	born := false
 	ui.Local(el, "askrun", func() bool { born = true; return true })
 	if born {
@@ -165,20 +165,29 @@ func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState) bool
 	return true
 }
 
+// askRest marks the card the keyboard rests on. Enter answers nothing there (its moment isn't over, or it can't be
+// taken back), so it isn't the focus ring, which always means that Enter presses this: a thin line inside the
+// card, in its own ink. The web's .decision.has-keys:focus.
+func (a *App) askRest(c *ui.Context, el ui.Element, h *ui.Handle) {
+	el.FocusRing(false)
+	if !h.Focused(c) {
+		return
+	}
+	t := a.T
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		const in = 7
+		p.Stroke(ui.Rect{X: r.X + in, Y: r.Y + in, W: r.W - 2*in, H: r.H - 2*in}, t.NeedsYou.Ink.Alpha(0.7), max(0, t.RadiusLG-in), 1.5)
+	})
+}
+
 // askRing shows where the keyboard was brought. MyGo rings only what Tab or an arrow reached, and ⌘J after a
 // press of the pointer would leave Enter landing on something nobody can see.
-func (a *App) askRing(c *ui.Context, el ui.Element, h *ui.Handle, radius, off float32) {
+func (a *App) askRing(c *ui.Context, el ui.Element, h *ui.Handle, radius float32) {
 	if !h.Focused(c) || el.FocusVisible() {
 		return
 	}
 	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		in := float32(0)
-		if off < 0 { // inside the edge, where a scroller can't cut it
-			in = p.Theme().FocusRingOffset - off
-		}
-		q := ui.Rect{X: r.X + in, Y: r.Y + in, W: r.W - 2*in, H: r.H - 2*in}
-		c := max(0, radius-in)
-		p.FocusRing(q, [4]float32{c, c, c, c})
+		p.FocusRing(r, [4]float32{radius, radius, radius, radius})
 	})
 }
 
@@ -228,7 +237,7 @@ func (a *App) askButton(c *ui.Context, b ui.Element, kind btnKind, radius float3
 			r.goAt = at
 		}
 		b.Bind(r.btns[at])
-		a.askRing(c, b, r.btns[at], radius, 0)
+		a.askRing(c, b, r.btns[at], radius)
 	}
 	b.HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind != ui.InputKeyDown || ev.Mods != 0 {
