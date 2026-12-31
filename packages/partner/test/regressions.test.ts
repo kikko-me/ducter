@@ -373,6 +373,22 @@ describe("live-run regressions", () => {
     expect(asked).toBe(2);
   });
 
+  test("D1250: a result written and then said again in other words: read once, and the unseen question knows it", async () => {
+    let asked = "";
+    const { fc, partner } = setup(async (i, s) => {
+      if (i.includes("so it wasn't shown")) return (asked = i), s.end();
+      s.say("The tests pass on Linux.");
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__bridge_reply", output: "{}", ok: true } });
+      await fc.callTool("say", { text: "Done: Linux tests are green." });
+      s.end();
+    });
+    partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", choice: "go", by: "user" } } as never));
+    await partner.idle();
+    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toEqual(["The tests pass on Linux."]);
+    expect(asked).toContain("Done: Linux tests are green.");
+    expect(asked).toContain('What they have read from you this turn: "The tests pass on Linux."');
+  });
+
   test("D1250: its AI can't be had for a while: what wasn't shown goes out as written instead of waiting", async () => {
     let away = false;
     let asked = 0;

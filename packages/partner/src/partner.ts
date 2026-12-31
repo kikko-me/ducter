@@ -2075,7 +2075,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     });
   const askOwed = (o: Owes) => {
     const read = [...(o.saidLines ?? [])].join("\n").slice(0, 2000);
-    synthetic(`You wrote this after you handed work to a task, so it wasn't shown: "${o.text.slice(0, 2000)}".${read ? ` What they have read from you this turn: "${read}".` : ""} If the first holds something they haven't read and need to (an answer, a question about what no task does, or that something failed, couldn't be done or didn't start), call say with just that part, as they will read it. That work started, is running or will be reported needs no word: do nothing. Only say works in this turn, and nothing you write reaches them.`, o.replyTo);
+    synthetic(`You wrote this after you handed work to a task, so it wasn't shown: "${o.text.slice(0, 2000)}".${read ? ` What they have read from you this turn: "${read}".` : ""} If the first holds something they haven't read and need to (an answer, a question about what no task does, or that something failed, couldn't be done or didn't start), call say with just that part, as they will read it. If it only says that work started, is running or will be reported, don't call say, not even to say so: end the turn empty. Only say works in this turn, and nothing you write reaches them.`, o.replyTo);
     owing.set(syntheticSeq, o);
   };
   /** The unseen question got no answer: asked once more, then the text goes out as it was written (too much beats nothing). */
@@ -4167,6 +4167,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!t) return { ok: false, error: "No turn is open: nothing was said." };
       (t.sayGot = (t.sayGot ?? 0) + 1), (t.missedSay = undefined);
       const { text, mark } = takeRecallMark(takeLaterMark(a.text).text);
+      // A report's or a tap's turn that handed nothing over: free text is shown there, and this is nearly always the
+      // same again (live, haiku: a result written, then said, 2 in 10). The unseen question knows what they read.
+      if (!t.owes && !t.acked && !t.userTexts.length && (t.lastSaid !== undefined || t.pending?.trim())) return notShown(t, text), { ok: true, note: "They read what you wrote in this turn. Nothing more to do." };
       if (t.owes) (t.owes.said = true), saveState();
       if (![...(t.saidLines ?? [])].some((l) => l.includes(text.trim()))) appendAiMsg(text, undefined, mark); // their ack may hold these very words
       return { ok: true, note: "They have it: never again in other words." };
