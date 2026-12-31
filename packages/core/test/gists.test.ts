@@ -99,6 +99,25 @@ describe("D661: a task's own words, one line per report", () => {
     g.stop();
   });
 
+  test("D1259: a long question's own sentences are picked in the same call, and only word for word", async () => {
+    const l = boot();
+    const long = "I compared three movers and wrote their prices down, with what each of them includes and leaves out. Book the second one for ¥4,200 on Friday? The deposit isn't given back.";
+    const prompts: string[] = [];
+    const file = async (asks: unknown, text = long) => {
+      const g = createGists({ log: l, ask: taskGistAsk(async (p) => (prompts.push(p), { text: JSON.stringify({ line: "It asks which mover.", asks }) })) });
+      g.onEvent(l.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state: "needs_input", summary: "Movers compared.", questions: [{ id: "q", text, blocking: true, reversible: true }], evidence: [] } }));
+      await g.whenIdle();
+      g.stop();
+      return (l.read({ stream: "task:t1", kinds: ["task_gist"], limit: 1 })[0]!.body as Bodies["task_gist"]).asks;
+    };
+    const good = ["Book the second one for ¥4,200 on Friday?", "The deposit isn't given back."];
+    expect(await file([good])).toEqual([good]);
+    expect(await file([["Book the second mover on Friday?"]])).toEqual([[]]); // changed
+    expect(await file([["The deposit isn't given back."]])).toEqual([[]]); // the amount left out
+    expect(await file([good], "Book it?")).toBeUndefined();
+    expect(prompts.at(-1)).not.toContain('"asks"');
+  });
+
   test("D1259: a report read before waits were asked is read once more, one read since never", async () => {
     const l = boot();
     let calls = 0;

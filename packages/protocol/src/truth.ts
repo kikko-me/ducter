@@ -35,6 +35,14 @@ export interface TruthWait {
   blind?: boolean;
   /** D1259: only the thing, with no "waiting for" and no full stop, when what waits says it itself: "#12's checks". */
   what?: string;
+  /** D1259: the words of the wait itself, as they were set: a card says them short (wait-words.ts). */
+  says?: string;
+  /** D1259: `back` is only when it is looked at again, not when it goes on. */
+  look?: true;
+  /** D1259: it is known, and no short words say it. */
+  long?: true;
+  /** D1259: the pull request it is about. */
+  pr?: string;
   /** D1259: `name` is how it stands, not something it waits for ("Paused…"): said as it is. */
   whole?: true;
   /** The way on when `blind`: where it can be read, or what to install. */

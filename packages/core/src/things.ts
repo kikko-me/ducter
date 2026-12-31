@@ -12,6 +12,8 @@
 // whatever its records link it to, when
 //   - it was opened from their own message: the message's lines name it, their words handed it over, or its goal
 //     starts there and isn't the goal of the task it came from;
+//   - an Auto took it because it was handed there by name: by themselves, or by their partner in its own conversation
+//     with them (a hand-off from no task, agent or chat). What an Auto finds by itself is all its own card holds;
 //   - they gave it words of their own (D1028) and it got another title: an Auto's round or a review they turned into
 //     something else.
 // A join that may hide one all the same stands alone until it was read (thing-ask.ts), and joins only when two answers
@@ -33,7 +35,10 @@ import { checksNext, failedChecks, workerOn } from "@ducter/protocol/src/failing
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { KeepBody } from "@ducter/protocol/src/keeps.ts";
 import { prIdentity } from "@ducter/protocol/src/owned.ts";
+import { nameWidth } from "@ducter/protocol/src/names.ts";
+import { ASK_MAX, bareWait, shortAsk, waitFits } from "@ducter/protocol/src/short.ts";
 import { dutyOf } from "./keeps.ts";
+import type { WaitSaid } from "./wait-words.ts";
 import { doneToday } from "./truth.ts";
 
 const AUTO = "auto:";
@@ -47,6 +52,8 @@ export interface ThingLinks {
   doubts(open: Iterable<string>): ThingDoubt[];
   /** The person put it on its own. */
   apart(taskId: string): boolean;
+  /** The Auto (its Keep's id) that took this task, when it is no part of that Auto's card. */
+  via(taskId: string): string | undefined;
   /** The task that does the thing now: the first one, or what was opened in its place last. */
   mainOf(thing: string): string | undefined;
   openedAt(taskId: string): string | undefined;
@@ -83,7 +90,7 @@ interface Took {
   posts?: string[];
   /** The pull request it was about. */
   pr?: string;
-  /** The person's own words gave it (D1252). */
+  /** The person handed it over, by D1252's word for it or because their partner itself did: no task, agent or chat gave it. */
   asked?: true;
 }
 
@@ -109,6 +116,10 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
   /** Whose account posted a message where an Auto listens, and the accounts known to be the person's (D946): theirs in every channel. */
   const postedBy = new Map<string, string>();
   const theirs = new Set<string>();
+  /** Posts nobody could name the author of, by thread, and the threads the person wrote in. */
+  const unnamed = new Map<string, string>();
+  const wroteIn = new Map<string, Set<string>>();
+  const wrote = (thread: string, who: string): boolean => ((m) => !m.has(who) && !!m.add(who))(wroteIn.get(thread) ?? wroteIn.set(thread, new Set()).get(thread)!);
   /** The pull requests each task looked after (D483). */
   const held = new Map<string, Set<string>>();
   const holds = (taskId: string, refs: readonly string[] | undefined) => {
@@ -164,9 +175,14 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
     if (e.kind === "bridge_msg") {
       const b = e.body as Bodies["bridge_msg"];
       const who = b.direction === "in" && b.binding?.whoId ? `${b.binding.via.kind}:${b.binding.whoId}` : undefined;
-      if (!who) return false;
+      const thread = b.binding?.conversation;
+      if (!who) {
+        if (b.direction === "in" && b.messageId && thread) unnamed.set(b.messageId, thread);
+        return false;
+      }
       if (b.messageId) postedBy.set(b.messageId, who);
-      return !!b.binding!.owner && !theirs.has(who) && (theirs.add(who), true);
+      if (b.binding!.owner && !theirs.has(who)) return theirs.add(who), thread && wrote(thread, who), true;
+      return !!thread && wrote(thread, who) && theirs.has(who);
     }
     if (e.kind === "thing_link") {
       const b = e.body as Bodies["thing_link"];
@@ -181,7 +197,7 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
       const mine = took.get(b.taskId);
       if (b.settledBy === "covered") return !!mine?.delete(b.handoffId); // D1252: the person's own hand-over of it was taken instead
       if (mine?.has(b.handoffId)) return false;
-      const one = { ...(b.from?.task ? { giver: b.from.task } : {}), helper: b.to.helper, at: b.givenAt ?? b.at, ...(b.goal ? { goal: b.goal } : {}), ...(b.asked ? { asked: true as const } : {}), ...((xs) => (xs.length ? { posts: xs } : {}))([...(b.messages ?? []), ...(b.from?.messageId ? [b.from.messageId] : [])]), ...((pr) => (pr ? { pr } : {}))(b.item.kind === "pr" ? prIdentity(b.item.ref) : undefined) };
+      const one = { ...(b.from?.task ? { giver: b.from.task } : {}), helper: b.to.helper, at: b.givenAt ?? b.at, ...(b.goal ? { goal: b.goal } : {}), ...(b.asked || (!b.from?.task && !b.from?.agent && !b.from?.chat && !b.outside?.length) ? { asked: true as const } : {}), ...((xs) => (xs.length ? { posts: xs } : {}))([...(b.messages ?? []), ...(b.from?.messageId ? [b.from.messageId] : [])]), ...((pr) => (pr ? { pr } : {}))(b.item.kind === "pr" ? prIdentity(b.item.ref) : undefined) };
       mine ? mine.set(b.handoffId, one) : took.set(b.taskId, new Map([[b.handoffId, one]]));
       return true;
     }
@@ -226,8 +242,8 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
 
   /** The partner opened it from the person's own message. from: the task it came from, whose goal it may only carry on. */
   const theirAsk = (taskId: string, t: Opened, gave: Took[], from?: string): boolean => {
-    // Their own post where an Auto listens is their message too.
-    if (gave.some((h) => h.asked || h.posts?.some((m) => theirs.has(postedBy.get(m) ?? "")))) return true;
+    // Their own post where an Auto listens is their message too. One whose author nobody could name is theirs when they went on in its thread.
+    if (gave.some((h) => h.asked || h.posts?.some((m) => theirs.has(postedBy.get(m) ?? "") || [...(wroteIn.get(unnamed.get(m) ?? "") ?? [])].some((w) => theirs.has(w))))) return true;
     const at = asked.get(taskId);
     if (at !== undefined && at - Date.parse(t.at) <= OPENED_FOR_MS) return true;
     return [t.goal, ...gave.map((h) => h.goal)].some((g) => !!g && said.has(g) && opened.get(from ?? "")?.goal !== g);
@@ -340,6 +356,12 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
         seen.add((at = next));
       }
     },
+    via(id) {
+      const t = opened.get(id);
+      const gave = t && [...(took.get(id)?.values() ?? [])].find((h) => h.at <= t.at);
+      const keep = t && autoOf(`helper:${gave?.helper ?? t.forAuto ?? ""}`);
+      return keep && of(id) !== autoThing(keep) ? keep : undefined;
+    },
     openedAt: (id) => opened.get(id)?.at,
     auto: (id) => ((k) => (k && !follows(k) ? { title: k.title, ...(k.persona ? { persona: k.persona } : {}) } : undefined))(keeps.get(id)),
     followed: (id) => ((k) => (k && follows(k) && k.from.kind === "loop" ? k.from.taskId : undefined))(keeps.get(id)),
@@ -348,15 +370,23 @@ export function createThingLinks({ log }: { log: Pick<LogStore, "read" | "subscr
 }
 
 export interface ThingsInput {
-  links: Pick<ThingLinks, "of" | "mainOf" | "openedAt" | "auto" | "followed" | "apart">;
+  links: Pick<ThingLinks, "of" | "mainOf" | "openedAt" | "auto" | "followed" | "apart" | "via">;
   /** The cards as they are sent, each with its truth. */
   tasks: readonly TaskCard[];
   truth: Pick<OnHandTruth, "needsYou" | "working" | "waiting">;
   /** The person's local day, as the truth was read with it. */
   day: string;
-  /** What lists call a task that isn't on hand, and whose it is. */
   /** They said to leave what that task waits for from them (next-step.ts). */
   aside?: (taskId: string) => boolean;
+  /** What it waits for is theirs to decide or do, though nothing asks them yet (next-step.ts). */
+  theirs?: (taskId: string) => boolean;
+  /** A wait's own words, short (wait-words.ts). */
+  say?: (words: string) => WaitSaid | undefined;
+  /** The sentences of a task's questions that are the question itself (gists.ts). */
+  asks?: (taskId: string) => readonly (readonly string[])[] | undefined;
+  /** The name this gave a task in the place of one that said nothing. */
+  given?: (taskId: string) => string | undefined;
+  /** What lists call a task that isn't on hand, and whose it is. */
   card: (taskId: string) => Pick<TaskCard, "persona" | "title" | "name" | "role" | "attention" | "was"> | undefined;
 }
 
@@ -366,18 +396,41 @@ const stateOf = (c: TaskCard) => c.truth?.state ?? "ended";
 /** Still to come to something. One the person left stopped is a rest they chose. */
 const isOpen = (c: TaskCard): boolean => OPEN.has(stateOf(c)) && !c.truth?.left;
 
-/** Its own name. A task with a role wears its work's name or its Auto's (D1226): as a thing of its own, that is another's. */
-const nameOf = (c: Pick<TaskCard, "title" | "name" | "role">): string => (c.role ? c.title : c.name || c.title);
+/** Its own name. A check of some work wears that work's name and a round its Auto's (D1226): as a thing of its own, that is another's. */
+export const nameOf = (c: Pick<TaskCard, "title" | "name" | "role">): string => (c.role?.of || c.role?.as === "round" ? c.title : c.name || c.title);
 
-/** What a waiting task waits for: the wait's own words, else what its report says (ThingWait has the order). */
-function waitOf(c: TaskCard, aside: boolean): ThingWait {
+const PR_REF = /\b([\w.-]+\/[\w.-]+)(?:#|\/pull\/)(\d+)/;
+/** What a waiting task waits for: the wait's own words, short, else what its report says (ThingWait has the order). */
+function waitOf(c: TaskCard, aside: boolean, say: ThingsInput["say"]): ThingWait {
   const w = c.truth?.wait;
-  const what = w?.what ?? (w?.whole ? undefined : c.gist?.waits);
+  const said = w?.says ? (say?.(w.says)?.what ?? ((x) => (waitFits(x) ? x : ""))(bareWait(w.says))) : "";
+  const what = (w?.what && waitFits(w.what) ? w.what : said) || (w?.whole ? "" : ((x) => (waitFits(x) ? x : ""))(c.gist?.waits ?? ""));
   const later = !!c.pendingDecision?.later;
-  return { ...(aside || later ? { aside: true as const } : {}), ...(w?.whole ? { line: `${w.name}${w.fix ? ` ${w.fix}` : ""}` } : {}), ...(what ? { what } : {}), ...(w?.back ? { at: w.back } : {}) };
+  const held = (c.prs ?? []).filter((p) => p.state === "open" && !p.letGo);
+  // A bare number is one of its own pull requests, or not known.
+  const number = /#(\d+)/.exec(w?.says ?? "")?.[1];
+  const ref = w?.pr ?? ((m) => (m ? `${m[1]}#${m[2]}` : undefined))(PR_REF.exec(w?.says ?? "")) ?? (w?.says ? (number ? held.find((p) => p.pr.endsWith(`#${number}`)) : held.length === 1 ? held[0] : undefined)?.pr : undefined);
+  const pending = held.find((p) => p.pr === ref)?.standing?.checks?.pending ?? [];
+  return {
+    ...(aside || later ? { aside: true as const } : {}),
+    ...(w?.whole ? { line: `${w.name}${w.fix ? ` ${w.fix}` : ""}` } : {}),
+    ...(what ? { what } : w?.says || w?.long ? { long: true as const } : {}),
+    ...(ref ? { pr: ref } : {}),
+    ...(pending.length === 1 ? { check: pending[0]! } : {}),
+    ...(w?.back && !w.look ? { at: w.back } : {}),
+  };
+}
+const YES_MAX = 12;
+/** An open question as a card says it: in its own sentences, when they are short of the whole. */
+function askOf(c: TaskCard, sentences: readonly (readonly string[])[] | undefined): ThingAsk {
+  const d = c.pendingDecision;
+  if (!c.pendingDecisionId) return { taskId: c.taskId };
+  const short = d && nameWidth(d.question) > ASK_MAX ? sentences?.map((s) => shortAsk(d.question, s)).find((s) => s !== undefined) : undefined;
+  const yes = d?.goLabel && nameWidth(d.goLabel) <= YES_MAX ? d.goLabel : undefined;
+  return { taskId: c.taskId, decisionId: c.pendingDecisionId, ...(short ? { short } : {}), ...(yes ? { yes } : {}) };
 }
 /** Of several waits the one that says most is shown. */
-const saysLittle = (w: ThingWait) => (w.aside || w.line || w.what ? 0 : w.at ? 1 : 2);
+const saysLittle = (w: ThingWait) => (w.aside || w.line || w.what ? 0 : w.at || w.long ? 1 : 2);
 
 /** Each thing on hand, from the cards and the one truth. */
 export function thingsOf(i: ThingsInput): Things {
@@ -401,8 +454,10 @@ export function thingsOf(i: ThingsInput): Things {
     } else counts.needs_you++;
   }
   counts.working += i.truth.working.filter((x) => !x.taskId).length;
-  counts.waiting += i.truth.waiting.filter((x) => !x.taskId).length;
 
+  /** A rest that waits for the person is theirs, and never said as a wait. */
+  const theirs = new Set(i.tasks.filter((c) => (stateOf(c) === "waiting" || stateOf(c) === "stopped") && !c.truth?.left && !c.truth?.wait?.whole && !c.pendingDecision?.later && !i.aside?.(c.taskId) && i.theirs?.(c.taskId)).map((c) => c.taskId));
+  const how = (c: TaskCard) => (theirs.has(c.taskId) ? "needs_you" : stateOf(c));
   const list: ThingView[] = [];
   for (const [id, cards] of by) {
     const tasks = [...cards].sort((a, b) => a.openedAt.localeCompare(b.openedAt) || a.taskId.localeCompare(b.taskId));
@@ -410,8 +465,8 @@ export function thingsOf(i: ThingsInput): Things {
     const mainId = i.links.mainOf(id);
     const main = tasks.find((c) => c.taskId === mainId);
     const open = tasks.filter(isOpen);
-    const asking = open.filter((c) => stateOf(c) === "needs_you").sort((a, b) => (a.truth?.since ?? "").localeCompare(b.truth?.since ?? ""));
-    const asks: ThingAsk[] = [...asking.map((c) => ({ taskId: c.taskId, ...(c.pendingDecisionId ? { decisionId: c.pendingDecisionId } : {}) })), ...(ownAsks.get(id) ?? [])];
+    const asking = open.filter((c) => how(c) === "needs_you").sort((a, b) => (a.truth?.since ?? "").localeCompare(b.truth?.since ?? ""));
+    const asks: ThingAsk[] = [...asking.map((c) => askOf(c, i.asks?.(c.taskId))), ...(ownAsks.get(id) ?? [])];
     const now = open.filter((c) => stateOf(c) === "working").map((c) => c.taskId);
     // A part that didn't work out counts until another of its kind came after it.
     const kind = (c: TaskCard) => (isCheck(c) ? c.role!.as : "");
@@ -435,7 +490,7 @@ export function thingsOf(i: ThingsInput): Things {
       state === "waiting" || state === "stopped"
         ? open
             .filter((c) => stateOf(c) === state)
-            .map((c) => ({ own: c === main, w: waitOf(c, !!i.aside?.(c.taskId)) }))
+            .map((c) => ({ own: c === main, w: waitOf(c, !!i.aside?.(c.taskId), i.say) }))
             .sort((a, b) => saysLittle(a.w) - saysLittle(b.w) || Number(b.own) - Number(a.own) || (a.w.at ?? "9").localeCompare(b.w.at ?? "9"))
             // Stopped with nothing known is just stopped.
             .find((x) => state === "waiting" || !saysLittle(x.w))?.w
@@ -443,14 +498,17 @@ export function thingsOf(i: ThingsInput): Things {
     const auto = keepId ? i.links.auto(keepId) : undefined;
     const known = main ?? (mainId ? i.card(mainId) : undefined);
     const first = known ?? tasks[0];
+    const own = mainId ? i.given?.(mainId) : undefined;
+    const by = mainId ? i.links.via(mainId) : undefined;
+    const taker = by ? i.links.auto(by) : undefined;
     const today = state === "done" && tasks.some((c) => stateOf(c) === "done" && doneToday(c.updatedAt, i.day));
     list.push({
       id,
       ...(keepId ? { auto: keepId } : {}),
       persona: first?.persona ?? auto?.persona ?? "default",
       ...(mainId ? { main: mainId } : {}),
-      name: (keepId ? auto?.title : undefined) ?? (first ? nameOf(first) : ""),
-      ...(!keepId && known?.was?.length && !known.role ? { was: known.was } : {}),
+      name: (keepId ? auto?.title : undefined) ?? own ?? (first ? nameOf(first) : ""),
+      ...(!keepId && known?.was?.length && (own || !known.role) ? { was: known.was } : {}),
       tasks: tasks.map((c) => c.taskId),
       state,
       ...(workDone ? { workDone: true as const, ...(open.some(isCheck) ? { checking: true as const } : {}) } : {}),
@@ -458,6 +516,7 @@ export function thingsOf(i: ThingsInput): Things {
       ...(asks.length ? { asks } : {}),
       ...(now.length ? { now } : {}),
       ...(wait ? { wait } : {}),
+      ...(taker ? { via: { auto: by!, name: taker.title } } : {}),
       ...(i.links.apart(id) ? { apart: true as const } : {}),
       ...(failing.length ? { failing } : {}),
       askedAt: (keepId ? undefined : i.links.openedAt(id)) ?? tasks[0]?.openedAt ?? "",

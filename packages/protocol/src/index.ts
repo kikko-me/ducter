@@ -897,7 +897,12 @@ export interface Bodies {
   task_gist: { taskId: string; reportSeq: number; text: string; /** D1237: a step still to do that a done report names; next-step.ts reads it with the whole record. */ left?: string;
     /** D1259, of a report that isn't done. waits: what it says it now waits for ("" when it names none; absent: not asked). person: that is
      *  the person's to decide or do. news: it says something a person coming back would want told. */
-    waits?: string; person?: true; news?: true };
+    waits?: string; person?: true; news?: true;
+    /** D1259, of a report that asks: the sentences of each long question that are the question itself, word for word (short.ts checks them). */
+    asks?: string[][] };
+  /** D1259: what a wait says, in the few words a card has room for, for exactly those words (`of`, their mark); what "": none short was found.
+   *  person: it waits for the person themself. Asked once (core's wait-words.ts). */
+  wait_said: { taskId: string; of: string; what: string; person?: true };
   // D1226: what lists call it, written by a model and guarded by code (task-name.ts). The newest is
   // its name; the person's own (their mark) always wins over it. No work of the task's: it moves no time.
   // From core's own call it may carry what the row is to other work (`as`, `of`: read from the titles, only for

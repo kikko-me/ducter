@@ -15,8 +15,16 @@ export type ThingState = "needs_you" | "working" | "waiting" | "stopped" | "fail
 
 /** An open question of a thing: a part's, or (an Auto's own) one of no task. */
 export interface ThingAsk {
+  /** With no decisionId: it stands on them and nobody has put it to them as a question yet. Open the task. */
   taskId?: string;
   decisionId?: string;
+  /**
+   * The question itself, for a card, when the whole is long: its own sentences word for word, never put in other words, so it can
+   * be a line or two. Only for reading: a yes that goes out, pays or can't be undone opens the whole.
+   */
+  short?: string;
+  /** What a yes is called, when that is short. */
+  yes?: string;
 }
 
 /** A pull request of the thing with failed checks. on: a task at work on it; next: what is set to go on with it (TaskPR.next); neither: nobody is on it yet. */
@@ -34,12 +42,17 @@ export interface ThingFailing {
  *   line   that sentence, as it stands (paused, in their terminal, its computer asleep)
  *   what   等{what} / Waiting for {what}, with `at` beside it when it is there
  *   at     {time} 接着做 / Goes on at {time}
+ *   long   在等 / Waiting: what for is in the opened thing, and has no short words yet
  *   none   没记下在等什么 / Nobody noted what it waits for
- * A wait for the person is never here: it is asked, and then the state is needs_you. Until it is, nothing says so.
+ * A wait for the person is never here: the state is needs_you.
  */
 export interface ThingWait {
-  /** What happens that lets it go on, a few words with no "waiting for" and no full stop: "上游合并修复", "#12's checks". */
+  /** What happens that lets it go on: a few words (24 columns at most), with no "waiting for", no number and no full stop: "上游合并修复". */
   what?: string;
+  /** For the opened thing: the pull request it is about ("owner/repo#12"), and the one check still to end, when it is one. */
+  pr?: string;
+  check?: string;
+  long?: true;
   /** ISO: when it looks again or goes on by itself. */
   at?: string;
   line?: string;
@@ -72,6 +85,8 @@ export interface ThingView {
   now?: string[];
   /** state waiting: always there, empty when nothing is known. state stopped: only when something is. */
   wait?: ThingWait;
+  /** The person asked for it and this Auto took it: 交给了 {name} / Given to {name}. */
+  via?: { auto: string; name: string };
   /** The person put it on its own (单独放 / Show on its own): offer to put it back. */
   apart?: true;
   failing?: ThingFailing[];
@@ -83,7 +98,7 @@ export interface ThingView {
 
 /**
  * The numbers for the page's head, the sidebar and the badge: cards, never tasks. The partner's own
- * question, a call and a wait of no task are each one, as they are rows of their own. An Auto at rest is none.
+ * question and a call are each one, as they are rows of their own. An Auto at rest is none, and so is a reminder of no task.
  */
 export interface ThingCounts {
   needs_you: number;

@@ -75,6 +75,8 @@ export interface NextStepDeps {
   prs: (taskId: string) => { ref: string; standing?: OwnedStanding }[];
   /** Other live tasks on that pull request. */
   onPr: (ref: string) => string[];
+  /** D1259: the words of its own wait, when what they wait for is the person's (wait-words.ts). */
+  waitsForThem?: (taskId: string) => string | undefined;
   /** What it is set to be woken for. */
   waits: (taskId: string) => { id: string; kind: string; reason: string; limit?: boolean; /** When its own timer comes. */ at?: string }[];
   said: (taskId: string) => { at: string; text: string; seq: number }[];
@@ -122,6 +124,8 @@ export interface NextSteps {
   readsDone(taskId: string): boolean;
   /** D1259: they said to leave what it waits for from them, and nothing since. */
   aside(taskId: string): boolean;
+  /** D1259: what it waits for is theirs, by its report or its wait, and nothing of it is in front of them. Once that was read again with the whole record, the reading decides. */
+  theirs(taskId: string): boolean;
   /** Every step left is another's, and news Ducter watches for will say it came: its own timer adds nothing. */
   waitsElsewhere(taskId: string): boolean;
   /** D1260: it has a next step for that pull request that comes by itself: its own, just told to take it, or another's, whose coming Ducter watches for. */
@@ -391,7 +395,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const awaitsOf = (taskId: string): string | undefined => {
     if (tasks.openQuestions(taskId).length) return undefined;
     const g = log.read({ stream: `task:${taskId}`, kinds: ["task_gist"], limit: 1 })[0]?.body as Bodies["task_gist"] | undefined;
-    return g?.person && g.waits && g.reportSeq === lastReport(taskId).at(-1)?.seq ? g.waits : undefined;
+    return g?.person && g.waits && g.reportSeq === lastReport(taskId).at(-1)?.seq ? g.waits : o.waitsForThem?.(taskId);
   };
   /** Every fact a reading rests on, its waits by their ids: any of them new, and an old reading says nothing. */
   const keyOf = (taskId: string) => {
@@ -645,6 +649,7 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   const onEvent = (e: LogEvent) => {
     // Its line came after the look at that stop: looked at again.
     if (e.kind === "task_gist") return void (((e.body as Bodies["task_gist"]).left || (e.body as Bodies["task_gist"]).person) && again((e.body as Bodies["task_gist"]).taskId));
+    if (e.kind === "wait_said") return void ((e.body as Bodies["wait_said"]).person && again((e.body as Bodies["wait_said"]).taskId));
     if ((FOLDED as readonly string[]).includes(e.kind) || e.kind === "waiter" || e.kind === "task_event") return fold(e);
     // What was read of it, or ticked, may be the reason that was missing.
     if (e.kind === "pieces") return again((e.body as Bodies["pieces"]).taskId);
@@ -708,6 +713,11 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (!l || l.read.standing || l.key !== keyOf(taskId)) return false;
       const r = settled(taskId, l.read);
       return r.steps.length > 0 && watched(taskId, r);
+    },
+    theirs(taskId) {
+      if (!awaitsOf(taskId)) return false;
+      const l = reads.get(taskId);
+      return !l || l.key !== keyOf(taskId) || (!l.read.aside && settled(taskId, l.read).steps.some((s) => s.who === "person"));
     },
     comes(taskId, pr) {
       const l = reads.get(taskId);

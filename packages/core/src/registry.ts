@@ -93,6 +93,10 @@ export interface CoreRegistry extends TaskRegistry {
   titleOf(taskId: string): string | undefined;
   /** D1259: its name is no word of the person's, and it was never replaced before. */
   mayRename(taskId: string): boolean;
+  /** D1259: the name it was given then, if none came after it. */
+  givenName(taskId: string): string | undefined;
+  /** D1259: the sentences of its last report's long questions that are the question itself. */
+  asksOf(taskId: string): string[][] | undefined;
   /** D1226: what lists call the tasks under way now, each once; `not`: leave that task's out. */
   namesNow(persona: string, not?: string): string[];
   /** Work with a list and things left on it (piece-check.ts): nothing but the person, or the list's own end, ends it. */
@@ -137,6 +141,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   const partnerNamed = new Set<string>();
   /** D1259: given a name in the place of one that said nothing: once. */
   const renamed = new Set<string>();
+  const askWords = new Map<string, string[][]>();
   const readOf = new Map<string, string>(); // the title core's call last read each task by
   /** The work each check is about in the end (a review of a review is about the same work), with its checks in the order they were opened. */
   let byWork: { of: Map<string, string>; checks: Map<string, { id: string; as: CheckKind }[]> } | undefined;
@@ -516,6 +521,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const c = cards.get(b.taskId);
         if (!c || b.reportSeq < (reportSeqOf.get(b.taskId) ?? 0)) break;
         if (c.reportAnswered && c.lastReport?.state === "needs_input" && b.reportSeq === reportSeqOf.get(b.taskId)) break;
+        b.asks ? askWords.set(b.taskId, b.asks) : askWords.delete(b.taskId);
         c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq, ...(b.waits && !b.person ? { waits: b.waits } : {}) };
         break;
       }
@@ -686,7 +692,9 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       return [...cards.values()].filter((c) => c.persona === persona && underWay(c)).map((c) => ({ taskId: c.taskId, title: c.title, ...((n) => ({ ...(n.name ? { name: n.name } : {}), ...(n.role ? { as: n.role.as } : {}) }))(nameIn(c)) }));
     },
     titleOf: (id) => cards.get(id)?.title,
-    mayRename: (id) => ((c) => !!c && !renamed.has(id) && !markOf(c.persona, id)?.name && !roundOf(c) && !checkOf(id))(cards.get(id)),
+    mayRename: (id) => ((c) => !!c && !renamed.has(id) && !markOf(c.persona, id)?.name)(cards.get(id)),
+    givenName: (id) => ((c) => (c && renamed.has(id) && !markOf(c.persona, id)?.name ? c.name : undefined))(cards.get(id)),
+    asksOf: (id) => askWords.get(id),
     namesNow(persona, not) {
       return [...new Set([...cards.values()].flatMap((c) => (c.persona === persona && c.taskId !== not && underWay(c) ? (nameIn(c).name ?? []) : [])))];
     },

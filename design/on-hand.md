@@ -1022,9 +1022,13 @@ Missing means an older home, never "nothing on hand". Nothing is drawn by it yet
   twice and both times called it a part (`thing-ask.ts`). So a card may join another moments after it came:
   a client holds it where it is while somebody looks. **单独放 / Show on its own** (`thing_apart`) stands over
   everything.
-- **What it waits for** (`wait`): the wait's own words, else the last report's (`gists.ts`, in the call that
-  writes its line). A wait for the person is never shown as one: it becomes their question (`next-step.ts`),
-  or, when they said to leave it, 你说过先放着.
+- **What it waits for** (`wait`): the newest wait's own words, short (`wait-words.ts`, once per wording), else
+  the last report's (`gists.ts`, in the call that writes its line); at most 24 columns, with the pull request
+  and the check apart. A wait for the person is never shown as one: the thing needs them, the task is told to
+  ask (`next-step.ts`), or, when they said to leave it, 你说过先放着.
+- **A long question** (`asks[].short`): its own whole sentences, word for word (`short.ts` guards them), only for
+  reading; a yes that goes out, pays or can't be undone opens the whole.
+- **What they gave an Auto** is a card of its own with `via`: 交给了 {Auto} / Given to {Auto}.
 - **Since they last looked** (`back`, `things-back.ts`): one time per person, across devices. A client says
   `things_look` when the page comes in front of them and when it leaves.
 - **Names** (`thing-names.ts`): only one that says nothing is replaced, once; `was` keeps the old ones.

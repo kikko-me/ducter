@@ -7,6 +7,7 @@ import { startCore, triggersPartner } from "../src/core.ts";
 import { nextAsk, nextPrompt, parseNext, prStands, type NextFacts, type NextRead } from "../src/next-ask.ts";
 import { AGAIN_MS, DAY_TOLD_MAX, HEARD_FOR_MS, HOUR_MAX, READ_MAX_MS, READS_MAX, SETTLE_MS, TRIES_MAX } from "../src/next-step.ts";
 import { openLog } from "../src/log.ts";
+import { cardMark } from "../src/silent-go.ts";
 import { join } from "node:path";
 import type { Exec } from "@ducter/protocol/src/checks-run.ts";
 import { tempDir, tick } from "./helpers.ts";
@@ -708,6 +709,23 @@ test("D1259: a report that waits for the person, who was never asked, is read as
   expect(card()).toMatchObject({ state: "stopped", wait: { aside: true } });
   h.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "Now then: the blue one." } } as never);
   expect(card()?.wait?.aside).toBeUndefined();
+});
+
+test("D1259: a wait whose own words wait for the person makes the thing theirs, and is read as their step", async () => {
+  const reason = "the yes to merge the header";
+  const h = boot(() => ({ steps: [{ who: "person", what: "say yes to the header" }] }));
+  h.open("t1");
+  await h.stands();
+  await h.turn("t1", "blocked", "The header is ready.", 0);
+  timer(h, "t1", reason, 24 * 60);
+  const card = () => h.core.tasks.onHand().things!.list.find((t) => t.id === "t1")!;
+  expect(card()).toMatchObject({ state: "waiting", wait: { long: true } });
+  h.core.log.append({ stream: "task:t1", origin: "system", kind: "wait_said", body: { taskId: "t1", of: cardMark(reason), what: "", person: true } } as never);
+  expect(card()).toMatchObject({ state: "needs_you", asks: [{ taskId: "t1" }] });
+  expect(card().wait).toBeUndefined();
+  h.clock.advance(AGAIN_MS);
+  await flush();
+  expect(h.facts.at(-1)).toMatchObject({ awaits: reason });
 });
 
 test("D1259: the wait on the person goes with the prompt only when there is one, and only then may it be left", () => {

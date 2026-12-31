@@ -23,10 +23,10 @@ function boot(answers: Record<string, unknown>[], during?: (name: (id: string, n
     order.set(taskId, `2026-12-30T08:0${n++}:00Z`);
   };
   const order = new Map<string, string>();
-  const names = createThingNames({ log, settleMs: 0, work: (id) => (tasks.mayRename(id) ? { id, title: tasks.titleOf(id)!, name: tasks.get(id)!.name!, project: "lin/shop" } : undefined), ask: async (p) => (prompts.push(p), during?.(name), JSON.stringify({ rows: answers[prompts.length - 1] ?? {} })) });
+  const names = createThingNames({ log, settleMs: 0, now: () => Date.parse("2026-12-30T08:30:00Z"), work: (id) => (tasks.mayRename(id) ? { id, title: tasks.titleOf(id)!, name: tasks.get(id)!.name!, project: "lin/shop" } : undefined), ask: async (p) => (prompts.push(p), during?.(name), JSON.stringify({ rows: answers[prompts.length - 1] ?? {} })) });
   const list = () => [...order].map(([id, askedAt]) => ({ id, main: id, persona: "default", name: tasks.get(id)!.name!, askedAt, tasks: [id], state: "working", ...(tasks.get(id)!.was ? { was: tasks.get(id)!.was } : {}) }) as unknown as ThingView);
   stops.push(t.cleanup, () => log.close?.(), () => names.stop());
-  return { open, name, log, tasks, prompts, see: async () => (names.see(list()), await names.whenIdle()), card: (id: string) => ((c) => [c.name, c.was])(tasks.get(id)!) };
+  return { open, order, name, log, tasks, prompts, see: async () => (names.see(list()), await names.whenIdle()), card: (id: string) => ((c) => [c.name, c.was])(tasks.get(id)!) };
 }
 
 test("what says nothing: a number or a repository, with at most a verb beside it", () => {
@@ -41,6 +41,15 @@ test("a bare number and the newer of two alike get a name; the others are left, 
   expect(["num", "one", "two", "fine"].map(x.card)).toEqual([["Header arrow", ["#12"]], ["Checkout", undefined], ["Refund email", ["Checkout"]], ["Visa papers", undefined]]);
   expect(x.prompts[0]).not.toContain("Work on fine");
   expect(x.prompts[0]).toContain("TAKEN: #12, Checkout, Checkout, Visa papers");
+});
+
+test("a whole instruction no row has room for gets a short name; one just opened is left to get its own", async () => {
+  const x = boot([{ long: "Header arrow" }]);
+  x.open("long", "Review shop #12, mend what is found and take it to the merge");
+  x.open("new", "Look into why the shop is slow on phones"), x.order.set("new", "2026-12-30T08:25:00Z");
+  await x.see();
+  expect(x.card("long")).toEqual(["Header arrow", ["Review shop #12, mend what is found and take it to the merge"]]);
+  expect(x.card("new")[1]).toBeUndefined();
 });
 
 test("once: a name given in place of one is never replaced again, whatever it is later", async () => {

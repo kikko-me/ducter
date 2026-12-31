@@ -11,6 +11,8 @@
 // task told to wait for the person stays here until the answer is delivered to that task: the line
 // is derived from the question's own fact, not from a partner's word that it resumed (task_send
 // delivers, and only then does the next turn's state leave this one).
+import { harnessName } from "@ducter/protocol/src/harnesses.ts";
+import { bareWait } from "@ducter/protocol/src/short.ts";
 import type { CheckSpec, KeepItem, TaskCard, TaskTruth, TruthItem, TruthState, TruthWait, WaiterView } from "@ducter/protocol";
 import { prGoesOn, prSaid, type PrSaid } from "@ducter/protocol/src/pr-state.ts";
 import { DEFAULT_EVERY_MS } from "@ducter/protocol/src/checks.ts";
@@ -51,7 +53,7 @@ const W = {
     ownRun: "它等的程序还在跑，等{what}",
     ownRunLong: "它等的程序还在跑，已经等了 {n} 小时，等{what}",
     genericWait: "在等它自己回来。",
-    what: { checks: "{pr} 的检查", review: "{pr} 的评审", open: "{pr} 的新结果", bridge: "{who} 回话", limit: "{agent} 的额度恢复" },
+    what: { checks: "检查跑完", review: "评审", open: "PR 的新进展", bridge: "{who} 回话", limit: "{agent} 的额度恢复" },
     nextRound: "下一轮会接着看。",
     paused: "暂停了，恢复后接着看。",
     terminal: "在你的终端里。",
@@ -96,7 +98,7 @@ const W = {
     ownRun: "The program it waits for is still running, until {what}",
     ownRunLong: "The program it waits for is still running after {n} hours, until {what}",
     genericWait: "Waiting for it to come back by itself.",
-    what: { checks: "{pr}'s checks", review: "a review of {pr}", open: "news of {pr}", bridge: "{who} to answer", limit: "{agent}'s limit to reset" },
+    what: { checks: "the checks to finish", review: "a review", open: "news of its PR", bridge: "{who} to answer", limit: "{agent}'s limit to reset" },
     nextRound: "The next round will look again.",
     paused: "Paused. It goes on once you resume it.",
     terminal: "It's in your terminal.",
@@ -153,10 +155,10 @@ function prLine(said: PrSaid, ref: string, lang: LangTag): string {
 }
 
 /** D1259: a pull request's phase as a thing to wait for, or as it stands. */
-function prWait(said: PrSaid, ref: string, lang: LangTag): Pick<TruthWait, "what" | "whole"> {
+function prWait(said: PrSaid, ref: string, lang: LangTag): Pick<TruthWait, "what" | "whole" | "pr"> {
   const w = words(W, lang).what;
   const key = said.phase === "checks" || said.phase === "review" ? said.phase : ["failing", "changes", "conflict", "draft", "ready"].includes(said.phase) ? undefined : ("open" as const);
-  return key ? { what: fill(w[key], { pr: prShort(ref) }) } : { whole: true };
+  return key ? { what: w[key], pr: ref } : { whole: true };
 }
 
 /** A bare choice with no object is the old template D647 removed. */
@@ -308,7 +310,7 @@ export function truthOf(i: TruthInput): TaskTruth {
 
   // 6. A named wait that comes back by itself.
   const bridgeWho = i.bridge?.who?.trim();
-  if (bridgeWho || i.bridge) return { state: "waiting", wait: { name: fill(w.bridge, { who: bridgeWho || "agent" }), what: fill(w.what.bridge, { who: bridgeWho || "agent" }) }, since };
+  if (bridgeWho || i.bridge) return { state: "waiting", wait: { name: fill(w.bridge, { who: bridgeWho || "agent" }), ...(bridgeWho ? { what: fill(w.what.bridge, { who: bridgeWho }) } : { long: true as const }) }, since };
   const reason = String(card.reason ?? "");
   if (reason.startsWith("device:asleep:")) return { state: "waiting", wait: { name: w.asleep, whole: true }, since };
   // D1165: its last session won't end. For a while that passes by itself; after it, the person can end it there.
@@ -329,8 +331,8 @@ export function truthOf(i: TruthInput): TaskTruth {
   if (reason.startsWith("browser:mend:")) return { state: "needs_you", needs: "stopped", waitsFor: fill(w.browser, { device: reason.slice("browser:mend:".length) }), since };
   if (i.waiter) {
     const limit = i.waiter.limit as { harness?: string } | undefined;
-    if (limit?.harness) return { state: "waiting", wait: { name: fill(w.limit, { agent: limit.harness }), what: fill(w.what.limit, { agent: limit.harness }), ...((at) => (at ? { back: at } : {}))(i.waiter.at) }, since };
-    const named = String(i.waiter.reason ?? "").trim();
+    if (limit?.harness) return { state: "waiting", wait: { name: fill(w.limit, { agent: limit.harness }), what: fill(w.what.limit, { agent: harnessName(limit.harness) }), ...((at) => (at ? { back: at } : {}))(i.waiter.at) }, since };
+    const named = bareWait(String(i.waiter.reason ?? ""));
     const back = i.waiter.nextLookAt ?? i.waiter.at;
     // D1214: a program on its own computer, its tests or a build, just seen still going: that is work, never a stop.
     // Who started it isn't known, so it is said only as what the task waits for.
@@ -338,7 +340,7 @@ export function truthOf(i: TruthInput): TaskTruth {
       const n = longRun(i.waiter.armedAt, i.now);
       return { state: "working", wait: { name: fill(n ? w.ownRunLong : w.ownRun, { what: named, n: String(n) }), back }, since };
     }
-    if (named) return { state: "waiting", wait: { name: fill(w.timer, { what: named }), what: named.replace(/[。.]$/, ""), back }, since };
+    if (named) return { state: "waiting", wait: { name: fill(w.timer, { what: named }), says: String(i.waiter.reason), back, ...(i.waiter.nextLookAt ? { look: true as const } : {}) }, since };
     return { state: "waiting", wait: { name: w.genericWait }, since };
   }
 

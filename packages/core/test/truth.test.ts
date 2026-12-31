@@ -44,7 +44,7 @@ describe("D661: one state per task, derived once", () => {
 
   test("D1259: a wait says the bare thing, or that its line is how it stands", () => {
     const waiter = (reason: string) => ({ reason, nextLookAt: new Date(now + 5 * 60_000).toISOString(), at: new Date(now + 5 * 60_000).toISOString(), check: {} as never });
-    expect(truthOf({ now, card: TM, waiter: waiter("#11230 的 CI。") }).wait).toMatchObject({ what: "#11230 的 CI" });
+    expect(truthOf({ now, card: TM, waiter: waiter("#11230 的 CI。") }).wait).toMatchObject({ says: "#11230 的 CI。" });
     const paused = truthOf({ now, card: { ...TM, attention: "blocked", residency: "parked", rounds: { paused: true } } as never });
     expect(paused.wait).toMatchObject({ whole: true });
     expect(paused.wait?.what).toBeUndefined();

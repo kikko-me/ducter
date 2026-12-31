@@ -27,7 +27,7 @@ function writes(log: SqliteLog, clock: FakeClock) {
   const h = {
     open: (taskId: string, x: Opened = {}) => add(`task:${taskId}`, "task_open", { taskId, title: x.title ?? taskId, brief: "", project: "", place: x.device ? { kind: "folder", path: "/w", device: x.device } : { kind: "none" }, harness: "codex", ...(x.checks ? { checks: { task: x.checks[0], as: x.checks[1] } } : {}), ...(x.replaces ? { replaces: x.replaces } : {}), ...(x.from ? { from: x.from } : {}), ...(x.forAuto ? { forAuto: x.forAuto } : {}), ...(x.goal ? { goal: x.goal } : {}) }, { persona: x.persona }),
     /** A hand-off to an Auto's helper, by a task or by nobody's task. */
-    give: (id: string, helper: string, from?: string, more: object = {}) => (clock.advance(1000), add("channel", "handoff", { handoffId: id, key: id, from: from ? { task: from } : { name: "Lin" }, to: { helper, name: helper }, item: { kind: "text", ref: id }, said: "", state: "given", givenAt: at(), at: at(), ...more })),
+    give: (id: string, helper: string, from?: string, more: object = {}) => (clock.advance(1000), add("channel", "handoff", { handoffId: id, key: id, from: from ? { task: from } : { agent: "Slack #team", name: "Mo" }, to: { helper, name: helper }, item: { kind: "text", ref: id }, said: "", state: "given", givenAt: at(), at: at(), ...more })),
     take: (id: string, taskId: string, more: object = {}) => {
       const was = log.read({ kinds: ["handoff"], fromSeq: 0, limit: 9999 }).findLast((e) => (e.body as { handoffId: string }).handoffId === id)!.body as object;
       add("channel", "handoff", { ...was, state: "taken", taskId, at: at(), ...more });
@@ -280,6 +280,28 @@ describe("D1259: nothing of theirs is hidden", () => {
     from("h3", "lins", { messages: ["m2"] });
     expect(["asked", "mine", "lins"].map(x.of)).toEqual(["asked", "mine", "auto:reviews"]);
   });
+  test("handed to an Auto by name in the conversation with their partner: their own card, which says who took it", () => {
+    const x = home();
+    const from = (id: string, taskId: string, more: object) => (x.give(id, "rev", undefined, more), x.open(taskId, { forAuto: "rev" }), x.take(id, taskId));
+    from("h1", "told", { from: { name: "Ducter", messageId: "local-1" } }); // before D1252: no `asked`
+    from("h2", "outside", { from: { name: "Ducter", messageId: "local-2" }, outside: [{ kind: "page" }] });
+    from("h3", "agents", { from: { agent: "another agent", name: "another agent" } });
+    x.round("rt", "m1");
+    x.handed("m1", "rev", "rounds");
+    expect(["told", "outside", "agents", "rounds"].map(x.of)).toEqual(["told", "auto:reviews", "auto:reviews", "auto:morning"]);
+    expect(["told", "outside", "m1"].map(x.live.via)).toEqual(["reviews", undefined, undefined]);
+  });
+  test("a post nobody could name the author of is theirs once they went on in its thread; a colleague's never is", () => {
+    const x = home();
+    const post = (messageId: string, thread: string, whoId: string, owner?: true) => x.log.append({ stream: "channel", origin: "bridge" as never, kind: "bridge_msg", body: { messageId, direction: "in", binding: { conversation: thread, via: { kind: "slack" }, whoId, ...(owner ? { owner } : {}) } } as never });
+    const from = (id: string, taskId: string, m: string) => (x.give(id, "rev", undefined, { messages: [m] }), x.open(taskId, { forAuto: "rev" }), x.take(id, taskId));
+    post("m1", "T1", ""), post("m2", "T2", ""), post("m3", "T3", "U2");
+    from("h1", "mine", "m1"), from("h2", "nobodys", "m2"), from("h3", "lins", "m3");
+    post("m4", "T1", "U1"), post("m5", "T3", "U1");
+    expect(x.of("mine")).toBe("auto:reviews"); // whose account U1 is isn't known yet
+    post("m6", "T9", "U1", true);
+    expect(["mine", "nobodys", "lins"].map(x.of)).toEqual(["mine", "auto:reviews", "auto:reviews"]);
+  });
   test("a goal that starts at their words is a thing of its own, except the one its giver already carries", () => {
     const x = home();
     const goal = (goalId: string, root: object) => x.log.append({ stream: "channel", origin: "system", kind: "goal", body: { goalId, root } as never });
@@ -338,11 +360,11 @@ const WAITS = { attention: "blocked", residency: "parked", rounds: { nextAt: new
 const FAILED = { attention: "failed", residency: "parked" } as const;
 const PR = (failed: string[], more: object = {}) => [{ pr: "lin/shop#12", url: "", state: "open", at: "", standing: { at: "", checks: { total: 3, passed: 3 - failed.length, failed, pending: [] } }, ...more }] as unknown as TaskCard["prs"];
 
-function stand(cards: C[], links: Record<string, string> = {}, o: Partial<ThingLinks> & { keeps?: object[]; asks?: object[]; away?: Record<string, object>; left?: string[] } = {}) {
+function stand(cards: C[], links: Record<string, string> = {}, o: Partial<ThingLinks> & { keeps?: object[]; asks?: object[]; away?: Record<string, object>; left?: string[]; theirs?: string[]; said?: Record<string, { what: string; person?: true }>; sentences?: string[][] } = {}, waits: Record<string, object> = {}) {
   const full = cards.map(card);
   const truth = onHandTruth({ now: NOW, day: DAY, tasks: full, ...(o.keeps ? { keeps: o.keeps as never } : {}), ...(o.asks ? { asks: o.asks as never } : {}) });
-  const l = { of: (id: string) => links[id] ?? id, mainOf: (id: string) => (id.startsWith("auto:") ? undefined : id), openedAt: (id: string) => full.find((c) => c.taskId === id)?.openedAt, auto: (id: string) => (id.startsWith("k") ? { title: `Auto ${id}` } : undefined), followed: () => undefined, apart: () => false, ...o };
-  return thingsOf({ links: l, tasks: full.map((c) => ({ ...c, truth: truthOf({ now: NOW, card: c }) })), truth, day: DAY, card: (id) => o.away?.[id] as never, aside: (id) => !!o.left?.includes(id) });
+  const l = { of: (id: string) => links[id] ?? id, mainOf: (id: string) => (id.startsWith("auto:") ? undefined : id), openedAt: (id: string) => full.find((c) => c.taskId === id)?.openedAt, auto: (id: string) => (id.startsWith("k") ? { title: `Auto ${id}` } : undefined), followed: () => undefined, apart: () => false, via: () => undefined, ...o };
+  return thingsOf({ links: l, tasks: full.map((c) => ({ ...c, truth: truthOf({ now: NOW, card: c, ...(waits[c.taskId] ? { waiter: waits[c.taskId] as never } : {}) }) })), truth, day: DAY, card: (id) => o.away?.[id] as never, aside: (id) => !!o.left?.includes(id), theirs: (id) => !!o.theirs?.includes(id), say: (w) => o.said?.[w], asks: () => o.sentences });
 }
 const only = (t: { list: ThingView[] }) => (expect(t.list).toHaveLength(1), t.list[0]!);
 const UNDER = { r: "site", t: "site", a: "site" };
@@ -376,6 +398,8 @@ describe("D1259: how a thing stands", () => {
   test("a thing never wears a name that is another work's", () => {
     const names = stand([{ taskId: "x", title: "Compare it with the old page", name: "First page", role: { as: "review", of: "y", read: true } }, { taskId: "z", title: "Long title", name: "Short" }]).list.map((v) => v.name).sort();
     expect(names).toEqual(["Compare it with the old page", "Short"]);
+    // A review of nobody's work here has a name of its own.
+    expect(only(stand([{ taskId: "x", title: "Review the plumber's quote and say what is missing", name: "Plumber's quote", role: { as: "review", read: true } }])).name).toBe("Plumber's quote");
   });
 
   test("failed: the work's own, or the last try of a check; never one that was tried again", () => {
@@ -401,6 +425,45 @@ describe("D1259: how a thing stands", () => {
     expect(only(stand([{ ...quiet, ...rest }])).wait).toBeUndefined();
     // At work somewhere: it isn't waiting, and says no wait.
     expect(only(stand([reads, { taskId: "site" }], UNDER)).wait).toBeUndefined();
+  });
+
+  test("a wait's long words are said short, or as a wait that has words; its pull request and check stand apart", () => {
+    const at = new Date(NOW + 60_000).toISOString();
+    const long = "lin/shop#12's required check site/preview has ended on the newest commit";
+    const rest = { attention: "blocked", residency: "parked" } as const;
+    const prs = [{ pr: "lin/shop#12", url: "", state: "open", at: "", standing: { at: "", checks: { total: 3, passed: 2, failed: [], pending: ["site/preview"] } } }] as unknown as TaskCard["prs"];
+    const say = (reason: string, o: object = {}, c: object = {}) => only(stand([{ taskId: "site", ...rest, prs, ...c }], {}, o, { site: { reason, at } })).wait;
+    expect(say(long)).toEqual({ long: true, pr: "lin/shop#12", check: "site/preview", at });
+    expect(say(long, { said: { [long]: { what: "the checks to finish" } } })).toEqual({ what: "the checks to finish", pr: "lin/shop#12", check: "site/preview", at });
+    expect(say("等待供应商回信。", {}, { prs: undefined })).toEqual({ what: "供应商回信", at });
+    // The next look at a check is no time it goes on.
+    expect(only(stand([{ taskId: "site", ...rest }], {}, {}, { site: { reason: "their reply", nextLookAt: at } })).wait).toEqual({ what: "their reply" });
+    expect(say("waiting for their reply", {}, { prs: undefined })).toEqual({ what: "their reply", at });
+    // What its last report waits for stands in, when that is short; never the report's sentence.
+    expect(say(long, {}, { gist: { text: "", waits: "Lin's answer" } })?.what).toBe("Lin's answer");
+    expect(say(long, {}, { gist: { text: "", waits: "a long sentence of a report that nobody can read at a glance" } })?.what).toBeUndefined();
+  });
+
+  test("a wait for the person is a question, never a wait; left aside, it says so", () => {
+    const got = stand([{ taskId: "site", ...WAITS }, { taskId: "visa", ...WAITS }], {}, { theirs: ["site"] });
+    expect(got.list.find((v) => v.id === "site")).toMatchObject({ state: "needs_you", asks: [{ taskId: "site" }] });
+    expect(got.list.find((v) => v.id === "site")!.wait).toBeUndefined();
+    expect(got.counts).toMatchObject({ needs_you: 1, waiting: 1 });
+    expect(only(stand([{ taskId: "site", ...WAITS }], {}, { theirs: ["site"], left: ["site"] }))).toMatchObject({ state: "waiting", wait: { aside: true } });
+  });
+
+  test("a long question stands in its own sentences, with what a yes is called", () => {
+    const question = "I built the page, tested it on two phones and wrote the notes for it with great care. Publish it to the shop's visitors now? It can't be undone. The notes are in the task.";
+    const ask = (o: object, d: object = {}) => only(stand([{ taskId: "site", ...ASKS, pendingDecisionId: "d1", pendingDecision: { question, goLabel: "Publish", ...d } as never }], {}, o)).asks![0]!;
+    expect(ask({ sentences: [["Publish it to the shop's visitors now?", "It can't be undone."]] })).toEqual({ taskId: "site", decisionId: "d1", short: "Publish it to the shop's visitors now? It can't be undone.", yes: "Publish" });
+    expect(ask({ sentences: [["Shall I publish it?"]] }).short).toBeUndefined(); // no words of its own
+    expect(ask({}, { goLabel: "Publish it to everybody who visits" })).toEqual({ taskId: "site", decisionId: "d1" });
+  });
+
+  test("a reminder of no task is no waiting card", () => {
+    const full = onHandTruth({ now: NOW, day: DAY, tasks: [], waiters: [{ waiterId: "w", reason: "tea", state: "armed" }] } as never);
+    expect(full.waiting).toHaveLength(1);
+    expect(thingsOf({ links: { of: (i) => i, mainOf: (i) => i, openedAt: () => "", auto: () => undefined, followed: () => undefined, apart: () => false, via: () => undefined }, tasks: [], truth: full, day: DAY, card: () => undefined }).counts.waiting).toBe(0);
   });
 
   test("left stopped by the person is neither open nor done, and a check they left holds nothing", () => {
@@ -474,6 +537,29 @@ describe("D1259: what the home sends", () => {
 });
 
 describe("D1259: over the socket", () => {
+  test("a thing whose task checks other work still gets a short name, once, with the old one kept", async () => {
+    const t = tempDir();
+    const clock = new FakeClock(T0);
+    let asked = 0;
+    const long = "Compare the shop's new page with the old one and say what went missing";
+    const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5, clock, things: { names: async () => (asked++, JSON.stringify({ rows: { r: "What went missing" } })), settleMs: 0 } });
+    stops.push(t.cleanup, () => core.stop());
+    const x = writes(core.log as SqliteLog, clock);
+    const work = (id: string) => core.log.append({ stream: `task:${id}`, origin: "system", kind: "task_state", body: { taskId: id, attention: "working", residency: "hot" } as never });
+    x.open("site", { title: "Redo the first page" }), work("site");
+    core.log.append({ stream: "task:site", origin: "partner", kind: "task_named", body: { taskId: "site", name: "First page", by: "ducter" } as never });
+    x.open("r", { title: long, checks: ["site", "review"] }), work("r");
+    x.read("r", false, "user"); // its own card, and its row wears the work's name
+    const card = () => core.tasks.onHand().things!.list.find((v) => v.id === "r")!;
+    expect(card().name).toBe(long);
+    clock.advance(11 * 60_000);
+    for (let i = 0; i < 20 && card().name === long; i++) await Bun.sleep(5);
+    expect(card()).toMatchObject({ name: "What went missing", was: [long] });
+    await Bun.sleep(20);
+    card();
+    await Bun.sleep(20);
+    expect(asked).toBe(1);
+  });
   test("put on its own and back; a look that ends when its device goes; who did it is the person", async () => {
     const t = tempDir();
     const clock = new FakeClock(T0);

@@ -1,11 +1,11 @@
 // D1259 (design/tasks-page.md §6): a name they have seen stays. Only one that says nothing is replaced: a bare number, a
-// repository, or the same as another open thing's (the newer of the two). Once, and never again; with nothing
+// repository, the same as another open thing's (the newer of the two), or a whole instruction no row has room for. Once, and never again; with nothing
 // better to say it stays as it is, and is looked at again when the work has said more. The new one comes from the
 // person's own sentence, or from what the work changes where Ducter opened it. The old one is kept: Find answers to it.
 import type { ThingView } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { nameWidth } from "@ducter/protocol/src/names.ts";
-import { cleanName, sameName, TASK_NAME_ASK } from "@ducter/protocol/src/task-name.ts";
+import { cleanName, sameName, TASK_NAME_ASK, TASK_NAME_MAX } from "@ducter/protocol/src/task-name.ts";
 import type { NameAsk } from "./task-names.ts";
 
 export interface ThingWork {
@@ -61,13 +61,17 @@ export interface ThingNames {
 }
 
 const SETTLE_MS = 2_000;
+/** A task that came with no name gets one from its title by itself (task-names.ts): this long it is left to. */
+const OWN_NAME_MS = 10 * 60_000;
 export function createThingNames(o: {
   log: LogStore;
   /** What is known of a thing's own task; undefined: its name is the person's, or it was given one already. */
   work: (taskId: string) => (ThingWork & { name: string; project?: string }) | undefined;
   ask?: NameAsk;
   settleMs?: number;
+  now?: () => number;
 }): ThingNames {
+  const now = o.now ?? Date.now;
   let ask = o.ask;
   let list: readonly ThingView[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,13 +82,13 @@ export function createThingNames(o: {
 
   const due = () => {
     const seen: string[] = [];
-    const out: { view: ThingView; work: ThingWork }[] = [];
+    const out: { view: ThingView; work: ThingWork & { name: string } }[] = [];
     for (const t of [...list].sort((a, b) => a.askedAt.localeCompare(b.askedAt))) {
       const double = seen.some((n) => sameName(n, t.name));
       seen.push(t.name);
       if (t.auto || !t.main || t.state === "done") continue;
       const w = o.work(t.main);
-      if (!w || !(double || saysNothing(t.name, w.project))) continue;
+      if (!w || !(double || saysNothing(t.name, w.project) || (nameWidth(t.name) > TASK_NAME_MAX && now() - Date.parse(t.askedAt) >= OWN_NAME_MS))) continue;
       if (tried.get(t.main) !== JSON.stringify([w.title, w.said, w.does])) out.push({ view: t, work: w });
     }
     return out;
@@ -120,7 +124,7 @@ export function createThingNames(o: {
     for (const { view, work: w } of mine) {
       const name = got.get(w.id);
       // Named by them, or by another door, while this was asked: that stands.
-      if (name && o.work(w.id)?.name === view.name) o.log.append({ persona, stream: `task:${w.id}`, origin: "system", kind: "task_named", body: { taskId: w.id, name, by: "ducter", was: view.name } });
+      if (name && o.work(w.id)?.name === w.name) o.log.append({ persona, stream: `task:${w.id}`, origin: "system", kind: "task_named", body: { taskId: w.id, name, by: "ducter", was: view.name } });
       if (!name) tried.set(w.id, JSON.stringify([w.title, w.said, w.does]));
       else tried.delete(w.id);
     }
