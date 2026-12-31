@@ -343,8 +343,8 @@ class Folder {
   turns: number[] = [];
   /** Lists a person deleted, by when each was made: so many days of good nights ago. */
   readonly pruned = new Map<string, number>();
-  /** Never the same twice, also for a folder made again under its old name. */
-  private static n = 0;
+  /** Never the same twice in one life, also for a folder made again under its old name. From nothing in each life: when a drive sends what hangs on it, and a seed has to be the same life whatever ran before it. */
+  static n = 0;
   /** What the drive's app has brought to the cloud, what is on its way, and all that ever was there. */
   sky: { how?: "mute" | "away"; full: boolean; until: number } = { full: false, until: 0 };
   /** A whole backup, and what opens it, was there. */
@@ -531,7 +531,7 @@ function must(ok: unknown, rule: number, what: string): asserts ok {
 }
 
 export class Life {
-  readonly root = realpathSync(mkdtempSync(join(tmpdir(), "ducter-life-")));
+  readonly root = ((Folder.n = 0), realpathSync(mkdtempSync(join(tmpdir(), "ducter-life-"))));
   private now = Date.parse("2026-01-05T03:00:00Z");
   /** The one whose job runs, or was last: its clock counts. */
   private off = 0;

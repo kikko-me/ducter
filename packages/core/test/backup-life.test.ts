@@ -291,6 +291,11 @@ const lost = (of: "log" | "f"): Step[] => [{ do: "say", n: 40 }, ...quiet(2), { 
 Object.assign(ONCE, {
   "a drive that brings the pieces weeks before the lists that name them, each with its old time": [{ do: "place", r: 0.1 }, ...months(12), { do: "restore", r: 0.05 }, { do: "lag", r: 0.3, days: 45, first: true }, ...months(50), { do: "restore", r: 0.9 }, ...quiet(3)],
   "the same as it comes, and the home goes to another computer meanwhile": [{ do: "place", r: 0.1 }, ...months(9), { do: "restore", r: 0.05 }, { do: "lag", r: 0.8, days: 40 }, ...months(15), { do: "move" }, { do: "lag", r: 0.6, days: 20, first: true }, ...months(25), { do: "restore", r: 0.8 }, ...quiet(2)],
+  "every entry's words can't be read in a drive's folder when something is forgotten: the only whole ones in the cloud stay until the new ones are there": [{ do: "drive" }, { do: "say", n: 40 }, ...quiet(8), { do: "shut", of: "f", r: 0, days: 8, every: true }, { do: "forget", r: 0.2 }, ...quiet(25)],
+  ...Object.fromEntries(([["a folder", []], ["a bucket", [{ do: "place", r: 0.9 }]], ["a drive", [{ do: "drive" }]]] as [string, Step[]][]).map(([name, first]) => [
+    `${name}: a home that had come back without its small lists, and the newest night's are gone too: what is offered and what comes back say the same`,
+    [...first, { do: "say", n: 5 }, ...quiet(1), { do: "hurt", what: "lose", of: "p", r: 0.53 }, { do: "restore", r: 0 }, { do: "say", n: 5 }, ...quiet(1), { do: "say", n: 5 }, ...quiet(1), { do: "hurt", what: "lose", of: "p", r: 0.988 }, { do: "look", r: 0.001 }] satisfies Step[],
+  ])),
   "a drive that takes weeks for each change": [{ do: "drive", slow: true }, { do: "place", r: 0.1 }, ...months(14), { do: "restore", r: 0.05 }, { do: "lag", r: 0.2, days: 30, first: true }, ...months(35)],
   "words of another's newer backup, which can't be seen yet, are changed for one that forgets": [{ do: "night", hours: 20 }, { do: "night", hours: 27 }, { do: "say", n: 5 }, { do: "night", hours: 21 }, { do: "restore", r: 0.46731993777211756, hides: 5, newest: true }, { do: "forget", r: 0.1724681663326919 }, { do: "night", hours: 23, busy: 21, look: 0.5625869568902999 }, ...quiet(8, 0.2)],
   "one of its own is gone for two days and there again, and goes when its time comes": [...quiet(1), { do: "hurt", what: "lose", of: "m", r: 0.46, days: 2 }, ...quiet(12)],
@@ -310,6 +315,9 @@ test("a stretch that becomes what it was before", async () => expect(await live(
 
 /** Ten entries missing in one stretch, a list that is taken away and comes back: each of them is asked for by the one Try again (the eleventh check). */
 test("every entry that is missing is called back", async () => expect(await live(lifeOf(1003, 60))).toBeUndefined(), 120_000);
+
+/** Two of the lives with a drive that found something: what is above, on the way they came to it. */
+for (const seed of [810008, 810009]) test(`a life with a drive, seed ${seed}`, async () => expect(await live(lifeOf(seed, 60, false, true))).toBeUndefined(), 120_000);
 
 const [from, many] = (process.env.DUCTER_LIVES ?? "").split("+").map(Number);
 const long = Boolean(from && many);

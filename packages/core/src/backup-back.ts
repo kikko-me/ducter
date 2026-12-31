@@ -264,7 +264,8 @@ async function fetchAll(o: EngineOpts & Pick<BringInput, "said" | "freeBytes" | 
       rmSync(tables, { force: true });
     }
   }
-  if (from && from !== b) out.older = [...out.older.filter((x) => x.path !== TABLES), { path: TABLES, at: from.at }];
+  // What its home had come back without already is missing, and said once.
+  if (from && from !== b && !out.left.some((x) => x.path === TABLES)) out.older = [...out.older.filter((x) => x.path !== TABLES), { path: TABLES, at: from.at }];
   // None at all: nothing later could put them into a Log that is lived in.
   if (!from && b.tables.pieces.length) (out.older = out.older.filter((x) => x.path !== TABLES)), out.left.some((x) => x.path === TABLES) || out.left.push({ path: TABLES });
   const make = () => makeLog(to.log, from && { path: tables, upto: sharedTo(from, b) }, b, shelf, had, () => logRows(shelf.store, shelf.key, b, shelf.lists, out.badLog), have, () => o.said?.(b.bytes, b.bytes, true));
