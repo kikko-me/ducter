@@ -1,28 +1,87 @@
 diff --git a/dist/shared/executable/host-exit-guard.js b/dist/shared/executable/host-exit-guard.js
-index 7e035ae705d4ba0b09d282e9782d0cb5ea1727ae..33e5e70cbedb1fe7e41e37f73a2c473640e26343 100644
+index 7e035ae705d4ba0b09d282e9782d0cb5ea1727ae..0fdc54e1179e19570d2269487c5b83296d24a81f 100644
 --- a/dist/shared/executable/host-exit-guard.js
 +++ b/dist/shared/executable/host-exit-guard.js
-@@ -45,7 +45,12 @@ root_start=$(LC_ALL=C TZ=UTC ps -p "$root" -o ppid=,lstart= 2>/dev/null | awk -v
+@@ -45,12 +45,12 @@ root_start=$(LC_ALL=C TZ=UTC ps -p "$root" -o ppid=,lstart= 2>/dev/null | awk -v
  [ -n "$root_start" ] || exit 0
  host_group=$(LC_ALL=C ps -p "$host" -o pgid= 2>/dev/null | tr -d ' ')
  [ -n "$host_group" ] || exit 0
 -if IFS= read -r line && [ "$line" = release ]; then exit 0; fi
-+while IFS= read -r line; do
-+  case "$line" in
-+    release) exit 0 ;;
-+    closing) exec 3>&- ;; # the host ended the runtime's stdin: this duplicate must not keep it open
-+  esac
-+done
  table() { LC_ALL=C TZ=UTC ps -A -o pid=,ppid=,pgid=,lstart= 2>/dev/null; }
  # Table rows are "pid ppid pgid start...", recorded rows "S pid start...". Prints "K pid" for each process to
  # end and "G pgid" for each group to end: the root if it is still the same process, every recorded process
-@@ -105,6 +110,9 @@ export function guardHostExit(child, platform = process.platform) {
+ # whose start still matches, everything now below any of them, and the current group of each (never the
+-# host's, the guardian's own, or a group number 0 or 1), as OAR's own signalEntries does.
++# host's, the guardian's own, or a group number 0 or 1), as OAR's own signalEntries does. "T" says that one of
++# them is in the runtime's own group.
+ reach() {
+   awk -v r="$root" -v rs="$root_start" -v hg="$host_group" -v me="$$" -v with_groups="$1" '
+     $1 == "S" { p = $2; $1 = ""; $2 = ""; sub(/^ +/, ""); want[p] = $0; next }
+@@ -67,14 +67,26 @@ reach() {
+       }
+       for (p in live) {
+         print "K " p "\t" st[p]
++        if (pg[p] == r && r != hg && !told) { told = 1; print "T" }
+         if (with_groups && pg[p] > 1 && pg[p] != hg && pg[p] != me && !(pg[p] in group)) { group[pg[p]] = 1; print "G " pg[p] }
+       }
+     }'
+ }
+-before=$(table)
+-seen=$(printf '%s\n' "$before" | reach "" | awk '$1 == "K" { sub(/^K /, "S "); sub(/\t/, " "); print }')
++rows() { awk '$1 == "K" { sub(/^K /, "S "); sub(/\t/, " "); print }'; }
++closed=
++while IFS= read -r line; do
++  case "$line" in
++    release) exit 0 ;;
++    closing) # the host ended the runtime's stdin: record the tree, then stop keeping that stdin open
++      closed=$(table | reach "" | rows)
++      exec 3>&- ;;
++  esac
++done
++now=$({ [ -z "$closed" ] || printf '%s\n' "$closed"; table; } | reach "")
++seen=$(printf '%s\n' "$now" | rows)
+ [ -n "$seen" ] || exit 0
+-kill -TERM -"$root" 2>/dev/null
++# The group's number is the runtime's only while a process known to be of its tree is in it.
++if printf '%s\n' "$now" | grep -q '^T$'; then kill -TERM -"$root" 2>/dev/null; fi
+ waited=0
+ while [ "$waited" -lt "$grace_ms" ] && kill -0 "$root" 2>/dev/null; do sleep 0.1; waited=$((waited + 100)); done
+ { printf '%s\n' "$seen"; table; } | reach 1 | while read -r kind id rest; do
+@@ -105,6 +117,10 @@ export function guardHostExit(child, platform = process.platform) {
      const toGuardian = guardian.stdin;
      toGuardian?.on("error", () => { });
      toGuardian?.unref?.();
 +    // Node's end() shuts the socket pair down, so the runtime reads EOF whoever holds a duplicate. Bun's only closes
-+    // the host's descriptor: the runtime then never reads EOF and is killed after the whole grace period.
++    // the host's descriptor: the runtime then never reads EOF and is killed after the whole grace period. The guardian
++    // records the tree before it lets go, for a host that dies between the runtime's exit and its own cleanup.
 +    child.stdin.once("finish", () => { toGuardian?.write("closing\n"); });
      let released = false;
      return () => {
          if (released) {
+diff --git a/dist/shared/executable/process.js b/dist/shared/executable/process.js
+index 4b35951bd81b4afb3f9c87836a30801544233225..0c4e3889fb494e011fb6a89016c97860e6c77f5e 100644
+--- a/dist/shared/executable/process.js
++++ b/dist/shared/executable/process.js
+@@ -32,10 +32,6 @@ export function spawnLineProcess(command, args, options = {}) {
+     trackOwnedProcess(child);
+     // Ends the child's tree if the host dies without any cleanup running (host-exit-guard.ts).
+     const releaseGuard = guardHostExit(child);
+-    // Only the exit releases it: an error on a child that runs (a stream error) leaves it guarded.
+-    if (releaseGuard !== undefined) {
+-        child.once("exit", releaseGuard);
+-    }
+     const { stdin, stdout } = child;
+     const stderr = new StderrTail();
+     const inheritStderr = options.inheritStderr ?? process.env.OAR_CHILD_STDERR === "inherit";
+@@ -63,6 +59,11 @@ export function spawnLineProcess(command, args, options = {}) {
+     let preparationAfterCleanup = undefined;
+     let heldPipes = undefined;
+     const shutdown = processShutdown(child, options);
++    // Only the exit releases it, once what the runtime left is cleaned up: an error on a child that runs (a stream
++    // error) leaves it guarded.
++    if (releaseGuard !== undefined) {
++        child.once("exit", () => { void (async () => { await shutdown.finished; releaseGuard(); })(); });
++    }
+     const cleanupDiagnostics = () => withHeldPipes(shutdown.diagnostics(), heldPipes);
+     const reason = () => cleanupFailureReason(cleanupDiagnostics());
+     const { promise: spawned, resolve: spawnOk, reject: spawnFailed } = Promise.withResolvers();

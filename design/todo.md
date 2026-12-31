@@ -5945,5 +5945,5 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 ## A new session of the partner's, after D1281
 
 - [ ] **Drop `patches/@botiverse%2Foar@…patch`** when Ducter takes an OAR with oarstack/oar#1882 in it. Until then each OAR update has to
-  carry it: `agent-leaves-d1281.test.ts` fails without. Trigger: the next OAR update.
+  carry it: `scripts/check-patches.ts` says when it is gone, and `agent-leaves-d1281.test.ts` fails without. Trigger: the next OAR update.
 - [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.

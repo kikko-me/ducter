@@ -2894,19 +2894,20 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   /** D1281: how each session's way into Ducter is closed, and the old ones still on their way out, by session. */
   const doors = new WeakMap<HarnessSession, () => void>();
-  const leaving = new Set<{ id: string; gone: Promise<void> }>();
+  const leaving = new Set<{ id: string; harness?: string; gone: Promise<void> }>();
   /**
    * D1281: the live session is let go, and nobody waits for its process. From here it can do nothing: its calls are
    * refused, and nothing it says is read.
    */
   function partWithSession(): void {
     const s = session;
+    const harness = liveHarness;
     session = null;
     liveHarness = undefined;
     iter = null;
     if (!s) return;
     doors.get(s)?.();
-    const one = { id: s.id || lastSessionId || "", gone: Promise.resolve() };
+    const one = { id: s.id || lastSessionId || "", ...(harness ? { harness } : {}), gone: Promise.resolve() };
     leaving.add(one);
     one.gone = s.close().catch(() => {}).then(() => void leaving.delete(one));
   }
@@ -2915,7 +2916,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     partWithSession();
     await Promise.all([...leaving].map((o) => o.gone));
   }
+  /** The agent `h` is about to be updated in place: none of its processes that were let go is left after this (D1281). */
   async function dropIdleHarness(h: string): Promise<void> {
+    const left = () => Promise.all([...leaving].filter((o) => o.harness === h).map((o) => o.gone)).then(() => {});
     if (warming) {
       const w = warming;
       await w.catch(() => {});
@@ -2923,15 +2926,16 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
     if (running) {
       if (liveHarness === h || partnerRun().harness === h) staleHarnesses.add(h);
-      return;
+      return left();
     }
     staleHarnesses.delete(h);
     if (session && liveHarness === h) {
       const wasUnseeded = unseeded;
       unseeded = false;
       if (wasUnseeded) lastSessionId = undefined;
-      await dropSession();
+      partWithSession();
     }
+    await left();
   }
   /** Drop the live session and start a fresh one from the projection, logged before it applies. */
   /** The agent and model the live session runs on, as the sizes are kept by. */

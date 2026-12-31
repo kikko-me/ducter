@@ -28,7 +28,7 @@ import type { HarnessEvent, HarnessPort, HarnessSession, ListedModel, NativeEntr
 import type { Runtime, Session, SessionOptions, McpServer } from "@botiverse/oar/browser";
 import { Normalizer } from "./normalize.ts";
 import { nativeUsage } from "./native-usage.ts";
-import { bridgeCommand, writeBridgeTarget } from "./mcp-bridge.ts";
+import { bridgeCommand, bridgeFilesOf, bridgeUses, writeBridgeTarget } from "./mcp-bridge.ts";
 import { nmemOf, readContext, realExec, saveThread, theirMemPlugin, threadSaver, type MemStepsExec } from "./mem-steps.ts";
 import { childEnvOverlay, withLogin } from "./child-env.ts";
 import { currentLoginEnv } from "./login-env.ts";
@@ -1224,6 +1224,7 @@ function oarPort(opts: OarPortOptions): HarnessPort {
   const load = opts.loadRuntime ?? ((h, v) => defaultLoader(h, v, opts.community, { dataDir, ...(opts.compiled === undefined ? {} : { compiled: opts.compiled }), ...(opts.execPath ? { execPath: opts.execPath } : {}) }));
   // D352: each listed model's window as the last listing gave it ("<harness> <model>").
   const liveWindows = new Map<string, number>();
+  const bridges = bridgeUses(); // D1281: a session's token file goes when the last session that uses it is closed
   return {
     nativeSessions: true,
     async start(spec) {
@@ -1249,52 +1250,60 @@ function oarPort(opts: OarPortOptions): HarnessPort {
       if (!inst || inst.kind !== "available") throw new Error(`harness ${spec.harness} is not installed`);
       const liveWindow = spec.model ? liveWindows.get(`${spec.harness} ${spec.model}`) : undefined;
       const a = adaptSpec(spec, { env: opts.env, dataDir, refused: (rt as { refusedSessionOptions?: Record<string, string> }).refusedSessionOptions, ...(liveWindow ? { liveWindow } : {}) });
-      // D600: a runtime that refuses SessionOptions.env cannot run under D102: Cursor's in-process
-      // SDK would inherit Ducter's whole environment instead. Refuse before the open, with its own
-      // words, rather than let OAR say "UnsupportedOptionError: env" (private research, 2026-11-26 §4.1).
-      if ((rt as { refusedSessionOptions?: Record<string, string> }).refusedSessionOptions?.env && a.options.env && Object.keys(a.options.env).length) {
-        throw new Error(`${harnessName(spec.harness)} can't run here: its runtime refuses the environment Ducter must pass, and inheriting Ducter's own would break its key rules private research, 2026-11-26`);
+      const letGoOfBridges = bridges.use(bridgeFilesOf(dataDir, a.options.mcpServers));
+      try {
+        // D600: a runtime that refuses SessionOptions.env cannot run under D102: Cursor's in-process
+        // SDK would inherit Ducter's whole environment instead. Refuse before the open, with its own
+        // words, rather than let OAR say "UnsupportedOptionError: env" (private research, 2026-11-26 §4.1).
+        if ((rt as { refusedSessionOptions?: Record<string, string> }).refusedSessionOptions?.env && a.options.env && Object.keys(a.options.env).length) {
+          throw new Error(`${harnessName(spec.harness)} can't run here: its runtime refuses the environment Ducter must pass, and inheriting Ducter's own would break its key rules private research, 2026-11-26`);
+        }
+        step("prepare");
+        // D333: a clean Codex session has no server of the person's that Codex itself still lists.
+        let launchArgs = a.options.launchArgs;
+        if (spec.harness === "codex" && a.clean && launchArgs) {
+          const command = (inst as { command?: unknown }).command;
+          const off = typeof command === "string" ? await codexLeftoverServers(command, [...launchArgs], a.options.env ?? {}, spec.mcp.map((m) => m.name), opts.codexMcpList) : [];
+          if (off.length) launchArgs = [...launchArgs, ...codexServersOff(off)];
+          step("their servers");
+        }
+        // D417: Mem's two steps around an agent that can't load Mem's plugin for one session; the
+        // bundle is read while the session opens, so a slow Mem delays it at most CONTEXT_MS.
+        const mem = memStepsFor(spec, a.options.env ?? {}, opts.memSteps);
+        // The open: the agent's process up, then its own start (Codex: initialize, thread/start or
+        // thread/resume, its MCP servers, the effort readback), all inside the runtime's session().
+        const opened = performance.now();
+        const [session, bundle] = await Promise.all([
+          rt.session(inst, { ...a.options, ...(launchArgs ? { launchArgs } : {}), retainedBytes: opts.retainedBytes ?? 8 * 1024 * 1024 }).then((s) => (steps.push({ step: spec.resumeSessionId ? "open (resume)" : "open", ms: Math.round(performance.now() - opened) }), s)),
+          mem && !spec.resumeSessionId ? readContext(mem.exec, mem.nmem, mem.fact.contextApp, mem.env).then((b) => (steps.push({ step: "Mem context", ms: Math.round(performance.now() - opened) }), b)) : Promise.resolve(undefined),
+        ]);
+        const saver = mem ? threadSaver(() => saveThread(mem.exec, mem.nmem, mem.fact.threadFrom, session.id, spec.cwd, mem.env), opts.memSteps) : undefined;
+        const wrapped = wrapSession(session, spec.resumeSessionId ? undefined : a.preamble, spec.harness, { ...(bundle ? { lead: bundle } : {}), ...(saver ? { turnEnded: () => saver.turnEnded() } : {}), servers: spec.mcp.map((m) => m.name), ...(spec.readOnly ? { beats: true } : {}) });
+        wrapped.openSteps = steps;
+        if (typeof session.configure === "function") {
+          let now = spec;
+          wrapped.tune = async (to) => {
+            const next: SessionSpec = { ...now, model: to.model, effort: to.effort };
+            const window = next.model ? liveWindows.get(`${next.harness} ${next.model}`) : undefined;
+            const adapt = (sp: SessionSpec, live?: number) => adaptSpec(sp, { env: opts.env, dataDir, refused: (rt as { refusedSessionOptions?: Record<string, string> }).refusedSessionOptions, ...(live ? { liveWindow: live } : {}) }).options;
+            const was = adapt(now, liveWindow);
+            const will = adapt(next, window);
+            const change = tuneOf(was, will);
+            if (!change) throw new Error("more than the model and the effort would change");
+            if (Object.keys(change).length) {
+              const r = await session.configure!(change);
+              if (r.kind === "rejected") throw new Error(r.reason);
+            }
+            now = next;
+          };
+        }
+        const close = wrapped.close.bind(wrapped);
+        wrapped.close = () => close().finally(letGoOfBridges);
+        return wrapped;
+      } catch (err) {
+        letGoOfBridges();
+        throw err;
       }
-      step("prepare");
-      // D333: a clean Codex session has no server of the person's that Codex itself still lists.
-      let launchArgs = a.options.launchArgs;
-      if (spec.harness === "codex" && a.clean && launchArgs) {
-        const command = (inst as { command?: unknown }).command;
-        const off = typeof command === "string" ? await codexLeftoverServers(command, [...launchArgs], a.options.env ?? {}, spec.mcp.map((m) => m.name), opts.codexMcpList) : [];
-        if (off.length) launchArgs = [...launchArgs, ...codexServersOff(off)];
-        step("their servers");
-      }
-      // D417: Mem's two steps around an agent that can't load Mem's plugin for one session; the
-      // bundle is read while the session opens, so a slow Mem delays it at most CONTEXT_MS.
-      const mem = memStepsFor(spec, a.options.env ?? {}, opts.memSteps);
-      // The open: the agent's process up, then its own start (Codex: initialize, thread/start or
-      // thread/resume, its MCP servers, the effort readback), all inside the runtime's session().
-      const opened = performance.now();
-      const [session, bundle] = await Promise.all([
-        rt.session(inst, { ...a.options, ...(launchArgs ? { launchArgs } : {}), retainedBytes: opts.retainedBytes ?? 8 * 1024 * 1024 }).then((s) => (steps.push({ step: spec.resumeSessionId ? "open (resume)" : "open", ms: Math.round(performance.now() - opened) }), s)),
-        mem && !spec.resumeSessionId ? readContext(mem.exec, mem.nmem, mem.fact.contextApp, mem.env).then((b) => (steps.push({ step: "Mem context", ms: Math.round(performance.now() - opened) }), b)) : Promise.resolve(undefined),
-      ]);
-      const saver = mem ? threadSaver(() => saveThread(mem.exec, mem.nmem, mem.fact.threadFrom, session.id, spec.cwd, mem.env), opts.memSteps) : undefined;
-      const wrapped = wrapSession(session, spec.resumeSessionId ? undefined : a.preamble, spec.harness, { ...(bundle ? { lead: bundle } : {}), ...(saver ? { turnEnded: () => saver.turnEnded() } : {}), servers: spec.mcp.map((m) => m.name), ...(spec.readOnly ? { beats: true } : {}) });
-      wrapped.openSteps = steps;
-      if (typeof session.configure === "function") {
-        let now = spec;
-        wrapped.tune = async (to) => {
-          const next: SessionSpec = { ...now, model: to.model, effort: to.effort };
-          const window = next.model ? liveWindows.get(`${next.harness} ${next.model}`) : undefined;
-          const adapt = (sp: SessionSpec, live?: number) => adaptSpec(sp, { env: opts.env, dataDir, refused: (rt as { refusedSessionOptions?: Record<string, string> }).refusedSessionOptions, ...(live ? { liveWindow: live } : {}) }).options;
-          const was = adapt(now, liveWindow);
-          const will = adapt(next, window);
-          const change = tuneOf(was, will);
-          if (!change) throw new Error("more than the model and the effort would change");
-          if (Object.keys(change).length) {
-            const r = await session.configure!(change);
-            if (r.kind === "rejected") throw new Error(r.reason);
-          }
-          now = next;
-        };
-      }
-      return wrapped;
     },
 
     async available() {

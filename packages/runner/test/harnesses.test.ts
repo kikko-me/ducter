@@ -2,7 +2,7 @@
 // DeepSeek Harness against OAR's own declared contract on the scripted runtime, the stdio MCP
 // bridge, and the one tool-name form.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scriptedRuntime, type ScriptedTurn } from "@botiverse/oar/testing";
@@ -489,6 +489,26 @@ describe("DeepSeek Harness on OAR's scripted runtime", () => {
     await Bun.sleep(30);
     expect(seen.inputs.at(-1)).toBe("Carry on.");
     await r.close();
+  });
+
+  test("D1281: the file with a session's token goes with the last session that uses it, also when none opens", async () => {
+    const seen = { inputs: [] as string[] } as { options?: any; inputs: string[] };
+    const files = () => (existsSync(join(dir, "mcp-bridge")) ? readdirSync(join(dir, "mcp-bridge")).length : 0);
+    const port = createOarHarnessPort({ loadRuntime: async () => dshLike(seen), dataDir: dir });
+    const own = (n: number) => spec("deepseek-harness", { mcp: [{ ...ducterMcp, headers: { Authorization: `Bearer dtk.${n}.sig` } }] });
+    const one = await port.start(own(1));
+    const two = await port.start(own(2)); // the partner's next session, with a token of its own
+    const again = await port.start(own(2)); // a task's next session, with the same one
+    expect(files()).toBe(2);
+    await one.close();
+    expect(files()).toBe(1);
+    await two.close();
+    expect(existsSync(seen.options.mcpServers[0].args.at(-1))).toBe(true); // still used
+    await again.close();
+    expect(files()).toBe(0);
+    const refused = createOarHarnessPort({ loadRuntime: async () => new Proxy(dshLike(seen), { get: (t, k, r) => (k === "session" ? () => Promise.reject(new Error("no")) : Reflect.get(t, k, r)) }), dataDir: dir });
+    await expect(refused.start(own(3))).rejects.toThrow("no");
+    expect(files()).toBe(0);
   });
 
   test("the partner opens clean: no refused option sent, Ducter's tool reached over stdio", async () => {

@@ -74,3 +74,32 @@ test("the next message goes to the new session at once; what the old one still a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("an agent just switched away from is updated in place only once its old process is gone (D1281)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ducter-d1281-"));
+  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "server" } });
+  const fr = fakeRunner(async (_i, s) => (s.say("Noted."), s.end()));
+  const opts: { harness: "codex" | "claude-code" } & Record<string, unknown> = { harness: "codex", prewarm: false, bridge: null, spine: false, persistState: false, onError: () => {} };
+  const partner = createPartner(core, fr.runner, opts);
+  core.setRunner(fr.runner);
+  core.setPartner(partner);
+  const say = async (text: string) => (partner.onTrigger(core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } })), await partner.idle());
+  let gone = () => {};
+  try {
+    await say("first");
+    fr.sessions[0]!.close = () => new Promise<void>((r) => (gone = r));
+    opts.harness = "claude-code";
+    await say("second");
+    expect(fr.sessions.map((s) => s.spec.harness)).toEqual(["codex", "claude-code"]);
+    const other = partner.dropIdleHarness!("pi").then(() => "nothing to wait for");
+    const mine = partner.dropIdleHarness!("codex").then(() => "updated");
+    expect(await other).toBe("nothing to wait for");
+    expect(await Promise.race([mine, Bun.sleep(100).then(() => "waits")])).toBe("waits");
+    gone();
+    expect(await mine).toBe("updated");
+  } finally {
+    gone();
+    await core.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

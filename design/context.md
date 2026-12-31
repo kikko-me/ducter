@@ -108,8 +108,8 @@ The design:
   more, never past 140K (the most it was measured at) or 80% of the agent's window (the window it says it has, when smaller than ours). 55K is about fifteen turns at
   the 3.6K a turn takes on a busy home. A limit the person set is always the limit (`cutLimit`, `start-size.ts`).
 - **Re-cut.** Between turns, a warm session past its limit is dropped and a fresh one starts from
-  the projection. The fresh one doesn't wait for the old one's process, which can do nothing from
-  that moment: its calls are refused and its words not read (D1281). A restart that would resume a
+  the projection. The fresh one doesn't wait for the old one's process, which can start nothing new
+  from that moment: its calls are refused and its words not read; one already under way still finishes (D1281). A restart that would resume a
   session already past it starts fresh instead. With no digest (`DUCTER_DIGEST=off`, or a writer that is behind or failing), it
   re-cuts all the same. The spine's view gives the verbatim window and names the lines before
   it as not shown, with how to read them. With digests off, it gives the last 40 lines and the
