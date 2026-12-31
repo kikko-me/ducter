@@ -10,9 +10,9 @@ import { A, effortWord } from "./app.ts";
 import { Coin } from "./coin.tsx";
 import { Btn, Chev, Facts } from "./controls.tsx";
 import { harnessName, modelName, spoken } from "./format.ts";
-import { attention, canIntegrate, finished, noRemote, placeOf, title, type Task } from "./store.ts";
+import { attention, canDraft, canIntegrate, canMerge, finished, placeOf, title, type Task } from "./store.ts";
 import { prPhaseWords } from "./onhand-pr.tsx";
-import { MergeLines, MergePrBtn } from "./refusal.tsx";
+import { MergeLines, MergePrBtn, StuckBtn, stuckNow } from "./refusal.tsx";
 import { computerName, taskWhere } from "./where.ts";
 import { benchable, dataOf, openBenchAt } from "./workbench.tsx";
 import { failedChecks } from "@ducter/protocol/src/failing-checks.ts";
@@ -143,6 +143,7 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
   const pr = integrated?.act === "open_pr" ? integrated.ref : task.acted?.ok && task.acted.action === "open_pr" ? task.acted.ref : undefined;
   const merged = integrated?.act === "merge" || (task.acted?.ok && task.acted.action === "merge");
   const canAct = p.kind === "repo" && finished(task) && canIntegrate(task) && !merged && !task.acting && attention(task) !== "failed";
+  const stuck = canAct ? stuckNow(task) : undefined;
   // D508, D685 fix: the PR the head chip reads decides; a merged PR is not a draft, and never
   // offers the merge again.
   const livePr = task.card?.prs?.length ? prOf(task.card.prs) : undefined;
@@ -233,9 +234,9 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
               {prLink ? (
                 <Btn kind="secondary" size="sm" label={t(liveSaid?.draft ? "info.pr.draft" : "info.pr.open")} onClick={() => window.open(prLink, "_blank", "noopener")} />
               ) : (
-                !livePr && canAct && !noRemote(task) && <Btn kind="secondary" size="sm" label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />
+                !livePr && canAct && canDraft(task) && <Btn kind="secondary" size="sm" label={t("result.pr")} about={title(task)} onClick={() => A.taskAction(task.id, "open_pr")} />
               )}
-              {livePr ? <MergePrBtn task={task} size="sm" /> : canAct && <Btn kind="primary" size="sm" label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
+              {livePr ? <MergePrBtn task={task} size="sm" /> : stuck ? <StuckBtn task={task} r={stuck} size="sm" /> : canAct && canMerge(task) && <Btn kind="primary" size="sm" label={t("result.merge", base)} about={title(task)} onClick={() => A.taskAction(task.id, "merge")} />}
             </>
           )}
         </div>

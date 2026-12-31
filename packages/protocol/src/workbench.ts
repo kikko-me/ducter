@@ -22,6 +22,13 @@ export interface WbChange {
   adds?: number;
   dels?: number;
   binary?: boolean;
+  /** D1285: a tool wrote it. */
+  made?: import("./read-order.ts").Made;
+  /** Its change is one and the same as others': its place in the answer's `alike`. */
+  alike?: number;
+  test?: true;
+  /** Two sides changed the same lines and nobody has settled it yet: the marks are still in the file. */
+  clash?: true;
 }
 
 /** A web page the task runs: a port listening on the task's computer. */
@@ -84,7 +91,7 @@ export type WbAnswer =
       tooBig?: boolean;
     }
   | { op: "write"; path: string; version: string }
-  | { op: "changes"; kind: "repo" | "folder" | "none"; base?: string; files: WbChange[]; more: number }
+  | { op: "changes"; kind: "repo" | "folder" | "none"; base?: string; /** D1285: in the order to read them; an older computer sends them by path, without `alike`. */ files: WbChange[]; more: number; alike?: import("./read-order.ts").WbAlike[] }
   | { op: "diff"; path: string; patch: string; binary?: boolean; truncated?: boolean }
   | { op: "revert"; path: string; message: string }
   | { op: "ports"; ports: WbPort[] }

@@ -277,8 +277,28 @@ const LIST = { zh: { sep: "、", more: "{files} 等 {total} 个" }, en: { sep: "
 /** How many names of a list a sentence says. */
 const NAMES = 3;
 
+/** D1285: the same said before anyone tried: why the branch can't be merged as it stands. */
+const STANDS: Record<"zh" | "en", Record<"conflict" | "conflict_any" | "unmerged" | "git_busy" | "other_branch" | "detached", string>> = {
+  zh: {
+    conflict: "{branch} 和 {base} 改了同样的地方：{files}。解决了才能合。",
+    conflict_any: "{branch} 和 {base} 改了同样的地方。解决了才能合。",
+    unmerged: "{files} 里的冲突还没解决，现在还合不了。",
+    git_busy: "它的工作副本里有一次合并或变基做到一半，现在还合不了。",
+    other_branch: "它的工作副本现在在 {on} 上，不在 {branch} 上，现在还合不了。",
+    detached: "它的工作副本停在单独一个提交上，不在 {branch} 上，现在还合不了。",
+  },
+  en: {
+    conflict: "{branch} and {base} changed the same lines: {files}. That has to be resolved before it can merge.",
+    conflict_any: "{branch} and {base} changed the same lines. That has to be resolved before it can merge.",
+    unmerged: "Conflicts aren't resolved yet, so it can't merge: {files}.",
+    git_busy: "A merge or rebase is halfway there in its working copy, so it can't merge yet.",
+    other_branch: "Its working copy is on {on}, not {branch}, so it can't merge yet.",
+    detached: "Its working copy is on a commit by itself, not on {branch}, so it can't merge yet.",
+  },
+};
+
 /** Every table, for the Mac's fixture. */
-export const REFUSAL_WORDS = { say: SAY, way: WAY, ask: ASK, list: LIST };
+export const REFUSAL_WORDS = { say: SAY, way: WAY, ask: ASK, stands: STANDS, list: LIST };
 
 function said(table: string, facts: Refusal["facts"], lang: LangTag): string {
   const l = words(LIST, lang);
@@ -296,6 +316,12 @@ function said(table: string, facts: Refusal["facts"], lang: LangTag): string {
 /** The refusal in the person's language; undefined for a code this side doesn't know (say `message` then). */
 export function refusalSaid(r: Refusal, lang: LangTag): string | undefined {
   const t = words(SAY, lang)[r.code as RefusalCode];
+  return t === undefined ? undefined : said(t, r.facts, lang);
+}
+
+/** What keeps the branch from merging, nobody having tried; undefined for a code this side doesn't know. */
+export function stuckSaid(r: Refusal, lang: LangTag): string | undefined {
+  const t = words(STANDS, lang)[r.code as keyof typeof STANDS.en];
   return t === undefined ? undefined : said(t, r.facts, lang);
 }
 

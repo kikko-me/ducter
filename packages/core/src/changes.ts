@@ -22,9 +22,9 @@ export interface Changes {
 }
 
 const stat = (b: BranchChanges | undefined, at: string): DiffStat | undefined =>
-  b && b.files != null && b.adds != null && b.dels != null ? { files: b.files, adds: b.adds, dels: b.dels, at } : undefined;
+  b && b.files != null && b.adds != null && b.dels != null ? { files: b.files, adds: b.adds, dels: b.dels, at, ...(b.stuck ? { stuck: b.stuck } : {}) } : undefined;
 
-const same = (a: DiffStat | undefined, b: DiffStat | undefined) => !!a && !!b && a.files === b.files && a.adds === b.adds && a.dels === b.dels;
+const same = (a: DiffStat | undefined, b: DiffStat | undefined) => !!a && !!b && a.files === b.files && a.adds === b.adds && a.dels === b.dels && JSON.stringify(a.stuck) === JSON.stringify(b.stuck);
 
 const sameFolder = (a: FolderSummary | undefined, b: FolderSummary | undefined) =>
   !!a && !!b && (["added", "changed", "removed", "moved", "renamed", "folders", "undo", "undoUntil"] as const).every((k) => a[k] === b[k]);
@@ -38,9 +38,12 @@ export function createChanges(o: {
   clock?: Clock;
   /** A burst of events (a turn ending with a report) counts once. Default 1.5 s. */
   debounceMs?: number;
+  /** D1285: how often a branch that can't merge is looked at again: the base moves, or someone settles it by hand. Default 2 min. */
+  stuckMs?: number;
 }): Changes {
   const clock = o.clock ?? realClock;
   const debounceMs = o.debounceMs ?? 1500;
+  const stuckMs = o.stuckMs ?? 120_000;
   const cache = new Map<string, DiffStat>();
   const folders = new Map<string, FolderSummary>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -74,6 +77,7 @@ export function createChanges(o: {
     keepFolder(taskId, summary);
   };
 
+  let stopped = false;
   const refresh = (taskId: string): Promise<DiffStat | undefined> => {
     const running = inflight.get(taskId);
     if (running) return running;
@@ -96,20 +100,24 @@ export function createChanges(o: {
         return cache.get(taskId);
       })
       .catch(() => cache.get(taskId))
-      .finally(() => inflight.delete(taskId));
+      .finally(() => {
+        inflight.delete(taskId);
+        if (!stopped && cache.get(taskId)?.stuck && !timers.has(taskId)) soon(taskId, stuckMs);
+      });
     inflight.set(taskId, p);
     return p;
   };
 
-  const soon = (taskId: string) => {
+  const soon = (taskId: string, ms = debounceMs) => {
     clearTimeout(timers.get(taskId));
     timers.set(
       taskId,
       setTimeout(() => {
         timers.delete(taskId);
         void refresh(taskId);
-      }, debounceMs),
+      }, ms),
     );
+    timers.get(taskId)?.unref?.();
   };
 
   const off = o.log.subscribe((e: LogEvent) => {
@@ -151,6 +159,7 @@ export function createChanges(o: {
     get: (taskId) => cache.get(taskId),
     folder: (taskId) => folders.get(taskId),
     stop() {
+      stopped = true;
       off();
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();

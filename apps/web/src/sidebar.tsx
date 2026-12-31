@@ -1044,11 +1044,12 @@ export function Sidebar() {
         </div>
       </div>
       <div class="sb-list" ref={list}>
-        <div class="sb-in">
+        <div class="sb-in" onScroll={(e) => void list.current?.classList.toggle("under", e.currentTarget.scrollTop > 4)}>
           {nothing ? <p class="sb-empty">{t("sidebar.empty", A.S.personaName)}</p> : <SidebarParts parts={parts} raised={raised} />}
           {/* D455: a folder on any computer of the home, at the end of the parts. */}
           {A.ntBrowsable().length > 0 && <Btn kind="text" size="sm" class="sb-add-folder" label={`＋ ${t("onhand.addfolder")}`} about={t("addfolder.about")} onClick={() => A.openAddFolder()} />}
         </div>
+        <span class="sb-fade top" aria-hidden="true" />
         <span class="sb-fade" aria-hidden="true" />
       </div>
       <div class="sb-foot">

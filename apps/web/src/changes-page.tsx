@@ -1,0 +1,369 @@
+// D1285: 改动 / Changes as one scroll: every file's change under its name, in the order worth reading (the home's
+// rule, protocol read-order.ts), with what says nothing new closed at the end and saying why. A file's lines are
+// asked for as it comes near and given back once it is far, so 60 files cost what a screenful does.
+import { patchLines, type PatchLine } from "@ducter/protocol";
+import type { Made, WbAlike } from "@ducter/protocol/src/read-order.ts";
+import type { WbAnswer, WbChange } from "@ducter/protocol/src/workbench.ts";
+import type { ComponentChildren } from "preact";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { A } from "./app.ts";
+import { benchTalk } from "./bench-talk.ts";
+import { copyAndSay } from "./conv-copy.ts";
+import { Btn, Chev, MoreButton, SectionHead } from "./controls.tsx";
+import { escHtml, hlLines } from "./hl.ts";
+import { CodeRows } from "./line-quotes.tsx";
+import { Menu, MenuItem } from "./menu.tsx";
+import { usePhone } from "./wide.ts";
+import { Ways } from "./refusal.tsx";
+import { attention, placeOf, type Task } from "./store.ts";
+import { ask } from "./workbench-ask.ts";
+import { Counts, dataOf, FileMark, loadDiff, openInFiles, revert, split } from "./workbench.tsx";
+import { markHtml, rowMarks } from "./word-marks.ts";
+
+const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
+const PICTURE = /\.(?:png|jpe?g|gif|webp|avif|ico|bmp)$/i;
+
+/** What the person asked for, their own first words and their latest: the change is read against them. */
+export function askedOf(task: Task): { first: string; last?: string } | undefined {
+  const own = (benchTalk.blocks?.(task) ?? []).flatMap((b) => ((b.k === "you" && !b.about && !b.agreed) || (b.k === "brief" && b.by === "you") || (b.k === "partner" && b.yours) ? [b.text.trim()] : [])).filter(Boolean);
+  if (!own.length) return undefined;
+  return { first: own[0]!, ...(own.length > 1 ? { last: own.at(-1)! } : {}) };
+}
+
+function Asked({ task }: { task: Task }) {
+  const [open, setOpen] = useState(false);
+  const a = askedOf(task);
+  if (!a) return null;
+  return (
+    <button type="button" class={`wb-asked${open ? " open" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <span dir="auto">
+        <b>{t("changes.asked")}</b>
+        {a.first}
+      </span>
+      {a.last && (
+        <span dir="auto">
+          <b>{t("changes.asked.later")}</b>
+          {a.last}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** Every file by name: the way to one of them. */
+function FileList({ files, go }: { files: WbChange[]; go: (f: WbChange) => void }) {
+  return (
+    <ul class="wb-list wb-jump">
+      {files.map((f) => {
+        const [dir, name] = split(f.path);
+        return (
+          <li key={f.path}>
+            <button class={`wb-row st-${f.status}`} onClick={() => go(f)}>
+              <FileMark status={f.status} />
+              <span class="wb-path">
+                <span class="nm">{name}</span>
+                {dir && <span class="dir">{dir.replace(/\/$/, "")}</span>}
+              </span>
+              <Counts c={f} />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const sumOf = (fs: readonly WbChange[]) => ({ adds: fs.reduce((s, f) => s + (f.adds ?? 0), 0), dels: fs.reduce((s, f) => s + (f.dels ?? 0), 0) });
+
+/** The rows' code in colour, each side read as its own text, and the words that changed marked. */
+function coloured(rows: PatchLine[], path: string): string[] {
+  const olds = hlLines(rows.filter((l) => l.k !== "add" && l.k !== "hunk").map((l) => l.text).join("\n"), path);
+  const news = hlLines(rows.filter((l) => l.k !== "del" && l.k !== "hunk").map((l) => l.text).join("\n"), path);
+  const marks = rowMarks(rows);
+  let i = 0, j = 0;
+  return rows.map((l, n) => (l.k === "hunk" ? escHtml(l.text) : markHtml(l.k === "del" ? olds[i++]! : l.k === "add" ? news[j++]! : (i++, news[j++]!), marks.get(n) ?? [])));
+}
+
+function DiffBody({ task, f }: { task: Task; f: WbChange }) {
+  const d = dataOf(task.id);
+  const diff = d.diffs.get(f.path);
+  const rows = useMemo(() => (diff && "patch" in diff ? patchLines(diff.patch) : []), [diff]);
+  const html = useMemo(() => coloured(rows, f.path), [rows, f.path]);
+  const picture = PICTURE.test(f.path) && f.status !== "deleted";
+  if (picture && (f.binary || (diff && "binary" in diff && diff.binary))) return <Picture task={task} path={f.path} stamp={d.seq} />;
+  if (f.binary) return <p class="bench-note quiet fc-say">{t("wb.diff.binary")}</p>;
+  if (!diff) return <p class="bench-note quiet fc-say">{t("task.loading")}</p>;
+  if ("err" in diff) return <p class="bench-note fc-say">{diff.err}</p>;
+  if (diff.binary) return <p class="bench-note quiet fc-say">{t("wb.diff.binary")}</p>;
+  if (!rows.length) return <p class="bench-note quiet fc-say">{t(moved(f) ? "changes.moved.same" : f.status === "renamed" ? "changes.renamed.same" : f.status === "added" ? "changes.empty" : "wb.diff.same")}</p>;
+  return (
+    <>
+      <CodeRows key={f.path} task={task} path={f.path} rows={rows} html={html} among />
+      {diff.truncated && <p class="bench-note quiet fc-say">{t("wb.diff.cut")}</p>}
+    </>
+  );
+}
+
+function Picture({ task, path, stamp }: { task: Task; path: string; stamp: number }) {
+  const [a, setA] = useState<Extract<WbAnswer, { op: "read" }> | "none" | undefined>();
+  useEffect(() => {
+    let on = true;
+    void ask(task.id, { op: "read", path }).then((r) => on && setA(r as Extract<WbAnswer, { op: "read" }>), () => on && setA("none"));
+    return () => void (on = false);
+  }, [task.id, path, stamp]);
+  if (!a) return <p class="bench-note quiet fc-say">{t("task.loading")}</p>;
+  if (a === "none" || !a.image) return <p class="bench-note quiet fc-say">{t("wb.file.binary")}</p>;
+  return (
+    <div class="wb-image fc-pic">
+      <img src={a.image} alt={split(path)[1]} />
+    </div>
+  );
+}
+
+/** Renamed only by its folder: its own name says nothing of what happened. */
+const moved = (f: WbChange) => f.status === "renamed" && !!f.from && split(f.from)[1] === split(f.path)[1];
+
+/** Closed unless opened: a deleted file, and one inside a closed group (its change is shown over it). */
+const startsShut = (f: WbChange) => f.status === "deleted" || f.alike !== undefined || !!f.made;
+const isShut = (task: Task, f: WbChange) => dataOf(task.id).folds.get(f.path) ?? startsShut(f);
+
+/** About how tall a file's change is before it is read, so the scroll bar tells the truth. */
+const guess = (f: WbChange) => (f.binary ? 60 : (((f.adds ?? 0) + (f.dels ?? 0)) > 300 ? 122 : ((f.adds ?? 0) + (f.dels ?? 0)) * 1.3 + 8) * 21);
+
+/** The shortest folder that tells files of one name apart, for a phone's narrow head: index.ts of api, of web. */
+export function tellApart(files: readonly { path: string }[]): Map<string, string> {
+  const by = new Map<string, string[][]>();
+  const at = files.map((f) => f.path.split("/"));
+  for (const p of at) by.set(p.at(-1)!, [...(by.get(p.at(-1)!) ?? []), p.slice(0, -1)]);
+  const out = new Map<string, string>();
+  for (const p of at) {
+    const dirs = by.get(p.at(-1)!)!, own = p.slice(0, -1);
+    if (dirs.length < 2 || !own.length) continue;
+    let n = 1;
+    const tail = () => own.slice(-n).join("/");
+    while (n < own.length && dirs.filter((d) => d.slice(-n).join("/") === tail()).length > 1) n++;
+    out.set(p.join("/"), tail());
+  }
+  return out;
+}
+
+function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: string } }) {
+  const d = dataOf(task.id);
+  const box = useRef<HTMLElement>(null);
+  const more = useRef<HTMLSpanElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const shut = isShut(task, f);
+  const [dir, name] = split(f.path);
+  const files = d.changes?.files;
+  const tell = useMemo(() => tellApart(files ?? []), [files]).get(f.path);
+  // Its lines come as it comes near, and are read again when the change moved on.
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver !== "function") return setNear(true);
+    // What is being written or picked in it stays, however far it is scrolled.
+    const io = new IntersectionObserver(([e]) => setNear(e!.isIntersecting || el.contains(document.activeElement)), { root: el.closest(".bench-page"), rootMargin: "1200px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  useEffect(() => {
+    if (near && !shut && !f.binary && d.got.get(f.path) !== d.seq) void loadDiff(task, f.path);
+  }, [near, shut, d.seq, f.path, f.binary]);
+  // Far away it keeps its place. Where the browser doesn't hold the page still as a file above
+  // turns out taller or shorter (Safari), the page is moved by as much.
+  const holds = typeof CSS !== "undefined" && CSS.supports?.("overflow-anchor", "auto");
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || !near || shut || typeof ResizeObserver !== "function") return;
+    let was = d.tall.get(f.path) ?? guess(f);
+    const ro = new ResizeObserver(() => {
+      const h = el.offsetHeight, by = h - was;
+      if (!h) return;
+      was = h;
+      d.tall.set(f.path, h);
+      const page = el.closest<HTMLElement>(".bench-page");
+      if (!page || !by) return;
+      if (aim.current) return void toFile(page, aim.current);
+      if (!holds && el.getBoundingClientRect().bottom < page.getBoundingClientRect().top) page.scrollTop += by;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [near, shut, f.path]);
+  const set = (to: boolean) => (d.folds.set(f.path, to), A.changed());
+  const canRevert = (placeOf(task).kind === "repo" || placeOf(task).kind === "folder") && attention(task) !== "working";
+  const say = f.clash ? t("changes.clash") : f.status === "added" ? t("wb.status.added") : f.status === "deleted" ? t("wb.status.deleted") : f.status === "renamed" && f.from ? moved(f) ? t("changes.moved", split(f.from)[0].replace(/\/$/, "") || "/") : t("wb.status.renamed", split(f.from)[1]) : "";
+  return (
+    <section class={`fc st-${f.status}${shut ? " shut" : ""}${f.clash ? " clash" : ""}`} data-file={f.path} ref={box} aria-label={f.path}>
+      <header class="fh">
+        <button type="button" class="fh-fold" aria-expanded={!shut} title={f.path} onClick={() => set(!shut)}>
+          <Chev open={!shut} />
+          <span class="wb-path">
+            <span class="nm">{name}</span>
+            {dir && <span class="dir">{dir.replace(/\/$/, "")}</span>}
+            {tell && <span class="tell">{tell}</span>}
+          </span>
+          {say && <span class="wb-st" title={f.from}>{say}</span>}
+          <Counts c={f} />
+        </button>
+        <span ref={more}>
+          <MoreButton label={t("changes.more", name)} open={menu} onClick={() => setMenu(!menu)} />
+        </span>
+        {menu && (
+          <Menu class="pmenu" label={name} anchor={more} onClose={() => setMenu(false)}>
+            {f.status !== "deleted" && <MenuItem onClick={() => (setMenu(false), openInFiles(task, f.path))}>{t("wb.open.file")}</MenuItem>}
+            <MenuItem onClick={() => (setMenu(false), void copyAndSay(f.path, (ok) => A.toast(t(ok ? "changes.copied" : "changes.copy.failed"))))}>{t("changes.copy")}</MenuItem>
+            {canRevert && <MenuItem onClick={() => (setMenu(false), (d.revert = f.path), A.changed())}>{t("wb.revert")}</MenuItem>}
+          </Menu>
+        )}
+      </header>
+      {d.revert === f.path && (
+        <div class="card confirm wb-confirm" role="alert">
+          <div class="said">{t("wb.revert.ask", name)}</div>
+          <div class="btns">
+            <Btn kind="primary" label={t("wb.revert.go")} onClick={() => void revert(task, f.path)} />
+            <Btn kind="text" label={t("wb.cancel")} onClick={() => ((d.revert = undefined), A.changed())} />
+          </div>
+        </div>
+      )}
+      {!shut && (near ? <div class="fc-body" ref={body}><DiffBody task={task} f={f} /></div> : <div class="fc-body" style={{ height: `${d.tall.get(f.path) ?? guess(f)}px` }} />)}
+    </section>
+  );
+}
+
+/** Files that say nothing one by one: one closed card, saying what they are; opened, each file is there. */
+function Shut({ task, id, title, why, files, children, aim }: { task: Task; id: string; title: string; why?: string; files: WbChange[]; children?: ComponentChildren; aim: { current?: string } }) {
+  const d = dataOf(task.id);
+  const open = d.groups.has(id);
+  return (
+    <>
+      <section class="fc shut whole">
+        <header class="fh">
+          <button type="button" class="fh-fold" aria-expanded={open} onClick={() => (open ? d.groups.delete(id) : d.groups.add(id), A.changed())}>
+            <Chev open={open} />
+            <span class="fh-words">
+              <span class="st-t">{title}</span>
+              {why && <span class="st-w">{why}</span>}
+            </span>
+            <Counts c={sumOf(files)} />
+          </button>
+        </header>
+        {children}
+      </section>
+      {open && <div class="fc-in">{files.map((f) => <FileCard key={f.path} task={task} f={f} aim={aim} />)}</div>}
+    </>
+  );
+}
+
+function Alike({ task, a, i, files, aim }: { task: Task; a: WbAlike; i: number; files: WbChange[]; aim: { current?: string } }) {
+  const rows = useMemo(() => a.lines.map((l): PatchLine => ({ k: l.k, text: l.text })), [a]);
+  const html = useMemo(() => coloured(rows, files[0]!.path), [rows, files[0]!.path]);
+  const all = files.every((f) => f.test) ? "tests" : "files";
+  return (
+    <Shut task={task} id={`alike:${i}`} files={files} aim={aim} title={t(`changes.alike.${all}`, files.length)} why={a.besides ? t(a.besides === 1 ? "changes.alike.besides.one" : "changes.alike.besides", a.besides) : undefined}>
+      <div class="code wdiff fc-once">
+        {rows.map((l, n) => (
+          <div key={n} class={`wl ${l.k}`}>
+            <span class="sg">{l.k === "add" ? "+" : "−"}</span>
+            <span class="tx" dangerouslySetInnerHTML={{ __html: html[n] || " " }} />
+          </div>
+        ))}
+      </div>
+    </Shut>
+  );
+}
+
+function toFile(page: HTMLElement, path: string) {
+  const el = [...page.querySelectorAll<HTMLElement>("[data-file]")].find((x) => x.dataset.file === path);
+  if (!el) return false;
+  const bar = page.querySelector<HTMLElement>(".wb-sum")?.offsetHeight ?? 0;
+  page.scrollTop += el.getBoundingClientRect().top - page.getBoundingClientRect().top - bar - 6;
+  return true;
+}
+
+export function ChangesPage({ task }: { task: Task }) {
+  const d = dataOf(task.id);
+  const c = d.changes;
+  const box = useRef<HTMLDivElement>(null);
+  const [list, setList] = useState(false);
+  const aim = useRef<string>();
+  const phone = usePhone();
+  // Back from another page: where it was.
+  useLayoutEffect(() => {
+    const page = box.current?.closest<HTMLElement>(".bench-page");
+    if (!page) return;
+    if (d.top && !d.jump) page.scrollTop = d.top;
+    const on = () => void (d.top = page.scrollTop);
+    // Their own hand ends the way to a file.
+    const free = () => void (aim.current = undefined);
+    page.addEventListener("scroll", on, { passive: true });
+    for (const k of ["wheel", "touchstart", "pointerdown", "keydown"]) page.addEventListener(k, free, { passive: true });
+    return () => {
+      page.removeEventListener("scroll", on);
+      for (const k of ["wheel", "touchstart", "pointerdown", "keydown"]) page.removeEventListener(k, free);
+    };
+  }, [task.id, !!c]);
+  // To one file: from the list, or from a quoted line.
+  useLayoutEffect(() => {
+    const page = box.current?.closest<HTMLElement>(".bench-page");
+    if (!d.jump || !page) return;
+    const to = d.jump;
+    d.jump = undefined;
+    aim.current = to;
+    toFile(page, to);
+    const id = setTimeout(() => void (aim.current === to && (aim.current = undefined)), 1500);
+    return () => clearTimeout(id);
+  });
+  if (d.changesErr && !c)
+    return (
+      <div class="bench-note">
+        <p>{d.changesErr}</p>
+        {d.changesWhy && <Ways taskId={task.id} r={d.changesWhy} />}
+      </div>
+    );
+  if (!c) return <p class="bench-note quiet">{t("task.loading")}</p>;
+  if (!c.files.length) return <p class="bench-note">{t("wb.changes.none")}</p>;
+  const card = (f: WbChange) => <FileCard key={f.path} task={task} f={f} aim={aim} />;
+  const plain = c.files.filter((f) => !f.made && f.alike === undefined);
+  const first = plain.filter((f) => !f.test), tests = plain.filter((f) => f.test);
+  const made = (["generated", "packed", "lock", "snapshot"] as Made[]).map((k) => ({ k, files: c.files.filter((f) => f.made === k) })).filter((g) => g.files.length);
+  const alike = (c.alike ?? []).map((a, i) => ({ a, i, files: c.files.filter((f) => f.alike === i) })).filter((g) => g.files.length);
+  const closed = made.length + alike.length > 0;
+  // A few files need no headings.
+  const heads = c.files.length > 6 && [first.length, tests.length, closed].filter(Boolean).length > 1;
+  return (
+    <div class="wb-changes scroll-all" ref={box}>
+      <Asked task={task} />
+      <div class="wb-sum">
+        <button type="button" class="wb-all" aria-expanded={list} onClick={() => setList(!list)}>
+          {t("wb.changes.files", c.files.length + c.more)}
+          <Chev open={list} />
+        </button>
+        <Counts c={sumOf(c.files)} />
+        <span class="grow" />
+        {!phone && <span class="wb-base">{c.kind === "repo" && c.base ? t("wb.changes.base", c.base) : t("wb.changes.folder")}</span>}
+        {list && <FileList files={c.files} go={(f) => (setList(false), revealFile(task, f.path), A.changed())} />}
+      </div>
+      {heads && first.length > 0 && <SectionHead label={t("changes.first", first.length)} />}
+      {first.map(card)}
+      {heads && tests.length > 0 && <SectionHead label={t("changes.tests", tests.length)} />}
+      {tests.map(card)}
+      {heads && closed && <SectionHead label={t(!alike.length ? "changes.rest.made" : !made.length ? "changes.rest.alike" : "changes.rest")} />}
+      {alike.map((g) => <Alike key={g.i} task={task} {...g} aim={aim} />)}
+      {made.map((g) => (
+        <Shut key={g.k} task={task} id={`made:${g.k}`} files={g.files} aim={aim} title={g.files.length === 1 ? split(g.files[0]!.path)[1]! : t(`changes.made.n.${g.k}`, g.files.length)} why={t(`changes.made.${g.k}`)} />
+      ))}
+      {c.more > 0 && <p class="bench-note quiet">{t("wb.changes.more", c.more)}</p>}
+    </div>
+  );
+}
+
+/** Opens a file's place in the scroll, its group and its fold with it. */
+export function revealFile(task: Task, path: string) {
+  const d = dataOf(task.id);
+  const f = d.changes?.files.find((x) => x.path === path);
+  if (f?.alike !== undefined) d.groups.add(`alike:${f.alike}`);
+  if (f?.made) d.groups.add(`made:${f.made}`);
+  d.folds.set(path, false);
+  d.jump = path;
+}

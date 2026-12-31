@@ -1008,3 +1008,72 @@ func (a *App) listLineRow(c *ui.Context, goes, said string, body func()) bool {
 	row.Children(body)
 	return row.Clicked()
 }
+
+// cardFold is a card's own head as the button that folds it (D1285: a file of
+// a change, a group of them): the chevron first, then what body draws. It
+// returns the head, for what the caller hangs on it.
+func (a *App) cardFold(c *ui.Context, label string, open bool, body func()) ui.Element {
+	t := a.T
+	fold := ui.Row(c.Key("fold")).Gap(t.S2).MinHeight(changesHeadH).AlignItems(ui.Center).Grow(1).Shrink(1).MinWidth(0).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Tooltip(label).Expanded(open).Focusable()
+	fold.Children(func() {
+		ink := t.InkMuted
+		if fold.Hovered() {
+			ink = t.Ink
+		}
+		a.glyph(c, 12, drawChevron(ink, open))
+		body()
+	})
+	return fold
+}
+
+// listOpener is a count that opens its list (12 files ›), flat, a sunken
+// ground under the pointer and while it is open. It returns the list's anchor.
+func (a *App) listOpener(c *ui.Context, key, label string, open bool) ui.Element {
+	t := a.T
+	e := ui.Row(c.Key(key)).Gap(t.S1).AlignItems(ui.Center).Padding(t.S1, t.S2, t.S1, t.S1).Radius(t.RadiusSM).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Expanded(open).Focusable()
+	if e.Hovered() || open {
+		e.Background(t.SurfaceSunken)
+	}
+	e.Children(func() {
+		uiText(c, label).FontSize(t.SM).FontWeight(700).TextColor(t.Ink).AccessHidden(true)
+		a.glyph(c, 12, drawChevron(t.InkMuted, true))
+	})
+	return e
+}
+
+// listGo is a row of such a list that goes to its place. It reports a click.
+func (a *App) listGo(c *ui.Context, key, label string, body func()) bool {
+	t := a.T
+	row := ui.Row(c.Key(key)).Gap(t.S2).Padding(t.S2, t.S3).Radius(t.RadiusSM).AlignItems(ui.Center).MinWidth(0).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Tooltip(label).Focusable()
+	if row.Hovered() || row.Focused() {
+		row.Background(t.SurfaceSunken)
+	}
+	row.Children(body)
+	return row.Clicked()
+}
+
+// wordsFold is words cut to two lines that a press shows whole (what was
+// asked, over a change). It reports a click.
+func (a *App) wordsFold(c *ui.Context, key, label string, open bool, body func()) bool {
+	t := a.T
+	box := ui.Column(c.Key(key)).Gap(t.S1).Padding(0, t.S1).MinWidth(0).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Expanded(open).Focusable()
+	box.Children(body)
+	return box.Clicked()
+}
+
+// restLine is the way to lines left out, a quiet row as wide as the code.
+func (a *App) restLine(c *ui.Context, key, label string) bool {
+	t := a.T
+	row := ui.Row(c.Key(key)).FillWidth().Height(32).AlignItems(ui.Center).Padding(0, t.S4).Background(t.SurfaceSunken).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label).Focusable()
+	ink := t.InkSoft
+	if row.Hovered() {
+		ink = t.Ink
+	}
+	row.Children(func() {
+		uiText(c, label).FontSize(t.SM).FontWeight(600).TextColor(ink).SingleLine().AccessHidden(true)
+	})
+	return row.Clicked()
+}

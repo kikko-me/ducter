@@ -550,6 +550,11 @@ func (a *App) sidebar(c *ui.Context, w float32) {
 					}
 				})
 			})
+			// And under what stays above it, once a row has gone beneath.
+			if a.oh.sb.scroll.Y > 4 {
+				ui.Box(c.Key("sb-fade-top")).Absolute().Left(0).Right(0).Top(0).Height(t.S5).AccessHidden(true).
+					LinearGradient(ui.LinearGradient{From: t.BgDeep, To: t.BgDeep.Alpha(0), Angle: 180})
+			}
 			// The list fades into the foot, so a row going under it reads as scrolled, never cut.
 			ui.Box(c.Key("sb-fade")).Absolute().Left(0).Right(0).Bottom(0).Height(t.S5).AccessHidden(true).
 				LinearGradient(ui.LinearGradient{From: t.BgDeep.Alpha(0), To: t.BgDeep, Angle: 180})
