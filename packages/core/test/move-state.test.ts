@@ -395,12 +395,14 @@ test("another file with the number of the one that ran here is another file (D12
   expect(at(20, now)).toBe(20);
   Bun.sleepSync(25);
   writeFileSync(db, "the Log, longer still");
-  expect(at(30, { ...logFile(dir), file: ran.file })).toBe(20); // its own restart, after it was written to
+  const later = { ...logFile(dir), file: ran.file };
+  expect(later).toMatchObject({ born: now.born, sure: true });
+  expect(at(30, later)).toBe(20); // its own restart, after it was written to
   // Written down by a Ducter that knew only the number: no reason for doubt by itself, and known from then on.
   writeFileSync(join(dir, MOVE_LETTERS), JSON.stringify({ v: 1, file: ran.file, upTo: 5, last: { opId: "bo_1", seq: 3 } }));
-  expect(at(40, now)).toBe(5);
+  expect(at(40, later)).toBe(5);
   expect(noted()).toMatchObject({ born: now.born, upTo: 5, last: { opId: "bo_1", seq: 3 } });
-  expect(at(50, { ...now, born: "1" })).toBe(50);
+  expect(at(50, { ...later, born: "1" })).toBe(50);
 });
 
 test("where files have no time they were made, each start leaves a mark of its own (D1265)", () => {
