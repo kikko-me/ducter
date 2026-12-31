@@ -25,7 +25,7 @@ export interface MatterFacts {
   taskOfCard(decisionId: string): string | undefined;
 }
 
-export const letterAt = (n: number): string => (n >= 26 ? letterAt(Math.floor(n / 26) - 1) : "") + String.fromCharCode(65 + (n % 26));
+const letter = (n: number): string => (n >= 26 ? letter(Math.floor(n / 26) - 1) : "") + String.fromCharCode(65 + (n % 26));
 
 const tasksOf = (e: LogEvent, f: MatterFacts): string[] => {
   const b = e.body as { taskId?: unknown; decisionId?: unknown };
@@ -67,7 +67,7 @@ export function mattersOf(batch: readonly LogEvent[], f: MatterFacts, from = 0):
     if (e.kind === "user_msg") m.said.push(e.seq);
     if (e.kind === "user_msg" || (e.kind === "decision_resolved" && !tasks.length)) m.theirs = true;
   }
-  return [...by.values()].sort((a, b) => Number(b.theirs) - Number(a.theirs)).map((m, i) => ({ id: letterAt(from + i), ...m }));
+  return [...by.values()].sort((a, b) => Number(b.theirs) - Number(a.theirs)).map((m, i) => ({ id: letter(from + i), ...m }));
 }
 
 /** The letters a call names, as the turn has them; `unknown`: named, and there is none. */

@@ -675,7 +675,7 @@ for (const when of ["before the look", "while it looks"] as const)
     await s.partner.idle();
     expect(s.fr.opened).toEqual([]);
     expect(order.indexOf("word")).toBeGreaterThan(0);
-    expect(read).toContain('[note] Still open from before these words');
+    expect(read).toContain('[note] How it stood just before these words');
     expect(read).toContain('task_open "登录超时" came back');
     if (refused) expect(refused).toMatchObject({ ok: false });
     // Never said for them that it hasn't begun, after they called it off.

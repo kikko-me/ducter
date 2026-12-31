@@ -245,13 +245,10 @@ Messages that arrive while the partner answers another, and news of tasks, share
   it goes in the Log (`partner_session`, `untold`) and is never shown. At most one extra look a turn.
 - **A look never goes round a guard.** It may make a call only when the turn was the person's own words with nothing from
   outside in it, and only the call's form was wrong. After any other refusal only `say` works there.
-- **Newer words of theirs come first, and nothing left is lost.** When they have written again before a look starts, or while it
-  runs, whatever came with those words (a link, a forward), the look makes no call. Each thing still open becomes a record of its
-  own, saved at once: their words, the call that came back or that nobody passed the words on, and the lines they had read of it.
-  A turn that reads their words has each record as one of its things, with a letter. A record ends only by a fact about itself:
-  the call for it went through (ended right then, so a restart finds the work begun), or they have a line under its mark, also
-  one about both ("OK, not yet", `[[A B]]`). Other work, a turn's end, a restart and a silent "it's off" end none. After newer
-  words a look may only tell, and asks about each record once; from then on it stands in the note of every turn of theirs.
+- **Newer words of theirs come first.** When they have written again before a look starts, or while it runs, whatever came with
+  those words, the look makes no call. The turn that reads them is told once how it stood ("this call came back, nothing was
+  opened by it; it was about ..., they had read ..."), their words come first, and the partner judges. Nothing of it is kept
+  after that turn: code can't tell from words when a thing is over (tried as records, `todo.md`).
 - **Their words passed on show it.** A message sent on to work that is there already (`sent_on`) gets that task's row under
   it, as opened work does. Drawn by code from the Log, once per task, and it leaves the message it stood under before.
 - **Bare words with several questions waiting.** The hint under "可以，就这么办" names every question that waits, all of one task's
