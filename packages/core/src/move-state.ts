@@ -225,6 +225,7 @@ export const NOT_CARRIED = new Set([
   FOLDER_NAME, // the Ducter folder (projects, working copies) when it is in here: code stays where it is
   ...["ducter.db", "devices.db"].flatMap((db) => [db, `${db}-journal`, `${db}-shm`, `${db}-wal`]), // by their own way (move-bundle.ts)
   "handsets.json",
+  "tasks-opened.jsonl", // when Tasks was opened: it stays on the computer it is about, as people were told (tasks-opened.ts)
   "holders",
   "holders-home",
   "home.json",

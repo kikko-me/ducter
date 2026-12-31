@@ -193,6 +193,54 @@ for (const how of ["fine", "shut", "spoilt", "hidden till day 5"] as const)
     expect(seen).toEqual(seen.map((x) => ({ ...(x as { day: number }), ok: true, kept: !hidden || (x as { day: number }).day >= 5 })));
   }, T);
 
+const db = (d: string, f: (l: ReturnType<typeof openLog>) => unknown) => ((l) => (f(l), l.close()))(openLog({ path: join(d, "ducter.db"), persona: "p" }));
+/** An entry that only the backups have: this home was put back from before it. */
+async function onlyThere(h: Awaited<ReturnType<typeof drive>>, first = false) {
+  if (!first) await h.night(0);
+  cpSync(join(h.d, "ducter.db"), `${h.d}.before`);
+  db(h.d, (l) => l.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "Hi", first: { starts: [{ id: "a", from: "claude-code", words: "go on", draft: "a", path: "/h/a" }], looked: ["claude-code"], look: true } } } as never));
+  await h.night(1);
+  const [old] = filesIn(h.root).filter((x) => /^f\/(?!0{32})/.test(x));
+  utimesSync(join(h.root, old!), at(1) / 1000, at(1) / 1000);
+  for (const x of ["", "-wal", "-shm"]) rmSync(join(h.d, `ducter.db${x}`), { force: true });
+  cpSync(`${h.d}.before`, join(h.d, "ducter.db"));
+  return old!;
+}
+const note = (h: Awaited<ReturnType<typeof drive>>, bytes: string) => { const p = join(h.root, "f", "0".repeat(32)); mkdirSync(p, { recursive: true }); writeFileSync(join(p, "ab".repeat(32)), bytes); };
+for (const how of ["full", "away"] as const)
+  test(`another's note of a forget is lost, the drive is ${how}: the words it may be about are still in the cloud, and that is said`, async () => {
+    const h = await drive();
+    if (how === "away") h.is.how = "away";
+    const old = await onlyThere(h, how === "away");
+    note(h, "damaged");
+    if (how === "full") h.is.full = true;
+    const unsaid: number[] = [];
+    for (let day = 2; day <= 40; day++) {
+      await h.night(day);
+      const s = readStatus(h.d).flaws;
+      const inSky = existsSync(join(h.sky, old));
+      if (inSky && !s?.kept) unsaid.push(day);
+    }
+    expect(unsaid).toEqual([]);
+  }, T);
+
+test("a folder nobody can tell to be a drive's: the forgotten words have bad bytes here and are whole in the cloud, and that is said", async () => {
+  const h = await drive();
+  const c = readConfig(h.d)!;
+  writeConfig(h.d, { ...c, on: { ...c.on!, place: { ...c.on!.place, kind: "folder" } } });
+  const old = await onlyThere(h);
+  db(h.d, (l) => l.forget!({}));
+  h.is.full = true;
+  const p = join(h.root, old);
+  writeFileSync(p, Buffer.from(readFileSync(p)).map((x, i) => (i === 40 ? x ^ 1 : x))), utimesSync(p, at(1) / 1000, at(1) / 1000);
+  const unsaid: number[] = [];
+  for (let day = 2; day <= 14; day++) {
+    await h.night(day);
+    if (existsSync(join(h.sky, old)) && !readStatus(h.d).flaws?.kept) unsaid.push(day);
+  }
+  expect(unsaid).toEqual([]);
+}, T);
+
 test("the old key file counts its nights from when the new one was seen up, not from when it was made", async () => {
   const h = await drive();
   await h.night(0);

@@ -58,7 +58,7 @@ export interface BackupCtx {
   job?: StartJob;
 }
 
-const WHYS = new Set<BackupWhy>(["unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "region", "full", "clock", "clock_here", "too_many_keys", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "key_gone", "key_shut", "settings_shut", "no_space", "not_up", "failed"]);
+const WHYS = new Set<BackupWhy>(["unreachable", "not_there", "key_refused", "no_access", "read_only", "no_bucket", "region", "full", "clock", "clock_here", "too_many_keys", "not_allowed", "another", "newer", "passphrase", "nothing", "damaged", "bad_place", "in_drive", "key_gone", "key_shut", "settings_shut", "no_space", "not_up", "failed"]);
 export const whyWords = (why: string, place: string, t: T) => t(`backup.why.${WHYS.has(why as BackupWhy) ? why : "failed"}` as MsgKey, { place });
 
 /** The key for one of them, or for more. */

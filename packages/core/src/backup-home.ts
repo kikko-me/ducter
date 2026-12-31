@@ -243,7 +243,11 @@ async function nowNext(dataDir: string): Promise<void> {
   for (const until = performance.now() + 30_000; !takeNext(dataDir) && performance.now() < until; ) await Bun.sleep(50);
 }
 
+/** Whether a cloud drive's folder can be chosen for backups. False: drives aren't offered, and a folder in one is refused in one sentence. */
+export const DRIVES = true;
 export interface EngineOpts {
+  /** For a test: instead of DRIVES. */
+  drives?: boolean;
   store?: BucketOpts;
   /** How long to wait for a file that is only in the cloud (a test's own). */
   folder?: { waitMs?: number };
@@ -784,8 +788,8 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const copied = mayHide(c) && isCopied(dataDir, c);
     // It begins there as one that came from a backup does (`writeBackup`): nothing that was there before is its own to clear.
     const who = copied ? anewWriter(c, now) : c;
-    if (copied) own.drop(...own.names());
-    if (mayHide(c) && still()) noteRan(dataDir, copied ? undefined : c.ran, (ran) => writeConfig(dataDir, { ...readConfig(dataDir)!, writer: who.writer, ...(who.began ? { began: who.began } : {}), ran }));
+    // In every place: this night makes it a home of its own, and in the others it wouldn't be known as a copy any more.
+    if (copied) own.drop(...own.names()), readdirSync(work).filter((f) => f.startsWith("wrote-") && f !== `wrote-${mark}`).forEach((f) => rmSync(join(work, f), { force: true }));
     // What is said of one disk says nothing of the other.
     const status = ((s) => (!s.mark || s.mark === mark ? s : {}))(readStatus(dataDir));
     const shelf = await new Shelf(place, keyFrom(master), o.now, listCache(join(work, `lists-${mark}`)), own).open(status.last ? [status.last.name] : []);
@@ -819,10 +823,12 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
     const save = () => writeDurable(readFileOf(dataDir, mark), seen);
     // One under this name that isn't its past: this folder was put back as it was once, or a copy of it runs as well. Which, nobody
     // can tell yet. Under a name of its own from here on, the next one of the other is told apart (`strange`).
-    const me = { writer: who.writer, now, ...(who.began?.[mark] ? { began: who.began[mark]! } : {}) };
+    // Asked as the one it was before it begins anew: its twin may have gone on there under another name.
+    const me = { writer: c.writer, now, ...(c.began?.[mark] ? { began: c.began[mark]! } : {}) };
     const other = await anotherAt(shelf.lists.map((x) => x.name), (name) => shelf.lists.find((x) => x.name === name)!.b, me, source.log.line);
     // An older copy of this home, or the computer it left, changes nothing where another goes on: not who can open it either.
     if (other) throw new PlaceError("another", other.at);
+    if (mayHide(c) && still()) noteRan(dataDir, copied ? undefined : c.ran, (ran) => writeConfig(dataDir, { ...readConfig(dataDir)!, writer: who.writer, ...(who.began ? { began: who.began } : {}), ran }));
     // Emptied since, damaged, or a new passphrase that was still on its way: what the person wrote down has to open it. No night is good without that.
     const others = await settleKeys(dataDir, mark, place);
     // Said for sure, whatever becomes of this night: once it lies there as such nobody finds it again.
@@ -875,7 +881,7 @@ export async function runBackup(dataDir: string, o: EngineOpts & { said?: (done:
           for (const n of Object.keys(seen.going ?? {})) if (n.startsWith("key") && !asked.has(n)) delete seen.going![n];
         },
       ],
-      ["forgetting", async () => void ((await forget({ ...w, later, ...(leaves.words ? { mayGo: leaves.words } : {}) })) ? delete flaws.kept : (flaws.kept ??= at))],
+      ["forgetting", async () => void ((await forget({ ...w, later, hides: mayHide(c), ...(leaves.words ? { mayGo: leaves.words } : {}) })) ? delete flaws.kept : (flaws.kept ??= at))],
       ["reading back", async () => (await check({ ...w, save }), delete flaws.unread, undefined)],
       [
         "clearing",
@@ -1093,6 +1099,7 @@ export async function setUpBackup(dataDir: string, pick: PlacePick, o: EngineOpt
   try {
     const now = (o.now ?? Date.now)();
     const at = await spotsOf(dataDir, pick, o);
+    if (at.place.kind === "drive" && !(o.drives ?? DRIVES)) throw new PlaceError("in_drive");
     // The key first, on this disk: one that is there and not here opens nothing.
     readNext(dataDir);
     const was = readConfig(dataDir);

@@ -246,7 +246,7 @@ export function passWrong(L: Strings, broke: BackupView["broke"], anew: boolean,
 /** Which field of the form a reason is about; undefined: it is about the place as a whole. */
 export function fieldOf(why: BackupWhy, kind: BackupPlace["kind"]): "address" | "bucket" | "region" | "key" | "folder" | undefined {
   if (kind === "bucket") return why === "unreachable" || why === "bad_place" ? "address" : why === "no_bucket" || why === "no_access" ? "bucket" : why === "region" ? "region" : why === "key_refused" || why === "read_only" ? "key" : undefined;
-  if (kind === "folder") return why === "bad_place" || why === "not_there" || why === "not_allowed" ? "folder" : undefined;
+  if (kind === "folder") return why === "bad_place" || why === "in_drive" || why === "not_there" || why === "not_allowed" ? "folder" : undefined;
   return undefined;
 }
 

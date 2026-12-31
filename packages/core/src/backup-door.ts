@@ -8,7 +8,7 @@ import { BACKUP_PATH, type BackupPlace, type BackupVerb, type BackupView, type B
 import { isLocalRequest, sameOriginWs, type Gate } from "./auth.ts";
 import type { BackupDay } from "@ducter/protocol/src/arrive.ts";
 import { type Opened, sweepOpening } from "./backup-back.ts";
-import { forgetHere, type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, handOver, wasHanded, dropNext, flawsOf, isShut, leftHere, BACKUP_LOCK, readConfig, readNext, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
+import { DRIVES, forgetHere, type BackupSaid, type BackupStatus, BUCKET_ID, BUCKET_SECRET, confirmLock, dropNewLock, handOver, wasHanded, dropNext, flawsOf, isShut, leftHere, BACKUP_LOCK, readConfig, readNext, readSaid, readStatus, stopBackups, TOO_LONG, troubled, writeSaid, writeStatus } from "./backup-home.ts";
 import type { Running, StartJob } from "./backup-job.ts";
 import { BUILT, isDoubt } from "./backup-clock.ts";
 import { tagOf } from "./backup-keys.ts";
@@ -63,6 +63,7 @@ const WORDS = {
       clock: "这台电脑的时间不对，{place} 不收",
       clock_here: "这台电脑的时间不对",
       not_allowed: "这台电脑不让我进 {place}",
+      in_drive: "现在还不能备份到云盘的文件夹里",
       another: "{place} 里的备份，现在由另一台电脑上的 Ducter 接着做",
       newer: "{place} 里有更新版本的 Ducter 做的备份，要先更新",
       key_gone: "这台电脑上，备份的钥匙不见了",
@@ -106,6 +107,7 @@ const WORDS = {
       clock: "this computer's clock is wrong, so {place} refuses it",
       clock_here: "this computer's clock is wrong",
       not_allowed: "this computer doesn't let me into {place}",
+      in_drive: "Backups can't go into a cloud drive's folder yet",
       another: "Ducter on another computer goes on with the backups in {place} now",
       newer: "{place} has backups made by a newer Ducter, so this one has to be updated first",
       key_gone: "the backups' key is no longer on this computer",
@@ -201,13 +203,13 @@ export interface BackupDoor {
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
-export function offersOf(dataDir: string, o: Omit<PlacesInput, "dataDir"> = {}): { offers(): Promise<PlaceOffer[]>; known(): Found[] } {
+export function offersOf(dataDir: string, o: Omit<PlacesInput, "dataDir"> = {}, drives = DRIVES): { offers(): Promise<PlaceOffer[]>; known(): Found[] } {
   let had: { at: number; found: Promise<Found[]> } | undefined;
   let known: Found[] = [];
   return {
     async offers() {
       if (!had || Date.now() - had.at > 5000) had = { at: Date.now(), found: findPlaces({ ...o, dataDir }) };
-      return (known = await had.found).map(offerOf);
+      return (known = await had.found).filter((f) => drives || f.kind !== "drive").map(offerOf);
     },
     known: () => known,
   };

@@ -400,6 +400,41 @@ for (const [how, shows, cut] of [["elsewhere", 5], ["elsewhere", 12], ["elsewher
     expect(now).toEqual(expect.arrayContaining(had));
   }, 60_000);
 
+/** The same, and the first night after it may go to another place. */
+for (const by of ["straight", "by another place"] as const)
+  test(`an older copy put back goes on ${by}; the first place's drive shows the newer backups after 30 days`, async () => {
+    const d = join(dir, "home"), n = join(dir, "again"), S = 7, shows = 30;
+    mkdirSync(d);
+    say(d, "blue door", 30);
+    const words = await setUp(d, "a", 0);
+    put(d, "photo.jpg", 1);
+    for (let day = 1; day <= 3; day++) say(d, `day ${day}`, 5), await night(d, day);
+    const at = root(d), away = join(dir, "cloud"), early = files(at);
+    cpSync(d, n, { recursive: true, preserveTimestamps: true });
+    for (let day = 4; day <= 6; day++) say(d, `day ${day}`, 5), await night(d, day);
+    cpSync(at, away, { recursive: true, preserveTimestamps: true });
+    const had = await whole("a", words);
+    rmSync(d, { recursive: true });
+    for (const f of files(at)) if (!early.includes(f)) rmSync(join(at, f));
+    if (by !== "straight") {
+      await setUp(n, "b", S);
+      say(n, "b"), await night(n, S);
+      await setUp(n, "a", S + 0.5);
+      expect(root(n)).toBe(at);
+    }
+    const ever = new Set<string>(files(at));
+    rmSync(join(n, "media", "photo.jpg"));
+    for (let day = S + 1; day <= S + shows; day++) {
+      say(n, `on ${day}`), await night(n, day);
+      for (const f of files(at)) ever.add(f);
+    }
+    for (const f of ever) if (!existsSync(join(at, f))) rmSync(join(away, f), { force: true });
+    bring(away, at, /./);
+    for (let day = S + 1 + shows; day < S + 7 + shows; day++) say(n, `on ${day}`), await night(n, day);
+    const lost = await missing("a", words, had);
+    expect(lost).toEqual([]);
+  }, 120_000);
+
 test("a home that is only itself goes on as itself: started again, its folder given another name, a night cut off, nothing to be written beside it", async () => {
   const d = join(dir, "home");
   mkdirSync(d);

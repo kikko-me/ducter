@@ -619,7 +619,7 @@ export function backAgain(shelf: Shelf, source: BackupSource): { forgets: Forget
   return { forgets: at.length ? more : [], at: at.sort() };
 }
 /** Everything there after all that was forgotten: this home's own as it goes there now, and the rest changed, or gone. False: something is there still that isn't. */
-export async function forget(o: Work & { later?: Later; /** Whether these words may go, which lie under `to` as well (backup-up.ts `Leaves.words`). Absent: they may. */ mayGo?: (x: string, to: string | undefined, forgotten: boolean) => boolean }): Promise<boolean> {
+export async function forget(o: Work & { later?: Later; /** The place may show less than there is, or have a piece whole elsewhere that is bad here: a drive's folder, or one that may be. */ hides?: boolean; /** Whether these words may go, which lie under `to` as well (backup-up.ts `Leaves.words`). Absent: they may. */ mayGo?: (x: string, to: string | undefined, forgotten: boolean) => boolean }): Promise<boolean> {
   const { shelf, source, seen } = o;
   const c = ownWords(shelf, source);
   if (!c) return true;
@@ -646,7 +646,7 @@ export async function forget(o: Work & { later?: Later; /** Whether these words 
       // One that can't be read here is not known to have anything forgotten in it, and in the cloud it may be the only one that is whole.
       let shut = false; // nor can one with bad bytes be told to hold nothing forgotten: whole elsewhere, it opens there
       const was = to ? await apartIn(shelf, x).catch((e) => (e instanceof DamagedError ? void (shut = true) : Promise.reject(e))) : undefined;
-      const forgotten = !to || (was !== undefined && leftOf(was, c.forgets.filter((f) => f.until !== UNREAD), now)?.body !== was.body);
+      const forgotten = !to || (was !== undefined && leftOf(was, by.length ? c.forgets.filter((f) => f.until !== UNREAD) : c.forgets, now)?.body !== was.body); // a note nobody can read may be about any words but this home's own
       if (!o.mayGo(x, to, forgotten)) return void (all &&= !shut && !forgotten); // what was forgotten is in it, or may be
     }
     if (!shelf.own.has(x)) shelf.own.drop(...(to ? [to] : []), ...by);
@@ -676,7 +676,7 @@ export async function forget(o: Work & { later?: Later; /** Whether these words 
         if (!(e instanceof DamagedError)) throw e;
         note(seen, x, e.how, o.now);
         // Whose words, and which, nobody can tell: it stays. Spoilt for good it says nothing to anybody, but a drive may have it whole elsewhere; read again one day, it is changed that night.
-        if (e.how === "shut" || o.mayGo || !lostFor(seen, x)) all = false;
+        if (e.how === "shut" || o.hides || !lostFor(seen, x)) all = false;
       }
   }
   return all;
