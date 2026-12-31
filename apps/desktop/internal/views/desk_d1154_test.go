@@ -524,9 +524,9 @@ func TestKeptWaysOfLooking(t *testing.T) {
 
 func TestHeadSaysThreeParts(t *testing.T) {
 	app, _, _ := goingApp(t, i18n.EN)
-	w, q, g := app.waySplit(app.S.Board(), "")
-	if g == 0 || w+q+g != app.wayCount(app.S.Board(), "") {
-		t.Fatalf("%d %d %d of %d", w, q, g, app.wayCount(app.S.Board(), ""))
+	w, q, g, s := app.waySplit(app.S.Board(), "")
+	if g == 0 || w+q+g+s != app.wayCount(app.S.Board(), "") {
+		t.Fatalf("%d %d %d %d of %d", w, q, g, s, app.wayCount(app.S.Board(), ""))
 	}
 	line := app.headLine(app.S.Board(), "", app.stateCounts(app.S.Board(), ""))
 	if want := fmt.Sprintf("%d still going", g); !strings.Contains(line, want) {

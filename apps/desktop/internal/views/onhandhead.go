@@ -141,13 +141,16 @@ var sayMarks = map[string]struct{ colon, comma, semi, stop, gap string }{
 // fact, never a failure called a stop (D661). The full sentence (headSay) stays the menu bar's.
 func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 	p := i18n.Pick(a.L, sayMarks)
-	working, waiting, going := a.waySplit(b, lens)
+	working, waiting, going, still := a.waySplit(b, lens)
 	var parts []string
 	if working > 0 {
 		parts = append(parts, a.L.T("onhand.say.working", working))
 	}
 	if waiting > 0 {
 		parts = append(parts, a.L.T("onhand.say.waiting", waiting))
+	}
+	if still > 0 {
+		parts = append(parts, a.L.T("onhand.say.stopped", still))
 	}
 	if going > 0 {
 		parts = append(parts, a.L.T("onhand.say.going", going))
@@ -158,19 +161,14 @@ func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 	}
 	var stopped, failed int
 	if a.S.OnHand != nil && a.S.OnHand.Truth != nil {
-		th := a.S.OnHand.Truth
-		for _, it := range th.NeedsYou {
-			if it.Needs == "stopped" && browserHeldOn(a.S.Task(it.TaskID)) == "" && a.truthInLens(it, lens) { // held for a browser, it waits: never called a stop
-				stopped++
-			}
+		// D1286: whatever needs the person has something in it to answer or do, a stop too.
+		if n[0] > 0 {
+			return way + a.needsWords(n[0])
 		}
-		for _, it := range th.Failed {
+		for _, it := range a.S.OnHand.Truth.Failed {
 			if a.truthInLens(it, lens) {
 				failed++
 			}
-		}
-		if n[0] > stopped {
-			return way + a.needsWords(n[0])
 		}
 	} else {
 		sp := a.splitOf(b)
@@ -272,7 +270,7 @@ func (a *App) rowSheet(c *ui.Context, asks []looseAsk, tasks []*store.Task) {
 		if _, _, mending := mendingOf(x); mending {
 			continue // D473: at work, not the person's
 		}
-		if a.stoppedWait(x) || x.Attention() == protocol.Failed || x.Attention() == protocol.NeedsYou {
+		if a.stopIsYours(x) || x.Attention() == protocol.Failed || x.Attention() == protocol.NeedsYou {
 			ledge = t.NeedsYou.Ledge
 		}
 	}

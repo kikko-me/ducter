@@ -19,7 +19,7 @@ func (a *App) helperWaits(h protocol.HelperWork) int {
 	n := 0
 	for _, x := range h.Items {
 		task := a.S.Task(x.TaskID)
-		if x.At == "you" || x.At == "ready" || (task != nil && a.stoppedWait(task)) { // D508: a PR ready to merge waits for the person
+		if x.At == "you" || x.At == "ready" || (task != nil && a.stopIsYours(task)) { // D508: a PR ready to merge waits for the person
 			n++
 		}
 	}

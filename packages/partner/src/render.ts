@@ -983,7 +983,7 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
         ].join("\n");
       return [
         `[a task stopped short, and telling it so changed nothing: look into it] ${name}. What a quick reading says comes next, and whose step it is (it may be wrong; the task's record counts more):`,
-        ...b.steps.map((s) => `- ${whose[s.who]}: ${s.what}${s.pr ? ` (${s.pr})` : ""}`),
+        ...(b.steps.length ? b.steps.map((s) => `- ${whose[s.who]}: ${s.what}${s.pr ? ` (${s.pr})` : ""}`) : ["- nothing seems left; it didn't say done, nor what it waits for, when it was asked"]),
         `Look at the task (task_read) and the thing itself. If you or a task can take the step within what is already allowed, do it or tell that task exactly what to do. Only what the user alone can do is asked, once, with its link and what goes on after; not if a card already asks it or they answered it. If nothing is left to do, say nothing at all. Never ask whether to stop it.`,
       ].join("\n");
     }

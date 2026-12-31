@@ -255,7 +255,7 @@ import { createAsks, type Asks } from "./asks.ts";
 import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
 import { createTaskNames, type NameAsk } from "./task-names.ts";
-import { countsOfTruth, longRun, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
+import { countsOfTruth, longRun, nextIn, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
 import { createReleaseWatch, type Fetch as ReleaseFetch, type ReleaseWatch } from "./release.ts";
@@ -1817,6 +1817,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       keepItemOf: (id) => keepItems.get(id),
       mendingOf: (id) => !!o.tasks.find((c) => c.taskId === id)?.mending,
       awayOf: (id) => !!runner?.runsThere?.(id),
+      nextOf: (id) => nextSteps?.turn(id),
       asOf: log.head(),
     });
     // D1229: a task the person stopped says what the Stop holds and what came in under it, finished or not,
@@ -1842,6 +1843,7 @@ export function startCore(opts: CoreOptions = {}): Core {
           ...(subjects.cardOf(c.taskId) ? { subject: subjects.cardOf(c.taskId) } : {}),
           ...(c.mending ? { mending: true } : {}),
           ...(runner?.runsThere?.(c.taskId) ? { away: true } : {}),
+          ...nextIn(c, (id) => nextSteps?.turn(id)),
         });
         return { ...c, truth: withHeld(c, t) };
       }

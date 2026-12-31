@@ -12,7 +12,8 @@
 //   another's    nothing is said when news of a pull request Ducter watches will wake it, and its own timer
 //                that would only look again is held (quiet-wait.ts); with nothing to wake it, it is told once
 //                to set a wait, or to name who has it
-//   nobody's     nothing is said: its report said it
+//   nobody's     nothing is said when its report said it's done. When it didn't, and nothing is set to wake it, it is
+//                asked once to say done, or what it waits for (D1286)
 // The task knows more than the reading: it may find it wrong and stop again. Told twice with nothing
 // moved, the partner looks, once; after some hours it counts from the start. What the person stopped, paused
 // or ended stays so, whoever asks, until their next words. Nothing here gives a permission, asks to end or
@@ -126,6 +127,8 @@ export interface NextSteps {
   comes(taskId: string, pr: string): boolean;
   /** D1280: the first step left, while its reading stands; the person's only once nothing but theirs is left. */
   first(taskId: string): NextStep | undefined;
+  /** D1286: whether a step is the person's, by the reading of its last report; `yours` says it. undefined: nobody has read that report. */
+  turn(taskId: string): { yours?: string } | undefined;
   stop(): void;
 }
 
@@ -137,6 +140,7 @@ const W = {
     then: "送出去以后接着做：{what}。这一步也在你手里。",
     person: "有一步只有用户能做，现在就可以做了：{what}。还没问过的话，现在用 report_to_main 报 needs_input 问一个问题：说清已经做好了什么、点了 Go 会发生什么，带上链接。其他能做的照常做。",
     wait: "剩下的在别人手里：{what}。可现在没有什么会在它来的时候叫醒你。用 wait_for 或 wait_until 等它；已经有人接着看的话，在报告里写明是谁。",
+    rest: "Ducter 看了一遍这件事的记录：看不出还剩什么要做，可你停下来没说做完，也没说在等什么。都做完了，现在就用 report_to_main 报 done，写上结果。还没完，就说清在等什么、等谁，用 wait_for 或 wait_until 等它。要用户回答或动手的，用 report_to_main 报 needs_input 问一个问题。别的都不用做。",
     tail: "这是照记录读出来的，可能不准。要是用户已经答过或说过先放着，或者事情不是这样，就照实际情况来，报告里说一句就行。",
   },
   en: {
@@ -146,6 +150,7 @@ const W = {
     then: "Once it is out, go on with this, which is yours too: {what}.",
     person: "One step only the user can take, and it is ready for them: {what}. If you haven't asked, ask now with report_to_main needs_input, one question: what is done, what Go will do, and the link. Go on with whatever else you can do.",
     wait: "What is left is someone else's: {what}. But nothing is set to wake you when it comes. Set a wait for it (wait_for or wait_until); if someone else has it from here, say who in your report.",
+    rest: "Ducter read the record of this work and sees nothing left to do, but you stopped without saying it is done or what you wait for. If it is all done, report done now with report_to_main, with the result. If it isn't, say what you wait for and from whom, and set a wait for it (wait_for or wait_until). If the user has to answer or do something, ask now with report_to_main needs_input, one question. Nothing else is needed.",
     tail: "This was read from the record and may be off. If the user already answered or said to leave it, or things stand otherwise, go by how they stand and say so in your report, in one line.",
   },
 };
@@ -574,17 +579,23 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
     const alone = theirsNow && !over && (!list || (at === 0 && act?.waited !== moved)) && !waits.length && !round && !r.standing;
     // Done, and what is left is no step of its own: whoever comes first has it, and nobody may (D1237). The partner finds who.
     const nobodys = over && r.steps.some((s) => s.who === "agent");
-    const text = nextWords(r, { ...(list ? { own: mine && at === 0 && !round, ready: mine && at === 0 && !round, list: list.words(taskId) } : { own: !soon && (over || !r.standing) && !round, ready: !soon }), person: person && !again, wait: alone }, langOfText((report?.body as Bodies["report"] | undefined)?.summary ?? f.closing ?? ""));
+    // D1286: nothing is left as far as anyone can read, it didn't say done, and nothing will wake it.
+    const last = report?.body as Bodies["report"] | undefined;
+    const rest = !list && !r.steps.length && !!last && !done && !over && !r.standing && !round && !waits.length && !f.prs.length && !f.local?.unpushed;
+    const restOf = `rest:${outOf(taskId)}`;
+    const quiet = rest && act?.waited === restOf; // asked, and it rests again just so
+    const text = rest ? (quiet ? undefined : words(W, langOfText(last!.summary)).rest) : nextWords(r, { ...(list ? { own: mine && at === 0 && !round, ready: mine && at === 0 && !round, list: list.words(taskId) } : { own: !soon && (over || !r.standing) && !round, ready: !soon }), person: person && !again, wait: alone }, langOfText((report?.body as Bodies["report"] | undefined)?.summary ?? f.closing ?? ""));
     const heard = () => !!handed[moved] || (again && !!handed[step]) || (full && !!handed[out]);
     const hand = () => ((handed[moved] = now), again && (handed[step] = now), full && (handed[out] = now));
     // A call that moved nothing on a list has no second one, and nobody else is sent after it: its line says how it stands.
-    const tell = (nobodys || (text ? !list && (next.told >= most || full) : again)) && !heard();
-    const said = text && (next.told < most || (list && alone)) && !full ? (person && !again ? "person" : alone ? "wait" : "own") : undefined;
+    const tell = (nobodys || (text ? !list && (next.told >= most || full) : again || quiet)) && !heard();
+    const said = text && (next.told < most || (list && alone)) && !full ? (rest ? "rest" : person && !again ? "person" : alone ? "wait" : "own") : undefined;
     said === "own" ? goingOn.set(taskId, key) : goingOn.delete(taskId);
     if (said) next.day!.told++;
     if (list && said === "own") next.day!.was = list.made(taskId);
     if (list && said === "wait") next.waited = moved;
     else if (said) next.told++;
+    if (said === "rest") next.waited = restOf;
     if (said === "person") {
       next.asked = step;
       const pr = r.steps.find((s) => s.who === "person")?.pr;
@@ -701,6 +712,15 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (!l || l.key !== keyOf(taskId)) return false;
       const only = o.prs(taskId).length === 1;
       return settled(taskId, l.read).steps.some((s) => (s.pr ? s.pr.toLowerCase() === pr.toLowerCase() : only) && (s.who === "own" ? goingOn.get(taskId) === l.key : watched(taskId, { steps: [s] })));
+    },
+    turn(taskId) {
+      const l = reads.get(taskId);
+      if (!l) return undefined;
+      // A check or a wait that came since changes nothing about whose step its report left.
+      const a = acts.get(taskId);
+      if (l.key !== keyOf(taskId) && !(a?.key === l.key && a.report === (lastReport(taskId).at(-1)?.seq ?? 0))) return undefined;
+      const yours = settled(taskId, l.read).steps.find((s) => s.who === "person")?.what;
+      return yours ? { yours } : {};
     },
     first(taskId) {
       const l = reads.get(taskId);

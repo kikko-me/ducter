@@ -7,14 +7,14 @@ import { cantFixes, cantLine, doCantFix } from "./cant.tsx";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { Bodies, LogEvent } from "@ducter/protocol";
-import { prTrouble, stopSaid, unsaidStop } from "./onhand.tsx";
+import { prTrouble, stopIsYours, stopSaid, unsaidStop } from "./onhand.tsx";
 import { sayable } from "@ducter/protocol/src/say.ts";
 import { prOf, type TaskPR } from "@ducter/protocol/src/pr-state.ts";
 import { A } from "./app.ts";
 import { Btn } from "./controls.tsx";
 import { ago, clock } from "./format.ts";
 import { GoOn } from "./work.tsx";
-import { attention, cantOf, harnessOf, placeOf, reasonOf, reportOf, title, type Task } from "./store.ts";
+import { attention, cantOf, harnessOf, placeOf, reasonOf, reportOf, title, truthNow, type Task } from "./store.ts";
 import { harnessName } from "./format.ts";
 import { mendBrowser } from "./set-land.ts";
 import { browserHeldOn, computerName, computerOf } from "./where.ts";
@@ -231,7 +231,9 @@ export function stuckOf(x: Task, name = briefName(title(x)) || t("task.unknown")
   // D471 round 2: said as the partner: what it knows from the task's last words, and the honest next step.
   // The PR and CI are read from its own words in any language; only a quote is said in the reader's.
   const said2 = lastWords(reportOf(x)?.summary ?? "", sayable(reportOf(x)?.summary ?? "", A.readerLang(x)) ?? "", x.card?.prs);
-  return of("stopped", t("onhand.brief.stopped", name, unsaidStop(x)), (!reportOf(x)?.summary?.trim() && prTrouble(x)) || said2.line, said2.pr ? { pr: said2.pr, ci: !!said2.ci } : {});
+  // D1286: a rest that asks nothing says that it stopped; what it did last isn't why.
+  const rests = truthNow(x)?.state === "stopped" && reportOf(x)?.state !== "blocked" && !said2.pr;
+  return of("stopped", t("onhand.brief.stopped", name, unsaidStop(x)), rests ? unsaidStop(x) : (!reportOf(x)?.summary?.trim() && prTrouble(x)) || said2.line, said2.pr ? { pr: said2.pr, ci: !!said2.ci } : {});
 }
 
 /** A card's own line for what stopped (the card names the task). */
@@ -314,13 +316,13 @@ export function StuckActs({ n, onRetry }: { n: BriefNeed; onRetry?: () => void }
   }
 }
 
-/** D1171: over a stopped task's composer, why it counts as needing the person, with the same ways on
- *  as its row in Tasks. The Mac's is stoppedBar (views/components.go). */
+/** D1171: over a stopped task's composer, why it stopped, with the same ways on as its row in Tasks; in the
+ *  colour of what needs the person only when it does (D1286). The Mac's is stoppedBar (views/components.go). */
 export function StoppedBar({ task }: { task: Task }) {
   const n = stuckOf(task);
   const why = stopSaid(task) || stuckClause(n);
   return (
-    <div class="stopped-bar" role="group" aria-label={why}>
+    <div class={stopIsYours(task) ? "stopped-bar" : "stopped-bar rests"} role="group" aria-label={why}>
       <span class="why">{why}</span>
       <span class="do"><StuckActs n={n} /></span>
     </div>

@@ -1172,7 +1172,8 @@ export interface Bodies {
     key: string;
     steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; after?: true; on?: string; pr?: string; }[];
     standing?: true;
-    said?: "own" | "person" | "wait";
+    /** rest (D1286): nothing was left, and it was asked to say done or what it waits for. */
+    said?: "own" | "person" | "wait" | "rest";
     stuck?: true;
     /** With stuck (D1237): it said done, and its report names a step nobody has; it was told nothing. */
     left?: true;

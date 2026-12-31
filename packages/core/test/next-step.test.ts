@@ -680,3 +680,43 @@ test("a stop planned for later is still read after a restart", async () => {
   for (let i = 0; i < 3; i++) b.clock.advance(AGAIN_MS), await flush();
   expect(told(b)).toHaveLength(1);
 });
+
+test("D1286: nothing is left and it rests without a word: Ducter asks it once, the person is asked nothing", async () => {
+  const h = boot(() => ({ steps: [] }));
+  h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_open", body: { taskId: "t1", title: "Fix the login page", brief: "Fix the login page", place: { kind: "none", device: "local" }, harness: "codex" } } as never);
+  const truth = () => h.core.tasks.onHand().tasks.find((c) => c.taskId === "t1")!.truth!;
+  await h.turn("t1", "progress", "Saw that #42 merged.");
+  expect(h.sent).toHaveLength(1);
+  expect(h.sent[0]!.text).toContain("report done");
+  expect(h.sent[0]!.text).toContain("needs_input");
+  expect(h.steps().at(-1)).toMatchObject({ said: "rest" });
+  h.clock.advance(3 * 3_600_000);
+  expect(truth()).toMatchObject({ state: "stopped" });
+  expect(h.core.tasks.onHand().counts!.needs_you).toBe(0);
+  // It rests again just so: never asked twice, the partner looks, once.
+  await h.turn("t1", "progress", "Nothing new.", AGAIN_MS);
+  await h.turn("t1", "progress", "Still nothing new.", AGAIN_MS);
+  expect(h.sent).toHaveLength(1);
+  expect(h.steps().map((s) => !!s.stuck)).toEqual([false, true, false]);
+  expect(truth().state).toBe("stopped");
+});
+
+test("D1286: whose step it is decides who a stop is for", async () => {
+  for (const [read, state] of [[person("say which version to keep"), "needs_you"], [agent, "stopped"], [{ steps: [{ who: "outside", what: "the build ends" }] } as NextRead, "stopped"]] as const) {
+    const h = boot(() => read);
+    h.open("t1");
+    await h.stands();
+    await h.turn("t1", "blocked", "I can't go on with this.");
+    h.clock.advance(40 * 60_000);
+    const t = h.core.tasks.onHand().tasks.find((c) => c.taskId === "t1")!.truth!;
+    expect(t.state).toBe(state);
+    expect(t.waitsFor).toBe(state === "needs_you" ? "say which version to keep" : undefined);
+  }
+  // Nobody could read it: its own words stand.
+  const h = boot(() => Promise.reject(new Error("no answer")));
+  h.open("t1");
+  await h.stands();
+  await h.turn("t1", "blocked", "I need the key for the test shop.");
+  h.clock.advance(40 * 60_000);
+  expect(h.core.tasks.onHand().tasks.find((c) => c.taskId === "t1")!.truth).toMatchObject({ state: "needs_you", waitsFor: "I need the key for the test shop." });
+});
