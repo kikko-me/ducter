@@ -27,7 +27,7 @@ import { resolve } from "node:path";
 import { ghEnv } from "@ducter/protocol/src/tool-env.ts";
 import { isInside } from "@ducter/protocol/src/os-env.ts";
 import { git } from "./places.ts";
-import { remoteSha, type ActionResult } from "./integrate.ts";
+import { pushElsewhere, remoteSha, type ActionResult } from "./integrate.ts";
 
 /** Where a task's own clone is, as its question named it. */
 export interface CloneAt {
@@ -83,7 +83,7 @@ async function gh(cmd: string[], cwd: string, bin: string): Promise<{ ok: boolea
  * Push the task's own clone's branch (and, with `pr`, open a draft PR for it), on the person's
  * Go. Refuses plainly, with nothing sent, when any check above fails.
  */
-export async function pushFromClone(at: CloneAt, o: { scratch: string; pr?: { title?: string; body?: string }; gh?: string }): Promise<ActionResult> {
+export async function pushFromClone(at: CloneAt, o: { scratch: string; pr?: { title?: string; body?: string }; gh?: string; /** D1272: only to this repository. */ to?: string }): Promise<ActionResult> {
   const branch = at.branch.trim();
   if (!plainBranch(branch)) return { ok: false, message: `${branch || "That branch"} isn't a branch of the task's own that Ducter pushes: nothing was pushed.` };
   const scratch = real(o.scratch);
@@ -101,6 +101,7 @@ export async function pushFromClone(at: CloneAt, o: { scratch: string; pr?: { ti
   const origin = await git(topReal, ["config", "--local", "--get", "remote.origin.url"]);
   const gh0 = origin.ok ? githubOrigin(origin.out) : undefined;
   if (!gh0) return { ok: false, message: "The clone's origin isn't a GitHub repository: nothing was pushed." };
+  if (o.to && gh0.repo !== o.to) return pushElsewhere(branch, gh0.repo, o.to);
   const head = await git(topReal, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
   if (!head.ok || !head.out) return { ok: false, message: `The clone has no branch ${branch}: nothing was pushed. Commit on it first.` };
   // Never the remote's default branch, whatever it is called.
@@ -123,7 +124,7 @@ export async function pushFromClone(at: CloneAt, o: { scratch: string; pr?: { ti
     // Pushed means GitHub holds the clone's commit now, read back from it (D973).
     const now = already ? sha : await remoteSha(topReal, gh0.address, branch);
     if (now !== sha) return { ok: false, message: `${branch} went to ${gh0.repo}, but GitHub doesn't show it at the task's commit${now ? ` (it has ${now.slice(0, 7)})` : ""}.` };
-    return { ok: true, message: already ? `${on}; there was nothing more to push.` : `Pushed ${branch} to ${gh0.repo} on GitHub.`, ref: branch, sha };
+    return { ok: true, message: already ? `${on}; there was nothing more to push.` : `Pushed ${branch} to ${gh0.repo} on GitHub.`, ref: branch, sha, to: gh0.repo };
   }
   const title = o.pr.title?.trim().slice(0, 200);
   const args = ["pr", "create", "--repo", gh0.repo, "--draft", "--head", branch, ...(title ? ["--title", title, "--body", o.pr.body?.trim().slice(0, 8000) || title] : ["--fill"])];

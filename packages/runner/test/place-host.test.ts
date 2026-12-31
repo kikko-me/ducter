@@ -316,7 +316,9 @@ const CASES: Record<string, Case> = {
     const r = await s.ops.push(p, { open: true });
     expect(r).toMatchObject({ ok: true, ref: p.branch });
     expect(sh(s.origin!, "rev-parse", p.branch)).toBe(sh(p.worktree, "rev-parse", "HEAD"));
-    return [no, r, await s.ops.push({ kind: "none" })];
+    const held = await s.ops.push(p, { open: true, to: "acme/other" }); // D1272
+    expect(held).toMatchObject({ ok: false, elsewhere: true });
+    return [no, r, held, await s.ops.push({ kind: "none" })];
   },
   async clonePush(s) {
     const scratch = join(s.data, "scratch", "t1");
@@ -338,10 +340,12 @@ const CASES: Record<string, Case> = {
       const pushed = await s.ops.clonePush("t1", { dir: "mine", branch: "fix/it" }, false);
       expect(pushed).toMatchObject({ ok: true, ref: "fix/it", sha: sh(s.origin!, "rev-parse", "fix/it") });
       expect(existsSync(join(s.dir, "gh.log"))).toBe(false); // no PR was asked for
+      const held = await s.ops.clonePush("t1", { dir: "mine", branch: "fix/it" }, false, "acme/other"); // D1272
+      expect(held).toMatchObject({ ok: false, elsewhere: true });
       const pr = await s.ops.clonePush("t1", { dir: "mine", branch: "fix/it" }, true);
       expect(pr).toMatchObject({ ok: true, ref: "https://github.com/me/repo/pull/7" });
       expect(ghAsked(s)).toHaveLength(1);
-      return [none, out, odd, pushed, pr, ghAsked(s)];
+      return [none, out, odd, pushed, held, pr, ghAsked(s)];
     } finally {
       was === undefined ? delete process.env.GIT_CONFIG_GLOBAL : (process.env.GIT_CONFIG_GLOBAL = was);
     }

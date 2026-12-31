@@ -40,7 +40,11 @@ function boot(dir?: string) {
     send: async (taskId: string, text: string) => (told.push({ taskId, text }), { delivered: "prompted" as const }),
     interrupt: async () => {},
     drop: async () => {},
-    pushBranch: async (taskId: string) => (pushed.push(taskId), { ok: true, message: "Pushed ducter/fix to GitHub.", ref: "ducter/fix", sha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e" }),
+    pushBranch: async (taskId: string) => {
+      pushed.push(taskId);
+      core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { effect: "outside", what: "push", ref: "ducter/fix", readBack: "4f1c2d9", to: "nowledge-co/mem" } } }); // as the runner notes it (D1272)
+      return { ok: true, message: "Pushed ducter/fix to GitHub.", ref: "ducter/fix", sha: "4f1c2d9e8b7a6f5e4d3c2b1a0f9e8d7c6b5a4f3e" };
+    },
     openPr: async (taskId: string) => (prs.push(taskId), { ok: true, message: "Opened a draft PR for ducter/fix.", ref: "https://github.com/nowledge-co/mem/pull/7" }),
   } as unknown as Runner);
   return { core, told, pushed, prs, dataDir, stop };

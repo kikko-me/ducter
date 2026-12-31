@@ -39,6 +39,7 @@ import { words } from "@ducter/protocol/src/lang.ts";
 import type { PhoneDevice, Raw } from "../android/device.ts";
 import { parseDump, type Screen } from "../android/screen.ts";
 import { langOfText } from "../lang.ts";
+import { createTakenOff } from "../taken-off.ts";
 import type { PhoneDoing } from "../android/tools.ts";
 import type { PhonePlace } from "../saved/phone.ts";
 
@@ -489,6 +490,24 @@ export function createHandsets(o: HandsetsOptions): Handsets {
    * never Android's switch off or the chip removed, which a message can't turn back on).
    */
   const reopenable = new Set<string>();
+  /** D1272: the same in the task's Log, so an update doesn't make them say no again. */
+  const off = createTakenOff(o.log, "phone");
+  const recalled = new Set<string>();
+  const noted = (taskId: string, text: string, may: boolean) => {
+    recalled.add(taskId);
+    stopped.set(taskId, text);
+    if (may) reopenable.add(taskId);
+    off.note(taskId, o.tasks.get(taskId)?.persona, { text, ...(may ? { may: true } : {}) });
+  };
+  const recall = (taskId: string) => {
+    if (recalled.has(taskId) || stopped.has(taskId)) return;
+    recalled.add(taskId);
+    const was = off.of(taskId);
+    if (!was) return;
+    if (was.may && was.wrote) return void reopened.add(taskId);
+    stopped.set(taskId, was.text);
+    if (was.may) reopenable.add(taskId);
+  };
   /** D339: tasks the person wrote to after a Stop: their next phone tool asks with one new card. */
   const reopened = new Set<string>();
   /** D1189: a task's look at the person's own words, under way (its tools at once share one), and what the yes started. */
@@ -728,9 +747,8 @@ export function createHandsets(o: HandsetsOptions): Handsets {
     const phone = device ? name(device) : "the phone";
     const permanent = why === "stop" ? HANDSET_STOPPED(phone) : why === "service" ? HANDSET_SWITCH_OFF(phone) : why === "removed" ? HANDSET_REMOVED(phone) : undefined;
     if (permanent) {
-      stopped.set(taskId, permanent);
-      if (why === "stop") reopenable.add(taskId);
-      else reopenable.delete(taskId);
+      if (why !== "stop") reopenable.delete(taskId);
+      if (stopped.get(taskId) !== permanent) noted(taskId, permanent, why === "stop");
       reopened.delete(taskId);
       ended.delete(taskId);
       if (l || turn || ask) o.tell?.(taskId, permanent + recLine);
@@ -879,6 +897,7 @@ export function createHandsets(o: HandsetsOptions): Handsets {
 
   /** Before every phone tool: the loan must be this task's, and the phone must be answering (D253). */
   const ready = async (taskId: string, read?: { again: boolean }): Promise<void> => {
+    recall(taskId);
     const why = stopped.get(taskId);
     if (why) throw new Error(why);
     // D339: the person wrote to the task after Stop: one new card, said as such (the ask below).
@@ -976,7 +995,7 @@ export function createHandsets(o: HandsetsOptions): Handsets {
         if (r.option === "go") (s.go = true), granted.add(taskId), guide(taskId);
         else {
           const no = mine.has(taskId) ? HANDSET_MINE_NO : HANDSET_SETUP_NO;
-          setups.delete(taskId), stopped.set(taskId, no), o.tell?.(taskId, no);
+          setups.delete(taskId), noted(taskId, no, false), o.tell?.(taskId, no);
         }
       }
       for (const [taskId, id] of asking) {
@@ -986,8 +1005,8 @@ export function createHandsets(o: HandsetsOptions): Handsets {
           granted.add(taskId);
           const started = lend(taskId);
           saidStart.get(taskId)?.(started);
-        } else if (mine.has(taskId)) stopped.set(taskId, HANDSET_MINE_NO), reopenable.add(taskId), o.tell?.(taskId, HANDSET_MINE_NO);
-        else stopped.set(taskId, HANDSET_SAID_NO), reopenable.add(taskId), o.tell?.(taskId, "The user said no to lending you their phone for this. Carry on without it, or report in one line what you'd need it for.");
+        } else if (mine.has(taskId)) noted(taskId, HANDSET_MINE_NO, true), o.tell?.(taskId, HANDSET_MINE_NO);
+        else noted(taskId, HANDSET_SAID_NO, true), o.tell?.(taskId, "The user said no to lending you their phone for this. Carry on without it, or report in one line what you'd need it for.");
       }
       for (const [taskId, id] of theirTurn) {
         if (id !== r.decisionId) continue;
@@ -1376,6 +1395,7 @@ export function createHandsets(o: HandsetsOptions): Handsets {
       const device = bound.get(taskId);
       if (!device) throw new Error("This task doesn't have the user's own phone: nothing to give back.");
       const phone = name(device);
+      recall(taskId);
       const was = stopped.get(taskId);
       if (was) return was;
       if (!loanOf(taskId)) {

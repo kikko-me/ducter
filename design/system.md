@@ -498,7 +498,7 @@ the containment is that the way out needs the person.
   the task hear it is Ducter's to mend and what was tried, and the partner sees one `job_status`
   failed line. The person's Go stands for that step and target for 24 h: the task asking again
   (after a commit, say) is taken on it with no new card, once; a second failure is reported
-  blocked, never asked again. In memory only: a restart asks again (the floor).
+  blocked, never asked again. After a restart the Log says whether it went out (D1272).
 - **One Go for a branch's later pushes (D1004).** When the person's own words already handed a
   branch's fixes to the task, its `branch_push` question may carry `later_pushes`. The task judges
   from its repo how it merges (a merge bot that merges once approval is on the PR, a queue), asks
@@ -506,7 +506,12 @@ the containment is that the way out needs the person.
   the card adds Ducter's own line (this Go covers this task's later plain pushes to `<branch>`;
   a PR, a comment, `/lgtm` or `/approve`, a merge still ask one at a time), and on the person's
   own Go a later `branch_push` from the same task to the same branch and clone is taken on it with
-  no new card. Another branch, another task, `pr_open` and anything after a restart ask again.
+  no new card. Another branch, another task and `pr_open` ask again.
+- **What a Go still covers is read from the Log at each ask (D1272, `go-lasts.ts`),** so an update changes nothing.
+  The next push goes to the repository the first one went to, or nowhere. It is over once the person said Not now
+  on any card of the task, stopped or ended it, took the answer back or typed anything to it (the partner passing
+  their words on counts too); once the task was done, dropped or set aside, moved to another computer or took in words
+  from a new outside source; and once a newer such Go covers another branch. What can't be read there is asked.
 - **From the task's own clone** (D939, research/304 row 6). A task with no branch of Ducter's (a
   fresh clone in its scratch folder, as an Auto's repository work always is) names the clone with
   its push question (`repo_dir`, `branch`); on the Go `clone-push.ts` checks the folder, the

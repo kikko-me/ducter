@@ -152,7 +152,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
       return a.queued === true ? ((await dequeuePr(String(a.pr ?? ""), o.ghRun ? { run: o.ghRun } : {})) ?? null) : null;
     },
     // D157: a repo task leaving this computer pushes its branch first (E3).
-    push: (a) => here.push(a.place, a.open === true ? { open: true } : undefined),
+    push: (a) => here.push(a.place, { ...(a.open === true ? { open: true } : {}), ...(typeof a.to === "string" ? { to: a.to } : {}) }),
     // D1146: a task's conversation and unfinished work, leaving here or coming here.
     carry: (a) => here.carry(a.act, a.args ?? {}),
     // #371: a task moving here reads its branch on origin from here (its old computer couldn't push).
@@ -160,7 +160,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
     openPr: (a) => here.openPr(a.place, options(a.pr)),
     // D939: on the person's Go, the task's own clone in its scratch folder here, checked here
     // (clone-push.ts); a branch already on GitHub at its commit is only given its PR.
-    clonePush: (a) => here.clonePush(String(a.taskId ?? ""), { dir: String(a.dir ?? ""), branch: String(a.branch ?? "") }, a.pr === true),
+    clonePush: (a) => here.clonePush(String(a.taskId ?? ""), { dir: String(a.dir ?? ""), branch: String(a.branch ?? "") }, a.pr === true, typeof a.to === "string" ? a.to : undefined),
     // D1150: a done report's refs, looked at in this computer's own copy.
     evidence: async (a) => (Array.isArray(a.evidence) ? here.evidence(a.place, String(a.cwd ?? ""), a.evidence) : undefined),
     changes: (a) => here.changes(a.place),

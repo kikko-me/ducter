@@ -5897,3 +5897,16 @@ A finished task on a worker left eight phone emulators and their helpers running
   reports it, or the openings show it in more than one run in ten.
 - **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
   the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
+
+## Yeses an update still forgets (D1272)
+
+Each asks again or does nothing; none lets something through. Few on hel: 2 Ducter-phone cards and 16 loans of a phone in all.
+
+- **A lent phone, and a Go to lend one that was not connected yet,** end with the update: one yes is one loan (D253), and
+  the home can't tell what the phone did meanwhile. *Trigger:* someone is asked twice for one errand.
+- **A Go on an app of theirs (`computer`) answered after the update does nothing:** the card has the app's name, the gate its
+  bundle. *Trigger:* the first such card; then the card carries the bundle.
+- **"Do it now on {other}" answered after an update** is taken as "wait for it" (`pendingWhere` in the runner).
+  *Trigger:* it happens once; then the card carries the place.
+- **A one-tap Go given but not used** (a phone's or an app's, 15 minutes), a payment's approval, and a send still in its undo
+  time: asked again on purpose, since the Log can't say it wasn't used.

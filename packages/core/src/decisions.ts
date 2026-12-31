@@ -19,6 +19,7 @@ import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { alwaysForward } from "./always.ts";
 import { codeExpired, deviceNewCodeText, deviceSaidInText, deviceSignedInText } from "@ducter/protocol/src/device-signin.ts";
 import { computeBackstory } from "./backstory.ts";
+import { createGoLasts } from "./go-lasts.ts";
 import { GATED_STEPS, type GatedStep } from "@ducter/protocol/src/untrusted.ts";
 
 /** The Go of a task's question that names none, in the task's language (the card reads "好，继续", never "好，Continue"). */
@@ -318,7 +319,7 @@ export function createDecisions(opts: {
    * card), and the step Ducter takes on the person's own Go (push its branch, or push and open its
    * PR), answering with what the task hears of it.
    */
-  takeStep?: (taskId: string, step: GatedStep, at: { dir: string; branch: string } | undefined, words: string) => Promise<{ ok: boolean; text: string; ref?: string }>;
+  takeStep?: (taskId: string, step: GatedStep, at: { dir: string; branch: string } | undefined, words: string, /** D1272: the repository it may go to, and no other. */ to?: string) => Promise<{ ok: boolean; text: string; ref?: string; /** It would go to another repository now: nothing was pushed. */ elsewhere?: true }>;
   /** D939 (H): a task that is an Auto's run (a bound channel's item): its relayed answers carry AUTO_ANSWER_SCOPE. */
   autoRun?: (taskId: string) => boolean;
 }): Decisions {
@@ -352,6 +353,7 @@ export function createDecisions(opts: {
   // D481: each question's own events (its decision, later/back/seen, its resolution) by seq, and its resolution.
   const seqs = new Map<string, number[]>();
   const answers = new Map<string, Bodies["decision_resolved"]>();
+  const answeredAt = new Map<string, number>(); // D1272: where in the Log each answer is
   const note = (id: string, seq: number) => {
     const l = seqs.get(id);
     if (!l) return void seqs.set(id, [seq]);
@@ -651,48 +653,55 @@ export function createDecisions(opts: {
     // D780: the person's own Go on a marked task's push: Ducter pushes (and opens the PR), then tells the task.
     const step = d.untrusted?.step;
     if (step && r.option === "go" && r.by === "user") take(taskId, step, d.untrusted?.at, r, false);
-    // D1004: the person's own Go on a card that said it covers later pushes to this branch.
-    if (step === "branch_push" && d.untrusted?.laterPushes && r.option === "go" && r.by === "user") covered.set(taskId, { branch: d.untrusted.laterPushes, ...(d.untrusted.at ? { dir: d.untrusted.at.dir } : {}), r });
   };
 
-  /** D1004: per task, the branch a Go covers later pushes to (its own branch, or the clone it named), and that Go. */
-  const covered = new Map<string, { branch: string; dir?: string; r: Bodies["decision_resolved"] }>();
+  /** D1272: which Go covers what is read from the Log when a task asks: the same before and after a restart. */
+  const lasts = createGoLasts({ log, tasks, cards: all, answers, answeredAt });
+  /** Gos whose clone or branch goes somewhere else by now: they cover nothing more. */
+  const elsewhere = new Set<string>();
+  /** D1004: a later plain push to the branch a Go covers (the task's own, or the clone it named). */
   const onCoveredPush = (taskId: string, at: { dir: string; branch: string } | undefined): boolean => {
-    const c = opts.asksFirst?.(taskId) ? undefined : covered.get(taskId);
-    if (!c) return false;
-    const p = tasks.get(taskId)?.place;
-    const branch = at?.branch ?? (p?.kind === "repo" ? p.branch : undefined);
-    if (!branch || branch !== c.branch || (at?.dir ?? undefined) !== c.dir) return false;
-    if (hook) void Promise.resolve(hook(taskId, `This push goes on the user's earlier Go, which covers this task's later plain pushes to ${branch}. Ducter is pushing your branch now; don't push yourself. The next message says what came of it.`, c.r)).catch(() => {});
-    take(taskId, "branch_push", at, c.r, false);
+    const c = opts.asksFirst?.(taskId) ? undefined : lasts.covering(taskId, at);
+    if (!c || elsewhere.has(c.r.decisionId)) return false;
+    if (hook) void Promise.resolve(hook(taskId, `This push goes on the user's earlier Go, which covers this task's later plain pushes to ${c.branch}. Ducter is pushing your branch now; don't push yourself. The next message says what came of it.`, c.r)).catch(() => {});
+    take(taskId, "branch_push", at, c.r, false, c.to);
     return true;
   };
 
   /**
    * D973: a gated step the person said Go to that didn't go out, per task. Their Go
    * stands for that step and target (the task's own branch, or the clone it named): the task asking
-   * again is taken on it, once, with no new card. Kept in memory: a restart asks again (the floor).
+   * again is taken on it, once, with no new card. After a restart, as the Log has it (D1272).
    */
-  const owed = new Map<string, { step: GatedStep; at?: { dir: string; branch: string }; ts: number; r: Bodies["decision_resolved"]; retaken: boolean }>();
+  const owed = new Map<string, { step: GatedStep; at?: { dir: string; branch: string }; ts: number; r: Bodies["decision_resolved"]; retaken: boolean; to?: string }>();
   const OWED_MS = 24 * 3600_000;
+  /** Tasks a step was taken for since this start: `owed` knows them; the Log is asked only about those before. */
+  const taken = new Set<string>();
+  const startedAt = log.head();
+  const owedBefore = (taskId: string, step: GatedStep): ReturnType<typeof owed.get> => {
+    const x = taken.has(taskId) ? undefined : lasts.notOut(taskId, step, startedAt, new Date(clock.now() - OWED_MS).toISOString());
+    return x && { ...x, step, ts: clock.now() };
+  };
   /** What the card the person tapped said: a pr_ready Go covers the PRs it names, never another (D1118). */
   const cardWords = (r: Bodies["decision_resolved"]) => ((d) => (d ? `${d.question}\n${d.goLabel}` : ""))(all.get(r.decisionId));
-  const take = (taskId: string, step: GatedStep, at: { dir: string; branch: string } | undefined, r: Bodies["decision_resolved"], retake: boolean) => {
+  const take = (taskId: string, step: GatedStep, at: { dir: string; branch: string } | undefined, r: Bodies["decision_resolved"], retake: boolean, to?: string) => {
     const run = opts.takeStep;
     if (!run) return;
+    taken.add(taskId);
     Promise.resolve()
-      .then(() => run(taskId, step, at, cardWords(r)))
+      .then(() => run(taskId, step, at, cardWords(r), to))
       .then((res) => {
-        if (res.ok) owed.delete(taskId);
-        else owed.set(taskId, { step, ...(at ? { at } : {}), ts: clock.now(), r, retaken: retake });
+        if (res.elsewhere) elsewhere.add(r.decisionId);
+        if (res.ok || res.elsewhere) owed.delete(taskId);
+        else owed.set(taskId, { step, ...(at ? { at } : {}), ts: clock.now(), r, retaken: retake, ...(to ? { to } : {}) });
         return hook && res.text ? hook(taskId, res.text, r) : undefined;
       })
       .catch((err) => console.error(`[decisions] ${step} for ${taskId} failed:`, err));
   };
   /** The task asks a step its person already said Go to and that didn't go: taken on that Go (true), never a second card. */
   const onEarlierGo = (taskId: string, step: string, at: { dir: string; branch: string } | undefined, words: string): boolean => {
-    const o = opts.asksFirst?.(taskId) ? undefined : owed.get(taskId);
-    if (!o || o.step !== step || clock.now() - o.ts > OWED_MS) return false;
+    const o = opts.asksFirst?.(taskId) ? undefined : (owed.get(taskId) ?? owedBefore(taskId, step as GatedStep));
+    if (!o || o.step !== step || clock.now() - o.ts > OWED_MS || lasts.refused(o.r)) return false;
     // D1118: a Go for one PR never stands for another the task asks about next.
     if (step === "pr_ready" && prNumbersIn(words).some((n) => !prNumbersIn(cardWords(o.r)).includes(n))) return false;
     const p = tasks.get(taskId)?.place;
@@ -704,7 +713,7 @@ export function createDecisions(opts: {
       return true;
     }
     if (hook) void Promise.resolve(hook(taskId, untrustedGoText("the user's earlier Go", o.step), o.r)).catch(() => {});
-    take(taskId, o.step, at ?? o.at, o.r, true);
+    take(taskId, o.step, at ?? o.at, o.r, true, o.to);
     return true;
   };
 
@@ -791,7 +800,7 @@ export function createDecisions(opts: {
       continue;
     }
     note((e.body as { decisionId: string }).decisionId, e.seq);
-    if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]);
+    if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]), answeredAt.set((e.body as Bodies["decision_resolved"]).decisionId, e.seq);
     if (e.kind === "decision_seen") {
       const b = e.body as Bodies["decision_seen"];
       unseen.delete(b.decisionId);
@@ -863,7 +872,7 @@ export function createDecisions(opts: {
   const unsubscribe = log.subscribe((e) => {
     if (e.kind === "ask_read") return asksRead.note(e);
     if (e.kind === "decision" || e.kind === "decision_resolved" || e.kind === "decision_later" || e.kind === "decision_back" || e.kind === "decision_seen") note((e.body as { decisionId: string }).decisionId, e.seq);
-    if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]);
+    if (e.kind === "decision_resolved") answers.set((e.body as Bodies["decision_resolved"]).decisionId, e.body as Bodies["decision_resolved"]), answeredAt.set((e.body as Bodies["decision_resolved"]).decisionId, e.seq);
     if (e.kind === "task_state" && ENDS.has((e.body as Bodies["task_state"]).attention)) {
       const taskId = (e.body as Bodies["task_state"]).taskId;
       queueMicrotask(() => {

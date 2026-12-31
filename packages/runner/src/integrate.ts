@@ -27,6 +27,10 @@ export interface ActionResult {
   ref?: string; // merge commit or PR URL
   /** A push: the commit the remote holds for the branch now, read back from it (ls-remote), never assumed. */
   sha?: string;
+  /** D1272: a push: the repository it went to. */
+  to?: string;
+  /** D1272: it would have gone to another repository than the one it was held to: nothing was pushed. */
+  elsewhere?: true;
   /**
    * #371: a push for a move that didn't go: what the computer holding the branch said of it, so the
    * move can tell whether origin already has all of it. head: the branch's commit there;
@@ -450,11 +454,14 @@ async function mergeUnseen(repo: string, m: { base: string; branch: string; on: 
  * D157 (E3): before a repo task moves to another computer, its branch goes to origin. Only
  * committed work moves; uncommitted changes stop the move (the task commits first).
  */
-export async function pushForMove(place: Place, o: { open?: boolean; limit?: Limit } = {}): Promise<ActionResult> {
+export async function pushForMove(place: Place, o: { open?: boolean; limit?: Limit; /** D1272: only to this repository. */ to?: string } = {}): Promise<ActionResult> {
   const p = repoOf(place);
   if (!p) return refuse("no_branch");
   const remote = await git(p.repoPath, ["remote", "get-url", "origin"]);
   if (!remote.ok) return { ok: false, message: "This repo has no origin remote, so its branch can't move to another computer." };
+  const goes = await git(p.worktree!, ["remote", "get-url", "--push", "--all", "origin"]);
+  const to = goes.ok ? goes.out.split("\n").map(repoName).join(", ") : "";
+  if (o.to && to !== o.to) return pushElsewhere(p.branch!, to, o.to);
   const head = await git(p.repoPath, ["rev-parse", "--verify", "--quiet", `refs/heads/${p.branch}`]);
   const at = head.ok && head.out ? { head: head.out } : {};
   const origin = remote.out;
@@ -467,8 +474,11 @@ export async function pushForMove(place: Place, o: { open?: boolean; limit?: Lim
   // Pushed means the remote holds the task's commit now, read back from it (D973).
   const sha = await remoteSha(p.worktree!, "origin", p.branch!);
   if (!sha || (at.head && sha !== at.head)) return { ok: false, message: `${p.branch} went to ${host}, but ${host} doesn't show it at the task's commit${sha ? ` (it has ${sha.slice(0, 7)})` : ""}.`, branch: at, origin };
-  return { ok: true, message: `Pushed ${p.branch} to ${host}.`, ref: p.branch, sha, origin };
+  return { ok: true, message: `Pushed ${p.branch} to ${host}.`, ref: p.branch, sha, origin, ...(to ? { to } : {}) };
 }
+
+/** D1272: a push held to one repository, that would go to another by now. */
+export const pushElsewhere = (branch: string, now: string, held: string): ActionResult => ({ ok: false, elsewhere: true, message: `${branch} would go to ${now || "a place Ducter can't read"} now, not to ${held}: nothing was pushed.` });
 
 /** The commit a remote holds for a branch, read from the remote itself (ls-remote); undefined when it can't be read or has none. */
 export async function remoteSha(cwd: string, remote: string, branch: string): Promise<string | undefined> {

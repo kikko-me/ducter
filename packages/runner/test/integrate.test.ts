@@ -602,7 +602,13 @@ test("D157 (E3): moving a repo task pushes its branch first; uncommitted work st
   sh(p.worktree!, "add", "c.txt");
   expect((await pushForMove(p)).message).toMatch(/uncommitted changes/);
   sh(p.worktree!, "commit", "-qm", "more");
-  expect(await pushForMove(p)).toMatchObject({ ok: true, ref: "ducter/fix" });
+  // D1272: held to one repository, it goes there or nowhere, whatever the settings say by now.
+  expect(await pushForMove(p, { to: "acme/widget" })).toMatchObject({ ok: false, elsewhere: true, message: `ducter/fix would go to ${bare} now, not to acme/widget: nothing was pushed.` });
+  sh(p.repoPath, "config", "remote.origin.pushurl", "https://github.com/acme/widget.git");
+  expect(await pushForMove(p, { to: bare })).toMatchObject({ ok: false, elsewhere: true });
+  sh(p.repoPath, "config", "--unset", "remote.origin.pushurl");
+  expect(Bun.spawnSync(["git", "-C", bare, "branch", "--list"]).stdout.toString()).toBe("");
+  expect(await pushForMove(p, { to: bare })).toMatchObject({ ok: true, ref: "ducter/fix", to: bare });
   // The other computer: its own clone of the same origin, a worktree of the pushed branch.
   const other = join(dir, "other");
   Bun.spawnSync(["git", "clone", "-q", bare, other]);

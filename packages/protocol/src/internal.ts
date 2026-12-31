@@ -1588,7 +1588,7 @@ export interface Runner {
   /** D596: pr: the title, body and ready-for-review of a PR opened under the person's standing go. */
   openPr?(taskId: string, pr?: { title?: string; body?: string; ready?: boolean; /** D1159: the person tapped: what is uncommitted is committed under this first. */ commit?: string; /** D1159: new files that look like keys stay out of it. */ without?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; /** D1159 */ refusal?: import("./refusals.ts").Refusal }>;
   /** D780: push the task's own branch to origin (never the base, never --force), as Ducter, in its own environment. D939: `clone`, the task's own clone in its scratch folder its question named (and, with pr, a draft PR too). */
-  pushBranch?(taskId: string, clone?: { at: { dir: string; branch: string }; pr?: boolean; fromClone?: boolean }): Promise<{ ok: boolean; message: string; ref?: string; sha?: string }>;
+  pushBranch?(taskId: string, clone?: { at: { dir: string; branch: string }; pr?: boolean; fromClone?: boolean }, /** D1272: the repository it may go to, and no other. */ to?: string): Promise<{ ok: boolean; message: string; ref?: string; sha?: string; elsewhere?: true }>;
   /** D1120: a PR as GitHub has it now. */
   readPr?(pr: string): Promise<{ open: boolean; draft: boolean; head: string; labels: string[]; branch?: string } | undefined>;
   /** D1065: mark a PR the task owns (owner/repo#n) ready for review, as Ducter, on the person's Go. */

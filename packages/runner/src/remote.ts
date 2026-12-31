@@ -64,9 +64,9 @@ export interface PlaceOps {
   /** D1146: the conversation and the unfinished work of a task that leaves this computer or comes to it (carry-host.ts); throws "unknown op" on an older worker. */
   carry: CarryCall;
   /** D157: push the task branch before the task moves to another computer (E3). */
-  push(place: Place, o?: { open?: boolean }): Promise<ActionResult>;
+  push(place: Place, o?: { open?: boolean; to?: string }): Promise<ActionResult>;
   /** D939: push (and with `pr`, open a draft PR for) the task's own clone in its scratch folder on that computer (clone-push.ts). */
-  clonePush(taskId: string, at: CloneAt, pr: boolean): Promise<ActionResult>;
+  clonePush(taskId: string, at: CloneAt, pr: boolean, to?: string): Promise<ActionResult>;
   /** #371: the branch on origin, read on the computer a task moves to (integrate.ts remoteBranchAt); undefined: it can't tell (an older worker). */
   remoteBranch(place: Place, branch: string): Promise<{ sha?: string; none?: true; error?: string } | undefined>;
   /** D157: a browser place's browser, built on that computer with its browsers (undefined: not a browser place). */
@@ -395,8 +395,8 @@ export function remoteOps(link: WorkerLink, o: { ducter?: DucterBrowserPort } = 
     },
     merge: (place, how) => act("merge", { place, ...(how ? { how } : {}) }, 5 * 60_000),
     openPr: (place, pr) => act("openPr", { place, ...(pr ? { pr } : {}) }, 5 * 60_000),
-    push: (place, o) => act("push", { place, ...(o?.open ? { open: true } : {}) }, 5 * 60_000),
-    clonePush: (taskId, at, pr) => act("clonePush", { taskId, dir: at.dir, branch: at.branch, ...(pr ? { pr: true } : {}) }, 5 * 60_000),
+    push: (place, o) => act("push", { place, ...(o?.open ? { open: true } : {}), ...(o?.to ? { to: o.to } : {}) }, 5 * 60_000),
+    clonePush: (taskId, at, pr, to) => act("clonePush", { taskId, dir: at.dir, branch: at.branch, ...(pr ? { pr: true } : {}), ...(to ? { to } : {}) }, 5 * 60_000),
     // #371: a worker that can't tell: the move asks first.
     remoteBranch: (place, branch) => look("remoteBranch", { place, branch }, 60_000),
     carry: (act, args) => ask("carry", { act, args }, 5 * 60_000),
