@@ -30,5 +30,6 @@ test("each release after 0.0.7 has short zh and en what's-new lines", () => {
 // D344: each heading carries its release date ("## 0.0.72 - 2026-11-17"), which the site's
 // /changelog shows; the date is written with the section, never fetched at build time.
 test("each release heading has its date", () => {
-  for (const h of changelog.match(/^## .*$/gm) ?? []) expect(h, h).toMatch(/^## v?\[?\d+\.\d+\.\d+[^\s\]]*\]? - \d{4}-\d{2}-\d{2}$/);
+  // Only the first may still wait for its version: a branch's entry, numbered when it is released.
+  for (const h of (changelog.match(/^## .*$/gm) ?? []).filter((h, i) => i || h !== "## Unreleased")) expect(h, h).toMatch(/^## v?\[?\d+\.\d+\.\d+[^\s\]]*\]? - \d{4}-\d{2}-\d{2}$/);
 });

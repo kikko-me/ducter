@@ -11,6 +11,7 @@ import { figArt } from "./partners.tsx";
 import { Btn, Facts } from "./controls.tsx";
 import { didCounts, didDecided, didFilters, didNothingOut, didUnsure } from "./did-counts.ts";
 import { clock, day, keepClauses } from "./format.ts";
+import { peerCalled } from "./mem-view.ts";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 type Result = Extract<ServerFrame, { t: "did_result" }>;
@@ -96,17 +97,26 @@ export function didOwn(it: DidItem): string | undefined {
   return it.line;
 }
 
+/** D1265: an agent, named as Agent messaging names it; one nobody named is 另一个 agent / another agent. */
+function agentOf(it: DidItem): string {
+  const p = it.peer;
+  if (p?.mine && p.selfNamed && p.agent) return p.role ? t("peer.yours.role", p.agent, p.role) : t("peer.yours", p.agent);
+  const w = peerCalled({ ...p, ...(it.to ? { to: it.to } : {}) }, "out");
+  return w.name ?? (w.host ? t("peer.in.host", w.host) : p?.mine ? t("peer.own.someone") : t("did.agent.someone"));
+}
+
 export function lineOf(it: DidItem): string {
   const app = it.via || t("did.app");
   // D832 (research/271 §4.1): a send in their words taken back in its window: it never went.
   if (it.undone && it.text !== undefined) return t(it.sub === "mail" ? "did.never.mail" : "did.never.message", it.to ?? "");
-  if (it.sub === "agent" && it.unsure) return t("did.l.kept", it.to ?? it.via ?? ""); // D1265: written; "sent" only once Mem said so
+  if (it.sub === "agent" && it.unsure) return t("did.l.kept", agentOf(it)); // D1265: written; "sent" only once Mem said so
   if (it.finish) return t(`did.l.finish.${it.finish.state}`, it.to ?? ""); // D1227
   switch (`${it.kind}.${it.sub}`) {
     case "sent.answer":
       return t("did.l.sent.answer", it.to ?? "");
-    case "sent.mail":
     case "sent.agent":
+      return t("did.l.sent.agent", agentOf(it));
+    case "sent.mail":
       return t(`did.l.${it.kind}.${it.sub}`, it.to ?? it.via ?? "");
     case "sent.message":
       return it.to ? t("did.l.sent.message", it.to) : t("did.l.sent.message.none");

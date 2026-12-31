@@ -502,6 +502,18 @@ func (a *App) didEmptyDay(c *ui.Context, items []*protocol.DidItem) {
 // clients had disagreed on four of the six).
 func didTint(kind string) string { return didTints[kind] }
 
+// didAgent (D1265) names an agent as Agent messaging names it; one nobody named is 另一个 agent / another agent.
+func (a *App) didAgent(it *protocol.DidItem) string {
+	b := protocol.BridgeMsg{Direction: "out", To: it.To}
+	if p := it.Peer; p != nil {
+		b.Agent, b.Host, b.Mine, b.SelfNamed, b.Role = p.Agent, p.Host, p.Mine, p.SelfNamed, p.Role
+	}
+	if name, host := peerCalled(&b); name == "" && host == "" && !b.Mine {
+		return a.L.T("did.agent.someone")
+	}
+	return a.peerWhoOf(&b)
+}
+
 // didLine is what it did, in plain words from the table by kind and sub.
 func (a *App) didLine(it *protocol.DidItem) string {
 	l := a.L
@@ -515,7 +527,9 @@ func (a *App) didLine(it *protocol.DidItem) string {
 	}
 	switch {
 	case s == "agent" && it.Unsure != "": // D1265: written; "sent" only once Mem said so
-		return l.T("did.l.kept", firstNonEmpty(it.To, it.Via))
+		return l.T("did.l.kept", a.didAgent(it))
+	case k == "sent" && s == "agent":
+		return l.T("did.l.sent.agent", a.didAgent(it))
 	case it.Finish != nil: // D1227: a pull request Ducter finished
 		return l.T("did.l.finish."+it.Finish.State, it.To)
 	case k == "changed" && s == "calendar":

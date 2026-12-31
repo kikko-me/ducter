@@ -406,18 +406,17 @@ interface LetterMark {
   upTo?: number;
   /** The last letter handed to Mem, and the Log's event that says so. */
   last?: { opId: string; seq: number };
+  /** The letter this Log was found not to know: said once. An old folder copied back again doesn't carry it. */
+  over?: string;
 }
 /** The same mark beside the folder: a whole folder copied back over itself brings its own mark along. */
 const lettersBeside = (dataDir: string) => `${real(dataDir)}.letters.json`;
-const writeMark = (dataDir: string, m: LetterMark) => {
-  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, ...m });
-  try {
-    writeDurable(lettersBeside(dataDir), { v: 1, last: m.last });
-  } catch {} // a folder whose parent can't be written (a container's volume): the one inside stands alone
-};
 /** D1265: written before each letter goes, outside the Log: a Log that doesn't know this letter is an older one. */
 export function markLetter(dataDir: string, last: { opId: string; seq: number }): void {
-  writeMark(dataDir, { ...read<LetterMark>(dataDir, MOVE_LETTERS), last });
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, ...read<LetterMark>(dataDir, MOVE_LETTERS), last });
+  try {
+    writeDurable(lettersBeside(dataDir), { v: 1, last });
+  } catch {} // a folder whose parent can't be written (a container's volume): the one inside stands alone
 }
 /**
  * D1265: the last event at which this folder may be a copy of one that ran on: what was on its way to another
@@ -435,10 +434,12 @@ export function lettersBefore(dataDir: string, head: number, knows: (last: { opI
   try {
     file = String(statSync(join(dataDir, "ducter.db"), { bigint: true }).ino);
   } catch {}
-  const older = [was?.last, beside?.last].some((l) => !!l && !knows(l));
+  const lost = [beside?.last, was?.last].find((l) => !!l && !knows(l));
+  const older = !!lost && lost.opId !== was?.over;
   if (was && was.file === file && !older) return was.upTo ?? 0;
   const upTo = was || older ? head : 0; // none: the first start that writes it down
-  writeMark(dataDir, { file, upTo });
+  // The mark beside the folder stays: it names what this computer sent last, whatever is copied back into the folder.
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, file, upTo, ...(lost ? { over: lost.opId } : {}) });
   return upTo;
 }
 /** The release for a received folder: the right one lets it in. */

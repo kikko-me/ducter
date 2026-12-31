@@ -16,6 +16,18 @@ test("D1265: the counts name only what was confirmed; the rest has its own count
   expect([didCounts(day), didUnsure(day)]).toEqual([[["sent", 1]], 2]);
 });
 
+test("D1265: an agent is named as Agent messaging names it", async () => {
+  const { A } = await import("../src/app.ts");
+  const { lineOf } = await import("../src/did.tsx");
+  const it = (x: Partial<DidItem>) => ({ id: "e", at: "", who: { by: "you" }, kind: "sent", sub: "agent", to: "another agent", via: "Nowledge Bridge", ...x }) as DidItem;
+  const peer = { agent: "Claude Code", mine: true, selfNamed: true, role: "terminal" };
+  const yours = A.L.t("peer.yours.role", "Claude Code", "terminal");
+  expect(lineOf(it({ peer }))).toBe(A.L.t("did.l.sent.agent", yours));
+  expect(lineOf(it({ peer, unsure: "unconfirmed" }))).toBe(A.L.t("did.l.kept", yours));
+  expect(lineOf(it({ to: "reviewer (dev team)" }))).toBe(A.L.t("did.l.sent.agent", "reviewer (dev team)"));
+  expect(lineOf(it({}))).toBe(A.L.t("did.l.sent.agent", A.L.t("did.agent.someone")));
+});
+
 test("nothing went out is said only when it is known", () => {
   const it = (x: Partial<DidItem>) => ({ id: "e", at: "", who: { by: "you" }, kind: "changed", sub: "auto", ...x }) as DidItem;
   expect(didNothingOut([])).toBe(true);

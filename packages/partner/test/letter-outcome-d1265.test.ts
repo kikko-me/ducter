@@ -19,6 +19,10 @@ const UNKNOWN: [string, number, string, string, string?][] = [
   ["Mem can't take it now", 1, J({ upstream: { error_code: "cloud_mailbox_busy", http_status: 503, retryable: true, outcome_unknown: false } }), ""],
   ["a 500 that says nothing went", 1, J({ error_code: "internal", http_status: 500, outcome_unknown: false }), ""],
   ["a refusal in doubt", 1, J({ error_code: "mailbox_message_unavailable", http_status: 404, outcome_unknown: true }), ""],
+  ["a gateway's timeout that says nothing went", 1, J({ error_code: "gateway_timeout", http_status: 408, outcome_unknown: false }), ""],
+  ["a bad gateway with no status that says nothing went", 1, J({ error_code: "bad_gateway", outcome_unknown: false }), ""],
+  ["a code Mem has never been seen to give", 1, J({ error_code: "unknown_contact", http_status: 404, outcome_unknown: false }), ""],
+  ["one of Mem's refusals without its word that nothing went", 1, J({ error_code: "cloud_agent_original_authority_denied", http_status: 403 }), ""],
   ["an exit code of 2", 2, "", "error: unexpected argument '--x' found"],
   ["nothing at all", 0, "", ""],
   ["an empty object", 0, "{}", ""],
@@ -40,7 +44,7 @@ test("anything else is unknown", () => {
 test("sent and refused, in Mem's own shapes", () => {
   expect(letterOutcome({ code: 0, out: J({ message: "m1", status: "delivered", operation: "bo1:x" }), err: "" })).toEqual({ is: "sent", operation: "bo1:x", messageId: "m1" });
   expect(letterOutcome({ code: 0, out: J({ kind: "sent", result: { request_id: "rq-1", message_id: "m1" }, message: "m1", operation: "rq-1" }), err: "" }, "rq-1")).toEqual({ is: "sent", operation: "rq-1", messageId: "m1" });
-  expect(letterOutcome({ code: 1, out: J({ error_code: "unknown_contact", outcome_unknown: false, http_status: 404 }), err: "" })).toEqual({ is: "refused", code: "unknown_contact" });
+  expect(letterOutcome({ code: 1, out: J({ upstream: { error_code: "cloud_agent_original_selection_unavailable", outcome_unknown: false, http_status: 409 } }), err: "" })).toEqual({ is: "refused", code: "cloud_agent_original_selection_unavailable" });
   expect(letterOutcome({ code: 1, out: J({ error_code: "mailbox_message_unavailable", http_status: 404, retryable: false }), err: "" })).toMatchObject({ is: "refused" });
 });
 test("the client asks once, and says unknown", async () => {

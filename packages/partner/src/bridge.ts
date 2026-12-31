@@ -382,7 +382,6 @@ export const mailboxStuck = (e: MailboxError) => /^cloud_mailbox_\w*_unreconcile
  * Mem holds an original under its id.
  */
 const NOT_THERE = "mailbox_message_unavailable";
-const CONFLICT = "mailbox_request_conflict";
 const DEFINITE = /^(mailbox_message_unavailable|mailbox_request_conflict)$/;
 /**
  * D874 (VERIFIED read-only on hel, nmem 0.10.129/0.10.130 against Mem Cloud,
@@ -1057,6 +1056,11 @@ const word = (v: unknown) => (str(v) ?? "").toLowerCase();
 /** Mem's words for a letter it took, and for one it plainly didn't. A closed list: any other word tells nothing. */
 const TAKEN = new Set(["sent", "delivered", "received", "partially_read", "read", "opened", "committed"]);
 const NOT_TAKEN = new Set(["refused", "rejected", "failed", "denied", "cancelled", "canceled"]);
+/**
+ * Mem's own codes for a letter it turned down, each seen in its answers or its CLI (research/66, 139, 161, 200, private/259),
+ * and only with its word that nothing was taken. A gateway's or a timeout's code isn't Mem's: whatever else it says, unknown.
+ */
+const REFUSALS = new Set(["cloud_agent_original_selection_unavailable", "cloud_agent_original_authority_denied", "cloud_agent_context_authority_denied", "cloud_agent_recipients_request_invalid", "cloud_mailbox_own_source_unreconciled", "mailbox_source_lifecycle_unreconciled"]);
 const opState = (v: unknown): BridgeOp["state"] => {
   const s = word(v);
   return TAKEN.has(s) ? "sent" : NOT_TAKEN.has(s) ? "failed" : /^(pending|queued|incomplete|in_progress|accepted)$/.test(s) ? "pending" : "unknown";
@@ -1065,7 +1069,7 @@ export type LetterOutcome = { is: "sent"; operation: string; messageId: string }
 /**
  * D1265: what became of one letter, from Mem's structured answer to its send, reply or resume, and nothing else.
  * Sent: the answer names the operation (`operation`, when it is known before the call) and the message, in one of
- * Mem's words for taken. Refused: Mem's own code with its word that nothing was taken. All else is unknown: an empty
+ * Mem's words for taken. Refused: one of Mem's own codes for that (`REFUSALS`), with its word that nothing was taken. All else is unknown: an empty
  * answer, pending, another operation, an exit code, any words or number in an error line. No error text is read.
  */
 export function letterOutcome(r: { code: number; out: string; err: string }, operation?: string): LetterOutcome {
@@ -1075,7 +1079,7 @@ export function letterOutcome(r: { code: number; out: string; err: string }, ope
   const messageId = (typeof j?.message === "string" ? str(j.message) : undefined) ?? str(j?.message_id) ?? (j?.kind === "sent" ? str(j?.result?.message_id) : undefined);
   const said = word(j?.state ?? j?.status ?? j?.phase ?? j?.kind);
   if (r.code === 0 && !e.code && e.unknown !== true && named && messageId && (!operation || named === operation) && TAKEN.has(said)) return { is: "sent", operation: named, messageId };
-  if (e.code && e.unknown !== true && (e.code === NOT_THERE || (e.unknown === false && e.code !== CONFLICT && !transient(e) && !(e.http && e.http >= 500)))) return { is: "refused", code: e.code };
+  if (e.code && (e.code === NOT_THERE ? e.unknown !== true : e.unknown === false && REFUSALS.has(e.code))) return { is: "refused", code: e.code };
   const kept = operation ?? originalIn(r.out) ?? originalIn(r.err);
   return { is: "unknown", ...(kept ? { operation: kept } : {}), ...(e.unknown === true && e.retryable ? { retryable: true as const } : {}) };
 }

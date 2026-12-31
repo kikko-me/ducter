@@ -87,6 +87,8 @@ export interface DidItem {
   at: string;
   /** Who or what it reached: a person, an agent, a site, a calendar, a branch. */
   to?: string;
+  /** D1265: an agent it was sent to, as Agent messaging names it: clients say 你的 Claude Code（终端） from this; `to` is for older ones. */
+  peer?: { agent?: string; host?: string; mine?: boolean; selfNamed?: boolean; role?: string };
   /** Through what: an account or connection ("Gmail"), an app ("信息"), a line ("Tuwa"). */
   via?: string;
   /** The action itself as it was said then (the card's sentence, a message's start, an event's

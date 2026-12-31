@@ -144,11 +144,11 @@ test("D1265: a letter kept for later says it isn't delivered yet, then stands as
   const t = tempDir();
   const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5 });
   stops.push(t.cleanup, () => core.stop());
-  const say = (state: string, opId: string) => core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", text: "the numbers", state, opId, to: "Alex" } as never });
+  const say = (state: string, opId: string) => core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", text: "the numbers", state, opId, to: "Alex", agent: "Codex", mine: true, selfNamed: true, role: "review" } as never });
   const items = () => createDid({ log: core.log, tasks: core.tasks }).query({}).items;
   const counts = () => createDid({ log: core.log, tasks: core.tasks }).query({}).counts;
   for (const s of ["sending", "waiting"]) say(s, "o1");
-  expect(items()).toMatchObject([{ kind: "sent", to: "Alex", waiting: true, unsure: "unconfirmed" }]);
+  expect(items()).toMatchObject([{ kind: "sent", to: "Alex", peer: { agent: "Codex", mine: true, selfNamed: true, role: "review" }, waiting: true, unsure: "unconfirmed" }]);
   expect(counts()).toEqual({});
   for (const s of ["sending", "sent"]) say(s, "o1");
   expect(items()).toHaveLength(1);

@@ -1043,10 +1043,12 @@ rules allow, not yet measured in a real outage (`todo.md`):
 
 **How an older Log is known.** Before each send Ducter writes the letter's id and place in the Log to two marks: one in the
 data folder, one beside it (`<data folder>.letters.json`). A Log that doesn't hold that letter at that place is older, also when
-it was copied over the file in place.
+it was copied over the file in place, or the same old copy put back twice.
 
 **What counts as an answer** (`letterOutcome` in `packages/partner/src/bridge.ts`): sent = Mem's word that this operation was
-taken, with a message id; refused = Mem's own refusal code; both closed lists. All else is unknown: no text, HTTP number or
+taken, with a message id; refused = one of Mem's own
+refusal codes with its word that nothing was taken (`mailbox_message_unavailable` alone is enough); both closed lists. A gateway's
+or a timeout's code isn't Mem's. All else is unknown: no text, HTTP number or
 exit code decides.
 
 A whole computer put back from a snapshot, or the folder and the mark beside it both, looks the same from inside: a letter that waited in the snapshot and has gone
@@ -1497,7 +1499,7 @@ CLI, read from help and the binary only).
   `bridge` skill; Mem's to add; D448: one signed in on a computer of Ducter's reads **{name}开的 {tool} 任务能传话，你自己开的还不行**,
   below; D576: pi has its own row from its plugin 0.8.20, "pi, a Bridge tool" below). No `bridge contacts` call per view (31 to 40 s each).
 - **最近 says what hasn't gone.** Each outgoing message's latest word, by its op: **发送中**, **确认送达中**,
-  **未能确认送达**, **发送失败** in place of the time (D525).
+  **没确认送到 / Not confirmed** (D1265), **发送失败** in place of the time (D525).
 - **An away home.** `bridge connections list --include-activity` when the help offers it; Mem's `last_seen_at_ms`
   as `others[].seenAt`, read only when the list says `activity_available` (D461, VERIFIED read-only: the flag is on
   the list, `schema_version: 2`; the time is per connection and null until Mem has seen it, research/200); over a day quiet: **Ducter 的消息还在 hel 上收** / **hel 上次在线是 3 天前，消息会在

@@ -366,4 +366,9 @@ test("a backup put back is known by the last letter that went, whichever way it 
   markLetter(dir, { opId: "bo_3", seq: 31 });
   for (const f of ["ducter.db", MOVE_LETTERS]) writeFileSync(join(dir, f), readFileSync(join(backup, f))); // the whole folder over itself, its own mark with it
   expect(at(20)).toBe(20);
+  expect(at(25)).toBe(20); // its restart
+  for (const f of ["ducter.db", MOVE_LETTERS]) writeFileSync(join(dir, f), readFileSync(join(backup, f))); // the same old copy once more
+  expect(at(22)).toBe(22);
+  known.add("bo_4"), markLetter(dir, { opId: "bo_4", seq: 31 }); // a new letter of this home's: nothing old about it
+  expect(at(40)).toBe(22);
 });
