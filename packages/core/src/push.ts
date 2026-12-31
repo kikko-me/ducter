@@ -572,6 +572,8 @@ export function createPusher(opts: {
   channelUp?: (via: string) => boolean;
   /** D382: a question by its id (one back from Ask me later is pushed again). */
   decisionOf?: (id: string) => Bodies["decision"] | undefined;
+  /** D1292: where a question stands now (decisions.ts): one put down, put off or over is told to nobody. */
+  stands?: (id: string) => import("./decisions.ts").AskStands;
   /** D276: a chat app already carried this item (d:<decisionId>): it is not pushed too. */
   claimed?: (key: string) => boolean;
   /** #407: the conversation an event that is in none (a task's) is seen in: its owner partner's. */
@@ -701,7 +703,8 @@ export function createPusher(opts: {
 
   const tick = async () => {
     const now = clock.now();
-    for (const [k, it] of items) if (seen(it) || pushed.has(k) || opts.claimed?.(k)) items.delete(k);
+    const quietNow = (it: Item) => !!it.decision && ["later", "aside", "over"].includes(opts.stands?.(it.decision.decisionId) ?? "");
+    for (const [k, it] of items) if (seen(it) || pushed.has(k) || opts.claimed?.(k) || quietNow(it)) items.delete(k);
     const open = [...items.values()];
     if (!open.length) return;
     const ready = open.filter((it) => now - it.at >= hold);

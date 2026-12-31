@@ -380,7 +380,7 @@ export async function cmdAnswer(c: TalkCtx): Promise<number> {
   if (!k) return 1;
   try {
     // Partner-level asks from the recent conversation; each task's open one from Tasks (older than the replay too).
-    const open = new Map(openDecisions(k.replayed).map((d) => [d.decisionId, d]));
+    const open = new Map(openDecisions(k.replayed, k.onHand).map((d) => [d.decisionId, d]));
     for (const x of k.onHand.tasks) if (x.pendingDecision) open.set(x.pendingDecision.decisionId, x.pendingDecision);
     const all = [...open.values()];
     const byId = all.filter((d) => d.decisionId.toLowerCase() === which);

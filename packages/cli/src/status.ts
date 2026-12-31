@@ -50,20 +50,26 @@ export async function fetchSnapshot(target: Target | number, timeoutMs?: number)
       if (f.t === "welcome") personaName = f.personaName;
       else if (f.t === "events") events = events.concat(f.events);
       // The header shows what a person opens, not the client socket.
-      else if (f.t === "on_hand") done({ personaName, url: appAddress(t), onHand: f.onHand, decisions: openDecisions(events) });
+      else if (f.t === "on_hand") done({ personaName, url: appAddress(t), onHand: f.onHand, decisions: openDecisions(events, f.onHand) });
     };
   });
 }
 
-export function openDecisions(events: LogEvent[]): Bodies["decision"][] {
+/** The questions that ask now: the home's word on what is open and what is set aside (D481, D1292), and none put off to a time. */
+export function openDecisions(events: LogEvent[], onHand?: Pick<OnHand, "openAsks">): Bodies["decision"][] {
+  const asks = onHand?.openAsks;
+  const quiet = new Set(asks?.aside);
+  const later = new Set<string>();
   const open = new Map<string, Bodies["decision"]>();
   for (const e of events) {
     if (e.kind === "decision") {
       const b = e.body as Bodies["decision"];
       open.set(b.decisionId, b);
-    } else if (e.kind === "decision_resolved") open.delete((e.body as Bodies["decision_resolved"]).decisionId);
+    } else if (e.kind === "decision_later") later.add((e.body as Bodies["decision_later"]).decisionId);
+    else if (e.kind === "decision_back") later.delete((e.body as Bodies["decision_back"]).decisionId);
+    else if (e.kind === "decision_resolved") open.delete((e.body as Bodies["decision_resolved"]).decisionId);
   }
-  return [...open.values()];
+  return [...open.values()].filter((d) => !later.has(d.decisionId) && !quiet.has(d.decisionId) && (!asks || asks.ids.includes(d.decisionId)));
 }
 
 /** A finished repo task whose commits aren't merged yet: it waits for the user's Merge. The task's

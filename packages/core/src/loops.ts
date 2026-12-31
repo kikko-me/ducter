@@ -182,6 +182,7 @@ interface State {
   /** `caught`: when it was last tried because its computer is back; `away`: seen unconnected since. */
   wakeFail?: { at: number; error: string; asleep: boolean; dev?: string; caught?: number; away?: boolean };
   told?: number; // when the watchdog last said something about it
+  left?: number; // D1292: when the person answered its card Not now: said again only once a round has run since
   hotSince?: number; // when the turn going now started
   sent?: number; // a wake fired and hasn't yet said whether it got through
   selfRan?: number; // D999: when the watchdog last started a late round by itself, instead of asking
@@ -526,6 +527,7 @@ export function createLoops(o: {
       told.delete(b.decisionId);
       const to = moveOf.get(b.decisionId);
       moveOf.delete(b.decisionId);
+      if (b.option === "hold" && b.by === "user") ((s) => s && (s.left = Date.parse(e.ts)))(loops.get(taskId));
       const theirs = b.by === "user" && log.head() + 1; // a default, or Ducter's own answer, is no word of theirs
       if (b.option === "go") to ? void move(taskId, to, theirs) : runNow(taskId, false, theirs);
     }
@@ -601,6 +603,7 @@ export function createLoops(o: {
   function tell(s: State, h: OngoingHealth) {
     const now = clock.now();
     if (s.told && now - s.told < 12 * HOUR) return;
+    if (s.left && (s.lastHot ?? 0) <= s.left) return; // D1292: they left it so, and no round has run since: nothing new to say
     if (tasks.pendingDecisions(s.b.taskId).length) return; // it already asks (the runner's "asleep" card)
     if ([...told.values()].includes(s.b.taskId)) return;
     // D999 (hel, 2026-12-11 02:26: "该 10:10 跑一轮…还没开始" with Run now, default hold, on the
@@ -721,6 +724,7 @@ export function createLoops(o: {
   const att = new Map<string, string>();
   const failsOf = new Map<string, { n: number; why: string }>();
   const lastArmed = new Map<string, { ts: string; w: Bodies["waiter"] }>();
+  const leftAt = new Map<string, number>(); // D1292: a card of the watchdog's answered Not now
   const lookedAt = new Map<string, number>(); // D481: the latest long-round hand-over per task
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["task_loop", "waiter", "task_state", "decision", "decision_resolved", "report", "mend"] })) {
     if (e.kind === "mend") {
@@ -750,12 +754,17 @@ export function createLoops(o: {
       const r = e.body as Bodies["report"];
       if (r.state === "failed") failsOf.set(r.taskId, { n: (failsOf.get(r.taskId)?.n ?? 0) + 1, why: r.summary.slice(0, 160) });
       else if (r.state === "done" || r.state === "progress") failsOf.delete(r.taskId);
+    } else if (((r) => r.option === "hold" && r.by === "user" && told.has(r.decisionId))(e.body as Bodies["decision_resolved"])) {
+      const { decisionId } = e.body as Bodies["decision_resolved"];
+      leftAt.set(told.get(decisionId)!, Date.parse(e.ts));
+      told.delete(decisionId), moveOf.delete(decisionId);
     } else told.delete((e.body as Bodies["decision_resolved"]).decisionId), moveOf.delete((e.body as Bodies["decision_resolved"]).decisionId);
   }
   for (const [taskId, s] of loops) {
     const end = lastOwnEnd.get(taskId);
     if (end && kindOf(end.w) !== "timer" && (end.state === "expired" || (end.state === "cancelled" && end.w.cantTell))) s.spent = true;
     s.lastFire = firedAt.get(taskId);
+    s.left = leftAt.get(taskId);
     s.lastHot = hotAt.get(taskId);
     if (failsOf.has(taskId)) (s.fails = failsOf.get(taskId)!.n), (s.failWhy = failsOf.get(taskId)!.why);
     const looked = lookedAt.get(taskId);
@@ -778,6 +787,7 @@ export function createLoops(o: {
     if (kindOf(arm.w) !== "timer" && !repeatsIn(briefOf(taskId)) && !keepsGoing(taskId)) continue;
     const s = start(taskId, arm.w, Date.parse(arm.ts), "rounds");
     s.lastFire = firedAt.get(taskId);
+    s.left = leftAt.get(taskId);
     s.lastHot = hotAt.get(taskId);
     if (failsOf.has(taskId)) (s.fails = failsOf.get(taskId)!.n), (s.failWhy = failsOf.get(taskId)!.why);
     // Stopped by the task's card ending (its wait cancelled with no one's word), not by the person.

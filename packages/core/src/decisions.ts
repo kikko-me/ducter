@@ -11,7 +11,7 @@ import type { CoreRegistry } from "./registry.ts";
 import { keyReadyText, keyRefusedText } from "./saved/key-words.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
 import { laterable, laterRefusal } from "@ducter/protocol/src/later.ts";
-import { settlesByDefault as settlesAlone } from "@ducter/protocol/src/open-asks.ts";
+import { askOpen, settlesByDefault as settlesAlone } from "@ducter/protocol/src/open-asks.ts";
 import { conversationOf, createReadPositions } from "./read-positions.ts";
 import { createReads, goAsk, silenceMay } from "./silent-go.ts";
 import { defaultText, standInDefaultText } from "@ducter/protocol/src/by-default.ts";
@@ -58,11 +58,25 @@ export function readyOnGo(owned: string[], words: string): string[] {
 
 export type DecisionHook = (taskId: string, text: string, resolved: Bodies["decision_resolved"]) => void | Promise<void>;
 
+const LOST_MS = 48 * 3600_000;
+
+/**
+ * D1292: where a question stands for the person. "asks": it is in front of them now; "offer": it may be taken,
+ * and never needs them; "later": put off, back at its time; "aside": what it is about was put down (or taken off
+ * Tasks), and it is back when that is; "over": answered, closed, or its default due.
+ */
+export type AskStands = "asks" | "offer" | "later" | "aside" | "over";
+
 export interface Decisions {
   /** extra.delivered (D233): the task already has the answer; it is not forwarded. extra.msgSeq (D236): the reply message that answered it, when the answer was a reply in the conversation. */
   decide(decisionId: string, option: "go" | "hold" | "reply", text?: string, extra?: { delivered?: boolean; msgSeq?: number; copied?: true; /** D1021: a bring card whose files went. */ brought?: true; /** D601: Go with Always do this, and the permission it kept. */ always?: true; standing?: string; /** D943: through the CLI: never the person's own words for a standing go. */ relayed?: "cli"; /** D1018: the owner's word in their Auto run's thread. */ thread?: { said: string; messageId: string }; /** D1077: a form's values (option reply): Ducter writes the reply from them. */ form?: FormValues }): LogEvent<"decision_resolved">;
   get(decisionId: string): Bodies["decision"] | undefined;
+  /** No answer yet. Whether it asks the person now is `stands`, never this. */
   isPending(decisionId: string): boolean;
+  /** D1292: the one place that says whether a question asks the person now: every count, list, notice and note reads it. */
+  stands(decisionId: string): AskStands;
+  /** D1292: what is put down, or off Tasks, may have changed: a question whose task is back is back with it. */
+  asideMoved(): void;
   /** D443: a task's questions still open (oldest first), for a reply to its line under a message. */
   pendingOf(taskId: string): string[];
   /**
@@ -95,6 +109,8 @@ export interface Decisions {
   takeUnforwarded(): { taskId: string; text: string; decisionId: string; from: "user" | "ducter"; logged?: number }[];
   /** D481: every question open now (On hand's openAsks: the one source of truth for "open"). */
   openIds(): string[];
+  /** D1292: those of openIds that are set aside with their task: a client counts and shows none of them. */
+  asideIds(): string[];
   /** D1254: whether silence may answer this card with these words (the stand-in's own default): silent-go.ts's one answer. */
   silenceMay(decisionId: string, answer?: string): boolean;
   /** D1222: they said "ask me first": cards whose Go would go by itself lose that, and wait. */
@@ -330,6 +346,8 @@ export function createDecisions(opts: {
   takeStep?: (taskId: string, step: GatedStep, target: Target, words: string, /** D1277: whether their Go still stands: asked before each try. */ still: () => boolean) => Promise<{ ok: boolean; text: string; ref?: string; /** The Go doesn't cover it, or no longer: nothing more goes on it. */ over?: true }>;
   /** D939 (H): a task that is an Auto's run (a bound channel's item): its relayed answers carry AUTO_ANSWER_SCOPE. */
   autoRun?: (taskId: string) => boolean;
+  /** D1292: the person took this finished task off Tasks (移走 / Remove). */
+  away?: (taskId: string) => boolean;
 }): Decisions {
   const { log, tasks } = opts;
   /** What a task hears of an answer: forwardText, and for an Auto's run the scope line (D939 H). */
@@ -388,6 +406,8 @@ export function createDecisions(opts: {
   // on it meanwhile: soak, answering it flipped the dropped task to "working" and the restart
   // after that ran it again.
   const dropped = (taskId: string | undefined) => !!taskId && tasks.get(taskId)?.attention === "dropped";
+  /** D1292: set aside with its task: put down, or taken off Tasks. It asks nobody, and nothing of it runs, until that is back. */
+  const aside = (taskId: string | undefined) => dropped(taskId) || (!!taskId && !!opts.away?.(taskId));
 
   /** D1222: a Go that would go by itself, while they said to ask first; or its countdown was taken off for that ("" kept). */
   const heldGo = (d: Bodies["decision"]) => d.defaultOption === "go" && ((restarted.get(d.decisionId) === "" && !stopRests.has(d.decisionId)) || !!opts.asksFirst?.(d.taskId));
@@ -416,6 +436,19 @@ export function createDecisions(opts: {
       }
     }
   };
+  /**
+   * D1292: put off and back at its time under an older home, which then left it off the open list, so nobody saw it.
+   * One of the last two days asks again; an older one stays as quiet as it was, and no countdown of it ever starts.
+   */
+  const lost = new Set<string>();
+  /** Its default's time has come: it is over for the person, though nothing may have settled it yet. */
+  const due = (d: Bodies["decision"]) => {
+    const id = d.decisionId;
+    if (lost.has(id)) return true;
+    if (laterAt.has(id) || unseen.has(id) || aside(d.taskId) || !settlesByDefault(d)) return false;
+    const at = restarted.get(id); // counted again since it came back, or taken off
+    return at !== "" && Date.parse(at ?? d.defaultAt!) <= clock.now();
+  };
   /** The Log's word on a countdown: started again, taken off for good (D1222), or resting under a Stop. */
   const noteSeen = (b: Bodies["decision_seen"]) => {
     restarted.set(b.decisionId, b.defaultAt);
@@ -439,7 +472,7 @@ export function createDecisions(opts: {
     const ms = Date.parse(d.defaultAt!) - clock.now();
     const fire = () => {
       timers.delete(d.decisionId);
-      if (settlesByDefault(d)) settleDefault(d);
+      if (settlesByDefault(d) && !lost.has(d.decisionId)) settleDefault(d);
     };
     timers.set(d.decisionId, clock.setTimeout(fire, Math.max(0, ms)));
   };
@@ -451,7 +484,7 @@ export function createDecisions(opts: {
    */
   const settleDefault = (d: Bodies["decision"]): boolean => {
     if (resolved.has(d.decisionId)) return false;
-    if (dropped(d.taskId)) return false; // no default for a dropped task; it waits for Undo
+    if (aside(d.taskId)) return false; // no default for what was put down; it waits until that is back
     if (!mayGo(d)) return false;
     log.append({
       stream: "channel",
@@ -750,6 +783,7 @@ export function createDecisions(opts: {
       if (ms > 1000) return void wakes.set(id, clock.setTimeout(hop, Math.min(ms, MAX)));
       wakes.delete(id);
       if (!laterAt.has(id) || resolved.has(id)) return;
+      if (aside(all.get(id)?.taskId)) return; // D1292: put down meanwhile: it comes back with its task (asideMoved)
       back(id, "time");
     };
     hop();
@@ -766,7 +800,7 @@ export function createDecisions(opts: {
   // Back at its time, it runs from when it is first seen (seen() below).
   const back = (id: string, by: "time" | "user") => {
     const defaultAt = by === "user" ? restartAt(id) : undefined;
-    log.append({ stream: "channel", origin: by === "user" ? "user" : "system", kind: "decision_back", body: { decisionId: id, by, ...(defaultAt ? { defaultAt } : {}) } });
+    log.append({ stream: "channel", origin: by === "user" ? "user" : "system", kind: "decision_back", body: { decisionId: id, by, ...(defaultAt ? { defaultAt } : {}), ...(by === "time" ? { listed: true as const } : {}) } });
   };
   /** Its countdown, once it needs one, from the first read past its return. */
   const counts = (id: string) => {
@@ -775,14 +809,43 @@ export function createDecisions(opts: {
   };
   const seen = () => {
     for (const [id, seq] of [...unseen]) {
-      if (!reads.seen(convOf.get(id) ?? "channel", seq)) continue;
+      if (lost.has(id) || !reads.seen(convOf.get(id) ?? "channel", seq)) continue;
       unseen.delete(id);
       if (resolved.has(id) || laterAt.has(id)) continue;
       const defaultAt = restartAt(id);
       if (defaultAt) log.append({ stream: "channel", origin: "system", kind: "decision_seen", body: { decisionId: id, defaultAt } });
     }
   };
+  /** Questions set aside with their task, as last looked at. */
+  const wasAside = new Set<string>();
+  const openAside = () => [...all.values()].filter((d) => !resolved.has(d.decisionId) && aside(d.taskId)).map((d) => d.decisionId);
+  /**
+   * D1292: a question's task was put down, or is back. Back, the very same question asks again, once: one put off
+   * whose time passed meanwhile now, any other as it stood, its countdown whole again. Its task hears nothing.
+   */
+  const asideMoved = () => {
+    const now = new Set(openAside());
+    for (const id of now) {
+      if (wasAside.has(id)) continue;
+      wasAside.add(id);
+      const t = timers.get(id);
+      if (t !== undefined) clock.clearTimeout(t), timers.delete(id);
+    }
+    for (const id of [...wasAside]) {
+      if (now.has(id)) continue;
+      wasAside.delete(id);
+      const d = all.get(id);
+      if (!d || resolved.has(id)) continue;
+      if (laterAt.has(id)) armWake(id);
+      else if (!unseen.has(id) && settlesByDefault(d)) {
+        const defaultAt = restartAt(id);
+        if (defaultAt) log.append({ stream: "channel", origin: "system", kind: "decision_seen", body: { decisionId: id, defaultAt } });
+        else schedule(d);
+      }
+    }
+  };
   const onLater = (b: Bodies["decision_later"]) => {
+    lost.delete(b.decisionId);
     if (resolved.has(b.decisionId)) return;
     unseen.delete(b.decisionId);
     laterAt.set(b.decisionId, Date.parse(b.until));
@@ -797,6 +860,7 @@ export function createDecisions(opts: {
   };
   const onBack = (b: Bodies["decision_back"], seq: number) => {
     clearWake(b.decisionId);
+    lost.delete(b.decisionId);
     laterAt.delete(b.decisionId);
     if (resolved.has(b.decisionId)) return;
     if (b.defaultAt) restarted.set(b.decisionId, b.defaultAt), stopRests.delete(b.decisionId);
@@ -810,6 +874,7 @@ export function createDecisions(opts: {
   // Rebuild from the Log (no side effects for history), then re-arm pending defaults.
   const askedAt = new Map<string, number>(); // decisionId -> seq of the decision event
   const lastAnswer = new Map<string, LogEvent<"decision_resolved">>(); // taskId -> its latest resolution
+  const backThen = new Map<string, number>(); // D1292: back at its time under an older home, and when
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "read_receipt", "ask_read"] })) {
     if (reads.note(e)) continue;
     if (e.kind === "ask_read") {
@@ -839,6 +904,8 @@ export function createDecisions(opts: {
       laterAt.delete(b.decisionId);
       if (b.defaultAt) restarted.set(b.decisionId, b.defaultAt), stopRests.delete(b.decisionId);
       else if (counts(b.decisionId)) unseen.set(b.decisionId, e.seq);
+      if (b.by === "time" && !b.listed) backThen.set(b.decisionId, Date.parse(e.ts));
+      else backThen.delete(b.decisionId);
     } else {
       const r = e.body as Bodies["decision_resolved"];
       resolved.add(r.decisionId);
@@ -848,6 +915,7 @@ export function createDecisions(opts: {
   }
   for (const id of [...laterAt.keys()]) if (resolved.has(id)) laterAt.delete(id);
   for (const id of [...unseen.keys()]) if (resolved.has(id) || laterAt.has(id)) unseen.delete(id);
+  for (const [id, at] of backThen) if (unseen.has(id) && settlesByDefault(all.get(id)!) && clock.now() - at > LOST_MS) lost.add(id);
   for (const d of all.values()) if (!resolved.has(d.decisionId)) schedule(d);
 
   // Answers the process died before handing to their task: the latest resolution of a task
@@ -900,6 +968,7 @@ export function createDecisions(opts: {
         closeEnded(taskId);
       });
     }
+    if (e.kind === "task_state" && tasks.pendingDecisions((e.body as Bodies["task_state"]).taskId).length) later(asideMoved);
     if (e.kind === "report") onReport(e.body as Bodies["report"], e.seq);
     else if (e.kind === "decision") {
       const d = e.body as Bodies["decision"];
@@ -956,9 +1025,10 @@ export function createDecisions(opts: {
   }
   // A question put off when the home went down comes back first (the wake below), then its
   // countdown; settling it here would swallow the person's 晚点再问我.
-  for (const d of [...all.values()]) if (!resolved.has(d.decisionId) && !laterAt.has(d.decisionId) && !unseen.has(d.decisionId) && settlesByDefault(d) && Date.parse(d.defaultAt!) <= clock.now()) settleDefault(d);
+  for (const d of [...all.values()]) if (!resolved.has(d.decisionId) && !lost.has(d.decisionId) && !laterAt.has(d.decisionId) && !unseen.has(d.decisionId) && due(d)) settleDefault(d);
 
   // D382: put-off questions wait for their time again (one past it while down comes back now).
+  for (const id of openAside()) wasAside.add(id);
   queueMicrotask(() => {
     holdDefaults(); // said just before the home went down, or asked by an older home and never read (D1254)
     restUnderStop();
@@ -1055,7 +1125,17 @@ export function createDecisions(opts: {
     // D608: open at the home still includes an offer a client may need to draw (its note's Go)
     // and one put off for later; what it does not include is a default already due, which the home
     // settles at that time (the count and every list read `askOpen`, which excludes offers too).
-    openIds: () => [...all.values()].filter((d) => !resolved.has(d.decisionId) && !(settlesByDefault(d) && Date.parse(d.defaultAt!) <= clock.now())).map((d) => d.decisionId),
+    openIds: () => [...all.values()].filter((d) => !resolved.has(d.decisionId) && !due(d)).map((d) => d.decisionId),
+    asideIds: openAside,
+    asideMoved,
+    stands(id) {
+      const d = all.get(id);
+      if (!d || resolved.has(id) || due(d)) return "over";
+      if (aside(d.taskId)) return "aside";
+      if (laterAt.has(id)) return "later";
+      // Whether it is due was said above, by the countdown it has now.
+      return askOpen(d, { now: 0 }) ? "asks" : "offer";
+    },
     silenceMay: (id, answer) => ((d) => !!d && silenceMay(d, asksRead.of(d.askRead), answer))(all.get(id)),
     holdDefaults,
     seqsOf: (id) => [...(seqs.get(id) ?? [])].sort((a, b) => a - b),

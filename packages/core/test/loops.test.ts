@@ -56,6 +56,7 @@ function boot(o: { dir?: string; clock?: FakeClock; sendFails?: () => string | u
 }
 
 type Boot = ReturnType<typeof boot>;
+const HOURS = 60 * MIN;
 const open = (b: Boot, taskId = "swj3zc4w", brief = BRIEF, title = "review nowledge-co") => {
   b.core.log.append({ stream: `task:${taskId}`, origin: "partner", kind: "task_open", body: { taskId, title, project: "", place: { kind: "none", device: "local" }, harness: "codex", brief } });
   b.core.tasks.setState(taskId, "working", "hot");
@@ -284,6 +285,53 @@ test("a computer asleep: the round is tried again, and once late past its grace 
   const id = cards(b)[0]!.decisionId;
   expect(b.core.decisions.resolution(id)).toMatchObject({ by: "ended", settled: true });
   expect(b.core.tasks.onHand().openAsks?.ids).not.toContain(id);
+});
+
+test("D1292: Not now on the late card is the end of it while no round came since, across a restart too; a round that is late anew is said", async () => {
+  let asleep = false;
+  let b = boot({ sendFails: () => (asleep ? "MacBook is asleep" : undefined) });
+  open(b);
+  await waitFor(b, "swj3zc4w");
+  turnEnd(b, "swj3zc4w");
+  await flush();
+  asleep = true;
+  b.clock.advance(45 * MIN);
+  await flush();
+  b.clock.advance(25 * MIN);
+  await flush();
+  expect(cards(b)).toHaveLength(1);
+  b.core.decisions.decide(cards(b)[0]!.decisionId, "hold");
+  await flush();
+  for (let i = 0; i < 30; i++) b.clock.advance(HOURS), await flush();
+  expect(cards(b)).toHaveLength(1); // nothing new in 30 hours: still late, and still left so
+  await b.core.stop();
+  b = boot({ dir: b.dir, clock: b.clock, sendFails: () => (asleep ? "MacBook is asleep" : undefined) });
+  for (let i = 0; i < 14; i++) b.clock.advance(HOURS), await flush();
+  expect(cards(b)).toHaveLength(1);
+  asleep = false;
+  b.clock.advance(HOURS);
+  await flush();
+  expect(b.woke.length).toBeGreaterThan(0);
+  await round(b, "swj3zc4w");
+  asleep = true;
+  for (let i = 0; i < 14; i++) b.clock.advance(HOURS), await flush();
+  expect(cards(b)).toHaveLength(2);
+});
+
+test("D1292: an Auto's own task asks: Pause stops its rounds and leaves the question theirs; Stop takes the question with it", async () => {
+  const b = boot();
+  open(b);
+  await waitFor(b, "swj3zc4w");
+  b.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d_round", taskId: "swj3zc4w", question: "Post the review?", goLabel: "Post it", defaultOption: "hold", reversible: false } });
+  b.core.tasks.setState("swj3zc4w", "needs_you", "warm");
+  await flush();
+  await b.core.ongoing.act("task", "swj3zc4w", { action: "pause" });
+  await flush();
+  expect(b.core.decisions.stands("d_round")).toBe("asks");
+  await b.core.ongoing.act("task", "swj3zc4w", { action: "end" });
+  await flush();
+  expect(b.core.decisions.stands("d_round")).not.toBe("asks");
+  expect(b.core.tasks.onHand().counts.needs_you).toBe(0);
 });
 
 test("a quota wait: late with when it resets, and no card (the limit's own line says it)", async () => {

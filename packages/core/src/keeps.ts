@@ -657,6 +657,8 @@ export function createKeeps(given: {
   deviceName?: (device: string) => string | undefined;
   /** D1043: a computer's id by the name the person said; undefined: not one of this home's. */
   deviceIdOf?: (name: string) => string | undefined;
+  /** D1292: a question of an Auto's asks the person now (decisions.ts): not one they put off. */
+  asksNow?: (decisionId: string) => boolean;
   /** The partner a Keep with no persona is for. */
   persona: () => string;
   /** Whether a Keep's persona is this partner's (D312: absent and the default partner are the same). */
@@ -2195,8 +2197,9 @@ export function createKeeps(given: {
   function needsOf(k: KeepBody, items: KeepItem[]): { asks: number; asking?: string; own?: TaskCard } {
     // A loop's own task asking the person is the Keep asking (its question stands in 等你 once).
     const own = loopTask(k) ? tasks.get(loopTask(k)!) : undefined;
-    const ownAsks = own && (own.attention === "needs_you" || !!own.pendingDecision) ? 1 : 0;
-    const asked = openAsksOfKeep(k);
+    // D1292: one put off, or put down with its task, asks nobody now.
+    const ownAsks = own && own.attention !== "dropped" && (own.attention === "needs_you" || (!!own.pendingDecision && !own.pendingDecision.later)) ? 1 : 0;
+    const asked = openAsksOfKeep(k).filter((a) => look(`whether ${a.decisionId} asks now`, () => o.asksNow?.(a.decisionId) ?? true));
     const questions = [...asked.map((x) => x.question), ...(ownAsks ? [own?.pendingDecision?.question ?? own?.reason] : []), ...items.filter((x) => x.at === "you").map((x) => x.yours)];
     const asking = questions.length === 1 ? sentenceOf(questions[0]) : undefined;
     return { asks: items.filter((x) => x.at === "you" || x.at === "ready").length + ownAsks + asked.length, asking, own };

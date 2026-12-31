@@ -15,6 +15,20 @@
       "open": true
     },
     {
+      "name": "one set aside with its task asks nothing until that is back (D1292)",
+      "decision": {
+        "decisionId": "d_aside",
+        "question": "要把它合进 main 吗？",
+        "goLabel": "合进去",
+        "defaultOption": "hold",
+        "reversible": true
+      },
+      "state": {
+        "aside": true
+      },
+      "open": false
+    },
+    {
       "name": "a picks offer never needs the person",
       "decision": {
         "decisionId": "d_picks",

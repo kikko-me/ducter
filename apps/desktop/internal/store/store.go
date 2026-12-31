@@ -92,6 +92,9 @@ type DecisionState struct {
 	// this window missed how: closed here at once (Resolved holds a
 	// stand-in) until the home's own resolution (asks_get) replaces it.
 	Elsewhere bool
+	// Aside (D1292): On hand says it is set aside with its task (put down,
+	// or off Tasks): it asks nothing until that is back.
+	Aside bool
 }
 
 // Send is text the user sent straight into a task, and how it was
@@ -1695,8 +1698,17 @@ func (s *Store) reconcileAsks(a *protocol.OpenAsks) {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	aside := map[string]bool{}
+	for _, id := range a.Aside {
+		aside[id] = true
+	}
 	for _, id := range ids {
 		d := s.Decisions[id]
+		d.Aside = aside[id]
+		if d.Elsewhere && open[id] {
+			// Closed here only because the home once left it out.
+			d.Resolved, d.Elsewhere = nil, false
+		}
 		if d.Resolved != nil || open[id] || d.Seq > a.AsOf {
 			continue
 		}
@@ -2366,7 +2378,7 @@ func SettlesByDefault(d *DecisionState) bool {
 // TypeScript side is packages/protocol/src/open-asks.ts; both read
 // fixtures/open-asks.json.
 func OpenAsk(d *DecisionState, now time.Time) bool {
-	if d == nil || d.Resolved != nil || d.Pending != "" || d.Later != "" || d.Question == "" || d.Offer {
+	if d == nil || d.Resolved != nil || d.Pending != "" || d.Later != "" || d.Aside || d.Question == "" || d.Offer {
 		return false
 	}
 	if SettlesByDefault(d) {

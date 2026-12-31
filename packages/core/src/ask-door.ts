@@ -148,6 +148,9 @@ export function notAsked(v: AskVerdict, does: string): string {
   return "Not sent to the user: as far as the record shows, a yes couldn't be carried out by you or by Ducter, so asking would only cost them time. Find who or what can do it (another of the user's tasks or computers, a way you haven't tried), and ask again only when a yes would really set it going; if nobody can, say plainly in your report what can't be done and why, and go on with the rest.";
 }
 
+/** What the asker of the very card they left hears (model-visible). */
+const LEFT_SO = "Not sent to the user: you asked them exactly this, they chose Not now, and they have said nothing about it since. It stays that way: don't do it, and go on with whatever doesn't need it. If something about it is new, ask again and say in the question itself what is new.";
+
 /** What a task hears when Ducter stopped between its question and the card (model-visible). */
 export const lostWords = (questions: readonly string[], did: readonly string[] = [], unsure: readonly string[] = []): string =>
   `Ducter restarted while it was taking in your last report, so that report was not kept: nobody has seen what you asked, and no answer is on its way. You asked: ${questions.map((q) => `"${q}"`).join("; ")}.${did.length ? ` Ducter did this for you before it stopped, on the user's words, and it went: ${did.join("; ")}. Don't do it again and don't ask for it.` : ""}${unsure.length ? ` Ducter was in the middle of this when it stopped, and doesn't know whether it went: ${stepsAre(unsure)}. Look on GitHub how it stands before you do or ask anything about it, and never do it twice.` : ""} If it still has to be asked, report it again; if not, go on.`;
@@ -195,6 +198,26 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
     }, packet, facts);
     return { v, packet, facts, still, ms: Date.now() - t0 };
   }
+
+  /**
+   * D1292: they tapped Not now on this very card, word for word, and have said nothing to its asker since. Code sees
+   * that by itself: a second card of the same words has nothing new to read. With anything new in its words, it asks.
+   */
+  const leftSo = (q: Question, taskId: string): boolean => {
+    const plain = !Object.keys(q).some((k) => !["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "to", "need", "askRead"].includes(k) && (q as unknown as Record<string, unknown>)[k] !== undefined);
+    if (!plain || !q.text.trim()) return false;
+    const same = (s: string, t: string) => s.trim() === t.trim() || s.trim().startsWith(`${t.trim()}\n\n`); // Ducter may add its own line after them (D1004)
+    const card = log
+      .read({ stream: "channel", kinds: ["decision"], text: taskId, limit: 200 })
+      .findLast((e) => ((d) => d.taskId === taskId && same(d.question, q.text) && (!q.default?.trim() || d.goLabel.trim() === q.default.trim()))(e.body as Bodies["decision"]));
+    if (!card) return false;
+    const id = (card.body as Bodies["decision"]).decisionId;
+    const end = log.read({ stream: "channel", kinds: ["decision_resolved"], text: id, fromSeq: card.seq, limit: 20 }).findLast((e) => (e.body as Bodies["decision_resolved"]).decisionId === id);
+    const r = end?.body as Bodies["decision_resolved"] | undefined;
+    if (!end || r?.option !== "hold" || r.by !== "user") return false;
+    // Words of theirs since, straight to the task or through the partner: they may have changed their mind.
+    return !log.read({ stream: `task:${taskId}`, kinds: ["task_event"], text: '"role":"user"', fromSeq: end.seq, limit: 200 }).some((e) => ((b) => b.role === "user" && ["user", "partner"].includes(b.from ?? "user"))(e.body as Bodies["task_event"]));
+  };
 
   /** On the record, and its question knows its read: a card is matched with what was read by that, never by its words, which may have grown since. */
   const note = (said: AskVerdict, a: Asked, ms: number, more: { ref?: string; done?: true } = {}, shown = a.q.text) => {
@@ -411,8 +434,16 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       });
     },
     read: (d) => !!d.askRead && theirs.has(d.askRead),
-    async take(taskId, body, by) {
-      if (body.state !== "needs_input" || !o.on()) return undefined;
+    async take(taskId, whole, by) {
+      if (whole.state !== "needs_input") return undefined;
+      const no = whole.media?.length || whole.look || whole.stop ? [] : whole.questions.filter((q) => leftSo(q, taskId));
+      const blocked = whole.questions.some((q) => q.blocking && q.text.trim());
+      const body = no.length ? { ...whole, questions: whole.questions.filter((q) => !no.includes(q)) } : whole;
+      const first = no.length ? [no.length > 1 ? `${LEFT_SO} (${no.map((q) => `"${clip(q.text, 200)}"`).join("; ")})` : LEFT_SO] : [];
+      // Of what is left, only a question that asks somebody makes a card.
+      const rest = body.questions.some((q) => q.text.trim() && (q.blocking || !blocked)) ? body.questions : [];
+      if (no.length && (!rest.length || !o.on())) return { said: first[0]!, left: rest };
+      if (!o.on()) return undefined;
       const blocking = body.questions.filter((q) => q.blocking && q.text.trim());
       const mine = new Set(blocking.length ? blocking : body.questions.filter((q) => q.text.trim()));
       if (!mine.size) return undefined;
@@ -426,7 +457,7 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       const all: Settled[] = [];
       for (const q of body.questions) all.push(mine.has(q) ? await settle(end, asked(q), await reads.get(q), reading).catch(failed(q)) : { q, left: q });
       // One question's checks take time too: every answer is looked at again once all of them are in.
-      const said: string[] = [];
+      const said: string[] = [...first];
       const left: Question[] = [];
       let new_ = false;
       for (const s of all) {

@@ -825,7 +825,8 @@ export interface Bodies {
   // D382: it is back in Needs you: its time came ("time") or the person asked for it now ("user",
   // 现在就定 / Decide now). defaultAt (only by "user", who is looking at it): its countdown again,
   // the length it was first given. Back at its time, no default runs until it is seen.
-  decision_back: { decisionId: string; by: "time" | "user"; defaultAt?: string };
+  // D1292: listed: from a home that has it on its open list again (before, one past its first default was left off).
+  decision_back: { decisionId: string; by: "time" | "user"; defaultAt?: string; listed?: true };
   // D382: back at its time and first seen (the first read past its return, on any client): its
   // countdown runs from now, the length it was first given. D1222: "" takes its countdown off for good
   // (they said "ask me first"): it waits until answered.
@@ -1120,6 +1121,7 @@ export interface Bodies {
     /** D1253: the task set it itself, so it may end it (absent: the partner, Ducter, or from before). */
     setBy?: "task";
     held?: boolean; // a routine's watch re-armed while the condition still holds: fires only once it stops and holds again
+    leftUnsure?: string; // D1292: what a look it couldn't trust saw, once the person answered that Not now: seen again just so, nobody is asked again
     // D144: a wait that ended without its condition says why, in the user's words (有一项检查挂了 /
     // a check failed). unmetSays is given at arm time for failWhen; unmet is set when it ends
     // ("cancelled" with unmet = it can't come true; "expired" = it ran out of time).
@@ -2033,9 +2035,10 @@ export interface OnHand {
    * D481: every question still open at the home (the one source of truth for "open"), as of Log
    * seq asOf. A client closes any question it holds open that isn't here and was asked at or before
    * asOf (it missed the resolution), and asks the home (asks_get) for the ones here it doesn't hold.
-   * Offers and put-off questions count as open.
+   * Offers and put-off questions count as open. `aside` (D1292): those of them whose task was put down, or taken off
+   * Tasks: a client keeps them for when that is back, and counts, shows and names none of them until then.
    */
-  openAsks?: { ids: string[]; asOf: number };
+  openAsks?: { ids: string[]; asOf: number; aside?: string[] };
   /** D507 (D494): the person's helpers that are on, each with the work it keeps (HelperWork, the one
    *  home-side model of a helper's state): On hand gives each its own sheet with its work under it. */
   helpers?: import("./helpers.ts").HelperWork[];

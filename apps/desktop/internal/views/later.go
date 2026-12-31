@@ -257,6 +257,17 @@ func (a *App) laterAway(c *ui.Context, d *store.DecisionState, bg ui.Color) bool
 	return true
 }
 
+// putDownAsk (D1292) stands for the answers of a question whose task was put down: that it was, and the way back.
+func (a *App) putDownAsk(c *ui.Context, task *store.Task) {
+	t := a.T
+	ui.Row(c.Key("put-down:" + task.ID)).Gap(t.S3).Wrap().AlignItems(ui.Center).Role(ui.RoleStatus).Children(func() {
+		uiText(c, a.L.T("composer.dropped")).FontSize(t.SM).TextColor(t.InkMuted)
+		if a.buttonFor(c, a.L.T("composer.undrop"), task.Title(), btnText, t.ControlSM, t.Bg) {
+			a.actTask("task:"+task.ID+":reopen", task.ID, "reopen", nil)
+		}
+	})
+}
+
 // laterBack says once, above its buttons, that an ask is back at its time.
 func (a *App) laterBack(c *ui.Context, d *store.DecisionState) {
 	if d == nil || d.BackAt == "" || d.Later != "" {

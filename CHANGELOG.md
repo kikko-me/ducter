@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.390 - 2027-01-01
+
+<!-- whats-new
+zh: 你放下的事不会再提醒你，“晚点再问我”的问题一定会回来
+en: What you put down stays quiet, and a question you put off always comes back
+-->
+
+**What you set aside stays aside**
+
+- When you put a task down, its question goes with it. It is no longer counted as needing you, and the morning note doesn't mention it.
+- Undo cancel brings back the task and the same question, once. The task doesn't start by itself; it waits for your answer.
+- A question you put off with Ask me later could go missing if its first time limit passed while it was away. Now it always comes back. If one went missing in the last two days, it asks again after the update; older ones stay quiet.
+- After Not now, the same question isn't put to you again unless there is something new in it. That goes for a late round, a watch that is unsure of the same thing, and a task that repeats itself word for word.
+
 ## 0.1.389 - 2027-01-01
 
 <!-- whats-new

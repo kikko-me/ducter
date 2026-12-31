@@ -1765,6 +1765,25 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
         </div>
       </div>
     );
+  // D1292: its task was put down: the question stays readable, asks nothing, and says how both come back.
+  if (open && task && attention(task) === "dropped")
+    return (
+      <div ref={ref} class={`partner askq${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
+        <div class={askLine(d)} dir="auto">
+          <AskHeadMark d={d} />
+          <span class="ask-words">
+            <AskText text={q} />
+          </span>
+          <HoverReply k={rk} />
+        </div>
+        {buttons && (
+          <div class="later-away" role="status">
+            <span class="dl">{t("composer.dropped")}</span>
+            <Btn kind="text" size="sm" label={t("composer.undrop")} about={about} onClick={() => A.taskAction(task.id, "reopen")} />
+          </div>
+        )}
+      </div>
+    );
   // D808: a partner drawn by another: its whole card (the figure in its states), in the conversation too.
   if (d.partnerDraft)
     return (
@@ -4105,7 +4124,7 @@ export function TaskView({ id, full, column, placed, tight: barTight }: { id: st
         <>
           <TaskFoot task={task} blocks={blocks} />
           {/* A pending ask sits over the composer, where the answer is typed (D152). */}
-          {d && !d.resolved ? (
+          {attention(task) === "dropped" ? null : d && !d.resolved ? (
             <div class="ask-dock">
               <DecisionCard d={d} taskId={id} inTask />
             </div>

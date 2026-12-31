@@ -65,7 +65,7 @@ test("put off: out of Needs you, no default while away; back at its time, no def
   s.clock.advance(HOUR);
   await tick();
   const [b] = kinds(s.log, "decision_back");
-  expect(b!.body).toEqual({ decisionId: d.decisionId, by: "time" }); // no countdown yet
+  expect(b!.body).toEqual({ decisionId: d.decisionId, by: "time", listed: true }); // no countdown yet
   expect(s.tasks.get("t1")).toMatchObject({ attention: "needs_you" });
   expect(s.tasks.onHand().counts.needs_you).toBe(1);
   expect(s.tasks.get("t1")!.pendingDecision!.defaultAt).toBeUndefined();

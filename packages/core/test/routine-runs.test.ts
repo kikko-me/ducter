@@ -597,6 +597,28 @@ test("a restart keeps the one watch a routine had, and what it saw", async () =>
   expect(back.briefs[0]).toContain("Now it reads:\nv2");
 });
 
+test("D1292: Not now on an unsure look that stays as it is: not asked again until it sees something else", async () => {
+  let list: unknown[] = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  const s = setup({ exec: async () => ({ exitCode: 0, stdout: JSON.stringify(list) }) });
+  await active(s, { name: "盯着发布", trigger: { kind: "condition", condition: "发布列表有变化", watch: { argv: ["gh", "release", "list", "--json", "tagName"], key: ["id"] }, everyMs: MIN }, brief: "说说发布有什么变化。" });
+  s.clock.advance(MIN);
+  await flush();
+  list = [];
+  s.clock.advance(MIN);
+  await flush();
+  const asks = () => s.log.read({ kinds: ["decision"] }).filter((e) => (e.body as Bodies["decision"]).unsure);
+  expect(asks()).toHaveLength(1);
+  s.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: (asks()[0]!.body as Bodies["decision"]).decisionId, option: "hold", by: "user" } });
+  await flush();
+  for (let i = 0; i < 10; i++) s.clock.advance(MIN), await flush();
+  expect(asks()).toHaveLength(1);
+  expect(s.started()).toHaveLength(0);
+  list = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }]; // it is back, with something new
+  s.clock.advance(MIN);
+  await flush();
+  expect(s.started()).toHaveLength(1);
+});
+
 test("Hold on an unsure look: it watches on from what it saw before, so a source that comes back is no change", async () => {
   let list: unknown[] = [{ id: "a" }, { id: "b" }, { id: "c" }];
   const s = setup({ exec: async () => ({ exitCode: 0, stdout: JSON.stringify(list) }) });

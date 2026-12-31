@@ -82,6 +82,7 @@ export interface ArmInput {
   everyMs?: number;
   until?: string;
   held?: boolean;
+  leftUnsure?: string;
   /** D245: a change watch (kind "change"), and what it saw last when it is re-armed. */
   watch?: WatchSpec;
   baseline?: WatchBaseline;
@@ -365,6 +366,12 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       a.lastSummary = observed;
       record(a, { ok: true, met: true, summary: observed, checkpoint: seen.baseline });
       return close(w.waiterId, "fired", observed, { detail: said.detail });
+    }
+    // D1292: the very thing they were asked about and left: it watches on, from what it saw before that.
+    if (d.unsure && w.leftUnsure === said.observed) {
+      a.lastSummary = said.observed;
+      record(a, { ok: true, met: false, summary: said.observed });
+      return scheduleLook(a, every(w));
     }
     // A look it can't trust keeps what it saw before: if the source comes back, nothing changed.
     if (!d.unsure) a.baseline = seen.baseline;
@@ -651,6 +658,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       if (input.wakes === "task" && input.taskId && body.at) body.wakes = "task";
       if (input.limit && body.wakes === "task") body.limit = input.limit;
       if (input.held) body.held = true;
+      if (input.leftUnsure) body.leftUnsure = input.leftUnsure;
       if (input.said) body.said = input.said;
       if (input.setBy) body.setBy = input.setBy;
       if (input.unmetSays?.trim()) body.unmetSays = clip(input.unmetSays.trim(), 160);

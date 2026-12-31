@@ -1138,6 +1138,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     };
   };
   let standingRef: StandingStore | undefined;
+  let onHandAwayRef: ReturnType<typeof createOnHandAway> | undefined;
   const decisions = createDecisions({
     log,
     tasks,
@@ -1158,6 +1159,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     takeStep: (taskId, step, target, words, still) => takeStep(taskId, step, target, words, still),
     // D939 (H): an Auto's run (a bound channel's item) hears that a card's answer never narrows its file.
     autoRun: (taskId) => !!channelDoorRef?.taskOf(taskId),
+    away: (taskId) => !!onHandAwayRef?.isTask(taskId), // D1292
     onDecision: async (taskId, text, r) => {
       if (!runner) return console.warn(`[core] no runner: decision for ${taskId} not forwarded`);
       // D284: a Go relayed is Ducter's words, a reply the person's. #363: an answer: nobody hears a
@@ -1641,7 +1643,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const taskGroups = createTaskGroups({ dataDir, tasks, runner: () => runner, remoteOf: (p) => projectIdentities.of(p).remote, now: () => clock.now(), changed: () => onHandChanged(), opened: (taskId, bind, group) => taskSourcesRef?.handover?.opened(taskId, bind, group), heldOpened: (key, taskId) => asksRef?.heldOpened(key, taskId), heldDropped: (key) => asksRef?.heldDropped(key), heldFailed: (groupId, key, error, bind, held) => taskSourcesRef?.handover?.heldFailed(groupId, key, error, bind, held && { title: held.title, ...(held.device !== "local" && !workers.online().some((w) => w.deviceId === held.device) ? { away: computers.nameOf(held.device) ?? held.device } : {}) }) });
   log.subscribe((e) => taskGroups.onEvent(e));
   // D454: 移走 / Remove: finished cards and groups the person took off On hand.
-  const onHandAway = createOnHandAway({ dataDir, now: () => clock.now(), groupOf: (id) => taskGroups.of(id)?.id, changed: () => onHandChanged() });
+  const onHandAway = (onHandAwayRef = createOnHandAway({ dataDir, now: () => clock.now(), groupOf: (id) => taskGroups.of(id)?.id, asks: (id) => tasks.pendingDecisions(id).length > 0, changed: () => (decisions.asideMoved(), onHandChanged()) }));
   // D966: the person's sidebar (pins, drag orders, folds, to-dos), kept on the home for every device.
   // A pinned task is also Past's star: pinning writes the star (marks are made later, read lazily).
   let marksRef: import("./past.ts").Marks | undefined;
@@ -1837,7 +1839,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         ...decisions
           .openIds()
           .map((id) => decisions.get(id))
-          .filter((d): d is NonNullable<typeof d> => !!d && !d.taskId && !d.offer)
+          .filter((d): d is NonNullable<typeof d> => !!d && !d.taskId && decisions.stands(d.decisionId) === "asks")
           .map((d) => ({ persona: "default", decisionId: d.decisionId, question: d.question, at: d.defaultAt ?? new Date(clock.now()).toISOString(), ...(d.keep?.id ? { keepId: d.keep.id } : {}), ...(d.keep?.title ? { title: d.keep.title } : {}), ...(d.routineId ? { routineId: d.routineId } : {}) })),
       ],
       ...(o.calls?.length ? { calls: o.calls.map((c) => ({ callId: c.callId, state: c.state, ...(c.plan?.name ? { name: c.plan.name } : {}) })) } : {}),
@@ -1931,7 +1933,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     const asks: PartnerAsk[] = partners.questions();
     const groups = taskGroups.list().filter((g) => !onHandAway.isGroup(g.id));
     // D481: every question open at the home, as of now: the one source of truth every client closes its stale cards by.
-    const openAsks = { ids: decisions.openIds(), asOf: log.head() };
+    // D1292: beside them, the ones set aside with their task: held by a client, counted and shown by none.
+    const setAside = decisions.asideIds();
+    const openAsks = { ids: decisions.openIds(), asOf: log.head(), ...(setAside.length ? { aside: setAside } : {}) };
     const savedViews = boardViews.list();
     // D966: a task starred in Past shows as pinned too (one fact), after the person's own pins.
     const side = sidebar.view();
@@ -3135,7 +3139,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const theirs = auto && auto.keepId !== id ? runtimeOf(keepsRef?.get(auto.keepId)).push : undefined;
     return theirs?.length ? [...theirs] : undefined;
   };
-  const api = { log, tasks, mcp, persona, dataDir, frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: async (id: string, body: Bodies["report"]) => {
+  const api = { log, tasks, mcp, persona, dataDir, asksNow: (id: string) => decisions.stands(id) === "asks", frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: async (id: string, body: Bodies["report"]) => {
     const t0 = Date.now();
     const end = t0 + ASK_READ_MS; // one budget for the whole report
     for (const q of body.questions) delete q.askRead; // the home's to write, and nobody else's
@@ -3800,6 +3804,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     waits: (id) => work.waiters.views().some((w) => w.state === "armed" && !w.limit && wakesTask(w, id)),
     bringBack: (id) => [ongoing.bringBack(id), browserMend.waits(id)].some(Boolean), // its browser wakes it by itself, once it starts
     paused: (id) => stalls.paused(id),
+    asks: (id) => tasks.pendingDecisions(id).length > 0,
   });
   api.goOn = goOn;
   // D511: 照看 / Looking after. Every routine, task in rounds and helper becomes a Keep on start (the
@@ -3809,6 +3814,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const keeps = (keepsRef = createKeeps({
     kept,
     // D1043: a computer the person named for a new Auto, resolved as keep_change resolves one.
+    asksNow: (id) => decisions.stands(id) === "asks",
     deviceIdOf: (name: string) => (name === "local" || name === computers.homeName() ? "local" : ((computers.workers?.() ?? []).find((w) => w.name === name || w.id === name)?.id ?? (computers.nameOf(name) ? name : undefined))),
     someoneElse: elsesPartner,
     dataDir,
@@ -5538,6 +5544,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const pusher = createPusher({
     log,
     decisionOf: (id) => decisions.get(id),
+    stands: (id) => decisions.stands(id),
     store: push,
     clock,
     personaName: () => persona.name,
