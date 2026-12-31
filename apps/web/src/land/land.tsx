@@ -794,6 +794,15 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
       const w = s.offsetWidth;
       s.style.left = css(Math.max(l, Math.min(m - w / 2, r - w)));
     }
+    // Beside the page's first words there may be room for Auto's name alone.
+    const next = el.querySelector<HTMLElement>("[data-next]"), head = el.closest(".land")?.querySelector(".land-say");
+    if (next && head) {
+      next.style.display = "";
+      const n = next.parentElement!.getBoundingClientRect();
+      const words = document.createRange();
+      words.selectNodeContents(head);
+      if ([...words.getClientRects()].some((x) => x.right + 8 > n.left && x.left < n.right && x.bottom > n.top && x.top < n.bottom)) next.style.display = "none";
+    }
     // A line cut short says nothing: then only how it stands.
     for (const n of el.querySelectorAll<HTMLElement>(".lt-s[data-state]:not([data-state=''])")) ((n.textContent = n.dataset.says!), (n.scrollHeight > n.clientHeight + 2 || n.scrollWidth > n.clientWidth + 1) && (n.textContent = n.dataset.state!));
     const words = [...el.querySelectorAll(".land-sign,.land-tag:not(.tip)"), ...(el.parentElement?.querySelectorAll(".land-card") ?? [])].map((x) => x.getBoundingClientRect());
@@ -841,7 +850,7 @@ function Words({ now, at, k, near, names, things, inPlace, autosAsk, tip, states
         <div class="land-sign mid" style={{ ...at(now.autos.x, now.autos.y), maxWidth: css(now.autos.x - 6) }}>
           <b>Auto</b>
           {now.autos.more && <small>{A.S.onHand?.land?.slope.length}</small>}
-          {next && !now.autos.more && now.autos.x > 170 && <small>{t("land.next", when(A.L, next))}</small>}
+          {next && !now.autos.more && now.autos.x > 170 && <small data-next>{t("land.next", when(A.L, next))}</small>}
         </div>
       )}
       {!near && now.cause && cause && tag("cause", now.cause.x, now.cause.y, 240, cause.words, t("land.held", cause.n), "two cause")}
