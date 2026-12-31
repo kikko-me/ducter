@@ -15,7 +15,7 @@ import { isUnanswered, type LogStore, type Runner, type WorkerLink, type WorkerL
 import type { TurnCause } from "@ducter/protocol/src/turn-door.ts";
 import { CHECK_MAX_OUTPUT, describeCheck, describePredicate, validateCheck } from "@ducter/protocol/src/checks.ts";
 import { jsonArg, jsonText } from "@ducter/protocol/src/tool-schema.ts";
-import { runCheck, type CheckResult, type Exec } from "@ducter/protocol/src/checks-run.ts";
+import { OUT_OF_TIME, runCheck, type CheckResult, type Exec } from "@ducter/protocol/src/checks-run.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { ConnectionsStore } from "./connections.ts";
 import type { CoreMcpHub } from "./mcp.ts";
@@ -402,13 +402,14 @@ export function createWork(o: WorkOptions): Work {
       else {
         try {
           const ask = () => link.call<CheckResult>("check", { spec: { ...specHere, ...(cwd ? { cwd } : {}) }, ...(outputMax ? { outputMax } : {}) }, 30_000);
-          // D1251: connected and no answer: once more, and then that is what is known.
+          // D1251: connected and no answer: once more at once; then it is a slow one (D1268).
           result = await ask().catch((err) => (isUnanswered(err) ? ask() : Promise.reject(err)));
         } catch (err) {
-          result = { ok: false, met: false, summary: (err as Error).message, error: (err as Error).message, ...(linkFailed(err) ? { away: true } : {}) };
+          result = { ok: false, met: false, summary: (err as Error).message, error: (err as Error).message, ...(linkFailed(err) ? { away: true } : isUnanswered(err) ? { slow: true } : {}) };
         }
       }
     }
+    if (!result.ok && OUT_OF_TIME.test(result.error ?? "")) result = { ...result, slow: true }; // a worker from before D1268 doesn't say so
     if (github && w.taskId) {
       if (result.ok && !result.error) clearBlind(w.taskId);
       // None could read, or the one computer there could not: a signed-out or missing gh is the
