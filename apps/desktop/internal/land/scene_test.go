@@ -105,7 +105,7 @@ func TestTheSameLandAsTheWeb(t *testing.T) {
 		})
 		rows("spots", len(s.Spots), c.Want.Spots, func(i int) (string, []float64) {
 			x := s.Spots[i]
-			return x.Kind + "/" + x.ID, []float64{x.X, x.Y, x.W, x.H, x.Foot, x.Mid, x.Room}
+			return x.Kind + "/" + x.ID, []float64{x.X, x.Y, x.W, x.H, x.Foot, x.Mid, x.Room, flag(x.Two)}
 		})
 		rows("signs", len(s.Signs), c.Want.Signs, func(i int) (string, []float64) {
 			x := s.Signs[i]

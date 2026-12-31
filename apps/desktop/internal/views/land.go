@@ -49,8 +49,11 @@ type landState struct {
 	up       string   // the question that is up: it stays until it is answered, put off, gone or turned
 	next     *landArt // the sky that comes, while it is made ready (skyNow)
 	nextAt   time.Time
-	stayed   bool   // the person has not looked away since the home was told
-	tip      string // what the pointer or the keyboard is on
+	headW    float32 // the size of what the page says first
+	headH    float32
+	held     map[[2]int]bool // the rows places had when the page was opened
+	stayed   bool            // the person has not looked away since the home was told
+	tip      string          // what the pointer or the keyboard is on
 	looked   bool
 	paints   int // for tests: how often it was drawn
 	names    map[string][]string
@@ -318,17 +321,18 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool)
 	key := strconv.Itoa(int(w)) + "/" + strconv.Itoa(int(h))
 	if l.w != w || l.h != h {
 		l.before, l.whole = nil, false
-		if l.kept == nil {
+		was := l.kept[key]
+		if l.kept == nil || len(l.kept) > 6 { // a dragged edge passes hundreds of sizes
 			l.kept = map[string]*land.Plan{}
 		}
-		l.plan, l.w, l.h, l.rows, l.near = land.Again(in, l.kept[key]), w, h, rows, ""
+		l.plan, l.w, l.h, l.rows, l.near, l.held = land.Again(in, was), w, h, rows, "", land.HeldRows(view)
 		l.from, l.to, l.since = land.Cam{K: 1}, land.Cam{K: 1}, time.Time{}
 		l.kept[key] = l.plan
 	} else if l.plan != nil {
 		l.plan = land.NewPlan(in, l.plan)
 		l.kept[key] = l.plan
 	}
-	is := land.In{Land: view, Things: things, Pack: pack, Env: env, W: float64(w), H: float64(h), Autos: autos, Asks: ids, Cause: in.Cause, Rows: l.rows, Plan: l.plan, CardH: float64(l.cardH), RoomH: float64(l.roomH)}
+	is := land.In{Land: view, Things: things, Pack: pack, Env: env, W: float64(w), H: float64(h), Autos: autos, Asks: ids, Cause: in.Cause, Rows: l.rows, Held: l.held, Plan: l.plan, CardH: float64(l.cardH), RoomH: float64(l.roomH)}
 	if a.skyTurns(is, now, still) {
 		l.skyChange(now, still)
 		is.Env = l.art.env
@@ -623,7 +627,12 @@ func (a *App) landHead(c *ui.Context, asks []landAsk, things map[string]*protoco
 			n[0]++
 		}
 	}
-	ui.Column(c.Key("head")).Absolute().Left(t.S5).Top(t.S4).PassThrough().Children(func() {
+	head := ui.Column(c.Key("head")).Absolute().Left(t.S5).Top(t.S4).PassThrough()
+	if r := head.Bounds(); absf(r.W-l.headW) > 1 || absf(r.H-l.headH) > 1 {
+		l.headW, l.headH = r.W, r.H
+		c.Invalidate()
+	}
+	head.Children(func() {
 		uiText(c, say).Font(t.Display).FontSize(t.XXL - 2).FontWeight(700).TextColor(t.Ink).SingleLine()
 		if cut != "" {
 			uiText(c, cut).FontSize(t.SM + 1).FontWeight(500).TextColor(t.InkSoft).SingleLine()
@@ -997,6 +1006,7 @@ func (l *landState) nameLines(p *ui.Painter, name string, sp ui.Span, room float
 type landPlate struct {
 	name        string
 	big         bool // a place's
+	low         bool // the smallest land: a place's name in the size of a thing's
 	one         bool // one line: another row stands right under it
 	small       []string
 	asks, quiet bool
@@ -1010,6 +1020,9 @@ func (l *landState) plate(p *ui.Painter, t *theme.Tokens, q landPlate, a float32
 	font, size, weight, lead, pad, radius := t.Display, t.SM, 700, float32(16), t.S2, t.RadiusXS
 	if q.big {
 		size, lead, pad, radius = t.Bubble, 19, 9, 10
+		if q.low {
+			size, lead, pad = t.SM, 16, 6
+		}
 	}
 	switch {
 	case q.asks:
@@ -1125,7 +1138,7 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		case sp.Lone:
 			x := say.things[sp.ID]
 			_, y := at(sp.Mid, sp.Foot)
-			l.plate(p, t, landPlate{name: x.name, one: true, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", cx: r.X + float32(sp.Mid), y: y, lo: r.X + float32(sp.Left), hi: r.X + float32(sp.Right)}, a)
+			l.plate(p, t, landPlate{name: x.name, one: !sp.Two, asks: x.state == "needs_you", quiet: x.state != "needs_you" && x.state != "working" && x.state != "failed", cx: r.X + float32(sp.Mid), y: y, lo: r.X + float32(sp.Left), hi: r.X + float32(sp.Right)}, a)
 		}
 	}
 	if l.near != "" {
@@ -1167,7 +1180,7 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		l.bubble(p, t, r.X+float32(b.X), r.Y+float32(b.Y)-3, float32(b.Size), n, a)
 	}
 	for _, x := range s.Signs {
-		q := landPlate{name: say.names[x.Place], big: true, asks: say.asks[x.Place], cx: r.X + float32(x.Mid), y: r.Y + float32(x.Y), lo: r.X + float32(x.Left), hi: r.X + float32(x.Right)}
+		q := landPlate{name: say.names[x.Place], big: true, low: s.Tiny, asks: say.asks[x.Place], cx: r.X + float32(x.Mid), y: r.Y + float32(x.Y), lo: r.X + float32(x.Left), hi: r.X + float32(x.Right)}
 		if x.Two {
 			q.small = say.small[x.Place]
 		}
@@ -1182,6 +1195,12 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		q := landPlate{name: "Auto", big: true, beside: true, cx: r.X + float32(s.Autos.X), y: r.Y + float32(s.Autos.Y), lo: r.X, hi: r.X + float32(s.Autos.X)}
 		if say.next != "" {
 			q.small = []string{say.next}
+			// Beside the page's first words there may be room for its name alone.
+			w, _ := p.MeasureText(0, ui.Span{Text: q.name, Font: t.Display, Size: t.Bubble, Weight: 700})
+			sw, _ := p.MeasureText(0, ui.Span{Text: say.next, Font: t.Body, Size: t.XS, Weight: 500})
+			if float32(s.Autos.Y)-14 < t.S4+l.headH && float32(s.Autos.X)-w-sw-t.S2-18 < t.S5+l.headW+t.S3 {
+				q.small = nil
+			}
 		}
 		l.plate(p, t, q, a)
 	}

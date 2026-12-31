@@ -48,6 +48,7 @@ type Spot struct {
 	Place           string
 	Left, Right     float64 // on the meadow: from where to where its name may reach
 	Lone, Done      bool
+	Two             bool   // its name has two lines
 	Named           string // "name", "line" (how it stands, too): under it at once
 }
 
@@ -103,15 +104,38 @@ type In struct {
 	Asks   []string          // what asks, the first first; "" is of no thing
 	Cause  bool
 	Rows   int // how many rows it was fitted to
-	Plan   *Plan
-	CardH  float64
-	RoomH  float64 // the tallest the card has been since the page was opened: turning to another question moves nothing
+	// Held: rows that places had when the page was opened (HeldRows): between the others there is room for a name of two lines, and it stays while somebody looks.
+	Held  map[[2]int]bool
+	Plan  *Plan
+	CardH float64
+	RoomH float64 // the tallest the card has been since the page was opened: turning to another question moves nothing
 }
 
 type opt struct {
 	sc, up, dz float64
 	id, place  string
 	rest       bool
+}
+
+// fixedRow is ground that is something else in the home's three columns: the river's bend, the garden, the question.
+func fixedRow(c, r int) bool {
+	switch c {
+	case 0:
+		return r > 3 && r < 7
+	case 1:
+		return r == 6
+	}
+	return r > 4 && r < 8
+}
+
+func HeldRows(l *protocol.LandView) map[[2]int]bool {
+	out := map[[2]int]bool{}
+	for _, p := range l.Places {
+		for n := range p.Rows {
+			out[[2]int{p.At[0], p.At[1] + n}] = true
+		}
+	}
+	return out
 }
 
 func round(v float64) int { return int(math.Floor(v + 0.5)) }
@@ -169,12 +193,37 @@ func New(i In) *Scene {
 	// More than have names at once: the things under the question make way for a
 	// card taller than its open ground.
 	from4, holds8 := Y(g.Z0+4*g.Dz)+1.4*S+6, Y(g.Z0+8*g.Dz)-1.9*S
+	// Above twenty the home's own rows: one that no place holds is as much deeper as a second line under what stands alone takes.
+	held, deep := i.Held, 0.0
+	if held == nil {
+		held = HeldRows(land)
+	}
+	if plan == nil {
+		deep = 14 / (g.K * S)
+	}
+	twoLines := func(c, r int) bool { return plan == nil && !fixedRow(c, r) && !held[[2]int{c, r}] }
+	above := func(c, r int) (d float64) {
+		for q := range r {
+			if twoLines(c, q) {
+				d += deep
+			}
+		}
+		return d
+	}
+	// The partner stands under one column and its card under the next: they go down together.
+	both := max(above(1, 6), above(2, 5))
+	under := func(c, r int) float64 {
+		if c > 0 && r >= 7-c {
+			return both + above(c, r) - above(c, 7-c)
+		}
+		return above(c, r)
+	}
 	push := 0.0
 	if plan == nil && asking && math.Floor(w-24-(X(g.Me[0]+4.994*g.Me[2])+10)) >= 300 {
 		push = max(0, from4-8+roomH+14-holds8)
 	}
 	rowZ := func(at [2]int) float64 {
-		z := g.Z0 + float64(at[1])*g.Dz
+		z := g.Z0 + float64(at[1])*g.Dz + under(at[0]%3, at[1])
 		if at[0] == 2 && at[1] > 7 {
 			z += push / (g.K * S)
 		}
@@ -216,15 +265,9 @@ func New(i In) *Scene {
 			b := blockOf[k]
 			return seat{colX(b) + cellAt((at+1)%4), Z(b.y + float64((at+1)/4)*plan.Pitch), 1, step4*S - 6}, true
 		}
-		r := at / 3
-		b, many := blockOf["~"+itoa(r)], min(3, len(plan.Slots["~"])-r*3)
-		in, room := []float64{1.95, 5.8, 9.65}, 3.85
-		if many == 1 {
-			in, room = []float64{5.8, 5.8, 5.8}, 6
-		} else if many == 2 {
-			in, room = []float64{3.3, 8.3, 8.3}, 4.9
-		}
-		return seat{colX(b) + in[at%3], Z(b.y), 1, room*S - 8}, true
+		// Its spot in the row is its own, however many stand beside it: the first in the middle.
+		b := blockOf["~"+itoa(at/3)]
+		return seat{colX(b) + []float64{5.8, 1.95, 9.65}[at%3], Z(b.y), 1, 3.85*S - 8}, true
 	}
 	isAuto := func(p *protocol.LandPlace) bool { return p != nil && p.Kind == "auto" }
 	seatAt := func(x protocol.LandSeat, p *protocol.LandPlace) seat {
@@ -387,7 +430,7 @@ func New(i In) *Scene {
 		}
 		stand(key, name, x, zz, opt{}, LayerGround)
 	}
-	gardenAt, causeAt := [3]float64{g.Garden[0], g.Garden[1], 1}, [3]float64{g.Isle[0], g.Isle[1] + 0.1, 1}
+	gardenAt, causeAt := [3]float64{g.Garden[0], g.Garden[1] + above(0, 4), 1}, [3]float64{g.Isle[0], g.Isle[1] + 0.1, 1}
 	bottom := 0.0
 	beds := -1
 	for _, x := range land.Garden {
@@ -532,7 +575,7 @@ func New(i In) *Scene {
 			}
 		}
 	} else {
-		mx, mz, msc := g.Me[0], g.Me[1], g.Me[2]
+		mx, mz, msc := g.Me[0], g.Me[1]+both, g.Me[2]
 		right := X(mx+3.05*msc+1.2*1.62*msc) + 10
 		room = math.Floor(w - 24 - right)
 		pinned = asking && room < 300
@@ -547,7 +590,7 @@ func New(i In) *Scene {
 					continue
 				}
 				if hash(itoa(c)+itoa(r))%2 == 1 {
-					wood("wood/"+itoa(c)+","+itoa(r), c+r*2, g.ColX[c]+g.W/2, g.Z0+float64(r)*g.Dz)
+					wood("wood/"+itoa(c)+","+itoa(r), c+r*2, g.ColX[c]+g.W/2, rowZ([2]int{c, r}))
 				}
 			}
 		}
@@ -661,6 +704,7 @@ func New(i In) *Scene {
 			sp.Room = 2.6*S - 6
 		default:
 			sp.Left, sp.Right = free(x, a.x)
+			sp.Two = twoLines(x.At[0]%3, x.At[1])
 			sp.Room = sp.Right - sp.Left
 		}
 		out.Spots = append(out.Spots, sp)
@@ -763,7 +807,7 @@ func New(i In) *Scene {
 		}
 		out.Card = Card{X: w - cw - 24 - max(0, (w-40*S)/2-220), W: cw, Pinned: pinned}
 		if asking && !pinned {
-			out.Card.Y = from4 + max(-8, (holds8-from4-cardH)/2)
+			out.Card.Y = from4 + both*g.K*S + max(-8, (holds8-from4-cardH)/2)
 		}
 	}
 	clear := 0.0
@@ -773,7 +817,11 @@ func New(i In) *Scene {
 	if plan != nil {
 		out.Height = max(h, bottom)
 	} else {
-		out.Height = max(h, need*s+(g.Crop-crop)*s+clear+push)
+		deepest := 0.0
+		for c := range 3 {
+			deepest = max(deepest, under(c, max(rows, 7)))
+		}
+		out.Height = max(h, need*s+(g.Crop-crop)*s+clear+push+deepest*g.K*S)
 	}
 
 	gs, cut := S/g.S, crop*S/g.S
