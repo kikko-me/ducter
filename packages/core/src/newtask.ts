@@ -544,8 +544,9 @@ const pathOf = (p: Place) => (p.kind === "repo" ? p.repoPath : p.kind === "folde
 
 /**
  * D1266: the folder the person's words are about, as the card offers it; undefined: none, or it can't be told.
- * Copies of one repository are one folder to the reader; which copy is where they last worked themselves, or
- * the one on the computer they picked. Never slower than the read's own limit, never an error.
+ * Copies of one repository are one folder to the reader, with the computers it is on. Which copy: on the
+ * computer they picked, else the one their words name (with no copy there: no folder, on that computer), else
+ * where they last worked themselves, one that can be reached first. Never slower than the read's own limit, never an error.
  */
 export function placeOfWords(d: NewTaskDeps, words: string, device?: string): Promise<PlaceChoice | undefined> {
   if (!d.readPlace || !words.trim()) return Promise.resolve(undefined);
@@ -565,20 +566,40 @@ const wordsRead = new WeakMap<NewTaskDeps, Map<string, { at: number; read: Promi
 async function readWords(d: NewTaskDeps, readPlace: PlaceRead, words: string, device?: string): Promise<PlaceChoice | undefined> {
   const { places } = await listPlaces(d, undefined, 30);
   const on = device === undefined ? places : places.filter((p) => sameDevice(d, deviceOf(p.place), device));
+  const computers = d.computers;
+  const devName = (p: Place) => (isLocal(deviceOf(p)) ? (computers?.homeName() ?? "") : (computers?.nameOf(deviceOf(p)!) ?? deviceOf(p)!));
+  const away = (p: Place) => !isLocal(deviceOf(p)) && !!computers?.workers && !computers.workers().some((w) => w.online && sameDevice(d, w.id, deviceOf(p)!));
   const byRepo = new Map<string, PlaceChoice[]>();
-  for (const p of on) {
-    if (p.place.kind === "none") continue;
+  for (const p of [...on].sort((a, b) => Number(away(a.place)) - Number(away(b.place)))) {
+    if (p.place.kind === "none" || p.place.kind === "browser" || gone(p.place)) continue;
     const k = p.remote ?? `${deviceOf(p.place)} ${pathOf(p.place)}`;
     byRepo.set(k, [...(byRepo.get(k) ?? []), p]);
   }
   const groups = [...byRepo.values()];
-  const folders = groups.map(([first, ...rest]) => {
+  const names = device === undefined ? [...new Set([computers?.homeName() ?? "", ...(computers?.workers?.() ?? []).map((w) => w.name)])].filter(Boolean) : [];
+  const folders = groups.map((g) => {
+    const [first, ...rest] = g;
     const also = [...new Set(rest.map((p) => p.name))].filter((n) => n !== first!.name);
-    return { name: first!.name, path: pathOf(first!.place), place: first!.place, ...(also.length ? { also } : {}) };
+    return { name: first!.name, path: pathOf(first!.place), place: first!.place, ...(also.length ? { also } : {}), ...(names.length > 1 ? { on: [...new Set(g.map((p) => devName(p.place)))] } : {}) };
   });
-  const r = await readPlace(words, folders);
-  return r && groups.map((g) => g[0]!).find((p) => p.place === r.place || JSON.stringify(p.place) === JSON.stringify(r.place));
+  const r = await readPlace(words, folders, names.length > 1 ? names : []);
+  const g = r && groups[folders.indexOf(r.folder)];
+  if (!g || !r.computer) return g?.[0];
+  const there = g.find((p) => sameDevice(d, deviceOf(p.place), r.computer!));
+  if (there) return there;
+  // They said on which computer, and it has no copy of it: there, and the task finds or fetches it; never another computer's.
+  const id = r.computer === computers?.homeName() ? "local" : (computers?.workers?.().find((w) => w.name === r.computer)?.id ?? r.computer);
+  return { place: { kind: "none", device: id }, name: "", computer: r.computer };
 }
+/** Whether the folder is there: read here; on another computer asked briefly, and taken to be there when it doesn't say. */
+async function stillThere(d: NewTaskDeps, p: Place): Promise<boolean> {
+  if ((p.kind !== "repo" && p.kind !== "folder") || (p.kind === "repo" && p.clone)) return true;
+  if (isLocal(p.device)) return !gone(p);
+  return (await workerFolder(d.computers, p.device, pathOf(p), WORKER_BRANCHES_MS))?.exists !== false;
+}
+const noFolder = (p: Place): Place => (isLocal(deviceOf(p)) ? { kind: "none" } : { kind: "none", device: deviceOf(p)! });
+/** A folder of this computer that isn't there any more; another computer's is asked when the task starts there. */
+const gone = (p: Place) => (p.kind === "repo" || p.kind === "folder") && isLocal(p.device) && !(p.kind === "repo" && p.clone) && !existsSync(resolve(expandHome(pathOf(p))));
 const sameDevice = (d: NewTaskDeps, a: string | undefined, b: string): boolean => {
   const id = (x: string | undefined) => (isLocal(x) || (d.computers && sameComputer(x!, d.computers.homeName())) ? "local" : (d.computers?.workers?.().find((w) => w.id === x || w.name === x)?.id ?? x!));
   return id(a) === id(b);
@@ -618,9 +639,12 @@ export async function openYourTask(d: NewTaskDeps, input: NewTaskInput): Promise
     const read = placeOfWords(d, words, typeof input.find === "object" ? input.find.device : undefined).catch(() => undefined);
     const SOON = Symbol();
     const now = triggerOf(input.when) ? await read : await Promise.race([read, new Promise<typeof SOON>((r) => setTimeout(() => r(SOON), PLACE_KNOWN_MS))]);
-    if (now === SOON) placing = read.then((p) => (p ? placedAt(d, p.place) : undefined));
-    else if (now) (place = now.place), (placeBy = "words");
+    if (now === SOON) placing = read.then(async (p) => (!p ? undefined : (await stillThere(d, p.place)) ? placedAt(d, p.place) : { place: noFolder(p.place), gone: p.name || basename(pathOf(p.place)) }));
+    else if (now) (place = now.place), now.place.kind !== "none" && (placeBy = "words");
   }
+  // D1266: a folder that isn't there any more never refuses Start: it goes on without one, and the task says so.
+  let placeGone = "";
+  if (!(await stillThere(d, place))) (placeGone = d.projects?.of(place)?.name ?? basename(pathOf(place))), (place = noFolder(place)), (placeBy = undefined);
   if (typeof input.find === "object" && place.kind === "none") place = { kind: "none", device: input.find.device };
   if (place.kind === "repo" && place.clone) {
     // D1142: that computer is asked first: it may have a copy the card didn't list, or no way to read it.
@@ -643,6 +667,7 @@ export async function openYourTask(d: NewTaskDeps, input: NewTaskInput): Promise
     if (isLocal(device)) {
       // On this machine: the checkout's top, and the repo's default branch unless picked.
       const top = await repoTop(repoPath, git);
+      if (!top && placeBy) return openYourTask(d, { ...input, place: undefined, find: undefined }); // nobody picked it: nothing to refuse
       if (!top) return { ok: false, reason: "not_repo", message: `${place.repoPath} isn't a git repository.` };
       repoPath = top;
       const b = await repoBranches(top, git);
@@ -707,6 +732,7 @@ export async function openYourTask(d: NewTaskDeps, input: NewTaskInput): Promise
       ...(input.needs ? { needs: input.needs } : {}),
       ...(placing ? { placing } : {}),
       ...(placeBy ? { placeBy } : {}),
+      ...(placeGone ? { placeGone } : {}),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

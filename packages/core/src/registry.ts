@@ -240,6 +240,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
           place: movedPlace(b.place),
           ...(b.placing ? { placing: true as const } : {}),
           ...(b.placeBy ? { placeBy: b.placeBy } : {}),
+          ...(b.placeGone ? { placeGone: b.placeGone } : {}),
           harness: b.harness,
           model: b.model,
           ...(b.effort ? { effort: b.effort } : {}),

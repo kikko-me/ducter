@@ -520,6 +520,34 @@ test("D1266: no folder in the words, a failed read, or a drop meanwhile", async 
   await runner.dispose();
 });
 
+test("D1266: a folder chosen while their words are still read is the one, with one session; what the read says later changes nothing", async () => {
+  for (const kind of ["repo", "none"] as const) {
+    const h = port();
+    const runner = make(h);
+    const choir = kind === "repo" ? repoAt("choir") : "";
+    let say!: (f: { place: Place; project: string }) => void;
+    await task(runner, { origin: "you", placing: new Promise((r) => (say = r)) });
+    expect(await runner.restartAt!(id, kind === "repo" ? { kind, device: "local", repoPath: choir } : { kind }, { over: { project: kind === "repo" ? "choir" : "" } })).toMatchObject({ ok: true });
+    say({ place: { kind: "repo", device: "local", repoPath: "/nowhere/garden" }, project: "garden" });
+    await until("its session", () => h.sessions.length);
+    await Bun.sleep(30);
+    expect(h.specs).toHaveLength(1);
+    expect(opensOf().at(-1)!.place).toMatchObject(kind === "repo" ? { kind, repoPath: choir } : { kind });
+    expect([opensOf().at(-1)!.placing, opensOf().at(-1)!.placeBy]).toEqual([undefined, undefined]);
+    await runner.dispose();
+    if (kind === "repo") anew();
+  }
+});
+
+test("D1266: the folder their words mean is gone: it starts without one, and its record says which", async () => {
+  const h = port();
+  const runner = make(h);
+  await task(runner, { origin: "you", placing: Promise.resolve({ place: { kind: "none" }, gone: "garden" }) });
+  await until("its session", () => h.sessions.length);
+  expect(opensOf().at(-1)).toMatchObject({ place: { kind: "none" }, placeGone: "garden" });
+  await runner.dispose();
+});
+
 test("D1266: the folder changed on a running task: its session ends, it starts over there from its brief, and an untouched copy goes", async () => {
   const h = port();
   const runner = make(h);

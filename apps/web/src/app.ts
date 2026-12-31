@@ -2005,6 +2005,10 @@ class AppState {
     if ((cp.kind === "repo" || cp.kind === "folder") && list.some((c) => c.device)) return this.placeComputer(cp);
     const pick = this.nt.computer;
     if (pick && (this.devices ?? []).some((d) => d.id === pick)) return pick;
+    // D1266: the computer their words name, which has no copy of what they are about.
+    const said = !this.nt.placeKey ? this.nt.read?.place?.place : undefined;
+    const on = said?.kind === "none" && said.device ? (this.devices ?? []).find((d) => (said.device === "local" ? d.home : d.id === said.device || d.name === said.device)) : undefined;
+    if (on) return on.id;
     return list.find((c) => !c.blocked && !c.waits && c.device)?.device ?? (this.devices ?? []).find((d) => d.home)?.id ?? "";
   }
 
@@ -2923,7 +2927,7 @@ class AppState {
     // D206: the pictures on the What row go with the words, once they are up.
     this.afterUpload(
       this.picks.get("new") ?? [],
-      (media) => nt.sending === sending && this.send({ t: "task_new", words, ...(place ? { place } : {}), ...(find ? { find } : {}), ...who, clientId: sending, ...(when ? { when } : {}), ...(media.length ? { media } : {}), ...(nt.from ? { from: nt.from.taskId } : {}), ...(nt.item ? { item: nt.item } : {}), ...(refs.length ? { refs } : {}) }),
+      (media) => nt.sending === sending && this.send({ t: "task_new", words, ...(place ? { place } : {}), ...(find ? { find } : place ? { picked: true as const } : {}), ...who, clientId: sending, ...(when ? { when } : {}), ...(media.length ? { media } : {}), ...(nt.from ? { from: nt.from.taskId } : {}), ...(nt.item ? { item: nt.item } : {}), ...(refs.length ? { refs } : {}) }),
       () => nt.sending === sending && ((nt.sending = ""), (nt.err = this.L.t("media.failed")), this.changed()),
     );
     this.changed();

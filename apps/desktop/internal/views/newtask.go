@@ -586,6 +586,7 @@ func (a *App) StartNewTask(again ...bool) bool {
 	if f.Find == nil && place.Place.Kind == "none" && whereRows(cands) {
 		f.Place = &protocol.Place{Kind: "none", Device: a.ntDevice(a.ntComputer(cands))}
 	}
+	f.Picked = f.Find == nil && f.Place != nil
 	a.nextClient++
 	nt.sending = fmt.Sprintf("n%d-%d", a.Now().UnixMilli(), a.nextClient)
 	f.ClientID = nt.sending

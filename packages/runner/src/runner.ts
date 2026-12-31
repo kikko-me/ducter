@@ -257,6 +257,8 @@ interface StartCtx {
   title: string;
   persona: string;
   partnerName: string;
+  /** D1266: while its folder is read from their words: they chose one themselves. */
+  pick?: (p: PlaceFound) => void;
 }
 
 /** D1155: somebody asking for a task still starting: whether a Stop came since, and its words once they are accepted. */
@@ -5141,11 +5143,14 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
    * chosen again for this one, with what the person asked for; nobody can there, or no answer: no folder.
    */
   async function settlePlace(t: TaskRt, c: StartCtx, placing: Promise<PlaceFound | undefined>, input: Parameters<Runner["openTask"]>[0], asked: Parameters<Runner["openTask"]>[0]): Promise<void> {
-    const found = await placing.catch(() => undefined);
+    // One they choose themselves while it is still being read is the one.
+    let hand: PlaceFound | undefined;
+    const found = await Promise.race([placing.catch(() => undefined), new Promise<PlaceFound>((r) => (c.pick = (p) => r((hand = p))))]);
+    c.pick = undefined;
     if (disposed || t.dropped || t.waiting !== c) return;
     const { placing: _, ...body } = c.body;
-    c.body = body;
-    if (found) {
+    c.body = { ...body, ...(found?.gone ? { placeGone: found.gone } : {}) };
+    if (found && (found.place.kind !== "none" || found.place.device)) {
       const picked = await core.bodies?.choose({ title: asked.title, brief: asked.brief, place: found.place, harness: asked.harness, model: asked.model, ...(asked.effort ? { effort: asked.effort } : {}), ...(asked.needs ? { needs: asked.needs } : {}), by: "you" }).catch(() => ({ none: "" }));
       if (disposed || t.dropped || t.waiting !== c) return;
       if (!picked || !("none" in picked)) {
@@ -5153,7 +5158,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         const named = await nameFor(found.place, ops, t.id, c.title, input.todo);
         if (disposed || t.dropped || t.waiting !== c) return;
         const { projectGroup: __, ...rest } = c.body;
-        c.body = { ...rest, place: byId(withBranch(found.place, named?.branch)) ?? found.place, placeBy: "words", ...(found.project ? { project: found.project } : {}), ...(found.projectKey ? { projectKey: found.projectKey } : {}), ...(found.projectName ? { projectName: found.projectName } : {}) };
+        c.body = { ...rest, place: byId(withBranch(found.place, named?.branch)) ?? found.place, ...(hand || found.place.kind === "none" ? {} : { placeBy: "words" as const }), ...(found.project ? { project: found.project } : {}), ...(found.projectKey ? { projectKey: found.projectKey } : {}), ...(found.projectName ? { projectName: found.projectName } : {}) };
         t.card = { ...t.card, project: c.body.project, place: c.body.place };
         t.ops = ops;
         if (picked && (picked.harness !== t.base.harness || (picked.model ?? "") !== (t.base.model ?? "")) && (HARNESSES.includes(picked.harness as HarnessId) || acpAgentOn(picked.harness, picked.device))) {
@@ -5171,7 +5176,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       setState(t, "blocked", "offline", unreachableReason(t.ops.device.name));
       return waitThere(t, c);
     }
-    await beginThere(t, false, found && c.body.placeBy ? `starting in ${c.body.project || "the folder"}, from the words` : "starting without a folder");
+    await beginThere(t, false, c.body.place.kind === "none" ? `starting without a folder${found?.gone ? `: ${found.gone} isn't there any more` : ""}` : `starting in ${c.body.project || "the folder"}, ${hand ? "as picked" : "from the words"}`);
   }
 
   async function open(input: Parameters<Runner["openTask"]>[0], briefIn: string | Promise<string>, mediaIn?: Promise<MediaRef[]>): Promise<TaskCard> {
@@ -5286,6 +5291,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     if (cause) body.cause = cause;
     if (input.placing) body.placing = true;
     if (input.placeBy) body.placeBy = input.placeBy;
+    if (input.placeGone) body.placeGone = input.placeGone;
     const opened = core.log.append({ persona, stream: stream(id), origin: "system", kind: "task_open", body });
     core.log.append({ persona, stream: stream(id), origin: "system", kind: "body_selected", body: { taskId: id, harness: h, ...(agentNameOf(h) ? { name: agentNameOf(h) } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), why: pick?.why ?? { kind: input.harness ? (you ? "you" : "partner") : "default" } } });
     // D1226: its name goes with it, so no list ever draws the title first. Guarded where it was written.
@@ -5648,7 +5654,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const body: Bodies["task_open"] = { ...opened, place: resolved.place, harness: t.base.harness, ...(t.base.model ? { model: t.base.model } : {}) };
     if (o?.over) {
       // D1266: the person's pick now, so nothing says it came from their words; its project is this folder's.
-      for (const k of ["placeBy", "placing", "projectKey", "projectName", "projectGroup"] as const) delete body[k];
+      for (const k of ["placeBy", "placeGone", "placing", "projectKey", "projectName", "projectGroup"] as const) delete body[k];
       Object.assign(body, { project: "" }, o.over);
     }
     core.log.append({ persona: t.persona, stream: stream(taskId), origin: o?.over ? "user" : "system", kind: "task_open", body });
@@ -6357,6 +6363,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     // computer's copy, or a clone, as core re-resolved it. Its brief and agent stay.
     async restartAt(taskId, place, o) {
       const t = get(taskId);
+      if (o?.over && t.waiting?.pick) return t.waiting.pick({ place, ...o.over }), { ok: true };
       // D472: one start again at a time (hel, 2026-11-22: two task_open in one second for one task).
       if (t.restarting) return { ok: true, message: "It is starting again already." };
       t.restarting = true;

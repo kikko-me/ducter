@@ -40,7 +40,7 @@ const TRAIN_EN: Thing = ["find me a train from Porto to Lisbon on the 9th, after
 const VISA_EN: Thing = ["what do I need for a Japan tourist visa on a German passport, look it up properly and write it down for me", /visa|japan/i];
 const BIKE_EN: Thing = ["which shop near me can service a Brompton this week? compare a few", /brompton|bike|shop/i];
 const DOCS_EN: Thing = ["rewrite the install section of the README in ~/dev/hawdb, it's out of date", /readme|install|hawdb/i];
-const MUSIC_EN: Thing = ["put together a two hour dinner playlist, mostly bossa nova, as a list I can copy", /playlist|bossa|dinner/i];
+const PLANT_EN: Thing = ["name a few easy houseplants for a dark hallway, one line each", /plant|hallway/i];
 
 export const matters: Scenario[] = [
   at("two-1", "zh", [FLIGHT, LAMP]),
@@ -57,12 +57,12 @@ export const matters: Scenario[] = [
   at("three-2", "zh", [DOG, TAX, GIFT]),
   at("three-3", "zh", [LOGIN, TAX, LAMP]),
   at("three-4", "en", [LOGIN_EN, TRAIN_EN, VISA_EN]),
-  at("three-5", "en", [BIKE_EN, DOCS_EN, MUSIC_EN]),
+  at("three-5", "en", [BIKE_EN, DOCS_EN, PLANT_EN]),
   at("three-6", "zh", [["暗色模式那个，跟着系统走", /暗色|跟着系统/], GIFT, ["火锅那个改成六个人", /火锅|六个人|位子/]], { seed: RUNNING }),
   at("three-7", "en", [VISA_EN, ["for dark mode, keep the logo white", /dark mode|logo/i], ["what's the boiling point of ethanol, in celsius", /ethanol|78/i]], { seed: RUNNING_EN }),
   at("three-8", "zh", [LAMP, FLIGHT], { seed: RUNNING, news: [[done("hotpot", "订好了：周六晚 6 点半，海边路那家，四个人，留了靠窗的桌子。"), /火锅|6 点半|订好/]] }),
   at("three-9", "en", [DOCS_EN, BIKE_EN], { seed: RUNNING_EN, news: [[done("dark", "Dark mode is in: a switch in Settings, and it can follow the system."), /dark mode|switch in settings/i]] }),
-  at("three-10", "en", [MUSIC_EN], { seed: RUNNING_EN, news: [[done("dark", "Dark mode is in: a switch in Settings, and it can follow the system."), /dark mode|switch in settings/i], [done("tap", "Found one: Rossi & Sons, free Thursday after six, 60 euros for the visit."), /plumber|rossi|kitchen tap/i]] }),
+  at("three-10", "en", [PLANT_EN], { seed: RUNNING_EN, news: [[done("dark", "Dark mode is in: a switch in Settings, and it can follow the system."), /dark mode|switch in settings/i], [done("tap", "Found one: Rossi & Sons, free Thursday after six, 60 euros for the visit."), /plumber|rossi|kitchen tap/i]] }),
 ];
 
 /** What went wrong in a turn of several things, as facts: words of another matter in a task, a message about two. */

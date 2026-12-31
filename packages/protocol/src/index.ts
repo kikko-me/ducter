@@ -830,6 +830,8 @@ export interface Bodies {
     placing?: true;
     /** D1266: Ducter took the folder from the person's words; they may change it. Absent: it was picked, or isn't a New task. */
     placeBy?: "words";
+    /** D1266: the folder it was for isn't there any more (its name): it works without one. */
+    placeGone?: string;
     harness: string; // a HarnessId (harnesses.ts)
     model?: string;
     // D202: the reasoning effort the user picked (one of the model's own levels), kept so a resume keeps it.
@@ -1728,6 +1730,8 @@ export interface TaskCard {
   placing?: true;
   /** D1266: its folder came from the person's words, not from their pick. */
   placeBy?: "words";
+  /** D1266: the folder it was for isn't there any more (its name): it works without one. */
+  placeGone?: string;
   harness: string;
   /** issue #343: an ACP agent plugin's own name, for the card's who line (never its id). */
   harnessName?: string;
@@ -2756,7 +2760,7 @@ export type ClientFrame =
   // D285: from, 带着它开新任务 / New task from this: the brief carries what that task found.
   // D357: handed: the to-do was handed over from Tasks (交给{name} / Hand to {name}); no place was
   // picked, so the home finds the repository's own folder.
-  | { t: "task_new"; words: string; place?: Place; /** D1266: they picked no folder: the home takes it from the words (device: only on that computer). */ find?: true | { device: string }; harness?: string; model?: string; effort?: string; clientId?: string; when?: NewTaskWhen; media?: string[]; from?: string; item?: SourceItemRef; handed?: boolean; /** #295: what the words refer to with @ and / (skills as references), resolved and fenced for the brief. */ refs?: import("./mentions.ts").Ref[] }
+  | { t: "task_new"; words: string; place?: Place; /** D1266: they picked this place themselves. An app from before it sends its first offer as if they had. */ picked?: true; /** D1266: they picked no folder: the home takes it from the words (device: only on that computer). */ find?: true | { device: string }; harness?: string; model?: string; effort?: string; clientId?: string; when?: NewTaskWhen; media?: string[]; from?: string; item?: SourceItemRef; handed?: boolean; /** #295: what the words refer to with @ and / (skills as references), resolved and fenced for the brief. */ refs?: import("./mentions.ts").Ref[] }
   // D186: add a folder on the home's computer as a project (a repo or not). Answered with
   // project_add_result; On hand's projects and the card's places then include it. device (D197):
   // the folder is on that worker (the Mac app's own, when the home is elsewhere), read there.

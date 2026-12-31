@@ -287,7 +287,7 @@ function PromptCard({ task, b, label }: { task: Task; b: Block & { text: string;
 
 function placedName(task: Task): string {
   const p = placeOf(task);
-  return task.card?.project || (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "").replace(/\/+$/, "").split("/").pop() || "";
+  return (p.kind === "repo" ? p.repoPath : p.kind === "folder" ? p.path : "").replace(/\/+$/, "").split("/").pop() || task.card?.project || ""; // the folder's own name, as the head says it
 }
 
 /** D1266: the folder a task that has begun would leave its work in when it starts over in another; "" for one that hasn't. */
@@ -300,14 +300,14 @@ export const leftIn = (task: Task): string => (task.card?.placeBy && task.card.a
 function PlacedLine({ task }: { task: Task }) {
   const c = task.card;
   if (!c || !["queued", "working", "needs_you", "blocked"].includes(c.attention)) return null;
-  if (c.placing && c.attention === "queued") return <div class="placed">{t("task.placing")}</div>;
-  if (!c.placeBy) return null;
+  const reading = !!c.placing && c.attention === "queued";
+  if (!reading && !c.placeBy && !c.placeGone) return null;
   const p = placeOf(task);
   const name = placedName(task);
-  if (!name) return null;
+  if (!reading && !c.placeGone && !name) return null;
   return (
     <div class="placed">
-      <span>{t("task.placed", name)}</span>
+      <span>{reading ? t("task.placing") : c.placeGone ? t("task.placed.gone", c.placeGone) : manyComputers() ? t("task.placed.on", name, computerName((p as { device?: string }).device)) : t("task.placed", name)}</span>
       <Btn kind="text" size="sm" label={t("task.placed.change")} about={t("cant.pick.title")} onClick={() => A.openFolderFor(task.id, p.kind === "repo" || p.kind === "folder" ? p.device : undefined)} />
     </div>
   );
@@ -1427,7 +1427,7 @@ export function WhatItDid({ task, blocks, scroll }: { task: Task; blocks: Block[
   // already drew the brief before the runner logged it).
   const recalled = task.recalled?.map((n) => n.id ?? n.title).join("|") ?? "";
   const view = (tu: Turn, last: boolean, seq?: number) => (
-    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${task.card?.placing ? "placing" : (task.card?.placeBy ?? "")}:${task.card?.attention === "done"}:${task.card?.project ?? ""}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
+    <TurnView key={seq ?? tu.seq} seq={seq} task={task} turn={tu} queued={last && !tu.body.length} live={last && moving} version={`${A.L.lang}:${task.card?.placing ? "placing" : (task.card?.placeBy ?? task.card?.placeGone ?? "")}:${manyComputers()}:${task.card?.attention === "done"}:${task.card?.project ?? ""}:${turnLast(tu)}:${tu.body.length}:${lastLive(tu)}:${task.sends.length}:${task.reads?.size ?? 0}:${working(task)}:${quietTick}:${againTick}:${tu.prompt ? `${againTurn(task, tu.prompt.seq)?.n ?? 0}${relayWaits(task, tu.prompt.seq) ? "w" : ""}` : 0}:${recalled}`} />
   );
   const items: JSX.Element[] = own ? [] : turns.map((tu, i, shown) => view(tu, i === shown.length - 1));
   // D207: a receipt only when it says something: sending, it waits its turn, or it failed.

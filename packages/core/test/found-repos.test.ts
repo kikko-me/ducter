@@ -174,7 +174,7 @@ test("D203: a task on a reported repo makes it a used place (listed once, no lon
   const { core } = boot({ newTaskComputers: fakeMac(mac) });
   fakeRunner(core);
   const c = await client(core);
-  expect(await c.ask({ t: "task_new", words: "Look at mem.", place: { kind: "repo", device: "wmac", repoPath: "/Users/weyl/ducter/projects/mem" }, clientId: "m" }, "task_new_result")).toMatchObject({ ok: true });
+  expect(await c.ask({ t: "task_new", words: "Look at mem.", place: { kind: "repo", device: "wmac", repoPath: "/Users/weyl/ducter/projects/mem" }, picked: true, clientId: "m" }, "task_new_result")).toMatchObject({ ok: true });
   const o = await c.ask({ t: "task_new_options" }, "task_new_options");
   expect(o.places.filter((p) => p.name === "mem").map((p) => p.found ?? false)).toEqual([false]);
   mac.online = false;

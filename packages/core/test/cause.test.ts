@@ -28,6 +28,8 @@ test("the record is the door's own facts: messages, a turn of other things, thei
   const r = report(log, "t", { state: "done" }).seq;
   expect(recordCause(log, { goalFrom: { turn: [b, a, b] } })).toEqual({ said: [a, b] });
   expect(recordCause(log, { goalFrom: { turn: [a, r] } })).toEqual({ turn: [a, r] });
+  expect(recordCause(log, { goalFrom: { turn: [a, r], said: [a] } })).toEqual({ said: [a] }); // the turn says which of it was for this task
+  expect(recordCause(log, { goalFrom: { turn: [r], said: [b] } })).toEqual({ said: [b] }); // a look-up's answer, about their question before it
   expect(recordCause(log, { goalFrom: { routine: "rt" }, origin: "you", own: "x" })).toEqual({ routine: "rt" });
   expect(recordCause(log, { goalFrom: { message: "m" } })).toEqual({ message: "m" });
   expect(recordCause(log, { origin: "you", own: "Plan the garden" })).toEqual({ own: true });

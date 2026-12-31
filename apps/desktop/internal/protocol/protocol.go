@@ -1573,6 +1573,7 @@ type TaskCard struct {
 	// PlaceBy "words": it was taken from them, not picked.
 	Placing     bool      `json:"placing,omitempty"`
 	PlaceBy     string    `json:"placeBy,omitempty"`
+	PlaceGone   string    `json:"placeGone,omitempty"` // the folder it was for isn't there any more: its name
 	Harness     string    `json:"harness"`
 	HarnessName string    `json:"harnessName,omitempty"` // issue #343: an ACP agent plugin's own name
 	Model       string    `json:"model,omitempty"`
@@ -5483,6 +5484,7 @@ type TaskNew struct {
 	// Find (D1266): no folder was picked: true, or {device} to look only on that
 	// computer. With Place it is the folder the home read from these words.
 	Find    any    `json:"find,omitempty"`
+	Picked  bool   `json:"picked,omitempty"` // they picked this place themselves
 	Harness string `json:"harness,omitempty"`
 	Model   string `json:"model,omitempty"`
 	// Effort (D202): one of the model's own levels, only when it isn't the

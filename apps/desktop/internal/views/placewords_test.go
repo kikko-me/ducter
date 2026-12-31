@@ -101,8 +101,38 @@ func TestNewTaskPickedPlaceStands(t *testing.T) {
 		t.Error("read again after a pick")
 	}
 	app.StartNewTask()
-	if f, _ := lastFrame[protocol.TaskNew](sent); f.Find != nil || f.Place == nil {
+	if f, _ := lastFrame[protocol.TaskNew](sent); f.Find != nil || f.Place == nil || !f.Picked {
 		t.Errorf("task_new: %+v", f)
+	}
+}
+
+// The folder most of their own work was in is one tap away while there is none, never chosen for them.
+func TestNewTaskOften(t *testing.T) {
+	app, _, pass := placeWordsApp(t)
+	pass(0)
+	places := app.S.NewTaskOptions.Places
+	if app.ntOften(places) != nil {
+		t.Fatal("offered a folder nobody works in often")
+	}
+	places[1].Often = true
+	p := app.ntOften(places)
+	if p == nil || p.Name != places[1].Name || app.chosenPlace(app.newTaskPlaces()).Place.Kind != "none" {
+		t.Fatalf("offered %+v, chosen %+v", p, app.chosenPlace(app.newTaskPlaces()).Place)
+	}
+	app.pickPlace(*p)
+	if app.ntOften(places) != nil {
+		t.Error("still offered after the pick")
+	}
+}
+
+// The computer their words name, with no copy there: No folder, on that computer.
+func TestNewTaskComputerFromWords(t *testing.T) {
+	app, _, pass := placeWordsApp(t)
+	app.S.Devices = []protocol.DeviceView{{ID: "home", Name: "Studio", Home: true, Kind: "mini"}, {ID: "w1", Name: "haswell", Kind: "server"}}
+	pass(0)
+	app.nt.read = &protocol.PlaceChoice{Place: protocol.Place{Kind: "none", Device: "w1"}}
+	if got := app.ntComputer(nil); got != "w1" {
+		t.Errorf("on %q", got)
 	}
 }
 
@@ -134,18 +164,43 @@ func TestPlacedLine(t *testing.T) {
 		t.Skip("no working task in the fixture")
 	}
 	card := h.app.S.Tasks[id].Card
-	card.PlaceBy, card.Project = "words", "tinycart"
+	card.PlaceBy = "words"
 	h.app.OpenTask(id)
 	h.tt.Frame()
 	h.tt.Frame()
-	line := h.app.L.T("task.placed", "tinycart")
-	if !strings.Contains(strings.Join(h.tt.Texts(), "\n"), line) {
+	says := func() string { return strings.Join(h.tt.Texts(), "\n") }
+	devices := h.app.S.Devices
+	h.app.S.Devices = nil
+	h.tt.Frame()
+	line := h.app.L.T("task.placed", placedName(card))
+	if !strings.Contains(says(), line) {
 		t.Fatalf("no %q: %q", line, h.tt.Texts())
+	}
+	// More than one computer: the line says which.
+	h.app.S.Devices = []protocol.DeviceView{{ID: "home", Name: "Studio", Home: true, Kind: "mini"}, {ID: "w1", Name: "haswell", Kind: "server"}}
+	place := card.Place
+	card.Place.Device = "w1"
+	h.tt.Frame()
+	if want := h.app.L.T("task.placed.on", placedName(card), "haswell"); !strings.Contains(says(), want) {
+		t.Errorf("no %q", want)
+	}
+	h.app.S.Devices, card.Place = devices, place
+	// What it did stays where it was.
+	if got := leftIn(h.app.S.Tasks[id]); got != placedName(card) {
+		t.Errorf("left in %q", got)
 	}
 	card.PlaceBy = ""
 	h.tt.Frame()
-	if strings.Contains(strings.Join(h.tt.Texts(), "\n"), line) {
+	if strings.Contains(says(), line) {
 		t.Error("said for a folder they picked")
+	}
+	if got := leftIn(h.app.S.Tasks[id]); got != "" {
+		t.Errorf("a folder they picked: left in %q", got)
+	}
+	card.PlaceGone = "atlas"
+	h.tt.Frame()
+	if want := h.app.L.T("task.placed.gone", "atlas"); !strings.Contains(says(), want) {
+		t.Errorf("no %q", want)
 	}
 }
 
@@ -156,8 +211,16 @@ func TestPlaceWordsShots(t *testing.T) {
 	if os.Getenv("DUCTER_NEWTASK_SHOTS") == "" {
 		t.Skip("set DUCTER_NEWTASK_SHOTS")
 	}
-	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+	for _, look := range []struct {
+		lang i18n.Lang
+		dark bool
+	}{{i18n.ZH, false}, {i18n.EN, false}, {i18n.ZH, true}, {i18n.EN, true}} {
+		lang, tag := look.lang, string(look.lang)
+		if look.dark {
+			tag += "-dark"
+		}
 		app, sent, tt := newTaskApp(t, lang)
+		tt.SetDark(look.dark)
 		at := app.Now()
 		app.Now = func() time.Time { return at }
 		app.OpenNewTask(nil)
@@ -167,25 +230,26 @@ func TestPlaceWordsShots(t *testing.T) {
 		at = at.Add(readPause)
 		tt.Frame()
 		tt.Frame()
-		newTaskShot(t, tt, "place-reading-"+string(lang))
+		newTaskShot(t, tt, "place-reading-"+tag)
 		ask, _ := lastFrame[protocol.TaskNewPlace](sent)
 		app.Receive(protocol.ServerFrame{T: "task_new_place", ClientID: ask.ClientID, Place: &app.S.NewTaskOptions.Places[2]})
 		tt.Frame()
 		tt.Frame()
-		newTaskShot(t, tt, "place-named-"+string(lang))
+		newTaskShot(t, tt, "place-named-"+tag)
 
 		h := newHarness(t, lang)
+		h.tt.SetDark(look.dark)
 		for id, task := range h.app.S.Tasks {
 			if c := task.Card; c != nil && c.Attention == protocol.Working {
 				h.app.OpenTask(id)
-				c.PlaceBy, c.Project = "words", "tinycart"
+				c.PlaceBy = "words"
 				h.tt.Frame()
 				h.tt.Frame()
-				newTaskShot(t, h.tt, "place-task-"+string(lang))
+				newTaskShot(t, h.tt, "place-task-"+tag)
 				h.app.openFolderFor(id, "")
 				h.tt.Frame()
 				h.tt.Frame()
-				newTaskShot(t, h.tt, "place-change-"+string(lang))
+				newTaskShot(t, h.tt, "place-change-"+tag)
 				break
 			}
 		}

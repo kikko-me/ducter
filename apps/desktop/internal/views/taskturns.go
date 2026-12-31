@@ -355,7 +355,7 @@ func (a *App) promptCard(c *ui.Context, task *store.Task, b *Block, label string
 func (a *App) placedLine(c *ui.Context, task *store.Task) {
 	t := a.T
 	card := task.Card
-	if card == nil || !(card.PlaceBy == "words" || card.Placing && card.Attention == protocol.Queued) {
+	if card == nil || !(card.PlaceBy == "words" || card.PlaceGone != "" || card.Placing && card.Attention == protocol.Queued) {
 		return
 	}
 	switch card.Attention {
@@ -364,11 +364,16 @@ func (a *App) placedLine(c *ui.Context, task *store.Task) {
 		return
 	}
 	ui.Row(c.Key("placed:"+task.ID)).FillWidth().Gap(t.S2).Padding(0, t.S4).MinHeight(28).Wrap().AlignItems(ui.Center).Children(func() {
-		if card.PlaceBy != "words" {
-			uiText(c, a.L.T("task.placing")).FontSize(t.SM).TextColor(t.InkMuted)
-			return
+		line := a.L.T("task.placing")
+		if card.PlaceGone != "" {
+			line = a.L.T("task.placed.gone", card.PlaceGone)
+		} else if card.PlaceBy == "words" {
+			line = a.L.T("task.placed", placedName(card))
+			if a.manyComputers() {
+				line = a.L.T("task.placed.on", placedName(card), a.computerName(card.Place.Device))
+			}
 		}
-		uiText(c, a.L.T("task.placed", placedName(card))).FontSize(t.SM).TextColor(t.InkMuted).Shrink(1).MinWidth(0)
+		uiText(c, line).FontSize(t.SM).TextColor(t.InkMuted).Shrink(1).MinWidth(0)
 		if a.quietLink(c, "placed-change:"+task.ID, a.L.T("task.placed.change"), spoken(a.L, a.L.T("task.placed.change"), a.L.T("cant.pick.title"))) {
 			a.openFolderFor(task.ID, card.Place.Device)
 		}
@@ -376,10 +381,7 @@ func (a *App) placedLine(c *ui.Context, task *store.Task) {
 }
 
 func placedName(card *protocol.TaskCard) string {
-	if card.Project != "" {
-		return card.Project
-	}
-	return lastPath(placePath(card.Place))
+	return firstNonEmpty(lastPath(placePath(card.Place)), card.Project) // the folder's own name, as the head says it
 }
 
 // leftIn is the folder a task that has begun would leave its work in when it

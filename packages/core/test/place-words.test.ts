@@ -106,7 +106,7 @@ test("Start before the answer: the task opens at once and its folder follows; a 
   expect(opened[0]!.place).toEqual({ kind: "none" });
   answer("");
   expect(await opened[0]!.placing).toMatchObject({ place: garden, project: "garden-notes" });
-  send({ t: "task_new", words: "sort my garden notes, again", place: choir, clientId: "c2" });
+  send({ t: "task_new", words: "sort my garden notes, again", place: choir, picked: true, clientId: "c2" });
   await got("task_new_result", (f) => f.clientId === "c2");
   expect(opened[1]!.place).toEqual(choir);
   expect(opened[1]!.placeBy).toBeUndefined();
@@ -140,5 +140,29 @@ test("off the list, or no folders at all: none", async () => {
   const f: PlaceFolder[] = [{ name: "a", path: "/a", place: { kind: "folder", device: "local", path: "/a" } }];
   expect(await at("f9")("a", f)).toBeUndefined();
   expect(await at("f1")("a", [])).toBeUndefined();
-  expect(await at("f1")("a", f)).toBe(f[0]);
+  expect((await at("f1")("a", f))?.folder).toBe(f[0]);
+});
+
+test("an app from before this sends the first folder it was offered: nobody picked it, so the words decide; any other place it sends was picked", async () => {
+  const { send, got, opened, garden, choir } = await boot(async () => "none");
+  send({ t: "task_new_options" });
+  expect((await got("task_new_options")).places[0]!.place).toEqual(garden);
+  const start = async (clientId: string, more: object) => {
+    send({ t: "task_new", words: "compare three ways to dry tomatoes", clientId, ...more });
+    await got("task_new_result", (f) => f.clientId === clientId);
+    const o = opened.at(-1)!;
+    return [o.place, await o.placing, o.placeBy];
+  };
+  expect(await start("a", { place: garden })).toEqual([{ kind: "none" }, undefined, undefined]);
+  expect(await start("b", { place: choir })).toEqual([choir, undefined, undefined]);
+  expect(await start("c", { place: garden, picked: true })).toEqual([garden, undefined, undefined]);
+});
+
+test("a folder picked on the task while the home still reads their words: that pick goes to the runner", async () => {
+  const { core, send, got, restarted, choir } = await boot();
+  core.log.append({ stream: "task:t_reading", origin: "system", kind: "task_open", body: { taskId: "t_reading", title: "x", project: "", place: { kind: "none" }, harness: "codex", brief: "x", origin: "you", placing: true } as never });
+  await Bun.sleep(20);
+  send({ t: "task_action", taskId: "t_reading", action: "start_in", place: choir });
+  expect(await got("action_result" as never)).toMatchObject({ ok: true });
+  expect(restarted).toMatchObject([{ id: "t_reading", place: choir }]);
 });

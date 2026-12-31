@@ -90,3 +90,42 @@ test("opened from a task, it stays in that task's folder, and nothing is read; a
   say("Crash on start");
   expect(A.chosenPlace().name).toBe("api");
 });
+
+test("a place they picked says so; one from their words, or none, says it is to be found", () => {
+  A.pickPlace(choir as any);
+  say("the choir's plan");
+  A.startNewTask();
+  expect(sent.at(-1)).toMatchObject({ place: choir.place, picked: true });
+  A.nt.sending = "";
+  A.openNewTask();
+  answer(say("sort my garden notes by month"), garden);
+  A.startNewTask();
+  expect(sent.at(-1)).toMatchObject({ place: garden.place, find: true });
+  expect(sent.at(-1).picked).toBeUndefined();
+});
+
+test("a computer their words name that has no copy: No folder, on that computer, and Start leaves both to the home", () => {
+  A.devices = [{ id: "home", name: "mac", home: true }, { id: "w1", name: "haswell" }] as any;
+  answer(say("the garden notes on haswell"), { place: { kind: "none", device: "w1" }, name: "", computer: "haswell" });
+  expect([A.chosenPlace().place.kind, A.ntComputer()]).toEqual(["none", "w1"]);
+  A.startNewTask();
+  expect(sent.at(-1)).toMatchObject({ t: "task_new", find: true });
+  expect(sent.at(-1).place).toBeUndefined();
+  A.devices = undefined;
+});
+
+test("the folder most used is one tap away while there is none, and never chosen; a picked one hides it", () => {
+  const often = { ...api, often: true };
+  A.receive({ t: "task_new_options", places: [choir, garden, often, none], candidates: [] } as any);
+  expect([A.ntOften()?.name, A.chosenPlace().place.kind]).toEqual(["api", "none"]);
+  A.pickPlace(A.ntOften()! as any);
+  expect([A.ntOften(), A.chosenPlace().name]).toEqual([undefined, "api"]);
+});
+
+test("a folder it works in, changed: the sheet says where what it did stays", async () => {
+  const { leftIn } = await import("../src/transcript.tsx");
+  const task = (card: object) => ({ id: "t", card: { project: "choir", place: choir.place, attention: "working", placeBy: "words", ...card } }) as any;
+  expect(leftIn(task({}))).toBe("choir");
+  expect(leftIn(task({ attention: "queued" }))).toBe(""); // nothing done yet
+  expect(leftIn(task({ placeBy: undefined }))).toBe("");
+});

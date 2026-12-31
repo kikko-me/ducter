@@ -89,7 +89,7 @@ export function AddFolderSheet() {
       {/* D1016: every sheet has a way out a finger can see (an iPad has no Escape, its scrim is a margin).
           D1266: a folder that came from their words may be none at all. */}
       <div class="af-foot">
-        {forTask?.card?.placeBy && <Btn kind="text" label={t("newtask.nowhere")} about={head} onClick={() => A.afPlaced({ place: { kind: "none" }, name: "" })} />}
+        {forTask && !!(forTask.card?.placeBy || forTask.card?.placing) && <Btn kind="text" label={t("newtask.nowhere")} about={head} onClick={() => A.afPlaced({ place: { kind: "none" }, name: "" })} />}
         <Btn kind="secondary" class="sheet-close" label={t("sheet.close")} onClick={close} />
       </div>
     </SheetFrame>

@@ -55,6 +55,8 @@ import { cleanQuotes } from "@ducter/protocol/src/quote.ts";
 import { onHandChange, onHandParts, type OnHandParts } from "@ducter/protocol/src/on-hand-change.ts";
 import { appIdeas } from "./app-ideas.ts";
 
+const firstOffer = (places: readonly { place: Place }[]): Place | undefined => places.find((p) => !(p.place.kind === "repo" && p.place.clone))?.place;
+const samePlace = (a: Place, b: Place | undefined): boolean => !!b && a.kind === b.kind && ("device" in a ? a.device || "local" : "local") === ("device" in b ? b.device || "local" : "local") && (a.kind === "repo" ? a.repoPath === (b as typeof a).repoPath : a.kind === "folder" && a.path === (b as typeof a).path);
 export interface WsData {
   live: boolean;
   /** D309: the partner whose conversation this socket shows (hello.persona); absent: the default. */
@@ -63,6 +65,8 @@ export interface WsData {
   onHandDirty: boolean;
   /** Asked for devices: gets a fresh devices frame whenever one changes. */
   devices?: boolean;
+  /** D1266: the first folder New task last offered here: what an app from before sends when nobody picked one. */
+  firstOffer?: Place;
   /** Asked for settings: gets a fresh settings frame whenever they change. */
   settings?: boolean;
   /** Asked for rules: gets a fresh rules frame whenever they change. */
@@ -1727,7 +1731,7 @@ export function createWsHandler(deps: WsDeps) {
               // D472: 选 {computer} 上的文件夹: the folder the person chose there (D455's sheet) is where it starts.
               const pl = f.place;
               // D1266: one whose folder Ducter took from the person's words starts over where they say, no folder too.
-              if (card.placeBy && isActive(card.attention) && deps.newTask?.changePlace) {
+              if ((card.placeBy || card.placing || card.placeGone) && isActive(card.attention) && deps.newTask?.changePlace) {
                 if (!pl) return result(false, "Choose a folder for it.");
                 const s = await deps.newTask.changePlace(f.taskId, pl);
                 return result(s.ok, s.message);
@@ -2854,7 +2858,9 @@ export function createWsHandler(deps: WsDeps) {
       }
       case "task_new_options": {
         if (!deps.newTask) throw new Error("new tasks are not available");
-        send(ws, { t: "task_new_options", ...(await deps.newTask.options(f.place)) });
+        const offered = await deps.newTask.options(f.place);
+        ws.data.firstOffer = firstOffer(offered.places);
+        send(ws, { t: "task_new_options", ...offered });
         return;
       }
       case "task_new": {
@@ -2875,6 +2881,11 @@ export function createWsHandler(deps: WsDeps) {
           const r = pick?.where ? await core.places?.preflight({ place: { kind: "none" }, remote: pick.where, texts: [pick.title ?? ""], userTexts: [] }).catch(() => undefined) : undefined;
           return r?.ok && r.place.kind === "repo" ? r.place : placeForRepo((await deps.newTask!.options().catch(() => ({ places: [] }))).places, pick?.where)?.place;
         };
+        // D1266: an app from before sent the first folder on the list as if a hand had picked it. A place that isn't
+        // that one was picked; with the first, nobody can tell: the words decide, and the task says so.
+        const given = f.place;
+        if (given && !f.picked && !f.find && !pick && ws.data.client !== "cli" && (given.kind === "repo" || given.kind === "folder") && !(given.kind === "repo" && (given.clone || given.baseBranch)))
+          if (samePlace(given, ws.data.firstOffer ?? firstOffer((await deps.newTask.options().catch(() => ({ places: [] }))).places))) (f.place = undefined), (f.find = true);
         const place = f.place ?? (pick?.kind === "github" && (f.handed === true || f.find) ? await handedTo() : undefined);
         // #295: what the words refer to with @ and / in a New task (a skill as a reference): the
         // brief carries it fenced after the words, as a task's message does.

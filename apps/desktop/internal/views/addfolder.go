@@ -294,7 +294,7 @@ func (a *App) addFolderSheet(c *ui.Context) {
 			}
 		})
 		// D1266: a folder taken from their words may be none at all.
-		if forTask != nil && forTask.Card != nil && forTask.Card.PlaceBy == "words" && a.quietLink(c, "af-none", a.L.T("newtask.nowhere"), spoken(a.L, title, a.L.T("newtask.nowhere"))) {
+		if forTask != nil && forTask.Card != nil && (forTask.Card.PlaceBy == "words" || forTask.Card.Placing) && a.quietLink(c, "af-none", a.L.T("newtask.nowhere"), spoken(a.L, title, a.L.T("newtask.nowhere"))) {
 			a.afPlaced(protocol.PlaceChoice{Place: protocol.Place{Kind: "none"}})
 		}
 	})

@@ -31,7 +31,7 @@ export function recordCause(log: LogStore, input: { own?: string; origin?: "you"
   const f = input.goalFrom;
   if (f?.turn?.length) {
     const sorted = (l: number[]) => [...new Set(l)].sort((a, b) => a - b);
-    const from = sorted((f.said ?? []).filter((s) => f.turn!.includes(s) && at(log, s)?.kind === "user_msg"));
+    const from = sorted((f.said ?? []).filter((s) => at(log, s)?.kind === "user_msg"));
     if (from.length) return { said: from };
     const seqs = sorted(f.turn);
     return seqs.every((s) => at(log, s)?.kind === "user_msg") ? { said: seqs } : { turn: seqs };
