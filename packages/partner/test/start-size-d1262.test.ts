@@ -169,7 +169,7 @@ test("a home of a day starts as it did: nothing left out, nothing said about it"
   await h.partner.close();
 });
 
-test("the limit: room after a large start, the window over both, and the person's own number over all (D1267)", () => {
+test("the limit: room after a large start, the window over both, and the person's own number over all (D1269)", () => {
   const at = (start: number, window = 200_000, set?: number) => cutLimit({ floor: 120_000, window, start, ...(set ? { set } : {}) });
   expect(at(50_000)).toBe(120_000); // a new home: principle 2's budget, as before
   expect(at(100_000)).toBe(155_000);

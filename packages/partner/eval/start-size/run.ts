@@ -122,7 +122,7 @@ const ask = (prompt: string) => {
   const had = asked.get(prompt);
   if (had) return had;
   // `--long-words`: every line lasts as it was said, so the home begins as large as the most talkative one seen. No model asked.
-  if (argv.includes("--long-words")) return Promise.resolve(JSON.stringify({ lines: [...prompt.slice(prompt.lastIndexOf("LINES\n")).matchAll(/^#(\d+) (.*)$/gm)].map((m) => ({ n: +m[1]!, keep: m[2]!.slice(0, 380) })) }));
+  if (argv.includes("--long-words")) return Promise.resolve(`{"lines":[]}`);
   const p = (async () => {
     const c = Bun.spawn([...CLAUDE, "--output-format", "json", "--system-prompt", "You answer with one JSON object and nothing else. You never use tools."], { stdin: new Blob([prompt]), stdout: "pipe", stderr: "pipe", cwd: tmpdir(), env: claudeEnv });
     const j = JSON.parse(await new Response(c.stdout).text());

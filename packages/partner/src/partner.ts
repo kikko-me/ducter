@@ -1391,8 +1391,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   /** D1262: how long this session has lasted, and whether the last ones were cut too soon. */
   let cutState: CutState = { turns: Infinity, soon: 0 };
   let startShrink = 1;
-  let startOurs = 0; // D1267: what this session began with, by our own count (kept over a restart)
-  const windowSaid = new Map<string, number>(); // D1267: the window each agent and model said it has, when smaller than ours
+  let startOurs = 0; // D1269: what this session began with, by our own count (kept over a restart)
+  const windowSaid = new Map<string, number>(); // D1269: the window each agent and model said it has, when smaller than ours
   let unsized = false; // something in it whose size we can't know
   let estimated = 0; // everything that went into this session's first turn, by our own count
   let rebuildPending = false; // D733: the fresh session's first turn reports the rebuild's size
@@ -1718,7 +1718,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // §7.3.7). From Settings.windows (settings.json + DUCTER_PARTNER_* env); opts are the tests' seam.
   const win = (core.settings?.get().windows ?? resolveWindows(undefined, process.env).windows).partner;
   const recutTokens = opts.recutTokens ?? win.recutAt;
-  // D1267: the person's own number, or a test's; else a large start gets room after it (start-size.ts).
+  // D1269: the person's own number, or a test's; else a large start gets room after it (start-size.ts).
   const recutSet = opts.recutTokens ?? (win.recutAuto ? undefined : win.recutAt);
   const windowNow = () => Math.min(contextWindow, windowSaid.get(sizeKey()) ?? contextWindow);
   const cutAt = (start = startOurs * ratioNow(ratios.get(sizeKey()))) => cutLimit({ ...(recutSet !== undefined ? { set: recutSet } : {}), floor: recutTokens, window: windowNow(), start });

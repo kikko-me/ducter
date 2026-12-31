@@ -54,7 +54,7 @@ export const TURNS_ROOM = 55_000;
 /** Never past this much of the window: what is left is for the turn that goes over, before the agent sums the session up itself. */
 export const WINDOW_SHARE = 0.8;
 /**
- * D1267: when a session is cut. Principle 2's budget (`floor`) is for a home whose start is small; one whose
+ * D1269: when a session is cut. Principle 2's budget (`floor`) is for a home whose start is small; one whose
  * start is most of that got four turns out of each. So the turns have room of their own after the start,
  * within the window: the window wins over both. What the person set themselves is always what holds.
  */
