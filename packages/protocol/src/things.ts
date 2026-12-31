@@ -116,8 +116,9 @@ export interface ThingView {
 }
 
 /**
- * The numbers for the page's head, the sidebar and the badge: cards, never tasks. The partner's own
- * question and a call are each one, as they are rows of their own. An Auto at rest is none, and so is a reminder of no task.
+ * The numbers for the page's head, the sidebar and the badge: cards, never tasks. A call is one, as it is a row of its
+ * own. An Auto at rest is none, and so is a reminder of no task. What needs the person is counted by the question, the
+ * partner's own too: as many as the truth's list and 下一个 / Next have, two of one thing as two.
  */
 export interface ThingCounts {
   needs_you: number;

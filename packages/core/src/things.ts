@@ -400,8 +400,6 @@ export interface ThingsInput {
   day: string;
   /** They said to leave what that task waits for from them (next-step.ts). */
   aside?: (taskId: string) => boolean;
-  /** What it waits for is theirs to decide or do, though nothing asks them yet (next-step.ts). */
-  theirs?: (taskId: string) => boolean;
   /** A wait's own words, short (wait-words.ts). */
   say?: (words: string) => WaitSaid | undefined;
   /** The sentences of a task's questions that are the question itself (gists.ts). */
@@ -491,7 +489,9 @@ export function thingsOf(i: ThingsInput): Things {
     const id = i.links.of(c.taskId);
     by.get(id)?.push(c) ?? by.set(id, [c]);
   }
-  const counts: ThingCounts = { needs_you: 0, working: 0, waiting: 0, failed: 0, done_today: 0 };
+  // What asks is the truth's list and nothing else: the things, 下一个 and every count name the same questions.
+  const needs = new Set(i.truth.needsYou.flatMap((x) => x.taskId ?? []));
+  const counts: ThingCounts = { needs_you: i.truth.needsYou.length, working: 0, waiting: 0, failed: 0, done_today: 0 };
   // What asks, works or waits and is no task: an Auto's own is its card's, any other a row of its own.
   const ownAsks = new Map<string, ThingAsk[]>();
   for (const x of i.truth.needsYou) {
@@ -501,13 +501,10 @@ export function thingsOf(i: ThingsInput): Things {
     if (id && (autoIn(id) || by.has(id))) {
       ownAsks.set(id, [...(ownAsks.get(id) ?? []), x.decisionId ? { decisionId: x.decisionId } : {}]);
       if (!by.has(id)) by.set(id, []);
-    } else counts.needs_you++;
+    }
   }
   counts.working += i.truth.working.filter((x) => !x.taskId).length;
 
-  /** A rest that waits for the person is theirs, and never said as a wait. */
-  const theirs = new Set(i.tasks.filter((c) => (stateOf(c) === "waiting" || stateOf(c) === "stopped") && !c.truth?.left && !c.truth?.wait?.whole && !c.pendingDecision?.later && !i.aside?.(c.taskId) && i.theirs?.(c.taskId)).map((c) => c.taskId));
-  const how = (c: TaskCard) => (theirs.has(c.taskId) ? "needs_you" : stateOf(c));
   const list: ThingView[] = [];
   for (const [id, cards] of by) {
     const tasks = [...cards].sort((a, b) => a.openedAt.localeCompare(b.openedAt) || a.taskId.localeCompare(b.taskId));
@@ -515,7 +512,7 @@ export function thingsOf(i: ThingsInput): Things {
     const mainId = i.links.mainOf(id);
     const main = tasks.find((c) => c.taskId === mainId);
     const open = tasks.filter(isOpen);
-    const asking = open.filter((c) => how(c) === "needs_you").sort((a, b) => (a.truth?.since ?? "").localeCompare(b.truth?.since ?? ""));
+    const asking = open.filter((c) => needs.has(c.taskId)).sort((a, b) => (a.truth?.since ?? "").localeCompare(b.truth?.since ?? ""));
     const asks: ThingAsk[] = [...asking.map((c) => askOf(c, i.asks?.(c.taskId), i.say)), ...(ownAsks.get(id) ?? [])];
     const now = open.filter((c) => stateOf(c) === "working").map((c) => c.taskId);
     // A part that didn't work out counts until another of its kind came after it.
@@ -578,8 +575,7 @@ export function thingsOf(i: ThingsInput): Things {
       askedAt: (keepId ? undefined : i.links.openedAt(id)) ?? tasks[0]?.openedAt ?? "",
       ...(today ? { doneToday: true as const } : {}),
     });
-    if (state === "needs_you") counts.needs_you++;
-    else if (state === "working") counts.working++;
+    if (state === "working") counts.working++;
     else if (state === "waiting" || (state === "stopped" && open.length)) counts.waiting++;
     else if (state === "failed") counts.failed++;
     else if (today) counts.done_today++;

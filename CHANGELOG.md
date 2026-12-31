@@ -16,6 +16,10 @@ en: Back at a task's changes, see only what moved since
 - On the Mac, Merge is now the last button in its row, as in the browser.
 - Ducter does less work when many tasks are open: two of its most frequent lookups no longer copy every task.
 
+**One answer to "what needs me"**
+
+- The number on Tasks, the list and Next now count the same things. A task that waits for something only you can do says so, and what it is; it used to be listed as waiting.
+
 ## 0.1.384 - 2027-01-01
 
 <!-- whats-new
