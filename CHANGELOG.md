@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.1.366 - 2026-12-31
+
+<!-- whats-new
+zh: 聊了几个星期，伙伴还记得你说过的话，很少再从头来
+en: Weeks in, your partner keeps what you said and starts over far less
+-->
+
+**Weeks of talk no longer make your partner start over all the time**
+
+- Now and then your partner begins a fresh session from what matters so far. After weeks of talk that beginning had grown so large that it could start over after nearly every message, and you waited for it each time. It now begins much smaller, and never starts over again and again in a row.
+- What you said yourself stays with it, with the day you said it. Long older messages are kept in a shorter form, and your exact words are still there to look up. Before, the older ones dropped out, rules among them.
+- Things already finished, answered or called off are gone from its list of what is still open.
+- Keys and passwords you pasted in the conversation, and a single word or number you typed on a card, are no longer repeated at the start of its later sessions.
+
+## 0.1.365 - 2026-12-31
+
+<!-- whats-new
+zh: 检查没全过时，会直接告诉你有没有人在改
+en: When checks fail, Ducter says whether anyone is on it
+-->
+
+**Failed checks say whether you need to step in**
+
+- A pull request with failed checks used to say only that, in red, and it read as if something was wrong. Now it goes on to say what happens next: it is being fixed, the checks are running again, its task will look again, or nobody is on it yet.
+- Red is kept for a task that didn't work out. Failed checks, a conflict or changes asked for are said in words, and the task keeps its place in the list.
+- When a check is run once more on the same commit, Ducter sees it and tells the task how it ended, also when the task was busy at that moment.
+
 ## 0.1.364 - 2026-12-31
 
 <!-- whats-new

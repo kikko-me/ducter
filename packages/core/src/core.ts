@@ -76,6 +76,7 @@ import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
 import { kindOf, waitShown, wakesTask, type Waiters } from "./waiters.ts";
 import { chatFor, nextAsk, type NextAsk } from "./next-ask.ts";
+import { withChecksNext } from "./checks-next.ts";
 import { createNextSteps, type NextSteps, type OwnSaid } from "./next-step.ts";
 import { atWork, createPieceCheck, type PieceCheck } from "./piece-check.ts";
 import { createPieces, giveWay, type Pieces } from "./pieces.ts";
@@ -1815,10 +1816,10 @@ export function startCore(opts: CoreOptions = {}): Core {
         });
         return { ...c, truth: withHeld(c, t) };
       }
-      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
+      const t = { state: it.state, ...(it.needs ? { needs: it.needs } : {}), ...(it.waitsFor ? { waitsFor: it.waitsFor } : {}), ...(it.unsaid ? { unsaid: true as const } : {}), ...(it.wait ? { wait: it.wait } : {}), ...(it.left ? { left: it.left } : {}), ...(it.since ? { since: it.since } : {}) };
       return { ...c, truth: withHeld(c, t) };
     });
-    return { ...o, tasks, truth, counts: countsOfTruth(truth) };
+    return { ...o, tasks: withChecksNext(tasks, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)), truth, counts: countsOfTruth(truth) };
   };
   tasks.setDecorator((o0) => {
     const awayIds = onHandAway.tasks();

@@ -1,0 +1,950 @@
+{
+ "about": "D1260: what a row says of a pull request whose checks failed, read by the web and the Mac. Made up. A time of -N is N minutes ago; {en, zh} is a text in each language. `says`: the row's sentence; `ink`: its colour, red (failed) only where a thing really failed; `opened`: every failed check's name, in the opened task.",
+ "tasks": [
+  {
+   "taskId": "android",
+   "persona": "default",
+   "title": {
+    "en": "Android reading page",
+    "zh": "Android 阅读页"
+   },
+   "name": {
+    "en": "Android reading page",
+    "zh": "Android 阅读页"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/android",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "done",
+   "residency": "parked",
+   "openedAt": "-600",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#41",
+     "url": "https://github.com/acme/reader/pull/41",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 6,
+       "passed": 4,
+       "failed": [
+        "Android build",
+        "e2e"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ],
+   "lastReport": {
+    "state": "done",
+    "summary": {
+     "en": "The page scrolls smoothly.",
+     "zh": "滚动顺了。"
+    }
+   }
+  },
+  {
+   "taskId": "builds",
+   "persona": "default",
+   "title": {
+    "en": "Get the Android build green",
+    "zh": "把 Android 构建修好"
+   },
+   "name": {
+    "en": "Get the Android build green",
+    "zh": "把 Android 构建修好"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/builds",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "working",
+   "residency": "hot",
+   "openedAt": "-58",
+   "updatedAt": "-2",
+   "truth": {
+    "state": "working",
+    "since": "-2"
+   },
+   "turnAt": "-20",
+   "prs": [
+    {
+     "pr": "acme/reader#41",
+     "url": "https://github.com/acme/reader/pull/41",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 6,
+       "passed": 4,
+       "failed": [
+        "Android build",
+        "e2e"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ],
+   "latest": {
+    "seq": 100,
+    "ts": "-2",
+    "persona": "default",
+    "stream": "task:builds",
+    "origin": "task",
+    "kind": "task_event",
+    "body": {
+     "taskId": "builds",
+     "role": "assistant",
+     "text": {
+      "en": "The build needs a newer Gradle.",
+      "zh": "构建要新一点的 Gradle。"
+     }
+    }
+   }
+  },
+  {
+   "taskId": "ios",
+   "persona": "default",
+   "title": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "name": {
+    "en": "iPhone reading page",
+    "zh": "iPhone 阅读页"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/ios",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "done",
+   "residency": "parked",
+   "openedAt": "-610",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#42",
+     "url": "https://github.com/acme/reader/pull/42",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 6,
+       "passed": 5,
+       "failed": [
+        "lint"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ],
+   "lastReport": {
+    "state": "done",
+    "summary": {
+     "en": "Done and tried on a phone.",
+     "zh": "做好了，在手机上试过。"
+    }
+   }
+  },
+  {
+   "taskId": "ioslook",
+   "persona": "default",
+   "title": {
+    "en": "Review the iPhone page",
+    "zh": "复审 iPhone 阅读页"
+   },
+   "name": {
+    "en": "Review the iPhone page",
+    "zh": "复审 iPhone 阅读页"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/ioslook",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "working",
+   "residency": "hot",
+   "openedAt": "-30",
+   "updatedAt": "-3",
+   "truth": {
+    "state": "working",
+    "since": "-3"
+   },
+   "turnAt": "-25",
+   "prs": [
+    {
+     "pr": "acme/reader#42",
+     "url": "https://github.com/acme/reader/pull/42",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 6,
+       "passed": 5,
+       "failed": [
+        "lint"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ],
+   "role": {
+    "as": "review",
+    "of": "ios"
+   },
+   "latest": {
+    "seq": 100,
+    "ts": "-2",
+    "persona": "default",
+    "stream": "task:ioslook",
+    "origin": "task",
+    "kind": "task_event",
+    "body": {
+     "taskId": "ioslook",
+     "role": "assistant",
+     "text": {
+      "en": "Reading the changes.",
+      "zh": "在看改动。"
+     }
+    }
+   }
+  },
+  {
+   "taskId": "sync",
+   "persona": "default",
+   "title": {
+    "en": "Offline sync",
+    "zh": "离线同步"
+   },
+   "name": {
+    "en": "Offline sync",
+    "zh": "离线同步"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/sync",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-900",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#43",
+     "url": "https://github.com/acme/reader/pull/43",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 9,
+       "passed": 5,
+       "failed": [
+        "unit tests",
+        "type check",
+        "license",
+        "e2e on Windows"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "taskId": "fonts",
+   "persona": "default",
+   "title": {
+    "en": "Smaller fonts",
+    "zh": "字体瘦身"
+   },
+   "name": {
+    "en": "Smaller fonts",
+    "zh": "字体瘦身"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/fonts",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "working",
+   "residency": "hot",
+   "openedAt": "-90",
+   "updatedAt": "-1",
+   "truth": {
+    "state": "working",
+    "since": "-1"
+   },
+   "turnAt": "-12",
+   "prs": [
+    {
+     "pr": "acme/reader#44",
+     "url": "https://github.com/acme/reader/pull/44",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 6,
+       "passed": 5,
+       "failed": [
+        "size limit"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "taskId": "search",
+   "persona": "default",
+   "title": {
+    "en": "Search in a book",
+    "zh": "书内搜索"
+   },
+   "name": {
+    "en": "Search in a book",
+    "zh": "书内搜索"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/search",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "needs_you",
+   "residency": "parked",
+   "openedAt": "-400",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "needs_you",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#45",
+     "url": "https://github.com/acme/reader/pull/45",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 6,
+       "passed": 5,
+       "failed": [
+        "e2e"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ],
+   "lastReport": {
+    "state": "needs_input",
+    "summary": {
+     "en": "One thing to settle.",
+     "zh": "有一处要定。"
+    },
+    "questions": [
+     {
+      "id": "q1",
+      "text": {
+       "en": "Search the notes too?",
+       "zh": "笔记也一起搜吗？"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "taskId": "export",
+   "persona": "default",
+   "title": {
+    "en": "Export highlights",
+    "zh": "导出划线"
+   },
+   "name": {
+    "en": "Export highlights",
+    "zh": "导出划线"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/export",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "failed",
+   "residency": "parked",
+   "openedAt": "-420",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "failed",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#46",
+     "url": "https://github.com/acme/reader/pull/46",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 6,
+       "passed": 5,
+       "failed": [
+        "e2e"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ],
+   "lastReport": {
+    "state": "failed",
+    "summary": {
+     "en": "The export service no longer answers",
+     "zh": "导出服务没有回应了"
+    }
+   }
+  },
+  {
+   "taskId": "theme",
+   "persona": "default",
+   "title": {
+    "en": "Dark theme",
+    "zh": "深色主题"
+   },
+   "name": {
+    "en": "Dark theme",
+    "zh": "深色主题"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/theme",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "done",
+   "residency": "parked",
+   "openedAt": "-500",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#47",
+     "url": "https://github.com/acme/reader/pull/47",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 6,
+       "passed": 6,
+       "failed": [],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ],
+      "merge": "dirty"
+     }
+    }
+   ]
+  },
+  {
+   "taskId": "covers",
+   "persona": "default",
+   "title": {
+    "en": "Book covers",
+    "zh": "书的封面"
+   },
+   "name": {
+    "en": "Book covers",
+    "zh": "书的封面"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/covers",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "working",
+   "residency": "hot",
+   "openedAt": "-1",
+   "updatedAt": "-1",
+   "truth": {
+    "state": "working",
+    "since": "-1"
+   },
+   "turnAt": "-1"
+  },
+  {
+   "taskId": "import",
+   "persona": "default",
+   "title": {
+    "en": "Import from a file",
+    "zh": "从文件导入"
+   },
+   "name": {
+    "en": "Import from a file",
+    "zh": "从文件导入"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/import",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "working",
+   "residency": "hot",
+   "openedAt": "-50",
+   "updatedAt": "-1",
+   "truth": {
+    "state": "working",
+    "since": "-1"
+   },
+   "turnAt": "-45"
+  },
+  {
+   "taskId": "rerun",
+   "persona": "default",
+   "title": {
+    "en": "Faster start",
+    "zh": "启动更快"
+   },
+   "name": {
+    "en": "Faster start",
+    "zh": "启动更快"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/rerun",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-900",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#47",
+     "url": "https://github.com/acme/reader/pull/47",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 9,
+       "passed": 7,
+       "failed": [
+        "size limit"
+       ],
+       "pending": [
+        "unit tests"
+       ],
+       "again": [
+        "unit tests"
+       ]
+      },
+      "awaiting": [
+       "lin"
+      ]
+     },
+     "next": "again"
+    }
+   ]
+  },
+  {
+   "taskId": "later",
+   "persona": "default",
+   "title": {
+    "en": "Reading goals",
+    "zh": "阅读目标"
+   },
+   "name": {
+    "en": "Reading goals",
+    "zh": "阅读目标"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/later",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-900",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#48",
+     "url": "https://github.com/acme/reader/pull/48",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 9,
+       "passed": 8,
+       "failed": [
+        "e2e"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     },
+     "next": "look"
+    }
+   ]
+  },
+  {
+   "taskId": "unsaid",
+   "persona": "default",
+   "title": {
+    "en": "Night colours",
+    "zh": "夜间配色"
+   },
+   "name": {
+    "en": "Night colours",
+    "zh": "夜间配色"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/unsaid",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-900",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "needs_you",
+    "needs": "stopped",
+    "unsaid": true,
+    "since": "-40",
+    "waitsFor": {
+     "en": "Stopped 40 minutes ago without saying what for.",
+     "zh": "40 分钟前停下了，没说在等什么。"
+    }
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#49",
+     "url": "https://github.com/acme/reader/pull/49",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 9,
+       "passed": 8,
+       "failed": [
+        "lint"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "want": {
+  "android": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; being fixed",
+    "zh": "检查没全过，正在改"
+   },
+   "why": "another task holds its pull request and is at work",
+   "opened": [
+    "Android build",
+    "e2e"
+   ]
+  },
+  "builds": {
+   "mark": "working",
+   "ink": "",
+   "says": {
+    "en": "The build needs a newer Gradle.",
+    "zh": "构建要新一点的 Gradle。"
+   },
+   "why": "it is on it: its own words"
+  },
+  "ios": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; nobody is on it yet",
+    "zh": "检查没全过，还没人在改"
+   },
+   "why": "a review at work is looking, not mending",
+   "opened": [
+    "lint"
+   ]
+  },
+  "ioslook": {
+   "mark": "working",
+   "ink": "",
+   "says": {
+    "en": "Reading the changes.",
+    "zh": "在看改动。"
+   }
+  },
+  "sync": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; nobody is on it yet",
+    "zh": "检查没全过，还没人在改"
+   },
+   "why": "waiting itself, and no one else is at work",
+   "opened": [
+    "unit tests",
+    "type check",
+    "license",
+    "e2e on Windows"
+   ],
+   "head": true
+  },
+  "fonts": {
+   "mark": "working",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; being fixed",
+    "zh": "检查没全过，正在改"
+   },
+   "why": "at work and hasn't said a word this turn"
+  },
+  "search": {
+   "mark": "needs",
+   "ink": "needs",
+   "says": {
+    "en": "Search the notes too?",
+    "zh": "笔记也一起搜吗？"
+   }
+  },
+  "export": {
+   "mark": "failed",
+   "ink": "failed",
+   "says": {
+    "en": "The export service no longer answers",
+    "zh": "导出服务没有回应了"
+   }
+  },
+  "theme": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Conflicts with main",
+    "zh": "和 main 有冲突"
+   },
+   "why": "nobody is asked: said, not red"
+  },
+  "covers": {
+   "mark": "working",
+   "ink": "muted",
+   "says": {
+    "en": "Just started",
+    "zh": "刚开始，还没有消息"
+   }
+  },
+  "import": {
+   "mark": "working",
+   "ink": "muted",
+   "says": {
+    "en": "Nothing said yet",
+    "zh": "还没有消息"
+   }
+  },
+  "rerun": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; running again",
+    "zh": "检查没全过，正在重跑"
+   },
+   "why": "a check that failed runs once more",
+   "head": true
+  },
+  "later": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; its task will look again",
+    "zh": "检查没全过，等它接着看"
+   },
+   "why": "it comes back to it by itself",
+   "head": true
+  },
+  "unsaid": {
+   "mark": "needs",
+   "ink": "needs",
+   "says": {
+    "en": "Some checks failed; nobody is on it yet",
+    "zh": "检查没全过，还没人在改"
+   },
+   "why": "it stopped and said nothing: what is known is said, by the head too",
+   "head": true
+  }
+ }
+}

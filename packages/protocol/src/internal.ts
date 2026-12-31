@@ -160,6 +160,8 @@ export interface McpHub {
   register(role: "partner" | "task", name: string, description: string, inputSchema: object | (() => object), handler: ToolHandler): void;
   // Listed only while `visible` holds (checked on each tools/list); D205: Bridge's tools while it is on.
   registerWhen?(role: "partner" | "task", name: string, description: string, inputSchema: object | (() => object), handler: ToolHandler, visible: (ctx: { role: "partner" | "task"; taskId?: string; persona?: string }) => boolean): void;
+  // D1262: every tool the partner is handed, as its agent reads them (to size a session by).
+  described?(role: "partner"): string;
   // MCP server config to inject into a harness session for this role. gen: the task's session
   // generation (D778 fencing), minted into the token; absent for a task that never moved.
   configFor(role: "partner" | { taskId: string; gen?: number }): { name: string; url: string; headers: Record<string, string> };

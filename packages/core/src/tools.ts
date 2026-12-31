@@ -1,7 +1,7 @@
 // Core-owned Ducter MCP tools: log_search, log_read (both roles), task_read (partner).
 // report_to_main / checkpoint come from @ducter/runner's registerTaskTools(core); core reacts
 // to the appended `report` events (decisions.ts), not inside the tool handler.
-import type { LogEvent } from "@ducter/protocol";
+import type { Bodies, LogEvent } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import type { CoreMcpHub } from "./mcp.ts";
 import { DEFAULT_PARTNER, channelOf, partnerOfStream } from "@ducter/protocol/src/partners.ts";
@@ -30,6 +30,19 @@ const clipStrings = (v: unknown): unknown => {
 const hit = (e: LogEvent) => {
   const c = compact(e);
   return { ...c, body: clipStrings(c.body) };
+};
+
+/**
+ * D1262: a question found says how it was answered. The answer is an event of its own with no words in it,
+ * so a search found "Switch to zstd?" and never the Go: the partner then said it was never settled.
+ */
+const answeredBy = (log: Pick<LogStore, "read">) => (e: LogEvent): LogEvent => {
+  if (e.kind !== "decision") return e;
+  const id = (e.body as Bodies["decision"]).decisionId;
+  const a = log.read({ stream: e.stream, fromSeq: e.seq + 1, kinds: ["decision_resolved"], text: id, limit: 1 })[0];
+  const b = a?.body as Bodies["decision_resolved"] | undefined;
+  if (b?.decisionId !== id) return e;
+  return { ...e, body: { ...(e.body as object), answered: { option: b.option, by: b.by, ...(b.text ? { text: b.text } : {}), seq: a!.seq, ts: a!.ts } } } as unknown as LogEvent;
 };
 
 export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreRegistry, whose?: Whose, /** What stands of a work with a list; undefined: it has none. */ work?: (taskId: string) => object | undefined) {
@@ -80,8 +93,8 @@ export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreReg
       const p = who(ctx);
       const stream = streamFor(p, a.stream ? String(a.stream) : undefined);
       const limit = clampLimit(a.limit, 12);
-      if (stream || !whose) return log.search(String(a.query ?? ""), { stream, limit: MAX_LIMIT }).filter(source).slice(0, limit).map(shown(p)).map(hit);
-      return log.search(String(a.query ?? ""), { limit: MAX_LIMIT }).filter(source).filter(mine(p)).slice(0, limit).map(shown(p)).map(hit);
+      if (stream || !whose) return log.search(String(a.query ?? ""), { stream, limit: MAX_LIMIT }).filter(source).slice(0, limit).map(answeredBy(log)).map(shown(p)).map(hit);
+      return log.search(String(a.query ?? ""), { limit: MAX_LIMIT }).filter(source).filter(mine(p)).slice(0, limit).map(answeredBy(log)).map(shown(p)).map(hit);
     },
   );
   mcp.register("partner", "log_read", "Read events from one Log stream in order.", logRead, async (a, ctx) => {
@@ -127,7 +140,7 @@ export function registerCoreTools(mcp: CoreMcpHub, log: LogStore, tasks: CoreReg
       const limit = clampLimit(a.limit, 12);
       // Search wide, then keep what is in reach (the store has no multi-stream filter).
       const found = log.search(String(a.query ?? ""), { stream: stream === "channel" ? r.conv : (stream ?? (r.streamOk("channel") ? undefined : r.own)), limit: MAX_LIMIT });
-      return found.filter(source).filter(r.ok).slice(0, limit).map(hit);
+      return found.filter(source).filter(r.ok).slice(0, limit).map(answeredBy(log)).map(hit);
     },
   );
   mcp.register("task", "log_read", "Read events from one Log stream in order: your own task's, the conversation (\"channel\"), or another task of the same person.", logRead, async (a, ctx) => {

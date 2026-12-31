@@ -71,11 +71,22 @@ async function tapContinue(h: Home) {
   const ws = new WebSocket((h.core as unknown as { url: string }).url);
   const got: { t: string; ok?: boolean }[] = [];
   ws.onmessage = (m) => void got.push(JSON.parse(String(m.data)));
+  /** The answer itself, however long this computer takes; a test's own limit ends a wait for nothing. */
+  const comes = async (t: string) => {
+    for (;;) {
+      const g = got.find((x) => x.t === t);
+      if (g) return g;
+      await Bun.sleep(5);
+    }
+  };
   await new Promise((r) => (ws.onopen = r));
-  ws.send(JSON.stringify({ t: "hello", client: "web", protocol: 1, sinceSeq: 0 })); await real();
-  ws.send(JSON.stringify({ t: "past_continue", taskId: ID, words: "Continue", tap: true, clientId: "c1" })); await real();
+  ws.send(JSON.stringify({ t: "hello", client: "web", protocol: 1, sinceSeq: 0 }));
+  await comes("welcome");
+  ws.send(JSON.stringify({ t: "past_continue", taskId: ID, words: "Continue", tap: true, clientId: "c1" }));
+  const { ok } = await comes("action_result");
+  await real();
   ws.close();
-  return got.find((g) => g.t === "action_result")?.ok;
+  return ok;
 }
 const until = (h: Home, min: number) => new Date(h.clock.now() + min * MIN).toISOString();
 for (const [what, spec, says] of [
