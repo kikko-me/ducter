@@ -56,7 +56,7 @@ export * from "./agreed.ts";
 export * from "./pieces.ts";
 export * from "./keeps.ts";
 export * from "./auto-roster.ts";
-export * from "./land.ts";
+export type * from "./land.ts";
 export * from "./sidebar.ts";
 export * from "./keep-spec.ts";
 export * from "./skill-auto.ts";
