@@ -264,14 +264,14 @@ export const KEYS: ReadonlySet<string> = new Set(names(`apns.json backup-status.
   plugin-dev.key plugin-sources plugin-state plugins push-gate push.json reach.json skills-in stand-in task-sources.json worker-task.xml`));
 export const LISTS: ReadonlySet<string> = new Set(names(`.doctor-passed abilities.json agent-times.json agent-updates.json agents-latest.json ambient.json anywhere app-offers.json app-reads.json auto-checks auto-ready.json backup-said.json
   bridge-said bridge-space-pick.json browser-exit.json browser-profiles calendars.json calls.db catalogs.json close-loop-repaired.json contacts-mac.json contacts.json device-name disk-told.json doorbells.json ducter.service figures
-  findings.json firstrun.json folder.json folders.json free-budget.json github-blind.json goal-trial going.json hand-rules.json helpers.json import-plugins.json import-repositories.json imports.json marks.json mem-files.json
+  findings.json firstrun.json folder.json folders.json free-budget.json github-blind.json goal-trial going.json hand-rules.json helpers.json import-plugins.json import-repositories.json imports.json land.json marks.json mem-files.json
   mem-plugins.json memory-watch.json no-home no-outside notes-mac.json notes-watch.json notes.json official-index.json onhand-away.json outside.json partners.json paused.json persona.json pins.json placement-mem.json plugin-clone- plugin-clone-agent plugin-peek- plugin-tmp- plugin-update- plugins.json proactive.json
   proactive.lease profiles projects.json public-url records.json redo.json repo-install- rules.json run said-memory.json settings.json sidebar.json skill-autos.json standing.json task-groups.json task-sources-handover.json task-sources-pile.json theme-clone- theme-state.json
   unit-refreshed.json update-all.json updater.json views.json watch.json wm-section.json
   acted acted-facts ask-read auto-wakes branch-name cross done-left drafts fresh-look front goal-go judge keep-brief keep-end keep-examples keep-moving keep-over keep-ready keep-round keep-rules keep-words next-step phone-loan pieces pile pr-finish ready-go said-read spot stand-in-score task-gist task-names
   triage work-read`));
 /** What a Ducter nobody has used yet writes by itself. Everything else in the folder is somebody's, a name nobody has heard of too. */
-const BY_ITSELF: ReadonlySet<string> = new Set(names(".doctor-passed agents-latest.json calls.db close-loop-repaired.json devices.db going.json home-key.pem left-out.json link.db mcp.secret official-index.json plugin-dev.key proactive.json proactive.lease updater.json watch.json"));
+const BY_ITSELF: ReadonlySet<string> = new Set(names(".doctor-passed agents-latest.json calls.db close-loop-repaired.json devices.db going.json home-key.pem land.json left-out.json link.db mcp.secret official-index.json plugin-dev.key proactive.json proactive.lease updater.json watch.json"));
 /** And with these only what opening its page once leaves there: the page's language, the key a notice is signed with. */
 const LOOKED_AT: Record<string, (x: Record<string, any>) => boolean> = {
   "settings.json": (x) => Object.keys(x).every((k) => k === "uiLocales"),

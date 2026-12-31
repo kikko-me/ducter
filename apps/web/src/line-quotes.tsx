@@ -39,6 +39,28 @@ export function rowsOfLines(rows: readonly PatchLine[], l: QuoteLines): [number,
   return a < 0 ? undefined : [a, b];
 }
 
+/** The quoted lines go as the composer would send them: with what is written there. */
+export function sendLines(task: Task): boolean {
+  A.openLineNote(undefined);
+  if (!A.sendToTask(task.id, A.taskDrafts.get(task.id) ?? "")) return false;
+  A.taskDrafts.set(task.id, "");
+  A.changed();
+  return true;
+}
+
+/** Lines went to it, from here or the message box, and nothing has come back since: still on their way,
+ *  refused, or not begun on. told: the newest event it had when they were sent. */
+export function toldAndQuiet(task: Pick<Task, "events" | "lastReportSeq" | "sends">, told: number | undefined): boolean {
+  if (task.sends.some((s) => s.quotes?.length && !s.seq)) return true;
+  if (told === undefined) return false;
+  if ((task.lastReportSeq ?? 0) > told) return false;
+  for (let i = task.events.length - 1; i >= 0 && task.events[i]!.seq > told; i--) {
+    const e = task.events[i]!;
+    if (e.kind === "report" || (e.kind === "task_event" && ["assistant", "tool"].includes((e.body as { role?: string }).role ?? ""))) return false;
+  }
+  return true;
+}
+
 /** One quote's note, where its lines are: written here, read here, taken off here. */
 function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines aren't in what is shown: it stands above the code with the first of them. */ away?: boolean }) {
   const open = A.lineNote === q.id;
@@ -69,8 +91,8 @@ function LineNote({ task, q, away }: { task: Task; q: LineDraft; /** Its lines a
               if (ev.isComposing || ev.keyCode === 229) return; // an IME's Enter and Esc are its own
               if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
                 ev.preventDefault();
-                A.openLineNote(undefined);
-                if (A.sendToTask(task.id, A.taskDrafts.get(task.id) ?? "")) A.taskDrafts.set(task.id, ""), A.changed();
+                sendLines(task);
+                done();
               } else if (ev.key === "Enter" || ev.key === "Escape") ev.preventDefault(), ev.stopPropagation(), done();
             }}
           />
@@ -171,11 +193,12 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
     if (e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
     const dir = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (dir) {
-      e.preventDefault();
-      keyed.current = true;
       let j = pick ? pick[1] + dir : cursor.current >= 0 ? cursor.current : dir > 0 ? 0 : end - 1;
       for (let c; (rows[j]?.k === "hunk" && j < end) || (c = cutAt(j)); ) j = c ? (dir > 0 ? c.to : c.from - 1) : j + dir;
-      if (j < 0 || j >= end) return;
+      // Past its last line or over its first: on to the file beside it, where there is one (changes-page.tsx).
+      if (j < 0 || j >= end) return among ? setPick(undefined) : e.preventDefault();
+      e.preventDefault();
+      keyed.current = true;
       setPick(e.shiftKey && pick ? [pick[0], j] : [j, j]);
       cursor.current = j;
       requestAnimationFrame(() => box.current?.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: "nearest" }));
@@ -194,6 +217,23 @@ export function CodeRows({ task, path, rows, html, file, among }: { task: Task; 
     const to = goal?.[0];
     d.goto = undefined;
     if (to !== undefined) requestAnimationFrame(() => box.current?.querySelector(`[data-i="${to}"]`)?.scrollIntoView({ block: "center" }));
+  });
+
+  // The keyboard comes from the file beside it, or by its name: its first line, or its last.
+  useEffect(() => {
+    const k = d.keyTo, el = box.current;
+    if (!k || k.path !== path || !el || !rows.length) return;
+    d.keyTo = undefined;
+    const at = document.activeElement;
+    if (at && at !== document.body && !el.closest(".fc")?.contains(at)) return; // it went on elsewhere
+    let j = k.last ? end - 1 : 0;
+    for (let c; j >= 0 && j < end && (rows[j]?.k === "hunk" || (c = cutAt(j))); ) j = c ? (k.last ? c.from - 1 : c.to) : j + (k.last ? -1 : 1);
+    if (j < 0 || j >= end) return;
+    cursor.current = j;
+    el.focus({ preventScroll: true });
+    keyed.current = true;
+    setPick([j, j]);
+    requestAnimationFrame(() => el.querySelector(`[data-i="${j}"]`)?.scrollIntoView({ block: "nearest" }));
   });
 
   const quotedRow = (i: number) => at.some((x) => x.rows && i >= x.rows[0] && i <= x.rows[1] && inSide(rows[i]!, x.q.lines));
@@ -325,14 +365,16 @@ export function SentLines({ task, lines }: { task: Task; lines?: SentLine[] }) {
   );
 }
 
-/** On a phone the workbench covers the composer: what is quoted so far, and the way back to say it. */
-export function LineFoot({ task, onBack }: { task: Task; onBack: () => void }) {
+/** On a phone the workbench covers the composer: what is quoted and not sent, and Send. With something
+ *  begun in the composer it is the way back to it instead: what can't be seen here never goes with them. */
+export function LineFoot({ task, onBack, onSent }: { task: Task; onBack: () => void; onSent: () => void }) {
   const n = A.lineQuotes.get(task.id)?.length ?? 0;
   if (!n) return null;
+  const begun = !!A.taskDrafts.get(task.id)?.trim() || !!A.picks.get(task.id)?.length || !!A.previewPoints.get(task.id)?.length;
   return (
     <div class="line-foot">
-      <span>{t("lines.count", n)}</span>
-      <Btn kind="primary" size="sm" label={t("lines.back")} onClick={onBack} />
+      <span>{t("lines.unsent", n)}</span>
+      <Btn kind="primary" size="sm" label={t(begun ? "lines.back" : "lines.send")} onClick={() => (begun ? onBack() : sendLines(task) && onSent())} />
     </div>
   );
 }

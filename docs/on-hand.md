@@ -389,7 +389,8 @@ its number (drag for several lines; on a phone, tap a line, then another to take
 Write a short note if you like. It waits as a numbered chip in the task's message box, so you can go on
 reading and quote more, in other files too, up to 8, then send once. The task gets the file, the lines,
 the code and your notes. If it has changed those lines since, the chip says **changed** and the task is
-told what you saw. In a browser you can quote lines of a file you open in **Files** the same way.
+told what you saw. What you wrote stays until you send it, also after you quit or open another task. At the end
+of the page, **Send 1 note** sends it; on a phone, press **Send** at the bottom. In a browser you can quote lines of a file you open in **Files** the same way.
 
 **Continue in your terminal.** For a task done by Claude Code or Codex, choose **Continue in your
 terminal** in its **⋯** menu, then **Hand it to me**. Ducter closes its side first, usually within
@@ -418,6 +419,8 @@ closed it, or that computer can't be reached any more, press **It's closed** and
 - **/** jumps to Find. **Esc** clears what you typed.
 - **⌘O** opens any task by a few words of its title. If nothing matches, Enter starts a new task
   with those words.
+- In **Changes**, the **up and down arrows** go line by line and from file to file, **n** and **p** go to the next or
+  previous file, **Enter** writes a note on the line, and **⌘Enter** sends your notes.
 - A finished task with a branch and no pull request has **Merge into main** and **Open draft PR**
   in its **⋯**. **Pause** shows when you hover over a task at work; for one that waits, open it, and Pause is
   by the message box. What shows on hover never

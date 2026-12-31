@@ -78,6 +78,7 @@ func (a *App) taskVerb(c *ui.Context, task *store.Task) {
 	if files, _, _ := a.infoStat(task); files > 0 && a.benchOpenable(task) && !(a.benchShown(task) && a.bench.tab == "changes") {
 		if a.buttonFor(c, a.L.T("head.verb.changes"), task.Title(), btnText, t.ControlSM, t.Chrome) {
 			a.benchShow(task, "changes")
+			a.benchOf(task.ID).page.keys.start = true
 		}
 	}
 }
