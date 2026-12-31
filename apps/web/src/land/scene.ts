@@ -68,6 +68,8 @@ export interface Scene {
   cause?: { x: number; y: number };
   /** Each place's own ground, for going near. */
   boxes: Map<string, Box>;
+  /** The way a finished thing is carried, from its foot to the garden's: in front of its row, down a lane beside the places, in from above. Never over water: where the river lies between, only its last steps. */
+  way: (from: [number, number], to: [number, number]) => [number, number][];
 }
 
 export const NARROW_LAND = 700;
@@ -453,7 +455,14 @@ export function scene(i: SceneIn): Scene {
   if (sharp?.S) tiles.push({ f: sharp[env], x: X(sharp.cx ?? 0) - (sharp.W * S) / sharp.S / 2, y: Y(sharp.top ?? g.top), w: (sharp.W * S) / sharp.S, h: (sharp.H * S) / sharp.S });
   if (narrow && !close && i.cause && pack.ground.river) tile(pack.ground.river, Y(end.isle) / gs - 8 * g.k * UNIT);
 
-  return { S, narrow, peek, tiny: !narrow && !plan && S < 24, height, sprites, tiles, spots, signs, bubbles: shown, card, ...(empty ? { empty } : {}), ...(autos ? { autos } : {}), ...(cause ? { cause } : {}), boxes };
+  const way: Scene["way"] = ([x0, y0], [x1, y1]) => {
+    const u = S * g.k, low = y1 - 2.1 * u;
+    if (narrow ? i.cause : !plan && x0 < X(-8.4)) return [[x1 + 5.5 * S, low], [x1 + 1.5 * S, low], [x1, y1]];
+    if (y0 > low - u) return [[x0, y0], [x1, y1]];
+    const lane = narrow ? X(-4.9) : plan?.cols === 1 ? X(-g.W / 2 + 0.3) : X(x0 < X(6) ? (plan ? -4.6 : -5.5) : 7);
+    return [[x0, y0], [x0, y0 + 1.35 * u], [lane, y0 + 1.6 * u], [lane, low], ...(Math.abs(lane - x1) > 3 * S ? [[x1 + Math.sign(lane - x1) * 1.5 * S, low] as [number, number]] : []), [x1, y1]];
+  };
+  return { S, narrow, way, peek, tiny: !narrow && !plan && S < 24, height, sprites, tiles, spots, signs, bubbles: shown, card, ...(empty ? { empty } : {}), ...(autos ? { autos } : {}), ...(cause ? { cause } : {}), boxes };
 }
 
 

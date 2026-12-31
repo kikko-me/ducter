@@ -9,15 +9,17 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { A } from "./app.ts";
 import { benchTalk } from "./bench-talk.ts";
 import { copyAndSay } from "./conv-copy.ts";
-import { Btn, Chev, MoreButton, SectionHead } from "./controls.tsx";
+import { Btn, Chev, MoreButton, SectionHead, Seg } from "./controls.tsx";
 import { escHtml, hlLines } from "./hl.ts";
 import { CodeRows, sendLines, toldAndQuiet } from "./line-quotes.tsx";
 import { Menu, MenuItem } from "./menu.tsx";
 import { usePhone } from "./wide.ts";
 import { Ways } from "./refusal.tsx";
+import { byRule, endsInView, movedOn, notReached, STILL_MS, THERE_MS, toRead } from "./changes-since.ts";
+import { stamp } from "./format.ts";
 import { attention, placeOf, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
-import { Counts, dataOf, FileMark, loadDiff, openInFiles, revert, split } from "./workbench.tsx";
+import { Counts, dataOf, FileMark, loadChanges, loadDiff, openInFiles, revert, SINCE, split } from "./workbench.tsx";
 import { markHtml, rowMarks } from "./word-marks.ts";
 
 const t = (k: string, ...a: unknown[]) => A.L.t(k, ...a);
@@ -84,9 +86,9 @@ function coloured(rows: PatchLine[], path: string): string[] {
   return rows.map((l, n) => (l.k === "hunk" ? escHtml(l.text) : markHtml(l.k === "del" ? olds[i++]! : l.k === "add" ? news[j++]! : (i++, news[j++]!), marks.get(n) ?? [])));
 }
 
-function DiffBody({ task, f }: { task: Task; f: WbChange }) {
+function DiffBody({ task, f, since }: { task: Task; f: WbChange; since: boolean }) {
   const d = dataOf(task.id);
-  const diff = d.diffs.get(f.path);
+  const diff = d.diffs.get((since ? SINCE : "") + f.path);
   const rows = useMemo(() => (diff && "patch" in diff ? patchLines(diff.patch) : []), [diff]);
   const html = useMemo(() => coloured(rows, f.path), [rows, f.path]);
   const picture = PICTURE.test(f.path) && f.status !== "deleted";
@@ -95,10 +97,10 @@ function DiffBody({ task, f }: { task: Task; f: WbChange }) {
   if (!diff) return <p class="bench-note quiet fc-say">{t("task.loading")}</p>;
   if ("err" in diff) return <p class="bench-note fc-say">{diff.err}</p>;
   if (diff.binary) return <p class="bench-note quiet fc-say">{t("wb.diff.binary")}</p>;
-  if (!rows.length) return <p class="bench-note quiet fc-say">{t(moved(f) ? "changes.moved.same" : f.status === "renamed" ? "changes.renamed.same" : f.status === "added" ? "changes.empty" : "wb.diff.same")}</p>;
+  if (!rows.length) return <p class="bench-note quiet fc-say">{t(since ? "changes.since.same" : moved(f) ? "changes.moved.same" : f.status === "renamed" ? "changes.renamed.same" : f.status === "added" ? "changes.empty" : "wb.diff.same")}</p>;
   return (
     <>
-      <CodeRows key={f.path} task={task} path={f.path} rows={rows} html={html} among />
+      <CodeRows key={f.path} task={task} path={f.path} rows={rows} html={html} among since={!!("since" in diff && diff.since)} />
       {diff.truncated && <p class="bench-note quiet fc-say">{t("wb.diff.cut")}</p>}
     </>
   );
@@ -124,7 +126,7 @@ function Picture({ task, path, stamp }: { task: Task; path: string; stamp: numbe
 const moved = (f: WbChange) => f.status === "renamed" && !!f.from && split(f.from)[1] === split(f.path)[1];
 
 /** Closed unless opened: a deleted file, and one inside a closed group (its change is shown over it). */
-const startsShut = (f: WbChange) => f.status === "deleted" || f.alike !== undefined || !!f.made;
+const startsShut = byRule;
 const isShut = (task: Task, f: WbChange) => dataOf(task.id).folds.get(f.path) ?? startsShut(f);
 
 /** About how tall a file's change is before it is read, so the scroll bar tells the truth. */
@@ -147,7 +149,7 @@ export function tellApart(files: readonly { path: string }[]): Map<string, strin
   return out;
 }
 
-function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: string } }) {
+function FileCard({ task, f, aim, since = false, note }: { task: Task; f: WbChange; aim: { current?: string }; /** Its lines against their last look. */ since?: boolean; note?: string }) {
   const d = dataOf(task.id);
   const box = useRef<HTMLElement>(null);
   const more = useRef<HTMLSpanElement>(null);
@@ -157,6 +159,9 @@ function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: 
   const shut = isShut(task, f);
   const [dir, name] = split(f.path);
   const files = d.changes?.files;
+  const key = (since ? SINCE : "") + f.path;
+  const diff = d.diffs.get(key);
+  const whole = f.binary || (!!diff && "patch" in diff && !diff.truncated);
   const tell = useMemo(() => tellApart(files ?? []), [files]).get(f.path);
   // Its lines come as it comes near, and are read again when the change moved on.
   useEffect(() => {
@@ -168,20 +173,20 @@ function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: 
     return () => io.disconnect();
   }, []);
   useEffect(() => {
-    if (near && !shut && !f.binary && d.got.get(f.path) !== d.seq) void loadDiff(task, f.path);
-  }, [near, shut, d.seq, f.path, f.binary]);
+    if (near && !shut && !f.binary && d.got.get(key) !== d.seq) void loadDiff(task, f.path, since);
+  }, [near, shut, d.seq, key, f.binary]);
   // Far away it keeps its place. Where the browser doesn't hold the page still as a file above
   // turns out taller or shorter (Safari), the page is moved by as much.
   const holds = typeof CSS !== "undefined" && CSS.supports?.("overflow-anchor", "auto");
   useLayoutEffect(() => {
     const el = body.current;
     if (!el || !near || shut || typeof ResizeObserver !== "function") return;
-    let was = d.tall.get(f.path) ?? guess(f);
+    let was = d.tall.get(key) ?? guess(f);
     const ro = new ResizeObserver(() => {
       const h = el.offsetHeight, by = h - was;
       if (!h) return;
       was = h;
-      d.tall.set(f.path, h);
+      d.tall.set(key, h);
       const page = el.closest<HTMLElement>(".bench-page");
       if (!page || !by) return;
       if (aim.current) return void toFile(page, aim.current);
@@ -189,12 +194,12 @@ function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: 
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [near, shut, f.path]);
+  }, [near, shut, key]);
   const set = (to: boolean) => (d.folds.set(f.path, to), A.changed());
   const canRevert = (placeOf(task).kind === "repo" || placeOf(task).kind === "folder") && attention(task) !== "working";
-  const say = f.clash ? t("changes.clash") : f.status === "added" ? t("wb.status.added") : f.status === "deleted" ? t("wb.status.deleted") : f.status === "renamed" && f.from ? moved(f) ? t("changes.moved", split(f.from)[0].replace(/\/$/, "") || "/") : t("wb.status.renamed", split(f.from)[1]) : "";
+  const say = f.clash ? t("changes.clash") : f.status === "added" ? (since ? undefined : t("wb.status.added")) : f.status === "deleted" ? t("wb.status.deleted") : f.status === "renamed" && f.from ? moved(f) ? t("changes.moved", split(f.from)[0].replace(/\/$/, "") || "/") : t("wb.status.renamed", split(f.from)[1]) : "";
   return (
-    <section class={`fc st-${f.status}${shut ? " shut" : ""}${f.clash ? " clash" : ""}`} data-file={f.path} ref={box} aria-label={f.path}>
+    <section class={`fc st-${since && f.status === "added" ? "modified" : f.status}${shut ? " shut" : ""}${f.clash ? " clash" : ""}`} data-file={f.path} ref={box} aria-label={f.path}>
       <header class="fh">
         <button type="button" class="fh-fold" aria-expanded={!shut} title={f.path} onClick={() => set(!shut)}>
           <Chev open={!shut} />
@@ -204,7 +209,7 @@ function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: 
             {tell && <span class="tell">{tell}</span>}
           </span>
           {say && <span class="wb-st" title={f.from}>{say}</span>}
-          <Counts c={f} />
+          {note ? <span class="wb-st note">{note}</span> : !since && <Counts c={f} />}
         </button>
         <span ref={more}>
           <MoreButton label={t("changes.more", name)} open={menu} onClick={() => setMenu(!menu)} />
@@ -226,13 +231,13 @@ function FileCard({ task, f, aim }: { task: Task; f: WbChange; aim: { current?: 
           </div>
         </div>
       )}
-      {!shut && (near ? <div class="fc-body" ref={body}><DiffBody task={task} f={f} /></div> : <div class="fc-body" style={{ height: `${d.tall.get(f.path) ?? guess(f)}px` }} />)}
+      {!shut && (near ? <div class={`fc-body${f.binary || (diff && "patch" in diff) ? " read-in" : ""}${whole ? " whole-in" : ""}`} ref={body}><DiffBody task={task} f={f} since={since} /></div> : <div class="fc-body" style={{ height: `${d.tall.get(key) ?? guess(f)}px` }} />)}
     </section>
   );
 }
 
 /** Files that say nothing one by one: one closed card, saying what they are; opened, each file is there. */
-function Shut({ task, id, title, why, files, children, aim }: { task: Task; id: string; title: string; why?: string; files: WbChange[]; children?: ComponentChildren; aim: { current?: string } }) {
+function Shut({ task, id, title, why, files, children, aim, plain }: { task: Task; id: string; title: string; why?: string; files: WbChange[]; children?: ComponentChildren; aim: { current?: string }; /** No counts: they are nothing new. */ plain?: boolean }) {
   const d = dataOf(task.id);
   const open = d.groups.has(id);
   return (
@@ -245,7 +250,7 @@ function Shut({ task, id, title, why, files, children, aim }: { task: Task; id: 
               <span class="st-t">{title}</span>
               {why && <span class="st-w">{why}</span>}
             </span>
-            <Counts c={sumOf(files)} />
+            {!plain && <Counts c={sumOf(files)} />}
           </button>
         </header>
         {children}
@@ -281,15 +286,49 @@ function toFile(page: HTMLElement, path: string | HTMLElement) {
   return true;
 }
 
+/** What was passed by, where there was something to miss: how many files' ends never came on the screen, and the way
+ *  to the first; else that every one did. It says what was shown, never that it was read. */
+function Reached({ task }: { task: Task }) {
+  const d = dataOf(task.id), c = d.changes;
+  const box = useRef<HTMLParagraphElement>(null);
+  // Longer than a screen, and whose end stands in view now: those are about to count.
+  const [at, setAt] = useState<{ long: boolean; ends: string }>({ long: false, ends: "" });
+  const look = () => {
+    const all = box.current?.closest<HTMLElement>(".wb-changes"), page = all?.closest<HTMLElement>(".bench-page");
+    if (!all || !page) return;
+    const long = box.current!.getBoundingClientRect().top - all.getBoundingClientRect().top > page.clientHeight;
+    const ends = endsInView(page).map((e) => e.path).join("\n");
+    if (long !== at.long || ends !== at.ends) setAt({ long, ends });
+  };
+  const now = useRef(look);
+  now.current = look;
+  useLayoutEffect(look);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof IntersectionObserver !== "function") return;
+    const io = new IntersectionObserver(() => now.current(), { root: el.closest(".bench-page") });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const shut = (f: WbChange) => byRule(f) && d.folds.get(f.path) !== false;
+  const left = at.long && c && d.keepsSeen !== false ? notReached(c.files, c.more, c.look, d.saw, shut, d.past) : undefined;
+  const ends = at.ends.split("\n"), passed = left?.filter((f) => !ends.includes(f.path) && d.toldSeen.get(f.path) !== f.version);
+  return (
+    <p class="wb-reached" ref={box}>
+      {passed?.length ? <Btn kind="text" size="sm" class="flush" chev label={t(passed.length === 1 ? "changes.left.one" : "changes.left", passed.length)} onClick={() => (revealFile(task, passed[0]!.path), A.changed())} /> : left && !left.length ? t(c!.files.some(shut) ? "changes.reached.open" : "changes.reached") : null}
+    </p>
+  );
+}
+
 /** The end of the scroll: what is quoted goes from here, else the result's own buttons. */
 function End({ task, phone }: { task: Task; phone: boolean }) {
   const n = A.lineQuotes.get(task.id)?.length ?? 0;
   if (n && phone) return null; // the sheet's foot has it
   // Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
   const acts = n || toldAndQuiet(task, A.linesTold.get(task.id)) ? null : benchTalk.acts?.(task);
-  if (!n && !acts) return null;
   return (
     <div class="wb-end">
+      <Reached task={task} />
       {n > 0 ? <Btn kind="primary" size="sm" label={t(n === 1 ? "lines.send.one" : "lines.send.n", n)} onClick={() => void sendLines(task)} /> : acts}
     </div>
   );
@@ -330,6 +369,78 @@ function pageKeys(e: KeyboardEvent, page: HTMLElement, task: Task) {
   enter(to, !step && by < 0);
 }
 
+/** The page notes what was on the screen: a file whose end was in view a moment, while somebody was there. */
+function useSeen(task: Task, box: { current: HTMLElement | null }, on: boolean) {
+  useEffect(() => {
+    const page = box.current?.closest<HTMLElement>(".bench-page");
+    const d = dataOf(task.id);
+    if (!page || !on) return;
+    let touched = Date.now(), timer = 0, was = new Map<string, number>(), folded = new Set<string>();
+    // Since when each end is in view: slow reading scrolls all the time, a flick past the end is no look at it.
+    const ends = () => {
+      const now = Date.now();
+      const at = endsInView(page);
+      was = new Map(at.map((e) => [e.path, was.get(e.path) ?? now]));
+      folded = new Set(at.filter((e) => e.folded).map((e) => e.path));
+    };
+    const look = () => {
+      timer = 0;
+      ends();
+      if (document.visibilityState === "hidden" || Date.now() - touched > THERE_MS || d.keepsSeen === false) return;
+      const now = Date.now(), long = [...was].filter(([, at]) => now - at >= STILL_MS).map(([p]) => p);
+      if (was.size > long.length) again();
+      const files = long.flatMap((path) => {
+        const f = d.changes?.files.find((x) => x.path === path), diff = d.diffs.get(path), since = d.diffs.get(SINCE + path);
+        const version = f?.binary ? f.version : [d.since ? since : undefined, diff].map((x) => (x && "patch" in x ? x.version : undefined)).find(Boolean);
+        if (version && folded.has(path)) {
+          if (d.past.get(path) !== version) d.past.set(path, version), A.changed();
+          return [];
+        }
+        return version && d.toldSeen.get(path) !== version ? [{ path, version }] : [];
+      });
+      if (!files.length || !d.visit) return;
+      const saw = d.saw, asked = d.toldSeen;
+      for (const f of files) asked.set(f.path, f.version);
+      void ask(task.id, { op: "seen", visit: d.visit, files }).then(
+        (a) => {
+          for (const p of (a as Extract<WbAnswer, { op: "seen" }>).kept) saw.set(p, files.find((f) => f.path === p)!.version);
+          A.changed();
+        },
+        (e) => {
+          if ((e as { error?: string }).error === "unsupported") d.keepsSeen = false;
+          for (const f of files) asked.delete(f.path); // told again when it stands still once more
+        },
+      );
+    };
+    const again = () => {
+      clearTimeout(timer);
+      const now = Date.now(), due = [...was.values()].filter((at) => now - at < STILL_MS).map((at) => STILL_MS - (now - at));
+      timer = window.setTimeout(look, Math.max(30, Math.min(STILL_MS, ...due)));
+    };
+    const moved = () => (ends(), timer || again());
+    const here = () => ((touched = Date.now()), timer || again());
+    // Out of sight nothing is read: back, what moved meanwhile is.
+    const hid = () => (document.visibilityState === "hidden" ? void (d.left = Date.now()) : (here(), void loadChanges(task)));
+    // Lines arriving move nothing: looked at again as the page grows.
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(again) : undefined;
+    ro?.observe(box.current!);
+    page.addEventListener("scroll", moved, { passive: true });
+    for (const k of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"]) window.addEventListener(k, here, { passive: true });
+    document.addEventListener("visibilitychange", hid);
+    again();
+    return () => {
+      clearTimeout(timer);
+      ro?.disconnect();
+      d.left = Date.now();
+      page.removeEventListener("scroll", moved);
+      for (const k of ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"]) window.removeEventListener(k, here);
+      document.removeEventListener("visibilitychange", hid);
+    };
+  }, [task.id, on]);
+}
+
+const lookedAt = (iso: string) => ((s) => t(/^\d+:/.test(s) ? "changes.looked.at" : "changes.looked", s))(stamp(A.L, iso));
+
 export function ChangesPage({ task }: { task: Task }) {
   const d = dataOf(task.id);
   const c = d.changes;
@@ -363,6 +474,7 @@ export function ChangesPage({ task }: { task: Task }) {
     const id = setTimeout(() => void (aim.current === to && (aim.current = undefined)), 1500);
     return () => clearTimeout(id);
   });
+  useSeen(task, box, !!c?.files.length);
   // Opened by a press whose button is gone with it: the keyboard is here, not nowhere.
   useEffect(() => {
     if (c?.files.length && !phone && (document.activeElement ?? document.body) === document.body) box.current?.focus({ preventScroll: true });
@@ -376,25 +488,34 @@ export function ChangesPage({ task }: { task: Task }) {
     );
   if (!c) return <p class="bench-note quiet">{t("task.loading")}</p>;
   if (!c.files.length) return <p class="bench-note">{t("wb.changes.none")}</p>;
-  const card = (f: WbChange) => <FileCard key={f.path} task={task} f={f} aim={aim} />;
-  const plain = c.files.filter((f) => !f.made && f.alike === undefined);
+  const look = movedOn(c.look) ? c.look : undefined;
+  const since = !!look && !!d.since;
+  const { read, same } = since ? toRead(c.files, look!) : { read: c.files, same: [] };
+  const noteOf = (f: WbChange) => (!since ? undefined : look!.unseen.includes(f.path) ? t("changes.unseen") : look!.fresh.includes(f.path) && f.status !== "added" ? t("changes.fresh") : undefined);
+  const card = (f: WbChange) => <FileCard key={(since ? SINCE : "") + f.path} task={task} f={f} aim={aim} since={since && look!.changed.includes(f.path)} note={noteOf(f)} />;
+  const plain = read.filter((f) => !f.made && f.alike === undefined);
   const first = plain.filter((f) => !f.test), tests = plain.filter((f) => f.test);
-  const made = (["generated", "packed", "lock", "snapshot"] as Made[]).map((k) => ({ k, files: c.files.filter((f) => f.made === k) })).filter((g) => g.files.length);
-  const alike = (c.alike ?? []).map((a, i) => ({ a, i, files: c.files.filter((f) => f.alike === i) })).filter((g) => g.files.length);
+  const made = (["generated", "packed", "lock", "snapshot"] as Made[]).map((k) => ({ k, files: read.filter((f) => f.made === k) })).filter((g) => g.files.length);
+  const alike = (c.alike ?? []).map((a, i) => ({ a, i, files: read.filter((f) => f.alike === i) })).filter((g) => g.files.length);
   const closed = made.length + alike.length > 0;
   // A few files need no headings.
-  const heads = c.files.length > 6 && [first.length, tests.length, closed].filter(Boolean).length > 1;
+  const heads = read.length > 6 && [first.length, tests.length, closed].filter(Boolean).length > 1;
   return (
     <div class="wb-changes scroll-all" ref={box} tabIndex={-1} onKeyDown={(e) => pageKeys(e, e.currentTarget, task)}>
       <Asked task={task} />
       <div class="wb-sum">
-        <button type="button" class="wb-all" aria-expanded={list} onClick={() => setList(!list)}>
+        {look && (
+          <Seg label={t("wb.tab.changes")} value={since ? "since" : "all"} options={[{ v: "since", label: t("changes.since") }, { v: "all", label: t("changes.all") }]} onPick={(v) => ((d.since = v === "since"), (d.top = 0), setList(false), box.current?.closest(".bench-page")?.scrollTo({ top: 0 }), A.changed())} />
+        )}
+        {since && <span class="grow" />}
+        {since && <span class="wb-base">{lookedAt(look!.at)}</span>}
+        {!since && <button type="button" class="wb-all" aria-expanded={list} onClick={() => setList(!list)}>
           {t("wb.changes.files", c.files.length + c.more)}
           <Chev open={list} />
-        </button>
-        <Counts c={sumOf(c.files)} />
-        <span class="grow" />
-        {!phone && <span class="wb-base">{c.kind === "repo" && c.base ? t("wb.changes.base", c.base) : t("wb.changes.folder")}</span>}
+        </button>}
+        {!since && !(phone && look) && <Counts c={sumOf(c.files)} />}
+        {!since && <span class="grow" />}
+        {!phone && !look && <span class="wb-base">{c.kind === "repo" && c.base ? t("wb.changes.base", c.base) : t("wb.changes.folder")}</span>}
         {list && <FileList files={c.files} go={(f) => (setList(false), revealFile(task, f.path), A.changed())} />}
       </div>
       {heads && first.length > 0 && <SectionHead label={t("changes.first", first.length)} />}
@@ -406,6 +527,18 @@ export function ChangesPage({ task }: { task: Task }) {
       {made.map((g) => (
         <Shut key={g.k} task={task} id={`made:${g.k}`} files={g.files} aim={aim} title={g.files.length === 1 ? split(g.files[0]!.path)[1]! : t(`changes.made.n.${g.k}`, g.files.length)} why={t(`changes.made.${g.k}`)} />
       ))}
+      {since && look!.gone.map((p) => (
+        <section key={p} class="fc shut whole back">
+          <header class="fh">
+            <span class="wb-path" title={p}>
+              <span class="nm">{split(p)[1]}</span>
+              <span class="dir">{split(p)[0].replace(/\/$/, "")}</span>
+            </span>
+            <span class="wb-st note">{t("changes.back")}</span>
+          </header>
+        </section>
+      ))}
+      {since && same.length > 0 && <Shut task={task} id="same" files={same} aim={aim} plain title={t(same.length === 1 ? "changes.same.one" : "changes.same", same.length)} />}
       {c.more > 0 && <p class="bench-note quiet">{t("wb.changes.more", c.more)}</p>}
       <End task={task} phone={phone} />
     </div>
@@ -416,6 +549,8 @@ export function ChangesPage({ task }: { task: Task }) {
 export function revealFile(task: Task, path: string) {
   const d = dataOf(task.id);
   const f = d.changes?.files.find((x) => x.path === path);
+  // What isn't among what changed since is in the whole change.
+  if (d.since && !(f && d.changes?.look && toRead(d.changes.files, d.changes.look).read.includes(f))) d.since = false;
   if (f?.alike !== undefined) d.groups.add(`alike:${f.alike}`);
   if (f?.made) d.groups.add(`made:${f.made}`);
   d.folds.set(path, false);

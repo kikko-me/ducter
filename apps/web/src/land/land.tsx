@@ -2,7 +2,7 @@
 // large and at what point of the page, and this draws it: pictures moved and faded by the browser, nothing drawn while nothing
 // changes, but smoke and hands where there is work, moved by the browser alone. What a finger, a key and VoiceOver reach is one ordered list of buttons laid over the pictures: each place, then its
 // things, each with its words. The pictures themselves say nothing to a reader.
-import { memo } from "preact/compat";
+import { flushSync, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
 import type { ThingView } from "@ducter/protocol";
 import { A } from "../app.ts";
@@ -16,6 +16,7 @@ import type { DecisionState } from "../store.ts";
 import { rootScale } from "../text-scale.ts";
 import { currentMode } from "../theme.ts";
 import { Avatar, DecisionBody } from "../views.tsx";
+import { AWAY, BREATH, FX, type Happened, happened, keepSeen, lastSeen, leads, looks, Moments, type Seen, told } from "./moments.ts";
 import { fileOf, getFile, getPack, hasFile, packNow, type Env, type Pack } from "./pack.ts";
 import { holds, plan as planOf, type Plan, type PlanIn } from "./plan.ts";
 import { camFor, NARROW_LAND, panned, placeKey, scene, unitOf, type Cam, type Scene, type Sprite } from "./scene.ts";
@@ -131,7 +132,11 @@ const Pic = memo(function Pic({ s, pack, here, sharp, far, fresh }: { s: Sprite;
 export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
   const box = useRef<HTMLElement>(null), roll = useRef<HTMLDivElement>(null), world = useRef<HTMLDivElement>(null);
   const [w, h] = useSize(box);
-  const env = useEnv();
+  // The sky follows the theme and nothing else. When it turns, the land goes dark first and is drawn anew under it.
+  const want = useEnv(), sky = useRef(want), [env, setEnv] = useState(want), tint = useRef<HTMLDivElement>(null);
+  sky.current = want;
+  const plays = useRef<Moments>(), M = (plays.current ??= new Moments());
+  const [line, setLine] = useState<{ said: string; on: boolean }>({ said: "", on: false });
   const [pack, setPack] = useState(packNow);
   const [, again] = useReducer((n: number) => n + 1, 0);
   const [near, setNear] = useState<string>();
@@ -245,22 +250,102 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     for (const s of [...now.sprites, ...now.peek]) f.add(pack.sheets[s.e.s]!.f);
     return [...f];
   }, [now]);
+  // What the moments need, and at a turn of the theme the other sky's pictures, both fetched before anything moves.
+  const sheetsOf = (keys: readonly string[], e: Env) => [...new Set(keys.flatMap((k) => ((p) => (p ? [p.body, ...(p.shade ? [p.shade] : [])].map((x) => pack!.sheets[x.s]!.f) : []))(pack?.pieces[k]?.[e])))];
+  const seen = useRef(false);
+  const ready = seen.current || (files.length > 0 && files.every(hasFile));
+  if (ready) seen.current = true;
+  const nowRef = useRef<Scene>();
+  nowRef.current = now;
+  useEffect(() => {
+    if (ready && !still()) for (const f of sheetsOf(FX, env)) void getFile(f);
+  }, [ready, env]);
+  const other = useRef<(e: Env) => string[]>();
+  other.current = (e) => {
+    if (!now || !pack || !land) return [];
+    const f = fitted.current!, s = scene({ land, things, pack, env: e, w, h, near, asks: asks.map((a) => a.id), autos, cause: !!cause, text, rows: f.rows, folded, cardH, ...(f.plan ? { plan: f.plan } : {}) });
+    return [...new Set([...s.tiles.map((x) => x.f), ...[...s.sprites, ...s.peek].map((x) => pack.sheets[x.e.s]!.f)])];
+  };
+  useEffect(() => {
+    if (want === env) return;
+    let gone = false;
+    const swap = () => flushSync(() => setEnv(sky.current)); // as it is by then: a theme can turn back
+    if (!ready) return swap();
+    void Promise.all(other.current!(want).map(getFile)).then(() => {
+      if (gone) return;
+      if (still() || document.hidden || !tint.current || !world.current) return swap();
+      M.dusk({ night: want === "night", tint: tint.current, world: world.current, swap, then: settled });
+    });
+    return () => void (gone = true);
+  }, [want, env, ready]);
   const sharp = useMemo(() => (near && now && pack ? [...new Set(now.sprites.flatMap((s) => (s.place === near && s.e.full ? [pack.sheets[s.e.full.s]!.f] : [])))] : []), [now, near]);
   useEffect(() => {
     let gone = false;
     for (const l of [files, moving ? [] : sharp]) if (l.some((f) => !hasFile(f))) void Promise.all(l.map(getFile)).then(() => gone || again(0));
     return () => void (gone = true);
   }, [files, sharp, moving]);
-  const seen = useRef(false);
-  const ready = seen.current || (files.length > 0 && files.every(hasFile));
-  if (ready) seen.current = true;
   const crisp = !moving && sharp.length > 0 && sharp.every(hasFile);
+
+  // ---------- what happened: one moment of it, one line for the rest (moments.ts)
+  const [front, setFront] = useState(0);
+  const knew = useRef<Seen>(), asked = useRef(false), rest = useRef<Happened[]>([]), hush = useRef<ReturnType<typeof setTimeout>>();
+  const tell = (l: readonly Happened[], ms: number, away = false) => {
+    const said = told(l, t, away);
+    if (!said) return;
+    clearTimeout(hush.current);
+    setLine({ said, on: true });
+    hush.current = setTimeout(() => setLine((x) => ({ ...x, on: false })), ms);
+  };
+  const settled = () => {
+    const l = rest.current;
+    rest.current = [];
+    if (l.length) tell(l, 3600);
+  };
+  useEffect(() => {
+    // What a hand, a wheel or a key does comes first: the land is at once as it should be.
+    const stop = (e: Event) => e.isTrusted && M.stop();
+    const on = ["pointerdown", "wheel", "keydown"] as const;
+    for (const k of on) document.addEventListener(k, stop, { capture: true, passive: true });
+    const away = () => {
+      if (!document.hidden) return setFront((n) => n + 1);
+      M.stop();
+      if (knew.current) keepSeen(knew.current);
+    };
+    document.addEventListener("visibilitychange", away);
+    return () => {
+      for (const k of on) document.removeEventListener(k, stop, { capture: true });
+      document.removeEventListener("visibilitychange", away);
+      clearTimeout(hush.current);
+      M.stop();
+      if (knew.current) keepSeen(knew.current);
+    };
+  }, []);
+  /** What is new since this device last looked. In a window nobody sees nothing plays and nothing is taken as seen: it is told once, on coming back. */
+  const news = (): Happened[] => {
+    if (!ready || !list || cut || document.hidden) return [];
+    const before = knew.current, last = before ? undefined : lastSeen(), l = before || last ? happened(before ?? last!.seen, list) : [];
+    knew.current = looks(list);
+    if (l.length || !before) keepSeen(knew.current);
+    const left = hidden.current || last?.at;
+    hidden.current = 0;
+    if (!left) return l;
+    tell(l, 6000, Date.now() - left > AWAY);
+    return [];
+  };
+  const hidden = useRef(0);
+  useEffect(() => {
+    const on = () => document.hidden && (hidden.current = Date.now());
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
 
   // ---------- what changed walks from where it stood
   const stood = useRef<{ at: Map<string, Sprite>; near?: string; w: number; env: Env }>();
   const fresh = (k: string) => !!stood.current && stood.current.w === w && stood.current.near === near && !stood.current.at.has(k);
   useLayoutEffect(() => {
     if (!now || !ready) return;
+    const l = news(), had = asked.current;
+    asked.current = asks.length > 0;
     const was = stood.current;
     stood.current = { at: new Map(now.sprites.map((s) => [s.key, s])), near, w, env };
     if (!was || was.w !== w || !world.current) return;
@@ -271,13 +356,25 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
       const eye = now.sprites.filter((s) => s.kind === "thing" && (was.at.get(s.key)?.y ?? -1) >= y).sort((a, b) => was.at.get(a.key)!.y - was.at.get(b.key)!.y)[0];
       if (eye) roll.current.scrollTop = y + (slip = eye.y - was.at.get(eye.key)!.y);
     }
-    if (still() || (was.near !== near && !now.narrow)) return;
+    const id = asks[0]?.id, card = cardBox.current, quiet = !near && !M.playing && performance.now() - touched.current > BUSY && performance.now() - M.last > BREATH && !still();
+    const lead = l.length ? leads(l, { asked: had, first: id && !folded && card && !still() && was.near === near ? id : undefined, quiet, stands: (x) => was.at.has(`${x}/t/body`) && stood.current!.at.has(`${x}/t/body`) }) : undefined;
+    const settles = new Set(l.map((x) => x.id));
+    if (l.length && M.playing && !(lead?.kind === "ask" && M.playing !== "ask")) rest.current.push(...l);
+    else if (lead) {
+      if (M.playing) M.stop();
+      const o = { id: lead.id, now, pack: pack!, env, world: world.current, then: settled };
+      if (lead.kind === "ask") M.ask({ ...o, was: was.at, card: card!, roll: roll.current! });
+      else if (!M.done({ ...o, was: was.at.get(`${lead.id}/t/body`)!, view: [roll.current!.scrollTop, h] })) settles.delete(lead.id);
+      tell(l, l.length > 1 ? 3600 : 2600);
+    } else if (l.length) tell(l, l.length > 1 ? 3600 : 2600);
+    if (still() || M.playing || (was.near !== near && !now.narrow)) return; // while a moment plays, all else settles
     for (const el of world.current.querySelectorAll<HTMLElement>("i[data-k]")) {
       const s = stood.current.at.get(el.dataset.k!), p = was.at.get(el.dataset.k!);
+      if (s?.id && settles.has(s.id)) continue; // where it belongs, at once
       if (!s || !p || (Math.abs(p.x - s.x) < 0.5 && Math.abs(p.y - s.y + slip) < 0.5 && Math.abs(p.w - s.w) < 0.5)) continue;
       el.animate([{ transformOrigin: "0 0", transform: `translate(${p.x - s.x}px,${p.y - s.y + slip}px) scale(${p.w / s.w})` }, { transformOrigin: "0 0", transform: "none" }], { duration: 420, easing: "cubic-bezier(.3,0,.2,1)" });
     }
-  }, [now, ready]);
+  }, [now, ready, front]);
 
   // ---------- near, and back
   const focus = useRef<string>();
@@ -292,6 +389,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
     if (!moving) return;
     const x = setTimeout(() => setMoving(false), now?.narrow ? 430 : 640);
     return () => clearTimeout(x);
+  }, [moving, near]);
+  useEffect(() => {
+    if (near && !moving && !still() && world.current && nowRef.current) M.hello(world.current, nowRef.current.sprites.filter((s) => s.place === near), nowRef.current.S);
   }, [moving, near]);
   useLayoutEffect(() => {
     if (moving || !focus.current) return;
@@ -506,6 +606,9 @@ export function LandPage({ room }: { room: "full" | "side" | "phone" }) {
           </div>
         )}
       </div>
+      <div class={`land-light${near ? " on" : ""}`} aria-hidden="true" />
+      <div ref={tint} class={`land-dusk${want === "day" ? " dawn" : ""}`} aria-hidden="true" />
+      <p class={`land-told${line.on && ready ? " on" : ""}${w < 1060 && w >= NARROW_LAND ? " aside" : ""}`} role="status">{line.on ? line.said : <span aria-hidden="true">{line.said}</span>}</p>
       {near && (
         <header class="land-head">
           <button type="button" class="land-back" onClick={home}>

@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.1.387 - 2027-01-01
+
+<!-- whats-new
+zh: 预览：任务可以看成一张地图，谁在忙、谁在等你，一眼就知道
+en: Preview: see your tasks as a map, and who is busy or asks you at a glance
+-->
+
+**A preview: your tasks as a map**
+
+- In the browser and on the phone, All tasks has a new button, Show the map. It is off until you press it, each device remembers its own choice, and Show the list brings the list back.
+- Every task you asked for has its own little house and stays in its spot, among the others of its group or project. Lit windows and smoke mean it is being worked on. Closed shutters mean it waits for something. An orange name and a raised flag mean it asks you.
+- The first question stands open beside your partner with all its answers. Press a house to open its task, or a place to go near it.
+- When something is finished it is carried to the garden. If ten finish at once, you see one of them go and read one line about the rest. Come back later, and one line tells you what changed while you were away.
+- By day it is a day, and with the dark theme it is night. With Reduce Motion on, nothing moves.
+- The Mac app doesn't have the map yet.
+
+## 0.1.385 - 2027-01-01
+
+<!-- whats-new
+zh: 回来再看改动，只看你看过之后变了的那几行
+en: Back at a task's changes, see only what moved since
+-->
+
+**Back at a change, only what is new since you looked**
+
+- When a task has changed something since you looked, Changes opens on just that. All changes is one press away.
+- Files you hadn't got to are listed as not seen yet. The ones that stayed the same fold into one line.
+- A file counts as seen once its end has been on the screen for a moment. There is nothing to tick.
+- At the end of a long change, it says how many files you haven't reached, and takes you to the first.
+- On the Mac, Merge is now the last button in its row, as in the browser.
+- Ducter does less work when many tasks are open: two of its most frequent lookups no longer copy every task.
+
+**One answer to "what needs me"**
+
+- The number on Tasks, the list and Next now count the same things. A task that waits for something only you can do says so, and what it is; it used to be listed as waiting.
+
 ## 0.1.384 - 2027-01-01
 
 <!-- whats-new

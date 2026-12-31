@@ -169,3 +169,14 @@ test("the Mac's own land is checked against what this one answers now", () => {
   expect(run.stderr.toString()).toBe("");
   expect(run.exitCode).toBe(0);
 });
+
+test("a finished thing is carried to the garden along the lanes, and never over the river", () => {
+  for (const [w, h, places] of [[1400, 900, 3], [1000, 760, 3], [390, 844, 3], [1400, 900, 9]] as const) {
+    const s = at(w, h, board(places, 2)), garden = s.spots.find((x) => x.done)!, to: [number, number] = [garden.mid, garden.foot];
+    for (const x of s.spots) if (x.kind === "thing" && !x.done) {
+      const way = s.way([x.mid, x.foot], to);
+      expect(way.at(-1)).toEqual(to);
+      for (const [px] of way) expect(px).toBeGreaterThan(-60), expect(px).toBeLessThan(w + 60);
+    }
+  }
+});

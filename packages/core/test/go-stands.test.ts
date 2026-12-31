@@ -171,6 +171,7 @@ test("what a client only looks at is no act; whatever else it asks of a task is"
   const act = (f: object) => actOf(f as never)?.act;
   for (const t of ["task_history", "task_index", "task_list", "file_open", "open_task", "mention_find"]) expect(act({ t, taskId: "t1" })).toBeUndefined();
   expect(act({ t: "wb", taskId: "t1", req: { op: "read" } })).toBeUndefined();
+  expect(act({ t: "wb", taskId: "t1", req: { op: "seen", visit: "v", files: [] } })).toBeUndefined(); // D1285: reading a change to its end
   expect(act({ t: "wb", taskId: "t1", req: { op: "write" } })).toBe("wb write");
   expect(act({ t: "task_action", taskId: "t1", action: "interrupt" })).toBe("task_action interrupt");
   expect(actOf({ t: "task_bulk", taskIds: ["t1", "t2"], op: "later" } as never)?.tasks).toEqual(["t1", "t2"]);

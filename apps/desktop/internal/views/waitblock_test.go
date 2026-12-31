@@ -289,7 +289,7 @@ func lowest(tt *ui.Tester, label string) (ui.Rect, bool) {
 	return r, ok
 }
 
-// One place for actions on an opened task: a result's steps stand under its status, on the page's left edge; stopped, Continue is first in their row.
+// One place for actions on an opened task: a result's steps stand under its status, on the page's left edge, the one decision last (ui.md's Buttons), as on the web; stopped, Continue is first in their row.
 func TestResultActsUnderStatus(t *testing.T) {
 	auto := &protocol.TruthHeld{Stop: 41, Came: 2, Round: &protocol.HeldRound{ID: "r1", Name: "Mem upkeep"}}
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
@@ -298,7 +298,7 @@ func TestResultActsUnderStatus(t *testing.T) {
 				for _, held := range []*protocol.TruthHeld{nil, auto} {
 					app := resultAs(t, lang, kind, held)
 					L := app.L
-					want := map[string][]string{"branch": {L.T("result.merge", "release/2026-12-conference"), L.T("result.pr")}, "ready": {L.T("onhand.prs.merge"), L.T("info.pr.open")}, "later": {L.T("pr.merge.later"), L.T("info.pr.open")}}[kind]
+					want := map[string][]string{"branch": {L.T("result.pr"), L.T("result.merge", "release/2026-12-conference")}, "ready": {L.T("info.pr.open"), L.T("onhand.prs.merge")}, "later": {L.T("info.pr.open"), L.T("pr.merge.later")}}[kind]
 					if held != nil {
 						want = append(append([]string{L.T("onhand.quiet.go")}, want...), L.T("held.pause"))
 					}
