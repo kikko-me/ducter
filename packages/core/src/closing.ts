@@ -74,7 +74,7 @@ export function createClosing(o: { log: LogStore; tasks: CoreRegistry; loadout: 
     if (!d?.closing) return;
     void (async () => {
       for (const m of d.closing!.moves) {
-        const res = await o.loadout.switchTask(m.taskId, m.harness, m.model, o.runner(), m.to).catch((err) => ({ ok: false, message: (err as Error).message }));
+        const res = await o.loadout.switchTask(m.taskId, m.harness, m.model, o.runner(), m.to, undefined, undefined, r.by === "user" ? { byPerson: true } : undefined).catch((err) => ({ ok: false, message: (err as Error).message }));
         if (!res.ok) console.warn(`[closing] ${m.title} stayed on ${d.closing!.name}: ${res.message}`);
       }
     })();
