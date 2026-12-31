@@ -227,8 +227,6 @@ func (a *App) rowRank(x *store.Task) int {
 			break
 		}
 		switch {
-		case a.onTheWay(x) && s == signFailed:
-			s = signWorking
 		case x.Attention() == protocol.Failed:
 			s = signNew
 		default:
@@ -462,7 +460,7 @@ func (a *App) tableItems(rows []*store.Task) []tableItem {
 		for i := range a.S.OnHand.Keeps {
 			k := &a.S.OnHand.Keeps[i]
 			for _, id := range k.TaskIDs {
-				if x := a.S.Task(id); x != nil && !handedTo(k, id) && a.signOf(x) != signNeeds && a.signOf(x) != signFailed {
+				if x := a.S.Task(id); x != nil && !handedTo(k, id) && a.signOf(x) != signNeeds && a.signOf(x) != signFailed && a.prTrouble(x) == "" {
 					keepOf[id] = k
 				}
 			}
@@ -823,7 +821,7 @@ func (a *App) tableSections(items []tableItem, full store.Board) []tableSection 
 func (a *App) withoutResting(rows []*store.Task) []*store.Task {
 	rounds := a.roundIDs()
 	return slices.DeleteFunc(slices.Clone(rows), func(x *store.Task) bool {
-		return rounds[x.ID] && !a.atWork(x) && !a.waitsForYou(x) && a.signOf(x) != signFailed && !finishedAtt(x.Attention())
+		return rounds[x.ID] && !a.atWork(x) && !a.waitsForYou(x) && a.prTrouble(x) == "" && a.signOf(x) != signFailed && !finishedAtt(x.Attention())
 	})
 }
 

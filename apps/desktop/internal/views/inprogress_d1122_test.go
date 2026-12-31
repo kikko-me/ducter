@@ -98,14 +98,8 @@ func TestInProgressRows(t *testing.T) {
 			says := app.rowSays(r.task, rowCtx{room: roomSidebar, partner: "default"})
 			project, _ := app.rowWhere(r.task)
 			words, tone := says.sentence, says.tone
-			want := w.En
-			if lang == i18n.ZH {
-				want = w.Zh
-			}
-			if w.Tone != "failed" || says.mark == signWorking {
-				want = "" // D1152: a calm row, or one at work on it, is its title alone here
-			}
-			if r.task.ID != w.ID || carrier != w.Carrier || project != w.Project || words != want || (want != "" && tone != w.Tone) {
+			// D1152, D1260: a calm row is its title alone here, one whose pull request is in trouble too.
+			if r.task.ID != w.ID || carrier != w.Carrier || project != w.Project || words != "" || tone != "" || (w.Mark == "waiting" && says.mark != signWaiting) {
 				t.Errorf("%s row %d: %s by %q in %q says %q (%s), want %+v", lang, i, r.task.ID, carrier, project, words, tone, w)
 			}
 		}
