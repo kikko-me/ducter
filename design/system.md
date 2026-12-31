@@ -592,6 +592,15 @@ Keep's next round now. It cannot read, write, decide or reach another Keep.
   (less where there is less memory: `logCacheKb`), so a turn doesn't lean on the system's file cache. A lookup for one
   screen reads newest first and only as far as it takes. Reading the whole file ahead was measured and left out: with
   the cache it saved nothing (`research/343`).
+- **What is worked out for Tasks is kept with what it was read from (D1279, `packages/core/src/kept.ts`).** Whoever adds to a sheet
+  or an item of Ongoing:
+  - *Read the Log as always*: it is noted, and only an event that read would have found makes the view again. Name the stream and the kinds;
+    a read of every kind of a stream is made again at each of its agent's steps.
+  - *Never ask what time it is.* `past(clock, at)` says whether a moment is over, and the view is made again when it is.
+  - *Something in memory* is a `source` (or a `keptMap`) whose owner says when it moves, or a `look`, which is asked at every drawing: small, and never the Log.
+    A new function of `tasks`, `routines` and the like fails in the tests until it goes one of these ways.
+  - *What a view gives is shared*: copy it before changing it (frozen in tests).
+  - A line `[kept] … wasn't as it is when made anew` in Ducter's own log names the view and the input it missed.
 - **What a start reads (D1242).** Every part rebuilds its state from the Log when Ducter starts, so what the parts read
   together decides how long an update is felt. Three rules for a part that reads at the start:
   - *Read a kind whole* (`fromSeq: 0, limit: Number.MAX_SAFE_INTEGER`). The first such read holds the kind
