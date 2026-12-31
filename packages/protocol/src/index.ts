@@ -7,6 +7,7 @@ export * from "./fuzzy.ts";
 // D1218: 用它做事 / Use it for tasks, for all computers and where one differs.
 export * from "./task-accounts.ts";
 export * from "./task-name.ts";
+import type { ReplyTook } from "./usage.ts";
 import type { TaskAccount, TaskAccountPatch } from "./task-accounts.ts";
 export * from "./mentions.ts";
 import type { FirstMeet } from "./first-meet.ts";
@@ -1409,6 +1410,7 @@ export interface Bodies {
     blocks?: Record<string, number>;
     blocksHeld?: string[];
     digested?: boolean; // recut: onto digests (true) or onto the window and pointers only (false)
+    took?: ReplyTook; // D1261 (turn_used): where the time of a reply to the person went
     outcome?: string; // harness_compacted: the harness's own outcome and trigger
     trigger?: string;
   };
@@ -5063,7 +5065,7 @@ export interface OwnedStanding {
   /** Reviews asked for and not given yet. */
   awaiting?: string[];
   /** Checks on the head: check runs and commit statuses together. */
-  checks?: { total: number; passed: number; failed: string[]; pending: string[] };
+  checks?: { total: number; passed: number; failed: string[]; pending: string[]; /** D1260: of pending, those that failed before and run once more. */ again?: string[] };
   /** GitHub's mergeable_state: clean, blocked, behind, dirty (conflicts), unstable, draft, unknown. */
   merge?: string;
 }

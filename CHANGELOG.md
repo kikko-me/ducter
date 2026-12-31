@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.1.367 - 2026-12-31
+
+<!-- whats-new
+zh: 回复慢在哪儿，一眼就能看清；硬盘慢的机器也快了
+en: See where a slow reply's time went, and wait less on a slow hard disk
+-->
+
+**Replies on a slow hard disk**
+
+- On a computer with a slow or busy hard disk, a NAS for one, each reply now reads the disk about nine times less: 349 reads instead of 3,136, counted on a disk we slowed down on purpose, with nothing of the conversation in memory. A computer with little memory gives up less of it for this.
+- Opening Ducter there is quicker too: the first screen came in 0.3 seconds instead of 3 on that same disk. Starting Ducter itself takes as long as before.
+
+**See whose time it was**
+
+- `ducter usage` now says how long replies took, how much of it was the AI and how much was Ducter, and what Ducter spent it on. The log has the same, one line a reply, with no words of yours in it.
+- New in the docs: what to do when [replies are slow](https://ducter.ai/docs/troubleshooting#replies-are-slow), and how your devices at home can [skip the tunnel](https://ducter.ai/docs/install#in-the-same-network-go-direct).
+
+## 0.1.366 - 2026-12-31
+
+<!-- whats-new
+zh: 聊了几个星期，伙伴还记得你说过的话，很少再从头来
+en: Weeks in, your partner keeps what you said and starts over far less
+-->
+
+**Weeks of talk no longer make your partner start over all the time**
+
+- Now and then your partner begins a fresh session from what matters so far. After weeks of talk that beginning had grown so large that it could start over after nearly every message, and you waited for it each time. It now begins much smaller, and never starts over again and again in a row.
+- What you said yourself stays with it, with the day you said it. Long older messages are kept in a shorter form, and your exact words are still there to look up. Before, the older ones dropped out, rules among them.
+- Things already finished, answered or called off are gone from its list of what is still open.
+- Keys and passwords you pasted in the conversation, and a single word or number you typed on a card, are no longer repeated at the start of its later sessions.
+
+## 0.1.365 - 2026-12-31
+
+<!-- whats-new
+zh: 检查没全过时，会直接告诉你有没有人在改
+en: When checks fail, Ducter says whether anyone is on it
+-->
+
+**Failed checks say whether you need to step in**
+
+- A pull request with failed checks used to say only that, in red, and it read as if something was wrong. Now it goes on to say what happens next: it is being fixed, the checks are running again, its task will look again, or nobody is on it yet.
+- Red is kept for a task that didn't work out. Failed checks, a conflict or changes asked for are said in words, and the task keeps its place in the list.
+- When a check is run once more on the same commit, Ducter sees it and tells the task how it ended, also when the task was busy at that moment.
+
 ## 0.1.364 - 2026-12-31
 
 <!-- whats-new
