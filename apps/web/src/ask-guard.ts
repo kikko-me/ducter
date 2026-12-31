@@ -11,8 +11,9 @@ export const STANDS = 600;
 /** A scroll this soon after a wheel, a finger or a key is the person's own. */
 const OWN = 1500;
 
-/** On what holds a question's answers. Its Go is part of it: new words on the button are another question. */
-export const askMark = (d: Pick<DecisionState, "decisionId" | "goLabel"> | undefined) => (d ? { "data-answers": `${d.decisionId} ${d.goLabel ?? ""}` } : {});
+/** On what holds a question's answers. Its Go is part of it: new words on the button are another question. So is `whole`, the
+ *  rest of a long one opened in place (D1292): its Go moved, so it is not answered until it has stood there. */
+export const askMark = (d: Pick<DecisionState, "decisionId" | "goLabel"> | undefined, whole?: boolean) => (d ? { "data-answers": `${d.decisionId} ${d.goLabel ?? ""}${whole ? " whole" : ""}` } : {});
 
 /** One button for several: it is another button once one of them came or went. */
 export const askMarkAll = (l: readonly Pick<DecisionState, "decisionId">[]) => ({ decisionId: `all:${l.map((d) => d.decisionId).sort().join("+")}`, goLabel: "" });
@@ -45,14 +46,15 @@ export class AskPlaces {
 
 const places = new AskPlaces();
 /** Since when a mark reads as it does: one element is drawn for whatever its task asks. */
-const reads = new WeakMap<Element, { id: string; since: number }>();
+const reads = new WeakMap<Element, { id: string; since: number; same?: boolean }>();
+const who = (mark: string) => mark.split(" ")[0];
 let owed = false, later: ReturnType<typeof setTimeout> | undefined;
 function look() {
   owed = false;
   const at = performance.now(), l: Spot[] = [];
   for (const el of document.querySelectorAll<HTMLElement>("[data-answers]")) {
     const id = el.dataset.answers!, was = reads.get(el);
-    if (was?.id !== id) reads.set(el, { id, since: was ? at : -Infinity });
+    if (was?.id !== id) reads.set(el, { id, since: was ? at : -Infinity, same: !!was && who(was.id) === who(id) });
     const r = el.getBoundingClientRect();
     if (r.width && r.bottom > 0 && r.top < innerHeight) l.push({ id, x: r.left, y: r.top, r: r.right, b: r.bottom });
   }
@@ -73,8 +75,9 @@ export function askPlacesSoon() {
 const SHOWN = 1600;
 const fades = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 let told: (gone: boolean) => void = () => {};
-export function pressRefused(el?: Element | null) {
-  told(!el);
+export function pressRefused(el?: Element | null, same?: boolean) {
+  // The same question, only longer or shorter now (D1292): ringed, and not said to be another.
+  if (!same) told(!el);
   if (!el) return;
   // The whole card, not the part of it the finger was on.
   for (let up = el.parentElement?.closest("[data-answers]"); up; up = up.parentElement?.closest("[data-answers]")) el = up;
@@ -114,6 +117,7 @@ export function watchAnswers(win: Window, tell: (gone: boolean) => void) {
     if (press ? press.id === id && !places.taken(id, press.x, press.y, press.at) : at - (reads.get(el)?.since ?? -Infinity) >= STANDS) return askPlacesSoon();
     e.preventDefault();
     e.stopImmediatePropagation();
-    pressRefused(el);
+    const was = reads.get(el);
+    pressRefused(el, !!was?.same && at - was.since < STANDS);
   }, true);
 }

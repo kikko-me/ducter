@@ -208,6 +208,18 @@ export function Pictures({ items, side, onOpen }: { items: Shown[]; side: "user"
   );
 }
 
+/** D1292 (2): a long question's pictures, small in one row while it is said short; each opens in the viewer. */
+export function SmallPictures({ media, all, ctx, most = 3 }: { media: MediaRef[]; all: MediaRef[]; ctx: ViewCtx; most?: number }) {
+  const show = media.slice(0, most);
+  return (
+    <span class="pics-small">
+      {show.map((ref, i) => (
+        <Tile key={ref.id} s={{ ref }} alone={false} corner="" style={{}} more={i === show.length - 1 && media.length > show.length ? media.length - show.length : undefined} onOpen={(el) => openViewer(ctx, ref, el, all)} />
+      ))}
+    </span>
+  );
+}
+
 /** D259: a file of a message still on its way: the same card, a calm bar where Open will be; once up, the card itself. */
 function SendingFile({ p }: { p: Pic }) {
   const flight = useRef(flights.get(p.key));

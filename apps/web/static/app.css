@@ -32540,3 +32540,31 @@ button.lc-name span {
   outline-offset: 3px;
 }
 :is(.dk, .partner)[data-refused] { border-radius: var(--r-md); }
+
+/* ---------- D1292 (2): a long question said short (ask-fold.tsx) ---------- */
+/* Its first lines; the words that go out keep two; the rest opens in the same place. */
+.ask-cut, .ask-more.short .goes > p, .ask-more.short .src-quote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--ask-lines, 3); overflow: hidden; }
+/* Two lines of them are two lines of words, never a greeting and an empty line. */
+.ask-more.short .goes > p, .ask-more.short .src-quote { -webkit-line-clamp: 2; white-space: normal; }
+.ask-more.short .goes { gap: 2px; margin-block: 0; padding-block: var(--s2); line-height: 1.45; }
+.ask-more.short .goes dl { gap: 0; }
+.ask-more.short .goes dl + p { padding-top: 0; border-top: 0; }
+.ask-more { display: contents; }
+/* What else there is, over the answers: pictures small, one line for each thing, the way to all of it. */
+.ask-rest { display: flex; align-items: center; gap: var(--s1) var(--s3); min-width: 0; min-height: 44px; margin-block: calc(-1 * var(--s1)) var(--s2); font-size: var(--sm); line-height: 1.4; }
+.ask-rest > .tb { flex: none; min-height: 44px; margin-inline-start: auto; }
+.ask-rest.bare > .tb { margin-inline-start: 0; }
+.ask-rest-facts { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+.ask-rest-facts > [data-kind="found"] { font-weight: 600; color: var(--needs-ink); }
+.decision .ask-rest-facts, .decision .ask-rest > .tb { color: var(--needs-ink); }
+.pics-small { display: flex; flex: none; gap: 4px; }
+.pics-small > .tile { position: relative; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-sm); overflow: hidden; background: var(--sunken); cursor: zoom-in; }
+.pics-small > .tile > .more { display: grid; place-items: center; background: var(--pic-dim); color: #fff; font-size: var(--sm); font-weight: 700; }
+.pics-small > .tile > :is(img, .ph, .more) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Over a composer the card is as close as its lines allow. */
+.decision > .ask-rest { margin-block: -6px 2px; }
+.ask-dock > .decision:has(> .ask-rest) { padding-block: var(--s4); }
+/* Answered: no card holds the row any more. */
+.askq > .ask-rest { max-width: min(88%, var(--bubble-measure)); margin-block: 2px; }
+/* All of it is open, so all of its Go is said too. */
+.dk.whole > .dk-acts > .btn.two > .lbl { -webkit-line-clamp: none; }

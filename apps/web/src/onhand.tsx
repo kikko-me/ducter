@@ -3,6 +3,7 @@
 // says is one budget, decided in row-says.ts (D1152): one mark, one title, one time, one sentence and
 // at most three facts. Density grows with use: the find field from ten tasks, by project from two projects,
 // keys and selection only where a keyboard and a pointer are.
+import { scrollerOf, seatOf } from "./ask-fold.tsx";
 import { mergeOffer } from "./refusal.tsx";
 import { copyKeyTitle } from "./autofill.tsx";
 import { handsetAskLine } from "./handset.tsx";
@@ -3073,12 +3074,12 @@ export function openDoor(partner = ""): boolean {
 /** D535: scrolls an element to the middle of its own list, and only that list: scrollIntoView also
  *  moves every scrolling ancestor, the page itself included, which slid the two panes off the window. */
 export function centerIn(el: HTMLElement) {
-  let sc = el.parentElement;
-  while (sc && !(sc.scrollHeight > sc.clientHeight && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+  const sc = scrollerOf(el);
   if (!sc) return;
   const r = el.getBoundingClientRect();
   const box = sc.getBoundingClientRect();
-  const top = sc.scrollTop + (r.top - box.top) - Math.max(0, (box.height - r.height) / 2);
+  // D1292 (2): a question in the conversation goes low, with what was said before it above.
+  const top = sc.scrollTop + (r.top - box.top) - (el.matches(".askq") ? seatOf(box.height, r.height) : Math.max(0, (box.height - r.height) / 2));
   sc.scrollTo({ top: Math.max(0, top), behavior: still() ? "auto" : "smooth" });
 }
 

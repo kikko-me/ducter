@@ -1,0 +1,117 @@
+package views
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
+	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+)
+
+func foldAsk(lang i18n.Lang, long bool) protocol.Decision {
+	q := map[i18n.Lang]string{
+		i18n.ZH: "报名页的改动都做完了：表单少了两步，手机上不再横着滚，旧链接会自动跳到新页。上线以后，正在填旧表单的人要重新填一次，今天到现在有 38 个人开着它。要现在上线，还是等今晚 11 点人少的时候？另外旧表单里有 214 条没寄出的确认信，上线后不会再寄，我可以先把它们寄完，大约要二十分钟，再切过去。",
+		i18n.EN: "The sign-up page is done: two fewer steps, no sideways scrolling, and old links lead to the new page. Once it is live, anyone filling in the old form has to start again, and 38 people have it open today. Publish now, or tonight at 11 when it is quiet? There are also 214 confirmation letters the old form never sent; I can send them first, which takes about twenty minutes, and then switch over.",
+	}[lang]
+	goal := map[i18n.Lang]string{i18n.ZH: "先把 214 封确认信寄完，再在今晚 11 点把新报名页切上线，并把旧链接都转到新页", i18n.EN: "Send the 214 confirmation letters first, then publish the new page tonight at 11"}[lang]
+	d := protocol.Decision{DecisionID: "d_page", Question: q, GoLabel: goal, DefaultOption: "hold",
+		Look:      &protocol.DecisionLook{Left: []string{"3 forms of the old link don't redirect", "The letters may land in spam"}},
+		Untrusted: &protocol.DecisionUntrusted{From: []string{"account"}}}
+	if !long {
+		d.Question, d.Look, d.Untrusted = "Publish it now?", nil, nil
+	}
+	return d
+}
+
+func foldApp(t *testing.T, lang i18n.Lang, d protocol.Decision, w, h int) (*App, *ui.Tester) {
+	app, _ := formApp(t, lang)
+	now := time.Now().UTC().Format(time.RFC3339)
+	app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{
+		protocol.NewEvent(6, now, "default", "channel", protocol.OriginUser, protocol.KindUserMsg, protocol.UserMsg{Text: "Keep the old links working"}),
+		protocol.NewEvent(7, now, "default", "channel", protocol.OriginSystem, protocol.KindDecision, d),
+	}})
+	app.Route = RouteConversation
+	tt := ui.NewTesterWith(app.View, w, h, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	for range 4 {
+		tt.Frame()
+		tt.Advance(400 * time.Millisecond)
+	}
+	return app, tt
+}
+
+func TestFoldsAsk(t *testing.T) {
+	for _, x := range []struct {
+		height, room float32
+		lines        int
+		extras, want bool
+	}{{200, 600, 9, true, false}, {400, 600, 4, false, false}, {400, 600, 5, false, true}, {400, 600, 1, true, true}} {
+		if got := foldsAsk(x.height, x.room, x.lines, 3, x.extras); got != x.want {
+			t.Errorf("%+v: %v", x, got)
+		}
+	}
+	if a, b := wordLines(strings.Repeat("字", 40), 16, 320), wordLines("a\nb", 16, 320); a != 2 || b != 2 {
+		t.Errorf("lines: %d %d", a, b)
+	}
+}
+
+// Said short in a small window, whole at a press, its kinds named over the Go; a short one as it was.
+func TestLongAskSaidShort(t *testing.T) {
+	app, tt := foldApp(t, i18n.EN, foldAsk(i18n.EN, true), 860, 580)
+	if !app.open["ask-fold:d_page"] || !tt.HasText("Independent check: 2 left") || !tt.HasText("From an email or document") || tt.HasText("The letters may land in spam") {
+		t.Fatalf("not said short: fold %v", app.open["ask-fold:d_page"])
+	}
+	r, _ := tt.Find("Read it all")
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	for range 4 {
+		tt.Frame()
+		tt.Advance(100 * time.Millisecond)
+	}
+	if !tt.HasText("The letters may land in spam") {
+		t.Fatal("the rest didn't open")
+	}
+	if q, ok := tt.Find(foldAsk(i18n.EN, true).Question); !ok || q.Y < ChromeH {
+		t.Fatalf("opened, its first words are out of sight: %v %v", q, ok)
+	}
+	_, tt = foldApp(t, i18n.EN, foldAsk(i18n.EN, false), 860, 580)
+	if tt.HasText("Read it all") {
+		t.Fatal("a short question got the row")
+	}
+}
+
+// The Go moved under the pointer when the rest opened: that press answers nothing, a later one does.
+func TestAskTurnedHoldsItsGo(t *testing.T) {
+	now := time.Now()
+	p := askPlaces{turned: "d", turnedAt: now, passes: 2, id: "d", at: now.Add(200 * time.Millisecond)}
+	if p.takes("d") {
+		t.Fatal("answered while it was moving")
+	}
+	p.at = now.Add(askStands + time.Millisecond)
+	if !p.takes("d") {
+		t.Fatal("never answers again")
+	}
+}
+
+func TestAskFoldShots(t *testing.T) {
+	if os.Getenv("DUCTER_SHOTS") == "" {
+		t.Skip("DUCTER_SHOTS not set")
+	}
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		for _, sz := range [][2]int{{380, 600}, {860, 580}, {1150, 760}} {
+			for _, whole := range []bool{false, true} {
+				app, tt := foldApp(t, lang, foldAsk(lang, true), sz[0], sz[1])
+				tt.SetScale(2)
+				app.open["ask-whole:d_page"] = whole
+				for range 3 {
+					tt.Frame()
+					tt.Advance(400 * time.Millisecond)
+				}
+				shotTester(t, tt, fmt.Sprintf("askfold-%dx%d-%s-%v", sz[0], sz[1], lang, whole))
+			}
+		}
+	}
+}

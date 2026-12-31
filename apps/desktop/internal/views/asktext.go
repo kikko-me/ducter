@@ -346,7 +346,7 @@ func (a *App) deviceSignInTitle(s *protocol.DeviceSignInAsk) string {
 // lines (On hand's card).
 func (a *App) askWords(c *ui.Context, d *store.DecisionState, q string, lines int) {
 	t := a.T
-	if q == d.Question && askHasPieces(q) {
+	if q == d.Question && lines == 0 && askHasPieces(q) {
 		a.askText(c, "q:"+d.DecisionID, q, t.AskSize, t.AskWeight, t.Ink)
 		return
 	}
@@ -359,7 +359,7 @@ func (a *App) askWords(c *ui.Context, d *store.DecisionState, q string, lines in
 // partnerAskWords is an ask in the partner's bubble (D599): as partnerWords, but a link or a code
 // in it is real, and the card's one kind mark leads its words (D642). A calendar card answers
 // kind "" — its date leaf is the mark.
-func (a *App) partnerAskWords(c *ui.Context, key, text, kind string) {
+func (a *App) partnerAskWords(c *ui.Context, key, text, kind string, lines int) {
 	t := a.T
 	// The mark sits on the first line's middle, not its top: a line is the size times its leading
 	// (1.75 with Chinese), taller than the 16-point mark (the author's nit, 2026-12-06).
@@ -371,8 +371,8 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string) {
 			})
 		}
 	}
-	if !askHasPieces(text) {
-		if kind == "" {
+	if lines > 0 || !askHasPieces(text) {
+		if kind == "" && lines == 0 {
 			a.partnerWords(c, text)
 			return
 		}
@@ -383,6 +383,9 @@ func (a *App) partnerAskWords(c *ui.Context, key, text, kind string) {
 				mark()
 				w := uiText(c, autospace(text)).Selectable().CopyData(autospaceCopy).FontSize(t.PartnerSize).
 					LineHeight(leadingFor(text, 1.5)).TextColor(t.OnPartnerBubble).Grow(1).Basis(0).MinWidth(0)
+				if lines > 0 { // D1292: its first lines; links and codes are live once it is opened whole
+					w.MaxLines(lines)
+				}
 				a.replyMenu(c, w, rt, text)
 			})
 		})

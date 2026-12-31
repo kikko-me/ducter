@@ -42,6 +42,7 @@ import { HARNESSES, isHarnessId, ownAgentSelf, SEND_UNDO_MS, lineLabel, splitLin
 import type { PingGroup } from "./store.ts";
 import { keyHint } from "./keys-label.ts";
 import { RenameLine } from "./rename-line.tsx";
+import { type AskFold, askOpened, AskRest, useAskFold } from "./ask-fold.tsx";
 import { askMark, askMarkAll } from "./ask-guard.ts";
 import { giveAnswer, useAskKeys } from "./ask-keys.ts";
 import { Keys } from "./keymap.tsx";
@@ -405,6 +406,12 @@ export function goLabel(d: DecisionState): string {
   return shortGo(d.goLabel);
 }
 
+/** D1292 (2): a question said short names its whole action: 好 / Go alone would agree to words that are put away. */
+const goSaid = (d: DecisionState, fold?: AskFold): string => {
+  const l = goLabel(d), whole = (d.goLabel ?? "").trim();
+  return fold?.fold && whole && l === t("decision.go") ? (A.L.style.cased ? whole.charAt(0).toUpperCase() + whole.slice(1) : whole) : l;
+};
+
 /** An ask's default (D127; D482: said once, the same sentence on every surface): what happens if
  *  the person doesn't answer, "不回的话，25 分钟后我就 rebase，之后还能改回来。", with a small timer of
  *  the time left when it goes by itself; a default that holds, or none, in words alone. */
@@ -442,7 +449,7 @@ function holdWords(d: DecisionState): string {
  * once, as a sentence. Reply… opens its field in place of the row: the composer pressed into the card
  * (D1184), 取消 / Cancel under it (Enter sends, Esc closes): nothing else sends while it is open.
  */
-export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: DecisionState; about: string; sm?: boolean; foot?: ComponentChildren; dflt?: boolean; lead?: ComponentChildren }) {
+export function DecideRow({ d, about, sm, foot, dflt = true, lead, fold }: { d: DecisionState; about: string; fold?: AskFold; sm?: boolean; foot?: ComponentChildren; dflt?: boolean; lead?: ComponentChildren }) {
   const id = d.decisionId;
   const replying = A.replyOpen.has(id);
   const draft = A.replyDraft.get(id) ?? "";
@@ -474,7 +481,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
     toggleReply();
   };
   return (
-    <div class="dk" {...askMark(d)}>
+    <div class={`dk${fold?.fold && !fold.short ? " whole" : ""}`} {...askMark(d, askOpened(id))}>
       {/* D601 (D61 GQ4): said go to this kind twice here: the offer leads, in one line. */}
       {d.always?.often && !replying && <div class="dl dk-often">{t("always.often")}</div>}
       {replying ? (
@@ -483,7 +490,7 @@ export function DecideRow({ d, about, sm, foot, dflt = true, lead }: { d: Decisi
         <div class="dk-acts" role="group" aria-describedby={lineId}>
           {/* D599: a card whose lead is not a Go (Open {service} on a one-time-code sign-in). */}
           {/* #327: a long Go (an agent's own option, a card's action) takes two lines in the card, never past it. */}
-          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goLabel(d)} about={about} onClick={() => giveAnswer(d, "go")} />)}
+          {lead ?? (sr ? <Btn kind="primary" size={size} label={t("standin.ready.go")} about={about} onClick={() => giveAnswer(d, "reply", sr.answer)} /> : <Btn kind={d.deploys ? "secondary" : "primary"} size={size} two label={d.asker ? d.goLabel : goSaid(d, fold)} about={about} onClick={() => giveAnswer(d, "go")} />)}
           {/* D601: 以后这类直接做 / Always do this: Go now and from now on, beside Go; never the default. */}
           {(d.always || d.handFrom) && !lead && !sr && <Btn kind="secondary" size={size} two label={alwaysLabel(d)} about={about} onClick={() => A.decideAlways(id)} />}
           {/* D493: the quiet ways wrap as one group: beside the Go, or under it with the first word's
@@ -842,6 +849,7 @@ function AskFiles({ d, inTask }: { d: DecisionState; inTask?: boolean }) {
 export function DecisionBody({ d, taskId, inTask, sm }: { d: DecisionState; taskId?: string; inTask?: boolean; sm?: boolean }) {
   useTick(1000);
   const open = !d.resolved && !d.pending;
+  const f = useAskFold(d, open); // D1292 (2)
   const about = (() => {
     const task = d.taskId ? A.S.tasks.get(d.taskId) : undefined;
     return task && title(task) ? title(task) : d.cal ? calAsk(d.cal) : plainWords(d.question).slice(0, 40);
@@ -875,12 +883,14 @@ export function DecisionBody({ d, taskId, inTask, sm }: { d: DecisionState; task
   const wa = d.where ? whereAsk(d.where) : undefined;
   const q = d.said || (d.cal ? calAsk(d.cal) : d.question);
   const chg = autoAskOf(d); // D1221
+  const rest = <AskRest d={d} f={f} about={about} asks={open} ctx={inTask && d.taskId ? { kind: "task", taskId: d.taskId } : { kind: "conv" }} />;
   // D382: put off: the question, when it asks again, and Decide now; nothing else until it is back.
   if (open && d.later)
     return (
       <>
-        <div class="q">{!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}{d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : q}</div>
-        <AskFiles d={d} inTask={inTask} />
+        <div class={`q${f.words.class}`} ref={f.words.ref} style={f.words.style}>{!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}{d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : q}</div>
+        {!f.short && <AskFiles d={d} inTask={inTask} />}
+        {rest}
         <LaterAway d={d} about={about} />
       </>
     );
@@ -897,35 +907,38 @@ export function DecisionBody({ d, taskId, inTask, sm }: { d: DecisionState; task
       {/* D722: 前因后果 / how we got here, one quiet line above the question. */}
       {open && <AskBackstory d={d} taskId={taskId} />}
       {/* D599: a task's own words keep their links and codes real (AskText); the card's own words are plain. */}
-      <div class="q">
+      <div class={`q${f.words.class}`} ref={f.words.ref} style={f.words.style}>
         {!d.cal && askKind(d) && <KindMark kind={askKind(d)} size={16} />}
         {chg ? chg.lead : wa ? wa.question : d.closing ? closingWords(d.closing).question : d.memPlugin ? t("memp.card.question", harnessName(d.memPlugin.harness), d.memPlugin.deviceName) : <AskText text={d.stalled && !d.said ? stalledWords(d, inTask).q : q} />}
       </div>
       {chg?.box}
       {/* D1164: quieter than the question. Its last words stand right above the card on its own page. */}
       {d.stalled && !d.said && stalledWords(d, inTask).under.map((x) => <p class="q-said">{x}</p>)}
-      <AskFiles d={d} inTask={inTask} />
-      {open && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
+      {!f.short && <AskFiles d={d} inTask={inTask} />}
+      {open && !f.short && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
       {/* D780: a task that started from untrusted content: why this asks, one plain line. */}
-      {open && d.untrusted && <UntrustedLine from={d.untrusted.from} />}
+      {open && !f.short && d.untrusted && <UntrustedLine from={d.untrusted.from} />}
       {open && <WroteLine at={d.wrote} />}
       {/* #379: what the round the Keep asks about did, before End. */}
       {open && <KeepRoundLine d={d} />}
       {d.routineId && <RoutineFacts routineId={d.routineId} />}
       {d.cal && <CalFacts d={d} />}
-      {d.src && <SourceCardBody src={d.src} />}
-      {/* D1134: a write in their account: who it goes to and its exact words. */}
-      {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
+      <div class={`ask-more${f.short ? " short" : ""}`} style={f.words.style}>
+        {d.src && <SourceCardBody src={d.src} />}
+        {/* D1134: a write in their account: who it goes to and its exact words. */}
+        {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
+      </div>
+      {rest}
       {/* D157: a where ask says its own lines (what waiting means, what moving does) in place of the default. */}
       {open && wa && wa.lines.map((l, i) => <div key={i} class={`dl${l.widen ? " widen" : ""}`}>{l.text}</div>)}
       {open && !d.form && <StandInReady d={d} />}
       {/* D1077: a task's few settings at once: the fields, then its Send as the card's lead. */}
       {d.form && <TaskFormFields d={d} locked={!open} />}
       {open && d.form ? (
-        <DecideRow d={d} about={about} sm={sm} dflt={false} lead={<Btn kind="primary" size={sm ? "sm" : undefined} two label={d.goLabel} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
+        <DecideRow d={d} about={about} sm={sm} fold={f} dflt={false} lead={<Btn kind="primary" size={sm ? "sm" : undefined} two label={d.goLabel} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
       ) : open ? (
         // D482: the one grammar: the action first, the other ways as quiet text, the default once.
-        <DecideRow d={d} about={about} sm={sm} dflt={!wa && !d.cal} />
+        <DecideRow d={d} about={about} sm={sm} dflt={!wa && !d.cal} fold={f} />
       ) : d.cal ? (
         <CalSettle d={d} />
       ) : (
@@ -967,7 +980,7 @@ export function DecisionCard({ d, taskId, inTask }: { d: DecisionState; taskId?:
   const id = taskId || d.taskId;
   const task = id ? A.S.tasks.get(id) : undefined;
   return (
-    <div ref={ref} tabIndex={-1} class={`decision${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-look={task && !inTask ? A.lookOf(task.card?.persona) : undefined}>
+    <div ref={ref} tabIndex={-1} class={`decision${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d, askOpened(d.decisionId))} data-look={task && !inTask ? A.lookOf(task.card?.persona) : undefined}>
       {d.asker && <PeerAsker d={d} />}
       {task && title(task) && !inTask && (
         // Who asks and about what (D127): the agent's coin and the task's short title, the way into it.
@@ -1738,11 +1751,13 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
   const id = taskId || d.taskId;
   const task = id ? A.S.tasks.get(id) : undefined;
   const open = openAsk(d);
+  const f = useAskFold(d, open); // D1292 (2)
   const k = `d${d.decisionId}`;
   const q = d.said || (d.cal ? calAsk(d.cal) : d.question);
   const about = task && title(task) ? title(task) : d.cal ? calAsk(d.cal) : d.keep ? d.keep.title : plainWords(d.question).slice(0, 40);
   // #379: Details is the asking task's, or the round a Keep's ask is about.
   const details = !!(task && title(task)) || (!task && keepRoundDetails(d));
+  const rest = <AskRest d={d} f={f} about={about} asks={open} ctx={{ kind: "conv" }} />;
   const draft = A.replyDraft.get(d.decisionId) ?? "";
   const chg = autoAskOf(d); // D1221
   const wait = open ? relayDueIn(d) : 0;
@@ -1933,7 +1948,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       </div>
     );
   return (
-    <div ref={ref} class={`partner askq${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d)} data-reply={rk} data-seq={seq}>
+    <div ref={ref} class={`partner askq${flash ? " flash" : ""}`} id={`d-${d.decisionId}`} {...askMark(d, askOpened(d.decisionId))} data-reply={rk} data-seq={seq}>
       {d.asker && <PeerAsker d={d} />}
       {/* #379: a Keep's own ask names the Keep as the way to its page, as it does in Tasks. */}
       {d.keep && <KeepAsker d={d} />}
@@ -1942,7 +1957,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       {/* D599: a link or a code in the words is real. */}
       <div class={askLine(d)} dir="auto">
         <AskHeadMark d={d} />
-        <span class="ask-words">
+        <span class={`ask-words${f.words.class}`} ref={f.words.ref} style={f.words.style}>
           {chg ? chg.lead : <AskText text={q} />}
         </span>
         {/* #364: the hover pebble beside the question, as beside any of the partner's words. */}
@@ -1951,17 +1966,19 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       {/* D1221: with its choices in one card while it asks; by itself once answered. */}
       {!(open && buttons && !d.later) && chg?.box}
       {/* D640 (#254): what the task showed with its question, on the card under its words. */}
-      <AskFiles d={d} />
+      {!f.short && <AskFiles d={d} />}
       {/* D222: a calendar change: what, when, where and who hears, before one Go. */}
       {d.cal && <CalFacts d={d} />}
       {/* D341: a write-back to a to-do's app: the comment whole, as it goes out. */}
-      {d.src && <SourceCardBody src={d.src} />}
-      {/* D1134: a write in their account: who it goes to and its exact words. */}
-      {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
+      <div class={`ask-more${f.short ? " short" : ""}`} style={f.words.style}>
+        {d.src && <SourceCardBody src={d.src} />}
+        {/* D1134: a write in their account: who it goes to and its exact words. */}
+        {d.write?.goes && <GoesOutBox goes={d.write.goes} />}
+      </div>
       {/* D437: what another AI still found in what this Go sends. */}
-      {open && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
+      {open && !f.short && <LookLine left={d.look?.left} at={`go:${d.decisionId}`} />}
       {/* D780: a task that started from untrusted content: why this asks. */}
-      {open && d.untrusted && <UntrustedLine from={d.untrusted.from} />}
+      {open && !f.short && d.untrusted && <UntrustedLine from={d.untrusted.from} />}
       {open && <WroteLine at={d.wrote} />}
       {/* D946: an Auto's run: which gate or rule stopped it, its link, and Change this rule. */}
       {open && d.stop && <AutoStopLine d={d} />}
@@ -1973,7 +1990,10 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       {d.routineId && open && <RoutineFacts routineId={d.routineId} />}
       {open && d.later ? (
         // D382: put off: when it asks again, and Decide now.
-        <LaterAway d={d} about={about} />
+        <>
+          {rest}
+          <LaterAway d={d} about={about} />
+        </>
       ) : open ? (
         <>
           <LaterBack d={d} />
@@ -1983,15 +2003,17 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
           {d.form ? (
             // D1077: a task's few settings: the fields, then its Send as the card's lead; no default.
             <div class="tray dk-card">
+              {rest}
               <TaskFormFields d={d} />
-              <DecideRow d={d} about={about} sm dflt={false} lead={<Btn kind="primary" size="sm" two label={d.goLabel} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
+              <DecideRow fold={f} d={d} about={about} sm dflt={false} lead={<Btn kind="primary" size="sm" two label={d.goLabel} about={about} disabled={!formCanSend(d)} onClick={() => sendForm(d)} />} />
             </div>
           ) : buttons ? (
             <div class="tray dk-card">
               {/* D967: its kind is at Prepared: the answer it has ready, first. */}
               <StandInReady d={d} />
               {chg?.box}
-              <DecideRow d={d} about={about} sm dflt={!d.cal} foot={details ? <DetailsToggle k={k} about={about} /> : undefined} lead={d.rulePr ? <Btn kind="primary" size="sm" two label={d.goLabel} about={about} onClick={() => (window.open(d.rulePr!.url, "_blank", "noopener"), A.decide(d.decisionId, "go"))} /> : undefined} />
+              {rest}
+              <DecideRow fold={f} d={d} about={about} sm dflt={!d.cal} foot={details ? <DetailsToggle k={k} about={about} /> : undefined} lead={d.rulePr ? <Btn kind="primary" size="sm" two label={d.goLabel} about={about} onClick={() => (window.open(d.rulePr!.url, "_blank", "noopener"), A.decide(d.decisionId, "go"))} /> : undefined} />
             </div>
           ) : (
             !d.cal && (
@@ -2014,6 +2036,7 @@ export function Ask({ d, taskId, buttons = true, rk, seq, prevSeq }: { d: Decisi
       ) : (
         // Answered: the person's own turn (D1167).
         <>
+          {rest}
           {/* D1077: a sent form: the values given, each under its field's name. */}
           {d.form && d.resolved?.form && (
             <div class="tray dk-card">
