@@ -3838,6 +3838,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     busy: (id) => freshLook.busy(id),
     round: (id) => work.routines.ofTask(id),
+    handing: (id) => handoffs.open().some((h) => h.taskId === id || h.from.task === id),
     finishes: (pr, head) => !!finishRef?.handles(pr, head), // D1227
   }));
   // D1220: each thing the person says to a task is read once for what of it still holds after its step.

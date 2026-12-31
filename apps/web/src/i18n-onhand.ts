@@ -45,6 +45,7 @@ export const onhandWords: { zh: Record<string, string>; en: Record<string, strin
     "onhand.wait.at": "%s 回来",
     "onhand.wait.day": "%s 回来",
     "onhand.wait.unsaid": "停下了，没说在等什么",
+    "onhand.wait.rests": "停下了。它说：%s",
     "onhand.left": "先停着的",
     "onhand.wait.agent": "在等 %s 回话",
     // D661 (private research, 2026-11-27 §3.3 rule 4): a report shown before its gist exists is the task's own
@@ -370,6 +371,7 @@ export const onhandWords: { zh: Record<string, string>; en: Record<string, strin
     "onhand.wait.at": "back at %s",
     "onhand.wait.day": "back %s",
     "onhand.wait.unsaid": "Stopped without saying what it waits for",
+    "onhand.wait.rests": "Stopped. It said: %s",
     "onhand.left": "Left stopped",
     "onhand.wait.agent": "Waiting for %s to answer",
     "onhand.said": "It said: %s",

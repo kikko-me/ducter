@@ -20,11 +20,11 @@ const flush = async () => {
 };
 const PR = "acme/app#42";
 /** GitHub's side of it: what the pull request is now. */
-const gh = { merge: "clean", draft: false, changes: false, head: "aaa", red: false };
+const gh = { merge: "clean", draft: false, changes: false, head: "aaa", red: false, merged: false };
 const exec: Exec = async (argv) => {
   const path = argv[2] ?? "";
   const out = (v: unknown) => ({ exitCode: 0, stdout: JSON.stringify(v) });
-  if (/pulls\/\d+$/.test(path)) return out({ head: gh.head, ref: "fix", base: "main", state: "open", merged: false, merge: gh.merge, draft: gh.draft });
+  if (/pulls\/\d+$/.test(path)) return out({ head: gh.head, ref: "fix", base: "main", state: gh.merged ? "closed" : "open", merged: gh.merged, merge: gh.merge, draft: gh.draft });
   if (/reviews/.test(path)) return out(gh.changes ? [{ id: 1, by: "reviewer", at: "2026-12-27T00:00:00Z", state: "CHANGES_REQUESTED", text: "fix it" }] : []);
   if (/check-runs/.test(path)) return out([{ name: "ci", status: "completed", conclusion: gh.red ? "failure" : "success" }]);
   if (/\/status$/.test(path)) return out({ state: "success", n: 0, failed: [], pending: [] });
@@ -61,7 +61,7 @@ function boot(answer: (f: NextFacts) => NextRead | Promise<NextRead>, o: { dir?:
     },
     /** The first look at its pull request; what it hears of that is not what is tested here. */
     stands: async (now: Partial<typeof gh> = {}) => {
-      Object.assign(gh, { merge: "clean", draft: false, changes: false, head: "aaa", red: false }, now);
+      Object.assign(gh, { merge: "clean", draft: false, changes: false, head: "aaa", red: false, merged: false }, now);
       await core.work.owned.sweep();
       sent.length = 0;
     },
@@ -699,6 +699,36 @@ test("D1286: nothing is left and it rests without a word: Ducter asks it once, t
   expect(h.sent).toHaveLength(1);
   expect(h.steps().map((s) => !!s.stuck)).toEqual([false, true, false]);
   expect(truth().state).toBe("stopped");
+});
+
+test("D1286: everything it had is merged and it answers the one ask with another word of progress, or none: it is done", async () => {
+  for (const answers of [true, false]) {
+    const h = boot(() => ({ steps: [] }));
+    h.open("t1");
+    await h.stands();
+    const task = () => h.core.tasks.onHand().tasks.find((c) => c.taskId === "t1");
+    await h.turn("t1", "done", "Fixed; the pull request is ready.");
+    h.clock.advance(60_000);
+    await h.stands({ merged: true }); // the news of it wakes the task
+    await flush();
+    h.sent.length = 0;
+    await h.turn("t1", "progress", "Saw that it merged with every check passed; nothing new here.");
+    expect(h.sent.map((x) => x.text.includes("sees nothing left"))).toEqual([true]);
+    expect(task()!.truth!.state).toBe("stopped");
+    if (answers) await h.turn("t1", "progress", "Nothing new.", AGAIN_MS);
+    else {
+      h.core.tasks.setState("t1", "working", "hot");
+      h.core.tasks.setState("t1", "blocked", "warm");
+      h.clock.advance(SETTLE_MS);
+      await flush();
+      h.clock.advance(AGAIN_MS);
+      await flush();
+    }
+    expect(h.core.tasks.get("t1")!.attention).toBe("done");
+    expect(h.core.log.read({ stream: "task:t1", kinds: ["task_event"], limit: 20 }).map((e) => (e.body as Bodies["task_event"]).text)).toContain("#42 merged; this is done.");
+    expect(h.sent).toHaveLength(1);
+    expect(h.steps().some((s) => s.stuck)).toBe(false);
+  }
 });
 
 test("D1286: whose step it is decides who a stop is for", async () => {

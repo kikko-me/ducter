@@ -29,7 +29,18 @@ for (const lang of ["zh", "en"] as const)
       expect([o.stoppedWait(quiet), o.stopIsYours(quiet), o.waitsForYou(quiet), signOf(quiet)]).toEqual([true, false, false, "stopped"]);
       expect([o.stoppedWait(yours), o.stopIsYours(yours), o.waitsForYou(yours), signOf(yours)]).toEqual([true, true, true, "needs"]);
       const says = (x: typeof quiet) => ((s) => [s.sentence, s.ink])(rowSays(x, { room: "board" }));
-      expect(says(quiet)).toEqual([lang === "zh" ? "停下了，没说在等什么" : "Stopped without saying what it waits for", ""]);
+      expect(says(quiet)).toEqual([lang === "zh" ? "停下了。它说：看到 #41 合并了。" : "Stopped. It said: Saw that #41 merged.", ""]);
+      const last = lang === "zh" ? "等设计那边定大小。" : "Design has yet to settle it.";
+      // Whatever its last report was, and whatever state it was left in: stopped, with its own last words.
+      for (const [attention, state] of [["needs_you", "blocked"], ["blocked", "blocked"], ["blocked", "progress"]] as const) {
+        const x = { ...card("other", { state: "stopped" }, last, state), attention };
+        A.receive({ t: "task_card", card: x } as any);
+        A.receive({ t: "on_hand", onHand: { tasks: [...tasks, x], counts: { needs_you: 1, working: 0, waiting: 0, done_today: 0 }, waiters: [], truth: { ...truth, stopped: [...truth.stopped, { ...x.truth, taskId: "other" }] } } } as any);
+        const other = A.S.tasks.get("other")!;
+        expect([signOf(other), o.waitsForYou(other), says(other)]).toEqual(["stopped", false, [lang === "zh" ? `停下了。它说：${last}` : `Stopped. It said: ${last}`, ""]]);
+      }
+      A.receive({ t: "on_hand", onHand: { tasks, counts: { needs_you: 1, working: 0, waiting: 0, done_today: 0 }, waiters: [], truth } } as any);
+      A.S.tasks.delete("other");
       expect(says(yours)).toEqual([step, "needs"]);
       expect(o.headLine("")).toBe(lang === "zh" ? "1 个停下了。有一个待你处理。" : "1 stopped. One thing needs you.");
       const parts = o.boardParts(o.lensLanes(""));

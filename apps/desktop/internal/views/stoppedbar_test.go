@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
@@ -76,6 +78,71 @@ func TestStopThatAsksNothing(t *testing.T) {
 					t.Errorf("%s at %d: no %q: %q", lang, w, app.L.T(k), tt.Texts())
 				}
 			}
+		}
+	}
+}
+
+// D1286: All tasks with two stops that ask nothing, one stop with a step of the person's and a question.
+func TestStopsInAllTasks(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		w := func(z, e string) string {
+			if lang == i18n.ZH {
+				return z
+			}
+			return e
+		}
+		app, _ := iaApp(t, lang)
+		app.Status, app.LocaleFixed = client.Connected, true
+		ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+		th := &protocol.OnHandTruth{}
+		var cards []protocol.TaskCard
+		add := func(id, title string, att protocol.Attention, at time.Duration, report, last string, tr protocol.TaskTruth) {
+			tr.Since = ago(at)
+			cards = append(cards, protocol.TaskCard{TaskID: id, Persona: "default", Title: title, Project: "shanque-app", Harness: "codex", Attention: att, Residency: "parked", OpenedAt: ago(9 * time.Hour), UpdatedAt: ago(at),
+				LastReport: &protocol.Report{TaskID: id, State: report, Summary: last}, Truth: &tr})
+			it := protocol.TruthItem{TaskTruth: tr, TaskID: id}
+			switch tr.State {
+			case protocol.TruthNeedsYou:
+				th.NeedsYou = append(th.NeedsYou, it)
+			case protocol.TruthWorking:
+				th.Working = append(th.Working, it)
+			default:
+				th.Stopped = append(th.Stopped, it)
+			}
+		}
+		add("t_key", w("支付页接上新的密钥", "Use the new key on the pay page"), protocol.Blocked, 70*time.Minute, "blocked", "x",
+			protocol.TaskTruth{State: protocol.TruthNeedsYou, Needs: "stopped", WaitsFor: w("测试商店的密钥过期了，要你在后台重新开一把。", "The test shop's key has expired; you have to make a new one in its console.")})
+		add("t_ring", w("提醒到点不响", "Reminders don't ring on time"), protocol.Working, 12*time.Minute, "progress", w("找到了，时区算错了一处。", "Found it: one time zone was wrong."), protocol.TaskTruth{State: protocol.TruthWorking})
+		quiet := map[string]string{
+			"t_search": w("看了现在的搜索，慢在第一次建索引。", "Looked at the search: building its index the first time is slow."),
+			"t_margin": w("等设计那边定留白的大小。", "Design has yet to settle the margins."),
+		}
+		add("t_search", w("设置页搜索变慢", "Settings search got slow"), protocol.Blocked, 2*time.Hour, "progress", quiet["t_search"], protocol.TaskTruth{State: protocol.TruthStopped})
+		add("t_margin", w("导出图片时留白不对", "Exported pictures have the wrong margins"), protocol.NeedsYou, 3*time.Hour, "blocked", quiet["t_margin"], protocol.TaskTruth{State: protocol.TruthStopped})
+		app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &protocol.OnHand{Tasks: cards, Truth: th}})
+		app.Route = RouteOnHand
+		tt := ui.NewTesterWith(app.View, 1400, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		app.winW = 1400
+		tt.SetDark(lang == i18n.EN)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		saidShot(t, tt, "rests-list-"+string(lang)+"-1400")
+		// The ways on of a stop nobody has to answer come with the pointer; the row stays as tall.
+		tt.Move(900, 395)
+		tt.Advance(time.Second)
+		tt.Frame()
+		saidShot(t, tt, "rests-list-hover-"+string(lang)+"-1400")
+		for id, last := range quiet {
+			if app.signOf(app.S.Task(id)) != signStopped || app.waitsForYou(app.S.Task(id)) {
+				t.Errorf("%s %s: sign %v", lang, id, app.signOf(app.S.Task(id)))
+			}
+			if want := app.L.T("onhand.wait.rests", last); !hasText(tt, want) {
+				t.Errorf("%s: no %q in %q", lang, want, tt.Texts())
+			}
+		}
+		if n := app.stateCounts(app.S.Board(), "")[0]; n != 1 {
+			t.Errorf("%s: %d need you", lang, n)
 		}
 	}
 }

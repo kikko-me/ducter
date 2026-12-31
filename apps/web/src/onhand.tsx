@@ -1605,7 +1605,8 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings, cause 
   const failed = s.mark === "failed" && a === "failed";
   const quiet = s.mark === "waiting" && quietWait(task);
   const left = heldStands(task);
-  const hov = quiet || left || (stopped && !stopIsYours(task)); // D1164, D1286: a rest offers its two ways out on hover only
+  const rests = stopped && !stopIsYours(task);
+  const hov = quiet || left || rests; // D1164, D1286: a rest offers its two ways out on hover only
   const fresh = s.mark === "new" && !isGoing(task);
   const arrived = a !== "blocked" && A.S.justArrived(task.id);
   if (fresh && !cheered.has(task.id)) cheered.set(task.id, Date.now());
@@ -1631,7 +1632,7 @@ const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings, cause 
   const d = a === "needs_you" && s.mark === "needs" ? A.S.pendingDecision(task.id) : undefined;
   const acts = d ? (
     <AskActs d={d} about={s.title} onOpen={() => openRow(task.id, room)} />
-  ) : stuck ? (
+  ) : rests && room === "phone" ? null : stuck ? ( // no hover there: the opened task has them
     <StuckActs n={stuck} onRetry={fin ? () => runFinished("retry", fin, full) : undefined} />
   ) : stopped || quiet || left ? (
     <>
