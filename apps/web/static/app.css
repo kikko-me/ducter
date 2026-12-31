@@ -10402,6 +10402,7 @@ dl.call-summary dd { margin: 0; }
 .wb-end > .wb-done { flex: 1 1 auto; }
 /* Since they looked: the choice stands where the sum does. */
 .wb-sum > .seg { align-self: center; flex: none; }
+.wb-sum > .seg button { flex: 1 0 auto; } /* each as wide as its own words: equal halves ran the longer one into its edge */
 .wb-sum:has(> .seg) { align-items: center; padding-left: 16px; }
 .fc .wb-st.note { margin-left: auto; }
 .fc.back > .fh { gap: 8px; padding: 0 16px 0 36px; }
