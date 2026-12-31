@@ -505,8 +505,10 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 			a.landCard(c, asks, ui.Rect{X: float32(s.Card.X), Y: float32(s.Card.Y), W: float32(s.Card.W)}, h)
 		}
 		if s.Empty > 0 {
-			ui.Column(c.Key("start")).Absolute().Left(0).Top(float32(s.Empty) + t.S5).Width(w).AlignItems(ui.Center).Gap(t.S4).Children(func() {
-				uiText(c, a.L.T("onhand.empty", a.S.PersonaName)).FontSize(t.MD).TextColor(t.Ink).TextAlign(ui.Center).MaxWidth(w - 2*t.S5)
+			ui.Column(c.Key("start")).Absolute().Left(0).Top(float32(s.Empty)).Width(w).AlignItems(ui.Center).Gap(t.S4).Children(func() {
+				ui.Box(c.Key("say")).Padding(t.S2, t.S4, t.S2, t.S4).Radius(t.RadiusMD).Background(t.Surface.Alpha(0.88)).MaxWidth(w - 2*t.S5).Children(func() {
+					uiText(c, a.L.T("onhand.empty", a.S.PersonaName)).Font(t.Display).FontSize(t.LG).FontWeight(700).TextColor(t.Ink).TextAlign(ui.Center).LineHeight(1.45)
+				})
 				if a.button(c, a.L.T("land.start"), btnPrimary, t.ControlMD, t.Bg) {
 					a.OpenNewTask(nil)
 				}
@@ -1062,10 +1064,28 @@ func (l *landState) words(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		y := r.Y + l.roll.Y + t.S4
 		sp := ui.Span{Text: say.names[l.near], Font: t.Display, Size: t.XL, Weight: 700, Color: t.Ink.Alpha(a)}
 		w, h := p.MeasureText(0, sp)
-		box := ui.Rect{X: cx - w/2 - 14, Y: y, W: w + 28, H: h + 6}
+		// How many of it ask, work and wait, as its sign has them from far.
+		ssp := ui.Span{Font: t.Body, Size: t.SM, Weight: 500, Color: t.InkSoft.Alpha(a)}
+		small, sw, sh := say.small[l.near], float32(0), float32(0)
+		for i, x := range small {
+			ssp.Text = x
+			tw, th := p.MeasureText(0, ssp)
+			if sw, sh = sw+tw, th; i > 0 {
+				sw += t.S3
+			}
+		}
+		wide := max(w, sw)
+		box := ui.Rect{X: cx - wide/2 - 14, Y: y, W: wide + 28, H: h + sh + 6}
 		p.Fill(ui.Rect{X: box.X, Y: box.Y + 2, W: box.W, H: box.H}, t.Line.Alpha(a), 13)
 		p.Fill(box, t.Surface.Alpha(a), 13)
 		p.RichText(cx-w/2, y+3, 0, sp)
+		x := cx - sw/2
+		for _, v := range small {
+			ssp.Text = v
+			tw, _ := p.MeasureText(0, ssp)
+			p.RichText(x, y+2+h, 0, ssp)
+			x += tw + t.S3
+		}
 		return
 	}
 	for _, b := range s.Bubbles {

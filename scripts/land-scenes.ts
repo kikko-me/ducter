@@ -33,6 +33,7 @@ const cases = [
   board("an ordinary day", 1112, 840, 4, 3, 2, 13, 4, { cause: true }),
   board("one column", 760, 700, 3, 3, 2, 6, 0, { asks: [] }),
   board("sixty", 1112, 840, 9, 6, 6, 14, 9),
+  board("sixty, a tall question", 1400, 840, 6, 6, 40, 4, 3, { cardH: 300 }),
   board("many on a large window", 1900, 1100, 7, 5, 4, 3, 0),
 ];
 const r = (n: number) => Math.round(n * 100) / 100;

@@ -162,6 +162,20 @@ func New(i In) *Scene {
 	if cardH == 0 {
 		cardH = 210
 	}
+	// More than have names at once: the things under the question make way for a
+	// card taller than its open ground.
+	from4, holds8 := Y(g.Z0+4*g.Dz)+1.4*S+6, Y(g.Z0+8*g.Dz)-1.9*S
+	push := 0.0
+	if plan == nil && asking && math.Floor(w-24-(X(g.Me[0]+4.994*g.Me[2])+10)) >= 300 {
+		push = max(0, from4-8+cardH+14-holds8)
+	}
+	rowZ := func(at [2]int) float64 {
+		z := g.Z0 + float64(at[1])*g.Dz
+		if at[0] == 2 && at[1] > 7 {
+			z += push / (g.K * S)
+		}
+		return z
+	}
 	var laid []block
 	var ends [2]float64
 	blockOf := map[string]block{}
@@ -213,7 +227,7 @@ func New(i In) *Scene {
 		if own, ok := planned(x, p); ok {
 			return own
 		}
-		ax, az := g.ColX[x.At[0]%3], g.Z0+float64(x.At[1])*g.Dz
+		ax, az := g.ColX[x.At[0]%3], rowZ(x.At)
 		if isAuto(p) {
 			z := az + 0.75
 			if x.I < 4 {
@@ -372,7 +386,7 @@ func New(i In) *Scene {
 			out.Boxes[key] = Box{X(x), b.y - 2.1*S, g.W * S, b.end - b.y + 2.1*S}
 			continue
 		}
-		ax, az := g.ColX[p.At[0]%3], g.Z0+float64(p.At[1])*g.Dz
+		ax, az := g.ColX[p.At[0]%3], rowZ(p.At)
 		plate(p, ax+g.W/2, az, p.Rows, float64(p.Rows-1)*g.Dz)
 		mx, right := 1.75, 3.5
 		if p.Kind == "auto" {
@@ -392,12 +406,16 @@ func New(i In) *Scene {
 		out.Boxes[key] = Box{X(ax), Y(az) - 2.1*S, g.W * S, float64(p.Rows-1)*pitch + 3.35*S}
 	}
 	if none {
-		y, name, sc, line := h*0.54, "rest", min(62, h/11), 44.0
+		y, name, sc := h*0.5, "rest", min(62, h/11)
 		if _, ok := pack.Pieces["scene/rest"][env]; ok {
-			name, sc, line = "scene/rest", min(62, h/9), 64
+			name, sc = "scene/rest", min(62, h/9)
 		}
 		stand("rest", name, cx, Z(y), opt{sc: sc / S}, LayerBody)
-		out.Empty, bottom = y+line, h
+		below := 1.0
+		if e := pack.body(name, env); e != nil {
+			below = e.Y + e.H
+		}
+		out.Empty, bottom = y+below*sc+8, h // on open ground, under all of the picture
 	}
 	if plan != nil {
 		u, one := low(S), plan.Cols == 1
@@ -628,7 +646,7 @@ func New(i In) *Scene {
 			left := max(4, sign.Mid-step4*S/2-4)
 			out.Spots = append(out.Spots, Spot{Kind: "place", ID: key, Box: Box{left, b.y - 2.1*S, sign.Mid + step4*S/2 - 3 - left, 2.1*S + plan.Words}, Foot: sign.Y, Mid: sign.Mid, Place: key})
 		} else {
-			ax, az := g.ColX[p.At[0]%3], g.Z0+float64(p.At[1])*g.Dz
+			ax, az := g.ColX[p.At[0]%3], rowZ(p.At)
 			out.Spots = append(out.Spots, Spot{Kind: "place", ID: key, Box: Box{X(ax), Y(az) - 2*S, 3.4 * S, pitch - 4}, Foot: signY(az), Mid: X(ax + 1.75), Place: key})
 		}
 		for _, x := range land.Seats {
@@ -718,8 +736,7 @@ func New(i In) *Scene {
 		}
 		out.Card = Card{X: w - cw - 24 - max(0, (w-40*S)/2-220), W: cw, Pinned: pinned}
 		if asking && !pinned {
-			from, to := Y(g.Z0+4*g.Dz)+1.4*S+6, Y(g.Z0+8*g.Dz)-1.9*S
-			out.Card.Y = from + max(-8, (to-from-cardH)/2)
+			out.Card.Y = from4 + max(-8, (holds8-from4-cardH)/2)
 		}
 	}
 	clear := 0.0
@@ -729,7 +746,7 @@ func New(i In) *Scene {
 	if plan != nil {
 		out.Height = max(h, bottom)
 	} else {
-		out.Height = max(h, need*s+(g.Crop-crop)*s+clear)
+		out.Height = max(h, need*s+(g.Crop-crop)*s+clear+push)
 	}
 
 	gs, cut := S/g.S, crop*S/g.S
