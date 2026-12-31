@@ -26,7 +26,7 @@ import { hlLines, escHtml } from "./hl.ts";
 import { ChangesPage, revealFile } from "./changes-page.tsx";
 import { AWAY_MS, movedOn } from "./changes-since.ts";
 import { CodeRows, LineFoot } from "./line-quotes.tsx";
-import { choose, saveFile, startEdit, unsaved, type FileEdit } from "./file-edit.ts";
+import { choose, keeps, saveFile, spotOf, startEdit, unsaved, type FileEdit } from "./file-edit.ts";
 import { Both, clashSaid, tell, wrong } from "./line-edit.tsx";
 import { haptic } from "./native.ts";
 import { markdownDoc } from "./markdown-doc.ts";
@@ -862,7 +862,7 @@ function FileView({ task }: { task: Task }) {
   // Kept for when they come back to it: another file, another page of the workbench, another task.
   const typed = (v: string) => {
     e!.draft = v;
-    if (unsaved(e!) || e!.err) d.typed.set(f.path, f);
+    if (keeps(e!)) d.typed.set(f.path, f);
     else d.typed.delete(f.path);
     A.changed();
   };
@@ -886,7 +886,7 @@ function FileView({ task }: { task: Task }) {
         void loadChanges(task);
       }
     } catch (x) {
-      e.err = wrong(x);
+      e.err = e.gone ? t("wb.gone") : wrong(x);
     }
     delete e.saving;
     A.changed();
@@ -922,7 +922,7 @@ function FileView({ task }: { task: Task }) {
                 <Btn kind="text" size="sm" label={t("edit.go.on")} onClick={() => (delete e.clash, A.changed())} />
               ) : (
                 <>
-                  <Btn kind="primary" size="sm" label={e.saving ? t("wb.saving") : t(e.err ? "edit.again" : "wb.save")} disabled={e.saving || !unsaved(e)} onClick={() => void save()} />
+                  <Btn kind="primary" size="sm" label={e.saving ? t("wb.saving") : t(e.gone ? "wb.gone.back" : e.err ? "edit.again" : "wb.save")} disabled={e.saving || !unsaved(e)} onClick={() => void save()} />
                   <Btn kind="text" size="sm" label={t("wb.cancel")} disabled={e.saving} onClick={() => (shut(), e.err && void openFile(task, f.path))} />
                 </>
               )}
@@ -962,7 +962,7 @@ function FileView({ task }: { task: Task }) {
         <div class="wb-clashes">
           {clash.list.map((c, i) => clash.picks[i] === undefined && (
             <div class="line-edit" key={`${e.id}:${i}`}>
-              <Both focus={i === first} said={clashSaid(c.now)} now={c.now} yours={c.yours} onTheirs={() => pick(i, "its")} onMine={() => pick(i, "mine")} />
+              <Both focus={i === first} said={clashSaid(c.now)} at={spotOf(clash, i)} now={c.now} yours={c.yours} onTheirs={() => pick(i, "its")} onMine={() => pick(i, "mine")} />
             </div>
           ))}
         </div>

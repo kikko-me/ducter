@@ -98,7 +98,8 @@ export type WbRequest =
   | { op: "read"; path: string }
   // was: the file as the editor opened it; what the task wrote since is kept beside theirs. id: the client's own word for
   // this save, written once under it. base: that file's version, for a computer from before `was`: it refuses with `conflict`.
-  | { op: "write"; path: string; text: string; base: string; was?: string; id?: string }
+  // back: it is gone, and they want it there again with these words; never over one that is there.
+  | { op: "write"; path: string; text: string; base: string; was?: string; id?: string; back?: true }
   // visit: one stay at the page, the client's own word for it. What changed is told against the look before it.
   | { op: "changes"; visit?: string }
   // since: against what they saw before this visit, not against the base; was: that text, from the home to the

@@ -14,9 +14,11 @@ type WbRequest struct {
 	Text string `json:"text,omitempty"`
 	Base string `json:"base,omitempty"`
 	// D1293: write, against the file as it was opened, once under its own word.
-	Was  *string `json:"was,omitempty"`
-	ID   string  `json:"id,omitempty"`
-	Port int     `json:"port,omitempty"`
+	Was *string `json:"was,omitempty"`
+	ID  string  `json:"id,omitempty"`
+	// Back: the file is gone, and goes back in its place with this text.
+	Back bool `json:"back,omitempty"`
+	Port int  `json:"port,omitempty"`
 	// D1285: one stay at the changes (changes, seen); Since: a file's change against the look before that stay.
 	Visit string   `json:"visit,omitempty"`
 	Since string   `json:"since,omitempty"`

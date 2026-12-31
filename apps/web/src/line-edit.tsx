@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { Btn, TextBox } from "./controls.tsx";
 import { clashed, drafts, findAgain, keepEdits, linesIn, newText, onlyThis, rowsAt, typed, typedOn, unsavedEdits, type LineEdit, type SavedEdit } from "./edits-kept.ts";
+import type { Spot } from "./file-edit.ts";
 import { haptic } from "./native.ts";
 import { attention, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
@@ -226,7 +227,20 @@ export const clashSaid = (now: string | null) => t(now === null ? "edit.clash.go
 
 const Code = ({ text }: { text: string }) => <pre class="line-edit-code">{text || " "}</pre>;
 
-export function Both({ said, now, yours, busy, err, onTheirs, onMine, focus }: { said: string; now: string | null; yours: string | null; busy?: boolean; err?: string; onTheirs: () => void; onMine: () => void; focus?: boolean }) {
+/** The same with its line numbers, and the lines beside it, quieter. */
+const Lines = ({ text, from, above, below }: { text: string | null } & Spot) => (
+  <pre class="line-edit-code numbered">
+    {[above && { ...above, near: true }, ...(text === null ? [] : text.split("\n").map((l, i) => ({ n: from + i, text: l, near: false }))), below && { ...below, near: true }].map((l) => l && (
+      <span key={`${l.near}${l.n}`} class={l.near ? "near" : undefined}>
+        <i>{l.n}</i>
+        <span>{l.text || " "}</span>
+      </span>
+    ))}
+  </pre>
+);
+
+/** `at`: it stands alone, not among its file's lines, so it says where it is. */
+export function Both({ said, now, yours, at, busy, err, onTheirs, onMine, focus }: { at?: Spot; said: string; now: string | null; yours: string | null; busy?: boolean; err?: string; onTheirs: () => void; onMine: () => void; focus?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focus) box.current?.querySelector<HTMLElement>(".btn.primary")?.focus({ preventScroll: true });
@@ -234,9 +248,9 @@ export function Both({ said, now, yours, busy, err, onTheirs, onMine, focus }: {
   return (
     <div class="line-edit-both" role="group" aria-label={said} ref={box}>
       <p>{said}</p>
-      {now !== null && <Code text={now} />}
+      {at ? <Lines text={now} {...at} /> : now !== null && <Code text={now} />}
       <p>{t(yours === null ? "edit.yours.none" : "edit.yours")}</p>
-      {yours !== null && <Code text={yours} />}
+      {yours !== null && (at ? <Lines text={yours} from={at.from} /> : <Code text={yours} />)}
       <div class="line-edit-foot">
         <span role="status">{err}</span>
         <div class="line-edit-acts">

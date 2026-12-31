@@ -851,11 +851,12 @@ func (a *App) editFoot(c *ui.Context, say string, wrong bool, buttons func()) {
 
 // editBoth is one place both wrote: its version, theirs, and whose it is to be.
 func (a *App) editBoth(c *ui.Context, said string, now, yours *string, ring, busy bool, err string, its, mine func()) {
-	a.editBothAt(c, said, now, yours, ring, busy, err, editEdge, its, mine)
+	a.editBothAt(c, said, now, yours, ring, busy, err, editEdge, nil, its, mine)
 }
 
-// editBothAt is that, edge in from the left; 0: a card of its own, not among lines.
-func (a *App) editBothAt(c *ui.Context, said string, now, yours *string, ring, busy bool, err string, edge float32, its, mine func()) {
+// editBothAt is that, edge in from the left; 0: a card of its own, not among
+// lines, so it says where it is (at).
+func (a *App) editBothAt(c *ui.Context, said string, now, yours *string, ring, busy bool, err string, edge float32, at *editSpot, its, mine func()) {
 	t := a.T
 	right := t.S3
 	if edge == 0 {
@@ -869,7 +870,11 @@ func (a *App) editBothAt(c *ui.Context, said string, now, yours *string, ring, b
 		uiText(c, keepWords(autospace(s))).FontSize(t.SM).TextColor(t.InkSoft).MinWidth(0)
 	}
 	code := func(key string, s *string) {
-		if s != nil {
+		if at != nil {
+			if l := at.numbered(s, key == "now"); len(l) > 0 {
+				a.numberedLines(c, key, l)
+			}
+		} else if s != nil {
 			a.codeLines(c, key, *s)
 		}
 	}

@@ -487,8 +487,16 @@ Code: `packages/protocol/src/subagent.ts` (the op, its answer, who opens), `pack
   changed other lines of this file, and both are kept.** On the same lines nothing is written: each place is shown as in
   Changes, its version and theirs, with 用它的 / Use its and 用我的 / Use mine; after the last one it is saved, under a new
   id. 接着改 / Keep editing goes back to the text.
+- **Each place says where it is**: its line numbers, and the nearest line above and below with something on it, quieter. The
+  numbers are those of the file as what they have chosen so far makes it.
+- **A line both put in is there once**: lines put in beside a change of the other side that begins or ends with the same ones
+  are one change with it; when only some are the same, they choose. An edit in Changes follows this, too.
+- **The lines are compared by Ducter itself** (`line-diff.ts`), never by asking git: a git that fails says nothing, which reads as
+  "no changes". Saved is said only after the file was read back.
+- **The task deleted or renamed the file while it was open**: that is said, what they typed stays, and **放回原处 / Put it back**
+  makes the file again where it was, with their words, never over one that is there by now.
 - Typed while a save is on its way: that stays in the editor and says 未保存 / Not saved. An answer that never came: the same
-  save sent again is known by its id. Going back to the files, or to another file, keeps what was typed until the app or
+  save sent again is known by its id, and there is something to save even when the text is back at what was opened. Going back to the files, or to another file, keeps what was typed until the app or
   the page is closed.
 - **A note of a write that can't be read** (a whole file's, or an edit's in Changes) counts as "may have been written": the
   file is looked at, theirs is said to be saved when it is there, else both versions are shown. It is never written again.

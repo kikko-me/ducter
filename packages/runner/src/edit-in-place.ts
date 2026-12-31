@@ -5,13 +5,13 @@
 //    that note, whatever broke off in between: a link, this process, the whole computer.
 // 2. Whether the person's edit is in a pull request is asked of git by file, never by line: a line taken out, or one more
 //    among equal ones, can't be found by looking for it.
-import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, closeSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { cleanRel, WB_READ_CAP, WB_WRITE_CAP, type WbAnswer, type WbRequest } from "@ducter/protocol/src/workbench.ts";
+import { lineDiff } from "./line-diff.ts";
 import { gitWithin } from "./long-git.ts";
 import { git } from "./places.ts";
-import { confine, noIndex, notGits, real, rootOf, textOf, versionOf, WbFail, within, type WbCtx } from "./workbench.ts";
+import { confine, notGits, real, rootOf, textOf, versionOf, WbFail, within, type WbCtx } from "./workbench.ts";
 
 export const WRITTEN_DIR = "edits-written";
 /** A note this old is asked for by nobody any more. */
@@ -29,20 +29,11 @@ type Wrote = Extract<WbAnswer, { op: "write" }>;
 
 /** Where the lines from..to of `was` stand in `now`; hit: something on them changed, too. `whole`: their place in `was`
  *  as far as that change goes, when it can't be told line by line. */
-async function placeLines(was: string, now: string, from: number, to: number): Promise<{ from: number; to: number; hit: boolean; whole: [number, number] }> {
-  if (was === now) return { from, to, hit: false, whole: [from, to] };
-  const dir = mkdtempSync(join(tmpdir(), "ducter-edit-"));
-  let out = "";
-  try {
-    const a = join(dir, "a"), b = join(dir, "b");
-    writeFileSync(a, was, { mode: 0o600 }), writeFileSync(b, now, { mode: 0o600 });
-    out = await noIndex(a, b, ["-U0", "--no-ext-diff", "--text", "--diff-algorithm=histogram"]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+function placeLines(was: string, now: string, from: number, to: number): { from: number; to: number; hit: boolean; whole: [number, number] } {
   let by = 0, first: { a: number; b: number; c: number; d: number; by: number } | undefined, last = first;
-  for (const m of out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
-    const a = Number(m[1]), b = Number(m[2] ?? 1), c = Number(m[3]), d = Number(m[4] ?? 1);
+  for (const h of lineDiff(linesOf(was), linesOf(now))) {
+    // As git counts them: from 1, and lines put in are after the one before.
+    const b = h.b - h.a, d = h.d - h.c, a = b ? h.a + 1 : h.a, c = d ? h.c + 1 : h.c;
     // Lines put in between two others belong to neither.
     const before = b ? a + b - 1 < from : a < from, after = b ? a > to : a >= to;
     if (after) break;
@@ -268,21 +259,11 @@ function checked(req: EditReq | LookReq): { was: string[]; typed: string[] } {
 }
 
 /** How many lines two texts differ by. */
-async function apart(a: string, b: string): Promise<number> {
-  if (a === b) return 0;
-  const dir = mkdtempSync(join(tmpdir(), "ducter-edit-"));
-  try {
-    writeFileSync(join(dir, "a"), a, { mode: 0o600 }), writeFileSync(join(dir, "b"), b, { mode: 0o600 });
-    const out = await noIndex(join(dir, "a"), join(dir, "b"), ["-U0", "--no-ext-diff", "--text", "--diff-algorithm=histogram"]);
-    return [...out.matchAll(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)].reduce((n, m) => n + Number(m[1] ?? 1) + Number(m[2] ?? 1), 0);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+const apart = (a: string, b: string): number => lineDiff(linesOf(a), linesOf(b)).reduce((n, h) => n + h.b - h.a + h.d - h.c, 0);
 
 /** Theirs held against the file as it is: where its lines stand, and when the task wrote on them, both versions. */
-async function held(was: string, now: string, from: number, to: number, typed: string[]) {
-  const at = await placeLines(was, now, from, to), l = linesOf(was);
+function held(was: string, now: string, from: number, to: number, typed: string[]) {
+  const at = placeLines(was, now, from, to), l = linesOf(was);
   return {
     at,
     lines: { from: at.from, to: Math.max(at.from - 1, at.to) },
@@ -294,7 +275,7 @@ async function held(was: string, now: string, from: number, to: number, typed: s
 /** Where their lines stand, nothing written. */
 export async function editLook(ctx: WbCtx, req: LookReq): Promise<WbAnswer> {
   const { typed } = checked(req), { abs, rel } = confine(ctx, req.path), f = whole(abs);
-  const h = await held(req.was, f.text, req.from, req.to, typed);
+  const h = held(req.was, f.text, req.from, req.to, typed);
   const said = { op: "edit" as const, path: rel, version: versionOf(f.bytes), text: f.text, ...h.lines };
   return !h.at.hit ? said : h.there === h.yours ? { ...said, saved: true } : { ...said, now: h.there, yours: h.yours };
 }
@@ -327,8 +308,9 @@ async function inTurn<T extends Edited | Wrote>(ctx: WbCtx, path: string, run: (
 
 async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promise<Edited> {
   const { typed } = checked(req), id = typeof req.id === "string" && req.id ? req.id : undefined, undo = req.undo === true;
-  const book = notes(ctx), read = id ? book.read(id, undo, rel) : undefined, noted = read === DAMAGED ? undefined : read, asked = sum(JSON.stringify(req.text));
+  const book = notes(ctx), read = id ? book.read(id, undo, rel) : undefined, asked = sum(JSON.stringify(req.text));
   const at = id ? await headAt(abs) : {};
+  let noted = read === DAMAGED ? undefined : read;
   // An agent that writes the file again and again leaves a moment between two of them.
   for (const until = Date.now() + BUSY_MS; ; await Bun.sleep(5)) {
     if (Date.now() > until) throw new WbFail("busy");
@@ -338,23 +320,24 @@ async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promis
     // Asked about the file as it is now: that is no retry, whatever an old note under this id says.
     const had = f.text === req.was ? undefined : noted;
     const said = (bytes: Buffer, from: number, to: number) => ({ op: "edit" as const, path: rel, version: versionOf(bytes), text: plain(bytes), from, to, saved: true as const });
-    const no = (h: Awaited<ReturnType<typeof held>>) => ({ op: "edit" as const, path: rel, version: versionOf(f.bytes), text: f.text, ...h.lines, now: h.there, yours: h.yours });
+    const no = (h: ReturnType<typeof held>) => ({ op: "edit" as const, path: rel, version: versionOf(f.bytes), text: f.text, ...h.lines, now: h.there, yours: h.yours });
+    // It is there, also when that is the very file they had: what they and the task did may cancel out.
+    if (noted?.asked === asked && is === noted.to) return said(f.bytes, ...noted.lines.now);
     let next: { bytes: Buffer; was: [number, number]; now: [number, number]; base?: Note } | undefined;
     if (had?.asked === asked) {
-      // The same once more: it is there; or it never got there; or something else is there by now.
-      if (is === had.to) return said(f.bytes, ...had.lines.now);
+      // The same once more, and it isn't there: it never got there, or something else is there by now.
       if (had.from.includes(is)) next = { bytes: had.after, was: had.lines.was, now: had.lines.now, base: had };
       else {
         const [was, now] = [plain(had.before), plain(had.after)];
         // Whether it was written before something broke off isn't known, but the file is nearer to written than to not,
         // and nothing changed on those lines.
-        if (!had.done && (await apart(now, f.text)) < (await apart(was, f.text))) {
-          const h = await held(now, f.text, ...had.lines.now, typed);
+        if (!had.done && apart(now, f.text) < apart(was, f.text)) {
+          const h = held(now, f.text, ...had.lines.now, typed);
           if (!h.at.hit) return said(f.bytes, h.lines.from, h.lines.to);
         }
         // Lines that were taken out are looked for where they were: they may be back.
         const kept = had.done && !!typed.length;
-        const h = kept ? await held(now, f.text, ...had.lines.now, typed) : await held(was, f.text, ...had.lines.was, typed);
+        const h = kept ? held(now, f.text, ...had.lines.now, typed) : held(was, f.text, ...had.lines.was, typed);
         // Or they say what was wanted by now, whoever wrote it.
         if ((kept && !h.at.hit) || (h.at.hit && h.there === h.yours)) return said(f.bytes, h.lines.from, h.lines.to);
         return no(h);
@@ -368,15 +351,23 @@ async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promis
       if (it && it !== DAMAGED && it.to === is) next = { bytes: it.before, was: it.lines.now, now: it.lines.was };
     }
     if (!next) {
-      const h = await held(req.was, f.text, req.from, req.to, typed);
+      const h = held(req.was, f.text, req.from, req.to, typed);
       // Its note can't be read, so it may have been written: what is there is looked at and said, never written again.
       if (read === DAMAGED && f.text !== req.was) {
         const n = typed.length, at = req.to < req.from ? h.lines.from - n : h.lines.from;
-        const there = h.there === h.yours || !(await merge(req.was, rewrite(req.was, req.from, req.to, typed), f.text)).some((x) => x.kind !== "its");
+        const there = h.there === h.yours || !merge(req.was, rewrite(req.was, req.from, req.to, typed), f.text).some((x) => x.kind !== "its");
         return there ? said(f.bytes, ...(h.there === h.yours ? ([h.lines.from, h.lines.to] as const) : ([Math.max(1, at), Math.max(1, at) + n - 1] as const))) : no(h);
       }
       // The same words from both.
       if (h.at.hit) return h.there === h.yours ? said(f.bytes, h.lines.from, h.lines.to) : no(h);
+      // Beside them, and both put in the same lines: it is there, or they choose.
+      const parts = merge(req.was, rewrite(req.was, req.from, req.to, typed), f.text), theirs = parts.filter((p) => p.kind !== "its");
+      if (parts.some((p) => p.joined)) {
+        if (!theirs.length) return said(f.bytes, ...stands(linesOf(bare(f.text)), typed, [h.lines.from, h.lines.to]));
+        const from = Math.min(...theirs.map((p) => p.from)), to = Math.max(...theirs.map((p) => p.to)), l = linesOf(bare(f.text));
+        const yours = linesOf(bare(put(f.text, theirs))).slice(from - 1, l.length > to ? to - l.length : undefined);
+        return no({ ...h, lines: { from, to }, there: some(l.slice(from - 1, to)), yours: some(yours) });
+      }
       next = { bytes: made(f.bytes, h.lines.from, h.lines.to, typed), was: [h.lines.from, h.lines.to], now: [h.lines.from, h.lines.from + typed.length - 1] };
     }
     if (next.bytes.length > WB_WRITE_CAP) throw new WbFail("too_big");
@@ -392,71 +383,123 @@ async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promis
     // The task wrote while this was made: made again, from what is there.
     if (!ok) continue;
     if (id) book.done(id, undo, to);
-    return said(next.bytes, ...next.now);
+    if (readFileSync(abs).equals(next.bytes)) return said(next.bytes, ...next.now);
+    // Written over the moment it was there: what is there now is looked at.
+    noted = { path: rel, asked, from: [], to, lines: { was: next.was, now: next.now }, before: f.bytes, after: next.bytes, done: true };
   }
+}
+/** Where these lines are in the file, nearest to where they should be. */
+function stands(l: string[], typed: string[], at: [number, number]): [number, number] {
+  let best = 0;
+  for (let i = 1; typed.length && i + typed.length - 1 <= l.length; i++) if (alike(l.slice(i - 1, i - 1 + typed.length), typed) && (!best || Math.abs(i - at[0]) < Math.abs(best - at[0]))) best = i;
+  return best ? [best, best + typed.length - 1] : at;
 }
 const marked = (bytes: Buffer, text: string) => Buffer.concat([bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(0, 3) : Buffer.alloc(0), Buffer.from(text)]);
 const made = (bytes: Buffer, from: number, to: number, typed: string[]): Buffer => marked(bytes, rewrite(plain(bytes), from, to, typed));
 
 // ---------- a whole file ----------
 
-/** One place where the file they started from isn't what it is now, or isn't what they made of it. from..to: in the file now. */
+/** One place where the file they started from isn't what it is now, or isn't what they made of it: its lines a up to b,
+ *  from 0. from..to: in the file now. */
 interface Part {
   kind: "mine" | "its" | "clash";
+  a: number;
+  b: number;
   from: number;
   to: number;
   now: string[];
   yours: string[];
+  /** The two stood beside each other, and wrote the same lines there. */
+  joined?: true;
 }
-/** What changed between two texts: lines a up to b of the one are c up to d of the other, from 0. A last line without its end is a line. */
-async function hunks(was: string, now: string): Promise<{ a: number; b: number; d: number }[]> {
-  if (was === now) return [];
-  const dir = mkdtempSync(join(tmpdir(), "ducter-edit-"));
-  try {
-    writeFileSync(join(dir, "a"), `${was}\n`, { mode: 0o600 }), writeFileSync(join(dir, "b"), `${now}\n`, { mode: 0o600 });
-    const out = await noIndex(join(dir, "a"), join(dir, "b"), ["-U0", "--no-ext-diff", "--text", "--diff-algorithm=histogram"]);
-    return [...out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)].map((m) => {
-      const n = Number(m[2] ?? 1), a = Number(m[1]) - (n ? 1 : 0);
-      return { a, b: a + n, d: Number(m[3] ?? 1) - n };
-    });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
+const alike = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((l, i) => l === b[i]);
+/** `less` begins or ends `more`. */
+const ends = (more: readonly string[], less: readonly string[]) => alike(more.slice(0, less.length), less) || (less.length <= more.length && alike(more.slice(more.length - less.length), less));
+
 /** Three ways: what they started from, what they made of it, and the file now. The same from both is one change; on the
- *  same lines, or put in at the same spot, it is a clash. Lines that only stand beside each other are not. */
-async function merge(was: string, mine: string, now: string): Promise<Part[]> {
-  const [w, m, n] = [bare(was), bare(mine), bare(now)], [ml, nl] = [linesOf(m), linesOf(n)];
-  const [my, its] = await Promise.all([hunks(w, m), hunks(w, n)]);
-  const all = [...my.map((h) => ({ ...h, my: true })), ...its.map((h) => ({ ...h, my: false }))].sort((x, y) => x.a - y.a || x.b - y.b);
+ *  same lines, or put in at the same spot, it is a clash. Lines that only stand beside each other are not, unless both
+ *  put in the same ones: an import added by both is there once. */
+function merge(was: string, mine: string, now: string): Part[] {
+  const [wl, ml, nl] = [was, mine, now].map((t) => linesOf(bare(t))) as [string[], string[], string[]];
+  const all = [...lineDiff(wl, ml).map((h) => ({ ...h, my: true })), ...lineDiff(wl, nl).map((h) => ({ ...h, my: false }))].sort((x, y) => x.a - y.a || x.b - y.b);
   const out: Part[] = [];
   let dm = 0, dn = 0;
   for (let i = 0; i < all.length; ) {
     const a = all[i]!.a;
     let b = all[i]!.b, em = 0, en = 0, both = 0;
     do {
-      const h = all[i++]!;
+      const h = all[i++]!, by = h.d - h.c - (h.b - h.a);
       b = Math.max(b, h.b);
-      if (h.my) (em += h.d), (both |= 1);
-      else (en += h.d), (both |= 2);
+      if (h.my) (em += by), (both |= 1);
+      else (en += by), (both |= 2);
     } while (i < all.length && (all[i]!.a < b || (all[i]!.a === a && all[i]!.b === a && b === a)));
     const yours = ml.slice(a + dm, b + dm + em), there = nl.slice(a + dn, b + dn + en);
-    const same = yours.length === there.length && yours.every((l, j) => l === there[j]);
-    out.push({ kind: both === 2 || same ? "its" : both === 1 ? "mine" : "clash", from: a + dn + 1, to: b + dn + en, now: there, yours });
+    // Put in at the same spot, the one within the other: the longer has both.
+    const whole = both !== 3 || a !== b ? undefined : ends(there, yours) ? "its" : ends(yours, there) ? "mine" : undefined;
+    const kind = both === 2 || alike(yours, there) ? "its" : both === 1 ? "mine" : (whole ?? "clash");
+    add(out, { kind, a, b, from: a + dn + 1, to: b + dn + en, now: there, yours, ...(both === 3 && a === b && yours.some((l) => there.includes(l)) ? { joined: true as const } : {}) });
     (dm += em), (dn += en);
   }
   return out;
 }
+/** The next part, made one with the last when both put in the same lines there. */
+function add(out: Part[], q: Part) {
+  const p = out.at(-1);
+  // Two changes of one side never touch, so these are of two.
+  if (!p || p.b !== q.a || (p.kind === q.kind && p.kind !== "clash")) return void out.push(q);
+  const own = (x: Part) => (x.kind === "its" ? x.now : x.kind === "mine" ? x.yours : [...x.now, ...x.yours]);
+  const [x, y] = [own(p), own(q)], line = (k: Part, l: string[]) => k.kind !== "clash" && l.length === k.b - k.a;
+  // Line for line on both sides: each wrote over a line of its own.
+  if ((line(p, x) && line(q, y)) || !x.some((l) => y.includes(l))) return void out.push(q);
+  const added = (k: Part) => k.a === k.b && k.kind !== "clash";
+  const kind = added(p) && q.kind !== "clash" && ends(y, x) ? q.kind : added(q) && p.kind !== "clash" && ends(x, y) ? p.kind : "clash";
+  out[out.length - 1] = { kind, a: p.a, b: q.b, from: p.from, to: q.to, now: [...p.now, ...q.now], yours: [...p.yours, ...q.yours], joined: true };
+}
+/** The file now with these of theirs in it. */
+const put = (text: string, parts: readonly Part[]) => rewriteAll(text, parts.map((p) => ({ from: p.from, to: p.to, typed: p.yours })));
 
 /** The whole file as they have it in the editor, written once per id: what the task wrote since they opened it stays. */
 export async function writeWhole(ctx: WbCtx, req: WriteReq): Promise<WbAnswer> {
   if (typeof req.text !== "string") throw new WbFail("failed");
   if (Math.max(Buffer.byteLength(req.text), Buffer.byteLength(req.was)) > WB_WRITE_CAP) throw new WbFail("too_big");
+  if (req.back === true) putBack(ctx, req);
   return inTurn(ctx, req.path, (abs, rel) => writeAll(ctx, req, abs, rel));
+}
+/** The task took the file away, and they want it there with these words: made in one step, never over one that is there. */
+function putBack(ctx: WbCtx, req: WriteReq) {
+  const root = rootOf(ctx), rel = cleanRel(req.path);
+  if (!rel) throw new WbFail("outside");
+  let up = dirname(rel);
+  while (up !== "." && !real(join(root, up))) up = dirname(up);
+  // The nearest folder that is still there says whether it is in the copy; those under it are made again.
+  const { abs } = confine(ctx, join(up, "x"), { mayBeMissing: true });
+  const to = join(real(dirname(abs))!, relative(up, rel));
+  notGits(root, to);
+  mkdirSync(dirname(to), { recursive: true });
+  const tmp = beside(to), after = Buffer.from(put(req.was, merge(req.was, req.text, req.was))), id = typeof req.id === "string" ? req.id : "";
+  const book = notes(ctx), had = id ? book.read(id, false, rel) : undefined;
+  try {
+    writeDown(tmp, after, 0o666 & ~process.umask());
+    if (id) book.write(id, false, { path: rel, asked: sum(bare(req.text)), from: [], to: sum(after), lines: { was: [1, 0], now: [1, 0] }, before: Buffer.from(req.was), after, sent: req.text, on: req.was });
+    try {
+      linkSync(tmp, to);
+    } catch (e) {
+      if ((e as { code?: string }).code === "EEXIST") throw e;
+      writeDown(to, after, 0o666 & ~process.umask()); // a disk that has no links
+    }
+    settle(dirname(to));
+    if (id) book.done(id, false, sum(after));
+  } catch (e) {
+    if (id && had !== DAMAGED) book.back(id, false, had);
+    // There again by now: then it is a save like any other.
+    if ((e as { code?: string }).code !== "EEXIST") throw e;
+  } finally {
+    rmSync(tmp, { force: true });
+  }
 }
 async function writeAll(ctx: WbCtx, req: WriteReq, abs: string, rel: string): Promise<Wrote> {
   const id = typeof req.id === "string" && req.id ? req.id : undefined, book = notes(ctx), read = id ? book.read(id, false, rel) : undefined;
-  const noted = read === DAMAGED || (read && (read.sent === undefined || read.on === undefined)) ? undefined : (read as (Note & { sent: string; on: string }) | undefined);
+  let noted = read === DAMAGED || (read && (read.sent === undefined || read.on === undefined)) ? undefined : (read as (Note & { sent: string; on: string }) | undefined);
   const asked = sum(bare(req.text)), at = id ? await headAt(abs) : {};
   for (const until = Date.now() + BUSY_MS; ; await Bun.sleep(5)) {
     if (Date.now() > until) throw new WbFail("busy");
@@ -464,18 +507,20 @@ async function writeAll(ctx: WbCtx, req: WriteReq, abs: string, rel: string): Pr
     if (!known(sum(readFileSync(abs))) && (await moving(abs, req.was))) continue;
     const f = whole(abs), is = sum(f.bytes);
     const said = (bytes: Buffer): Wrote => ({ op: "write", path: rel, version: versionOf(bytes), text: plain(bytes), saved: true });
+    // It is there, also when that is the very file they had: what they and the task did may cancel out.
+    if (noted?.asked === asked && is === noted.to) return said(f.bytes);
     // on: what they started from. once: theirs was written, or may have been, so it isn't written again.
     let on = req.was, once = false, had = noted;
-    if (bare(f.text) === bare(req.was)) had = undefined;
+    // The file they started from: nothing of theirs is in it. It was, when the note says so: then the task took it out since.
+    if (bare(f.text) === bare(req.was) && !(noted?.done && noted.asked === asked)) had = undefined;
     else if (read && !noted) once = true;
     else if (had) {
-      if (had.asked === asked && is === had.to) return said(f.bytes);
-      const wrote = had.done || is === had.to || (!had.from.includes(is) && (await apart(plain(had.after), f.text)) < (await apart(plain(had.before), f.text)));
+      const wrote = had.done || is === had.to || (!had.from.includes(is) && apart(plain(had.after), f.text) < apart(plain(had.before), f.text));
       if (had.asked === asked) (on = had.on), (once = wrote);
       // They typed on after a save whose answer never came: from there, when it was written.
       else on = wrote ? had.sent : had.on;
     }
-    const parts = (await merge(on, req.text, f.text)).filter((p) => p.kind !== "its");
+    const parts = merge(on, req.text, f.text).filter((p) => p.kind !== "its");
     if (!parts.length) return said(f.bytes);
     if (once || parts.some((p) => p.kind === "clash")) {
       const mine = once ? [] : parts.filter((p) => p.kind === "mine");
@@ -484,9 +529,9 @@ async function writeAll(ctx: WbCtx, req: WriteReq, abs: string, rel: string): Pr
         if (mine.includes(p)) return (by += p.yours.length - p.now.length), [];
         return [{ from: p.from + by, to: p.to + by, now: some(p.now), yours: some(p.yours) }];
       });
-      return { op: "write", path: rel, version: versionOf(f.bytes), text: f.text, merged: bare(rewriteAll(f.text, mine.map((p) => ({ from: p.from, to: p.to, typed: p.yours })))), clashes };
+      return { op: "write", path: rel, version: versionOf(f.bytes), text: f.text, merged: bare(put(f.text, mine)), clashes };
     }
-    const next = marked(f.bytes, rewriteAll(f.text, parts.map((p) => ({ from: p.from, to: p.to, typed: p.yours })))), to = sum(next);
+    const next = marked(f.bytes, put(f.text, parts)), to = sum(next);
     if (next.length > WB_WRITE_CAP) throw new WbFail("too_big");
     if (id) book.write(id, false, { path: rel, asked, from: [...new Set([...(had?.asked === asked ? had.from : []), is])], to, lines: { was: [1, 0], now: [1, 0] }, before: f.bytes, after: next, sent: req.text, on, ...at });
     let ok = false;
@@ -497,7 +542,9 @@ async function writeAll(ctx: WbCtx, req: WriteReq, abs: string, rel: string): Pr
     }
     if (!ok) continue; // the task wrote while this was made
     if (id) book.done(id, false, to);
-    return said(next);
+    if (readFileSync(abs).equals(next)) return said(next);
+    // Written over the moment it was there: what is there now is looked at, and it isn't written again.
+    noted = { path: rel, asked, from: [], to, lines: { was: [1, 0], now: [1, 0] }, before: f.bytes, after: next, sent: req.text, on, done: true };
   }
 }
 
@@ -572,24 +619,36 @@ async function inPr(repoOf: (dir: string) => ReturnType<typeof repoAt>, root: st
   const { top, head } = r, pr = r.prs[0]!;
   if (!within(top, abs)) return undefined;
   let rel = relative(top, abs).split(sep).join("/");
-  const sent = (await git(top, ["merge-base", "--is-ancestor", head, pr])).ok;
+  // A git that fails has something to say; one that answers "no" has not. A failure is never taken for an answer.
+  const yes = (r: Awaited<ReturnType<typeof git>>) => {
+    if (!r.ok && r.err) throw new Error(r.err);
+    return r.ok;
+  };
+  const sent = yes(await git(top, ["merge-base", "--is-ancestor", head, pr]));
   for (let hop = 0; hop < HOPS; hop++) {
     const now = join(top, rel);
     if (isFile(now)) {
       if (!(sent && (await same(top, now, rel, head))) && !(await same(top, now, rel, pr))) return "out";
       // The copy and the pull request agree. On theirs only when it is as they left it, or a commit
       // that came into this copy since has the file: else theirs was put aside. What others pushed never had it.
-      if (hop || !since || !left || left(readFileSync(now))) return "in";
+      if (hop || !left || left(readFileSync(now))) return "in";
+      if (!since) return undefined;
       const by = await git(top, ["--literal-pathspecs", "log", "-1", "--format=%H", `${since}..${head}`, "--", rel]);
       return !by.ok ? undefined : by.out ? "in" : "aside";
     }
     // They took it away themselves: in when it isn't there either.
-    if (!hop && left?.(undefined)) return (await git(top, ["cat-file", "-e", `${pr}:${rel}`])).ok ? "out" : "in";
+    if (!hop && left?.(undefined)) {
+      const there = await git(top, ["--literal-pathspecs", "ls-tree", "--full-tree", "--name-only", pr, "--", rel]);
+      return !there.ok ? undefined : there.out ? "out" : "in";
+    }
     // It isn't there any more: where a commit since says it went, or it isn't in. A commit not known to be since says nothing.
     if (!since) return "out";
     const by = await git(top, ["--literal-pathspecs", "log", "-1", "--format=%H", "--diff-filter=D", `${since}..${head}`, "--", rel]);
-    if (!by.ok || !by.out) return "out";
-    const to = (await git(top, ["show", "-M", "--name-status", "--diff-filter=R", "-z", "--format=", by.out])).out.split("\0");
+    if (!by.ok) return undefined;
+    if (!by.out) return "out";
+    const names = await git(top, ["show", "-M", "--name-status", "--diff-filter=R", "-z", "--format=", by.out]);
+    if (!names.ok) return undefined;
+    const to = names.out.split("\0");
     const i = to.findIndex((x, j) => /^R\d+$/.test(x.trim()) && to[j + 1] === rel);
     if (i < 0) return "out";
     rel = to[i + 2]!;
@@ -607,8 +666,9 @@ const isFile = (p: string) => {
 /** The file in the copy and in that commit are the same to git, line ends and filters as this repository has them. */
 async function same(top: string, abs: string, rel: string, commit: string): Promise<boolean> {
   const [now, then] = await Promise.all([git(top, ["hash-object", `--path=${rel}`, "--", abs]), git(top, ["rev-parse", "-q", "--verify", "--end-of-options", `${commit}:${rel}`])]);
+  if (!now.ok || (!then.ok && then.err)) throw new Error(now.err || then.err);
   if (!then.ok) return false;
-  if (now.ok && now.out === then.out) return true;
+  if (now.out === then.out) return true;
   // Kept with CRLF in the repository although it is set to turn them: only a comparison that knows the index sees that.
   if (!readFileSync(abs).includes(13)) return false;
   const known = await git(top, ["--literal-pathspecs", "ls-files", "-v", "--", rel]);

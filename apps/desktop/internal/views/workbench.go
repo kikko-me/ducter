@@ -48,11 +48,15 @@ type benchFile struct {
 	sentAt        time.Time
 	turn          int
 	wrong         string
-	clash         *protocol.WbAnswer
-	picks         []string // mine, its; "": not chosen yet
-	looked        bool
-	lookedAt      uint64
-	differs       bool
+	// lost: an answer never came, so what is in the file isn't known,
+	// whatever stands in the editor by now. gone: the task deleted the
+	// file, or gave it another name.
+	lost, gone bool
+	clash      *protocol.WbAnswer
+	picks      []string // mine, its; "": not chosen yet
+	looked     bool
+	lookedAt   uint64
+	differs    bool
 }
 
 type benchTask struct {

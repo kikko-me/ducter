@@ -25,7 +25,7 @@ func (f *benchFile) unsaved() bool {
 	if v := f.st.Buffer.Version(); !f.looked || f.lookedAt != v {
 		f.looked, f.lookedAt, f.differs = true, v, f.st.Buffer.String() != bareLines(f.was)
 	}
-	return f.differs
+	return f.differs || f.lost
 }
 
 // from is the file they type on from here.
@@ -58,16 +58,16 @@ func (a *App) benchSave(id string, f *benchFile) {
 	}
 	f.saving, f.sentAt = true, a.Now()
 	f.turn++
-	turn, sent, was := f.turn, f.st.Buffer.String(), f.was
+	turn, sent, was, back := f.turn, f.st.Buffer.String(), f.was, f.gone
 	write := func(base string) {
-		a.wbAskHome(id, protocol.WbRequest{Op: "write", Path: f.path, Text: sent, Base: base, Was: &was, ID: f.id}, func(ans *protocol.WbAnswer, code, _ string) {
+		a.wbAskHome(id, protocol.WbRequest{Op: "write", Path: f.path, Text: sent, Base: base, Was: &was, ID: f.id, Back: back}, func(ans *protocol.WbAnswer, code, _ string) {
 			if f.turn == turn { // else it was given up on, and sent again
 				f.saving = false
 				a.fileSaved(id, f, sent, ans, code)
 			}
 		})
 	}
-	if !strings.HasPrefix(f.base, wbHereVersion) {
+	if back || !strings.HasPrefix(f.base, wbHereVersion) {
 		write(f.base)
 		return
 	}
@@ -76,7 +76,8 @@ func (a *App) benchSave(id string, f *benchFile) {
 		switch {
 		case f.turn != turn:
 		case ans == nil:
-			f.saving, f.wrong = false, a.editWrong(code)
+			f.saving = false
+			a.fileRefused(f, code)
 		case ans.Text != nil && wbHereOf([]byte(*ans.Text)) == f.base:
 			write(ans.Version)
 		default:
@@ -87,9 +88,12 @@ func (a *App) benchSave(id string, f *benchFile) {
 
 func (a *App) fileSaved(id string, f *benchFile, sent string, ans *protocol.WbAnswer, code string) {
 	if ans == nil {
-		f.wrong = a.editWrong(code)
+		// Of these alone it isn't known whether it was written.
+		f.lost = f.lost || code == "failed" || code == "offline" || code == ""
+		a.fileRefused(f, code)
 		return
 	}
+	f.lost, f.gone = false, false
 	now := f.st.Buffer.String()
 	if len(ans.Clashes) > 0 {
 		// Typed on meanwhile: that is what they would choose for, so they are asked with the next save.
@@ -130,23 +134,20 @@ func (a *App) fileSaved(id string, f *benchFile, sent string, ans *protocol.WbAn
 	a.benchLoad(a.S.Task(id))
 }
 
+func (a *App) fileRefused(f *benchFile, code string) {
+	f.wrong = a.editWrong(code)
+	if code == "missing" {
+		f.gone, f.wrong = true, a.L.T("wb.gone")
+	}
+}
+
 // pickClash is one place decided; after the last one what they chose is saved.
 func (a *App) pickClash(id string, f *benchFile, i int, who string) {
 	f.picks[i] = who
 	if slices.Contains(f.picks, "") {
 		return
 	}
-	k := f.clash
-	l := strings.Split(k.Merged, "\n")
-	for i := len(k.Clashes) - 1; i >= 0; i-- {
-		if c := k.Clashes[i]; f.picks[i] == "mine" {
-			var yours []string
-			if c.Yours != nil {
-				yours = strings.Split(*c.Yours, "\n")
-			}
-			l = slices.Replace(l, c.From-1, c.To, yours...)
-		}
-	}
+	k, l := f.clash, f.chosen()
 	f.clash, f.picks = nil, nil
 	// Not a step of undo: the file from before it lacks what the task wrote.
 	f.st.Buffer.Reset(strings.Join(l, "\n"))
@@ -163,6 +164,90 @@ func (a *App) pickClash(id string, f *benchFile, i int, who string) {
 	delete(a.benchOf(id).typed, f.path)
 }
 
+// chosen is the file as their choices so far make it; a place not chosen yet has the task's lines.
+func (f *benchFile) chosen() []string {
+	l := strings.Split(f.clash.Merged, "\n")
+	for i := len(f.clash.Clashes) - 1; i >= 0; i-- {
+		if c := f.clash.Clashes[i]; f.picks[i] == "mine" {
+			l = slices.Replace(l, c.From-1, c.To, clashText(c.Yours)...)
+		}
+	}
+	return l
+}
+
+func clashText(s *string) []string {
+	if s == nil {
+		return nil
+	}
+	return strings.Split(*s, "\n")
+}
+
+// codeLine is a line with its number; near: it only stands beside the ones meant.
+type codeLine struct {
+	n    int
+	text string
+	near bool
+}
+
+// editSpot is where a box that stands alone is in its file: its first line's
+// number, and the nearest line above and below with something on it.
+type editSpot struct {
+	from         int
+	above, below *codeLine
+}
+
+// spot is where clash i stands, in the file as their choices so far make it.
+func (f *benchFile) spot(i int) *editSpot {
+	l, x := f.chosen(), f.clash.Clashes[i]
+	from := x.From
+	for j, c := range f.clash.Clashes[:i] {
+		if f.picks[j] == "mine" {
+			from += len(clashText(c.Yours)) - (c.To - c.From + 1)
+		}
+	}
+	near := func(n, by int) *codeLine {
+		for ; n >= 1 && n <= len(l); n += by {
+			if strings.TrimSpace(l[n-1]) != "" {
+				return &codeLine{n, l[n-1], true}
+			}
+		}
+		return nil
+	}
+	return &editSpot{from, near(from-1, -1), near(from+x.To-x.From+1, 1)}
+}
+
+// numbered are s's lines from there on, between the lines beside them.
+func (s *editSpot) numbered(text *string, beside bool) []codeLine {
+	var out []codeLine
+	if beside && s.above != nil {
+		out = append(out, *s.above)
+	}
+	for i, l := range clashText(text) {
+		out = append(out, codeLine{n: s.from + i, text: l})
+	}
+	if beside && s.below != nil {
+		out = append(out, *s.below)
+	}
+	return out
+}
+
+// numberedLines is codeLines with their numbers.
+func (a *App) numberedLines(c *ui.Context, key string, lines []codeLine) {
+	t := a.T
+	ui.Column(c.Key("code:"+key)).Padding(t.S1+2, t.S3, t.S1+2, 0).Radius(t.RadiusSM).Background(t.SurfaceSunken).FillWidth().MinWidth(0).Children(func() {
+		for _, l := range lines {
+			ink := t.Ink
+			if l.near {
+				ink = t.InkMuted
+			}
+			ui.Row(c.Key(fmt.Sprintf("%v%d", l.near, l.n))).Gap(t.S2 + 2).MinWidth(0).Children(func() {
+				uiText(c, fmt.Sprint(l.n)).Font(t.Mono).FontSize(t.MonoSM).LineHeight(a.leading(1.55)).TextColor(t.InkMuted).Width(36).Shrink(0).TextAlign(ui.End)
+				uiText(c, l.text).Font(t.Mono).FontSize(t.MonoSM).LineHeight(a.leading(1.55)).TextColor(ink).FontFeatures("liga=0", "calt=0").Grow(1).Basis(0).MinWidth(0).Selectable()
+			})
+		}
+	})
+}
+
 // typedHead is the file's name, whether it is saved, and what saves it.
 func (a *App) typedHead(c *ui.Context, task *store.Task, f *benchFile) {
 	t := a.T
@@ -171,7 +256,7 @@ func (a *App) typedHead(c *ui.Context, task *store.Task, f *benchFile) {
 			c.After(left)
 		} else {
 			f.turn++
-			f.saving, f.wrong = false, a.L.T("edit.err.quiet")
+			f.saving, f.lost, f.wrong = false, true, a.L.T("edit.err.quiet")
 		}
 	}
 	ui.Row(c.Key("fhead")).Gap(t.S2).AlignItems(ui.Center).Children(func() {
@@ -192,6 +277,8 @@ func (a *App) typedHead(c *ui.Context, task *store.Task, f *benchFile) {
 		label := "wb.save"
 		if f.saving {
 			label = "wb.saving"
+		} else if f.gone {
+			label = "wb.gone.back"
 		} else if f.wrong != "" {
 			label = "edit.again"
 		}
@@ -214,7 +301,7 @@ func (a *App) fileClashes(c *ui.Context, task *store.Task, f *benchFile) {
 			continue
 		}
 		ui.Column(c.Key(fmt.Sprintf("clash:%s:%d", f.id, i))).MinWidth(0).Children(func() {
-			a.editBothAt(c, a.clashSaid(x.Now), x.Now, x.Yours, true, false, "", 0, func() { a.pickClash(task.ID, f, i, "its") }, func() { a.pickClash(task.ID, f, i, "mine") })
+			a.editBothAt(c, a.clashSaid(x.Now), x.Now, x.Yours, true, false, "", 0, f.spot(i), func() { a.pickClash(task.ID, f, i, "its") }, func() { a.pickClash(task.ID, f, i, "mine") })
 		})
 		if f.clash != k {
 			return

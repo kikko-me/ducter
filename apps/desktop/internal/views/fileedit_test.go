@@ -11,6 +11,7 @@ import (
 	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
+	"github.com/wey-gu/ducter/apps/desktop/internal/theme"
 )
 
 const roast = "export const roast = {\n  light: 9,\n  medium: 11,\n  dark: 13,\n};\n"
@@ -141,10 +142,25 @@ func TestFileBothWrote(t *testing.T) {
 		app.benchSave("t_tea", f)
 		step()
 		benchShot(t, tt, "mac-"+string(lang)+"-file-both")
+		light := app.T
+		app.T = theme.PebbleDark()
+		tt.SetDark(true)
+		tt.Frame()
+		benchShot(t, tt, "mac-"+string(lang)+"-file-both-dark")
+		app.T = light
+		tt.SetDark(false)
+		tt.Frame()
 		for _, w := range []string{app.L.T("edit.clash"), app.L.T("edit.clash.gone"), "light: 8.5,", "light: 10,", "dark: 14,"} {
 			if !strings.Contains(texts(tt), w) {
 				t.Fatalf("%s: no %q: %q", lang, w, texts(tt))
 			}
+		}
+		// Where each stands: its number, and the line above and below.
+		if s := f.spot(0); s.from != 3 || s.above.n != 2 || !strings.Contains(s.below.text, "medium: 12") {
+			t.Fatalf("%+v", s)
+		}
+		if s := f.spot(1); s.from != 5 || s.above.n != 4 || s.below.n != 5 || s.below.text != "};" {
+			t.Fatalf("%+v", s)
 		}
 		if err := tt.Click(app.L.T("edit.use.its")); err != nil {
 			t.Fatal(err)
@@ -174,6 +190,57 @@ func TestAnEmptiedFileIsWritten(t *testing.T) {
 	for _, w := range []string{`"text":""`, `"was":"x"`, `"id":"e1"`} {
 		if !strings.Contains(string(b), w) {
 			t.Errorf("%s: no %s", b, w)
+		}
+	}
+}
+
+// Back at the file they opened after a save whose answer never came: what is
+// in the file isn't known, so it can still be saved.
+func TestFileBackAfterLostAnswer(t *testing.T) {
+	n := 0
+	app, _, f, step := openRoast(t, i18n.EN, func(r protocol.WbRequest) (protocol.WbAnswer, string) {
+		if n++; n == 1 {
+			return protocol.WbAnswer{}, "failed"
+		}
+		return protocol.WbAnswer{Op: "write", Path: r.Path, Saved: true, Text: &r.Text, Version: "v3"}, ""
+	})
+	put(f, "9", "8")
+	app.benchSave("t_tea", f)
+	step()
+	put(f, "8", "9")
+	if f.st.Buffer.String() != roast || !f.unsaved() {
+		t.Fatal("nothing to save")
+	}
+	app.benchSave("t_tea", f)
+	step()
+	if n != 2 || f.unsaved() {
+		t.Fatal(n, f.unsaved())
+	}
+}
+
+// The task deleted or renamed the file: said, and it goes back with their words.
+func TestFileGone(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		var got []protocol.WbRequest
+		app, tt, f, step := openRoast(t, lang, func(r protocol.WbRequest) (protocol.WbAnswer, string) {
+			if got = append(got, r); !r.Back {
+				return protocol.WbAnswer{}, "missing"
+			}
+			return protocol.WbAnswer{Op: "write", Path: r.Path, Saved: true, Text: &r.Text, Version: "v3"}, ""
+		})
+		put(f, "9", "8")
+		app.benchSave("t_tea", f)
+		step()
+		benchShot(t, tt, "mac-"+string(lang)+"-file-gone")
+		if !f.unsaved() || f.lost {
+			t.Fatal("not kept")
+		}
+		if err := tt.Click(app.L.T("wb.gone.back")); err != nil {
+			t.Fatal(err)
+		}
+		step()
+		if len(got) != 2 || got[1].ID != got[0].ID || f.unsaved() || f.gone {
+			t.Fatalf("%+v", got)
 		}
 	}
 }
