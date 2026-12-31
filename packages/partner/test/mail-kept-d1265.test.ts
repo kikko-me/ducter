@@ -19,31 +19,31 @@ const MIN = 60_000;
 /** What Mem does with one write: takes it, says it can't, or leaves it unclear (three ways). */
 type Fate = "ok" | "busy" | "lost" | "late" | "pending";
 
-/** Mem's side: what really arrived, in order. It outlives any Ducter. */
+/** Mem's side: what really arrived, in order; it knows a letter by the id it went with. It outlives any Ducter. */
 function mem(fates: Fate[] = []) {
   const arrived: { to: string; text: string }[] = [];
-  const ops: { operation: string; state: "sent" | "pending"; to: string; body: string; inReplyTo?: string }[] = [];
+  const ops: { operation: string; request?: string; state: "sent" | "pending"; to: string; body: string; inReplyTo?: string }[] = [];
   const ctl = { down: false, blind: false, full: new Set<string>(), whole: true, mail: [] as BridgeMessage[], writes: 0 };
   const no = { ok: false as const, reason: "unavailable" as const, message: "500" };
-  const write = (to: string, body: string, inReplyTo?: string) => {
+  const write = (to: string, body: string, inReplyTo?: string, request?: string) => {
     ctl.writes++;
     const fate = ctl.down || ctl.full.has(to) ? "busy" : (fates.shift() ?? "ok");
     if (fate === "busy") return { ok: false as const, reason: "busy" as const, message: "503" };
     if (fate === "lost") return no;
-    const op = { operation: `op-${ops.length + 1}`, state: fate === "pending" ? ("pending" as const) : ("sent" as const), to, body, ...(inReplyTo ? { inReplyTo } : {}) };
+    const op = { operation: `op-${ops.length + 1}`, state: fate === "pending" ? ("pending" as const) : ("sent" as const), to, body, ...(request ? { request } : {}), ...(inReplyTo ? { inReplyTo } : {}) };
     ops.push(op);
     if (fate !== "pending") arrived.push({ to, text: body });
     return fate === "ok" ? { ok: true as const, messageId: `m-${op.operation}`, operation: op.operation } : no;
   };
   const bridge: BridgeClient = {
     check: async (known) => (ctl.down ? no : { ok: true, messages: ctl.mail.filter((m) => !known.has(m.messageId)) }),
-    reply: async (id, text) => write(id, text, id),
+    reply: async (id, text, _s, _r, request) => write(id, text, id, request),
     contacts: async () => ({ ok: true, contacts: [{ contact: "ct-codex", label: "codex-mem", agent: "codex-mem", mine: true }], more: false }),
-    send: async (contact, text) => write(contact, text),
+    send: async (contact, text, _s, request) => write(contact, text, undefined, request),
     outbox: async () => (ctl.down || ctl.blind ? no : { ok: true, complete: ctl.whole, ops: ops.map(({ operation, state, inReplyTo }) => ({ operation, state, ...(inReplyTo ? { inReplyTo } : {}) })) }),
-    inspect: async (operation) => ((o) => (ctl.down || !o ? no : { ok: true, op: { ...o, messageId: `m-${o.operation}` } }))(ops.find((x) => x.operation === operation)),
+    inspect: async (operation) => ((o) => (ctl.down || !o ? no : { ok: true, op: { ...o, messageId: `m-${o.operation}` } }))(ops.find((x) => x.operation === operation || x.request === operation)),
     resume: async (operation) => {
-      const o = ops.find((x) => x.operation === operation);
+      const o = ops.find((x) => x.operation === operation || x.request === operation);
       if (ctl.down || !o) return no;
       if (o.state === "pending") (o.state = "sent"), arrived.push({ to: o.to, text: o.body });
       return { ok: true, messageId: `m-${operation}` };
@@ -87,7 +87,7 @@ describe("D1265: kept, and sent when Mem answers again", () => {
     expect(h.said()).toEqual(["你让我发的消息写好了，还没送出去：在等 Nowledge Mem 那边恢复。一恢复我就发给 codex。"]);
     for (let i = 0; i < 20; i++) (h.clock.t += 10 * MIN), await h.partner.checkBridge(); // over three hours of it
     expect(h.state(0)).toBe("waiting");
-    expect(m.ctl.writes).toBe(1); // Mem isn't answering: nothing is thrown at it
+    expect(m.ctl.writes).toBe(0); // Mem isn't answering: nothing is thrown at it
     expect(h.said()).toHaveLength(1);
     m.ctl.down = false;
     await h.partner.checkBridge();
@@ -98,16 +98,19 @@ describe("D1265: kept, and sent when Mem answers again", () => {
     expect(m.arrived).toHaveLength(1);
   });
 
-  test("in order in a thread: a later letter waits behind the one that hasn't gone; another agent's doesn't", async () => {
+  test("in order in a thread: a later letter waits behind the one that hasn't gone; another agent's doesn't wait for it", async () => {
     const m = mem(["lost"]);
     const h = home(m, [{ to: "codex", text: "一" }, { to: "codex", text: "二" }, { to: "alex", text: "三" }]);
     await h.go(0);
     await h.go(1);
     await h.go(2);
-    expect([h.state(0), h.state(1), h.state(2)]).toEqual(["unknown", "waiting", "sent"]);
-    h.clock.t += 3 * MIN;
+    expect([h.state(0), h.state(1), h.state(2)]).toEqual(["unknown", "waiting", "waiting"]); // after an unclear answer nothing else is tried for ten minutes
+    h.clock.t += 11 * MIN;
     await h.partner.checkBridge();
-    expect(m.arrived.map((a) => a.text)).toEqual(["三", "一", "二"]);
+    expect([h.state(0), h.state(1), h.state(2)]).toEqual(["unknown", "waiting", "sent"]);
+    for (let i = 0; i < 3; i++) (h.clock.t += 3 * MIN), await h.partner.checkBridge();
+    expect([h.state(0), h.state(1), h.state(2)]).toEqual(["unconfirmed", "sent", "sent"]);
+    expect(m.arrived.map((a) => a.text)).toEqual(["三", "二"]);
   });
 
   test("two at once to one agent, Mem well: both go, in order, and nothing is said about waiting", async () => {
@@ -133,27 +136,15 @@ describe("D1265: kept, and sent when Mem answers again", () => {
     expect(m.arrived).toHaveLength(1);
   });
 
-  test("not in the outbox yet, moments after the call: not taken for never arrived", async () => {
+  test("it can't be told whether it arrived: never sent again, and the person isn't told by code", async () => {
     const m = mem(["lost"]);
-    const h = home(m, [{ to: "codex", text: "一" }]);
-    await h.go(0);
-    await h.partner.checkBridge();
-    expect(h.state(0)).toBe("unknown");
-    expect(m.ctl.writes).toBe(1);
-    h.clock.t += 3 * MIN;
-    await h.partner.checkBridge();
-    expect(m.arrived).toHaveLength(1);
-  });
-
-  test("it can't be told whether it arrived: never sent again, and said so", async () => {
-    const m = mem(["lost"]);
-    m.ctl.whole = false; // Mem doesn't say its outbox is all of it
     const h = home(m, [{ to: "codex", text: "一" }]);
     await h.go(0);
     for (let i = 0; i < 6; i++) (h.clock.t += 10 * MIN), await h.partner.checkBridge();
     expect(h.state(0)).toBe("unconfirmed");
     expect(m.ctl.writes).toBe(1);
-    expect(h.said()).toEqual(["没能确认你让我发的消息是否到了 codex 那里。我没有重发；需要的话再跟我说一次。"]);
+    expect(h.said()).toEqual([]);
+    expect(h.fc.events.filter((e) => e.kind === "letter_old").map((e) => (e.body as Bodies["letter_old"]).unknown)).toEqual([true]);
   });
 });
 
@@ -165,11 +156,10 @@ describe("D1265: a hold ends", () => {
       const h = home(m, [{ to: "codex", text: "一" }, { to: "codex", text: "二" }]);
       await h.go(0);
       await h.go(1);
-      expect([h.state(0), h.state(1)]).toEqual(["unknown", "waiting"]);
-      for (let i = 0; i < 6; i++) (h.clock.t += 10 * MIN), await h.partner.checkBridge();
+      expect(h.state(1)).toBe("waiting");
+      for (let i = 0; i < 7; i++) (h.clock.t += 10 * MIN), await h.partner.checkBridge();
       expect([h.state(0), h.state(1)]).toEqual(["unconfirmed", "sent"]);
       expect(m.arrived.map((a) => a.text)).toEqual(["二"]);
-      expect(h.said().filter((x) => x.startsWith("没能确认"))).toHaveLength(1);
     });
 
   test("only its own thread waits: another thread with the same agent goes at once, an answer to ours stays in ours", async () => {
@@ -178,19 +168,17 @@ describe("D1265: a hold ends", () => {
     const put = (body: Partial<Out>) => h.fc.core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { direction: "out", messageId: "", to: "codex", agent: "codex", text: "x", ...body } as Out });
     const heard = (messageId: string, inReplyTo?: string) => h.fc.core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId, from: "codex", agent: "codex", text: "?", ...(inReplyTo ? { inReplyTo } : {}) } as Out });
     for (const id of ["m-a", "m-b"]) heard(id);
-    m.ctl.full.add("m-a"); // Mem can't take anything under this one
+    m.ctl.full.add("m-a"); // Mem gives no clear answer under this one
     put({ opId: "a1", inReplyTo: "m-a", text: "a1", state: "waiting" });
     put({ opId: "a0", messageId: "ours", inReplyTo: "m-a", text: "a0", state: "sent" });
     heard("m-a2", "ours"); // their answer to ours: still that thread
     put({ opId: "a2", inReplyTo: "m-a2", text: "a2", state: "waiting" });
     put({ opId: "b1", inReplyTo: "m-b", text: "b1", state: "waiting" });
     put({ opId: "n1", contact: "ct-codex", text: "n1", state: "waiting" });
-    for (let i = 0; i < 3; i++) (h.clock.t += 10 * MIN), await h.partner.checkBridge();
+    for (let i = 0; i < 2; i++) (h.clock.t += 11 * MIN), await h.partner.checkBridge();
     expect(m.arrived.map((a) => a.text).sort()).toEqual(["b1", "n1"]);
-    m.ctl.full.clear();
-    h.clock.t += 10 * MIN;
-    await h.partner.checkBridge();
-    expect(m.arrived.map((a) => a.text).slice(2)).toEqual(["a1", "a2"]);
+    for (let i = 0; i < 3; i++) (h.clock.t += 11 * MIN), await h.partner.checkBridge();
+    expect(m.arrived.map((a) => a.text).slice(2)).toEqual(["a2"]); // a1 is said unknown, and holds nothing any more
   });
 });
 
@@ -334,7 +322,7 @@ describe("D1265: stopped anywhere", () => {
     const stopped = dead;
     dead = true; // whatever is left of it does nothing more
     const again = createPartner(h.fc.core, fakeRunner((_i, s) => s.end()).runner, partnerOpts(h.clock, b));
-    for (let i = 0; i < 8; i++) (h.clock.t += 3 * MIN), await again.checkBridge();
+    for (let i = 0; i < 16; i++) (h.clock.t += 15 * MIN), await again.checkBridge();
     await again.close();
     return { stopped, arrived: m.arrived.map((a) => a.text), states: [0, 1, 2].map((i) => h.state(i)) };
   }
@@ -348,12 +336,15 @@ describe("D1265: stopped anywhere", () => {
     "all of it": ["late", "busy", "lost", "pending", "busy", "lost"],
   };
   for (const [name, fates] of Object.entries(runs))
-    test(`${name}: every letter once, in order, at every step it can stop`, async () => {
+    test(`${name}: each letter once or said unknown, in order, at every step it can stop`, async () => {
       let n = 1;
       for (; n < 200; n++) {
         const r = await killedAt(n, fates);
-        expect({ n, states: r.states, each: [...r.arrived].sort() }).toEqual({ n, states: ["sent", "sent", "sent"], each: ["一", "三", "二"].sort() });
-        expect(r.arrived.indexOf("一")).toBeLessThan(r.arrived.indexOf("二"));
+        // Mem knows a letter by its own id, so nothing that arrived is left unknown and nothing lost is called sent.
+        const states = ["一", "二", "三"].map((x) => ((k) => (k === 1 ? "sent" : k === 0 ? "unconfirmed" : `arrived ${k} times`))(r.arrived.filter((y) => y === x).length));
+        expect({ n, states: r.states }).toEqual({ n, states });
+        if (["Mem well", "taken, the answer lost", "held at Mem"].includes(name)) expect(states.filter((x) => x !== "sent").length).toBeLessThanOrEqual(r.stopped ? 1 : 0);
+        if (r.arrived.includes("一") && r.arrived.includes("二")) expect(r.arrived.indexOf("一")).toBeLessThan(r.arrived.indexOf("二"));
         if (!r.stopped) break;
       }
       expect(n).toBeGreaterThan(8);

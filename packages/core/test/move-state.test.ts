@@ -10,7 +10,7 @@ import { openLog } from "../src/log.ts";
 import { startCore } from "../src/core.ts";
 import { homeIdentity } from "../src/home-key.ts";
 import { standAway } from "../src/move-away.ts";
-import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, mintAfter, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
+import { arrive, canSwap, giveRelease, hold, incomingOf, incomingStand, isNewHome, letGo, lettersBefore, mintAfter, MOVE_RECEIVED, moveStand, newRelease, releaseHash, saveOut, sendLock, settleMove, takeBack, takeOver, takeRelease, wayTo, writeDurable, type MoveOut } from "../src/move-state.ts";
 import { addWay, readWays } from "../src/reach-book.ts";
 
 let root: string;
@@ -318,4 +318,30 @@ test("one that 0.1.324 let go, without a list of what went: every folder only he
   settleMove(dir);
   expect(all(dir)).toMatchObject({ "scratch/t/x": "0", "surprise/f": "1", "persona.json": "new" });
   expect(here()).toEqual(["home"]);
+});
+
+test("letters on their way when it moved, was taken back over, or was put back from a copy may have gone (D1265)", () => {
+  const log = (d: string) => writeFileSync(join(d, "ducter.db"), "x");
+  log(dir);
+  expect(lettersBefore(dir, 10)).toBe(0); // an ordinary home, then its restarts
+  expect(lettersBefore(dir, 20)).toBe(0);
+  hold(dir, 1);
+  takeBack(dir);
+  expect(lettersBefore(dir, 30)).toBe(0); // it never let go
+  hold(dir, 1);
+  letGo(dir);
+  takeOver(dir);
+  expect(lettersBefore(dir, 40)).toBe(40);
+  expect(lettersBefore(dir, 50)).toBe(40);
+  const copy = join(root, "copy");
+  cpSync(dir, copy, { recursive: true });
+  rmSync(dir, { recursive: true });
+  cpSync(copy, dir, { recursive: true });
+  expect(lettersBefore(dir, 60)).toBe(60);
+  received();
+  log(incomingOf(dir));
+  arrive(dir);
+  settleMove(dir);
+  expect(lettersBefore(dir, 70)).toBe(70);
+  expect(lettersBefore(dir, 80)).toBe(70);
 });

@@ -231,9 +231,10 @@ describe("bridge_reply", () => {
     expect(r[0].ok).toBe(false);
     expect(r[1].ok).toBe(true);
     expect(fb.replies).toEqual([{ messageId: "bm-1", text: "收到。我先问一下 Weyl，他同意就开任务，结果回你。" }]);
-    // One operation, logged before the call ("sending") and with its outcome ("sent"), D106.
+    // One operation: written down (D1265), logged before the call ("sending") and with its outcome ("sent"), D106.
     const out = channel().filter((e) => e.kind === "bridge_msg" && e.origin === "partner");
-    expect(out.map((e) => (e.body as Bodies["bridge_msg"]).state)).toEqual(["sending", "sent"]);
+    expect(out.map((e) => (e.body as Bodies["bridge_msg"]).state)).toEqual(["waiting", "sending", "sent"]);
+    out.shift();
     expect((out[0]!.body as Bodies["bridge_msg"]).opId).toBe((out[1]!.body as Bodies["bridge_msg"]).opId);
     out.shift();
     expect(out[0]!.body as Bodies["bridge_msg"]).toMatchObject({ direction: "out", inReplyTo: "bm-1", to: "terminal-claude (Weyl)", messageId: "bm-r1" });

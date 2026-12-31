@@ -123,11 +123,11 @@ describe("D294: Mem can't take it right now", () => {
     expect(r).toMatchObject({ ok: true, messages: [{ messageId: "msg-001" }] });
   }, 20_000);
 
-  test("a send Mem did not admit is tried again, and goes out exactly once", async () => {
+  test("a send Mem says it did not admit is not tried again here: one said so was delivered (D1265)", async () => {
     const w = world();
     const r = await w.bridge({ NMEM_FAKE_BUSY: "send:1" }).send!("ct-coord", "CI 那个红是 flaky 吗？");
-    expect(r).toMatchObject({ ok: true, messageId: "msg-011" });
-    expect(w.mailbox().filter((m) => m.from === "ducter")).toHaveLength(1);
+    expect(r).toMatchObject({ ok: false, reason: "busy" });
+    expect(JSON.parse(readFileSync(w.state, "utf8")).busy).toEqual({ send: 1 }); // one call
   }, 20_000);
 
   test("still busy after the retries: busy, nothing went out", async () => {
@@ -151,7 +151,7 @@ describe("D294: Mem can't take it right now", () => {
     expect(lostLine(op, "en", "delivered", "message")).toBe("The message you asked me to send to Claude Code has gone out now.");
   });
 
-  test("a tapped send that Mem can't take: kept, and said once (D1265)", async () => {
+  test("a tapped send that Mem says it didn't admit: unknown, tried once, and nothing is claimed (D1265)", async () => {
     const w = world();
     const got: any[] = [];
     const clock = new FakeClock();
@@ -171,11 +171,11 @@ describe("D294: Mem can't take it right now", () => {
     const card = [...fc.events].reverse().find((e) => e.kind === "decision")!.body as Bodies["decision"];
     partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: card.decisionId, option: "go", by: "user" } }));
     const outs = () => fc.events.filter((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).direction === "out").map((e) => (e.body as Bodies["bridge_msg"]).state);
-    for (let i = 0; i < 200 && outs().at(-1) === "sending"; i++) await Bun.sleep(30);
+    for (let i = 0; i < 200 && outs().at(-1) !== "unknown"; i++) await Bun.sleep(30);
     await partner.idle();
-    expect(outs()).toEqual(["pending", "sending", "waiting"]);
+    expect(outs()).toEqual(["pending", "sending", "unknown"]);
     const said = fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as Bodies["ai_msg"]).text);
-    expect(said.filter((t) => t.includes("写好了，还没送出去"))).toHaveLength(1);
+    expect(said.filter((t) => t.includes("写好了，还没送出去"))).toHaveLength(0);
     expect(w.mailbox()).toHaveLength(0);
     await partner.close();
   }, 30_000);

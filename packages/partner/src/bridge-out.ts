@@ -50,7 +50,6 @@ const W = {
     more: "等 {all} 条",
     what: { message: "你让我发的消息", claim: "「接了」的回复", result: "任务的结果", reply: "回复", task: "任务要发的消息" },
     failed: "{what}没能发给{who}：被拒绝了。",
-    unconfirmed: "没能确认{what}是否到了{who}那里。我没有重发；需要的话再跟我说一次。",
     // D1265: kept and sent by itself, then said; never "tell me again".
     waiting: "{what}写好了，还没送出去：在等 Nowledge Mem 那边恢复。一恢复我就发给{who}。",
     delivered: "{what}刚刚发给{who}了。",
@@ -93,7 +92,6 @@ const W = {
     more: " and {rest} more",
     what: { message: "the message you asked me to send", claim: "the reply saying I took it", result: "the task's result", reply: "the reply", task: "the task's message" },
     failed: "I couldn't send {what} to {who}: it was refused.",
-    unconfirmed: "I couldn't confirm {what} reached {who}. I didn't resend it; ask me again if you need it.",
     waiting: "{What} to {who} is written, not delivered yet: it's waiting for Nowledge Mem to recover. I'll send it as soon as it does.",
     delivered: "{What} to {who} has gone out now.",
     old: "{What} to {who} didn't go: it waited more than a day, and when I looked again it was out of date.",
@@ -250,12 +248,13 @@ export interface OutOp {
   sentTs?: string; // when it became "sent"
   first: number; // seq of the first event
   queued?: number; // D1265: seq of the first event past its card: when it was to go, so its place in line
-  queuedTs?: string;
+  written: string; // D1265: when its words were written: its first event, whatever came between
+  tried?: string; // when it was last handed to Mem
   waited?: true; // it was "waiting" before, and shown so
 }
 
-/** D1265: a call cut off on the way may still land this long after; only later does "not in Mem's outbox" mean it never arrived. */
-export const LANDS_WITHIN_MS = 2 * 60_000;
+/** D1265: after a try with no clear answer, how long nothing else is tried: the first, the second in a row, and so on. */
+export const PAUSE_MS = [10 * 60_000, 30 * 60_000, 60 * 60_000];
 /** D1265: a look the partner was asked for and never came to is asked for again after this. */
 export const LOOK_AGAIN_MS = 6 * 60 * 60_000;
 
@@ -264,8 +263,7 @@ const LIVE: OutState[] = ["waiting", "sending", "sent", "unknown", "unconfirmed"
 export const mayHaveGone = (s: OutState) => LIVE.includes(s);
 
 /** Outgoing operations folded from the Log, by opId. Events from before D106 are each one "sent" op. */
-export function foldOut(events: LogEvent[]): Map<string, OutOp> {
-  const ops = new Map<string, OutOp>();
+export function foldOut(events: readonly LogEvent[], ops = new Map<string, OutOp>()): Map<string, OutOp> {
   for (const e of events) {
     if (e.kind !== "bridge_msg") continue;
     const b = e.body as Msg;
@@ -280,7 +278,9 @@ export function foldOut(events: LogEvent[]): Map<string, OutOp> {
       seq: e.seq,
       ts: e.ts,
       first: prev?.first ?? e.seq,
-      ...(prev?.queued !== undefined ? { queued: prev.queued, queuedTs: prev.queuedTs! } : state !== "pending" && state !== "held" ? { queued: e.seq, queuedTs: e.ts } : {}),
+      ...(prev?.queued !== undefined ? { queued: prev.queued } : state !== "pending" && state !== "held" ? { queued: e.seq } : {}),
+      written: prev?.written ?? e.ts,
+      ...(state === "sending" ? { tried: e.ts } : prev?.tried ? { tried: prev.tried } : {}),
       ...(prev?.waited || (state === "waiting" && !b.still) ? { waited: true as const } : {}),
       ...(state === "sent" ? { sentTs: e.ts } : prev?.sentTs ? { sentTs: prev.sentTs } : {}),
     });
@@ -514,7 +514,7 @@ export function pingLine(p: { who: Msg; n: number; earliest?: number; now: numbe
 
 export type OutKind = "message" | "claim" | "result" | "reply" | "task"; // D448: task, a message a task asked to send
 // D1265: "waiting" is kept and sent by itself; "delivered" is said only to someone who heard it waited.
-export function lostLine(op: OutOp, lang: LangTag, state: "failed" | "waiting" | "delivered" | "old" | "unconfirmed", kind: OutKind): string {
+export function lostLine(op: OutOp, lang: LangTag, state: "failed" | "waiting" | "delivered" | "old", kind: OutKind): string {
   const who = whoForUser({ ...op.last, label: op.last.to }, lang);
   const what = words(W, lang).what[kind];
   return say(lang, state, { what, What: what[0]!.toUpperCase() + what.slice(1), who });

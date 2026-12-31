@@ -946,9 +946,16 @@ export function renderTrigger(e: LogEvent, ctx: RenderCtx): string {
     case "letter_old": {
       // D1265: the person's Go, or the partner's own reply, was for a day that has passed: is it still true?
       const b = e.body as Bodies["letter_old"];
+      if (b.unknown)
+        return [
+          `[a letter may or may not have arrived] Written ${hhmm(b.since)} for ${b.to}${b.taskId ? ` (about task ${b.taskId})` : ""}. Nowledge Mem gave no clear answer, and Ducter can't find out and never sends it again by itself.`,
+          `<letter>\n${b.text}\n</letter>`,
+          `If it still matters that ${b.to} has it, write anew with ${b.contact ? `bridge_send, contact "${b.contact}" (the user gets a new card)` : `bridge_reply, messageId ${b.inReplyTo}`}, and say in it that this may be a second copy. If not, end your turn.`,
+          b.contact ? `The user asked for this message: tell them in one short line that you can't tell whether it arrived.` : `Say nothing to the user about it.`,
+        ].join("\n");
       const send = b.contact ? `bridge_send with contact "${b.contact}"` : `bridge_reply with messageId ${b.inReplyTo}`;
       return [
-        `[a letter waited too long: look at it again] Written ${hhmm(b.since)} for ${b.to}${b.taskId ? ` (about task ${b.taskId})` : ""}, never delivered: Nowledge Mem couldn't take it then. It can now. It has not gone out.`,
+        `[a letter waited too long: look at it again] Written ${hhmm(b.since)} for ${b.to}${b.taskId ? ` (about task ${b.taskId})` : ""}, never delivered. It has not gone out.`,
         `<letter>\n${b.text}\n</letter>`,
         `Is it still true and still worth sending today? Check what you know since (task_read, log_search).`,
         `- Yes: call ${send} and exactly these words. It goes at once${b.contact ? ", under the Go it already had" : ""}.`,

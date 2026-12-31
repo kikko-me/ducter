@@ -35,8 +35,10 @@ export const MOVE_FRESH = "move-fresh";
 export const MOVE_AFTER = "move-after.json";
 /** Its app's own, in the shape the app keeps it (remote.go), until the app has read it. */
 export const MOVE_APP = "move-app.json";
+/** D1265: which Log file runs here, and up to where its letters may have gone from another copy of it. */
+export const MOVE_LETTERS = "letters-before.json";
 /** None of them ever travels. */
-export const MOVE_FILES = [MOVE_FROZEN, MOVE_HELD, MOVE_GONE, MOVE_RECEIVED, MOVE_ARRIVED, MOVE_OUT, MOVE_PROGRESS, MOVE_NOW, MOVE_FRESH, MOVE_AFTER, MOVE_APP];
+export const MOVE_FILES = [MOVE_FROZEN, MOVE_HELD, MOVE_GONE, MOVE_RECEIVED, MOVE_ARRIVED, MOVE_OUT, MOVE_PROGRESS, MOVE_NOW, MOVE_FRESH, MOVE_AFTER, MOVE_APP, MOVE_LETTERS];
 
 export interface MoveOut {
   v: 1;
@@ -370,6 +372,7 @@ export function takeBack(dataDir: string): boolean {
 export function takeOver(dataDir: string): boolean {
   if (!existsSync(join(dataDir, MOVE_GONE))) return false;
   rmSync(join(dataDir, MOVE_FROZEN), { force: true });
+  otherRan(dataDir);
   if (!turn(dataDir, MOVE_GONE)) return false;
   rmSync(join(dataDir, MOVE_OUT), { force: true });
   return true;
@@ -393,7 +396,26 @@ export function arrive(dataDir: string): boolean {
     const has = readKeys(dir);
     for (const [k, v] of Object.entries(readKeys(dataDir))) if (!(k in has)) writeKey(dir, k, v);
   }
+  otherRan(dir);
   return turn(dir, MOVE_RECEIVED, MOVE_ARRIVED);
+}
+/** Another copy of this Log ran, or may have: the next start here counts none of its letters as unsent. */
+const otherRan = (dataDir: string) => writeDurable(join(dataDir, MOVE_LETTERS), { v: 1 });
+/**
+ * D1265: the last event at which this folder may be a copy of one that ran on: what was on its way to another
+ * agent then may have gone. After a move, and when the Log is another file than the one that ran here (a folder
+ * put back from a copy). A whole computer put back from a snapshot has the same file: nothing here can tell.
+ */
+export function lettersBefore(dataDir: string, head: number): number {
+  const was = read<{ file?: string; upTo?: number }>(dataDir, MOVE_LETTERS);
+  let file = "";
+  try {
+    file = String(statSync(join(dataDir, "ducter.db"), { bigint: true }).ino);
+  } catch {}
+  if (was && was.file === file) return was.upTo ?? 0;
+  const upTo = was ? head : 0; // none: the first start that writes it down
+  writeDurable(join(dataDir, MOVE_LETTERS), { v: 1, file, upTo });
+  return upTo;
 }
 /** The release for a received folder: the right one lets it in. */
 export function takeRelease(dataDir: string, code: string, id?: string): "ok" | "wrong" | "none" {

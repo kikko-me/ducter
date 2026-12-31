@@ -1186,8 +1186,11 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
   const read = (args: string[], ctx = home.context) => retried(() => run(args, { ctx }), false);
   /** D400: a whole nmem command Mem handed back (`open_args`, `reply_args_prefix`), with `--json` added. */
   const readWhole = (args: string[]) => retried(() => run(args, { whole: true }), false);
-  const writeWhole = (args: string[], input: string) => retried(() => run(args, { input, whole: true }), true);
-  const write = (args: string[], input: string, ctx = home.context) => retried(() => run(args, { input, ctx }), true);
+  // D1265: a write goes once. "Not admitted" is no proof that it never went, so only one Mem knows by its own
+  // request id (Local) may be repeated.
+  const writeWhole = (args: string[], input: string) => run(args, { input, whole: true });
+  const write = (args: string[], input: string, ctx = home.context) => run(args, { input, ctx });
+  const writeKeyed = (args: string[], input: string, ctx: string) => retried(() => run(args, { input, ctx }), true);
   const failure = (r: Ran): BridgeFailure => {
     if ("missing" in r) return { ok: false, reason: "not_configured", message: "Nowledge Mem isn't installed on this machine." };
     const text = `${r.err}\n${r.out}`;
@@ -1525,12 +1528,12 @@ export function createNmemBridge(opts: NmemBridgeOptions): BridgeClient {
    * Context is another sender, and Mem refuses it). It goes out once; the request id is the operation.
    */
   const localWrite = async (requestId: string, op: Omit<LocalOp, "retryable">): Promise<BridgeResult<{ messageId?: string; operation?: string }>> => {
-    let r = await write(op.args, op.text, op.ctx);
+    let r = await writeKeyed(op.args, op.text, op.ctx);
     for (const ms of delays) {
       if (!uncertain(r)?.retryable) break;
       if ((await revisionOf(op.ctx)) !== op.revision) break;
       await Bun.sleep(ms);
-      r = await write(op.args, op.text, op.ctx);
+      r = await writeKeyed(op.args, op.text, op.ctx);
     }
     if (!("missing" in r)) heardBackend(parse(r.out), false);
     const u = uncertain(r);

@@ -294,7 +294,7 @@ describe("D418: an own agent's contact tests answered by code, no card", () => {
     expect(t.turns()).toBeGreaterThan(0);
   });
 
-  test("a reply Mem doesn't take is tried once more, then said plainly in the one line", async () => {
+  test("a reply Mem refuses is said plainly in the one line, and not tried again", async () => {
     let n = 0;
     const t = rig({
       async check(known) {
@@ -307,50 +307,14 @@ describe("D418: an own agent's contact tests answered by code, no card", () => {
     });
     await t.partner.checkBridge();
     await t.partner.idle();
-    expect(n).toBe(2);
-    expect(t.bm().filter((b) => b.direction === "out").map((b) => b.state)).toEqual(["sending", "failed", "sending", "failed"]);
+    expect(n).toBe(1);
+    expect(t.bm().filter((b) => b.direction === "out").map((b) => b.state)).toEqual(["sending", "failed"]);
     expect(t.of("ai_msg").map((e) => (e.body as Bodies["ai_msg"]).text)).toEqual(["你的 Codex（Mem 协作）的联络测试刚到，是 3 天前发的。没回成：Nowledge Mem 没收下。"]);
   });
 });
 
 describe("D418: a reply stuck at unknown is settled", () => {
-  test("hel's three: in no outbox Mem calls whole, so never sent: sent once more, Mem's way, and confirmed", async () => {
-    const resent: { id: string; text: string }[] = [];
-    const inspected: string[] = [];
-    const t = rig({
-      async reply(id, text) {
-        resent.push({ id, text });
-        return { ok: true, messageId: `m-${resent.length}`, operation: `bo1:new${resent.length}` };
-      },
-      async outbox(spaces?: string[]) {
-        expect(spaces).toEqual(["all"]);
-        return { ok: true, complete: true, ops: [{ operation: "bo1:old1", state: "pending", bare: true }] as BridgeOp[] };
-      },
-      async inspect(op: string) {
-        inspected.push(op);
-        return { ok: true, op: { operation: op, state: "unknown", body: "The user chose: «现在推送»", inReplyTo: "fbf28de8" } as BridgeOp };
-      },
-    });
-    const L = t.fc.core.log;
-    L.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "64cfcf0d", from: "another agent", mine: true, text: T1, linked: true, space: "all", spaceLabel: "Everyone" } });
-    for (const [id, text, op] of [["64cfcf0d", "Ducter 已收到 3590a347df。我正在运行。", "bo_1"], ["64cfcf0d-b", "Ducter 已收到 a1a25536", "bo_2"]] as const) {
-      const base = { to: "another agent", mine: true, space: "all", spaceLabel: "Everyone", text, inReplyTo: id, opId: op, direction: "out" as const, messageId: "" };
-      L.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...base, state: "sending" } });
-      L.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...base, state: "unknown" } });
-    }
-    t.clock.t += 3 * 60_000; // D1265: past the time a cut-off call could still land
-    await t.partner.checkBridge();
-    await t.partner.idle();
-    expect(inspected).toEqual(["bo1:old1"]); // looked at once for both
-    expect(resent).toEqual([{ id: "64cfcf0d", text: "Ducter 已收到 3590a347df。我正在运行。" }, { id: "64cfcf0d-b", text: "Ducter 已收到 a1a25536" }]);
-    const outs = t.bm().filter((b) => b.direction === "out");
-    // D1265: the same letter goes, never a second one in its name.
-    expect(outs.filter((b) => b.state === "failed")).toHaveLength(0);
-    expect(outs.filter((b) => b.state === "sent").map((b) => [b.opId, b.messageId])).toEqual([["bo_1", "m-1"], ["bo_2", "m-2"]]);
-    expect(t.of("ai_msg")).toHaveLength(0); // it went: nothing to say
-  });
-
-  test("an outbox Mem doesn't call whole never makes it a resend: still unknown, looked at again", async () => {
+  test("hel's three, written before letters had an id Mem knows: never sent again, never guessed from the outbox, said once (D1265)", async () => {
     let replies = 0;
     const t = rig({
       async reply() {
@@ -358,13 +322,19 @@ describe("D418: a reply stuck at unknown is settled", () => {
         return { ok: true, messageId: "x" };
       },
       async outbox() {
-        return { ok: true, complete: false, ops: [] };
+        return { ok: true, complete: true, ops: [{ operation: "bo1:old1", state: "sent", bare: true }] as BridgeOp[] };
+      },
+      async inspect(op: string) {
+        return { ok: true, op: { operation: op, state: "sent", body: "hi", inReplyTo: "m1" } as BridgeOp };
       },
     });
     const base = { to: "another agent", mine: true, text: "hi", inReplyTo: "m1", opId: "bo_9", direction: "out" as const, messageId: "" };
     t.fc.core.log.append({ stream: "channel", origin: "partner", kind: "bridge_msg", body: { ...base, state: "unknown" } });
-    await t.partner.checkBridge();
+    for (let i = 0; i < 5; i++) await t.partner.checkBridge();
+    await t.partner.idle();
     expect(replies).toBe(0);
-    expect(t.bm().at(-1)!.state).toBe("unknown");
+    expect(t.bm().at(-1)!.state).toBe("unconfirmed");
+    expect(t.of("letter_old")).toHaveLength(1);
+    expect(t.of("ai_msg")).toHaveLength(0);
   });
 });

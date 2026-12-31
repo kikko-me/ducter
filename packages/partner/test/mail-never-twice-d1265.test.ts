@@ -218,6 +218,19 @@ describe("D1265: kept, looked at, taken back", () => {
     expect(got).toMatchObject({ ok: false });
     expect(m.ctl.writes).toBe(1);
   });
+  test("stopped while it asks whether Mem is up: the partner's answer is written down already, and goes once after", async () => {
+    const m = mem();
+    const h: any = home(m, [], async (_i, s) => (void h.fc.callTool("bridge_reply", { messageId: "in-1", text: "one" }), s.end()));
+    h.fc.core.log.append({ stream: "channel", origin: "peer", kind: "bridge_msg", body: { direction: "in", messageId: "in-1", from: "codex", agent: "codex", mine: true, text: "?" } } as never);
+    const look = m.bridge.outbox;
+    m.bridge.outbox = () => new Promise(() => {});
+    h.partner.onTrigger(h.fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "answer it" } } as never));
+    await settle(20);
+    expect(h.outs().map((b: Out) => b.state)).toEqual(["waiting"]);
+    m.bridge.outbox = look;
+    await rounds(again(h, m), 3);
+    expect(m.arrived.map((a) => a.text)).toEqual(["one"]);
+  });
   test("taken back while it waits: it never goes", async () => {
     for (const by of ["partner", "row"]) {
       const m = mem();
@@ -235,7 +248,7 @@ describe("D1265: kept, looked at, taken back", () => {
       else {
         h.partner.onTrigger(h.fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "don't send that one to codex any more" } } as never));
         await h.partner.idle();
-        expect(list.waiting).toMatchObject([{ to: "codex", text: "one" }]);
+        expect(list.waiting).toMatchObject([{ to: expect.stringContaining("codex"), text: "one" }]);
       }
       expect(h.state(0)).toBe("failed");
       expect(h.fc.core.letters.takeBack("bo_0")).toBe(false);
