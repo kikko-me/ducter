@@ -1355,7 +1355,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
   };
   /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
-  const wordsHeld = (id: string) => whatHolds(keepsRef?.wordsOf(id, { atReport: true }) ?? []).map(({ at, text, seq }) => ({ at, text, seq })).reverse();
+  const holding = kept.view("their words that hold", (id) => whatHolds(keepsRef!.wordsOf(id, { atReport: true })).map(({ at, text, seq }) => ({ at, text, seq })).reverse(), { check: true });
+  // Kept: whose step a resting task's is goes by them (D1286), and that is asked for every row at every drawing.
+  const wordsHeld = (id: string) => (keepsRef ? holding(id) : []);
   /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
   const ownSaid = (id: string): OwnSaid[] => {
     const of = whose.ofTask(id);
@@ -3851,10 +3853,10 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D1214: work that isn't finished never rests without a next step and someone who takes it.
   const steps = (nextSteps = createNextSteps({
     log,
+    kept,
     tasks,
     runner: () => runner,
     clock: workClock,
-    keep: kept.view,
     waitsForThem: (id) => ((r) => (r && waitWords.of(r)?.person ? r : undefined))(waitShown(work.waiters.views(), id, () => true)?.reason),
     prs: (id) => work.owned.standings(id),
     onPr: (ref) => work.owned.on(ref),

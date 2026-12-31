@@ -30,7 +30,7 @@ import { langOfText } from "./lang.ts";
 import { refsIn } from "./ask-gate.ts";
 import { prStands, SAID_LIST, type NextAsk, type NextFacts, type NextRead, type NextStep, type StepAct } from "./next-ask.ts";
 import { mergedEnds } from "./holdings.ts";
-import type { Kept } from "./kept.ts";
+import type { Kept as KeptViews } from "./kept.ts";
 import type { PieceCheck } from "./piece-check.ts";
 import type { CoreRegistry } from "./registry.ts";
 
@@ -72,6 +72,8 @@ export interface OwnSaid {
 
 export interface NextStepDeps {
   log: LogStore;
+  /** Keeps what every drawing of Tasks asks of the Log; absent: read each time. */
+  kept?: Pick<KeptViews, "view">;
   tasks: Pick<CoreRegistry, "get" | "pendingDecisions" | "openQuestions" | "asideOnly" | "stoppedAt" | "wentOnAt" | "setState">;
   runner: () => Pick<Runner, "send"> | undefined;
   clock?: Clock;
@@ -81,8 +83,6 @@ export interface NextStepDeps {
   onPr: (ref: string) => string[];
   /** D1259: the words of its own wait, when what they wait for is the person's (wait-words.ts). */
   waitsForThem?: (taskId: string) => string | undefined;
-  /** Kept until what it read changes (kept.ts): asked for every waiting task each time Tasks is drawn. */
-  keep?: Kept["view"];
   /** What it is set to be woken for. */
   waits: (taskId: string) => { id: string; kind: string; reason: string; limit?: boolean; /** When its own timer comes. */ at?: string }[];
   said: (taskId: string) => { at: string; text: string; seq: number }[];
@@ -404,13 +404,14 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
   };
 
   const listOf = (taskId: string) => (o.list?.has(taskId) ? o.list : undefined);
-  const lastReport = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
+  const reportsOf = (taskId: string) => log.read({ stream: `task:${taskId}`, kinds: ["report"], limit: 3 });
+  const lastReport = o.kept?.view("its last reports", reportsOf) ?? reportsOf;
   /** D1259: what its last report waits for from the person (gists.ts), while nothing of it is in front of them. */
   const readGistWaits = (taskId: string): string | undefined => {
     const g = log.read({ stream: `task:${taskId}`, kinds: ["task_gist"], limit: 1 })[0]?.body as Bodies["task_gist"] | undefined;
     return g?.person && g.waits && g.reportSeq === lastReport(taskId).at(-1)?.seq ? g.waits : undefined;
   };
-  const gistWaits = o.keep?.("what a task's last line waits for from them", readGistWaits) ?? readGistWaits;
+  const gistWaits = o.kept?.view("what a task's last line waits for from them", readGistWaits) ?? readGistWaits;
   const awaitsOf = (taskId: string): string | undefined => {
     if (tasks.openQuestions(taskId).length) return undefined;
     return gistWaits(taskId) ?? o.waitsForThem?.(taskId);
