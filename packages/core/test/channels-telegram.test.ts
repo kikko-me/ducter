@@ -164,6 +164,20 @@ test("answered in the app, the card in Telegram is edited too; a typed 好 answe
   expect(rig.userMsgs().some((m) => m.text === "好")).toBe(false);
 });
 
+test("D1292: a card put off, or put down with its task, is no card a typed 好 answers", async () => {
+  rig = channelRig();
+  const { tg, decisions } = rig;
+  await rig.linked("telegram");
+  tg.says(PERSON, "开始吧");
+  await waitFor(() => rig!.userMsgs().length);
+  const id = (rig.ask({ question: "先跑测试？", goLabel: "跑" }).body as { decisionId: string }).decisionId;
+  await waitFor(() => tg.sent("sendMessage").some((m) => m.text.startsWith("先跑测试")));
+  decisions.later(id, rig.clock.now() + 3 * 3600_000);
+  tg.says(PERSON, "好");
+  await waitFor(() => rig!.userMsgs().some((m) => m.text === "好"));
+  expect(decisions.isPending(id)).toBe(true);
+});
+
 test("D912: with two cards open, a bare 好 answers neither and goes to the partner, who asks which", async () => {
   rig = channelRig();
   const { tg, decisions } = rig;

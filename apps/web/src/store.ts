@@ -74,6 +74,8 @@ export type DecisionState = Bodies["decision"] & {
    * at once (resolved holds a stand-in), until the home's own resolution (asks_get) replaces it.
    */
   elsewhere?: true;
+  /** D1292: On hand says it is set aside with its task (put down, or off Tasks): it asks nothing until that is back. */
+  aside?: true;
   /** D965: an answer given for the person, taken back (the same question asked again as theirs). */
   takenBack?: true;
 };
@@ -1285,14 +1287,19 @@ export class Store {
    * missed: a socket that slept, a replay before D481); one open at the home that isn't held here
    * (asked before what this client loaded) is asked for. Either way the home's own events follow.
    */
-  reconcileAsks(a: { ids: string[]; asOf: number }) {
+  reconcileAsks(a: { ids: string[]; asOf: number; aside?: string[] }) {
     const open = new Set(a.ids);
+    const aside = new Set(a.aside);
     const want = (id: string) => {
       if (this.asksAsked.has(id)) return;
       this.asksAsked.add(id);
       this.asksWanted.push(id);
     };
     for (const d of this.decisions.values()) {
+      if (aside.has(d.decisionId)) d.aside = true;
+      else delete d.aside;
+      // Closed here only because the home once left it out: it is open there, so it is here.
+      if (d.elsewhere && open.has(d.decisionId)) delete d.resolved, delete d.elsewhere;
       if (d.resolved || open.has(d.decisionId) || d.seq > a.asOf) continue;
       d.resolved = { decisionId: d.decisionId, option: d.pending || "hold", by: "ended", settled: true };
       d.pending = "";
@@ -1409,7 +1416,7 @@ export class Store {
     return [...this.decisions.values()]
       // D608: the count and every list read one predicate (protocol's open-asks.ts): an offer
       // (D453), a question put off (D382) and one whose default is already due are not open here.
-      .filter((d) => askOpen(d, { resolved: !!d.resolved, pending: d.pending, later: d.later }))
+      .filter((d) => askOpen(d, { resolved: !!d.resolved, pending: d.pending, later: d.later, aside: d.aside }))
       .filter((d) => {
         const t = d.taskId ? this.tasks.get(d.taskId) : undefined;
         return !t || laneOf(attention(t)) !== LANE.hidden;

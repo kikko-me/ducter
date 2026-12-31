@@ -1979,7 +1979,8 @@ export function createProactive(o: ProactiveOptions): Proactive {
     for (const e of o.log.read({ stream: "channel", kinds: ["decision"], limit: 500 })) {
       const id = (e.body as Bodies["decision"]).decisionId;
       const t = Date.parse(e.ts);
-      if (findDecisions.has(id) || (e.body as Bodies["decision"]).offer || !o.decisions.isPending(id) || at - t < 12 * 3_600_000) continue;
+      // D1292: only what asks them now: not what they put down with its task, nor put off to a time.
+      if (findDecisions.has(id) || o.decisions.stands(id) !== "asks" || at - t < 12 * 3_600_000) continue;
       waiting.push({ id, at: t });
     }
     const fresh = waiting.filter((w) => !told.has(w.id));

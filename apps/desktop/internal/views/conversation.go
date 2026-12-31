@@ -1229,6 +1229,9 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 		a.routineFacts(c, d.RoutineID, t.NeedsYou.Ink)
 	}
 	st := decisionStyle{height: t.ControlMD, quietBg: t.NeedsYou.Surface}
+	if a.land.card {
+		st.height, st.quietBg = t.ControlSM, t.Surface
+	}
 	if d.Resolved == nil && d.SignIn == nil && d.DeviceSignIn == nil {
 		if genericAsk(d) {
 			st.under = a.defaultBelow(c, d) // D482: the default once, under the row
@@ -1240,7 +1243,7 @@ func (a *App) decisionBody(c *ui.Context, d *store.DecisionState, taskID string)
 	if id := firstNonEmpty(taskID, d.TaskID); id != "" && !(a.Route == RouteTask && a.TaskID == id) {
 		// Details sits after Reply…, a text button like it.
 		st.after = func() {
-			if a.buttonFor(c, a.L.T("living.details"), a.decisionAbout(d), btnText, t.ControlMD, t.NeedsYou.Surface) {
+			if a.buttonFor(c, a.L.T("living.details"), a.decisionAbout(d), btnText, st.height, st.quietBg) {
 				a.OpenTask(id)
 			}
 		}

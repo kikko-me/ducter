@@ -92,6 +92,9 @@ type DecisionState struct {
 	// this window missed how: closed here at once (Resolved holds a
 	// stand-in) until the home's own resolution (asks_get) replaces it.
 	Elsewhere bool
+	// Aside (D1292): On hand says it is set aside with its task (put down,
+	// or off Tasks): it asks nothing until that is back.
+	Aside bool
 }
 
 // Send is text the user sent straight into a task, and how it was
@@ -704,6 +707,8 @@ type Store struct {
 	Older     OlderState
 	Jobs      map[string]*Job
 	Decisions map[string]*DecisionState
+	// D1288: the home keeps a map of the tasks; LandTold, it was told on this socket that this window shows it.
+	KnowsLand, LandTold bool
 	// RetriedBy (#388): a write card whose write failed on Go → the card
 	// that asks again, corrected (it says so). The earlier one folds away.
 	RetriedBy map[string]string
@@ -1023,8 +1028,9 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 	case "welcome":
 		s.Persona, s.HeadSeq, s.Machine = f.Persona, f.HeadSeq, f.Machine
 		s.Welcomed = true
-		s.Older.Asked = 0                    // D509: a page asked on the old socket never comes
-		s.asksAsked, s.asksWanted = nil, nil // D481: a new socket asks again for what it still lacks
+		s.KnowsLand, s.LandTold = slices.Contains(f.Can, "land"), false // D1288
+		s.Older.Asked = 0                                               // D509: a page asked on the old socket never comes
+		s.asksAsked, s.asksWanted = nil, nil                            // D481: a new socket asks again for what it still lacks
 		// D284: a new socket: what a task's history missed meanwhile is asked
 		// again when it opens, and a request the old socket carried is gone.
 		for _, t := range s.Tasks {
@@ -1692,8 +1698,17 @@ func (s *Store) reconcileAsks(a *protocol.OpenAsks) {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	aside := map[string]bool{}
+	for _, id := range a.Aside {
+		aside[id] = true
+	}
 	for _, id := range ids {
 		d := s.Decisions[id]
+		d.Aside = aside[id]
+		if d.Elsewhere && open[id] {
+			// Closed here only because the home once left it out.
+			d.Resolved, d.Elsewhere = nil, false
+		}
 		if d.Resolved != nil || open[id] || d.Seq > a.AsOf {
 			continue
 		}
@@ -2363,7 +2378,7 @@ func SettlesByDefault(d *DecisionState) bool {
 // TypeScript side is packages/protocol/src/open-asks.ts; both read
 // fixtures/open-asks.json.
 func OpenAsk(d *DecisionState, now time.Time) bool {
-	if d == nil || d.Resolved != nil || d.Pending != "" || d.Later != "" || d.Question == "" || d.Offer {
+	if d == nil || d.Resolved != nil || d.Pending != "" || d.Later != "" || d.Aside || d.Question == "" || d.Offer {
 		return false
 	}
 	if SettlesByDefault(d) {

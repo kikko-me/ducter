@@ -129,3 +129,46 @@ type Things struct {
 	Counts ThingCounts `json:"counts"`
 	Back   *ThingsBack `json:"back,omitempty"`
 }
+
+// LandPlace (D1288, packages/protocol/src/land.ts) is a piece of ground with a
+// landmark. At is its first row, column and depth; Mark is empty for an Auto,
+// which is a mill.
+type LandPlace struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	At     [2]int `json:"at"`
+	Rows   int    `json:"rows"`
+	Ground string `json:"ground"`
+	Mark   string `json:"mark,omitempty"`
+}
+
+// LandSeat is where a thing stands: a row, and which seat of it.
+type LandSeat struct {
+	ID   string `json:"id"`
+	At   [2]int `json:"at"`
+	I    int    `json:"i"`
+	Look string `json:"look"`
+}
+
+// LandMill is an Auto that holds nothing now.
+type LandMill struct {
+	Keep string `json:"keep"`
+	I    int    `json:"i"`
+}
+
+// LandBed is a thing done today.
+type LandBed struct {
+	ID   string `json:"id"`
+	I    int    `json:"i"`
+	Look string `json:"look"`
+}
+
+// LandView is who stands where: the home keeps it, one for all of the person's
+// devices, and only to a window that said it shows it (land_show).
+type LandView struct {
+	Places []LandPlace `json:"places"`
+	Seats  []LandSeat  `json:"seats"`
+	Slope  []LandMill  `json:"slope"`
+	Garden []LandBed   `json:"garden"`
+}

@@ -15,6 +15,8 @@ export interface GoOnDeps {
   bringBack: (taskId: string) => boolean;
   /** It is paused after stopping again and again: its card asks, or they left it so (D1164). */
   paused: (taskId: string) => boolean;
+  /** A question of its has no answer yet. */
+  asks?: (taskId: string) => boolean;
 }
 
 /** back: the Stop is over, and nobody had to be told; told: the agent heard Continue; nothing: it already goes on. */
@@ -44,6 +46,9 @@ export function createGoOn(d: GoOnDeps) {
     if (!c) return { ok: false, message: "I can't find that task." };
     const r = d.runner();
     if (!r?.reopen) return { ok: false, message: "Continue isn't available here." };
+    // D1292: put down with a question open: it is back where it was, that question asks again, and nothing starts:
+    // there is nothing to go on with until they answer.
+    if (c.attention === "dropped" && r.undrop && d.asks?.(taskId)) return ((u) => (u.ok ? { ok: true as const, did: "back" as const } : { ok: false as const, message: u.message ?? "" }))(await r.undrop(taskId));
     const st = d.tasks.stopOf(taskId);
     if (o.stop !== undefined && st?.seq !== o.stop) return { ok: true, did: "nothing" };
     // Under the Stop it may be paused for stopping again and again as well: that ends only as it hears them.

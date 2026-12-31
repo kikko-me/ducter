@@ -238,6 +238,8 @@ export interface CoreApi {
   /** D1135: the person's goal a task about to open is part of, from facts its door knows (goal.ts). Absent in tests and stubs. */
   /** D1266: what started a task about to open, from what its door knows (core/src/cause.ts). */
   causeFor?(input: { own?: string; origin?: "you"; goalFrom?: import("./goal.ts").GoalFrom }): import("./cause.ts").TaskCause | undefined;
+  /** D1292: this question asks the person now: not put off, not set aside with its task (core/src/decisions.ts). Absent in stubs. */
+  asksNow?(decisionId: string): boolean;
   goalFor?(taskId: string, input: { own?: string; origin?: "you"; from?: string; adopt?: unknown; untrusted?: unknown; goalFrom?: import("./goal.ts").GoalFrom }): string | undefined;
   /** D1135: the partner's turn began, woken by these events; its goal, for its own question. */
   goalTurn?(persona: string, seqs: number[]): void;

@@ -2003,6 +2003,8 @@ type OnHand struct {
 	// Things (D1259): the things the person asked for, over these tasks.
 	// Nil: an older home, never an empty one.
 	Things *Things `json:"things,omitempty"`
+	// Land (D1288): where each of them stands, only while this window shows it.
+	Land *LandView `json:"land,omitempty"`
 	// Views (D662): the person's saved views, kept on the home.
 	Views []BoardView `json:"views,omitempty"`
 }
@@ -2059,6 +2061,9 @@ type PRChecksSaid struct {
 type OpenAsks struct {
 	IDs  []string `json:"ids"`
 	AsOf int64    `json:"asOf"`
+	// Aside (D1292) are those set aside with their task (put down, or off
+	// Tasks): held here, counted and shown nowhere until that is back.
+	Aside []string `json:"aside,omitempty"`
 }
 
 // AsksGet (D481) asks the home for the events of questions this window

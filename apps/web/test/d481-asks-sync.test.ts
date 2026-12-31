@@ -123,3 +123,25 @@ test("words left in a card's reply box after it was answered elsewhere are offer
   const i18n = readFileSync(join(import.meta.dir, "../src/i18n.ts"), "utf8");
   for (const k of ["decision.left.line", "decision.left.send", "decision.left.drop", "decision.resolved.ended", "decision.resolved.elsewhere"]) expect(i18n.split(`"${k}"`).length).toBe(3);
 });
+
+test("D1292: set aside with its task: held, and on no surface, though this client doesn't have the task; back when the home says", () => {
+  const s = new Store();
+  s.apply({ t: "welcome", persona: "default", headSeq: 0 } as never);
+  s.apply({ t: "events", events: [ev("decision", { decisionId: "d_put", taskId: "t_unknown", question: "Merge it?", goLabel: "Merge", defaultOption: "hold", reversible: true })] });
+  expect(s.openDecisions()).toHaveLength(1);
+  s.apply({ t: "on_hand", onHand: { ...onHand([], seq), openAsks: { ids: ["d_put"], asOf: seq, aside: ["d_put"] } } });
+  expect(s.openDecisions()).toHaveLength(0);
+  expect(s.decisions.get("d_put")!.resolved).toBeUndefined(); // never "answered"
+  s.apply({ t: "on_hand", onHand: onHand(["d_put"], seq) });
+  expect(s.openDecisions()).toHaveLength(1);
+});
+
+test("D1292: one closed here only because the home once left it out is open again when the home lists it", () => {
+  const s = new Store();
+  s.apply({ t: "welcome", persona: "default", headSeq: 0 } as never);
+  const id = asked(s, "partner");
+  s.apply({ t: "on_hand", onHand: onHand([], seq) });
+  expect(s.openDecisions()).toHaveLength(0);
+  s.apply({ t: "on_hand", onHand: onHand([id], seq) });
+  expect(s.openDecisions().map((d) => d.decisionId)).toEqual([id]);
+});

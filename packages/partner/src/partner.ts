@@ -1666,7 +1666,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const evs = core.log.read({ stream: "channel", kinds: ["decision", "decision_resolved"], limit: 500 });
       const done = new Set(evs.filter((e) => e.kind === "decision_resolved").map((e) => (e.body as Bodies["decision_resolved"]).decisionId));
       return evs
-        .filter((e) => e.kind === "decision" && (e.body as Bodies["decision"]).taskId === taskId && !done.has((e.body as Bodies["decision"]).decisionId))
+        .filter((e) => e.kind === "decision" && (e.body as Bodies["decision"]).taskId === taskId && !done.has((e.body as Bodies["decision"]).decisionId) && asksNow((e.body as Bodies["decision"]).decisionId))
         .map((e) => ({ id: (e.body as Bodies["decision"]).decisionId, question: (e.body as Bodies["decision"]).question }));
     },
     goesFor: (taskId) => (core.goesFor?.(taskId) ?? []).map((s) => ({ action: s.action, text: s.text, ...(s.taskId ? { task: true } : {}) })),
@@ -2402,8 +2402,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const openDecisionExists = () => {
     const evs = core.log.read({ stream: "channel", kinds: ["decision", "decision_resolved"], limit: 500 });
     const done = new Set(evs.filter((e) => e.kind === "decision_resolved").map((e) => (e.body as Bodies["decision_resolved"]).decisionId));
-    return evs.some((e) => e.kind === "decision" && !done.has((e.body as Bodies["decision"]).decisionId));
+    return evs.some((e) => e.kind === "decision" && !done.has((e.body as Bodies["decision"]).decisionId) && asksNow((e.body as Bodies["decision"]).decisionId));
   };
+  /** D1292: a question asks the user now: not one put off, nor one put down with its task. */
+  function asksNow(id: string): boolean {
+    return core.asksNow?.(id) ?? true;
+  }
   let syntheticSeq = 0;
   /** Experiment (research/277): keep_example offered once more after this turn, and that offer's seq. */
   let exampleOffer: { id: string; title: string; line: string } | undefined;
@@ -3694,7 +3698,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       const done = new Set(evs.filter((e) => e.kind === "decision_resolved").map((e) => (e.body as Bodies["decision_resolved"]).decisionId));
       const open = evs
         .map((e) => e.body as Bodies["decision"])
-        .filter((d, i) => evs[i]!.kind === "decision" && d.taskId && !done.has(d.decisionId))
+        .filter((d, i) => evs[i]!.kind === "decision" && d.taskId && !done.has(d.decisionId) && asksNow(d.decisionId))
         .map((d) => ({ title: core.tasks.get(d.taskId!)?.title ?? "", question: d.question }));
       deltas.push(spokenTurn(open));
     }

@@ -28,6 +28,7 @@ type openAskFixtureState struct {
 	Resolved bool   `json:"resolved"`
 	Pending  string `json:"pending"`
 	Later    string `json:"later"`
+	Aside    bool   `json:"aside"`
 }
 
 func TestOpenAskSharedFixture(t *testing.T) {
@@ -45,7 +46,7 @@ func TestOpenAskSharedFixture(t *testing.T) {
 	}
 	for _, c := range f.Cases {
 		d := &DecisionState{Decision: c.Decision, Pending: c.State.Pending}
-		d.Later = c.State.Later
+		d.Later, d.Aside = c.State.Later, c.State.Aside
 		if c.State.Resolved {
 			d.Resolved = &protocol.DecisionResolved{DecisionID: c.Decision.DecisionID, Option: "hold", By: "user"}
 		}
@@ -65,5 +66,28 @@ func TestOpenDecisionsDropsADueOffer(t *testing.T) {
 	open := s.OpenDecisions()
 	if len(open) != 1 || open[0].DecisionID != "d_ask" {
 		t.Fatalf("open decisions %#v", open)
+	}
+}
+
+// D1292: a question set aside with its task is held and shown nowhere, never as answered; and one this
+// window closed only because the home once left it out is open again when the home lists it.
+func TestAsksSetAsideAndLostAskBack(t *testing.T) {
+	s := New()
+	s.Decisions["d_put"] = &DecisionState{Decision: protocol.Decision{DecisionID: "d_put", TaskID: "t_unknown", Question: "Merge it?", DefaultOption: "hold"}, Seq: 1}
+	s.reconcileAsks(&protocol.OpenAsks{IDs: []string{"d_put"}, AsOf: 2, Aside: []string{"d_put"}})
+	if n := len(s.OpenDecisions()); n != 0 || s.Decisions["d_put"].Resolved != nil {
+		t.Fatalf("aside: %d open, resolved %v", n, s.Decisions["d_put"].Resolved)
+	}
+	s.reconcileAsks(&protocol.OpenAsks{IDs: []string{"d_put"}, AsOf: 3})
+	if n := len(s.OpenDecisions()); n != 1 {
+		t.Fatalf("its task is back: %d open, want 1", n)
+	}
+	s.reconcileAsks(&protocol.OpenAsks{AsOf: 4})
+	if n := len(s.OpenDecisions()); n != 0 {
+		t.Fatalf("closed at the home: %d open", n)
+	}
+	s.reconcileAsks(&protocol.OpenAsks{IDs: []string{"d_put"}, AsOf: 5})
+	if n := len(s.OpenDecisions()); n != 1 {
+		t.Fatalf("listed again: %d open, want 1", n)
 	}
 }

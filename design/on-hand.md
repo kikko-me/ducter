@@ -302,7 +302,8 @@ row under the head line; the section heads are h2 under the page's h1.
    taps **放下 / Put down** (or a successor replaces the task), it leaves Tasks at once: the usual
    toast's **撤销 / Undo** is the way back, and 做过的事 / Past tasks keeps it, findable, with its own
    **接着做 / Continue** (D285). Core's one state says `ended` (not a seventh board word); it lands in
-   no section and no count, and its row never offers **接着做 / Continue** or **放下 / Put down**. A
+   no section and no count, and its row never offers **接着做 / Continue** or **放下 / Put down**.
+   A question it had open is aside with it (D1292): it asks nowhere, and is back, the same one, with its task. A
    second **放下** answers **它已经放下了。 / It's already put down.** The 24-hour snapshot window is
    unchanged; an open client hides it and ages it out like a finished card.
    **How a stuck task is said** (D467 round 4, D471; core-free, from what the home already knows, in one

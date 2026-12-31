@@ -28,6 +28,8 @@ export interface OnHandAwayDeps {
   now?: () => number;
   /** The group a task is in, if any. */
   groupOf?: (taskId: string) => string | undefined;
+  /** D1292: a question of it is still open: it stays away with its task, or it would come back by itself once the entry is let go. */
+  asks?: (taskId: string) => boolean;
   changed?: () => void;
 }
 
@@ -44,13 +46,13 @@ export function createOnHandAway(d: OnHandAwayDeps): OnHandAway {
     } catch (err) {
       console.warn(`[away] ${file} is unreadable; starting empty:`, (err as Error).message);
     }
-  const prune = (m: Record<string, string>) => {
+  const prune = (m: Record<string, string>, asks?: (id: string) => boolean) => {
     const out: Record<string, string> = {};
-    for (const [k, at] of Object.entries(m)) if (now() - Date.parse(at) < KEEP_MS) out[k] = at;
+    for (const [k, at] of Object.entries(m)) if (now() - Date.parse(at) < KEEP_MS || asks?.(k)) out[k] = at;
     return out;
   };
   const save = () => {
-    tasks = prune(tasks);
+    tasks = prune(tasks, d.asks);
     groups = prune(groups);
     const tmp = `${file}.tmp`;
     writeFileSync(tmp, JSON.stringify({ version: 1, tasks, groups }) + "\n", { mode: 0o600 });

@@ -24,6 +24,7 @@ var defineFiles = map[string]string{
 	"composer.go":   "defines the one composer and its send, the section head, the tag, the time column and a menu's opener (D519)",
 	"edit.go":       "defines a rule row edited in place and the number field (D533)",
 	"mentions.go":   "defines the composer's @ and / list and the reference chip (D534)",
+	"landspot.go":   "defines the press area over what stands on the map: the drawing is the control (D1288)",
 	"pointchips.go": "defines the numbered chips in a composer (D704, D706, D737)",
 }
 
