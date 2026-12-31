@@ -38,8 +38,8 @@ keeps the pin, the group and the column.
 
 **Filed by the partner.** When a new task plainly is more of one of the person's own groups (the model
 judges from the groups' names and a few of their tasks in its world state, never the same repository
-alone), `task_open` names the group and the task goes in as one more task, never held as a split's next
-part. The group shows one quiet line for 12 hours, **{name} 把「{title}」放了进来 / {name} put “{title}”
+alone), `task_open` names the group and the task goes in as one more task, never held. A group Ducter made is the
+person's too once they name it (D1250). The group shows one quiet line for 12 hours, **{name} 把「{title}」放了进来 / {name} put “{title}”
 here** with **撤销 / Undo** (it takes the task out again, and the line goes).
 
 **Who, what they feel, how it starts.** The heavy developer (36 on hand, 29 in no project, an hourly
@@ -810,8 +810,9 @@ each part saying where it waits; with nothing on the board and nothing in line, 
 
 Several tasks that are one piece of work (登录页重做 in three tasks) stand as **one card** in the state
 section of their most urgent part; a stopped line stands in 待你处理 and counts as one thing that needs
-you. The partner makes a group when it splits a request (`task_open` `group`) or when the person says
-"把这几件放一起" (`task_group`); on the web the selection bar offers **放进一个分组 / Put in a group**.
+you. The partner makes a group when the person says "把这几件放一起" (`task_group`), and Ducter makes one to hold a task that follows another (below), named
+after the first until the person names it. One goal told in steps is one task (D1250; before, it opened a task per part in line). What is held goes where the one before it goes
+(moved, taken out), so it is never alone or unseen, and only a real done starts it; on the web the selection bar offers **放进一个分组 / Put in a group**.
 Nothing is filed by hand first. A group shows from two parts; counts stay per task; while finding,
 and in the rail beside an opened task, its tasks are rows of their own.
 
@@ -830,10 +831,13 @@ held; a stopped line instead names the parts by their words: **「{ended}」没�
 Try it again**, **不管它，往下做 / Skip it, go on** and **后面的不做了 / Drop the rest**. A held part offers
 **提前** on hover.
 
-The line (core `task-groups.ts`): parts in the same folder on the same computer run one after another;
-a later one is held by the home (no task, no agent) and opens when the part before it is done (its
-result back) from that part's unmerged branch, its brief led by which part it is and what the one
-before reported. Parts elsewhere run side by side. Research and words: research/133.
+The line (core `task-groups.ts`): a task said to follow another (`task_open` `after`: that one's title or
+id; "后端让 codex 写，前端让 claude 写") is held by the home (no task, no agent), wherever each works, and opens
+when that one is really done, from its unmerged branch when they share a repository, its brief led by
+what that one reported. When that one fails, is put down or is gone, the held one asks; when it is
+opened again as another task, the held one follows the new one. The person's words drop a held task,
+start it now or add to it (`task_send` on its id). Its computer away: **「{title}」还没开始：{computer} 连不上。它先排着，那台电脑回来就开始。 /
+“{title}” hasn't started: {computer} can't be reached. It's held, and starts when that computer is back.** Ducter's own line for one held: **好，先排着：{title} / Lined up: {title}**. A hand-over's parts (D385) run in line by folder. Everything else runs side by side. Research and words: research/133.
 
 D426: when one message asks for several things, the same work has three views and one state: the
 lines under the person's message in the conversation (their words, a mark, a note;

@@ -92,6 +92,7 @@ export type MemHealthLook =
   | { look: "ok"; plugin?: { agents: string[]; busy: boolean } }
   | { look: "old"; canUpdate: boolean }
   | { look: "unreachable" }
+  | { look: "trouble" }
   | { look: "signed_out" }
   | { look: "plugin"; agents: string[]; busy: boolean };
 
@@ -114,6 +115,7 @@ export function memHealthLook(h: MemHealth | undefined, b: BridgeView | undefine
       // The update row already says Mem's command line is behind, with its own button.
       return memUpdate(b) ? { look: "unread" } : { look: "old", canUpdate: !!b?.canRun };
     case "unreachable":
+    case "trouble": // D1264: Mem's own, nothing for the person to fix (never in memTrouble above)
     case "signed_out":
       return { look: h.issue };
     case "plugin": {
@@ -134,7 +136,8 @@ export function memHealthLook(h: MemHealth | undefined, b: BridgeView | undefine
  * sentence never asks them to decode a name they never chose (`bridge.md` "Simple, by who").
  *
  * signed_out: Mem's sign-in stopped working (the link field in place); closed: the Nowledge Mem app
- * on the home isn't open; unreachable: Mem is set up but doesn't answer; old / old_elsewhere: this
+ * on the home isn't open; unreachable: Mem is set up but doesn't answer; trouble (D1264): it answers
+ * that it can't work right now, so there is nothing for the person to do and it is never a need; old / old_elsewhere: this
  * nmem is too old to say how it is, with Ducter able to update it (D225's one tap) or only on its
  * own computer; local_mem / no_space: Mem here offers no place for Bridge, with one look again;
  * pick_space (D705, issue 284): Mem lists several "Only me" places and marks none, so the person
@@ -147,7 +150,7 @@ export function memHealthLook(h: MemHealth | undefined, b: BridgeView | undefine
  * capability, and the way through is on the server; a refusal, a failed connect and an unconfirmed
  * one: what the person can do in their own words.
  */
-export type MemProblem = "signed_out" | "closed" | "unreachable" | "old" | "old_elsewhere" | "local_mem" | "remote_no_bridge" | "local_needs_update" | "local_unsupported" | "no_space" | "pick_space" | "refused" | "failed" | "unconfirmed";
+export type MemProblem = "signed_out" | "closed" | "unreachable" | "trouble" | "old" | "old_elsewhere" | "local_mem" | "remote_no_bridge" | "local_needs_update" | "local_unsupported" | "no_space" | "pick_space" | "refused" | "failed" | "unconfirmed";
 /** The one action a state offers, if any: the sign-in field, opening Mem, looking again, updating Mem, a new connect. */
 export type MemAction = "sign_in" | "open_mem" | "check_again" | "update" | "retry" | "none";
 export type MemWord = { key: string; args: string[] };
@@ -155,6 +158,8 @@ export type MemStateView = {
   state: MemProblem;
   title: MemWord;
   line: MemWord;
+  /** D1264, trouble: what still works and what waits, only as seen; said after the line. */
+  facts?: MemWord;
   /** Overview's short line for the same state (the 记得 line). */
   overview: MemWord;
   /** What Overview says needs the person, and which pane holds the fix. */
@@ -162,6 +167,8 @@ export type MemStateView = {
   /** D755 (D705 (4)): a state Bridge is optional for and nothing is lost while it waits: it
    *  keeps its pane row and its setup step, but Overview asks nothing (no need, no 记得 line). */
   quiet?: true;
+  /** D1264: long enough that Overview's 记得 line says it too, though it is no need. */
+  lasting?: true;
   action: MemAction;
   act: string;
   tone: "bad" | "muted";
@@ -175,6 +182,7 @@ const MEM_STATE: Record<MemProblem, MemStateDef> = {
   signed_out: { title: "mem.health.signed_out", line: "mem.health.signed_out.line", overview: "home.mem.down", need: "need.mem.signed_out", page: "memory", action: "sign_in", act: "mem.health.signin", tone: "bad" },
   closed: { title: "bridge.mem.closed", line: "bridge.mem.closed.open", overview: "home.mem.closed", need: "need.mem.closed", page: "memory", action: "open_mem", act: "bridge.mem.open", tone: "muted" },
   unreachable: { title: "mem.health.unreachable", line: "mem.health.unreachable.line", overview: "home.mem.down", need: "need.mem.unreachable", page: "memory", action: "check_again", act: "mem.health.again", tone: "bad" },
+  trouble: { title: "mem.health.trouble", line: "mem.health.trouble.line", overview: "home.mem.trouble", need: "home.mem.trouble", page: "memory", action: "none", act: "", tone: "muted" },
   old: { title: "mem.health.old", line: "mem.health.old.line", overview: "home.mem.old", need: "need.mem.old", page: "memory", action: "update", act: "mem.health.old.go", tone: "bad" },
   old_elsewhere: { title: "mem.health.old", line: "mem.health.old.elsewhere", overview: "home.mem.old", need: "need.mem.old", page: "memory", action: "none", act: "", tone: "bad" },
   local_mem: { title: "bridge.mem.local.title", line: "bridge.mem.local", overview: "home.mem.local", need: "need.mem.local", page: "peers", action: "retry", act: "bridge.retry", tone: "bad" },
@@ -201,7 +209,7 @@ const MEM_STATE: Record<MemProblem, MemStateDef> = {
  */
 export function memStateView(mem: MemView | undefined, b: BridgeView | undefined, home = "", why = ""): MemStateView | undefined {
   const word = (key: string, ...args: string[]): MemWord => ({ key, args });
-  const withHome = (k: string) => (k === "mem.health.unreachable.line" || k === "bridge.mem.closed.open" || k === "bridge.mem.local" || k === "mem.health.old.elsewhere" ? [home || b?.home || ""] : []);
+  const withHome = (k: string) => (k === "mem.health.unreachable" || k === "mem.health.unreachable.line" || k === "bridge.mem.closed.open" || k === "bridge.mem.local" || k === "mem.health.old.elsewhere" ? [home || b?.home || ""] : []);
   const make = (state: MemProblem, over: { reason?: BridgeRefusal; action?: MemAction; act?: string; line?: MemWord } = {}): MemStateView => {
     const d = MEM_STATE[state];
     const h = home || b?.home || "";
@@ -209,7 +217,7 @@ export function memStateView(mem: MemView | undefined, b: BridgeView | undefined
     const noWhy = state === "failed" && !why;
     return {
       state,
-      title: word(ref ? `${ref}.title` : d.title),
+      title: ref ? word(`${ref}.title`) : word(d.title, ...withHome(d.title)), // unreachable names the computer
       line: over.line ?? word(noWhy ? "bridge.failed.line" : ref ? `${ref}.line` : d.line === "bridge.failed" ? "bridge.failed.why" : d.line, ...(noWhy || ref ? [] : d.line === "bridge.failed" ? [why] : withHome(d.line))),
       overview: word(d.overview),
       need: { key: d.need, args: d.need === "need.mem.unreachable" || d.need === "need.mem.old" || d.need === "need.mem.local" ? [h] : [], page: d.page },
@@ -255,6 +263,14 @@ export function memStateView(mem: MemView | undefined, b: BridgeView | undefined
   const look = memHealthLook(mem?.health, b);
   if (look.look === "signed_out" && !mem?.health?.fresh) return make("signed_out");
   if (look.look === "unreachable") return make("unreachable");
+  if (look.look === "trouble") {
+    // D1264: only what was seen: a real search that answered, a save that waits. 「不是你这边的问题」
+    // is said of Mem's cloud; a Mem the person may run themselves is only said to be in trouble.
+    const finds = mem?.health?.finds;
+    const waits = !!mem?.waiting?.length;
+    const facts = finds && waits ? "both" : finds ? "finds" : waits ? "waits" : "none";
+    return { ...make("trouble", b?.where === "cloud" ? {} : { line: word("mem.health.trouble.own") }), quiet: true, facts: word(`mem.health.trouble.${facts}`), ...(mem?.health?.lasting ? { lasting: true as const } : {}) };
+  }
   if (look.look === "old") return look.canUpdate ? make("old") : make("old_elsewhere");
   return undefined;
 }

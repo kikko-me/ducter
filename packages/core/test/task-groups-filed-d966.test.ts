@@ -31,7 +31,6 @@ test("a group the person made is named even with nothing live, and never holds a
   const r = await g.frame({ t: "task_group", op: "make", name: "Wrapped", taskIds: ["a"] });
   expect(r.ok).toBe(true);
   expect(g.named("p", "Wrapped")?.by).toBe("you");
-  expect(g.wouldHold("p", "Wrapped", repo)).toBe(false);
 });
 
 test("the partner files a task in: the group says so; taking it out clears it; it survives a restart", async () => {

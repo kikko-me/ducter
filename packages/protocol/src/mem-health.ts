@@ -78,6 +78,12 @@ const OLD = /unrecognized subcommand|unexpected argument|invalid subcommand|no s
 export function nmemTooOld(text: string): boolean {
   return OLD.test(text) || /^usage: nmem\b/im.test(text);
 }
+/**
+ * D1264: Mem answered, and its answer is that it can't work right now (a 5xx, or too many requests):
+ * nmem's own words are `<url>: /health returned 500: …`; with no answer at all they are
+ * `connecting to <url>: error sending request …` (seen on nmem 0.10.146).
+ */
+const IN_TROUBLE = /\/health\S* returned (?:5\d\d|429)\b/i;
 const LOOPBACK = /127\.0\.0\.1|localhost|\[::1\]|local server/i;
 
 /** The doctor's checks, or undefined when the text isn't its answer. */
@@ -111,6 +117,7 @@ export function memHealthOf(run: { code: number; out: string; err?: string } | u
   // Set up: Mem's credential home names a saved address (not its built-in default: a local Mem).
   const configured = !!cred && !/\bdefault\b/i.test(text(cred));
   const local = LOOPBACK.test(text(server)) || LOOPBACK.test(text(cred));
+  if (server.status !== "pass" && IN_TROUBLE.test(text(server))) return { issue: "trouble", ...at };
   if (server.status !== "pass") return configured ? { issue: "unreachable", ...at } : { issue: "signed_out", fresh: true, ...at };
   // The server answers; the key: a local Mem needs none, a remote one rejected or missing it.
   if (key.status === "fail") return { issue: "signed_out", ...at };

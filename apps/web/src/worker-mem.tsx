@@ -63,7 +63,7 @@ export function MemOnDevice({ dv }: { dv: DeviceView }) {
     : look === "failed" && memToolsLeft(m) ? toolsWords(dv.name, left) // D983
     : look === "failed" ? t(`wmem.failed.${m.step?.reason ?? "failed"}`, dv.name)
     : t("wmem.absent", dv.name);
-  const signIn = ((look === "sign_in" && health !== "unreachable" && health !== "old" && theirs !== "old") || (look === "failed" && m.state === "sign_in" && theirs !== "old")) && awake && (!m.carried || own || look === "failed");
+  const signIn = ((look === "sign_in" && health !== "unreachable" && health !== "trouble" && health !== "old" && theirs !== "old") || (look === "failed" && m.state === "sign_in" && theirs !== "old")) && awake && (!m.carried || own || look === "failed");
   // D386: kept until the step ends (memKeepsPaste above says whether it stays).
   const go = () => {
     if (!link.trim()) return;
@@ -79,9 +79,9 @@ export function MemOnDevice({ dv }: { dv: DeviceView }) {
         </span>
         <span class="ag-t">
           <b>Nowledge Mem</b>
-          <small class={carried ? "ok" : (look === "failed" && !memToolsLeft(m)) || health || (theirs === "old" && look === "sign_in") ? "warn" : look === "ready" ? "ok" : ""}>{word}</small>
+          <small class={carried ? "ok" : (look === "failed" && !memToolsLeft(m)) || (health && health !== "trouble") || (theirs === "old" && look === "sign_in") ? "warn" : look === "ready" ? "ok" : ""}>{word}</small>
         </span>
-        {carried && look === "sign_in" && !own && awake && theirs !== "old" && health !== "unreachable" && health !== "old" ? (
+        {carried && look === "sign_in" && !own && awake && theirs !== "old" && health !== "unreachable" && health !== "trouble" && health !== "old" ? (
           <Btn kind="secondary" size="sm" label={t("wmem.own.go")} about="Nowledge Mem" onClick={() => setOwn(true)} />
         ) : look === "absent" && m.installable ? (
           <Btn kind={carried ? "secondary" : "primary"} size="sm" label={t("wmem.install")} about="Nowledge Mem" disabled={!awake} onClick={() => A.memSetup(dv.id, "install")} />
