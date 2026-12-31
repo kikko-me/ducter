@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.371 - 2026-12-31
+
+<!-- whats-new
+zh: 聊得再多，你的伙伴也不用动不动就从头再来
+en: On a home with a lot of talk, your partner starts over less often
+-->
+
+**Your partner starts over less often**
+
+- On a home with a lot of talk, your partner starts over less often. What it reads at each new start had grown so large that little room was left for the conversation after it. That room now grows with the start, up to a limit.
+- If you set that limit yourself, yours is still the one that counts.
+
 ## 0.1.370 - 2026-12-31
 
 <!-- whats-new
