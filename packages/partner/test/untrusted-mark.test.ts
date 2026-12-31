@@ -247,7 +247,7 @@ test("D1238: thirty that wait together are two turns, the person's messages all 
   for (const e of [HELLO, ...thirty()].map(([stream, origin, kind, body]) => r.fc.core.log.append({ stream, origin, kind, body } as never))) r.partner.onTrigger(e);
   await r.partner.idle();
   await r.partner.close();
-  expect(turns.map(heard)).toEqual([[], nth(0, 1), nth(2)]);
+  expect(turns.map(heard)).toEqual([[], nth(0, 1), nth(2), []]); // the last: this script tells nothing, so it is asked once (D1266)
   const line = turns[1]!.split("\n").find((l) => l.startsWith("[news waiting]"))!;
   expect(line).toContain('"work t12", "work t15"');
   expect(line).toContain("and 2 more tasks");
@@ -293,7 +293,7 @@ test("D1238: a restart between the two turns: what was left waiting is read once
   await Bun.sleep(50);
   await b.p.idle();
   await b.p.close();
-  expect(turns.slice(1).map(heard)).toEqual([nth(0, 1), nth(2)]);
+  expect(turns.slice(1).map(heard)).toEqual([nth(0, 1), nth(2), []]);
 });
 
 test("D1238: the task opened on a marked task's report is marked; one asked for in a message that came with it is not", async () => {

@@ -33,7 +33,9 @@ type R = { ok: boolean; error?: string };
 test("two alike, named by neither: a send and a redo to either are refused, with both named", async () => {
   let send: R | undefined;
   let fork: R | undefined;
-  const { fc, partner, user } = setup(async (_i, s) => {
+  const tries: boolean[] = [];
+  const { fc, partner, user } = setup(async (i, s) => {
+    if (i.includes("came back and")) return tries.push(((await fc.callTool("task_send", { taskId: "t_bh", text: "pick it back up" })) as R).ok), s.end(); // D1266: asked once more, and the guard holds
     await fc.callTool("task_find", { words: "bloom filter last week" });
     send = (await fc.callTool("task_send", { taskId: "t_bh", text: "pick it back up" })) as R;
     fork = (await fc.callTool("task_fork", { taskId: "t_bm" })) as R;
@@ -46,6 +48,7 @@ test("two alike, named by neither: a send and a redo to either are refused, with
   expect(send!.error).toMatch(/Ask which first/);
   expect(send!.error).toContain("hawdb's bloom filter");
   expect(fork!.ok).toBe(false);
+  expect(tries).toEqual([false]);
 });
 
 test("the user's words name one (its repo, or its day): the send goes through", async () => {

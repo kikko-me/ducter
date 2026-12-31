@@ -600,6 +600,9 @@ export interface Bodies {
   // D426: what one message asked for, line by line, under it (asks.ts). Logged by core whenever a
   // line is added or its state changes; clients keep the latest per msgSeq, under that message.
   asks: import("./asks.ts").AsksBody;
+  // D1266: the person's message was passed on to work that was there already: from now on that task's row
+  // stands under it, as it does under the message that opens work. Core moves the row; clients draw nothing else.
+  sent_on: { msgSeq: number; taskId: string };
   // D653 (research/244 rules 1 and 8): one living card per subject (subject.ts). The latest
   // event per key wins; clients draw it under the message that started the work, revised in place.
   subject_card: import("./subject.ts").SubjectCardBody;
@@ -1241,9 +1244,6 @@ export interface Bodies {
   // themselves: the CLI, the app, a clip). date: YYYY-MM-DD it was recorded. Titles only; the
   // memory's text never leaves Mem.
   // D433: thread: the person's past conversation with another AI tool (from: the tool; memoryId: Mem's thread id), not a memory.
-  // D1266: the person's message was passed on to work that was there already: from now on that task's row
-  // stands under it, as it does under the message that opens work. Core moves the row; clients draw nothing else.
-  sent_on: { msgSeq: number; taskId: string };
   // D708: kind: the memory's unit type, so the 想起了 card's 改 keeps the same group (a corrected
   // preference stays under 你喜欢的做法), exactly like the Settings row's kind.
   // The person's words at aboutSeq went to another partner (D649 switch, D486 pass): one quiet line

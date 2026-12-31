@@ -234,6 +234,17 @@ Messages that arrive while the partner answers another, and news of tasks, share
   out attached to nothing.
 - **Each is said once.** The line written for a call is that call's first line, before or after it; code says one only
   when the partner wrote none (at the end of the turn, 30 s at most).
+- **None goes missing.** Code counts, the model writes. At the end of the turn it looks at each letter's record: a line, a
+  call that did something for it, a row or card on the person's screen. One with none of these is asked about in one unseen
+  look. So is a call that came back and was never made again, whatever was written: it ends in a call that works, in a line
+  that takes the promise back, or in Ducter's own 还没开始做 / hasn't started. "Nothing to tell, because …" is an answer too;
+  it goes in the Log (`partner_session`, `untold`) and is never shown. At most one extra look a turn.
+- **A look never goes round a guard.** It may make a call only when the turn was the person's own words with nothing from
+  outside in it, and only the call's form was wrong. After any other refusal only `say` works there.
+- **Their words passed on show it.** A message sent on to work that is there already (`sent_on`) gets that task's row under
+  it, as opened work does. Drawn by code from the Log, once per task, and it leaves the message it stood under before.
+- **Bare words with several questions waiting.** The hint under "可以，就这么办" names every question that waits, never the
+  newest alone; no code answers one of them.
 
 One ask isn't one task: the answer to "how are they going?" stays one message. Measured in research/344 §7.
 

@@ -46,6 +46,7 @@ import { scenarios, type Expect, type Scenario, type Step } from "./scenarios.ts
 import { palePack } from "./pale/scenarios.ts";
 import { openings } from "./openings.ts";
 import { matterFaults, matters, untoldFaults } from "./matters.ts";
+import { emptyPromises } from "./promises.ts";
 import { fakeMemory } from "../test/fakes.ts";
 import { fakeTuwa } from "../../core/test/fake-tuwa.ts";
 import { fakeOoCalendar } from "../../core/test/fake-oo-calendar.ts";
@@ -2505,6 +2506,19 @@ async function main() {
       broken = true;
     }
     const det = broken ? [r.error!] : check(r);
+    // D1266: "I'll look into it" with nothing started. A model reads the lines; what was called is the run's own record.
+    if (!broken && !NO_JUDGE && sc.expect.matters) {
+      const p = await emptyPromises(
+        {
+          said: sc.steps.flatMap((x) => ("users" in x && x.users ? (x.users as { text: string }[]).map((u) => u.text) : "user" in x && typeof x.user === "string" ? [x.user] : [])),
+          lines: r.visible.filter((v) => v.kind !== "waiter").map((v) => v.text),
+          calls: r.tools.map((t) => ({ name: t.name, input: t.input, ...(t.out === undefined ? {} : { out: typeof t.out === "string" ? t.out : JSON.stringify(t.out) }) })),
+          running: (sc.seed ?? []).flatMap((x) => ("task" in x ? [x.task.title] : [])),
+        },
+        async (system, prompt) => (await askJudge(JUDGE, system, prompt, root)).text,
+      );
+      det.push(...p.empty.map((l) => `a promise with nothing started: "${l.slice(0, 80)}"`), ...(p.unread ? ["the promise check couldn't be read"] : []));
+    }
     const j = NO_JUDGE || broken ? undefined : await judge(r, root);
     const pass = det.length === 0 && (j?.pass ?? true);
     attempts.set(sc.id, [...(attempts.get(sc.id) ?? []), { r, det, j, pass }]);

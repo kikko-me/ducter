@@ -578,3 +578,22 @@ test("a line about two of their messages is one about each: neither is told agai
     expect([how, said.filter((t) => /登录|分钟/.test(t)), said.filter((t) => t.includes("灯")).length]).toEqual([how, ["好，登录超时改成二十分钟。"], 1]);
   }
 });
+
+test("a look never opens what a guard would have marked: with words from outside in the turn, only `say` works there", async () => {
+  for (const shared of [false, true]) {
+    const tried: { ok: boolean }[] = [];
+    const s = setup(async (i, x) => {
+      if (i.includes("came back and")) tried.push((await s.call("task_open", { for: ["A"], title: "登录超时", place: { kind: "none" }, asks: [] })) as never), x.say("[[A]] 还没开始。");
+      else if (i.includes(TIMEOUT)) {
+        x.say("[[A]] 登录超时我去改。\n\n[[B]] 灯泡看过了。");
+        await s.call("task_open", { title: "登录超时", place: { kind: "none" }, asks: [] });
+      }
+      x.end();
+    });
+    s.user("在吗");
+    s.user(TIMEOUT);
+    s.user(LAMP, shared ? { shared: { app: "Safari", at: 0 } } : {});
+    await s.partner.idle();
+    expect([shared, tried.map((t) => t.ok), s.fr.opened.length]).toEqual([shared, [!shared], shared ? 0 : 1]);
+  }
+});

@@ -739,6 +739,8 @@ than needs-you: it rides in the card or as a quiet line; a pure-information line
 tomorrow leaves the scroll (the card and the task keep it; the living message's 24-hour window
 retires its own items the same way). Needs-you keeps the card shape and the count. The rules below are the living message's own items;
 the subject card is drawn under its message, not inside that message.
+When a later message is passed on to that task, the card stands under that message from then on (D1266, `sent_on`), one card
+however many parts of the message went there.
 
 | State | Meaning |
 |---|---|
