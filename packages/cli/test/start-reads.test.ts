@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scriptedRuntime } from "@botiverse/oar/testing";
 import { startCore } from "@ducter/core";
-import { openLog, watchReads } from "@ducter/core/src/log.ts";
+import { LINE_MARKS } from "@ducter/core/src/log-lines.ts";
+import { MARKED_KEYS, MARKED_TEXT, openLog, watchReads, WORDS_TEXTS } from "@ducter/core/src/log.ts";
 import { createPartner, noMemory } from "@ducter/partner";
 import type { LogEvent } from "@ducter/protocol";
 import { createOarHarnessPort, createRunner } from "@ducter/runner";
@@ -126,4 +127,88 @@ test("a start reads little of the Log, and nobody reads it alone", async () => {
     await (runner as unknown as { dispose?(): Promise<void> }).dispose?.();
     await core.stop();
   }
+}, 120_000);
+
+/**
+ * D1273: what a start still goes through more of the longer Ducter is used, by who asked. Everything else must go through as
+ * much after twice the use as before it, with the same work open. This list only gets shorter: a name that no longer grows is
+ * taken out, and one that isn't here is a part that will hold somebody's start for half a minute in a year.
+ */
+const STILL_GROWS = new Set<string>([
+  // Every task's marks and words, those of finished tasks too.
+  "createRunner (runner/src/runner.ts)",
+  "createDecisions (core/src/decisions.ts) < startCore (core/src/core.ts)",
+  // A kind's whole history, most of it for the newest of each thing.
+  ...["task_state", "connection_call", "subject_card", "living_msg", "waiter", "checkpoint", "report", "keep_round"].map((k) => `all of ${k}`),
+]);
+/** One home isn't exactly another: this many rows are no growth (7,500 on a home in use for two months). */
+const SLACK = 150;
+
+/** What a whole start goes through: rows looked at, not rows found. One mark in a task of 28,000 steps is 28,000 looked at. */
+async function walkedBy(name: string, past: number): Promise<Map<string, number>> {
+  const dir = join(root, name);
+  mkdirSync(dir);
+  const path = join(dir, "ducter.db");
+  makeBigLog({ path, scale: 0.02, past, autos: 4, seed: 7, search: false });
+  const before = openLog({ path, persona: "default", starting: true });
+  before.started();
+  const db = new Database(path, { readonly: true });
+  for (let i = 0; i < 2000 && (db.query("SELECT left FROM task_lines_fill").get() as { left: number }).left; i++) await Bun.sleep(10);
+  const marksLeft = () => (db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_lines_marks_fill'").get() ? (db.query("SELECT max(upto - seen, 0) AS left FROM task_lines_marks_fill").get() as { left: number }).left : -1);
+  for (let i = 0; i < 1000 && marksLeft() !== 0; i++) await Bun.sleep(10);
+  expect(marksLeft()).toBe(0);
+  before.close();
+  const by = new Map<string, number>();
+  const kinds = new Set<string>();
+  const add = (who: string, n: number) => by.set(who, (by.get(who) ?? 0) + n);
+  const count = (from: string, q: Parameters<NonNullable<typeof watchReads.fn>>[0], since?: number) => {
+    if (from === "marks") return (db.query(`SELECT count(*) AS n FROM events WHERE kind = 'task_event' AND (${[...MARKED_KEYS.map((k) => JSON.stringify(k)), MARKED_TEXT].map((x) => `instr(body, '${x}') > 0`).join(" OR ")})`).get() as { n: number }).n;
+    const where = [q.stream && "stream = ?1", q.kinds?.length && from === "events" && `kind IN (${q.kinds.map((k) => `'${k}'`).join(",")})`, `seq >= ${since ?? q.fromSeq ?? 0}`, q.beforeSeq != null && `seq < ${q.beforeSeq}`].filter(Boolean);
+    return (db.query(`SELECT count(*) AS n FROM ${from} WHERE ${where.join(" AND ")}`).get(...(q.stream ? [q.stream] : [])) as { n: number }).n;
+  };
+  watchReads.fn = (q, got, fromHeld, log) => {
+    if (log !== path) return;
+    if (fromHeld) {
+      for (const k of q.kinds!) if (!kinds.has(k)) (kinds.add(k), add(`all of ${k}`, count("events", { kinds: [k], fromSeq: 0 })));
+      return;
+    }
+    const filtered = !!q.text || !!q.has?.length || !!q.origin;
+    // The newest few of what fits: it looked no further back than the oldest it found.
+    const stopped = q.fromSeq == null && got.length === (q.limit ?? 1000) ? got[0]?.seq : undefined;
+    const ofTasks = q.kinds?.length === 1 && q.kinds[0] === "task_event";
+    // What holds only what is asked for (log.ts, log-lines.ts): a task's words, and every task's marks.
+    if (ofTasks && q.stream && (WORDS_TEXTS as readonly string[]).includes(q.text ?? "")) return add(caller(), got.length);
+    const few = q.has?.map((k) => JSON.stringify(k)) ?? (q.text ? [q.text] : []);
+    if (ofTasks && q.lines && !q.stream && few.length && few.every((m) => LINE_MARKS.includes(m))) return add(caller(), got.length);
+    const marked = ofTasks && !q.stream && (q.has?.length ? q.has.every((k) => (MARKED_KEYS as readonly string[]).includes(k)) : q.text === MARKED_TEXT);
+    add(caller(), filtered ? count(marked ? "marks" : q.lines ? "task_lines" : "events", q, stopped) : got.length);
+  };
+  let asked = 0;
+  const core = startCore({ dataDir: dir, port: 0, batchMs: 5, push: false, keeps: { roundAsk: async () => (asked++, { line: "Looked" }) }, deviceProbes: { cua: async () => ({ missing: "test" }), harnesses: async () => [], kind: async () => "laptop" } });
+  const runner = createRunner(core, { harness: createOarHarnessPort({ dataDir: dir, loadRuntime: async () => scriptedRuntime({ id: "claude", turn: async () => {} } as never) }) });
+  core.setRunner(runner);
+  const partner = createPartner(core, runner, { prewarm: false, memory: noMemory, bridge: null, persistState: false, onError: () => {} });
+  core.setPartner(partner);
+  try {
+    const app = await connect(core.port, { timeoutMs: 20_000 });
+    app!.close();
+    for (let i = 0; i < 500 && asked < 4; i++) await Bun.sleep(10);
+    expect(asked).toBeGreaterThanOrEqual(4); // every Auto's newest round was read
+    return by;
+  } finally {
+    watchReads.fn = undefined;
+    db.close();
+    await partner.close();
+    await (runner as unknown as { dispose?(): Promise<void> }).dispose?.();
+    await core.stop();
+  }
+}
+
+test("twice the use with the same work open: a start goes through no more of the Log", async () => {
+  const once = await walkedBy("once", 1);
+  const twice = await walkedBy("twice", 2);
+  const grew = [...twice].filter(([who, n]) => n > (once.get(who) ?? 0) * 1.25 + SLACK).sort((a, b) => b[1] - a[1]);
+  if (process.env.START_READS) for (const [who, n] of [...twice].sort((a, b) => b[1] - a[1]).slice(0, 45)) console.log(once.get(who) ?? 0, n, who);
+  expect(grew.filter(([who]) => !STILL_GROWS.has(who)).map(([who, n]) => `${who} went through ${once.get(who) ?? 0} rows, and ${n} after twice the use`)).toEqual([]);
+  expect([...STILL_GROWS].filter((who) => !grew.some(([w]) => w === who)).map((who) => `${who} no longer grows: take it out of STILL_GROWS`)).toEqual([]);
 }, 120_000);

@@ -130,7 +130,7 @@ import { createSpine, type Spine } from "./spine/spine.ts";
 import { createToMem, type ToMem } from "./spine/to-mem.ts";
 import { earlierUserWords, fillTrimmed, YOUR_WORDS_CAP } from "./your-words.ts";
 import { condense, dueToCondense, holding, type HeldBlock } from "./held-words.ts";
-import { CLIPPED_CHARS, learned, mayCut, ratioNow, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
+import { CLIPPED_CHARS, cutLimit, learned, mayCut, ratioNow, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
 import { createKnown, KNOWN_WAIT_MS, renderKnown, type KnownItem } from "./known.ts";
 import { createHarnessWriter, type DigestWriter } from "./spine/writer.ts";
 
@@ -1464,6 +1464,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   /** D1262: how long this session has lasted, and whether the last ones were cut too soon. */
   let cutState: CutState = { turns: Infinity, soon: 0 };
   let startShrink = 1;
+  let startOurs = 0; // D1269: what this session began with, by our own count (kept over a restart)
+  const windowSaid = new Map<string, number>(); // D1269: the window each agent and model said it has, when smaller than ours
   let unsized = false; // something in it whose size we can't know
   let estimated = 0; // everything that went into this session's first turn, by our own count
   let rebuildPending = false; // D733: the fresh session's first turn reports the rebuild's size
@@ -1482,7 +1484,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   if (persist) {
     try {
-      const s = JSON.parse(readFileSync(stateFile, "utf8")) as { sessionId?: string; lastActivity?: number; handledSeq?: number; promptHash?: string; inflight?: Flight; cut?: Flight; late?: number[]; ranOnce?: number[]; toldWaiting?: number[]; groupOwed?: string[]; groupTold?: string[]; heldBack?: { text: string; replyTo?: number }[]; owes?: (Omit<Owes, "saidLines"> & { saidLines?: string[] })[]; contextTokens?: number; ratios?: Record<string, number[]>; lastingWords?: HeldBlock[]; cutState?: Partial<CutState>; promises?: OpenPromise[]; recent?: { text: string; subject: string; at: number }[] };
+      const s = JSON.parse(readFileSync(stateFile, "utf8")) as { sessionId?: string; lastActivity?: number; handledSeq?: number; promptHash?: string; inflight?: Flight; cut?: Flight; late?: number[]; ranOnce?: number[]; toldWaiting?: number[]; groupOwed?: string[]; groupTold?: string[]; heldBack?: { text: string; replyTo?: number }[]; owes?: (Omit<Owes, "saidLines"> & { saidLines?: string[] })[]; contextTokens?: number; ratios?: Record<string, number[]>; lastingWords?: HeldBlock[]; startOurs?: number; cutState?: Partial<CutState>; promises?: OpenPromise[]; recent?: { text: string; subject: string; at: number }[] };
       inflight = s.inflight;
       cutBefore = s.cut;
       if (Array.isArray(s.late)) lateSeqs = s.late.filter((n) => Number.isInteger(n) && n > 0);
@@ -1502,6 +1504,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       for (const [k, v] of Object.entries(s.ratios ?? {})) if (Array.isArray(v)) ratios.set(k, v.filter((x) => x > 0));
       if (Array.isArray(s.lastingWords)) lastingWords = clearDeep(s.lastingWords); // kept before a key's shape was known
       if (Number.isFinite(s.cutState?.turns)) cutState = { turns: s.cutState!.turns!, soon: Number(s.cutState!.soon) || 0 };
+      if (Number.isFinite(s.startOurs)) startOurs = s.startOurs!;
     } catch {
       /* first run */
     }
@@ -1522,7 +1525,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const late = [...new Set([...deferred, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
     try {
       // Whole or not at all: a kill in the middle of it, or a backup reading it, never meets half a file.
-      writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(ratios.size ? { ratios: Object.fromEntries(ratios) } : {}), ...(lastingWords.length ? { lastingWords } : {}), ...(Number.isFinite(cutState.turns) ? { cutState } : {}), ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(owes.length ? { owes } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
+      writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(ratios.size ? { ratios: Object.fromEntries(ratios) } : {}), ...(lastingWords.length ? { lastingWords } : {}), ...(startOurs ? { startOurs } : {}), ...(Number.isFinite(cutState.turns) ? { cutState } : {}), ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(owes.length ? { owes } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
       renameSync(`${stateFile}.tmp`, stateFile);
     } catch (err) {
       onError(err);
@@ -1799,6 +1802,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // §7.3.7). From Settings.windows (settings.json + DUCTER_PARTNER_* env); opts are the tests' seam.
   const win = (core.settings?.get().windows ?? resolveWindows(undefined, process.env).windows).partner;
   const recutTokens = opts.recutTokens ?? win.recutAt;
+  // D1269: the person's own number, or a test's; else a large start gets room after it (start-size.ts).
+  const recutSet = opts.recutTokens ?? (win.recutAuto ? undefined : win.recutAt);
+  const windowNow = () => Math.min(contextWindow, windowSaid.get(sizeKey()) ?? contextWindow);
+  const cutAt = (start = startOurs * ratioNow(ratios.get(sizeKey()))) => cutLimit({ ...(recutSet !== undefined ? { set: recutSet } : {}), floor: recutTokens, window: windowNow(), start });
   const contextWindow = Math.min(WINDOW_MAX, Math.max(WINDOW_MIN, opts.contextWindow ?? Math.max(win.window, opts.recutTokens ? Math.round(recutTokens * 1.5) : 0)));
   const harnessCompactAt = Math.min(contextWindow, Math.max(recutTokens, opts.harnessCompactAt ?? (opts.recutTokens ? Math.max(win.compactAt, Math.round(recutTokens * 1.5)) : win.compactAt)));
   /** The tests' and the evals' own limits, under any a person may set, ask for a cut at every turn. */
@@ -2681,7 +2688,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    */
   const cutForHeadroom = (v: unknown): unknown => {
     const text = typeof v === "string" ? v : JSON.stringify(v);
-    const room = recutTokens - contextTokens - 500;
+    const room = cutAt() - contextTokens - 500;
     if (estTokens(text) <= Math.max(0, room)) return v;
     const max = Math.max(300, room);
     let lo = 0;
@@ -2916,6 +2923,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // The harness's own count replaces the estimate: it has the system prompt, tool schemas,
     // tool inputs and thinking the estimate cannot see.
     if (ev.usage?.contextTokens) contextTokens = ev.usage.contextTokens;
+    if (ev.usage?.contextWindow) windowSaid.set(sizeKey(), ev.usage.contextWindow);
     if ((ev.raw as { kind?: string } | undefined)?.kind === "compaction_ended") onHarnessCompacted(ev.raw as { outcome?: string; trigger?: string });
     // D591: what this turn used, on the agent and model it ran on, so `ducter usage` counts the partner's own replies.
     // D733: the first turn of a fresh session also logs the rebuild's size (the harness's own
@@ -3344,10 +3352,10 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * be better off. One made a turn or two ago isn't cut the same way again: that was a loop.
    */
   function dueForCut(): boolean {
-    if (!(contextTokens > recutTokens || harnessCompacted)) return false;
+    if (!(contextTokens > cutAt() || harnessCompacted)) return false;
     if (cutAlways) return true;
     const d = mayCut(cutState);
-    if (d.line) console.log(`[partner] ${d.line} (${Math.round(contextTokens / 1000)}k tokens, limit ${Math.round(recutTokens / 1000)}k)`);
+    if (d.line) console.log(`[partner] ${d.line} (${Math.round(contextTokens / 1000)}k tokens, limit ${Math.round(cutAt() / 1000)}k)`);
     cutState = d.next;
     if (d.cut) startShrink = d.shrink;
     else harnessCompacted = false; // its harness's own summary stands
@@ -3590,7 +3598,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // The spine as of this cut (fresh sessions only), and gated recall outside what the model
     // already has in front of it. Recall is an L4 delta: the next re-cut leaves it out (folded).
     // D1262: one room for all of it, from what the limit leaves after the persona and the tools.
-    const room = fresh ? startRoom({ cutAt: cutAlways ? contextWindow : recutTokens, window: contextWindow, base: baseTokens(), ratio: ratioNow(ratios.get(sizeKey())), shrink: startShrink }) : 0;
+    const room = fresh ? startRoom({ cutAt: cutAlways ? contextWindow : cutAt(0), window: windowNow(), base: baseTokens(), ratio: ratioNow(ratios.get(sizeKey())), shrink: startShrink }) : 0;
     // What comes with every start whatever its size: this turn, the tasks under way, the status blocks.
     const always = fresh ? estTokens(deltas.join("\n")) + estTokens(renderProjection([], myTasks(), ctx)) + STATUS_ROOM : 0;
     let words: string | undefined;
@@ -3995,7 +4003,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const inLine = redo ? ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, [...redo.seqs]) ?? []) : [];
     const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), waitingNote(behind)].filter(Boolean).join("\n"));
     contextTokens += estTokens(input);
-    if (fresh) (estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
+    if (fresh) (startOurs = estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
     // A turn woken only by task questions: its words become each question's words (D129), and
     // anything more is dropped (eval: a second line restated it in 4 of 4 runs).
     const quiet = batch.length > 0 && batch.every((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "needs_input");
@@ -4262,7 +4270,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!end && !left) inflight = undefined; // heldTurn settles the others
       lastActivity = now();
       stats.contextTokens = contextTokens;
-      cutState = turnEnded(cutState, contextTokens > recutTokens);
+      cutState = turnEnded(cutState, contextTokens > cutAt());
       saveState();
       // Close and digest what is due, in the background (never awaited by a turn).
       void pokeSpine();
