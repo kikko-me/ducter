@@ -9,6 +9,9 @@ evidence from games and the baseline; this report uses it and doesn't repeat it.
 
 ## Summary
 
+**Round two (section 9) replaces parts of what follows:** the table now holds a real developer's board, only what is alive gets a
+dish, each matter's thing is its own noun or else a letter, and the test was run again with a list that has the same facts.
+
 - **Pick: the table (A).** Everything the person asked for is a small clay thing on its own dish, always in the
   same seat on one table. In front of it lie stones, one for each thing that has *happened*. A helper
   stands on it only when somebody works, waits or needs you. What blocks several is one barrier with a
@@ -249,11 +252,88 @@ last look; the kind of thing. The first two help any design, the list too.
 **Concepts that need the change loop:** a helper drawn as somebody (it must not become a word people learn), and 桌上 as a name, if it needs one.
 I would keep 任务 / Tasks.
 
+## 9. Round two: the real shape
+
+Same day. Lead: the table is chosen as the direction to show, with the lanes as its list view and the letter for the return. This round asks what could sink it.
+The board is still made up, now in the shape of a heavy developer's: 19 matters, 15 of them code in two repositories, 26 sessions waiting, six matters behind one broken
+test run that is already being mended.
+
+### What makes one code matter different from another
+
+19 things without names, six naive raters (3 Haiku, 3 Sonnet) match them to the 19 names. VERIFIED, 72 runs. Picture: `r2-which-is-which.png`.
+
+| The thing on the dish | Right, of 19 | Needs a model? | How it fails |
+|---|---|---|---|
+| Its kind only (all code alike) | 4.0 | no | fifteen of one face |
+| A real picture it made, pressed in a tile; a plain block when none | 6.2 | no | ten of the nineteen had none (my assumption, not counted on a real board) |
+| The same, with a letter when none | 17.8 | for the letter | readable, but small screens all look like white paper |
+| **Its own noun, a letter when unsure** | **18.5** | yes | the lantern for reviewing: half couldn't place it |
+| A letter always | 19.0 | for the letter | nothing to love; and the letter is in the name, so this test flatters it |
+| Its noun, three of them wrong | 14.5 | | the three were lost, and one wrong thing hurt a right one too |
+
+- **Choice: the noun, else one character of its name pressed into a pebble.** The pebble has the project's colour; so has the dish's rim. The colour groups, it doesn't identify.
+- **How often a model picks a wrong noun.** 40 made-up titles, 28 things to choose from, "none" allowed, my key written first, three runs each: Haiku wrong 5 of 120, Sonnet 0 of 120. Both said
+  "none" for 11 to 13 of the 40, so about a third of a developer's board will be letters. Asked for a bare list instead of numbered answers, both sometimes lost their place and
+  shifted every answer after it (11 and 5 wrong): the answers must be keyed. The key and the titles are mine, so real titles will do worse.
+- The choice is made once, when the matter gets its name, and kept. The person can change it.
+- The real picture is best where it is large: on the opened page.
+
+### Who gets a dish
+
+- **A dish:** what needs you, what is being worked on, what changed since you looked. **Small:** what waits for one cause stands in a row behind its barrier; what waits for others stands on
+  a tray. Every group has its count in words.
+- **Up to six matters, everything has a dish.** Pictures at 3, 9, 19 and 40.
+- **Seats don't move, things do, one at a time and for a reason you can see.** A finished thing leaves its seat empty until the next one takes it; nobody moves up. A thing carried back to the tray
+  gets its old place. From seven to forty, the four columns stay and only rows are added. Size changes only when you arrive, never while you look. Not solved: the step from
+  three columns to four moves seats once.
+- **40 on a wide screen** keeps 12 dishes with names. The other 28 are without names until you point or tap.
+- **The barrier says what happens by itself.** Being mended: a helper hammers beside it, "they go on by themselves", no button. Nobody on it: red words and Go fix it.
+
+### What the drawing itself adds
+
+The list now has the same facts, word for word on the 19 board. Ten questions, 4 Haiku and 4 Sonnet a picture.
+
+| Of 10 | Wide | Wide, far | Phone, first screen | Phone, far |
+|---|---|---|---|---|
+| 9 matters, table | 10.0 | 9.3 | 9.7 | 7.8 |
+| 9 matters, list | 8.5 | 8.4 | 8.5 | 8.5 |
+| 19 matters, table | 9.8 | 9.3 | 9.3 | 6.7 |
+| 19 matters, list | 9.5 | 8.5 | 9.5 | 9.0 |
+
+- **For reading, close to nothing.** On 19 the two tie up close. The list is clearly better on a phone from far away: its text is bigger.
+- The table's lead on 9 is one model's: all four Haiku missed that three matters wait for the same machine in the list's words ("stuck in one place") and none in the table's ("waiting for the test
+  machine"). That may be the words.
+- Round one's "what is stuck, 8 to 0" is gone: told the same fact, the list scores 8 of 8 as well.
+- On the phone, raters counted the things they saw (14 or 15) and not the 19 in the header, even after I wrote the total first.
+- Nobody made up a percentage.
+- **So the table must earn its place by feeling, by recognising and by the return, which no model can judge.**
+
+### The return, moving
+
+`r2-return-1400.mp4`, `r2-return-390.mp4`: five seconds of replay, then the table alive. The partner wakes; at 8:20 the barrier drops and a helper runs to it; at 8:55 a finished thing flies to the shelf
+and the partner is glad; at 9:42 a thing with news hops from the tray to a free seat; then the three flags go up one by one and the question comes. A tap should end it at once. With reduced motion:
+the table as you left it, one fade, the table now (`r2-return-reduced-1400.mp4`). It plays by itself in `proto/table.html?play=1`.
+
+The replay needs happenings with times, and the state at the last look. Without them the page opens on now.
+
+### Repairs
+
+The partner stays beside the shelf, where finished things go. The flag on the opened page is clear of the label above. The letter breaks its line at a phrase. The header has no line and the wall starts in
+its colour. On the phone: no text under 13 px, stones only on the opened page, the barrier's words above its row, helpers beside the thing and not in front of it, 44 px targets.
+
+### What worries me now
+
+1. **On the phone the question card covers the held row**; five matters are only below the fold.
+2. **Letters are Chinese.** In English one letter says little ("S" for sync, search and split). An English board would need a short word or two letters; not drawn.
+3. **About forty nouns must be drawn well**, and each must be told apart at 44 px. Mine are stand-ins.
+4. A person with 32 waiting matters sees a full tray every day. That is honest, and may not feel calm.
+
 ## Implications for Ducter
 
 1. Don't build on the test: it doesn't favour the scene enough. Decide on place, feeling and the return, with the author and about five
    people looking for five seconds.
-2. Give the list being built the shared cause and "what silence does" now. That is most of the measured gain and needs no scene.
-3. If A is chosen, build the wide table first, with the thing, the seat, the helper and the barrier. Add stones only when happenings are
+2. The thing on a dish is chosen once by a model that may say "none"; then it is a letter. Never a guess.
+3. Give the list being built the shared cause and "what silence does" now. That is most of the measured gain and needs no scene.
+4. If A is chosen, build the wide table first, with the thing, the seat, the helper and the barrier. Add stones only when happenings are
    facts.
-4. Never draw a ring, a bar or an empty row of slots for work whose end isn't known.
+5. Never draw a ring, a bar or an empty row of slots for work whose end isn't known.
