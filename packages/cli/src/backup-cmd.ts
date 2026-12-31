@@ -433,7 +433,7 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
         let v = await door({ do: "now" });
         if (!v) return silent();
         // The door answers before it is done; its files say when it is.
-        for (let quiet = 0; ; await Bun.sleep(300), v = await door()) {
+        for (let quiet = 0, idle = 0, asked = 1; ; await Bun.sleep(300), v = await door()) {
           const s = readStatus(dataDir);
           if (s.last?.name !== before.last?.name || s.tried !== before.tried) break;
           if (!v && ++quiet > 20) return silent();
@@ -441,6 +441,13 @@ export async function cmdBackup(c: BackupCtx): Promise<number | "running"> {
           if (b?.at !== "first" && b?.at !== "on") continue;
           if (!b.going && b.trouble?.why === "clock_here") return progress(undefined, true), fail("clock_here", whyWords("clock_here", on.place.name, t));
           progress(b.going);
+          // Asked while the one before was made already and still read back, nothing began: asked again once that is through.
+          if (b.going) idle = 0;
+          else if (++idle > 5) {
+            if (asked++ > 3) return progress(undefined, true), fail("busy", t("backup.busy"));
+            idle = 0;
+            await door({ do: "now" });
+          }
         }
       } else {
         const r = await startJob(dataDir, { do: "run", sure: true }, (s) => progress(s)).end;

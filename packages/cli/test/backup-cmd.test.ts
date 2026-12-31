@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type EngineOpts, newLock, openWhere, readMaster, setUpBackup } from "@ducter/core/src/backup-home.ts";
+import { type EngineOpts, newLock, openWhere, readConfig, readMaster, readStatus, setUpBackup, writeStatus } from "@ducter/core/src/backup-home.ts";
 import { jobStarter } from "@ducter/core/src/backup-job.ts";
 import { keyFrom } from "@ducter/core/src/backup-keys.ts";
 import { Shelf } from "@ducter/core/src/backup-pieces.ts";
@@ -372,3 +372,24 @@ test("what is missing here is said with backups off and with settings nobody can
     expect(JSON.parse((await ducter([], { json: true })).out).left).toMatchObject({ without: { n: 1 }, old: [{ name: "Disk", at: old }] });
   }
 });
+
+for (const heard of ["the second time", "never"] as const)
+  test(`"now", said while the one before is still being read back, is heard ${heard}: it doesn't wait for good`, async () => {
+    mkdirSync(join(dir, "disk"));
+    await ducter(["to", join(dir, "disk")]);
+    await ducter(["now"]);
+    const d = join(dir, "home"), was = readStatus(d), place = readConfig(d)!.on!.place;
+    let asked = 0;
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        if (req.method === "POST" && ((await req.json()) as { do: string }).do === "now" && ++asked === 2 && heard !== "never") writeStatus(d, { ...was, last: { ...was.last!, at: new Date().toISOString() }, tried: new Date().toISOString() });
+        return Response.json({ backup: { at: "on", place, last: was.last, offers: [] } });
+      },
+    });
+    const out: string[] = [];
+    const code = await cmdBackup({ t: translator("en"), dataDir: d, port: server.port!, json: false, rest: ["now"], self: [], running: async () => true, start: async () => 0, print: (x: string) => void out.push(x) } as never);
+    void server.stop(true);
+    expect([code, asked]).toEqual(heard === "never" ? [1, 4] : [0, 2]);
+    expect(out.join()).toContain(heard === "never" ? "" : "Last one: ");
+  }, 30_000);
