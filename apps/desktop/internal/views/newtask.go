@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -32,12 +33,20 @@ type newTaskState struct {
 	words string
 	// fromTodo (D1036): the sidebar to-do this card was opened from; started, it lets go.
 	fromTodo string
-	// placeKey is the chosen place ("" = the first offered, noneKey = no
-	// particular place); prefill is a place to offer even when the server
+	// placeKey is the folder picked by hand (noneKey = No folder, picked; "" =
+	// nothing picked: their words decide, D1266); prefill is a place to offer even when the server
 	// doesn't list it (a task's own, ⌘N inside it).
 	placeKey  string
 	prefill   *protocol.Place
 	placeOpen bool
+	// D1266: the folder their words are about, as the home read it: read is the
+	// answer, readWords the words it is for, readAsk the ask in flight (since
+	// readAt); typed and typedAt tell a pause in typing.
+	read            *protocol.PlaceChoice
+	readWords       string
+	readAsk         string
+	readAt, typedAt time.Time
+	typed           string
 	// clonePlace (D1142) is the chosen repo on a computer with no copy yet: its code goes there first.
 	clonePlace *protocol.PlaceChoice
 	// branch is the picked base branch ("" = the repo's default);
@@ -184,7 +193,7 @@ func (a *App) OpenNewTask(at *protocol.Place) {
 }
 
 // NewTaskShortcut is ⌘N: inside an opened task, the card starts at that
-// task's place; anywhere else, at the most recent one.
+// task's place; anywhere else, in no folder until their words name one (D1266).
 func (a *App) NewTaskShortcut() {
 	if !a.S.Welcomed {
 		return
@@ -222,27 +231,149 @@ func (a *App) newTaskPlaces() []protocol.PlaceChoice {
 	if k := nt.clonePlace; k != nil {
 		places = append([]protocol.PlaceChoice{*k}, places...)
 	}
+	if r := nt.read; r != nil && !hasPlace(places, placeKey(r.Place)) {
+		places = append([]protocol.PlaceChoice{*r}, places...)
+	}
 	if len(places) == 0 || places[len(places)-1].Place.Kind != "none" {
 		places = append(places, protocol.PlaceChoice{Place: protocol.Place{Kind: "none"}})
 	}
 	return places
 }
 
-// chosenPlace is the place the card starts the task at.
-func (a *App) chosenPlace(places []protocol.PlaceChoice) protocol.PlaceChoice {
-	if a.nt.placeKey != "" {
-		for _, p := range places {
-			if placeKey(p.Place) == a.nt.placeKey {
-				return p
-			}
+func hasPlace(places []protocol.PlaceChoice, key string) bool {
+	for _, p := range places {
+		if placeKey(p.Place) == key {
+			return true
 		}
 	}
+	return false
+}
+
+// chosenPlace is the place the card starts the task at (D1266): the one picked
+// by hand; else the one their words are about; else none, never the last used.
+func (a *App) chosenPlace(places []protocol.PlaceChoice) protocol.PlaceChoice {
+	key := a.nt.placeKey
+	if key == "" && a.nt.read != nil {
+		key = placeKey(a.nt.read.Place)
+	}
 	for _, p := range places {
-		if p.Place.Clone == "" {
+		if key != "" && placeKey(p.Place) == key {
 			return p
 		}
 	}
-	return places[0]
+	for _, p := range places {
+		if placeKey(p.Place) == noneKey {
+			return p
+		}
+	}
+	return places[len(places)-1]
+}
+
+// How long a pause in typing is, and how long an answer is waited for (D1266).
+const (
+	readPause = 700 * time.Millisecond
+	readWait  = 20 * time.Second
+	readMin   = 4 // fewer letters than this name nothing yet
+)
+
+// readPlaceOfWords asks, once the typing pauses, which folder the words are
+// about (D1266). Nothing is asked once a folder (or No folder) was picked.
+func (a *App) readPlaceOfWords(c *ui.Context) {
+	nt := &a.nt
+	now := a.Now()
+	if nt.readAsk != "" {
+		if left := readWait - now.Sub(nt.readAt); left > 0 {
+			c.After(left)
+		} else {
+			nt.readAsk = "" // no answer: no folder, and nothing goes on turning
+		}
+	}
+	words := strings.TrimSpace(nt.words)
+	if nt.placeKey != "" {
+		return
+	}
+	// A to-do from a repository says which one it is; its title is never read for another.
+	if it := nt.item; it != nil && it.Kind == "github" && it.Where != "" {
+		nt.read, nt.readWords, nt.readAsk = nil, words, ""
+		for _, p := range a.newTaskPlaces() {
+			if strings.HasSuffix(strings.ToLower(p.Remote), "/"+strings.ToLower(it.Where)) && (nt.computer == "" || a.placeComputer(p.Place) == nt.computer) {
+				pl := p
+				nt.read = &pl
+				return
+			}
+		}
+		return
+	}
+	if words == nt.readWords {
+		return
+	}
+	if words == "" {
+		nt.read, nt.readWords, nt.readAsk, nt.typed = nil, "", "", ""
+		return
+	}
+	if words != nt.typed {
+		nt.typed, nt.typedAt = words, now
+	}
+	if left := readPause - now.Sub(nt.typedAt); left > 0 {
+		c.After(left)
+		return
+	}
+	if len([]rune(words)) < readMin || !a.S.Welcomed || a.Status != client.Connected {
+		return
+	}
+	a.nextClient++
+	nt.readWords, nt.readAsk, nt.readAt = words, fmt.Sprintf("p%d-%d", now.UnixMilli(), a.nextClient), now
+	c.After(readWait)
+	a.send(protocol.TaskNewPlace{T: "task_new_place", Words: words, ClientID: nt.readAsk, Device: a.ntReadOn()})
+}
+
+// ntOften is the folder most of their own work was in lately (D1266), to tap
+// while there is none; never chosen for them.
+func (a *App) ntOften(places []protocol.PlaceChoice) *protocol.PlaceChoice {
+	nt := &a.nt
+	if nt.placeKey != "" || nt.read != nil || (nt.item != nil && nt.item.Where != "") {
+		return nil
+	}
+	for _, p := range places {
+		if p.Often && (nt.computer == "" || a.placeComputer(p.Place) == nt.computer) {
+			p := p
+			return &p
+		}
+	}
+	return nil
+}
+
+// ntReadOn is the computer they picked themselves for No folder: a folder is
+// read only there. "" is any.
+func (a *App) ntReadOn() string {
+	if id := a.nt.computer; id != "" && a.computerOf(id) != nil {
+		return a.ntDevice(id)
+	}
+	return ""
+}
+
+// placeRead takes the home's answer (D1266), unless a folder was picked meanwhile.
+func (a *App) placeRead(r protocol.ServerFrame) {
+	nt := &a.nt
+	if r.ClientID == "" || r.ClientID != nt.readAsk {
+		return
+	}
+	nt.readAsk = ""
+	if nt.placeKey != "" {
+		return
+	}
+	was := placeKey(a.chosenPlace(a.newTaskPlaces()).Place)
+	nt.read = r.Place
+	pl := a.chosenPlace(a.newTaskPlaces()).Place
+	if placeKey(pl) == was {
+		return
+	}
+	nt.branch = ""
+	var ask *protocol.Place
+	if pl.Kind == "repo" || pl.Kind == "folder" {
+		ask = &pl
+	}
+	a.send(protocol.TaskNewOptions{T: "task_new_options", Place: ask})
 }
 
 // placeName is a place as the card says it: the folder's name, or 不用文件夹.
@@ -414,6 +545,17 @@ func (a *App) StartNewTask(again ...bool) bool {
 		f.Media = idsOf(atts)
 	}
 	place := a.chosenPlace(a.newTaskPlaces())
+	// D1266: nothing picked: the folder the card shows for these very words, else
+	// the home takes it from them once the task has started. Start never waits.
+	if nt.placeKey == "" {
+		f.Find = true
+		if on := a.ntReadOn(); on != "" {
+			f.Find = map[string]string{"device": on}
+		}
+		if nt.readWords != words || nt.readAsk != "" {
+			place = protocol.PlaceChoice{Place: protocol.Place{Kind: "none"}}
+		}
+	}
 	switch place.Place.Kind {
 	case "repo":
 		p := protocol.Place{Kind: "repo", Device: place.Place.Device, RepoPath: place.Place.RepoPath, Clone: place.Place.Clone}
@@ -441,9 +583,10 @@ func (a *App) StartNewTask(again ...bool) bool {
 		}
 	}
 	// D157: No folder with two or more computers: the computer chosen (or suggested) goes with it.
-	if place.Place.Kind == "none" && whereRows(cands) {
+	if f.Find == nil && place.Place.Kind == "none" && whereRows(cands) {
 		f.Place = &protocol.Place{Kind: "none", Device: a.ntDevice(a.ntComputer(cands))}
 	}
+	f.Picked = f.Find == nil && f.Place != nil
 	a.nextClient++
 	nt.sending = fmt.Sprintf("n%d-%d", a.Now().UnixMilli(), a.nextClient)
 	f.ClientID = nt.sending
@@ -483,6 +626,10 @@ func (a *App) drainNewTask() {
 	res := a.S.NewTaskResults
 	a.S.NewTaskResults = nil
 	for _, r := range res {
+		if r.T == "task_new_place" {
+			a.placeRead(r)
+			continue
+		}
 		if r.T == "project_clone_result" {
 			a.cloneDone(r)
 			continue
@@ -546,6 +693,7 @@ func (a *App) drainNewTask() {
 			}
 			if nt.again {
 				nt.words, nt.condition, nt.err, nt.item = "", "", "", nil
+				nt.read, nt.readWords, nt.readAsk, nt.typed = nil, "", "", ""
 				nt.seq++
 				nt.focus = true
 				if r.Routine != nil {
@@ -672,6 +820,7 @@ func (a *App) newTaskCard(c *ui.Context) {
 	if !nt.open {
 		return
 	}
+	a.readPlaceOfWords(c)
 	// "Say what it should do first" holds only while there are no words.
 	if nt.errEmpty && strings.TrimSpace(nt.words) != "" {
 		nt.err, nt.errEmpty = "", false
@@ -733,6 +882,12 @@ func (a *App) newTaskPills(c *ui.Context) {
 	place := a.chosenPlace(places)
 	ui.Row(c.Key("nt-pills")).Gap(t.S2).Wrap().AlignItems(ui.Center).Children(func() {
 		a.placePill(c, places, place)
+		if p := a.ntOften(places); p != nil {
+			name := a.placeName(*p)
+			if a.quietLink(c, "nt-often", a.L.T("newtask.often", name), a.L.T("newtask.often.about", name)) {
+				a.pickPlace(*p)
+			}
+		}
 		if place.Place.Kind == "repo" {
 			a.branchPill(c, place)
 		}
@@ -750,7 +905,12 @@ func (a *App) placePill(c *ui.Context, places []protocol.PlaceChoice, chosen pro
 	nt := &a.nt
 	name := a.placeName(chosen)
 	e, click := a.pill(c, "nt-place", spoken(a.L, a.L.T("newtask.where"), name), nt.placeOpen, func() {
-		a.glyph(c, 16, drawFolder(t.InkMuted))
+		// The glyph's own place turns while the words are read: nothing in the row moves.
+		if nt.placeKey == "" && nt.readAsk != "" {
+			ui.Box(c.Key("nt-reading")).Size(16, 16).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Spinner(c).Size(12, 12) })
+		} else {
+			a.glyph(c, 16, drawFolder(t.InkMuted))
+		}
 		uiText(c, name).FontSize(t.SM).FontWeight(700).TextColor(t.Ink).SingleLine().MaxWidth(200).AccessHidden(true)
 		if nt.adding != "" {
 			ui.Spinner(c).Size(12, 12)
@@ -942,7 +1102,9 @@ func (a *App) pickPlace(p protocol.PlaceChoice) {
 		}
 	}
 	nt.pending, nt.placeOnly = "", ""
-	if placeKey(p.Place) == placeKey(a.chosenPlace(a.newTaskPlaces()).Place) {
+	// D1266: the folder their words gave, tapped, is their pick from here on.
+	if k := placeKey(p.Place); k == nt.placeKey || (nt.placeKey == "" && k != noneKey && k == placeKey(a.chosenPlace(a.newTaskPlaces()).Place)) {
+		nt.placeKey = k
 		return
 	}
 	nt.placeKey, nt.branch, nt.branchOpen = placeKey(p.Place), "", false

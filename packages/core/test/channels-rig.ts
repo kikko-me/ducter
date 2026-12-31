@@ -2,7 +2,7 @@
 import { expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Bodies, ChannelKind } from "@ducter/protocol";
+import { channelOf, type Bodies, type ChannelKind } from "@ducter/protocol";
 import { FakeClock } from "../src/clock.ts";
 import { createDecisions } from "../src/decisions.ts";
 import { openLog } from "../src/log.ts";
@@ -52,6 +52,8 @@ export function channelRig(o: { quiet?: Quiet | null; openUrl?: string; zh?: boo
       notifyOff: () => off,
       lang: () => o.lang ?? (o.zh === false ? "en" : "zh"),
       personaName: () => "Ducter",
+      // The partner answers the newest message, unless the test says what woke its turn.
+      turn: (p) => rig.turn ?? log.read({ stream: channelOf(p), kinds: ["user_msg"], limit: 1 }).map((e) => e.seq),
       ...(o.partners ? { partners: () => o.partners! } : {}),
       ...(o.route ? { route: o.route } : {}),
       ...(o.looks ? { face: (id: string) => ({ name: o.partners?.find((p) => p.id === id)?.name ?? "Ducter", look: o.looks![id] ?? "sand" }) } : {}),
@@ -89,6 +91,7 @@ export function channelRig(o: { quiet?: Quiet | null; openUrl?: string; zh?: boo
   /** Time passes after what was just said: the hub notes when it sent something once the app has shown it. */
   const later = async (ms: number) => (await rig.hub.idle(), clock.advance(ms));
   const rig = {
+    turn: undefined as number[] | undefined,
     saved,
     restart,
     later,

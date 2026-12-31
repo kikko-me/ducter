@@ -209,6 +209,21 @@ describe("memory_add", () => {
     expect(r.note).toMatch(/replacing/i);
   });
 
+  // D1266: a tap on one memory took the next thing they said, about something else, as its correction.
+  test("an earlier tap never replaces its memory with what is said about something else later", async () => {
+    let r: any;
+    const { partner, fc, mem, user } = setup(async (i, s) => {
+      if (String(i).includes("oat milk")) r = await fc.callTool("memory_add", { title: "Oat milk", content: "Weyl takes oat milk in coffee.", said: "I take oat milk", kind: "preference" });
+      s.end();
+    }, fakeMemory([{ id: "mem-codex-friday", title: "Deploy on Fridays is fine", content: "x", kind: "preference", source: "codex" }]));
+    partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "That's wrong", corrects: "mem-codex-friday" } }));
+    await partner.idle();
+    user("I take oat milk, remember that");
+    await partner.idle();
+    expect(r.ok).toBe(true);
+    expect(mem.added[0]!.replaces).toBeUndefined();
+  });
+
   test("namedInTurn: only a safe id in the person's own words", () => {
     expect(namedInTurn("mem-codex-friday", ["「x」这条不对（mem-codex-friday），帮我改正。"])).toBe(true);
     expect(namedInTurn("mem-codex-friday", ["以后都避开周五发布"])).toBe(false);

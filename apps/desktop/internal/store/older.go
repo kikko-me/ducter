@@ -139,10 +139,14 @@ func (s *Store) joinOlder(sc *Store) {
 				e.Asks = w // the latest lines came first
 				delete(s.asksWaiting, e.Event.Seq)
 			}
-			if cs := s.cardsWaiting[e.Event.Seq]; len(cs) > 0 {
-				e.Cards = cs
-				delete(s.cardsWaiting, e.Event.Seq)
+			for _, c := range s.cardsGone[e.Event.Seq] {
+				e.Cards = subjectCardsDrop(e.Cards, c)
 			}
+			for _, c := range s.cardsWaiting[e.Event.Seq] {
+				e.Cards = subjectCardsPut(e.Cards, c) // the latest came first
+			}
+			delete(s.cardsGone, e.Event.Seq)
+			delete(s.cardsWaiting, e.Event.Seq)
 		}
 		added[e] = true
 		front = append(front, e)
@@ -279,6 +283,22 @@ func (s *Store) joinOlder(sc *Store) {
 		}
 		if s.asksWaiting[k] == nil {
 			s.asksWaiting[k] = v
+		}
+	}
+	for k, v := range sc.WentOn {
+		if s.WentOn == nil {
+			s.WentOn = map[int64][]string{}
+		}
+		for _, id := range v {
+			s.WentOn[k] = append(without(s.WentOn[k], id), id)
+		}
+	}
+	for k, v := range sc.cardsGone {
+		if s.cardsGone == nil {
+			s.cardsGone = map[int64][]protocol.SubjectCard{}
+		}
+		if s.cardsGone[k] == nil {
+			s.cardsGone[k] = v
 		}
 	}
 	for k, v := range sc.cardsWaiting {

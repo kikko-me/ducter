@@ -1,6 +1,6 @@
 // 前因后果 / How we got here, from the Log (D722). A needs-you card's backstory is computed
 // when the card is asked, from facts only:
-//   - the subject's key and the person's message that started the work (`SubjectCard.msgSeq`);
+//   - the subject's key and the person's words that started the work (cause.ts, never the latest message);
 //   - the task's own reports since, each as its gist (`task_gist`, else the report's own first
 //     line) — never a new model summary;
 //   - the person's own earlier answers on this subject (`decision_resolved` by the user, their
@@ -15,6 +15,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { subjectLine } from "@ducter/protocol";
 import { words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { channelOf } from "@ducter/protocol/src/partners.ts";
+import { startWords } from "./cause.ts";
 import { langOfText } from "./lang.ts";
 
 /** At most this many steps are kept beside the origin (the whole line is about 5 entries). */
@@ -57,33 +58,20 @@ export function computeBackstory(log: LogStore, taskId: string, decisionId?: str
   // The conversation of the partner this task belongs to: another partner's words are no history of it.
   const channel = channelOf(open.persona);
 
-  // The subject: the latest card for the task (its key and the person's message it hangs from).
+  // The subject's key, from the latest card for the task.
   let key = `task:${taskId}`;
-  let originSeq = 0;
-  let carded = false;
   const cards = log.read({ stream: channel, limit: CHANNEL_READ, kinds: ["subject_card"] });
   for (let i = cards.length - 1; i >= 0; i--) {
     const c = (cards[i]!.body as Bodies["subject_card"]).card;
     if (c?.taskId === taskId) {
       key = c.key || key;
-      originSeq = c.msgSeq || 0;
-      carded = true;
       break;
     }
   }
-  // No card yet (a card asked before its task's first subject card): the person's latest message
-  // before the task opened, exactly as the subject card would have chosen it.
-  // D1096: a card that says no message of theirs started it (a round of an Auto's clock, an ask from
-  // a Slack thread) is believed: quoting their latest words would put an unrelated line on the card.
-  if (!originSeq && !carded) {
-    const msgs = log.read({ stream: channel, beforeSeq: open.seq, limit: 200, kinds: ["user_msg", "ai_msg", "ack"] });
-    for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i]!.kind === "user_msg") { originSeq = msgs[i]!.seq; break; }
-  }
-  if (!originSeq) return undefined;
-  const originEv = log.read({ stream: channel, fromSeq: originSeq, limit: 1, kinds: ["user_msg"] })[0];
-  if (!originEv || originEv.seq !== originSeq) return undefined;
-  const originText = String((originEv.body as Bodies["user_msg"]).text ?? "").trim();
-  if (!originText) return undefined;
+  // D1266: the words that started it, by its own record. None recorded: nobody is quoted.
+  const origin = startWords(log, taskId);
+  if (!origin) return undefined;
+  const originSeq = origin.seq;
 
   // This task's own questions, and how the person answered them (before this card).
   const decisions = log.read({ stream: channel, limit: CHANNEL_READ, kinds: ["decision"] });
@@ -135,11 +123,11 @@ export function computeBackstory(log: LogStore, taskId: string, decisionId?: str
   const mineSeqs = new Set([...mine.values()].map((x) => x.seq));
   if (decisionId) for (const e of decisions) if ((e.body as Bodies["decision"])?.decisionId === decisionId) mineSeqs.add(e.seq);
   for (const e of log.read({ stream: channel, limit: CHANNEL_READ, kinds: ["ai_msg", "ack"] })) {
-    if (e.seq <= originSeq) continue;
+    if (e.seq <= (originSeq || open.seq)) continue;
     let text = "";
     if (e.kind === "ack") {
       const a = e.body as Bodies["ack"];
-      if (a?.replyTo !== originSeq) continue;
+      if (!originSeq || a?.replyTo !== originSeq) continue;
       text = a.text;
     } else {
       const m = e.body as Bodies["ai_msg"];
@@ -153,7 +141,7 @@ export function computeBackstory(log: LogStore, taskId: string, decisionId?: str
         continue;
       }
       const aboutDecision = !!m?.decisionId && mineDecisions.has(m.decisionId);
-      const aboutReply = !!m?.replyTo && (m.replyTo === originSeq || answerSeqs.has(m.replyTo) || mineSeqs.has(m.replyTo));
+      const aboutReply = !!m?.replyTo && ((!!originSeq && m.replyTo === originSeq) || answerSeqs.has(m.replyTo) || mineSeqs.has(m.replyTo));
       if (!aboutDecision && !aboutReply) continue;
       text = m.text;
     }
@@ -184,7 +172,7 @@ export function computeBackstory(log: LogStore, taskId: string, decisionId?: str
 
   return {
     key,
-    origin: { seq: originSeq, at: originEv.ts, text: subjectLine(originText, 400) },
+    origin: { seq: originSeq, at: origin.at, text: subjectLine(origin.text, 400), ...(originSeq ? {} : { own: true as const }) },
     steps: kept,
     total,
     omitted,

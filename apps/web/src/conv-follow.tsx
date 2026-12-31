@@ -7,8 +7,9 @@
 // in On hand or a task. The rules are pure, in follow.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
-import { AT_END, countWords, dividerAt, gapOf, type Hand, handDone, handOn, keepEndOnResize, landing, newSince, type Row, shiftUnder, showWayBack, stillFollowing, watchHand } from "./follow.ts";
+import { AT_END, cardsStay, countWords, dividerAt, gapOf, type Hand, handDone, handOn, keepEndOnResize, landing, newSince, owedPx, type Row, shiftUnder, showWayBack, stillFollowing, watchHand } from "./follow.ts";
 import { haptic } from "./native.ts";
+import type { SubjectCard } from "@ducter/protocol";
 import type { Entry } from "./store.ts";
 // Where the reader is, kept while the conversation is off the screen (a task opened on a phone;
 // D541: another partner shown): one per partner.
@@ -263,39 +264,55 @@ export function NewDivider() {
 /** D509: how near the top (in screens) the next older page is asked, so it lands before the reader gets there. */
 const OLDER_NEAR = 1.5;
 
-/** The first row in view, by its seq, and how far its top is below the scroller's top. */
+/** The first row in view, by its seq, and where its top stands in the content (not on the screen: a
+ *  scroll in between changes nothing). */
 function anchorOf(el: HTMLElement): { seq: number; at: number } | undefined {
   const top = el.getBoundingClientRect().top;
   for (const r of Array.from(el.querySelectorAll<HTMLElement>("[data-seq]"))) {
     const b = r.getBoundingClientRect();
-    if (b.bottom > top) return { seq: Number(r.dataset.seq), at: b.top - top };
+    if (b.bottom > top) return { seq: Number(r.dataset.seq), at: b.top - top + el.scrollTop + owedPx(el) };
   }
   return undefined;
 }
 
 /**
+ * The line being read stays where it is on the screen, whatever changes above it: an older page
+ * lands (D509), a card leaves a message for the one its work went on from (D1266), a picture
+ * loads. WebKit has no scroll anchoring, and the scroller turns it off everywhere, so the row that
+ * was first in view is put back where it was. At the end, the end stays (useFollow).
+ *
  * D509: older messages page in as the reader nears the top: the page before the oldest event held,
- * one at a time, again while they are still near it. A page lands above the reader, who stays on
- * the same line (WebKit has no scroll anchoring, and the scroller turns it off everywhere): the
- * row that was first in view is put back where it was.
+ * one at a time, again while they are still near it.
  */
 export function useOlder(scroller: { current: HTMLDivElement | null }, rows: readonly Entry[]) {
-  const st = useRef({ first: 0, anchor: undefined as { seq: number; at: number } | undefined });
-  const first = rows[0]?.firstSeq ?? 0;
+  const st = useRef<{ seq: number; at: number } | undefined>();
   const near = (el: HTMLElement) => el.scrollTop < el.clientHeight * OLDER_NEAR;
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    const s = st.current;
-    // At the end, the end stays (useFollow); up, the line read stays.
-    if (s.first && first && first < s.first && s.anchor && A.convAway) {
-      const r = el.querySelector<HTMLElement>(`[data-seq="${s.anchor.seq}"]`);
-      const top = el.querySelector<HTMLElement>(":scope > .spacer");
-      if (r && top) shiftUnder(el, top, r.getBoundingClientRect().top - el.getBoundingClientRect().top - s.anchor.at);
+  const hold = (el: HTMLElement) => {
+    const a = st.current;
+    const r = a && A.convAway ? el.querySelector<HTMLElement>(`[data-seq="${a.seq}"]`) : null;
+    const top = el.querySelector<HTMLElement>(":scope > .spacer");
+    if (r && top) {
+      const by = r.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop + owedPx(el) - a!.at;
+      if (Math.abs(by) > 0.5) shiftUnder(el, top, by);
     }
-    s.first = first;
-    s.anchor = near(el) ? anchorOf(el) : undefined;
+    st.current = anchorOf(el);
+  };
+  useLayoutEffect(() => {
+    if (scroller.current) hold(scroller.current);
   });
+  // What changes size with nothing drawn anew (a picture above came in) is held before it is seen.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => hold(el));
+    const watch = () => {
+      for (const c of Array.from(el.children)) ro.observe(c);
+    };
+    watch();
+    const mo = new MutationObserver(watch);
+    mo.observe(el, { childList: true });
+    return () => (ro.disconnect(), mo.disconnect());
+  }, [scroller.current]);
   // A short conversation, or a page with nothing to show (waits, receipts): the next one at once.
   useEffect(() => {
     const el = scroller.current;
@@ -303,9 +320,31 @@ export function useOlder(scroller: { current: HTMLDivElement | null }, rows: rea
   });
   return {
     onScroll(el: HTMLElement) {
-      if (!near(el)) return void (st.current.anchor = undefined);
-      st.current.anchor = anchorOf(el);
-      A.moreOlder();
+      st.current = anchorOf(el);
+      if (near(el)) A.moreOlder();
+    },
+  };
+}
+
+/**
+ * D1266: a card goes to the newest words its work took in. Someone who has scrolled up and has it on
+ * their screen keeps it there, live, until it is out of their sight: nothing under their eyes moves.
+ * Which cards each message shows now, for the ones that differ from what the Log says.
+ */
+export function useCardsStay(scroller: { current: HTMLDivElement | null }, rows: readonly Entry[]): { onScroll(): void } {
+  const [, redraw] = useState(0);
+  const shown = useRef(new Map<number, readonly SubjectCard[]>());
+  const el = scroller.current;
+  const seen = (seq: number) => {
+    const b = el?.querySelector(`[data-cards="${seq}"]`)?.getBoundingClientRect();
+    const v = el?.getBoundingClientRect();
+    return !!b && !!v && b.bottom > v.top && b.top < v.bottom;
+  };
+  A.cardsStay = cardsStay(shown.current, rows, A.convAway ? seen : () => false, A.S.cardsWithdrawn);
+  shown.current = new Map(rows.filter((e) => A.cardsUnder(e).length).map((e) => [e.firstSeq, A.cardsUnder(e)]));
+  return {
+    onScroll() {
+      if ([...A.cardsStay.keys()].some((seq) => !seen(seq))) redraw((n) => n + 1); // out of sight: it goes
     },
   };
 }

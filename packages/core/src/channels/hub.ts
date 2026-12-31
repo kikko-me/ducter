@@ -152,6 +152,8 @@ export interface ChannelDeps {
   /** The conversation's language (D292); the hub's own words come through the fallback chain (ko → en). */
   lang: () => LangTag;
   personaName: () => string;
+  /** D1266: the events that woke the turn a partner is in now; none: it is in no turn. */
+  turn?: (persona: string) => readonly number[];
   /** D516: the home's partners, the default first; absent or one: nothing about partners shows. */
   partners?: () => { id: string; name: string }[];
   /** D531: a partner's name and look (the default's too, with one partner), for a chat app that shows each sender's own. */
@@ -396,7 +398,6 @@ export function createChannels(deps: ChannelDeps): Channels {
   const typing = new Map<ChannelKind, { until: number; timer?: unknown }>();
   const held: { decisionId?: string; run: () => void }[] = [];
   let releaseTimer: unknown;
-  let lastUser: { seq: number; via?: ChannelKind; at: number; who?: string } | undefined;
   /** D1076: the chat (and thread) of the person's message that started a task, from its job;
    *  only that task's questions go there, never another task's or an Auto's that asks meanwhile. */
   const taskTurn = new Map<string, Route>();
@@ -1117,6 +1118,12 @@ export function createChannels(deps: ChannelDeps): Channels {
     void edit(c.kind, c.chat, c.ids[c.ids.length - 1]!, text);
   };
 
+  /** The message of theirs the partner's turn answers now: the newest, when they were all said in one place. */
+  const askedIn = (e: LogEvent): number | undefined => {
+    const seqs = e.origin === "partner" ? (deps.turn?.(whoseOf(e.stream) ?? DEFAULT_PARTNER) ?? []).filter((s) => users.has(s)) : [];
+    const spots = new Set(seqs.map((s) => ((at) => `${users.get(s)!.via ?? "app"}|${at?.chat ?? ""}|${at?.thread ?? ""}`)(mentionOf.get(s))));
+    return spots.size === 1 ? seqs.at(-1) : undefined;
+  };
   const onDecision = (e: LogEvent) => {
     const d = e.body as Bodies["decision"];
     if (d.findId) return; // a find's step rides in its note (D165)
@@ -1129,13 +1136,10 @@ export function createChannels(deps: ChannelDeps): Channels {
     const asked = d.taskId ? taskTurn.get(d.taskId) : undefined;
     if (asked) route = reach(asked.kind) ? asked : undefined;
     else if (d.taskId) route = place ? { kind: place, mode: "own" } : undefined;
-    // The partner's own question during a turn that is still now, the same partner's: where it
-    // started (an app's turn: not mirrored). D1033: in the thread of the @-mention that started it.
-    else if (lastUser && clock.now() - lastUser.at < TURN_MS && lastUser.who === whoseOf(e.stream)) {
-      const at = mentionOf.get(lastUser.seq);
-      route = lastUser.via && reach(lastUser.via) ? { kind: lastUser.via, mode: "turn", ...(at ? { chat: at.chat, thread: at.thread } : {}) } : undefined;
-    }
-    else if (place) route = { kind: place, mode: "own" };
+    // D1266: the partner's own question goes where the message its turn answers was said (an app's turn: not
+    // mirrored; D1033: in that @-mention's thread). A turn nothing of theirs woke asks in their own place,
+    // never in the thread that happens to be the latest.
+    else route = routeOf(askedIn(e)) ?? (askedIn(e) === undefined && place ? { kind: place, mode: "own" } : undefined);
     if (!route || (route.mode === "own" && deps.notifyOff?.())) return;
     const r = route;
     // The partner's own words about a task's question (D129), when they come in time.
@@ -1216,14 +1220,11 @@ export function createChannels(deps: ChannelDeps): Channels {
           // D516: words one partner passed on (D486) during a chat app's turn: the partner they went
           // to answers in that chat app too, and the person is talking with it there now.
           if (b.passed) {
-            const t = lastUser;
-            // D649: a switch carries the chat app it was asked in, so a later message in another
-            // chat app can't move the wrong thread; a plain pass (D486) reads the turn as before.
-            const via = b.passed.via && (CHANNEL_KINDS as readonly string[]).includes(b.passed.via) ? b.passed.via : t?.via;
-            const turnSeq = b.passed.seq ?? t?.seq;
+            // D649, D1266: it carries the chat app and the message it was asked in; with none, it came from no chat.
+            const via = b.passed.via && (CHANNEL_KINDS as readonly string[]).includes(b.passed.via) ? b.passed.via : undefined;
+            const turnSeq = b.passed.seq;
             const at = turnSeq !== undefined ? mentionOf.get(turnSeq) : undefined;
-            const now = b.passed.via ? true : !!t && clock.now() - t.at < TURN_MS;
-            if (via && now) {
+            if (via) {
               users.set(e.seq, { seq: e.seq, via, at: clock.now() });
               // D571: passed during a turn in a channel thread: it answers in that thread, which is with it now.
               const id = whoseOf(e.stream);
@@ -1236,8 +1237,7 @@ export function createChannels(deps: ChannelDeps): Channels {
             return;
           }
           const via = hubVia(b.via);
-          lastUser = { seq: e.seq, ...(via ? { via } : {}), at: clock.now(), who: whoseOf(e.stream) };
-          users.set(e.seq, lastUser);
+          users.set(e.seq, { seq: e.seq, ...(via ? { via } : {}), at: clock.now() });
           if (users.size > 500) users.delete(users.keys().next().value!);
           store.setLastRoute(via ?? "app");
           if (via) startTyping(via);
@@ -1314,7 +1314,7 @@ export function createChannels(deps: ChannelDeps): Channels {
           return;
         }
         case "decision":
-          if (!(e.body as Bodies["decision"]).taskId) dropUnstartedJobs(lastUser && clock.now() - lastUser.at < TURN_MS ? lastUser.seq : undefined);
+          if (!(e.body as Bodies["decision"]).taskId) ((seq) => seq !== undefined && dropUnstartedJobs(seq))(askedIn(e));
           return onDecision(e);
         case "decision_resolved": {
           const r = e.body as Bodies["decision_resolved"];

@@ -152,6 +152,7 @@ import { createStraight } from "./straight.ts";
 import { LARGE_WORK } from "@ducter/protocol/src/large-work.ts";
 import { createAgreed, onPage, pageNews, pageOf, pageRules, pageText, withThings, type Agreed } from "./agreed.ts";
 import { createRouteRead } from "./route-read.ts";
+import { createPlaceRead } from "./place-read.ts";
 import { createHoldings, HOLDINGS_EVERY_MS, type Holdings } from "./holdings.ts";
 import { createCloseLoopRepair } from "./close-loop-repair.ts";
 import { isHelperWork } from "@ducter/protocol/src/helpers.ts";
@@ -193,6 +194,7 @@ import { holdingWords } from "./ask-gate.ts";
 import { approvePr, earlierCommits, finishFacts, glance, mergeWay, unapprovePr } from "@ducter/protocol/src/pr-finish.ts";
 import { ghRunEnv, realGhRun, type GhRun } from "@ducter/protocol/src/git-login.ts";
 import { mergePr } from "@ducter/protocol/src/pr-merge.ts";
+import { causeOf, recordCause, saidOf as startedOn } from "./cause.ts";
 import { createGoals } from "./goals.ts";
 import { createWriteGoes } from "./write-goes.ts";
 import { createOwnWords, peopleOfLedger } from "./own-words.ts";
@@ -231,7 +233,7 @@ import { createChanges, type Changes } from "./changes.ts";
 import { createModelCatalog, type ModelCatalog } from "./models.ts";
 import { cantRun, helpsAnother, hold, incomingStand, lettersBefore, madePartners, markLetter, MOVE_FROZEN, PERSON_KINDS, sending, settleMove } from "./move-state.ts";
 import { createMoveDoor, type MoveDoor } from "./move-door.ts";
-import { browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
+import { onComputer, browseFolders, changeDucterFolder, cloneProject, createFoundRepos, ghInstallHome, gitLoginOn, newFolderProject, languageOf, newTaskOptions, openYourTask, placedAt, placeOfWords, type FolderProjects, type GitLoginAction, type GitRun, type NewTaskComputers, type NewTaskDeps, type NewTaskInput, type NewTaskResult } from "./newtask.ts";
 import { BROWSE_MAX, folderRoots, insideRoots, ducterRepos, listFolders, realFs, type BrowseResult } from "@ducter/protocol/src/repos.ts";
 import { cloneRepo, type CloneResult } from "@ducter/protocol/src/clone.ts";
 import { answerClones, remoteKey, type ClonesAnswer } from "@ducter/protocol/src/clones.ts";
@@ -1163,7 +1165,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     now: () => clock.now(),
   });
   // The chat-app hub starts below; a switch made later reads its link through it.
-  if (partners.on()) registerPartnerTool(mcp, { log, partners, now: () => clock.now(), settings, drafts: partnerDrafts, link: (seq) => channels.linkOf(seq) });
+  if (partners.on()) registerPartnerTool(mcp, { log, partners, turn: (p) => goalTurns.get(p) ?? [], now: () => clock.now(), settings, drafts: partnerDrafts, link: (seq) => channels.linkOf(seq) });
   mcp.registerWhen(
     "task",
     "partner_draft_check",
@@ -1345,16 +1347,6 @@ export function startCore(opts: CoreOptions = {}): Core {
   };
   /** What the person said to a task that still holds, oldest first: what a reading of its next step goes by. */
   const wordsHeld = (id: string) => whatHolds(keepsRef?.wordsOf(id, { atReport: true }) ?? []).map(({ at, text, seq }) => ({ at, text, seq })).reverse();
-  /** The person's messages a task was opened on: its goal's, else the one the partner's line about it answered. Work handed over by an agent, or a Go, has none. */
-  const openedOn = (id: string, goal: string | undefined, before: number): LogEvent[] => {
-    const root = goal ? goals.get(goal)?.root : undefined;
-    const stream = conversationOfTask(id);
-    const seqs = new Set(root && "said" in root ? root.said : []);
-    if (!root)
-      for (const j of new Set(log.read({ stream, kinds: ["job_status"], text: id, limit: 50 }).flatMap((e) => ((b) => (b.taskId === id ? [b.jobId] : []))(e.body as Bodies["job_status"]))))
-        for (const e of log.read({ stream, kinds: ["ack"], text: j, limit: 5 })) if ((e.body as Bodies["ack"]).jobId === j) seqs.add((e.body as Bodies["ack"]).replyTo);
-    return [...seqs].flatMap((seq) => (seq < before ? log.read({ fromSeq: seq, limit: 1 }).filter((e) => e.seq === seq && e.kind === "user_msg") : []));
-  };
   /** D1237: the person's own words to a task, as they stand in its Log, each at the time they said it: words passed on again are no newer. */
   const ownSaid = (id: string): OwnSaid[] => {
     const of = whose.ofTask(id);
@@ -1376,7 +1368,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (b.origin === "you") ((l) => l && add(l.text, Date.parse(e.ts)))(personsLines.line(e, of));
       else if (readMarks(b.brief ?? "")) passed(e, b.brief);
       // A brief the partner wrote in one voice (before D1198): what it was opened on is in the Log all the same.
-      else if (b.brief && !b.from && !b.outside) for (const m of openedOn(id, b.goal, e.seq)) ((l) => l && add(l.text, Date.parse(m.ts)))(personsLines.line(m, of));
+      else if (b.brief && !b.from && !b.outside) for (const m of startedOn(log, id)) ((l) => l && add(l.text, Date.parse(m.ts)))(personsLines.line(m, of));
     }
     const events = log.read({ stream, kinds: ["task_event"], text: '"role":"user"', limit: Number.MAX_SAFE_INTEGER });
     const notHere = new Set(events.flatMap((e) => ((x) => (x ? [x] : []))(((e.body as Bodies["task_event"]).raw as { notHere?: string } | undefined)?.notHere))); // D1194
@@ -1956,6 +1948,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // one conversation (channels/hub.ts). Their quiet hours and "notifications off" are push's.
   const channels = createChannels({
     dataDir,
+    turn: (p) => goalTurns.get(p) ?? [],
     log,
     decisions,
     // D601: 以后这类直接做 / Always do this tapped in a chat app (core's always.tap); D837: a
@@ -2131,7 +2124,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D653 (research/244 rules 1 and 8): one living card per subject, and who speaks. The card
   // is kept before the wake below decides, so a repeated done/progress only revises it.
   let handoffsForSubjects: ReturnType<typeof createHandoffs> | undefined;
-  const subjects = createSubjects({ log, tasks, handoffs: () => handoffsForSubjects, autoRound: (taskId) => !!work.routines.ofTask(taskId) });
+  const subjects = createSubjects({ log, tasks, handoffs: () => handoffsForSubjects });
   log.subscribe((e) => subjects.onEvent(e));
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line per report for the task's row. The
   // asker is set once the runner exists (below); until then reports wait in its queue.
@@ -3098,7 +3091,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     const b = askRead ? (log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as Bodies["ask_read"]).id === askRead)?.body as Bodies["ask_read"] | undefined) : undefined;
     if (b) askDoorRef?.noted(b); // D1278: theirs to answer, as the long read's are
     return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && !short?.waits && !standing.asksFirst() && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
-  }, goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
+  }, goalFor: (id, input) => goals.forOpen(id, input), causeFor: (input) => recordCause(log, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
   // Each partner's own letters: a second partner never takes the first one's place.
   const letterPorts = new Map<string, NonNullable<CoreApi["letters"]>>();
   api.setLetters = (p, persona = DEFAULT_PARTNER) => void letterPorts.set(persona, p);
@@ -3224,7 +3217,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D345: gh Ducter put in its own folder is first on its PATH (its gh calls and every task's).
   useOwnTools(dataDir);
   const ghInstaller = opts.ghInstaller ?? (process.env.NODE_ENV === "test" ? { plan: () => undefined, install: async () => ({ ok: false as const, how: "release" as const, where: "", reason: "unsupported" as const, message: "not in tests" }) } : createGhInstaller({ dataDir }));
-  const newTaskDeps: NewTaskDeps = { repoOn: (remote, device, given) => repoWhere.resolve({ remote, named: device, given }), log, tasks, runner: () => runner, persona, dataDir, loadout, settings, routines: work.routines, untils: work.untils, projects, computers, models: modelCatalog, found, cloneHome, newFolderHome, gitLoginHome, ghInstaller, held: () => frozen, browseHome: opts.browseHome ?? ((p: string | undefined) => listFolders(p, homedir(), realFs, BROWSE_MAX, homeRoots.roots)), ...(opts.git ? { git: opts.git } : {}) };
+  const newTaskDeps: NewTaskDeps = { repoOn: (remote, device, given) => repoWhere.resolve({ remote, named: device, given }), log, tasks, runner: () => runner, persona, dataDir, loadout, settings, routines: work.routines, untils: work.untils, projects, computers, models: modelCatalog, found, cloneHome, newFolderHome, gitLoginHome, ghInstaller, held: () => frozen, readPlace: createPlaceRead(decide), theirs: (id) => tasks.get(id)?.openedBy === "you" || !!((c) => c && ("said" in c || "own" in c))(causeOf(log, id)), browseHome: opts.browseHome ?? ((p: string | undefined) => listFolders(p, homedir(), realFs, BROWSE_MAX, homeRoots.roots)), ...(opts.git ? { git: opts.git } : {}) };
   // D395: where a repository task works, from the repository itself: every computer is asked
   // which clones of it it has (the home here, a worker by its clones op), the best one wins, and
   // with none anywhere it is cloned where git can read it. task_open checks its place with it first.
@@ -4592,6 +4585,14 @@ export function startCore(opts: CoreOptions = {}): Core {
     // D285: 带着它开新任务 / New task from this: the brief carries what that task found.
     open: (i: NewTaskInput) => openYourTask(newTaskDeps, i.from && tasks.get(i.from) ? { ...i, brief: past.seed(i.from, i.words, languageOf(i.words, settings)) } : i),
     options: (p?: Place) => newTaskOptions(newTaskDeps, p),
+    // D1266: the folder their words are about, while they type; and another one for a task that runs already.
+    placeOf: (words: string, device?: string) => placeOfWords(newTaskDeps, words, device),
+    placeOfRepo: async (repo: string, device: string) => placeForRepo((await newTaskOptions(newTaskDeps)).places.filter((p) => onComputer(newTaskDeps, p.place, device)), repo)?.place,
+    async changePlace(taskId: string, place: Place) {
+      if (!runner?.restartAt) return { ok: false, message: "Its folder can't be changed here." };
+      const { place: at, ...over } = await placedAt(newTaskDeps, place);
+      return runner.restartAt(taskId, at, { over });
+    },
     // D186: a folder becomes a project; answered as the place the card then offers.
     async addProject(path: string, device?: string) {
       const r = await projects.add(path, device);

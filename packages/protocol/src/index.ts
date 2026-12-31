@@ -604,6 +604,9 @@ export interface Bodies {
   // D426: what one message asked for, line by line, under it (asks.ts). Logged by core whenever a
   // line is added or its state changes; clients keep the latest per msgSeq, under that message.
   asks: import("./asks.ts").AsksBody;
+  // D1266: the person's message was passed on to work that was there already: from now on that task's row
+  // stands under it, as it does under the message that opens work. Core moves the row; clients draw nothing else.
+  sent_on: { msgSeq: number; taskId: string };
   // D653 (research/244 rules 1 and 8): one living card per subject (subject.ts). The latest
   // event per key wins; clients draw it under the message that started the work, revised in place.
   subject_card: import("./subject.ts").SubjectCardBody;
@@ -620,6 +623,8 @@ export interface Bodies {
   decision: {
     decisionId: string;
     taskId?: string; // absent = a partner-level decision (the partner's own ask, before any task)
+    /** D1266: the one message of theirs the partner's turn answered when it asked this. */
+    askedOn?: number;
     question: string;
     /** D1077 (#675): the task asked a few settings at once: the card draws the form, sent once as the reply. */
     form?: import("./form.ts").TaskForm;
@@ -831,6 +836,12 @@ export interface Bodies {
     projectName?: string;
     projectGroup?: "computer" | "none";
     place: Place;
+    /** D1266: it started while the home still reads which folder the person's words mean; the next task_open says. */
+    placing?: true;
+    /** D1266: Ducter took the folder from the person's words; they may change it. Absent: it was picked, or isn't a New task. */
+    placeBy?: "words";
+    /** D1266: the folder it was for isn't there any more (its name): it works without one. */
+    placeGone?: string;
     harness: string; // a HarnessId (harnesses.ts)
     model?: string;
     // D202: the reasoning effort the user picked (one of the model's own levels), kept so a resume keeps it.
@@ -885,6 +896,8 @@ export interface Bodies {
     readyCheck?: true;
     /** D939 (A): opened for this Auto (its helper id) by the channel door. */
     forAuto?: string;
+    /** D1266: what started it, as the door that opened it knew: the one source for its card's place and whose words it goes back to. */
+    cause?: import("./cause.ts").TaskCause;
   };
   task_state: { taskId: string; attention: Attention; residency: Residency; reason?: string; cant?: CantStart; /** D645 (private research, 2026-11-27 §3.7): what it waits for when it waits on the person, in one line. */ waitsFor?: string; /** Written by a Ducter before D1229, read by nobody: whether a Stop stands is read from the Stop itself (stands.ts). */ left?: boolean };
   // D662 (private research, 2026-11-27 §3.5): one bulk action on a selection, logged once as a batch, with what
@@ -1423,8 +1436,10 @@ export interface Bodies {
     // a turn on it went through again (or the person chose another agent), and the hold is over.
     // D591: turn_used, one partner turn's tokens (`turn`, on the model it ran on), so `ducter usage`
     // counts the partner's own replies too.
-    event: "recut" | "harness_compacted" | "brain_held" | "brain_back" | "turn_used";
+    // D1266: untold, the unseen look at a turn's things the person had nothing of, and what came of it.
+    event: "recut" | "harness_compacted" | "brain_held" | "brain_back" | "turn_used" | "untold";
     harness: string;
+    untold?: { things: string[]; undone?: string[]; left?: number; said?: true; why?: string };
     model?: string;
     turn?: TurnTokens;
     held?: { why: "quota" | "rate_limited" | "error"; until: string; resetKnown: boolean; since: string; source?: string; said?: string; told?: string; /** D1224: the causes said since an answer last got through */ causes?: string[]; /** D449 */ free?: import("./free-budget.ts").FreeProvider; /** D1224 */ trouble?: import("./ai-trouble.ts").AiTrouble };
@@ -1493,7 +1508,7 @@ export interface Bodies {
   // whether it fell back to today's behaviour (and why). Never the words read. On the "looks"
   // stream, never shown; the replay and `ducter usage` read it.
   decide_read: {
-    door: "door" | "mention" | "answer" | "route" | "work" | "folder" | "reply";
+    door: "door" | "mention" | "answer" | "route" | "work" | "folder" | "reply" | "place";
     backend: "model" | "jev" | "gemini" | "none";
     model?: string;
     /** The question's id (its wording's version), so a change of wording splits the measurements. */
@@ -1753,6 +1768,12 @@ export interface TaskCard {
   /** D780: it started from content that isn't the person's own words (untrusted.ts); its pushes and PRs ask. */
   untrusted?: import("./untrusted.ts").TaskUntrusted;
   place: Place;
+  /** D1266: its folder is still being read from the person's words (true only until it starts). */
+  placing?: true;
+  /** D1266: its folder came from the person's words, not from their pick. */
+  placeBy?: "words";
+  /** D1266: the folder it was for isn't there any more (its name): it works without one. */
+  placeGone?: string;
   harness: string;
   /** issue #343: an ACP agent plugin's own name, for the card's who line (never its id). */
   harnessName?: string;
@@ -2773,6 +2794,9 @@ export type ClientFrame =
   // when the user picked someone other than the top candidate: it is pinned for this task.
   // clientId: a resend with the same id opens nothing twice and gets the same result.
   | { t: "task_new_options"; place?: Place }
+  // D1266: which folder these words are about, asked after a pause in typing while none was picked; device:
+  // only folders on the computer they picked. Answered with a task_new_place frame.
+  | { t: "task_new_place"; words: string; clientId: string; device?: string }
   // when (D185): absent or now opens it at once; at / every make a routine of the user's own
   // (task_new_result carries routineId, no taskId); when / until open it now with its wait or loop.
   // D202: model and effort only when the user picked other than the defaults (an effort the model
@@ -2780,7 +2804,7 @@ export type ClientFrame =
   // D285: from, 带着它开新任务 / New task from this: the brief carries what that task found.
   // D357: handed: the to-do was handed over from Tasks (交给{name} / Hand to {name}); no place was
   // picked, so the home finds the repository's own folder.
-  | { t: "task_new"; words: string; place?: Place; harness?: string; model?: string; effort?: string; clientId?: string; when?: NewTaskWhen; media?: string[]; from?: string; item?: SourceItemRef; handed?: boolean; /** #295: what the words refer to with @ and / (skills as references), resolved and fenced for the brief. */ refs?: import("./mentions.ts").Ref[] }
+  | { t: "task_new"; words: string; place?: Place; /** D1266: they picked this place themselves. An app from before it sends its first offer as if they had. */ picked?: true; /** D1266: they picked no folder: the home takes it from the words (device: only on that computer). */ find?: true | { device: string }; harness?: string; model?: string; effort?: string; clientId?: string; when?: NewTaskWhen; media?: string[]; from?: string; item?: SourceItemRef; handed?: boolean; /** #295: what the words refer to with @ and / (skills as references), resolved and fenced for the brief. */ refs?: import("./mentions.ts").Ref[] }
   // D186: add a folder on the home's computer as a project (a repo or not). Answered with
   // project_add_result; On hand's projects and the card's places then include it. device (D197):
   // the folder is on that worker (the Mac app's own, when the home is elsewhere), read there.
@@ -2962,6 +2986,7 @@ export interface PlaceChoice {
   added?: boolean; // D186: a project the user added by hand (listed even with no task yet)
   computer?: string; // D197: the computer it is on, only when the places span more than one
   remote?: string; // D202: a repo's origin URL, normalized (host/owner/repo), so its copy on another computer is found
+  often?: true; // D1266: where the person's own work went most, lately; at most one. Offered beside No folder, never chosen for them
   found?: true; // D203, D204: a project in that computer's Ducter folder (no task there yet, not added); its branches come when it is asked for as `place`
 }
 
@@ -3241,6 +3266,8 @@ export type ServerFrame =
   // after each welcome, null when the turn ends. Never logged: it is presence, not history.
   | { t: "activity"; activity: PartnerActivity | null }
   // D128: New task. card: the task as On hand will show it; message: a reason in words (English).
+  // D1266: the folder the words are about, as the card offers it; absent: none, or it can't be told.
+  | { t: "task_new_place"; clientId: string; place?: PlaceChoice }
   | { t: "task_new_options"; places: PlaceChoice[]; candidates: Candidate[]; models?: AgentModels[]; ducterFolders?: DucterFolderView[] }
   | { t: "close_result"; device: string; ok: boolean; none?: boolean; decisionId?: string; message?: string }
   | { t: "task_new_result"; ok: boolean; clientId?: string; taskId?: string; card?: TaskCard; routineId?: string; routine?: RoutineView; reason?: NewTaskReason; message?: string }

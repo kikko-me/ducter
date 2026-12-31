@@ -257,6 +257,29 @@ task waits).
 New task never parses the words for needs (it is the power path, words unchanged, D128); the
 user who wants their Chrome picks the MacBook.
 
+**Which folder (D1266).** The card opens on **不用文件夹 / No folder**, never on the folder used last.
+700 ms after the typing stops, the home reads the words against the folders it knows (names and paths
+only, the cheap model behind every small read) and the Where pill takes the answer; the pill turns
+while it reads. A folder picked by hand, or a computer picked for No folder, is never overruled. Start never
+waits: pressed first, `task_new.find` lets the home settle the place before the agent opens
+(`task_open.placing`, then `placeBy: "words"`), at most 15 s, and the opened task says, under the
+words, **在找你的话里说的那个文件夹… / Finding the folder your words are about…**, then **照你的话，在
+{folder} 里做 / Working in {folder}, from your words** with **换文件夹 / Change** (the folder sheet, with
+No folder in it). Unsure, no model, no known folder: no folder, and nothing is said; beside **No folder** the folder most of
+their own work was in stands as a question (**tinycart？**), one tap away, never chosen. A to-do of a
+repository Ducter knows starts in it, without a read. ⌘N in a task takes that task's place.
+
+- **The computer is part of it.** The reader sees which computers hold each folder; a computer their words name
+  as where to work wins, and one they only talk about ("mem crashes on haswell") doesn't. No copy there: no folder,
+  on that computer, never another's copy. With more than one computer the line says it: **照你的话，在 {computer} 的
+  {folder} 里做 / Working in {folder} on {computer}, from your words**.
+- **Only their own words count.** A folder named only in what they quote or paste chooses nothing.
+- **A folder that is gone** never refuses Start: **{folder} 这个文件夹不在了，先不用文件夹做 / The {folder} folder isn't
+  there any more, so this works without one**, with Change.
+- **An older app** sends the first folder it was offered with no sign that anybody picked it (`task_new.picked`):
+  the words decide, and the line says so.
+- **Changed after work began:** the task starts over there from its brief; the sheet says that what it already changed stays where it is.
+
 ## 7. Moving (E3, reconciled)
 
 A repo's branch moves by being pushed (E3); its conversation and what isn't committed go along by

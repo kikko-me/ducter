@@ -543,6 +543,23 @@ test("D1076: only the task asked for in a thread asks there; another task's or a
   expect(fix).toMatchObject({ channel: "C0FEED", thread_ts: t });
 });
 
+// D1266: the partner's own question, asked in a turn a report woke, took the latest thread for its own.
+test("D1266: the partner's question from a turn nothing of theirs woke goes to their own place, never the latest thread", async () => {
+  rig = channelRig({ slackScopes: SCOPES });
+  const { sl } = rig;
+  await rig.linked("slack");
+  const t = sl.mentions("UWEY", "C0FEED", "帮忙订一下周五的会议室");
+  const room = await waitFor(() => rig!.userMsgs().at(-1) && rig!.log.read({ stream: "channel", kinds: ["user_msg"], limit: 1 })[0]);
+  rig.turn = [room.seq + 1_000]; // a task's report, about something else
+  rig.ask({ question: "阳台的花要换大盆吗？", goLabel: "换", reversible: true });
+  const pot = await waitFor(() => sl.sent("chat.postMessage").find((m) => String(m.text).includes("阳台的花")));
+  expect(pot.channel).not.toBe("C0FEED");
+  expect(pot.thread_ts).toBeUndefined();
+  rig.turn = [room.seq];
+  rig.ask({ question: "订大间还是小间？", goLabel: "大间", reversible: true });
+  expect(await waitFor(() => sl.sent("chat.postMessage").find((m) => String(m.text).includes("大间")))).toMatchObject({ channel: "C0FEED", thread_ts: t });
+});
+
 test("D1033: an undoable-only card gets buttons only in the person's own turn; the special kinds stay in Ducter", async () => {
   const { cardPolicy } = await import("../src/channels/hub.ts");
   const d = { decisionId: "d1", question: "q", goLabel: "go", defaultOption: "hold", reversible: false } as const;

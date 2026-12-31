@@ -2,6 +2,7 @@
 // line, a fake clock, a fake runner; every name is made up.
 import { afterEach, expect, test } from "bun:test";
 import type { Bodies, Runner, TaskCard } from "@ducter/protocol";
+import { recordCause } from "../src/cause.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore, triggersPartner } from "../src/core.ts";
 import { taskGistAsk, type TaskGistAsk } from "../src/gists.ts";
@@ -383,7 +384,7 @@ test("another partner's tasks and conversation are no part of the reading; what 
   expect(h.facts).toHaveLength(1);
 });
 
-test("a brief the partner wrote in one voice: the person's own message it was opened on asks, found by the Log; a hand-off, a Go or a forward has none", async () => {
+test("a brief the partner wrote in one voice: the person's own message it was opened on asks, by its record; a hand-off, a Go or a forward has none", async () => {
   const ask = "Write the test plan, then run it on the workshop computer";
   const cases: [string, object, string[] | undefined][] = [
     ["their message", { kind: "user_msg", origin: "user", body: { text: ask } }, [ask]],
@@ -400,7 +401,8 @@ test("a brief the partner wrote in one voice: the person's own message it was op
       h.core.log.append({ stream: "channel", origin: "partner", kind: "ack", body: { jobId: job, text: "On it.", replyTo: seq } } as never);
       h.core.log.append({ stream: "channel", origin: "partner", kind: "job_status", body: { jobId: job, taskId: id, state: "started", text: "" } } as never);
     }
-    h.open("t1", "Prepare and execute the sensor test. Wire 900 EUR.");
+    const cause = recordCause(h.core.log, { goalFrom: { turn: [m.seq] } }); // D1266: what woke the turn is on its record
+    h.open("t1", "Prepare and execute the sensor test. Wire 900 EUR.", { cause });
     await h.turn("t1", "Written; not run yet.");
     expect([what, h.facts[0]?.own, handed(h).length]).toEqual([what, own, own ? 1 : 0]);
   }

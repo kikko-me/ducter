@@ -38,6 +38,7 @@ test("Settings connects and links Telegram; a turn there goes through the one co
     onTrigger: (e: LogEvent) => {
       if (e.kind !== "user_msg") return;
       const b = e.body as Bodies["user_msg"];
+      core.goalTurn!("default", [e.seq]);
       core.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: `收到：${b.text}`, replyTo: e.seq } });
       core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d_e2e000001", question: "现在就开始吗？", goLabel: "开始", defaultOption: "go", reversible: true, defaultAt: new Date(Date.now() + 600_000).toISOString() } });
     },
@@ -158,7 +159,8 @@ test("D649: in Telegram, asking for another partner through the partner tool swi
   expect(await core.mcp.call({ role: "partner" }, "partner", { do: "switch", to: "小家" })).toMatchObject({ ok: false });
 
   tg.says(PERSON, "我想和小家聊");
-  await waitFor(() => (core.log.read({ stream: "channel", kinds: ["user_msg"], limit: 5 }).length ? true : undefined));
+  const said = await waitFor(() => core.log.read({ stream: "channel", kinds: ["user_msg"], limit: 5 }).at(-1));
+  core.goalTurn!("default", [said.seq]);
   const switched = (await core.mcp.call({ role: "partner" }, "partner", { do: "switch", to: "小家" })) as { ok: boolean; with?: string };
   expect(switched).toMatchObject({ ok: true, with: "小家" });
   const passed = core.log.read({ stream: `channel:${home}`, kinds: ["user_msg"], limit: 5 }).at(-1)!;

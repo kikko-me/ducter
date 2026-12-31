@@ -358,7 +358,7 @@ test("D1250: a task that follows another is never started from its call's head: 
     const api = { taskId: "api1", persona: "p1", title: "接口", project: "", place: { kind: "none" }, harness: "codex", attention: "working", residency: "hot", openedAt: "", updatedAt: "" } as unknown as TaskCard;
     fc.cards.set("api1", api);
     const held: string[] = [];
-    (fc.core as any).taskGroups = { list: () => [], held: () => [], named: () => undefined, of: () => undefined, apart: () => undefined, follow: (_p: string, after: string, i: any) => (held.push(`${i.title} after ${after}`), { held: true, key: "h1", after: "接口", branch: false }) };
+    (fc.core as any).taskGroups = { list: () => [], held: () => [], named: () => undefined, of: () => undefined, addToHeld: () => undefined, apart: () => undefined, follow: (_p: string, after: string, i: any) => (held.push(`${i.title} after ${after}`), { held: true, key: "h1", after: "接口", branch: false }) };
     user("foo 的页面等接口好了再做");
     await partner.idle();
     await Bun.sleep(5);
