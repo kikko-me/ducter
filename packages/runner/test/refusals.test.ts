@@ -1146,3 +1146,257 @@ describe("a tap that can't be kept waiting for ever, or by the wrong one", () =>
     expect(readFileSync(join(p.repoPath, "a.txt"), "utf8")).toBe("the person's edit\n");
   });
 });
+
+// ---------- D1285: what the person wrote in the change themselves, and every way it is merged ----------
+
+describe.each(["home", "worker"] as const)("their own edit, saved in a task's working copy on the %s", (on) => {
+  const start = async (over: Record<string, any> = {}, text = "b\n") => {
+    const hub = gitHub(over);
+    const clock = new FakeClock(Date.now());
+    const p = repo();
+    if (text !== "b\n") put(p.worktree, "b.txt", text), sh(p.worktree, "commit", "-qam", "more");
+    sh(p.worktree, "push", "-q", "origin", "ducter/fix");
+    hub.g.head = sh(p.worktree, "rev-parse", "HEAD");
+    const told: string[] = [];
+    const b = await boot(p, { on, clock, gh: ghScript(), harness: { send: (x) => void told.push(x) }, ...(on === "home" ? { homeGh: hub.run } : { workerGh: hub.run }) });
+    let n = 0;
+    const file = () => readFileSync(join(p.worktree, "b.txt"), "utf8");
+    /** As their page sends it. */
+    const send = (req: object, taskId = "t1") => {
+      const id = `w${++n}`;
+      b.ws.send(JSON.stringify({ t: "wb", id, taskId, req }));
+      return b.until(() => b.frames.find((f): f is Extract<ServerFrame, { t: "wb" }> => f.t === "wb" && f.id === id));
+    };
+    /** Lines of b.txt (line 1, unless said). */
+    const edit = (text: string | null, o: { from?: number; to?: number; id?: string; undo?: true; was?: string; task?: string } = {}) =>
+      send({ op: "edit", path: "b.txt", was: o.was ?? file(), from: o.from ?? 1, to: o.to ?? o.from ?? 1, text, id: o.id ?? `e${n}`, ...(o.undo ? { undo: true } : {}) }, o.task);
+    const pushed = () => {
+      sh(p.worktree, "commit", "-qam", "their edit"), sh(p.worktree, "push", "-q", "origin", "ducter/fix");
+      hub.g.head = sh(p.worktree, "rev-parse", "HEAD");
+    };
+    /** The commit and base they see as they tap. */
+    const saw = () => ({ head: hub.g.head as string, base: "main" });
+    return { ...b, ...hub, p, clock, send, edit, pushed, saw, file, told };
+  };
+  const OUT = { ok: false, refusal: { code: "edit_out", facts: { files: ["b.txt"] } } };
+
+  test("Merge into main and Open draft PR take it along", async () => {
+    const { p, tap, edit } = await start();
+    expect(await edit("mine")).toMatchObject({ ok: true });
+    expect(await tap("open_pr")).toMatchObject({ ok: true });
+    expect(sh(p.origin, "show", "ducter/fix:b.txt")).toBe("mine");
+    expect(await edit("mine too")).toMatchObject({ ok: true });
+    expect(await tap("merge")).toMatchObject({ ok: true });
+    expect(sh(p.repoPath, "show", "main:b.txt")).toBe("mine too");
+  });
+
+  test("an open PR it isn't in is not merged: said, with both ways on; in it, or left out by their word, it goes", async () => {
+    const a = await start();
+    seen(a.core);
+    await a.edit("mine");
+    const no = await a.tap("merge_pr", a.saw());
+    expect([no.ok, a.calls, a.g.state]).toEqual([false, [], "OPEN"]);
+    expect(no.refusal).toEqual({ code: "edit_out", facts: { pr: "me/repo#7", files: ["b.txt"] }, ways: [{ do: "ask" }, { do: "act", action: "merge_pr", how: "as_is", ...a.saw() }] });
+    a.pushed();
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject({ ok: true, ref: "c".repeat(40) });
+  });
+
+  test("a line taken out, one more among equal ones, one taken back after it went in, one the task wrote over in part, a file given another name", async () => {
+    const a = await start({}, "a {\n}\n}\n}\nend\n");
+    seen(a.core);
+    const refused = async () => (expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT), a.pushed());
+    await a.edit(null, { from: 3 });
+    await refused();
+    await a.edit("}\n}", { from: 2 });
+    await refused();
+    await a.edit("mine", { from: 5, id: "x" });
+    a.pushed();
+    await a.edit("end", { from: 5, id: "x", undo: true });
+    await refused();
+    await a.edit("one", { from: 5 });
+    await a.edit("two", { from: 5, id: "y" });
+    await a.edit("one", { from: 5, id: "y", undo: true });
+    await refused();
+    await a.edit("p\nq\nr", { from: 2, to: 4 });
+    put(a.p.worktree, "b.txt", a.file().replace("q", "agent"));
+    await refused();
+    await a.edit("last", { from: 1 });
+    sh(a.p.worktree, "mv", "b.txt", "z.txt");
+    await refused();
+    expect([a.calls, a.g.state]).toEqual([[], "OPEN"]);
+    // Committed under its new name, it is in.
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject({ ok: true });
+  });
+
+  test("edited in another task's page, merged from this one: that task is named, and asked to put it in", async () => {
+    const a = await start();
+    seen(a.core);
+    a.core.log.append({ stream: "task:t2", origin: "user", kind: "task_open", body: { taskId: "t2", title: "Go on with it", project: "", place: a.core.tasks.get("t1")!.place, harness: "claude-code", brief: "x" } } as never);
+    expect(await a.edit("mine", { task: "t2" })).toMatchObject({ ok: true, answer: { saved: true } });
+    const no = await a.tap("merge_pr", a.saw());
+    expect(no.refusal).toMatchObject({ code: "edit_out_there", facts: { task: "Go on with it", files: ["b.txt"] }, ways: [{ do: "ask", task: "t2" }, { how: "as_is" }] });
+    expect(await a.tap("merge_pr", { how: "as_is", ...a.saw() })).toMatchObject({ ok: true, ref: "c".repeat(40) });
+  });
+
+  test("put aside by the task: said, and its words ask for it back; use mine puts it into the copy again", async () => {
+    const a = await start();
+    seen(a.core);
+    await a.edit("mine");
+    sh(a.p.worktree, "stash");
+    const no = await a.tap("merge_pr", a.saw());
+    expect(no.refusal).toMatchObject({ code: "edit_over", facts: { files: ["b.txt"] }, ways: [{ do: "ask" }, { how: "as_is" }] });
+    expect(a.calls).toEqual([]);
+    await a.edit("mine");
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT);
+    a.pushed();
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject({ ok: true });
+  });
+
+  test("the notes of what they edited are damaged: that is said, by the file's name where the Log has it", async () => {
+    const a = await start();
+    seen(a.core);
+    await a.edit("mine");
+    a.pushed();
+    writeFileSync(join(a.core.dataDir, "edits/t1/edits.json"), "{");
+    expect((await a.tap("merge_pr", a.saw())).refusal).toMatchObject({ code: "edit_untold", facts: { files: ["b.txt"] } });
+    expect(await a.tap("merge_pr", { how: "as_is", ...a.saw() })).toMatchObject({ ok: true });
+  });
+
+  test("a task put down for days and put back: its copy is there, and so is what they wrote in it", async () => {
+    const a = await start();
+    a.core.log.append({ stream: "task:t2", origin: "user", kind: "task_open", body: { taskId: "t2", title: "Another", project: "", place: { ...a.core.tasks.get("t1")!.place, branch: "ducter/other" }, harness: "claude-code", brief: "x" } } as never);
+    await a.edit("mine");
+    await a.tap("drop");
+    expect(a.core.tasks.get("t1")!.attention).toBe("dropped");
+    a.clock.advance(3 * 86_400_000);
+    // Another edit is when what is over is cleared away.
+    await a.edit("two", { task: "t2", id: "other" });
+    expect(existsSync(join(a.core.dataDir, "edits/t1/edits.json"))).toBe(true);
+    await a.tap("reopen");
+    seen(a.core);
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT);
+  });
+
+  test("the whole-file editor and Undo of a file are theirs, too; neither goes into a merge under way", async () => {
+    const a = await start();
+    seen(a.core);
+    const version = async () => ((await a.send({ op: "read", path: "b.txt" })) as { answer: { version: string } }).answer.version;
+    expect(await a.send({ op: "write", path: "b.txt", text: "all mine\n", base: await version() })).toMatchObject({ ok: true });
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT);
+    a.pushed();
+    expect(await a.send({ op: "revert", path: "b.txt" })).toMatchObject({ ok: true });
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT);
+    put(a.p.worktree, "b.txt", "again\n");
+    writeFileSync(join(a.p.repoPath, ".git/hooks/pre-commit"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
+    const base = await version(), merging = a.tap("merge");
+    await Bun.sleep(400);
+    expect(await a.send({ op: "write", path: "b.txt", text: "too late\n", base })).toMatchObject({ ok: false, error: "merging" });
+    await merging;
+  });
+
+  test("the edit and Merge at one moment; the same save sent again after its answer was lost", async () => {
+    const a = await start();
+    seen(a.core);
+    const was = a.file(), saved = a.edit("b\nadded", { id: "same" });
+    const no = await a.tap("merge_pr", a.saw());
+    expect(await saved).toMatchObject({ ok: true, answer: { saved: true } });
+    expect(no).toMatchObject(OUT);
+    expect(await a.edit("b\nadded", { id: "same", was })).toMatchObject({ ok: true, answer: { saved: true, from: 1, to: 2 } });
+    expect(a.file()).toBe("b\nadded\n");
+  });
+
+  test("without it: the merge they chose goes on, also when it has to wait; the next edit is asked about anew", async () => {
+    const a = await start(BUSY);
+    seen(a.core);
+    await a.edit("mine");
+    expect((await a.tap("merge_pr", { how: "when_ready", ...a.saw() })).refusal?.code).toBe("edit_out");
+    // Going on covers what was said, not an edit from after.
+    await a.edit("mine, and more");
+    expect((await a.tap("merge_pr", { how: "as_is", ...a.saw() })).refusal?.code).toBe("edit_out");
+    a.clock.advance(1000);
+    expect(await a.tap("merge_pr", { how: "as_is", ...a.saw() })).toMatchObject({ ok: true });
+    expect(await a.tap("merge_pr", { how: "when_ready", ...a.saw() })).toMatchObject({ ok: true, waiting: true });
+    a.clock.advance(60_000);
+    await Bun.sleep(100);
+    expect(card(a.core).merge?.state).toBe("waiting");
+    await a.edit("mine again");
+    Object.assign(a.g, GREEN);
+    a.clock.advance(60_000);
+    await a.until(() => card(a.core).merge?.state === "stopped" || undefined);
+    expect(card(a.core).merge).toMatchObject({ state: "stopped", refusal: { code: "edit_out", facts: { files: ["b.txt"] } } });
+    expect(a.calls).toEqual([]);
+    expect((await a.tap("merge_pr", a.saw())).refusal?.code).toBe("edit_out");
+    expect(await a.tap("merge_pr", { how: "as_is", ...a.saw() })).toMatchObject({ ok: true, ref: "c".repeat(40) });
+  });
+
+  test("edited while it waits, and GitHub merged it before the next look: said, never as if it were in", async () => {
+    const a = await start(BUSY);
+    seen(a.core);
+    expect(await a.tap("merge_pr", { how: "when_ready", ...a.saw() })).toMatchObject({ ok: true, waiting: true });
+    a.clock.advance(1000);
+    await a.edit("mine");
+    a.merge();
+    a.clock.advance(60_000);
+    await a.until(() => card(a.core).state === "merged" || undefined);
+    expect(card(a.core).merge).toMatchObject({ refusal: { code: "edit_late", facts: { files: ["b.txt"] }, ways: [{ do: "ask" }] } });
+  });
+
+  test("while it is being merged nothing more is saved into it, and what was being saved goes along", async () => {
+    const a = await start();
+    writeFileSync(join(a.p.repoPath, ".git/hooks/pre-commit"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
+    const first = a.edit("mine");
+    const merging = a.tap("merge");
+    expect(await first).toMatchObject({ ok: true });
+    await Bun.sleep(400);
+    expect(await a.edit("too late")).toMatchObject({ ok: false, error: "merging" });
+    expect(await merging).toMatchObject({ ok: true });
+    expect(sh(a.p.repoPath, "show", "main:b.txt")).toBe("mine");
+  });
+
+  test("their edit is told against the commit they merge, whatever this copy last heard of the branch; an app that names none, against the one last read", async () => {
+    const a = await start();
+    const was = a.saw();
+    await a.edit("mine");
+    a.pushed();
+    // GitHub's branch was put back to before their edit: this copy still thinks it is there.
+    a.g.head = was.head;
+    seen(a.core, was);
+    expect((await a.tap("merge_pr", was)).refusal?.code).toBe("edit_out");
+    expect((await a.tap("merge_pr")).refusal?.code).toBe("edit_out");
+    // A commit nobody can get: that can't be told, and is said.
+    expect((await a.tap("merge_pr", { head: "f".repeat(40), base: "main" })).refusal?.code).toBe("edit_untold");
+    expect(a.calls).toEqual([]);
+  });
+
+  test("the task hears of an edit, and of its being taken back once it had heard", async () => {
+    const a = await start();
+    const note = async () => {
+      const said = a.told.length;
+      a.ws.send(JSON.stringify({ t: "task_send", taskId: "t1", text: "go on", clientId: `s${said}` }));
+      return a.until(() => a.told[said]);
+    };
+    await a.edit("mine", { id: "x" });
+    expect(await note()).toContain("the user edited b.txt themselves");
+    await a.edit("b", { id: "x", undo: true });
+    expect(await note()).toContain("took back an edit of their own in b.txt");
+    // Made and taken back between two of its turns: nothing to hear.
+    await a.edit("mine", { id: "z" });
+    await a.edit("b", { id: "z", undo: true });
+    expect(await note()).not.toContain("the user");
+  });
+});
+
+test("their edit on a computer that can't be reached: a merge says it can't tell, until they go on without it", async () => {
+  const hub = gitHub();
+  const p = repo();
+  sh(p.worktree, "push", "-q", "origin", "ducter/fix");
+  const b = await boot(p, { on: "worker", homeGh: hub.run });
+  seen(b.core);
+  const wb = async (id: string, req: object) => (b.ws.send(JSON.stringify({ t: "wb", id, taskId: "t1", req })), b.until(() => b.frames.find((f): f is Extract<ServerFrame, { t: "wb" }> => f.t === "wb" && f.id === id)));
+  await wb("w1", { op: "edit", path: "b.txt", was: "b\n", from: 1, to: 1, text: "mine", id: "e1" });
+  b.away();
+  const no = await b.tap("merge_pr", SAW);
+  expect(no.refusal).toEqual({ code: "edit_unsure", facts: { pr: "me/repo#7", device: "vps-2", files: ["b.txt"] }, ways: [{ do: "act", action: "merge_pr" }, { do: "act", action: "merge_pr", how: "as_is", head: "h1", base: "main" }] });
+  expect(hub.calls).toEqual([]);
+  expect(await b.tap("merge_pr", { how: "as_is", ...SAW })).toMatchObject({ ok: true });
+});

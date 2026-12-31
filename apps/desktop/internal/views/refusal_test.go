@@ -255,3 +255,41 @@ func TestAMergeIntoAnotherBranchIsSaid(t *testing.T) {
 		t.Errorf("a line on an ordinary merge: %s", all)
 	}
 }
+
+// D1285: an edit left in another task's working copy is that task's to put in;
+// merged without one, the page says so and offers a new PR.
+func TestAnEditLeftOutIsSaid(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		out := &protocol.Refusal{Code: "edit_out_there", Facts: map[string]any{"pr": "o/r#7", "task": "Tidy the notes", "files": []any{"src/api/trash.ts"}}, Ways: []protocol.RefusalWay{{Do: "ask", Task: "t2"}, {Do: "act", Action: "merge_pr", How: "as_is", Head: "h1", Base: "main"}}}
+		app, sent := refusalApp(t, lang, refusalPR(nil, 3))
+		tt := refusalTester(app)
+		app.Receive(protocol.ServerFrame{T: "action_result", TaskID: "t1", Action: "merge_pr", Message: "not merged", Refusal: out})
+		tt.Frame()
+		tt.Frame()
+		if all := drawnText(tt); !strings.Contains(all, app.L.Refusal(out)) {
+			t.Errorf("not said: %s", all)
+		}
+		saidShot(t, tt, "refusal-"+string(lang)+"-another-task")
+		app.takeWay("t1", out, out.Ways[0])
+		to := ""
+		for _, f := range *sent {
+			if m, ok := f.(protocol.TaskSend); ok {
+				to = m.TaskID
+			}
+		}
+		if to != "t2" {
+			t.Errorf("asked %q", to)
+		}
+		late := &protocol.Refusal{Code: "edit_late", Facts: map[string]any{"pr": "o/r#7", "files": []any{"src/api/trash.ts"}}, Ways: []protocol.RefusalWay{{Do: "ask"}}}
+		pr := refusalPR(&protocol.PRMerge{State: "stopped", At: refusalAt, Refusal: late}, 3)
+		pr.State = "merged"
+		app, _ = refusalApp(t, lang, pr)
+		tt = refusalTester(app)
+		for _, w := range []string{app.L.Refusal(late), app.L.RefusalWays(late)[0].Label} {
+			if w == "" || !strings.Contains(drawnText(tt), w) {
+				t.Errorf("missing %q in %s", w, drawnText(tt))
+			}
+		}
+		saidShot(t, tt, "refusal-"+string(lang)+"-merged-without")
+	}
+}

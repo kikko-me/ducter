@@ -181,8 +181,57 @@ for (const [what, change, why] of later)
     expect([w.merges, b.acts()]).toEqual([[], []]);
   });
 
+// D1285: an edit of theirs that isn't in it, at any moment until it is merged.
+test("edited themselves while it is read, or after /lgtm: not done, or taken back at once; merged before that, they hear it", async () => {
+  let at = 0;
+  const deps = { touched: () => at, onPr: () => ["t1"] };
+  const edited = async (_pr: string, _head: string, _its: readonly string[], since: number) => at > since;
+  const e = (b: ReturnType<typeof boot>) => ((at = b.clock.now()), b.say("task_event", "t1", { taskId: "t1", role: "system", from: "user", raw: { effect: "user_edit", path: "a.ts", how: "edited", kept: true } }));
+  // While the model reads it.
+  let first = true;
+  const a = boot({ edited, deps, judge: () => (first && ((first = false), e(a)), {}) });
+  expect(await a.take()).toEqual({ why: "edited" });
+  expect([a.w.merges, a.acts()]).toEqual([[], []]);
+  // At any call to GitHub on the way: not merged, or they hear that theirs isn't in it.
+  const at1 = async (n: number) => {
+    let calls = (at = 0);
+    const x: ReturnType<typeof boot> = boot({ edited, deps, wrap: (run) => async (args, o) => (++calls === n && e(x), run(args, o)) });
+    await x.take();
+    return { calls, merged: x.w.merges.length > 0, said: x.told().join("\n").includes("isn't in it") };
+  };
+  const all = await at1(0);
+  expect([all.merged, all.said, all.calls > 3]).toEqual([true, false, true]);
+  const ends = [];
+  for (let n = 1; n <= all.calls; n++) ends.push(await at1(n));
+  expect(ends.filter((x) => x.merged !== x.said)).toEqual([]);
+  expect(ends.some((x) => x.merged)).toBe(true);
+  // After its approval, before its bot merged it: no word from GitHub is waited for.
+  at = 0;
+  const b = await approved({ edited, deps });
+  e(b);
+  await b.pass(5_000);
+  expect(b.stages().at(-1)).toBe("taken_back");
+  expect(b.acts().at(-1)!.no).toBe("edited");
+  expect(b.told().at(-1)).toContain("edited a line of it themselves");
+  // Its bot was quicker.
+  at = 0;
+  const c = await approved({ edited, deps });
+  at = c.clock.now();
+  Object.assign(c.w.pull, { state: "MERGED", mergedBy: { login: "tidy-bot" } });
+  await c.f.look();
+  expect(c.told().join("\n")).toContain("isn't in it");
+  // Nothing edited since: nothing said, nothing asked.
+  at = 0;
+  const d = await approved({ edited, deps });
+  Object.assign(d.w.pull, { state: "MERGED", mergedBy: { login: "tidy-bot" } });
+  await d.f.look();
+  expect(d.told()).toEqual([]);
+});
+
 test("their own words: held by a Not now; more of them than fits one reading is said as that", async () => {
   expect(await boot({ own: () => ({ lines: "", held: true }) }).take()).toEqual({ why: "not_now" });
+  // D1285: a line they edited themselves isn't in it: never finished without it.
+  expect(await boot({ edited: async () => true }).take()).toEqual({ why: "edited" });
   expect(await boot({ own: () => ({ lines: "x".repeat(500_000), held: false }) }).take()).toEqual({ why: "cut" });
   // New words of theirs are read again, though GitHub is the same.
   let lines = "- merge it";

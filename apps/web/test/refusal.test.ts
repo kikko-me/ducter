@@ -166,3 +166,58 @@ describe("what Merge offers on an open PR (D1159)", () => {
     expect(b.unsure).toBeUndefined();
   });
 });
+
+test("why it didn't go is said where it was pressed, and only there while that place is on the page", async () => {
+  const { pressedIn } = await import("../src/why-place.ts");
+  const { MergeLines } = await import("../src/refusal.tsx");
+  const { task } = await setup("en");
+  const { A } = await import("../src/app.ts");
+  const said = async () => (await Promise.all((["page", "end"] as const).map((at) => drawn(MergeLines({ task, at }))))).map((x) => x.words.length > 0);
+  const no = () => A.taskAction("t1", "merge");
+  no();
+  task.acting = undefined;
+  task.acted = { action: "merge", ok: false, message: "no" };
+  expect(await said()).toEqual([true, true]); // the page isn't there: wherever the steps are
+  pressedIn("end").onClickCapture();
+  no();
+  task.acting = undefined;
+  task.acted = { action: "merge", ok: false, message: "no" };
+  expect((await said())[1]).toBe(true);
+});
+
+test("a merge or a PR never goes without what is typed and not saved: said first, with the way to it and the way on", async () => {
+  const { drafts } = await import("../src/edits-kept.ts");
+  for (const [action, how, code] of [["merge", undefined, "edit_unsaved"], ["open_pr", undefined, "edit_unsaved_pr"], ["merge_pr", "when_ready", "edit_unsaved"]] as const) {
+    const { A, task } = await setup("en", action === "merge_pr" ? [pr()] : undefined);
+    drafts.set("t1", [{ id: "e1", path: "src/a.ts", from: 3, to: 3, before: "7", text: "30", shut: true }]);
+    A.taskAction("t1", action, how);
+    expect([sent, task.acting, task.acted?.refusal?.code]).toEqual([[], undefined, code]);
+    const said = await lines(task);
+    expect(said.words.join(" ")).toContain("src/a.ts");
+    expect(said.words.slice(-2)).toEqual(["Go and save it", "Go on without it"]);
+    said.press("Go on without it");
+    expect(sent).toHaveLength(1);
+    // The home hears what was asked for, never that a saved edit may be left out.
+    expect([sent[0].action, sent[0].how]).toEqual([action, how]);
+    drafts.set("t1", [{ id: "e1", path: "src/a.ts", from: 3, to: 3, before: "7", text: "7" }]);
+    const again = await setup("en", action === "merge_pr" ? [pr()] : undefined);
+    again.A.taskAction("t1", action, how);
+    expect(sent).toHaveLength(1);
+    drafts.delete("t1");
+  }
+});
+
+test("an edit left in another task's working copy: that task is asked to put it in; merged without it, the page says so", async () => {
+  const { mergedSays } = await import("@ducter/protocol/src/pr-state.ts");
+  const { A, task } = await setup("en", [pr()]);
+  const to: string[] = [];
+  A.sendToTask = ((id: string) => (to.push(id), true)) as never;
+  task.acted = { action: "merge_pr", ok: false, message: "no", refusal: { code: "edit_out_there", facts: { pr: "me/repo#7", task: "Tidy the notes", files: ["src/a.ts"] }, ways: [{ do: "ask", task: "t2" }, { do: "act", action: "merge_pr", how: "as_is", head: "h1", base: "main" }] } };
+  const said = await lines(task);
+  expect(said.words.join(" ")).toContain("Tidy the notes");
+  said.press("Add to the PR");
+  expect(to).toEqual(["t2"]);
+  const late = { code: "edit_late", facts: { pr: "me/repo#7", files: ["src/a.ts"] }, ways: [{ do: "ask" }] };
+  expect(mergedSays({ ...pr(), state: "merged", merge: { state: "stopped", refusal: late } } as never)).toBeTruthy();
+  expect(mergedSays({ ...pr(), state: "merged" } as never)).toBeFalsy();
+});

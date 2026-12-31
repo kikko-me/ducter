@@ -5,7 +5,7 @@
 // the main's address and the worker's device token is added (the main's gate accepts a worker
 // token beside the task's role token on /mcp, nowhere else).
 import { firstPush } from "@ducter/protocol/src/untrusted.ts";
-import { dequeuePr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
+import { dequeuePr, mergedPr, mergePr } from "@ducter/protocol/src/pr-merge.ts";
 import { MERGE_HOWS, refuse } from "@ducter/protocol/src/refusals.ts";
 import { saidError } from "@ducter/protocol/src/internal.ts";
 import { runCheck } from "@ducter/protocol/src/checks-run.ts";
@@ -148,6 +148,7 @@ export function createWorkerHost(o: WorkerHostOptions): WorkerHost {
         merging.delete(it);
       }
     },
+    prMerged: async (a: { pr?: unknown }) => (typeof a?.pr === "string" ? ((await mergedPr(a.pr, o.ghRun ? { run: o.ghRun } : {})) ?? null) : null),
     // Stop waiting: one under way here merges nothing more; queued: out of GitHub's merge queue too.
     prMergeStop: async (a: { pr?: unknown; queued?: unknown }) => {
       for (const it of merging) if (it.pr === a.pr) it.on = false;

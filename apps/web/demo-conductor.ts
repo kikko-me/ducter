@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Bodies, Place, Runner, WbRequest } from "@ducter/protocol";
 import { createSilentGo } from "../../packages/core/src/silent-go.ts";
-import { odd, trash, zoned } from "./demo-changes.ts";
+import { odd, pushed, trash, zoned } from "./demo-changes.ts";
 import { branchChanges } from "../../packages/runner/src/integrate.ts";
 import { repoChanges, wbOp } from "../../packages/runner/src/workbench.ts";
 import { startCore, stubRunner } from "./demo-core.ts";
@@ -47,7 +47,8 @@ put("src/auth/limits.ts", `export const perHour = 5;\n`);
 put("src/sms.ts", `export const sms = {\n  async send(phone: string, code: string) {\n    await fetch("https://sms.example.invalid/send", { method: "POST", body: JSON.stringify({ phone, code }) });\n  },\n};\n`);
 put("src/ui/SignIn.tsx", `export function SignIn() {\n  return (\n    <form>\n      <label>Phone</label>\n      <input type="tel" name="phone" autocomplete="tel" />\n      <button>Send code</button>\n      <a href="#email">Use my email instead</a>\n    </form>\n  );\n}\n`);
 put("test/signin.test.ts", `import { start } from "../src/auth/signin";\n\ntest("sends a code to a phone", async () => {\n  await start({ phone: "+15550100" });\n});\n\ntest("an old account still signs in by mail", async () => {\n  await start({ email: "a@example.invalid" });\n});\n`);
-// DEMO_CHANGES=1: two finished tasks to read through, of 3 files and of 60 (demo-changes.ts).
+// DEMO_CHANGES=1: two finished tasks to read through, of 3 files and of 60 (demo-changes.ts). DEMO_PR=1: the first is in an
+// open pull request already. While <data folder>/away is there, the computer they are on can't be reached.
 const big: Record<string, { dir: string; branch: string }> = process.env.DEMO_CHANGES ? { trash: { dir: trash(), branch: "ducter/trash" }, zoned: { dir: zoned(), branch: "ducter/zoned-times" }, odd: { dir: odd(), branch: "ducter/cities" } } : {};
 
 const seed = startCore({ dataDir, port: 0, push: false, persona, ooSource: noOo, clock, work: work as never, hostname: "127.0.0.1" });
@@ -213,6 +214,7 @@ if (process.env.DEMO_CHANGES) {
   tool("trash", "Edit", { file_path: `${big.trash!.dir}/src/notes/trash.ts` });
   await at(50 * MIN);
   report("trash", "done", w("删掉的笔记现在先进回收站，30 天内能找回来，过期每晚清掉。测试都过了。", "Deleted notes go to a trash now and can be brought back for 30 days; what is older goes every night. Tests pass."));
+  if (process.env.DEMO_PR) pushed(big.trash!.dir, big.trash!.branch), pr("trash", "app", 141, "open", 9);
   seed.tasks.setState("trash", "done", "parked");
   await open("zoned", w("所有时间都带上时区", "Keep every time with its zone"), "app", 9 * HOUR);
   said("zoned", w("提醒定在早上 9 点，换了夏令时还得是 9 点。所有时间都带时区存。", "A reminder set for 9 in the morning must stay at 9 when the clocks change. Store every time with its zone."));
@@ -318,7 +320,7 @@ if (!process.env.DEMO_BARE) writeFileSync(join(dataDir, "sidebar.json"), JSON.st
 const probes = { cua: async () => ({ missing: "demo" }), harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true, canBePartner: true, billing: "plan" }, { harness: "codex", installed: true, loggedIn: true }], kind: async () => "laptop" };
 const core = startCore({ deviceProbes: probes as never, dataDir, persona, push: false, ooSource: noOo, work: work as never, hostname: "127.0.0.1", ...(process.env.DUCTER_PORT ? { port: Number(process.env.DUCTER_PORT) } : {}) });
 const runner = stubRunner(core) as Runner;
-runner.workbench = async (taskId: string, req: WbRequest) => wbOp({ taskId, cwd: big[taskId]?.dir ?? repo, place: place("app", big[taskId] ? taskId : "sign"), dataDir }, req);
+runner.workbench = async (taskId: string, req: WbRequest) => existsSync(join(dataDir, "away")) ? Promise.reject(Object.assign(new Error("offline"), { code: "offline" })) : wbOp({ taskId, cwd: big[taskId]?.dir ?? repo, place: place("app", big[taskId] ? taskId : "sign"), dataDir }, req);
 // What the person says to a task is taken as the runner takes it, and the task goes to work on it.
 runner.send = async (id, text, _mode, _from, clientId) => {
   core.log.append({ stream: `task:${id}`, origin: "task", kind: "task_event", body: { taskId: id, role: "user", from: "user", text, ...(clientId ? { clientId } : {}), raw: { delivered: "turn" } } } as never);

@@ -10407,6 +10407,9 @@ dl.call-summary dd { margin: 0; }
 .wb-end > :not(.btn, .btns) { flex: 1 1 12em; min-width: 0; margin: 0; }
 .wb-end > .btns { order: 1; margin: 0; }
 .wb-end > .wb-reached { flex: 1 1 auto; }
+/* Why it didn't go stands under the button that was pressed, with its ways on. */
+.wb-end > .refusal:has(.ways) { order: 2; flex-basis: 100%; align-items: flex-end; margin-top: 4px; }
+.wb-end { scroll-margin-bottom: 20px; }
 @media (max-width: 700px), (pointer: coarse) {
   .wb-reached .btn { min-height: 44px; }
 }
@@ -31767,6 +31770,43 @@ button.work-bar, button.wbar-open { cursor: pointer; }
   max-width: 420px;
   margin: var(--s2) 0 0 calc(-1 * var(--s1)); /* the field's own edge on the title's */
 }
+/* D1285: 直接改 / a small edit in place: the line itself becomes the box, in the code's own type. */
+.line-edit, .line-edit-said { margin: 4px 14px 4px 3.4em; font-family: var(--font); font-size: var(--sm); line-height: var(--lh-read); cursor: auto; }
+.line-edit { padding: 8px 10px 10px; border-radius: var(--r-md); background: var(--surface); box-shadow: 0 0 0 2px var(--accent); animation: menu-in var(--t-fast) var(--ease) both; }
+.line-edit.over { box-shadow: 0 0 0 1px var(--line), 0 2px 0 var(--line); }
+.line-edit .textbox { display: block; box-sizing: border-box; width: 100%; min-height: 1.6em; max-height: 40vh; padding: 2px 4px; border: 0; background: none; color: var(--ink); caret-color: var(--accent); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; tab-size: 2; resize: none; overflow-y: auto; outline: none; field-sizing: content; overflow-wrap: anywhere; }
+.line-edit .textbox:focus-visible { outline: none; }
+.line-edit .textbox::placeholder { font-family: var(--font); color: var(--ink-muted); }
+.line-edit-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; margin-top: 6px; }
+.line-edit-foot > [role="status"] { flex: 1 1 12em; min-width: 0; padding-inline-start: 4px; color: var(--ink-muted); text-wrap: pretty; }
+.line-edit-foot > [role="status"]:empty { flex-basis: 0; padding: 0; }
+.line-edit-foot > [role="status"].bad { color: var(--ink); }
+.line-edit-acts { display: flex; gap: 6px 10px; margin-inline-start: auto; }
+.line-edit-both { display: flex; flex-direction: column; gap: 6px; }
+.line-edit-both > p { margin: 0; padding-inline-start: 4px; color: var(--ink-soft); }
+.line-edit-code { margin: 0; padding: 6px 10px; border-radius: var(--r-sm); background: var(--surface-sunken); color: var(--ink); font-family: var(--mono); font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; tab-size: 2; }
+.line-edit-said { display: flex; align-items: center; gap: 0 8px; min-height: 36px; color: var(--ink-muted); }
+.line-edit-said > b { flex: none; max-width: 60%; color: var(--ink); font-weight: 700; }
+.line-edit-said > span { min-width: 0; text-wrap: pretty; }
+.line-edit-said > button { flex: none; }
+.line-edit-said > code { flex: 0 1 auto; min-width: 3em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 0.92em; color: var(--ink-soft); }
+.line-edit-loose { padding-bottom: 8px; }
+.line-edit-loose > .line-edit, .line-edit-loose > .line-edit-said { margin-inline: 14px; }
+.as-sheet .fc .line-edit, .as-sheet .fc .line-edit-said { margin-left: 12px; }
+.wb-end > .wb-edited { flex: 1 1 100%; display: flex; flex-direction: column; }
+.wb-edited > p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 0; color: var(--ink); }
+@media (pointer: coarse) {
+  .line-edit .textbox { font-size: 1rem; }
+}
+@media (max-width: 700px), (pointer: coarse) {
+  .wb-edited .btn, .line-edit .btn, .line-edit-said .btn { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .line-edit { animation: none; }
+}
+/* A narrow workbench: the note's words are never cut; its buttons go under it. */
+.line-note { container-type: inline-size; }
+@container (max-width: 25em) { .line-note-row:has(.field ~ .btn) { flex-wrap: wrap; justify-content: flex-end; } .line-note-row:has(.field ~ .btn) .field { flex-basis: calc(100% - 3em); } }
 /* D1288: Tasks as a land (src/land/). Pictures below, words over them at their own size, then a list of clear buttons a key and
    VoiceOver go through. The sky is the theme's: day on the light paper, night on the dark. */
 .land {

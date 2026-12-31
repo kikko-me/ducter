@@ -287,6 +287,10 @@ func (a *App) mergeAction(c *ui.Context, task *store.Task) {
 // line; finished, the proof (with the changes and its title as links) and
 // Open draft PR. What went out shows above the quiet row.
 func (a *App) resultDetails(c *ui.Context, task *store.Task, detail string) {
+	a.inPlace("details", func() { a.resultDetailsIn(c, task, detail) })
+}
+
+func (a *App) resultDetailsIn(c *ui.Context, task *store.Task, detail string) {
 	if !finished(task) {
 		a.taskLine(c, task, detail)
 		return

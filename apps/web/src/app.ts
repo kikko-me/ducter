@@ -1,5 +1,6 @@
 // The phone app's state and actions (the views read it and call these). One store, one socket.
 import type { TabTo } from "./desk-model.ts";
+import { unsavedEdits } from "./edits-kept.ts";
 import { ACT_WAIT_MS, Acts } from "./acts.ts";
 import { onWbFrame } from "./workbench-ask.ts";
 import { askFilesAgain, onFileOpenFrame } from "./filelink-ask.ts";
@@ -27,6 +28,7 @@ import { taskWindows } from "./taskwin.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
 import { detectLang, langOfText, strings, TABLE_LANGS, type Handheld, type Lang, type Strings, type TableLang } from "./i18n.ts";
 import { moveRefusedWords } from "./move-refused.ts";
+import { askedHere, tellsWhy, type WhyPlace } from "./why-place.ts";
 import { refusalSaid, waysOf, type ActHow, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import { prOf } from "@ducter/protocol/src/pr-state.ts";
 import { takeWay } from "./refusal.tsx";
@@ -5111,6 +5113,17 @@ class AppState {
     if (any) this.setLineQuotes(taskId, list), this.changed();
   }
 
+  /** D1285: a button's own words to a task: what is begun in its composer stays there. */
+  sayToTask(id: string, text: string) {
+    const clientId = this.cid("t"), sd = this.S.addSend(id, text, Date.now(), clientId), had = this.S.tasks.get(id);
+    haptic("light");
+    // Told this, its result isn't offered as it was.
+    this.linesTold.set(id, Math.max(had?.events.at(-1)?.seq ?? 0, had?.lastReportSeq ?? 0));
+    const mode = had && ["working", "queued"].includes(attention(had)) ? "steer" : undefined;
+    if (mode) sd.mode = mode;
+    this.sendKept({ t: "task_send", taskId: id, text, clientId, ...(mode ? { mode } : {}) });
+    this.changed();
+  }
   /** D268: while the task works a message steers it (it reads it at its next step) unless `mode`
    *  `queue` (After this, ⌥↩: it waits until the task is done). */
   /** Work with a list: the one thing what they say next is about; its maker answers. By task. */
@@ -5567,8 +5580,29 @@ class AppState {
     this.taskActionKey(`task:${id}:end`, id, "end"); // D715 (tapnow): its own id and busy
   }
 
-  taskAction(id: string, action: "interrupt" | "drop" | "reopen" | "merge" | "open_pr" | "merge_pr", how?: ActHow, saw?: { pr?: string; head?: string; base?: string }) {
+  /** What was asked of a task and waits for their word about it. */
+  private heldForEdits = new Map<string, () => void>();
+  /** They go on without what they typed and didn't save. */
+  goOnUnsaved(id: string) {
+    this.heldForEdits.get(id)?.();
+  }
+
+  taskAction(id: string, action: "interrupt" | "drop" | "reopen" | "merge" | "open_pr" | "merge_pr", how?: ActHow, saw?: { pr?: string; head?: string; base?: string }, unsaved = false) {
     const t = this.S.tasks.get(id);
+    if (action === "merge" || action === "open_pr" || action === "merge_pr") askedHere(id);
+    if (t && how !== "stop" && (action === "merge" || action === "open_pr" || action === "merge_pr")) {
+      // D1285: it would go without what they typed and didn't save: said first, nothing asked of anyone.
+      const files = unsaved ? [] : unsavedEdits(id);
+      if (files.length) {
+        const refusal: Refusal = { code: action === "open_pr" ? "edit_unsaved_pr" : "edit_unsaved", facts: { files }, ways: [{ do: "changes" }, { do: "act", action, how: "as_is" }] };
+        this.heldForEdits.set(id, () => this.taskAction(id, action, how, saw, true));
+        const message = refusalSaid(refusal, this.L.locale) ?? "";
+        t.acted = { action, ok: false, message, refusal };
+        this.actionRefused({ t: "action_result", taskId: id, action, ok: false, message, refusal });
+        return this.changed();
+      }
+      this.heldForEdits.delete(id);
+    }
     if (t && (action === "merge" || action === "open_pr" || action === "merge_pr")) (t.acting = how === "stop" ? undefined : action), (t.acted = undefined);
     // D1159: the PR the tap was made on, never another the task opened since, and the commit and base
     // they saw it at: what a refusal's words said (saw), else what the card shows. Anything else there now is refused.
@@ -5590,7 +5624,7 @@ class AppState {
     if (typeof document !== "object") return false;
     return [...document.querySelectorAll<HTMLElement>("[data-says]")].some((el) => {
       const r = el.getBoundingClientRect();
-      return el.dataset.says === id && r.height > 0 && r.top < innerHeight && r.bottom > 0;
+      return el.dataset.says === id && tellsWhy(id, (el.dataset.place as WhyPlace) ?? "page") && r.height > 0 && r.top < innerHeight && r.bottom > 0;
     });
   }
 

@@ -3,13 +3,14 @@ import { createGoOn } from "./go-on.ts";
 import { anyRefusal, offer } from "@ducter/protocol/src/offer.ts";
 import { ensureLocalKey } from "@ducter/protocol/src/local-key.ts";
 import { keepFromChrome } from "./browser/run.ts";
-import { createPrMerges } from "./pr-merges.ts";
+import { createPrMerges, type LeftOut } from "./pr-merges.ts";
 import { runtimeOf } from "../../protocol/src/keeps.ts";
 import { createPreviews, loopbackOf } from "./preview.ts";
 import { actAs, actingPersona } from "./acting.ts";
 import { createAlways, type Always } from "./always.ts";
 import { createBackgroundIndex } from "./background.ts";
 import { createWbFrames } from "./workbench.ts";
+import type { WbAnswer } from "@ducter/protocol/src/workbench.ts";
 import { createMentions } from "./mentions.ts";
 import { effectiveBrain } from "./brain.ts";
 import { createBrainHold } from "./brain-hold.ts";
@@ -76,6 +77,7 @@ import { recentFolders } from "./first-words.ts";
 import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
+import { createEdits, leftIn, type Edits } from "./edits.ts";
 import { createSeen } from "./seen.ts";
 import { createTasksOpened } from "./tasks-opened.ts";
 import { withSharedWaits } from "./shared-wait.ts";
@@ -2613,6 +2615,9 @@ export function startCore(opts: CoreOptions = {}): Core {
   const silentGo = createSilentGo({ log, ask: () => askReadRef }); // D1254
   let finishJudgeRef: FinishJudge | undefined = opts.prFinish?.judge;
   let finishRef: PrFinish | undefined;
+  let prMergesRef: ReturnType<typeof createPrMerges> | undefined;
+  let editsRef: Edits | undefined;
+  let editsOut: ((pr: string, its: readonly string[], head: string | undefined, since: number) => Promise<LeftOut[]>) | undefined;
   // D1252: what the person or their own tasks hand to an Auto of theirs is taken by the Auto itself.
   const autoTake = createAutoTake({
     log,
@@ -3559,6 +3564,13 @@ export function startCore(opts: CoreOptions = {}): Core {
       ...handoffs.all().filter((h) => handsOver(h, repo, n)).flatMap((h) => [h.taskId, h.from.task]).filter((x): x is string => !!x),
     ])];
   };
+  /** Those, and every task whose files the person touched that is on it or works in a copy one of them has. */
+  const copiesOf = (pr: string, more: readonly string[] = []): string[] => {
+    const at = (id: string) => ((p) => (p?.kind === "repo" && p.worktree ? `${p.device || "local"}|${p.worktree}` : undefined))(tasks.get(id)?.place);
+    const ids = new Set([...tasksOnPr(pr), ...more]), held = new Set([...ids].map(at));
+    for (const id of editsRef?.tasks() ?? []) if (tasks.get(id)?.prs?.some((p) => p.pr.toLowerCase() === pr.toLowerCase()) || (at(id) && held.has(at(id)))) ids.add(id);
+    return [...ids];
+  };
   /** Everything the person is being asked right now: which of it is about this one is for the reading to say, unless it names it. */
   const openAbout = (pr: string) => {
     const [repo, n] = pr.split("#") as [string, string];
@@ -3588,6 +3600,9 @@ export function startCore(opts: CoreOptions = {}): Core {
     finished: (pr, aside) => openAbout(pr).filter(({ d, named }) => (named && asksToFinish(d)) || aside.includes(d.decisionId)).forEach(({ d }) => decisions.close(d.decisionId)),
     from: (id) => tasks.get(id)?.untrusted?.from ?? [],
     own: (a, its, since) => holdingWords(askWords, { ...a, others: knownRepos(), tasks: [...new Set([...tasksOnPr(a.pr), ...its])], at: new Date(clock.now()).toISOString(), ...(since ? { since } : {}) }),
+    edited: async (pr, head, its, since) => !!(await editsOut?.(pr, its, head, since))?.length,
+    touched: (pr, its) => Math.max(0, ...copiesOf(pr, its).map((id) => editsRef?.touched(id) ?? 0)),
+    onPr: (pr) => copiesOf(pr),
     judge: () => finishJudgeRef,
     approve: (pr) => approvePr(pr, finishGh),
     unapprove: (pr, again) => unapprovePr(pr, finishGh, again),
@@ -4694,7 +4709,21 @@ export function startCore(opts: CoreOptions = {}): Core {
   // on the interface the home listens on).
   const hostname = opts.hostname ?? (process.env.DUCTER_HOST || "127.0.0.1");
   const previews = createPreviews({ hostname, route: (id) => runner?.pageRoute?.(id), loopback: loopbackOf });
-  const workbench = createWbFrames({ log, looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: (id) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id)) }), previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
+  /** Merged, put down or replaced: nothing to come back to in its change. */
+  const changeClosed = (id: string) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id));
+  /** A task put down can be put back, and its copy with what they wrote is still there: only without the copy is that over. */
+  const copyGone = (id: string) => ((p) => !p || p.kind !== "repo" || !p.worktree || (p.device && p.device !== "local" ? log.read({ kinds: ["copy_tidied"], text: id, limit: 50 }).some((e) => (e.body as Bodies["copy_tidied"]).taskId === id) : !existsSync(p.worktree)))(tasks.get(id)?.place);
+  // What they edited holds a merge of its pull request as long as that is open, whatever became of the task.
+  const edits = (editsRef = createEdits({ dataDir, clock, closed: (id) => changeClosed(id) && !tasks.get(id)?.prs?.some((p) => p.state === "open") && copyGone(id), named: (id) => [...new Set((log.read({ stream: `task:${id}`, kinds: ["task_event"], has: ["effect"], limit: 50_000 }) as LogEvent<"task_event">[]).map((e) => e.body.raw as { effect?: unknown; path?: unknown } | undefined).flatMap((x) => (x?.effect === "user_edit" && typeof x.path === "string" ? [x.path] : [])))] }));
+  /** D1285: what they edited themselves, in any copy of it, that a merge of the pull request would leave behind. */
+  editsOut = (pr, its, head, since) => leftIn(edits, copiesOf(pr, its), (id, q) => runner!.workbench!(id, q, {}), head ?? "", since);
+  const workbench = createWbFrames({ log, merging: (id) => !!prMergesRef?.busy(id) || !!finishRef?.busy(id), looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: changeClosed }), edits, standing: (id) => {
+    const c = tasks.get(id);
+    if (!c) return undefined;
+    // Its last report or its last step, whichever is later: a check it ran since is never denied.
+    const saidAt = () => (c.lastReport ? log.read({ stream: `task:${id}`, kinds: ["report", "task_event"], has: ["summary", "tool"], limit: 1 }).at(-1)?.ts : undefined);
+    return { pr: !!c.prs?.some((p) => p.state === "open"), repo: c.place.kind === "repo", saidAt };
+  }, previews, exclude: () => [port, ...(previewsPorts())], device: (id) => {
     const dev = tasks.get(id)?.place.device;
     const l = dev && dev !== "local" ? workersRef?.link(dev) : undefined;
     return l ? { id: l.id, name: l.name } : undefined;
@@ -4781,7 +4810,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     flushUpdate();
   };
   // D1159: Merge on a task's open PR, and the merges that wait until they can.
-  const prMerges = createPrMerges({ log, tasks, clock, gh: opts.prMergeGh ?? (process.env.NODE_ENV === "test" ? { run: async () => ({ code: 127, out: "", err: "", missing: true as const }) } : {}), link: (dev) => workersRef?.link(dev) });
+  const prMerges = (prMergesRef = createPrMerges({ log, tasks, clock, leftOut: (pr, id, head, since) => editsOut!(pr, [id], head, since), touched: (pr, id) => copiesOf(pr, [id]).some((x) => edits.touched(x) > 0), onPr: (pr) => copiesOf(pr), gh: opts.prMergeGh ?? (process.env.NODE_ENV === "test" ? { run: async () => ({ code: 127, out: "", err: "", missing: true as const }) } : {}), link: (dev) => workersRef?.link(dev) }));
   const ws = createWsHandler({
     opened: () => readyToRead(),
     prMerges,

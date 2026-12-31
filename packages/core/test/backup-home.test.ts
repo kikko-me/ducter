@@ -1817,7 +1817,9 @@ test("one backup, opened into a folder: its files and what was said, never its s
   rmSync(join(data, "media", "a.jpg"));
   await nightOf(data, 1);
   const there = () => (readdirSync(root(), { recursive: true }) as string[]).sort().map((x) => [x, statSync(join(root(), x)).mtimeMs]);
-  const [before, mine] = [there(), (readdirSync(data, { recursive: true }) as string[]).sort()];
+  // Not what SQLite keeps beside the Log: the set-up's own handle on it is let go whenever it is collected, and takes both along.
+  const files = () => (readdirSync(data, { recursive: true }) as string[]).filter((x) => !/^ducter\.db-(wal|shm)$/.test(x)).sort();
+  const [before, mine] = [there(), files()];
   mkdirSync(join(dir, "person"));
   const o = { ...fast, places: { home: join(dir, "person"), mounts: "" } };
   const days = await daysHere(data, o);
@@ -1839,7 +1841,7 @@ test("one backup, opened into a folder: its files and what was said, never its s
   expect([existsSync(join(one.at, "Files", "saved")), one.without, one.shut]).toEqual([false, undefined, { n: 6, some: ["device-name", "empty.json", "keys.env", "other.db", "persona.json"] }]);
   expect(existsSync(join(one.at, "Files", "keys.env"))).toBe(false);
   expect(statSync(one.at).mode & 0o77).toBe(0);
-  expect([there(), (readdirSync(data, { recursive: true }) as string[]).sort()]).toEqual([before, mine]);
+  expect([there(), files()]).toEqual([before, mine]);
   // Also from another computer, with the passphrase, and there it makes no home either.
   const l = await lookFrom(words);
   const far = await openBackup(join(dir, "nobody"), { ...o, id: l.backups[0]!.id, from: { at: l.at, passphrase: words } });

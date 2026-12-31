@@ -181,6 +181,8 @@ jobs:
       # Without a Chrome the tests skip themselves, and a job that ran none would be green.
       - run: |
           test -x "$DUCTER_TEST_CHROME"
+          # The first start on a fresh runner took up to 21 s, and Ducter waits 20: started once before the tests, which don't measure it.
+          time timeout 120 "$DUCTER_TEST_CHROME" --headless --user-data-dir="$(mktemp -d)" --dump-dom about:blank > /dev/null || true
           bun test --timeout 45000 packages/core/test/browser-frames-chrome.test.ts
         env:
           DUCTER_TEST_CHROME: /opt/google/chrome/chrome

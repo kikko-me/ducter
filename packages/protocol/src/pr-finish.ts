@@ -427,7 +427,7 @@ export type FinishWhy =
   | "renamed" | "paths" | "objects"
   | "over" | "draft" | "author" | "fork" | "access" | "base" | "hold" | "changes" | "awaiting" | "threads" | "review" | "cut" | "auto" | "way"
   | "conflict" | "failing" | "unchecked" | "blocked"
-  | "not_reviewed" | "held" | "asks" | "named" | "ships" | "refused" | "failed" | "taken_back" | "unsaid" | "not_now" | "asks_first" | "unproven"
+  | "not_reviewed" | "held" | "asks" | "named" | "ships" | "refused" | "failed" | "taken_back" | "unsaid" | "not_now" | "asks_first" | "unproven" | "edited"
   // These pass by themselves: Ducter looks again.
   | "checks" | "pushed" | "moved" | "bot" | "question" | "unread" | "unanswered" | "reviewing";
 const PASSES: readonly FinishWhy[] = ["checks", "pushed", "moved", "bot", "question", "unread", "unanswered", "reviewing"];

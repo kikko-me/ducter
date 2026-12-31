@@ -62,13 +62,14 @@ export function slugify(title: string, max = 40): string {
   return nameSegment(title, { lowerAscii: true, max }) || "task";
 }
 
-export async function git(cwd: string, args: string[]): Promise<{ ok: boolean; out: string; err: string }> {
+/** whole: what it said as it is, its first and last blanks too (a file). */
+export async function git(cwd: string, args: string[], whole = false): Promise<{ ok: boolean; out: string; err: string }> {
   // D102: git in the user's repo gets the basics and its own GIT_* settings, never Ducter's keys.
   // D415: and never an optional lock: Ducter's own reads (a status, a diff) don't refresh the
   // index, so they can't hold index.lock while a worktree is being made (hel, 2026-11-20).
   const p = Bun.spawn(["git", "-C", cwd, ...args], { env: { ...gitEnv(), GIT_OPTIONAL_LOCKS: "0" }, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
-  return { ok: code === 0, out: out.trim(), err: err.trim() };
+  return { ok: code === 0, out: whole ? out : out.trim(), err: err.trim() };
 }
 
 export interface ResolvedPlace {

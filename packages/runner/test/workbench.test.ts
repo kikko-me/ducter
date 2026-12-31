@@ -331,6 +331,45 @@ test("through the runner: a folder task's file edited in the workbench; the task
   }
 });
 
+test("what the user edited is told after a restart, once; an edit taken back isn't (D1285)", async () => {
+  const { scriptedRuntime } = await import("@botiverse/oar/testing");
+  const { createOarHarnessPort, createRunner } = await import("../src/index.ts");
+  const { createFakeCore, waitFor } = await import("./fake-core.ts");
+  const core = createFakeCore(join(dir, "data"));
+  const folder = join(dir, "site");
+  mkdirSync(folder);
+  for (const n of ["a.txt", "b.txt"]) writeFileSync(join(folder, n), "one\ntwo\n");
+  const inputs: string[] = [];
+  const begin = () => createRunner(core, { harness: createOarHarnessPort({ loadRuntime: async () => scriptedRuntime({ id: "claude", turn: (t) => void inputs.push(t.input) }) }), newId: () => "tsk00001" });
+  let runner = begin();
+  try {
+    const { taskId } = await runner.openTask({ persona: "p1", title: "Make a page", brief: "b", place: { kind: "folder", device: "mac", path: folder } as Place });
+    await runner.whenStarted(taskId);
+    await waitFor(() => inputs.length >= 2, "first turn and the nudge");
+    await Bun.sleep(50);
+    const edit = async (path: string, was: string, text: string, id: string, undo?: true) => (await runner.workbench(taskId, { op: "edit", path, was, from: 1, to: 1, text, id, ...(undo ? { undo } : {}) })) as Extract<WbAnswer, { op: "edit" }>;
+    const a = await edit("a.txt", "one\ntwo\n", "mine", "e1");
+    await edit("a.txt", a.text, "one", "e1", true);
+    await edit("b.txt", "one\ntwo\n", "mine", "e2");
+    expect(inputs).toHaveLength(2); // it isn't woken
+    await runner.dispose();
+    runner = begin();
+    await runner.send(taskId, "carry on", undefined, "user");
+    await waitFor(() => inputs.some((i) => i.includes("carry on")), "the turn after the restart");
+    const said = inputs.find((i) => i.includes("carry on"))!;
+    expect(said).toContain("the user edited b.txt themselves");
+    expect(said).not.toContain("a.txt");
+    await Bun.sleep(50);
+    await runner.dispose();
+    runner = begin();
+    await runner.send(taskId, "and the footer", undefined, "user");
+    await waitFor(() => inputs.some((i) => i.includes("and the footer")), "the turn after that");
+    expect(inputs.find((i) => i.includes("and the footer"))).not.toContain("b.txt");
+  } finally {
+    await runner.dispose();
+  }
+});
+
 test("the task hears what the user changed, once, before its next words", () => {
   const n = userEditsNote([{ path: "src/a.ts", how: "edited" }, { path: "b.css", how: "edited" }, { path: "c.ts", how: "reverted" }]);
   expect(n).toContain("edited src/a.ts, b.css");

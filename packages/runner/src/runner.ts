@@ -47,7 +47,7 @@ import { theirs, inLineOrder, owedFrom, RECOVERY_KEYS, SAID_MAX, wordsOf, type O
 import { accountHome } from "@ducter/protocol/src/accounts.ts";
 import { WbFail } from "./workbench.ts";
 import { noMarks } from "@ducter/protocol/src/marked-note.ts";
-import { jobsLost, userEditsNote } from "./brief.ts";
+import { jobsLost, userEditsNote, type UserEdit } from "./brief.ts";
 import { backgroundOf } from "@ducter/protocol/src/background.ts";
 import { ducterDenyRules } from "./ducter-boundary.ts";
 import { MEM_PLUGIN_IDS } from "@ducter/protocol/src/mem-plugins.ts";
@@ -471,6 +471,8 @@ interface TaskRt {
   pushing?: number;
   /** D1159: Ducter is committing its work on the person's tap: no turn starts until it is over (`notYet`, `workFree`). */
   integrating?: Promise<void>;
+  /** The person's own edit, on its way into its working copy: a merge takes it along. */
+  editing?: Promise<unknown>;
   /** Its scratch is being looked after, on its computer. */
   tidying?: true;
   /** Whose tap that is: this task's, or another's on the same working copy. */
@@ -843,12 +845,32 @@ export function createRunner(core: CoreApi, opts: RunnerOptions = {}): RunnerExt
     }
     return out;
   };
-  const userEdits = new Map<string, Map<string, "edited" | "reverted">>();
+  const userEdits = new Map<string, Map<string, UserEdit>>();
+  /** D1285: what they changed since the task last heard of it: from the Log after a restart. */
+  const editsOf = (taskId: string): Map<string, UserEdit> => {
+    const have = userEdits.get(taskId);
+    if (have) return have;
+    const out = new Map<string, UserEdit>(), undone = new Map<string, { path: string; heard: boolean }>();
+    const evs = core.log.read({ stream: stream(taskId), kinds: ["task_event"], has: ["effect"], lines: true, limit: 50_000 });
+    for (let i = evs.length - 1; i >= 0; i--) {
+      const raw = (evs[i]!.body as Bodies["task_event"]).raw as { effect?: unknown; path?: unknown; how?: unknown; id?: unknown; kept?: unknown } | undefined;
+      if (raw?.effect === "user_edits_told") break;
+      if (raw?.effect !== "user_edit" || raw.kept !== true || typeof raw.path !== "string") continue; // one from before they were kept: told, or long ago
+      if (raw.how === "undone") undone.set(String(raw.id), undone.get(String(raw.id)) ?? { path: raw.path, heard: true });
+      else if (raw.id && undone.has(String(raw.id))) undone.get(String(raw.id))!.heard = false;
+      else if (!out.has(raw.path)) out.set(raw.path, raw.how === "reverted" ? "reverted" : "edited");
+    }
+    // Taken back after it had been told: that is news, too.
+    for (const { path, heard } of undone.values()) if (heard && !out.has(path)) out.set(path, "undone");
+    userEdits.set(taskId, out);
+    return out;
+  };
   // #295: what the user changed goes after a /command they typed, so the command stays first.
   const takeEdits = (taskId: string, text: string): string => {
-    const e = userEdits.get(taskId);
-    if (!e?.size) return text;
-    userEdits.delete(taskId);
+    const e = editsOf(taskId);
+    if (!e.size) return text;
+    userEdits.set(taskId, new Map());
+    core.log.append({ stream: stream(taskId), origin: "task", kind: "task_event", body: { taskId, role: "system", from: "runner", raw: { effect: "user_edits_told" } } });
     return slashKeepsFirst(text, userEditsNote([...e].map(([path, how]) => ({ path, how }))));
   };
   const folderTimer = setInterval(sweepFolders, 60 * 60_000);
@@ -5874,6 +5896,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     const held = new Promise<void>((r) => (over = r));
     for (const x of [t, ...sharing(t)]) (x.integrating = held), (x.integratingBy = t);
     try {
+      for (const x of [t, ...sharing(t)]) await x.editing?.catch(() => {});
       return await fn();
     } finally {
       for (const x of tasks.values()) {
@@ -6812,18 +6835,22 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       if (!place) throw new WbFail("missing");
       const ops = t?.ops ?? opsFor(place);
       const cwd = t?.spec.cwd ?? (ops.device ? remoteCwd(place, taskId) : cwdOf(place, taskId, core.dataDir));
-      if (ops.device && !ops.device.online()) throw new WbFail("offline");
+      if (ops.device && !ops.device.online()) throw Object.assign(new WbFail("offline"), { sent: false as const });
       // D813: a subagent's record lives under the session its agent ran in: every one this task had, newest first.
       const sessions = req?.op === "agent" ? agentSessions(taskId, t) : undefined;
-      const answer = await ops.wb({ taskId, cwd, place, req, ...(o.said ? { said: o.said } : {}), ...(o.exclude ? { exclude: o.exclude } : {}), ...(o.simSaid ? { simSaid: true } : {}), ...(sessions ? { sessions } : {}) });
-      if (answer.op === "write" || answer.op === "revert") {
+      // What is committed for a merge is settled: an edit now would be left out of it.
+      const writes = req.op === "edit" || req.op === "write" || req.op === "revert";
+      if (writes && t?.integrating) throw new WbFail("merging");
+      const doing = ops.wb({ taskId, cwd, place, req, ...(o.said ? { said: o.said } : {}), ...(o.exclude ? { exclude: o.exclude } : {}), ...(o.simSaid ? { simSaid: true } : {}), ...(sessions ? { sessions } : {}) });
+      if (writes && t) t.editing = Promise.allSettled([t.editing, doing]);
+      const answer = await doing;
+      if (answer.op === "write" || answer.op === "revert" || (answer.op === "edit" && answer.saved && req.op === "edit")) {
         // The user's own change to the task's files: the task hears of it with its next turn,
         // and the Log keeps it (never drawn in the transcript: it has no note, D207).
-        const how = answer.op === "write" ? "edited" : "reverted";
-        const e = userEdits.get(taskId) ?? new Map<string, "edited" | "reverted">();
-        e.set(answer.path, how);
-        userEdits.set(taskId, e);
-        if (t) logEvent(t, { role: "system", from: "user", raw: { effect: "user_edit", path: answer.path, how } });
+        const how = answer.op === "revert" ? "reverted" : req.op === "edit" && req.undo ? "undone" : "edited";
+        const id = req.op === "edit" && typeof req.id === "string" ? req.id.slice(0, 64) : undefined;
+        core.log.append({ stream: stream(taskId), origin: "task", kind: "task_event", body: { taskId, role: "system", from: "user", raw: { effect: "user_edit", path: answer.path, how, kept: true, ...(id ? { id } : {}) } } });
+        userEdits.delete(taskId); // read again from the Log: one taken back is no edit any more
       }
       return answer;
     },

@@ -219,7 +219,7 @@ func (a *App) taskInfoBody(c *ui.Context, task *store.Task) {
 		})
 	})
 	if p.Kind == "repo" {
-		a.infoActs(c, task, base)
+		a.inPlace("info", func() { a.infoActs(c, task, base) })
 	}
 	if who := bodiesOf(task); len(who) > 1 {
 		ui.Column(c.Key("info-who")).Gap(t.S2).Padding(t.S2+2, t.S2, t.S1, t.S2).BorderWidth(1, 0, 0, 0).BorderColor(t.LineSoft).Children(func() {
@@ -300,7 +300,7 @@ func (a *App) infoActs(c *ui.Context, task *store.Task, base string) {
 	}
 	can := finished(task) && task.CanIntegrate() && !merged && task.Acting == "" && !hasPR(task) // D508
 	open := openPR(task)
-	if m := mergedElsewhere(task); m != nil {
+	if m := mergedSays(task); m != nil {
 		merged = true
 		if into, _ := m.Refusal.Facts["base"].(string); into != "" {
 			base = into
