@@ -12,10 +12,22 @@ en: A long question no longer fills the screen; the conversation stays in view
 - When a question would take most of the screen, its card shows the first lines, its pictures small, and your answers. Read it all opens the rest in the same place.
 - Before you answer, the card says what else there is: what an independent check found, where the task came from, a file, or the exact words that go out.
 - Going to a question that needs you puts it low on the screen, with what was said before it above.
-- The button says the whole action when the question is shown short. On the Mac, a line above it does.
+- A long action is said on its button in up to two lines, and in full once you open the rest. On the Mac, a line above the button says it.
 - On the Mac, a question's card in Tasks also says what an independent check found, and where the task came from.
 - Pictures that come with a question now show in the conversation. They took no room there and were never seen.
 - A short question looks as it did.
+
+## 0.1.392 - 2027-01-01
+
+<!-- whats-new
+zh: 已经解决的问题，不会再挂着说在等你
+en: A question already settled no longer says it needs you
+-->
+
+**No more questions with nowhere to answer**
+
+- A task could go on saying it needs you after its question was already settled, for example a push that went out on your earlier Go. Its title showed the old question, and there was no card to answer it. Now it says what it is really waiting for.
+- Tasks stuck like that put themselves right when Ducter updates.
 
 ## 0.1.391 - 2027-01-01
 
