@@ -3,8 +3,8 @@
 ## 0.1.366 - 2026-12-31
 
 <!-- whats-new
-zh: 聊了几个星期，伙伴也记得你说过的话，不再动不动从头开始
-en: After weeks of talk, your partner keeps what you said, and starts over far less often
+zh: 聊了几个星期，伙伴还记得你说过的话，很少再从头来
+en: Weeks in, your partner keeps what you said and starts over far less
 -->
 
 **Weeks of talk no longer make your partner start over all the time**
