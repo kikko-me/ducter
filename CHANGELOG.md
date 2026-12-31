@@ -15,6 +15,18 @@ en: Messages to your other agents wait out Nowledge Mem's trouble, then go by th
 - A card asking to send words more than a day old says when they were written.
 - Done for you names your agents the way Agent messaging does: "your Claude Code (terminal)", no longer "another agent".
 
+## 0.1.364 - 2026-12-31
+
+<!-- whats-new
+zh: 网络卡了一下，不会再变成一件"等你"的事
+en: A slow moment on the network no longer turns into something that needs you
+-->
+
+**A slow moment no longer asks for you**
+
+- When a task was waiting for something and one look at it ran out of time, the wait ended, and the task could say it needed you with nothing for you to decide. Now it looks again by itself. If there is still no answer after an hour or more, the task hears it and works out what to do.
+- Tasks left like that by an earlier version go back to waiting by themselves after the update.
+
 ## 0.1.363 - 2026-12-31
 
 <!-- whats-new
