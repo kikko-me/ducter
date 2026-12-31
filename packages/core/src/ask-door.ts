@@ -62,8 +62,8 @@ export interface AskDoor {
   /** A task's questions, before its report is kept: what it hears of those that aren't asked, and those that are. */
   take(taskId: string, body: Bodies["report"], end?: number): Promise<Taken | undefined>;
   /** The partner's own question: what it hears instead of asking, or the question as its card asks it, with what is new since last time, and its read; undefined: it wasn't read. */
-  /** `asked`: their words of this turn say to ask them about it (D1278). */
-  partner(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }, asked?: () => Promise<boolean>): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
+  /** `asked`: their words of this turn say to ask them about it (D1278); undefined: nobody could read whether they do. */
+  partner(a: { question: string; goLabel: string; reversible?: boolean; goal?: string; persona: string; turn: readonly number[] }, asked?: () => Promise<boolean | undefined>): Promise<{ said: string } | { question: string; askRead?: string } | undefined>;
   /** What went on without a question since the last report the person saw, in one line they can answer; undefined: nothing. */
   owed(taskId: string): string | undefined;
   /** Questions that were being read when Ducter stopped: their report was never kept, so nobody has them. heard: say so once the task has been told. */
@@ -450,7 +450,9 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
       // D1278: said to ask about it, so nothing else they said is taken for the go. Last, and only for what would go
       // on without them: a no of theirs, a card that waits already and any hold stand as they were read.
       const goes = s.v.would === "go" || s.v.would === "own" || (s.v.would === "answer" && !s.v.no);
-      if (goes && !s.did && (await first?.())) (s.v = { ...s.v, would: "ask", why: "held" }), delete s.said;
+      // Not knowing whether they said so is no no: that is asked too.
+      const theySaid = goes && !s.did && first ? await first() : false;
+      if (theySaid !== false) (s.v = { ...s.v, would: "ask", why: theySaid ? "held" : "unread" }), delete s.said;
       const r = close(asked, s);
       return r.left ? { question: r.left.text, ...(asked.q.askRead ? { askRead: asked.q.askRead } : {}) } : { said: r.said! };
     },

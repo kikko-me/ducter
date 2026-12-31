@@ -19,10 +19,25 @@ type Question = Bodies["report"]["questions"][number];
 export const SILENCE_MS = 18_000;
 /** A home busy with something else hears an answer that is there already only after its timers. */
 const GRACE_MS = 1_000;
+/** With their words, one that gave nothing usable is read once more: both tries together, under the shortest call but one (Kimi's, `ms`). */
+const TWICE_MS = 36_000;
+/** Not worth starting a second try for. */
+const TOO_SHORT_MS = 2_000;
 
 export const SILENCE_START = "A question is about to be shown to a person.";
 /** Longer than this it isn't read, and waits: what a yes sets going may stand in the part left out. */
 const WHOLE = 16_000;
+/** Their words of one turn that don't fit are read in parts, each with the end of the one before; more than this many, and they aren't read. */
+const PARTS = 6;
+const OVERLAP = 500;
+/** Their words as the readings get them; undefined: too long to be read whole. */
+export function inParts(text: string, room: number): string[] | undefined {
+  if (text.length <= room) return [text];
+  if (room < 4 * OVERLAP || text.length > PARTS * (room - OVERLAP) + OVERLAP) return undefined;
+  const parts: string[] = [];
+  for (let at = 0; at === 0 || at + OVERLAP < text.length; at += room - OVERLAP) parts.push(text.slice(at, at + room));
+  return parts;
+}
 /** Told only when their words are there: a wish to be asked is no act, so the acts alone never show it. */
 const THEIRS = `
 Two more, from the user's own words below and about this question only.
@@ -113,14 +128,14 @@ export const goAsk = (q: Pick<Question, "text" | "default" | "step">, look?: Bod
  * asked that would not have been, and a card wait that would have gone. It lifts nothing the long read or code holds.
  */
 export interface SilentRead {
-  /** Their words of this turn say to ask them about it. */
-  asked(): Promise<boolean>;
+  /** Their words of this turn say to ask them about it; undefined: they are there, and nobody could read whether they do. */
+  asked(): Promise<boolean | undefined>;
   /** Asked for once the long read is over: the id of the read its card goes by, and whether the card waits whatever that says. */
   card(askRead: string | undefined): Promise<{ askRead?: string; waits?: true }>;
 }
 export interface SilentGo {
-  /** Starts reading. `said`: what they typed in the turn that asks, when they did. */
-  begin(a: { taskId?: string; question: string; does: string; report?: string; said?: readonly Typed[] }): SilentRead;
+  /** Starts reading. `said`: what they typed in the turn that asks, when they did. `ms`: how long the asker's own call waits. */
+  begin(a: { taskId?: string; question: string; does: string; report?: string; said?: readonly Typed[]; ms?: number }): SilentRead;
 }
 
 export function createSilentGo(o: { log: LogStore; ask: () => ((prompt: string) => Promise<{ text: string }>) | undefined; waitMs?: number }): SilentGo {
@@ -130,12 +145,31 @@ export function createSilentGo(o: { log: LogStore; ask: () => ((prompt: string) 
       const t0 = Date.now();
       const sleep = (ms: number) => new Promise<undefined>((r) => void (setTimeout(() => r(undefined), ms) as { unref?: () => void }).unref?.());
       const said = a.said?.length ? a.said : undefined;
-      const whole = `${a.report ?? ""}${a.question}${a.does}${said?.map((w) => w.text).join("") ?? ""}`.length <= WHOLE;
-      const read = ask && whole && Promise.race([ask(silencePrompt(a)).then((r) => {
-        const [acts, theirs] = [silenceActs(r.text), said ? silenceTheirs(r.text) : { asked: false, unanswered: false }];
-        return acts && theirs ? { acts, ...theirs, waits: theirs.asked && !theirs.unanswered } : undefined; // half an answer is none
-      }), sleep(o.waitMs ?? SILENCE_MS).then(() => sleep(GRACE_MS))]).catch((err: Error) => void console.warn(`[silence] ${err.message}`));
-      const asked = async () => ((r) => !!r && r.asked)(await read);
+      const room = WHOLE - `${a.report ?? ""}${a.question}${a.does}`.length;
+      const once = async (words: string | undefined, ms: number) => {
+        const answer = async () => {
+          const { text } = await ask!(silencePrompt({ ...a, said: words === undefined ? undefined : [{ id: "", text: words }] }));
+          const [acts, theirs] = [silenceActs(text), words === undefined ? { asked: false, unanswered: false } : silenceTheirs(text)];
+          return acts && theirs ? { acts, ...theirs } : undefined; // half an answer is none
+        };
+        return Promise.race([answer(), sleep(ms).then(() => sleep(GRACE_MS))]).catch((err: Error) => void console.warn(`[silence] ${err.message}`));
+      };
+      const perTry = o.waitMs ?? SILENCE_MS;
+      const twice = async (words: string) => {
+        const first = await once(words, perTry);
+        const left = t0 + Math.min(TWICE_MS, a.ms ?? TWICE_MS) - GRACE_MS - Date.now();
+        return first ?? (left >= TOO_SHORT_MS ? once(words, Math.min(perTry, left)) : undefined);
+      };
+      const theirs = async (words: string) => {
+        const parts = await Promise.all((inParts(words, room) ?? []).map(twice));
+        const got = parts.flatMap((p) => p ?? []);
+        const waits = got.some((p) => p.asked && !p.unanswered);
+        // A part nobody could read may be the one that says it; that one says it is enough.
+        if (!got.length || (got.length < parts.length && !waits)) return undefined;
+        return { acts: [...new Set(got.flatMap((p) => p.acts))], asked: got.some((p) => p.asked), waits };
+      };
+      const read = !ask ? undefined : said ? theirs(said.map((w) => w.text).join("\n")) : room >= 0 ? once(undefined, perTry).then((r) => r && { ...r, waits: false }) : undefined;
+      const asked = async () => (said ? (await read)?.asked : false);
       const card = async (askRead: string | undefined) => {
         const had = askRead ? (o.log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as AskReadBody).id === askRead)?.body as AskReadBody | undefined) : undefined;
         const as = askRead ? { askRead } : {};
@@ -151,7 +185,8 @@ export function createSilentGo(o: { log: LogStore; ask: () => ((prompt: string) 
         // Neither reading said anything: on the record as the person's, so that nobody else answers it either.
         if (!short) return { ...put({ ...of, why: "unread", ms: Date.now() - t0 }), waits: true as const };
         const acts = [...new Set([...(had?.acts ?? []), ...short.acts])];
-        const why = short.waits ? { why: "held" as const, ...(said!.length === 1 ? { held: said![0]!.id } : {}) } : { why: "silence" as const };
+        // Asked, and no answer spoken for: it may go when its time is up, and is still theirs, so no stand-in answers it.
+        const why = short.waits ? { why: "held" as const, ...(said!.length === 1 ? { held: said![0]!.id } : {}) } : { why: short.asked ? ("theirs" as const) : ("silence" as const) };
         const matter = had ? { ...(had.same ? { same: had.same } : {}), ...(had.changed ? { changed: had.changed } : {}), ...(had.kind ? { kind: had.kind } : {}) } : {};
         return { ...put({ ...of, ...why, ...matter, acts, ...(onlyInside(acts) ? { inside: true as const } : {}), ms: Date.now() - t0 }), ...(short.waits ? { waits: true as const } : {}) };
       };

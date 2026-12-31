@@ -182,7 +182,7 @@ test("D1278: asked first in their own words, no answer is no Go: whichever of th
 
 test("D1278: they said what no answer means, or asked for nothing: it keeps its time", async () => {
   const short = async () => '{"acts":["own_work"],"asked":true,"unanswered":true}';
-  expect(await asksOn(boot({ short }), "先问我；没回就按你选的来。")).toMatchObject({ silent: true, last: { why: "silence" } });
+  expect(await asksOn(boot({ short }), "先问我；没回就按你选的来。")).toMatchObject({ silent: true, last: { why: "theirs" } });
   expect(await asksOn(boot({ short, long: async () => JSON.stringify(THEIRS) }), "先问我；没回就按你选的来。")).toMatchObject({ silent: true, last: { why: "theirs" } });
   // Only where the long reading leaves it its time: held there, by those very words too, it waits.
   expect(await asksOn(boot({ short, long: async () => JSON.stringify({ ...THEIRS, held: "W1" }) }), "先问我；没回就按你选的来。")).toMatchObject({ silent: false, last: { why: "held" } });

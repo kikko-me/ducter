@@ -68,7 +68,7 @@ yes sets going nothing but the asker's own work. The long read says so in its ac
 reads), a short one made beside it does: the question, what a yes does and the report, for the acts alone, in 18 seconds of its own. For the
 partner's own question it also has what the person typed in that turn, and says whether they said to ask them about this, and whether they said what no
 answer means (D1278). It is one-way and comes last: said to ask, a question that would be let go is asked, and a card that would go waits, "give me a default" beside
-it or not; nothing it says lifts a hold, and nothing usable from it is a card that waits. "If I don't answer, take your pick" keeps the time only where the long read leaves it. Both are
+it or not; nothing it says lifts a hold. Nothing usable from it is read once more, words too long for one reading are read in parts, and still nothing is a question that is asked and waits, also where the long read would let it go: not knowing whether they said so is no no. "If I don't answer, take your pick" keeps the time only where the long read leaves it. Both are
 `ask_read` records, and the card names the one it goes by (`askRead`; `inside: true`). No such record, one act that goes out, or a reason that
 holds it (their own words, a limit, somebody else's words, a finding, no way back): the card waits, with no time. The words that name an outward
 act (`outward-ask.ts`, one fixture with the Mac) are a second lock on top. One function answers for every door, `staysIn` (and `silenceMay`, which

@@ -3055,7 +3055,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     if (r?.said && Date.now() - t0 > (opts.askCallMs ?? (h ? MCP_CALL_WAIT[h as HarnessId]?.value : undefined) ?? 50_000)) void runner?.send(id, r.said, "queue", "ducter", undefined, undefined, { cause: "result" }).catch((err: Error) => console.warn(`[asks] ${id}: ${err.message}`));
     return r;
   }, owedWords: (id: string) => askDoorRef?.owed(id), beforeAsking: async (a) => {
-    const read = a.reversible && !standing.asksFirst() && wouldGo({ id: "-", text: a.question, default: a.goLabel, blocking: true, reversible: true }) ? silentGo.begin({ question: a.question, does: a.goLabel, said: a.turn.flatMap((seq) => log.read({ fromSeq: seq, limit: 1 }).flatMap((e) => ((w) => (e.seq === seq && w?.text.trim() ? [{ id: `log:${seq}`, text: w.text }] : []))(personLine(e)))) }) : undefined;
+    const read = a.reversible && !standing.asksFirst() && wouldGo({ id: "-", text: a.question, default: a.goLabel, blocking: true, reversible: true }) ? silentGo.begin({ question: a.question, does: a.goLabel, ms: keyWait(brainInUse().harness) - 5_000, said: a.turn.flatMap((seq) => log.read({ fromSeq: seq, limit: 1 }).flatMap((e) => ((w) => (e.seq === seq && w?.text.trim() ? [{ id: `log:${seq}`, text: w.text }] : []))(personLine(e)))) }) : undefined;
     const r = await askDoorRef?.partner(a, read?.asked);
     if (r && "said" in r) return r;
     const short = await read?.card(r?.askRead);

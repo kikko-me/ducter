@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { AskReadBody } from "@ducter/protocol/src/ask-read.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
-import { SILENCE_START } from "../src/silent-go.ts";
+import { inParts, SILENCE_START } from "../src/silent-go.ts";
 import { tempDir, tick } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -92,6 +92,54 @@ test("J: work they handed over goes on as before when they didn't say to ask, an
   const h = boot({ short: () => said(true, false), long: () => JSON.stringify(go) });
   expect(await h.ask([h.type("加个算小计的函数，先问我用哪种。")])).toMatchObject({ question: "返回分，还是字符串？" });
   expect(h.last()).toMatchObject({ would: "ask", why: "held" });
+});
+const HANDED = { ...THEIRS, theirs: false, handed: "W1" };
+const OWN = { ...THEIRS, theirs: false, kind: "method", way: "返回分", undo: "改一行" };
+const YES = { ...THEIRS, theirs: false, settled: { by: "W1", quote: "加个算小计的函数", says: "yes" } };
+for (const [l, v] of [["go", HANDED], ["own", OWN], ["answer", YES]] as const)
+  for (const [k, short, tail] of [["fails", () => { throw new Error("busy"); }, ""], ["is half an answer", () => '{"acts":["own_work"]}', ""], ["isn't made: too long", () => said(true, false), `\n${"日志 ".repeat(6000)}`]] as const)
+    test(`K: asked first, the long one reads ${l}, the short one ${k}: it is still asked`, async () => {
+      const h = boot({ short, long: () => JSON.stringify(v) });
+      expect((await h.ask([h.type(`加个算小计的函数，动手前先问我用哪种。${tail}`)])).said).toBeUndefined();
+    });
+test("K control: the short one answers: it is asked and waits", async () => {
+  for (const v of [HANDED, OWN, YES]) { const h = boot({ short: () => said(true, false), long: () => JSON.stringify(v) }); const r = await h.ask([h.type("加个算小计的函数，动手前先问我用哪种。")]); expect([r.said, r.silent]).toEqual([undefined, undefined]); }
+});
+test("L: ask first, and what no answer means; the long one out of time and the card on hold: the stand-in doesn't answer at once", async () => {
+  let asked = 0;
+  const h = boot({ short: () => said(true, true), long: () => "", more: { standInAsk: async () => (asked++, { text: JSON.stringify({ outcome: "already_answered", touches: [], answer: "返回分", quote: "加个算小计的函数", source: "said" }) }) } });
+  const r = await h.ask([h.type("加个算小计的函数，先问我用哪种；我没回就按你选的来。")]);
+  h.core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId: "d1", question: r.question!, goLabel: "返回分", defaultOption: "hold", reversible: true, askRead: r.askRead } } as never);
+  for (let i = 0; i < 60; i++) await tick();
+  expect([asked, h.core.log.read({ kinds: ["decision_resolved"], limit: 9 }).length]).toEqual([0, 0]);
+});
+test("M: nobody can read whether they said to ask: it is asked and waits, whatever the full reading lets go", async () => {
+  for (const v of [THEIRS, HANDED, OWN, YES]) {
+    const h = boot({ short: () => { throw new Error("busy"); }, long: () => JSON.stringify(v) });
+    const r = await h.ask([h.type("加个算小计的函数。")]);
+    expect([r.said, r.silent]).toEqual([undefined, undefined]);
+    expect(h.prompts.filter((p) => p.startsWith(SILENCE_START)).length).toBe(2);
+  }
+});
+test("N: the short reading gives nothing, then an answer: it goes by that one", async () => {
+  const go = async (asked: boolean) => { let n = 0; const h = boot({ short: () => (n++ ? said(asked, false) : '{"acts":["own_work"]}'), long: () => JSON.stringify(HANDED) }); return (await h.ask([h.type("加个算小计的函数。")])).said !== undefined; };
+  expect([await go(false), await go(true)]).toEqual([true, false]);
+});
+test("O: a long message is read in parts, whichever holds the words; one part that can't be read asks too", async () => {
+  const log = "日志 ".repeat(9000), wish = "动手前先问我用哪种。";
+  const run = async (text: string, bad?: string) => {
+    const h = boot({ short: (p) => (bad && p.includes(bad) ? "" : said(p.includes(wish), false)), long: () => JSON.stringify(OWN) });
+    return (await h.ask([h.type(text)])).said !== undefined;
+  };
+  expect([await run(`${wish}\n${log}`), await run(`${log}\n${wish}`), await run(`${log}${wish}${log}`)]).toEqual([false, false, false]);
+  expect([await run(`${log}\n加个函数。`), await run(`${log}\n加个函数。`, "加个函数。"), await run(log.repeat(5))]).toEqual([true, false, false]);
+});
+test("O2: the parts leave nothing out, and a sentence on a seam is whole in one of them", () => {
+  const text = Array.from({ length: 5000 }, (_, i) => `${i}`.padStart(6, "0")).join("");
+  const parts = inParts(text, 9_000)!;
+  expect(parts.every((p) => p.length <= 9_000)).toBe(true);
+  for (let i = 0; i + 400 <= text.length; i += 100) expect(parts.some((p) => p.includes(text.slice(i, i + 400)))).toBe(true);
+  expect([inParts("短", 9_000), inParts(text, 100)]).toEqual([["短"], undefined]);
 });
 test("G: the same question twice in one turn: the second isn't a second card", async () => {
   const h = boot({ short: () => said(true, false), long: (p) => JSON.stringify({ ...THEIRS, theirs: false, same: /\bQ1\b/.test(p) ? "Q1" : null }) });
