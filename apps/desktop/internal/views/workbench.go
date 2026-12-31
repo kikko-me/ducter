@@ -37,15 +37,30 @@ const (
 )
 
 type benchFile struct {
-	path     string
-	answer   *protocol.WbAnswer
-	err      string
-	st       *editor.State
-	saving   bool
-	conflict bool
+	path   string
+	answer *protocol.WbAnswer
+	err    string
+	st     *editor.State
+	// what is typed (fileedit.go): the file it is typed on and that file's
+	// version, the save's own word, and the places both wrote.
+	was, base, id string
+	saving        bool
+	sentAt        time.Time
+	turn          int
+	wrong         string
+	// lost: an answer never came, so what is in the file isn't known,
+	// whatever stands in the editor by now. gone: the task deleted the
+	// file, or gave it another name.
+	lost, gone bool
+	clash      *protocol.WbAnswer
+	picks      []string // mine, its; "": not chosen yet
+	looked     bool
+	lookedAt   uint64
+	differs    bool
 }
 
 type benchTask struct {
+	typed   map[string]*benchFile // typed in and not saved, by path
 	changes *protocol.WbAnswer
 	// D1159: why the changes couldn't be read, and its ways on.
 	changesErr string
@@ -281,6 +296,12 @@ func (a *App) benchDir(id, path string) {
 
 func (a *App) benchOpenFile(id, path string) {
 	b := a.benchOf(id)
+	b.leaveFile()
+	// Typed there and not saved: as they left it.
+	if f := b.typed[path]; f != nil {
+		b.file = f
+		return
+	}
 	f := &benchFile{path: path}
 	b.file = f
 	a.wbAsk(id, protocol.WbRequest{Op: "read", Path: path}, func(ans *protocol.WbAnswer, code, refusal string) {
@@ -293,54 +314,8 @@ func (a *App) benchOpenFile(id, path string) {
 			st := &editor.State{Buffer: editor.NewBuffer(*ans.Text)}
 			st.Buffer.SetLanguage(editor.LanguageFor(path))
 			f.st = st
+			f.from(*ans.Text, ans.Version)
 		}
-	})
-}
-
-// benchSave writes the file over the version it was opened at (or, Keep
-// mine, over what it is now).
-func (a *App) benchSave(id string, f *benchFile, force bool) {
-	if f.st == nil || f.answer == nil || f.saving {
-		return
-	}
-	text := f.st.Buffer.String()
-	f.saving = true
-	write := func(base string) {
-		a.wbAsk(id, protocol.WbRequest{Op: "write", Path: f.path, Text: text, Base: base}, func(ans *protocol.WbAnswer, code, refusal string) {
-			f.saving = false
-			if ans == nil {
-				if code == "conflict" {
-					f.conflict = true
-					return
-				}
-				f.err = refusal
-				return
-			}
-			f.conflict = false
-			f.answer.Version = ans.Version
-			f.st.Buffer.MarkSaved()
-			a.benchToast(a.L.T("wb.saved"))
-			a.benchLoad(a.S.Task(id))
-		})
-	}
-	if !force && !strings.HasPrefix(f.answer.Version, wbHereVersion) {
-		write(f.answer.Version)
-		return
-	}
-	// Keep mine, or a file read on this Mac (D1083): the home's version of it now. A file read here
-	// is written only if the home still has the bytes that were opened.
-	opened := f.answer.Version
-	a.wbAskHome(id, protocol.WbRequest{Op: "read", Path: f.path}, func(ans *protocol.WbAnswer, code, refusal string) {
-		if ans == nil {
-			f.saving = false
-			f.err = refusal
-			return
-		}
-		if !force && (ans.Text == nil || wbHereOf([]byte(*ans.Text)) != opened) {
-			f.saving, f.conflict = false, true
-			return
-		}
-		write(ans.Version)
 	})
 }
 
@@ -517,40 +492,10 @@ func (a *App) benchFiles(c *ui.Context, task *store.Task, b *benchTask) {
 	t := a.T
 	if f := b.file; f != nil {
 		if a.benchBack(c, a.L.T("wb.files.root")) {
-			b.file = nil
+			b.leaveFile()
 			return
 		}
-		ui.Row(c.Key("fhead")).Gap(t.S2).AlignItems(ui.Center).Children(func() {
-			uiText(c, f.path).Font(t.Mono).FontSize(t.MD).FontWeight(800).TextColor(t.Ink).Grow(1).MinWidth(0).SingleLine()
-			if f.st != nil {
-				if f.st.Buffer.Modified() {
-					uiText(c, a.L.T("wb.unsaved")).FontSize(t.XS).FontWeight(700).TextColor(t.Waiting.Ink)
-				}
-				label := a.L.T("wb.save")
-				if f.saving {
-					label = a.L.T("wb.saving")
-				}
-				if (a.button(c, label, btnPrimary, t.ControlSM, t.BgDeep) || c.Shortcut(ui.Cmd, ui.KeyS)) && f.st.Buffer.Modified() {
-					a.benchSave(task.ID, f, false)
-				}
-			}
-		})
-		if f.conflict {
-			ui.Column(c.Key("conflict")).Gap(t.S2).Padding(t.S3, t.S4).Radius(t.RadiusMD).Background(t.Surface).Children(func() {
-				uiText(c, a.L.T("wb.conflict")).FontSize(t.SM).TextColor(t.Ink)
-				ui.Row(c).Gap(t.S2).Children(func() {
-					ui.Spacer(c)
-					if a.button(c, a.L.T("wb.conflict.mine"), btnPrimary, t.ControlSM, t.Surface) {
-						a.benchSave(task.ID, f, true)
-					}
-					if a.button(c, a.L.T("wb.conflict.theirs"), btnText, t.ControlSM, t.Surface) {
-						a.benchOpenFile(task.ID, f.path)
-					}
-				})
-			})
-		} else if f.st != nil && f.st.Buffer.Modified() && task.Attention() == protocol.Working {
-			a.benchNote(c, a.L.T("wb.working"))
-		}
+		a.typedHead(c, task, f)
 		switch {
 		case f.err != "":
 			a.benchNote(c, f.err)
@@ -560,6 +505,8 @@ func (a *App) benchFiles(c *ui.Context, task *store.Task, b *benchTask) {
 			a.benchNote(c, a.L.T("wb.file.big", fmt.Sprintf("%.1f MB", float64(f.answer.Size)/1024/1024)))
 		case f.st == nil:
 			a.benchNote(c, a.L.T("wb.file.binary"))
+		case f.clash != nil:
+			a.fileClashes(c, task, f)
 		default:
 			ui.Column(c.Key("edbox")).Height(560).Radius(t.RadiusMD).Background(t.Surface).Clip().BorderWidth(1, 1, 1, 1).BorderColor(t.Line).Children(func() {
 				editor.View(c, f.st).Fill()

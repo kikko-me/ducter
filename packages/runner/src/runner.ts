@@ -6844,11 +6844,11 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       const doing = ops.wb({ taskId, cwd, place, req, ...(o.said ? { said: o.said } : {}), ...(o.exclude ? { exclude: o.exclude } : {}), ...(o.simSaid ? { simSaid: true } : {}), ...(sessions ? { sessions } : {}) });
       if (writes && t) t.editing = Promise.allSettled([t.editing, doing]);
       const answer = await doing;
-      if (answer.op === "write" || answer.op === "revert" || (answer.op === "edit" && answer.saved && req.op === "edit")) {
+      if ((answer.op === "write" && !answer.clashes) || answer.op === "revert" || (answer.op === "edit" && answer.saved && req.op === "edit")) {
         // The user's own change to the task's files: the task hears of it with its next turn,
         // and the Log keeps it (never drawn in the transcript: it has no note, D207).
         const how = answer.op === "revert" ? "reverted" : req.op === "edit" && req.undo ? "undone" : "edited";
-        const id = req.op === "edit" && typeof req.id === "string" ? req.id.slice(0, 64) : undefined;
+        const id = (req.op === "edit" || req.op === "write") && typeof req.id === "string" ? req.id.slice(0, 64) : undefined;
         core.log.append({ stream: stream(taskId), origin: "task", kind: "task_event", body: { taskId, role: "system", from: "user", raw: { effect: "user_edit", path: answer.path, how, kept: true, ...(id ? { id } : {}) } } });
         userEdits.delete(taskId); // read again from the Log: one taken back is no edit any more
       }
