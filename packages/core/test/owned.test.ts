@@ -104,6 +104,36 @@ test("hel's evening: CI's end and a review comment on the task's own PR wake it 
   expect(told.facts).toEqual([{ kind: "comment", by: "hawkingrei" }, { kind: "ci_failed", passed: 1, total: 2 }]);
 });
 
+test("D1260: a failed check that runs once more on the same commit is seen, and how it ends is told once", async () => {
+  const { gh, exec } = fakeGitHub();
+  const { clock, log, tasks, work, sent } = setup(exec);
+  openTask(log, "b7", "fix the PR");
+  checkpoint(log, "b7", { gitRef: gh.head, owns: ["nowledge-co/mem#10932"] });
+  tasks.setState("b7", "blocked", "warm");
+  const look = async (unit: string | null, lint: string | null = "success") => {
+    const run = (name: string, x: string | null) => ({ name, status: x ? "completed" : "in_progress", conclusion: x });
+    gh.runs = [run("unit", unit), run("lint", lint)];
+    clock.advance(6 * 60_000);
+    await work.owned.sweep();
+    return tasks.onHand().tasks.find((c) => c.taskId === "b7")!.prs![0]!.standing!.checks!;
+  };
+  await look(null, null);
+  await look("failure");
+  const told = sent.length;
+  expect(await look("failure")).toMatchObject({ failed: ["unit"], pending: [] });
+  expect(sent.length).toBe(told); // the same failure is no news
+  expect(await look(null)).toMatchObject({ failed: [], pending: ["unit"], again: ["unit"] });
+  expect(sent.length).toBe(told); // a rerun by itself is none either
+  expect(await look(null)).toMatchObject({ again: ["unit"] });
+  expect((await look("failure")).again).toBeUndefined();
+  expect(sent.length).toBe(told + 1); // it failed once more
+  await look(null);
+  expect(await look("success")).toMatchObject({ passed: 2, failed: [] });
+  expect(sent.length).toBe(told + 2); // and passed
+  await look("success");
+  expect(sent.length).toBe(told + 2);
+});
+
 test("news waits while the task is in a turn; a push not its own is said; a restart repeats nothing; merged ends the watch", async () => {
   const { gh, exec } = fakeGitHub();
   const a = setup(exec);

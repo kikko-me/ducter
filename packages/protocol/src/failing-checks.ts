@@ -8,14 +8,24 @@ export const failedChecks = (p: Pick<TaskPR, "state" | "letGo" | "standing">): s
 
 type Holder = Pick<TaskCard, "taskId" | "prs" | "role" | "truth" | "attention" | "residency">;
 
+/** Opened to review or test: it is looking at the pull request, not mending it. A role that is only a reading of the titles proves nothing. */
+export const looksOnly = (c: Pick<TaskCard, "role">): boolean => (c.role?.as === "review" || c.role?.as === "test") && !c.role.read;
+
 /** At work by the home's own word; one from before the truth says so by its state. */
 const working = (c: Holder): boolean => (c.truth ? c.truth.state === "working" : c.attention === "queued" || (c.attention === "working" && c.residency === "hot"));
 
-/**
- * The task at work on that pull request: one that made it or took it over and works now. A task opened to
- * review or test is looking at it, not mending it; a role that is only a reading of the titles proves neither.
- */
-export function workerOn(pr: string, tasks: readonly Holder[]): string | undefined {
-  const same = pr.toLowerCase();
-  return tasks.find((c) => working(c) && !((c.role?.as === "review" || c.role?.as === "test") && !c.role.read) && (c.prs ?? []).some((p) => p.pr.toLowerCase() === same && p.state === "open" && !p.letGo))?.taskId;
+type HeldPR = Pick<Holder, "taskId"> & { p: TaskPR; c: Holder };
+/** Every task that made that pull request or took it over, with it as that task has it. */
+const holding = (pr: string, tasks: readonly Holder[]): HeldPR[] =>
+  tasks.flatMap((c) => (looksOnly(c) ? [] : (c.prs ?? []).filter((p) => p.pr.toLowerCase() === pr.toLowerCase() && p.state === "open" && !p.letGo).map((p) => ({ taskId: c.taskId, p, c }))));
+
+/** The task at work on that pull request: one that made it or took it over and works now. */
+export const workerOn = (pr: string, tasks: readonly Holder[]): string | undefined => holding(pr, tasks).find((h) => working(h.c))?.taskId;
+
+/** What happens next about its failed checks. on: a task is at work on it; again and look: TaskPR.next; none: nobody is on it. */
+export type ChecksNext = "on" | "again" | "look" | "none";
+export function checksNext(pr: string, tasks: readonly Holder[]): ChecksNext {
+  if (workerOn(pr, tasks)) return "on";
+  const next = holding(pr, tasks).map((h) => h.p.next);
+  return next.includes("again") ? "again" : next.includes("look") ? "look" : "none";
 }

@@ -11,7 +11,7 @@ import { Coin } from "./coin.tsx";
 import { Btn, Chev, Facts } from "./controls.tsx";
 import { harnessName, modelName, spoken } from "./format.ts";
 import { attention, canIntegrate, finished, noRemote, placeOf, title, type Task } from "./store.ts";
-import { fixing } from "./onhand-pr.tsx";
+import { prPhaseWords } from "./onhand-pr.tsx";
 import { MergeLines, MergePrBtn } from "./refusal.tsx";
 import { computerName, taskWhere } from "./where.ts";
 import { benchable, dataOf, openBenchAt } from "./workbench.tsx";
@@ -216,7 +216,7 @@ export function InfoContent({ task, onClose }: { task: Task; onClose: () => void
             </dt>
             <dd>
               <b>{livePr.pr.replace(/^.*#/, "#")}</b>
-              <span>{t(fixing(livePr.pr) ? "onhand.prs.failing.on" : "onhand.prs.failing.none")}</span>
+              <span>{prPhaseWords({ phase: "failing" }, undefined, livePr.pr)}</span>
               <span class="info-sub">{t("onhand.prs.failed", broken.join(t("onhand.prs.sep")))}</span>
             </dd>
           </div>

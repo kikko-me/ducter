@@ -154,7 +154,8 @@ merged. Ducter keeps looking at it for you, so the task isn't listed as done whi
 is open. Its row stands under **In progress** and says, in one quiet line, where the pull request is:
 
 - **Waiting for CI**, with how many checks have passed (**6 of 10 checks passed**);
-- **Some checks failed; being fixed** when a task is at work on it, or **Some checks failed; nobody is on it yet**.
+- **Some checks failed; being fixed** when a task is at work on it, **running again** while a failed check runs once
+  more, **its task will look again** when the task comes back to it by itself, or **nobody is on it yet**.
   Open the task and tap its pull request to see which checks;
 - **Waiting for review**, with whom it waits on;
 - **hawkingrei asked for changes** (the task hears about it and works on them);

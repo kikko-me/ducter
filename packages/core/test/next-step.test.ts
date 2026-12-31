@@ -20,13 +20,13 @@ const flush = async () => {
 };
 const PR = "acme/app#42";
 /** GitHub's side of it: what the pull request is now. */
-const gh = { merge: "clean", draft: false, changes: false, head: "aaa" };
+const gh = { merge: "clean", draft: false, changes: false, head: "aaa", red: false };
 const exec: Exec = async (argv) => {
   const path = argv[2] ?? "";
   const out = (v: unknown) => ({ exitCode: 0, stdout: JSON.stringify(v) });
   if (/pulls\/\d+$/.test(path)) return out({ head: gh.head, ref: "fix", base: "main", state: "open", merged: false, merge: gh.merge, draft: gh.draft });
   if (/reviews/.test(path)) return out(gh.changes ? [{ id: 1, by: "reviewer", at: "2026-12-27T00:00:00Z", state: "CHANGES_REQUESTED", text: "fix it" }] : []);
-  if (/check-runs/.test(path)) return out([{ name: "ci", status: "completed", conclusion: "success" }]);
+  if (/check-runs/.test(path)) return out([{ name: "ci", status: "completed", conclusion: gh.red ? "failure" : "success" }]);
   if (/\/status$/.test(path)) return out({ state: "success", n: 0, failed: [], pending: [] });
   return out([]);
 };
@@ -61,7 +61,7 @@ function boot(answer: (f: NextFacts) => NextRead | Promise<NextRead>, o: { dir?:
     },
     /** The first look at its pull request; what it hears of that is not what is tested here. */
     stands: async (now: Partial<typeof gh> = {}) => {
-      Object.assign(gh, { merge: "clean", draft: false, changes: false, head: "aaa" }, now);
+      Object.assign(gh, { merge: "clean", draft: false, changes: false, head: "aaa", red: false }, now);
       await core.work.owned.sweep();
       sent.length = 0;
     },
@@ -98,6 +98,22 @@ test("said done with a pull request that only waits for the person: the task is 
   expect(h.steps().map((s) => [s.said, !!s.stuck])).toEqual([["person", false], [undefined, true], [undefined, false]]);
   const e = h.core.log.read({ kinds: ["next_step"], limit: 10 });
   expect(e.map((x) => triggersPartner(x))).toEqual([false, true, false]);
+});
+
+test("D1260: a next step for the pull request with failed checks is on its card; without one nobody is on it", async () => {
+  const next = async (read: NextRead) => {
+    const h = boot(() => read);
+    h.open("t1");
+    await h.stands({ red: true });
+    await h.turn("t1", "progress", "Pushed what I had.");
+    const p = h.core.tasks.onHand().tasks.find((c) => c.taskId === "t1")!.prs![0]!;
+    expect(p.standing!.checks!.failed).toEqual(["ci"]);
+    return p.next;
+  };
+  expect(await next(own("mend the failing test"))).toBe("look"); // told to take it
+  expect(await next(agent)).toBe("look"); // Ducter watches for what the other does
+  expect(await next(person("say which version to keep"))).toBeUndefined();
+  expect(await next({ steps: [] })).toBeUndefined();
 });
 
 test("a finished piece that isn't out goes first, also while something else is waited for", async () => {

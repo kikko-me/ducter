@@ -54,13 +54,10 @@ func (a *App) prWords(task *store.Task, s store.PRSaid) string {
 
 // prStandsWords are prPhaseWords for a PR we know: failed checks say what happens next (D1260).
 func (a *App) prStandsWords(s store.PRSaid, base, pr string) string {
-	switch {
-	case s.Phase != store.PRFailing || pr == "":
+	if s.Phase != store.PRFailing || pr == "" {
 		return a.prPhaseWords(s, base)
-	case a.fixing(pr):
-		return a.L.T("onhand.prs.failing.on")
 	}
-	return a.L.T("onhand.prs.failing.none")
+	return a.L.T("onhand.prs.failing." + a.checksNext(pr))
 }
 
 // prPhaseWords is a PR's phase in words, every name filled: who asked for

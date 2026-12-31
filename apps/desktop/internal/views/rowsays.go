@@ -457,6 +457,9 @@ func (a *App) unsaid(task *store.Task, mark rowSign) string {
 	if mark == signStopped {
 		return a.L.T("onhand.state.stopped")
 	}
+	if s := a.stopSaid(task); s != "" {
+		return s
+	}
 	if tr := task.Truth(); tr != nil && strings.TrimSpace(tr.WaitsFor) != "" {
 		return strings.TrimSpace(tr.WaitsFor)
 	}

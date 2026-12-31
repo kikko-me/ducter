@@ -26,6 +26,7 @@ type checksSaid struct {
 		Ink    string   `json:"ink"`
 		Says   string   `json:"says"`
 		Opened []string `json:"opened"`
+		Head   bool     `json:"head"`
 	} `json:"want"`
 }
 
@@ -55,6 +56,9 @@ func TestChecksSaid(t *testing.T) {
 			}
 			if got := headChecks(app.S.Task(id)); w.Opened != nil && !slices.Equal(got, w.Opened) {
 				t.Errorf("%s: the opened task names %q, want %q", id, got, w.Opened)
+			}
+			if got := app.storyOf(app.S.Task(id)).words; w.Head && got != w.Says {
+				t.Errorf("%s: the opened task's head says %q, want %q", id, got, w.Says)
 			}
 		}
 	}
@@ -86,14 +90,14 @@ func TestChecksSaidShots(t *testing.T) {
 	}
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		for _, dark := range []bool{false, true} {
-			for _, how := range []string{"board", "open"} {
+			for _, how := range []string{"board", "open", "stopped"} {
 				app, _ := checksSaidApp(t, lang, nil)
 				mode := "light"
 				if dark {
 					app.T, mode = theme.PebbleDark(), "dark"
 				}
-				if how == "open" {
-					app.OpenTask("sync")
+				if how != "board" {
+					app.OpenTask(map[string]string{"open": "sync", "stopped": "unsaid"}[how])
 					app.infoOpen = true
 				}
 				tt := ui.NewTesterWith(app.View, 1280, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})

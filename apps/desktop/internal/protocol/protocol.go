@@ -1694,9 +1694,11 @@ type TruthWait struct {
 type TaskTruth struct {
 	State TruthState `json:"state"`
 	// Needs (D661 turn 2): question | stopped | blind | ready | keep | routine.
-	Needs    string     `json:"needs,omitempty"`
-	WaitsFor string     `json:"waitsFor,omitempty"`
-	Wait     *TruthWait `json:"wait,omitempty"`
+	Needs    string `json:"needs,omitempty"`
+	WaitsFor string `json:"waitsFor,omitempty"`
+	// Unsaid (D1260): WaitsFor only says that it did not say.
+	Unsaid bool       `json:"unsaid,omitempty"`
+	Wait   *TruthWait `json:"wait,omitempty"`
 	// Left (D1164), with stopped: the person left it stopped. A rest they chose, counted neither as
 	// waiting nor as needing them.
 	Left bool `json:"left,omitempty"`

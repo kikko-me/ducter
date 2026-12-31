@@ -5,6 +5,7 @@ import { afterAll, expect, test } from "bun:test";
 import { A } from "../src/app.ts";
 import { strings } from "../src/i18n.ts";
 import { signOf, rowSays, type RowRoom } from "../src/row-says.ts";
+import { stopSaid, storyOf } from "../src/onhand.tsx";
 import { Store } from "../src/store.ts";
 import { headChecks, prChipTone } from "../src/task-head.tsx";
 import raw from "../../../packages/protocol/fixtures/checks-said.json";
@@ -12,7 +13,7 @@ import { stamped } from "./at-work-board.ts";
 
 const had = { S: A.S, L: A.L, route: A.route, send: A.send };
 afterAll(() => void Object.assign(A, had));
-type Fx = { tasks: { taskId: string; prs?: { state: string }[] }[]; want: Record<string, { mark: string; ink: string; says: string; opened?: string[]; why?: string }> };
+type Fx = { tasks: { taskId: string; prs?: { state: string }[] }[]; want: Record<string, { mark: string; ink: string; says: string; opened?: string[]; head?: boolean; why?: string }> };
 function home(lang: "en" | "zh", change?: (f: Fx) => void): Fx {
   const f = structuredClone(stamped(raw, lang)) as Fx;
   change?.(f);
@@ -35,7 +36,19 @@ for (const lang of ["en", "zh"] as const)
         expect([id, room, s.mark, s.ink, s.sentence]).toEqual([id, room, w.mark, w.ink, w.says] as never);
       }
     for (const [id, w] of Object.entries(f.want)) if (w.opened) expect([id, headChecks(A.S.tasks.get(id)!)]).toEqual([id, w.opened] as never);
+    for (const [id, w] of Object.entries(f.want)) if (w.head) expect([id, storyOf(A.S.tasks.get(id)!).words]).toEqual([id, w.says] as never);
+    expect(stopSaid(A.S.tasks.get("unsaid")!)).toBe(says("unsaid").sentence); // the bar over its composer
   });
+
+test("a home that says nothing of why it stopped, and what the task said itself, are left as they are", () => {
+  home("en", (f) => {
+    const x = f.tasks.find((t) => t.taskId === "unsaid") as unknown as { prs: unknown[]; truth: object };
+    x.prs = [];
+  });
+  expect(storyOf(A.S.tasks.get("unsaid")!).words).toContain("without saying what for");
+  home("en", (f) => Object.assign(f.tasks.find((t) => t.taskId === "unsaid")!, { truth: { state: "needs_you", needs: "stopped", waitsFor: "The disk is full." } }));
+  expect(storyOf(A.S.tasks.get("unsaid")!).words).toBe("The disk is full.");
+});
 
 test("being fixed ends with the work on it", () => {
   home("en", (f) => Object.assign(f.tasks.find((x) => x.taskId === "builds")!, { attention: "blocked", residency: "parked", truth: { state: "waiting" } }));

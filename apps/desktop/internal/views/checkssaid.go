@@ -29,24 +29,53 @@ func headChecks(task *store.Task) []string {
 	return failedChecks(pr)
 }
 
-// fixing: a task that made that pull request or took it over is at work now. One opened to review or
-// test it is looking, not mending; a role only read from the titles proves neither.
-func (a *App) fixing(pr string) bool {
-	if a.S.OnHand == nil || pr == "" {
-		return false
+// checksNext is what happens next about a pull request's failed checks: "on", a task that made it or took
+// it over is at work now (one opened to review or test it is looking, not mending; a role only read from
+// the titles proves neither); "again" or "look", what the home says goes on by itself; else "none".
+func (a *App) checksNext(pr string) string {
+	next := "none"
+	if a.S.OnHand == nil {
+		return next
 	}
 	for i := range a.S.OnHand.Tasks {
 		c := &a.S.OnHand.Tasks[i]
-		if r := c.Role; !cardAtWork(c) || (r != nil && !r.Read && (r.As == "review" || r.As == "test")) {
+		if r := c.Role; r != nil && !r.Read && (r.As == "review" || r.As == "test") {
 			continue
 		}
 		for j := range c.PRs {
-			if p := &c.PRs[j]; strings.EqualFold(p.PR, pr) && p.State == "open" && p.LetGo == nil {
-				return true
+			p := &c.PRs[j]
+			switch {
+			case !strings.EqualFold(p.PR, pr) || p.State != "open" || p.LetGo != nil:
+			case cardAtWork(c):
+				return "on"
+			case p.Next == "again", p.Next == "look" && next == "none":
+				next = p.Next
 			}
 		}
 	}
-	return false
+	return next
+}
+
+// unsaidStop: it stopped and didn't say what for. What is known of its pull request answers that, in the
+// row's own sentence.
+func (a *App) unsaidStop(task *store.Task) string {
+	if s := a.prTrouble(task); s != "" {
+		return s
+	}
+	return a.L.T("onhand.wait.unsaid")
+}
+
+// stopSaid is the home's line of why a task stopped (D661), with what is known in the place of "didn't
+// say"; "" when it has none.
+func (a *App) stopSaid(task *store.Task) string {
+	tr := task.Truth()
+	if tr == nil || tr.Needs != "stopped" {
+		return ""
+	}
+	if s := a.prTrouble(task); tr.Unsaid && s != "" {
+		return s
+	}
+	return strings.TrimSpace(tr.WaitsFor)
 }
 
 // cardAtWork: by the home's own word; one from before the truth says so by its state.

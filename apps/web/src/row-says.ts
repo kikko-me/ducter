@@ -14,7 +14,7 @@ import { ago, day, harnessName } from "./format.ts";
 import { isGoing } from "./going.tsx";
 import { handsetAskLine } from "./handset.tsx";
 import { echoes, failedReport, firstSentence, lastStepAt, outcomeOf, QUIET_STEP_MS, saidOf, stuckClause, stuckOf, turnStart } from "./onhand-brief.tsx";
-import { COMPUTERS, holderFacts, lensName, lensOf, mendingOf, mendWords, OTHER, prTrouble, quietWait, roundsBeat, roundsLine, soon, stoppedWait, storyOf, timeOf, waitNext, waitsForYou } from "./onhand.tsx";
+import { COMPUTERS, holderFacts, lensName, lensOf, mendingOf, mendWords, OTHER, prTrouble, quietWait, roundsBeat, roundsLine, soon, stoppedWait, stopSaid, storyOf, timeOf, waitNext, waitsForYou } from "./onhand.tsx";
 import { prFacts, prRowOf, prWords } from "./onhand-pr.tsx";
 import { openPrOf, refusalLine } from "./refusal.tsx";
 import { rhythm } from "./past.tsx";
@@ -250,7 +250,7 @@ function unsaid(x: Task, mark: RowSign, now: number): string {
   const last = firstLine(x);
   if (last && !echoes(title(x), last)) return last;
   if (mark === "working" && attention(x) !== "queued") return t(now - turnStart(x) < JUST_MS ? "onhand.unsaid.new" : "onhand.unsaid");
-  return mark === "stopped" ? t("onhand.state.stopped") : x.card?.truth?.waitsFor?.trim() || stateLabel(attention(x));
+  return mark === "stopped" ? t("onhand.state.stopped") : stopSaid(x) || x.card?.truth?.waitsFor?.trim() || stateLabel(attention(x));
 }
 
 const firstLine = (x: Task) => sayable((x.card?.lastReport?.summary ?? reportOf(x)?.summary ?? "").trim().split("\n")[0], A.readerLang(x)) ?? "";

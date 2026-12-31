@@ -630,6 +630,181 @@
     "since": "-1"
    },
    "turnAt": "-45"
+  },
+  {
+   "taskId": "rerun",
+   "persona": "default",
+   "title": {
+    "en": "Faster start",
+    "zh": "启动更快"
+   },
+   "name": {
+    "en": "Faster start",
+    "zh": "启动更快"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/rerun",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-900",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#47",
+     "url": "https://github.com/acme/reader/pull/47",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 9,
+       "passed": 7,
+       "failed": [
+        "size limit"
+       ],
+       "pending": [
+        "unit tests"
+       ],
+       "again": [
+        "unit tests"
+       ]
+      },
+      "awaiting": [
+       "lin"
+      ]
+     },
+     "next": "again"
+    }
+   ]
+  },
+  {
+   "taskId": "later",
+   "persona": "default",
+   "title": {
+    "en": "Reading goals",
+    "zh": "阅读目标"
+   },
+   "name": {
+    "en": "Reading goals",
+    "zh": "阅读目标"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/later",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-900",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "waiting",
+    "since": "-40"
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#48",
+     "url": "https://github.com/acme/reader/pull/48",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 9,
+       "passed": 8,
+       "failed": [
+        "e2e"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     },
+     "next": "look"
+    }
+   ]
+  },
+  {
+   "taskId": "unsaid",
+   "persona": "default",
+   "title": {
+    "en": "Night colours",
+    "zh": "夜间配色"
+   },
+   "name": {
+    "en": "Night colours",
+    "zh": "夜间配色"
+   },
+   "project": "reader",
+   "projectKey": "github.com/acme/reader",
+   "projectName": "reader",
+   "place": {
+    "kind": "repo",
+    "device": "local",
+    "repoPath": "/r/reader",
+    "branch": "ducter/unsaid",
+    "baseBranch": "main"
+   },
+   "harness": "claude-code",
+   "attention": "blocked",
+   "residency": "parked",
+   "openedAt": "-900",
+   "updatedAt": "-40",
+   "truth": {
+    "state": "needs_you",
+    "needs": "stopped",
+    "unsaid": true,
+    "since": "-40",
+    "waitsFor": {
+     "en": "Stopped 40 minutes ago without saying what for.",
+     "zh": "40 分钟前停下了，没说在等什么。"
+    }
+   },
+   "prs": [
+    {
+     "pr": "acme/reader#49",
+     "url": "https://github.com/acme/reader/pull/49",
+     "state": "open",
+     "at": "-3",
+     "standing": {
+      "at": "-3",
+      "head": "a1b2c3d4e5",
+      "checks": {
+       "total": 9,
+       "passed": 8,
+       "failed": [
+        "lint"
+       ],
+       "pending": []
+      },
+      "awaiting": [
+       "lin"
+      ]
+     }
+    }
+   ]
   }
  ],
  "want": {
@@ -688,7 +863,8 @@
     "type check",
     "license",
     "e2e on Windows"
-   ]
+   ],
+   "head": true
   },
   "fonts": {
    "mark": "working",
@@ -739,6 +915,36 @@
     "en": "Nothing said yet",
     "zh": "还没有消息"
    }
+  },
+  "rerun": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; running again",
+    "zh": "检查没全过，正在重跑"
+   },
+   "why": "a check that failed runs once more",
+   "head": true
+  },
+  "later": {
+   "mark": "waiting",
+   "ink": "",
+   "says": {
+    "en": "Some checks failed; its task will look again",
+    "zh": "检查没全过，等它接着看"
+   },
+   "why": "it comes back to it by itself",
+   "head": true
+  },
+  "unsaid": {
+   "mark": "needs",
+   "ink": "needs",
+   "says": {
+    "en": "Some checks failed; nobody is on it yet",
+    "zh": "检查没全过，还没人在改"
+   },
+   "why": "it stopped and said nothing: what is known is said, by the head too",
+   "head": true
   }
  }
 }
