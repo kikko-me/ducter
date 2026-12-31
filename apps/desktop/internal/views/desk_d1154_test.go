@@ -249,7 +249,7 @@ func TestPinnedKeys(t *testing.T) {
 // then the window.
 func TestOneStepBack(t *testing.T) {
 	app, _ := focusApp(t, i18n.EN)
-	app.OpenTask("t3") // done: with one at work, Esc is about its work (taskEsc)
+	app.OpenTask("t1") // at work: Esc is no different (D1276)
 	tt := focusTester(app, 1400)
 	tt.Key(0, ui.KeyEscape)
 	sbSettle(tt)

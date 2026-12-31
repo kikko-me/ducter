@@ -316,6 +316,9 @@ export function looked(task: Task): boolean {
   return attention(task) !== "needs_you" && lookedAt(task.id, task.card?.updatedAt);
 }
 
+/** The fold of what finished: "you've seen" only when every row in it was opened on this device (D1276). */
+export const foldWords = (tasks: Task[], others = 0): string => t(!others && tasks.every(looked) ? "onhand.done.seen" : "onhand.done.more", tasks.length + others);
+
 /** D915: under core's truth (undefined without one), whether a task stands in its
  *  needs-you list: the list itself, unless the stream has moved past the task's card, when its live
  *  word is newer than the snapshot (the Mac's needsUnderTruth says the same). */
@@ -2031,7 +2034,7 @@ export function OnHandList({ room }: { room: Room }) {
           <Section key={g.key} name={g.name} n={asks.length + way.length + mine.length || undefined}>
             <Rows tasks={asks} room={room} headings={[g.name]} />
             <Rows tasks={way} room={room} headings={[g.name]} autos={mine} />
-            {folds && <FoldLine words={t("onhand.done.seen", done.length)} open={open} onToggle={() => (L.doneIn.has(g.key) ? L.doneIn.delete(g.key) : L.doneIn.add(g.key), A.changed())} />}
+            {folds && <FoldLine words={foldWords(done)} open={open} onToggle={() => (L.doneIn.has(g.key) ? L.doneIn.delete(g.key) : L.doneIn.add(g.key), A.changed())} />}
             {open && <Rows tasks={done} room={room} headings={[g.name]} />}
           </Section>
         ))}
@@ -2106,8 +2109,10 @@ export function OnHandList({ room }: { room: Room }) {
   const limitGroups = groupLimits(waiting.filter((x) => !quietWait(x)));
   const grouped = new Set(limitGroups.flatMap((g) => g.tasks.map((x) => x.id)));
   const quiet = waiting.filter((x) => quietWait(x));
-  const newer = done.filter((x) => statusOf(x.id, attention(x), x.card?.updatedAt) === "new");
-  const seen = done.filter((x) => statusOf(x.id, attention(x), x.card?.updatedAt) !== "new");
+  // D1276: a failure stays in sight until this device opened it, though it finished before this device kept track.
+  const fresh = (x: Task) => statusOf(x.id, attention(x), x.card?.updatedAt) === "new" || (attention(x) === "failed" && !looked(x));
+  const newer = done.filter(fresh);
+  const seen = done.filter((x) => !fresh(x));
   // D287: a fold earns its line from three: one or two quiet waits or seen results stay in sight.
   const quietFolds = quiet.length >= FOLD_FROM;
   const seenFolds = seen.length + missed.length + endedCalls.length >= FOLD_FROM;
@@ -2220,7 +2225,7 @@ export function OnHandList({ room }: { room: Room }) {
           ))}
           <Rows tasks={newer} room={room} />
           {seenFolds && f !== 4 && !q && (
-            <FoldLine words={t("onhand.done.seen", seen.length + missed.length + endedCalls.length)} open={doneOpen} onToggle={() => keepDoneOpen(!doneOpenKept())} />
+            <FoldLine words={foldWords(seen, missed.length + endedCalls.length)} open={doneOpen} onToggle={() => keepDoneOpen(!doneOpenKept())} />
           )}
           {doneOpen && (
             <>
@@ -2921,8 +2926,10 @@ export const door = { last: "" };
 
 /** D535: a count's items in the order 等你 draws them (a stopped line, the partner's own questions,
  *  another partner's, then the tasks); partner "" is the person's one count, else that partner's part. */
-export function doorItems(partner = ""): NeedItem[] {
-  const all = needsYouItems("").filter((i) => !partner || i.partner === partner);
+export function doorItems(partner = "", withAnswered = false): NeedItem[] {
+  // D1276: one just answered here has left the count, though the home has yet to say so; ⌘J keeps its place.
+  const gone = (i: NeedItem) => !withAnswered && !!i.taskId && !!A.S.pendingDecision(i.taskId)?.pending;
+  const all = needsYouItems("").filter((i) => (!partner || i.partner === partner) && !gone(i));
   const rank = (i: NeedItem) => (i.groupId ? 0 : i.decisionId ? 1 : i.askId ? 2 : 3);
   return all.map((i, n) => ({ i, n })).sort((a, b) => rank(a.i) - rank(b.i) || a.n - b.n).map((x) => x.i);
 }

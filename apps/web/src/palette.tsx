@@ -278,7 +278,7 @@ function first(r: Row, q: string) {
       return A.changed();
     case "new":
       A.sheet = null;
-      A.openNewTask();
+      A.command("new"); // D1276: at the open task's place, as ⌘N
       A.nt.words = q;
       return A.changed();
   }

@@ -21,6 +21,7 @@ import { DUCTER_VERSION } from "@ducter/protocol/src/version.ts";
 import type { View } from "@ducter/protocol/src/session.ts";
 import { Api, Connection, deviceName, movePin, myShape, pinFp, type ConnStatus, type Me, wsUrl } from "./conn.ts";
 import { heard, LINK_QUIET_MS, LONG_OUTAGE_MS, linkState, memoStore, type LinkState } from "./link.ts";
+import { undoLeft, wantAsk } from "./ask-run.ts"; // never ask-keys.ts: it draws, and the views need A first
 import { ANSWER_TTL_MS, frameOf, Outbox, type OutItem } from "./outbox.ts";
 import { taskWindows } from "./taskwin.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
@@ -732,8 +733,8 @@ class AppState {
   /** D1077: what this device sent, shown locked until the home's answer comes back. */
   formSent = new Map<string, FormValues>();
   held?: { taskId?: string; text: string };
-  /** Esc asked to pause this opened task (D210); a second Esc within 3 s pauses it. */
-  escAt?: { id: string; at: number };
+  /** D1276: the next thing that needs the person (sidebar.tsx). */
+  nextNeeds?: () => void;
   toasts: Toast[] = [];
   historyAsked = new Set<string>();
   livingAway = new Map<number, boolean>();
@@ -884,7 +885,7 @@ class AppState {
     // again for the frames a fresh open gets; a bfcache restore is a resume too.
     if (typeof document === "object") document.addEventListener("visibilitychange", this.onVisibility);
     if (typeof addEventListener === "function") {
-      addEventListener("pagehide", () => this.keepGlance(true));
+      addEventListener("pagehide", () => (this.sendAllHeld(), this.keepGlance(true)));
       addEventListener("pageshow", this.onPageShow);
       addEventListener("focus", this.onFocus);
     }
@@ -1524,6 +1525,7 @@ class AppState {
     }
     const before = new Map([...this.S.tasks].map(([id, t]) => [id, attention(t)]));
     this.S.apply(f);
+    if (this.heldAnswers.size) this.dropSettledAnswers();
     // D866: a device's own setting said from this page changes it here.
     if (f.t === "events") this.ownLines?.(f.events);
     this.settleOutbox(f);
@@ -3264,6 +3266,7 @@ class AppState {
    *  this frame, and the hello carries its cursor, so the home sends only what is newer. */
   switchPartner(id: string) {
     if (id === (this.S.persona || this.partnerShown) || !this.partners?.some((p) => p.id === id)) return;
+    this.sendAllHeld(); // D1276: an answer that waits belongs to the partner being left
     this.partnersOpen = false;
     // D722: a lens is about one partner's subject: a switch leaves it.
     this.lens = undefined;
@@ -4068,6 +4071,7 @@ class AppState {
       this.changed();
     }, ms);
     this.changed();
+    return id;
   }
 
   // ---------- reading ----------
@@ -4634,7 +4638,7 @@ class AppState {
     // A card shown as answered whose answer isn't kept (a payment, a key, a call, lost with the old
     // socket) opens again: the replay closes it if the home did get it.
     const kept = new Set(this.outbox.items.flatMap((i) => (i.kind === "decide" ? [i.decisionId] : [])));
-    for (const d of this.S.decisions.values()) if (d.pending && !d.resolved && !kept.has(d.decisionId)) d.pending = undefined;
+    for (const d of this.S.decisions.values()) if (d.pending && !d.resolved && !kept.has(d.decisionId) && !this.heldAnswers.has(d.decisionId)) d.pending = undefined;
     for (const i of this.outbox.items) {
       if (i.kind === "decide") {
         if (now - i.at > ANSWER_TTL_MS) {
@@ -5303,6 +5307,59 @@ class AppState {
     this.changed();
   }
 
+  /** D1276: answers given by key that can still be taken back: they stay on this device until the moment is over. */
+  private heldAnswers = new Map<string, { option: "go" | "hold"; toast: number; timer: ReturnType<typeof setTimeout> }>();
+  decideHeld(id: string, option: "go" | "hold", said: () => { words: string; name?: string }) {
+    const d = this.S.decisions.get(id);
+    if (!d) return;
+    const ms = undoLeft(d.defaultAt, Date.now());
+    if (!ms) return this.decide(id, option);
+    d.pending = option;
+    d.answeredAt = Date.now();
+    this.replyOpen.delete(id);
+    haptic(option === "go" ? "success" : "light");
+    this.markRead();
+    const { words, name } = said();
+    const toast = this.toast(words, { label: this.L.t("undo.action"), run: () => this.takeBackAnswer(id) }, ms, name ? [name] : undefined);
+    this.heldAnswers.set(id, { option, toast, timer: setTimeout(() => this.letAnswerGo(id), ms) });
+  }
+  /** Settled from elsewhere meanwhile: there is nothing left to take back. */
+  private dropSettledAnswers() {
+    for (const [id, h] of this.heldAnswers) {
+      if (!this.S.decisions.get(id)?.resolved) continue;
+      clearTimeout(h.timer);
+      this.heldAnswers.delete(id);
+      this.toasts = this.toasts.filter((x) => x.id !== h.toast);
+    }
+  }
+  private letAnswerGo(id: string) {
+    const h = this.heldAnswers.get(id);
+    if (!h) return;
+    clearTimeout(h.timer);
+    this.heldAnswers.delete(id);
+    const d = this.S.decisions.get(id);
+    if (!d || d.resolved) return;
+    delete d.pending; // decide() may still refuse (the link went): the question then stands open again
+    this.decide(id, h.option);
+  }
+  /** The page is going: nothing waits any longer. */
+  sendAllHeld() {
+    for (const id of [...this.heldAnswers.keys()]) this.letAnswerGo(id);
+  }
+  takeBackAnswer(id: string) {
+    const h = this.heldAnswers.get(id);
+    const d = this.S.decisions.get(id);
+    if (!h || !d) return;
+    clearTimeout(h.timer);
+    this.heldAnswers.delete(id);
+    delete d.pending;
+    delete d.answeredAt;
+    wantAsk(id);
+    if (d.taskId) return this.go({ name: "task", id: d.taskId, full: true });
+    this.flash = id;
+    this.go({ name: d.keep ? "onhand" : "conv" });
+  }
+
   /**
    * D601: 以后这类直接做 / Always do this: Go now, and the home keeps a standing permission where the
    * card acted. Never kept for later in the outbox: a lasting choice is made with the link up.
@@ -5351,6 +5408,8 @@ class AppState {
 
   /** D602: the task whose 结束任务 asks in place (its one line under the head), or none. */
   ending?: string;
+  /** D1276: the opened task being renamed under its head, and the words so far. */
+  naming?: { id: string; draft: string };
   /** What this home can do that an older one can't (welcome.can); undefined until one has answered. */
   homeCan?: readonly string[];
   /** An older home would drop it without a word: said instead. */

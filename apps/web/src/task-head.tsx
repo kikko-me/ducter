@@ -163,7 +163,7 @@ export function barKey(task: Task | undefined): string {
 /** A neighbour's short title, cut at a word's end. */
 export function neighbourTitle(id: string): string {
   const x = A.S.tasks.get(id);
-  return x ? cutAtWord(nameWords(x), 36) : "";
+  return x ? cutAtWord(nameWords(x), A.L.style.cased ? 28 : 16) : "";
 }
 
 /** The tasks before and after this one in On hand's order. */

@@ -891,6 +891,17 @@ export function SelectRow(p: { label: string; on: boolean; onClick: () => void; 
   );
 }
 
+/** D1276: one of a few to go on from (the step a new task starts at), the whole row its button, its chevron saying
+ *  that it leads on. The Mac's `goRow`. */
+export function GoRow(p: { onClick: () => void; autoFocus?: boolean; children: ComponentChildren }) {
+  return (
+    <button type="button" class="go-row" onClick={p.onClick} autoFocus={p.autoFocus}>
+      {p.children}
+      <Chev />
+    </button>
+  );
+}
+
 /** D185: one choice in the list a Pill opens: the chosen one sunken with a check, off greyed. The Mac's `menuRow`. */
 export function MenuRow(p: { label: string; on: boolean; off?: boolean; why?: string; onClick: () => void; children: ComponentChildren }) {
   return (
