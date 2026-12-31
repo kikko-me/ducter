@@ -6839,9 +6839,10 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
       // D813: a subagent's record lives under the session its agent ran in: every one this task had, newest first.
       const sessions = req?.op === "agent" ? agentSessions(taskId, t) : undefined;
       // What is committed for a merge is settled: an edit now would be left out of it.
-      if (req.op === "edit" && t?.integrating) throw new WbFail("merging");
+      const writes = req.op === "edit" || req.op === "write" || req.op === "revert";
+      if (writes && t?.integrating) throw new WbFail("merging");
       const doing = ops.wb({ taskId, cwd, place, req, ...(o.said ? { said: o.said } : {}), ...(o.exclude ? { exclude: o.exclude } : {}), ...(o.simSaid ? { simSaid: true } : {}), ...(sessions ? { sessions } : {}) });
-      if (req.op === "edit" && t) t.editing = Promise.allSettled([t.editing, doing]);
+      if (writes && t) t.editing = Promise.allSettled([t.editing, doing]);
       const answer = await doing;
       if (answer.op === "write" || answer.op === "revert" || (answer.op === "edit" && answer.saved && req.op === "edit")) {
         // The user's own change to the task's files: the task hears of it with its next turn,

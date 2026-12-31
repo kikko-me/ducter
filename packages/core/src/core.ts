@@ -77,7 +77,7 @@ import { recentFolders } from "./first-words.ts";
 import { createOngoing } from "./ongoing.ts";
 import { registerCoreTools } from "./tools.ts";
 import { countdownAsk, countdownMinutes } from "./ask-countdown.ts";
-import { createEdits, type Edits } from "./edits.ts";
+import { createEdits, leftIn, type Edits } from "./edits.ts";
 import { createSeen } from "./seen.ts";
 import { createTasksOpened } from "./tasks-opened.ts";
 import { withSharedWaits } from "./shared-wait.ts";
@@ -4710,17 +4710,12 @@ export function startCore(opts: CoreOptions = {}): Core {
   const previews = createPreviews({ hostname, route: (id) => runner?.pageRoute?.(id), loopback: loopbackOf });
   /** Merged, put down or replaced: nothing to come back to in its change. */
   const changeClosed = (id: string) => ((c) => !c || ["dropped", "superseded"].includes(c.attention) || c.integrated?.act === "merge" || (!!c.prs?.length && c.prs.every((p) => p.state === "merged")))(tasks.get(id));
+  /** A task put down can be put back, and its copy with what they wrote is still there: only without the copy is that over. */
+  const copyGone = (id: string) => ((p) => !p || p.kind !== "repo" || !p.worktree || (p.device && p.device !== "local" ? log.read({ kinds: ["copy_tidied"], text: id, limit: 50 }).some((e) => (e.body as Bodies["copy_tidied"]).taskId === id) : !existsSync(p.worktree)))(tasks.get(id)?.place);
   // What they edited holds a merge of its pull request as long as that is open, whatever became of the task.
-  const edits = (editsRef = createEdits({ dataDir, clock, closed: (id) => changeClosed(id) && !tasks.get(id)?.prs?.some((p) => p.state === "open") }));
+  const edits = (editsRef = createEdits({ dataDir, clock, closed: (id) => changeClosed(id) && !tasks.get(id)?.prs?.some((p) => p.state === "open") && copyGone(id), named: (id) => [...new Set((log.read({ stream: `task:${id}`, kinds: ["task_event"], has: ["effect"], limit: 50_000 }) as LogEvent<"task_event">[]).map((e) => e.body.raw as { effect?: unknown; path?: unknown } | undefined).flatMap((x) => (x?.effect === "user_edit" && typeof x.path === "string" ? [x.path] : [])))] }));
   /** D1285: what they edited themselves, in any copy of it, that a merge of the pull request would leave behind. */
-  editsOut = async (pr, its, head, since) => {
-    const out: LeftOut[] = [];
-    for (const taskId of copiesOf(pr, its)) {
-      const l = await edits.leftOut(taskId, async (q) => (await runner!.workbench!(taskId, q, {})) as Extract<WbAnswer, { op: "edits_in" }>, head ?? "", since);
-      out.push(...l.out.map((f) => ({ taskId, ...f })), ...l.unsure.map((f) => ({ taskId, ...f, unsure: true as const })));
-    }
-    return out;
-  };
+  editsOut = (pr, its, head, since) => leftIn(edits, copiesOf(pr, its), (id, q) => runner!.workbench!(id, q, {}), head ?? "", since);
   const workbench = createWbFrames({ log, merging: (id) => !!prMergesRef?.busy(id) || !!finishRef?.busy(id), looked: (taskId) => changes.get(taskId)?.stuck && void changes.refresh(taskId), runner: () => runner, seen: createSeen({ dataDir, clock, closed: changeClosed }), edits, standing: (id) => {
     const c = tasks.get(id);
     if (!c) return undefined;

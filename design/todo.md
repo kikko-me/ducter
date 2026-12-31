@@ -6023,6 +6023,11 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 
 - [ ] **A program that stops halfway through writing a file.** The edit looks twice, 30 ms apart, and refuses a file that is still
   changing; one whose writer stalls longer than that, half written, looks finished and is written into. *Trigger:* one seen.
+- [ ] **The whole-file editor (Files, web) has none of this care but the merge's.** What is typed while its save is on the way is shown
+  as saved and isn't written; a save whose answer was lost, sent again, says the task changed the file; Keep mine writes over all the
+  task wrote since. *Do:* the edit in place's own writing (`edit-in-place.ts`) for a whole file. *Trigger:* the next change there.
+- [ ] **Put aside, then a commit with that file from elsewhere, among lines like theirs**: only the lines could say it, and they can't.
+  *Trigger:* one seen.
 
 ## The land (D1288)
 

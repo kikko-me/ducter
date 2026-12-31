@@ -14,6 +14,8 @@ let dir: string, root: string, now: number, closed: boolean, away: boolean, olde
 let frames: ReturnType<typeof createWbFrames>, edits: ReturnType<typeof createEdits>;
 /** The answer is lost on its way back, once. */
 let lost: boolean;
+/** The files the Log says they edited. */
+let named: string[];
 const file = (t?: string, p = "a.ts") => (t === undefined ? readFileSync(join(root, p), "utf8") : (writeFileSync(join(root, p), t), t));
 const git = (...a: string[]) => Bun.spawnSync(["git", "-C", root, "-c", "user.email=t@t", "-c", "user.name=t", ...a]);
 const start = () => {
@@ -27,7 +29,7 @@ const start = () => {
       return older && a.op === "changes" ? { ...a, editable: undefined } : a;
     },
   };
-  frames = createWbFrames({ log: { read: () => [] } as never, runner: () => runner as never, exclude: () => [], edits: (edits = createEdits({ dataDir: join(dir, "data"), clock: { now: () => now }, closed: () => closed })), standing: () => ({ pr, repo: true, saidAt: () => saidAt }) });
+  frames = createWbFrames({ log: { read: () => [] } as never, runner: () => runner as never, exclude: () => [], edits: (edits = createEdits({ dataDir: join(dir, "data"), clock: { now: () => now }, closed: () => closed, named: () => named })), standing: () => ({ pr, repo: true, saidAt: () => saidAt }) });
 };
 const TEN = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n";
 beforeEach(() => {
@@ -35,6 +37,7 @@ beforeEach(() => {
   root = join(dir, "app");
   now = Date.parse("2027-01-01T20:58:00Z");
   closed = away = older = pr = lost = false;
+  named = [];
   saidAt = undefined;
   Bun.spawnSync(["git", "init", "-q", "-b", "main", root]);
   file(TEN), file("words\n", "notes.md");
@@ -154,6 +157,87 @@ test("a file they touched is known for as long as it takes: taken out, taken bac
   for (const [i, p] of many.entries()) await edit(`m${i}`, 1, 1, "y", {}, p);
   start();
   expect((await left()).sort()).toEqual(many);
+});
+
+const kinds = async () => {
+  const q = async (x: WbRequest) => (await wbOp({ taskId: "t1", cwd: root, place: { kind: "repo", repoPath: root, worktree: root, branch: "ducter/t", baseBranch: "main" } as Place, dataDir: join(dir, "data") }, x)) as never;
+  const l = await edits.leftOut("t1", q, undefined, 0, q);
+  return Object.fromEntries(Object.entries(l).filter(([, v]) => v.length).map(([k, v]) => [k, v.map((f) => f.path).sort()]));
+};
+
+test("the task put theirs aside, or wrote over it in a commit: the merge hears what the page says", async () => {
+  sent();
+  pr = true;
+  await edit("e1", 5, 5, "five");
+  git("stash");
+  expect(await kinds()).toEqual({ over: ["a.ts"] });
+  expect(await changes()).toMatchObject({ edits: [{ id: "e1", text: "five", now: "5" }] });
+  expect((await changes()).out).toBeUndefined();
+  git("stash", "pop");
+  expect(await kinds()).toEqual({ out: ["a.ts"] });
+  sent();
+  expect(await kinds()).toEqual({});
+  file(file().replace("five", "V"));
+  sent();
+  expect(await kinds()).toEqual({ over: ["a.ts"] });
+  // Its version is fine with them.
+  await ask({ op: "edit_done", id: "e1" });
+  expect(await kinds()).toEqual({});
+  // Among lines like it, where no line shows it.
+  file("a {\n}\n}\n}\nend\n");
+  sent();
+  await edit("e2", 3, 3, null);
+  git("checkout", "--", "a.ts");
+  expect(await kinds()).toEqual({ over: ["a.ts"] });
+});
+
+test("what was noted can't be read: never taken for nothing, also after the next edit", async () => {
+  sent();
+  await edit("e1", 5, 5, "five");
+  await edit("e2", 1, 1, "more words", {}, "notes.md");
+  sent();
+  expect(await kinds()).toEqual({});
+  const at = join(dir, "data", EDITS_DIR, "t1", "edits.json");
+  for (const bad of ['{"edi', "null", "{}", ""]) {
+    writeFileSync(at, bad);
+    expect([await kinds(), edits.touched("t1") > 0]).toEqual([{ unsure: [""] }, true]);
+  }
+  named = ["a.ts", "notes.md"];
+  expect(await kinds()).toEqual({ unsure: ["a.ts", "notes.md"] });
+  file("changed\n", "notes.md");
+  expect(await kinds()).toEqual({ out: ["notes.md"], unsure: ["a.ts"] });
+  await edit("e3", 7, 7, "seven", {}, "a.ts");
+  start();
+  sent();
+  expect(await kinds()).toEqual({ unsure: ["notes.md"] });
+});
+
+test("a file they changed whole, and one they put back: touched all the same", async () => {
+  sent();
+  const version = async () => (await ask({ op: "read", path: "a.ts" })).version;
+  await ask({ op: "write", path: "a.ts", text: TEN.replace("5\n", "five\n"), base: await version() });
+  expect(await kinds()).toEqual({ out: ["a.ts"] });
+  git("stash");
+  expect(await kinds()).toEqual({ over: ["a.ts"] });
+  git("stash", "pop"), sent();
+  expect(await kinds()).toEqual({});
+  await ask({ op: "revert", path: "a.ts" });
+  expect(file()).toBe(TEN);
+  expect(await kinds()).toEqual({ out: ["a.ts"] });
+  sent();
+  expect(await kinds()).toEqual({});
+  // Refused, nothing was written: nothing is held.
+  start();
+  file("moved on\n", "notes.md");
+  sent();
+  await expect(ask({ op: "write", path: "notes.md", text: "mine\n", base: "old" })).rejects.toThrow("conflict");
+  expect(Object.keys(JSON.parse(readFileSync(join(dir, "data", EDITS_DIR, "t1", "edits.json"), "utf8")).files)).toEqual(["a.ts"]);
+  // Put back what they never committed: there is nothing of it to leave out.
+  await edit("e1", 1, 1, "one");
+  git("checkout", "-q", "main", "--", "a.ts"), sent();
+  await edit("e2", 1, 1, "one");
+  await ask({ op: "revert", path: "a.ts" });
+  expect(await kinds()).toEqual({});
 });
 
 test("written there, and the answer never came: held as theirs at once, and known in full when it is asked again", async () => {

@@ -23,15 +23,22 @@ interface Kept extends Omit<WbEdit, "now" | "out"> {
   /** What it stands in for: back when it is taken back. */
   under?: Kept[];
 }
-/** A file they touched: when last, and the commit the copy stood on. */
+/** A file they touched: when last, the commit the copy stood on, and the file as they left it. */
 interface Touched {
   at: number;
   head?: string;
+  version?: string;
+  /** Whether it was written was never heard. */
+  lost?: true;
+  /** What was noted of it can't be read, or never came: that it is in can't be told. */
+  unknown?: true;
 }
 interface Of {
   edits: Kept[];
   files: Map<string, Touched>;
 }
+/** Any other way they change a file of the copy: the whole-file editor, and putting a file back. */
+export interface Touch { path: string; version?: string; head?: string }
 /** Nothing was written, for certain. */
 const NOT = new Set(["outside", "missing", "too_big", "binary", "not_text", "conflict", "merging", "busy"]);
 const unwritten = (e: unknown) => ((x) => NOT.has(x.code ?? "") || x.sent === false)(e as { code?: string; sent?: boolean });
@@ -44,11 +51,15 @@ export interface LeftFile {
 export interface Edits {
   /** An edit, or one taken back: noted, sent, and kept once its computer has said it is written. */
   write(taskId: string, req: EditReq, send: () => Promise<Edited>, look: Look): Promise<Edited>;
-  /** Their lines as they stand now. */
-  standing(taskId: string, look: Look): Promise<WbEdit[]>;
+  /** The same for a file they changed whole. */
+  whole<T extends Touch>(taskId: string, path: string, send: () => Promise<T>, look: Look): Promise<T>;
+  /** Their lines as they stand now; over: files where they are gone, whatever the lines look like. */
+  standing(taskId: string, look: Look, over?: readonly string[]): Promise<WbEdit[]>;
   /** The files they touched after `since` that aren't in the pull request (at `head`; none: as this copy last heard of
-   *  it) as they are in the copy. unsure: that can't be told of these. */
-  leftOut(taskId: string, ask: AskIn, head: string | undefined, since: number): Promise<{ out: LeftFile[]; unsure: LeftFile[] }>;
+   *  it) as they are in the copy. unsure: that can't be told of these.
+   *  over: the task changed it since, so it is in neither; by its lines, too, where `look` is given. A path of "":
+   *  what was noted of this task can't be read at all. */
+  leftOut(taskId: string, ask: AskIn, head: string | undefined, since: number, look?: Look): Promise<{ out: LeftFile[]; unsure: LeftFile[]; over: LeftFile[] }>;
   /** Every task whose files they touched. */
   tasks(): string[];
   /** When they last touched a file there; 0: never. */
@@ -60,7 +71,17 @@ export interface Edits {
 export type AskIn = (req: Extract<WbRequest, { op: "edits_in" }>) => Promise<Extract<WbAnswer, { op: "edits_in" }>>;
 export type Look = (req: Extract<WbRequest, { op: "edit_look" }>) => Promise<Edited>;
 
-export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; closed: (taskId: string) => boolean }): Edits {
+/** What a merge would leave behind of theirs, in every one of these copies. */
+export async function leftIn(edits: Edits, copies: readonly string[], run: (taskId: string, req: WbRequest) => Promise<WbAnswer>, head: string, since: number): Promise<(LeftFile & { taskId: string; unsure?: true; over?: true })[]> {
+  const out: (LeftFile & { taskId: string; unsure?: true; over?: true })[] = [];
+  for (const taskId of copies) {
+    const l = await edits.leftOut(taskId, async (q) => (await run(taskId, q)) as Extract<WbAnswer, { op: "edits_in" }>, head, since, async (q) => (await run(taskId, q)) as Edited);
+    out.push(...l.out.map((f) => ({ taskId, ...f })), ...l.over.map((f) => ({ taskId, ...f, over: true as const })), ...l.unsure.map((f) => ({ taskId, ...f, unsure: true as const })));
+  }
+  return out;
+}
+
+export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; /** Nothing is left to merge of it, and its copy is gone. */ closed: (taskId: string) => boolean; /** The files they touched there as the Log has them, for when the notes here can't be read. */ named?: (taskId: string) => string[] }): Edits {
   const root = join(o.dataDir, EDITS_DIR), clock = o.clock ?? realClock;
   const dirOf = (id: string) => (/^[\w-]{1,120}$/.test(id) ? join(root, id) : undefined);
   const busy = new Map<string, Promise<unknown>>();
@@ -77,9 +98,22 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
   const load = (id: string): Of => {
     const dir = dirOf(id);
     let k: { edits?: Kept[]; files?: Record<string, Touched> } = {};
+    if (!dir) return { edits: [], files: new Map() };
+    const p = join(dir, "edits.json");
     try {
-      k = JSON.parse(readFileSync(join(dir!, "edits.json"), "utf8")) ?? {};
-    } catch {}
+      k = JSON.parse(readFileSync(p, "utf8"));
+      if (!k || typeof k !== "object" || !k.files || typeof k.files !== "object") throw new Error("not what Ducter wrote");
+    } catch (e) {
+      if ((e as { code?: string }).code === "ENOENT") return { edits: [], files: new Map() };
+      // Something was noted and can't be read: never taken for nothing.
+      console.warn(`[edits] ${id}: ${(e as Error).message}`);
+      let at = clock.now();
+      try {
+        at = statSync(p).mtimeMs;
+      } catch {}
+      const names = o.named?.(id) ?? [];
+      return { edits: [], files: new Map((names.length ? names : [""]).map((x) => [x, { at, unknown: true as const }])) };
+    }
     return { edits: (Array.isArray(k.edits) ? k.edits : []).filter(okay), files: new Map(Object.entries(k.files ?? {}).filter(([, t]) => typeof t?.at === "number")) };
   };
   const safe = (v: string) => /^[\w-]{1,40}$/.test(v);
@@ -106,9 +140,33 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
     for (const n of readdirSync(dir)) if (n.endsWith(".gz") && !held.has(n)) rmSync(join(dir, n), { force: true });
   };
   /** Later than any before it, so that two in one moment are two. */
-  const touch = (k: Of, path: string, head?: string) => {
-    const was = k.files.get(path), at = Math.max(clock.now(), ...[...k.files.values()].map((t) => t.at + 1)), h = head ?? was?.head;
-    k.files.set(path, { at, ...(h ? { head: h } : {}) });
+  const touch = (k: Of, path: string, as: Omit<Touched, "at">) => {
+    const at = Math.max(clock.now(), ...[...k.files.values()].map((t) => t.at + 1)), h = as.head ?? k.files.get(path)?.head;
+    k.files.set(path, { ...as, at, ...(h ? { head: h } : {}) });
+  };
+  /** Noted before it is sent; taken back only when nothing was written for certain. */
+  const around = async <T>(id: string, raw: string, as: Omit<Touched, "at">, send: () => Promise<T>, after: (path: string, a: T) => Promise<boolean>): Promise<T> => {
+    const path = cleanRel(raw);
+    if (!dirOf(id) || !path) return send();
+    const k = load(id), was = k.files.get(path);
+    touch(k, path, as);
+    keep(id, k);
+    const back = () => {
+      const k = load(id);
+      if (was) k.files.set(path, was);
+      else k.files.delete(path);
+      keep(id, k);
+    };
+    let a: T;
+    try {
+      a = await send();
+    } catch (e) {
+      // Whether it was written can't be told: it stays noted, and is asked about by file.
+      if (unwritten(e)) back();
+      throw e;
+    }
+    if (!(await after(path, a))) back();
+    return a;
   };
   const sweep = () => {
     const now = clock.now();
@@ -131,7 +189,7 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
   /** It is written: which lines are theirs now. */
   const wrote = async (id: string, req: EditReq, a: Edited, look: Look) => {
     const k = load(id);
-    touch(k, a.path, a.head);
+    touch(k, a.path, { version: a.version, ...(a.head ? { head: a.head } : {}) });
     // Down before the rest is worked out: whatever happens to that, the file is known.
     keep(id, k);
     if (!safe(a.version)) return;
@@ -151,7 +209,7 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
       const covered = (from: number, to: number) => from <= a.to && to >= a.from;
       const { under: _, ...one } = e;
       if (e.base === a.version) {
-        if (covered(e.from, e.to)) under.push(one);
+        if (!req.undo && covered(e.from, e.to)) under.push(one);
         else out.push(e);
         continue;
       }
@@ -159,7 +217,8 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
       if (was === undefined) continue;
       try {
         const now = await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text });
-        if (covered(now.from, now.to)) under.push(one);
+        // Taking one back covers nothing: another that stood there is still theirs.
+        if (!req.undo && covered(now.from, now.to)) under.push(one);
         // Written over by the task: said when the page is next read, from where it was.
         else out.push(now.now !== undefined ? e : { ...e, from: now.from, to: now.to, base: a.version });
       } catch {
@@ -178,56 +237,77 @@ export function createEdits(o: { dataDir: string; clock?: Pick<Clock, "now">; cl
   return {
     // Whole in its turn: a merge that asks what is left out hears of it only once this one is over.
     write: (id, req, send, look) =>
-      inTurn(id, async () => {
-        const path = cleanRel(req.path);
-        if (!dirOf(id) || !path) return send();
-        const k = load(id), was = k.files.get(path);
-        touch(k, path);
-        keep(id, k);
-        const back = () => {
+      inTurn(id, () =>
+        around(id, req.path, { lost: true }, send, async (_, a) => {
+          if (a.saved) await wrote(id, req, a, look).catch((e) => console.warn(`[edits] ${(e as Error).message}`));
+          return !!a.saved;
+        }),
+      ),
+    whole: (id, path, send, look) =>
+      inTurn(id, () =>
+        around(id, path, { unknown: true }, send, async (_, a) => {
           const k = load(id);
-          if (was) k.files.set(path, was);
-          else k.files.delete(path);
+          touch(k, a.path, { ...(a.version === undefined ? {} : { version: a.version }), ...(a.head ? { head: a.head } : {}) });
           keep(id, k);
-        };
-        let a: Edited;
-        try {
-          a = await send();
-        } catch (e) {
-          // Whether it was written can't be told: it stays noted, and is asked about by file.
-          if (unwritten(e)) back();
-          throw e;
-        }
-        if (a.saved) await wrote(id, req, a, look).catch((e) => console.warn(`[edits] ${(e as Error).message}`));
-        else back();
-        return a;
-      }),
-    standing: (id, look) =>
+          // A line of theirs that is gone by this went by their own hand: nobody wrote over it.
+          const left: Kept[] = [];
+          for (const e of k.edits) {
+            const was = e.path === a.path ? text(id, e.base) : undefined;
+            const gone = was !== undefined && (await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text }).then((x) => x.now !== undefined, (err) => (err as { code?: string }).code === "missing"));
+            if (!gone) left.push(e);
+          }
+          if (left.length < k.edits.length) keep(id, { ...k, edits: left });
+          return true;
+        }),
+      ),
+    standing: (id, look, over = []) =>
       inTurn(id, async () => {
-        const out: WbEdit[] = [];
+        const out: WbEdit[] = [], there = new Map<WbEdit, string | null>();
         for (const { base, under: _, ...e } of load(id).edits) {
           const was = text(id, base);
           if (was === undefined) continue;
           try {
             const a = await look({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text });
-            out.push({ ...e, from: a.from, to: a.to, ...(a.now !== undefined ? { now: a.now } : {}) });
+            const one: WbEdit = { ...e, from: a.from, to: a.to, ...(a.now !== undefined ? { now: a.now } : {}) };
+            out.push(one);
+            there.set(one, a.to < a.from ? null : a.text.split("\n").slice(a.from - 1, a.to).join("\n").replace(/\r$/gm, ""));
           } catch (err) {
             // The task took the file away. Anything else, its computer away or older: nothing is said.
             if ((err as { code?: string }).code === "missing") out.push({ ...e, now: null });
           }
         }
+        // Put aside among lines like it: which of them is gone can't be seen, so the last one says it.
+        for (const path of over) {
+          const its = out.filter((e) => e.path === path), last = its.at(-1);
+          if (last && its.every((e) => e.now === undefined) && there.has(last) && there.get(last) !== last.text) last.now = there.get(last)!;
+        }
         return out;
       }),
-    leftOut: (id, ask, head, since) =>
+    leftOut: (id, ask, head, since, look) =>
       inTurn(id, async () => {
         const all = [...load(id).files].filter(([, t]) => t.at > since);
-        if (!all.length) return { out: [], unsure: [] };
+        if (!all.length) return { out: [], unsure: [], over: [] };
         const of = (names: string[]) => all.filter(([p]) => names.includes(p)).map(([path, t]) => ({ path, at: t.at }));
         try {
-          const a = await ask({ op: "edits_in", files: all.map(([path, t]) => ({ path, ...(t.head ? { head: t.head } : {}) })), ...(head !== undefined ? { head } : {}) });
-          return a.gone ? { out: [], unsure: [] } : { out: of(a.out), unsure: of(a.unsure) };
+          const a = await ask({ op: "edits_in", files: all.map(([path, { at: _, unknown: __, ...t }]) => ({ path, ...t })), ...(head !== undefined ? { head } : {}) });
+          if (a.gone) return { out: [], unsure: [], over: [] };
+          const out = new Set(a.out), over = new Set(a.aside), unsure = new Set(a.unsure);
+          for (const [p, t] of all) if (t.unknown && !out.has(p) && !over.has(p)) unsure.add(p);
+          // In by its file; the lines they wrote may have been written over in a commit of the task's since.
+          for (const e of look ? load(id).edits : []) {
+            if (!all.some(([p]) => p === e.path) || [out, over, unsure].some((l) => l.has(e.path))) continue;
+            const was = text(id, e.base);
+            try {
+              if (was === undefined) unsure.add(e.path);
+              else if ((await look!({ op: "edit_look", path: e.path, was, from: e.from, to: e.to, text: e.text })).now !== undefined) over.add(e.path);
+            } catch (err) {
+              // Under another name now, which git followed.
+              if ((err as { code?: string }).code !== "missing") unsure.add(e.path);
+            }
+          }
+          return { out: of([...out]), unsure: of([...unsure]), over: of([...over]) };
         } catch {
-          return { out: [], unsure: of(all.map(([p]) => p)) };
+          return { out: [], unsure: of(all.map(([p]) => p)), over: [] };
         }
       }),
     tasks: () => {

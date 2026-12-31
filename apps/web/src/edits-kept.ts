@@ -53,6 +53,13 @@ export function typedOn(e: LineEdit, sent: string | null, a: { text: string; fro
   delete e.moved;
   return true;
 }
+/** Both wrote on it. Choosing theirs over what stands there now is a new edit, not the same save again: it goes under a
+ *  word of its own, and that choice sent again stays the same one. */
+export function clashed(e: LineEdit, a: { text: string; from: number; to: number; now?: string | null; yours?: string | null }, id: string) {
+  e.box ??= e.id;
+  e.id = id;
+  e.clash = { text: a.text, from: a.from, to: a.to, now: a.now ?? null, yours: a.yours ?? null };
+}
 export const linesIn = (file: string, from: number, to: number): string | null => (to < from ? null : bare(file.split("\n").slice(from - 1, to).join("\n")));
 
 /** The picked rows as lines of the file as it is: what was removed isn't in it. None: nothing there to edit. */

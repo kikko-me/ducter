@@ -95,9 +95,9 @@ export type WbRequest =
   | { op: "edit"; path: string; was: string; from: number; to: number; text: string | null; id?: string; undo?: true }
   // The same, only looked at.
   | { op: "edit_look"; path: string; was: string; from: number; to: number; text: string | null }
-  // Files the person edited (head: where the copy stood then): which of them aren't in the pull request as they are in
-  // this copy. head: the commit GitHub has. Without it, for the page: its branch as this copy last heard of it.
-  | { op: "edits_in"; files: { path: string; head?: string }[]; head?: string }
+  // Files the person edited (head: where the copy stood then; version: as they left it, "" for taken away; lost: whether
+  // it was written was never heard): which of them aren't in the pull request as they are in this copy. head: the commit GitHub has. Without it, for the page: its branch as this copy last heard of it.
+  | { op: "edits_in"; files: { path: string; head?: string; version?: string; lost?: true }[]; head?: string }
   // The task wrote over it, and that is fine with them.
   | { op: "edit_done"; id: string }
   // Puts one file back as its base has it (repo: the merge base; a folder: D142's per-file undo).
@@ -141,17 +141,18 @@ export type WbAnswer =
       /** Over the cap: shown only as its size. */
       tooBig?: boolean;
     }
-  | { op: "write"; path: string; version: string }
+  | { op: "write"; path: string; version: string; /** The commit the copy stands on. */ head?: string }
   // saved: it is in the file. Else, of an edit, `now` is what the task wrote on the same lines (from..to), and nothing was
   // written; `yours` is theirs for just those lines. text: the whole file as it is.
   | { op: "edit"; path: string; version: string; text: string; from: number; to: number; saved?: true; now?: string | null; yours?: string | null; /** The commit the copy stands on. */ head?: string }
-  // unsure: that couldn't be told. Every other file is in. gone: so is the whole copy.
-  | { op: "edits_in"; out: string[]; unsure: string[]; gone?: true }
+  // unsure: that couldn't be told. aside: it isn't in the copy any more either, though nothing with that file was
+  // committed since: put aside, or changed back. Every other file is in. gone: so is the whole copy.
+  | { op: "edits_in"; out: string[]; unsure: string[]; aside?: string[]; gone?: true }
   | { op: "edit_done"; id: string }
   | { op: "changes"; /** Its computer can take an edit in place. */ editable?: true; /** What they wrote in it themselves. */ edits?: WbEdit[]; /** Files they edited that aren't in the open pull request as they are here. */ out?: string[]; /** They edited code after the task last said how it stands. */ unchecked?: true; kind: "repo" | "folder" | "none"; base?: string; /** D1285: in the order to read them; an older computer sends them by path, without `alike`. */ files: WbChange[]; more: number; alike?: import("./read-order.ts").WbAlike[]; /** Only when they looked before. */ look?: WbLook }
   | { op: "diff"; path: string; patch: string; binary?: boolean; truncated?: boolean; /** The version it leads to. */ version?: string; /** It is against what they saw (`since`), not the base. */ since?: true }
   | { op: "seen"; kept: string[] }
-  | { op: "revert"; path: string; message: string }
+  | { op: "revert"; path: string; message: string; /** The file as it left it; "" when it took it away. */ version?: string; head?: string }
   | { op: "ports"; ports: WbPort[] }
   | { op: "preview"; port: number; /** Where the page is, from the client's own address: a port of its own. */ previewPort: number; token: string }
   // D706 (#294, Phase 2): the preview's Point mode as it stands now.

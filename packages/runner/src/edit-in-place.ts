@@ -157,6 +157,8 @@ interface Note {
   /** The file before and after, whole. */
   before: Buffer;
   after: Buffer;
+  /** The commit the copy stood on. */
+  head?: string;
   /** The write came to its end. */
   done: boolean;
 }
@@ -203,6 +205,18 @@ function notes(ctx: WbCtx) {
         console.warn(`[workbench] ${(e as Error).message}`);
       }
     },
+    /** The last one of a file, whatever its id. */
+    last(path: string): Note | undefined {
+      let all: { f: string; at: number }[] = [];
+      try {
+        all = readdirSync(dir).filter((f) => f.endsWith(".gz")).map((f) => ({ f, at: statSync(join(dir, f)).mtimeMs }));
+      } catch {}
+      for (const { f } of all.sort((a, b) => b.at - a.at)) {
+        const id = f.slice(0, -3), x = this.read(id.replace(/\.undo$/, ""), id.endsWith(".undo"), path);
+        if (x) return x;
+      }
+      return undefined;
+    },
     /** Nothing was written after all: as it was noted before. */
     back(id: string, undo: boolean, had: Note | undefined) {
       if (!had) return rmSync(`${at(id, undo)}.gz`, { force: true });
@@ -235,6 +249,19 @@ function checked(req: EditReq | LookReq): { was: string[]; typed: string[] } {
   return { was, typed: req.text === null ? [] : linesOf(bare(req.text)) };
 }
 
+/** How many lines two texts differ by. */
+async function apart(a: string, b: string): Promise<number> {
+  if (a === b) return 0;
+  const dir = mkdtempSync(join(tmpdir(), "ducter-edit-"));
+  try {
+    writeFileSync(join(dir, "a"), a, { mode: 0o600 }), writeFileSync(join(dir, "b"), b, { mode: 0o600 });
+    const out = await noIndex(join(dir, "a"), join(dir, "b"), ["-U0", "--no-ext-diff", "--text", "--diff-algorithm=histogram"]);
+    return [...out.matchAll(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)].reduce((n, m) => n + Number(m[1] ?? 1) + Number(m[2] ?? 1), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** Theirs held against the file as it is: where its lines stand, and when the task wrote on them, both versions. */
 async function held(was: string, now: string, from: number, to: number, typed: string[]) {
   const at = await placeLines(was, now, from, to), l = linesOf(was);
@@ -254,6 +281,12 @@ export async function editLook(ctx: WbCtx, req: LookReq): Promise<WbAnswer> {
   return !h.at.hit ? said : h.there === h.yours ? { ...said, saved: true } : { ...said, now: h.there, yours: h.yours };
 }
 
+/** The commit a file's folder stands on. */
+export async function headAt(abs: string): Promise<{ head?: string }> {
+  const h = await git(dirname(abs), ["rev-parse", "-q", "--verify", "HEAD"]);
+  return h.ok ? { head: h.out } : {};
+}
+
 /** One at a time for a file: two saves at one moment go one after the other. */
 const turns = new Map<string, Promise<unknown>>();
 export async function edit(ctx: WbCtx, req: EditReq): Promise<WbAnswer> {
@@ -264,8 +297,7 @@ export async function edit(ctx: WbCtx, req: EditReq): Promise<WbAnswer> {
   turns.set(abs, mine);
   try {
     const a = await mine;
-    const head = a.saved ? await git(dirname(abs), ["rev-parse", "-q", "--verify", "HEAD"]) : undefined;
-    return head?.ok ? { ...a, head: head.out } : a;
+    return a.saved ? { ...a, ...(await headAt(abs)) } : a;
   } finally {
     if (turns.get(abs) === mine) turns.delete(abs);
   }
@@ -273,13 +305,16 @@ export async function edit(ctx: WbCtx, req: EditReq): Promise<WbAnswer> {
 
 async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promise<Edited> {
   const { typed } = checked(req), id = typeof req.id === "string" && req.id ? req.id : undefined, undo = req.undo === true;
-  const book = notes(ctx), had = id ? book.read(id, undo, rel) : undefined, asked = sum(JSON.stringify(req.text));
+  const book = notes(ctx), noted = id ? book.read(id, undo, rel) : undefined, asked = sum(JSON.stringify(req.text));
+  const at = id ? await headAt(abs) : {};
   // An agent that writes the file again and again leaves a moment between two of them.
   for (const until = Date.now() + BUSY_MS; ; await Bun.sleep(5)) {
     if (Date.now() > until) throw new WbFail("busy");
-    const known = (h: string) => h === had?.to || !!had?.from.includes(h);
+    const known = (h: string) => h === noted?.to || !!noted?.from.includes(h);
     if (!known(sum(readFileSync(abs))) && (await moving(abs, req.was))) continue;
     const f = whole(abs), is = sum(f.bytes);
+    // Asked about the file as it is now: that is no retry, whatever an old note under this id says.
+    const had = f.text === req.was ? undefined : noted;
     const said = (bytes: Buffer, from: number, to: number) => ({ op: "edit" as const, path: rel, version: versionOf(bytes), text: plain(bytes), from, to, saved: true as const });
     const no = (h: Awaited<ReturnType<typeof held>>) => ({ op: "edit" as const, path: rel, version: versionOf(f.bytes), text: f.text, ...h.lines, now: h.there, yours: h.yours });
     let next: { bytes: Buffer; was: [number, number]; now: [number, number]; base?: Note } | undefined;
@@ -288,10 +323,18 @@ async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promis
       if (is === had.to) return said(f.bytes, ...had.lines.now);
       if (had.from.includes(is)) next = { bytes: had.after, was: had.lines.was, now: had.lines.now, base: had };
       else {
+        const [was, now] = [plain(had.before), plain(had.after)];
+        // Whether it was written before something broke off isn't known, but the file is nearer to written than to not,
+        // and nothing changed on those lines.
+        if (!had.done && (await apart(now, f.text)) < (await apart(was, f.text))) {
+          const h = await held(now, f.text, ...had.lines.now, typed);
+          if (!h.at.hit) return said(f.bytes, h.lines.from, h.lines.to);
+        }
         // Lines that were taken out are looked for where they were: they may be back.
         const kept = had.done && !!typed.length;
-        const h = kept ? await held(plain(had.after), f.text, ...had.lines.now, typed) : await held(plain(had.before), f.text, ...had.lines.was, typed);
-        if (had.done && ((kept && !h.at.hit) || (h.at.hit && h.there === h.yours))) return said(f.bytes, h.lines.from, h.lines.to);
+        const h = kept ? await held(now, f.text, ...had.lines.now, typed) : await held(was, f.text, ...had.lines.was, typed);
+        // Or they say what was wanted by now, whoever wrote it.
+        if ((kept && !h.at.hit) || (h.at.hit && h.there === h.yours)) return said(f.bytes, h.lines.from, h.lines.to);
         return no(h);
       }
     } else if (had && is === had.to) {
@@ -311,12 +354,12 @@ async function write(ctx: WbCtx, req: EditReq, abs: string, rel: string): Promis
     if (next.bytes.length > WB_WRITE_CAP) throw new WbFail("too_big");
     const to = sum(next.bytes);
     // Written over words of their own under the same id: undone, it is the file from before both.
-    if (id) book.write(id, undo, { path: rel, asked, from: [...new Set([...(next.base?.from ?? []), is])], to, lines: { was: next.was, now: next.now }, before: next.base?.before ?? f.bytes, after: next.bytes });
+    if (id) book.write(id, undo, { path: rel, asked, from: [...new Set([...(next.base?.from ?? []), is])], to, lines: { was: next.was, now: next.now }, before: next.base?.before ?? f.bytes, after: next.bytes, ...at });
     let ok = false;
     try {
       ok = replace(abs, f.bytes, next.bytes);
     } finally {
-      if (!ok && id) book.back(id, undo, had);
+      if (!ok && id) book.back(id, undo, noted);
     }
     // The task wrote while this was made: made again, from what is there.
     if (!ok) continue;
@@ -345,17 +388,23 @@ export async function editsIn(ctx: WbCtx, req: Extract<WbRequest, { op: "edits_i
     if ((e as WbFail).code === "missing") return { op: "edits_in", out: [], unsure: [], gone: true };
     throw e;
   }
-  const out: string[] = [], unsure: string[] = [];
+  const out: string[] = [], unsure: string[] = [], aside: string[] = [];
   const repos = new Map<string, ReturnType<typeof repoAt>>();
   const repoOf = (dir: string) => ((r) => (repos.set(dir, r), r))(repos.get(dir) ?? repoAt(ctx, dir, req.head));
   for (const f of Array.isArray(req.files) ? req.files : []) {
     const path = cleanRel(f?.path);
     if (!path) continue;
-    const is = await inPr(repoOf, root, path, typeof f.head === "string" && SHA.test(f.head) ? f.head : undefined).catch(() => undefined);
-    if (is === undefined) unsure.push(f.path);
-    else if (!is) out.push(f.path);
+    let head = typeof f.head === "string" && SHA.test(f.head) ? f.head : undefined, left: Left | undefined;
+    if (f.lost) {
+      // The home never heard whether that was written; this computer noted it before it wrote.
+      const it = notes(ctx).last(path);
+      if (it) (head = it.head), (left = (now) => !!now && sum(now) === it.to);
+    } else if (typeof f.version === "string") left = (now) => (now ? versionOf(now) : "") === f.version;
+    const is = await inPr(repoOf, root, path, head, left).catch(() => undefined);
+    if (is === undefined || (is === "in" && !left && f.lost)) unsure.push(f.path);
+    else if (is !== "in") (is === "out" ? out : aside).push(f.path);
   }
-  return { op: "edits_in", out, unsure };
+  return { op: "edits_in", out, unsure, ...(aside.length ? { aside } : {}) };
 }
 
 /** The repository a folder is in, the commit it stands on, and the pull request's (undefined: not known here). */
@@ -381,7 +430,10 @@ async function repoAt(ctx: WbCtx, dir: string, asked?: string): Promise<{ top: s
   return { top: at, head: head.out, prs: pr ? [pr] : [] };
 }
 
-async function inPr(repoOf: (dir: string) => ReturnType<typeof repoAt>, root: string, path: string, since: string | undefined): Promise<boolean | undefined> {
+/** Whether the file is as they left it; undefined: it isn't there. */
+type Left = (now: Buffer | undefined) => boolean;
+
+async function inPr(repoOf: (dir: string) => ReturnType<typeof repoAt>, root: string, path: string, since: string | undefined, left: Left | undefined): Promise<"in" | "out" | "aside" | undefined> {
   // A link's file is the one it leads to.
   const abs = ((r) => (r && within(root, r) ? r : undefined))(real(join(root, path))) ?? resolve(root, path);
   let dir = dirname(abs);
@@ -394,17 +446,26 @@ async function inPr(repoOf: (dir: string) => ReturnType<typeof repoAt>, root: st
   const sent = (await git(top, ["merge-base", "--is-ancestor", head, pr])).ok;
   for (let hop = 0; hop < HOPS; hop++) {
     const now = join(top, rel);
-    if (isFile(now)) return (sent && (await same(top, now, rel, head))) || (await same(top, now, rel, pr));
+    if (isFile(now)) {
+      if (!(sent && (await same(top, now, rel, head))) && !(await same(top, now, rel, pr))) return "out";
+      // The copy and the pull request agree. On theirs only when it is as they left it, or a commit
+      // that came into this copy since has the file: else theirs was put aside. What others pushed never had it.
+      if (hop || !since || !left || left(readFileSync(now))) return "in";
+      const by = await git(top, ["--literal-pathspecs", "log", "-1", "--format=%H", `${since}..${head}`, "--", rel]);
+      return !by.ok ? undefined : by.out ? "in" : "aside";
+    }
+    // They took it away themselves: in when it isn't there either.
+    if (!hop && left?.(undefined)) return (await git(top, ["cat-file", "-e", `${pr}:${rel}`])).ok ? "out" : "in";
     // It isn't there any more: where a commit since says it went, or it isn't in. A commit not known to be since says nothing.
-    if (!since) return false;
+    if (!since) return "out";
     const by = await git(top, ["--literal-pathspecs", "log", "-1", "--format=%H", "--diff-filter=D", `${since}..${head}`, "--", rel]);
-    if (!by.ok || !by.out) return false;
+    if (!by.ok || !by.out) return "out";
     const to = (await git(top, ["show", "-M", "--name-status", "--diff-filter=R", "-z", "--format=", by.out])).out.split("\0");
     const i = to.findIndex((x, j) => /^R\d+$/.test(x.trim()) && to[j + 1] === rel);
-    if (i < 0) return false;
+    if (i < 0) return "out";
     rel = to[i + 2]!;
   }
-  return false;
+  return "out";
 }
 const isFile = (p: string) => {
   try {

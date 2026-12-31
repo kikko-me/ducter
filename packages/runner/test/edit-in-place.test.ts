@@ -64,6 +64,43 @@ test("the task changed the lines around it in one go: what is put back holds onl
   expect(file()).toBe(TEN.replace("5\n", "five\n"));
 });
 
+test("use mine after an answer that was lost: an old note never stands in the way of what they see now", async () => {
+  file(TEN);
+  const q = { id: "e1" };
+  await edit(TEN, 5, 5, "five", q);
+  await Bun.sleep(70);
+  file(file().replace("five", "AGENT"));
+  const no = await edit(TEN, 5, 5, "five", q);
+  expect(no).toMatchObject({ now: "AGENT", yours: "five" });
+  // Even from an app that sends it under the same id.
+  const yes = await edit(no.text, no.from, no.to, no.yours!, q);
+  expect(yes).toMatchObject({ saved: true, from: 5, to: 5 });
+  expect(file()).toBe(TEN.replace("5\n", "five\n"));
+  // The same choice sent again after its answer was lost: written once.
+  expect(await edit(no.text, no.from, no.to, no.yours!, q)).toMatchObject({ saved: true, from: 5, to: 5 });
+  expect(file()).toBe(TEN.replace("5\n", "five\n"));
+  // Taken back, it is what they saw as they chose.
+  await edit(yes.text, 5, 5, "AGENT", { ...q, undo: true });
+  expect(file()).toBe(TEN.replace("5\n", "AGENT\n"));
+});
+
+test("written, and it broke off before that was marked, and the task went on elsewhere: they aren't asked to choose between the same two", async () => {
+  const cut = (id: string) => rmSync(join(root, ".data/edits-written/t1", `${id}.done`));
+  for (const [id, from, to, text, want] of [["a", 5, 5, "five", "five\n"], ["b", 5, 5, "5\nmore", "5\nmore\n"], ["c", 5, 5, null, ""]] as const) {
+    file(TEN);
+    await edit(TEN, from, to, text, { id });
+    cut(id);
+    const now = file(file().replace("9\n", "nine\n"));
+    expect(await edit(TEN, from, to, text, { id })).toMatchObject({ saved: true, from: 5 });
+    expect(file()).toBe(now);
+    expect(now).toBe(TEN.replace("5\n", want).replace("9\n", "nine\n"));
+    // Noted, and never written: not called saved.
+    file(TEN.replace("9\n", "nine\n"));
+    rmSync(join(root, ".data/edits-written/t1", `${id}.done`), { force: true });
+    expect((await edit(TEN, from, to, text, { id })).saved).toBeUndefined();
+  }
+});
+
 test("a line taken out, and put back", async () => {
   file(TEN);
   const a = await edit(TEN, 5, 5, null);
@@ -267,6 +304,25 @@ describe("whether a file is in the pull request is asked of git", () => {
     const a = (await run({ op: "edits_in", files: [{ path: o.path ?? "a.ts", ...(o.since ? { head: o.since } : {}) }], ...(o.head !== undefined ? { head: o.head } : {}) })) as unknown as Extract<WbAnswer, { op: "edits_in" }>;
     return a.gone ? "gone" : a.out.length ? "out" : a.unsure.length ? "unsure" : "in";
   };
+
+  test("put aside by the task: agreeing without theirs isn't in, until a commit has the file again", async () => {
+    git("update-ref", PR, "HEAD");
+    const at = async (x: object) => ((a) => (a.out.length ? "out" : a.aside?.length ? "aside" : a.unsure.length ? "unsure" : "in"))((await run({ op: "edits_in", files: [{ path: "a.ts", ...x }] })) as unknown as Extract<WbAnswer, { op: "edits_in" }>);
+    const e = await edit(TEN, 5, 5, "five", { id: "e1" }), as = { head: e.head, version: e.version };
+    expect(await at(as)).toBe("out");
+    git("stash");
+    expect([await at(as), await at({ lost: true })]).toEqual(["aside", "aside"]); // its answer lost, too: this computer noted it
+    git("stash", "pop");
+    expect(await at({ lost: true })).toBe("out");
+    push();
+    expect([await at(as), await at({ lost: true })]).toEqual(["in", "in"]);
+    // Taken back by themselves before anything was committed: nothing of theirs is missing.
+    const b = await edit(file(), 1, 1, "one", { id: "e2" }), c = await edit(b.text, 1, 1, "1", { id: "e2", undo: true });
+    expect(await at({ head: c.head, version: c.version })).toBe("in");
+    // Never heard, and this computer noted nothing either.
+    rmSync(join(root, ".data"), { recursive: true, force: true });
+    expect(await at({ lost: true })).toBe("unsure");
+  });
 
   test("by its content or by its commit, never by its lines", async () => {
     expect(await ask()).toBe("unsure"); // never pushed

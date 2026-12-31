@@ -11,8 +11,8 @@ import type { GhRun } from "@ducter/protocol/src/git-login.ts";
 import type { WbAnswer, WbRequest } from "@ducter/protocol/src/workbench.ts";
 import { wbOp } from "../../runner/src/workbench.ts";
 import { FakeClock } from "../src/clock.ts";
-import { createEdits } from "../src/edits.ts";
-import { createPrMerges, type LeftOut } from "../src/pr-merges.ts";
+import { createEdits, leftIn } from "../src/edits.ts";
+import { createPrMerges } from "../src/pr-merges.ts";
 import { createWbFrames } from "../src/workbench.ts";
 
 const PR = "me/repo#7", FILES = ["a.ts", "b.ts"], WORDS = ["}", "", "  return x;", "}", "end"];
@@ -56,19 +56,12 @@ async function run(seed: number): Promise<{ merges: number; refused: number; ret
     const tasks = { get: (t: string) => ({ taskId: t, title: t, place: place(t), attention: "done", prs: [{ pr: PR, state: "open" }] }) };
     const merges = createPrMerges({
       log: { read: () => [], append: () => {} } as never, tasks: tasks as never, clock, gh: { run: gh, sleep: async () => {} }, onPr: () => ["t1", "t2"],
-      leftOut: async (_pr, _t, at, since) => {
-        const out: LeftOut[] = [];
-        for (const t of ["t1", "t2"]) {
-          const l = await edits.leftOut(t, async (q) => (await op(t, q)) as Extract<WbAnswer, { op: "edits_in" }>, at ?? "", since);
-          out.push(...l.out.map((f) => ({ taskId: t, ...f })), ...l.unsure.map((f) => ({ taskId: t, ...f, unsure: true as const })));
-        }
-        return out;
-      },
+      leftOut: (_pr, _t, at, since) => leftIn(edits, ["t1", "t2"], op, at ?? "", since),
     });
 
     // What really happened: each file they touched in a copy, the first commit made there after that, whether they said to
     // go on without it, and what each file held at the copy's last commit.
-    const touched = new Map<string, { t: string; f: string; commit?: string; waived?: true }>();
+    const touched = new Map<string, { t: string; f: string; left: string; commit?: string; aside?: true; waived?: true }>();
     const last = new Map<string, { text: string; commit: string }>();
     const committed = (t: string) => FILES.forEach((f) => last.set(`${t} ${f}`, { text: read(t, f), commit: say(roots[t]!, "rev-parse", "HEAD") }));
     const undo: { t: string; req: WbRequest }[] = [];
@@ -83,24 +76,30 @@ async function run(seed: number): Promise<{ merges: number; refused: number; ret
       let r = await frames.handle(t, req);
       if (lost && !r.ok) {
         const once = read(t, req.path);
-        if (once !== was) touched.set(`${t} ${req.path}`, { t, f: req.path });
+        if (once !== was) touched.set(`${t} ${req.path}`, { t, f: req.path, left: read(t, req.path) });
         if (R(3) === 0) return undefined; // never sent again: known to nobody but the file
         r = await frames.handle(t, req);
         count.retried++;
         expect(read(t, req.path)).toBe(once);
       }
-      if (read(t, req.path) !== was) touched.set(`${t} ${req.path}`, { t, f: req.path });
-      return r.ok && r.answer.op === "edit" && r.answer.saved ? r.answer : undefined;
+      if (read(t, req.path) !== was) touched.set(`${t} ${req.path}`, { t, f: req.path, left: read(t, req.path) });
+      const saved = r.ok && r.answer.op === "edit" && r.answer.saved ? r.answer : undefined;
+      // It said already what they want: that is how they left it now.
+      const x = touched.get(`${t} ${req.path}`);
+      if (saved && x?.aside) (x.left = read(t, req.path)), delete x.aside;
+      return saved;
     };
     const has = (commit: string | undefined) => !!commit && git(origin, "merge-base", "--is-ancestor", commit, head()).exitCode === 0;
     committed("t1"), committed("t2");
-    const isIn = (x: { t: string; f: string; commit?: string }) =>
+    const isIn = (x: { t: string; f: string; left: string; commit?: string; aside?: true }) =>
+      // Put aside with nothing of theirs committed, there is nothing of it in either.
+      (!x.aside || x.commit || read(x.t, x.f) === x.left) && (
       // Edited back to what it was is nothing of theirs any more.
-      has(x.commit) || ((l) => l?.text === read(x.t, x.f) && has(l.commit))(last.get(`${x.t} ${x.f}`)) || git(origin, "show", `ducter/t:${x.f}`).stdout.toString() === read(x.t, x.f);
+      has(x.commit) || ((l) => l?.text === read(x.t, x.f) && has(l.commit))(last.get(`${x.t} ${x.f}`)) || git(origin, "show", `ducter/t:${x.f}`).stdout.toString() === read(x.t, x.f));
 
     for (let i = 0; i < STEPS; i++) {
       clock.advance(1000);
-      const t = R(3) ? "t1" : "t2", f = FILES[R(2)]!, root = roots[t]!, k = R(12);
+      const t = R(3) ? "t1" : "t2", f = FILES[R(2)]!, root = roots[t]!, k = R(13);
       if (k < 5) {
         const was = read(t, f), l = was.split("\n"), from = 1 + R(l.length - 1), to = Math.min(l.length - 1, from + R(2)), w = () => WORDS[R(WORDS.length)]!;
         const text = [null, w(), `${l[from - 1]}\n${w()}`, `mine ${i}`][R(4)]!;
@@ -129,11 +128,16 @@ async function run(seed: number): Promise<{ merges: number; refused: number; ret
           git(root, "push", "-q", "origin", "HEAD:ducter/t");
           trail.push(`${t} pushes`);
         }
+      } else if (k === 12) {
+        git(root, "checkout", "--", f);
+        const x = touched.get(`${t} ${f}`);
+        if (x && !x.commit && read(t, f) !== x.left) x.aside = true;
+        trail.push(`${t}'s task puts ${f} aside`);
       } else {
         const said = new Set<string>(), saw = { pr: PR, head: head(), base: "main" };
         let r = await merges.act(t, saw);
         for (let j = 0; j < 4 && r.refusal; j++) {
-          expect(r.refusal.code).toMatch(/^edit_(out|untold)/);
+          expect(r.refusal.code).toMatch(/^edit_(out|over|untold)/);
           const ask = r.refusal.ways!.find((x) => x.do === "ask");
           for (const p of r.refusal.facts!.files as string[]) said.add(`${ask?.task ?? t} ${p}`);
           if (!count.refused++ || R(2)) break; // they leave it at that

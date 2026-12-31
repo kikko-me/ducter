@@ -8,7 +8,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { Btn, TextBox } from "./controls.tsx";
-import { drafts, findAgain, keepEdits, linesIn, newText, onlyThis, rowsAt, typed, typedOn, unsavedEdits, type LineEdit, type SavedEdit } from "./edits-kept.ts";
+import { clashed, drafts, findAgain, keepEdits, linesIn, newText, onlyThis, rowsAt, typed, typedOn, unsavedEdits, type LineEdit, type SavedEdit } from "./edits-kept.ts";
 import { haptic } from "./native.ts";
 import { attention, type Task } from "./store.ts";
 import { ask } from "./workbench-ask.ts";
@@ -138,7 +138,7 @@ async function save(task: Task, e: LineEdit, over?: LineEdit["clash"]) {
   const had = sawIt(task, e.path), id = e.id, before = e.before, sent = newText(e);
   try {
     const a = (await tell(task.id, over ? { op: "edit", path: e.path, was: over.text, from: over.from, to: over.to, text: over.yours, id: e.id } : { op: "edit", path: e.path, was: e.was!, from: e.from, to: e.to, text: sent, id: e.id })) as Edited;
-    if (!a.saved) e.clash = { text: a.text, from: a.from, to: a.to, now: a.now ?? null, yours: a.yours ?? null };
+    if (!a.saved) clashed(e, a, `e${Date.now().toString(36)}${++n}`);
     else {
       haptic("light");
       if (had && !over && onlyThis(e.was!, e.from, e.to, sent, a.text)) await stillSeen(task, e.path, a.version);

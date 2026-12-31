@@ -169,6 +169,7 @@ var zhWorkbench = Table{
 	"wb.err.missing":         "这个文件已经不在了。",
 	"wb.err.too_big":         "文件太大，无法保存。",
 	"wb.err.unsupported":     "那台电脑上的 Ducter 还不支持这项操作，更新后即可使用。",
+	"wb.err.merging":         "正在合并，等它合完再试。",
 	"wb.err.failed":          "没能完成：%s",
 	"wb.err.generic":         "没能完成，再试一次。",
 }
@@ -339,6 +340,7 @@ var enWorkbench = Table{
 	"wb.err.missing":         "That file isn't there any more.",
 	"wb.err.too_big":         "Too big to save.",
 	"wb.err.unsupported":     "Ducter on that computer can't do this yet; update it.",
+	"wb.err.merging":         "A merge is under way. Try again once it's done.",
 	"wb.err.failed":          "Didn't work: %s",
 	"wb.err.generic":         "Didn't work. Try again.",
 }

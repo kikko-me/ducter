@@ -428,6 +428,9 @@ func (a *App) saveEdit(task *store.Task, e *lineEdit, over *protocol.WbAnswer) {
 			return
 		}
 		if !ans.Saved {
+			// Choosing theirs over what stands there now is a new edit, not the
+			// same save again: it goes under a word of its own.
+			e.box, e.id = e.boxID(), a.edits.newID(a.Now())
 			e.saving, e.clash, e.focus = false, ans, true
 			return
 		}

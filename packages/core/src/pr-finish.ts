@@ -479,7 +479,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
     if (!f || !same(f.pr, b.pr) || f.state !== "MERGED" || f.mergedBy !== b.bot) return b;
     if (approvals(f).some((c) => b.since && c.at > b.since)) return b; // they approved it themselves since
     const y = note({ ...b, stage: "merged", ref: f.url, ...(f.head !== b.head ? { late: "commit" as const } : {}) });
-    tellThem(y, `${b.stage === "refused" ? `Ducter's approval of ${b.pr} seemed not to be taken` : `Ducter took its approval of ${b.pr} back`}, but ${b.bot} merged all the same, at commit ${f.head.slice(0, 10)}${f.head !== b.head ? `; the reviewed one was ${b.head.slice(0, 10)}, so nobody reviewed the newer one` : ""}.${b.no === "edited" ? " The edit the user made themselves isn't in it, or that can't be told: it is still in the task's working copy, and a new pull request would carry it." : ""}`);
+    tellThem(y, `${b.stage === "refused" ? `Ducter's approval of ${b.pr} seemed not to be taken` : `Ducter took its approval of ${b.pr} back`}, but ${b.bot} merged all the same, at commit ${f.head.slice(0, 10)}${f.head !== b.head ? `; the reviewed one was ${b.head.slice(0, 10)}, so nobody reviewed the newer one` : ""}.${b.no === "edited" ? " The edit the user made themselves isn't in it, or that can't be told: if it is still in the task's working copy, a new pull request would carry it." : ""}`);
     return y;
   }
 
@@ -557,7 +557,7 @@ export function createPrFinish(o: PrFinishDeps): PrFinish {
   };
   /** Merged, and their edit from the moments before isn't in it: they hear it. */
   async function leftBehind(b: PrFinishBody, head: string): Promise<void> {
-    if (await editedSince(b, head).catch(() => true)) tellThem(b, `${b.pr} was merged, and the user had edited a file of it themselves in the task's working copy just before: that edit isn't in it, or it can't be told. It is still in the working copy, and a new pull request would carry it.`);
+    if (await editedSince(b, head).catch(() => true)) tellThem(b, `${b.pr} was merged, and the user had edited a file of it themselves in the task's working copy just before: that edit isn't in it, or it can't be told. If it is still in the working copy, a new pull request would carry it.`);
   }
 
   /** What of an approval that is out now says no. all: GitHub is read in full, whatever one cheap call shows. */

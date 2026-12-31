@@ -271,7 +271,8 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   file that is still changing is looked at twice, and refused while it moves. Nothing inside `.git` is edited.
 - **A save is written once per id.** The computer that writes notes it first, on disk: the id, the file, and its hash
   before and after. The same id again finds the file at *after* and answers that it is saved, or at *before* and writes
-  it; anything else shows both versions, unless the note says it was done and the lines still stand, which is saved.
+  it; anything else shows both versions, unless the lines already say what was wanted, which is saved. A request about the
+  file as it is now is no retry, whatever an old note says: 用我的 is a new decision, under an id of its own.
   Undo is the same, and puts back the exact bytes when nothing else changed. So a lost answer, a restart between the
   write and its record, and Try again never write twice. The home notes the file before it sends, so an answer that
   never comes still counts as an edit.
@@ -291,11 +292,15 @@ and `apps/desktop/internal/views/changespage.go` draw it.
 - **No merge leaves their edit behind in silence.** Merge into main and Open draft PR commit what is in the working
   copy, theirs too; nothing can be saved into it while that goes on. An open pull request merges what GitHub has, so
   "is it in?" is asked of git **by file, never by line**. The home remembers every file the person touched in a copy, by
-  an edit or an undo, with no limit, until the task is closed. Such a file is in when the copy has no uncommitted change
+  an edit or an undo, with no limit, for as long as the copy is there: a task put down can be put back. Such a file is in when the copy has no uncommitted change
   to it and its commit is in the pull request's head, or when its content is the head's. A renamed file is followed.
+  Agreeing without theirs isn't in: when the file isn't as they left it and no commit in the copy has touched it since,
+  the task put theirs aside (a checkout, a stash); and when the page says 它又改了你改过的这行, the merge says so too.
   Anything else, and anything that can't be told, is refused aloud: which file, that putting it in is a new commit and
   the checks run again, with 放进 PR and 不带它，继续 / Go on without it, which covers what was named and nothing
   saved later. It can refuse once too often, when the file holds the task's own unpushed change: that isn't in either.
+- **The whole-file editor and 还原 / Undo of a file count the same**, and neither goes into a merge under way. What the
+  home noted and can't read is never "nothing edited": it can't be told, and says which files the Log names.
 - **Every way to merge asks it, of every task's copy on that pull request**: the tap, the merge that waits, and Ducter's
   own finishing, before it acts and while it waits after its approval, which it takes back. Left in another task's copy,
   that task is named and asked. When GitHub merged first, the page says the edit isn't in it, with 放进新的 PR /

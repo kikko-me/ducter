@@ -1176,7 +1176,7 @@ describe.each(["home", "worker"] as const)("their own edit, saved in a task's wo
     };
     /** The commit and base they see as they tap. */
     const saw = () => ({ head: hub.g.head as string, base: "main" });
-    return { ...b, ...hub, p, clock, edit, pushed, saw, file, told };
+    return { ...b, ...hub, p, clock, send, edit, pushed, saw, file, told };
   };
   const OUT = { ok: false, refusal: { code: "edit_out", facts: { files: ["b.txt"] } } };
 
@@ -1236,6 +1236,62 @@ describe.each(["home", "worker"] as const)("their own edit, saved in a task's wo
     const no = await a.tap("merge_pr", a.saw());
     expect(no.refusal).toMatchObject({ code: "edit_out_there", facts: { task: "Go on with it", files: ["b.txt"] }, ways: [{ do: "ask", task: "t2" }, { how: "as_is" }] });
     expect(await a.tap("merge_pr", { how: "as_is", ...a.saw() })).toMatchObject({ ok: true, ref: "c".repeat(40) });
+  });
+
+  test("put aside by the task: said, and its words ask for it back; use mine puts it into the copy again", async () => {
+    const a = await start();
+    seen(a.core);
+    await a.edit("mine");
+    sh(a.p.worktree, "stash");
+    const no = await a.tap("merge_pr", a.saw());
+    expect(no.refusal).toMatchObject({ code: "edit_over", facts: { files: ["b.txt"] }, ways: [{ do: "ask" }, { how: "as_is" }] });
+    expect(a.calls).toEqual([]);
+    await a.edit("mine");
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT);
+    a.pushed();
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject({ ok: true });
+  });
+
+  test("the notes of what they edited are damaged: that is said, by the file's name where the Log has it", async () => {
+    const a = await start();
+    seen(a.core);
+    await a.edit("mine");
+    a.pushed();
+    writeFileSync(join(a.core.dataDir, "edits/t1/edits.json"), "{");
+    expect((await a.tap("merge_pr", a.saw())).refusal).toMatchObject({ code: "edit_untold", facts: { files: ["b.txt"] } });
+    expect(await a.tap("merge_pr", { how: "as_is", ...a.saw() })).toMatchObject({ ok: true });
+  });
+
+  test("a task put down for days and put back: its copy is there, and so is what they wrote in it", async () => {
+    const a = await start();
+    a.core.log.append({ stream: "task:t2", origin: "user", kind: "task_open", body: { taskId: "t2", title: "Another", project: "", place: { ...a.core.tasks.get("t1")!.place, branch: "ducter/other" }, harness: "claude-code", brief: "x" } } as never);
+    await a.edit("mine");
+    await a.tap("drop");
+    expect(a.core.tasks.get("t1")!.attention).toBe("dropped");
+    a.clock.advance(3 * 86_400_000);
+    // Another edit is when what is over is cleared away.
+    await a.edit("two", { task: "t2", id: "other" });
+    expect(existsSync(join(a.core.dataDir, "edits/t1/edits.json"))).toBe(true);
+    await a.tap("reopen");
+    seen(a.core);
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT);
+  });
+
+  test("the whole-file editor and Undo of a file are theirs, too; neither goes into a merge under way", async () => {
+    const a = await start();
+    seen(a.core);
+    const version = async () => ((await a.send({ op: "read", path: "b.txt" })) as { answer: { version: string } }).answer.version;
+    expect(await a.send({ op: "write", path: "b.txt", text: "all mine\n", base: await version() })).toMatchObject({ ok: true });
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT);
+    a.pushed();
+    expect(await a.send({ op: "revert", path: "b.txt" })).toMatchObject({ ok: true });
+    expect(await a.tap("merge_pr", a.saw())).toMatchObject(OUT);
+    put(a.p.worktree, "b.txt", "again\n");
+    writeFileSync(join(a.p.repoPath, ".git/hooks/pre-commit"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
+    const base = await version(), merging = a.tap("merge");
+    await Bun.sleep(400);
+    expect(await a.send({ op: "write", path: "b.txt", text: "too late\n", base })).toMatchObject({ ok: false, error: "merging" });
+    await merging;
   });
 
   test("the edit and Merge at one moment; the same save sent again after its answer was lost", async () => {

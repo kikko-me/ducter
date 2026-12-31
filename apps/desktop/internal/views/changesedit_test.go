@@ -266,12 +266,23 @@ func TestEditInPlace(t *testing.T) {
 			if h.file != theirs || e.clash == nil {
 				t.Fatalf("written over the task's line, or no word of it")
 			}
+			if last := h.sent[len(h.sent)-1]; e.id == last.ID || e.boxID() != last.ID {
+				t.Errorf("theirs over its line goes under the word of the save that was refused: %q", e.id)
+			}
 			has("both wrote", L.T("edit.clash"))
 			has("both wrote", L.T("edit.use.its"))
 			shot("7-both")
+			// Its answer lost and pressed again: the same choice, under the same word.
+			h.refuse = "offline"
+			app.saveEdit(app.S.Task(id), e, e.clash)
+			step()
+			h.refuse = ""
 			app.saveEdit(app.S.Task(id), e, e.clash)
 			step()
 			step()
+			if n := len(h.sent); h.sent[n-1].ID != h.sent[n-2].ID || h.sent[n-1].ID == h.sent[n-3].ID {
+				t.Errorf("sent under %q, %q, %q", h.sent[n-3].ID, h.sent[n-2].ID, h.sent[n-1].ID)
+			}
 			if !strings.Contains(h.file, "> 30 * DAY") {
 				t.Fatalf("theirs isn't in:\n%s", h.file)
 			}

@@ -33,8 +33,9 @@ interface Wait extends MergeOn { taskId: string; pr: string; since: string; head
 /** How far a merge got, of whatever holds it. */
 const onOf = (x: MergeOn): MergeOn => ({ ...(x.queued ? { queued: true } : {}), ...(x.ours ? { ours: true } : {}), ...(x.updating ? { updating: true } : {}) });
 
-/** A file they edited in a task's copy that isn't in the pull request; unsure: that can't be told. */
-export interface LeftOut { taskId: string; path: string; at: number; unsure?: true }
+/** A file they edited in a task's copy that isn't in the pull request; unsure: that can't be told; over: the task
+ *  changed it since. A path of "": which files it was can't be told either. */
+export interface LeftOut { taskId: string; path: string; at: number; unsure?: true; over?: true }
 
 export interface PrMerges {
   /** A merge of its pull request is under way at this moment, whichever task it was asked on. */
@@ -71,7 +72,8 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
     const covers = at.head && at.base ? { head: at.head, base: at.base } : {};
     const anyway = { do: "act" as const, action: "merge_pr" as const, how: "as_is" as const, ...covers };
     // Each thing is asked about under its own words, so that going on covers just what was said.
-    const out = all.filter((x) => !x.unsure), say = out.length ? out : all;
+    const kind = (x: LeftOut) => (x.unsure ? (x.path ? "untold" : "untold_any") : x.over ? "over" : "out"), is = (["out", "over", "untold", "untold_any"] as const).find((k) => all.some((x) => kind(x) === k))!;
+    const say = all.filter((x) => kind(x) === is);
     const files = (l: LeftOut[]) => [...new Set(l.map((x) => x.path))];
     // One task's at a time: this one's first.
     const whose = say.some((x) => x.taskId === taskId) ? taskId : say[0]!.taskId;
@@ -79,7 +81,9 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
     saidOut.set(pr, its);
     const there = whose === taskId ? {} : { task: whose }, ask = { do: "ask" as const, ...there };
     const named: Record<string, string> = whose === taskId ? {} : { task: tasks.get(whose)?.title ?? whose };
-    if (out.length) return refuse(whose === taskId ? "edit_out" : "edit_out_there", { pr, files: files(its), ...named }, [ask, anyway]);
+    if (is === "out") return refuse(whose === taskId ? "edit_out" : "edit_out_there", { pr, files: files(its), ...named }, [ask, anyway]);
+    if (is === "over") return refuse(whose === taskId ? "edit_over" : "edit_over_there", { pr, files: files(its), ...named }, [ask, anyway]);
+    if (is === "untold_any") return refuse("edit_untold_any", { pr, task: tasks.get(whose)?.title ?? whose }, [ask, anyway]);
     const link = linkOf(whose)?.link;
     if (link && !link.online()) return refuse("edit_unsure", { pr, device: link.name, files: files(its) }, [{ do: "act", action: "merge_pr" }, anyway]);
     return refuse(whose === taskId ? "edit_untold" : "edit_untold_there", { pr, files: files(its), ...named }, [ask, anyway]);
@@ -264,7 +268,7 @@ export function createPrMerges(o: { log: LogStore; tasks: CoreRegistry; clock: C
       if (link?.online()) had = (await link.call<PrMerged | null>("prMerged", { pr: w.pr }, 60_000).catch(() => undefined)) ?? undefined;
       if (stopped || !there()) return;
       if (had?.ref) {
-        const files = no.refusal.facts?.files ?? [];
+        const files = no.refusal.facts?.files ?? [String(no.refusal.facts?.task ?? "")];
         return merged(w.taskId, w.pr, w.ours ? { ...had, elsewhere: undefined } : had, refuse(no.refusal.code.startsWith("edit_out") ? "edit_late" : "edit_late_untold", { pr: w.pr, files }, [{ do: "ask", ...(no.refusal.ways?.[0]?.task ? { task: no.refusal.ways[0].task } : {}) }]).refusal);
       }
       return no.refusal.code === "edit_unsure" ? undefined : end(w, no.refusal);

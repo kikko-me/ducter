@@ -1,7 +1,7 @@
 // D1285: 直接改 / a small edit in place, the part with no view.
 import { expect, test } from "bun:test";
 import { patchLines } from "@ducter/protocol";
-import { editable, findAgain, keepEdits, linesIn, newText, onlyThis, readEdits, rowsAt, typed, typedOn, type LineEdit } from "../src/edits-kept.ts";
+import { clashed, editable, findAgain, keepEdits, linesIn, newText, onlyThis, readEdits, rowsAt, typed, typedOn, type LineEdit } from "../src/edits-kept.ts";
 
 const rows = patchLines("@@ -1,3 +1,5 @@\n a\n-b\n+c\n+d\n+<<<<<<< HEAD\n e\n@@ -20,1 +22,2 @@\n y\n+z\n");
 const at = (text: string) => rows.findIndex((r) => r.text === text && r.k !== "hunk");
@@ -39,6 +39,14 @@ test("typed on while the save was on its way: it stays in the box, and stands on
   expect(typed(e)).toBe(true);
   typedOn(e, "c\nmore", { text: "x", from: 1, to: 1 }, "e3");
   expect(e.id).toBe("e2");
+});
+
+test("both wrote on it: theirs goes in as an edit of its own, in the same box", () => {
+  const e = edit();
+  clashed(e, { text: "a\nX\n", from: 2, to: 2, now: "X", yours: "c" }, "e2");
+  expect(e).toMatchObject({ id: "e2", box: "e1", clash: { now: "X", yours: "c", from: 2, to: 2 } });
+  clashed(e, { text: "a\n", from: 2, to: 1 }, "e3");
+  expect(e).toMatchObject({ id: "e3", box: "e1", clash: { now: null, yours: null } });
 });
 
 test("a file changed by their own hand only", () => {
