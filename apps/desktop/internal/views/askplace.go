@@ -199,8 +199,9 @@ func (a *App) askStandsAt(el ui.Element, d *store.DecisionState, radius float32)
 }
 
 func (a *App) askSpotAt(el ui.Element, id string, radius float32) {
+	inner := slices.ContainsFunc(a.asksAt.next, func(s askSpot) bool { return s.id == id && s.r.Contains(el.Bounds().X, el.Bounds().Y) }) // a card's own row of answers
 	a.asksAt.next = append(a.asksAt.next, askSpot{id: id, r: el.Bounds()})
-	if a.asksAt.refused != id {
+	if a.asksAt.refused != id || inner {
 		return
 	}
 	ink := a.T.NeedsYou.Ink
