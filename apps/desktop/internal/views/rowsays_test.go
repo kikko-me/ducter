@@ -171,9 +171,9 @@ func TestListRoundsAreOneRow(t *testing.T) {
 // A wait with no return known says no time, and waits wear one mark on every surface.
 func TestWaitSaysNoOtherTime(t *testing.T) {
 	app := oneRowApp(t, i18n.ZH, oneRowCalm)
-	for id, want := range map[string]bool{"release": true, "backup": true, "pricing": false, "react": false} {
+	for id, want := range map[string]string{"release": "等了", "backup": "回来", "pricing": "", "react": ""} { // D1280: a next look is no return
 		s := app.rowSays(app.S.Task(id), app.rowCtxHere())
-		if s.mark != signWaiting || strings.Contains(s.time, "回来") != want || (!want && s.time != "") {
+		if s.mark != signWaiting || !strings.Contains(s.time, want) || (want == "" && s.time != "") {
 			t.Errorf("%s: %s %q", id, s.mark, s.time)
 		}
 	}

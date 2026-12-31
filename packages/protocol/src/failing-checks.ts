@@ -22,10 +22,20 @@ const holding = (pr: string, tasks: readonly Holder[]): HeldPR[] =>
 /** The task at work on that pull request: one that made it or took it over and works now. */
 export const workerOn = (pr: string, tasks: readonly Holder[]): string | undefined => holding(pr, tasks).find((h) => working(h.c))?.taskId;
 
-/** What happens next about its failed checks. on: a task is at work on it; again and look: TaskPR.next; none: nobody is on it. */
-export type ChecksNext = "on" | "again" | "look" | "none";
+/** D1280: the other pull request its task waits for by the home's word (truth.wait.key), as its number: then somebody's
+ *  work comes first, and "nobody is on it" would be wrong. */
+export function comesAfter(pr: string, tasks: readonly Holder[]): string | undefined {
+  for (const h of holding(pr, tasks)) {
+    const k = h.c.truth?.state === "waiting" ? h.c.truth.wait?.key : undefined;
+    if (k?.startsWith("pr:") && k.slice(3) !== pr.toLowerCase()) return k.slice(k.lastIndexOf("#") + 1);
+  }
+  return undefined;
+}
+
+/** What happens next about its failed checks. on: a task is at work on it; again and look: TaskPR.next; after: comesAfter; none: nobody is on it. */
+export type ChecksNext = "on" | "again" | "look" | "after" | "none";
 export function checksNext(pr: string, tasks: readonly Holder[]): ChecksNext {
   if (workerOn(pr, tasks)) return "on";
   const next = holding(pr, tasks).map((h) => h.p.next);
-  return next.includes("again") ? "again" : next.includes("look") ? "look" : "none";
+  return next.includes("again") ? "again" : next.includes("look") ? "look" : comesAfter(pr, tasks) ? "after" : "none";
 }

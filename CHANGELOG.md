@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.1.378 - 2026-12-31
+
+<!-- whats-new
+zh: 几个任务在等同一件事，「全部任务」里只说一次
+en: When several tasks wait for one thing, All tasks says it once
+-->
+
+**What several tasks wait for is said once**
+
+- Three or more tasks waiting for the same thing now stand under one line in All tasks. It names the thing, such as a pull request or a computer that isn't connected, and says whether a task is already working on it.
+- A task whose checks failed only because it waits for another pull request says so.
+
+**Waiting rows say what is so**
+
+- A row gives a time only when one is really known, such as when a usage limit resets. Otherwise it says how long the task has been waiting, and a restart no longer starts that count again.
+- A task that has waited two days or more with no known end stays in sight: the three oldest, with the rest one press away.
+- When the next step is yours, the row says so, even if no question is open.
+- A working task that has said nothing for over five minutes shows how long it has been quiet, not its old sentence.
+
+**One thing Ducter writes down**
+
+- Your Ducter now notes when you open Tasks and which view you were on, to learn how the page is used. The notes stay in Ducter's folder on your own computer or server, and only the newest 10,000 are kept.
+
+## 0.1.377 - 2026-12-31
+
+<!-- whats-new
+zh: 你的伙伴重开一段对话时，不再先白等十秒
+en: No more ten-second wait when your partner starts a new session
+-->
+
+**Your partner answers sooner**
+
+- When your partner began a new session, your message first waited ten seconds for the old one to close. Now it starts at once. In a test with Claude Code, one such message went from about 11 seconds to between 1 and 1.6, without the time the model itself takes.
+- From that moment the old session can start nothing new: what it asks for is refused, and what it says is not read. A step already under way still finishes.
+
+**Tasks change over at once**
+
+- Giving a Claude Code task another model, starting it afresh or dropping it also waited ten seconds. In the same test each now takes less than a tenth of a second. A task whose agent still has a job of its own running in the background can still take the ten seconds.
+
+**An update stops Ducter cleanly**
+
+- With a Claude Code task open on the same computer, Ducter never finished stopping: after five seconds it was cut off, before it had closed its Log. In the test, with no background job running, it now stops by itself in 0.2 seconds.
+
 ## 0.1.376 - 2026-12-31
 
 <!-- whats-new

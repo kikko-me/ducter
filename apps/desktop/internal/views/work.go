@@ -131,7 +131,7 @@ func (a *App) waitLine(reason string) string {
 	if a.L.Cased() && len(r) > 1 && r[0] >= 'A' && r[0] <= 'Z' && r[1] >= 'a' && r[1] <= 'z' {
 		r = strings.ToLower(r[:1]) + r[1:]
 	}
-	return a.L.T("wait.line", r)
+	return a.L.T("wait."+waitForm(r), r)
 }
 
 // groove is a wait's deadline: a sunken clay groove from when it started
@@ -479,11 +479,14 @@ func (a *App) backWords(w *protocol.Waiter) string {
 	if w.Limit != nil {
 		return a.limitState(w)
 	}
-	if at, _, ok := a.backOf(w); ok {
+	if at := a.comesOf(w); at.After(a.Now()) {
 		if !onDay(at, a.Now()) {
 			return a.tp("watch.back.day", a.soon(at)) // Back tomorrow 9:00, never "at tomorrow"
 		}
 		return a.tp("watch.back", a.soon(at))
+	}
+	if s := a.waitedWords(w); s != "" { // D1280: its next look is no time it comes back at
+		return capital(s)
 	}
 	if w.Event != nil {
 		return a.L.T("watch.back.when")

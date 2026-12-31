@@ -13867,6 +13867,7 @@ button.chip-file {
   .limit-group .limit-head .n {
     margin-left: 18px;
   }
+  .limit-group .limit-head.cause .n { margin-left: 0; } /* no ring before its words */
 }
 .tx-divider.limit span {
   color: var(--ink-soft);
@@ -30898,6 +30899,7 @@ button.sb-name:hover {
   transition: opacity var(--t-hover) var(--ease);
 }
 .tr-1 .tm.needs { color: var(--needs-ink); }
+.tr-1 .tm.long { color: var(--ink-soft); font-weight: 600; } /* D1280: it has waited two days or more */
 .tr-2 {
   display: flex;
   flex-wrap: wrap;

@@ -1575,6 +1575,7 @@ class AppState {
       if (f.fp) pinFp(f.fp);
       if (f.moving) this.onMove?.(); // D1211: a move began, or ended, on another screen
       this.homeCan = f.can ?? [];
+      this.noteOpened();
       heard(this.linkMemo);
       this.onLinkHeard?.();
       if (typeof f.version === "string" && f.version !== DUCTER_VERSION) this.staleFor = f.version;
@@ -4171,7 +4172,20 @@ class AppState {
     this.go(r.name === "task" ? { name: "task", id: r.id, full: false } : { name: "onhand" });
   }
 
+  /** D1280: Tasks was opened and the home doesn't know yet. */
+  private openedOwed = false;
+  private noteOpened() {
+    if (!this.openedOwed || !this.homeCan?.includes("tasks_opened")) return;
+    this.openedOwed = false;
+    this.send({ t: "tasks_opened", face: "list" });
+  }
+
   applyRoute(r: Route) {
+    if (r.name !== "onhand") this.openedOwed = false;
+    else if (this.route.name !== "onhand") {
+      this.openedOwed = true;
+      this.noteOpened();
+    }
     // D535: the drill-ins are true to the place shown: once On hand is left, a Keep's page open
     // there closes, so On hand opens on its overview next time (a deep link opens the page straight).
     if (r.name !== "onhand") this.leftOnHand?.();

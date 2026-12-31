@@ -119,6 +119,21 @@ function home(dir: string) {
 const CLAUDE = ["claude", "-p", "--model", MODEL, "--no-session-persistence", "--setting-sources", "", "--strict-mcp-config", "--tools", ""];
 const claudeEnv = { ...process.env, HOME: process.env.EVAL_HOME ?? process.env.HOME };
 let spent = 0;
+/** Tokens sent that no cache held, and the account's own word on how near its limit is: a run stops at once when it isn't plainly fine. */
+let fresh = 0;
+const LIMIT_AT = 0.7;
+let limitSaid = "nothing";
+function heard(e: { type?: string; subtype?: string; usage?: Record<string, number>; rate_limit_info?: { status?: string; utilization?: number; rateLimitType?: string } }): void {
+  if (e.type === "result") fresh += (e.usage?.input_tokens ?? 0) + (e.usage?.cache_creation_input_tokens ?? 0);
+  if (e.type === "system" && e.subtype === "compact_boundary") throw new Error("the agent summed the session up by itself: this size was not measured");
+  const l = e.type === "rate_limit_event" ? e.rate_limit_info : undefined;
+  if (!l) return;
+  limitSaid = `${l.rateLimitType ?? "limit"} ${l.status ?? "?"}${l.utilization === undefined ? "" : ` ${Math.round(l.utilization * 100)}% used`}`;
+  if ((l.status && l.status !== "allowed") || (l.utilization ?? 0) >= LIMIT_AT) {
+    console.log(`STOPPED: the account's ${l.rateLimitType ?? "limit"} says ${l.status}, ${Math.round((l.utilization ?? 0) * 100)}% used; ${fresh} new tokens so far`);
+    process.exit(3);
+  }
+}
 /** What condenses the person's older words, once a run: the home is the same for every question. */
 const asked = new Map<string, Promise<string>>();
 const ask = (prompt: string) => {
@@ -305,6 +320,7 @@ async function rules() {
         for (const l of parts) {
           if (!l.startsWith("{")) continue;
           const e = JSON.parse(l);
+          heard(e);
           if (e.type === "assistant") {
             u = e.message.usage;
             looked += e.message.content.filter((c: { type: string }) => c.type === "tool_use").length;
@@ -330,7 +346,7 @@ async function rules() {
       console.log(`${ok ? "KEPT" : "BROKE"} ${q.id}${others.length ? ` (also broke: ${others.join(", ")})` : ""} | ${line}`);
     }
   console.log(RULE_QS.map((q, i) => `${q.id} ${kept[i]!.filter(Boolean).length}/${kept[i]!.length}`).join(", "));
-  console.log(`kept ${kept.flat().filter(Boolean).length} of ${kept.flat().length}, $${spent.toFixed(2)}`);
+  console.log(`kept ${kept.flat().filter(Boolean).length} of ${kept.flat().length}, $${spent.toFixed(2)}, ${fresh} new tokens; the account's limit said: ${limitSaid}`);
 }
 if (argv.includes("--rules")) {
   await rules();

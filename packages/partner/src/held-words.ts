@@ -51,10 +51,25 @@ export function parseHeld(text: string, lines: readonly WordLine[]): Map<number,
   return out;
 }
 
+/** A stretch that couldn't be read: the model wasn't reached, or what it answered isn't one (its own words are never in this). */
+export class CondenseError extends Error {
+  constructor(readonly why: "call" | "answer", readonly lines: number, cause: unknown) {
+    super(why === "call" ? "the older words weren't condensed: the model couldn't be asked" : "the older words weren't condensed: the answer couldn't be read", { cause });
+  }
+}
+
 /** Reads one stretch. A line without a good shorter text stays word for word. */
 export async function condense(lines: readonly WordLine[], ask: (prompt: string) => Promise<string>): Promise<HeldBlock> {
   const long = lines.filter(mayShorten);
-  const short = long.length ? parseHeld(await ask(heldPrompt(long)), long) : new Map<number, string>();
+  let short = new Map<number, string>();
+  if (long.length) {
+    const answer = await ask(heldPrompt(long)).catch((err) => Promise.reject(new CondenseError("call", lines.length, err)));
+    try {
+      short = parseHeld(answer, long);
+    } catch (err) {
+      throw new CondenseError("answer", lines.length, err);
+    }
+  }
   const held: HeldLine[] = [];
   for (const l of long) {
     const text = short.get(l.seq);
