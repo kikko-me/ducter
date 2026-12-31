@@ -33,6 +33,10 @@ export interface TruthWait {
   name: string;
   back?: string;
   blind?: boolean;
+  /** D1259: only the thing, with no "waiting for" and no full stop, when what waits says it itself: "#12's checks". */
+  what?: string;
+  /** D1259: `name` is how it stands, not something it waits for ("Paused…"): said as it is. */
+  whole?: true;
   /** The way on when `blind`: where it can be read, or what to install. */
   fix?: string;
 }
@@ -153,6 +157,8 @@ export interface TaskGist {
   at: string;
   /** The report event it reads (its Log seq); a later report's gist replaces it. */
   reportSeq: number;
+  /** D1259: what the report says the work now waits for, a few words; absent: nothing, or the person (that is asked, never shown). */
+  waits?: string;
 }
 
 /** Where a task's outside thing is held by another row (one holder per repo#n). */

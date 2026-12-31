@@ -664,3 +664,40 @@ test("a stop planned for later is still read after a restart", async () => {
   for (let i = 0; i < 3; i++) b.clock.advance(AGAIN_MS), await flush();
   expect(told(b)).toHaveLength(1);
 });
+
+test("D1259: a report that waits for the person, who was never asked, is read as their step; left by them it stays, until they say more", async () => {
+  let answer: NextRead = { steps: [{ who: "person", what: "which header to use" }] };
+  const h = boot(() => answer);
+  h.open("t1");
+  await h.stands();
+  const waits = async (what: string) => {
+    const seq = h.core.log.read({ stream: "task:t1", kinds: ["report"], limit: 1 })[0]!.seq;
+    h.core.log.append({ stream: "task:t1", origin: "system", kind: "task_gist", body: { taskId: "t1", reportSeq: seq, text: "Two headers are ready.", waits: what, person: true } });
+    h.clock.advance(AGAIN_MS);
+    await flush();
+  };
+  await h.turn("t1", "blocked", "Two headers are ready; waiting for the choice.", 0);
+  await waits("which header to use");
+  expect(h.facts.at(-1)).toMatchObject({ awaits: "which header to use" });
+  expect(h.sent.at(-1)?.text).toContain("which header to use");
+  // They said to leave it.
+  h.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "Leave the headers for now." } } as never);
+  answer = { steps: [], aside: true };
+  const sent = h.sent.length;
+  await h.turn("t1", "blocked", "Still waiting for the choice.", 0);
+  await waits("which header to use");
+  expect(h.steps().at(-1)?.aside).toBeGreaterThan(0);
+  expect(h.sent).toHaveLength(sent);
+  const card = () => h.core.tasks.onHand().things!.list.find((t) => t.id === "t1");
+  expect(card()).toMatchObject({ state: "stopped", wait: { aside: true } });
+  h.core.log.append({ stream: "task:t1", origin: "user", kind: "task_event", body: { taskId: "t1", role: "user", from: "user", text: "Now then: the blue one." } } as never);
+  expect(card()?.wait?.aside).toBeUndefined();
+});
+
+test("D1259: the wait on the person goes with the prompt only when there is one, and only then may it be left", () => {
+  const f = { title: "t", asked: "a", said: [], reports: [], prs: [], others: [], waits: [] } as unknown as NextFacts;
+  expect(nextPrompt(f)).not.toContain("waits_for_the_person");
+  expect(nextPrompt({ ...f, awaits: "a <b>" })).toContain("<waits_for_the_person>");
+  expect(parseNext('{"steps":[],"aside":true}', { ...f, awaits: "x" }).aside).toBe(true);
+  expect(parseNext('{"steps":[],"aside":true}', f).aside).toBeUndefined();
+});

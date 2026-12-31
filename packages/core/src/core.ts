@@ -250,6 +250,9 @@ import { createSubjects, type Subjects } from "./subjects.ts";
 import { createGists, taskGistAsk, type Gists } from "./gists.ts";
 import { createTaskNames, type NameAsk } from "./task-names.ts";
 import { createThingLinks, thingsOf } from "./things.ts";
+import { createThingReader } from "./thing-ask.ts";
+import { createThingNames } from "./thing-names.ts";
+import { createThingsBack } from "./things-back.ts";
 import { countsOfTruth, longRun, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
@@ -576,6 +579,8 @@ export interface CoreOptions {
   gists?: { ask?: import("./gists.ts").TaskGistAsk };
   /** D1226 test seam: what writes the names of the tasks that came with none (none in tests). */
   names?: { ask?: NameAsk; settleMs?: number };
+  /** D1259 test seam: what reads a doubtful join (none in tests). */
+  things?: { ask?: NameAsk; names?: NameAsk; settleMs?: number };
   /** D661 demo/test seam: false leaves the old board (no derived truth, no gists), for a before shot. */
   truth?: false;
   /** D522 test seam: the slug writer's model (a fake in tests; else the cheapest model of the partner's agent). */
@@ -1818,10 +1823,29 @@ export function startCore(opts: CoreOptions = {}): Core {
       return { ...c, truth: withHeld(c, t) };
     });
     // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
-    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf });
+    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id) });
+    const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (c.role ? c.title : c.name || c.title))(cardOf(id)) || undefined });
+    if (back) things.back = back;
+    thingNames.see(things.list);
     return { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things };
   };
   const thingLinks = createThingLinks({ log });
+  const thingsBack = createThingsBack({ log, ...(opts.clock ? { clock: opts.clock } : {}) });
+  /** What is still open: only its joins are worth a reading. */
+  const openNow = () => tasks.list().filter((c) => !c.imported && !["done", "done_claimed", "dropped", "superseded", "failed"].includes(c.attention)).map((c) => c.taskId);
+  // Their first sentence to it, and what it changes: its pull requests' titles and the last line about it.
+  const thingNames = createThingNames({
+    log,
+    ...(opts.things ? { ...opts.things, ask: opts.things.names } : {}),
+    work: (id) => {
+      const c = tasks.mayRename(id) ? tasks.get(id) : undefined;
+      if (!c) return undefined;
+      const said = ownSaid(id)[0]?.text;
+      const does = [...(workRef?.owned.standings(id) ?? []).flatMap((p) => p.standing?.title ?? []), ...(c.gist ? [c.gist.text] : [])].join(" | ");
+      return { id, title: c.title, name: c.name || c.title, ...(said ? { said } : {}), ...(does ? { does } : {}), ...(c.projectName ? { project: c.projectName } : {}) };
+    },
+  });
+  const thingReader = createThingReader({ log, links: thingLinks, open: openNow, ...(opts.things ? { ...opts.things } : {}) });
   tasks.setDecorator((o0) => {
     const awayIds = onHandAway.tasks();
     const o = awayIds.length ? { ...o0, tasks: o0.tasks.filter((c) => !onHandAway.isTask(c.taskId)), away: awayIds } : o0;
@@ -4670,6 +4694,18 @@ export function startCore(opts: CoreOptions = {}): Core {
     partners,
     customFigures,
     removePartner: (id: string) => removeOther(id),
+    things: {
+      look: (who: object, on: boolean) => {
+        thingsBack.look(who, on);
+        if (on) onHandChanged(); // what happened counts from their last look now
+      },
+      apart: (id: string, on: boolean) => {
+        const c = tasks.get(id);
+        if (!c || thingLinks.apart(id) === on) return false;
+        log.append({ persona: c.persona, stream: `task:${id}`, origin: "user", kind: "thing_link", body: { taskId: id, part: !on, by: "user" } });
+        return true;
+      },
+    },
     core: api, settlePins, going: (id: string, on: boolean) => going.set(id, on), inTerminal, move, workbench, bridgeLink, helpers: { views: () => helpers.views(helperCount), stop: (id: string) => helpers.stop(id), resume: (id: string) => helpers.resume(id) }, decisions, runner: () => runner, devices: () => devicesView, lend: () => lendRef, settings, connections, phone, rules, ruleComputers: whereComputers, standing, pins, apps, appReads, loadout, models: modelCatalog, accountUsage, closing, work: workFrames, newTask, updates: () => updatesRef, sayUpdate: (o) => sayUpdateNow(o), agents: () => agentsRef, agentSetup: (device, f) => agentSetupOp(device, f), memSetup: (device, action, link) => memSetupOp(device, action, link), recordsAllow: (device, on) => recordsAllowOp(device, on), updateAll: () => updateAllRef, memPlugins: () => memPluginsRef, memHealth, anywhere: () => anywhereRef, channels, proactive: () => proactiveRef, replay: (o) => replayRef?.(o) ?? Promise.reject(new Error("not ready yet")), week: (n) => weekRef(n), keepSpecs: () => keepSpecsRef, skillAutos: () => skillAutosRef, repairs: (n) => { const weeks = Math.min(REPAIR_WEEKS_MAX, Math.max(1, Math.floor(n ?? REPAIR_WEEKS_DEFAULT))); const now = clock.now(); return repairReport(readRepairEvents(log, repairSince(now, weeks)), { now, weeks }); }, usage: (o) => usageDays(log, { ...o, now: clock.now() }), calendar: () => calendarRef, taskSources: () => taskSourcesRef, library: () => api.library?.(), taskGroups: () => taskGroups, taskList: { onRest: (fn: () => void) => pieceCheckRef?.onRest(fn) ?? (() => {}), visit: (id: string) => pieceListsRef?.visit(id), agreed: (id: string, op: "edit" | "yes" | "no" | "both", o: { id?: string; text?: string; clientId?: string }) => (!agreedRef ? false : op === "both" ? !!o.id && agreedRef.keepBoth(id, o.id) : op === "edit" ? agreedRef.edit(id, o).ok : !!o.id && agreedRef.answer(id, o.id, op === "yes")), of: listViewOf, whole: (id: string) => pieceListsRef?.under(id)?.taskId ?? id, act: (id: string, op: "off" | "on" | "good" | "again" | "rest", item?: string) => !pieceListsRef ? false : op === "rest" ? (pieceCheckRef?.rest(id) ?? false) : op === "good" && !item ? pieceCheckRef?.state(id) === "given" && pieceListsRef.allGood(id) : op === "good" || op === "again" ? ((p) => !!p && (op === "good" ? (pieceListsRef.say(id, p.id, true), true) : p.state === "open" || (pieceCheckRef?.rest(id, p.id) ?? false)))(pieceListsRef.of(id).pieces.find((p) => p.id === item)) : (pieceListsRef.setList(id, op === "on"), true) }, onHandAway, sidebar, batchMs: opts.batchMs, autofill, keyCopy, bringFiles, teamHands, chatGroups, ...(browser ? { browser } : {}), ...(exitApi ? { exit: () => exitApi } : {}), ...(ownPhone ? { ownPhone } : {}), ...(computer ? { computer } : {}), ownNumber, handsets, typedOn: (seq: number, device?: string) => (typedOn.set(seq, device ?? ""), typedOn.size > 200 && typedOn.delete(typedOn.keys().next().value!)), imports: (data) => importInto({ log, tasks, persona: persona.id, now: () => clock.now() }, data), importSources: () => importSources, themes: () => themeRuntime, sources, connectors, pluginDev: () => pluginDev, agentPlugins: () => pluginAgents, acpAgents: (device, f) => acpAgentsOp(device, f), ...(opts.agentWhich ? { agentWhich: opts.agentWhich } : {}), past: { ...past, marks, persona: () => persona.id, ongoing, keeps, outside, handovers, made, redo, ready: () => autoReadyRef }, keys: { dataDir, ...(opts.keyFetch ? { fetch: opts.keyFetch } : {}), ...(opts.keyCanRun ? { canRun: opts.keyCanRun } : {}), prepare: (h) => keyPrepare(h), ...(opts.keyTz ? { tz: opts.keyTz } : {}) }, ...(firstWordsDeps ? { firstWords: firstWordsDeps } : {}), did, ownAgents, mentions });
   handsets.onChange(() => (devicesView?.changed(), ws.onHandChanged()));
   onHandChanged = ws.onHandChanged;
@@ -6156,6 +6192,9 @@ export function startCore(opts: CoreOptions = {}): Core {
         const asks = new Map<string, ReturnType<typeof createHarnessAsk>>();
         const askOf = (id: string) => asks.get(id) ?? asks.set(id, createHarnessAsk({ onUsed: lookUsed, harness: () => runner?.harness, pick: () => (id !== persona.id && partners.get(id)?.brain) || brainInUse(), dataDir, cheap: true, dir: "task-names", timeoutMs: 60_000, system: "You answer with one JSON object and nothing else. You never use tools." })).get(id)!;
         taskNames.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
+        thingReader.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
+        thingNames.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
+        gists.again(openNow().filter((id) => tasks.get(id)?.attention === "blocked")); // one-time, for what was read before D1259
       }
       // D661 (private research, 2026-11-27 §3.3 rule 4): each report in one line to the person, on the same
       // cheap model as a Keep's round. Not in tests (a fake agent would take it for a task's session).
@@ -6377,6 +6416,9 @@ export function startCore(opts: CoreOptions = {}): Core {
       memPlugins.stop();
       gists.stop();
       taskNames.stop();
+      thingNames.stop();
+      thingReader.stop();
+      thingsBack.stop();
       release.stop();
       void server.stop(true); // awaiting hangs in Bun 1.3 when a WebSocket was open
       callStore.close();

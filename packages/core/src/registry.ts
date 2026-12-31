@@ -1,4 +1,5 @@
 // TaskRegistry: the TaskCard projection, rebuilt from the Log and kept live by subscription.
+import { sameName } from "@ducter/protocol/src/task-name.ts";
 import { createStands, readStands } from "@ducter/protocol/src/stands.ts";
 import { plainCopy } from "./plain-copy.ts";
 import { wakesTask } from "./waiters.ts";
@@ -90,6 +91,8 @@ export interface CoreRegistry extends TaskRegistry {
   /** D1226: every task of a partner's under way, as its lists have it now (`as`: a check of other work). */
   nameRows(persona: string): { taskId: string; title: string; name?: string; as?: string }[];
   titleOf(taskId: string): string | undefined;
+  /** D1259: its name is no word of the person's, and it was never replaced before. */
+  mayRename(taskId: string): boolean;
   /** D1226: what lists call the tasks under way now, each once; `not`: leave that task's out. */
   namesNow(persona: string, not?: string): string[];
   /** Work with a list and things left on it (piece-check.ts): nothing but the person, or the list's own end, ends it. */
@@ -132,6 +135,8 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
   const checkOf = (id: string) => saidChecks.get(id) ?? readChecks.get(id);
   const nameTries = new Map<string, { title: string; n: number }>();
   const partnerNamed = new Set<string>();
+  /** D1259: given a name in the place of one that said nothing: once. */
+  const renamed = new Set<string>();
   const readOf = new Map<string, string>(); // the title core's call last read each task by
   /** The work each check is about in the end (a review of a review is about the same work), with its checks in the order they were opened. */
   let byWork: { of: Map<string, string>; checks: Map<string, { id: string; as: CheckKind }[]> } | undefined;
@@ -278,7 +283,15 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const b = e.body as Bodies["task_named"];
         const c = cards.get(b.taskId);
         if (!c) break;
-        if (b.name) c.name = b.name;
+        if (b.name && b.name !== c.name) {
+          const old = [b.was ?? c.name, ...(c.was ?? [])].filter((x): x is string => !!x && !sameName(x, b.name!));
+          if (old.length) c.was = [...new Set(old)].slice(0, 5);
+          c.name = b.name;
+        }
+        if (b.was) {
+          renamed.add(b.taskId);
+          break; // it says nothing of what the task is
+        }
         // What the partner calls it stands over a name it would only borrow by a reading.
         if (b.by === "partner") partnerNamed.add(b.taskId);
         else if (b.name || b.as || b.none) {
@@ -492,6 +505,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         delete c.acting;
         delete c.reportAnswered;
         c.updatedAt = e.ts;
+        if (c.gist?.waits) (({ waits: _, ...rest }) => (c.gist = rest))(c.gist); // D1259: what the last one waited for is over, or said anew
         reportSeqOf.set(b.taskId, e.seq);
         break;
       }
@@ -502,7 +516,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         const c = cards.get(b.taskId);
         if (!c || b.reportSeq < (reportSeqOf.get(b.taskId) ?? 0)) break;
         if (c.reportAnswered && c.lastReport?.state === "needs_input" && b.reportSeq === reportSeqOf.get(b.taskId)) break;
-        c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq };
+        c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq, ...(b.waits && !b.person ? { waits: b.waits } : {}) };
         break;
       }
       case "decision": {
@@ -672,6 +686,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
       return [...cards.values()].filter((c) => c.persona === persona && underWay(c)).map((c) => ({ taskId: c.taskId, title: c.title, ...((n) => ({ ...(n.name ? { name: n.name } : {}), ...(n.role ? { as: n.role.as } : {}) }))(nameIn(c)) }));
     },
     titleOf: (id) => cards.get(id)?.title,
+    mayRename: (id) => ((c) => !!c && !renamed.has(id) && !markOf(c.persona, id)?.name && !roundOf(c) && !checkOf(id))(cards.get(id)),
     namesNow(persona, not) {
       return [...new Set([...cards.values()].flatMap((c) => (c.persona === persona && c.taskId !== not && underWay(c) ? (nameIn(c).name ?? []) : [])))];
     },

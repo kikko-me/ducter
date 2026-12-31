@@ -69,7 +69,7 @@ export interface ThingView {
   asks?: ThingAsk[];
   /** The tasks at work on it now. */
   now?: string[];
-  /** state waiting. Always there then, empty when nothing is known. */
+  /** state waiting: always there, empty when nothing is known. state stopped: only when something is. */
   wait?: ThingWait;
   /** The person put it on its own (单独放 / Show on its own): offer to put it back. */
   apart?: true;

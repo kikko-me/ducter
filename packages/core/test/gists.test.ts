@@ -73,4 +73,43 @@ describe("D661: a task's own words, one line per report", () => {
     const bare = taskGistAsk(async () => ({ text: "两项共享定义已核验通过。\n" }));
     expect(await bare({ title: "t", report: "r", lang: "zh" })).toEqual({ line: "两项共享定义已核验通过。" });
   });
+
+  test("D1259: an open report is asked in the same call what it waits for; a done one isn't", async () => {
+    const l = boot();
+    const prompts: string[] = [];
+    const say = (j: object) => async (p: string) => (prompts.push(p), { text: JSON.stringify({ line: "看过了。", ...j }) });
+    const g = createGists({ log: l, ask: taskGistAsk(say({ waits: "等上游合并。", person: false, news: true })) });
+    const file = async (state: "blocked" | "done", summary: string) => {
+      g.onEvent(l.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state, summary, questions: [], evidence: [] } }));
+      await g.whenIdle();
+      return l.read({ stream: "task:t1", kinds: ["task_gist"], limit: 1 })[0]!.body as Bodies["task_gist"];
+    };
+    expect(await file("blocked", "Nothing to do until upstream merges.")).toMatchObject({ waits: "上游合并", news: true });
+    expect(gistOf(l, "t1")?.waits).toBe("上游合并");
+    // Too long to stand beside a name: no phrase, and the person's own is never shown as a wait.
+    g.setAsk(taskGistAsk(say({ waits: "x".repeat(41) })));
+    expect((await file("blocked", "b")).waits).toBe("");
+    g.setAsk(taskGistAsk(say({ waits: "你选一个标题", person: true })));
+    expect(await file("blocked", "c")).toMatchObject({ waits: "你选一个标题", person: true });
+    expect(gistOf(l, "t1")?.waits).toBeUndefined();
+    prompts.length = 0;
+    expect((await file("done", "d")).waits).toBeUndefined();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).not.toContain('"waits"');
+    g.stop();
+  });
+
+  test("D1259: a report read before waits were asked is read once more, one read since never", async () => {
+    const l = boot();
+    let calls = 0;
+    const g = createGists({ log: l, ask: async (w) => (calls++, { line: "看过了。", ...(w.open ? { waits: "上游合并" } : {}) }) });
+    const e = report(l, "old");
+    l.append({ stream: "task:t1", origin: "system", kind: "task_gist", body: { taskId: "t1", reportSeq: e.seq, text: "旧的一句" } });
+    g.again(["t1", "none"]);
+    await g.whenIdle();
+    g.again(["t1"]);
+    await g.whenIdle();
+    expect([calls, gistOf(l, "t1")?.waits]).toEqual([1, "上游合并"]);
+    g.stop();
+  });
 });

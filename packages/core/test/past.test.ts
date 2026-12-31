@@ -228,3 +228,14 @@ test("read ahead a part at a time, a look in the middle has all of it, and what 
     s.cleanup();
   }
 });
+
+test("D1259: a task is found by a name it had before, after it was given another", () => {
+  const s = seed();
+  const name = (n: string, was?: string) => s.log.append({ persona: "ann", stream: "task:flaky", origin: "system", kind: "task_named", body: { taskId: "flaky", name: n, by: "ducter", ...(was ? { was } : {}) } });
+  name("Zebra 77");
+  name("Snapshot race", "Zebra 77");
+  const r = s.past.query("ann", { q: "zebra" });
+  expect(ids(r)).toEqual(["flaky"]);
+  expect(s.tasks.get("flaky")).toMatchObject({ name: "Snapshot race", was: ["Zebra 77"] });
+  s.cleanup();
+});

@@ -894,12 +894,15 @@ export interface Bodies {
   body_selected: { taskId: string; harness: string; /** issue #343: an ACP agent plugin's own name, never its id. */ name?: string; model?: string; effort?: string; why: BodyWhy };
   // D661 (private research, 2026-11-27 §3.3 rule 4): one cheap-model line for one report, in the person's
   // language, appended after the report; the card's `gist` is the newest one.
-  task_gist: { taskId: string; reportSeq: number; text: string; /** D1237: a step still to do that a done report names; next-step.ts reads it with the whole record. */ left?: string };
+  task_gist: { taskId: string; reportSeq: number; text: string; /** D1237: a step still to do that a done report names; next-step.ts reads it with the whole record. */ left?: string;
+    /** D1259, of a report that isn't done. waits: what it says it now waits for ("" when it names none; absent: not asked). person: that is
+     *  the person's to decide or do. news: it says something a person coming back would want told. */
+    waits?: string; person?: true; news?: true };
   // D1226: what lists call it, written by a model and guarded by code (task-name.ts). The newest is
   // its name; the person's own (their mark) always wins over it. No work of the task's: it moves no time.
   // From core's own call it may carry what the row is to other work (`as`, `of`: read from the titles, only for
   // how lists draw it). `none`: an answer that said neither a name nor that (three on one title: no more).
-  task_named: { taskId: string; name?: string; by: "partner" | "ducter"; as?: import("./task-name.ts").CheckKind; of?: string; none?: true };
+  task_named: { taskId: string; name?: string; by: "partner" | "ducter"; as?: import("./task-name.ts").CheckKind; of?: string; none?: true; /** D1259: the name that said nothing, which this one takes the place of, once (thing-names.ts). */ was?: string };
   // D1028: the person gave this task work of their own (their words, relayed in a turn their message
   // started, or typed into it): it is theirs from now on, never an Auto's item or round.
   task_owner: { taskId: string; owner: "person" };
@@ -1161,10 +1164,19 @@ export interface Bodies {
    * said: what the task was told. stuck: it was told twice and nothing moved: the partner looks.
    * act: how often it was told while the work stood so (`moved`), and for which step of the person's.
    */
+  /** D1259: the person looked away from the Tasks page, on the last of their devices that showed it (stream "looks"). */
+  things_seen: Record<string, never>;
+  /**
+   * D1259: whether a task is a part of the thing it came from (things.ts). read: two answers of a small model, asked once;
+   * it is kept with the link. user: 单独放 / Show on its own (part false), and its undo (part true).
+   */
+  thing_link: { taskId: string; part: boolean; by: "read" | "user" };
   next_step: {
     taskId: string;
     key: string;
     steps: { who: "own" | "person" | "agent" | "outside"; what: string; ready?: true; after?: true; on?: string; pr?: string; }[];
+    /** D1259: they said to leave what it waits for from them; their last word then (its seq). A later one opens it again. */
+    aside?: number;
     standing?: true;
     said?: "own" | "person" | "wait";
     stuck?: true;
@@ -1812,6 +1824,8 @@ export interface TaskCard {
   /** D661 (private research, 2026-11-27 §3.3 rule 5): its outside thing is shown under another holder's row;
    *  the board leaves this row out and the holder names it as an attribute. */
   heldUnder?: import("./truth.ts").HeldUnder;
+  /** D1259: names it had before, the last one first: Find answers to them. */
+  was?: string[];
   /** D1259: the thing it belongs to, by record; `OnHand.things` has those with something to show. Missing: an older home. */
   thing?: import("./things.ts").ThingId;
   /** It has a list: how far it is. Its things come in a task_list frame. */

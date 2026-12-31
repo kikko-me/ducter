@@ -48,7 +48,7 @@ type ThingView struct {
 	Left     bool       `json:"left,omitempty"`
 	Asks     []ThingAsk `json:"asks,omitempty"`
 	Now      []string   `json:"now,omitempty"`
-	// Wait is there whenever State is waiting.
+	// Wait is there whenever State is waiting, and for stopped when something is known.
 	Wait *ThingWait `json:"wait,omitempty"`
 	// Apart: the person put it on its own.
 	Apart     bool           `json:"apart,omitempty"`

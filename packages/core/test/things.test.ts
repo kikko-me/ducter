@@ -18,16 +18,16 @@ afterEach(async () => {
 });
 
 const T0 = Date.parse("2026-12-20T09:00:00Z");
-type Opened = { title?: string; persona?: string; checks?: [string, "review" | "test"]; replaces?: string; from?: string; forAuto?: string; device?: string };
+type Opened = { title?: string; persona?: string; checks?: [string, "review" | "test"]; replaces?: string; from?: string; forAuto?: string; device?: string; goal?: string };
 
 /** What a home's Log is told, a minute apart. */
 function writes(log: SqliteLog, clock: FakeClock) {
   const add = (stream: string, kind: string, body: object, o: { origin?: string; persona?: string } = {}) => (clock.advance(60_000), log.append({ stream, origin: (o.origin ?? "system") as never, kind: kind as never, body: body as never, ...(o.persona ? { persona: o.persona } : {}) }));
   const at = () => new Date(clock.now()).toISOString();
   const h = {
-    open: (taskId: string, x: Opened = {}) => add(`task:${taskId}`, "task_open", { taskId, title: x.title ?? taskId, brief: "", project: "", place: x.device ? { kind: "folder", path: "/w", device: x.device } : { kind: "none" }, harness: "codex", ...(x.checks ? { checks: { task: x.checks[0], as: x.checks[1] } } : {}), ...(x.replaces ? { replaces: x.replaces } : {}), ...(x.from ? { from: x.from } : {}), ...(x.forAuto ? { forAuto: x.forAuto } : {}) }, { persona: x.persona }),
+    open: (taskId: string, x: Opened = {}) => add(`task:${taskId}`, "task_open", { taskId, title: x.title ?? taskId, brief: "", project: "", place: x.device ? { kind: "folder", path: "/w", device: x.device } : { kind: "none" }, harness: "codex", ...(x.checks ? { checks: { task: x.checks[0], as: x.checks[1] } } : {}), ...(x.replaces ? { replaces: x.replaces } : {}), ...(x.from ? { from: x.from } : {}), ...(x.forAuto ? { forAuto: x.forAuto } : {}), ...(x.goal ? { goal: x.goal } : {}) }, { persona: x.persona }),
     /** A hand-off to an Auto's helper, by a task or by nobody's task. */
-    give: (id: string, helper: string, from?: string) => (clock.advance(1000), add("channel", "handoff", { handoffId: id, key: id, from: from ? { task: from } : { name: "Lin" }, to: { helper, name: helper }, item: { kind: "text", ref: id }, said: "", state: "given", givenAt: at(), at: at() })),
+    give: (id: string, helper: string, from?: string, more: object = {}) => (clock.advance(1000), add("channel", "handoff", { handoffId: id, key: id, from: from ? { task: from } : { name: "Lin" }, to: { helper, name: helper }, item: { kind: "text", ref: id }, said: "", state: "given", givenAt: at(), at: at(), ...more })),
     take: (id: string, taskId: string, more: object = {}) => {
       const was = log.read({ kinds: ["handoff"], fromSeq: 0, limit: 9999 }).findLast((e) => (e.body as { handoffId: string }).handoffId === id)!.body as object;
       add("channel", "handoff", { ...was, state: "taken", taskId, at: at(), ...more });
@@ -37,6 +37,11 @@ function writes(log: SqliteLog, clock: FakeClock) {
     keep: (keepId: string, from: object, more: object = {}) => add(`keep:${keepId}`, "keep", { keepId, title: keepId, said: "", from, run: "one", wakes: [], life: "on", createdAt: at(), ...more }),
     round: (routineId: string, taskId: string) => (h.open(taskId, { title: `${routineId} 08:00` }), add(`routine:${routineId}`, "routine_run", { routineId, taskId, state: "started" })),
     own: (taskId: string, by: "user" | "partner" = "partner") => add(`task:${taskId}`, "task_owner", { taskId, owner: "person" }, { origin: by }),
+    /** What the cheap model's two answers came to, or what the person said (单独放). */
+    read: (taskId: string, part = true, by: "read" | "user" = "read") => add(`task:${taskId}`, "thing_link", { taskId, part, by }, { origin: by === "user" ? "user" : "system" }),
+    /** The lines of a message of theirs, each with the task the partner opened for it. */
+    asks: (...taskIds: string[]) => add("channel", "asks", { seq: 1, lines: taskIds.map((taskId, i) => ({ line: i, text: taskId, taskId })) }, { origin: "partner" }),
+    owns: (taskId: string, ...prs: string[]) => add(`task:${taskId}`, "checkpoint", { taskId, owns: prs }),
     says: (taskId: string, text: string) => add(`task:${taskId}`, "task_event", { taskId, role: "user", from: "user", text }, { origin: "user" }),
   };
   return h;
@@ -86,17 +91,22 @@ describe("D1259: a task belongs to the work that caused it, by record", () => {
     x.handed("m1", "rev", "a3");
     x.handed(undefined, "rev", "a4");
     x.open("a5", { forAuto: "rev" });
+    expect(x.of("a1")).toBe("a1"); // its own card until it was read
+    x.read("a1"), x.read("a2");
     expect(["a1", "a2", "m1", "a3", "a4", "a5"].map(x.of)).toEqual(["site", "site", "auto:morning", "auto:morning", "auto:reviews", "auto:reviews"]);
   });
 
-  test("the work it checks comes before who handed it over, and that before what it opens again", () => {
+  test("what it opens again comes first, then the work it checks, then who handed it over", () => {
     const x = home();
     for (const id of ["a", "b", "c"]) x.open(id);
     x.handed("b", "rev", "r", { checks: ["a", "review"], replaces: "c" });
     x.handed("b", "rev", "s", { replaces: "c" });
+    x.open("q", { checks: ["a", "review"] });
+    x.handed("b", "rev", "w", { checks: ["a", "review"] });
     x.open("u", { replaces: "c" });
-    expect([x.of("r"), x.of("s"), x.of("u")]).toEqual(["a", "b", "c"]);
-    expect(x.live.mainOf("c")).toBe("u"); // s went another way
+    // Opened again is always the same thing, whoever handed it on.
+    expect([x.of("r"), x.of("s"), x.of("q"), x.of("w"), x.of("u")]).toEqual(["c", "c", "a", "a", "c"]);
+    expect(x.live.mainOf("c")).toBe("u");
   });
 
   test("opened again and again is one thing, done by the last", () => {
@@ -123,6 +133,7 @@ describe("D1259: a task belongs to the work that caused it, by record", () => {
     x.give("h1", "rev", "a"), x.give("h2", "rev", "b"), x.give("h3", "rev", "a"), x.give("h4", "rev", "a-r");
     x.open("two", { forAuto: "rev" }), x.take("h1", "two"), x.take("h2", "two");
     x.open("one", { forAuto: "rev" }), x.take("h3", "one"), x.take("h4", "one");
+    x.read("two"), x.read("one");
     expect([x.of("two"), x.of("one")]).toEqual(["auto:reviews", "a"]);
   });
 
@@ -132,6 +143,7 @@ describe("D1259: a task belongs to the work that caused it, by record", () => {
     x.handed("site", "rev", "a1");
     x.open("a2", { forAuto: "rev" });
     x.take("ho_a1", "a2");
+    x.read("a1"), x.read("a2");
     expect([x.of("a1"), x.of("a2")]).toEqual(["site", "site"]);
     x.take("ho_a1", "a2", { settledBy: "covered" });
     expect(x.of("a2")).toBe("auto:reviews");
@@ -178,8 +190,12 @@ describe("D1259: a task belongs to the work that caused it, by record", () => {
     const x = home();
     x.open("site");
     x.open("r", { checks: ["site", "review"] });
-    x.open("r", { title: "Look at it again", device: "studio" });
     x.open("r", { checks: ["elsewhere", "review"], device: "studio" });
+    expect(x.of("r")).toBe("site");
+    // With another title it may have become something else: read first.
+    x.open("r", { title: "Look at it again", device: "studio" });
+    expect(x.of("r")).toBe("r");
+    x.read("r");
     expect(x.of("r")).toBe("site");
   });
 
@@ -188,54 +204,54 @@ describe("D1259: a task belongs to the work that caused it, by record", () => {
     x.open("site");
     x.clock.advance(40 * 86_400_000);
     x.handed("site", "rev", "late");
+    x.read("late");
     expect(x.of("late")).toBe("site");
   });
 });
 
-describe("D1259: an owned task", () => {
-  const owned = () => {
+describe("D1259: nothing of theirs is hidden", () => {
+  const under = () => {
     const x = home();
     x.open("site");
     x.handed("site", "rev", "a1");
-    x.own("a1");
     return x;
   };
-  test("only told to go on stays where it is", () => {
-    const x = owned();
-    x.says("a1", "接着做");
-    x.says("a1", " Continue ");
-    expect(x.of("a1")).toBe("site");
+  test("what a thing of theirs handed over is its own card until two answers call it a part", () => {
+    const x = under();
+    expect(x.live.doubts(["site", "a1"])).toEqual([{ taskId: "a1", persona: "default", under: "site", titles: ["a1"], of: ["site"], how: "handed" }]);
+    x.read("a1", false);
+    expect([x.of("a1"), x.live.doubts(["a1"])]).toEqual(["a1", []]);
+    const y = under();
+    y.read("a1");
+    expect([y.of("a1"), y.live.doubts(["a1"])]).toEqual(["site", []]);
   });
-  test("the person wrote to is its own thing, with what comes of it", () => {
-    const x = owned();
-    x.handed("a1", "rev", "a2");
-    expect(x.of("a2")).toBe("site");
-    x.says("a1", "And do the same for the shop, please.");
-    expect([x.of("a1"), x.of("a2")]).toEqual(["a1", "a1"]);
-  });
-  test("written to before the mark counts too", () => {
+  test("its giver's own pull request, handed on to be followed, needs no reading; another's does", () => {
     const x = home();
     x.open("site");
-    x.handed("site", "rev", "a1");
-    x.says("a1", "Do the shop too.");
-    expect(x.of("a1")).toBe("site");
-    x.own("a1", "user");
-    expect(x.of("a1")).toBe("a1");
+    x.owns("site", "lin/shop#12");
+    const pr = (ref: string) => ({ item: { kind: "pr", ref } });
+    x.give("h1", "rev", "site", pr("https://github.com/lin/shop/pull/12")), x.open("a1", { forAuto: "rev" }), x.take("h1", "a1");
+    x.give("h2", "rev", "site", pr("lin/shop#13")), x.open("a2", { forAuto: "rev" }), x.take("h2", "a2");
+    expect([x.of("a1"), x.of("a2")]).toEqual(["site", "a2"]);
   });
-  test("given another title since is another piece of work", () => {
-    const x = owned();
-    x.open("a1", { title: "a1" }); // logged again, as a move does
-    expect(x.of("a1")).toBe("site");
-    x.open("a1", { title: "Review the site, and sort out the shop's builds" });
-    expect(x.of("a1")).toBe("a1");
+  test("a join further up is read too, and what stands on it goes where it goes", () => {
+    const x = under();
+    x.open("r", { checks: ["a1", "review"] });
+    expect(x.of("r")).toBe("a1");
+    expect(x.live.doubts(["r"]).map((d) => d.taskId)).toEqual(["a1"]);
+    x.read("a1");
+    expect(x.of("r")).toBe("site");
   });
-  test("a retitle before it was theirs says nothing", () => {
+  test("a check given words of theirs is read first; one given another title for them too is theirs, whatever was read", () => {
     const x = home();
     x.open("site");
-    x.handed("site", "rev", "a1");
-    x.open("a1", { title: "Review the site's header" });
-    x.own("a1");
-    expect(x.of("a1")).toBe("site");
+    x.open("r", { checks: ["site", "review"] });
+    x.own("r");
+    expect([x.of("r"), x.live.doubts(["r"])[0]?.how]).toEqual(["r", "check"]);
+    x.read("r");
+    expect(x.of("r")).toBe("site");
+    x.open("r", { title: "Sort out the shop's builds" });
+    expect([x.of("r"), x.live.doubts(["r"])]).toEqual(["r", []]);
   });
   test("a round they wrote to is still its Auto's round; one that became other work isn't", () => {
     const x = home();
@@ -245,6 +261,42 @@ describe("D1259: an owned task", () => {
     expect(x.of("m1")).toBe("auto:morning");
     x.open("m1", { title: "Fix the three oldest ones first" });
     expect(x.of("m1")).toBe("m1");
+  });
+  test("opened from a message of theirs: its lines name it as it opens, not days after", () => {
+    const x = home();
+    x.open("site");
+    x.handed("site", "rev", "new"), x.asks("new");
+    x.handed("site", "rev", "old"), x.clock.advance(3 * 3_600_000), x.asks("old");
+    x.read("new"), x.read("old");
+    expect([x.of("new"), x.of("old")]).toEqual(["new", "site"]);
+  });
+  test("handed to an Auto by their own words, or by a post of an account known as theirs in any channel", () => {
+    const x = home();
+    const post = (messageId: string, whoId: string, owner?: true) => x.log.append({ stream: "channel", origin: "bridge" as never, kind: "bridge_msg", body: { messageId, direction: "in", binding: { via: { kind: "slack" }, whoId, ...(owner ? { owner } : {}) } } as never });
+    const from = (id: string, taskId: string, more: object) => (x.give(id, "rev", undefined, more), x.open(taskId, { forAuto: "rev" }), x.take(id, taskId));
+    from("h1", "asked", { asked: true });
+    post("m1", "U1"), post("m2", "U2"), post("m3", "U1", true);
+    from("h2", "mine", { messages: ["m1"] });
+    from("h3", "lins", { messages: ["m2"] });
+    expect(["asked", "mine", "lins"].map(x.of)).toEqual(["asked", "mine", "auto:reviews"]);
+  });
+  test("a goal that starts at their words is a thing of its own, except the one its giver already carries", () => {
+    const x = home();
+    const goal = (goalId: string, root: object) => x.log.append({ stream: "channel", origin: "system", kind: "goal", body: { goalId, root } as never });
+    goal("g1", { said: 1 }), goal("g2", { said: 2 }), goal("g3", { auto: "rev" });
+    x.open("site", { goal: "g1" });
+    for (const [id, g] of [["same", "g1"], ["other", "g2"], ["autos", "g3"]] as const) x.handed("site", "rev", id, { goal: g }), x.read(id);
+    expect(["same", "other", "autos"].map(x.of)).toEqual(["site", "other", "site"]);
+  });
+  test("put on its own by the person: no reading and no record joins it again, until they undo it", () => {
+    const x = home();
+    x.open("site");
+    x.open("r", { checks: ["site", "review"] });
+    x.read("r", false, "user");
+    x.read("r", true);
+    expect([x.of("r"), x.live.apart("r"), x.live.doubts(["r"])]).toEqual(["r", true, []]);
+    x.read("r", true, "user");
+    expect([x.of("r"), x.live.apart("r")]).toEqual(["site", false]);
   });
 });
 
@@ -268,7 +320,7 @@ describe("D1259: Autos", () => {
     x.keep("k3", { kind: "loop", taskId: "watch" }, { wakes: [{ kind: "at", at: "09:00" }] });
     x.open("pr");
     x.keep("k4", { kind: "loop", taskId: "pr" }, { end: { said: "until", sentence: "until it is merged" } });
-    x.handed("watch", "rev", "a1");
+    x.handed("watch", "rev", "a1"); // from an Auto's own work: nothing of theirs to hide
     expect([x.of("watch"), x.of("a1"), x.of("pr")]).toEqual(["auto:k3", "auto:k3", "pr"]);
     expect([x.live.auto("k4"), x.live.followed("k4")]).toEqual([undefined, "pr"]);
   });
@@ -286,11 +338,11 @@ const WAITS = { attention: "blocked", residency: "parked", rounds: { nextAt: new
 const FAILED = { attention: "failed", residency: "parked" } as const;
 const PR = (failed: string[], more: object = {}) => [{ pr: "lin/shop#12", url: "", state: "open", at: "", standing: { at: "", checks: { total: 3, passed: 3 - failed.length, failed, pending: [] } }, ...more }] as unknown as TaskCard["prs"];
 
-function stand(cards: C[], links: Record<string, string> = {}, o: Partial<ThingLinks> & { keeps?: object[]; asks?: object[]; away?: Record<string, object> } = {}) {
+function stand(cards: C[], links: Record<string, string> = {}, o: Partial<ThingLinks> & { keeps?: object[]; asks?: object[]; away?: Record<string, object>; left?: string[] } = {}) {
   const full = cards.map(card);
   const truth = onHandTruth({ now: NOW, day: DAY, tasks: full, ...(o.keeps ? { keeps: o.keeps as never } : {}), ...(o.asks ? { asks: o.asks as never } : {}) });
-  const l = { of: (id: string) => links[id] ?? id, mainOf: (id: string) => (id.startsWith("auto:") ? undefined : id), openedAt: (id: string) => full.find((c) => c.taskId === id)?.openedAt, auto: (id: string) => (id.startsWith("k") ? { title: `Auto ${id}` } : undefined), followed: () => undefined, ...o };
-  return thingsOf({ links: l, tasks: full.map((c) => ({ ...c, truth: truthOf({ now: NOW, card: c }) })), truth, day: DAY, card: (id) => o.away?.[id] as never });
+  const l = { of: (id: string) => links[id] ?? id, mainOf: (id: string) => (id.startsWith("auto:") ? undefined : id), openedAt: (id: string) => full.find((c) => c.taskId === id)?.openedAt, auto: (id: string) => (id.startsWith("k") ? { title: `Auto ${id}` } : undefined), followed: () => undefined, apart: () => false, ...o };
+  return thingsOf({ links: l, tasks: full.map((c) => ({ ...c, truth: truthOf({ now: NOW, card: c }) })), truth, day: DAY, card: (id) => o.away?.[id] as never, aside: (id) => !!o.left?.includes(id) });
 }
 const only = (t: { list: ThingView[] }) => (expect(t.list).toHaveLength(1), t.list[0]!);
 const UNDER = { r: "site", t: "site", a: "site" };
@@ -333,6 +385,22 @@ describe("D1259: how a thing stands", () => {
     expect(only(stand([{ taskId: "site", ...FAILED }, { taskId: "a", ...late }], UNDER)).state).toBe("working");
     expect(only(stand([{ taskId: "site", ...DONE }, { taskId: "r", ...FAILED, role }], UNDER)).state).toBe("failed");
     expect(only(stand([{ taskId: "site", ...DONE }, { taskId: "r", ...FAILED, role }, { taskId: "t", ...DONE, ...late, role }], UNDER)).state).toBe("done");
+  });
+
+  test("a waiting thing says what for: the wait's own words, else its report's, else nothing; the card that says most", () => {
+    const next = new Date(NOW + 3_600_000).toISOString();
+    const quiet: C = { taskId: "site", ...WAITS };
+    const reads: C = { taskId: "r", ...WAITS, gist: { text: "", waits: "Lin's word on the header" } as never };
+    expect(only(stand([quiet])).wait).toEqual({ at: next });
+    expect(only(stand([reads])).wait).toEqual({ what: "Lin's word on the header", at: next });
+    expect(only(stand([quiet, reads], UNDER)).wait?.what).toBe("Lin's word on the header");
+    expect(only(stand([reads], {}, { left: ["r"] })).wait?.aside).toBe(true);
+    // With no timer it is stopped, and still says it; with nothing known, just stopped.
+    const rest = { attention: "blocked", residency: "parked", rounds: undefined } as const;
+    expect(only(stand([{ ...reads, ...rest }], {}, { left: ["r"] }))).toMatchObject({ state: "stopped", wait: { aside: true, what: "Lin's word on the header" } });
+    expect(only(stand([{ ...quiet, ...rest }])).wait).toBeUndefined();
+    // At work somewhere: it isn't waiting, and says no wait.
+    expect(only(stand([reads, { taskId: "site" }], UNDER)).wait).toBeUndefined();
   });
 
   test("left stopped by the person is neither open nor done, and a check they left holds nothing", () => {
@@ -402,6 +470,47 @@ describe("D1259: what the home sends", () => {
     expect(o.things!.list).toMatchObject([{ id: "visa", state: "working" }, { id: "site", state: "working", workDone: true, checking: true, tasks: ["site", "r"], now: ["r"] }]);
     expect(o.things!.counts).toMatchObject({ working: 2, done_today: 0 });
     expect(o.groups).toHaveLength(1);
+  });
+});
+
+describe("D1259: over the socket", () => {
+  test("put on its own and back; a look that ends when its device goes; who did it is the person", async () => {
+    const t = tempDir();
+    const clock = new FakeClock(T0);
+    const core = startCore({ dataDir: t.dir, port: 0, batchMs: 5, clock });
+    stops.push(t.cleanup, () => core.stop());
+    core.setPartner({ onTrigger: () => {} });
+    const x = writes(core.log as SqliteLog, clock);
+    x.open("site"), x.open("r", { checks: ["site", "review"] });
+    const ws = new WebSocket(core.url);
+    const got: { things?: { list: ThingView[]; back?: { done: object[] } } }[] = [];
+    ws.onmessage = (m) => ((f) => f.t === "on_hand" && got.push(f.onHand ?? f))(JSON.parse(String(m.data)));
+    await new Promise((ok) => (ws.onopen = ok));
+    ws.send(JSON.stringify({ t: "hello", client: "web" }));
+    const until = async (f: () => unknown) => {
+      for (let i = 0; i < 400 && !f(); i++) await Bun.sleep(5);
+      expect(f()).toBeTruthy();
+    };
+    const say = (f: object) => ws.send(JSON.stringify(f));
+    const things = () => core.tasks.onHand().things!;
+    expect(things().list.map((v) => v.id)).toEqual(["site"]);
+    say({ t: "thing_apart", taskId: "r", on: true });
+    await until(() => got.at(-1)?.things?.list.length === 2); // every client is told
+    expect(things().list.find((v) => v.id === "r")?.apart).toBe(true);
+    say({ t: "thing_apart", taskId: "r", on: true }); // twice is once
+    say({ t: "thing_apart", taskId: "never", on: true });
+    say({ t: "thing_apart", taskId: "r", on: false });
+    await until(() => things().list.length === 1);
+    expect(core.log.read({ kinds: ["thing_link"], limit: 9 }).map((e) => [e.origin, (e.body as { part: boolean }).part])).toEqual([["user", false], ["user", true]]);
+
+    say({ t: "things_look", on: true });
+    await Bun.sleep(30);
+    expect(core.log.read({ kinds: ["things_seen"], limit: 9 })).toHaveLength(0);
+    ws.close();
+    await until(() => core.log.read({ kinds: ["things_seen"], limit: 9 }).length === 1);
+    clock.advance(3_600_000);
+    for (const taskId of ["site", "r"]) core.log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_state", body: { taskId, attention: "done", residency: "parked" } as never });
+    expect(things().back?.done).toEqual([{ id: "site", name: "site" }]);
   });
 });
 

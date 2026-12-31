@@ -1014,8 +1014,19 @@ or its check only reads the clock (`clockCheck`). The reason is shown to the per
 `OnHand.things` is what the person asked for, over the tasks that do it: per thing its tasks, how it
 stands, what is at work on it, its open questions, its pull requests with failed checks and who is on
 them, and the counts of cards. Each card's `thing` says which one it belongs to. Core works it out from
-records alone (`core/src/things.ts`, whose head lists each link and what is none); a client never does.
+records (`core/src/things.ts`, whose head lists each link and what is none); a client never does.
 Missing means an older home, never "nothing on hand". Nothing is drawn by it yet.
+
+- **A join that could hide something they asked for** stands alone until the cheap model has read the titles
+  twice and both times called it a part (`thing-ask.ts`). So a card may join another moments after it came:
+  a client holds it where it is while somebody looks. **单独放 / Show on its own** (`thing_apart`) stands over
+  everything.
+- **What it waits for** (`wait`): the wait's own words, else the last report's (`gists.ts`, in the call that
+  writes its line). A wait for the person is never shown as one: it becomes their question (`next-step.ts`),
+  or, when they said to leave it, 你说过先放着.
+- **Since they last looked** (`back`, `things-back.ts`): one time per person, across devices. A client says
+  `things_look` when the page comes in front of them and when it leaves.
+- **Names** (`thing-names.ts`): only one that says nothing is replaced, once; `was` keeps the old ones.
 
 ## 列表 / List (D662, private research, 2026-11-27 §3.5; D702: the one toolbar, the filter-on head, adaptive columns, one PR fact, the keys behind ?, the places in the rail)
 
