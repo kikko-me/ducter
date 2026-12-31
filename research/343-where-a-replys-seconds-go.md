@@ -55,12 +55,13 @@ reads a second. The server was loaded, so **reads are counted, not seconds**: th
 | Both, in a container of 1 GB (the cache is then 16 MB) | 389, 361, 756 |
 
 - **The cache is the gain.** Reading ahead adds nothing to it, so it was left out.
-- **The start is no quicker**: about 3,400 to 3,760 reads until it is up in every arm (one 5,464). Its largest single read is a scan
-  of the tasks' steps, 2.9 s.
+- **The start is no quicker**: about 3,400 to 3,760 reads until it is up in every arm (one 5,464). Its largest single
+  read is a scan of the tasks' steps, 2.9 s.
 - **Memory:** Ducter used 109 to 170 MB in every arm, with no cost to be seen from the cache.
 - **The first screen** took 4.4 to 4.8 s mostly (6.5 to 11.5 s at worst). About 3.6 s of that was 40 reads in a row, the last
-  twelve steps of each open task to find one. It now reads newest first and usually takes one row. Counted in turn on the settled home, with
-  the first reply: 2,416 to 2,528 reads before, 732 to 828 after; the screen alone 2.8 to 3.1 s before, 0.3 to 0.4 s after.
+  twelve steps of each open task to find one. It now reads newest first and usually takes
+  one row. Three rounds in turn on a settled home: the screen 2.8 to 3.1 s before, 0.3 to 0.4 s after; with one reply,
+  2,416 to 2,528 reads before, 668 to 828 after.
 
 An earlier single run of both together (first screen 47.8 to 7.8 s) can't be told from the load and is withdrawn. No real hard
 disk was used.
