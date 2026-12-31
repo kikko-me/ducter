@@ -49,7 +49,8 @@ type landState struct {
 	up       string   // the question that is up: it stays until it is answered, put off, gone or turned
 	next     *landArt // the sky that comes, while it is made ready (skyNow)
 	nextAt   time.Time
-	headW    float32 // the size of what the page says first
+	coming   *landState // the land under it, only to be drawn
+	headW    float32    // the size of what the page says first
 	headH    float32
 	held     map[[2]int]bool // the rows places had when the page was opened
 	stayed   bool            // the person has not looked away since the home was told
@@ -62,7 +63,6 @@ type landState struct {
 	at     string      // the window it was last whole in
 	before *land.Scene // as it stood before what changed
 	whole  bool        // every picture it needs is here
-	toDay  bool        // which way the light turns
 }
 
 const (
@@ -108,7 +108,7 @@ func (a *App) landTell(hidden bool) {
 	if !on && (a.land.art.pack != nil || a.land.scene != nil) {
 		a.landKeepSeen(a.Now())
 		a.land.art.drop()
-		a.land.next, a.land.up = nil, ""
+		a.land.next, a.land.coming, a.land.up = nil, nil, ""
 		a.land = landState{art: a.land.art, kept: a.land.kept, looked: a.land.looked}
 	}
 }
@@ -290,7 +290,6 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool)
 	if a.T.Dark {
 		env = "night"
 	}
-	l.toDay = !a.T.Dark
 	env = l.skyNow(env, now)
 	l.art.sky(env)
 	pack := a.landPack()
@@ -365,7 +364,7 @@ func (a *App) landReady(w, h float32, asks []landAsk, now time.Time, still bool)
 		a.landWant(full)
 	}
 	if rests {
-		l.art.settle(names, a.Win != nil)
+		l.art.settle(names)
 	}
 	return true
 }
@@ -501,6 +500,16 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 		ui.Box(c.Key("drawing")).Absolute().Left(0).Top(0).Size(w, float32(s.Height)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 			l.paint(p, r, t, words, still)
 		})
+		if l.fading() {
+			f := l.dusk(now)
+			ui.Box(c.Key("coming")).Absolute().Left(0).Top(0).Size(w, float32(s.Height)).AccessHidden(true).Opacity(f).Draw(func(p *ui.Painter, r ui.Rect) {
+				l.coming.world(p, r, true)
+			})
+			ui.Box(c.Key("names")).Absolute().Left(0).Top(0).Size(w, float32(s.Height)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+				l.lettering(p, r, t, words, still)
+			})
+			c.AnimationFrame()
+		}
 		if moving {
 			return // nothing to press on the way
 		}
@@ -578,14 +587,20 @@ func (a *App) landView(c *ui.Context, w, h float32, asks []landAsk) {
 	if len(asks) > 0 && s.Card.Pinned && l.near == "" && !moving {
 		at := ui.Rect{X: w - float32(s.Card.W) - t.S5, Y: h - max(l.cardH, 120) - t.S5, W: float32(s.Card.W)}
 		if l.cardH < h-110 {
-			ui.Box(c.Key("peek")).Absolute().Left(at.X-80).Top(at.Y-200).Size(at.W+200, 204).AccessHidden(true).PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
-				for i := range s.Peek {
-					if l.art.pack == nil {
-						return
+			peek := func(key string, of *landState, f float32) {
+				ui.Box(c.Key(key)).Absolute().Left(at.X-80).Top(at.Y-200).Size(at.W+200, 204).AccessHidden(true).PassThrough().Opacity(f).Draw(func(p *ui.Painter, r ui.Rect) {
+					for i := range of.scene.Peek {
+						if of.art.pack == nil {
+							return
+						}
+						of.sprite(p, &of.scene.Peek[i], ui.Rect{X: r.X + 80, Y: r.Y + 200}, false, 1)
 					}
-					l.sprite(p, &s.Peek[i], ui.Rect{X: r.X + 80, Y: r.Y + 200}, false, 1)
-				}
-			})
+				})
+			}
+			peek("peek", l, 1)
+			if l.fading() {
+				peek("peek coming", l.coming, l.dusk(now))
+			}
 		}
 		a.landCard(c, asks, at, h)
 	}
@@ -850,8 +865,19 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 		return // left in this very frame
 	}
 	l.paints++
+	busy := l.world(p, r, still)
+	if l.fading() {
+		return // the sky that comes and the names have their own layers over this
+	}
+	if l.lettering(p, r, t, say, still) || busy {
+		p.AnimationFrame()
+	}
+}
+
+// lettering is what is written over the land.
+func (l *landState) lettering(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSay, still bool) bool {
 	now := p.Now()
-	cam, e, moving := l.cam(now)
+	_, _, moving := l.cam(now)
 	fade := float32(1)
 	if !still && !l.since.IsZero() {
 		if moving {
@@ -860,6 +886,17 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 			fade, moving = float32(in)/float32(landFade), true
 		}
 	}
+	l.veil(p, r, t)
+	if fade > 0 {
+		l.words(p, r, t, say, fade)
+	}
+	return moving
+}
+
+// world is the ground and all that stands on it, in the sky l holds.
+func (l *landState) world(p *ui.Painter, r ui.Rect, still bool) (busy bool) {
+	now := p.Now()
+	cam, e, moving := l.cam(now)
 	// The rest steps back as one place comes near, and forward again.
 	dim := func(place string) float32 {
 		a0, a1 := 1.0, 1.0
@@ -910,14 +947,7 @@ func (l *landState) paint(p *ui.Painter, r ui.Rect, t *theme.Tokens, say *landSa
 			f()
 		}
 	})
-	lights := l.glow(p, r, now)
-	l.veil(p, r, t)
-	if fade > 0 {
-		l.words(p, r, t, say, fade)
-	}
-	if moving || springing || greets || lights || l.m.play != nil {
-		p.AnimationFrame()
-	}
+	return moving || springing || greets || l.lights(now) || l.m.play != nil
 }
 
 // squash is how far the pressed thing is pressed in: down at once, back with one small bounce.

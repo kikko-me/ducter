@@ -2,6 +2,7 @@ package views
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -151,15 +152,21 @@ func TestLandDusk(t *testing.T) {
 	}
 	full := app.land.art.bytes
 	turn(true)
-	seen := false
+	seen, faded := false, float32(0)
 	for n := 0; n < 400 && app.land.art.env != "night"; n++ {
 		if len(app.land.art.pics) == 0 || !app.landShown() || hasText(tt, app.L.T("land.show")) {
 			t.Fatal("the land was empty")
 		}
 		seen = seen || app.land.next != nil
+		if app.land.fading() && app.land.coming.scene != nil {
+			faded = max(faded, app.land.dusk(tt.Now()))
+		}
 		tt.Advance(20 * time.Millisecond)
 		tt.Frame()
 		time.Sleep(5 * time.Millisecond)
+	}
+	if faded < 0.8 {
+		t.Errorf("the night came in to %.2f before the day went", faded)
 	}
 	if app.land.art.env != "night" || !seen {
 		t.Fatalf("env %q, a second sky was ready behind the first: %v", app.land.art.env, seen)
@@ -173,6 +180,27 @@ func TestLandDusk(t *testing.T) {
 	settleLand(tt)
 	if app.land.art.env != "night" || app.land.next != nil {
 		t.Error("the theme turned back, and the sky went anyway")
+	}
+	// Back in the middle of it: the sky that was going stays, and has its pixels again.
+	turn(false)
+	for n := 0; n < 400 && !app.land.fading(); n++ {
+		tt.Advance(5 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !app.land.fading() {
+		t.Fatal("the day never began to come")
+	}
+	turn(true)
+	for range 40 {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	for n, p := range app.land.art.pics {
+		if p.gone || app.land.art.env != "night" {
+			t.Fatalf("%s has no pixels, in the %s", n, app.land.art.env)
+		}
 	}
 }
 
@@ -228,3 +256,96 @@ func TestLandHello(t *testing.T) {
 		}
 	}
 }
+
+// landSixty is All tasks as the map with sixty things at 1400 by 900, the board the web's numbers are checked on.
+func landSixty(t *testing.T) (*App, *ui.Tester) {
+	t.Helper()
+	app, _, _ := landApp(t, true, true)
+	b, err := os.ReadFile("../land/testdata/scenes.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var boards []struct {
+		Name   string
+		Land   protocol.LandView
+		States map[string]string
+	}
+	if err := json.Unmarshal(b, &boards); err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(boards, func(b struct {
+		Name   string
+		Land   protocol.LandView
+		States map[string]string
+	}) bool {
+		return b.Name == "sixty"
+	})
+	if at < 0 || len(boards[at].Land.Seats) != 60 {
+		t.Fatal("no board of sixty")
+	}
+	list := []protocol.ThingView{}
+	for _, s := range boards[at].Land.Seats {
+		x := protocol.ThingView{ID: s.ID, Main: s.ID, Tasks: []string{s.ID}, Name: "Mend the fence by " + s.ID, State: boards[at].States[s.ID]}
+		if x.State == "needs_you" {
+			x.Asks = []protocol.ThingAsk{{TaskID: s.ID, Short: "Oak or pine?"}}
+		}
+		list = append(list, x)
+	}
+	app.Receive(protocol.ServerFrame{T: "on_hand", OnHand: &protocol.OnHand{Things: &protocol.Things{List: list}, Land: &boards[at].Land}})
+	app.Local.SetBoardLand(true)
+	tt := ui.NewTesterWith(app.View, 1400, 900, ui.TesterOptions{})
+	app.Now = tt.Now
+	return app, tt
+}
+
+// What sixty things take: the pictures of one sky, two while the night comes in, and one again after it. A frame of it is
+// quick to build. Counted without a window: what the graphics card itself keeps is not (design/land.md).
+func TestLandWeighs(t *testing.T) {
+	ui.PaintOnImage = true // the time is the page's, not the test's own painter's
+	defer func() { ui.PaintOnImage = false }()
+	app, tt := landSixty(t)
+	settleLand(tt)
+	mb := func() float64 {
+		n := app.land.art.bytes
+		if app.land.next != nil {
+			n += app.land.next.bytes
+		}
+		return float64(n) / 1e6
+	}
+	one := mb()
+	if len(app.land.art.pics) == 0 || one > 120 {
+		t.Fatalf("one sky takes %.0f MB", one)
+	}
+	frames := func() time.Duration {
+		took := []time.Duration{}
+		for range 60 {
+			app.land.pressed, app.land.pressAt = "x", tt.Now() // the page is drawn anew each time
+			t0 := time.Now()
+			tt.Frame()
+			took = append(took, time.Since(t0))
+		}
+		slices.Sort(took)
+		return took[len(took)/2]
+	}
+	rest := frames()
+	app.T = theme.PebbleDark()
+	most, fade := 0.0, time.Duration(0)
+	for n := 0; n < 600 && app.land.art.env != "night"; n++ {
+		tt.Advance(20 * time.Millisecond)
+		tt.Frame()
+		if most = max(most, mb()); app.land.fading() && fade == 0 {
+			fade = frames()
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	settleLand(tt)
+	t.Logf("pictures: %.0f MB, %.0f MB while the night comes in, %.0f MB after; a frame is built in %.1f ms, %.1f ms while it does", one, most, mb(), ms(rest), ms(fade))
+	if app.land.art.env != "night" || most > 230 || mb() > 120 {
+		t.Errorf("%s: %.0f MB while it turned, %.0f MB after", app.land.art.env, most, mb())
+	}
+	if rest > 60*time.Millisecond || fade == 0 || fade > 60*time.Millisecond {
+		t.Errorf("a frame takes %v, %v while the sky turns", rest, fade)
+	}
+}
+
+func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }

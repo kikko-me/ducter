@@ -30,7 +30,7 @@ import (
 // landPic is one unpacked sheet: as it is, and for what waits, quieter.
 type landPic struct {
 	bm   *ui.Bitmap
-	gone bool // they went
+	gone bool // its pixels went, the graphics card draws its own
 	drew bool // the graphics card has it: its pixels here can go
 }
 
@@ -142,15 +142,23 @@ func (art *landArt) ground(name string) (string, *landPic) {
 	return "", nil
 }
 
-// settle lets go of what no longer stands here, and of the pixels the graphics
-// card has its own copy of. window: a real one; a picture drawn for a test needs them.
-func (art *landArt) settle(names map[string]bool, window bool) {
+// settle lets go of what no longer stands here. The pixels of the rest stay while the page is open, though the graphics card
+// has its own copy: a window gives that back after two still seconds, and unpacking sixty pictures again in the next frame, for
+// a pointer that moved, stops the page for most of a second.
+func (art *landArt) settle(names map[string]bool) {
 	for n, p := range art.pics {
 		if !names[n] {
 			w, h := p.bm.Size()
 			art.bytes -= int64(w * h * 4)
 			delete(art.pics, n)
-		} else if p.drew && !p.gone && window {
+		}
+	}
+}
+
+// leaves: this sky is drawn for a moment more, from the graphics card's copy, while the next one comes up over it.
+func (art *landArt) leaves() {
+	for _, p := range art.pics {
+		if p.drew && !p.gone {
 			p.bm.ReleasePixels()
 			p.gone = true
 		}
@@ -161,9 +169,11 @@ func (art *landArt) settle(names map[string]bool, window bool) {
 func (a *App) landWant(names map[string]bool) bool { return a.landFetch(&a.land.art, names) }
 
 func (a *App) landFetch(art *landArt, names map[string]bool) bool {
-	missing := []string{}
+	missing, all := []string{}, true
 	for n := range names {
-		if art.pics[n] == nil {
+		if p := art.pics[n]; p == nil {
+			missing, all = append(missing, n), false
+		} else if p.gone && a.land.next == nil { // the theme turned back: its pixels again, while it is drawn as it is
 			missing = append(missing, n)
 		}
 	}
@@ -182,7 +192,7 @@ func (a *App) landFetch(art *landArt, names map[string]bool) bool {
 		for _, n := range asked {
 			delete(art.busy, n)
 		}
-		return false
+		return all
 	}
 	gen, env, got := art.gen, art.env, map[string]*ui.Bitmap{}
 	a.later(func() {
@@ -211,13 +221,16 @@ func (a *App) landFetch(art *landArt, names map[string]bool) bool {
 			delete(art.busy, n)
 			if bm := got[n]; bm != nil {
 				w, h := bm.Size()
+				if art.pics[n] != nil {
+					art.bytes -= int64(w * h * 4)
+				}
 				art.pics[n], art.bytes = &landPic{bm: bm}, art.bytes+int64(w*h*4)
 			} else {
 				art.fail = time.Now()
 			}
 		}
 	})
-	return false
+	return all
 }
 
 func (a *App) landFiles() (landFiles, bool) {
