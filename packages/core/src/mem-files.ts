@@ -43,7 +43,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { fileFamily, memAutoKeeps, memKeeps, secretFileName, type Bodies, type LogEvent, type MediaRef, type MemFileSaved, type MemFileShared, type MemFilesPlace, type MemFileWhy } from "@ducter/protocol";
+import { fileFamily, memAutoKeeps, memKeeps, secretFileName, type Bodies, type LogEvent, type MediaRef, type MemFileSaved, type MemFileShared, type MemFilesPlace, type MemFileTrouble, type MemFileWhy } from "@ducter/protocol";
 import { redact } from "@ducter/protocol/src/redact.ts";
 import { nmemEnv } from "@ducter/protocol/src/tool-env.ts";
 import { placeFrom, spacesFrom, writeTargetFrom, type SpaceSeen } from "./mem-place.ts";
@@ -55,9 +55,15 @@ export const MEM_FOLDER = "Ducter";
 /** An upload to Mem Cloud: a 17 MB PDF took about 20 s on 2026-11-24 (research/231 §2, INFERRED pace). */
 export const MEM_FILE_MS = 120_000;
 const SAVED_MAX = 500;
-/** D918: a file the Settings default couldn't send because Mem wasn't reachable, tried again after each of these; then left (its trouble line stays). */
+/** D918, D1264: a file the Settings default couldn't send because Mem wasn't there or was in trouble, tried again
+ * after each of these, then every last of them, for as long as a fact waits (KEEP_MS). */
 export const RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3_600_000, 6 * 3_600_000] as const;
-const RETRY_MAX = 50;
+export const KEEP_MS = 30 * 86_400_000;
+/** D1264: what waited all that time and never went is said this long, by name. */
+const ENDED_SAY_MS = 7 * 86_400_000;
+const RETRY_MAX = 500;
+/** Two in a row unanswered, and nothing taken: Mem is still down, the rest keep waiting untried. */
+const MISSES = 2;
 const TEXT_CHECK_BYTES = 1024 * 1024;
 
 export type MemFileResult = { ok: true; saved: MemFileSaved } | { ok: false; why: MemFileWhy; message?: string; shared?: MemFileShared };
@@ -102,6 +108,8 @@ interface State {
   saved: Record<string, MemFileSaved>;
   /** The last time a file wasn't kept by itself: said once under the Settings row. */
   trouble?: { name: string; why: MemFileWhy; message?: string; at: string };
+  /** D1264: files that waited KEEP_MS and never went, by name. */
+  ended?: { names: string[]; at: string };
   /** Mem on the web, from `nmem status` (Cloud only). */
   web?: string;
   /** D575: the person's answer, once, for Mem's shared write target (by that Space's id). */
@@ -110,6 +118,8 @@ interface State {
   asked?: true;
   /** D918: files the Settings default couldn't send (Mem unreachable), by media id: tries so far. */
   retry?: Record<string, number>;
+  /** D1264: since when each of those waits (its own field, so an older Ducter still reads `retry`). */
+  retrySince?: Record<string, string>;
 }
 
 export interface MemFiles {
@@ -121,7 +131,7 @@ export interface MemFiles {
   placeRead(): Promise<MemFilesPlace | undefined>;
   /** The person's answer, changed in Settings (future saves only); no pick: read Mem's Spaces again. */
   choose(pick?: MemFilePick): Promise<{ ok: boolean; place?: MemFilesPlace }>;
-  trouble(): State["trouble"];
+  trouble(): MemFileTrouble | undefined;
   /** The one place Mem says why a save failed, said as it is (never a stack). */
   stop(): void;
 }
@@ -420,7 +430,7 @@ export function createMemFiles(d: MemFilesDeps): MemFiles {
       st.docs[key] = { doc, rev, ...(sp ? { space: sp } : {}) };
       st.saved[id] = saved;
       if (by === "auto" && st.trouble) delete st.trouble;
-      if (st.retry?.[id] !== undefined) delete st.retry[id];
+      unwait(id);
       // Mem answers again: what waited for it goes now.
       if (st.retry && Object.keys(st.retry).length) queueMicrotask(() => retryNow());
       keep();
@@ -546,24 +556,33 @@ export function createMemFiles(d: MemFilesDeps): MemFiles {
   const autoSave = (id: string, name: string) =>
     save(id, "auto").then((r) => {
       if (r.ok || r.why === "secret" || r.why === "off" || r.why === "gone") {
-        if (!r.ok && st.retry?.[id] !== undefined) (delete st.retry[id], keep());
-        return;
+        if (!r.ok && st.retry?.[id] !== undefined) (unwait(id), keep());
+        return r;
       }
       // D918: the default met a Space others read, or a Mem not there or signed out (said
       // by Mem's own status in Settings): nothing kept, nothing more said.
-      if ((r.why === "shared_space" || r.why === "missing" || r.why === "signed_out") && byDefault()) return;
+      if ((r.why === "shared_space" || r.why === "missing" || r.why === "signed_out") && byDefault()) {
+        if (st.retry?.[id] !== undefined) arm(RETRY_MS.at(-1)!); // still waits, for Mem to be there again
+        return r;
+      }
       if (r.why === "unreachable") {
-        // Offline, or Mem down for a moment: tried again by itself.
+        // Offline, or Mem down: tried again by itself, for 30 days (D1264).
         const n = (st.retry?.[id] ?? 0) + 1;
         st.retry ??= {};
-        if (n <= RETRY_MS.length && (id in st.retry || Object.keys(st.retry).length < RETRY_MAX)) {
+        if (id in st.retry || Object.keys(st.retry).length < RETRY_MAX) {
+          delete st.retry[id]; // to the end of the line, so one that can never go holds up nothing
           st.retry[id] = n;
-          arm(RETRY_MS[n - 1]!);
-        } else delete st.retry[id];
-      } else if (st.retry?.[id] !== undefined) delete st.retry[id];
+          (st.retrySince ??= {})[id] ??= new Date(now()).toISOString();
+          arm(RETRY_MS[Math.min(n, RETRY_MS.length) - 1]!);
+          keep();
+          d.changed();
+          return r;
+        }
+      } else unwait(id);
       st.trouble = { name, why: r.why, ...(r.message ? { message: r.message } : {}), at: new Date(now()).toISOString() };
       keep();
       d.changed();
+      return r;
     });
   const later =
     d.later ??
@@ -575,6 +594,37 @@ export function createMemFiles(d: MemFilesDeps): MemFiles {
   let timer: (() => void) | undefined;
   let timerAt = Infinity;
   let stopped = false;
+  let retrying = false;
+  function unwait(id: string) {
+    if (st.retry) delete st.retry[id];
+    if (st.retrySince) delete st.retrySince[id];
+  }
+  /** D1264: what has waited KEEP_MS is let go, and named. */
+  const endOld = () => {
+    const names: string[] = [];
+    for (const id of Object.keys(st.retry ?? {})) {
+      // One an older Ducter left has no date: its 30 days start now.
+      const since = Date.parse(((st.retrySince ??= {})[id] ??= new Date(now()).toISOString()));
+      if (now() - since < KEEP_MS) continue;
+      unwait(id);
+      names.push(d.media.get(id)?.name ?? "");
+    }
+    const said = names.filter(Boolean);
+    if (!said.length) return;
+    const before = st.ended && now() - Date.parse(st.ended.at) < ENDED_SAY_MS ? st.ended.names : [];
+    st.ended = { names: [...new Set([...before, ...said])], at: new Date(now()).toISOString() };
+    keep();
+    d.changed();
+  };
+  /** The one line under the Settings row: what never went, what was refused, or what still waits. */
+  const troubleNow = (): MemFileTrouble | undefined => {
+    if (st.ended && now() - Date.parse(st.ended.at) < ENDED_SAY_MS) return { name: st.ended.names[0]!, why: "unreachable", at: st.ended.at, state: "ended", names: st.ended.names };
+    if (st.trouble) return st.trouble;
+    const ids = Object.keys(st.retry ?? {});
+    if (!ids.length) return undefined;
+    const names = ids.map((id) => d.media.get(id)?.name ?? "").filter(Boolean);
+    return { name: names[0] ?? "", why: "unreachable", at: st.retrySince?.[ids[0]!] ?? new Date(now()).toISOString(), state: "waits", names };
+  };
   /** One timer for every waiting file, at the soonest of their next tries. */
   const arm = (ms: number) => {
     if (stopped) return;
@@ -590,24 +640,36 @@ export function createMemFiles(d: MemFilesDeps): MemFiles {
   };
   /** Every file that waited for Mem, tried once more (the default still on). */
   function retryNow() {
-    if (stopped || !st.retry) return;
+    if (stopped || !st.retry || retrying) return;
+    endOld();
     const ids = Object.keys(st.retry);
     if (!ids.length) return;
     if (!autoReady()) {
       // Turned off meanwhile: nothing waits any more. Mem not there: later.
-      if (!d.autoOn() || !d.memory()) delete st.retry;
+      if (!d.autoOn() || !d.memory()) (delete st.retry, delete st.retrySince);
       else arm(RETRY_MS[0]);
       keep();
       return;
     }
-    for (const id of ids) {
-      if (inFlight.has(id)) continue;
-      if (st.saved[id]) {
-        delete st.retry[id];
-        continue;
+    retrying = true;
+    void (async () => {
+      let missed = 0;
+      for (const id of ids) {
+        if (stopped || !autoReady()) break;
+        if (inFlight.has(id) || st.retry?.[id] === undefined) continue;
+        if (st.saved[id]) {
+          unwait(id);
+          continue;
+        }
+        const r = await autoSave(id, d.media.get(id)?.name ?? "");
+        missed = !r.ok && r.why === "unreachable" ? missed + 1 : 0;
+        if (missed >= MISSES) break;
       }
-      void autoSave(id, d.media.get(id)?.name ?? "");
-    }
+    })().finally(() => {
+      retrying = false;
+      const left = Object.values(st.retry ?? {});
+      if (left.length && !timer) arm(RETRY_MS[Math.min(Math.max(1, ...left), RETRY_MS.length) - 1]!);
+    });
   }
   if (st.retry && Object.keys(st.retry).length) arm(RETRY_MS[0]);
   const unsubscribe = d.log.subscribe((e: LogEvent) => {
@@ -720,7 +782,7 @@ export function createMemFiles(d: MemFilesDeps): MemFiles {
     placeRead,
     choose,
     view: () => ({ ...st.saved }),
-    trouble: () => st.trouble,
+    trouble: troubleNow,
     stop: off,
   };
 }

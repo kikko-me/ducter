@@ -163,6 +163,20 @@ describe("Overview says the same states (D646)", () => {
       expect([c.name, line?.text]).toEqual([c.name, strings("zh").t(v.overview.key, ...v.overview.args)]);
       // Mem closed is never said as 「还没连上」.
       expect([c.name, line?.text === strings("zh").t("home.mem.none")]).toEqual([c.name, false]);
+      expect([c.name, h.homeLead(h.setNeeds()) === strings("zh").t("home.lead.ok")]).toEqual([c.name, false]);
     }
+    // D1264: never "all's well" over a line of trouble, nor on a page that can't reach the home.
+    A.bridge = { state: "connected", where: "cloud", home: "hel" } as never;
+    A.mem = { state: "connected", noted: [], health: { issue: "trouble" } } as never;
+    expect(h.homeLead([])).toBe("都好好的，我在这儿。");
+    A.mem = { state: "connected", noted: [], health: { issue: "trouble", lasting: true } } as never;
+    expect(h.homeLines().find((l) => l.key === "mem")?.text).toBe(strings("zh").t("home.mem.trouble"));
+    expect(h.homeLead([])).toBe("我在这儿。");
+    A.mem = { state: "connected", noted: [], health: {} } as never;
+    const was = A.status;
+    A.status = "offline";
+    expect(h.homeLead([])).toBe("连不上 hel，正在重试");
+    A.status = was;
+    expect(h.homeLead([])).toBe("都好好的，我在这儿。");
   });
 });

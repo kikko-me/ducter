@@ -23,7 +23,7 @@ import { activeThemeName, pluginsSay } from "./plugins.tsx";
 import { importsFrame } from "./imports.tsx";
 import { savedPaper } from "./settings-more.tsx";
 import { TS, seeTodos } from "./todos.tsx";
-import { Avatar } from "./views.tsx";
+import { Avatar, type Face } from "./views.tsx";
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 
 /** One thing on Settings that needs the person: the partner's sentence, and where its fix is. */
@@ -278,7 +278,10 @@ export function homeLead(needs: SetNeed[]): string {
   if (A.settings && noBrain()) return t("home.lead.first");
   if (needs.length === 1) return t("home.lead.one");
   if (needs.length > 1) return t("home.lead.many", needs.length);
-  return t("home.lead.ok");
+  // Never "all's well" over a line that says otherwise: this page can't reach the home, or Mem has been
+  // in trouble a while (D1264).
+  if (A.status === "offline") return t("conn.offline", homeName());
+  return t(memLasting() ? "home.lead.here" : "home.lead.ok");
 }
 
 /** The home is known to stay on: a server, or a computer that says it is always on (D851:
@@ -380,7 +383,7 @@ export function homeLines(): HomeLine[] {
 export function SetBrief({ go }: { go: (p: SettingsPage) => void }) {
   const needs = setNeeds();
   const lines = homeLines();
-  const pose = needs.length ? "needsyou" : A.status === "offline" ? "napping" : "done";
+  const pose = needs.length ? "needsyou" : A.status === "offline" ? "napping" : memLasting() ? "idle" : "done";
   useHomeMempSaid();
   if (phoneWidth()) return <PhoneBrief needs={needs} pose={pose} go={go} />;
   return (
@@ -435,7 +438,7 @@ const phoneWidth = () => typeof matchMedia === "function" && matchMedia("(max-wi
  * needs tint. D754 (Batch A): no fact rows here — the panes' own list comes right under it and
  * the list's lines say them; never the wide brief's two columns squeezed.
  */
-function PhoneBrief({ needs, pose, go }: { needs: SetNeed[]; pose: "needsyou" | "napping" | "done"; go: (p: SettingsPage) => void }) {
+function PhoneBrief({ needs, pose, go }: { needs: SetNeed[]; pose: Face; go: (p: SettingsPage) => void }) {
   return (
     <div class={`set-brief phone${needs.length ? " needs" : ""}`}>
       <div class="sb-top">

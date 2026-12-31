@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
@@ -202,6 +203,7 @@ func TestMemTroubleD1264(t *testing.T) {
 		app, _ := memHealthApp(t, lang, &protocol.MemHealth{Issue: "trouble", Finds: true}, nil)
 		app.S.Bridge.Where = "cloud"
 		app.S.Mem.Waiting = []int64{4}
+		app.Status = client.Connected
 		L := app.L
 		tt := ui.NewTesterWith(app.View, 1150, 2000, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		see := func() {
@@ -238,6 +240,20 @@ func TestMemTroubleD1264(t *testing.T) {
 		if got := app.homeMem(); got != L.T("home.mem.trouble") {
 			t.Errorf("%s: Overview says %q", lang, got)
 		}
+		// Never "all's well" over that line.
+		app.openTab(TabHome)
+		see()
+		if hasText(tt, L.T("home.lead.ok")) || (len(app.setNeeds()) == 0 && !hasText(tt, L.T("home.lead.here"))) {
+			t.Errorf("%s: Overview's lead: %q", lang, tt.Texts())
+		}
+		app.Status = client.Disconnected
+		see()
+		if hasText(tt, L.T("home.lead.ok")) || hasText(tt, L.T("home.lead.here")) {
+			t.Errorf("%s: Overview is well, or here, with no way to the home", lang)
+		}
+		app.Status = client.Connected
+		app.openTab(TabMemory)
+		see()
 		for _, h := range []*protocol.MemHealth{{}, {Issue: "something newer"}} {
 			app.S.Mem.Health = h
 			see()
@@ -332,6 +348,7 @@ func TestMemHealthShots(t *testing.T) {
 		{"pane-02b-trouble", &protocol.MemHealth{Issue: "trouble"}, nil, "on", func(app *App) { app.S.Bridge.Where = "cloud" }},
 		{"pane-02c-trouble-both", &protocol.MemHealth{Issue: "trouble", Finds: true}, nil, "on", func(app *App) { app.S.Bridge.Where = "cloud"; app.S.Mem.Waiting = []int64{4} }},
 		{"pane-02d-trouble-own", &protocol.MemHealth{Issue: "trouble"}, nil, "on", func(app *App) { app.S.Bridge.Where = "server" }},
+		{"home-02e-trouble-lasting", &protocol.MemHealth{Issue: "trouble", Lasting: true}, nil, "on", func(app *App) { app.S.Bridge.Where = "cloud"; app.Status = client.Connected }},
 		{"pane-03-signed-out", &protocol.MemHealth{Issue: "signed_out"}, nil, "on", nil},
 		{"pane-04-signed-out-open", &protocol.MemHealth{Issue: "signed_out"}, nil, "on", func(app *App) { app.memReSign = true }},
 		{"pane-05-plugin", &protocol.MemHealth{Issue: "plugin", Agents: []string{"claude-code"}}, absent, "on", nil},
@@ -373,6 +390,9 @@ func TestMemHealthShots(t *testing.T) {
 						p.set(app)
 					}
 					app.openTab(TabMemory)
+					if strings.HasPrefix(p.name, "home-") {
+						app.openTab(TabHome)
+					}
 					tt := ui.NewTesterWith(app.View, w, 2000, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 					tt.SetDark(dark)
 					for i := 0; i < 12; i++ {

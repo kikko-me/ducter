@@ -103,6 +103,7 @@ export const settingsHome: { zh: Record<string, string>; en: Record<string, stri
   zh: {
     "settings.tab.home": "概览",
     "home.lead.ok": "都好好的，我在这儿。",
+    "home.lead.here": "我在这儿。",
     "home.lead.one": "有一处要你看一眼。",
     "home.lead.many": "有 %d 处要你看一眼。",
     "home.lead.first": "还差一步，我就能想事情了。",
@@ -199,6 +200,7 @@ export const settingsHome: { zh: Record<string, string>; en: Record<string, stri
   en: {
     "settings.tab.home": "Overview",
     "home.lead.ok": "All's well. I'm right here.",
+    "home.lead.here": "I'm right here.",
     "home.lead.one": "One thing needs a look.",
     "home.lead.many": "%d things need a look.",
     "home.lead.first": "One step and I can start thinking.",

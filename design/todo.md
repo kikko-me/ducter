@@ -12,7 +12,6 @@ line.
 ## While Nowledge Mem is in trouble, after D1264
 
 - [ ] **Mail to other agents isn't kept and sent later.** Mem busy (429, 503): marked not sent, the person asks again; a plain 500: looked up three times in about twelve minutes, then "couldn't confirm". A task's outcome owed to another agent is lost the same way. It needs Mem's own request key, so a second try can't arrive twice. Trigger: next; it happened in a real outage of most of a day.
-- [ ] **Finished files stop being tried after about 8.6 hours** (five tries), shorter than that outage. Trigger: with the mail.
 - [ ] **The first try of a fact carries no id of its own,** so one Mem took while answering 500 could be saved twice. Trigger: the first double seen.
 
 ## Background jobs that show life, after D1253

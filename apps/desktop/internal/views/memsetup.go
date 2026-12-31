@@ -517,7 +517,10 @@ func (a *App) memSetup(c *ui.Context, key string, mailbox bool, intro func(), af
 	tone := sideMuted
 	switch v.Tone {
 	case "done":
-		tone = sideDone
+		// D1264: not in green right above "Nowledge Mem is having trouble".
+		if m := memStateOf(a.S.Mem, a.S.Bridge, a.memHome(), ""); m == nil || m.State != "trouble" {
+			tone = sideDone
+		}
 	case "bad":
 		tone = sideFailed
 	}

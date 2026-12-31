@@ -4565,8 +4565,8 @@ export interface MemView {
   check?: MemCheck;
   /** D566: the files kept in the person's Mem, by media id (every version Ducter saved), the newest 500. */
   files?: Record<string, MemFileSaved>;
-  /** D566: the last file the Settings default didn't keep, and why (said once under its row; gone after the next one is kept). */
-  fileTrouble?: { name: string; why: MemFileWhy; message?: string; at: string };
+  /** D566: the last file the Settings default didn't keep, and why (said once under its row; gone after the next one is kept). D1264: or what waits for Mem, or waited 30 days and never went. */
+  fileTrouble?: MemFileTrouble;
   /** D803: where files kept in Mem go from now on (Settings › Memory), once a file is in play. */
   filesPlace?: MemFilesPlace;
   /**
@@ -4620,6 +4620,19 @@ export interface MemFileSaved {
  * only on demand behind 原话 / Its words (D572), never as the line itself.
  */
 export type MemFileWhy = "off" | "missing" | "signed_out" | "unreachable" | "secret" | "gone" | "refused" | "no_space" | "shared_space";
+/**
+ * The Settings default's one line about a file that isn't in Mem. D1264: `state` "waits" (kept here, goes
+ * when Mem answers) or "ended" (waited 30 days and never went), with every such file in `names`; a client
+ * without it reads name and why, as before.
+ */
+export interface MemFileTrouble {
+  name: string;
+  why: MemFileWhy;
+  message?: string;
+  at: string;
+  state?: "waits" | "ended";
+  names?: string[];
+}
 
 /**
  * D575: shared_space, not a failure but a question asked once: the only place Mem's own write target

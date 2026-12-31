@@ -1046,13 +1046,13 @@ the consumer whose sign-in expired. The fresh user never meets it (no Mem, nothi
 - **Mem in trouble itself (D1264):** the first such answer says nothing. Still so 60 s later, one quiet
   row stands under the head, with no action; the home looks again every 5 minutes by itself and the row
   goes on the next good answer. One look with no answer at all in between is no change; two in a row are
-  unreachable. After 30 minutes it is `lasting`: one line on Overview, or the Memory row's on a phone;
+  unreachable. After 30 minutes it is `lasting`: one line on Overview, or the Memory row's on a phone, and Overview's lead is then **我在这儿。** with the resting face;
   never a needs-you. `finds` is set only when a real search answered since it began, within 30 minutes,
   and none failed after it. What waits is `MemView.waiting`, as ever. *Nothing for you to do* is said
   only for Mem Cloud.
 - **What is kept while Mem can't take it (D1264):** facts in the outbox (30 days, every 5 minutes; one Mem
   refuses for good, a 4xx, is dropped and said, so it can't hold up the rest); summaries (the next sweep
-  sends them); finished files (five more tries, about 8.6 hours). Mail to other agents isn't.
+  sends them); finished files (`mem-files.ts`: 30 days too, 1 min to 6 h apart, two unanswered in a row end a round, then named for a week). Mail to other agents isn't.
 - **A lent computer** (`core/worker-mem.ts`): the same read rides on `DeviceMemView.health` (and
   `ours` when its nmem is Ducter's copy); while the row would ask to sign in it says unreachable
   (再看一次, no paste box; Mem's own trouble says so with no button and is looked at again by itself, D1264), an expired sign-in (the box), or too old (更新 by `uv tool upgrade
