@@ -1043,7 +1043,11 @@ rules allow, not yet measured in a real outage (`todo.md`):
 
 **How an older Log is known.** Before each send Ducter writes the letter's id and place in the Log to two marks: one in the
 data folder, one beside it (`<data folder>.letters.json`). A Log that doesn't hold that letter at that place is older, also when
-it was copied over the file in place, or the same old copy put back twice.
+it was copied over the file in place, or the same old copy put back twice. Another file than the one that ran here is a copy too. It is
+told by its number (inode) and the time it was made: on ext4 a folder deleted and copied back had the old numbers 50 times in 50. Where
+the system gives no such time, or gives the last change for it, each start leaves a mark of its own in the first mark and in the one beside:
+a folder copied before the last start here, or started elsewhere since, doesn't have it. Without a place beside the folder either, the number alone
+is left. The device's number isn't used: it can change with a restart of the computer.
 
 **What counts as an answer** (`letterOutcome` in `packages/partner/src/bridge.ts`): sent = Mem's word that this operation was
 taken, with a message id; refused = one of Mem's own
