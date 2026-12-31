@@ -128,6 +128,7 @@ import { LookThemes, PluginsSettings } from "./plugins.tsx";
 import "./market.tsx"; // D678 (D677 part 4): Plugins' marketplace registers itself with plugins.tsx
 import { AddSection, brainHeld, heldAt, MoreTier, noBrain, TasksSection, ThinksSection, TroubleWhy } from "./partner-story.tsx";
 import { ComposerReply, HoverReply, Imprint, ReplyMenu, replyKey, replyOf, replyOfAsk, SelectText, SentImprint, useReplyGestures, replyLabel } from "./reply.tsx";
+import { benchTalk } from "./bench-talk.ts";
 import { LineQuoteChips } from "./line-quotes.tsx";
 import { QuoteChips, QuotePill, SentQuotes } from "./quotes.tsx";
 import { dividerSeq, NewDivider, OlderWait, useFollow, useCardsStay, useOlder, WayBack } from "./conv-follow.tsx";
@@ -1310,6 +1311,8 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
     </>
   );
 }
+
+benchTalk.acts = (task) => (finished(task) && !["failed", "dropped", "superseded"].includes(attention(task)) ? <ResultActions task={task} /> : null);
 
 /** What went out, only when something did: a drawn ↗ and the literal action. */
 function SentLine({ task }: { task: Task }) {

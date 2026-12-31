@@ -121,6 +121,8 @@ interface Data {
   top?: number;
   /** The file to go to next. */
   jump?: string;
+  /** The file whose lines take the keyboard once they are here, at the first or the last. */
+  keyTo?: { path: string; last: boolean };
   diffs: Map<string, Extract<WbAnswer, { op: "diff" }> | { err: string }>;
   dirs: Map<string, Extract<WbAnswer, { op: "files" }> | { err: string }>;
   expanded: Set<string>;
@@ -457,6 +459,7 @@ export function Workbench({ task, sheet, over }: { task: Task; sheet?: boolean; 
         </div>
         <LineFoot
           task={task}
+          onSent={() => toggleBench(task.id, false)}
           onBack={() => {
             A.openLineNote(undefined);
             toggleBench(task.id, false);
