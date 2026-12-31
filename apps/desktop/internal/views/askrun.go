@@ -9,6 +9,9 @@ package views
 // never gets there by itself: → chooses first. The web's ask-run.ts and ask-keys.ts, step for step.
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -78,6 +81,8 @@ type askRun struct {
 	// want is the question ⌘J is opening: its card takes the keyboard as soon as it is drawn.
 	want string
 	id   string
+	// read is what the person reads of it before they answer; when any of it changes, it is one they have not read.
+	read string
 	gate askGate
 	card *ui.Handle
 	btns []*ui.Handle
@@ -96,7 +101,21 @@ type askRun struct {
 
 type heldAnswer struct {
 	option string
-	at     time.Time
+	until  time.Time
+}
+
+// undoLeft is how long an answer may wait on this Mac: never into the moment its question answers itself, whose
+// answer may be the other one. 0: it goes at once, a promise of Undo too short to use is none. The web's undoLeft.
+func undoLeft(defaultAt string, now time.Time) time.Duration {
+	due := store.ParseTime(defaultAt)
+	if due.IsZero() {
+		return undoAnswer
+	}
+	left := due.Sub(now) - 1500*time.Millisecond
+	if left < 2*time.Second {
+		return 0
+	}
+	return min(undoAnswer, left)
 }
 
 // askFrame starts a pass, and lets answers go whose time to take back is over; a window out of sight
@@ -106,7 +125,11 @@ func (a *App) askFrame(c *ui.Context) {
 	r.bound, r.row = false, ""
 	hidden := len(r.held) > 0 && c.WindowHidden()
 	for id, h := range r.held {
-		if left := undoAnswer - a.Now().Sub(h.at); left > 0 && !hidden {
+		if d := a.S.Decisions[id]; d != nil && d.Resolved != nil {
+			delete(r.held, id) // settled from elsewhere meanwhile: there is nothing left to take back
+			c.CloseToast("ask:" + id)
+			a.dsk.says = slices.DeleteFunc(a.dsk.says, func(t ui.Toast) bool { return t.ID == "ask:"+id })
+		} else if left := h.until.Sub(a.Now()); left > 0 && !hidden {
 			c.After(left)
 		} else {
 			a.letAnswerGo(id)
@@ -121,9 +144,18 @@ func (a *App) askCard(c *ui.Context, el ui.Element, d *store.DecisionState) bool
 		return false
 	}
 	now := a.Now()
+	read := fmt.Sprintf("%s\n%s\n%v", a.questionOf(d), d.GoLabel, d.Reversible)
+	switch was := a.S.Decisions[r.id]; {
+	case r.id == "" || !r.got || a.typingIn(r.id):
+	case r.id == d.DecisionID && r.read != read, r.id != d.DecisionID && a.Route == RouteTask && was != nil && was.TaskID == a.TaskID && a.S.PendingDecision(a.TaskID) == d:
+		// Another question of the same task, or new words, under the keyboard: it rests on the card again.
+		r.want = d.DecisionID
+	}
 	if r.want == d.DecisionID {
 		r.want, r.id, r.card, r.btns, r.got, r.byKey = "", d.DecisionID, &ui.Handle{}, nil, false, false
 		r.gate.arrive(a.questionOf(d), a.answersInRow(d), now)
+		r.read = read
+		defer func() { r.card.FocusWith(ui.FocusOptions{PreventScroll: true}, c) }()
 	}
 	if r.id != d.DecisionID {
 		return false
@@ -284,18 +316,23 @@ func (a *App) giveAnswer(id, option, text string) {
 func (a *App) decideHeld(d *store.DecisionState, option string) {
 	r := &a.answering
 	id := d.DecisionID
+	wait := undoLeft(d.DefaultAt, a.Now())
+	if wait == 0 {
+		a.Decide(id, option, "")
+		return
+	}
 	d.Pending, d.AnsweredAt = option, a.Now()
 	a.replyOpen[id] = false
 	a.markRead()
 	if r.held == nil {
 		r.held = map[string]heldAnswer{}
 	}
-	r.held[id] = heldAnswer{option: option, at: a.Now()}
+	r.held[id] = heldAnswer{option: option, until: a.Now().Add(wait)}
 	name := ""
 	if task := a.S.Task(d.TaskID); task != nil {
 		name = shortTitle(task.Name())
 	}
-	a.dsk.says = append(a.dsk.says, ui.Toast{ID: "ask:" + id, Title: a.answeredWords(d), Description: name, Timeout: undoAnswer,
+	a.dsk.says = append(a.dsk.says, ui.Toast{ID: "ask:" + id, Title: a.answeredWords(d), Description: name, Timeout: wait,
 		Action: a.L.T("undo.action"), OnAction: func() { a.takeBackAnswer(id) }})
 }
 
@@ -329,6 +366,57 @@ func (a *App) takeBackAnswer(id string) {
 		a.OpenTask(d.TaskID)
 	} else {
 		a.openAsk(d)
+	}
+}
+
+// typingIn: an answer to it is being written; the keyboard stays in the field.
+func (a *App) typingIn(id string) bool { return a.replyOpen[id] }
+
+// taskEsc closes what is open in the task itself before Esc leaves it (D1276): the window hears Esc before a
+// field does. What was written of an answer is kept.
+func (a *App) taskEsc() bool {
+	if a.Route != RouteTask {
+		return false
+	}
+	if a.heldEditing != nil && a.heldEditing.taskID == a.TaskID {
+		a.heldEditing = nil
+		return true
+	}
+	if a.pieces.edit != nil && a.pieces.edit.task == a.TaskID {
+		a.pieces.edit = nil
+		return true
+	}
+	if a.memPage.taskFix != "" {
+		a.memPage.taskFix = ""
+		return true
+	}
+	if a.ending == a.TaskID && a.TaskID != "" {
+		a.ending = ""
+		return true
+	}
+	if d := a.S.PendingDecision(a.TaskID); d != nil {
+		if a.laterOpen[d.DecisionID] {
+			delete(a.laterOpen, d.DecisionID)
+			return true
+		}
+		if a.replyOpen[d.DecisionID] {
+			delete(a.replyOpen, d.DecisionID)
+			return true
+		}
+	}
+	return false
+}
+
+// nameLeft keeps a name typed under a task's head when the person goes on to another page, as leaving the field
+// does (D1023): it is never lost, and never takes the next Esc unseen.
+func (a *App) nameLeft() {
+	if a.naming == "" || a.Route == RouteTask && a.TaskID == a.naming {
+		return
+	}
+	id, name := a.naming, strings.TrimSpace(a.nameDraft)
+	a.naming, a.nameDraft, a.oh.sb.focusFor = "", "", ""
+	if x := a.S.Task(id); x != nil && name != "" && name != x.Name() {
+		a.renameTask(id, name)
 	}
 }
 

@@ -765,6 +765,7 @@ func (a *App) View(c *ui.Context) {
 	a.leaveWorkSeen(c.WindowHidden()) // D1234
 	a.convFrame(c)                    // D573: the layers counted, the place noted, the zoom
 	a.talkFeed(c)                     // D442: while talking hands-free, what came is said, on any page
+	a.nameLeft()                      // D1276: a name typed and left by a key is kept
 	defer a.keepDraftsFrame(c)        // #378: what the composers hold, kept once this frame has typed it
 	if a.followAppearance(c) {
 		a.uiTheme = nil
@@ -939,6 +940,9 @@ func (a *App) shortcuts(c *ui.Context) {
 	case c.Shortcut(0, ui.KeyEscape):
 		if a.sbEsc() {
 			break // D1023: a sidebar field written in place closes, as it was
+		}
+		if a.taskEsc() {
+			break // D1276
 		}
 		if a.moveEsc() {
 			break // D1211: a step back inside Where it runs

@@ -140,7 +140,12 @@ page or quitting sends it). One that can't is never picked: its card says **→ 
 means that Enter presses this.** While the keyboard rests on the card it is a thin line inside it, in the card's own ink. The rule is
 `ask-run.ts` on the web and `askrun.go` on the Mac, step for step.
 
-**Esc only goes back (D1276);** menus, sheets and open editors close first. Pause is ⌘. and the button by Send.
+Another question of the same task, or new words, bring the keyboard back to the card and start the moment again. The 6 s are
+shorter when the question answers itself sooner (under 2 s left: the answer goes at once), and end at once when the person
+goes to another partner. Settled from another device meanwhile, 撤销 goes too.
+
+**Esc only goes back (D1276);** menus, sheets and open editors close first, also when the keyboard is no longer in them. Under a
+sheet ⌘J and ⌘. do nothing. Pause is ⌘. and the button by Send.
 
 **One menu.** A task's row and its ⋯ hold the same items for the work itself: 暂停 / Pause (while it works, or rests on its
 own wait), 从某一步开新任务… / New task from a step… (one sheet on every screen, 从哪一步开新任务？ / New task from which step?: the steps, newest first, each row its own button), 重命名 / Rename (from the ⋯, typed

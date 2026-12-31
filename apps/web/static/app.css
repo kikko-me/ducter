@@ -30582,14 +30582,15 @@ button.sb-name:hover {
 /* The way to everything never scrolls out of sight. */
 .pin-tabs .ftab.all { position: sticky; left: 0; z-index: 2; }
 .pin-tabs .ftab.all:not(.on) { background: var(--bg); border-radius: 0; }
-/* Names go under it, never up to it half drawn: they fade out before they reach it. */
-.pin-tabs .ftab.all::after { content: ""; position: absolute; left: 100%; top: 0; bottom: 0; width: 44px; background: linear-gradient(to right, var(--bg) 40%, transparent); pointer-events: none; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
-.pin-tabs .ftabs-in.gone-under .ftab.all::after { opacity: 1; }
+/* One that runs under it goes whole: never half a name beside it (tuckUnder, desk.tsx). */
+.pin-tabs .ftab:not(.all) { transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.pin-tabs .ftab.under { opacity: 0; pointer-events: none; }
 .pin-tabs .ftab.on .ftab-b { padding-right: 12px; }
 @media (max-width: 999px), (pointer: coarse) {
   .ftab { flex: none; height: 44px; min-height: 44px; max-width: 172px; }
   .pin-tabs .ftab.on { max-width: 196px; }
   .pin-tabs { padding: 0 4px 0 12px; }
+  .pin-tabs .ftabs-in { scroll-padding-left: 76px; } /* what is brought into view stops beside 全部 */
   /* D1132: a pinned group's tabs stand together in the one row of everything pinned. */
 }
   .ftab.start { margin-left: 9px; }
@@ -31539,6 +31540,11 @@ button.work-bar, button.wbar-open { cursor: pointer; }
 .decision.has-keys:focus {
   outline: 1.5px solid color-mix(in srgb, var(--needs-ink) 70%, transparent);
   outline-offset: -7px;
+}
+/* A press of the pointer brought the keyboard here (下一个, 撤销): the answer Enter gives is ringed all the same. */
+.decision.has-keys .btn:focus {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
 }
 /* One that can't be taken back says how to choose; Enter alone gives nothing there. */
 .ask-keys {
