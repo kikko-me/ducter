@@ -163,6 +163,11 @@ func TestChangesAreOneScroll(t *testing.T) {
 			t.Errorf("%s: what was asked isn't over the change", lang)
 		}
 		saidShot(t, tt, fmt.Sprintf("changes-%s-1-top", lang))
+		tt.SetSize(1000, 800)
+		step()
+		saidShot(t, tt, fmt.Sprintf("changes-%s-1b-1000", lang))
+		tt.SetSize(1400, 900)
+		step()
 		p := &app.benchOf("t_tea").page
 		go2 := func(file, name string) {
 			p.reveal(app.benchOf("t_tea").changes, file, nil)

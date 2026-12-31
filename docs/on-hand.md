@@ -370,6 +370,12 @@ look at. **Open draft PR** is by the result. The panel mark next to it puts
 the workbench beside the conversation (**⌥⌘B**); on a phone it opens as a sheet. The steps it took to
 answer fold into one line you can open; what it says to you never folds away.
 
+**See changes** shows everything the task changed in one scroll, with what you asked at the top. Code
+comes first, then notes and settings, then tests, and in each part the files with the most changed lines
+come first. Files that all got exactly the same change, and files a tool wrote (a lock file, for example),
+are closed at the end, each saying why; press one to open it. A file with a conflict comes before
+everything else, and while there is one, the button offers to have the task fix it instead of merging.
+
 **Point at what to change.** In the workbench's **Preview** (the page the task serves) and its
 **Browser** page (the page the task has open in Ducter's browser), press **Point** and click or tap
 the spots you mean. Each one becomes a numbered chip in the task's message box; say what to change

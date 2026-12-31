@@ -1465,8 +1465,8 @@ it slides up once and goes with either button. Simulator shot: `.shots/d200/`.
       The work's head never spins. A queued message is a dashed
       outline, no fill, muted words, **排队中 / Queued**. Every turn is drawn (D271: the Mac
       builds only the turns near the view; the web skips settled turns off screen).
-   6. **改动 / Changes**: the changed files, each with +added −removed; a file opens its diff
-      in place, full width, under a quiet header. No diff shows by default; a task in no repo,
+   6. **改动 / Changes**: the changed files, each with +added −removed (the workbench's page of the
+      same name shows every file in one scroll, D1285, `workbench.md`); a file opens its diff in place, full width, under a quiet header. No diff shows by default; a task in no repo,
       or with nothing changed yet, has no section (D127). The phone names the changes in the proof line and shows no diff.
    7. After the transcript's end, one quiet row at most (D1138): **发出去 {n} 项 / Sent out {n}
       things**, folded, opened in place; a single thing is its own sentence. A keep-going goal and
