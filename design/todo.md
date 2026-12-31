@@ -5946,4 +5946,9 @@ Each asks again or does nothing; none lets something through. Few on hel: 2 Duct
 
 - [ ] **Drop `patches/@botiverse%2Foar@…patch`** when Ducter takes an OAR with oarstack/oar#1882 in it. Until then each OAR update has to
   carry it: `scripts/check-patches.ts` says when it is gone, and `agent-leaves-d1281.test.ts` fails without. Trigger: the next OAR update.
+- [ ] **What a killed Ducter can still leave behind** (found by the check of #1050, all narrow): a tool the agent starts while it is
+  leaving, after the guard's record; and any tool when Ducter dies during a forced stop, where SIGTERM can beat the record (OAR without
+  our patch does the same; recording before SIGTERM would close it, in oarstack/oar#1882 or after it). Trigger: OAR's review, or one seen.
+- [ ] **A session's token file is counted per process** (`bridgeUses`), and the holder and Ducter share the folder: one can remove a file
+  the other's session still has. It matters only to an agent that starts its bridge again. Trigger: DeepSeek Harness losing Ducter's tools.
 - [ ] **Read `turn_used.began` on hel** a day after the release: what is left of the wait for the first word, step by step.
