@@ -47,6 +47,7 @@ function fakeMac(state: { online: boolean; reposAsked: number; slowRepos?: boole
   ];
   const folders: Record<string, FolderInfo> = {
     "/Users/weyl/ducter/projects/ducter": { exists: true, kind: "repo", root: "/Users/weyl/ducter/projects/ducter", name: "ducter", defaultBranch: "main", branches: ["main", "next", "worktree-x"], remote: "github.com/wey-gu/ducter" },
+    "/Users/weyl/ducter/projects/mem": { exists: true, kind: "repo", root: "/Users/weyl/ducter/projects/mem", name: "mem", defaultBranch: "main", branches: ["main"], remote: "github.com/nowledge-co/mem" },
     "/Users/weyl/Sites/blog": { exists: true, kind: "repo", root: "/Users/weyl/Sites/blog", name: "blog", defaultBranch: "main", branches: ["main"] },
   };
   const tree: Record<string, BrowseResult> = {
