@@ -305,3 +305,19 @@ test("asked about a line on one thing that wasn't shown, it tells another again:
   await both(s);
   expect(s.said().map((m) => m.text)).toEqual(["灯泡我去找。", "改签一般收两成。", "你那盏是 E27 口。"]);
 });
+
+test("answered one thing, opened work for the other, then the answer again in other words: once, and what is new in it is asked for", async () => {
+  const s = setup(async (i, x, n) => {
+    if (n === 0) x.say("在。");
+    if (n === 1) {
+      x.say("[[A]] 改签一般收两成。\n\n[[B]] 灯泡我去找。");
+      const r = await s.call("task_open", { for: ["B"], title: "找暖光灯泡", place: { kind: "none" }, asks: [] });
+      x.emit({ role: "assistant", tool: { name: "mcp__ducter__task_open", id: "c1", input: {}, output: JSON.stringify(r), ok: true } } as never);
+      x.say("[[A]] 改签费大约是票价的两成，超过起飞前一天就是三成。");
+    }
+    if (i.includes("so it wasn't shown")) await s.call("say", { text: "[[A]] 起飞前一天内改是三成。" });
+    x.end();
+  });
+  await both(s);
+  expect(s.said().map((m) => m.text).sort()).toEqual(["改签一般收两成。", "灯泡我去找。", "起飞前一天内改是三成。"].sort());
+});

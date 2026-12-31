@@ -188,8 +188,8 @@ export type Step =
 export interface Expect {
   /** D1266: what each message of a turn with several things (then each report) is about: no task holds another's words, no message speaks of two (matters.ts). */
   matters?: RegExp[];
-  /** D1266: exactly one message speaks of this: an answer about several tasks of one ask is never split. */
-  oneAnswer?: RegExp;
+  /** D1266: the first of the waiting messages gets exactly one answer: about several tasks of one ask, never split. */
+  oneAnswer?: true;
   /** task_open calls: exact count, or a range. */
   opens?: number | [number, number];
   /** task_send to the seeded task with this key (at least one); several keys: to each of them. */

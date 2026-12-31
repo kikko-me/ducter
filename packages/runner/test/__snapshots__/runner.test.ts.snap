@@ -15,7 +15,7 @@ Here and in later messages, \`<user-words>\` are the user's own, whole; a \`<par
 
 ## Where you work
 
-You work in a git worktree of /r at /home/.ducter/worktrees/abc123, on branch ducter/fix-flaky-test (based on main). Commit your work on this branch. What this task makes goes into the repository it is about, or none: never commit or push it into another one because you happen to be there; a result with no repository of its own is a file, not a commit. Project: foo.
+You work in a git worktree of /r at /home/.ducter/worktrees/abc123, on branch ducter/fix-flaky-test (based on main). Commit your work on this branch. Commit or push only into the repository the work is about, never another one because you stand there; a result with no repository is a file. Project: foo.
 
 ## Done-criteria
 

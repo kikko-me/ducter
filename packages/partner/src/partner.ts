@@ -259,7 +259,9 @@ interface TurnState {
   views?: Map<string, TurnState>;
   pendingFor?: string[];
   /** D1266: lines about the turn's other things, written before the calls they may be the first words of: said as that call's line, else when the partner goes on. */
-  parked?: { ids: string[]; text: string; mark?: string; list?: true; stale?: true }[];
+  parked?: { ids: string[]; text: string; mark?: string; list?: true; stale?: true; at: { looked: number; handed: number } }[];
+  /** D1266: when the line being said was written, for one that stood by. */
+  saidAt?: { looked: number; handed: number };
   /** D1266: calls made with no line before them in a turn of several things: the partner's own words about that thing
    *  are its line, however late in the turn; code's own goes out only when none came (`say`). */
   owedLines?: { of: TurnState; say: () => void; timer: ReturnType<typeof setTimeout> }[];
@@ -383,6 +385,9 @@ interface TurnState {
    *  written again with nothing learnt since, it is the same in other words. */
   toldAt?: number;
   lookedUp?: number;
+  /** D1266: the same for a line it wrote: written again after a call that only handed work over, what is new in it is the partner's to `say`. */
+  wroteAt?: { looked: number; handed: number };
+  handedOver?: number;
   /** D1266: it wrote words they have read already, and only those. */
   repeated?: boolean;
   /** research/244 rule 10: the subject this turn is about (its task, its to-do): D570's window
@@ -2099,6 +2104,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       acked: false,
       spoke: false,
       toldAt: undefined,
+      wroteAt: undefined,
       unboundAck: null,
       openAcked: false,
       asked: false,
@@ -2185,13 +2191,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (!w!.pendingFor.some((id) => mine.has(id)) && !park(w!)) seenAs(w!, flushPending);
     unpark(t);
   };
+  /** How far the turn has come: what was looked up, what was handed over. */
+  const progress = (w: TurnState) => ({ looked: w.lookedUp ?? 0, handed: w.handedOver ?? 0 });
   /** The line stands by while another thing's is written: the call it announces takes it, however many lines were written first. */
   const park = (w: TurnState): boolean => {
     const ids = w.pendingFor ?? [];
     if (!w.pending?.trim() || w.owes || !oneMatter(ids, w.matters!) || faceOf(w, ids).acked) return false;
     const had = w.parked?.find((p) => p.ids.join(" ") === ids.join(" "));
     if (had) return false;
-    (w.parked ??= []).push({ ids, text: w.pending, ...(w.pendingMark ? { mark: w.pendingMark } : {}), ...(w.pendingList ? { list: true as const } : {}) });
+    (w.parked ??= []).push({ at: progress(w), ids, text: w.pending, ...(w.pendingMark ? { mark: w.pendingMark } : {}), ...(w.pendingList ? { list: true as const } : {}) });
     (w.pending = null), (w.pendingFor = w.pendingMark = w.pendingList = undefined);
     return true;
   };
@@ -2213,7 +2221,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const now = { pending: w.pending, pendingFor: w.pendingFor, pendingMark: w.pendingMark, pendingList: w.pendingList };
     for (const p of out) {
       (w.pending = p.text), (w.pendingFor = p.ids), (w.pendingMark = p.mark), (w.pendingList = p.list);
+      w.saidAt = p.at;
       seenAs(faceOf(w, p.ids), flushPending);
+      w.saidAt = undefined;
     }
     Object.assign(w, now);
   };
@@ -2621,6 +2631,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (list && turn.lastSaid !== undefined) listedUnder(turn.lastSaid, list);
       return;
     }
+    const now0 = turn.saidAt ?? progress(wholeOf(turn)!);
+    if (turn.wroteAt?.looked === now0.looked && turn.wroteAt.handed < now0.handed && !turn.owes) return notShown(turn, p);
     if (!turn.acked) (turn.wrote ??= []).push(p); // whatever becomes of it below
     // D373: the line after a call that took a finished task up again is that task's ack.
     const late = turn.lateContinue;
@@ -2654,6 +2666,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D478: several results at once are said as the partner wrote them; the [results] line tells it
     // what the app already shows under each (no code cuts clauses from its words any more).
     appendAiMsg(p, undefined, mark, list);
+    if (wholeOf(turn) !== turn) turn.wroteAt = now0;
   };
   const claimAck = (t: TurnState): { jobId: string } | null => {
     if (t.unboundAck) {
@@ -2851,7 +2864,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (ev.tool.output !== undefined || ev.tool.ok !== undefined) {
         for (const p of turn.parked ?? []) p.stale = true;
         const w = wholeOf(turn)!;
-        if (several(w) && !HANDS_OR_SAYS_RE.test(ev.tool.name)) w.lookedUp = (w.lookedUp ?? 0) + 1;
+        if (several(w)) HANDS_OR_SAYS_RE.test(ev.tool.name) ? (w.handedOver = (w.handedOver ?? 0) + 1) : (w.lookedUp = (w.lookedUp ?? 0) + 1);
       }
       // Handing more work to an existing task is an action like opening one: the line before
       // it is the ack, and a short line after it is filler (live: "已经交给它去做了，做完会告诉您结果。").

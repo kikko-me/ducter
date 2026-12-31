@@ -2075,8 +2075,10 @@ function check(r: RunResult): string[] {
     fails.push(...matterFaults(e.matters, texts, { tasks: [...r.opened.map((o) => ({ title: o.title, text: o.brief })), ...r.sent.map((x) => ({ title: titleOf(x.taskId), text: x.text }))], said: r.visible.filter((v) => v.kind !== "waiter" && !("users" in st && st.busy && v.to === Math.min(...r.visible.flatMap((x) => x.to ?? [])) && /km|kilomet|公里|1\.6/i.test(v.text))).map((v) => v.text) }));
   }
   if (e.oneAnswer) {
-    const n = r.visible.filter((v) => v.kind === "ai_msg" && e.oneAnswer!.test(v.text)).length;
-    if (n !== 1) fails.push(`${n} messages about ${e.oneAnswer}, not one`);
+    // The first message after the busy one.
+    const to = [...new Set(r.visible.flatMap((v) => v.to ?? []))].sort((a, b) => a - b)[1];
+    const n = r.visible.filter((v) => v.kind === "ai_msg" && v.to === to).length;
+    if (n !== 1) fails.push(`${n} answers to the one ask about two tasks, not one`);
   }
   if (e.effort && !r.opened.some((o) => o.effort === e.effort)) fails.push(`no task at effort ${e.effort} (got ${r.opened.map((o) => o.effort ?? "default").join(", ") || "none"})`);
   // D372: the kind of work, as the partner said it or as Ducter reads it from needs and place.
