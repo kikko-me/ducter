@@ -46,7 +46,7 @@ function boot() {
       state: "needs_input",
       summary: "修复完成。",
       evidence: [],
-      questions: [{ id: "q", text: o.text, blocking: true, reversible: true, ...(o.go ? { default: o.go } : {}), ...(o.step ? { step: o.step } : {}), ...(o.read === false ? {} : { askRead: quietRead(core.log, o.read) }) }],
+      questions: [{ id: "q", text: o.text, blocking: true, reversible: true, ...(o.go ? { default: o.go } : {}), ...(o.step ? { step: o.step } : {}), ...(o.read === false ? {} : { askRead: quietRead(core.log, o.text, o.read) }) }],
       ...(o.look ? { look: o.look } : {}),
     };
     core.log.append({ stream: "task:t1", origin: "task", kind: "report", body });
@@ -117,7 +117,7 @@ test("a card that slipped through with a Go default (a partner's, a replayed one
   const { core, clock, resolved } = boot();
   const defaultAt = new Date(clock.now() + TEN_MIN).toISOString();
   const card = (decisionId: string, o: Partial<Bodies["decision"]> = {}) =>
-    core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: PR.text, goLabel: PR.go, defaultOption: "go", reversible: true, defaultAt, askRead: quietRead(core.log), ...o } });
+    core.log.append({ stream: "channel", origin: "partner", kind: "decision", body: { decisionId, question: PR.text, goLabel: PR.go, defaultOption: "go", reversible: true, defaultAt, askRead: quietRead(core.log, o.question ?? PR.text), ...o } });
   card("d_unlooked");
   card("d_left", { look: { by: "codex", left: [LEFT] } });
   card("d_looked", { look: { by: "codex", left: [] } });

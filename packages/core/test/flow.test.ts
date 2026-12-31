@@ -79,7 +79,7 @@ test("blocking question -> decision + needs_you; reversible default auto-resolve
   report(log, "t1", {
     state: "needs_input",
     summary: "main moved; rebase or merge?",
-    questions: [{ id: "q1", text: "Rebase onto main?", blocking: true, default: "Rebase", reversible: true, askRead: quietRead(log) }],
+    questions: [{ id: "q1", text: "Rebase onto main?", blocking: true, default: "Rebase", reversible: true, askRead: quietRead(log, "Rebase onto main?") }],
   });
   await tick();
   const [d] = kinds(log, "decision");
@@ -235,7 +235,7 @@ test("core hands the lost answer to the runner when it is wired", async () => {
 test("pending reversible defaults are re-armed after a restart", async () => {
   const { path, log, clock, decisions, living } = setup();
   openTask(log, "t1");
-  report(log, "t1", { state: "needs_input", summary: "?", questions: [{ id: "q", text: "Rebase?", blocking: true, default: "Rebase", reversible: true, askRead: quietRead(log) }] });
+  report(log, "t1", { state: "needs_input", summary: "?", questions: [{ id: "q", text: "Rebase?", blocking: true, default: "Rebase", reversible: true, askRead: quietRead(log, "Rebase?") }] });
   await tick();
   decisions.stop();
   living.stop();

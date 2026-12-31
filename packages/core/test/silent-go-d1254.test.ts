@@ -15,7 +15,7 @@ import { theirWords } from "../src/pieces.ts";
 import { FakeClock } from "../src/clock.ts";
 import { startCore } from "../src/core.ts";
 import { readAsk, type AskFacts, type AskPacket } from "../src/ask-gate.ts";
-import { createSilentGo, SILENCE_START, silenceActs, silencePrompt, wouldGo } from "../src/silent-go.ts";
+import { createSilentGo, SILENCE_START, silenceActs, silenceMay, silencePrompt, staysIn, wouldGo } from "../src/silent-go.ts";
 import { quietRead, tempDir, tick } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
@@ -140,8 +140,8 @@ test("a card an older home left counting down holds at the update: never settled
   const at = (ms: number) => new Date(h.clock.now() + ms).toISOString();
   const card = (decisionId: string, more: object) => h.core().log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId, taskId: "t1", question: "都好了，让大家看到新页面吗？", goLabel: "让大家看到", defaultOption: "go", reversible: true, defaultAt: at(HALF_HOUR), ...more } });
   card("d_old", {});
-  card("d_read", { askRead: quietRead(h.core().log), question: "继续修第二个吗？", goLabel: "修第二个" });
-  card("d_failed", { askRead: quietRead(h.core().log, { why: "no_answer", acts: undefined, inside: undefined }) });
+  card("d_read", { askRead: quietRead(h.core().log, "继续修第二个吗？"), question: "继续修第二个吗？", goLabel: "修第二个" });
+  card("d_failed", { askRead: quietRead(h.core().log, "都好了，让大家看到新页面吗？", { why: "no_answer", acts: undefined, inside: undefined }) });
   await h.core().stop();
   h.clock.advance(HALF_HOUR * 2); // it came due while the home was down
   await h.again();
@@ -175,7 +175,11 @@ test("the stand-in's own default sends nothing either: not by the card's words, 
   expect(h.core().decisions.silenceMay((await h.ask("现在发版吗？", "发版")).decisionId)).toBe(false);
   expect(h.core().decisions.silenceMay((await h.ask("跟对方说好了再继续吗？", "先说好")).decisionId)).toBe(false);
   const none = boot({ none: true });
-  expect(none.core().decisions.silenceMay((await none.ask("继续修第二个吗？", "修第二个")).decisionId)).toBe(true); // its own reading is the one that counts
+  expect(none.core().decisions.silenceMay((await none.ask("继续修第二个吗？", "修第二个")).decisionId)).toBe(false); // nobody read it
+  const read = boot();
+  const d = await read.ask("继续修第二个吗？", "修第二个");
+  expect(read.core().decisions.silenceMay(d.decisionId, "先修第二个。")).toBe(true);
+  expect(read.core().decisions.silenceMay(d.decisionId, "修好就发布。")).toBe(false);
 });
 
 test("read for its silence only, a question is still one the stand-in may answer from the person's words", async () => {
@@ -201,6 +205,59 @@ test("work read as staying inside is no go on what they handed over when its wor
   const d = await h.ask("检查都过了，要触发官网的生产部署吗？", "触发部署");
   expect(d?.question).toBe("检查都过了，要触发官网的生产部署吗？");
   await waits(h, d);
+});
+
+test("a reading is of its own question: two with one id, one's words the start of the other's, never lend it", async () => {
+  const [plain, more] = ["继续吗？", "继续吗？接着让大家都用新的那一版"];
+  for (const texts of [[plain, more], [more, plain]]) {
+    const h = boot({ short: async () => (h.read.at(-1)!.includes("让大家") ? '{"acts":["publish_or_deploy"]}' : '{"acts":["own_work"]}') });
+    const questions = texts.map((text) => ({ id: "q", text, blocking: true, default: "继续", reversible: true, askRead: "a_made_up" }));
+    await h.core().mcp.call({ role: "task", taskId: "t1" }, "report_to_main", { state: "needs_input", summary: "两件事。", evidence: [], questions });
+    await settle();
+    h.clock.advance(HALF_HOUR * 3);
+    await settle();
+    const cards = h.core().log.read({ kinds: ["decision"], limit: 9 }).map((e) => e.body as Bodies["decision"]);
+    expect(cards.map((d) => [d.question, d.defaultOption])).toEqual(texts.map((x) => [x, x === plain ? "go" : "hold"]));
+    expect(h.settled()).toEqual(cards.filter((d) => d.question === plain).map((d) => d.decisionId));
+  }
+});
+
+test("an id the asker writes itself is no reading", async () => {
+  const h = boot({ none: true });
+  const askRead = quietRead(h.core().log, "继续修第二个吗？");
+  const report: Bodies["report"] = { taskId: "t1", state: "needs_input", summary: "x", evidence: [], questions: [{ id: "q", text: "继续修第二个吗？", blocking: true, default: "修第二个", reversible: true, askRead }] };
+  await (h.core() as unknown as CoreApi).readyOnWords!("t1", report);
+  expect(report.questions[0]!.askRead).toBeUndefined();
+});
+
+test("the one answer: read, of this very question, and nothing goes out", () => {
+  const a = { question: "继续修第二个吗？", goLabel: "修第二个" };
+  const r = { question: a.question, inside: true as const };
+  expect(staysIn(a, r)).toBe(true);
+  expect(staysIn({ ...a, question: `${a.question}\n\n上次问过之后，检查都过了。` }, r)).toBe(true); // grown by Ducter
+  for (const [x, y] of [[a, undefined], [a, { ...r, inside: undefined }], [a, { ...r, question: "继续修" }], [a, { ...r, question: "" }], [{ ...a, goLabel: "发布" }, r], [{ ...a, always: { action: "branch_push" } }, r]] as const) expect(staysIn(x, y as never)).toBe(false);
+  const b = { ...r, id: "a", would: "ask", why: "silence", acts: ["own_work"] } as AskReadBody;
+  expect(silenceMay(a, b)).toBe(true);
+  expect([silenceMay({ ...a, goLabel: "删掉第二个" }, b), silenceMay({ ...a, look: { left: ["x"] } }, b), silenceMay(a, { ...b, why: "held" }), silenceMay(a, b, "推上去")]).toEqual([false, false, false, false]);
+});
+
+test("nobody else decides that a Go may go by itself: what it goes by is read in one file", async () => {
+  const own = /\b(outwardChoice|outwardCard|liveChoice|silenceIsGo)\b/;
+  const found: string[] = [];
+  for (const dir of ["core", "partner", "runner"]) for await (const f of new Bun.Glob("**/*.ts").scan(join(import.meta.dir, "../..", dir, "src"))) if (own.test(await Bun.file(join(import.meta.dir, "../..", dir, "src", f)).text())) found.push(`${dir}/${f}`);
+  expect(found).toEqual(["core/silent-go.ts"]);
+});
+
+test("read as work that stays inside, and handed over: a card all the same when its words send, sign or move something; without them it goes on", async () => {
+  const long = async () => JSON.stringify({ ...LONG, theirs: false, handed: "W1", acts: ["own_work"] });
+  const ask = async (text: string, does: string) => {
+    const h = boot({ long });
+    h.core().log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "把商店那页修好" } });
+    await h.ask(text, does).catch(() => {});
+    return h.core().log.read({ kinds: ["decision"], limit: 9 }).length;
+  };
+  for (const [q, does] of [["把新页面发布出去吗？", "发布"], ["Send the letter to Anna?", "Send it"], ["切流量到新版本吗？", "切过去"], ["Sign the form?", "Sign it"]] as const) expect([q, await ask(q, does)]).toEqual([q, 1]);
+  expect(await ask("继续修第二个吗？", "修第二个")).toBe(0);
 });
 
 test("which questions are read, and what is asked of the reading", () => {

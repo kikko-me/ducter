@@ -190,6 +190,131 @@
       "question": "Name the option \"shipping address\"?",
       "goLabel": "Name it so",
       "outward": false
+    },
+    {
+      "question": "把流量切到新版本吗？",
+      "goLabel": "切过去",
+      "outward": true
+    },
+    {
+      "question": "切流量到新版本吗？",
+      "goLabel": "切过去",
+      "outward": true
+    },
+    {
+      "question": "合同看过了，现在签署吗？",
+      "goLabel": "签署",
+      "outward": true
+    },
+    {
+      "question": "新款今天上架吗？",
+      "goLabel": "上架",
+      "outward": true
+    },
+    {
+      "question": "要买下这个域名吗？",
+      "goLabel": "买下",
+      "outward": true
+    },
+    {
+      "question": "要点一下确认按钮吗？",
+      "goLabel": "点",
+      "outward": true
+    },
+    {
+      "question": "Sign the contract?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "The contract is ready.",
+      "goLabel": "Sign",
+      "outward": true
+    },
+    {
+      "question": "Transfer the domain to Rin?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Buy the domain?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Publishing the page now, all right?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Sending the letter to Anna next, all right?",
+      "goLabel": "Yes",
+      "outward": true
+    },
+    {
+      "question": "Switch the traffic to the new version?",
+      "goLabel": "Switch",
+      "outward": true
+    },
+    {
+      "question": "Run terraform apply on staging?",
+      "goLabel": "Apply it",
+      "outward": true
+    },
+    {
+      "question": "Press the buy button?",
+      "goLabel": "Press it",
+      "outward": true
+    },
+    {
+      "question": "登录页的标签放左边吗？",
+      "goLabel": "放左边",
+      "outward": false
+    },
+    {
+      "question": "签名图标用实心的吗？",
+      "goLabel": "用实心",
+      "outward": false
+    },
+    {
+      "question": "列表按上架时间排序吗？",
+      "goLabel": "按时间",
+      "outward": false
+    },
+    {
+      "question": "购买按钮用绿色吗？",
+      "goLabel": "用绿色",
+      "outward": false
+    },
+    {
+      "question": "Keep the sign-in page as it is?",
+      "goLabel": "Keep it",
+      "outward": false
+    },
+    {
+      "question": "Show who signed it?",
+      "goLabel": "Show the name",
+      "outward": false
+    },
+    {
+      "question": "Make the buy button green?",
+      "goLabel": "Green",
+      "outward": false
+    },
+    {
+      "question": "Show the transfer history folded?",
+      "goLabel": "Fold it",
+      "outward": false
+    },
+    {
+      "question": "Is a design with two columns fine?",
+      "goLabel": "Two columns",
+      "outward": false
+    },
+    {
+      "question": "Show a spinner in the sending state?",
+      "goLabel": "Show it",
+      "outward": false
     }
   ]
 }

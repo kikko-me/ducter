@@ -20,7 +20,7 @@ import { createStandIn, STAND_IN_TOLD_UNDO, type StandInAsk, type StandInAuto } 
 import { createMarks, createPast } from "../src/past.ts";
 import { openPartners } from "../src/partners.ts";
 import { createLiving } from "../src/living.ts";
-import { openTask, report, tempDir, tick } from "./helpers.ts";
+import { openTask, quietRead, report, tempDir, tick } from "./helpers.ts";
 
 let cleanup = () => {};
 afterEach(() => cleanup());
@@ -73,12 +73,12 @@ function say(s: ReturnType<typeof setup>, text: string) {
   s.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text } });
 }
 
-async function ask(s: ReturnType<typeof setup>, taskId = "t_rel", q: Partial<{ text: string; default: string; reversible: boolean }> = {}) {
+async function ask(s: ReturnType<typeof setup>, taskId = "t_rel", q: Partial<{ text: string; default: string; reversible: boolean; read: object | false }> = {}) {
   if (!s.tasks.get(taskId)) {
     openTask(s.log, taskId);
     s.tasks.setState(taskId, "working", "hot");
   }
-  report(s.log, taskId, { state: "needs_input", summary: "rc2", questions: [{ id: "q", text: q.text ?? QUESTION, blocking: true, ...(q.default ? { default: q.default, reversible: q.reversible ?? true } : {}) }] });
+  report(s.log, taskId, { state: "needs_input", summary: "rc2", questions: [{ id: "q", text: q.text ?? QUESTION, blocking: true, ...(q.read === false ? {} : { askRead: quietRead(s.log, q.text ?? QUESTION, q.read) }), ...(q.default ? { default: q.default, reversible: q.reversible ?? true } : {}) }] });
   await tick();
   await s.standIn.idle();
   await tick();
@@ -551,6 +551,19 @@ test("D1254: a default that would let something go out never goes: by the questi
     await tick();
     expect(answerOf(s, id)).toBeUndefined();
     again.stop();
+  }
+});
+
+test("D1254: a card nobody read, or one read of another question, takes no default of the stand-in's, however quiet its words", async () => {
+  for (const read of [false, { question: "先看第一处还是第二处？" }, { inside: undefined, acts: ["other"] }] as const) {
+    const s = setup({ verdict: STEP(), present: () => false });
+    say(s, SAID);
+    raise(s, "装依赖用哪个包管理器");
+    const d = await ask(s, "t_rel", { text: "让大家都用新的那一版吗？", read });
+    await later(s, 0);
+    await later(s, 2 * 60 * 60_000);
+    expect(s.prompts).toHaveLength(1);
+    expect(answerOf(s, d.decisionId)).toBeUndefined();
   }
 });
 

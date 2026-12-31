@@ -17,7 +17,7 @@ import { MCP_CALL_WAIT } from "@ducter/protocol/src/harness-facts.ts";
 import { askPacket, clip, COVERED_ACTS, readAsk, stepsAre, type AskVerdict, type AskWordsDeps } from "./ask-gate.ts";
 import { plainShape, prNumbersIn } from "./decisions.ts";
 import { githubNames } from "./goals.ts";
-import { liveChoice } from "@ducter/protocol/src/outward-ask.ts";
+import { goAsk, staysIn } from "./silent-go.ts";
 import { HOLD, reviewOf } from "./pr-reviewed.ts";
 import { isLater, whyWith, type PrFinish } from "./pr-finish.ts";
 import type { FinishWhy } from "@ducter/protocol/src/pr-finish.ts";
@@ -292,8 +292,9 @@ export function createAskDoor(o: AskDoorDeps): AskDoor {
         }
       } else if (f) return { ...out(), because: { why: f.why, ...(f.who ? { who: f.who } : {}) } };
     }
-    // D1254: read as work that stays inside, while its own words name an act on a live system: the words win.
-    if ((v.would === "go" || v.would === "own") && acts.every((x) => x === "own_work") && liveChoice(text)) stop("never");
+    // D1254: let go only because it is work that stays inside: then it must be, by its words too. A step that was read
+    // as one goes by the person's own words for it, or their permission, as before.
+    if ((v.would === "go" || v.would === "own") && !v.part && acts.every((x) => x === "own_work") && !staysIn(goAsk({ ...q, default: does }), { question: q.text, ...(v.inside ? { inside: true as const } : {}) })) stop("never");
     if ((v.would !== "go" && v.would !== "answer") || v.no) return out();
     const leaves = acts.filter((x) => x !== "own_work");
     const names = githubNames(text).repos;

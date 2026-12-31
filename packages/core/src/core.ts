@@ -177,8 +177,7 @@ import { identityIdFor, readMemIdentity } from "./mem-identity.ts";
 import { keepSaidAtOnce, keepSaidOnGo, openSaid, type SaidStore } from "./said.ts";
 import { openStanding, prFirstLine, type StandingStore } from "./standing.ts";
 import { createReadyGo, readyJudge, type ReadyJudge } from "./ready-go.ts";
-import { createSilentGo, wouldGo } from "./silent-go.ts";
-import { silenceIsGo } from "@ducter/protocol/src/ask-read.ts";
+import { createSilentGo, silenceMay, wouldGo } from "./silent-go.ts";
 import { ASK_READ_MS, createAskDoor, onlyFinishes, type AskDoor } from "./ask-door.ts";
 import { ownWordsOf, personTurn, piecesOf, type SomeoneElse } from "./person-lines.ts";
 import { createStill } from "./still-true.ts";
@@ -3035,14 +3034,17 @@ export function startCore(opts: CoreOptions = {}): Core {
   const api = { log, tasks, mcp, persona, dataDir, frozen: () => frozen, pushAllowFor, askedAside: (id: string) => Boolean(workRef?.routines.goalOf(id)) && tasks.asideOnly(id), readyOnWords: async (id: string, body: Bodies["report"]) => {
     const t0 = Date.now();
     const end = t0 + ASK_READ_MS; // one budget for the whole report
+    for (const q of body.questions) delete q.askRead; // the home's to write, and nobody else's
     // D1254: beside it, what silence would let go, for each question whose default would go by itself.
-    const alone = standing.asksFirst(id) ? [] : body.questions.filter((q) => wouldGo(q, body.look)).map((q) => ({ q, text: q.text, read: silentGo.begin({ taskId: id, question: q.text, does: q.default!, report: body.summary }) }));
+    const alone = standing.asksFirst(id) ? [] : body.questions.filter((q) => wouldGo(q, body.look)).map((q) => ({ q, read: silentGo.begin({ taskId: id, question: q.text, does: q.default!, report: body.summary }) }));
     const ready = await readyGo.take(id, body, end); // D1120: one Auto's reviewed pull requests
     const rest = ready && !ready.left.length ? undefined : await askDoorRef?.take(id, ready ? { ...body, questions: ready.left } : body, end); // D1222
     const r = rest ? { said: [ready?.said, rest.said].filter(Boolean).join("\n"), left: rest.left } : ready;
     await Promise.all((r ? r.left : body.questions).map(async (q) => {
-      // A question may have grown by what is new since it was last asked.
-      const askRead = await alone.find((x) => x.q === q || (x.q.id === q.id && q.text.startsWith(x.text)))?.read(q.askRead);
+      // Its own reading and no other's. One that grew by what is new since it was last asked is another object, and
+      // still has the read of its own that the door wrote on both.
+      const its = alone.filter((x) => x.q === q || (!!q.askRead && x.q.askRead === q.askRead));
+      const askRead = its.length === 1 ? await its[0]!.read(q.askRead) : undefined;
       if (askRead) q.askRead = askRead;
     }));
     // Its agent may have given up on the call by now (a push of Ducter's that took long): it hears the answer as a message too.
@@ -3055,7 +3057,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     if (r && "said" in r) return r;
     const askRead = (await read?.(r?.askRead)) ?? r?.askRead;
     const b = askRead ? (log.read({ stream: "asks", kinds: ["ask_read"], text: askRead, limit: 20 }).find((e) => (e.body as Bodies["ask_read"]).id === askRead)?.body as Bodies["ask_read"] | undefined) : undefined;
-    return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && b && silenceIsGo(b) ? { silent: true as const } : {}) };
+    return { question: r?.question ?? a.question, ...(askRead ? { askRead } : {}), ...(read && silenceMay({ question: r?.question ?? a.question, goLabel: a.goLabel }, b) ? { silent: true as const } : {}) };
   }, goalFor: (id, input) => goals.forOpen(id, input), goalTurn: (p, seqs) => void goalTurns.set(p, seqs), goalOfTurn: (seqs) => goals.ofEvents(seqs), importSources: opts.importsOffer ? () => opts.importsOffer! : () => importSources, settings, connections, phone, bodies: loadout, said, standing, spine: defaultSpine(log.spine), bridgeLink, helpers, handoffs, media, limits: accountUsage, workingMemory, pins, apps, appReads, noticedSources, brainHold, freeBudget, freshLook, takenBackFrom: (seq: number) => takeBack.heardFrom(seq), takenBackSettled: (seq: number) => takeBack.settled(seq), docCheck: (id: string, body: Bodies["report"]) => docCheck.check(id, body), ...(opts.branchAsk ? { branchAsk: opts.branchAsk } : {}), ...(browser ? { browser: browser.port } : {}) } as CoreApi;
   api.channelBind = channelBind; // D856: the partner's way into a bound channel's thread
   api.channelDoor = channelDoor; // D883: a bound item's outcome is the door's to say, never the partner's

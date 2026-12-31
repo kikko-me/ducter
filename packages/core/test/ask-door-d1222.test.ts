@@ -147,7 +147,7 @@ test("work started by outside words stands only on what ties the person to it", 
 test("a choice of method that can be undone is the task's own; one of taste, or with no way back, is theirs", async () => {
   const b = boot();
   const own = { acts: ["own_work"], kind: "method", way: "Guard in the exporter", undo: "revert the commit" };
-  expect((await b.take(own, "Guard here or there?", undefined, { reversible: true }))?.said).toContain("Guard in the exporter");
+  expect((await b.take(own, "Guard here or there?", "Guard here", { reversible: true }))?.said).toContain("Guard in the exporter");
   expect(b.last()?.would).toBe("own");
   expect(await b.take({ ...own, theirs: true }, "Solid or outline?")).toBeUndefined();
   expect(await b.take({ ...own, undo: null }, "Drop the old table?")).toBeUndefined();
@@ -156,7 +156,7 @@ test("a choice of method that can be undone is the task's own; one of taste, or 
 test("work of its own they handed over goes on; nobody known to carry it out, or theirs to decide, asks", async () => {
   const b = boot();
   const step = { ...HANDED, acts: ["own_work"] };
-  expect((await b.take(step, "Go on with the second bug?", undefined, { reversible: true }))?.left).toEqual([]);
+  expect((await b.take(step, "Go on with the second bug?", "Go on", { reversible: true }))?.left).toEqual([]);
   expect(await b.take({ ...step, can: null }, "Go on with the third?")).toBeUndefined();
   expect(await b.take({ ...step, theirs: true }, "Go on, or stop here?")).toBeUndefined();
   expect(await b.take({ ...HANDED, theirs: true }, "Push this look or the other?")).toBeUndefined();
@@ -269,7 +269,7 @@ test("the partner's own question goes through the same read", async () => {
   expect(await b.door.partner({ question: "Tell Rin?", goLabel: "Send", persona: "default", turn: [] })).toMatchObject({ question: "Tell Rin?", askRead: b.last()!.id });
   expect(b.door.read({ question: "never read" } as never)).toBe(false);
   // D1254: read for its silence only, it isn't found to be theirs alone: the stand-in may still answer it, after a restart too.
-  const quiet = quietRead(b.log);
+  const quiet = quietRead(b.log, "Go on?");
   const again = createAskDoor({ log: b.log, waitMs: 30 } as never);
   expect(again.read({ askRead: b.last()!.id === quiet ? quiet : "" } as never)).toBe(false);
 });

@@ -36,7 +36,7 @@ const kinds = (log: ReturnType<typeof openLog>, k: string) => log.read({}).filte
 async function ask(s: ReturnType<typeof setup>, taskId = "t1") {
   openTask(s.log, taskId);
   s.tasks.setState(taskId, "working", "hot");
-  report(s.log, taskId, { state: "needs_input", summary: "Run the weekly report?", questions: [{ id: "q", text: "Run the weekly report now?", blocking: true, default: "Run it", reversible: true, askRead: quietRead(s.log) }] });
+  report(s.log, taskId, { state: "needs_input", summary: "Run the weekly report?", questions: [{ id: "q", text: "Run the weekly report now?", blocking: true, default: "Run it", reversible: true, askRead: quietRead(s.log, "Run the weekly report now?") }] });
   await tick();
   return kinds(s.log, "decision").at(-1)!.body as Bodies["decision"];
 }

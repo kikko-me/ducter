@@ -105,7 +105,7 @@ async function parkedWithAsk(core: ReturnType<typeof startCore>, runner: ReturnT
     stream: `task:${card.taskId}`,
     origin: "task",
     kind: "report",
-    body: { taskId: card.taskId, state: "needs_input", summary: "The notes are drafted. Save them to NOTES.md?", questions: [{ id: "q", text: "Save the notes to NOTES.md?", blocking: true, default: "Save the notes to NOTES.md", reversible: true, askRead: quietRead(core.log) }], evidence: [] },
+    body: { taskId: card.taskId, state: "needs_input", summary: "The notes are drafted. Save them to NOTES.md?", questions: [{ id: "q", text: "Save the notes to NOTES.md?", blocking: true, default: "Save the notes to NOTES.md", reversible: true, askRead: quietRead(core.log, "Save the notes to NOTES.md?") }], evidence: [] },
   });
   core.tasks.setState(card.taskId, "needs_you", "warm");
   // Its process goes away (a restart, the idle park): parked, with its session id to resume.

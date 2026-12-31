@@ -6,8 +6,7 @@ import type { Bodies, LogEvent } from "@ducter/protocol";
 import { silenceIsGo, type AskReadBody } from "@ducter/protocol/src/ask-read.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
-import { TASK_STEP_ACTIONS } from "@ducter/protocol/src/standing.ts";
-import { outwardChoice } from "@ducter/protocol/src/outward-ask.ts";
+import { outwardCard, outwardChoice } from "@ducter/protocol/src/outward-ask.ts";
 import { ACTS_ARE, ASK_ACTS, clip, data, onlyInside } from "./ask-gate.ts";
 
 type Question = Bodies["report"]["questions"][number];
@@ -41,12 +40,51 @@ export function silenceActs(text: string): string[] | undefined {
   }
 }
 
+/** What a Go is for, in the words the person would see. */
+export interface GoAsk {
+  question: string;
+  goLabel?: string;
+  /** The step its task named for it (`always.action` on a card). */
+  always?: { action?: string };
+  look?: { left?: readonly string[] };
+  closing?: object;
+}
+/** A reading of one question: what it was read of, and whether every reading of it named only work in the asker's own place. */
+type Reading = Pick<AskReadBody, "question" | "inside">;
+/** The reading is of this very question. What Ducter itself put under it since (what is new since they were last asked) stands in a paragraph of its own. */
+const isOf = (r: Reading, question: string): boolean => ((q) => !!q && (clip(question, 600) === q || question.trim().startsWith(`${q}\n\n`)))(clip(r.question, 600));
+
+/**
+ * D1254: the one answer to "may this Go go though the person never said so". Yes only when all three hold: somebody
+ * read it, the reading is of this very question, and nothing goes out, by the reading and by its words and its step
+ * alike. Everything that lets a question go on without its card, or a card without its answer, asks here: a task's
+ * default, the partner's, a card's time coming due, the stand-in's own default (`also`: what it would answer), and the
+ * answer "go ahead" that rests on work staying inside (ask-door.ts). A new way goes through here too.
+ */
+export function staysIn(a: GoAsk, r: Reading | undefined, ...also: (string | undefined)[]): boolean {
+  return r?.inside === true && isOf(r, a.question) && namesNothingOut(a, ...also);
+}
+/** Its words' and its step's half: no proof by themselves, and nothing passes that they name. */
+const namesNothingOut = (a: GoAsk, ...also: (string | undefined)[]): boolean => !outwardCard(a) && !outwardChoice(...also);
+
+/**
+ * The same for silence, which may take even less: nothing the reading found held or not undoable, nothing another AI
+ * found still open, nothing deleted. Closing a computer is Ducter's own card: it moves tasks and nothing else, and its
+ * words are their titles.
+ */
+export function silenceMay(a: GoAsk, r: AskReadBody | undefined, ...also: (string | undefined)[]): boolean {
+  if (a.closing) return true;
+  return !!r && silenceIsGo(r) && staysIn(a, r, ...also) && nothingOpen(a, ...also);
+}
+const nothingOpen = (a: GoAsk, ...also: (string | undefined)[]): boolean => !a.look?.left?.length && !destructiveChoice(a.question, a.goLabel, ...also);
+
 /** What a question that may be let go by silence can carry beside its words: any other kind has an answer of its own that silence can't give. */
 const PLAIN = new Set(["id", "text", "blocking", "reversible", "default", "step", "repoDir", "branch", "laterPushes", "need", "askRead", "where"]);
-/** Whether a task's question would go by itself, as far as code can tell without a reading. */
+/** Whether a task's question is worth a reading for silence: `silenceMay` could say yes to it. */
 export const wouldGo = (q: Question, look?: Bodies["report"]["look"]): boolean =>
-  !!q.default?.trim() && q.reversible === true && !look?.left.length && !(q.step && (TASK_STEP_ACTIONS as readonly string[]).includes(q.step)) && !outwardChoice(q.text, q.default) && !destructiveChoice(q.text, q.default) &&
-  Object.entries(q).every(([k, v]) => PLAIN.has(k) || v === undefined);
+  ((a: GoAsk) => !!q.default?.trim() && q.reversible === true && namesNothingOut(a) && nothingOpen(a) && Object.entries(q).every(([k, v]) => PLAIN.has(k) || v === undefined))(goAsk(q, look));
+/** A task's question as the card it would be. */
+export const goAsk = (q: Pick<Question, "text" | "default" | "step">, look?: Bodies["report"]["look"]): GoAsk => ({ question: q.text, ...(q.default ? { goLabel: q.default } : {}), ...(q.step ? { always: { action: q.step } } : {}), ...(look ? { look } : {}) });
 
 export interface SilentGo {
   /** Starts reading; the answer is asked for once the long read is over: the id of the read its card goes by. */
@@ -74,13 +112,13 @@ export function createSilentGo(o: { log: LogStore; ask: () => ((prompt: string) 
   };
 }
 
-/** What the reads found, as the Log has them. ok: nothing goes out; no: something does, or their words hold it; undefined: nobody read it. */
-export function createSilentReads(): { note(e: LogEvent): void; of(askRead: string | undefined): "ok" | "no" | undefined } {
-  const found = new Map<string, "ok" | "no">();
+/** The reads by their id, as the Log has them. */
+export function createReads(): { note(e: LogEvent): void; of(askRead: string | undefined): AskReadBody | undefined } {
+  const found = new Map<string, AskReadBody>();
   return {
     note(e) {
       const b = e.body as AskReadBody;
-      if (b.would === "ask" && b.acts?.length) found.set(b.id, silenceIsGo(b) ? "ok" : "no");
+      if (b.would === "ask" && b.acts?.length) found.set(b.id, b);
     },
     of: (id) => (id ? found.get(id) : undefined),
   };

@@ -95,7 +95,6 @@ import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folde
 import { FILE_INLINE_CHARS, helpLine, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
-import { outwardChoice } from "../../protocol/src/outward-ask.ts";
 import { heldWords as writeHeldWords, retryWords, toldLine } from "../../protocol/src/write-told.ts";
 import { refusalTitled, type NoAgent } from "../../protocol/src/refusal.ts";
 import { parseRich, RICH_LIMITS, wordsOnly, type RichUi } from "../../protocol/src/rich.ts";
@@ -5926,11 +5925,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       // D340: a card whose Go deletes or wipes something is never reversible and never goes by itself
       // (research/124: 「要把它自己加的 README.md 和 NOTES.md 删掉吗？」 defaulted to 「好，删掉」).
-      // D984: nor a default on a card whose Go would reach other people (a push, a PR, a post, a
-      // comment, a reply, a merge, an e-mail): the partner's own ask has no second look, so it
-      // waits for the person. It keeps its buttons (cardPolicy), it just never goes by itself.
       const reversible = asker || destructiveChoice(args.question, args.goLabel) ? false : Boolean(args.reversible);
-      const outward = outwardChoice(args.question, args.goLabel);
       const body: Bodies["decision"] = {
         decisionId: newId("d"),
         // The question states the choice; a default written into it contradicts the card's
@@ -5939,13 +5934,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         goLabel: args.goLabel.trim(),
         // D67 (2): every reversible ask has a default and a time, so reversible means Go unless
         // the model explicitly chose hold (an omitted default waited forever on Hold).
-        defaultOption: reversible && !outward && args.default !== "hold" ? "go" : "hold",
+        defaultOption: reversible && args.default !== "hold" ? "go" : "hold",
         reversible,
         ...(asker ? { asker } : {}),
       };
       // D67 (2): a reversible ask about how to do the work carries a time, 10 min unless the model
       // gave one (fresh-user QA: a cents-or-strings choice waited forever on Hold).
-      // D1254: only once it was read and nothing in it goes out (below); else it waits for the person.
+      // D1254: only once it was read and nothing in it goes out (`silent` below: core's silent-go.ts); else it
+      // waits for the person, and keeps its buttons.
       const goes = body.defaultOption === "go";
       body.defaultOption = "hold";
       // Asked already by the cut-off turn this one redoes (restart): it is in front of the user.

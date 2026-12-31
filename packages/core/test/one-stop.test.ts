@@ -7,7 +7,7 @@ import { quietRead } from "./helpers.ts";
 const stop = async (h: Home, id = ID) => (await h.runner.interrupt(id), await real());
 const tap = (c = "c1", more: object = {}) => ({ t: "past_continue", taskId: ID, words: "Continue", tap: true, clientId: c, ...more });
 const resolved = (h: Home) => h.core.log.read({ kinds: ["decision_resolved"], limit: 50 } as never).map((e) => (e.body as { by?: string }).by);
-const ask = (h: Home) => h.say("report", { taskId: ID, state: "needs_input", summary: "Blue or red?", evidence: [], questions: [{ id: "q", text: "Blue or red?", blocking: true, default: "Blue", reversible: true, askRead: quietRead(h.core.log) }] });
+const ask = (h: Home) => h.say("report", { taskId: ID, state: "needs_input", summary: "Blue or red?", evidence: [], questions: [{ id: "q", text: "Blue or red?", blocking: true, default: "Blue", reversible: true, askRead: quietRead(h.core.log, "Blue or red?") }] });
 
 // ---------- 1. a question's default ----------
 for (const restart of [false, true])

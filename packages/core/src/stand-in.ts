@@ -24,7 +24,6 @@ import type { Bodies, LogEvent, StandInGround, StandInSettings, StandInVerdict, 
 import type { StandInKindView, StandInNever, StandInPrepared, StandInOutcome, StandInRecordEntry, StandInRung } from "@ducter/protocol";
 import { inTables } from "@ducter/protocol/src/said-in.ts";
 import { parseStandIn, runThreadWords, STAND_IN_REVEAL, standInRevealWords, type StandInReveal, STAND_IN_TOOL_CALLS, standInActs, standInHolds, standInKind, standInMoves, standInNarrowed, standInOffers, standInPrompt, standInRung, standInSystem, standInMemQueries, STAND_IN_DEFAULT_MIN } from "@ducter/protocol";
-import { outwardChoice } from "@ducter/protocol/src/outward-ask.ts";
 import type { LogStore, MemLookPort, WorkingMemoryView } from "@ducter/protocol/src/internal.ts";
 import type { Clock } from "./clock.ts";
 import { plainAsk, plainShape, type Decisions } from "./decisions.ts";
@@ -627,8 +626,8 @@ export function createStandIn(d: StandInDeps): StandIn {
     if (held.undo !== undefined) {
       // A question the task already gave its own default to keeps that default's own clock (decisions.ts).
       if (q.defaultAt) return;
-      // D1254: silence lets nothing go out, whoever read it.
-      if (!d.decisions.silenceMay(q.decisionId) || outwardChoice(held.answer)) return;
+      // D1254: silence is an answer only to a card that was read and sends nothing, with an answer that sends nothing.
+      if (!d.decisions.silenceMay(q.decisionId, held.answer)) return;
       d.log.append({ stream: "standin", origin: "system", kind: "standin_default", body: { decisionId: q.decisionId, kind, answer: held.answer, undo: held.undo, why } });
       wait(q.decisionId);
       return;
@@ -711,7 +710,7 @@ export function createStandIn(d: StandInDeps): StandIn {
     const again = () => waiting.set(id, d.clock.setTimeout(() => look(id), CHECK_MS));
     // Off, or stopped by the guard: it waits for the person, as any question does.
     if (!standInActs(d.settings()).length || narrowed() || d.asksFirst?.(d.decisions.get(id)?.taskId)) return;
-    if (!d.decisions.silenceMay(id) || outwardChoice(b.answer)) return; // D1254: one waiting since before this rule too
+    if (!d.decisions.silenceMay(id, b.answer)) return; // D1254: one waiting since before this rule too
     if (d.present?.()) {
       // Where the person is, they answer: no countdown (the card says what it would do if they were away).
       if (b.goesAt) d.log.append({ stream: "standin", origin: "system", kind: "standin_default", body: { ...b, goesAt: undefined } });

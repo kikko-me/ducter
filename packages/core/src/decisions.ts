@@ -2,7 +2,7 @@
 // forwarded to the task through the onDecision hook (main.ts wires it to runner.send).
 import { plainWords } from "@ducter/protocol/src/marked-note.ts";
 import type { AlwaysAsk, Attention, Bodies, EvidenceRef, LogEvent, Question, StandingAction, StandingView } from "@ducter/protocol";
-import { STEP_WORDS, TASK_STEP_ACTIONS } from "@ducter/protocol/src/standing.ts";
+import { STEP_WORDS } from "@ducter/protocol/src/standing.ts";
 import { hideMemSecrets } from "@ducter/protocol/src/mem-plugins.ts";
 import { checkValues, formAnswer, type FormValues } from "@ducter/protocol/src/form.ts";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
@@ -10,11 +10,10 @@ import { realClock, type Clock } from "./clock.ts";
 import type { CoreRegistry } from "./registry.ts";
 import { keyReadyText, keyRefusedText } from "./saved/key-words.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
-import { outwardCard, outwardChoice } from "@ducter/protocol/src/outward-ask.ts";
 import { laterable, laterRefusal } from "@ducter/protocol/src/later.ts";
 import { settlesByDefault as settlesAlone } from "@ducter/protocol/src/open-asks.ts";
 import { conversationOf, createReadPositions } from "./read-positions.ts";
-import { createSilentReads } from "./silent-go.ts";
+import { createReads, goAsk, silenceMay } from "./silent-go.ts";
 import { defaultText, standInDefaultText } from "@ducter/protocol/src/by-default.ts";
 import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { alwaysForward } from "./always.ts";
@@ -87,8 +86,8 @@ export interface Decisions {
   takeUnforwarded(): { taskId: string; text: string; decisionId: string; from: "user" | "ducter"; logged?: number }[];
   /** D481: every question open now (On hand's openAsks: the one source of truth for "open"). */
   openIds(): string[];
-  /** D1254: whether silence may answer this card in any other way (the stand-in's own default): not when a read or its words say that something goes out. */
-  silenceMay(decisionId: string): boolean;
+  /** D1254: whether silence may answer this card with these words (the stand-in's own default): silent-go.ts's one answer. */
+  silenceMay(decisionId: string, answer?: string): boolean;
   /** D1222: they said "ask me first": cards whose Go would go by itself lose that, and wait. */
   holdDefaults(): void;
   /** D481: the Log seqs that make a question what it is: its decision event, then its later/back/seen and its resolution. */
@@ -288,20 +287,6 @@ export function evidenceConfirmable(evidence: EvidenceRef[]): boolean {
   return !evidence.some((e) => e.check === "missing");
 }
 
-/**
- * D984, D1254: whether this card's own words and record leave its Go free to apply itself. Never while
- * another AI's findings are still on it (D437), never when it deletes something (D340), and never when it
- * would reach other people or a live system, whoever read it. The second lock: the first is a reading of
- * the ask that found nothing goes out (silent-go.ts). Closing a computer is Ducter's own card: it moves
- * tasks and nothing else, and its words are their titles.
- */
-export function goMayApplyItself(d: Pick<Bodies["decision"], "question" | "goLabel" | "look" | "always" | "closing">): boolean {
-  if (d.closing) return true;
-  if (d.look?.left.length) return false;
-  if (destructiveChoice(d.question, d.goLabel)) return false;
-  return !outwardCard(d);
-}
-
 export function createDecisions(opts: {
   log: LogStore;
   tasks: CoreRegistry;
@@ -403,8 +388,8 @@ export function createDecisions(opts: {
    * D1254: silence is this card's Go only when its ask was read and nothing in it goes out, and its words say
    * the same. By the read's own record, never by what the asker says of it; asked again whenever it would settle.
    */
-  const asksRead = createSilentReads();
-  const mayGo = (d: Bodies["decision"]) => d.defaultOption !== "go" || (goMayApplyItself(d) && (!!d.closing || asksRead.of(d.askRead) === "ok"));
+  const asksRead = createReads();
+  const mayGo = (d: Bodies["decision"]) => d.defaultOption !== "go" || silenceMay(d, asksRead.of(d.askRead));
   const settlesByDefault = (d: Bodies["decision"]) => settlesAlone(d) && mayGo(d) && !heldGo(d) && !underStop(d);
   /** A countdown rests as a Stop comes, and starts again, its whole length, as the Stop ends. */
   const restUnderStop = (taskId?: string) => {
@@ -493,9 +478,7 @@ export function createDecisions(opts: {
         // (D499 answers a plain card for them, never one with findings on it).
         // D1254: turned round: any other Go has one only when its ask was read and nothing goes out. What
         // the task says of it (reversible) is no proof.
-        const outward = (!!q.step && TASK_STEP_ACTIONS.includes(q.step)) || outwardChoice(q.text, q.default);
-        const goAlone = !r.look?.left.length && !outward && asksRead.of(q.askRead) === "ok";
-        const hasDefault = named && !opts.asksFirst?.(r.taskId) && !destructiveChoice(q.text, q.default) && goAlone;
+        const hasDefault = named && !opts.asksFirst?.(r.taskId) && silenceMay(goAsk(q, r.look), asksRead.of(q.askRead));
         const body: Bodies["decision"] = {
           decisionId: q.write?.decisionId ?? newId(),
           taskId: r.taskId,
@@ -1047,7 +1030,7 @@ export function createDecisions(opts: {
     // and one put off for later; what it does not include is a default already due, which the home
     // settles at that time (the count and every list read `askOpen`, which excludes offers too).
     openIds: () => [...all.values()].filter((d) => !resolved.has(d.decisionId) && !(settlesByDefault(d) && Date.parse(d.defaultAt!) <= clock.now())).map((d) => d.decisionId),
-    silenceMay: (id) => ((d) => !!d && goMayApplyItself(d) && asksRead.of(d.askRead) !== "no")(all.get(id)),
+    silenceMay: (id, answer) => ((d) => !!d && silenceMay(d, asksRead.of(d.askRead), answer))(all.get(id)),
     holdDefaults,
     seqsOf: (id) => [...(seqs.get(id) ?? [])].sort((a, b) => a - b),
     resolution: (id) => answers.get(id),
