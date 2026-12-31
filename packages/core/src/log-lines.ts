@@ -61,8 +61,8 @@ export const fromMarks = (marks: string[]) =>
 const LOOK = 200;
 /** And how many of the newest events when something does. */
 const GLANCE = 20;
-/** How many rows are gone through before the time is looked at: a disk of 30 reads a second has a few of them a moment. */
-const BIT = 10;
+/** How many rows are gone through before the time is looked at: one can be many reads (ten took 66 of them, 1.1 s on a disk of 30 a second). */
+const BIT = 3;
 /**
  * D1273: that the lines were shown to be right, under which schema of the database (SQLite counts every change of it),
  * and how far the first fill has come. A trigger that is there writes every line, and none can be taken away or put back
