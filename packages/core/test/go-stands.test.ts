@@ -30,7 +30,7 @@ function home(place: unknown = OWN) {
     send: async () => ({ delivered: "prompted" as const }),
     interrupt: async () => {},
     drop: async () => {},
-    pushBranch: async (_id: string, clone?: Push["clone"], to?: string, first?: boolean) => {
+    pushBranch: async (_id: string, clone?: Push["clone"], to?: string, first?: string) => {
       firsts.push(first);
       pushes.push({ ...(clone ? { clone } : {}), ...(to ? { to } : {}) });
       world.during?.();
@@ -83,7 +83,7 @@ const OTHERS: [string, object, (h: ReturnType<typeof home>) => void][] = [
   ["another clone, the branch by the same name", clone("/s/t1/other"), () => {}],
   ["another repository", {}, (h) => (h.world.repo = "someone/else")],
   ["a repository that can't be read", {}, (h) => (h.world.repo = undefined)],
-  ["the same repository, empty now", { empty: true }, () => {}],
+  ["the same repository, empty now", { first: "empty" }, () => {}],
   ["its branch by another name now", {}, (h) => h.open({ ...OWN, branch: "fix/two" })],
 ];
 for (const failed of [true, false])
@@ -98,13 +98,16 @@ for (const failed of [true, false])
 
 test("a Go to an empty repository's first branch: said on the card in the task's language, held to it, and for this push only", async () => {
   const h = home();
-  const card = await h.go({ empty: true, laterPushes: true });
+  const card = await h.go({ first: "empty", laterPushes: true });
   expect(card.question).toContain("Goes to acme/widget, branch fix/one.\nacme/widget is empty: this branch becomes its first one.");
   expect(card.untrusted!.laterPushes).toBeUndefined();
-  expect(h.firsts).toEqual([true, true]); // the try, and once more
+  expect(h.firsts).toEqual(["empty", "empty"]); // the try, and once more
   expect(await h.again()).toEqual(ASKED); // not empty any more
+  const unsure = home().asks({ first: "unsure", laterPushes: true })!;
+  expect(unsure.question).toContain("Ducter can't tell which branch of acme/widget is its main one: this one could become it.");
+  expect(unsure.untrusted!.laterPushes).toBeUndefined();
   const zh = home();
-  expect(zh.asks({ text: "把修复推上去吗？", empty: true })!.question).toContain("推到 acme/widget，分支 fix/one。\nacme/widget 还是空的：这个分支会成为它的第一个分支。");
+  expect(zh.asks({ text: "把修复推上去吗？", first: "empty" })!.question).toContain("推到 acme/widget，分支 fix/one。\nacme/widget 还是空的：这个分支会成为它的第一个分支。");
 });
 
 test("a failed push is tried again the same way, never from another folder or branch", async () => {

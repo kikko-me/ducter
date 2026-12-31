@@ -31,8 +31,11 @@ const FORM_SEND = { en: "Send", zh: "提交", "zh-Hant": "提交", ja: "送信",
 const GO_DRAFT_PR = { en: "Open draft PR", zh: "开草稿 PR", "zh-Hant": "開草稿 PR" } as const;
 /** D1277: where a push goes, as Ducter read it. */
 const GOES_TO = { en: "Goes to {to}, branch {b}.", zh: "推到 {to}，分支 {b}。", "zh-Hant": "推到 {to}，分支 {b}。" } as const;
-/** D1277: nothing is in that repository yet. */
-const GOES_FIRST = { en: "{to} is empty: this branch becomes its first one.", zh: "{to} 还是空的：这个分支会成为它的第一个分支。", "zh-Hant": "{to} 還是空的：這個分支會成為它的第一個分支。" } as const;
+/** D1277: it may become the repository's own branch. */
+const GOES_FIRST = {
+  empty: { en: "{to} is empty: this branch becomes its first one.", zh: "{to} 还是空的：这个分支会成为它的第一个分支。", "zh-Hant": "{to} 還是空的：這個分支會成為它的第一個分支。" },
+  unsure: { en: "Ducter can't tell which branch of {to} is its main one: this one could become it.", zh: "Ducter 看不出 {to} 的主分支是哪个：推上去的这个分支可能会成为主分支。", "zh-Hant": "Ducter 看不出 {to} 的主分支是哪個：推上去的這個分支可能會成為主分支。" },
+} as const;
 /** D1004: what a push's Go covers when the task asked it to cover later pushes, in Ducter's words (code's, not the task's). */
 const LATER_PUSHES = {
   en: "This Go also covers this task's later plain pushes to {b}. Everything else still asks, one at a time: opening a PR, a comment (commands such as /lgtm or /approve too), a merge.",
@@ -547,9 +550,9 @@ export function createDecisions(opts: {
           // The branch that would really go, whatever the task called it; where to, as Ducter read it.
           const branch = target.at?.branch ?? target.branch;
           const lines = target.to && branch ? [words(GOES_TO, langOf(r.taskId, q.text)).replace("{to}", () => target.to!).replace("{b}", () => branch)] : [];
-          if (lines.length && target.empty) lines.push(words(GOES_FIRST, langOf(r.taskId, q.text)).replace("{to}", () => target.to!));
-          // The first branch is the repository's own from then on, so nothing later goes on this Go.
-          if (q.step === "branch_push" && q.laterPushes && branch && !target.empty) {
+          if (lines.length && target.first) lines.push(words(GOES_FIRST[target.first], langOf(r.taskId, q.text)).replace("{to}", () => target.to!));
+          // It may be the repository's own from then on, so nothing later goes on this Go.
+          if (q.step === "branch_push" && q.laterPushes && branch && !target.first) {
             body.untrusted.laterPushes = branch;
             lines.push(words(LATER_PUSHES, langOf(r.taskId, q.text)).replace("{b}", () => branch));
           }

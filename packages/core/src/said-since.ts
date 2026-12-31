@@ -65,8 +65,8 @@ export function saidSince(log: Pick<LogStore, "read">, taskId: string, seq: numb
   if (log.read({ ...at, kinds: ["task_event"], lines: true }).some((e) => mayBeTheirs(e.body as Bodies["task_event"]))) return true;
   // Whatever else they did to it (`actOf`), or wrote into its record: what was agreed, its parts, its agent.
   if (log.read({ ...at, origin: "user" }).some((e) => !(e.kind === "pieces" && (e.body as Bodies["pieces"]).seen && !(e.body as Bodies["pieces"]).changes.length))) return true;
-  // Said in the conversation, with the task named (@, a reply or a quote): words to it, before anybody passes them on.
-  if (log.read({ stream: "channel", fromSeq: seq + 1, limit: ALL, kinds: ["user_msg"], text: taskId }).some((e) => names(e.body as Bodies["user_msg"], taskId))) return true;
+  // Said in a conversation, with any partner, with the task named (@, a reply or a quote): words to it, before anybody passes them on.
+  if (log.read({ fromSeq: seq + 1, limit: ALL, kinds: ["user_msg"], text: taskId }).some((e) => names(e.body as Bodies["user_msg"], taskId))) return true;
   // Words that wait: in the task's line (After this), or on their way to it from the conversation.
   if (log.read({ ...at, kinds: ["task_held"] }).some((e) => (e.body as Bodies["task_held"]).held.length > 0)) return true;
   return log.read({ fromSeq: seq + 1, limit: ALL, kinds: ["straight"], text: taskId }).some((e) => (e.body as Bodies["straight"]).taskId === taskId);

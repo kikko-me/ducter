@@ -3,22 +3,23 @@
 // came in or changed that they hadn't seen when they said it. Whatever can't be read here has ended: they are asked.
 import type { Bodies, LogEvent, TaskCard } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
+import type { FirstPush } from "@ducter/protocol/src/untrusted.ts";
 import { outsideSince, saidSince } from "./said-since.ts";
 
-/** What a push sends and where: the clone in the task's own folder with its branch, or else the task's own branch; and the repository, and whether it was empty. */
-export interface Target { at?: { dir: string; branch: string }; branch?: string; to?: string; empty?: true }
+/** What a push sends and where: the clone in the task's own folder with its branch, or else the task's own branch; and the repository, and whether it may become that one's own branch. */
+export interface Target { at?: { dir: string; branch: string }; branch?: string; to?: string; first?: FirstPush }
 /** The very same one, and all of it known. */
 export const sameTarget = (a: Target | undefined, b: Target | undefined): boolean =>
-  !!a?.to && a.to === b?.to && a.empty === b.empty && !!(a.at?.branch ?? a.branch) && a.branch === b.branch && a.at?.dir === b.at?.dir && a.at?.branch === b.at?.branch;
+  !!a?.to && a.to === b?.to && a.first === b.first && !!(a.at?.branch ?? a.branch) && a.branch === b.branch && a.at?.dir === b.at?.dir && a.at?.branch === b.at?.branch;
 /** What a push or a PR a question asks for would send. Its folder is there only when it isn't the task's own copy, by its real path: that was read as it asked (place-host.ts). */
-export function targetOf(q: { repoDir?: string; branch?: string; to?: string; empty?: true }, place: TaskCard["place"] | undefined): Target {
+export function targetOf(q: { repoDir?: string; branch?: string; to?: string; first?: FirstPush }, place: TaskCard["place"] | undefined): Target {
   const at = q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined;
   const own = place?.kind === "repo" ? place.branch : undefined;
-  return { ...(at ? { at } : own ? { branch: own } : {}), ...(q.to ? { to: q.to, ...(q.empty ? { empty: true as const } : {}) } : {}) };
+  return { ...(at ? { at } : own ? { branch: own } : {}), ...(q.to ? { to: q.to, ...(q.first ? { first: q.first } : {}) } : {}) };
 }
 
 /** The target a card was made for. */
-export const onCard = (d: Bodies["decision"]): Target => ((u) => ({ ...(u?.at ? { at: u.at } : {}), ...(u?.branch ? { branch: u.branch } : {}), ...(u?.to ? { to: u.to } : {}), ...(u?.empty ? { empty: true as const } : {}) }))(d.untrusted);
+export const onCard = (d: Bodies["decision"]): Target => ((u) => ({ ...(u?.at ? { at: u.at } : {}), ...(u?.branch ? { branch: u.branch } : {}), ...(u?.to ? { to: u.to } : {}), ...(u?.first ? { first: u.first } : {}) }))(d.untrusted);
 
 type Answer = Bodies["decision_resolved"];
 /** A Go said in words, which may be for this one thing only: code can't tell, so it covers nothing later. */

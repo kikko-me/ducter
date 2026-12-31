@@ -197,7 +197,7 @@ export interface RunnerExt extends Runner {
   openPr(taskId: string, pr?: PrOptions): Promise<ActionResult>;
   /** D780: push the task's own branch (never the base, never --force), as Ducter. */
   /** fromClone: the clone even when the task has its own branch (core's other way, D973). */
-  pushBranch(taskId: string, clone?: { at: CloneAt; pr?: boolean; fromClone?: boolean }, /** D1277: the repository it may go to, and no other; first: the person was told it is empty. */ to?: string, first?: boolean): Promise<ActionResult>;
+  pushBranch(taskId: string, clone?: { at: CloneAt; pr?: boolean; fromClone?: boolean }, /** D1277: the repository it may go to, and no other; first: what the card said of it. */ to?: string, first?: import("@ducter/protocol/src/untrusted.ts").FirstPush): Promise<ActionResult>;
   /** D1065: mark a PR the task owns ready for review, as Ducter (the task's gate refuses it). */
   markReady(taskId: string, pr: string, head?: string): Promise<ActionResult>;
   readPr(pr: string): Promise<PrNow | undefined>;
@@ -5843,7 +5843,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
     return outside(t, pr?.commit === undefined ? go() : critical(taskId, { ok: false, message: criticalHold ?? "" }, () => integrating(t, go)), pr?.ready ? "pr" : "draft_pr");
   }
 
-  async function pushBranchNow(taskId: string, clone?: Parameters<NonNullable<Runner["pushBranch"]>>[1], to?: string, first?: boolean): Promise<ActionResult> {
+  async function pushBranchNow(taskId: string, clone?: Parameters<NonNullable<Runner["pushBranch"]>>[1], to?: string, first?: import("@ducter/protocol/src/untrusted.ts").FirstPush): Promise<ActionResult> {
     const t = get(taskId);
     if (setAside(t) === "lent") return refuse("in_terminal");
     const card = core.tasks.get(taskId) ?? t.card;
@@ -6346,7 +6346,7 @@ ${noCopyAnswer(wordsOf(batch.filter((o) => !g.seqs.includes(o.seq))))}`;
         const [canHere, canThere] = await Promise.all([t.ops, ops].map((o) => o.carry("can", {}).catch(() => undefined)));
         const loose = place.kind === "repo" && canHere && canThere ? await t.ops.carry("work_look", { place }).catch(() => undefined) : undefined;
         if (place.kind === "repo") {
-          pushed = await t.ops.push(place, loose?.files ? { open: true } : undefined).catch((err) => ({ ok: false, message: isOffline(err) ? `${from} can't be reached` : (err as Error).message }) as ActionResult);
+          pushed = await t.ops.push(place, { ...(loose?.files ? { open: true } : {}), ...(to.byPerson ? { first: "any" as const } : {}) }).catch((err) => ({ ok: false, message: isOffline(err) ? `${from} can't be reached` : (err as Error).message }) as ActionResult);
           if (!pushed.ok && !place.branch) return { ok: false, message: pushed.message };
           // D807: a path guessed from the one it had is used only as a copy of the task's own origin.
           if (!found && !pushed.origin) return notMoved(`Ducter can't tell which repository ${place.repoPath} is a copy of, so it can't find its copy on ${to.name}`, "no_origin");

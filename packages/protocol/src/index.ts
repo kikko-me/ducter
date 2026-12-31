@@ -359,8 +359,8 @@ export interface Question {
   laterPushes?: true;
   /** D1277: with step branch_push or pr_open: the repository it would go to now, read by Ducter as the report came (never the task's word); absent: it can't be told (an older Ducter on that computer), and its Go stands for that once. */
   to?: string;
-  /** D1277: with `to`: nothing is in that repository, so a push makes this its first branch. The card says so, and its Go is for that. */
-  empty?: true;
+  /** D1277: with `to`: this push may become that repository's own branch: nothing is in it, or its own can't be told. The card says so, and its Go is for that one push. */
+  first?: import("./untrusted.ts").FirstPush;
   /** D1222: what was read of it before it was asked (`ask_read`'s id), by Ducter alone. */
   askRead?: string;
 }
@@ -773,7 +773,7 @@ export interface Bodies {
     // D780: a task that started from untrusted content asks to push or open its PR: the card
     // says why (untrustedLine), Go is the person's own tap (no default, no standing go, no Always
     // do this, never by voice) and Ducter takes the step itself on that Go (`step`).
-    untrusted?: import("./untrusted.ts").TaskUntrusted & { step?: import("./untrusted.ts").GatedStep; /** D939: the task's own clone the step pushes from (its question's repo_dir and branch). */ at?: { dir: string; branch: string }; /** D1277: else the task's own branch, by name as the card said it. */ branch?: string; /** D1277: the repository it goes to: this one and no other, from the card on. */ to?: string; /** D1277: it was empty then, and the card said this becomes its first branch. */ empty?: true; /** D1004: the Go also covers this task's later plain pushes to this branch (its name). */ laterPushes?: string };
+    untrusted?: import("./untrusted.ts").TaskUntrusted & { step?: import("./untrusted.ts").GatedStep; /** D939: the task's own clone the step pushes from (its question's repo_dir and branch). */ at?: { dir: string; branch: string }; /** D1277: else the task's own branch, by name as the card said it. */ branch?: string; /** D1277: the repository it goes to: this one and no other, from the card on. */ to?: string; /** D1277: it may become that repository's own branch, and the card said so. */ first?: import("./untrusted.ts").FirstPush; /** D1004: the Go also covers this task's later plain pushes to this branch (its name). */ laterPushes?: string };
     // D837: a teammate in a chat-app thread asked to hand work to one of the person's Autos.
     // With no rule for that teammate and that Auto nothing is handed: this card asks the person
     // (Take it / Not now, and Always take from {name} which keeps the rule). Go (or the always tap)

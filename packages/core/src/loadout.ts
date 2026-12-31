@@ -527,7 +527,7 @@ export function createLoadout(o: {
           if (c.waits) return refuse("device_away", { device: to.name });
           if (!runner?.moveTask) return { ok: false, message: "Moving a task to another computer isn't available here." };
           const home = comps.find((x) => x.home)?.name;
-          const r = await runner.moveTask(taskId, { device: to.home ? "local" : to.id, name: to.name, ...(home ? { homeName: home } : {}), ...(move?.fromPushed ? { fromPushed: true } : {}) }, harness, model);
+          const r = await runner.moveTask(taskId, { device: to.home ? "local" : to.id, name: to.name, ...(home ? { homeName: home } : {}), ...(move?.fromPushed ? { fromPushed: true } : {}), ...(by ? {} : { byPerson: true }) }, harness, model);
           if (!r.ok) return r.refused ? { ...r, refusal: moveRefusal(r.refused, to.home ? undefined : to.id, card.place.kind === "repo" ? card.place.branch : undefined) } : r;
           o.log.append({
             stream: "channel",

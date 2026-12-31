@@ -17,6 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync,
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { FirstPush } from "@ducter/protocol/src/untrusted.ts";
 import { gitEnv } from "@ducter/protocol/src/tool-env.ts";
 import { gitWithin, type Limit } from "./long-git.ts";
 import { git } from "./places.ts";
@@ -29,8 +30,8 @@ export interface SendBranch {
   base?: string;
   /** Only to this repository, as `to` of an earlier push said it. */
   to?: string;
-  /** The person was told that repository is empty and this becomes its first branch. Only then, and only while it is. */
-  first?: boolean;
+  /** The person was told that it may become the repository's own branch, and why. Only then, and only while that is so. any: they moved the task themselves, so no card said it. */
+  first?: FirstPush | "any";
   /** The one address, already checked by the caller (clone-push.ts); absent: the place's origin. */
   address?: string;
   /** Look that its submodules can be got, and run the place's pre-push hook, first. */
@@ -263,14 +264,17 @@ async function speaker(cwd: string, goes: Goes, limit: Limit, more: string[] = [
     const commit = (name: string) => lines.find((x) => x.length === 2 && x[0] !== "ref:" && x[1] === name)?.[0];
     const [own, head, at] = [lines.find((x) => x.length === 3 && x[0] === "ref:" && x[2] === "HEAD")?.[1], commit("HEAD"), commit(ref)];
     // An old server doesn't name its own branch: the one at the same commit may be it. One whose own branch isn't there
-    // names none either, so any branch may be it: that is only told apart from a repository with nothing in it.
-    const is = !r.ok ? "unread" : head ? ((own ? own === ref : at === head) ? "own" : "open") : (await empty()) ? "empty" : "headless";
+    // names none either, so any branch that isn't there either may be it: that is only told apart from a repository with nothing in it.
+    const is = !r.ok ? "unread" : head ? ((own ? own === ref : at === head) ? "own" : "open") : at ? "open" : (await empty()) ? "empty" : "unsure";
     return { ...r, at, is } as const;
   };
-  return { from, partial, here, made, empty, seen, end };
+  return { from, partial, here, made, seen, end };
 }
 const ownWords = (branch: string, to: string) => `${branch} is ${to}'s own branch`;
-const headless = (branch: string, to: string) => `${to} has branches, but the one it names as its own isn't among them, so ${branch} might become it: its default branch has to be set first, in the repository's settings`;
+const MAY_BE: Record<FirstPush, (branch: string, to: string) => string> = {
+  empty: (branch, to) => `${to} is empty, and ${branch} would become its first branch`,
+  unsure: (branch, to) => `Ducter can't tell which branch of ${to} is its main one, and ${branch} could become it`,
+};
 
 /** What git said when it wouldn't take a host's certificate and only the place names one: what that means, and what the person can do. */
 function certificate(err: string, goes: Goes): string | undefined {
@@ -283,6 +287,17 @@ function certificate(err: string, goes: Goes): string | undefined {
 
 /** The place's pre-push hook, wherever its settings keep it, started by git's own shell with the words git gives one. */
 const HOOK = `!f() { h=$(git rev-parse --git-path hooks/pre-push) || exit 1; [ -x "$h" ] && [ ! -d "$h" ] || exit 0; case $h in */*) ;; *) h=./$h;; esac; exec "$h" "$1" "$2" <"$3"; }; f`;
+
+/**
+ * Asks the place's pre-push checks. Newer gits keep them in the settings too (`hook.<name>.event`), and `git hook run`
+ * runs those with the file's. A git without it has only the file.
+ */
+async function prePush(cwd: string, address: string, line: string, limit: Limit) {
+  const can = await gitWithin(cwd, ["hook", "-h"], limit);
+  return `${can.out}${can.err}`.includes("--to-stdin")
+    ? gitWithin(cwd, ["hook", "run", "--ignore-missing", `--to-stdin=${line}`, "pre-push", "--", "origin", address], limit)
+    : gitWithin(cwd, ["-c", `alias.ducter-pre-push=${HOOK}`, "ducter-pre-push", "origin", address, line], limit);
+}
 
 /** Submodules at a commit no remote of theirs has, in what goes out: nobody else could get it. In git's own words (integrate.ts reads them). */
 async function unsentModules(cwd: string, sha: string, limit: Limit): Promise<string | undefined> {
@@ -318,7 +333,7 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
   const [objects, shallow, format] = (await Promise.all([["--git-path", "objects"], ["--git-path", "shallow"], ["--show-object-format"]].map((a) => git(cwd, ["rev-parse", ...a])))).map((r) => (r.ok ? r.out : ""));
   if (!objects) return no("git", "Ducter couldn't read this repository's objects");
 
-  const { from, partial, here, made, empty, seen, end } = await speaker(cwd, goes, limit, format === "sha256" ? ["--object-format=sha256"] : []);
+  const { from, partial, here, made, seen, end } = await speaker(cwd, goes, limit, format === "sha256" ? ["--object-format=sha256"] : []);
   try {
     if (!made.ok) return no("git", made.err);
     mkdirSync(join(from, "objects", "info"), { recursive: true });
@@ -330,12 +345,13 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
 
     const now = await seen(ref);
     if (now.is === "unread") return ((c) => (c ? no("trust", c) : no("git", now.err)))(certificate(now.err, goes));
-    if (now.is === "headless") return no("git", headless(branch, to));
-    // What goes first into an empty repository becomes its own branch: only when that is what they said Go to.
-    if (now.is === "empty" && !o.first) return no("elsewhere", `${to} is empty, and ${branch} would become its first branch`);
+    // It may become the repository's own branch: only when that is what they said Go to.
+    const may = now.is === "empty" || now.is === "unsure" ? now.is : undefined;
+    const told = o.first === "any" ? may : o.first;
+    if (may && told !== may) return no("elsewhere", MAY_BE[may](branch, to));
     // It went on the try before, and only the reading back failed.
-    if (o.first && now.at === sha) return await done(o, { ok: true, to, sha, already: true });
-    if (o.first && now.is !== "empty") return no("elsewhere", `${to} isn't empty any more`);
+    if (told && now.at === sha) return await done(o, { ok: true, to, sha, already: true });
+    if (told !== may) return no("elsewhere", told === "empty" ? `${to} isn't empty any more` : `${to} isn't as the card said any more`);
     if (now.is === "own") return no("own", ownWords(branch, to));
     if (now.at === sha) return await done(o, { ok: true, to, sha, already: true });
     const folder = folderAt(address, cwd);
@@ -344,12 +360,12 @@ export async function sendBranch(o: SendBranch): Promise<Sent> {
       if (missing) return no("git", missing);
       const line = join(from, "pre-push-line");
       writeFileSync(line, `${ref} ${sha} ${ref} ${now.at ?? "0".repeat(sha.length)}\n`);
-      const said = await gitWithin(cwd, ["-c", `alias.ducter-pre-push=${HOOK}`, "ducter-pre-push", "origin", address, line], limit);
+      const said = await prePush(cwd, address, line, limit);
       if (!said.ok) return no("git", said.err || said.out || "the repository's own pre-push check said no");
     }
     if (folderAt(address, cwd) !== folder) return no("elsewhere", `${to} is another folder now`);
     // The hook may have taken a while.
-    if (now.is === "empty" && !(await empty())) return no("elsewhere", `${to} isn't empty any more`);
+    if (told && (await seen(ref)).is !== told) return no("elsewhere", `${to} changed meanwhile`);
     const pushed = await here("push", "--no-verify", "--no-follow-tags", "--recurse-submodules=no", address, `${ref}:${ref}`);
     if (!pushed.ok) return no("git", pushed.err);
     // Pushed means the repository holds the commit now, read back from it (D973).
@@ -375,8 +391,8 @@ async function done(o: SendBranch, sent: Extract<Sent, { ok: true }>): Promise<S
 export interface PushTo {
   /** The repository (`Question.to`); absent: nothing would go, and `why`. */
   to?: string;
-  /** Nothing is in it (`Question.empty`). */
-  empty?: true;
+  /** It may become the repository's own branch (`Question.first`). */
+  first?: FirstPush;
   why?: string;
   /** The folder the question named is the task's own copy: its own branch is meant. */
   own?: true;
@@ -394,7 +410,7 @@ export async function pushTarget(cwd: string, branch: string, address?: string):
     s = await speaker(cwd, goes, { ms: ASK_MS });
     const now = await s.seen(`refs/heads/${branch}`);
     const cert = now.is === "unread" ? certificate(now.err, goes) : undefined;
-    return cert ? { why: cert } : now.is === "own" ? { why: ownWords(branch, to) } : now.is === "headless" ? { why: headless(branch, to) } : now.is === "empty" ? { to, empty: true } : { to };
+    return cert ? { why: cert } : now.is === "own" ? { why: ownWords(branch, to) } : now.is === "empty" || now.is === "unsure" ? { to, first: now.is } : { to };
   } catch {
     return { to };
   } finally {
