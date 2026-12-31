@@ -48,6 +48,7 @@ const W = {
     keepReady: "它手上的 {pr} 可以合并了，等你合并。",
     keepYou: "它在等你的回答。",
     timer: "在等 {what}。",
+    github: "在等 {what}。GitHub 要到 {at} 才让再看。",
     ownRun: "它等的程序还在跑，等{what}",
     ownRunLong: "它等的程序还在跑，已经等了 {n} 小时，等{what}",
     genericWait: "在等它自己回来。",
@@ -92,6 +93,7 @@ const W = {
     keepReady: "The {pr} it holds is ready to merge; the merge is yours.",
     keepYou: "It is waiting for your answer.",
     timer: "Waiting for {what}.",
+    github: "Waiting for {what}. GitHub lets us look again at {at}.",
     ownRun: "The program it waits for is still running, until {what}",
     ownRunLong: "The program it waits for is still running after {n} hours, until {what}",
     genericWait: "Waiting for it to come back by itself.",
@@ -175,7 +177,7 @@ export interface TruthInput {
   now: number;
   card: TaskCard;
   /** D645: the armed waiter on it, if any (its reason is the named thing). */
-  waiter?: Pick<WaiterView, "reason" | "limit" | "check" | "event" | "nextLookAt" | "at" | "everyMs" | "armedAt" | "lastLookAt" | "lastOk">;
+  waiter?: Pick<WaiterView, "reason" | "limit" | "check" | "event" | "nextLookAt" | "at" | "everyMs" | "armedAt" | "lastLookAt" | "lastOk" | "github">;
   /** D656: the last message it sent through Bridge that is not answered yet. */
   bridge?: { who?: string };
   /** D653: the subject card's state, one fact (its line is only a fallback for a row's words). */
@@ -329,6 +331,8 @@ export function truthOf(i: TruthInput): TaskTruth {
       const n = longRun(i.waiter.armedAt, i.now);
       return { state: "working", wait: { name: fill(n ? w.ownRunLong : w.ownRun, { what: named, n: String(n) }), back }, since };
     }
+    // D1270: the time is in the words, so it isn't said again beside them.
+    if (named && i.waiter.github?.said) return { state: "waiting", wait: { name: fill(w.github, { what: named.replace(/[。.]$/, ""), at: i.waiter.github.said }) }, since };
     if (named) return { state: "waiting", wait: { name: fill(w.timer, { what: named }), back }, since };
     return { state: "waiting", wait: { name: w.genericWait }, since };
   }
@@ -393,7 +397,7 @@ export interface OnHandTruthInput {
   asks?: { persona: string; decisionId: string; question: string; at: string; keepId?: string; routineId?: string; title?: string }[];
   calls?: { callId: string; state: string; persona?: string; since?: string; name?: string }[];
   waiters?: { waiterId: string; taskId?: string; reason?: string; state?: string; persona?: string }[];
-  waiterOf?: (taskId: string) => Pick<WaiterView, "reason" | "limit" | "check" | "event" | "nextLookAt" | "at"> | undefined;
+  waiterOf?: (taskId: string) => Pick<WaiterView, "reason" | "limit" | "check" | "event" | "nextLookAt" | "at" | "github"> | undefined;
   bridgeOf?: (taskId: string) => { who?: string } | undefined;
   subjectOf?: (taskId: string) => { state: SubjectState; line?: string } | undefined;
   keepItemOf?: (taskId: string) => Pick<KeepItem, "at" | "yours" | "pr" | "said"> | undefined;

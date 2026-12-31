@@ -19,6 +19,8 @@ export interface CheckResult {
   away?: true;
   /** D1268: no answer in time (a busy computer, a slow network): nothing is known of it either. Looked at again, and told only when it goes on. */
   slow?: true;
+  /** D1270: GitHub gives this account no more answers until then (ISO): no answer either. Looked at again after it. */
+  limited?: string;
   /** D483: it ran, but what it printed can't be evaluated (not JSON for a path, too large): why, plainly. */
   unreadable?: string;
   exitCode?: number;

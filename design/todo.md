@@ -5905,3 +5905,11 @@ A finished task on a worker left eight phone emulators and their helpers running
   reports it, or the openings show it in more than one run in ten.
 - **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
   the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
+
+## Where a reply's seconds go, after D1261 (research/343)
+
+- [ ] **On a real hard disk.** The 64 MB cache was measured in a lab that holds reads per second, and a start is as slow as
+  before. Trigger: the first NAS user's `start took` lines before and after, with the memory it uses.
+- [ ] **One compression window per connection** (70 % fewer bytes). Trigger: a try through a real Cloudflare tunnel.
+- [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
+- [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
