@@ -60,7 +60,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import type { AliveSource } from "../../protocol/src/alive.ts";
-import { ASKS_MAX, ownGroup, SAME_CAUSE_WHYS, type AskLine, callWakes, STANDING_ACTIONS, type StandingAction, FREE_TIERS, runThreadWords, type RunThreadWord, fileView, harnessName, HARNESSES, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL, pickTag, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, isHarnessId, relaysBridge, isImage, isWorkKind, WORK_KINDS, type WorkKind, taskAgentError, MEDIA_LIMITS, viewText, type MediaRef, type ActivityStep, type Bodies, type BodyWhy, type Brain, type CalEvent, type CalGlance, type DayAfter, type EventKind, type HarnessId, type TaskAgentId, type LogEvent, type Place, type TaskBound, type TaskCard, type TaskGroupFrame, type TaskGroupView, type TaskNeeds } from "../../protocol/src/index.ts";
+import { ASKS_MAX, ownGroup, SAME_CAUSE_WHYS, type AskLine, callWakes, STANDING_ACTIONS, type StandingAction, FREE_TIERS, runThreadWords, type RunThreadWord, fileView, harnessName, tookLine, type ReplyTook, HARNESSES, MEM_AUTO_SESSION, MEM_BRIDGE_SKILL, pickTag, HARNESS_IDS, PARTNER_NAMED_HARNESS_IDS, isHarnessId, relaysBridge, isImage, isWorkKind, WORK_KINDS, type WorkKind, taskAgentError, MEDIA_LIMITS, viewText, type MediaRef, type ActivityStep, type Bodies, type BodyWhy, type Brain, type CalEvent, type CalGlance, type DayAfter, type EventKind, type HarnessId, type TaskAgentId, type LogEvent, type Place, type TaskBound, type TaskCard, type TaskGroupFrame, type TaskGroupView, type TaskNeeds } from "../../protocol/src/index.ts";
 import { readTrouble, type AiTrouble } from "../../protocol/src/ai-trouble.ts";
 import { keyName } from "../../protocol/src/api-keys.ts";
 import { FILE_REF, handFilled, mapFiles } from "../../protocol/src/connection-files.ts";
@@ -94,7 +94,7 @@ import { AI_TOOLS, memSource } from "../../protocol/src/mem-source.ts";
 import { buildSystemPrompt } from "./persona.ts";
 import { realFs, resolvePlace, type PlaceFs } from "./place.ts";
 import { ducterDataRefusal, isDucterData } from "../../protocol/src/ducter-folder.ts";
-import { FILE_INLINE_CHARS, helpLine, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
+import { hhmm, FILE_INLINE_CHARS, helpLine, refsLine, renderHistoryLine, renderProjection, renderPromises, renderTime, renderAside, renderTrigger, renderYourWords, reportMakesCard, setRenderZone, type RenderCtx } from "./render.ts";
 import { namesAgent, relayAnswer, relayHead, relayNotSent, relayQuestion, relayWaiting, whoForTask } from "./bridge-relay.ts";
 import { destructiveChoice } from "../../protocol/src/destructive.ts";
 import { heldWords as writeHeldWords, retryWords, toldLine } from "../../protocol/src/write-told.ts";
@@ -118,7 +118,7 @@ interface RedoPort {
 import { detect, inYourLanguages, langName, languageOfTexts, normalizeTag, words, yourLanguagesFor, type LangTag } from "../../protocol/src/lang.ts";
 import { clockWords, NO_WORDS_YET, said } from "./words.ts";
 import { limitHit, mergeLimits } from "../../protocol/src/limit-hit.ts";
-import { isConnectCode, redactWith } from "../../protocol/src/redact.ts";
+import { clearDeep, clearKept, redactSecrets } from "./kept.ts";
 import { isSlowStart, isStartLeft, slowStartLine, startAgain, StartLeftError, anOpening, type Opening } from "../../protocol/src/start-again.ts";
 import { pressureNow } from "../../protocol/src/pressure.ts";
 import type { SpineStore } from "../../protocol/src/internal.ts";
@@ -129,6 +129,8 @@ import { createStatusGate, type StatusBlock, type StatusPass } from "./status-bl
 import { createSpine, type Spine } from "./spine/spine.ts";
 import { createToMem, type ToMem } from "./spine/to-mem.ts";
 import { earlierUserWords, fillTrimmed, YOUR_WORDS_CAP } from "./your-words.ts";
+import { condense, dueToCondense, holding, type HeldBlock } from "./held-words.ts";
+import { CLIPPED_CHARS, learned, mayCut, ratioNow, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
 import { createKnown, KNOWN_WAIT_MS, renderKnown, type KnownItem } from "./known.ts";
 import { createHarnessWriter, type DigestWriter } from "./spine/writer.ts";
 
@@ -321,6 +323,13 @@ interface TurnState {
   failed?: { failure?: string; resetsAt?: string; reason?: string; status?: number; type?: string; minutes?: number };
   /** D1224: when it was sent, for how long no answer came. */
   sentAt?: number;
+  /** D1261: when this turn was taken up, and the first thing its agent wrote or did. */
+  begunAt?: number;
+  firstAt?: number;
+  /** D1261: the tools at work now, by name; since when one is; and the time with any, ms. */
+  toolsOpen?: Set<string>;
+  toolsSince?: number;
+  toolsMs?: number;
   /** D435: the limits the session said during the turn (Claude Code's rate_limit_event, Codex's rate limits). */
   limitsSeen?: HarnessEvent["limits"];
   /** D1224: anything at all came from the agent this turn, thinking included: it answered, however slowly. */
@@ -988,10 +997,7 @@ export function takeMemoryListMark(text: string): { text: string; list?: true } 
   return out === text ? { text } : { text: out.replace(/[ \t]+$/gm, "").trimEnd(), ...(list ? { list: true as const } : {}) };
 }
 
-const SECRET_REMOVED = "[secret removed: the user pasted it in the conversation; use a placeholder and let the user fill it in]";
-export function redactSecrets(text: string, userTexts: readonly string[] = []): string {
-  return redactWith(text, (k) => (isConnectCode(k) && userTexts.some((u) => u.includes(k.key)) ? undefined : SECRET_REMOVED), { strict: true });
-}
+export { redactSecrets };
 
 function stripDefault(q: string): string {
   const out = q
@@ -1428,6 +1434,15 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   // running estimate of what went in and came out. Kept in state.json, so a resumed session keeps
   // its size; zero when a session starts fresh.
   let contextTokens = 0;
+  /** D1262: how many real tokens one of ours is, by agent and model, from the last start each reported. */
+  const ratios = new Map<string, number[]>();
+  /** D1262: what lasts of the person's older lines (held-words.ts), oldest stretch first. */
+  let lastingWords: HeldBlock[] = [];
+  /** D1262: how long this session has lasted, and whether the last ones were cut too soon. */
+  let cutState: CutState = { turns: Infinity, soon: 0 };
+  let startShrink = 1;
+  let unsized = false; // something in it whose size we can't know
+  let estimated = 0; // everything that went into this session's first turn, by our own count
   let rebuildPending = false; // D733: the fresh session's first turn reports the rebuild's size
   /** D1224: messages and wakes whose turn already did something once and is run again: it was the last by itself (kept over a hold and a restart). */
   const ranOnce = new Set<number>();
@@ -1444,7 +1459,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   if (persist) {
     try {
-      const s = JSON.parse(readFileSync(stateFile, "utf8")) as { sessionId?: string; lastActivity?: number; handledSeq?: number; promptHash?: string; inflight?: Flight; cut?: Flight; late?: number[]; ranOnce?: number[]; toldWaiting?: number[]; groupOwed?: string[]; groupTold?: string[]; heldBack?: { text: string; replyTo?: number }[]; owes?: (Omit<Owes, "saidLines"> & { saidLines?: string[] })[]; contextTokens?: number; promises?: OpenPromise[]; recent?: { text: string; subject: string; at: number }[] };
+      const s = JSON.parse(readFileSync(stateFile, "utf8")) as { sessionId?: string; lastActivity?: number; handledSeq?: number; promptHash?: string; inflight?: Flight; cut?: Flight; late?: number[]; ranOnce?: number[]; toldWaiting?: number[]; groupOwed?: string[]; groupTold?: string[]; heldBack?: { text: string; replyTo?: number }[]; owes?: (Omit<Owes, "saidLines"> & { saidLines?: string[] })[]; contextTokens?: number; ratios?: Record<string, number[]>; lastingWords?: HeldBlock[]; cutState?: Partial<CutState>; promises?: OpenPromise[]; recent?: { text: string; subject: string; at: number }[] };
       inflight = s.inflight;
       cutBefore = s.cut;
       if (Array.isArray(s.late)) lateSeqs = s.late.filter((n) => Number.isInteger(n) && n > 0);
@@ -1461,6 +1476,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       lastActivity = s.lastActivity ?? 0;
       handledSeq = s.handledSeq;
       if (typeof s.contextTokens === "number" && s.contextTokens >= 0) contextTokens = s.contextTokens;
+      for (const [k, v] of Object.entries(s.ratios ?? {})) if (Array.isArray(v)) ratios.set(k, v.filter((x) => x > 0));
+      if (Array.isArray(s.lastingWords)) lastingWords = clearDeep(s.lastingWords); // kept before a key's shape was known
+      if (Number.isFinite(s.cutState?.turns)) cutState = { turns: s.cutState!.turns!, soon: Number(s.cutState!.soon) || 0 };
     } catch {
       /* first run */
     }
@@ -1481,7 +1499,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const late = [...new Set([...deferred, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
     try {
       // Whole or not at all: a kill in the middle of it, or a backup reading it, never meets half a file.
-      writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(owes.length ? { owes } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
+      writeFileSync(`${stateFile}.tmp`, JSON.stringify({ sessionId: lastSessionId, lastActivity, handledSeq, promptHash: lastPromptHash, contextTokens, ...(ratios.size ? { ratios: Object.fromEntries(ratios) } : {}), ...(lastingWords.length ? { lastingWords } : {}), ...(Number.isFinite(cutState.turns) ? { cutState } : {}), ...(inflight ? { inflight } : {}), ...(carried ? { cut: { ...carried.flight, seqs: [...carried.seqs] } } : {}), ...(late.length ? { late } : {}), ...(ranOnce.size ? { ranOnce: [...ranOnce] } : {}), ...(toldWaiting.size ? { toldWaiting: [...toldWaiting] } : {}), ...(groupOwed.length ? { groupOwed } : {}), ...(groupTold.length ? { groupTold } : {}), ...(roundHolds.size || heldFromLast.length ? { heldBack: [...heldFromLast, ...[...roundHolds.values()].filter((h) => h.text.trim()).map((h) => ({ text: h.text, ...(h.replyTo !== undefined ? { replyTo: h.replyTo } : {}) }))] } : {}), ...(owes.length ? { owes } : {}), ...(promises.length ? { promises } : {}), ...(recent.length ? { recent } : {}) }));
       renameSync(`${stateFile}.tmp`, stateFile);
     } catch (err) {
       onError(err);
@@ -1699,17 +1717,21 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     stagedResult: (decisionId) => core.connections?.stagedResult?.(decisionId, { persona: core.persona.id }),
   };
 
+  /** A line the person pinned, or one Ducter kept a rule from: it never yields (D733, D1262). */
+  const ruleLine = (seq: number) => (core.pins?.list() ?? []).some((p) => p.seq === seq) || !!core.said?.keptFrom?.(seq)?.length;
+
   // ---------- long-conversation memory (spine) ----------
   // Digests are written in the background after turns and on a slow timer (a quiet channel
   // closes its last part); the projection reads them at the next cut. Nothing here is on the
   // critical path, and none of it is ever shown to the user.
   const spineStore = opts.spine === false ? undefined : (opts.spine?.store ?? core.spine);
+  const digestWriter = opts.spine === false ? undefined : (opts.spine?.writer ?? createHarnessWriter({ harness: () => runner.harness, pick: partnerRun, dataDir: core.dataDir }));
   const spine: Spine | null =
     spineStore && opts.spine !== false && (opts.spine !== undefined || process.env.DUCTER_DIGEST !== "off")
       ? createSpine({
           log: core.log,
           store: spineStore,
-          writer: opts.spine?.writer ?? createHarnessWriter({ harness: () => runner.harness, pick: partnerRun, dataDir: core.dataDir }),
+          writer: digestWriter!,
           line: (e) => renderHistoryLine(e, ctx),
           now,
           ...(opts.spine?.cut ? { cut: opts.spine.cut } : {}),
@@ -1717,6 +1739,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ...(opts.spine?.epochSize ? { epochSize: opts.spine.epochSize } : {}),
           // D1024: the digests take at most a fifth of the re-cut, so a rebuilt session is well under it.
           earlierCap: () => Math.round(recutTokens / 5),
+          tasks: core.tasks, // D1262: what a task ended is closed, though its result was never said in the conversation
+          rule: ruleLine,
           onError,
         })
       : null;
@@ -1734,7 +1758,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         })
       : null;
   /** Close and digest what is due, then settle what goes to Mem; never awaited by a turn. */
-  const pokeSpine = () => (spine ? spine.poke().then(() => toMem?.sweep()) : Promise.resolve());
+  const pokeSpine = () => (spine ? spine.poke().then(() => condenseWords(digestWriter?.ask)).then(() => toMem?.sweep()) : Promise.resolve());
   const recallOn = opts.autoRecall ?? process.env.DUCTER_AUTO_RECALL === "1";
   // D135: a small window (200K by default, standard-window models), re-cut at 120K, the
   // harness's own compactor capped at the window, so the re-cut always comes first (research/11
@@ -1743,6 +1767,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const recutTokens = opts.recutTokens ?? win.recutAt;
   const contextWindow = Math.min(WINDOW_MAX, Math.max(WINDOW_MIN, opts.contextWindow ?? Math.max(win.window, opts.recutTokens ? Math.round(recutTokens * 1.5) : 0)));
   const harnessCompactAt = Math.min(contextWindow, Math.max(recutTokens, opts.harnessCompactAt ?? (opts.recutTokens ? Math.max(win.compactAt, Math.round(recutTokens * 1.5)) : win.compactAt)));
+  /** The tests' and the evals' own limits, under any a person may set, ask for a cut at every turn. */
+  const cutAlways = opts.recutTokens !== undefined && opts.recutTokens < 20_000;
   let recutting = false; // the fresh session being seeded is a re-cut
   /** D733: the fresh seed carries the person's own words, up to this many tokens (0: off; DUCTER_YOUR_WORDS=off measures without it). */
   const yourWordsCap = opts.yourWords === false ? 0 : typeof opts.yourWords === "number" ? opts.yourWords : process.env.DUCTER_YOUR_WORDS === "off" ? 0 : (win.yourWords ?? YOUR_WORDS_CAP);
@@ -2741,8 +2767,9 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
 
   // ---------- harness events ----------
   const onHarnessEvent = (ev: HarnessEvent) => {
-    if (ev.role === "assistant" && ev.text) contextTokens += estTokens(ev.text);
-    if (ev.tool?.output) contextTokens += estTokens(ev.tool.output.slice(0, 40_000));
+    const grew = (ev.role === "assistant" && ev.text ? estTokens(ev.text) : 0) + (ev.tool?.output ? estTokens(ev.tool.output.slice(0, 40_000)) : 0);
+    contextTokens += grew;
+    if (rebuildPending) (estimated += grew), (unsized ||= (ev.tool?.output?.length ?? 0) > CLIPPED_CHARS);
     // The harness's own count replaces the estimate: it has the system prompt, tool schemas,
     // tool inputs and thinking the estimate cannot see.
     if (ev.usage?.contextTokens) contextTokens = ev.usage.contextTokens;
@@ -2751,8 +2778,20 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // D733: the first turn of a fresh session also logs the rebuild's size (the harness's own
     // context count: L0 + L1 + the seed), and `turn` carries the cache written too, so a cost
     // formula can be fitted offline.
+    if (turn && !turn.firstAt && !ev.turnEnd && ((ev.role === "assistant" && ev.text) || ev.tool)) turn.firstAt = now();
+    if (turn && ev.tool) {
+      const open = (turn.toolsOpen ??= new Set());
+      if (ev.tool.output === undefined && ev.tool.ok === undefined) {
+        if (!open.size) turn.toolsSince = now();
+        open.add(ev.tool.name);
+      } else if (open.delete(ev.tool.name) && !open.size) turn.toolsMs = (turn.toolsMs ?? 0) + now() - turn.toolsSince!;
+    }
+    const took = ev.turnEnd && turn ? tookOf(turn) : undefined;
+    if (took) console.log(`[partner] ${tookLine(took, harnessName(liveHarness ?? partnerRun().harness))}`);
     if (ev.turnEnd && ev.usage?.turn && (ev.usage.turn.input > 0 || ev.usage.turn.output > 0)) {
       const rebuildTokens = rebuildPending ? (ev.usage.contextTokens ?? contextTokens) : undefined;
+      // D1262: what our count comes to on this model.
+      if (rebuildPending && !unsized && !harnessCompacted && ev.usage.contextTokens) ratios.set(sizeKey(), learned(ratios.get(sizeKey()), ev.usage.contextTokens, estimated));
       // D766: and what the context holds after it (C, for an offline replay), and each status block's size this turn.
       const st = statusNow;
       statusNow = undefined;
@@ -2761,6 +2800,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         harness: liveHarness ?? partnerRun().harness,
         ...(liveModel ? { model: liveModel } : {}),
         turn: ev.usage.turn,
+        ...(took ? { took } : {}),
         ...(rebuildTokens !== undefined && rebuildTokens > 0 ? { rebuildTokens } : {}),
         ...(ev.usage.contextTokens ? { contextTokens: ev.usage.contextTokens } : {}),
         ...(st ? { blocks: { time: st.time, ...st.sizes }, ...(st.held.length ? { blocksHeld: st.held } : {}) } : {}),
@@ -3105,7 +3145,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     iter = null;
     harnessCompacted = false;
     // A resumed session keeps the size it had (state.json); a fresh one starts empty.
-    if (!resumeSessionId) contextTokens = 0;
+    if (!resumeSessionId) (contextTokens = 0), (cutState = { turns: 0, soon: cutState.soon });
     rebuildPending = !resumeSessionId;
     lastPromptHash = promptHash();
     liveModel = run.model;
@@ -3144,6 +3184,24 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     }
   }
   /** Drop the live session and start a fresh one from the projection, logged before it applies. */
+  /** The agent and model the live session runs on, as the sizes are kept by. */
+  const sizeKey = () => ((run) => `${liveHarness ?? run.harness}:${liveHarness ? (liveModel ?? "") : (run.model ?? "")}`)(partnerRun());
+  /** What stands in front of every start and isn't the conversation: the persona and the tools, by our count. */
+  const baseTokens = () => estTokens(buildSystemPrompt(core.persona)) + estTokens(core.mcp.described?.("partner") ?? "");
+  /**
+   * D1262: the live session is over its limit (or its harness summed it up itself), and a new one would
+   * be better off. One made a turn or two ago isn't cut the same way again: that was a loop.
+   */
+  function dueForCut(): boolean {
+    if (!(contextTokens > recutTokens || harnessCompacted)) return false;
+    if (cutAlways) return true;
+    const d = mayCut(cutState);
+    if (d.line) console.log(`[partner] ${d.line} (${Math.round(contextTokens / 1000)}k tokens, limit ${Math.round(recutTokens / 1000)}k)`);
+    cutState = d.next;
+    if (d.cut) startShrink = d.shrink;
+    else harnessCompacted = false; // its harness's own summary stands
+    return d.cut;
+  }
   async function recut(): Promise<void> {
     logSession({ event: "recut", harness: partnerRun().harness, ...(lastSessionId ? { sessionId: lastSessionId } : {}), contextTokens, digested: !!spine?.digests().length });
     await dropSession();
@@ -3195,15 +3253,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     // yet (digests off, the writer behind or failing) it re-cuts all the same, onto the verbatim
     // window and pointers to the rest: an unbounded session would reach the harness's compactor.
     // A session the harness compacted itself is re-cut too, so its summary does not stand.
-    const tooBig = contextTokens > recutTokens || harnessCompacted;
-    if (session && warm && tooBig) {
+    if (session && warm && dueForCut()) {
       await recut();
       return true;
     }
     if (session && warm) return false;
     if (session && !warm) await dropSession();
     // Resuming a session past the re-cut size would only re-cut on the next turn.
-    if (!session && warm && canResume() && tooBig) {
+    if (!session && warm && canResume() && dueForCut()) {
       await recut();
       return true;
     }
@@ -3260,22 +3317,34 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    */
   function earlierWords(beforeSeq: number, skip?: ReadonlySet<number>) {
     const pinned = new Set((core.pins?.list() ?? []).map((p) => p.seq));
-    return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: (t) => redactSecrets(t), protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length });
+    return earlierUserWords(core.log, beforeSeq, { ...(skip ? { skip } : {}), redact: clearKept, protect: (seq) => pinned.has(seq) || !!core.said?.keptFrom?.(seq)?.length, question: (id) => ctx.decision(id)?.question, day: (ts) => hhmm(ts).slice(0, 10) });
   }
-  /** D733: a user line a frozen digest quoted as an anchor never yields, however old. */
-  function anchoredSeqs(): Set<number> {
-    const out = new Set<number>();
-    // Every frozen digest, including segments an epoch later covered: an anchor never yields.
-    for (const r of core.spine?.list() ?? []) for (const a of (r.body as { anchors?: { at: number }[] }).anchors ?? []) out.add(a.at);
-    if (!core.spine) for (const d of spine?.digests() ?? []) for (const a of d.anchors) out.add(a.at);
-    return out;
-  }
-  /** D733: the stable `<your_words>` block for this fresh seed, or undefined when empty. */
+  /** D733, D1262: the `<your_words>` block for this fresh start: all of them, the older long ones shorter once they no longer fit. */
   function yourWordsBlock(beforeSeq: number, skip?: ReadonlySet<number>): string | undefined {
     if (yourWordsCap <= 0) return undefined;
     const got = earlierWords(beforeSeq, skip);
-    return renderYourWords(got.lines, new Set([...got.protect, ...anchoredSeqs()]), yourWordsCap) || undefined;
+    return renderYourWords(got.lines, got.protect, holding(lastingWords), yourWordsCap) || undefined;
   }
+  /** D1262: condenses what no longer fits, after the digests, a stretch at a time. A failure leaves the words exact and is tried again at the next poke. */
+  let condensing: Promise<void> | undefined;
+  const condenseWords = (ask: ((prompt: string) => Promise<string>) | undefined) =>
+    (condensing ??= (async () => {
+      if (!ask || yourWordsCap <= 0) return;
+      for (let going = false; !closed; going = true) {
+        const got = earlierWords(core.log.head() + 1);
+        const there = new Set(got.lines.map((l) => l.seq));
+        // A line that has left the Log leaves nothing here either.
+        lastingWords = lastingWords.map((b) => ({ ...b, held: b.held.filter((h) => there.has(h.at)) }));
+        const due = dueToCondense(got.lines, lastingWords, yourWordsCap, going);
+        if (!due.length) return;
+        const block = await condense(due, ask);
+        if (closed) return;
+        lastingWords = [...lastingWords, block];
+        saveState();
+      }
+    })()
+      .catch(onError)
+      .finally(() => (condensing = undefined)));
 
   function buildInput(batch: LogEvent[], fresh: boolean, matters: readonly Matter[], note?: string): string {
     // Things the user did by button since our last turn (merge, open PR): context, not triggers.
@@ -3366,9 +3435,24 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (done >= 2 && !m.events.some((e) => e.kind === "user_msg"))
         deltas.push(`[results]${m.id ? ` ${m.id}:` : ""} ${done} tasks finished together: one message, one short line per task saying what now works, in the user's terms. Under it the app already shows each one's tests and their counts, commits, branches and Merge: your words carry none of them.`);
     }
+    const batchSeqs = new Set([...batch, ...queue].map((e) => e.seq)); // D236: what waits for its own turn is not history yet
     // The spine as of this cut (fresh sessions only), and gated recall outside what the model
     // already has in front of it. Recall is an L4 delta: the next re-cut leaves it out (folded).
-    const view = spine && (fresh || recallOn) ? spine.view() : undefined;
+    // D1262: one room for all of it, from what the limit leaves after the persona and the tools.
+    const room = fresh ? startRoom({ cutAt: cutAlways ? contextWindow : recutTokens, window: contextWindow, base: baseTokens(), ratio: ratioNow(ratios.get(sizeKey())), shrink: startShrink }) : 0;
+    // What comes with every start whatever its size: this turn, the tasks under way, the status blocks.
+    const always = fresh ? estTokens(deltas.join("\n")) + estTokens(renderProjection([], myTasks(), ctx)) + STATUS_ROOM : 0;
+    let words: string | undefined;
+    const share = shares(room, { earlierMax: Math.round(recutTokens / 5), always: fresh ? always + estTokens(yourWordsBlock(core.log.head() + 1, batchSeqs) ?? "") : 0 });
+    const lineTokens = (es: readonly LogEvent[]) => es.reduce((n, e) => n + estTokens(renderHistoryLine(e, ctx) ?? ""), 0);
+    const view = !spine || !(fresh || recallOn) ? undefined : !fresh ? spine.view() : spine.view(undefined, {
+      window: share.window,
+      rest: (window, must) => {
+        words = yourWordsBlock(window[0]?.seq ?? core.log.head() + 1, batchSeqs);
+        const s = share.rest(lineTokens(window), must + always + estTokens(words ?? ""));
+        return { ledger: must + s.ledger, earlier: s.earlier };
+      },
+    });
     if (recallOn && spine && lastUser && view) {
       const text = (lastUser.body as Bodies["user_msg"]).text;
       const from = view.window[0]?.seq ?? lastUser.seq;
@@ -3475,16 +3559,14 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const isRecut = recutting;
     recutting = false;
     if (view) {
-      const batchSeqs = new Set([...batch, ...queue].map((e) => e.seq)); // D236: what waits for its own turn is not history yet
       // D762: the trimmed window fills the same budget further back (an experiment, off by default).
       const shown = trimReplies ? fillTrimmed(core.log, view.window, (e) => renderHistoryLine(e, ctx)) : view.window;
       const window = shown.filter((e) => !batchSeqs.has(e.seq));
       const gapNow = view.gap && shown[0] && view.gap.from < shown[0].seq ? { from: view.gap.from, to: Math.min(view.gap.to, shown[0].seq - 1) } : trimReplies ? undefined : view.gap;
-      const yourWords = yourWordsBlock(shown[0]?.seq ?? core.log.head() + 1, batchSeqs);
+      const yourWords = (trimReplies ? undefined : words) ?? yourWordsBlock(shown[0]?.seq ?? core.log.head() + 1, batchSeqs);
       const background = renderProjection(window, myTasks(), ctx, { earlier: view.earlier, ledger: view.ledger, ...(gapNow ? { gap: gapNow } : {}), ...(yourWords ? { yourWords } : {}), ...(trimReplies ? { trim: true } : {}) });
       return background ? `${background}\n\n${deltas.join("\n")}` : deltas.join("\n");
     }
-    const batchSeqs = new Set([...batch, ...queue].map((e) => e.seq)); // D236: what waits for its own turn is not history yet
     const kinds: EventKind[] = ["user_msg", "ai_msg", "ack", "job_status", "report", "decision", "decision_resolved", "connection_call", "waiter", "memory_noted", "bridge_msg", "web_look", "todo_set"];
     const history = core.log
       .read({ stream: "channel", beforeSeq: core.log.head() + 1, limit: historyLimit + batch.length, kinds })
@@ -3680,7 +3762,20 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     return titles.length ? `[news waiting] Something new has come from ${titles.slice(0, 8).join(", ")}${titles.length > 8 ? ` and ${titles.length - 8} more tasks` : ""}; you read it in the next turn, which comes by itself. If the user asks about one of these now, say its news has just come in and you'll have it in a moment (no [[later]], nothing to start). Otherwise don't mention it.` : "";
   };
 
+  /** D1261: where the time of this reply went, up to now; undefined when no message of the person's waited for it. */
+  function tookOf(t: TurnState): ReplyTook | undefined {
+    const said = [...t.triggers].reverse().find((e) => e.kind === "user_msg" && e.origin === "user" && e.seq > 0);
+    if (!said || !t.begunAt || !t.sentAt) return undefined;
+    // The read that asked whether it was a task's ends with its second `straight` (straight.ts).
+    const read = core.log.read({ stream: said.stream, fromSeq: said.seq, kinds: ["straight"], limit: 20 }).filter((e) => (e.body as Bodies["straight"]).msgSeq === said.seq && !(e.body as Bodies["straight"]).reading).at(-1);
+    const marks = [Date.parse(said.ts), read ? Date.parse(read.ts) : Date.parse(said.ts), t.begunAt, t.sentAt, t.firstAt ?? now(), now()];
+    for (let i = 1; i < marks.length; i++) marks[i] = Math.max(marks[i]!, marks[i - 1]!);
+    const [read_, behind, ready, first, rest] = marks.slice(1).map((m, i) => m - marks[i]!) as [number, number, number, number, number];
+    return { read: read_, behind, ready, first, rest, ...(t.toolsMs ? { tools: Math.min(t.toolsMs, rest) } : {}) };
+  }
+
   async function runTurn(batch: LogEvent[], behind: LogEvent[] = []): Promise<Unanswered | undefined> {
+    const begunAt = now();
     // research/244 rule 10: never say a report older than the subject's last result.
     // Nor answer a question its own task has answered by now, or that went to other work (D1236).
     const live = freshReports(batch).filter((e) => e.kind !== "user_msg" || core.straightStill?.(e.seq) !== false);
@@ -3749,6 +3844,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const inLine = redo ? ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, [...redo.seqs]) ?? []) : [];
     const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), waitingNote(behind)].filter(Boolean).join("\n"));
     contextTokens += estTokens(input);
+    if (fresh) (estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
     // A turn woken only by task questions: its words become each question's words (D129), and
     // anything more is dropped (eval: a second line restated it in 4 of 4 runs).
     const quiet = batch.length > 0 && batch.every((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "needs_input");
@@ -3757,7 +3853,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     const internal = batch.length > 0 && batch.every((e) => e.kind === "bridge_msg" && (e.body as Bodies["bridge_msg"]).local);
     const results = batch.filter((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "done").length;
     if (core.noticedSources) core.noticedSources.links = core.noticedSources.whys = undefined; // D388: only a noticed call of this turn counts
-    turn = { triggers: batch, subject: subjectOf(batch), userTexts, checked: new Set(), replyTo, pending: null, unboundAck: null, opensSeen: 0, opensHandled: 0, lang, quiet, internal, results, recalls: 0, noted: [], early: [], goneFor: askedAbout(batch), ...(matters.length > 1 ? { matters } : {}) };
+    turn = { begunAt, triggers: batch, subject: subjectOf(batch), userTexts, checked: new Set(), replyTo, pending: null, unboundAck: null, opensSeen: 0, opensHandled: 0, lang, quiet, internal, results, recalls: 0, noted: [], early: [], goneFor: askedAbout(batch), ...(matters.length > 1 ? { matters } : {}) };
     // D831: the hub stamps every partner call of this turn with who woke it (the person's own
     // message or not), so a rule change on a bound Auto knows it is the keeper's own word.
     (core.mcp as typeof core.mcp & { setTurnPersonSaid?: (persona: string, said: boolean) => void }).setTurnPersonSaid?.(core.persona.id, personSaidOf(turn));
@@ -4000,6 +4096,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (!end && !left) inflight = undefined; // heldTurn settles the others
       lastActivity = now();
       stats.contextTokens = contextTokens;
+      cutState = turnEnded(cutState, contextTokens > recutTokens);
       saveState();
       // Close and digest what is due, in the background (never awaited by a turn).
       void pokeSpine();
@@ -9996,7 +10093,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         await opts.ready?.catch(() => {});
         await agentsRead();
         const warm = lastActivity > 0 && now() - lastActivity <= idleColdMs();
-        if (warm && canResume() && contextTokens > recutTokens) {
+        if (warm && canResume() && dueForCut()) {
           await recut();
           unseeded = true;
           return;
@@ -10117,6 +10214,8 @@ export function parseNeeds(raw: unknown): TaskNeeds | undefined {
   return Object.keys(n).length ? n : undefined;
 }
 
+/** D1262: what the status blocks of a first turn take at most (2,800 on the largest home measured). */
+const STATUS_ROOM = 4_000;
 export const DEVICES_MAX = 12;
 
 /**

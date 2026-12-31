@@ -1279,7 +1279,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       }
       // Where each rule is in the first fresh seed, per arm (the report's "where" table).
       const anchors = new Set(partner.spine.digests().flatMap((d) => d.anchors.map((a) => a.at)));
-      const f = seedFacts(core.log, partner.spine.view(), anchors, weeks[sc.rulesWeek], sc.yourWordsCap ? { cap: sc.yourWordsCap } : {});
+      const f = seedFacts(core.log, partner.spine.view(), anchors, weeks[sc.rulesWeek]);
       lines.push(`--- rules-recut seed: ${JSON.stringify({ digests: partner.spine.digests().length, writer: partner.spine.digests()[0]?.writer ?? "", tokens: f.tokens, rules: f.rules.map((r) => ({ rule: r.rule, seq: r.seq, anchored: r.anchored, at: r.at })) })}`);
     }
     // D333: the check Bridge makes when it comes on, over before any step (an `unchecked` message stays unread).

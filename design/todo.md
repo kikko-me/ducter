@@ -9,6 +9,14 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## The person's words over months, after D1262
+
+- [ ] **Their older lines only grow** (37K tokens after seven weeks, 23% shorter than exact), and nothing shortens them a second time. Trigger: a start whose words pass 45K tokens.
+- [ ] **A home that talkative at the default limit of 120K** begins over it on Opus: cut twice, then left alone. The limit has to follow the start's size. Trigger: next, D1269.
+- [ ] **Something new on the matter of an old order carries the order on by itself.** "#402 又有人留言了" sent the task back with "and hand it to Tide as before": 10 of 16 turns on the start before D1262, 11 of 16 after (Haiku and Sonnet, `orders.ts --only a-pr402`). For that pull request a person would mostly want it. "测试库又满了" reset the test database again, once on each start, and that is wrong: what can't be undone needs their word again. It belongs in the partner's rules, with its own eval. Trigger: next change to the persona.
+- [ ] **Keys, everywhere else.** `log_read`, `log_search` and `task_read` give a model the Log as it is; side models and chat apps get what the listed formats miss, and so do screens. A key after `?token=` or base64 after "token" never reaches a job, as before D1262. On a card, a password of plain letters in the middle of a longer answer still shows. `looks-secret.ts` always misses: a password of letters only, "the API key is" and a uuid, a bare 64 characters of hex, a token in an address's path, 16 characters written against Chinese, a key's second line; about half of the keys in groups with dashes. A key given for a job must still arrive in the session and turn it was given to, and a sign-in link must still open. Trigger: next, its own decision.
+- [ ] **Seen live:** turns between cuts and the seconds to an answer, a week after it is out.
+
 ## While Nowledge Mem is in trouble, after D1264
 
 - [ ] **Mail to other agents isn't kept and sent later.** Mem busy (429, 503): marked not sent, the person asks again; a plain 500: looked up three times in about twelve minutes, then "couldn't confirm". A task's outcome owed to another agent is lost the same way. It needs Mem's own request key, so a second try can't arrive twice. Trigger: next; it happened in a real outage of most of a day.
@@ -5897,3 +5905,11 @@ A finished task on a worker left eight phone emulators and their helpers running
   reports it, or the openings show it in more than one run in ten.
 - **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
   the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
+
+## Where a reply's seconds go, after D1261 (research/343)
+
+- [ ] **On a real hard disk.** The 64 MB cache was measured in a lab that holds reads per second, and a start is as slow as
+  before. Trigger: the first NAS user's `start took` lines before and after, with the memory it uses.
+- [ ] **One compression window per connection** (70 % fewer bytes). Trigger: a try through a real Cloudflare tunnel.
+- [ ] **A task's steps only to a window that shows the task**, 71 % of the Log's bytes. Trigger: with the one above.
+- [ ] **An address in the same network offered by itself**, from a container too, where Ducter can't see it.
