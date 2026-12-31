@@ -8,6 +8,7 @@ import { mergedElsewhere, prOf, prSaid, type TaskPR } from "@ducter/protocol/src
 import { A } from "./app.ts";
 import { Btn } from "./controls.tsx";
 import { attention, canIntegrate, finished, noRemote, stuckOf, title, type Task } from "./store.ts";
+import { tellsWhy, type WhyPlace } from "./why-place.ts";
 import { goUnsaved } from "./line-edit.tsx";
 import { openBenchAt } from "./workbench.tsx";
 
@@ -131,8 +132,9 @@ export function PrNext({ task }: { task: Task }) {
 }
 
 /** A merge the person asked for that waits, with the way back; and what stopped the last try. */
-export function MergeLines({ task }: { task: Task }) {
+export function MergeLines({ task, at = "page" }: { task: Task; at?: WhyPlace }) {
   if (task.acting) return null;
+  const here = tellsWhy(task.id, at);
   // An open PR's, or that the merge of this one went into another branch.
   const pr = prOf(task.card?.prs);
   const merge = openPrOf(task)?.merge ?? (pr && mergedElsewhere(pr) ? pr.merge : undefined);
@@ -140,7 +142,7 @@ export function MergeLines({ task }: { task: Task }) {
   const stuck = stuckNow(task);
   const why = stuck && stuckSaid(stuck, A.L.locale);
   // Tried or not, what is in the way is said once.
-  const no = a && !a.ok && !(why && a.refusal && (a.refusal.code === stuck.code || a.action === "merge")) && (a.action === "merge" || a.action === "open_pr" || a.action === "merge_pr") ? a : undefined;
+  const no = here && a && !a.ok && !(why && a.refusal && (a.refusal.code === stuck.code || a.action === "merge")) && (a.action === "merge" || a.action === "open_pr" || a.action === "merge_pr") ? a : undefined;
   return (
     <>
       {why && (
@@ -164,7 +166,7 @@ export function MergeLines({ task }: { task: Task }) {
       ) : no ? (
         <RefusalLine taskId={task.id} r={no.refusal} message={no.action === "open_pr" ? t("result.pr.failed", no.message ?? "") : t("result.action.failed", no.message ?? "")} />
       ) : (
-        merge?.state === "stopped" && <RefusalLine taskId={task.id} r={merge.refusal} />
+        here && merge?.state === "stopped" && <RefusalLine taskId={task.id} r={merge.refusal} />
       )}
     </>
   );

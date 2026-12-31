@@ -129,6 +129,7 @@ import "./market.tsx"; // D678 (D677 part 4): Plugins' marketplace registers its
 import { AddSection, brainHeld, heldAt, MoreTier, noBrain, TasksSection, ThinksSection, TroubleWhy } from "./partner-story.tsx";
 import { ComposerReply, HoverReply, Imprint, ReplyMenu, replyKey, replyOf, replyOfAsk, SelectText, SentImprint, useReplyGestures, replyLabel } from "./reply.tsx";
 import { benchTalk } from "./bench-talk.ts";
+import { pressedIn, useWhyPlace, type WhyPlace } from "./why-place.ts";
 import { LineQuoteChips } from "./line-quotes.tsx";
 import { QuoteChips, QuotePill, SentQuotes } from "./quotes.tsx";
 import { dividerSeq, NewDivider, OlderWait, useFollow, useCardsStay, useOlder, WayBack } from "./conv-follow.tsx";
@@ -1269,7 +1270,7 @@ function SeeChanges({ task }: { task: Task }) {
 }
 
 /** go and rest: the person's Stop stands on it, so its Continue is first in this row and the quiet rest last (HeldCard). */
-export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?: boolean; go?: preact.ComponentChildren; rest?: preact.ComponentChildren }) {
+export function ResultActions({ task, inTask, at = "page", go, rest }: { task: Task; inTask?: boolean; at?: WhyPlace; go?: preact.ComponentChildren; rest?: preact.ComponentChildren }) {
   const p = placeOf(task);
   const h = headPrs(task);
   if (!h && (!canIntegrate(task) || p.kind !== "repo")) return go ? <div class="btns">{go}{rest}</div> : null;
@@ -1280,7 +1281,7 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
   return (
     <>
     {inTask && <LookLine left={reportOf(task)?.look?.left} at={`task:${task.id}`} />}
-    <div class="btns" data-says={task.id}>
+    <div class="btns" data-says={task.id} data-place={at}>
       {go}
       {task.acting ? (
         <span class="small">{t(`result.acting.${task.acting}`, base)}</span>
@@ -1307,12 +1308,12 @@ export function ResultActions({ task, inTask, go, rest }: { task: Task; inTask?:
       )}
       {rest}
     </div>
-    <MergeLines task={task} />
+    <MergeLines task={task} at={at} />
     </>
   );
 }
 
-benchTalk.acts = (task) => (finished(task) && !["failed", "dropped", "superseded"].includes(attention(task)) ? <ResultActions task={task} /> : null);
+benchTalk.acts = (task) => (finished(task) && !["failed", "dropped", "superseded"].includes(attention(task)) ? <ResultActions task={task} at="end" /> : null);
 
 /** What went out, only when something did: a drawn ↗ and the literal action. */
 function SentLine({ task }: { task: Task }) {
@@ -1370,6 +1371,7 @@ function MergeAction({ task }: { task: Task }) {
 /** A task's lines inside Details: under way, its status line; finished, the proof with the
  *  changes and its title as links, and Open draft PR. What went out shows above the row. */
 function ResultDetails({ task, detail }: { task: Task; detail?: string }) {
+  useWhyPlace(task.id, "details", finished(task), () => A.changed());
   if (!finished(task)) return <TaskLine task={task} detail={detail} />;
   A.history(task.id);
   const pr = !headPrs(task) && canDraft(task) && !task.acting && !(task.acted?.ok && task.acted.action === "merge");
@@ -1377,14 +1379,14 @@ function ResultDetails({ task, detail }: { task: Task; detail?: string }) {
     <>
       <ProofLine task={task} evs={resultEvidence(task)} withTitle />
       {pr && (
-        <div class="proof">
+        <div class="proof" {...pressedIn("details")}>
           <button class="qlink" onClick={() => A.taskAction(task.id, "open_pr")}>
             {t("result.pr")}
           </button>
         </div>
       )}
-      <div data-says={task.id}>
-        <MergeLines task={task} />
+      <div data-says={task.id} data-place="details" {...pressedIn("details")}>
+        <MergeLines task={task} at="details" />
       </div>
     </>
   );
@@ -3686,6 +3688,7 @@ const stateWordOf = (task: Task): string => {
 export const stateSentenceOf = (task: Task): string => (attention(task) === "blocked" && storyOf(task).words) || stateWordOf(task);
 
 export function TaskView({ id, full, column, placed, tight: barTight }: { id: string; /** On its own at the whole screen: the frame's bar is over it (board.tsx). */ full?: boolean; /** One column of a group's layout: its tab names it, so its head doesn't again. */ column?: boolean; /** That tab says its project too. */ placed?: boolean; /** The frame's bar had no room for its PR and verb. */ tight?: boolean }) {
+  useWhyPlace(id, "page", true, () => A.changed());
   const task = A.S.tasks.get(id);
   const phone = usePhone();
   // D635: a task beside the conversation (a wide pane or a fold split) has the compact bar

@@ -28,6 +28,7 @@ import { taskWindows } from "./taskwin.ts";
 import { destructiveChoice } from "@ducter/protocol/src/destructive.ts";
 import { detectLang, langOfText, strings, TABLE_LANGS, type Handheld, type Lang, type Strings, type TableLang } from "./i18n.ts";
 import { moveRefusedWords } from "./move-refused.ts";
+import { askedHere, tellsWhy, type WhyPlace } from "./why-place.ts";
 import { refusalSaid, waysOf, type ActHow, type Refusal } from "@ducter/protocol/src/refusals.ts";
 import { prOf } from "@ducter/protocol/src/pr-state.ts";
 import { takeWay } from "./refusal.tsx";
@@ -5559,6 +5560,7 @@ class AppState {
 
   taskAction(id: string, action: "interrupt" | "drop" | "reopen" | "merge" | "open_pr" | "merge_pr", how?: ActHow, saw?: { pr?: string; head?: string; base?: string }, unsaved = false) {
     const t = this.S.tasks.get(id);
+    if (action === "merge" || action === "open_pr" || action === "merge_pr") askedHere(id);
     if (t && how !== "stop" && (action === "merge" || action === "open_pr" || action === "merge_pr")) {
       // D1285: it would go without what they typed and didn't save: said first, nothing asked of anyone.
       const files = unsaved ? [] : unsavedEdits(id);
@@ -5593,7 +5595,7 @@ class AppState {
     if (typeof document !== "object") return false;
     return [...document.querySelectorAll<HTMLElement>("[data-says]")].some((el) => {
       const r = el.getBoundingClientRect();
-      return el.dataset.says === id && r.height > 0 && r.top < innerHeight && r.bottom > 0;
+      return el.dataset.says === id && tellsWhy(id, (el.dataset.place as WhyPlace) ?? "page") && r.height > 0 && r.top < innerHeight && r.bottom > 0;
     });
   }
 

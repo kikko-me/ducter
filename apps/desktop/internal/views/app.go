@@ -612,6 +612,7 @@ type App struct {
 	infoOpen bool
 	// says (D1159): the tasks whose own line for a no was in view in the last frame.
 	says       map[string]bool
+	why        whyPlaces
 	infoTask   string
 	ctune      composerTuneState // D354: the model and effort chips under the task's composer
 	infoCopied time.Time

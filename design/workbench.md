@@ -288,6 +288,8 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   leaves it to them. Out of reach, or not to be told: that is said, and nothing is merged until they say so.
   With something still 没保存, all three say it first: 去保存 / Go and save it, or 不带它，继续. Only this device knows
   what is typed on it.
+- **Why it didn't go is said where it was pressed, and only there**: under the result, at the end of the changes, in
+  the task's details. When that place is gone, wherever the steps are (`why-place.ts`, `whyPlaces` in `refusal.go`).
 - A computer with an older Ducter, a file over 1 MB: no E; 查看完整文件 / See the whole file still has its editor.
 - Built in `runner/src/workbench.ts` (`edit`, `placeLines`), `core/src/edits.ts` (what stands, `<home>/edits/<task>/`),
   `line-edit.tsx`, `changesedit.go`.

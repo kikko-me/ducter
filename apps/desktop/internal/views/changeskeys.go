@@ -360,7 +360,7 @@ func (a *App) changesEnd(c *ui.Context, task *store.Task) {
 	}
 	// Pressed here, what it says comes into view with its ways on.
 	p := &b.page
-	if said := acts && stopped(task) != nil; said != p.said {
+	if said := acts && stopped(task) != nil && a.why.tells(task.ID, "end"); said != p.said {
 		if p.said = said; said && p.scroll.Y >= p.scroll.MaxY-t.S6 {
 			p.toEnd = 3
 		}
@@ -375,7 +375,7 @@ func (a *App) changesEnd(c *ui.Context, task *store.Task) {
 		a.changesReached(c, b)
 		ui.Column(c.Key("next")).Grow(1).Shrink(1).MinWidth(need).Gap(t.S3).AlignItems(ui.End).Children(func() {
 			if acts {
-				a.resultActions(c, task, false)
+				a.inPlace("end", func() { a.resultActions(c, task, false) })
 				return
 			}
 			key := "lines.send.n"

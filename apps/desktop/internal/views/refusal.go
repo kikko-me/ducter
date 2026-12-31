@@ -1,6 +1,7 @@
 package views
 
 import (
+	"maps"
 	"strings"
 	"time"
 
@@ -77,6 +78,7 @@ type seenPR struct{ PR, Head, Base string }
 // anything else that is on GitHub by then.
 func (a *App) integrateAt(taskID, action, how string, saw seenPR) {
 	task := a.S.Task(taskID)
+	a.why.asked(taskID)
 	// D1285: it would go without what they typed and didn't save: said first, nothing asked of anyone.
 	if files := a.edits.unsaved(taskID); task != nil && how != "stop" && len(files) > 0 {
 		r := &protocol.Refusal{Code: "edit_unsaved", Facts: map[string]any{"files": files}, Ways: []protocol.RefusalWay{{Do: "changes"}, {Do: "act", Action: action, How: "as_is"}}}
@@ -296,6 +298,8 @@ func stopped(task *store.Task) *protocol.ServerFrame {
 // mergeLines are a merge the person asked for that waits, with the way back,
 // and what stopped the last try.
 func (a *App) mergeLines(c *ui.Context, key string, task *store.Task) {
+	a.why.stands(task.ID)
+	here := a.why.tells(task.ID, a.why.here())
 	if task.Acting != "" {
 		return
 	}
@@ -315,6 +319,9 @@ func (a *App) mergeLines(c *ui.Context, key string, task *store.Task) {
 		})
 	}
 	f := stopped(task)
+	if !here {
+		f = nil
+	}
 	// Tried or not, what is in the way is said once.
 	if r := stuckNow(task); r != nil {
 		if why := a.L.Stuck(r); why != "" {
@@ -330,9 +337,53 @@ func (a *App) mergeLines(c *ui.Context, key string, task *store.Task) {
 		uiText(c.Key("noremote:"+key), a.L.T("result.pr.noremote")).FontSize(t.SM).LineHeight(a.leading(1.5)).TextColor(t.InkMuted).Selectable()
 	case f != nil:
 		a.refusal(c, key, task.ID, f.Refusal, a.refusedWords(f))
-	case merge != nil && merge.State == "stopped":
+	case here && merge != nil && merge.State == "stopped":
 		a.refusal(c, key, task.ID, merge.Refusal, "")
 	}
+}
+
+// whyPlaces is D1285's: why a merge or a PR didn't go is said where it was
+// pressed, and only there: a finished task's steps can stand twice in one
+// window, under its result and at the end of its changes. Pressed in a place
+// that is gone, or by a key, it is said wherever the steps are. The web's twin
+// is why-place.ts.
+type whyPlaces struct {
+	place    string            // being drawn: "" is the task's page
+	at       map[string]string // where it was asked for, by task
+	now, was map[string]bool   // the places drawn in this frame and the last
+}
+
+func (w *whyPlaces) here() string    { return firstNonEmpty(w.place, "page") }
+func (w *whyPlaces) asked(id string) { putIn(&w.at, id, w.here()) }
+
+func (w *whyPlaces) stands(id string) { putIn(&w.now, w.here()+" "+id, true) }
+
+func (w *whyPlaces) tells(id, here string) bool {
+	at := firstNonEmpty(w.at[id], "page")
+	return here == at || !w.now[at+" "+id] && !w.was[at+" "+id]
+}
+
+// turn begins a frame; true when the places changed in the last one, so what
+// was drawn before that was known is drawn again.
+func (w *whyPlaces) turn() bool {
+	changed := !maps.Equal(w.now, w.was)
+	w.was, w.now = w.now, nil
+	return changed
+}
+
+func putIn[V any](m *map[string]V, k string, v V) {
+	if *m == nil {
+		*m = map[string]V{}
+	}
+	(*m)[k] = v
+}
+
+// inPlace draws a task's steps in another place than its page.
+func (a *App) inPlace(place string, draw func()) {
+	was := a.why.place
+	a.why.place = place
+	draw()
+	a.why.place = was
 }
 
 // refusedWords says an older home's sentence for a merge or a PR.
@@ -374,6 +425,9 @@ func (a *App) stuckButton(c *ui.Context, task *store.Task, r *protocol.Refusal, 
 // saysWhy notes that e, in view in this frame, is where the task's own line
 // stands: a toast would say it twice.
 func (a *App) saysWhy(taskID string, e ui.Element) {
+	if !a.why.tells(taskID, a.why.here()) {
+		return
+	}
 	if r := e.Bounds(); r.H > 0 && r.Y < float32(a.winH) && r.Y+r.H > 0 {
 		if a.says == nil {
 			a.says = map[string]bool{}

@@ -8,6 +8,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { A } from "./app.ts";
 import { benchTalk } from "./bench-talk.ts";
+import { pressedIn, tellsWhy, useWhyPlace } from "./why-place.ts";
 import { copyAndSay } from "./conv-copy.ts";
 import { Btn, Chev, MoreButton, SectionHead, Seg } from "./controls.tsx";
 import { escHtml, hlLines } from "./hl.ts";
@@ -326,7 +327,8 @@ function Reached({ task }: { task: Task }) {
 function End({ task, phone }: { task: Task; phone: boolean }) {
   const n = A.lineQuotes.get(task.id)?.length ?? 0;
   const end = useRef<HTMLDivElement>(null);
-  const no = !!task.acted && !task.acted.ok;
+  useWhyPlace(task.id, "end", !n && !toldAndQuiet(task, A.linesTold.get(task.id)) && !!benchTalk.acts?.(task), () => A.changed());
+  const no = !!task.acted && !task.acted.ok && tellsWhy(task.id, "end");
   // Pressed here, what it says comes into view with its ways on.
   useLayoutEffect(() => {
     const page = end.current?.closest(".bench-page")?.getBoundingClientRect(), at = end.current?.getBoundingClientRect();
@@ -336,7 +338,7 @@ function End({ task, phone }: { task: Task; phone: boolean }) {
   // Just told what isn't right, it isn't offered to merge as it was, least of all under the same press.
   const acts = n || toldAndQuiet(task, A.linesTold.get(task.id)) ? null : benchTalk.acts?.(task);
   return (
-    <div class="wb-end" ref={end}>
+    <div class="wb-end" ref={end} {...pressedIn("end")}>
       <EditedSince task={task} />
       <Reached task={task} />
       {n > 0 ? <Btn kind="primary" size="sm" label={t(n === 1 ? "lines.send.one" : "lines.send.n", n)} onClick={() => void sendLines(task)} /> : acts}

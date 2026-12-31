@@ -62,7 +62,7 @@ func (a *App) taskFooter(c *ui.Context, task *store.Task, detail string) {
 		a.sentLine(c, task)
 		a.lookLine(c, "footer:"+task.ID, reportLookLeft(task)) // D437
 		a.docLine(c, "footer:"+task.ID, reportDocLeft(task))   // D439
-		a.resultActions(c, task, false)
+		a.inPlace("card", func() { a.resultActions(c, task, false) })
 	})
 }
 
@@ -488,6 +488,9 @@ func (a *App) drainActionResults(c *ui.Context) {
 	}
 	a.lo.toasts = nil
 	clear(a.says) // noted again as this frame is drawn
+	if a.why.turn() {
+		c.Invalidate()
+	}
 }
 
 func short(ref string) string {

@@ -167,6 +167,24 @@ describe("what Merge offers on an open PR (D1159)", () => {
   });
 });
 
+test("why it didn't go is said where it was pressed, and only there while that place is on the page", async () => {
+  const { pressedIn } = await import("../src/why-place.ts");
+  const { MergeLines } = await import("../src/refusal.tsx");
+  const { task } = await setup("en");
+  const { A } = await import("../src/app.ts");
+  const said = async () => (await Promise.all((["page", "end"] as const).map((at) => drawn(MergeLines({ task, at }))))).map((x) => x.words.length > 0);
+  const no = () => A.taskAction("t1", "merge");
+  no();
+  task.acting = undefined;
+  task.acted = { action: "merge", ok: false, message: "no" };
+  expect(await said()).toEqual([true, true]); // the page isn't there: wherever the steps are
+  pressedIn("end").onClickCapture();
+  no();
+  task.acting = undefined;
+  task.acted = { action: "merge", ok: false, message: "no" };
+  expect((await said())[1]).toBe(true);
+});
+
 test("a merge or a PR never goes without what is typed and not saved: said first, with the way to it and the way on", async () => {
   const { drafts } = await import("../src/edits-kept.ts");
   for (const [action, how, code] of [["merge", undefined, "edit_unsaved"], ["open_pr", undefined, "edit_unsaved_pr"], ["merge_pr", "when_ready", "edit_unsaved"]] as const) {

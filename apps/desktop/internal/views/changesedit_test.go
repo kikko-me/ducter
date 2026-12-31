@@ -460,9 +460,21 @@ func TestEditNotSavedHoldsAMerge(t *testing.T) {
 		p.scroll.Y = 1e6
 		step()
 		step()
+		says := func() int { return strings.Count(texts(tt), app.L.Refusal(task.Acted.Refusal)) }
+		// Asked from the page, it is said there; from the end of the changes, there; never twice.
 		app.integrate(id, "merge", "")
+		step()
+		step()
+		if n := says(); n != 1 || p.toEnd != 0 || p.said {
+			t.Errorf("asked on the page, said %d times, at the end %v", n, p.said)
+		}
+		saidShot(t, tt, fmt.Sprintf("edit-%s-12-merge-held-page", lang))
+		app.inPlace("end", func() { app.integrate(id, "merge", "") })
 		for range 4 {
 			step()
+		}
+		if n := says(); n != 1 || !p.said {
+			t.Errorf("asked at the end, said %d times, at the end %v", n, p.said)
 		}
 		if p.scroll.Y < p.scroll.MaxY-1 {
 			t.Errorf("what it says is out of sight under the page's end: %v of %v", p.scroll.Y, p.scroll.MaxY)

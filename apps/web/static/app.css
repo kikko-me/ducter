@@ -10400,6 +10400,9 @@ dl.call-summary dd { margin: 0; }
 .wb-end > :not(.btn, .btns) { flex: 1 1 12em; min-width: 0; margin: 0; }
 .wb-end > .btns { order: 1; margin: 0; }
 .wb-end > .wb-reached { flex: 1 1 auto; }
+/* Why it didn't go stands under the button that was pressed, with its ways on. */
+.wb-end > .refusal:has(.ways) { order: 2; flex-basis: 100%; align-items: flex-end; margin-top: 4px; }
+.wb-end { scroll-margin-bottom: 20px; }
 @media (max-width: 700px), (pointer: coarse) {
   .wb-reached .btn { min-height: 44px; }
 }
