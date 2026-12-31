@@ -2,6 +2,7 @@ package views
 
 import (
 	"testing"
+	"time"
 
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
@@ -67,5 +68,38 @@ func TestAWaitThatIsTheirs(t *testing.T) {
 	task.Card.Truth = &protocol.TaskTruth{State: protocol.TruthWaiting, WaitsFor: "x", Wait: &protocol.TruthWait{Name: "x", Key: "person", Yours: "send the build to the store"}}
 	if s := app.storyOf(task); s.words != "Waiting for you: send the build to the store" {
 		t.Fatalf("%q", s.words)
+	}
+}
+
+// D1280: under the shared line a row says only what is its own, and how long it has waited, never its next look.
+func TestRowsUnderASharedLine(t *testing.T) {
+	app, _, _ := limitApp(t, i18n.EN)
+	task := app.S.Task("t_l1")
+	ago := func(d time.Duration) string { return app.Now().Add(-d).UTC().Format(time.RFC3339) }
+	w := app.S.WaiterFor("t_l1")
+	w.Limit, w.At, w.Reason = nil, "", "acme/app#482 to merge"
+	w.Check, w.ArmedAt, w.NextLookAt = &protocol.CheckSpec{Argv: []string{"x"}}, ago(20*time.Minute), ago(-5*time.Minute)
+	task.Card.Truth = &protocol.TaskTruth{State: protocol.TruthWaiting, Wait: &protocol.TruthWait{Key: "pr:acme/app#482"}}
+	in := rowCtx{room: roomBoard, wide: true, cause: "pr:acme/app#482"}
+	if s := app.rowSays(task, in); s.sentence != "" || s.time != "waited 20 min" || s.long {
+		t.Fatalf("%+v", s)
+	}
+	task.Card.Truth.Wait.Besides, w.Reason, w.WaitedFrom = true, "the bank to answer", ago(73*time.Hour)
+	if s := app.rowSays(task, in); s.sentence == "" || s.time != "waited 3 days" || !s.long {
+		t.Fatalf("%+v", s)
+	}
+	check, at := w.Check, app.Now().Add(90*time.Minute).UTC().Format(time.RFC3339)
+	w.Check, w.At, w.Wakes = nil, at, "task"
+	if s := app.rowSays(task, in); s.long || s.time != app.backSaid("onhand.wait.at", store.ParseTime(at)) {
+		t.Fatalf("a wait besides has its own time: %+v", s)
+	}
+	task.Card.Truth.Wait.Besides = false
+	if s := app.rowSays(task, in); s.time != "waited 3 days" {
+		t.Fatalf("its own timer to look at that pull request is no time: %+v", s)
+	}
+	w.Check, w.At, w.Wakes = check, "", ""
+	w.ArmedAt, w.WaitedFrom = "", ""
+	if s := app.rowSays(task, in); s.time != "" {
+		t.Fatalf("the records don't say, the row does: %q", s.time)
 	}
 }

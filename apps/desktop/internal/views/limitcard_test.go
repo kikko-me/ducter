@@ -131,6 +131,11 @@ func TestLimitShots(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
 		l := string(lang)
 		app, _, _ := limitApp(t, lang)
+		said := map[bool]string{true: "开始跑了，先把数据备好。", false: "Started; getting the data ready first."}[lang == i18n.ZH]
+		for i, id := range []string{"t_l1", "t_l4"} {
+			ts := time.Now().Add(-40 * time.Minute).UTC().Format(time.RFC3339)
+			app.Receive(protocol.ServerFrame{T: "events", Events: []protocol.LogEvent{protocol.NewEvent(int64(9001+i), ts, "default", protocol.TaskStream(id), protocol.OriginTask, protocol.KindTaskEvent, protocol.TaskEvent{TaskID: id, Role: "assistant", Text: said})}})
+		}
 		app.Route = RouteOnHand
 		shot(app, 1400, 1000, "mac-onhand-"+l)
 		app.OpenTask("t_l1")

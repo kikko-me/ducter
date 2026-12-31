@@ -263,7 +263,7 @@ func (a *App) waitCardWords(task *store.Task, words string) string {
 			return l
 		}
 	}
-	if w := a.S.WaiterFor(task.ID); w != nil {
+	if w := a.S.WaiterFor(task.ID); w != nil && (w.Until != "" || !a.comesOf(w).IsZero()) { // D1280: never its next look
 		return a.waitCaption(w)
 	}
 	return ""

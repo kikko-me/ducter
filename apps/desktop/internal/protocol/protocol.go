@@ -919,7 +919,9 @@ type Waiter struct {
 	// EndedAt is set on OnHand.Missed entries: when it ended.
 	EndedAt string `json:"endedAt,omitempty"`
 	// From the On hand snapshot (WaiterView).
-	ArmedAt     string `json:"armedAt,omitempty"`
+	ArmedAt string `json:"armedAt,omitempty"`
+	// WaitedFrom (D1280): when it began to wait for the same thing, when that was before this wait.
+	WaitedFrom  string `json:"waitedFrom,omitempty"`
 	LastLookAt  string `json:"lastLookAt,omitempty"`
 	LastSummary string `json:"lastSummary,omitempty"`
 	Looks       int    `json:"looks,omitempty"`
@@ -1697,6 +1699,8 @@ type TruthWait struct {
 	// that is theirs.
 	Key   string `json:"key,omitempty"`
 	Yours string `json:"yours,omitempty"`
+	// Besides: its own wait is about something else than Key, and not only its own pull request.
+	Besides bool `json:"besides,omitempty"`
 }
 
 // WaitCause (D1280) is one thing three or more tasks wait for, from the home's records alone.

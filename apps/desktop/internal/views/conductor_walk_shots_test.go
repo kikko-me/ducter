@@ -178,6 +178,11 @@ func TestConductorStepTwo(t *testing.T) {
 			quiet(h, 900*time.Millisecond)
 			h.tt.Frame()
 			h.shot(fmt.Sprintf("mac-%s-%d-%s-causes", tag, w, look))
+			h.tt.SetSize(w, 900)
+			h.app.OpenTask("sync")
+			quiet(h, 1500*time.Millisecond)
+			h.tt.Frame()
+			h.shot(fmt.Sprintf("mac-%s-%d-%s-task", tag, w, look))
 		}
 	}
 }

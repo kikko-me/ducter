@@ -2,16 +2,17 @@
 // them wait for. From records alone, never a model and never likeness of words: the next step read for the
 // facts that still stand (next-step.ts), the armed wait's own check, the usage limit, the computer, the open
 // pull request it holds. A pull request known to be merged or closed holds nobody.
+import { createHash } from "node:crypto";
 import type { CheckSpec, OnHand, TaskCard, WaiterView } from "@ducter/protocol";
 import { checksNext, failedChecks, workerOn } from "@ducter/protocol/src/failing-checks.ts";
 import type { WaitCause } from "@ducter/protocol/src/truth.ts";
-import { refsInCheck } from "./holdings.ts";
 import type { NextStep } from "./next-ask.ts";
+import { waitAbout } from "./wait-about.ts";
 
 /** Said over them from so many tasks on: two that share something are as quickly read apart. */
 export const CAUSE_FROM = 3;
 
-type Wait = Pick<WaiterView, "taskId" | "reason" | "state" | "limit" | "check" | "watch" | "at" | "nextLookAt">;
+type Wait = Pick<WaiterView, "taskId" | "reason" | "state" | "limit" | "check" | "watch" | "judge" | "at" | "nextLookAt">;
 
 export interface SharedWaitDeps {
   /** The wait shown for that task (waiters.ts waitShown). */
@@ -20,39 +21,59 @@ export interface SharedWaitDeps {
   stepOf: (taskId: string) => NextStep | undefined;
 }
 
-const FULL = /([\w.-]+\/[\w.-]+#\d+)(?!\d)/g;
+const numberOf = (pr: string) => Number(pr.slice(pr.lastIndexOf("#") + 1));
 
 /** The one pull request a wait is about, or none: two named are no one thing. */
 function prOf(w: Wait, own: string[]): string | undefined {
-  const refs = new Set([...refsInCheck(w.check), ...refsInCheck(w.watch as CheckSpec | undefined)].filter((r) => r.kind === "pr").map((r) => r.ref));
-  if (!refs.size) {
-    const said = String(w.reason ?? "");
-    for (const m of said.matchAll(FULL)) refs.add(m[1]!.toLowerCase());
-    // A bare number is only a pull request the task itself holds.
-    if (!refs.size) for (const m of said.matchAll(/#(\d+)(?!\d)/g)) for (const p of own) if (p.endsWith(`#${m[1]}`)) refs.add(p);
-  }
-  return refs.size === 1 ? [...refs][0] : undefined;
+  const { prs, bare } = waitAbout(w);
+  // A bare number is only a pull request the task itself holds; under ten it is as often a count ("our #1 customer").
+  const refs = prs.length ? prs : own.filter((p) => numberOf(p) >= 10 && bare.includes(numberOf(p)));
+  return refs.length === 1 ? refs[0] : undefined;
+}
+
+/** Nothing in the command depends on the folder it runs in: it reads an address or a whole path, or names the repository. */
+function anywhere(argv: string[]): boolean {
+  const args = argv.slice(1).filter((a, i) => !/^(?:--repo|-R)$/.test(argv[i]!));
+  if (/(?:^|\/)(?:ba|z|da)?sh$/.test(argv[0] ?? "")) return false;
+  return args.some((a) => /^(?:https?:\/|\/|~\/)/.test(a)) && !args.some((a) => /^(?!https?:\/|\/|~\/|-)[^\s]*\//.test(a));
+}
+
+/** One look is one thing only where it runs in the same place and is asked the same question. A digest: a command can
+ *  be long and hold what no screen should have. */
+function lookKey(c: TaskCard, w: Wait & { check: CheckSpec }): string {
+  const { device, cwd, argv, ...asks } = w.check;
+  const p = c.place as { device?: string; worktree?: string; repoPath?: string; path?: string } | undefined;
+  const at = anywhere(argv) ? "" : [p?.worktree ?? p?.repoPath ?? p?.path ?? "", cwd ?? ""];
+  return `check:${createHash("sha256").update(JSON.stringify([device || p?.device || "local", at, argv, Object.entries(asks).sort(([a], [b]) => (a < b ? -1 : 1)), w.judge ?? ""])).digest("hex").slice(0, 24)}`;
 }
 
 /** The first thing it waits for. person: the next step is theirs, and `what` says it. */
-export function waitKey(c: TaskCard, d: SharedWaitDeps): { key: string; what?: string } | undefined {
+export function waitKey(c: TaskCard, d: SharedWaitDeps): { key: string; what?: string; besides?: true } | undefined {
   if (c.truth?.state !== "waiting" || c.terminal || c.rounds?.paused || c.truth.held) return undefined;
+  if (c.pendingDecision) return undefined; // a question put off: it waits for its time, whatever else it holds
   const w = d.waiterOf(c.taskId);
   if (w?.limit) return { key: `limit:${w.limit.harness}:${c.place?.device || "local"}${w.limit.account ? `:${w.limit.account}` : ""}` };
-  const away = /^device:(?:asleep|closing|unreachable):(.+)$/.exec(String(c.reason ?? ""));
+  const away = /^device:(?:asleep|unreachable):(.+)$/.exec(String(c.reason ?? ""));
   if (away) return { key: `device:${away[1]}` };
   const step = d.stepOf(c.taskId);
   if (step?.who === "person") return { key: "person", what: step.what };
-  if (step && step.who !== "own" && step.pr) return { key: `pr:${step.pr.toLowerCase()}` };
   const own = (c.prs ?? []).filter((p) => p.state === "open" && !p.letGo).map((p) => p.pr.toLowerCase());
+  if (step && step.who !== "own" && step.pr) {
+    const pr = step.pr.toLowerCase();
+    const about = w && (w.check || w.watch || w.reason?.trim()) ? waitAbout(w) : undefined;
+    // Its own wait says no more than the step: the same pull request, by whatever name, or its own.
+    const known = !about || (about.prs.length ? about.prs.every((p) => p === pr || own.includes(p)) : about.bare.length > 0 && about.bare.every((n) => [pr, ...own].some((p) => numberOf(p) === n)));
+    return { key: `pr:${pr}`, ...(known ? {} : { besides: true as const }) };
+  }
   if (w) {
     const pr = prOf(w, own);
     if (pr) return { key: `pr:${pr}` };
     // The same look on the same computer is the same thing, whatever each calls it.
-    if (w.check?.argv?.length) return { key: `check:${JSON.stringify([w.check.device || c.place?.device || "local", ...w.check.argv])}` };
+    if (w.check?.argv?.length) return { key: lookKey(c, { ...w, check: w.check }) };
     return undefined;
   }
-  return own.length === 1 ? { key: `pr:${own[0]}` } : undefined;
+  // Nothing armed: only where the home itself says it waits for that pull request (truth.ts prLine).
+  return own.length === 1 && new RegExp(`#${numberOf(own[0]!)}(?!\\d)`).test(c.truth.wait?.name ?? "") ? { key: `pr:${own[0]}` } : undefined;
 }
 
 /** Stamps each waiting card with its key, and lists the causes, the one that holds the most first. */
@@ -69,9 +90,9 @@ export function withSharedWaits(o: OnHand, d: SharedWaitDeps): OnHand {
   const tasks = o.tasks.map((c) => {
     const k = waitKey(c, d);
     if (!k || (k.key.startsWith("pr:") && state.get(k.key.slice(3))?.open === false)) return c;
-    if (k.key !== "person" && !c.heldUnder && !c.imported) by.set(k.key, [...(by.get(k.key) ?? []), c]);
+    if (k.key !== "person" && !c.heldUnder && !c.imported) by.get(k.key)?.push(c) ?? by.set(k.key, [c]);
     const wait = c.truth!.wait ?? { name: "" };
-    return { ...c, truth: { ...c.truth!, wait: { ...wait, key: k.key, ...(k.what ? { yours: k.what } : {}) } } };
+    return { ...c, truth: { ...c.truth!, wait: { ...wait, key: k.key, ...(k.what ? { yours: k.what } : {}), ...(k.besides ? { besides: true as const } : {}) } } };
   });
   const causes = [...by]
     .filter(([, cs]) => cs.length >= CAUSE_FROM)

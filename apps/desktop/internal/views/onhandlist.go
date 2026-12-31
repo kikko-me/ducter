@@ -87,6 +87,7 @@ type onHandState struct {
 	usual string
 	// D1152: the project most of its tasks are in ("" when none is): it goes unsaid too.
 	usualProj string
+	cause     string // the shared wait the rows being drawn stand under (D1280)
 	// D360: the group being renamed in place, and its draft name; the
 	// selection's name for a new group (bulk 放进一个分组).
 	groupRename, groupDraft string
@@ -758,7 +759,7 @@ func (a *App) onHandList(c *ui.Context, b store.Board) {
 			for _, g := range causes {
 				ui.Column(c.Key("cause:" + g.cause.Key)).Children(func() {
 					a.causeHead(c, g)
-					a.taskCards(c, g.tasks)
+					a.causeCards(c, g)
 				})
 			}
 			for _, g := range groups {

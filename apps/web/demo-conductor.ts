@@ -196,6 +196,9 @@ for (const [id, z, e, r, n, ok, rz, re] of [...held, ...(many ? heldMore : [])])
   k++;
   await open(id, w(z, e), r, (9 + k) * HOUR);
   await at((60 + k * 9) * MIN);
+  said(id, w("改完让人复查一遍，再合。", "Have it reviewed once done, then merge."));
+  tool(id, "Bash", { command: "bun test" }, "0 fail");
+  says(id, w("改好了，也复查过了，就差端到端测试。主干上那条测试一直失败，等它修好再重跑。", "Done and reviewed; only the end-to-end test is left. It keeps failing on main, so I run it again once that is fixed."));
   pr(id, r, n, "open", ok, ["e2e"]);
   wait(id, w(rz, re), w(`改好了，也复查过了，就差端到端测试。`, `Done and reviewed; only the end-to-end test is left.`));
 }

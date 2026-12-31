@@ -30834,6 +30834,7 @@ button.sb-name:hover {
   transition: opacity var(--t-hover) var(--ease);
 }
 .tr-1 .tm.needs { color: var(--needs-ink); }
+.tr-1 .tm.long { color: var(--ink-soft); font-weight: 600; } /* D1280: it has waited two days or more */
 .tr-2 {
   display: flex;
   flex-wrap: wrap;

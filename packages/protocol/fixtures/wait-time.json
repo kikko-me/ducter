@@ -1,0 +1,122 @@
+{
+ "now": "2026-12-31T12:00:00.000Z",
+ "cases": [
+  {
+   "why": "a look every ten minutes is no time a result comes",
+   "key": "",
+   "wait": {
+    "check": {
+     "argv": [
+      "true"
+     ]
+    },
+    "nextLookAt": "2026-12-31T15:00:00.000Z"
+   },
+   "comes": ""
+  },
+  {
+   "why": "nor is the end of what it may take",
+   "key": "",
+   "wait": {
+    "check": {
+     "argv": [
+      "true"
+     ]
+    },
+    "at": "2026-12-31T15:00:00.000Z",
+    "until": "2026-12-31T15:00:00.000Z"
+   },
+   "comes": ""
+  },
+  {
+   "why": "an event has no time",
+   "key": "",
+   "wait": {
+    "event": {},
+    "at": "2026-12-31T15:00:00.000Z"
+   },
+   "comes": ""
+  },
+  {
+   "why": "a limit's known reset is one",
+   "key": "",
+   "wait": {
+    "limit": {
+     "harness": "codex",
+     "resetKnown": true
+    },
+    "at": "2026-12-31T15:00:00.000Z"
+   },
+   "comes": "2026-12-31T15:00:00.000Z"
+  },
+  {
+   "why": "a limit's next try is not",
+   "key": "",
+   "wait": {
+    "limit": {
+     "harness": "codex"
+    },
+    "at": "2026-12-31T15:00:00.000Z"
+   },
+   "comes": ""
+  },
+  {
+   "why": "a time the person set is one",
+   "key": "",
+   "wait": {
+    "at": "2026-12-31T15:00:00.000Z"
+   },
+   "comes": "2026-12-31T15:00:00.000Z"
+  },
+  {
+   "why": "a time the task set for itself is one",
+   "key": "",
+   "wait": {
+    "at": "2026-12-31T15:00:00.000Z",
+    "wakes": "task"
+   },
+   "comes": "2026-12-31T15:00:00.000Z"
+  },
+  {
+   "why": "a task that wakes itself to look at a pull request set no time for it",
+   "key": "pr:acme/app#7",
+   "wait": {
+    "at": "2026-12-31T15:00:00.000Z",
+    "wakes": "task"
+   },
+   "comes": ""
+  },
+  {
+   "why": "its next round is one, whatever it is about",
+   "key": "pr:acme/app#7",
+   "wait": {
+    "at": "2026-12-31T15:00:00.000Z",
+    "wakes": "task",
+    "round": true
+   },
+   "comes": "2026-12-31T15:00:00.000Z"
+  },
+  {
+   "why": "a reminder of the person's about a pull request is one",
+   "key": "pr:acme/app#7",
+   "wait": {
+    "at": "2026-12-31T15:00:00.000Z"
+   },
+   "comes": "2026-12-31T15:00:00.000Z"
+  },
+  {
+   "why": "words that are no time are none",
+   "key": "",
+   "wait": {
+    "at": "soon"
+   },
+   "comes": ""
+  },
+  {
+   "why": "nothing known",
+   "key": "",
+   "wait": {},
+   "comes": ""
+  }
+ ]
+}

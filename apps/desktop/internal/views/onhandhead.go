@@ -49,17 +49,6 @@ func moodOf(n [4]int) theme.Presence {
 	return theme.Idle
 }
 
-// nextAt is when a wait comes back on its own: its next look, or its time.
-func nextAt(w *protocol.Waiter) time.Time {
-	if w == nil {
-		return time.Time{}
-	}
-	if w.Check != nil || w.Event != nil {
-		return store.ParseTime(w.NextLookAt)
-	}
-	return store.ParseTime(w.At)
-}
-
 // waitsAhead is when the soonest of the board's waits comes back, and how
 // many of them have gone quiet.
 func (a *App) waitsAhead(b store.Board, lens string) (first time.Time, quiet int) {
@@ -77,11 +66,11 @@ func (a *App) waitsAhead(b store.Board, lens string) (first time.Time, quiet int
 			quiet++
 			continue
 		}
-		soonest(nextAt(a.S.WaiterFor(task.ID)))
+		soonest(a.comesOf(a.S.WaiterFor(task.ID)))
 	}
 	if loose(lens) {
 		for _, w := range a.looseWaiters() {
-			soonest(nextAt(w))
+			soonest(a.comesOf(w))
 		}
 	}
 	return
@@ -203,6 +192,9 @@ func (a *App) headLine(b store.Board, lens string, n [4]int) string {
 		case !at.IsZero():
 			return a.tp("onhand.line.first", a.soon(at))
 		}
+		if quiet < n[2] {
+			return a.L.T("onhand.line.waiting")
+		}
 		return a.L.T("onhand.line.quiet")
 	case n[3] > 0:
 		return a.L.T("onhand.line.done")
@@ -249,6 +241,13 @@ func (a *App) lookWords(stopped, failed int) string {
 // ending on the times' edge under them. The sheet stands on the needs-you ledge when
 // what is on it stopped or didn't work out.
 func (a *App) taskCards(c *ui.Context, tasks []*store.Task) { a.rowSheet(c, nil, tasks) }
+
+// causeCards is that sheet under the line that says what they all wait for (D1280).
+func (a *App) causeCards(c *ui.Context, g causeGroup) {
+	a.oh.cause = g.cause.Key
+	defer func() { a.oh.cause = "" }()
+	a.rowSheet(c, nil, g.tasks)
+}
 
 // rowSheet is that sheet, led by what waits for the person and belongs to no task.
 func (a *App) rowSheet(c *ui.Context, asks []looseAsk, tasks []*store.Task) {
@@ -422,6 +421,10 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 				}
 				ui.Spacer(c)
 				when, ink := s.time, t.InkMuted
+				weight := 400
+				if s.long { // D1280: two days or more: it stands out
+					ink, weight = t.InkSoft, 600
+				}
 				if s.mark == signNeeds {
 					ink = t.NeedsYou.Ink
 				}
@@ -432,7 +435,7 @@ func (a *App) taskCard(c *ui.Context, task *store.Task, w float32) {
 					acts()
 				}
 				if when != "" {
-					uiText(c.Key("when"), when).FontSize(t.XS).TextColor(ink).FontFeatures("tnum").SingleLine().Shrink(0)
+					uiText(c.Key("when"), when).FontSize(t.XS).FontWeight(weight).TextColor(ink).FontFeatures("tnum").SingleLine().Shrink(0)
 				}
 			})
 			if bare {

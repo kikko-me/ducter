@@ -2053,7 +2053,7 @@ export type NewTaskWhen =
 
 /** An armed waiter plus what it has seen so far (kept by core, not logged per look). */
 /** D546 persona: the partner that set it (absent: the default); On hand lists every partner's waits. */
-export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean; /** D1270: GitHub gives no answers until then, for ten minutes or more (`said`: the time as the person reads it). */ github?: { at: string; said?: string } };
+export type WaiterView = Bodies["waiter"] & { /** The time of its next round: `reason` is what the round does (D1229). */ round?: true; persona?: string; armedAt?: string; /** D1280: when it began to wait for the same thing, when that was before this wait (it looked and waited again). */ waitedFrom?: string; lastLookAt?: string; /** The last look ran. */ lastOk?: boolean; lastSummary?: string; looks?: number; nextLookAt?: string; changes?: number; limitAuto?: boolean; /** D1270: GitHub gives no answers until then, for ten minutes or more (`said`: the time as the person reads it). */ github?: { at: string; said?: string } };
 
 /**
  * D297: a wait on an AI agent's usage limit. `harness` is whose limit; every task on that account

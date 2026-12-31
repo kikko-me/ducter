@@ -158,7 +158,13 @@ under the task's head).
 All waiting for #{n}: {title}** (or a computer to connect, or one check), at its right **有任务正在做它 / A task is working on
 it**, **检查正在跑 / Checks running**, **检查没全过，还没人在改 / Some checks failed; nobody is on it yet**, else how many they are.
 A usage limit keeps its own group (D297). The sidebar's rows don't change. A row at work whose last words are over five
-minutes old says **在做，{n} 分钟没有新消息 / Working, nothing new for {n} min**.
+minutes old says **在做，{n} 分钟没有新消息 / Working, nothing new for {n} min**. Under the shared line a row says only what is its own:
+its PR, and a sentence only when it waits for something besides.
+
+**A time is a promise (D1280).** A waiting row says **{time} 回来 / back at {time}** only where the time is really known: a limit's
+known reset, a round, a time somebody set. Ducter's next look is none, and neither is a task's own timer to look at a PR again.
+Else it says how long it has waited for that same thing, **等了 3 小时 / waited 3 h**, in the stronger ink from two days on, and
+nothing when the records don't say. When Ducter looks next stays on the opened task's wait card.
 
 **Where the stand-in would surface** (another design, not decided here): an answer given for the person
 is a line in the task's 经过, its row's mark unchanged; nothing of its own in the sidebar.
@@ -267,7 +273,7 @@ row under the head line; the section heads are h2 under the page's h1.
    要你看一眼。**; failed **有 n 个没做成。 / n didn't work out.**; a mix **有 n 个停下了，m 个没做成，
    要你看一眼。 / n stopped and m didn't work out; they need a look.**); else **没有待你处理的，我在做。**
    while anything works; else, when all waits, **没有待你处理的。最早 9:06 回来。** (one wait: **等结果的那个
-   9:06 回来。**; none coming back on its own: **等结果的都没有新动静。**); else **今天就这些，都做完了。** or
+   9:06 回来。**; no time known (D1280): **没有待你处理的，都在等结果。**; all quiet: **等结果的都没有新动静。**); else **今天就这些，都做完了。** or
    **手上没有事。** It never repeats a count. The long sentence (`headSay`, D287) stays the menu bar's.
    D471: nothing more under it. D467's lines (刚才, 待你处理 with the first two stuck tasks, 接下来) named
    tasks the rows named again, and on the author's real board the two disagreed; every task is now its
@@ -616,7 +622,7 @@ empty circle in the List, "20:19" at the left and "back at 20:34" on the right.
   quiet fact in the bar (its glyph and word, no raised key), raised only when the person can press it to do something.
 
 **As built on the Mac** (`views/rowsays.go`, one function for the overview, the list, the sidebar and Focus):
-- Waiting wears one mark, a small clock. Its time is **back at 20:49** when a return is known, else none: when it last changed is not when it is back.
+- Waiting wears one mark, a small clock. Its time is **back at 20:49** when a return is known, else how long it has waited (D1280): when it last changed is not when it is back.
 - A task whose round is done and is still going (D1099) wears a ring with its centre lit, never the tick.
 - Where the sentence is already the PR's own state (who it waits for, what failed), the chip is the number alone; else it says the state too.
 - With nothing better to say than the mark does, a row at work has no sentence, only its facts; with no facts either it is one line. A tool step

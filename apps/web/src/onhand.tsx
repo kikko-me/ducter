@@ -44,7 +44,7 @@ import { openPile, PileBlock, pileTaken } from "./pile.tsx";
 import { openHand } from "./handover.tsx";
 import type { PileView } from "@ducter/protocol";
 import { HandBlock } from "./handover.tsx";
-import { GoOn, Groove, heldStands, limitAt, limitState, untilLine, WaitBubble, waitCaption, waitLine, waitSaid } from "./work.tsx";
+import { comesOf, GoOn, Groove, heldStands, limitAt, limitState, untilLine, WaitBubble, waitCaption, waitedWords, waitLine, waitSaid } from "./work.tsx";
 import { isNewResult, lookedAt, statusOf, type Status } from "./seen.ts";
 import { PartnerMark } from "./partners.tsx";
 import { boardGroups, finishedGroup, foldedRows, groupCount, markOf, type Aside, type BoardGroup, type MemberRow } from "./groups-view.ts";
@@ -703,27 +703,19 @@ export function backAt(iso: string, now = Date.now()): string {
   return t(day(A.L, iso, now) === day(A.L, new Date(now).toISOString(), now) ? "onhand.wait.next" : "onhand.wait.day", soon(iso, now));
 }
 
-/** When a wait looks again (or goes on), in words, and how far along that interval it is (the
- *  small ring); "" when it doesn't look on its own. The waiter's own times, never a model. */
+/** When a wait comes, where a time is really known, and how far along to it (the small ring); else how long it has
+ *  waited (D1280): a look Ducter will take is no promise. The waiter's own times, never a model. */
 export function waitNext(w: ReturnType<typeof A.S.waiterFor>, now = Date.now()): { text: string; frac: number } {
   if (!w) return { text: "", frac: 0 };
   if (w.limit) {
     const at = Date.parse(w.at ?? ""), from = Date.parse(w.armedAt ?? "");
     return { text: limitState(w, now), frac: Number.isFinite(at) && Number.isFinite(from) && at > from ? Math.min(1, Math.max(0, (now - from) / (at - from))) : 0 };
   }
-  if (w.check || w.event) {
-    const next = Date.parse(w.nextLookAt ?? "");
-    if (!Number.isFinite(next) || next <= now) return { text: "", frac: 0 };
-    const last = Date.parse(w.lastLookAt ?? w.armedAt ?? "");
-    const frac = Number.isFinite(last) && next > last ? (now - last) / (next - last) : 0;
-    return { text: backAt(w.nextLookAt!, now), frac };
-  }
-  const at = Date.parse(w.at ?? "");
-  if (Number.isFinite(at) && at > now) {
-    const from = Date.parse(w.armedAt ?? "");
-    return { text: backAt(w.at!, now), frac: Number.isFinite(from) && at > from ? (now - from) / (at - from) : 0 };
-  }
-  return { text: "", frac: 0 };
+  const known = comesOf(w);
+  const at = Date.parse(known ?? "");
+  if (!(at > now)) return { text: waitedWords(w, now), frac: 0 };
+  const from = Date.parse(w.armedAt ?? "");
+  return { text: backAt(known!, now), frac: Number.isFinite(from) && at > from ? (now - from) / (at - from) : 0 };
 }
 
 /** D498 (D427, D394): a task in rounds between rounds, each its own fact (D291): paused; else its
@@ -813,7 +805,7 @@ function CauseGroup({ g, room }: { g: ReturnType<typeof groupCauses>[number]; ro
         <span class="w">{words}</span>
         <span class="n">{g.cause.mend ? t(`wait.cause.${g.cause.mend}`) : t("wait.cause.n", g.tasks.length)}</span>
       </p>
-      <Rows tasks={g.tasks} room={room} />
+      <Rows tasks={g.tasks} room={room} cause={g.cause.key} />
     </div>
   );
 }
@@ -1082,9 +1074,9 @@ function waitsAhead(lens: string, now = Date.now()): { first: number; quiet: num
       continue;
     }
     const w = A.S.waiterFor(task.id);
-    if (w) at(w.check || w.event ? w.nextLookAt : w.at);
+    at(comesOf(w));
   }
-  if (looseIn(lens)) for (const w of A.S.armedWaiters().filter((w) => !w.taskId)) at(w.check || w.event ? w.nextLookAt : w.at);
+  if (looseIn(lens)) for (const w of A.S.armedWaiters().filter((w) => !w.taskId)) at(comesOf(w));
   return { first, quiet };
 }
 
@@ -1165,7 +1157,7 @@ export function headLine(lens: string, n = stateCounts(lens), now = Date.now()):
   if (n[1]) return t("onhand.line.working");
   if (n[2]) {
     const w = waitsAhead(lens, now);
-    if (!Number.isFinite(w.first)) return t("onhand.line.quiet");
+    if (!Number.isFinite(w.first)) return t(w.quiet >= n[2] ? "onhand.line.quiet" : "onhand.line.waiting");
     const at = soon(new Date(w.first).toISOString(), now);
     return n[2] - w.quiet <= 1 ? t("onhand.line.one", at) : t("onhand.line.first", at);
   }
@@ -1591,7 +1583,7 @@ export function openRow(taskId: string, room: Room) {
 /** D287: results already celebrated this session, so a done card's little moment plays once. */
 const cheered = new Map<string, number>();
 
-type RowProps = { task: Task; room: Room; v: string; focus: boolean; sel: boolean; /** The headings it stands under, one per line. */ headings?: string };
+type RowProps = { task: Task; room: Room; v: string; focus: boolean; sel: boolean; /** The shared wait it stands under (D1280). */ cause?: string; /** The headings it stands under, one per line. */ headings?: string };
 
 /**
  * D1152: one task as one row, the same in every section: its mark, its title and one time; under them
@@ -1600,8 +1592,8 @@ type RowProps = { task: Task; room: Room; v: string; focus: boolean; sel: boolea
  * other action comes in over the time on hover or focus (D529); a finished one leaves by ×, ⋯ or a
  * swipe (D454). What the budget leaves out is in the tooltip and the opened task.
  */
-const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings }: RowProps) {
-  const s = rowSays(task, { room: "board", wide: room === "full", project: usualProj, computer: L.usual, headings: headings?.split("\n") });
+const TaskRow = memo(function TaskRow({ task, room, focus, sel, headings, cause }: RowProps) {
+  const s = rowSays(task, { room: "board", wide: room === "full", project: usualProj, computer: L.usual, headings: headings?.split("\n"), ...(cause ? { cause } : {}) });
   const a = attention(task);
   const w = a === "blocked" ? A.S.waiterFor(task.id) : undefined;
   const prr = prRowOf(task);
@@ -1722,12 +1714,12 @@ function AutoRow({ keep, task, room }: { keep: KeepSheet; task: Task; room: Room
 }
 
 /** Tasks as rows on one sheet. heading: what stands over them already says so. autos: the Autos at work after them. */
-function Rows({ tasks, room, headings, autos = [] }: { tasks: Task[]; room: Room; headings?: string[]; autos?: { keep: KeepSheet; task: Task }[] }) {
+function Rows({ tasks, room, headings, cause, autos = [] }: { tasks: Task[]; room: Room; headings?: string[]; cause?: string; autos?: { keep: KeepSheet; task: Task }[] }) {
   if (!tasks.length && !autos.length) return null;
   return (
     <div class="ocards">
       {tasks.map((task) => (
-        <TaskRow key={task.id} task={task} room={room} v={ver(task)} focus={L.focus === task.id && room !== "phone"} sel={L.sel.has(task.id)} headings={headings?.join("\n")} />
+        <TaskRow key={task.id} task={task} room={room} v={ver(task)} focus={L.focus === task.id && room !== "phone"} sel={L.sel.has(task.id)} headings={headings?.join("\n")} cause={cause} />
       ))}
       {autos.map((x) => (
         <AutoRow key={x.keep.id} {...x} room={room} />
@@ -1742,7 +1734,7 @@ function ver(task: Task): string {
   const l = latestOf(task);
   const w = A.S.waiterFor(task.id);
   const d = A.S.pendingDecision(task.id);
-  return [attention(task), d && [d.decisionId, answersInRow(d), replying(d) && (A.replyDraft.get(d.decisionId) ?? "")].join(":"), l?.seq, c?.updatedAt, bgRunning(c?.background), c?.changes?.adds, c?.changes?.dels, c?.integrated?.act, task.acting, task.acted?.action, w?.lastLookAt, w?.nextLookAt, L.usual, usualProj, quietWait(task), A.S.justArrived(task.id), timeOf(task), A.L.lang, A.convLang, task.open?.title, isNewResult(task.id, attention(task), c?.updatedAt), waitsForYou(task), partnerHere()].join("|");
+  return [attention(task), d && [d.decisionId, answersInRow(d), replying(d) && (A.replyDraft.get(d.decisionId) ?? "")].join(":"), l?.seq, c?.updatedAt, bgRunning(c?.background), c?.changes?.adds, c?.changes?.dels, c?.integrated?.act, task.acting, task.acted?.action, w?.lastLookAt, waitNext(w).text, c?.truth?.wait?.key, c?.truth?.wait?.besides, L.usual, usualProj, quietWait(task), A.S.justArrived(task.id), timeOf(task), A.L.lang, A.convLang, task.open?.title, isNewResult(task.id, attention(task), c?.updatedAt), waitsForYou(task), partnerHere()].join("|");
 }
 
 function Section({ name, n, children, end }: { name: string; n?: number; children: ComponentChildren; end?: ComponentChildren }) {

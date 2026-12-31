@@ -19,7 +19,7 @@ import type { MediaRef, WaiterView } from "@ducter/protocol";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
 import { scaledRow } from "./text-scale.ts";
-import { heldStands, limitAt, WaitHow, waitSaid, waitStands } from "./work.tsx";
+import { comesOf, heldStands, limitAt, waitedWords, WaitHow, waitSaid, waitStands } from "./work.tsx";
 import { clock, day, shownDeviceName, span, spoken, stamp, when } from "./format.ts";
 import { Component, type JSX } from "preact";
 import { Btn, Chev, CodeChip, Facts, FileChip, Tag, TextBox, TextLink, WorkHead, type TagTone } from "./controls.tsx";
@@ -1673,7 +1673,7 @@ function WaitLine({ task, w }: { task: Task; w: WaiterView }) {
   // D297: a wait on the agent's limit: whose, and the reset (or the next try).
   const lim = w.limit ? limitAt(w) : undefined;
   const words = w.limit ? t("limit.line", harnessName(w.limit.harness)) : next ? waitSaid(w) : t("end.wait.bare", w.reason);
-  const back = w.limit ? (lim ? t(w.limit.resetKnown ? "limit.state" : "end.wait", soonClock(lim)) : "") : next ? (soonClock(next) === clock(next) ? t("end.wait", clock(next)) : t("watch.back.day", soonClock(next))) : "";
+  const back = w.limit ? (lim ? t(w.limit.resetKnown ? "limit.state" : "end.wait", soonClock(lim)) : "") : next ? (comesOf(w) ? (soonClock(next) === clock(next) ? t("end.wait", clock(next)) : t("watch.back.day", soonClock(next))) : waitedWords(w)) : "";
   const inner = (
     <>
       {GLYPHS.waited!()}

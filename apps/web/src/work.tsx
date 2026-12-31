@@ -6,6 +6,7 @@
 import type { Bodies, CheckSpec, RoutineView, UntilView, WaiterView } from "@ducter/protocol";
 import { detect, inLanguage, scriptOfLang, words as byLang } from "@ducter/protocol/src/lang.ts";
 import { DEFAULT_EVERY_MS, describeCheck, describePredicate } from "@ducter/protocol/src/checks.ts";
+import { comesAt, waitsSince } from "@ducter/protocol/src/wait-time.ts";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { A } from "./app.ts";
@@ -229,6 +230,19 @@ const minutes = (ms?: number) => Math.max(1, Math.round((ms ?? 0) / 60_000));
 /** D279: when a wait comes back on its own, from the waiter's own times, never a model: the next
  *  look (a check, an event that is polled) or the time it wakes; nothing when it only comes back when
  *  something happens. */
+/** D1280: how long it has waited, by the records: 「等了 20 分钟」, 「等了 2 天」; "" when they don't say, or only just. */
+export function waitedWords(w: WaiterView | undefined, now = Date.now()): string {
+  const m = Math.floor((now - Date.parse(waitsSince(w) ?? "")) / 60_000);
+  return !(m >= 1) ? "" : m < 60 ? t("row.waited.min", m) : m < 48 * 60 ? t("row.waited.hour", Math.floor(m / 60)) : t("row.waited.day", Math.floor(m / 1440));
+}
+/** From two days on a wait stands out. */
+export const waitsLong = (w: WaiterView | undefined, now = Date.now()): boolean => !w?.limit && now - Date.parse(waitsSince(w) ?? "") >= 48 * 3600_000;
+/** D1280: the time this wait may promise (comesAt), with what its task waits for. */
+export const comesOf = (w: WaiterView | undefined): string | undefined => {
+  const waits = w?.taskId ? A.S.tasks.get(w.taskId)?.card?.truth?.wait : undefined;
+  return comesAt(w, waits?.besides ? "" : waits?.key); // a wait besides that has its own time
+};
+
 export function backOf(w: WaiterView | undefined, now = Date.now()): { at?: string; left?: number } {
   if (!w) return {};
   const at = w.check || w.event ? w.nextLookAt : w.at;
@@ -380,14 +394,15 @@ function nextWords(ms: number): string {
   return m < 60 ? t("watch.next.min", m) : m < 48 * 60 ? t("watch.next.hour", Math.round(m / 60)) : t("watch.next.day", Math.round(m / 1440));
 }
 
-/** When a wait comes back, as its state (D279): "21:59 回来" / "Back at 21:59", "有动静就回来" /
+/** When a wait comes back, as its state (D279), where a time is known; else how long it has waited (D1280): "21:59 回来" / "Back at 21:59", "有动静就回来" /
  *  "Back when it happens"; "" for a wait that doesn't come back on its own. */
 export function backWords(w: WaiterView | undefined, now = Date.now()): string {
   if (!w) return "";
   if (w.limit) return limitState(w, now);
-  const b = backOf(w, now);
-  if (b.at) return backAt(b.at, now);
-  return w.event ? t("watch.back.when") : "";
+  const at = comesOf(w);
+  if (at && Date.parse(at) > now) return backAt(at, now);
+  const waited = waitedWords(w, now); // D1280: its next look is no time it comes back at
+  return waited ? waited[0]!.toUpperCase() + waited.slice(1) : w.event ? t("watch.back.when") : "";
 }
 
 /** D297: when a limit wait comes back: the reset itself (its grace minute left out), or the next try. */

@@ -19,6 +19,7 @@ const linesOf = (file: string): string[] => {
 export function createTasksOpened(dataDir: string, clock: Pick<Clock, "now"> = realClock): (face: "list") => void {
   const file = join(dataDir, TASKS_OPENED);
   let n: number | undefined;
+  let cut = false;
   return (face) => {
     try {
       if (n === undefined || n >= OPENED_MAX) {
@@ -28,8 +29,10 @@ export function createTasksOpened(dataDir: string, clock: Pick<Clock, "now"> = r
           writeFileSync(file, `${lines.join("\n")}\n`, { mode: 0o600 });
         }
         n = lines.length;
+        cut = !readFileSync(file, { encoding: "utf8", flag: "a+" }).endsWith("\n") && n > 0; // a crash left half a line
       }
-      appendFileSync(file, `${JSON.stringify({ at: new Date(clock.now()).toISOString(), face })}\n`, { mode: 0o600 });
+      appendFileSync(file, `${cut ? "\n" : ""}${JSON.stringify({ at: new Date(clock.now()).toISOString(), face })}\n`, { mode: 0o600 });
+      cut = false;
       n++;
     } catch {
       // A count nobody waits for: a full disk is said elsewhere.

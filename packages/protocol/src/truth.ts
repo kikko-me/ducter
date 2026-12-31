@@ -39,6 +39,8 @@ export interface TruthWait {
   key?: string;
   /** With key "person": the step that is theirs, in the work's language. */
   yours?: string;
+  /** Its own wait is about something else than `key`, and not only its own pull request: a row under the shared line says it. */
+  besides?: true;
 }
 
 /** D1280: one thing three or more tasks wait for, from records alone (core's shared-wait.ts). */
