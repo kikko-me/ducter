@@ -961,7 +961,7 @@ async function runScenarioIn(sc: Scenario, root: string, undo: (() => unknown)[]
       if (!head) tools.push({ name: ev.tool.name, input: ev.tool.input, step: cur.step, out: ev.tool.output });
       else if (ev.tool.input && typeof ev.tool.input === "object" && Object.keys(ev.tool.input).length >= Object.keys((head.input ?? {}) as object).length) head.input = ev.tool.input;
     }
-  }, (text) => void (/^\[matters\]/m.test(text) && several.push(text)));
+  }, (text) => void (/^\[matters\]|You wrote this in a turn that holds several/m.test(text) && several.push(text)));
   const fr = fakeRunner(core, port, cur, !!sc.firstErrand, !!sc.world, sc.files);
   // D478: the home's account reads come from the world (never this machine's own accounts).
   if (sc.world) {

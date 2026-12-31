@@ -211,3 +211,18 @@ test("a line no call takes is still said, as its own, when the partner goes on o
     { text: "我来找灯的型号。", to: s.seq(LAMP) },
   ]);
 });
+
+test("everything said once by its mark, then said again with none: nobody hears it a second time", async () => {
+  const s = setup(async (i, x, n) => {
+    if (n === 0) x.say("在。");
+    if (n === 1) x.say("[[A]] 改签一般收两成。\n\n[[B]] E27 的暖光灯泡就行。\n\n");
+    if (n === 1) x.say("改签一般收两成。\n\nE27 的暖光灯泡就行。");
+    if (n > 1) x.say(i.includes("wasn't shown") ? "NOTHING" : "[[A]] 改签一般收两成。\n\n[[B]] E27 的暖光灯泡就行。");
+    x.end();
+  });
+  await both(s);
+  expect(s.said().map(({ text, to }) => ({ text, to }))).toEqual([
+    { text: "改签一般收两成。", to: s.seq(FLIGHT) },
+    { text: "E27 的暖光灯泡就行。", to: s.seq(LAMP) },
+  ]);
+});

@@ -374,6 +374,10 @@ interface TurnState {
   heldPromise?: boolean;
   /** D570: the lines this turn already put in the conversation (messages and acks): the same words never go out twice in one turn. */
   saidLines?: Set<string>;
+  /** D1266: a line about this one of the turn's things is out: a call for it needs no line of code's. */
+  spoke?: boolean;
+  /** D1266: it wrote words they have read already, and only those. */
+  repeated?: boolean;
   /** research/244 rule 10: the subject this turn is about (its task, its to-do): D570's window
    *  widened from one turn to the subject. */
   subject?: string;
@@ -1841,7 +1845,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   const appendAiMsg = (text: string, decisionId?: string, mark?: string, list?: true) => {
     const raw = decisionId ? text.trim() : dedupeUtterance(text, turn?.saidLines);
-    if (!raw) return;
+    if (!raw) return void (turn && text.trim() && (turn.repeated = true));
+    if (turn) turn.spoke = true;
     // research/244 §5.2: Ducter talking to itself is not conversation. A turn woken only by its
     // own local traffic acts (opens the helper's task) and writes no line of its own.
     if (!decisionId && turn?.internal) return;
@@ -2081,6 +2086,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       replyTo: replyOf(events),
       quiet: events.length > 0 && events.every((e) => e.kind === "report" && (e.body as Bodies["report"]).state === "needs_input"),
       acked: false,
+      spoke: false,
       unboundAck: null,
       openAcked: false,
       asked: false,
@@ -2558,7 +2564,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       if (t.owes || !t.pending?.trim()) return void (t.pending = null);
       if (oneMatter(ids, t.matters!)) return void seenAs(faceOf(t, ids), flushPending), void (t.pending = null), void (t.pendingFor = undefined);
       // Everything in it was handed on: only what they are still owed, as after any ack.
-      if (!ids.length && t.matters!.every((m) => faceOf(t, [m.id]).acked)) notShown(t, t.pending!.trim());
+      if (!ids.length && t.matters!.every((m) => ((v) => v.acked || v.spoke)(faceOf(t, [m.id])))) notShown(t, t.pending!.trim());
       else (t.unclear ??= []).push(`${ids.length ? `[[${ids.join(" ")}]] ` : ""}${t.pending!.trim()}`);
       (t.pending = null), (t.pendingFor = t.pendingMark = t.pendingList = undefined);
       return;
@@ -2636,7 +2642,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
    * the one ack; a later one gets its own job line and says nothing.
    */
   const openLine = (t: TurnState, title: string, held?: boolean): { jobId: string } => {
-    const ack = claimAck(t) ?? (t.openAcked ? { jobId: newId("job") } : appendAck(t, ackFor(t, title, mine(), held)));
+    const ack = claimAck(t) ?? (t.openAcked || (t.spoke && several(t)) ? { jobId: newId("job") } : appendAck(t, ackFor(t, title, mine(), held)));
     t.openAcked = true;
     return ack;
   };
@@ -3747,6 +3753,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (redo) turn.carried = redo;
     const asked = batch.map((e) => owing.get(e.seq)).find(Boolean);
     if (asked) (turn.owes = asked), (turn.saidLines = asked.saidLines);
+    if (!asked && asked0?.saidLines) turn.saidLines = asked0.saidLines;
     // D462: the correction after a line that promised work: that line is this turn's, still unsaid.
     const held = batch.map((e) => roundHolds.get(e.seq)).find((h) => h && !h.again);
     if (held) {
@@ -3824,13 +3831,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
       }
       flushPending();
       if (turn.unclear?.length && !turn.internal && !end?.again) {
-        const o: Owes = { text: turn.unclear.join("\n\n"), matters: turn.matters! };
+        const o: Owes = { text: turn.unclear.join("\n\n"), matters: turn.matters!, ...(turn.saidLines ? { saidLines: turn.saidLines } : {}) };
         if (batch.some((e) => clearing.has(e.seq))) void 0; // asked once already: below
         else if (turn.failed || batch.some((e) => e.seq < 0)) sayHeldLine(o); // nobody to ask
         else unclear = o;
       }
       // Asked once, and nothing came back that says which: what it first wrote, claiming nothing of what it is about.
-      if (!end) for (const e of batch) if (clearing.has(e.seq) && turn.lastSaid === undefined) sayHeldLine(clearing.get(e.seq)!);
+      if (!end) for (const e of batch) if (clearing.has(e.seq) && turn.lastSaid === undefined && !turn.repeated) sayHeldLine(clearing.get(e.seq)!);
       if (!end) for (const e of batch) clearing.delete(e.seq);
       if (turn.unshown?.length && !turn.internal && !end?.again) {
         const o: Owes = { text: turn.unshown.join("\n\n"), ...(turn.matters ? { matters: turn.matters } : {}), ...(turn.replyTo !== undefined ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}) };
