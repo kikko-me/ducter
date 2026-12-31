@@ -2527,7 +2527,8 @@ function Presence({ kind }: { kind?: "result" | "relay" }) {
     <AliveLine
       class="presence"
       motion={motion}
-      words={w.arg !== undefined ? t(w.key, w.arg) : t(w.key)}
+      // D1274: what it just said it will do, in its own words, until its message is here.
+      words={(!kind && a?.saying) || (w.arg !== undefined ? t(w.key, w.arg) : t(w.key))}
       sub={sub ? t(sub) : undefined}
       figure={<Avatar size={32} state={aliveFace(step)} still={motion === "still"} who={A.speakerFor().name} wear={A.shownWear()} />}
     />

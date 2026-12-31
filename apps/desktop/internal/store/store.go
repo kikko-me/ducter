@@ -1382,6 +1382,8 @@ func (s *Store) Apply(f protocol.ServerFrame) {
 			s.ActivityEndedAt = s.ChannelSeq
 		case s.Activity == nil || s.Activity.Step != f.Activity.Step || s.Activity.About != f.Activity.About || s.Activity.Source != f.Activity.Source:
 			s.Activity, s.ActivityAt = f.Activity, time.Now()
+		default:
+			s.Activity = f.Activity // D1274: the held line comes without starting the step's time again
 		}
 	case "past_result", "past_marked", "ongoing_result", "outside_adopted", "outside_hidden":
 		s.applyPast(f) // D285 (past.go)
