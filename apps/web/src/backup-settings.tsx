@@ -8,7 +8,7 @@ import { tidySize } from "@ducter/protocol/src/tidy.ts";
 import { A } from "./app.ts";
 import { BackupClient } from "./backup-client.ts";
 import { BucketHelp, homeFacts, PlaceFields, PlaceMark, Places, PlaceTile, WhichOnes } from "./backup-places.tsx";
-import { backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, waitsSaid, upSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
+import { addressOf, backupScreen, backupWhen, backupWhenIn, brokeKey, count, driveSaid, waitsSaid, upSaid, emptyForm, fieldOf, flawsSaid, formPick, hereSaid, lacksSaid, namesSaid, number, formerKeep, formerName, newAsk, passSaid, passWrong, rowFacts, sent, whySaid, type BackupAsk, type BackupScreen, type FlawSaid, type PlaceForm } from "./backup-words.ts";
 import { BackRow, Btn, CodeToCopy, Fold, Notice, Toggle } from "./controls.tsx";
 import { keepClauses } from "./format.ts";
 import { GConfirm, GoRow, GRow, Group, Kept, Tile } from "./set-grid.tsx";
@@ -129,7 +129,7 @@ function Pick({ s }: { s: Extract<BackupScreen, { id: "places" | "folder" | "buc
     // Opened by a try that ended before this page did: what was typed is on the door, but for the key.
     if (mine?.place && !BK.form.address && !BK.form.folder && !seeded.has(mine.place)) {
       seeded.add(mine.place);
-      BK.form = { ...BK.form, ...(kind === "folder" ? { folder: mine.place.at } : { address: mine.place.at, bucket: mine.place.name }) };
+      BK.form = { ...BK.form, ...(kind === "folder" ? { folder: mine.place.at } : { address: addressOf(mine.place.at), bucket: mine.place.name }) };
     }
     const pick = formPick(kind, BK.form);
     const go = () => pick && void use(pick);
@@ -420,7 +420,7 @@ function Status({ b, broke }: { b: Extract<Backing, { at: "first" | "on" }>; bro
   const why = bad && !going ? whySaid(A.L, bad.why, b.place, f) : undefined;
   // What only the form can put right: another key, or the region.
   const inForm = b.place.kind === "bucket" && (bad?.why === "key_refused" || bad?.why === "region") ? bad.why : undefined;
-  const reform = () => put({ ask: { open: "bucket" }, fresh: false, form: { ...emptyForm(), address: b.place.at, bucket: b.place.name, ...(inForm === "region" ? { region: "" } : {}) } });
+  const reform = () => put({ ask: { open: "bucket" }, fresh: false, form: { ...emptyForm(), address: addressOf(b.place.at), bucket: b.place.name, ...(inForm === "region" ? { region: "" } : {}) } });
   const clock = bad?.why === "clock_here"; // nothing has a date from it, and only the person's own word helps
   const now = (kind: "secondary" | "text", key: string) => <Btn kind={kind} size="sm" label={t(key)} busy={busy("now") || !!client?.making} onClick={() => void say({ do: "now" })} />;
   const title = first ? t(why ? "bk.first.wait" : "bk.first.now") : t(going ? "bk.going.title" : "bk.last");

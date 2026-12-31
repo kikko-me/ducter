@@ -653,7 +653,7 @@ func (a *App) passSaid(b protocol.Backing, former []protocol.OldPlace) (title, l
 		place = b.Place.Name
 	}
 	if b.Fresh && b.Was != nil {
-		until = a.bkT("bk.fresh.until", b.Was.Name)
+		until = a.bkT("bk.fresh.until", a.formerName(protocol.OldPlace{Name: b.Was.Name, At: b.Was.At}, b.Place))
 		was = a.bkT("bk.fresh.old.named", a.formerName(protocol.OldPlace{Name: b.Was.Name, At: b.Was.At}, b.Place))
 	}
 	switch {
@@ -748,6 +748,15 @@ func placeFieldOf(why, kind string) string {
 
 // ---------- a place being typed ----------
 
+// addressOf is the address alone, of a bucket's place with our folder in it.
+func addressOf(at string) string {
+	if scheme, rest, ok := strings.Cut(at, "://"); ok {
+		host, _, _ := strings.Cut(rest, "/")
+		return scheme + "://" + host
+	}
+	return at
+}
+
 // storeAddress is an address as it was typed: without http or https, Ducter finds out which.
 func storeAddress(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }
 
@@ -777,7 +786,7 @@ func (f *placeForm) fill(p *protocol.BackupPlace) {
 	case p.Kind == "folder" && f.folder == "":
 		f.folder = p.At
 	case p.Kind == "bucket" && f.address == "":
-		f.address, f.bucket = p.At, p.Name
+		f.address, f.bucket = addressOf(p.At), p.Name
 	}
 }
 

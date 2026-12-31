@@ -222,9 +222,9 @@ export const joined = (L: Strings, ...s: string[]) => s.filter(Boolean).join(L.s
 
 /** The passphrase's page: `keep`, the older one that is still needed, as strong as what losing this one costs; `old`, what those before still open and what to do if somebody else has one, a paragraph each. */
 export function passSaid(L: Strings, b: Extract<Backing, { at: "passphrase" }>, former?: BackupView["former"]): { title: string; lead: string; keep?: string; old?: string[] } {
-  const until = b.fresh && b.was ? L.t("bk.fresh.until", b.was.name) : "";
+  const until = b.fresh && b.was ? L.t("bk.fresh.until", formerName(L, b.was, b.place)) : "";
   if (!b.passphrase) return { title: L.t("bk.pass.else"), lead: joined(L, L.t("bk.pass.else.how"), until) };
-  if (b.fresh) return { title: L.t("bk.pass.anew"), lead: joined(L, L.t("bk.fresh", b.place.name), until), old: [b.was ? L.t("bk.fresh.old.named", formerName(L, b.was, b.place)) : L.t("bk.fresh.old"), formerKeep(L, b.place, former)].filter(Boolean) };
+  if (b.fresh) return { title: L.t("bk.pass.anew"), lead: joined(L, L.t("bk.fresh", b.place.name), until), old: [b.was ? L.t("bk.fresh.old.named", formerName(L, b.was, b.place)).replace("」 ", "」") : L.t("bk.fresh.old"), formerKeep(L, b.place, former)].filter(Boolean) };
   return { ...(b.anew ? { title: L.t("bk.pass.anew"), lead: newAsk(L, b.place, former) } : { title: L.t("bk.pass"), lead: L.t("bk.pass.how") }), ...(former ? { keep: formerKeep(L, b.place, former) } : {}) };
 }
 /** What ended the last try there. `anew`: a new one was asked for here; else "failed" is one that nobody was ever shown. */
@@ -261,6 +261,8 @@ export interface PlaceForm {
 export const wantsRegion = (f: PlaceForm, why?: BackupWhy) => why === "region" || f.region !== undefined;
 export const emptyForm = (): PlaceForm => ({ folder: "", address: "", bucket: "", id: "", secret: "" });
 
+/** The address alone, of a bucket's place with our folder in it. */
+export const addressOf = (at: string) => /^https?:\/\/[^/]+/i.exec(at)?.[0] ?? at;
 /** An address as it was typed: without http or https, Ducter finds out which. */
 export const storeAddress = (s: string) => s.trim().replace(/\/+$/, "");
 

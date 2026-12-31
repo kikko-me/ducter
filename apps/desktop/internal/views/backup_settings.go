@@ -770,7 +770,7 @@ func (a *App) backupBad(c *ui.Context, st backup.State, bad *protocol.BackupTrou
 			if label := map[string]string{"key_refused": "bk.rekey", "region": "bk.reregion"}[bad.Why]; label != "" && place.Kind == "bucket" {
 				if a.button(c, a.L.T(label), btnSecondary, t.ControlSM, t.Surface) {
 					a.backupOpen("bucket", 1)
-					a.bk.fresh, a.bk.form = false, placeForm{address: place.At, bucket: place.Name, asks: bad.Why == "region"}
+					a.bk.fresh, a.bk.form = false, placeForm{address: addressOf(place.At), bucket: place.Name, asks: bad.Why == "region"}
 				}
 				return
 			}

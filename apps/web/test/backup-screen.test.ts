@@ -2,7 +2,7 @@
 // key that was sent leaves the form.
 import { describe, expect, test } from "bun:test";
 import type { BackupPlace, BackupView, BackupWhy } from "@ducter/protocol/src/backup.ts";
-import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, waitsSaid, emptyForm, fieldOf, flawsSaid, forgotSaid, formerKeep, formPick, hereSaid, lacksSaid, lostSaid, namesSaid, newAsk, passSaid, passWrong, rowFacts, rowValue, sent, upSaid, wantsRegion, wholeInstead, whySaid } from "../src/backup-words.ts";
+import { backupScreen, backupWhen, brokeKey, backupWhenIn, driveSaid, waitsSaid, addressOf, emptyForm, fieldOf, flawsSaid, forgotSaid, formerKeep, formPick, hereSaid, lacksSaid, lostSaid, namesSaid, newAsk, passSaid, passWrong, rowFacts, rowValue, sent, upSaid, wantsRegion, wholeInstead, whySaid } from "../src/backup-words.ts";
 import { backupWords } from "../src/i18n-backup.ts";
 import { strings } from "../src/i18n.ts";
 import { foundIn, screenOf } from "../src/move-screen.ts";
@@ -82,6 +82,11 @@ describe("D1212 words", () => {
     const here = { at: "here", of: last.at, files: 14 } as const;
     expect(driveSaid(zh, false, "Google Drive", "Ada", { at: "up" })).toBe("已经传到 Google Drive 了。");
     expect(driveSaid(en, false, "Google Drive", "Ada", { at: "unseen" })).toBe("It's in the Google Drive folder on Ada. Whether it has gone up to Google Drive, I can't see from here, so I always keep an early one too.");
+    // Two lots of backups in one bucket: the older one is called by its folder, so nobody deletes the new ones with it.
+    const two = (id: string) => ({ ...bucket, at: `https://example.r2.cloudflarestorage.com/ducter-backup/ducter-backup-${id}` });
+    const pass = passSaid(zh, { at: "passphrase", place: two("new"), was: two("old"), fresh: true, passphrase: "x" } as never);
+    expect([pass.lead.includes("还是放在 ducter-backup 的「ducter-backup-old」"), pass.old![0]!.includes("ducter-backup 的「ducter-backup-old」")]).toEqual([true, true]);
+    expect(addressOf(two("new").at)).toBe("https://example.r2.cloudflarestorage.com");
     // What stays there while it doesn't go up; that a full drive needs room is said, not solved by deleting.
     expect(waitsSaid(zh, { at: "here", of: last.at, files: 12 }, false)).toEqual(["还剩 12 个文件没传上去", "新的传上去以前，旧的我都不清理，所以会越来越占地方。"]);
     expect(waitsSaid(en, { at: "here", of: last.at }, false)).toEqual(["The last one that went up stays there."]);

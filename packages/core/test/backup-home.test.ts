@@ -990,7 +990,7 @@ test("a new key at the same place, in a bucket; and one that is thought better o
     const its = [...b.all.keys()].find((k) => !k.startsWith(prefix(data)))!.split("/")[0]!;
     const other = `${its}/key-0123abcd-1-0123abcd-1.json`;
     b.all.set(other, b.all.get([...b.all.keys()].find((k) => k.startsWith(`${its}/key-`))!)!);
-    expect(await setUpBackup(data, pick, fast)).toEqual({ ok: true, place: r.place });
+    expect(await setUpBackup(data, pick, fast)).toEqual({ ok: true, place: { ...r.place, at: expect.stringContaining("/bk/ducter-backup-") } });
     expect([...b.all.keys()].filter((k) => k.startsWith(`${its}/`))).toEqual([`${its}/README.txt`, other]); // whose note that is, beside another's, nobody can tell
     b.all.delete(other), b.all.delete(`${its}/README.txt`);
     expect(folders()).toBe(1);

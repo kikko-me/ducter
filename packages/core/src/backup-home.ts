@@ -987,7 +987,14 @@ export async function spotsOf(dataDir: string, pick: PlacePick, o: EngineOpts): 
     const own = async (id: string, had?: Lock): Promise<Spot> => {
       return spot(PREFIX(id));
     };
-    return { place: m.place, spots: all.map(spot), own, key: m.key, at: () => m.place.at };
+    return {
+      place: m.place,
+      spots: all.map(spot),
+      own,
+      key: m.key,
+      // Our folder in it too: two lots of backups in one bucket are told apart by it, and somebody who deletes one deletes the right one.
+      at: (w) => ("bucket" in w ? `${m.place.at}/${w.bucket.bucket}/${w.bucket.prefix.replace(/\/$/, "")}` : m.place.at),
+    };
   }
   const { only } = m;
   // A folder that was named is the one that is meant.

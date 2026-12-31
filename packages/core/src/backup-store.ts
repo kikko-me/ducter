@@ -265,7 +265,7 @@ export function bucketAt(raw: { address: string; bucket: string; region?: string
   let host = url.host.toLowerCase();
   if (host.startsWith(`${bucket.toLowerCase()}.`)) host = host.slice(bucket.length + 1);
   const path = url.pathname.replace(/^\/+|\/+$/g, "");
-  if (path && path !== bucket) return undefined;
+  if (path && path !== bucket && !(path.startsWith(`${bucket}/`) && /^ducter-backup[^/]*$/.test(path.slice(bucket.length + 1)))) return undefined; // also as our own page shows it
   const region =
     (/\.r2\.cloudflarestorage\.com$/.test(host) ? "auto" : undefined) || // it has no other
     raw.region?.trim() ||
