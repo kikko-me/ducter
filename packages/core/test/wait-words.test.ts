@@ -71,7 +71,7 @@ test("words that don't fit are asked for again, and kept as none only after the 
   expect([calls, w.of("two")]).toEqual([5, { what: "" }]);
 });
 
-test("of several waits a task has, its newest is the one shown", () => {
-  const w = (reason: string, armedAt: string, more: object = {}) => ({ taskId: "a", state: "armed", kind: "check", check: { argv: ["x"] }, reason, armedAt, ...more }) as never;
-  expect(waitShown([w("old", "2026-12-01"), w("new", "2026-12-03"), w("mid", "2026-12-02"), w("over", "2026-12-04", { state: "fired" })], "a", () => false) as unknown as { reason: string }).toMatchObject({ reason: "new" });
+test("of several waits a task has, the first to come is the one shown, as on every screen (D1280)", () => {
+  const w = (reason: string, at: string, more: object = {}) => ({ waiterId: reason, taskId: "a", state: "armed", kind: "check", check: { argv: ["x"] }, reason, at, ...more }) as never;
+  expect(waitShown([w("late", "2026-12-03"), w("first", "2026-12-02"), w("over", "2026-12-01", { state: "fired" })], "a", () => false) as unknown as { reason: string }).toMatchObject({ reason: "first" });
 });

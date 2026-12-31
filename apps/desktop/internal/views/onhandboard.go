@@ -978,8 +978,8 @@ func (a *App) stripCell(c *ui.Context, i int, name string, n int) {
 	}
 }
 
-// waitNext is when a wait looks again, in words, with how far along the
-// interval it is (for the small ring); "" when it doesn't look on its own.
+// waitNext is when a wait comes, where a time is really known, with how far along to it (for the small ring);
+// else how long it has waited (D1280): a look Ducter will take is no promise.
 func (a *App) waitNext(w *protocol.Waiter) (string, float32) {
 	if w == nil {
 		return "", 0
@@ -987,27 +987,15 @@ func (a *App) waitNext(w *protocol.Waiter) (string, float32) {
 	if w.Limit != nil {
 		return a.limitNext(w)
 	}
-	if w.Check != nil || w.Event != nil {
-		next := store.ParseTime(w.NextLookAt)
-		if next.IsZero() || !next.After(a.Now()) {
-			return "", 0
-		}
-		last := store.ParseTime(firstNonEmpty(w.LastLookAt, w.ArmedAt))
-		f := float32(0)
-		if !last.IsZero() && next.After(last) {
-			f = float32(a.Now().Sub(last)) / float32(next.Sub(last))
-		}
-		return a.backSaid("onhand.wait.next", next), f
+	at := a.comesOf(w)
+	if !at.After(a.Now()) {
+		return a.waitedWords(w), 0
 	}
-	if at := store.ParseTime(w.At); !at.IsZero() && at.After(a.Now()) {
-		from := store.ParseTime(w.ArmedAt)
-		f := float32(0)
-		if !from.IsZero() && at.After(from) {
-			f = float32(a.Now().Sub(from)) / float32(at.Sub(from))
-		}
-		return a.backSaid("onhand.wait.at", at), f
+	f := float32(0)
+	if from := store.ParseTime(w.ArmedAt); !from.IsZero() && at.After(from) {
+		f = float32(a.Now().Sub(from)) / float32(at.Sub(from))
 	}
-	return "", 0
+	return a.backSaid("onhand.wait.at", at), f
 }
 
 // soon is a time of day, with its day only when it isn't today.

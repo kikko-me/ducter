@@ -130,6 +130,8 @@ export interface NextSteps {
   waitsElsewhere(taskId: string): boolean;
   /** D1260: it has a next step for that pull request that comes by itself: its own, just told to take it, or another's, whose coming Ducter watches for. */
   comes(taskId: string, pr: string): boolean;
+  /** D1280: the first step left, while its reading stands; the person's only once nothing but theirs is left. */
+  first(taskId: string): NextStep | undefined;
   stop(): void;
 }
 
@@ -724,6 +726,12 @@ export function createNextSteps(o: NextStepDeps): NextSteps {
       if (!l || l.key !== keyOf(taskId)) return false;
       const only = o.prs(taskId).length === 1;
       return settled(taskId, l.read).steps.some((s) => (s.pr ? s.pr.toLowerCase() === pr.toLowerCase() : only) && (s.who === "own" ? goingOn.get(taskId) === l.key : watched(taskId, { steps: [s] })));
+    },
+    first(taskId) {
+      const l = reads.get(taskId);
+      if (!l || l.key !== keyOf(taskId)) return undefined;
+      const { steps } = settled(taskId, l.read);
+      return steps[0]?.who === "person" && steps.some((s) => s.who !== "person") ? steps.find((s) => s.who !== "person") : steps[0];
     },
     stop() {
       stopped = true;

@@ -548,6 +548,8 @@ const zh: Record<string, string> = {
   // Work over time (D112-D115)
   "face.waiting": "%s 等结果",
   "wait.line": "等%s",
+  "wait.thing": "等%s",
+  "wait.named": "等%s",
   "wait.quote": "等 %s",
   "wait.browser": "%s 上的浏览器打不开，修好它就接着做。",
   "wait.native_missing": "Claude in Chrome 没连上，连上了它就接着做",
@@ -1891,6 +1893,8 @@ const en: Record<string, string> = {
   // Work over time (D112-D115)
   "face.waiting": "%s is waiting",
   "wait.line": "Waiting until %s",
+  "wait.thing": "Waiting for %s",
+  "wait.named": "Waiting: %s",
   "wait.quote": "Waiting for %s",
   "wait.browser": "The browser on %s can't start. This carries on by itself once it's mended.",
   "wait.native_missing": "Claude in Chrome isn't connected; it carries on once it is",

@@ -155,6 +155,9 @@ Opus's 15 were marked for a promise and are none: "Friday morning then. Which sa
 same on both, character for character: the window starts at the person's first message, so an offer made before it was only a line
 "not shown". One line now says it stands. After: en 5 of 5, zh 5 of 5 (main: en 2 of 5, zh 4 of 5).
 
+**A Slack thread about a pull request.** `wp-slack-thread-pr-zh` passed 7 of 10 on the branch and 6 of 10 on main (Haiku, two rounds of five
+a side): alike, so the run stopped there.
+
 
 
 ## The whole partner eval on the final commit

@@ -512,15 +512,15 @@ func (a *App) forecastBand(c *ui.Context, b store.Board) {
 	}
 	for _, task := range b.Lanes[store.LaneWaiting] {
 		if w := a.S.WaiterFor(task.ID); w != nil {
-			// D315: when it comes back is its next look, as its card and the
-			// head say, never the end of its watch.
-			if at := nextAt(w); at.After(a.Now()) {
+			// D315, D1280: a time only where one is known, as its card and the
+			// head say, never its next look or the end of its watch.
+			if at := a.comesOf(w); at.After(a.Now()) {
 				items = append(items, coming{a.when(at), a.nameWords(task)})
 			}
 		}
 	}
 	for _, w := range a.looseWaiters() {
-		if at := nextAt(w); at.After(a.Now()) {
+		if at := a.comesOf(w); at.After(a.Now()) {
 			items = append(items, coming{a.when(at), w.Reason})
 		}
 	}

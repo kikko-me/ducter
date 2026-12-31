@@ -675,7 +675,8 @@ for (const when of ["before the look", "while it looks"] as const)
     await s.partner.idle();
     expect(s.fr.opened).toEqual([]);
     expect(order.indexOf("word")).toBeGreaterThan(0);
-    expect(read).toContain('[note] Not begun, from before these words: task_open "登录超时"');
+    expect(read).toContain('[note] How it stood just before these words');
+    expect(read).toContain('task_open "登录超时" came back');
     if (refused) expect(refused).toMatchObject({ ok: false });
     // Never said for them that it hasn't begun, after they called it off.
     expect(s.fc.events.filter((e) => e.kind === "ai_msg" && (e.body as { text: string }).text.includes("还没开始"))).toEqual([]);
@@ -708,6 +709,11 @@ test("one offer left alone: the partner knows it stands, whatever the window hol
   expect(s.fr.sessions.at(-1)!.inputs.at(-1)).toContain('(one offer of yours still stands: "CamLi asked about large-file import".');
   s.fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", option: "hold", by: "user" } } as never);
   s.user("back now");
+  await s.partner.idle();
+  expect(s.fr.sessions.at(-1)!.inputs.at(-1)).not.toContain("still stands");
+  // One Ducter's own code put up is no offer of the partner's.
+  s.fc.core.log.append({ stream: "channel", origin: "system", kind: "decision", body: { decisionId: "d2", question: "Keep the nightly check?", goLabel: "Keep", defaultOption: "hold", reversible: true } } as never);
+  s.user("one more thing");
   await s.partner.idle();
   expect(s.fr.sessions.at(-1)!.inputs.at(-1)).not.toContain("still stands");
 });

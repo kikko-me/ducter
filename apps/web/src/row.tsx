@@ -127,7 +127,7 @@ export function RowBody({ s, task, rest, more }: { s: RowSays; task: Task; rest?
           <span class="t">{shortTitle(s.title)}</span>
           <RoleWord word={s.role} />
           {s.partner && <PartnerMark persona={s.partner} />}
-          {s.time && <span class={`tm${s.mark === "needs" ? " needs" : ""}`}>{s.time}</span>}
+          {s.time && <span class={`tm${s.mark === "needs" ? " needs" : s.long ? " long" : ""}`}>{s.time}</span>}
         </span>
         {(say || s.facts.length > 0 || more) && (
           <span class="tr-2">

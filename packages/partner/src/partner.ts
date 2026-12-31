@@ -129,7 +129,7 @@ import { createStatusGate, type StatusBlock, type StatusPass } from "./status-bl
 import { createSpine, type Spine } from "./spine/spine.ts";
 import { createToMem, type ToMem } from "./spine/to-mem.ts";
 import { earlierUserWords, fillTrimmed, YOUR_WORDS_CAP } from "./your-words.ts";
-import { condense, dueToCondense, holding, type HeldBlock } from "./held-words.ts";
+import { condense, CondenseError, dueToCondense, holding, type HeldBlock } from "./held-words.ts";
 import { CLIPPED_CHARS, cutLimit, learned, mayCut, ratioNow, shares, startRoom, turnEnded, type CutState } from "./start-size.ts";
 import { createKnown, KNOWN_WAIT_MS, renderKnown, type KnownItem } from "./known.ts";
 import { createHarnessWriter, type DigestWriter } from "./spine/writer.ts";
@@ -958,7 +958,7 @@ export function takeLaterMark(text: string): { text: string; later: boolean } {
 type Told = Pick<TurnState, "acked" | "spoke" | "openAcked" | "toldAt" | "wroteAt">;
 
 /** D1250: what a turn wrote that wasn't shown, and what the person had read by then. */
-interface Owes { text: string; replyTo?: number; saidLines?: Set<string>; again?: true; said?: true; /** D1266: the turn's separate things, which its text marks. */ matters?: Matter[]; /** D1266: those the person has nothing of, by letter. */ untold?: string[]; /** Calls that handed work over, came back and were never made again: nothing they were for has begun. */ undone?: Returned[]; /** This look may make calls: the turn was the person's own words with nothing from outside in it, and no guard had refused. */ calls?: true; /** What that turn opened: the same call made again in the look opens nothing twice. */ sigs?: Map<string, Promise<unknown>>; /** What it answered instead of telling. */ why?: string; /** They have written since, unread: it opens nothing, and what is left goes to the turn that reads them. */ newer?: true }
+interface Owes { text: string; replyTo?: number; saidLines?: Set<string>; again?: true; said?: true; /** D1266: the turn's separate things, which its text marks. */ matters?: Matter[]; /** D1266: those the person has nothing of, by letter. */ untold?: string[]; /** Calls that handed work over, came back and were never made again: nothing they were for has begun. */ undone?: Returned[]; /** This look may make calls: the turn was the person's own words with nothing from outside in it, and no guard had refused. */ calls?: true; /** What that turn opened: the same call made again in the look opens nothing twice. */ sigs?: Map<string, Promise<unknown>>; /** What it answered instead of telling. */ why?: string; }
 
 /** D1266: a hand-over of the partner's that came back; `maybe`: another call went through since, and which work that was isn't known. */
 interface Returned { tool: string; title: string; taskId?: string; ids: string[]; error: string; at: number; maybe?: true; /** Only the call was written wrong: made right, it may run. Any other refusal is a guard's answer, never tried again unseen. */ mend?: true }
@@ -1486,8 +1486,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   let heldFromLast: { text: string; replyTo?: number }[] = [];
   /** D1250: what the last home hadn't asked about yet, unseen: asked at the start. */
   let owedFromLast: Owes[] = [];
-  /** D1266: what an unseen look left alone because they had written again: with the turn that reads those words. */
-  let leftOver: Returned[] = [];
+  /** D1266: what a turn left when they had written again, in words: quoted once to the turn that reads those, which judges. */
+  let leftOver: string[] = [];
   let harnessCompacted = false; // the harness compacted the live session itself: re-cut at the next turn
 
   if (persist) {
@@ -1529,7 +1529,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   };
   const saveState = () => {
     if (!persist) return;
-    const owes = [...owedFromLast, ...(unsaid ? [unsaid] : []), ...(unclear ? [unclear] : []), ...clearing.values(), ...owing.values(), ...(leftOver.length ? [{ text: "", undone: leftOver }] : [])].filter((o) => !o.said).map(({ sigs: _, ...o }) => ({ ...o, saidLines: [...(o.saidLines ?? [])] }));
+    const owes = [...owedFromLast, ...(unsaid ? [unsaid] : []), ...(unclear ? [unclear] : []), ...clearing.values(), ...owing.values()].filter((o) => !o.said).map(({ sigs: _, ...o }) => ({ ...o, saidLines: [...(o.saidLines ?? [])] }));
     const late = [...new Set([...deferred, ...queue].map((e) => e.seq))].filter((n) => n > 0 && n <= (handledSeq ?? 0));
     try {
       // Whole or not at all: a kill in the middle of it, or a backup reading it, never meets half a file.
@@ -1688,11 +1688,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     openQuestions: (seq) => {
       const evs = core.log.read({ stream: "channel", kinds: ["decision", "decision_resolved"], beforeSeq: seq, limit: 500 });
       const over = new Set(evs.flatMap((e) => (e.kind === "decision_resolved" ? [(e.body as Bodies["decision_resolved"]).decisionId] : [])));
-      const by = new Map<string, { question: string; taskId?: string }>();
+      const by = new Map<string, { question: string; taskId?: string; yours?: true }>();
       for (const e of evs) {
         const b = e.body as Bodies["decision"];
         if (e.kind !== "decision" || over.has(b.decisionId) || (b.taskId && core.tasks.get(b.taskId)?.attention !== "needs_you")) continue;
-        by.set(b.decisionId, { question: b.question, ...(b.taskId ? { taskId: b.taskId } : {}) });
+        by.set(b.decisionId, { question: b.question, ...(b.taskId ? { taskId: b.taskId } : {}), ...(e.origin === "partner" ? { yours: true as const } : {}) });
       }
       return [...by.values()];
     },
@@ -2233,10 +2233,11 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const wholeTurn = (): TurnState | null => wholeOf(turn);
   const several = (t: TurnState | null): boolean => (wholeOf(t)?.matters?.length ?? 0) > 1;
   /** One thing of the turn in a few words, for the partner. */
-  const matterWords = (m: Matter): string => {
+  const matterWords = (m: Matter): string => theirWords(m, 80);
+  const theirWords = (m: Matter, max: number): string => {
     const words = m.events.map((e) => {
       const b = e.body as { taskId?: string; decisionId?: string; question?: string };
-      if (e.kind === "user_msg") return `their message "${clipLine(redactSecrets(wordsOfMessage(e.body as Bodies["user_msg"]).text || (e.body as Bodies["user_msg"]).text, []), 80)}"`;
+      if (e.kind === "user_msg") return `their message "${clipLine(redactSecrets(wordsOfMessage(e.body as Bodies["user_msg"]).text || (e.body as Bodies["user_msg"]).text, []), max)}"`;
       if (e.kind === "decision_resolved") return `their answer to "${clipLine(ctx.decision(b.decisionId ?? "")?.question ?? "", 60)}"`;
       if (e.kind === "web_look") return `what the look-up found on "${clipLine(b.question ?? "", 60)}"`;
       if (e.kind === "bridge_msg") return "a message from another agent";
@@ -2436,26 +2437,38 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     synthetic(owedWords(o), o.replyTo);
     owing.set(syntheticSeq, o);
   };
-  /** The person's own words no turn has read yet. */
-  const unreadOwn = () => queue.filter((e) => personSaidOf({ triggers: [e] }));
-  /** Left to the turn that reads their newer words: that one decides, and no look calls it unseen after. */
-  const leaveOver = (us: readonly Returned[]) => (leftOver = [...leftOver, ...us.map(({ mend: _, maybe: __, ...u }) => ({ ...u, ids: [], at: 0 }))]);
+  /** Words of theirs, whatever came with them (a link, words passed along). */
+  const isTheirWord = (e: LogEvent): boolean => {
+    if (e.kind !== "user_msg" || e.origin !== "user" || (e.stream !== "channel" && !e.stream.startsWith("channel:"))) return false;
+    const b = e.body as Bodies["user_msg"];
+    return !b.thread && !b.passed && !b.relayed && !b.app?.ask;
+  };
+  const unreadOwn = () => queue.filter(isTheirWord);
+  const leaveOver = (o: Pick<Owes, "matters" | "undone" | "untold" | "saidLines">) => {
+    const all = o.matters ?? [];
+    const theirs = (ids: readonly string[]) => ((ms) => (ms.length ? ms : all.filter((m) => m.theirs)))(all.filter((m) => ids.includes(m.id))).map((m) => theirWords(m, 300).replace(/^\w+: /, "")).join(" or ");
+    const read = clipLine([...(o.saidLines ?? [])].join(" / "), 400);
+    leftOver.push(
+      ...(o.undone ?? []).map((u) => `${u.tool} "${clipLine(u.title, 60)}" came back (${u.ids.length || all.length < 2 ? clipLine(u.error, 260) : "it didn't say which of their messages it was for"}), and nothing was opened or sent by it${all.length ? `; it was about ${theirs(u.ids)}` : ""}${read ? `; they had read from you: "${read}"` : ""}.`),
+      ...(o.untold ?? []).map((id) => `Nothing was done or said yet about ${theirs([id])}.`),
+    );
+  };
   /**
    * D1266: they wrote again before the look began ("don't change it yet"): it is given those words, opens nothing,
    * and what hadn't begun goes to the turn that reads them. False: nothing is left to look at.
    */
   const lookNow = (e: LogEvent, o: Owes): boolean => {
     const words = unreadOwn().map((x) => (x.body as Bodies["user_msg"]).text.trim()).filter(Boolean);
-    if (!words.length) return true;
-    if (o.undone?.length) leaveOver(o.undone);
+    if (!unreadOwn().length) return true;
+    leaveOver(o);
     delete o.undone;
+    delete o.untold;
     delete o.calls;
-    o.newer = true;
-    if (!o.text.trim() && !o.untold?.length) return owing.delete(e.seq), false;
+    if (!o.text.trim()) return owing.delete(e.seq), false;
     (e.body as { text: string }).text = `${owedWords(o)}\n\nThey have written since: "${clipLine(words.join(" / "), 600)}". You answer that in the next turn, not in this one; say nothing it has made wrong or needless.`;
     return true;
   };
-  const leftNote = (): string => `[note] Not begun, from before these words: ${leftOver.map((u) => `${u.tool} "${clipLine(u.title, 60)}" (it came back: ${clipLine(u.error, 260)})`).join("; ")}. Their words now decide it: if they still want it, make the call now, made right; if they don't, or say something else about it, go by that. If they have read that it is under way, it isn't.`;
+  const leftNote = (): string => `[note] How it stood just before these words, told you this once:\n${leftOver.map((x) => `- ${x}`).join("\n")}\nTheir words now come first, and you judge by them: what they still want done, do now, with the call made right; what they call off or put off, leave.`;
   const undoneWords = (o: Owes) => {
     const read = o.text.trim() ? "" : [...(o.saidLines ?? [])].join("\n").slice(0, 2000);
     const one = o.undone!.length === 1;
@@ -3575,6 +3588,17 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   }
   /** D1262: condenses what no longer fits, after the digests, a stretch at a time. A failure leaves the words exact and is tried again at the next poke. */
   let condensing: Promise<void> | undefined;
+  let stillWhole = { tries: 0, saidAt: -Infinity };
+  const wordsWhole = (err: unknown) => {
+    if (err instanceof CondenseError && !closed) {
+      stillWhole.tries++;
+      if (now() - stillWhole.saidAt >= 3_600_000) {
+        core.log.append({ stream: "looks", origin: "system", kind: "words_whole", body: { lines: err.lines, why: err.why, tries: stillWhole.tries } });
+        stillWhole = { tries: 0, saidAt: now() };
+      }
+    }
+    onError(err);
+  };
   const condenseWords = (ask: ((prompt: string) => Promise<string>) | undefined) =>
     (condensing ??= (async () => {
       if (!ask || yourWordsCap <= 0) return;
@@ -3591,7 +3615,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         saveState();
       }
     })()
-      .catch(onError)
+      .catch(wordsWhole)
       .finally(() => (condensing = undefined)));
 
   function buildInput(batch: LogEvent[], fresh: boolean, matters: readonly Matter[], note?: string): string {
@@ -4092,8 +4116,8 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     for (const e of userEvents) await core.takenBackSettled?.(e.seq).catch(() => {});
     const inLine = redo ? ((core as { taskGroups?: TaskGroupsPort }).taskGroups?.held?.(core.persona.id, [...redo.seqs]) ?? []) : [];
     const writing = now();
-    const notBegun = personSaidOf({ triggers: batch }) ? leftOver : [];
-    const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), notBegun.length ? leftNote() : undefined, waitingNote(behind)].filter(Boolean).join("\n"));
+    const quoted = batch.some(isTheirWord) && leftOver.length > 0;
+    const input = buildInput(batch, fresh, matters, [redo?.note, inLine.length ? `[note] That turn also put in line: ${inLine.map((h) => `${h.key} "${h.title}"`).join(", ")}. Don't open ${inLine.length > 1 ? "them" : "it"} again.` : undefined, dueNote(batch), quoted ? leftNote() : undefined, waitingNote(behind)].filter(Boolean).join("\n"));
     laps.push({ step: "the first message written", ms: now() - writing });
     contextTokens += estTokens(input);
     if (fresh) (startOurs = estimated = baseTokens() + estTokens(input)), (unsized = false), (startShrink = 1);
@@ -4158,7 +4182,6 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
     if (redo) turn.carried = redo;
     const asked = batch.map((e) => owing.get(e.seq)).find(Boolean);
     if (asked) (turn.owes = asked), (turn.saidLines = asked.saidLines), asked.sigs instanceof Map && (turn.openSigs = asked.sigs), asked.undone && ((turn.returned = asked.undone.map((u) => ({ ...u, at: 0 }))), (turn.matters = asked.matters));
-    if (notBegun.length) turn.returned = [...notBegun];
     if (!asked && asked0?.saidLines) turn.saidLines = asked0.saidLines;
     // D462: the correction after a line that promised work: that line is this turn's, still unsaid.
     const held = batch.map((e) => roundHolds.get(e.seq)).find((h) => h && !h.again);
@@ -4222,7 +4245,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         }
       } else if (!turn.failed) core.brainHold?.ok(ranOn);
       if (!turn.failed) for (const n of real) ranOnce.delete(n), toldWaiting.delete(n);
-      if (!turn.failed && notBegun.length) leftOver = [];
+      if (quoted) leftOver = []; // once, however this turn ends: it may have acted on it (one run again whole has returned above)
       // D462, D490: a line the partner marked [[later]] (it promised to come back: "我去查你家附近下周二
       // 上午可约的洗牙，查清楚告诉你") with nothing this turn that brings it back (no task, send, wait or
       // card): nothing started. The line, if still unsaid, waits for one correction round. The mark is
@@ -4264,7 +4287,13 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         if (untold.length || undone) unsaid = { text: "", ...(matters.length ? { matters: [...matters] } : {}), ...(turn.replyTo !== undefined && !several(turn) ? { replyTo: turn.replyTo } : {}), ...(turn.saidLines ? { saidLines: turn.saidLines } : {}), ...unsaid, ...(untold.length ? { untold } : {}), ...(undone ? { undone } : {}), ...(ownWordsOnly(turn) && (undone ?? []).every((u) => u.mend) ? { calls: true as const, ...(turn.openSigs ? { sigs: turn.openSigs } : {}) } : {}) };
       }
       // They wrote while it looked: what is still not begun is for the turn that reads them.
-      if (turn.owes?.undone && !turn.failed && !turn.missedSay) unreadOwn().length ? leaveOver(turn.returned ?? []) : endUndone(turn.owes, turn.returned ?? []);
+      if (turn.owes && !turn.failed && !turn.missedSay) {
+        const t = turn;
+        const o = t.owes!;
+        const heard = (id: string) => (several(t) ? ((v) => !!(v.spoke || v.acked || v.toldAt !== undefined))(faceOf(t, [id])) : !!o.said);
+        if (unreadOwn().length) leaveOver({ matters: o.matters, saidLines: t.saidLines, undone: (o.undone ? t.returned ?? [] : []).filter((u) => (u.ids.length ? !u.ids.some(heard) : !o.said)), untold: (o.untold ?? []).filter((id) => !t.called?.has(id) && !heard(id)) });
+        else if (o.undone) endUndone(o, t.returned ?? []);
+      }
       if ((turn.owes?.untold || turn.owes?.undone) && !turn.failed) logSession({ event: "untold", harness: ranOn, untold: { things: turn.owes.untold ?? [], ...(turn.owes.undone ? { undone: turn.owes.undone.map((u) => u.tool), ...(turn.returned?.length ? { left: turn.returned.length } : {}) } : {}), ...(turn.owes.said ? { said: true } : {}), ...(turn.owes.why ? { why: redactSecrets(turn.owes.why).slice(0, 600) } : {}) } });
       if (turn.owes && !end) turn.failed || turn.missedSay ? owedStill(batch) : batch.forEach((e) => owing.delete(e.seq));
       // D774 (#353): the writes done without asking this turn, and a go it stopped: one line, at its end.

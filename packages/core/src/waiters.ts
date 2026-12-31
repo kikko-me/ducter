@@ -26,6 +26,7 @@ import type { CheckResult } from "@ducter/protocol/src/checks-run.ts";
 import { realClock, type Clock } from "./clock.ts";
 import type { TriggerRead } from "./connections.ts";
 import { langOfText } from "./lang.ts";
+import { createWaitSince } from "./wait-since.ts";
 import { words } from "@ducter/protocol";
 
 /** D483: a task-less wait whose look can't be read ends unmet, said in the wait's language. */
@@ -185,9 +186,10 @@ interface Entry {
 export const wakesTask = (w: Pick<Bodies["waiter"], "taskId" | "wakes" | "routineId" | "check" | "event" | "watch" | "judge" | "kind">, taskId?: string): boolean =>
   !!w.taskId && (!taskId || w.taskId === taskId) && !w.routineId && (kindOf(w) !== "timer" || w.wakes === "task");
 
-/** What a task's card says it waits for: its own newest wait, or else a reminder about it, unless they left it stopped (nothing of its own comes then). An older one may stand from work that is behind it. */
-export const waitShown = <W extends Parameters<typeof wakesTask>[0] & { state: string; armedAt?: string }>(ws: readonly W[], taskId: string, left: () => boolean): W | undefined => {
-  const armed = ws.filter((w) => w.state === "armed" && w.taskId === taskId).sort((a, b) => (b.armedAt ?? "").localeCompare(a.armedAt ?? ""));
+/** What a task's card says it waits for: its own wait, or else a reminder about it, unless they left it stopped (nothing of its own comes then). */
+export const waitShown = <W extends Parameters<typeof wakesTask>[0] & { state: string; at?: string; waiterId?: string }>(ws: readonly W[], taskId: string, left: () => boolean): W | undefined => {
+  // The same order as every screen's (store.ts waiterFor): what is said of a wait is said of the one that is shown.
+  const armed = ws.filter((w) => w.state === "armed" && w.taskId === taskId).sort((a, b) => (a.at ?? "").localeCompare(b.at ?? "") || (a.waiterId ?? "").localeCompare(b.waiterId ?? ""));
   return armed.find((w) => wakesTask(w)) ?? (armed.length && !left() ? armed[0] : undefined);
 };
 
@@ -505,10 +507,12 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     return kindOf(w) === "change" ? { baseline: seen.checkpoint as WatchBaseline } : { checkpoint: seen.checkpoint };
   };
 
+  const since = createWaitSince();
   let stagger = 0; // what a start brings back looks one after the other
   const onEvent = (e: LogEvent) => {
     if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
+      if (wakesTask(w)) since.event(w, e.ts); // a reminder of theirs about it is not the task waiting
       if (w.state === "armed") {
         // Its first look is one period out: whoever armed it has just looked (wait_for's first
         // look, a routine's dry run or the run that just fired).
@@ -548,6 +552,7 @@ export function createWaiters(opts: WaiterDeps): Waiters {
     if (e.kind === "decision_resolved") answered.add((e.body as Bodies["decision_resolved"]).decisionId);
     else if (e.kind === "waiter") {
       const w = e.body as Bodies["waiter"];
+      if (wakesTask(w)) since.event(w, e.ts); // a reminder of theirs about it is not the task waiting
       if (w.taskId && wakesTask(w)) lastWait.set(w.taskId, { w, seq: e.seq }); // a reminder about it says nothing of its wait
       if (w.state === "armed") (w.taskId && FINISHED.includes(finished.get(w.taskId)!) ? late.add(w.waiterId) : late.delete(w.waiterId)), open.set(w.waiterId, w), armedTs.set(w.waiterId, e.ts), ended.delete(w.waiterId);
       else {
@@ -699,6 +704,8 @@ export function createWaiters(opts: WaiterDeps): Waiters {
       return [...armed.values()].map((a) => {
         const v: WaiterView = { ...a.w };
         if (a.armedAt) v.armedAt = a.armedAt;
+        const from = since.from(a.w);
+        if (from && a.armedAt && from < a.armedAt) v.waitedFrom = from;
         if (a.lastLookAt !== undefined) v.lastLookAt = new Date(a.lastLookAt).toISOString();
         if (a.lastOk !== undefined) v.lastOk = a.lastOk;
         if (a.lastSummary) v.lastSummary = a.lastSummary;

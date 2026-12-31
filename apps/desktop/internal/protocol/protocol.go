@@ -921,7 +921,9 @@ type Waiter struct {
 	// EndedAt is set on OnHand.Missed entries: when it ended.
 	EndedAt string `json:"endedAt,omitempty"`
 	// From the On hand snapshot (WaiterView).
-	ArmedAt     string `json:"armedAt,omitempty"`
+	ArmedAt string `json:"armedAt,omitempty"`
+	// WaitedFrom (D1280): when it began to wait for the same thing, when that was before this wait.
+	WaitedFrom  string `json:"waitedFrom,omitempty"`
 	LastLookAt  string `json:"lastLookAt,omitempty"`
 	LastSummary string `json:"lastSummary,omitempty"`
 	Looks       int    `json:"looks,omitempty"`
@@ -1710,6 +1712,27 @@ type TruthWait struct {
 	// how it stands, said as it is.
 	What  string `json:"what,omitempty"`
 	Whole bool   `json:"whole,omitempty"`
+	// Key (D1280) is the first thing it waits for, as two tasks can share it; Yours, with key "person", the step
+	// that is theirs.
+	Key   string `json:"key,omitempty"`
+	Yours string `json:"yours,omitempty"`
+	// Besides: its own wait is about something else than Key, and not only its own pull request.
+	Besides bool `json:"besides,omitempty"`
+}
+
+// WaitCause (D1280) is one thing three or more tasks wait for, from the home's records alone.
+type WaitCause struct {
+	Key   string   `json:"key"`
+	Kind  string   `json:"kind"` // pr | limit | device | check
+	What  string   `json:"what"`
+	Tasks []string `json:"tasks"`
+	Mend  string   `json:"mend,omitempty"` // on | checks | none
+}
+
+// TasksOpened (D1280) tells the home that Tasks was opened, and on which face: nothing else.
+type TasksOpened struct {
+	T    string `json:"t"`
+	Face string `json:"face"`
 }
 
 // TaskTruth is one task's derived state (D661).
@@ -1817,6 +1840,7 @@ type OnHandTruth struct {
 	Stopped  []TruthItem `json:"stopped"`
 	Done     []TruthItem `json:"done"`
 	Failed   []TruthItem `json:"failed"`
+	Causes   []WaitCause `json:"causes,omitempty"`
 	AsOf     int64       `json:"asOf"`
 	At       string      `json:"at"`
 }
