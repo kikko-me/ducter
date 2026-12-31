@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 )
@@ -18,6 +19,7 @@ import (
 func homeApp(t *testing.T, lang i18n.Lang, trouble bool) (*App, *ui.Tester) {
 	t.Helper()
 	app, _ := memApp(t, lang, "on")
+	app.Status = client.Connected
 	harn := []protocol.DeviceHarness{{Harness: "codex", Installed: true, LoggedIn: true, CanBePartner: true,
 		Mem: &protocol.MemPluginView{State: "installed", Version: "0.1.53"}}}
 	if trouble {

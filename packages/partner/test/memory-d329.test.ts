@@ -246,6 +246,26 @@ describe("the outbox", () => {
     none.stop();
   });
 
+  test("D1264: a server error keeps the save, whatever its page says; one Mem refuses is told at once, never queued in front of the rest", async () => {
+    const dir = tmp();
+    const s = stub(`cat >/dev/null; cat "${dir}/says" >&2; [ -s "${dir}/says" ] && exit 1; echo '{"id":"m1"}'`);
+    const say = (words: string) => writeFileSync(join(dir, "says"), words);
+    const box = withOutbox(createNmemClient({ bin: s.bin }), { file: join(dir, "outbox.json"), everyMs: 0 });
+    const m = (title: string): MemoryAdd => ({ title, content: title, provenance: { persona: "p" }, plain: true });
+    // An error page may hold any number or word: a 5xx is Mem away, never "not signed in".
+    say("error: /memories returned 500: Error proxying request (ref 401-403, api key pool)");
+    expect(await box.add(m("one"))).toMatchObject({ ok: true, waiting: expect.any(String) });
+    say("error: /memories returned 429: too many requests");
+    expect(await box.add(m("two"))).toMatchObject({ ok: true, waiting: expect.any(String) });
+    say("error: /memories returned 422: title too long");
+    expect(await box.add(m("three"))).toMatchObject({ ok: false, reason: "rejected" });
+    expect(box.waiting().size).toBe(2);
+    say("");
+    expect(await box.flush()).toBe(2);
+    expect(box.waiting().size).toBe(0);
+    box.stop();
+  });
+
   test("Mem refuses the key itself: once more without it", async () => {
     let up = false;
     const tries: (string | undefined)[] = [];

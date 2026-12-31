@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/wey-gu/ducter/apps/desktop/internal/client"
 	"github.com/wey-gu/ducter/apps/desktop/internal/i18n"
 	"github.com/wey-gu/ducter/apps/desktop/internal/protocol"
 	"github.com/wey-gu/ducter/apps/desktop/internal/store"
@@ -195,6 +196,74 @@ func TestMemOfferSettledCard(t *testing.T) {
 	}
 }
 
+// D1264: Mem in trouble itself is one quiet row on Memory, never a need; Overview's 记得 line says it
+// only once it lasts; well again, both are gone. An issue this app doesn't know reads as connected.
+func TestMemTroubleD1264(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.ZH, i18n.EN} {
+		app, _ := memHealthApp(t, lang, &protocol.MemHealth{Issue: "trouble", Finds: true}, nil)
+		app.S.Bridge.Where = "cloud"
+		app.S.Mem.Waiting = []int64{4}
+		app.Status = client.Connected
+		L := app.L
+		tt := ui.NewTesterWith(app.View, 1150, 2000, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		see := func() {
+			for i := 0; i < 4; i++ {
+				tt.Advance(150 * time.Millisecond)
+				tt.Frame()
+			}
+		}
+		see()
+		gap := " "
+		if lang == i18n.ZH {
+			gap = ""
+		}
+		for _, w := range []string{L.T("mem.health.trouble"), L.T("mem.health.trouble.line") + gap + L.T("mem.health.trouble.both")} {
+			if !hasText(tt, w) {
+				t.Errorf("%s: no %q", lang, w)
+			}
+		}
+		if hasText(tt, L.T("mem.health.again")) {
+			t.Errorf("%s: asks for a tap", lang)
+		}
+		if memTrouble(app.S.Mem, app.S.Bridge, nil) {
+			t.Errorf("%s: read as something to fix", lang)
+		}
+		for _, n := range app.setNeeds() {
+			if n.tab == TabMemory {
+				t.Errorf("%s: a need: %s", lang, n.text)
+			}
+		}
+		if got := app.homeMem(); got == L.T("home.mem.trouble") {
+			t.Errorf("%s: Overview says it before it lasts", lang)
+		}
+		app.S.Mem.Health.Lasting = true
+		if got := app.homeMem(); got != L.T("home.mem.trouble") {
+			t.Errorf("%s: Overview says %q", lang, got)
+		}
+		// Never "all's well" over that line.
+		app.openTab(TabHome)
+		see()
+		if hasText(tt, L.T("home.lead.ok")) || (len(app.setNeeds()) == 0 && !hasText(tt, L.T("home.lead.here"))) {
+			t.Errorf("%s: Overview's lead: %q", lang, tt.Texts())
+		}
+		app.Status = client.Disconnected
+		see()
+		if hasText(tt, L.T("home.lead.ok")) || hasText(tt, L.T("home.lead.here")) {
+			t.Errorf("%s: Overview is well, or here, with no way to the home", lang)
+		}
+		app.Status = client.Connected
+		app.openTab(TabMemory)
+		see()
+		for _, h := range []*protocol.MemHealth{{}, {Issue: "something newer"}} {
+			app.S.Mem.Health = h
+			see()
+			if hasText(tt, L.T("mem.health.trouble")) || memStateOf(app.S.Mem, app.S.Bridge, "hel", "") != nil {
+				t.Errorf("%s: %+v still in trouble", lang, h)
+			}
+		}
+	}
+}
+
 func TestMemRowHealthCard(t *testing.T) {
 	app, sent := iaApp(t, i18n.ZH)
 	app.Now = func() time.Time { return lendNow }
@@ -207,7 +276,7 @@ func TestMemRowHealthCard(t *testing.T) {
 		tt.Frame()
 	}
 	show(&protocol.DeviceMemView{State: "sign_in", Version: "0.10.120", Health: &protocol.MemHealth{Issue: "unreachable"}})
-	if _, ok := tt.Find("haswell 连不上它设好的 Nowledge Mem"); !ok {
+	if _, ok := tt.Find(app.L.T("wmem.health.unreachable", "haswell")); !ok {
 		t.Fatal("no unreachable line")
 	}
 	if _, ok := tt.Find(app.L.T("wmem.signin.ph")); ok {
@@ -218,6 +287,16 @@ func TestMemRowHealthCard(t *testing.T) {
 	}
 	if got := memSent(*sent); len(got) == 0 || got[len(got)-1].Action != "look" {
 		t.Fatalf("sent %+v", got)
+	}
+	// D1264: Mem in trouble itself: said as Mem's, with nothing to tap and no box.
+	show(&protocol.DeviceMemView{State: "sign_in", Version: "0.10.120", Health: &protocol.MemHealth{Issue: "unreachable", Mem: true}})
+	if _, ok := tt.Find(app.L.T("wmem.health.trouble", "haswell")); !ok {
+		t.Fatal("no trouble line")
+	}
+	for _, w := range []string{"再看一次", app.L.T("wmem.signin.ph")} {
+		if _, ok := tt.Find(w); ok {
+			t.Fatalf("Mem's own trouble shows %q", w)
+		}
 	}
 	show(&protocol.DeviceMemView{State: "sign_in", Version: "0.10.120", Health: &protocol.MemHealth{Issue: "signed_out"}})
 	if _, ok := tt.Find("haswell 上的登录失效了"); !ok {
@@ -266,6 +345,10 @@ func TestMemHealthShots(t *testing.T) {
 		{"pane-00-before", nil, nil, "on", nil},
 		{"pane-01-ok", &protocol.MemHealth{}, nil, "on", nil},
 		{"pane-02-unreachable", &protocol.MemHealth{Issue: "unreachable"}, nil, "on", nil},
+		{"pane-02b-trouble", &protocol.MemHealth{Issue: "trouble"}, nil, "on", func(app *App) { app.S.Bridge.Where = "cloud" }},
+		{"pane-02c-trouble-both", &protocol.MemHealth{Issue: "trouble", Finds: true}, nil, "on", func(app *App) { app.S.Bridge.Where = "cloud"; app.S.Mem.Waiting = []int64{4} }},
+		{"pane-02d-trouble-own", &protocol.MemHealth{Issue: "trouble"}, nil, "on", func(app *App) { app.S.Bridge.Where = "server" }},
+		{"home-02e-trouble-lasting", &protocol.MemHealth{Issue: "trouble", Lasting: true}, nil, "on", func(app *App) { app.S.Bridge.Where = "cloud"; app.Status = client.Connected }},
 		{"pane-03-signed-out", &protocol.MemHealth{Issue: "signed_out"}, nil, "on", nil},
 		{"pane-04-signed-out-open", &protocol.MemHealth{Issue: "signed_out"}, nil, "on", func(app *App) { app.memReSign = true }},
 		{"pane-05-plugin", &protocol.MemHealth{Issue: "plugin", Agents: []string{"claude-code"}}, absent, "on", nil},
@@ -278,6 +361,7 @@ func TestMemHealthShots(t *testing.T) {
 	}
 	rows := []row{
 		{"card-08-unreachable", &protocol.DeviceMemView{State: "sign_in", Version: "0.10.120", Health: &protocol.MemHealth{Issue: "unreachable"}}},
+		{"card-08b-trouble", &protocol.DeviceMemView{State: "sign_in", Version: "0.10.120", Health: &protocol.MemHealth{Issue: "unreachable", Mem: true}}},
 		{"card-09-signed-out", &protocol.DeviceMemView{State: "sign_in", Version: "0.10.120", Health: &protocol.MemHealth{Issue: "signed_out"}}},
 		{"card-10-old", &protocol.DeviceMemView{State: "sign_in", Version: "0.10.116", Health: &protocol.MemHealth{Issue: "old"}, Ours: true}},
 	}
@@ -306,6 +390,9 @@ func TestMemHealthShots(t *testing.T) {
 						p.set(app)
 					}
 					app.openTab(TabMemory)
+					if strings.HasPrefix(p.name, "home-") {
+						app.openTab(TabHome)
+					}
 					tt := ui.NewTesterWith(app.View, w, 2000, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 					tt.SetDark(dark)
 					for i := 0; i < 12; i++ {

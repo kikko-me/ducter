@@ -23,6 +23,10 @@ type MemFileTrouble struct {
 	Why     string `json:"why"`
 	Message string `json:"message,omitempty"`
 	At      string `json:"at"`
+	// State (D1264) is "waits" (kept here, goes when Mem answers) or "ended"
+	// (waited 30 days and never went); Names is every such file.
+	State string   `json:"state,omitempty"`
+	Names []string `json:"names,omitempty"`
 }
 
 // MemFileSaveReq is 存到 Nowledge Mem / Save to Nowledge Mem on a file

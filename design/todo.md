@@ -9,6 +9,11 @@ line `ducter check report` prints for it, naming the result file: "Seen live:
 computer that ran them (`~/.ducter/checks/`), never in git (D75); a passed item is ticked with its
 line.
 
+## While Nowledge Mem is in trouble, after D1264
+
+- [ ] **Mail to other agents isn't kept and sent later.** Mem busy (429, 503): marked not sent, the person asks again; a plain 500: looked up three times in about twelve minutes, then "couldn't confirm". A task's outcome owed to another agent is lost the same way. It needs Mem's own request key, so a second try can't arrive twice. Trigger: next; it happened in a real outage of most of a day.
+- [ ] **The first try of a fact carries no id of its own,** so one Mem took while answering 500 could be saved twice. Trigger: the first double seen.
+
 ## Background jobs that show life, after D1253
 
 - [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.

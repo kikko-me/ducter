@@ -11,6 +11,8 @@
 // D466: DEMO_HEALTH=update: Claude Code's Mem plugin 0.7.34 with 0.7.37 out, Codex's in twice (0.1.10, 0.1.53)
 // D552: DEMO_HEALTH=update552: Claude Code's 0.7.34 with 0.7.38 out; 更新 opens its task after 1.5 s (the
 //   button reads 更新中… from the tap), and the task ends DEMO_DONE_MS later (default 8 s) with 0.7.38 there.
+// D1264: DEMO_HEALTH=trouble (Mem answers with a server error, for six minutes) · trouble_lasting (forty minutes,
+//   a search still answers and one save waits).
 // D691: DEMO_MEM=remote (a self-hosted remote Mem whose Bridge endpoints answer 403).
 // D646: DEMO_MEM=no_space | local_mem | refused (Brief B): Mem signed in with no place to
 // connect in, Mem keeping its own memory, and a refusal from Mem (research/243).
@@ -105,6 +107,7 @@ const doctorOut = () => {
   const key = chk("api key", "pass", "authenticated probe ok");
   const tools = [chk("Claude Code", health === "plugin" && !ccIn ? "warn" : "pass", "registered", "claude-code"), chk("Codex", "pass", "registered", "codex-cli")];
   if (health === "unreachable") return { code: 1, out: JSON.stringify({ checks: [cred, chk("server reachable", "fail", "error sending request"), chk("api key", "warn", "skipped (server unreachable)")], failed: true }), err: "" };
+  if (health?.startsWith("trouble")) return { code: 1, out: JSON.stringify({ checks: [cred, chk("server reachable", "fail", "https://mem.example.invalid: /health returned 500: Error proxying request to container"), chk("api key", "warn", "skipped (server unreachable)")], failed: true }), err: "" };
   if (health === "signed_out") return { code: 1, out: JSON.stringify({ checks: [cred, up, chk("api key", "fail", "key invalid or rotated")], failed: true }), err: "" };
   if (health === "old") return { code: 2, out: "", err: "error: unrecognized subcommand 'doctor'" };
   return { code: 0, out: JSON.stringify({ checks: [cred, up, key, ...tools], failed: false }), err: "" };
@@ -188,13 +191,19 @@ const sys = {
 const exec = async () => new Promise<never>(() => {}); // a tap stays "updating…"
 
 let shift = 0;
+// D1264: the trouble cases pass their minutes at once; in place before the core keeps a hold of Date.now.
+let ahead = 0;
+const realNow = Date.now;
+if (health?.startsWith("trouble")) Date.now = () => realNow() + ahead;
 const clock = { now: () => Date.now() - shift, setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms), clearTimeout: (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const healthOpts = health
   ? {
       deviceProbes: { cua: async () => ({ missing: "no" }), native: async () => undefined, kind: async () => "server", harnesses: async () => [{ harness: "claude-code", installed: true, loggedIn: true, version: "2.1.322", how: "installer" }, { harness: "codex", installed: true, loggedIn: true, version: "0.169.1", how: "npm" }] },
       memPlugins: {
         inspectLocal: async () =>
-          health === "update552" || health === "update597"
+          health?.startsWith("trouble")
+            ? { "claude-code": { state: "installed", version: "0.7.67" }, codex: { state: "installed", version: "0.1.79" } }
+            : health === "update552" || health === "update597"
             ? { "claude-code": { state: "installed", version: ccVersion }, codex: { state: "installed", version: "0.1.53" } }
             : health === "update"
             ? { "claude-code": { state: "installed", version: "0.7.34" }, codex: { state: "review", why: "multiple", versions: ["0.1.10", "0.1.53"] } }
@@ -286,6 +295,20 @@ if (want === "newer" || want === "on" || want === "empty" || want === "refused" 
 if (localOn) void core.bridgeLink.connect();
 if (want === "local_old" || want === "local_unsupported" || want === "remote") void core.bridgeLink.view();
 if (want === "stuck") core.settings.setBridgeTrouble({ code: "cloud_mailbox_own_source_unreconciled" });
+if (health?.startsWith("trouble")) {
+  // Someone who has used it: not the arrival page (D1211).
+  core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: zh ? "周报每周五下午发" : "The weekly report goes out Friday afternoon", clientId: "demo-1" } as never });
+  // Two looks, with the time between them passed at once.
+  await core.settings.view();
+  await Bun.sleep(4000);
+  ahead = (health === "trouble" ? 6 : 40) * 60_000;
+  if (health === "trouble_lasting") {
+    core.log.append({ stream: "channel", origin: "partner", kind: "memory_noted", body: { title: zh ? "发布会改到周四上午" : "The launch moves to Thursday morning", waiting: "demo-waits" } });
+    core.settings.setMemHooks({ undo: async () => true, waiting: () => new Set(["demo-waits"]) });
+    core.settings.memSearched?.(true);
+  }
+  await core.settings.view();
+}
 console.log(`[demo] up at http://127.0.0.1:${core.port}/app#settings=memory (data: ${core.dataDir})`);
 // D597: DEMO_TAP=1: 更新 tapped as it starts (after the first check), so the page opens in that state.
 if (health === "update597" && process.env.DEMO_TAP === "1") setTimeout(() => void core.memPlugins.check().then(() => core.memPlugins.install("local", "claude-code")), 500);

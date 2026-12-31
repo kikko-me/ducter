@@ -44,7 +44,7 @@ test("before the first answer: the same question as under a file, open", () => {
 test("the real state when the place isn't known, with a live retry, never a dead control", () => {
   expect(plain(filesPlaceLook(zh, { state: "reading" }))).toEqual({ line: "正在看 Nowledge Mem 的空间…" });
   expect(plain(filesPlaceLook(zh, { state: "unread", why: "signed_out" }))).toEqual({ line: "这会儿看不到：Nowledge Mem 要重新登录", act: "retry" });
-  expect(plain(filesPlaceLook(en, { state: "unread", why: "unreachable" }))).toEqual({ line: "Can't tell right now: can't reach Nowledge Mem", act: "retry" });
+  expect(plain(filesPlaceLook(en, { state: "unread", why: "unreachable" }))).toEqual({ line: "Can't tell right now: can't use Nowledge Mem", act: "retry" });
   expect(plain(filesPlaceLook(zh, { state: "none" }))).toEqual({ line: "Nowledge Mem 还没指定放哪个空间。", act: "retry" });
   expect(plain(filesPlaceLook(en, { state: "default" }))).toEqual({ line: "Nowledge Mem's own default place." });
 });
