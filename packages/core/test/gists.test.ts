@@ -118,6 +118,22 @@ describe("D661: a task's own words, one line per report", () => {
     expect(prompts.at(-1)).not.toContain('"asks"');
   });
 
+  test("D1259: what they can do comes only with a wait on them, what is being done only from a progress report; neither with a number", async () => {
+    const l = boot();
+    const file = async (state: "blocked" | "progress", j: object) => {
+      const g = createGists({ log: l, ask: taskGistAsk(async () => ({ text: JSON.stringify({ line: "Looked.", ...j }) })) });
+      g.onEvent(l.append({ stream: "task:t1", origin: "task", kind: "report", body: { taskId: "t1", state, summary: "s", questions: [], evidence: [] } }));
+      await g.whenIdle();
+      g.stop();
+      return l.read({ stream: "task:t1", kinds: ["task_gist"], limit: 1 })[0]!.body as Bodies["task_gist"];
+    };
+    expect(await file("blocked", { waits: "access", person: true, act: "Give the disk read access.", doing: "sorting" })).toMatchObject({ person: true, act: "Give the disk read access" });
+    expect((await file("blocked", { waits: "access", person: true, doing: "sorting" })).doing).toBeUndefined();
+    expect((await file("blocked", { waits: "Lin's answer", person: false, act: "Ask Lin" })).act).toBeUndefined();
+    expect((await file("progress", { waits: "", doing: "sorting the photos" })).doing).toBe("sorting the photos");
+    expect((await file("progress", { waits: "", doing: "mending lin/shop#12" })).doing).toBeUndefined();
+  });
+
   test("D1259: a report read before waits were asked is read once more, one read since never", async () => {
     const l = boot();
     let calls = 0;

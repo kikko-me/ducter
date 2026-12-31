@@ -452,6 +452,33 @@ describe("D1259: how a thing stands", () => {
     expect(only(stand([{ taskId: "site", ...WAITS }], {}, { theirs: ["site"], left: ["site"] }))).toMatchObject({ state: "waiting", wait: { aside: true } });
   });
 
+  test("what waits for them says what they can do; a rewrite never stands with a decision", () => {
+    const act = "Give the album access to the disk";
+    const long = "read access to the disk";
+    const ask = (c: object, o: object = {}, w: object = {}) => only(stand([{ taskId: "site", ...WAITS, ...c }], {}, { theirs: ["site"], ...o }, w)).asks;
+    expect(ask({ gist: { text: "", act } })).toEqual([{ taskId: "site", act }]);
+    expect(ask({ rounds: undefined }, { said: { [long]: { what: "", person: true, act } } }, { site: { reason: long } })).toEqual([{ taskId: "site", act }]);
+    expect(only(stand([{ taskId: "site", ...ASKS, pendingDecisionId: "d1", gist: { text: "", act } as never }])).asks).toEqual([{ taskId: "site", decisionId: "d1" }]);
+  });
+
+  test("a time to go on has its reason beside it: the wait's words, the report's, or its checks still running", () => {
+    const next = new Date(NOW + 3_600_000).toISOString();
+    const wait = (c: object, w: object = {}) => only(stand([{ taskId: "site", ...WAITS, ...c }], {}, {}, w)).wait;
+    expect(wait({}, { site: { reason: "Lin's answer" } })).toEqual({ what: "Lin's answer", at: next });
+    expect(wait({ gist: { text: "", waits: "Lin's answer" } }, { site: { reason: "look at the page again" } })?.what).toBe("Lin's answer");
+    const prs = [{ pr: "lin/shop#12", url: "", state: "open", at: "", standing: { at: "", checks: { total: 3, passed: 1, failed: [], pending: ["e2e", "lint"] } } }];
+    expect(wait({ prs })).toEqual({ what: "the checks to finish", pr: "lin/shop#12", at: next });
+    expect(wait({ prs, gist: { text: "", waits: "Lin's answer" } })?.what).toBe("Lin's answer");
+    expect(wait({})).toEqual({ at: next });
+  });
+
+  test("a thing at work says what it does now, its own task's words first; one that isn't says none", () => {
+    const says = (doing: string, at: string) => ({ gist: { text: "", at, doing } as never });
+    expect(only(stand([{ taskId: "site", ...says("drawing the header", "1") }, { taskId: "t", ...says("trying it on a phone", "2") }], UNDER)).doing).toBe("drawing the header");
+    expect(only(stand([{ taskId: "site" }, { taskId: "t", ...says("trying it on a phone", "2") }], UNDER)).doing).toBe("trying it on a phone");
+    expect(only(stand([{ taskId: "site", ...WAITS, ...says("drawing the header", "1") }])).doing).toBeUndefined();
+  });
+
   test("a long question stands in its own sentences, with what a yes is called", () => {
     const question = "I built the page, tested it on two phones and wrote the notes for it with great care. Publish it to the shop's visitors now? It can't be undone. The notes are in the task.";
     const ask = (o: object, d: object = {}) => only(stand([{ taskId: "site", ...ASKS, pendingDecisionId: "d1", pendingDecision: { question, goLabel: "Publish", ...d } as never }], {}, o)).asks![0]!;

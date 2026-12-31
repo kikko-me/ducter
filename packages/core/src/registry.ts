@@ -510,7 +510,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         delete c.acting;
         delete c.reportAnswered;
         c.updatedAt = e.ts;
-        if (c.gist?.waits) (({ waits: _, ...rest }) => (c.gist = rest))(c.gist); // D1259: what the last one waited for is over, or said anew
+        if (c.gist) (({ waits: _w, act: _a, doing: _d, ...rest }) => (c.gist = rest))(c.gist); // D1259: what the last one waited for is over, or said anew
         reportSeqOf.set(b.taskId, e.seq);
         break;
       }
@@ -522,7 +522,7 @@ export function createRegistry(log: LogStore, clock: Clock = realClock, zone: ()
         if (!c || b.reportSeq < (reportSeqOf.get(b.taskId) ?? 0)) break;
         if (c.reportAnswered && c.lastReport?.state === "needs_input" && b.reportSeq === reportSeqOf.get(b.taskId)) break;
         b.asks ? askWords.set(b.taskId, b.asks) : askWords.delete(b.taskId);
-        c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq, ...(b.waits && !b.person ? { waits: b.waits } : {}) };
+        c.gist = { text: b.text, at: e.ts, reportSeq: b.reportSeq, ...(b.waits && !b.person ? { waits: b.waits } : {}), ...(b.person && b.act ? { act: b.act } : {}), ...(b.doing ? { doing: b.doing } : {}) };
         break;
       }
       case "decision": {

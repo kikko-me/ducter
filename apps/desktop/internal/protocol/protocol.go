@@ -1766,6 +1766,10 @@ type TaskGist struct {
 	ReportSeq int64  `json:"reportSeq"`
 	// Waits (D1259) is what the report says the work now waits for.
 	Waits string `json:"waits,omitempty"`
+	// Act is what the person can do, when it waits for them; Doing is what a
+	// progress report says is being done now (D1259).
+	Act   string `json:"act,omitempty"`
+	Doing string `json:"doing,omitempty"`
 }
 
 // HeldUnder says which row shows a task's outside thing (D661 §3.3 rule 5).

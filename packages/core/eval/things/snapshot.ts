@@ -65,7 +65,7 @@ export async function wordsFor(onHand: OnHand, ask: (prompt: string) => Promise<
       via: (id) => old.list.find((t) => t.main === id)?.via?.auto,
     },
     aside: (id) => !!old.list.find((t) => t.tasks.includes(id))?.wait?.aside,
-    theirs: (id) => ((c) => !!c?.gist?.person || !!said.get(c?.truth?.wait?.says ?? "")?.person)(card(id)),
+    theirs: (id) => ((c) => !!c?.gist?.act || c?.truth?.state === "needs_you" || !!said.get(c?.truth?.wait?.says ?? "")?.person)(card(id)),
     say: (w) => said.get(w),
     asks: (id) => sentences.get(id),
     given: (id) => names.get(id),

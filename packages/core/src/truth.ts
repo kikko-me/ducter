@@ -154,6 +154,9 @@ function prLine(said: PrSaid, ref: string, lang: LangTag): string {
   }
 }
 
+/** D1259: checks still running, as a thing to wait for, in the task's own language. */
+export const checksEnd = (card: Pick<TaskCard, "title" | "lastReport">): string => words(W, langOf(card)).what.checks;
+
 /** D1259: a pull request's phase as a thing to wait for, or as it stands. */
 function prWait(said: PrSaid, ref: string, lang: LangTag): Pick<TruthWait, "what" | "whole" | "pr"> {
   const w = words(W, lang).what;
@@ -305,7 +308,7 @@ export function truthOf(i: TruthInput): TaskTruth {
 
   // 5b. A task in rounds between rounds: the next round is the named thing that comes back.
   if (i.keepItem?.at === "rest" || card.rounds?.nextAt) {
-    return { state: "waiting", wait: { name: w.nextRound, ...(card.rounds?.nextAt ? { back: card.rounds.nextAt } : {}) }, since };
+    return { state: "waiting", wait: { name: w.nextRound, ...(i.waiter?.reason && !i.waiter.limit ? { says: String(i.waiter.reason) } : {}), ...(card.rounds?.nextAt ? { back: card.rounds.nextAt } : {}) }, since };
   }
 
   // 6. A named wait that comes back by itself.

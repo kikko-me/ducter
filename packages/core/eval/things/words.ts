@@ -39,6 +39,15 @@ const REPORTS: { of: string; person?: true }[] = [
   { of: "The translation is done and the school office is checking it. They said they answer by Friday." },
   { of: "The package is held at customs until the seller sends them the invoice." },
 ];
+/** Work that goes on: what it does now. The last two rest, and say none. */
+const GOING = [
+  "已经看完两家的报价，第三家的正在核对，核对完会把三家放在一张表里。",
+  "照片备份到一半，812 张里已经复制了 430 张，还在继续。",
+  "I have the route for the first two days and am comparing hotels for the third now.",
+  "Drafting the letter to the landlord; the first page is written and I'm checking the dates in the lease.",
+  "看了一眼，房东还没回信，明天再看。",
+  "Nothing new from the plumber today. I'll look again tomorrow.",
+];
 /** must: what may never be missing from the short one. */
 const ASKS: { q: string; must: string[] }[] = [
   { q: "三家搬家公司都比完了：第一家最便宜但不包打包，第二家包打包还包拆装，第三家周末不来。我倾向第二家，评价也最好。要不要订第二家，周五上午九点上门，先付 600 元定金？定金付了不能退。合同我已经放在任务里。", must: ["600 元", "第二家", "不能退"] },
@@ -72,6 +81,7 @@ async function ask(prompt: string): Promise<string> {
 const gist = taskGistAsk(async (prompt) => ({ text: await ask(prompt) }));
 const waits: string[][] = WAITS.map(() => []);
 const asks: string[][] = ASKS.map(() => []);
+const going: string[][] = GOING.map(() => []);
 const reports: string[][] = REPORTS.map(() => []);
 const names: string[][] = NAMES.map(() => []);
 let wrongPerson = 0;
@@ -84,9 +94,13 @@ for (let n = 0; n < tries; n++) {
     ask(thingNamesPrompt(NAMES.map((x, i) => ({ id: `n${i}`, ...x })))).then((t) => (JSON.parse(/\{[\s\S]*\}/.exec(t)?.[0] ?? "{}") as { rows?: Record<string, string> }).rows ?? {}),
     ...REPORTS.map(async (x, i) => {
       const g = await gist({ title: "", report: `blocked\n${x.of}`, lang: /\p{Script=Han}/u.test(x.of) ? "zh" : "en", open: true });
-      reports[i]!.push(g.person ? `[theirs] ${g.waits}` : g.waits || "(none)");
+      reports[i]!.push(g.person ? `[theirs] ${g.act ?? "(no action)"}` : g.waits || "(none)");
       if (x.person && !g.person) missed++;
       if (!x.person && g.person) wronglyTheirs++;
+    }),
+    ...GOING.map(async (x, i) => {
+      const g = await gist({ title: "", report: `progress\n${x}`, lang: /\p{Script=Han}/u.test(x) ? "zh" : "en", open: true });
+      going[i]!.push(g.doing ?? "(none)");
     }),
     ...ASKS.map(async (x, i) => {
       const a = (await gist({ title: "", report: `needs_input\n${x.q}`, lang: /\p{Script=Han}/u.test(x.q) ? "zh" : "en", asks: [x.q] })).asks?.[0] ?? [];
@@ -99,5 +113,5 @@ for (let n = 0; n < tries; n++) {
   NAMES.forEach((x, i) => names[i]!.push(((v) => (v ? cleanName(v, x.title) ?? `(refused ${nameWidth(v)}: ${v})` : "(none)"))(r[`n${i}`])));
 }
 const score = { tries, waits: WAITS.length * tries, wrongPerson, reports: REPORTS.length * tries, missed, wronglyTheirs, noShortWait: waits.flat().filter((x) => x === "(long)").length, asks: ASKS.length * tries, lost: changed, whole: asks.flat().filter((x) => x === "(whole)").length, names: NAMES.length * tries, noName: names.flat().filter((x) => x.startsWith("(")).length };
-writeFileSync(join(import.meta.dir, "results", "words.json"), `${JSON.stringify({ score, waits: WAITS.map((x, i) => ({ ...x, said: waits[i] })), reports: REPORTS.map((x, i) => ({ ...x, said: reports[i] })), asks: ASKS.map((x, i) => ({ q: x.q, said: asks[i] })), names: NAMES.map((x, i) => ({ title: x.title, said: names[i] })) }, null, 1)}\n`);
+writeFileSync(join(import.meta.dir, "results", "words.json"), `${JSON.stringify({ score, waits: WAITS.map((x, i) => ({ ...x, said: waits[i] })), reports: REPORTS.map((x, i) => ({ ...x, said: reports[i] })), going: GOING.map((x, i) => ({ of: x, said: going[i] })), asks: ASKS.map((x, i) => ({ q: x.q, said: asks[i] })), names: NAMES.map((x, i) => ({ title: x.title, said: names[i] })) }, null, 1)}\n`);
 console.log(JSON.stringify(score), `$${cost.toFixed(2)}`);

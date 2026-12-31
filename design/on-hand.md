@@ -1032,6 +1032,8 @@ Missing means an older home, never "nothing on hand". Nothing is drawn by it yet
   ask (`next-step.ts`), or, when they said to leave it, 你说过先放着.
 - **A long question** (`asks[].short`): its own whole sentences, word for word (`short.ts` guards them), only for
   reading; a yes that goes out, pays or can't be undone opens the whole.
+- **What it needs of them** (`asks[].act`, no decision yet): a bare action after 要你 / Needs you to. A rewrite, so it only
+  opens the task. **What it does now** (`doing`): from a progress report, or not said at all.
 - **What they gave an Auto** is a card of its own with `via`: 交给了 {Auto} / Given to {Auto}.
 - **Since they last looked** (`back`, `things-back.ts`): one time per person, across devices. A client says
   `things_look` when the page comes in front of them and when it leaves.

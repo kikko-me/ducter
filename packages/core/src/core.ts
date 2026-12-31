@@ -6224,7 +6224,7 @@ export function startCore(opts: CoreOptions = {}): Core {
         thingReader.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
         waitWords.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
         thingNames.setAsk(async (prompt, id) => wholeAnswer(await askOf(id)(prompt)));
-        gists.again(openNow().filter((id) => ["blocked", "needs_you"].includes(tasks.get(id)?.attention ?? ""))); // one-time, for what was read before D1259
+        gists.again(openNow().filter((id) => ["blocked", "needs_you", "working"].includes(tasks.get(id)?.attention ?? ""))); // one-time, for what was read before D1259
       }
       // D661 (private research, 2026-11-27 §3.3 rule 4): each report in one line to the person, on the same
       // cheap model as a Keep's round. Not in tests (a fake agent would take it for a task's session).

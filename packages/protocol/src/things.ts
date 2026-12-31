@@ -25,6 +25,11 @@ export interface ThingAsk {
   short?: string;
   /** What a yes is called, when that is short. */
   yes?: string;
+  /**
+   * With a taskId and no decisionId: what they can do, a bare action ("Give w access to the disk"), said after 要你 / Needs you to.
+   * A rewrite, not a quote: it only opens the task, never stands on a yes.
+   */
+  act?: string;
 }
 
 /** A pull request of the thing with failed checks. on: a task at work on it; next: what is set to go on with it (TaskPR.next); neither: nobody is on it yet. */
@@ -83,6 +88,8 @@ export interface ThingView {
   asks?: ThingAsk[];
   /** The tasks at work on it now. */
   now?: string[];
+  /** Working: what it does now, one short phrase; absent: nothing says it, draw the state alone. */
+  doing?: string;
   /** state waiting: always there, empty when nothing is known. state stopped: only when something is. */
   wait?: ThingWait;
   /** The person asked for it and this Auto took it: 交给了 {name} / Given to {name}. */

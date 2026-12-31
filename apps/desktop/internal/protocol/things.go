@@ -7,12 +7,14 @@ package protocol
 // ThingAsk is an open question of a thing: a part's, or one of no task. With
 // a task and no decision it stands on the person and nothing has put it to
 // them yet: open the task. Short is the question itself in its own sentences,
-// for a card; Yes is what a yes is called, when that is short.
+// for a card; Yes is what a yes is called, when that is short. Act, with no
+// decision, is what they can do: a rewrite, so it only opens the task.
 type ThingAsk struct {
 	TaskID     string `json:"taskId,omitempty"`
 	DecisionID string `json:"decisionId,omitempty"`
 	Short      string `json:"short,omitempty"`
 	Yes        string `json:"yes,omitempty"`
+	Act        string `json:"act,omitempty"`
 }
 
 // ThingFailing is a pull request of the thing with failed checks. On is a
@@ -67,6 +69,8 @@ type ThingView struct {
 	Left     bool       `json:"left,omitempty"`
 	Asks     []ThingAsk `json:"asks,omitempty"`
 	Now      []string   `json:"now,omitempty"`
+	// Doing is what it does now, a short phrase; empty: draw the state alone.
+	Doing string `json:"doing,omitempty"`
 	// Wait is there whenever State is waiting, and for stopped when something is known.
 	Wait *ThingWait `json:"wait,omitempty"`
 	// Apart: the person put it on its own.

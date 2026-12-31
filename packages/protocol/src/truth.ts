@@ -169,6 +169,10 @@ export interface TaskGist {
   reportSeq: number;
   /** D1259: what the report says the work now waits for, a few words; absent: nothing, or the person (that is asked, never shown). */
   waits?: string;
+  /** D1259: it waits for the person: what they can do, as a bare action. */
+  act?: string;
+  /** D1259, of a progress report: what is being done now. */
+  doing?: string;
 }
 
 /** Where a task's outside thing is held by another row (one holder per repo#n). */

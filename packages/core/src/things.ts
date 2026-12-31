@@ -39,7 +39,7 @@ import { nameWidth } from "@ducter/protocol/src/names.ts";
 import { ASK_MAX, bareWait, shortAsk, waitFits } from "@ducter/protocol/src/short.ts";
 import { dutyOf } from "./keeps.ts";
 import type { WaitSaid } from "./wait-words.ts";
-import { doneToday } from "./truth.ts";
+import { checksEnd, doneToday } from "./truth.ts";
 
 const AUTO = "auto:";
 export const autoThing = (keepId: string): string => `${AUTO}${keepId}`;
@@ -404,12 +404,17 @@ const PR_REF = /\b([\w.-]+\/[\w.-]+)(?:#|\/pull\/)(\d+)/;
 function waitOf(c: TaskCard, aside: boolean, say: ThingsInput["say"]): ThingWait {
   const w = c.truth?.wait;
   const said = w?.says ? (say?.(w.says)?.what ?? ((x) => (waitFits(x) ? x : ""))(bareWait(w.says))) : "";
-  const what = (w?.what && waitFits(w.what) ? w.what : said) || (w?.whole ? "" : ((x) => (waitFits(x) ? x : ""))(c.gist?.waits ?? ""));
+  const report = w?.whole ? "" : ((x) => (waitFits(x) ? x : ""))(c.gist?.waits ?? "");
+  // A timer's own words say what it will do then ("look at the reviews again"): the report's say what for.
+  const timed = !!w?.back && !w.look;
+  const known = (w?.what && waitFits(w.what) ? w.what : timed ? report || said : said) || report;
   const later = !!c.pendingDecision?.later;
   const held = (c.prs ?? []).filter((p) => p.state === "open" && !p.letGo);
   // A bare number is one of its own pull requests, or not known.
   const number = /#(\d+)/.exec(w?.says ?? "")?.[1];
-  const ref = w?.pr ?? ((m) => (m ? `${m[1]}#${m[2]}` : undefined))(PR_REF.exec(w?.says ?? "")) ?? (w?.says ? (number ? held.find((p) => p.pr.endsWith(`#${number}`)) : held.length === 1 ? held[0] : undefined)?.pr : undefined);
+  const runs = known || w?.whole || w?.says ? undefined : held.find((p) => p.standing?.checks?.pending.length);
+  const what = known || (runs ? checksEnd(c) : "");
+  const ref = runs?.pr ?? w?.pr ?? ((m) => (m ? `${m[1]}#${m[2]}` : undefined))(PR_REF.exec(w?.says ?? "")) ?? (w?.says ? (number ? held.find((p) => p.pr.endsWith(`#${number}`)) : held.length === 1 ? held[0] : undefined)?.pr : undefined);
   const pending = held.find((p) => p.pr === ref)?.standing?.checks?.pending ?? [];
   return {
     ...(aside || later ? { aside: true as const } : {}),
@@ -422,9 +427,9 @@ function waitOf(c: TaskCard, aside: boolean, say: ThingsInput["say"]): ThingWait
 }
 const YES_MAX = 12;
 /** An open question as a card says it: in its own sentences, when they are short of the whole. */
-function askOf(c: TaskCard, sentences: readonly (readonly string[])[] | undefined): ThingAsk {
+function askOf(c: TaskCard, sentences: readonly (readonly string[])[] | undefined, say: ThingsInput["say"]): ThingAsk {
   const d = c.pendingDecision;
-  if (!c.pendingDecisionId) return { taskId: c.taskId };
+  if (!c.pendingDecisionId) return ((act) => ({ taskId: c.taskId, ...(act ? { act } : {}) }))(c.gist?.act ?? say?.(c.truth?.wait?.says ?? "")?.act);
   const short = d && nameWidth(d.question) > ASK_MAX ? sentences?.map((s) => shortAsk(d.question, s)).find((s) => s !== undefined) : undefined;
   const yes = d?.goLabel && nameWidth(d.goLabel) <= YES_MAX ? d.goLabel : undefined;
   return { taskId: c.taskId, decisionId: c.pendingDecisionId, ...(short ? { short } : {}), ...(yes ? { yes } : {}) };
@@ -466,7 +471,7 @@ export function thingsOf(i: ThingsInput): Things {
     const main = tasks.find((c) => c.taskId === mainId);
     const open = tasks.filter(isOpen);
     const asking = open.filter((c) => how(c) === "needs_you").sort((a, b) => (a.truth?.since ?? "").localeCompare(b.truth?.since ?? ""));
-    const asks: ThingAsk[] = [...asking.map((c) => askOf(c, i.asks?.(c.taskId))), ...(ownAsks.get(id) ?? [])];
+    const asks: ThingAsk[] = [...asking.map((c) => askOf(c, i.asks?.(c.taskId), i.say)), ...(ownAsks.get(id) ?? [])];
     const now = open.filter((c) => stateOf(c) === "working").map((c) => c.taskId);
     // A part that didn't work out counts until another of its kind came after it.
     const kind = (c: TaskCard) => (isCheck(c) ? c.role!.as : "");
@@ -502,6 +507,8 @@ export function thingsOf(i: ThingsInput): Things {
     const by = mainId ? i.links.via(mainId) : undefined;
     const taker = by ? i.links.auto(by) : undefined;
     const today = state === "done" && tasks.some((c) => stateOf(c) === "done" && doneToday(c.updatedAt, i.day));
+    // Its own task's words first, else those of the part at work that spoke last.
+    const doing = tasks.filter((c) => now.includes(c.taskId) && c.gist?.doing).sort((a, b) => Number(b.taskId === mainId) - Number(a.taskId === mainId) || b.gist!.at.localeCompare(a.gist!.at))[0]?.gist?.doing;
     list.push({
       id,
       ...(keepId ? { auto: keepId } : {}),
@@ -515,6 +522,7 @@ export function thingsOf(i: ThingsInput): Things {
       ...(state === "stopped" && !open.length ? { left: true as const } : {}),
       ...(asks.length ? { asks } : {}),
       ...(now.length ? { now } : {}),
+      ...(state === "working" && doing ? { doing } : {}),
       ...(wait ? { wait } : {}),
       ...(taker ? { via: { auto: by!, name: taker.title } } : {}),
       ...(i.links.apart(id) ? { apart: true as const } : {}),

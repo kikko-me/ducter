@@ -4,6 +4,9 @@ import { nameWidth } from "./names.ts";
 
 /** The widest a card holds after 等 / Waiting for (a Han character counts two). */
 export const WAIT_MAX = 24;
+/** The widest an action asked of them, and what a thing does now, may be. */
+export const ACT_MAX = 60;
+export const DOING_MAX = 40;
 /** A question this narrow stands on a card as it is. */
 export const ASK_MAX = 80;
 
@@ -18,6 +21,12 @@ export function bareWait(text: string): string {
 const NUMBERED = /#\s?\d|\b\d{4,}\b|[\w.-]+\/[\w.-]+|https?:|\b[0-9a-f]{7,40}\b/i;
 /** Fit to stand after 等: short, one thing, and no number, repository or link. */
 export const waitFits = (text: string): boolean => !!text && nameWidth(text) <= WAIT_MAX && !NUMBERED.test(text) && !/[。；;\n]/.test(text);
+
+/** One phrase no wider than that, with no number, repository or link; "" when it is none. */
+export function phrase(text: unknown, max: number): string {
+  const s = typeof text === "string" ? text.replace(/\s+/g, " ").trim().replace(/[。.；;，,]+$/, "") : "";
+  return nameWidth(s) <= max && !NUMBERED.test(s) && !/[。；;]/.test(s) ? s : "";
+}
 
 const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 /** An amount of money, wherever it stands. */
