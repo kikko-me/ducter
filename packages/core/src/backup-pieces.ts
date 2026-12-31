@@ -675,8 +675,8 @@ export async function forget(o: Work & { later?: Later; /** Whether these words 
       } catch (e) {
         if (!(e instanceof DamagedError)) throw e;
         note(seen, x, e.how, o.now);
-        // Whose words, and which, nobody can tell: it stays. Spoilt for good it says nothing to anybody; read again one day, it is changed that night.
-        if (e.how === "shut" || !lostFor(seen, x)) all = false;
+        // Whose words, and which, nobody can tell: it stays. Spoilt for good it says nothing to anybody, but a drive may have it whole elsewhere; read again one day, it is changed that night.
+        if (e.how === "shut" || o.mayGo || !lostFor(seen, x)) all = false;
       }
   }
   return all;

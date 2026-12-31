@@ -105,6 +105,7 @@ What the partner can still only answer with "open it and press". Each needs a do
 - [ ] **A third store, WebDAV** (坚果云, Nextcloud, Koofr, another address), our own client behind the same four verbs: a temporary name and `MOVE` for each piece, every page of a list (坚果云 gives 750 at a time),
   Nextcloud's link to tap; live checks on a 坚果云 and a Nextcloud account the author makes (research/336 §4, §8). Trigger: phase 1 is out.
 - [ ] **Dropbox** by its own sign-in (one registration, `Apps/Ducter`, a code to paste). Trigger: the first person who asks.
+- [ ] **A way out of "still in older backups" for a bad file in a drive.** The status keeps only since when (`flaws.kept`). It would name the file and its folder, and say that deleting it on the drive's own site ends it: Ducter sees only that the folder no longer lists it, and can't tell that from a drive that hides it. Words on the web, the Mac and in the terminal. Trigger: somebody has that line for more than a month.
 - [ ] **A computer put back from an image, said on the Backup page.** Where the last night is weeks older than the clock at a start and backups go to a drive's folder, one line could say what `docs/backup.md` "Bring it back" does. A holiday looks the same, and it needs words on the web, the Mac and in the terminal. Trigger: somebody puts a computer back that way.
 - [ ] **The partner's one offer to turn backups on** (`backup.md` phase 2).
 - [ ] **Two names that are one on a Mac**: the second one is left out and said. Trigger: somebody who needs it. Then: bring it under another name.

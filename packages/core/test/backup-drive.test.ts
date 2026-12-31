@@ -165,6 +165,34 @@ for (const how of ["fine", "shut", "spoilt"] as const)
       if (!h.is.full && !has.at(-1)) expect(readStatus(h.d).flaws?.kept).toBeUndefined();
     }, T);
 
+/** They are of an entry this home no longer has, as it was put back from before that. */
+for (const how of ["fine", "shut", "spoilt", "hidden till day 5"] as const)
+  test.if(how !== "shut" || process.getuid?.() !== 0)(`something is forgotten that is in the backups only, its words are ${how} here and whole in the cloud: that is said for as long`, async () => {
+    const h = await drive();
+    await h.night(0);
+    cpSync(join(h.d, "ducter.db"), `${h.d}.before`);
+    const log = (f: (l: ReturnType<typeof openLog>) => unknown) => ((l) => (f(l), l.close()))(openLog({ path: join(h.d, "ducter.db"), persona: "p" }));
+    log((l) => l.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: "Hi", first: { starts: [{ id: "a", from: "claude-code", words: "go on", draft: "a", path: "/h/a" }], looked: ["claude-code"], look: true } } } as never));
+    await h.night(1);
+    const [old] = filesIn(h.root).filter((x) => /^f\/(?!0{32})/.test(x));
+    const [path, whole] = [join(h.root, old!), readFileSync(join(h.sky, old!))];
+    for (const x of ["", "-wal", "-shm"]) rmSync(join(h.d, `ducter.db${x}`), { force: true });
+    cpSync(`${h.d}.before`, join(h.d, "ducter.db"));
+    log((l) => l.forget!({}));
+    h.is.full = true; // nothing leaves the cloud any more
+    if (how === "spoilt") writeFileSync(path, Buffer.from(whole).map((x, i) => (i === 40 ? x ^ 1 : x))), utimesSync(path, at(1) / 1000, at(1) / 1000);
+    if (how === "shut") chmodSync(path, 0);
+    const hidden = how.startsWith("hidden");
+    if (hidden) renameSync(path, `${h.d}.hidden`);
+    const seen: unknown[] = [];
+    for (let day = 2; day <= 9; day++) {
+      if (hidden && day === 5) mkdirSync(dirname(path), { recursive: true }), renameSync(`${h.d}.hidden`, path); // nobody can know of it before
+      const r = await runBackup(h.d, { ...fast, cloud: h.cloud, now: () => at(day) });
+      seen.push({ day, ok: r.ok, here: existsSync(path), sky: existsSync(join(h.sky, old!)), kept: Boolean(readStatus(h.d).flaws?.kept) });
+    }
+    expect(seen).toEqual(seen.map((x) => ({ ...(x as { day: number }), ok: true, kept: !hidden || (x as { day: number }).day >= 5 })));
+  }, T);
+
 test("the old key file counts its nights from when the new one was seen up, not from when it was made", async () => {
   const h = await drive();
   await h.night(0);

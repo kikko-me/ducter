@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { BackupVerb, BackupView } from "@ducter/protocol/src/backup.ts";
 import { bringBack, lookBack } from "@ducter/core/src/backup-back.ts";
-import { confirmLock, type EngineOpts, newLock, readConfig, readStatus, runBackup, setUpBackup } from "@ducter/core/src/backup-home.ts";
+import { confirmLock, type EngineOpts, newLock, readConfig, readStatus, runBackup, setUpBackup, writeConfig } from "@ducter/core/src/backup-home.ts";
 import type { Job } from "@ducter/core/src/backup-job.ts";
 import { openLog } from "@ducter/core/src/log.ts";
 import { arrive, incomingOf, isNewHome, moveStand, settleMove } from "@ducter/core/src/move-state.ts";
@@ -213,6 +213,9 @@ more("a night that forgets and clears is killed at every step: every backup ther
   const log = openLog({ path: join(folder, "ducter.db"), persona: "p" });
   log.forget!({});
   log.close();
+  // Each round starts from a copy, and is to go on as the home itself: a copy that knows it is one begins anew, and clears nothing (backup-own.test.ts).
+  const { ran: _, ...itself } = readConfig(folder)!;
+  writeConfig(folder, itself);
   for (const f of [folder, disk.folder]) cpSync(f, `${f}.before`, { recursive: true, preserveTimestamps: true });
   const steps: string[] = [];
   for (let nth = 1; ; nth++) {

@@ -1849,7 +1849,7 @@ export class Life {
     // Still in the folder, and whole in the cloud with what was forgotten in it: then the forgetting isn't finished.
     if (!fault && f.cloud && !readStatus(h.dir).flaws?.kept)
       for (const [name, bytes] of f.cloud.all) {
-        if (!name.startsWith("f/") || !f.all.has(name)) continue;
+        if (!name.startsWith("f/") || !f.all.has(name) || f.hidden.names.has(name)) continue; // of what the drive hides nobody knows here
         let plain = "";
         try {
           plain = unseal(key, name, bytes).toString("latin1");
