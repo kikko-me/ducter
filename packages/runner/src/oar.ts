@@ -240,11 +240,12 @@ export function codexCleanArgs(config: CodexConfig | undefined, keep: string[] =
  * `codex <the args> mcp list --json` (read-only, ~1.6 s) runs once per command, args and config
  * file, and every server it still calls enabled, other than Ducter's own, is turned off by name
  * too. No answer: the args as they were (the read-only sandbox still declines their calls).
+ * D1273: never waited for on the thread everything runs on. Starts that ask the same meanwhile share the one answer.
  */
 export type CodexListed = { name: string; enabled: boolean; http?: boolean };
-export type CodexMcpList = (command: string, args: string[], env: Record<string, string>) => CodexListed[] | undefined;
-const leftovers = new Map<string, CodexListed[]>();
-export function codexLeftoverServers(command: string, args: string[], overlay: Record<string, string | null>, keep: string[], list: CodexMcpList = codexMcpList): CodexListed[] {
+export type CodexMcpList = (command: string, args: string[], env: Record<string, string>) => CodexListed[] | undefined | Promise<CodexListed[] | undefined>;
+const leftovers = new Map<string, Promise<CodexListed[] | undefined>>();
+export async function codexLeftoverServers(command: string, args: string[], overlay: Record<string, string | null>, keep: string[], list: CodexMcpList = codexMcpList): Promise<CodexListed[]> {
   if (list === codexMcpList && !existsSync(command)) return [];
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries({ ...process.env, ...overlay })) if (typeof v === "string") env[k] = v;
@@ -256,13 +257,14 @@ export function codexLeftoverServers(command: string, args: string[], overlay: R
     /* no config file */
   }
   const key = [command, stamp, ...args].join("\0");
-  const known = leftovers.get(key);
-  if (known) return known;
-  const listed = list(command, args, env);
-  if (!listed) return [];
-  const off = listed.filter((s) => s.enabled && !keep.includes(s.name));
-  leftovers.set(key, off);
-  return off;
+  let asked = leftovers.get(key);
+  if (!asked) {
+    asked = Promise.resolve(list(command, args, env)).then((listed) => listed?.filter((s) => s.enabled && !keep.includes(s.name)));
+    leftovers.set(key, asked);
+  }
+  const off = await asked;
+  if (!off) leftovers.delete(key); // no answer: asked again next time
+  return off ?? [];
 }
 /**
  * D512: Ducter's own servers for a clean Codex session, as one `-c mcp_servers={…}` launch
@@ -356,11 +358,13 @@ export function codexServersOff(servers: CodexListed[]): string[] {
     return ["-c", http ? `${key}.url="http://127.0.0.1:9/off"` : `${key}.command="true"`, "-c", `${key}.enabled=false`];
   });
 }
-function codexMcpList(command: string, args: string[], env: Record<string, string>): CodexListed[] | undefined {
+async function codexMcpList(command: string, args: string[], env: Record<string, string>): Promise<CodexListed[] | undefined> {
   try {
-    const r = Bun.spawnSync([command, ...args, "mcp", "list", "--json"], { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 15_000 });
-    if (r.exitCode !== 0) return undefined;
-    const j = JSON.parse(r.stdout.toString()) as unknown;
+    const r = Bun.spawn([command, ...args, "mcp", "list", "--json"], { env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 15_000 });
+    // One that is stopped at the limit may leave a program of its own holding the pipe: a second later nobody waits for it.
+    const out = await Promise.race([new Response(r.stdout).text(), r.exited.then(() => Bun.sleep(1000)).then(() => "")]);
+    if ((await r.exited) !== 0) return undefined;
+    const j = JSON.parse(out) as unknown;
     if (!Array.isArray(j)) return undefined;
     return j.flatMap((s) => (s && typeof s.name === "string" ? [{ name: s.name as string, enabled: s.enabled !== false, ...(typeof s.transport?.url === "string" ? { http: true } : {}) }] : []));
   } catch {
@@ -1241,7 +1245,7 @@ function oarPort(opts: OarPortOptions): HarnessPort {
       let launchArgs = a.options.launchArgs;
       if (spec.harness === "codex" && a.clean && launchArgs) {
         const command = (inst as { command?: unknown }).command;
-        const off = typeof command === "string" ? codexLeftoverServers(command, [...launchArgs], a.options.env ?? {}, spec.mcp.map((m) => m.name), opts.codexMcpList) : [];
+        const off = typeof command === "string" ? await codexLeftoverServers(command, [...launchArgs], a.options.env ?? {}, spec.mcp.map((m) => m.name), opts.codexMcpList) : [];
         if (off.length) launchArgs = [...launchArgs, ...codexServersOff(off)];
         step("their servers");
       }

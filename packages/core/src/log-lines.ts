@@ -57,8 +57,21 @@ const MARKS_SCHEMA: Record<string, string> = {
 /** The lines that carry one of these marks, read as `events` is. */
 export const fromMarks = (marks: string[]) =>
   `(SELECT seq, ts, persona, stream, origin, 'task_event' AS kind, body, supersedes FROM task_lines WHERE seq IN (SELECT seq FROM task_lines_marks WHERE mark IN (${marks.map((m) => `'${m}'`).join(", ")})))`;
-/** How many of the newest lines are checked against the events when the Log is opened. */
+/** How many of the newest lines are checked against the events when nothing says that they are right. */
 const LOOK = 200;
+/** And how many of the newest events when something does. */
+const GLANCE = 20;
+/** How many rows are gone through before the time is looked at: a disk of 30 reads a second has a few of them a moment. */
+const BIT = 10;
+/**
+ * D1273: that the lines were shown to be right, under which schema of the database (SQLite counts every change of it),
+ * and how far the first fill has come. A trigger that is there writes every line, and none can be taken away or put back
+ * without the count going up: the same count at the next start means nothing was written past them since. The check it
+ * saves goes through the newest 5,000 events, 15 seconds of a start on a disk of 30 reads a second.
+ */
+const SHOWN = "CREATE TABLE IF NOT EXISTS task_lines_shown (one INTEGER PRIMARY KEY CHECK (one = 1), schema INTEGER NOT NULL, seen INTEGER NOT NULL)";
+/** The count now. Whoever opens the Log reads it before changing anything (`came`). */
+export const schemaOf = (db: Database) => (db.query("PRAGMA schema_version").get() as { schema_version: number }).schema_version;
 
 export interface TaskLines {
   /** `read` over the lines, if they are whole at that very moment, else undefined: both in one view of the database. */
@@ -71,6 +84,8 @@ export interface TaskLines {
   marked(marks: string[]): boolean;
   /** One step of filling it, about `ms` long. True: there is more to do. */
   fill(ms?: number): boolean;
+  /** Runs what changes the schema for another reason, and keeps what is known of the lines. */
+  through(change: () => void): void;
 }
 
 /**
@@ -78,9 +93,9 @@ export interface TaskLines {
  * the Log (`ducter partner import`, `ducter plugin remove`) leaves it alone: the triggers keep it right for them too.
  * What is known of it is read from the database each time, never remembered: two homes can meet on one Log for a moment.
  */
-export function openTaskLines(db: Database, home: boolean): TaskLines {
+export function openTaskLines(db: Database, home: boolean, came = schemaOf(db)): TaskLines {
   const leftNow = () => (db.query("SELECT left FROM task_lines_fill").get() as { left: number } | null)?.left;
-  const schemaNow = () => (db.query("PRAGMA schema_version").get() as { schema_version: number }).schema_version;
+  const schemaNow = () => schemaOf(db);
   let looked: number | undefined; // the schema last compared
   let meant = false;
   let typed = false;
@@ -98,15 +113,29 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
     return meant;
   };
   const whole = () => ours() && leftNow() === 0;
+  const shown = () => (db.query("SELECT 1 FROM sqlite_master WHERE name = 'task_lines_shown'").get() ? (db.query("SELECT schema, seen FROM task_lines_shown").get() as { schema: number; seen: number } | null) : null);
   const asMeant = (): boolean => {
     const left = ours() ? leftNow() : undefined;
     if (left === undefined) return false;
-    // Written past while its triggers were away, or cut: the newest lines tell.
+    // Cut, or written past while its triggers were away: the newest lines tell. That the triggers were never away is
+    // known when the schema is still the one the lines were shown right under: then a glance is enough.
     // While it is being filled, only what is above `left` is there.
-    const recent = `seq > MAX(${left}, (SELECT MAX(seq) FROM events) - 5000)`;
+    const known = shown()?.schema === came;
+    const recent = `seq > MAX(${left}, (SELECT MAX(seq) FROM events) - ${known ? GLANCE : 5000})`;
     const newest = (from: string, where: string) => JSON.stringify(db.query(`SELECT seq, length(body) AS n FROM ${from} WHERE ${where} ORDER BY seq DESC LIMIT ${LOOK}`).all());
     return newest("events", `${LINES} AND ${recent}`) === newest("task_lines", recent);
   };
+  /** Inside a transaction, at its end: the lines are right under the schema as it is now. */
+  const say = (seen?: number) => {
+    db.exec(SHOWN);
+    db.query("INSERT INTO task_lines_shown (one, schema, seen) VALUES (1, ?1, ?2) ON CONFLICT (one) DO UPDATE SET schema = ?1, seen = COALESCE(?3, seen)").run(schemaNow(), seen ?? 0, seen ?? null);
+  };
+  /** A change of the schema that has nothing to do with the lines: what was known of them still is, if it was up to then. */
+  const through = db.transaction((change: () => void) => {
+    const known = home && shown()?.schema === schemaNow();
+    change();
+    if (known) say();
+  });
   /** Triggers first: one left without its table would refuse every write to the Log. */
   const dropMarks = () => {
     for (const { type, name } of db.query("SELECT type, name FROM sqlite_master WHERE name IN (" + Object.keys(MARKS_SCHEMA).map((n) => `'${n}'`).join(", ") + ") ORDER BY type = 'trigger' DESC").all() as { type: string; name: string }[]) db.exec(`DROP ${type} ${name}`);
@@ -122,6 +151,7 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
         }
         for (const sql of Object.values(SCHEMA)) db.exec(sql);
         db.exec("INSERT INTO task_lines_fill (one, left) SELECT 1, COALESCE(MAX(seq), 0) FROM events");
+        say(0);
       }).immediate();
     // Apart from the tables above: without it the lines are as right, so an older Log's are never made again for it.
     if (home && ours() && !typed)
@@ -131,42 +161,59 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
       }).immediate();
     // Not as this version means them: gone at once, and written down again while Ducter works (`fill`).
     if (home && ours() && !marksMeant) db.transaction(dropMarks).immediate();
+    // How far a first fill came counts only for the table it was filling: another one, made since, starts over.
+    if (home && ours() && shown()?.schema !== schemaNow()) db.transaction(() => say(shown()?.schema === came ? undefined : 0)).immediate();
   } catch (err) {
     console.warn(`[log] the tasks' own lines couldn't be kept together, so a start reads slower: ${(err as Error).message}`);
   }
-  const copy = () => db.query(`INSERT OR REPLACE INTO task_lines (${COLUMNS}) SELECT ${COLUMNS} FROM events WHERE seq > ? AND seq <= ? AND ${LINES}`);
-  /** The next events, from where the database says it stands. What is left after it. */
-  const step = db.transaction((by: number): number => {
+  /**
+   * The first fill, for about `ms`: the events up to `left`, oldest first, as they lie in the file (a slow disk then reads
+   * ahead by itself). `left` stays where it is until all are in, so an older Ducter that finds it half done does it over.
+   * True: there is more to do.
+   */
+  const step = db.transaction((ms: number): boolean => {
     const left = ours() ? (leftNow() ?? 0) : 0; // no longer this version's: whoever made it so fills it
-    if (!left) return 0;
-    const from = Math.max(0, left - by);
-    copy().run(from, left);
-    db.query("UPDATE task_lines_fill SET left = ?").run(from);
-    return from;
+    if (!left) return false;
+    let at = shown()?.seen ?? 0;
+    if (!at) say(0);
+    const end = performance.now() + ms;
+    const copy = db.query(`INSERT OR REPLACE INTO task_lines (${COLUMNS}) SELECT ${COLUMNS} FROM events WHERE seq > ? AND seq <= ? AND ${LINES}`);
+    do {
+      copy.run(at, Math.min(left, at + BIT));
+      at = Math.min(left, at + BIT);
+    } while (at < left && performance.now() < end);
+    db.query("UPDATE task_lines_shown SET seen = ?").run(at < left ? at : 0);
+    if (at >= left) db.exec("UPDATE task_lines_fill SET left = 0");
+    return at < left;
   });
   const seen = db.transaction((read: () => unknown) => (whole() ? read() : undefined));
   const marksAt = () => db.query("SELECT seen, upto FROM task_lines_marks_fill").get() as { seen: number; upto: number } | null;
   const marksWhole = () => ((m) => !!m && m.seen >= m.upto)(marksAt());
-  /** Once the lines are whole: which of the next `n` of them carry a mark. True: there is more to do. */
-  const mark = db.transaction((n: number): boolean => {
+  /** Once the lines are whole, for about `ms`: which of the next ones carry a mark. True: there is more to do. */
+  const mark = db.transaction((ms: number): boolean => {
     if (!whole()) return false;
     const at = marksMeant ? marksAt() : null;
     if (!at) {
+      const known = shown()?.schema === schemaNow();
       dropMarks();
       for (const sql of Object.values(MARKS_SCHEMA)) db.exec(sql);
       db.exec("INSERT INTO task_lines_marks_fill (one, seen, upto) SELECT 1, 0, COALESCE(MAX(seq), 0) FROM task_lines");
+      if (known) say();
       return true;
     }
     if (at.seen >= at.upto) return false;
-    const to = Math.min(at.upto, (db.query("SELECT seq FROM task_lines WHERE seq > ? ORDER BY seq LIMIT 1 OFFSET ?").get(at.seen, n - 1) as { seq: number } | null)?.seq ?? at.upto);
-    db.query(`INSERT OR IGNORE INTO task_lines_marks (mark, seq) ${MARKS_IN("(SELECT seq, body FROM task_lines WHERE seq > ?1 AND seq <= ?2)")}`).run(at.seen, to);
+    const end = performance.now() + ms;
+    const next = db.query("SELECT seq FROM task_lines WHERE seq > ? ORDER BY seq LIMIT 1 OFFSET ?");
+    const put = db.query(`INSERT OR IGNORE INTO task_lines_marks (mark, seq) ${MARKS_IN("(SELECT seq, body FROM task_lines WHERE seq > ?1 AND seq <= ?2)")}`);
+    let to = at.seen;
+    do {
+      const upto = Math.min(at.upto, (next.get(to, BIT - 1) as { seq: number } | null)?.seq ?? at.upto);
+      put.run(to, upto);
+      to = upto;
+    } while (to < at.upto && performance.now() < end);
     db.query("UPDATE task_lines_marks_fill SET seen = ?").run(to);
     return to < at.upto;
   });
-  let some = 20;
-  /** However quick the last step was: the next may find nothing in memory, and is then this many lines long at most. */
-  const SOME_MAX = 100;
-  let by = 200;
   return {
     whole,
     typed: () => ours() && typed,
@@ -174,16 +221,8 @@ export function openTaskLines(db: Database, home: boolean): TaskLines {
     read: <T>(read: () => T) => seen(read) as T | undefined,
     fill(ms = 25) {
       if (!home) return false;
-      const t = performance.now();
-      const left = step.immediate(by);
-      const took = performance.now() - t;
-      by = took > ms ? Math.max(50, by >> 1) : took < ms / 2 ? Math.min(5000, by * 2) : by;
-      if (left > 0) return true;
-      const t1 = performance.now();
-      const more = mark.immediate(some);
-      const held = performance.now() - t1;
-      some = held > ms ? Math.max(20, some >> 1) : held < ms / 2 ? Math.min(SOME_MAX, some * 2) : some;
-      return more;
+      return step.immediate(ms) || (whole() && mark.immediate(ms));
     },
+    through: (change) => void through.immediate(change),
   };
 }

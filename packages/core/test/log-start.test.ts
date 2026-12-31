@@ -156,6 +156,7 @@ test("the tasks' own lines come back whole from the Log: missing, half made, cut
     ["the newest are cut", "DELETE FROM task_lines WHERE seq > 250"],
     ["another version's", "DROP TRIGGER task_lines_add; CREATE TRIGGER task_lines_add AFTER INSERT ON events WHEN 0 BEGIN DELETE FROM task_lines WHERE seq = 0; END"],
     ["a column less", "DROP TABLE task_lines; CREATE TABLE task_lines (seq INTEGER PRIMARY KEY)"],
+    ["written past, and its trigger put back", "%PAST%"],
     ["its marks are gone", "DROP TABLE task_lines_marks"],
     ["its marks are half made", "DELETE FROM task_lines_marks WHERE seq > 200; UPDATE task_lines_marks_fill SET seen = 200"],
     ["its marks are no longer kept", "DROP TRIGGER task_lines_marks_add"],
@@ -171,7 +172,15 @@ test("the tasks' own lines come back whole from the Log: missing, half made, cut
     await marksWhole(path);
     first.close();
     const db = new Database(path);
-    db.exec(sql);
+    if (sql === "%PAST%") {
+      const { sql: add } = db.query("SELECT sql FROM sqlite_master WHERE name = 'task_lines_add'").get() as { sql: string };
+      db.exec("DROP TRIGGER task_lines_add");
+      const n = (db.query("SELECT max(seq) AS n FROM events").get() as { n: number }).n;
+      const put = db.prepare("INSERT INTO events VALUES (?, '2026-12-30T00:00:00.000Z', 'p', 'task:a', 'task', 'task_event', ?, NULL)");
+      put.run(n + 1, '{"taskId":"a","role":"user","text":"past"}');
+      db.exec(add);
+      for (let i = 2; i < 60; i++) put.run(n + i, '{"taskId":"a","role":"user","text":"later"}'); // more than a glance sees
+    } else db.exec(sql);
     db.close();
     const log = openIt(path, true);
     const look = new Database(path);
@@ -228,6 +237,61 @@ test("a mark few lines carry is found by its own index, and the answer is the ev
   marksRight(look);
   both();
   look.close();
+}, 30_000);
+
+test("lines shown right once are not gone through again at the next start, until something could have changed them", async () => {
+  const path = at();
+  const { event } = life(9);
+  const first = openLog({ path, persona: "p", starting: true });
+  for (let i = 0; i < 1500; i++) first.append(event());
+  first.started();
+  await settle(path);
+  await marksWhole(path);
+  first.close();
+  const db = new Database(path);
+  const known = () => (db.query("SELECT schema FROM task_lines_shown").get() as { schema: number }).schema === (db.query("PRAGMA schema_version").get() as { schema_version: number }).schema_version;
+  expect(known()).toBe(true);
+  // Told by a line changed behind its back, further from the end than a glance: nobody looks there while it is known.
+  const far = (db.query("SELECT seq FROM task_lines ORDER BY seq DESC LIMIT 1 OFFSET 60").get() as { seq: number }).seq;
+  db.exec(`UPDATE task_lines SET body = body || ' ' WHERE seq = ${far}`);
+  const changed = () => (db.query(`SELECT body FROM task_lines WHERE seq = ${far}`).get() as { body: string } | null)?.body.endsWith(" ");
+  openLog({ path, persona: "p", starting: true }).close();
+  expect(changed()).toBe(true);
+  // Forgetting washes the file with a table of its own: that says nothing about the lines.
+  const again = openLog({ path, persona: "p", starting: true });
+  again.forgetIn(3, { text: "" } as never);
+  again.close();
+  expect(known()).toBe(true);
+  // Anything else that changed the schema: looked at in full, and made again.
+  db.exec("CREATE TABLE another (x)");
+  openLog({ path, persona: "p", starting: true }).close();
+  expect(changed()).toBeFalsy();
+  expect(known()).toBe(true);
+  db.close();
+}, 30_000);
+
+test("a first fill left half way goes on from there, and starts over for a table made since", async () => {
+  const path = at();
+  const { event } = life(4);
+  const first = openLog({ path, persona: "p", starting: true });
+  for (let i = 0; i < 300; i++) first.append(event());
+  first.started();
+  await settle(path);
+  await marksWhole(path);
+  first.close();
+  const half = "UPDATE task_lines_fill SET left = 300; UPDATE task_lines_shown SET seen = 150; DELETE FROM task_lines WHERE seq > 150;";
+  for (const sql of [half, `${half} DELETE FROM task_lines; DROP TRIGGER task_lines_add; %BACK%`]) {
+    const db = new Database(path);
+    const { sql: add } = db.query("SELECT sql FROM sqlite_master WHERE name = 'task_lines_add'").get() as { sql: string };
+    db.exec(sql.replace("%BACK%", add));
+    db.close();
+    const log = openLog({ path, persona: "p", starting: true });
+    log.started();
+    expect(await settle(path)).toBe(true);
+    await marksWhole(path);
+    log.close();
+    linesRight(path);
+  }
 }, 30_000);
 
 test("an older Ducter that knows nothing of the lines keeps them right all the same", async () => {
