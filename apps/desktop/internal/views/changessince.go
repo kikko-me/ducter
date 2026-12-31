@@ -154,12 +154,10 @@ func (a *App) changesReached(c *ui.Context, b *benchTask) {
 		if n == 1 {
 			say = a.L.T("changes.left.one")
 		}
-		ui.Row(c.Key("left")).Margin(0, 0, 0, -t.S3).Shrink(0).Children(func() { // its words on the page's edge
-			if a.button(c, say, btnText, t.ControlSM, t.BgDeep) {
-				p.reveal(b.changes, first, nil)
-				c.Invalidate()
-			}
-		})
+		if a.quietLink(c, "left", say, say) {
+			p.reveal(b.changes, first, nil)
+			c.Invalidate()
+		}
 	case len(left) == 0:
 		key := "changes.reached"
 		if closed {

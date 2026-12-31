@@ -315,7 +315,7 @@ function Reached({ task }: { task: Task }) {
   const ends = at.ends.split("\n"), passed = left?.filter((f) => !ends.includes(f.path) && d.toldSeen.get(f.path) !== f.version);
   return (
     <p class="wb-reached" ref={box}>
-      {passed?.length ? <Btn kind="text" size="sm" class="flush" label={t(passed.length === 1 ? "changes.left.one" : "changes.left", passed.length)} onClick={() => (revealFile(task, passed[0]!.path), A.changed())} /> : left && !left.length ? t(c!.files.some(shut) ? "changes.reached.open" : "changes.reached") : null}
+      {passed?.length ? <Btn kind="text" size="sm" class="flush" chev label={t(passed.length === 1 ? "changes.left.one" : "changes.left", passed.length)} onClick={() => (revealFile(task, passed[0]!.path), A.changed())} /> : left && !left.length ? t(c!.files.some(shut) ? "changes.reached.open" : "changes.reached") : null}
     </p>
   );
 }
