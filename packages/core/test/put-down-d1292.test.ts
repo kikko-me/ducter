@@ -136,6 +136,29 @@ test("one put down before this: a restart alone heals it, writes nothing, and it
   expect(n(s, "decision_resolved")).toBe(0);
 });
 
+test("one an older home lost: of the last two days it asks again; an older one stays quiet, runs nothing, and can still be answered", async () => {
+  for (const [days, stands] of [[1, "asks"], [3, "over"]] as const) {
+    const s = setup();
+    const id = await ask(s, true);
+    s.decisions.stop();
+    s.log.append({ stream: "channel", origin: "user", kind: "decision_later", body: { decisionId: id, until: new Date(s.clock.now() + HOUR).toISOString() } });
+    s.clock.advance(HOUR);
+    s.log.append({ stream: "channel", origin: "system", kind: "decision_back", body: { decisionId: id, by: "time" } }); // as an older home wrote it
+    s.clock.advance(days * 24 * HOUR);
+    const decisions = createDecisions({ log: s.log, tasks: createRegistry(s.log, s.clock), clock: s.clock });
+    await flush();
+    expect(decisions.stands(id)).toBe(stands);
+    expect(decisions.openIds()).toEqual(stands === "asks" ? [id] : []);
+    if (stands === "asks") continue;
+    s.log.append({ stream: "channel", origin: "user", kind: "read_receipt", body: { upToSeq: s.log.head() } });
+    s.clock.advance(24 * HOUR);
+    await flush();
+    expect(n(s, "decision_resolved")).toBe(0);
+    decisions.decide(id, "hold");
+    expect(n(s, "decision_resolved")).toBe(1);
+  }
+});
+
 test("a countdown started again after its return is not settled by a restart on its first time", async () => {
   const s = setup();
   const id = await ask(s, true);

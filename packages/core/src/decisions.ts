@@ -58,6 +58,8 @@ export function readyOnGo(owned: string[], words: string): string[] {
 
 export type DecisionHook = (taskId: string, text: string, resolved: Bodies["decision_resolved"]) => void | Promise<void>;
 
+const LOST_MS = 48 * 3600_000;
+
 /**
  * D1292: where a question stands for the person. "asks": it is in front of them now; "offer": it may be taken,
  * and never needs them; "later": put off, back at its time; "aside": what it is about was put down (or taken off
@@ -434,9 +436,15 @@ export function createDecisions(opts: {
       }
     }
   };
+  /**
+   * D1292: put off and back at its time under an older home, which then left it off the open list, so nobody saw it.
+   * One of the last two days asks again; an older one stays as quiet as it was, and no countdown of it ever starts.
+   */
+  const lost = new Set<string>();
   /** Its default's time has come: it is over for the person, though nothing may have settled it yet. */
   const due = (d: Bodies["decision"]) => {
     const id = d.decisionId;
+    if (lost.has(id)) return true;
     if (laterAt.has(id) || unseen.has(id) || aside(d.taskId) || !settlesByDefault(d)) return false;
     const at = restarted.get(id); // counted again since it came back, or taken off
     return at !== "" && Date.parse(at ?? d.defaultAt!) <= clock.now();
@@ -464,7 +472,7 @@ export function createDecisions(opts: {
     const ms = Date.parse(d.defaultAt!) - clock.now();
     const fire = () => {
       timers.delete(d.decisionId);
-      if (settlesByDefault(d)) settleDefault(d);
+      if (settlesByDefault(d) && !lost.has(d.decisionId)) settleDefault(d);
     };
     timers.set(d.decisionId, clock.setTimeout(fire, Math.max(0, ms)));
   };
@@ -792,7 +800,7 @@ export function createDecisions(opts: {
   // Back at its time, it runs from when it is first seen (seen() below).
   const back = (id: string, by: "time" | "user") => {
     const defaultAt = by === "user" ? restartAt(id) : undefined;
-    log.append({ stream: "channel", origin: by === "user" ? "user" : "system", kind: "decision_back", body: { decisionId: id, by, ...(defaultAt ? { defaultAt } : {}) } });
+    log.append({ stream: "channel", origin: by === "user" ? "user" : "system", kind: "decision_back", body: { decisionId: id, by, ...(defaultAt ? { defaultAt } : {}), ...(by === "time" ? { listed: true as const } : {}) } });
   };
   /** Its countdown, once it needs one, from the first read past its return. */
   const counts = (id: string) => {
@@ -801,7 +809,7 @@ export function createDecisions(opts: {
   };
   const seen = () => {
     for (const [id, seq] of [...unseen]) {
-      if (!reads.seen(convOf.get(id) ?? "channel", seq)) continue;
+      if (lost.has(id) || !reads.seen(convOf.get(id) ?? "channel", seq)) continue;
       unseen.delete(id);
       if (resolved.has(id) || laterAt.has(id)) continue;
       const defaultAt = restartAt(id);
@@ -837,6 +845,7 @@ export function createDecisions(opts: {
     }
   };
   const onLater = (b: Bodies["decision_later"]) => {
+    lost.delete(b.decisionId);
     if (resolved.has(b.decisionId)) return;
     unseen.delete(b.decisionId);
     laterAt.set(b.decisionId, Date.parse(b.until));
@@ -851,6 +860,7 @@ export function createDecisions(opts: {
   };
   const onBack = (b: Bodies["decision_back"], seq: number) => {
     clearWake(b.decisionId);
+    lost.delete(b.decisionId);
     laterAt.delete(b.decisionId);
     if (resolved.has(b.decisionId)) return;
     if (b.defaultAt) restarted.set(b.decisionId, b.defaultAt), stopRests.delete(b.decisionId);
@@ -864,6 +874,7 @@ export function createDecisions(opts: {
   // Rebuild from the Log (no side effects for history), then re-arm pending defaults.
   const askedAt = new Map<string, number>(); // decisionId -> seq of the decision event
   const lastAnswer = new Map<string, LogEvent<"decision_resolved">>(); // taskId -> its latest resolution
+  const backThen = new Map<string, number>(); // D1292: back at its time under an older home, and when
   for (const e of log.read({ fromSeq: 0, limit: Number.MAX_SAFE_INTEGER, kinds: ["decision", "decision_resolved", "decision_later", "decision_back", "decision_seen", "read_receipt", "ask_read"] })) {
     if (reads.note(e)) continue;
     if (e.kind === "ask_read") {
@@ -893,6 +904,8 @@ export function createDecisions(opts: {
       laterAt.delete(b.decisionId);
       if (b.defaultAt) restarted.set(b.decisionId, b.defaultAt), stopRests.delete(b.decisionId);
       else if (counts(b.decisionId)) unseen.set(b.decisionId, e.seq);
+      if (b.by === "time" && !b.listed) backThen.set(b.decisionId, Date.parse(e.ts));
+      else backThen.delete(b.decisionId);
     } else {
       const r = e.body as Bodies["decision_resolved"];
       resolved.add(r.decisionId);
@@ -902,6 +915,7 @@ export function createDecisions(opts: {
   }
   for (const id of [...laterAt.keys()]) if (resolved.has(id)) laterAt.delete(id);
   for (const id of [...unseen.keys()]) if (resolved.has(id) || laterAt.has(id)) unseen.delete(id);
+  for (const [id, at] of backThen) if (unseen.has(id) && settlesByDefault(all.get(id)!) && clock.now() - at > LOST_MS) lost.add(id);
   for (const d of all.values()) if (!resolved.has(d.decisionId)) schedule(d);
 
   // Answers the process died before handing to their task: the latest resolution of a task
@@ -1011,7 +1025,7 @@ export function createDecisions(opts: {
   }
   // A question put off when the home went down comes back first (the wake below), then its
   // countdown; settling it here would swallow the person's 晚点再问我.
-  for (const d of [...all.values()]) if (!resolved.has(d.decisionId) && !laterAt.has(d.decisionId) && !unseen.has(d.decisionId) && due(d)) settleDefault(d);
+  for (const d of [...all.values()]) if (!resolved.has(d.decisionId) && !lost.has(d.decisionId) && !laterAt.has(d.decisionId) && !unseen.has(d.decisionId) && due(d)) settleDefault(d);
 
   // D382: put-off questions wait for their time again (one past it while down comes back now).
   for (const id of openAside()) wasAside.add(id);

@@ -825,7 +825,8 @@ export interface Bodies {
   // D382: it is back in Needs you: its time came ("time") or the person asked for it now ("user",
   // 现在就定 / Decide now). defaultAt (only by "user", who is looking at it): its countdown again,
   // the length it was first given. Back at its time, no default runs until it is seen.
-  decision_back: { decisionId: string; by: "time" | "user"; defaultAt?: string };
+  // D1292: listed: from a home that has it on its open list again (before, one past its first default was left off).
+  decision_back: { decisionId: string; by: "time" | "user"; defaultAt?: string; listed?: true };
   // D382: back at its time and first seen (the first read past its return, on any client): its
   // countdown runs from now, the length it was first given. D1222: "" takes its countdown off for good
   // (they said "ask me first"): it waits until answered.
