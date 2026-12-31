@@ -249,7 +249,8 @@ and `apps/desktop/internal/views/changespage.go` draw it.
   reached there, and is still not seen: the next look says 还没看过.
 - **Kept on the home** (`core/src/seen.ts`): `<home>/seen/<task>/`, the last two looks and the text of the files seen,
   readable by the person's own account only, at most 20 MB a task; gone a day after the task is closed, or a month after
-  the last look. It is never sent anywhere. A text that was not kept shows the whole change of that file.
+  the last look. It is never sent anywhere, so a move and a backup leave it out:
+  there the next look shows the whole change once. A text that was not kept shows the whole change of that file.
 - **Never claimed:** a task on a computer with an older Ducter has no versions to tell by, so the page is the whole
   change, with no choice and nothing at the end, also when they looked before. One file that can't be told is shown. In
   a list cut short, a file past its end is not called back as it was.

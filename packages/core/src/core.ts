@@ -47,6 +47,7 @@ import { openLog, type SqliteLog } from "./log.ts";
 import { createMcpHub, type CoreMcpHub } from "./mcp.ts";
 import { openLinkStore } from "@ducter/protocol/src/link-store.ts";
 import { DEFAULT_IDENTITY, otherIdentity, type Persona } from "./persona.ts";
+import { bareWait } from "@ducter/protocol/src/short.ts";
 import { createRegistry, isActive, neverStarted, type CoreRegistry } from "./registry.ts";
 import { createMarks, createPast } from "./past.ts";
 import { importInto } from "./imports/service.ts";
@@ -130,6 +131,10 @@ import { createGate, openDeviceAuth, sameOriginWs, type DeviceAuth } from "./aut
 import { handleDoorbell } from "./doorbell.ts";
 import { createWorkers, deviceRoutes, splitSockets, WS_MAX_FRAME, type Workers, type WorkerSocketData } from "./workers.ts";
 import { createPusher, inQuiet, openPushStore, type Pusher, type PushStore } from "./push.ts";
+import { type BackupDoor, createBackupDoor } from "./backup-door.ts";
+import { settleAgain } from "./left-out.ts";
+import { jobStarter, type StartJob } from "./backup-job.ts";
+import type { PlacesInput } from "./backup-places.ts";
 import { offerRoom, quietGap } from "./quiet-gap.ts";
 import { createReviewCover } from "./review-cover.ts";
 import { createApnsSender, createAppPushSender, http2Transport, loadApnsConfig, type ApnsSender, type ApnsTransport } from "./apns.ts";
@@ -267,6 +272,7 @@ import { createWaitWords } from "./wait-words.ts";
 import { createThingReader } from "./thing-ask.ts";
 import { createThingNames } from "./thing-names.ts";
 import { createThingsBack } from "./things-back.ts";
+import { createLand } from "./land.ts";
 import { countsOfTruth, longRun, nextIn, onHandTruth, truthOf, watchesOwnProgram } from "./truth.ts";
 import { foldedUnder, holderIndexOf } from "./holdings.ts";
 import { PLAN_SCHEMA } from "./task-sources/handover.ts";
@@ -412,6 +418,8 @@ export interface CoreOptions {
   dataDir?: string;
   /** D1211: how this program is started (`[execPath, …]`), for a move asked for from the app. */
   self?: string[];
+  /** D1212: test seams for the backups: how a job is started, and what this computer has. */
+  backups?: { start?: StartJob; places?: Omit<PlacesInput, "dataDir">; giveUpMs?: number };
   port?: number; // 0 = random (tests)
   hostname?: string; // default env DUCTER_HOST or 127.0.0.1; anything else is an explicit choice
   persona?: Persona;
@@ -941,6 +949,12 @@ export function startCore(opts: CoreOptions = {}): Core {
   settleMove(dataDir); // what was let in beside it takes its place first (D1211)
   const why = cantRun(dataDir);
   if (why) throw new Error(why);
+  // D1212: what Try again found goes in now, with nothing open. It never keeps Ducter from starting.
+  try {
+    settleAgain(dataDir);
+  } catch (e) {
+    console.warn("[backup] what was found:", (e as Error).message);
+  }
   ensureLocalKey(dataDir);
   // Owner-only when we create it: it holds the Log, worktrees, browser profiles, the key file.
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -965,6 +979,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D627: the work's own clock, which a move freezes without touching a running turn's timers.
   const workClock = new HeldClock(clock);
   let frozen = false;
+  let backupsRef: BackupDoor | undefined; // D1212
   let stillFn: (() => void) | undefined; // D1210: how this process stops being the home (main.ts)
   const persona = opts.persona ?? { id: "default", name: "Ducter", identity: DEFAULT_IDENTITY };
 
@@ -1786,6 +1801,8 @@ export function startCore(opts: CoreOptions = {}): Core {
   // snapshot's facts. One holder per repo#n first: a PR appears once, under the Keep item that holds
   // it, else the task that opened it, else the hand-off; the others are attributes on that row.
   const cardOf = (id: string) => tasks.get(id);
+  /** D1259: what a task's rest waits for from the person: what they can do, short, when that is known; else the wait's own words. */
+  const owedOf = (id: string) => ((x) => x && (tasks.get(id)?.gist?.act ?? waitWords.of(x)?.act ?? bareWait(x)))(nextSteps?.theirs(id));
   const asksOf = (id: string) => tasks.asksOf(id);
   const givenName = (id: string) => tasks.givenName(id);
   const truthDecorate = (o: OnHand): OnHand => {
@@ -1832,6 +1849,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       mendingOf: (id) => !!o.tasks.find((c) => c.taskId === id)?.mending,
       awayOf: (id) => !!runner?.runsThere?.(id),
       nextOf: (id) => nextSteps?.turn(id),
+      owedOf,
       asOf: log.head(),
     });
     // D1229: a task the person stopped says what the Stop holds and what came in under it, finished or not,
@@ -1866,17 +1884,18 @@ export function startCore(opts: CoreOptions = {}): Core {
     });
     const tasks = withChecksNext(carded, o.waiters, (id, pr) => !!nextSteps?.comes(id, pr)); // D1260
     // D1259: which thing each belongs to, and how each thing stands. Nothing draws by it yet.
-    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), theirs: (id) => !!nextSteps?.theirs(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: ownGroupOf, projectOf: (repo) => projectAt(repo, o.projectList) });
+    const things = thingsOf({ links: thingLinks, tasks, truth, day: dayKey(clock.now(), zone()), card: cardOf, aside: (id) => !!nextSteps?.aside(id), say: waitWords.of, asks: asksOf, given: givenName, groupOf: ownGroupOf, projectOf: (repo) => projectAt(repo, o.projectList) });
     const back = thingsBack.of({ list: things.list, thingOf: thingLinks.of, mainOf: thingLinks.mainOf, nameOf: (id) => ((c) => c && !c.imported && (givenName(id) ?? nameOf(c)))(cardOf(id)) || undefined });
     if (back) things.back = back;
     thingNames.see(things.list);
-    waitWords.see(tasks.flatMap((c) => ((w) => (w ? [{ taskId: c.taskId, reason: w, persona: c.persona }] : []))(c.truth?.state === "waiting" || c.truth?.state === "stopped" ? c.truth.wait?.says : undefined)));
+    waitWords.see(tasks.flatMap((c) => ((w) => (w ? [{ taskId: c.taskId, reason: w, persona: c.persona }] : []))(c.truth?.wait?.says)));
     return withSharedWaits(
       { ...o, tasks: tasks.map((c) => ({ ...c, thing: thingLinks.of(c.taskId) })), truth, counts: countsOfTruth(truth), things },
       { waiterOf: (id) => waitShown(o.waiters, id, () => !!withHolders.find((c) => c.taskId === id)?.left), stepOf: (id) => nextSteps?.first(id) },
     );
   };
   const thingLinks = createThingLinks({ log });
+  const land = createLand({ dataDir }); // D1288
   const ownGroupOf = (id: string) => ((g) => (g && ownGroup(g) ? { id: g.id, name: g.name } : undefined))(taskGroups.of(id));
   /** The project a repository on GitHub is: one the person has, under the name they gave it, else by its own. */
   const projectAt = (repo: string, list: OnHand["projectList"]) => ((key) => ({ key, name: list?.find((p) => p.key === key)?.name || repo.split("/").at(-1)! }))(projects.canonical(canonicalProjectKey(`github.com/${repo}`)));
@@ -3538,7 +3557,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const tasksOnPr = (pr: string): string[] => {
     const [repo, n] = pr.split("#") as [string, string];
     return [...new Set([
-      ...tasks.list().filter((c) => c.prs?.some((x) => x.pr.toLowerCase() === pr.toLowerCase())).map((c) => c.taskId),
+      ...tasks.onPr(pr),
       ...work.owned.on(pr),
       ...handoffs.all().filter((h) => handsOver(h, repo, n)).flatMap((h) => [h.taskId, h.from.task]).filter((x): x is string => !!x),
     ])];
@@ -3552,7 +3571,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   const asksToFinish = (d: { askRead?: string }) => !!d.askRead && log.read({ stream: "asks", kinds: ["ask_read"], text: d.askRead, limit: 20 }).some((e) => ((b) => b.id === d.askRead && onlyFinishes(b.acts ?? []))(e.body as Bodies["ask_read"]));
   const finishLines = new Map();
   /** Every repository a task works in or has a pull request in: a number behind another one's name isn't this one's. */
-  const knownRepos = (): ReadonlySet<string> => new Set(tasks.list().flatMap((c) => [/^github\.com\/([\w.-]+\/[\w.-]+)$/i.exec(c.projectKey ?? "")?.[1], ...(c.prs ?? []).map((p) => p.pr.split("#")[0])]).flatMap((x) => (x ? [x.toLowerCase()] : [])));
+  const knownRepos = (): ReadonlySet<string> => tasks.repos();
   finishRef = createPrFinish({
     log,
     clock: workClock,
@@ -4383,6 +4402,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       if (!frozen) {
         frozen = true;
         holdWork("move");
+        backupsRef?.rest(); // D1212: one that is being made reads the Log that is about to be packed
         try {
           writeFileSync(join(dataDir, MOVE_FROZEN), JSON.stringify({ v: 1, at: new Date(clock.now()).toISOString() }, null, 2) + "\n", { mode: 0o600 });
         } catch {
@@ -4442,6 +4462,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       calls: phone.calls(),
       updating: ["downloading", "verifying", "waiting", "restarting"].includes(updatesRef?.phase("local") ?? "") || !!agentsRef?.updating("local").length || !!homeSetup?.busy() || browser?.setup().state === "installing",
       moving: frozen || !!moveDoor?.busy(),
+      backup: !!backupsRef?.busy(),
       critical: !!runner?.critical?.().length,
     });
   // D514: what holds a task's working copy beyond its own state, for the runner's tidy.
@@ -4803,6 +4824,11 @@ export function startCore(opts: CoreOptions = {}): Core {
     partners,
     customFigures,
     removePartner: (id: string) => removeOther(id),
+    // D1288: worked out only for a window that shows it: a home where nobody does has no land at all.
+    land: {
+      of: (o: OnHand) => land.of({ things: o.things?.list ?? [], autos: (o.keeps ?? []).filter((k) => k.life === "on" || k.life === "paused").map((k) => k.id), day: dayKey(clock.now(), zone()) }),
+      opened: land.opened,
+    },
     things: {
       look: (who: object, on: boolean) => {
         thingsBack.look(who, on);
@@ -6062,7 +6088,30 @@ export function startCore(opts: CoreOptions = {}): Core {
     // Let in: this one stops, and the same process starts over as the moved Ducter (main.ts).
     changed: () => void (incomingStand(dataDir) === "arrived" && stillFn?.()),
     self: opts.self ?? [],
+    ...(opts.backups?.start ? { job: opts.backups.start } : {}),
+    ...(opts.backups?.places ? { places: opts.backups.places } : {}),
   });
+  // D1212: the nights, and where the backups go. All of it in processes of their own.
+  const backups = createBackupDoor({
+    dataDir,
+    gate: () => gate,
+    start: opts.backups?.start ?? jobStarter(opts.self ?? [], { now: () => clock.now() }),
+    frozen: () => frozen || resting,
+    quiet: () => push.settings().quiet ?? null,
+    zone: () => settings.get().quiet?.tz ?? opts.work?.defaultZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    clock,
+    ...(opts.backups?.places ? { places: opts.backups.places } : {}),
+    ...(opts.backups?.giveUpMs ? { giveUpMs: opts.backups.giveUpMs } : {}),
+    forget: (again) => log.forget?.({ again }),
+    idle: () => !runningTasks().length,
+    restart: () => void setTimeout(() => stillFn?.(), 100).unref?.(), // the answer goes out first
+    say(text) {
+      if (!quietGap({ log, decisions, now: clock.now(), quiet: push.settings().quiet ?? null })) return false;
+      log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text: text(langNow()) } });
+      return true;
+    },
+  });
+  backupsRef = backups;
   const server = Bun.serve<WsData | WorkerSocketData>({
     hostname,
     port: opts.port ?? Number(process.env.DUCTER_PORT || 7777),
@@ -6138,7 +6187,7 @@ export function startCore(opts: CoreOptions = {}): Core {
       const back = await handleOAuthCallback(req, connections.finishSignIn);
       if (back) return back;
       // D1211: a move's own door asks for itself: a page's words by a device's token, the other computer's by the code.
-      const moving = moveDoor?.handle(req, srv.requestIP(req)?.address);
+      const moving = moveDoor?.handle(req, srv.requestIP(req)?.address) ?? backups.handle(req, srv.requestIP(req)?.address);
       if (moving) return moving;
       // Off-machine callers need a paired device token (auth.ts); /pair is answered here.
       const g = await gate.check(req, srv.requestIP(req)?.address);
@@ -6451,6 +6500,7 @@ export function startCore(opts: CoreOptions = {}): Core {
     },
     async stop() {
       moveDoor?.stop();
+      backups.stop();
       workAsk?.rest();
       clearTimeout(goingFirst);
       clearTimeout(pastSoon);

@@ -25,11 +25,16 @@ en: Back at a task's changes, see only what moved since
 
 **Back at a change, only what is new since you looked**
 
-- When a task has changed something since you read it, Changes opens on just that. All changes is one press away.
+- When a task has changed something since you looked, Changes opens on just that. All changes is one press away.
 - Files you hadn't got to are listed as not seen yet. The ones that stayed the same fold into one line.
 - A file counts as seen once its end has been on the screen for a moment. There is nothing to tick.
 - At the end of a long change, it says how many files you haven't reached, and takes you to the first.
 - On the Mac, Merge is now the last button in its row, as in the browser.
+- Ducter does less work when many tasks are open: two of its most frequent lookups no longer copy every task.
+
+**One answer to "what needs me"**
+
+- The number on Tasks, the list and Next now count the same things. A task that waits for something only you can do says so, and what it is; it used to be listed as waiting.
 
 ## 0.1.384 - 2027-01-01
 
@@ -44,6 +49,42 @@ en: Read changes by keyboard, note what's wrong, send at once
 - Your notes are sent from the end of the page, or with ⌘Return. On a phone, Send is at the bottom.
 - On the Mac, a note on a line of code now stays after you quit. It also reaches removed lines by keyboard.
 - With no notes, the end of the page has the buttons to merge or open a draft PR.
+
+**On the Mac, the opening scene in its own colours**
+
+- The colours of the opening scene are the ones it was drawn with.
+
+## 0.1.383 - 2027-01-01
+
+<!-- whats-new
+zh: 可以每天夜里自动备份，上了锁，放到你选的地方；换台电脑也能接着来。
+en: Locked backups every night, where you choose. Lose the computer, carry on
+-->
+
+**Every night, a locked backup of your Ducter**
+
+- Choose a place in Settings › Your devices › Backup (in the Mac app, Settings › Where it runs › Backup): the folder of a cloud drive whose app is on that computer, a disk, a NAS, any folder, or a bucket of your own that works like S3. Only what is new is sent. It's off until you turn it on.
+- In it: the conversation, every task's record, settings, Autos, and the passwords and cards you saved with Ducter. Not in it: your code repositories, work you haven't pushed, and your AI agents' sign-ins.
+- You get a passphrase, once. Write it down, and not only on that computer. Nobody can open the backups without it, Ducter included.
+- Ducter keeps a backup for each of the last 7 days, 4 weeks and 6 months, and clears the rest.
+
+**Lost the computer? Start again on another one**
+
+- Choose "The old computer is gone, I have a backup", type the passphrase, and take the latest one or an earlier one. Every piece is checked first, and anything that is missing is named.
+- Only want one file back? Look into a backup opens it as a folder and changes nothing.
+
+**On a server or in a container**
+
+- `ducter backup to` and `ducter backup restore` do the same from a terminal. In a container, mount a folder of your NAS beside Ducter's own, or use a bucket.
+
+**You hear about it when something is wrong**
+
+- After seven days without a backup your partner tells you once, and why. On a Mac, Ducter also sees whether a backup has really gone up to the drive. On Windows and Linux it can't, and says so.
+
+**What was tried, and what wasn't**
+
+- Tried from end to end, with made-up data: a folder, iCloud Drive on a Mac, and a bucket on MinIO.
+- Not yet tried: an account at Cloudflare R2 or Amazon S3, the other cloud drives with their apps running, a real NAS, and Ducter on Windows. If you use one of those, open a backup after the first night and see that it's all there. More: [Backups](https://ducter.ai/docs/backup).
 
 ## 0.1.382 - 2027-01-01
 

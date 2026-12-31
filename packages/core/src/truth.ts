@@ -208,6 +208,8 @@ export interface TruthInput {
   away?: boolean;
   /** D1286: whose step comes next, as read from its record (D1214). yours: the step that is the person's, in words; without it, none is. Absent: nobody has read it. */
   next?: { yours?: string };
+  /** D1259: what it waits for is the person's to do or decide, though nothing asks them yet: that, in words. */
+  owed?: string;
 }
 
 /**
@@ -232,7 +234,19 @@ export const longRun = (armedAt: string | undefined, now: number): number => ((m
 const seenRunning = (w: NonNullable<TruthInput["waiter"]>, now: number): boolean =>
   !!w.lastOk && now - Date.parse(w.lastLookAt ?? "") <= 2 * (w.everyMs ?? DEFAULT_EVERY_MS) + 60_000;
 
+/**
+ * How a task stands. The one place that says a rest is the person's (D661): every list, count, card and place reads
+ * this answer, and none makes its own.
+ */
 export function truthOf(i: TruthInput): TaskTruth {
+  const t = standing(i);
+  // D1259: a rest that waits for the person is theirs, never a wait. One they left, put off or paused is a rest they chose.
+  const owed = i.owed?.trim();
+  if (!owed || (t.state !== "waiting" && t.state !== "stopped") || t.left || t.wait?.whole || i.card.pendingDecision?.later) return t;
+  return { state: "needs_you", needs: "stopped", waitsFor: owed, ...(t.wait ? { wait: t.wait } : {}), ...(t.since ? { since: t.since } : {}) };
+}
+
+function standing(i: TruthInput): TaskTruth {
   const { card } = i;
   const lang = langOf(card);
   const w = words(W, lang);
@@ -416,6 +430,7 @@ export interface OnHandTruthInput {
   mendingOf?: (taskId: string) => boolean;
   awayOf?: (taskId: string) => boolean;
   nextOf?: (taskId: string) => TruthInput["next"];
+  owedOf?: (taskId: string) => string | undefined;
   asOf?: number;
   at?: string;
 }
@@ -478,6 +493,7 @@ export function onHandTruth(i: OnHandTruthInput): OnHandTruthLite {
       ...(i.mendingOf?.(c.taskId) ? { mending: true } : {}),
       ...(i.awayOf?.(c.taskId) ? { away: true } : {}),
       ...nextIn(c, i.nextOf),
+      ...((x) => (x ? { owed: x } : {}))(i.owedOf?.(c.taskId)),
     });
     if (t.state === "ended") continue;
     const item = truthItem(t, {

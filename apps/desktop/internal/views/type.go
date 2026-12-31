@@ -1,6 +1,7 @@
 package views
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -320,11 +321,12 @@ func joinRuns(s string, whole int) string {
 			j++
 		}
 		if j > i {
-			if j-i > whole && breaks == nil {
+			joined := j-i <= whole && !zhbreak.AfterLongName(rs, i, j)
+			if !joined && breaks == nil {
 				breaks = zhbreak.Breaks(rs)
 			}
 			for k := i; k < j; k++ {
-				if k > i && (j-i <= whole || !breaks[k]) {
+				if k > i && (joined || !breaks[k]) {
 					b.WriteRune(wordJoiner)
 				}
 				b.WriteRune(rs[k])
@@ -378,13 +380,28 @@ const keepAllRun = 10
 // caller already kept.
 func keepClauses(s string) string {
 	rs := []rune(keepTokens(keepCounts(unjoin(s))))
-	out := keepQuotes(keepLatinHan(joinRuns(string(rs), keepAllRun)))
+	out := keepQuotes(keepShortEnd(keepLatinHan(joinRuns(string(rs), keepAllRun))))
 	// D564: only a sentence (it ends in its stop) keeps its last two Latin words: a row's title
 	// has none, and joined it broke as "When I / notice something".
 	if n := len(rs); n > 1 && !isHan(rs[n-2]) && strings.ContainsRune(".!?", rs[n-1]) {
 		return keepTail(out)
 	}
 	return out
+}
+
+// shortWord is a clause's last word of one or two letters (「nobody can open / it, me included」 read as two
+// thoughts); shortEnd a short name with a particle after it, closing the sentence (「兼容 / S3 的。」);
+// nameEnd the two words of a name closing a Chinese one (「放在 Google / Drive。」).
+var (
+	shortWord = regexp.MustCompile(`([A-Za-z]) ([A-Za-z]{1,2}[,;:](?:\s|$))`)
+	nameEnd   = regexp.MustCompile(`([A-Z][\w.]{0,11}) ([A-Z][\w.]{0,11}\x{2060}?[。？！])$`)
+	shortEnd  = regexp.MustCompile(`(\p{Han}) ([A-Za-z0-9.+]{1,4}(?:\x{00a0}\p{Han}(?:\x{2060}?\p{Han})?)?\x{2060}?[。？！])$`)
+)
+
+// keepShortEnd keeps both with the word before them, as the web's keepClauses.
+func keepShortEnd(s string) string {
+	s = nameEnd.ReplaceAllString(s, "${1}\u00a0${2}")
+	return shortWord.ReplaceAllString(shortEnd.ReplaceAllString(s, "${1}\u00a0${2}"), "${1}\u00a0${2}")
 }
 
 // keepLatinHan (D855) keeps a Latin word with the Chinese that follows it (「Obsidian 里」,
