@@ -46,8 +46,9 @@ export function memRowLook(m: DeviceMemView): MemRowLook {
  * stopped working: the link field, as a first sign-in), old (that nmem has no doctor: Update when
  * it is Ducter's own copy, else how). Undefined: the row's own words.
  */
-export function memRowHealth(m: DeviceMemView): "unreachable" | "signed_out" | "old" | undefined {
+export function memRowHealth(m: DeviceMemView): "unreachable" | "trouble" | "signed_out" | "old" | undefined {
   if (memRowLook(m) !== "sign_in" || memRowTheirs(m) === "old") return undefined; // D386: that row says its own
+  if (m.health?.mem) return "trouble"; // D1264: Mem's own trouble, nothing wrong on that computer
   const i = m.health?.issue;
   return i === "unreachable" || i === "signed_out" || i === "old" ? i : undefined;
 }

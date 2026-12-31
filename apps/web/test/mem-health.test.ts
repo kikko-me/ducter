@@ -46,6 +46,7 @@ test("plugin (D554: Mem itself ok, the agents an offer under it): the agents lef
 test("a lent computer's row: only while it would ask to sign in, and only these three", () => {
   const m = (x: Partial<DeviceMemView>) => ({ state: "sign_in", ...x }) as DeviceMemView;
   expect(memRowHealth(m({ health: { issue: "unreachable" } }))).toBe("unreachable");
+  expect(memRowHealth(m({ health: { issue: "unreachable", mem: true } }))).toBe("trouble"); // D1264
   expect(memRowHealth(m({ health: { issue: "signed_out" } }))).toBe("signed_out");
   expect(memRowHealth(m({ health: { issue: "old" } }))).toBe("old");
   expect(memRowHealth(m({}))).toBeUndefined();

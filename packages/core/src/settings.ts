@@ -190,7 +190,7 @@ export interface SettingsStore extends SettingsApi {
   /** D295: the glance at Mem itself (mem-glance.ts), read on each view. */
   setGlance(fn: () => MemView["glance"], ops?: GlanceOps): void;
   /** D375: Mem's own health on the home (memory on and Mem connected), cached by its reader. */
-  setHealth(fn: () => MemView["health"]): void;
+  setHealth(fn: () => MemView["health"], searched?: (ok: boolean) => void): void;
   /** D465: what Nowledge Mem would like settled, and the rules on (mem-check.ts), read on each view. */
   setCheck(fn: () => MemView["check"], answer: (id: string, answer: MemCheckAnswer) => Promise<boolean>, undo?: (seq: number) => Promise<boolean>): void;
   /** D961: Undo on two memories the partner settled (the mem_settled event's seq); true when Mem took it. */
@@ -305,6 +305,7 @@ export function openSettings(opts: {
   let glance: (() => MemView["glance"]) | undefined;
   let glanceOps: GlanceOps | undefined;
   let health: (() => MemView["health"]) | undefined;
+  let searched: ((ok: boolean) => void) | undefined;
   let check: (() => MemView["check"]) | undefined;
   let files: (() => Pick<MemView, "files" | "fileTrouble" | "filesPlace">) | undefined;
   let today: (() => MemView["today"]) | undefined;
@@ -515,9 +516,11 @@ export function openSettings(opts: {
       changed();
       return true;
     },
-    setHealth(fn) {
+    setHealth(fn, sawSearch) {
       health = fn;
+      searched = sawSearch;
     },
+    memSearched: (ok) => searched?.(ok),
     setCheck(fn, answer, undo) {
       check = fn;
       checkAnswer = answer;

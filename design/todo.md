@@ -15,6 +15,11 @@ line.
 - [ ] **A home that talkative at the default limit of 120K** gets about four turns between cuts on Claude Code; persona and tools (26K) are as large as the words. Trigger: the log line "is left as it is" on a home at the default.
 - [ ] **Seen live:** turns between cuts and the seconds to an answer, a week after it is out.
 
+## While Nowledge Mem is in trouble, after D1264
+
+- [ ] **Mail to other agents isn't kept and sent later.** Mem busy (429, 503): marked not sent, the person asks again; a plain 500: looked up three times in about twelve minutes, then "couldn't confirm". A task's outcome owed to another agent is lost the same way. It needs Mem's own request key, so a second try can't arrive twice. Trigger: next; it happened in a real outage of most of a day.
+- [ ] **The first try of a fact carries no id of its own,** so one Mem took while answering 500 could be saved twice. Trigger: the first double seen.
+
 ## Background jobs that show life, after D1253
 
 - [ ] **A task that isn't in rounds and rests on one check that can't come true** hears of it only when the wait runs out, a day later (D483). Trigger: the first one found resting so.

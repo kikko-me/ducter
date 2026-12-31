@@ -1213,7 +1213,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
   const memoryOn: MemoryClient = outbox ?? memoryBase;
   // The Partner page can switch memory off (D71): then nothing is recalled or saved.
   const memory: MemoryClient = {
-    search: (q, n, so) => (core.settings && !core.settings.get().memory ? noMemory.search(q, n) : memoryOn.search(q, n, so)),
+    search: async (q, n, so) => {
+      if (core.settings && !core.settings.get().memory) return noMemory.search(q, n);
+      const r = await memoryOn.search(q, n, so);
+      if (r.ok || r.reason === "unavailable") core.settings?.memSearched?.(r.ok); // D1264
+      return r;
+    },
     add: (m) => (core.settings && !core.settings.get().memory ? noMemory.add(m) : memoryOn.add(m)),
     ...(memoryOn.threads ? { threads: (q: string, n: number, to?: ThreadOpts) => (core.settings && !core.settings.get().memory ? Promise.resolve({ ok: false as const, reason: "not_configured" as const, message: "Memory is off for this partner." }) : memoryOn.threads!(q, n, to)) } : {}),
     // D901: what they saved in Mem's library, only while memory is on.

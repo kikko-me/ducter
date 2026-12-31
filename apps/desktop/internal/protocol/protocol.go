@@ -3210,6 +3210,8 @@ func decodeMemAnswered(data []byte, f ServerFrame) (ServerFrame, error) {
 
 // MemHealth is what Nowledge Mem's own `nmem doctor` says is wrong on a
 // computer (D375): Issue old (no doctor in this nmem) | unreachable |
+// trouble (D1264: Mem answered that it is in trouble itself; Since, Lasting,
+// and Finds when a real search answered during it, lately) |
 // signed_out (Fresh: never signed in there) | plugin (Agents, harness ids,
 // aren't connected to it); no Issue: all well.
 type MemHealth struct {
@@ -3217,6 +3219,11 @@ type MemHealth struct {
 	Fresh     bool     `json:"fresh,omitempty"`
 	Agents    []string `json:"agents,omitempty"`
 	CheckedAt string   `json:"checkedAt,omitempty"`
+	Since     string   `json:"since,omitempty"`
+	Lasting   bool     `json:"lasting,omitempty"`
+	Finds     bool     `json:"finds,omitempty"`
+	// Mem (D1264), a lent computer's row only, beside unreachable: it is Mem that is in trouble.
+	Mem bool `json:"mem,omitempty"`
 }
 
 // MemHealthReq is 再看一次 / Check again on Settings › 记忆 (D375): read

@@ -13,7 +13,8 @@ import { Btn, Field, LinkBtn, SelectRow, SetupStep, TextLink } from "./controls.
 import { ago, spoken } from "./format.ts";
 import { CopyLine } from "./lend.tsx";
 import { MEM_SITE, memGetLink, memSetup, spaceFactWords, type MemSetupView, type SetupStep as Step } from "./mem-setup-view.ts";
-import { GHead, Group } from "./set-grid.tsx";
+import { memStateView } from "./mem-view.ts";
+import { GHead, GRow, Group } from "./set-grid.tsx";
 
 const t = (key: string, ...args: unknown[]) => A.L.t(key, ...args);
 const word = (w: { key: string; args: string[] }) => t(w.key, ...w.args);
@@ -165,6 +166,13 @@ export function MemSetupSteps({ v }: { v: MemSetupView }) {
  * Steps. intro: rows before the steps (what Nowledge Mem is, for someone who has never met it);
  * after: rows after them, told whether the steps are showing; foot: the group's last line.
  */
+/** D1264: Mem in trouble itself: one quiet row, what still works after it, nothing to tap; gone on the next good answer. */
+function MemTroubleRow() {
+  const v = memStateView(A.mem, A.bridge);
+  if (v?.state !== "trouble") return null;
+  return <GRow title={word(v.title)} line={v.facts ? t("mem.health.trouble.two", word(v.line), word(v.facts)) : word(v.line)} />;
+}
+
 export function MemSetup(p: { mailbox?: boolean; intro?: ComponentChildren; after?: (stepsShown: boolean) => ComponentChildren; foot?: ComponentChildren }) {
   const [open, setOpen] = useState(false);
   // Live: looked at again when the pane opens and whenever the person comes back to it.
@@ -183,9 +191,10 @@ export function MemSetup(p: { mailbox?: boolean; intro?: ComponentChildren; afte
   const shown = !v.done || open;
   return (
     <Group class="mem-g mem-setup" label="Nowledge Mem">
-      <GHead tile={<BrandTile name="nowledge_mem" faded={!v.done} />} name={t("mem.group")} line={word(v.head)} tone={v.tone === "muted" ? undefined : v.tone}>
+      <GHead tile={<BrandTile name="nowledge_mem" faded={!v.done} />} name={t("mem.group")} line={word(v.head)} tone={v.tone === "muted" || (v.tone === "done" && memStateView(A.mem, A.bridge)?.state === "trouble") ? undefined : v.tone}>
         {v.done && <Btn kind="text" size="sm" chev expanded={open} label={t("memsetup.steps")} about="Nowledge Mem" onClick={() => setOpen(!open)} />}
       </GHead>
+      <MemTroubleRow />
       {p.intro}
       {shown && <MemSetupSteps v={v} />}
       {p.after?.(shown)}
