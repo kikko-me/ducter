@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Bodies, TaskCard } from "../../protocol/src/index.ts";
 import { createPartner } from "../src/partner.ts";
-import { learned, mayCut, ratioNow, turnEnded, type CutState } from "../src/start-size.ts";
+import { cutLimit, learned, mayCut, ratioNow, turnEnded, type CutState } from "../src/start-size.ts";
 import { estTokens, type SegmentDigest } from "../src/spine/digest.ts";
 import { memorySpineStore } from "../src/spine/spine.ts";
 import { FakeClock, fakeCore, fakeRunner } from "./fakes.ts";
@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 /** Seven weeks of talk: 90 parts, each with tasks that finished on their own stream, waits, promises and decisions. */
-function months(w: { ratio: number; perTurn?: number; window: number; recutAt: number; parts?: number; pin?: number }) {
+function months(w: { ratio: number; perTurn?: number; window: number; recutAt?: number; parts?: number; pin?: number; /** The window its agent says it has. */ says?: number }) {
   console.log = (...a: unknown[]) => void lines.push(a.join(" "));
   const dir = mkdtempSync(join(tmpdir(), "ducter-start-"));
   dirs.push(dir);
@@ -83,10 +83,10 @@ function months(w: { ratio: number; perTurn?: number; window: number; recutAt: n
     s.say("好。");
     const contextTokens = Math.round(held * w.ratio);
     sizes.push(contextTokens);
-    s.emit({ role: "system", turnEnd: true, usage: { inputTokens: 10, contextTokens, turn: { input: contextTokens, output: 5 } } } as never);
+    s.emit({ role: "system", turnEnd: true, usage: { inputTokens: 10, contextTokens, ...(w.says ? { contextWindow: w.says } : {}), turn: { input: contextTokens, output: 5 } } } as never);
   });
   if (w.pin) (fc.core as { said?: unknown }).said = { keptFrom: (seq: number) => (seq === w.pin ? [{}] : []) };
-  Object.assign(process.env, { DUCTER_PARTNER_WINDOW: String(w.window), DUCTER_PARTNER_RECUT_AT: String(w.recutAt) });
+  Object.assign(process.env, { DUCTER_PARTNER_WINDOW: String(w.window), ...(w.recutAt ? { DUCTER_PARTNER_RECUT_AT: String(w.recutAt) } : {}) });
   const partner = createPartner(fc.core, fr.runner, { now: clock.now, prewarm: false, persistState: false, onError: (e) => log(String((e as Error)?.stack ?? e).slice(0, 400)), spine: { store, writer: {
     name: "fake", write: async () => "",
     // Shortens as a model does.
@@ -168,3 +168,39 @@ test("a home of a day starts as it did: nothing left out, nothing said about it"
   expect((h.fc.events.filter((e) => e.kind === "partner_session") as { body: Bodies["partner_session"] }[]).filter((e) => e.body.event === "recut")).toHaveLength(0);
   await h.partner.close();
 });
+
+test("the limit: room after a large start, the window over both, and the person's own number over all (D1269)", () => {
+  const at = (start: number, window = 200_000, set?: number) => cutLimit({ floor: 120_000, window, start, ...(set ? { set } : {}) });
+  expect(at(50_000)).toBe(120_000); // a new home: principle 2's budget, as before
+  expect(at(80_000)).toBe(135_000);
+  expect(at(100_000)).toBe(140_000); // never past what was measured
+  expect(at(50_000, 128_000)).toBe(102_400); // a small window: its four fifths, though that is under 120K
+  expect(at(100_000, 128_000)).toBe(102_400);
+  expect(at(100_000, 128_000, 90_000)).toBe(90_000);
+  expect(at(50_000, 200_000, 160_000)).toBe(160_000);
+});
+
+/** Turns each session lasted, and the largest one got, over 60 turns that add 3,600 of the model's tokens each. */
+async function lasts(w: { ratio: number; window: number; parts?: number; recutAt?: number; says?: number }) {
+  const h = months({ ...w, perTurn: Math.round(3_600 / w.ratio) });
+  for (let i = 0; i < 60; i++) await h.say(`第 ${i} 句`);
+  const turns = h.fr.sessions.map((x) => x.inputs.length);
+  await h.partner.close();
+  return { turns, start: h.sizes[0]!, start2: h.sizes[turns[0]!], most: Math.max(...h.sizes) };
+}
+for (const [name, w, least, most] of [
+  ["Claude, talkative", { ratio: 1.6, window: 200_000 }, 12, 145_000],
+  ["Claude, talkative, the person set 120K", { ratio: 1.6, window: 200_000, recutAt: 120_000 }, 1, 125_000],
+  ["Claude, new", { ratio: 1.6, window: 200_000, parts: 2 }, 12, 125_000],
+  ["Codex, talkative", { ratio: 1.2, window: 200_000, says: 190_000 }, 12, 145_000],
+  ["Codex, new", { ratio: 1.2, window: 200_000, parts: 2, says: 190_000 }, 15, 125_000],
+  ["a model with 128K, talkative", { ratio: 1.2, window: 200_000, says: 128_000 }, 1, 128_000],
+  ["a model with 128K, new", { ratio: 1.2, window: 200_000, parts: 2, says: 128_000 }, 8, 107_000],
+] as const)
+  test(`turns between cuts: ${name}`, async () => {
+    const got = await lasts(w);
+    if (process.env.DUCTER_BUDGET_PRINT) log(name, JSON.stringify(got));
+    const whole = got.turns.slice(0, -1); // the last one was still going
+    for (const n of whole) expect(n).toBeGreaterThanOrEqual(least);
+    expect(got.most).toBeLessThan(most);
+  });
