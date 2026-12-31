@@ -32126,6 +32126,79 @@ button.work-bar, button.wbar-open { cursor: pointer; }
     pointer-events: none;
   }
 }
+/* What happened, in one line: over the land for a few seconds, and for a reader. */
+.land-told {
+  position: absolute;
+  top: var(--s4);
+  left: 50%;
+  z-index: 8;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(460px, calc(100% - 48px));
+  margin: 0;
+  padding: 6px 14px 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  box-shadow: 0 2px 0 var(--line), var(--floating);
+  color: var(--ink);
+  font-family: var(--head);
+  font-size: var(--body);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+  text-wrap: balance;
+  opacity: 0;
+  translate: -50% -8px;
+  transition: opacity 200ms, translate 200ms var(--ease);
+  pointer-events: none;
+}
+.land-told.on {
+  opacity: 1;
+  translate: -50% 0;
+}
+.land-told.aside {
+  right: var(--s4);
+  left: auto; /* clear of the title */
+  max-width: min(380px, calc(100% - 280px));
+  translate: 0 -8px;
+}
+.land-told.aside.on {
+  translate: 0 0;
+}
+.land.narrow .land-told {
+  font-size: var(--md);
+  top: 4.7rem; /* between how things are and the first row's roofs */
+}
+.land.narrow.near .land-told {
+  top: 72px;
+}
+/* The light that goes when the theme turns, and the light that leans in over a place that is open. Below every word. */
+.land-dusk,
+.land-light {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.land-dusk {
+  background: linear-gradient(#5b6ca6, #46708f 60%, #3f6a78);
+  mix-blend-mode: multiply;
+}
+.land-dusk.dawn {
+  background: linear-gradient(#f6cfa0, #c9b48e);
+  mix-blend-mode: screen;
+}
+.land-light {
+  background: radial-gradient(ellipse 75% 80% at 26% 18%, rgb(255 226 150 / 0.34), rgb(255 226 150 / 0.1) 55%, transparent 80%), radial-gradient(ellipse 85% 90% at 50% 52%, transparent 55%, rgb(74 58 30 / 0.2));
+  transition: opacity 900ms;
+}
+.land-light.on {
+  opacity: 1;
+}
+.land[data-sky="night"] .land-light {
+  background: radial-gradient(ellipse 62% 60% at 50% 54%, rgb(255 176 84 / 0.13), transparent 85%), radial-gradient(ellipse 80% 85% at 50% 52%, transparent 45%, rgb(8 14 34 / 0.46));
+}
 .land-grip {
   position: absolute;
   top: 0;

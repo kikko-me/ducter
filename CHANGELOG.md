@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.387 - 2027-01-01
+
+<!-- whats-new
+zh: 预览：任务可以看成一张地图，谁在忙、谁在等你，一眼就知道
+en: Preview: see your tasks as a map, and who is busy or asks you at a glance
+-->
+
+**A preview: your tasks as a map**
+
+- In the browser and on the phone, All tasks has a new button, Show the map. It is off until you press it, each device remembers its own choice, and Show the list brings the list back.
+- Every task you asked for has its own little house and stays in its spot, among the others of its group or project. Lit windows and smoke mean it is being worked on. Closed shutters mean it waits for something. An orange name and a raised flag mean it asks you.
+- The first question stands open beside your partner with all its answers. Press a house to open its task, or a place to go near it.
+- When something is finished it is carried to the garden. If ten finish at once, you see one of them go and read one line about the rest. Come back later, and one line tells you what changed while you were away.
+- By day it is a day, and with the dark theme it is night. With Reduce Motion on, nothing moves.
+- The Mac app doesn't have the map yet.
+
 ## 0.1.385 - 2027-01-01
 
 <!-- whats-new

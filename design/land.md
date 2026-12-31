@@ -56,7 +56,14 @@ They are data. `bun scripts/land-pack.ts <folder>` takes a new set in: the pictu
 - **The sky** is the theme's: day on the light paper, night on the dark. Never the hour.
 - **For a key and VoiceOver** it is a plain ordered list of buttons: each place, then its things, with their words. The pictures say nothing.
 - **The link is down:** the last land stands, and the line at the top says so. **The pictures can't be had:** the list, with a word why.
-- Done, asked and answered have no moment of their own yet: things fade in and walk to their seat, and stand still under reduced motion.
+- **Moments** (`moments.ts`, D1291). The page already stands as it should; what plays begins at how it looked and ends there, so any press, scroll or key ends it at once and the land is right.
+  - *A question:* the thing leaps into the partner's hand, the partner hops from where it rested, and only then the card opens beside it. At a phone's edge the partner comes up with the card. In somebody's hands it stays the line at the edge.
+  - *Finished:* the thing gives a hop, its helper carries it along the lanes to the garden, and flowers come up round it. A garden out of sight: it walks off towards it. Never over water: from beyond the river only the last steps are seen.
+  - *One at a time.* The first question outranks, then one thing finished. What came with it, or while it plays, settles without moving, and one line counts all of it (做完了 10 个 / 10 are done). After one the land is quiet for 8 s; with a hand on the page nothing plays. An Auto's rounds are never told, only its questions; questions alone are said by the card and the title, not by the line.
+  - *While you were away.* Each device keeps what it last saw (ids and states, no names) and tells the difference once, in one line, on coming back; "while you were away" from five minutes on. In a window nobody sees nothing plays.
+  - *Dusk and dawn:* only when the theme turns. The light goes, the pictures change at its deepest, and the windows come on one after another. *Near:* the light leans in, and who is at work there gives one small hop.
+  - Reduced motion: none of it moves; the line is still said.
+- **Not in the first version:** a new thing fades in where it belongs, though the line names it (its walk from the partner is drawn and follows); a question answered has no moment of its own (the card goes and the thing goes on where it stands); no bridge over the river; the Mac has no land yet.
 
 ## On the Mac
 
