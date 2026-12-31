@@ -1081,6 +1081,20 @@ repository (its folder's, else its pull request's), else the Auto that took it. 
 card, whatever the person answers or tells it there; only a request of their own, or their putting it in a group
 (放进分组… / Put in a group…, on the thing's main task), takes it out, and it stays out.
 
+**Sorting a heap (planned, not built).** Naming one thing gives a name; only a heap seen whole gives headings (one real board:
+17 things read by themselves made 13 headings, the 16 of one repository read together made 4). So a heap is sorted, never a thing:
+- only over eight open things of one repository with no heading and no group of the person's;
+- read twice, in two different orders. Only what stands together both times gets a heading, two things or more; when the two
+  readings call it differently, three or more, by the first name. Everything else stands apart, and that is a good answer;
+- at most six headings, each a plain noun for a part of the person's world, never a step of the work, a number, a
+  repository or the product they all share;
+- what has a heading keeps it. No later reading moves it; the person does, with 放进分组… / Put in a group…, which stands over all;
+- one that comes later joins a heading that is there or stands apart, and never makes one;
+- what is left is sorted again only when it is over eight again.
+
+Its place in the order is after the person's group and before the repository. To measure first: the two orders, on a real board
+and on everyday ones (home, a trip, a small shop, zh and en), and on one where nothing belongs together and no heading may come.
+
 ## 列表 / List (D662, private research, 2026-11-27 §3.5; D702: the one toolbar, the filter-on head, adaptive columns, one PR fact, the keys behind ?, the places in the rail)
 
 **Who.** The heavy multi-agent developer: 20 to 100 tasks over four to six repositories, three
