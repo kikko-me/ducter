@@ -56,6 +56,7 @@ export * from "./agreed.ts";
 export * from "./pieces.ts";
 export * from "./keeps.ts";
 export * from "./auto-roster.ts";
+export * from "./land.ts";
 export * from "./sidebar.ts";
 export * from "./keep-spec.ts";
 export * from "./skill-auto.ts";
@@ -2044,6 +2045,8 @@ export interface OnHand {
   truth?: import("./truth.ts").OnHandTruth;
   /** D1259: the things the person asked for, over these tasks. Missing: an older home (things.ts). */
   things?: import("./things.ts").Things;
+  /** D1288: where each of them stands on the land, one for all of the person's devices. Missing: an older home (land.ts). */
+  land?: import("./land.ts").LandView;
   /** D662 (private research, 2026-11-27 §3.5): the person's saved views, kept on the home so every device has
    *  them. The three built-ins are not here; clients add them (BUILTIN_VIEWS). */
   views?: import("./views.ts").BoardView[];

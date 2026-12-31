@@ -84,6 +84,7 @@ Design notes:
 - `phone-use.md`: 用手机 / Use a phone, Ducter's own Android phone on a Mac (D217; a worker Mac's, D234).
 - `use-this-phone.md`: 用这台手机 / Use this phone, a task borrows the person's own Android phone (D238).
 - `computer-use.md`: 用电脑 / Use the computer, tasks in the person's Mac apps (D235).
+- `land.md`: the land, Tasks as a place where each thing has a spot of its own: who stands where, kept on the home; the morning, the pictures, the frame (D1288; the home's side built).
 - `on-hand.md`: 任务 / Tasks, the conductor surface: projects as a lens, the strip, the folds (D261).
 - `past.md`: 做过的事 / Past tasks and 一直在跑的 / Ongoing: finding, marking, continuing, pausing (D285).
 - `remarks.md`: 引用 / Quote, several parts of the conversation with a note each in one message: the pill on a selection, Point's chips in the composer, `send.quotes` checked against each message, one fence for the partner, never an answer (D737, phase 1 built on the web and phone; phase 1b built on the Mac).
