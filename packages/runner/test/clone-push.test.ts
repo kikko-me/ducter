@@ -89,10 +89,10 @@ test("never main or the remote's default branch, never a rewrite (no --force)", 
 
 test("into an empty repository main goes too, once they were told it is empty; never otherwise", async () => {
   g(clone, "branch", "-f", "main", "release/1.2");
-  expect(await cloneTarget({ dir: clone, branch: "main" }, scratch)).toBeUndefined();
+  expect((await cloneTarget({ dir: clone, branch: "main" }, scratch)).to).toBeUndefined();
   expect(await pushFromClone({ dir: clone, branch: "main" }, { scratch, first: true })).toMatchObject({ ok: false });
   Bun.spawnSync(["git", "-C", bare, "update-ref", "-d", "refs/heads/main"]);
-  expect(await cloneTarget({ dir: clone, branch: "main" }, scratch)).toEqual({ to: "acme/widget", empty: true });
+  expect(await cloneTarget({ dir: clone, branch: "main" }, scratch)).toEqual({ to: "acme/widget", empty: true, dir: clone });
   expect(await pushFromClone({ dir: clone, branch: "main" }, { scratch })).toMatchObject({ ok: false });
   expect(onOrigin("refs/heads/main")).toBe("");
   expect(await pushFromClone({ dir: clone, branch: "main" }, { scratch, to: "acme/widget", first: true })).toMatchObject({ ok: true, to: "acme/widget" });

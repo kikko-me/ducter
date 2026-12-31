@@ -19,7 +19,7 @@ import { detect, words, type LangTag } from "@ducter/protocol/src/lang.ts";
 import { alwaysForward } from "./always.ts";
 import { codeExpired, deviceNewCodeText, deviceSaidInText, deviceSignedInText } from "@ducter/protocol/src/device-signin.ts";
 import { computeBackstory } from "./backstory.ts";
-import { createGoStands, sameTarget, targetOf, type Target } from "./go-stands.ts";
+import { createGoStands, goOver, inWords, sameTarget, targetOf, type Target } from "./go-stands.ts";
 import { GATED_STEPS, type GatedStep } from "@ducter/protocol/src/untrusted.ts";
 
 /** The Go of a task's question that names none, in the task's language (the card reads "好，继续", never "好，Continue"). */
@@ -667,7 +667,7 @@ export function createDecisions(opts: {
       const target: Target = { ...(u.at ? { at: u.at } : {}), ...(u.branch ? { branch: u.branch } : {}), ...(u.to ? { to: u.to } : {}), ...(u.empty ? { empty: true } : {}) };
       take(taskId, step, target, r, false);
       // D1004: the person's own Go on a card that said it covers later pushes to this branch.
-      if (step === "branch_push" && u.laterPushes) covered.set(taskId, { target, r });
+      if (step === "branch_push" && u.laterPushes && !inWords(r)) covered.set(taskId, { target, r });
     }
   };
 
@@ -699,6 +699,7 @@ export function createDecisions(opts: {
     Promise.resolve()
       .then(() => run(taskId, step, target, cardWords(r), () => stands(taskId, r)))
       .then((res) => {
+        if (res.over) log.append({ stream: `task:${taskId}`, origin: "system", kind: "task_event", body: goOver(taskId, r.decisionId) });
         if (res.ok || res.over) owed.delete(taskId);
         else owed.set(taskId, { step, target, ts: clock.now(), r, retaken: retake });
         return hook && res.text ? hook(taskId, res.text, r) : undefined;

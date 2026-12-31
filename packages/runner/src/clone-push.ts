@@ -102,11 +102,12 @@ async function ownClone(at: CloneAt, scratchDir: string, first?: boolean): Promi
 }
 
 /** D1277: the repository a push from the task's clone would go to; undefined: it isn't one Ducter pushes from. */
-export async function cloneTarget(at: CloneAt, scratch: string): Promise<PushTo | undefined> {
+export async function cloneTarget(at: CloneAt, scratch: string): Promise<PushTo> {
   const branch = at.branch.trim();
   const c = await ownClone({ ...at, branch }, scratch, true);
-  const goes = typeof c === "string" ? undefined : await pushTarget(c.topReal, c.gh0.address);
-  return goes && plainBranch(branch, goes.empty) ? goes : undefined;
+  if (typeof c === "string") return { why: c.replace(/: nothing was pushed\.$/, "") };
+  const goes = await pushTarget(c.topReal, branch, c.gh0.address);
+  return { ...(goes.to && !plainBranch(branch, goes.empty) ? { why: `${branch} isn't a branch of the task's own` } : goes), dir: c.topReal };
 }
 
 /**
@@ -124,6 +125,7 @@ export async function pushFromClone(at: CloneAt, o: { scratch: string; pr?: { ti
   if (!sent.ok) {
     if (sent.why === "elsewhere") return notSent(branch, sent.err);
     if (sent.why === "no_branch") return { ok: false, message: `The clone has no branch ${branch}: nothing was pushed. Commit on it first.` };
+    if (sent.why === "trust") return { ok: false, message: `Pushing ${branch} to ${gh0.repo} failed: ${sent.err}.` };
     if (sent.why === "own") return { ok: false, message: `${branch} is ${gh0.repo}'s own branch, not this task's: nothing was pushed.` };
     if (sent.why === "unseen") return { ok: false, message: `${branch} went to ${gh0.repo}, but GitHub doesn't show it at the task's commit${sent.err ? ` (${sent.err})` : ""}.` };
     return { ok: false, message: `Pushing ${branch} to ${gh0.repo} failed: ${sent.err.split("\n").find((l) => l.trim()) ?? "git push failed"}` };

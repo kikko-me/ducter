@@ -3,7 +3,6 @@
 // came in or changed that they hadn't seen when they said it. Whatever can't be read here has ended: they are asked.
 import type { Bodies, LogEvent, TaskCard } from "@ducter/protocol";
 import type { LogStore } from "@ducter/protocol/src/internal.ts";
-import { ownBranchAt } from "@ducter/protocol/src/untrusted.ts";
 import { outsideSince, saidSince } from "./said-since.ts";
 
 /** What a push sends and where: the clone in the task's own folder with its branch, or else the task's own branch; and the repository, and whether it was empty. */
@@ -11,14 +10,18 @@ export interface Target { at?: { dir: string; branch: string }; branch?: string;
 /** The very same one, and all of it known. */
 export const sameTarget = (a: Target | undefined, b: Target | undefined): boolean =>
   !!a?.to && a.to === b?.to && a.empty === b.empty && !!(a.at?.branch ?? a.branch) && a.branch === b.branch && a.at?.dir === b.at?.dir && a.at?.branch === b.at?.branch;
-/** What a push or a PR a question asks for would send. A question that names the task's own copy means the task's own branch. */
+/** What a push or a PR a question asks for would send. Its folder is there only when it isn't the task's own copy, by its real path: that was read as it asked (place-host.ts). */
 export function targetOf(q: { repoDir?: string; branch?: string; to?: string; empty?: true }, place: TaskCard["place"] | undefined): Target {
   const at = q.repoDir && q.branch ? { dir: q.repoDir, branch: q.branch } : undefined;
   const own = place?.kind === "repo" ? place.branch : undefined;
-  return { ...(at && !ownBranchAt(place, at) ? { at } : own ? { branch: own } : {}), ...(q.to ? { to: q.to, ...(q.empty ? { empty: true as const } : {}) } : {}) };
+  return { ...(at ? { at } : own ? { branch: own } : {}), ...(q.to ? { to: q.to, ...(q.empty ? { empty: true as const } : {}) } : {}) };
 }
 
 type Answer = Bodies["decision_resolved"];
+/** A Go said in words, which may be for this one thing only: code can't tell, so it covers nothing later. */
+export const inWords = (r: Answer): boolean => !!r.text?.trim() || !!r.thread || r.msgSeq !== undefined;
+/** Noted in the task once a Go turned out not to cover what was tried on it: it is over, also after a restart. */
+export const goOver = (taskId: string, decisionId: string): Bodies["task_event"] => ({ taskId, role: "system", from: "runner", raw: { goOver: decisionId } });
 export interface GoStandsDeps {
   log: Pick<LogStore, "read">;
   tasks: { get(taskId: string): TaskCard | undefined; stoppedAt(taskId: string): number; wentOnAt(taskId: string): number };
@@ -37,6 +40,7 @@ export function createGoStands(o: GoStandsDeps) {
     const seq = o.answeredAt.get(r.decisionId);
     const taskId = d?.taskId;
     if (!d || !taskId || seq === undefined) return false;
+    if (o.log.read({ stream: `task:${taskId}`, kinds: ["task_event"], fromSeq: seq + 1, limit: ALL, text: "goOver" }).some((e) => ((e.body as Bodies["task_event"]).raw as { goOver?: string } | undefined)?.goOver === d.decisionId)) return false;
     // Taken back: the same question stands again.
     for (const x of o.cards.values()) if (x.again === d.decisionId) return false;
     // D1229's one reading: a Stop or an end that stands since, or one they went on from since.

@@ -2,7 +2,7 @@
 // its hook choose neither. Real git, on folders and web servers of this computer's own; nothing leaves it.
 import { createServer } from "node:https";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as inTheClear, type RequestListener } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -191,15 +191,15 @@ test("the first branch of an empty repository goes only when they were told so, 
   const { p, bare } = place();
   const main = refs(bare)["refs/heads/main"]!;
   // It has something in it: a Go to its first branch isn't for this.
-  expect(await pushTarget(p.worktree!)).toEqual({ to: bare });
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare });
   expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false, elsewhere: true });
   sh(bare, "update-ref", "-d", "refs/heads/main");
-  expect(await pushTarget(p.worktree!)).toEqual({ to: bare, empty: true });
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare, empty: true });
   expect(await pushForMove(p, { to: bare })).toMatchObject({ ok: false, elsewhere: true });
   expect(refs(bare)).toEqual({});
   // No branch its HEAD names, but not empty: what goes would be taken for its own.
   sh(p.repoPath, "push", "-q", bare, "main:refs/heads/other");
-  expect(await pushTarget(p.worktree!)).toEqual({ to: bare });
+  expect((await pushTarget(p.worktree!, p.branch!)).to).toBeUndefined();
   expect(await pushForMove(p, { to: bare, first: true })).toMatchObject({ ok: false });
   expect(refs(bare)).toEqual({ "refs/heads/other": main });
   sh(bare, "update-ref", "-d", "refs/heads/other");
@@ -224,7 +224,7 @@ test("something put there while the hook ran: it isn't the first any more, and n
 test("a repository that can't be read is not called empty", async () => {
   const { p, bare } = place();
   rmSync(bare, { recursive: true });
-  expect(await pushTarget(p.worktree!)).toEqual({ to: bare });
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare });
 });
 
 test("branches named like something else go as what they are, or not at all", async () => {
@@ -296,4 +296,118 @@ test("the place's ssh.variant can't drop the port", async () => {
     expect(calls.length).toBeGreaterThan(0);
     for (const l of calls) expect(l).toContain("-p 2222");
   }
+});
+
+const certs = () => {
+  Bun.spawnSync(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")]);
+  return { key: readFileSync(join(dir, "key.pem"), "utf8"), cert: readFileSync(join(dir, "cert.pem"), "utf8") };
+};
+/** Extra settings the repository itself holds; the person's own settings already trust the host. */
+const EXTRAS: [string, string][] = [
+  ["http.sslCAInfo", "CERT"], ["http.sslCAPath", "DIR"], ["http.sslVersion", "tlsv1.2"], ["http.sslBackend", process.platform === "darwin" ? "secure-transport" : "openssl"], ["http.sslCipherList", "DEFAULT"],
+  ["http.sslTry", "true"], ["http.sslVerify", "true"], ["http.followRedirects", "true"], ["http.curloptResolve", "example.test:443:127.0.0.1"], ["http.schannelUseSSLCAInfo", "true"], ["http.schannelCheckRevoke", "false"],
+  ["http.proxySSLCAInfo", "CERT"], ["ssh.variant", "ssh"], ["http.postBuffer", "524288000"], ["http.version", "HTTP/1.1"], ["http.lowSpeedLimit", "0"], ["http.sslCertPasswordProtected", "false"],
+];
+for (const [k, v] of EXTRAS)
+  test(`a company's https host the person trusts, and the repository itself holds ${k}`, async () => {
+    const { p } = place();
+    const { root, other } = others(p);
+    const at = await answers(root, certs());
+    global(`[http "${at}/"]\n\tsslCAInfo = ${join(dir, "cert.pem")}\n`);
+    sh(p.repoPath, "remote", "set-url", "origin", `${at}/acme/widget.git`);
+    sh(p.repoPath, "config", k, v === "CERT" ? join(dir, "cert.pem") : v === "DIR" ? dir : v);
+    const r = await pushForMove(p);
+    expect(r).toMatchObject({ ok: true });
+    expect(refs(other)[FIX]).toBeDefined();
+  }, 40_000);
+
+test("a company's https host whose certificate only the repository's own settings name: refused, and what to do is said", async () => {
+  const { p } = place();
+  const { root, other } = others(p);
+  const at = await answers(root, certs());
+  sh(p.repoPath, "remote", "set-url", "origin", `${at}/acme/widget.git`);
+  sh(p.repoPath, "config", "http.sslCAInfo", join(dir, "cert.pem"));
+  const r = await pushForMove(p);
+  expect(r.ok).toBe(false);
+  expect(r.message).toContain("named only in this repository's own git settings");
+  const line = `git config --global "http.${at}/.sslCAInfo" "${join(dir, "cert.pem")}"`;
+  expect(r.message).toContain(line);
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ why: expect.stringContaining(line) });
+  expect(refs(other)[FIX]).toBeUndefined();
+  global(`[http "${at}/"]\n\tsslCAInfo = ${join(dir, "cert.pem")}\n`); // done as it says
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+}, 40_000);
+
+test("a repository whose own branch isn't among those it has: not called empty, and nothing goes", async () => {
+  const { p, bare } = place();
+  sh(bare, "symbolic-ref", "HEAD", "refs/heads/master");
+  const r = await pushForMove(p, { to: bare, first: true });
+  expect(r.ok).toBe(false);
+  expect(r.message).toContain("the one it names as its own isn't among them");
+  expect((await pushTarget(p.worktree!, p.branch!)).why).toContain("isn't among them");
+});
+
+test("no git that reads the place's settings speaks to a server: only the hook runs there", async () => {
+  const { p, bare } = place();
+  hook(p, `cat > ${dir}/heard; echo "$1 $2" >> ${dir}/heard`);
+  sh(p.repoPath, "config", "remote.origin.receivepack", `touch ${dir}/asked; git-receive-pack`);
+  sh(p.repoPath, "config", "remote.origin.uploadpack", `touch ${dir}/asked; git-upload-pack`);
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  const [was, now] = [refs(bare)[FIX]!, commit(p, "b.txt")];
+  expect(readFileSync(join(dir, "heard"), "utf8")).toBe(`${FIX} ${was} ${FIX} ${"0".repeat(40)}\norigin ${bare}\n`);
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  expect(readFileSync(join(dir, "heard"), "utf8")).toBe(`${FIX} ${now} ${FIX} ${was}\norigin ${bare}\n`);
+  expect(existsSync(join(dir, "asked"))).toBe(false);
+});
+
+test("husky: a relative core.hooksPath runs, with the remote's name and address", async () => {
+  const { p, bare } = place();
+  mkdirSync(join(p.worktree!, ".husky"));
+  writeFileSync(join(p.worktree!, ".husky/pre-push"), `#!/bin/sh\necho "$1 $2" > ${dir}/args; pwd >> ${dir}/args; cat >> ${dir}/args\n`);
+  chmodSync(join(p.worktree!, ".husky/pre-push"), 0o755);
+  sh(p.repoPath, "config", "core.hooksPath", ".husky");
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  const a = readFileSync(join(dir, "args"), "utf8").split("\n");
+  expect(a[0]).toBe(`origin ${bare}`);
+  expect(a[1]).toBe(p.worktree!);
+  expect(a[2]).toContain(FIX);
+});
+
+test("a fork: origin is the person's, upstream another's; only origin gets it", async () => {
+  const { p, bare } = place();
+  const up = bareAt(join(dir, "github.com/up/widget.git"));
+  sh(p.repoPath, "push", "-q", up, "main");
+  sh(p.repoPath, "remote", "add", "upstream", up);
+  sh(p.repoPath, "config", "remote.pushDefault", "origin");
+  sh(p.repoPath, "config", "branch.main.remote", "upstream");
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  expect([!!refs(bare)[FIX], !!refs(up)[FIX]]).toEqual([true, false]);
+});
+
+test("pulls from upstream, pushes to the fork by pushurl", async () => {
+  const { p, bare } = place();
+  const up = bareAt(join(dir, "github.com/up/widget.git"));
+  sh(p.repoPath, "push", "-q", up, "main");
+  sh(p.repoPath, "remote", "set-url", "origin", up);
+  sh(p.repoPath, "remote", "set-url", "--push", "origin", bare);
+  expect(await pushTarget(p.worktree!, p.branch!)).toEqual({ to: bare });
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  expect([!!refs(bare)[FIX], !!refs(up)[FIX]]).toEqual([true, false]);
+});
+
+test("GitHub over https with gh's own helper: read as github.com", async () => {
+  const { p } = place();
+  global(`[credential "https://github.com"]\n\thelper = \n\thelper = "!${join(dir, "gh-helper")}"\n`);
+  sh(p.repoPath, "remote", "set-url", "origin", "https://github.com/acme/widget.git");
+  const g = await goesTo(p.worktree!);
+  expect(g).toMatchObject({ address: "https://github.com/acme/widget.git", to: "acme/widget" });
+});
+
+test("a second push after the first, and one already there", async () => {
+  const { p, bare } = place();
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  expect(await pushForMove(p)).toMatchObject({ ok: true });
+  const now = commit(p, "z.txt");
+  expect(await pushForMove(p)).toMatchObject({ ok: true, sha: now });
+  expect(refs(bare)[FIX]).toBe(now);
 });

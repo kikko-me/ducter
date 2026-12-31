@@ -472,6 +472,7 @@ export async function pushForMove(place: Place, o: { open?: boolean; limit?: Lim
     if (sent.why === "elsewhere") return { ...notSent(p.branch!, sent.err), branch: at, origin };
     if (sent.why === "own") return { ...refuse("own_branch", { branch: p.branch! }), branch: at, origin };
     if (sent.why === "unseen") return { ok: false, message: `${p.branch} went to ${host}, but ${host} doesn't show it at the task's commit${sent.err ? ` (${sent.err})` : ""}.`, branch: at, origin };
+    if (sent.why === "trust") return { ok: false, message: `Pushing ${p.branch} failed: ${sent.err}.`, branch: at, origin };
     return { ok: false, message: `Pushing ${p.branch} failed: ${/^ ! \[.*$/m.exec(sent.err)?.[0].trim() ?? whyLine(sent.err)}`, branch: at, origin };
   }
   return { ok: true, message: `Pushed ${p.branch} to ${host}.`, ref: p.branch, sha: sent.sha, to: sent.to, origin };
@@ -560,6 +561,7 @@ async function pushBranch(p: RepoPlace, remote: string, join: boolean, limit: Li
     pushed = await push();
   }
   if (pushed.why === "own") return refuse("own_branch", { branch: p.branch! });
+  if (pushed.why === "trust") return refuse("failed", { said: pushed.err });
   if (pushed.why === "elsewhere") return { ...refuse("failed", { said: notSent(p.branch!, pushed.err).message }), elsewhere: true };
   return pushed.ok ? undefined : BEHIND.test(pushed.err) ? refuse("push_conflict", { branch: p.branch! }, [ASK]) : pushRefusal(pushed.err, remote);
 }

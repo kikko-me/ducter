@@ -13,6 +13,7 @@ en: A push you say Go to goes only where its card says
 - Your Go ends as soon as you say or do anything else to the task: "wait", Stop, moving it to another computer. Before, a push that had failed could still go out after you typed "wait".
 - A task's push never goes to the repository's main branch.
 - Into an empty repository, the card says that this branch becomes its first one, and your Go sends it.
+- When nothing could go out, the task hears why and you aren't asked. Pinning a task or looking at it doesn't end your Go.
 
 ## 0.1.371 - 2026-12-31
 

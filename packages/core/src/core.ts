@@ -1065,6 +1065,8 @@ export function startCore(opts: CoreOptions = {}): Core {
     const way: Way = at
       ? { what: step === "pr_open" ? "pushing the clone the question named and opening its PR" : "pushing the clone the question named", run: () => rn.pushBranch(taskId, { at, ...(step === "pr_open" ? { pr: true } : {}), ...(own ? { fromClone: true } : {}) }, to, first) }
       : step === "pr_open" ? { what: "opening the PR from the task's own branch", run: () => rn.openPr(taskId, { ready: false, ...(to ? { to } : {}) }) } : { what: "pushing the task's own branch", run: () => rn.pushBranch(taskId, undefined, to, first) };
+    // The card said no destination, so nobody said Go to one.
+    if (!by && !to) return { ok: false, over: true, text: `Nothing was pushed: the card couldn't say which repository this goes to, so the user's Go was for none. Ask with step ${step} again; Ducter reads where it goes as you ask, and says it on the card.` };
     // D973: done only with what came back (the PR's link, the commit the remote holds).
     const back = (r: { ok: boolean; ref?: string; sha?: string }) => (r.ok ? (step === "pr_open" ? prLink(r.ref) : readBack(r.sha)) : undefined);
     // Before anyone is asked again (self-repair.md, D473): the same once more (an open PR for the head is found, a

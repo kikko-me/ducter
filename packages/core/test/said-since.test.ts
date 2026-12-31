@@ -56,6 +56,8 @@ const noted = (taskId: string, raw: object) => ({ stream: `task:${taskId}`, orig
 /** Every door their words and acts come by, as each writes the Log. */
 const DOORS: Record<string, (core: Core, taskId: string) => void> = {
   "typed in the task": (c, t) => c.log.append(line(t, { from: "user", raw: { delivered: "steered", cause: "person" } })),
+  "said in the conversation, the task named with @": (c, t) => c.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "Don't push the widget any more.", refs: [{ kind: "task", id: t, label: "Fix the widget" }] } }),
+  "a reply in the conversation to a line about it": (c, t) => c.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "Not any more.", reply: { seq: 1, from: "partner", kind: "message", quote: "Pushed.", ts: "2026-12-31T00:00:00Z", taskIds: [t] } } }),
   "passed on by the partner": (c, t) => c.log.append(line(t, { from: "partner", conversation: true, raw: { delivered: "steered", cause: "partner" } })),
   "asked for through a hand-off": (c, t) => c.log.append(line(t, { from: "partner", raw: { delivered: "steered", cause: "person" } })),
   "the owner's word in an Auto's thread": (c, t) => c.log.append(line(t, { from: "partner", raw: { delivered: "steered", cause: "answer", answer: true, kept: true } })),
