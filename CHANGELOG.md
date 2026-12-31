@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.360 - 2026-12-31
+
+<!-- whats-new
+zh: 你起过名的分组，不会再自己散开了
+en: Groups you named no longer fall apart in Tasks
+-->
+
+**A group you made or named keeps its heading**
+- In Tasks, on the phone, the web and the Mac, the heading stays while anything under it is still open. It used to vanish
+  once only one of its tasks had a row of its own, and its work was scattered among the rest.
+- Reviews and tests are counted on the group's last line. Press it to see them.
+- They no longer take a task's place in the group, so new work isn't left out because of them.
+- When a group can't hold that many tasks, Ducter says so. Before, the extra ones were left out in silence.
+
 ## 0.1.359 - 2026-12-31
 
 <!-- whats-new

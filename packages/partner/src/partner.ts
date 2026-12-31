@@ -4411,9 +4411,12 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
           ? GROUP_NOTE
           : OPENED_NOTE;
       const notFound = told.missing.length ? { notPassedOn: told.missing.map((x) => clipLine(x, 80)), why: NOT_FOUND } : {};
+      let outside: { outsideGroup?: string } = {};
       const joinGroup = (taskId: string) => {
         if (t) (t.openedIds ??= []).push(taskId), (t.wordsTo ??= new Set()).add(taskId);
-        if (groupName && groups) groups.join(core.persona.id, groupName, [taskId], "partner");
+        const r = groupName && groups ? groups.join(core.persona.id, groupName, [taskId], "partner") : undefined;
+        // D1257: open, but left out of the group: the partner is told, never silence.
+        if (r && "error" in r) outside = { outsideGroup: `The task is open, but not in the group "${groupName}": ${r.error.replace(/^group_full: /, "")}. Say so in one short line.` };
       };
       // A split whose first part was opened without its group (eval: haiku named it from part 2 on):
       // what this turn already opened in the same place is that first part.
@@ -4559,7 +4562,7 @@ export function createPartner(core: CoreApi, runner: Runner, opts: PartnerOption
         await claimFor(card);
         // D479: what happened, as facts the partner says nothing beyond: where it opened (and what is
         // cloned there first), and the task it replaces set aside.
-        const facts = { opened: openedLine(card.place, cloning), ...replacedFact(), ...(autoAt?.said ? { autoWhere: autoAt.said } : {}) };
+        const facts = { opened: openedLine(card.place, cloning), ...outside, ...replacedFact(), ...(autoAt?.said ? { autoWhere: autoAt.said } : {}) };
         if (cloneLine) {
           tellUser(cloneLine);
           return { ok: true, taskId: card.taskId, title: card.title, place: card.place, attention: card.attention, ...facts, ...(placedOn ? { where: placedOn } : {}), ...notFound, note: CLONE_NOTE };

@@ -38,7 +38,14 @@ type atWorkFixture struct {
 
 func readAtWork(t *testing.T, lang i18n.Lang) (f atWorkFixture) {
 	t.Helper()
-	raw, err := os.ReadFile("../../../../packages/protocol/fixtures/at-work.json")
+	readStamped(t, "at-work.json", lang, &f)
+	return f
+}
+
+// readStamped reads a made-up board both clients share, its times and texts made real for one language.
+func readStamped(t *testing.T, name string, lang i18n.Lang, into any) {
+	t.Helper()
+	raw, err := os.ReadFile("../../../../packages/protocol/fixtures/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +77,9 @@ func readAtWork(t *testing.T, lang i18n.Lang) (f atWorkFixture) {
 		t.Fatal(err)
 	}
 	raw, _ = json.Marshal(made(tree))
-	if err := json.Unmarshal(raw, &f); err != nil {
+	if err := json.Unmarshal(raw, into); err != nil {
 		t.Fatal(err)
 	}
-	return f
 }
 
 func atWorkApp(t *testing.T, lang i18n.Lang, w, h int) (*App, *ui.Tester, atWorkFixture) {
