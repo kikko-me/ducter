@@ -60,9 +60,20 @@ API key when the harness asks for it, Codex thread-cached, 55 minutes when unkno
 cache signals and the cost comparison are not built in the turn path; the cost rule below is
 replayed offline from the Log (D766, "The re-cut replay").
 
-A rebuild must land well under the re-cut, or every turn re-cuts (D1024, live: 35 a day). The
-digests take at most a fifth of the re-cut: the newest whole, older ones their heading and topics,
-then their heading, then one line of their range and ids; the Log keeps every word. A fresh
+A rebuild must land well under the re-cut, or every turn re-cuts (D1024, D1262: 414 of 419 live
+re-cuts came one turn after the last). **One room for the whole start** (`start-size.ts`): half of
+what the limit (or the window, if smaller) leaves after the persona and the tools. Our estimate is
+turned into the model's own tokens by a ratio learned from what each agent and model reported for
+its last starts: the middle of the last five, so one odd turn moves nothing, and never from a turn with
+output its agent may have cut (1.5 before it knows). **Never left out, whatever they take:** the person's
+own words (`memory.md`), the open items something shows to be going on, the lines a rule was kept from,
+the tasks under way. The rest gives way in this order: the oldest digests (to heading and topics, to a
+heading, to one line of their range and ids; at most a fifth of the limit), then taps on a finished
+task's questions, then the older decisions and items nothing shows to be open, last the oldest lines of the
+window (never under 6K). What is left out is said with its count and how to find it. **No loop:** a session
+over its limit within six turns of being made is cut once with a quarter less, once with half as much, and
+is then left to its harness's own compaction until a turn ends under the limit, or for twelve turns; each
+says one log line. A fresh
 session's first turn waits for Ducter's own tools to connect (Codex starts them in the
 background and leaves a server still starting out of that turn).
 
@@ -108,11 +119,8 @@ The design:
   person's own words around a paste or a long note sit at its two ends). The block is capped at
   about 16K tokens, half the seed's window budget (`Settings.windows.partner.yourWords`, env
   `DUCTER_PARTNER_YOUR_WORDS`; 0 turns it off, as `DUCTER_YOUR_WORDS=off` still does). Past the
-  cap, lines longer than 200 characters (pastes, drafts, long notes) yield first, oldest first,
-  then the short ones, oldest first (D768; code reads only the length), in steps of a
-  quarter of the cap, so between steps the block only grows at its end and the seed's head
-  stays the same bytes from one cut to the next; the digests' anchors, the person's pinned items
-  and the lines Ducter kept a rule from never yield. It costs tokens only at a cut, never in a
+  cap the older long lines are made shorter, never left out, and none of the block carries a key (D1262;
+  how, and what stays word for word: `memory.md`). It costs tokens only at a cut, never in a
   warm turn.
 - **The trimmed window (D762, an experiment, off).** `Settings.windows.partner.trimReplies`
   (env `DUCTER_PARTNER_TRIM_REPLIES=1`) keeps the person's lines in the seed's verbatim window
