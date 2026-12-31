@@ -5883,3 +5883,12 @@ A finished task on a worker left eight phone emulators and their helpers running
 - **Finished again, with rounds added after its last done report:** paused rounds leave it done instead of stopped, and a wait for
   its agent's limit goes, so the next round may meet the limit again. Rare; when a real one is seen.
 - **The repair at the start can send one done notice for old work,** where done notices are on (off by default).
+
+## How work starts, after D1250
+
+- **Work that builds on another computer's unmerged work** is kept on that computer (the partner says so and can be told otherwise).
+  *Trigger:* someone wants it elsewhere; then the first one's branch is pushed or carried, as a moved task's is.
+- **A person who writes English sometimes gets a Chinese task title** now and then. *Trigger:* someone
+  reports it, or the openings show it in more than one run in ten.
+- **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*
+  the next change to `task_open`; then move them there and run `many-asks-places-en` several times before the full eval.
