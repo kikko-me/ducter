@@ -456,3 +456,21 @@ test("go on with the next: the one held behind the stopped one, not another in t
   await r.g.frame({ t: "task_group", op: "next", groupId: r.g.list()[0]!.id });
   expect(titles(r)).toEqual(["A", "Z", "after A"]);
 });
+
+test("the person went on without the one that failed: the group doesn't read stopped any more, and a dropped one takes its lines along", async () => {
+  const r = rig();
+  const gone: string[] = [];
+  const g = createTaskGroups({ dataDir: mkdtempSync(join(tmpdir(), "groups-on-")), tasks: r.tasks, runner: () => r.runner, heldDropped: (k) => gone.push(k) });
+  const a = await r.runner.openTask(r.input("A"));
+  const b = g.follow("p", a.taskId, r.input("B")) as { key: string };
+  const c = g.follow("p", b.key, r.input("C")) as { key: string };
+  r.set(a.taskId, "failed");
+  await g.pump();
+  expect(g.list()[0]!.stopped).toEqual({ taskId: a.taskId, why: "failed" });
+  await g.startHeld("p", b.key);
+  await g.pump();
+  expect(g.list()[0]!.stopped).toBeUndefined();
+  expect(g.held("p")).toMatchObject([{ key: c.key }]);
+  g.dropHeld("p", c.key);
+  expect(gone).toEqual([c.key]);
+});

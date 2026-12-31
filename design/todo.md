@@ -5865,8 +5865,6 @@ A finished task on a worker left eight phone emulators and their helpers running
 
 - **Work that builds on another computer's unmerged work** is kept on that computer (the partner says so and can be told otherwise).
   *Trigger:* someone wants it elsewhere; then the first one's branch is pushed or carried, as a moved task's is.
-- **What is owed when Ducter is killed between a turn and its unseen question** isn't asked after the restart; a normal stop waits for it.
-  *Trigger:* an answer lost that way; then the unshown text is kept with the turn's state.
 - **A person who writes English sometimes gets a Chinese task title** now and then. *Trigger:* someone
   reports it, or the openings show it in more than one run in ten.
 - **The partner's text is 37.4K characters, at its ceiling.** Rule 2e carries two things that could be the tools' own words (`asks`, tasks by place). *Trigger:*

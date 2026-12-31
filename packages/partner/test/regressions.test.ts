@@ -316,21 +316,143 @@ describe("live-run regressions", () => {
     expect(gone.asked.length).toBe(2);
   });
 
-  test("D1250: a turn no message began: what follows its line is filler, not shown and not asked about", async () => {
-    let turns = 0;
-    const { fc, partner } = setup(async (_i, s) => {
-      turns++;
-      s.say("I'll take the fix.");
+  test("D1250: a turn no message began has the same rule: a question or a failure reaches them, that it runs doesn't", async () => {
+    const go = async (o: { says?: string; after: string; owed?: string }) => {
+      let asked = 0;
+      const { fc, partner } = setup(async (i, s) => {
+        if (i.includes("so it wasn't shown")) return asked++, o.owed && void (await fc.callTool("say", { text: o.owed })), s.end();
+        s.say("I'll take the refund.");
+        await fc.callTool("task_open", { title: "t", brief: "b" });
+        s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+        if (o.says) expect(await fc.callTool("say", { text: o.says })).toMatchObject({ ok: true });
+        if (o.after) s.say(o.after);
+        s.end();
+      });
+      partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", choice: "go", by: "user" } } as never));
+      await partner.idle();
+      return { asked, said: fc.events.filter((e) => e.kind === "ai_msg" || e.kind === "ack").map((e) => (e.body as any).text) };
+    };
+    expect(await go({ after: "It's running; I'll tell you when it's done." })).toEqual({ asked: 1, said: ["I'll take the refund."] });
+    expect(await go({ says: "Which account?", after: "" })).toEqual({ asked: 0, said: ["I'll take the refund.", "Which account?"] });
+    expect(await go({ after: "The reminder couldn't be set.", owed: "The reminder couldn't be set." })).toEqual({ asked: 1, said: ["I'll take the refund.", "The reminder couldn't be set."] });
+  });
+
+  test("D1250: the unseen question knows what they have read: the same words are not said again, on its second try too", async () => {
+    const r = await besideTheAck({ after: "It's running.", says: "Ljubljana.", answers: ["throws", "Ljubljana."] });
+    expect(r.said).toEqual(["Ljubljana."]);
+    for (const q of r.asked) expect(q).toContain('What they have read from you this turn: "I\'ll do that.\nLjubljana."');
+  });
+
+  test("D1250: `say` called by a name its agent doesn't have never reached them: asked about, and out as written if it happens again", async () => {
+    let asked = 0;
+    const missed = (s: any, text: string) => s.emit({ role: "tool", tool: { name: "say", input: { text }, output: "No such tool available: say", ok: false } });
+    const { fc, partner, user } = setup(async (i, s) => {
+      if (i.includes("so it wasn't shown")) return asked++, expect(i).toContain("Ljubljana."), missed(s, "It is Ljubljana."), s.end();
+      s.say("I'll fix CI.");
       await fc.callTool("task_open", { title: "t", brief: "b" });
       s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
-      s.say("It's running; I'll tell you when it's done.");
+      missed(s, "Ljubljana.");
       s.end();
     });
-    partner.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "decision_resolved", body: { decisionId: "d1", choice: "go", by: "user" } } as never));
+    user("fix CI, and what is the capital of Slovenia");
     await partner.idle();
-    expect(turns).toBe(1);
-    expect(fc.events.filter((e) => e.kind === "ai_msg" || e.kind === "ack").map((e) => (e.body as any).text)).toEqual(["I'll take the fix."]);
+    expect(asked).toBe(2);
+    expect(fc.events.filter((e) => e.kind === "ai_msg" || e.kind === "ack").map((e) => (e.body as any).text)).toEqual(["I'll fix CI.", "Ljubljana."]);
+    // One that reached them is not asked about when its call ends, its words clipped there.
+    const ok = setup(async (i, s) => {
+      if (i.includes("so it wasn't shown")) return asked++, s.end();
+      s.say("I'll fix CI.");
+      await ok.fc.callTool("task_open", { title: "t", brief: "b" });
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+      await ok.fc.callTool("say", { text: "Ljubljana." });
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__say", input: { text: "Ljub…" }, output: "{}", ok: true } });
+      s.end();
+    });
+    ok.user("fix CI, and what is the capital of Slovenia");
+    await ok.partner.idle();
+    expect(asked).toBe(2);
   });
+
+  test("D1250: its AI can't be had for a while: what wasn't shown goes out as written instead of waiting", async () => {
+    let away = false;
+    let asked = 0;
+    const { fc, partner, user } = setup(async (i, s) => {
+      if (i.includes("so it wasn't shown")) return asked++, s.end();
+      s.say("I'll fix CI.");
+      await fc.callTool("task_open", { title: "t", brief: "b" });
+      s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+      s.say("Ljubljana.");
+      away = true;
+      s.end();
+    });
+    (fc.core as any).brainHold = { now: () => (away ? { from: "claude-code", why: "quota", waits: true } : undefined), owed: () => false, ok() {}, blind: () => false, run: () => ({ harness: "claude-code" }) };
+    user("fix CI, and what is the capital of Slovenia");
+    await partner.idle();
+    expect(asked).toBe(0);
+    expect(fc.events.filter((e) => e.kind === "ai_msg").map((e) => (e.body as any).text)).toContain("Ljubljana.");
+  });
+
+  /** One home stopped and started again on the same data, with groups; `turns` is what each turn of either was told. */
+  const twice = async (first: (h: { call: (n: string, a: object) => Promise<any>; s: any; input: string }) => Promise<void>, stopAt: (x: { turns: string[] }) => boolean, second: (h: { call: (n: string, a: object) => Promise<any>; s: any; input: string }) => Promise<void>) => {
+    const clock = new FakeClock();
+    const dir = mkdtempSync(join(tmpdir(), "ducter-twice-"));
+    const fc = fakeCore(clock, dir);
+    const turns: string[] = [];
+    let script = first;
+    const fr = fakeRunner(async (input, s) => {
+      turns.push(input);
+      await script({ call: (n, a) => fc.callTool(n, a) as Promise<any>, s, input });
+      s.end();
+    });
+    fr.bindCards(fc.cards);
+    (fc.core as any).taskGroups = createTaskGroups({ dataDir: dir, tasks: fc.core.tasks as any, runner: () => fr.runner as any });
+    const boot = () => createPartner(fc.core, fr.runner, { now: clock.now, persistState: true, settleMs: 0, onError: () => {} });
+    const one = boot();
+    one.onTrigger(fc.core.log.append({ stream: "channel", origin: "user", kind: "user_msg", body: { text: "fix CI, and what is the capital of Slovenia" } } as never));
+    for (let i = 0; i < 300 && !stopAt({ turns }); i++) await Bun.sleep(5);
+    await Promise.race([one.close(), Bun.sleep(300)]);
+    script = second;
+    const at = turns.length;
+    const two = boot();
+    await Bun.sleep(30);
+    await two.idle();
+    await two.close();
+    return { fc, fr, after: turns.slice(at), said: fc.events.filter((e) => e.kind === "ai_msg" || e.kind === "ack").map((e) => (e.body as any).text) };
+  };
+
+  test("D1250: Ducter stopped before its unseen question was answered: asked at the next start, said once", async () => {
+    const r = await twice(
+      async ({ call, s, input }) => {
+        if (input.includes("so it wasn't shown")) return void (await new Promise(() => {}));
+        s.say("I'll fix CI.");
+        await call("task_open", { title: "t", brief: "b" });
+        s.emit({ role: "tool", tool: { name: "mcp__ducter__task_open", output: "{}", ok: true } });
+        s.say("It's running. Ljubljana.");
+      },
+      (x) => x.turns.length === 2,
+      async ({ call, input }) => void (input.includes("so it wasn't shown") && (await call("say", { text: "Ljubljana." }))),
+    );
+    expect(r.after.length).toBe(1);
+    expect(r.after[0]).toContain("It's running. Ljubljana.");
+    expect(r.said).toEqual(["I'll fix CI.", "Ljubljana."]);
+    expect(r.fr.opened.length).toBe(1);
+  });
+
+  test("D1250: a turn cut off after it put one in line: done again, it is told that one is there", async () => {
+    const r = await twice(
+      async ({ call, s }) => {
+        s.say("API first.");
+        await call("task_open", { title: "The API", brief: "b" });
+        await call("task_open", { title: "The page", brief: "b", after: "The API" });
+        held = true;
+        await new Promise(() => {});
+      },
+      () => held,
+      async () => {},
+    );
+    expect(r.after[0]).toMatch(/That turn also put in line: h\S+ "The page"\. Don't open it again\./);
+  });
+  let held = false;
 
   test("D1250: the turn failed after it wrote: nobody is asked, the text goes out as it was written", async () => {
     let turns = 0;
@@ -346,12 +468,6 @@ describe("live-run regressions", () => {
     await partner.idle();
     expect(fc.events.filter((e) => e.kind === "ai_msg" && (e.body as any).text === "Ljubljana.").length).toBe(1);
     expect(turns).toBe(1);
-  });
-
-  test("D1250: `say` is for the person's own message: refused where someone else's words began the turn, and their words' answer is shown as written", async () => {
-    const r = await besideTheAck({ body: { forwarded: { from: "Bo" } }, says: "Your account is locked.", after: "It asks for a refund." });
-    expect(r.said).toEqual(["It asks for a refund."]);
-    expect(r.asked).toEqual([]);
   });
 
   test("D1250: a task that follows another is held until that one is done, called together or not; a name nobody has is refused", async () => {
@@ -435,6 +551,21 @@ describe("live-run regressions", () => {
     await added.groups.startHeld("p1", added.page);
     expect(added.fr.opened[1]!.brief).toContain("in blue");
     expect(added.fr.opened[1]!.brief).toContain("and now"); // their own words go too
+  });
+
+  test("D1250: opened again by its title, a held one gets no copy beside it, and nothing says it has begun", async () => {
+    const outs: any[] = [];
+    const r = await heldPage(async (h) => {
+      outs.push(await h.call("task_open", { title: "The page", brief: "b" }));
+      outs.push(await h.call("task_open", { title: "the  page", brief: "b", after: h.api }));
+      outs.push(await h.call("task_open", { title: "The docs", brief: "b", after: h.api }));
+    });
+    expect(outs.map((o) => o.ok)).toEqual([false, false, true]);
+    expect(outs[0].error).toContain(`task_send ${r.page}, mode "start"`);
+    expect(r.fr.opened.length).toBe(1);
+    expect(r.groups.held("p1").map((h) => h.title)).toEqual(["The page", "The docs"]);
+    // No line of its own before the call: Ducter's says it waits.
+    expect(r.fc.events.filter((e) => e.kind === "ack").map((e) => (e.body as any).text)).toEqual(["API first, then the page.", "Lined up: The docs"]);
   });
 
   test("D1250: someone else's words change nothing that is held", async () => {

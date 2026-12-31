@@ -118,3 +118,15 @@ test("agent_setup for a device that isn't there says so", async () => {
   const h = await c.until((f) => f.t === "agent_setup_result" && f.device === "local");
   expect(h).toMatchObject({ ok: false, reason: "failed" });
 });
+
+test("D1250: a computer back: what is held is tried again at once", async () => {
+  const core = boot();
+  let pumps = 0;
+  const pump = core.taskGroups.pump;
+  core.taskGroups.pump = async () => (pumps++, pump());
+  const c = await client(core.url);
+  const before = pumps;
+  await worker(core, c);
+  for (let i = 0; i < 100 && pumps === before; i++) await Bun.sleep(10);
+  expect(pumps).toBeGreaterThan(before);
+});

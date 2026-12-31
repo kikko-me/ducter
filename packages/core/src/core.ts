@@ -1589,7 +1589,7 @@ export function startCore(opts: CoreOptions = {}): Core {
   // D360: groups of tasks that are one piece of work; the later members of a line are held here.
   // D426: the lines one message asked for; a held part that opens takes its lines with it.
   let asksRef: Asks | undefined;
-  const taskGroups = createTaskGroups({ dataDir, tasks, runner: () => runner, remoteOf: (p) => projectIdentities.of(p).remote, now: () => clock.now(), changed: () => onHandChanged(), opened: (taskId, bind, group) => taskSourcesRef?.handover?.opened(taskId, bind, group), heldOpened: (key, taskId) => asksRef?.heldOpened(key, taskId), heldDropped: (key) => asksRef?.heldDropped(key), heldFailed: (groupId, key, error, bind) => taskSourcesRef?.handover?.heldFailed(groupId, key, error, bind) });
+  const taskGroups = createTaskGroups({ dataDir, tasks, runner: () => runner, remoteOf: (p) => projectIdentities.of(p).remote, now: () => clock.now(), changed: () => onHandChanged(), opened: (taskId, bind, group) => taskSourcesRef?.handover?.opened(taskId, bind, group), heldOpened: (key, taskId) => asksRef?.heldOpened(key, taskId), heldDropped: (key) => asksRef?.heldDropped(key), heldFailed: (groupId, key, error, bind, held) => taskSourcesRef?.handover?.heldFailed(groupId, key, error, bind, held && { title: held.title, ...(held.device !== "local" && !workers.online().some((w) => w.deviceId === held.device) ? { away: computers.nameOf(held.device) ?? held.device } : {}) }) });
   log.subscribe((e) => taskGroups.onEvent(e));
   // D454: 移走 / Remove: finished cards and groups the person took off On hand.
   const onHandAway = createOnHandAway({ dataDir, now: () => clock.now(), groupOf: (id) => taskGroups.of(id)?.id, changed: () => onHandChanged() });

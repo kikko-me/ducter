@@ -544,10 +544,11 @@ make room, and the list would have had two sources that can disagree. What the o
 Two causes were Ducter's own: `task_open` answered "your turn is done, call nothing else", and a rule of ours threw away a short line
 after the ack, a real answer among them. Guessing from its length or its question mark lost answers and let filler through ("斯洛文尼亚的
 首都是…" is as short as "好了告诉你"). So nothing is guessed: **the partner says what is owed, and code only carries it**, through one door: the
-tool `say`, whose words go to the person. Once their words went to a task (opened, held or sent), free text in that turn isn't shown.
+tool `say`, whose words go to the person. Once work was handed to a task (opened, held or sent), free text in that turn isn't shown,
+whatever began it: their words, a Go tapped, a report.
 If there was any, the partner gets it back once, unseen, with what the person has read already: it calls `say` with what they are still
-owed, or does nothing. Only `say` works in that turn, and nothing else it writes is shown. If that question fails twice the text goes out as it was
-written: too much beats nothing. `say` answers only a turn begun by the person's own words, never an agent's message or something passed on.
+owed (an answer, a question, something that failed or didn't start), or does nothing. Ducter stopped in between asks at its next start. Only `say` works in that turn, and nothing else it writes is shown. If that question fails twice the text goes out as it was
+written: too much beats nothing.
 A first version had three doors (a field on `task_open`, a hidden mark, the unseen question); each lost an answer or let filler or
 somebody else's words through, since code still read free words to know whether something was owed.
 

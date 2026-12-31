@@ -71,6 +71,8 @@ const W = {
     commentDefault: "我的 Ducter agent 开始做这个了。",
     commented: "按你说的，先在 {labels} 下留了言：「{text}」，然后开始做。",
     failed: "没交出去：{error}。待办回到列表了，可以再交一次。",
+    heldAway: "「{title}」还没开始：{computer} 连不上。它先排着，那台电脑回来就开始。",
+    heldWaits: "「{title}」还没开始：{error}。它先排着，能开始了就会开始。",
   },
   en: {
     groupOf: "{n} handed to {name}",
@@ -106,6 +108,8 @@ const W = {
     commentDefault: "My Ducter agent is starting on this.",
     commented: "As you said, I commented on {labels} first (\u201c{text}\u201d), then started.",
     failed: "Couldn't hand it over: {error}. The to-dos are back on your list; hand them over again.",
+    heldAway: "“{title}” hasn't started: {computer} can't be reached. It's held, and starts when that computer is back.",
+    heldWaits: "“{title}” hasn't started: {error}. It's held, and starts as soon as it can.",
   },
 };
 const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ""));
@@ -460,7 +464,7 @@ export interface Handover {
   /** D638: the slow parts Go started after its answer are done (tests; a clean stop). */
   idle(): Promise<void>;
   /** D638: a held part of a group could not open: the card says it and the to-dos go back. */
-  heldFailed(groupId: string, key: string, error: string, bind?: SourceItemRef[]): void;
+  heldFailed(groupId: string, key: string, error: string, bind?: SourceItemRef[], held?: { title: string; away?: string }): void;
 }
 
 export function createHandover(d: HandoverDeps): Handover {
@@ -1605,9 +1609,16 @@ export function createHandover(d: HandoverDeps): Handover {
     async idle() {
       while (running.size) await Promise.all([...running]);
     },
-    heldFailed(groupId, _key, error, bind) {
+    heldFailed(groupId, _key, error, bind, held) {
       const g = groups()?.get(groupId);
       if (!g) return;
+      // D1250: no hand-over, so nothing goes back to a list: it stays held and is tried again.
+      if (!g.hand && held) {
+        const w = W[d.lang()];
+        const text = held.away ? fill(w.heldAway, { title: held.title, computer: held.away }) : fill(w.heldWaits, { title: held.title, error: error.replace(/[.。]+$/, "") });
+        d.log.append({ stream: "channel", origin: "partner", kind: "ai_msg", body: { text } });
+        return;
+      }
       const refs = (bind ?? []).map((b) => b.ref);
       d.pile.release(refs);
       groups()?.setHand(groupId, { error, ...(refs.length ? { items: (g.hand?.items ?? []).filter((x) => !refs.includes(x.ref)) } : {}) });

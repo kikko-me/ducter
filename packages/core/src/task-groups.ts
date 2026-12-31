@@ -85,7 +85,7 @@ export interface TaskGroupsDeps {
   /** D385: a held part opened as this task (bind it to its to-dos). */
   opened?: (taskId: string, bind: SourceItemRef[], group: TaskGroupView) => void;
   /** D638: a held part could not open (no agent, the computer away): said where the person looks. */
-  heldFailed?: (groupId: string, key: string, error: string, bind?: SourceItemRef[]) => void;
+  heldFailed?: (groupId: string, key: string, error: string, bind?: SourceItemRef[], held?: { title: string; device: string }) => void;
   /** D426: a held member opened as this task (its lines under the message go with it). */
   heldOpened?: (key: string, taskId: string) => void;
   /** D1250: the person dropped a held member: its lines go. */
@@ -281,14 +281,12 @@ export function createTaskGroups(d: TaskGroupsDeps): TaskGroups {
             } catch (err) {
               // Its computer is away, or nothing can run it: it stays held, tried again at the next look, and said once.
               console.warn(`[groups] couldn't open "${m.title}" in "${g.name}":`, (err as Error).message);
-              if (!m.failed) (m.failed = true), (touched = true), d.heldFailed?.(g.id, m.key, (err as Error).message, m.bind);
+              if (!m.failed) (m.failed = true), (touched = true), d.heldFailed?.(g.id, m.key, (err as Error).message, m.bind, { title: m.title, device: devOf(m.open.place) });
               if (!m.after) break;
             }
           }
-          if (g.stopped && !stop) {
-            const s = card(g.stopped.taskId);
-            if (!s || doneForLine(s.attention) || isActive(s.attention)) delete g.stopped, (touched = true), (again = true);
-          }
+          // Nothing waits behind the one that ended any more (it was taken up again, or the person went on without it).
+          if (g.stopped && !g.members.some((m, i) => "key" in m && typeof clear(g, i) === "object")) delete g.stopped, (touched = true), (again = true);
           // Finished: every member a task that has ended (kept for the board's day, pruned later).
           const waitingPlan = !!g.hand?.plan && g.hand.plan.state !== "going" && g.hand.plan.state !== "failed";
           const ended = !waitingPlan && g.members.length > 0 && g.members.every((x) => !("key" in x) && (() => { const c = card(x.taskId); return !c || doneForLine(c.attention) || !isActive(c.attention); })());
