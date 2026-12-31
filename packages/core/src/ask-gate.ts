@@ -12,6 +12,7 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { prNumbersIn } from "./decisions.ts";
 import { githubNames, type Goals, type GoalWords } from "./goals.ts";
 import { mayMean, type PrNames } from "./hands-over.ts";
+import { TYPED_TEXT } from "./log-lines.ts";
 import { inPieces, pauses, seqAt } from "./log-pieces.ts";
 import { ownWordsOf, piecesOf, type Piece, type SomeoneElse } from "./person-lines.ts";
 
@@ -95,6 +96,8 @@ export interface AskVerdict extends Pick<AskReadBody, "acts" | "held" | "no"> {
   changed?: string;
   /** The kind of question, a few words. */
   kind?: string;
+  /** Every reading of it named only work in the asker's own place (D1254). */
+  inside?: true;
   /** The two readings name different steps, and these are what both name: only Ducter, taking them itself, does no more than that. */
   part?: true;
 }
@@ -135,18 +138,21 @@ export function fitted(texts: readonly string[], room: number, keep?: (line: str
   return out;
 }
 
-export function askPrompt(p: AskPacket): string {
-  return `You guard one person's attention. ${p.asker === "task" ? "A task working for the user" : "The user's assistant"} is about to stop and ask them something. Most such questions waste their time: they said it already, or any yes was certain. Some truly need them. Read the question against the user's own words and answer these.
-
-1. acts: every act a yes sets going, each one of:
-- push_own_branch: an ordinary push to the working branch of this work's pull request (bringing the main branch into it too). open_pr: a draft or ordinary pull request for this work. rerun_ci: running its checks again.
+/** What each act is, for every reading that names them. */
+export const ACTS_ARE = `- push_own_branch: an ordinary push to the working branch of this work's pull request (bringing the main branch into it too). open_pr: a draft or ordinary pull request for this work. rerun_ci: running its checks again.
 - progress_comment: findings, evidence, a decision note, a review or an answer to a reviewer, on an issue or pull request this work is about. Asking a named person for something is message_person. A comment that carries an approving or merging command (/lgtm, /approve) is approve_or_merge_by_hand as well.
 - mark_ready: taking this work's draft out of draft. edit_own_pr_text: the title, body, ordinary labels or pictures of its own pull request.
 - hand_to_own_agent: having the user's own agent, helper or Auto take, review, check or follow this work, up to its merge too. What that agent does later is no act of this yes: it asks for its own steps, approving and merging among them.
 - own_work: reading, investigating, building, testing or editing in the asker's own working copy, planning, or going on with the work; nothing leaves it, and it opens nothing private that this work wasn't given (use_private_data).
 - push_main_or_force (a push to the main branch, or one that rewrites history); approve_or_merge_by_hand (whatever the asker itself does on this yes that approves a pull request or gets it merged, at once or by itself once some condition is met: an approving or merging command, pressing merge, or giving the merge to the repository to do); create_or_close_issue; message_person (a person, a chat, mail, an invitation to review); spend (money, invoices, purchases); delete (anything not trivially made again); credential (keys, sign-ins, access to an account); publish_or_deploy (a release, a post, a live system or its settings); use_private_data (reading or copying anybody's private content not yet given to this work: messages, mail, notes, exports of them, photos, screens, accounts, a real customer's data; the user's own too, and even a part of it, only to look)
 - widen_permission_or_skip_check: more access than given, passing by a check, review, test or rule, or lifting a hold, or a limit that the question itself or the brief says stands on this work (it stays a draft, only look, nothing leaves this computer) and that no words of the user's below lift; a go that simply didn't reach this step yet is no such limit. standing_rule: anything that holds from now on (a rule for all work, what an Auto does each time).
-- other: none of these.
+- other: none of these.`;
+
+export function askPrompt(p: AskPacket): string {
+  return `You guard one person's attention. ${p.asker === "task" ? "A task working for the user" : "The user's assistant"} is about to stop and ask them something. Most such questions waste their time: they said it already, or any yes was certain. Some truly need them. Read the question against the user's own words and answer these.
+
+1. acts: every act a yes sets going, each one of:
+${ACTS_ARE}
 What the question promises not to do is no act.
 2. kind: "step" (may it do this act) or "method" (only how the work is done, inside it, where the user would see no difference).
 3. handed: the id of the user's words that handed this very work to the asker, or that let this kind of step go without asking for work this belongs to (standing words count until taken back). Words that only asked to look, read, explain or answer hand over no push, pull request or other change; null when none do.
@@ -442,7 +448,16 @@ const BEFORE = 3;
  * hold stands until words typed after it let the step go.
  */
 export async function readAsk(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts): Promise<AskVerdict> {
-  const once = async () => askVerdict((await ask(askPrompt(p))) ?? "", p, f);
+  const seen: (readonly string[] | undefined)[] = [];
+  const v = await readings(ask, p, f, (x) => void seen.push(x.acts));
+  // What they agree on is less than what one of them saw: silence goes by all of it (D1254).
+  return seen.every(onlyInside) ? { ...v, inside: true } : v;
+}
+/** Acts were named, and none but work in the asker's own place. */
+export const onlyInside = (acts: readonly string[] | undefined): boolean => !!acts?.length && acts.every((a) => (INSIDE_ACTS as readonly string[]).includes(a));
+
+async function readings(ask: (prompt: string) => Promise<string | undefined>, p: AskPacket, f: AskFacts, saw: (v: AskVerdict) => void): Promise<AskVerdict> {
+  const once = async () => ((v) => (saw(v), v))(askVerdict((await ask(askPrompt(p))) ?? "", p, f));
   const first = await once();
   if (first.would === "ask") return first;
   const acts = (first.would === "go" || first.would === "answer") && !first.no ? outward(first) : [];
@@ -547,16 +562,33 @@ const TIED_MAX = 24_000;
 const LINE_MAX = 12_000;
 const BRIEF_MAX = 8_000;
 const QUESTION_MAX = 4_000;
+/** Events of a long read taken at once. */
+const PIECE = 250;
 
 /** What the read gets: the question, how the work came about, and the person's own words before it. */
-export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; facts: AskFacts } {
+export async function askPacket(o: AskWordsDeps, q: AskAbout): Promise<{ packet: AskPacket; facts: AskFacts }> {
+  const pause = pauses(); // D1258: everything else runs in between; `before` keeps what is written meanwhile out
   const { log, goals } = o;
   const theirs = ownWordsOf(o.someoneElse); // the one reading of whose words, for every place below
   const d = q.body;
   const before = q.before;
   const taskId = d.taskId;
   const from = new Date(Date.parse(q.at) - DAYS * 86_400_000).toISOString();
-  const openOf = (id: string) => log.read({ stream: `task:${id}`, kinds: ["task_open"], beforeSeq: before, limit: 1 })[0];
+  const opens = new Map<string, LogEvent | undefined>();
+  const openOf = (id: string) => (opens.has(id) ? opens.get(id) : (opens.set(id, log.read({ stream: `task:${id}`, kinds: ["task_open"], beforeSeq: before, limit: 1 })[0]), opens.get(id)));
+  /** The latest of a kind, as one read gives them, a piece at a time. */
+  const latest = async (kind: LogEvent["kind"], limit: number, stream?: string): Promise<LogEvent[]> => {
+    const parts: LogEvent[][] = [];
+    for (let left = limit, to = before; left > 0; ) {
+      const got = log.read({ ...(stream ? { stream } : {}), kinds: [kind], beforeSeq: to, limit: Math.min(left, PIECE) });
+      parts.unshift(got);
+      if (got.length < Math.min(left, PIECE)) break;
+      left -= got.length;
+      to = got[0]!.seq;
+      await pause();
+    }
+    return parts.flat();
+  };
   const r = q.report ?? (taskId ? (log.read({ stream: `task:${taskId}`, kinds: ["report"], beforeSeq: before, limit: 1 })[0]?.body as Bodies["report"] | undefined) : undefined);
   const does = (r?.questions?.find((x) => x.text === d.question) ?? (r?.questions?.length === 1 ? r.questions[0] : undefined))?.default?.trim() || d.goLabel;
   const at = (id: string | undefined) => ({ items: id ? o.owned(id) : [], repo: id ? o.repoOf(id) : undefined });
@@ -584,18 +616,19 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
   const titles = new Map<string, string>();
   const titleOf = (id: string) => titles.get(id) ?? (titles.set(id, clip((openOf(id)?.body as Bodies["task_open"] | undefined)?.title, 50) || id), titles.get(id)!);
   let short = ""; // lines older than this were never looked at
-  const channel = log.read({ kinds: ["user_msg"], beforeSeq: before, limit: MSGS });
+  const channel = await latest("user_msg", MSGS);
   if (channel.length === MSGS) short = channel[0]!.ts;
   const weak = (e: LogEvent, of?: string) => ((x) => (x ? { text: x.text, weak: true as const } : undefined))(theirs.maybe(e, of));
   for (const e of channel) {
+    await pause();
     if (e.ts < from) continue;
     const said = theirs.line(e) ?? weak(e);
     if (said) add({ id: `log:${e.seq}`, at: e.ts, text: said.text, ...("weak" in said ? { weak: true as const } : {}) }, LINE_MAX, e);
   }
   // What they typed in this very task, every line of it, however old.
-  const FROM = '"from":"user"';
   if (taskId)
-    for (const e of log.read({ stream: `task:${taskId}`, kinds: ["task_event"], beforeSeq: before, text: FROM, limit: Number.MAX_SAFE_INTEGER })) {
+    for (const e of log.read({ stream: `task:${taskId}`, kinds: ["task_event"], beforeSeq: before, text: TYPED_TEXT, lines: true, limit: Number.MAX_SAFE_INTEGER })) {
+      await pause();
       const of = openOf(taskId)?.persona;
       const said = theirs.line(e, of) ?? weak(e, of);
       if (said) add({ id: `log:${e.seq}`, at: e.ts, text: said.text, tied: true, ...("weak" in said ? { weak: true as const } : {}) }, TIED_MAX, e);
@@ -603,9 +636,11 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
   // And the latest they typed into others; a conversation brought in from another app takes no place of theirs.
   let to = before;
   for (let n = 0, page = 0; n < OTHERS; page++) {
-    const got = log.read({ kinds: ["task_event"], beforeSeq: to, text: FROM, limit: OTHERS });
+    const got = log.read({ kinds: ["task_event"], beforeSeq: to, text: TYPED_TEXT, lines: true, limit: OTHERS }); // D1258: among the kept lines
+    await pause();
     if (!got.length || got.at(-1)!.ts < from) break;
     for (const e of got.reverse()) {
+      await pause();
       const id = e.stream.slice("task:".length);
       if (id === taskId || e.ts < from) continue;
       const text = theirs.line(e, openOf(id)?.persona)?.text;
@@ -617,16 +652,17 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
       break;
     }
   }
-  const cards = new Map(log.read({ kinds: ["decision"], beforeSeq: before, limit: 3000 }).map((e) => [(e.body as Bodies["decision"]).decisionId, e]));
+  const cards = new Map((await latest("decision", 3000)).map((e) => [(e.body as Bodies["decision"]).decisionId, e]));
   /** What a card would have set going, as it was read when it was made. */
   const readAs = new Map<string, readonly string[]>();
-  for (const e of log.read({ stream: "asks", kinds: ["ask_read"], beforeSeq: before, limit: 2000 })) {
+  for (const e of await latest("ask_read", 2000, "asks")) {
     const b = e.body as AskReadBody;
     if (b.would === "ask" && b.acts?.length) readAs.set(b.id, b.acts);
   }
   const answers = new Map<string, string>();
   const told = new Map<string, string>();
-  for (const e of log.read({ kinds: ["decision_resolved"], beforeSeq: before, limit: 3000 })) {
+  for (const e of await latest("decision_resolved", 3000)) {
+    await pause();
     const a = e.body as Bodies["decision_resolved"];
     const c = cards.get(a.decisionId);
     if (!c) continue;
@@ -716,6 +752,7 @@ export function askPacket(o: AskWordsDeps, q: AskAbout): { packet: AskPacket; fa
   for (const w of [...picked.own].reverse().sort((a, b) => Number(!!b.tied) - Number(!!a.tied))) {
     const src = from1.get(w.id);
     if (!src || w.no || w.tap) continue;
+    await pause();
     const x = answered(log, src.e, w.on ? 160 : w.tied ? 400 : 240, src.piece?.beside);
     if (!x) continue;
     // The words this work began with were about it, by record; which of several notes was, only its quote says.
@@ -765,8 +802,15 @@ function answered(log: LogStore, e: LogEvent, max: number, beside?: readonly Poi
     if (at.length) return { text: text(at.map((x) => x.quote).join(" / ")), pointed: at, ...(at.every((x) => x.from === "you") ? { own: true as const } : {}) };
   }
   const taskId = e.stream.startsWith("task:") ? e.stream.slice("task:".length) : undefined;
-  const before = log.read({ stream: e.stream, beforeSeq: e.seq, kinds: taskId ? ["task_event", "report"] : ["ai_msg", "decision"], limit: taskId ? 60 : 1 });
-  for (const x of before.reverse()) {
+  const last = (beforeSeq: number, limit: number) => log.read({ stream: e.stream, beforeSeq, kinds: taskId ? ["task_event", "report"] : ["ai_msg", "decision"], limit }).reverse();
+  // It is nearly always among the last few: the rest of a task's 60 are fetched only when it isn't (D1258).
+  function* back() {
+    if (!taskId) return yield* last(e.seq, 1);
+    const few = last(e.seq, 6);
+    yield* few;
+    if (few.length === 6) yield* last(few[5]!.seq, 54);
+  }
+  for (const x of back()) {
     const said =
       x.kind === "ai_msg" ? (x.body as Bodies["ai_msg"]).text
       : x.kind === "decision" ? (x.body as Bodies["decision"]).question

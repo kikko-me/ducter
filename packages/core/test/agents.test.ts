@@ -12,7 +12,7 @@ import { agentHow, detectAgent, type AgentInstall } from "../src/harness-probe.t
 import { startCore, type Core } from "../src/core.ts";
 import type { DeviceProbes } from "../src/devices.ts";
 import { openLog } from "../src/log.ts";
-import { tempDir } from "./helpers.ts";
+import { fromNoon, tempDir } from "./helpers.ts";
 
 let stops: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -297,7 +297,7 @@ test("night: in quiet hours, nothing working, only to a verified version; outsid
   const harnesses = (): DeviceHarness[] => [{ harness: "codex", installed: true, loggedIn: true, canBePartner: true, version: f.m.version!, how: "npm" }];
   const ag = createAgentUpdates({
     log,
-    sys: f.sys,
+    sys: { ...f.sys, now: fromNoon() },
     latest: { get: () => latest, checkedAt: () => undefined, refresh: async () => {}, onChange: () => () => {} },
     name: () => "hel",
     detect: f.detect,

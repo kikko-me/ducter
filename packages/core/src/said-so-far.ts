@@ -18,8 +18,11 @@ import type { LogStore } from "@ducter/protocol/src/internal.ts";
 import { readMarks } from "@ducter/protocol/src/marked-note.ts";
 import { cutAt, endsOf, ownSentences, sentencesOf } from "./holds-ask.ts";
 
+/** The person's answer on a card, which Ducter carries to its task. D1254: what a default took goes the same way (it is kept and accounted for alike), as a result: nobody said it. */
+export const isAnswer = (raw: unknown): boolean => ((r) => r?.answer === true && r.cause !== "result")(raw as { answer?: unknown; cause?: unknown } | undefined);
+
 /** Somebody's own words to a task (typed there, or passed on by the partner in the conversation): every other input is Ducter's, or another task's. */
-export const saidBySomeone = (b: Bodies["task_event"]) => b.role === "user" && (b.from === "user" || (b.from === "partner" && (!!b.conversation || (b.raw as { answer?: unknown } | undefined)?.answer === true)));
+export const saidBySomeone = (b: Bodies["task_event"]) => b.role === "user" && (b.from === "user" || (b.from === "partner" && (!!b.conversation || isAnswer(b.raw))));
 
 export interface SaidWord {
   /** Where it is in the Log, and the task it was said to: each word points at its own place, so several tasks' can be read as one. */
@@ -205,7 +208,7 @@ export function saidSoFar(log: Pick<LogStore, "read">, taskId: string, keeps: Ke
     const own = b.from === "user";
     // Passed on by the partner in the conversation, or their words in the Auto's chat thread. Every
     // other partner input is a wake, a try or news: Ducter's.
-    if (!own && !(b.from === "partner" && (b.conversation || (b.raw as { answer?: unknown } | undefined)?.answer === true))) continue;
+    if (!own && !(b.from === "partner" && (b.conversation || isAnswer(b.raw)))) continue;
     if (b.once) {
       turns ??= log.read({ stream, kinds: ["report", "task_state"], limit: ALL });
       const last = o.atReport ? turns.findLast((x) => x.kind === "report")?.seq : undefined;

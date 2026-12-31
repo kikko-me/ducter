@@ -1,6 +1,7 @@
 // Invariants over the whole Log (read from ducter.db) plus what the soak driver did. Pure:
 // every check takes events and returns findings, so each one is unit-tested on its own.
 import type { Bodies, LogEvent, TaskCard } from "@ducter/protocol";
+import { defaultText } from "@ducter/protocol/src/by-default.ts";
 
 export interface Finding {
   check: string;
@@ -91,7 +92,7 @@ export function checkDecisions(events: LogEvent[], now: number, d?: DriverRecord
 }
 
 const forwardOf = (d: Bodies["decision"], r: Bodies["decision_resolved"]) =>
-  r.option === "go" ? `User says Go: ${d.goLabel}.` : r.option === "reply" ? (r.text ?? "") : "";
+  r.option === "go" && r.by === "default" ? defaultText(d.goLabel) : r.option === "go" ? `User says Go: ${d.goLabel}.` : r.option === "reply" ? (r.text ?? "") : "";
 
 /**
  * 4. A Go or Reply answer reaches its task exactly once (unless the task was dropped first, or

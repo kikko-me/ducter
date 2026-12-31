@@ -172,7 +172,8 @@ describe("push copy", () => {
     const pr = { ...d, question: "现在把分支推上去并开 PR 吗？", goLabel: "推上去并开 PR" };
     expect(defaultLine(pr, "zh", now)).toBe(defaultLine({ ...d, defaultOption: "hold" }, "zh", now));
     expect(defaultLine({ ...d, look: { by: "codex", left: ["还漏了一处"] } }, "en", now)).toBe(defaultLine({ ...d, defaultOption: "hold" }, "en", now));
-    expect(defaultLine({ ...pr, look: { by: "codex", left: [] } }, "zh", now)).toBe("30 分钟后你没回，我就按「推上去并开 PR」办，之后还能改回来。");
+    // D1254: nor one a look read and found clean.
+    expect(defaultLine({ ...pr, look: { by: "codex", left: [] } }, "zh", now)).toBe(defaultLine({ ...d, defaultOption: "hold" }, "zh", now));
     const m = decisionMessage(d, { persona: "Ducter", task: "修 fix-ci", locale: "zh", platform: "android", now });
     expect(m.title).toBe("修 fix-ci");
     // D493: the default quotes the Go button as the push shows it (iOS shows none: the option itself).
